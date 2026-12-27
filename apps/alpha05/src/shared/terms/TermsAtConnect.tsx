@@ -10,7 +10,7 @@ import { useStoredValue } from '../tx/txStore';
 import { formatFigureText, formatUtcDate } from '../ui/format';
 import { reviewIdentity } from '../ui/ActionFlow';
 import { Notice } from '../ui/Notice';
-import { acceptTermsCall, updateTerms, type TermsState } from './terms';
+import { acceptTermsCall, updateTerms, type TermsAnnouncement } from './terms';
 import { TermsPrompt } from './TermsPrompt';
 import { useTerms } from './useTerms';
 import { useTermsGate, type NeededTerms, type TermsGate } from './useTermsGate';
@@ -52,7 +52,7 @@ interface ConnectTerms {
   setExits: (key: string | null) => void;
   /** A current wallet's standing, when it has something to say: a newer
    *  version it may accept, or an announced change it must accept by a date. */
-  update: { terms: NeededTerms; key: string; due: Extract<TermsState, { kind: 'accepted' }>['due'] } | null;
+  update: { terms: NeededTerms; key: string; due: TermsAnnouncement | null } | null;
   updateSeen: string | null;
   setUpdateSeen: (key: string | null) => void;
 }
@@ -79,7 +79,7 @@ function useConnectTerms(): ConnectTerms {
     access = exits === key ? { kind: 'exits', terms: terms.data, key } : { kind: 'locked', terms: terms.data, key };
   }
   let update: ConnectTerms['update'] = null;
-  if (own && chain && terms.data?.kind === 'accepted') {
+  if (own && chain && terms.data && terms.data.kind !== 'needed') {
     const offered = updateTerms(terms.data);
     if (offered)
       update = { terms: offered, due: terms.data.due, key: `${own.chainId}:${own.account.toLowerCase()}:${offered.version}:${offered.hash}:${terms.data.due?.effectiveAt ?? 0}` };

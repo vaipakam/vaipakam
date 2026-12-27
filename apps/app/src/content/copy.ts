@@ -476,6 +476,8 @@ const copySource = {
     materialTitle: tmpl('Terms version {{version}} takes effect on {{date}}', ['version', 'date']),
     materialBody:
       'This is a material change. Until that date nothing changes for you. From then, until you accept it, you can\u2019t open new positions on this network: offers you posted and automatic lending stop filling. Repaying, claiming and withdrawing are never blocked. Accepting now keeps everything running with no gap.',
+    firstBody:
+      'These are the first Terms on this network. Until that date nothing changes for you. From then, until you accept them, you can\u2019t open new positions on this network: offers you posted and automatic lending stop filling. Repaying, claiming and withdrawing are never blocked. Accepting now keeps everything running with no gap.',
     smallLine: tmpl('Terms version {{version}} is out. It\u2019s a small change, so you don\u2019t need to accept it.', ['version']),
     readVersion: tmpl('Read version {{version}}', ['version']),
     acceptVersion: tmpl('Accept version {{version}}', ['version']),

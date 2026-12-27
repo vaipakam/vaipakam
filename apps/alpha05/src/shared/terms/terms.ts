@@ -14,6 +14,7 @@
  */
 import type { Abi, PublicClient } from 'viem';
 import { LegalFacetABI } from '@vaipakam/contracts/abis';
+import { termsStanding, termsVersionsToAsk, type TermsAnnounced, type TermsFacts } from '@vaipakam/lib/termsStanding';
 import { GUIDE_ORIGIN } from '../help/guide';
 import { batchCall } from '../tx/batch';
 
@@ -21,31 +22,17 @@ const LEGAL = LegalFacetABI as Abi;
 
 type Hex = `0x${string}`;
 
-/** A material change waiting for its date: from `effectiveAt` the minimum is
- *  `minVersion`. `newVersion` says it brings a new text (`version`, which a
- *  wallet may accept now); otherwise it raises the minimum to the version
- *  already latest. */
-export interface TermsAnnouncement {
-  version: number;
-  hash: Hex;
-  effectiveAt: number;
-  minVersion: number;
-  newVersion: boolean;
-}
+/** A material change waiting for its date (`termsStanding`). */
+export type TermsAnnouncement = TermsAnnounced;
 
 /** The network's two values and its pending change, with which versions
  *  this wallet accepted. */
-export interface TermsPosture {
-  latest: number;
-  latestHash: Hex;
-  minimum: number;
-  announced: TermsAnnouncement | null;
-  accepted: readonly number[];
-}
+export type TermsPosture = TermsFacts;
 
 export type TermsState =
-  /** No Terms version is in force on this network: nothing is gated. */
-  | { kind: 'none' }
+  /** No Terms version is in force on this network: nothing is gated. `due` is
+   *  the first version, announced and not yet accepted. */
+  | { kind: 'none'; posture: TermsPosture; due: TermsAnnouncement | null }
   /** The wallet is current. `version` / `hash` are the latest in force.
    *  `latestAccepted` is false after a small change the wallet has not
    *  accepted (it stays current; accepting is offered, never required).
@@ -98,7 +85,7 @@ export async function readAcceptanceOf(client: PublicClient, diamond: Hex, accou
 
 /** The network's Terms posture with nobody's acceptances: what the Connect
  *  step shows before a wallet is chosen. */
-export async function readPosture(client: PublicClient, diamond: Hex, at?: At): Promise<Omit<TermsPosture, 'accepted'>> {
+export async function readPosture(client: PublicClient, diamond: Hex, at?: At): Promise<Omit<TermsPosture, 'accepted' | 'neverInForce'>> {
   const [versions, announced] = await Promise.all([
     client.readContract({ address: diamond, abi: LEGAL, functionName: 'getTosVersions', ...at }) as Promise<readonly [number, Hex, number]>,
     client.readContract({ address: diamond, abi: LEGAL, functionName: 'getAnnouncedTos', ...at }) as Promise<readonly [number, Hex, bigint, number, boolean]>,
@@ -121,32 +108,33 @@ export async function readTerms(client: PublicClient, diamond: Hex, account: Hex
     client.readContract({ address: diamond, abi: LEGAL, functionName: 'getUserAcceptedTosVersions', args: [account], ...at }) as Promise<readonly number[]>,
     readAcceptance(client, diamond, account, at),
   ]);
-  return termsFrom({ ...posture, accepted: accepted.map(Number) }, current, record === null ? null : { version: record.version, acceptedAt: record.acceptedAt });
+  const facts = { ...posture, accepted: accepted.map(Number) };
+  const ask = termsVersionsToAsk(facts);
+  const inForceAt = await Promise.all(
+    ask.map((v) => client.readContract({ address: diamond, abi: LEGAL, functionName: 'getTosVersionInForceAt', args: [v], ...at }) as Promise<bigint>),
+  );
+  const neverInForce = ask.filter((_, i) => inForceAt[i] === 0n);
+  return termsFrom({ ...facts, neverInForce }, current, record === null ? null : { version: record.version, acceptedAt: record.acceptedAt });
 }
 
 /** The state from the answers; pure, so the rule is tested once. `current`
  *  is the protocol's own verdict and is never recomputed here; the posture
- *  only says which version to ask for and what is due. */
+ *  only says which version to ask for and what is due (`termsStanding`). */
 export function termsFrom(posture: TermsPosture, current: boolean, previous: { version: number; acceptedAt: number } | null): TermsState {
-  if (posture.latest === 0) return { kind: 'none' };
-  const has = (v: number) => posture.accepted.includes(v);
+  const { latestAccepted, due } = termsStanding(posture, 0);
+  if (posture.latest === 0) return { kind: 'none', posture, due };
+  if (current) return { kind: 'accepted', version: posture.latest, hash: posture.latestHash, posture, latestAccepted, due };
   const a = posture.announced;
-  if (current) {
-    // After the date, a version from the announced minimum up to the latest
-    // then (the announced new version, or the latest now) counts.
-    const ceiling = a ? (a.newVersion ? a.version : posture.latest) : 0;
-    const due = a && !posture.accepted.some((v) => v >= a.minVersion && v <= ceiling) ? a : null;
-    return { kind: 'accepted', version: posture.latest, hash: posture.latestHash, posture, latestAccepted: has(posture.latest), due };
-  }
-  const alsoAnnounced = a && a.newVersion && !has(a.version) ? a : null;
+  const alsoAnnounced = a && a.newVersion && !posture.accepted.includes(a.version) ? a : null;
   return { kind: 'needed', version: posture.latest, hash: posture.latestHash, previous, posture, alsoAnnounced };
 }
 
 /** What a current wallet is offered to accept: the announced version when
  *  that is what is due and the latest is already accepted, otherwise the
  *  latest (with an announced new version in the same transaction). */
-export function updateTerms(t: Extract<TermsState, { kind: 'accepted' }>): Extract<TermsState, { kind: 'needed' }> | null {
+export function updateTerms(t: Extract<TermsState, { kind: 'accepted' | 'none' }>): Extract<TermsState, { kind: 'needed' }> | null {
   const a = t.posture.announced;
+  if (t.kind === 'none') return t.due && { kind: 'needed', version: t.due.version, hash: t.due.hash, previous: null, posture: t.posture, alsoAnnounced: null };
   const alsoAnnounced = a && a.newVersion && !t.posture.accepted.includes(a.version) ? a : null;
   if (t.latestAccepted && alsoAnnounced)
     return { kind: 'needed', version: alsoAnnounced.version, hash: alsoAnnounced.hash, previous: null, posture: t.posture, alsoAnnounced: null };
@@ -155,9 +143,9 @@ export function updateTerms(t: Extract<TermsState, { kind: 'accepted' }>): Extra
 }
 
 /** The newest version the wallet accepted that counts now (from the minimum
- *  up to the latest); 0 when none does. */
+ *  up to the latest, and in force at some time); 0 when none does. */
 export function countingVersion(posture: TermsPosture): number {
-  return posture.accepted.filter((v) => v >= posture.minimum && v <= posture.latest).reduce((m, v) => Math.max(m, v), 0);
+  return termsStanding(posture, 0).counting;
 }
 
 /** The wallet's own acceptance as one call: `acceptTerms` for the version

@@ -304,6 +304,10 @@
       "types": "./src/routeBuilder.ts",
       "default": "./src/routeBuilder.ts"
     },
+    "./termsStanding": {
+      "types": "./src/termsStanding.ts",
+      "default": "./src/termsStanding.ts"
+    },
     "./tokenLabel": {
       "types": "./src/tokenLabel.ts",
       "default": "./src/tokenLabel.ts"

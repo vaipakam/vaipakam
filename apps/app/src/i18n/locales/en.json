@@ -325,6 +325,7 @@
       "footnote": "Your acceptance is recorded on-chain against the exact version and fingerprint shown above, so what you agreed to stays checkable later. Repaying, claiming and withdrawing are never blocked by this.",
       "materialTitle": "Terms version {{version}} takes effect on {{date}}",
       "materialBody": "This is a material change. Until that date nothing changes for you. From then, until you accept it, you can’t open new positions on this network: offers you posted and automatic lending stop filling. Repaying, claiming and withdrawing are never blocked. Accepting now keeps everything running with no gap.",
+      "firstBody": "These are the first Terms on this network. Until that date nothing changes for you. From then, until you accept them, you can’t open new positions on this network: offers you posted and automatic lending stop filling. Repaying, claiming and withdrawing are never blocked. Accepting now keeps everything running with no gap.",
       "smallLine": "Terms version {{version}} is out. It’s a small change, so you don’t need to accept it.",
       "readVersion": "Read version {{version}}",
       "acceptVersion": "Accept version {{version}}",
