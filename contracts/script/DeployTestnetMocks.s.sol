@@ -23,6 +23,7 @@ import {Deployments} from "./lib/Deployments.sol";
 import {TestnetMockNames} from "./lib/TestnetMockNames.sol";
 import {Signers, Signer} from "./lib/Signers.sol";
 import {MockPoolPricing} from "./lib/MockPoolPricing.sol";
+import {WrappedEth} from "./lib/WrappedEth.sol";
 import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
 
 /**
@@ -206,12 +207,9 @@ contract DeployTestnetMocks is Script {
             cid == 84532 || cid == 11155111 || cid == 97 || cid == 421614 || cid == 11155420 || cid == 31337,
             "DeployTestnetMocks: chain not supported (need 84532, 11155111, 97, 421614, 11155420, or 31337)"
         );
-        _deployTestnetMocks(
-            Signers.role("DEPLOYER"),
-            Signers.role("ADMIN"),
-            Deployments.readDiamond(),
-            _wethFor(cid)
-        );
+        address weth = _wethFor(cid);
+        WrappedEth.requireListed(weth);
+        _deployTestnetMocks(Signers.role("DEPLOYER"), Signers.role("ADMIN"), Deployments.readDiamond(), weth);
     }
 
     /// @notice Deploy the faucet + oracle mocks, wire them into `diamond`,

@@ -18,3 +18,13 @@ export const MARKS = ['firstRead', 'secondRead', 'reviewer', 'specification', 'c
  * them, so a renamed field cannot leave one of the two behind.
  */
 export const THREAD_FIELDS = ['firstReaderThread', 'secondReaderThread', 'fixThread', 'crossReviewThread'];
+
+/**
+ * Whether a value of accepted.json is an owner's acceptance: a reason, and
+ * `owner`, a link to the owner's own words. The one test, for the count the
+ * coverage report prints and for the launch check.
+ */
+export const isAccepted = (a) =>
+  !!a && typeof a === 'object'
+  && typeof a.reason === 'string' && a.reason.trim().length > 0
+  && typeof a.owner === 'string' && /^https:\/\/\S+$/.test(a.owner.trim());

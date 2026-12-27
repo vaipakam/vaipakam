@@ -13,6 +13,7 @@ import {LibLaunchReadiness, ILaunchReadableDiamond, ILaunchPriceGuard} from "../
 import {ILaunchGate} from "../src/interfaces/ILaunchGate.sol";
 import {LaunchGateDeployment} from "./lib/LaunchGateDeployment.sol";
 import {EnvNumbers} from "./lib/EnvNumbers.sol";
+import {WrappedEth} from "./lib/WrappedEth.sol";
 
 /// @dev The role read this script needs of the Diamond.
 interface IRoleTable {
@@ -192,7 +193,7 @@ contract Launch is Script {
     function run() external returns (Outcome) {
         address diamond_ = Deployments.readOwnDiamond();
         return _launch(
-            diamond_, declaredFromEnv(diamond_), Deployments.readTimelockOptional(), _adminFromEnv(), Signers.roleOr("ADMIN")
+            diamond_, declaredFromEnv(), Deployments.readTimelockOptional(), _adminFromEnv(), Signers.roleOr("ADMIN")
         );
     }
 
@@ -204,7 +205,7 @@ contract Launch is Script {
     function requireLaunched() external view {
         address diamond_ = Deployments.readOwnDiamond();
         string memory evidence =
-            checkLaunched(diamond_, declaredFromEnv(diamond_), Deployments.readTimelockOptional(), _adminFromEnv());
+            checkLaunched(diamond_, declaredFromEnv(), Deployments.readTimelockOptional(), _adminFromEnv());
         console.log(string.concat("launched: ", evidence));
     }
 
@@ -216,7 +217,7 @@ contract Launch is Script {
     function requireLaunchable() external view {
         address diamond_ = Deployments.readOwnDiamond();
         Decision memory d = decide(
-            diamond_, declaredFromEnv(diamond_), Deployments.readTimelockOptional(), _adminFromEnv(), _adminKeyGiven()
+            diamond_, declaredFromEnv(), Deployments.readTimelockOptional(), _adminFromEnv(), _adminKeyGiven()
         );
         if (d.path == Path.Refuse) revert(d.reason);
     }
@@ -231,7 +232,7 @@ contract Launch is Script {
     ///         set: a known address alone cannot unpause.
     function report() external view returns (bool ready) {
         address diamond = Deployments.readOwnDiamond();
-        LibLaunchReadiness.Declared memory declared = declaredFromEnv(diamond);
+        LibLaunchReadiness.Declared memory declared = declaredFromEnv();
         Decision memory d =
             decide(diamond, declared, Deployments.readTimelockOptional(), _adminFromEnv(), _adminKeyGiven());
         // A decision that stopped early (a refusal, or local anvil) read no
@@ -254,7 +255,7 @@ contract Launch is Script {
                 )
             );
         }
-        _printChecks(d.checks);
+        _printChecks(diamond, declared, d.checks);
         _printNotChecked();
         console.log("  launch gate:", LaunchGateDeployment.predicted());
         console.log(LaunchGateDeployment.isDeployed() ? "    deployed" : "    NOT deployed");
@@ -300,7 +301,7 @@ contract Launch is Script {
         console.log("  mode:    ", production ? "production (Timelock unpauses)" : local ? "local anvil" : "testnet");
 
         Decision memory d = decide(diamond, declared, timelock, admin, adminSigner.addr != address(0));
-        _printChecks(d.checks);
+        _printChecks(diamond, declared, d.checks);
         _printNotChecked();
         if (d.path == Path.Refuse) revert(d.reason);
         if (d.path == Path.Launched) {
@@ -624,7 +625,7 @@ contract Launch is Script {
     {
         Decision memory d = decide(diamond, declared, timelock, admin, false);
         if (d.path == Path.Launched) return d.reason;
-        _printChecks(d.checks);
+        _printChecks(diamond, declared, d.checks);
         // An unpaused Diamond the decision refuses names why; a paused one
         // with no record simply has not launched, whatever a launch run would
         // do next.
@@ -685,11 +686,13 @@ contract Launch is Script {
     ///           - the lanes: `CCIP_LANE_CHAIN_IDS` (the deploy wrappers
     ///             resolve the per-chain `CCIP_LANE_CHAIN_IDS_<SLUG>` into
     ///             it), as CCIP chain selectors;
-    ///           - the WETH: the one configured now, which the proposal
-    ///             names for the Safe to verify against the chain's official
-    ///             bridge registry (no on-chain record says which token is
-    ///             the chain's bridged WETH9). The gate then refuses any
-    ///             other;
+    ///           - the WETH: the reviewed `wrappedEth` of
+    ///             `deployments/network-gas.json` ({WrappedEth}), never the
+    ///             configured one, which would be compared with itself. The
+    ///             proposal names it for the Safe to verify against the
+    ///             chain's official bridge registry (no on-chain record says
+    ///             which token is the chain's bridged WETH9). The gate then
+    ///             refuses any other;
     ///           - the feed registry: the artifact's `feedRegistry` (#2880),
     ///             the only registry the Diamond may price through;
     ///           - the reward role (#2920, #3824): none when the chain
@@ -697,7 +700,7 @@ contract Launch is Script {
     ///             Canonical on the reward base chain and Mirror elsewhere,
     ///             by the chain-id rule `ConfigureRewardReporter` configures
     ///             from ({_rewardRoleIntent}).
-    function declaredFromEnv(address diamond) public view returns (LibLaunchReadiness.Declared memory d) {
+    function declaredFromEnv() public view returns (LibLaunchReadiness.Declared memory d) {
         d.tokenAdminRegistry = vm.envOr("CCIP_TOKEN_ADMIN_REGISTRY", address(0));
         d.vpfiPool = Deployments.readVpfiTokenPoolOptional();
         d.rateGovernor = Deployments.readVpfiPoolRateGovernorOptional();
@@ -712,14 +715,7 @@ contract Launch is Script {
                 remoteToken: Deployments.vpfiLaneTokenOptionalForChain(ids[i])
             });
         }
-        // #3272 part 2 - WETH is the price guard's entry, not Diamond config.
-        try ILaunchReadableDiamond(diamond).getPriceGuard() returns (address g) {
-            if (g.code.length != 0) {
-                try ILaunchPriceGuard(g).weth() returns (address w) {
-                    d.weth = w;
-                } catch {}
-            }
-        } catch {}
+        d.weth = WrappedEth.declared();
         d.mirrorToken = !Deployments.isCanonicalVpfiChainId(block.chainid);
         d.feedRegistry = Deployments.readFeedRegistryOptional();
         d.rewardRole = _rewardRoleIntent();
@@ -815,7 +811,31 @@ contract Launch is Script {
         return signer != address(0) ? signer : vm.envOr("ADMIN_ADDRESS", address(0));
     }
 
-    function _printChecks(LibLaunchReadiness.Check[] memory checks) internal pure {
+    /// @notice The configured and the declared WETH side by side when they
+    ///         differ, for the failing readiness row; empty when they agree.
+    function wethDifference(address diamond, address declaredWeth) public view returns (string memory) {
+        address configured;
+        // #3272 part 2 - WETH is the price guard's entry, not Diamond config.
+        try ILaunchReadableDiamond(diamond).getPriceGuard() returns (address g) {
+            if (g.code.length != 0) {
+                try ILaunchPriceGuard(g).weth() returns (address w) {
+                    configured = w;
+                } catch {}
+            }
+        } catch {}
+        if (configured == declaredWeth) return "";
+        return string.concat(
+            "WETH configured in the price guard: ",
+            vm.toString(configured),
+            "; declared (network-gas.json wrappedEth): ",
+            vm.toString(declaredWeth)
+        );
+    }
+
+    function _printChecks(address diamond, LibLaunchReadiness.Declared memory declared, LibLaunchReadiness.Check[] memory checks)
+        internal
+        view
+    {
         for (uint256 i; i < checks.length; ++i) {
             console.log(
                 string.concat(
@@ -823,6 +843,9 @@ contract Launch is Script {
                 )
             );
         }
+        if (checks.length == 0) return;
+        string memory difference = wethDifference(diamond, declared.weth);
+        if (bytes(difference).length != 0) console.log(string.concat("    ", difference));
     }
 
     /// @dev What the readiness checks do NOT cover, stated so a green list
@@ -874,7 +897,7 @@ contract Launch is Script {
                 ? "      VPFI kind: mirror - its tokenPool (mint authority) must be the routed pool"
                 : "      VPFI kind: canonical (lock/release)"
         );
-        console.log("      WETH:", declared.weth);
+        console.log("      WETH (network-gas.json wrappedEth):", declared.weth);
         console.log("        verify it against the chain's official bridge registry: the bridged WETH9,");
         console.log("        never the wrapped native token (the price guard's Weth entry policy)");
         console.log("      feed registry (the artifact's feedRegistry):", declared.feedRegistry);

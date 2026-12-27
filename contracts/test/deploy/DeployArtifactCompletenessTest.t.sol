@@ -9,6 +9,7 @@ import {
     DeployDiamondFailingVerificationProbe
 } from "./DeployDiamondVerificationProbes.sol";
 import {Deployments} from "../../script/lib/Deployments.sol";
+import {WrappedEth} from "../../script/lib/WrappedEth.sol";
 import {PriceGuardDeployment} from "../../script/lib/PriceGuardDeployment.sol";
 import {LibTestPriceGuard} from "../helpers/LibTestPriceGuard.sol";
 import {TestnetChains} from "../../src/compliance/TestnetChains.sol";
@@ -225,7 +226,9 @@ contract DeployArtifactCompletenessTest is Test {
         if (TestnetChains.isTestnet(block.chainid)) return;
         PriceGuardDeployment.Inputs memory i;
         i.delay = PriceGuardDeployment.PRODUCTION_DEFAULT_DELAY;
-        i.weth = address(0xC0FFEE01);
+        // The reviewed one where the network has a row; no other is accepted.
+        i.weth = WrappedEth.listed(block.chainid);
+        if (i.weth == address(0)) i.weth = address(0xC0FFEE01);
         i.ethUsdFeed = address(0xC0FFEE02);
         vm.etch(i.weth, hex"00");
         // The guard checks the feed's answer shape when it is set (#4003).

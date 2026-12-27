@@ -752,8 +752,9 @@ even for the gap between the deploy and the handover.
    chain's CCIP `TokenAdminRegistry`, that the lanes are the full
    production topology for this chain, that the WETH is the chain's
    bridged WETH9 according to its official bridge registry (never the
-   wrapped native token; nothing on-chain records which token that is, so
-   this review is where it is established), that the admin key is the
+   wrapped native token where the gas coin is not ETH; the step declares the
+   reviewed `wrappedEth` of `contracts/deployments/network-gas.json`, and
+   nothing on-chain records which token it is, so this look stays), that the admin key is the
    deploy-time admin address, and that the role epoch is the one
    `handover-gate` printed. The gate refuses any value other than the ones
    signed. The salt is fixed per chain and Diamond, so a re-run finds the

@@ -18,9 +18,10 @@ there until they are fixed. This check makes sure none of them is forgotten:
    this one.
 5. The coverage report is below 100%, and some uncovered declaration does
    not carry a link to the owner's acceptance.
-6. The committed findings report is stale, because a thread was added or
-   changed after the report was generated, or no report was ever
-   committed.
+6. The coverage report was made from another commit, or from files that are
+   not that commit's.
+7. The committed findings report is stale, because something it shows has
+   changed since it was generated, or no report was ever committed.
 
 Any part the check cannot read, such as a missing or expired token, a
 failed request, or a missing coverage report, is a refusal. It is never a
@@ -60,18 +61,24 @@ never prints the text of a thread or a card, and it uploads nothing.
 
 ```bash
 REVIEW_REPO=<owner/name> REVIEW_REPO_TOKEN=<read-only token> \
-REVIEW_COVERAGE_JSON=<coverage json> \
+REVIEW_COVERAGE_JSON=<coverage json> LAUNCH_COMMIT=<commit being launched> \
   node .github/scripts/review-findings-check.mjs --report /path/outside/this/repo/findings-report.md
 ```
 
 The same command produces both the verdict and the report, so the auditors
 read the same report the launch was judged on. Every finding appears in the
-table, read from the threads and never edited by hand. The report also
-embeds a digest of the thread set.
+table, read from the threads and never edited by hand. The report embeds a
+digest of everything it shows except the time it was written: the findings,
+the launched commit, the coverage figures and the open cards. What could not
+be read is shown as "not read", never as 0.
+
+So the report belongs to one commit. Make it from the commit being launched,
+and make it again when that commit changes, a commit of deployment records
+between two phases of a deploy included.
 
 Commit the report to the review repository only, on the `review-records`
 branch at `findings/findings-report.md`. The check compares its digest with
-the live threads. To use a different branch or path, set
+what it reads itself. To use a different branch or path, set
 `REVIEW_REPORT_REF` and `REVIEW_REPORT_PATH`. Never commit the report to
 this repository or attach it to a public run.
 
@@ -80,19 +87,31 @@ this repository or attach it to a public run.
 The check reads the coverage tooling's JSON from `REVIEW_COVERAGE_JSON`:
 
 ```json
-{ "covered": 0, "total": 0,
+{ "commit": "<the commit it was made on>",
+  "countedHash": "<hash of the files it counted>",
+  "covered": 0, "total": 0,
+  "declarations": 0, "declarationsCovered": 0,
   "marks": ["firstRead", "secondRead", "reviewer", "specification", "crossReview"],
   "uncovered": [ { "declaration": "<src path>:<label>",
                    "ownerAcceptance": { "reason": "...", "owner": "..." } } ] }
 ```
 
-Both counts are in bytes of normalized declaration text. `covered`
+A report is evidence for one commit. `commit` names it, and `countedHash` is
+a hash of `contracts/src` and `contracts/review-coverage` as the tool read
+them from the disk. The tool writes no report while one of those, a library
+or the remappings differs from the commit. The check computes both again from the commit being
+launched and refuses any other value: "coverage report is for another
+commit".
+
+`covered` and `total` are in bytes of normalized declaration text. `covered`
 counts the text that carries every mark in `marks`, and `total` counts all
 of it, so full coverage means the two are equal. The check refuses a report
 whose `marks` leaves out one of the five shown here. Every
-declaration that lacks a mark appears in `uncovered`. Its
-`ownerAcceptance` is `null`, or the entry from
-`contracts/review-coverage/accepted.json`. Any other fields the tool
+declaration that lacks a mark appears in `uncovered`, so the list is as long
+as `declarations` less `declarationsCovered`; the counts are whole numbers and
+no part is larger than its whole. Its `ownerAcceptance` is `null`, or the entry
+from `contracts/review-coverage/accepted.json`: a `reason`, and `owner`, a link
+to the owner's own words. Any other fields the tool
 writes are ignored. In the workflows, the file
 comes from `node contracts/script/review-coverage.mjs report --json <path>`.
 Without that file the check refuses.
@@ -105,6 +124,7 @@ Without that file the check refuses.
   (ProjectProcedures §7.7). Add the repository variable `REVIEW_REPO` with
   its owner/name. Keep the token alive: an expired token stops every release
   gate run and every mainnet broadcast.
-- For the mainnet deploy, export the same two values, plus
-  `REVIEW_COVERAGE_JSON`, in the deploy shell.
+- For the mainnet deploy, export the same two values in the deploy shell. The
+  deploy makes the coverage report itself, from its own checkout, and does not
+  read `REVIEW_COVERAGE_JSON` from the shell.
 - Create the `review-finding` label in both repositories.

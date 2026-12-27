@@ -1619,6 +1619,40 @@ contract LaunchTest is Test {
         _gate().assertReady(diamond, d, _h());
     }
 
+    /// @dev The declared WETH is the reviewed list's, never the guard's own:
+    ///      a guard holding another token fails the row and the run names both.
+    function test_DeclaredWeth_IsTheListedOneNotTheGuards() public {
+        vm.chainId(84532);
+        _configure();
+        LibLaunchReadiness.Declared memory d = _d(address(0));
+        address listed = launcher.declaredFromEnv().weth;
+        assertEq(listed, 0x4200000000000000000000000000000000000006);
+        assertTrue(listed != weth, "the fixture's guard holds another token");
+        d.weth = listed;
+        assertEq(
+            launcher.wethDifference(diamond, listed),
+            string.concat(
+                "WETH configured in the price guard: ",
+                vm.toString(weth),
+                "; declared (network-gas.json wrappedEth): ",
+                vm.toString(listed)
+            )
+        );
+        vm.expectRevert(bytes("Launch: a readiness check is NOT MET - complete the deploy phase it names, then re-run"));
+        launcher.launch(diamond, d, address(0), admin, ADMIN_KEY);
+
+        // The listed token in the guard: nothing to name.
+        vm.etch(listed, weth.code);
+        vm.startPrank(admin);
+        LibTestPriceGuard.setAddress(diamond, PriceGuardState.Kind.Weth, listed);
+        vm.stopPrank();
+        assertEq(launcher.wethDifference(diamond, listed), "");
+
+        // A network without a row declares none, whatever its guard holds.
+        vm.chainId(11155111);
+        assertEq(launcher.declaredFromEnv().weth, address(0));
+    }
+
     /// @dev An EOA stored as WETH still "prices" through the ETH feed; it is
     ///      refused as no 18-decimal token.
     function test_Testnet_RefusesAnEoaWeth() public {

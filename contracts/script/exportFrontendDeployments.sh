@@ -233,12 +233,18 @@ for gid, row in (network_gas_raw.get("networks") or {}).items():
     ok = (
         re.fullmatch(r"[1-9][0-9]*", gid) is not None
         and isinstance(row, dict)
-        and set(row) - {"testnetUsdFeed"} == {"name", "nativeSymbol", "wrappedNativeToken", "feeModel"}
+        and set(row) - {"testnetUsdFeed"} == {"name", "nativeSymbol", "wrappedNativeToken", "wrappedEth", "feeModel"}
         and isinstance(row["name"], str) and row["name"]
         and isinstance(row["nativeSymbol"], str) and re.fullmatch(r"[A-Z]{2,8}", row["nativeSymbol"]) is not None
         and isinstance(row["wrappedNativeToken"], str)
         and re.fullmatch(r"0x[0-9a-fA-F]{40}", row["wrappedNativeToken"]) is not None
         and int(row["wrappedNativeToken"], 16) != 0
+        # The token the price guard may price as ETH; never exported. It is the
+        # wrapped gas coin exactly where that coin is ETH.
+        and isinstance(row["wrappedEth"], str)
+        and re.fullmatch(r"0x[0-9a-fA-F]{40}", row["wrappedEth"]) is not None
+        and int(row["wrappedEth"], 16) != 0
+        and (row["nativeSymbol"] == "ETH") == (row["wrappedEth"].lower() == row["wrappedNativeToken"].lower())
         and row["feeModel"] in ("gasOnly", "opStack")
         # Read by the testnet rig only; never exported.
         and ("testnetUsdFeed" not in row or (
@@ -336,15 +342,10 @@ for chain_dir in sorted(deployments_dir.iterdir()):
         weth = (data.get("weth") or "").lower()
         if token in mocks:
             sys.exit(f"  ✗ network-gas.json {key}: wrappedNativeToken is one of the network's test mocks; refusing to export")
-        if gas_row["nativeSymbol"] != "ETH" and token == weth:
+        if weth and weth != gas_row["wrappedEth"].lower():
             sys.exit(
-                f"  ✗ network-gas.json {key}: wrappedNativeToken is the deployment's weth, but the gas coin "
-                f"is {gas_row['nativeSymbol']}; refusing to export"
-            )
-        if gas_row["nativeSymbol"] == "ETH" and weth and token != weth:
-            sys.exit(
-                f"  ✗ network-gas.json {key}: wrappedNativeToken differs from the deployment's weth on an "
-                f"ETH-gas network; refusing to export"
+                f"  ✗ network-gas.json {key}: wrappedEth {gas_row['wrappedEth']} differs from the deployment's "
+                f"weth {data['weth']}; refusing to export"
             )
         data["gas"] = {"wrappedNativeToken": gas_row["wrappedNativeToken"], "feeModel": gas_row["feeModel"]}
     merged[key] = data

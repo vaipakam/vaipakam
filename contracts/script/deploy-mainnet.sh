@@ -673,12 +673,24 @@ _assert_review_findings_closed() {
   # the owner, and the committed findings report current. It reads the
   # private review repository with REVIEW_REPO_TOKEN (read-only); no answer
   # is a refusal. It prints the verdict and counts only.
+  # The coverage report is made here, from this checkout, and never taken from
+  # outside: a value of REVIEW_COVERAGE_JSON in the shell is not read.
+  local coverage
+  coverage="$(mktemp)"
+  if ! node "$REPO_ROOT/contracts/script/review-coverage.mjs" report --json "$coverage" > /dev/null; then
+    rm -f "$coverage"
+    echo "FAIL: the coverage report could not be made from this checkout (#3937); no mainnet broadcast." >&2
+    exit 1
+  fi
   if ! (cd "$REPO_ROOT" && LAUNCH_COMMIT="$(git rev-parse HEAD)" \
+        REVIEW_COVERAGE_JSON="$coverage" \
         PUBLIC_REPO="${PUBLIC_REPO:-vaipakam/vaipakam}" \
         node .github/scripts/review-findings-check.mjs); then
+    rm -f "$coverage"
     echo "FAIL: review findings are not all closed (#3937); no mainnet broadcast." >&2
     exit 1
   fi
+  rm -f "$coverage"
   echo "  ✓ Review findings closed"
 }
 

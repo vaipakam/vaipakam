@@ -13,6 +13,7 @@ import {TestnetChains} from "../../src/compliance/TestnetChains.sol";
 import {Deployments} from "./Deployments.sol";
 import {ArtifactDeploy} from "./ArtifactDeploy.sol";
 import {EnvNumbers} from "./EnvNumbers.sol";
+import {WrappedEth} from "./WrappedEth.sol";
 
 /**
  * @title  PriceGuardDeployment
@@ -47,6 +48,9 @@ import {EnvNumbers} from "./EnvNumbers.sol";
  *           `VPFI_STABLE_FEED_SYMBOLS` symbol's `<SYMBOL>_FEED` as a stable
  *           reference. Pyth and the secondary sources start unset, as the
  *           Diamond's oracle does today.
+ *
+ *         On a network with a row in the reviewed list, WETH must be the
+ *         listed one ({WrappedEth}).
  *
  *         A production chain must name WETH and the ETH/USD feed, each with
  *         code: the guard there starts complete or not at all. On a testnet
@@ -181,6 +185,7 @@ library PriceGuardDeployment {
             inputs.stableSymbols.length == inputs.stableFeeds.length,
             "PriceGuardDeployment: one feed per stable symbol"
         );
+        WrappedEth.requireListed(inputs.weth);
         id.numeraireDenominator = VaipakamFeedRegistry(feedRegistry).USD();
         id.numeraireSymbol = bytes32("usd");
         id.ethDenominator = VaipakamFeedRegistry(feedRegistry).ETH();
