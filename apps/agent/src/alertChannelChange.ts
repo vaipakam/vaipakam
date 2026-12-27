@@ -186,6 +186,7 @@ export interface TelegramStatePort {
     lessened: AlertSettingValues,
     delaySeconds: number,
     now: number,
+    inForce: AlertSettingValues,
   ): Promise<SettleResult>;
   startSettingsWait(id: number, now: number): Promise<number | null>;
   settingsNoticeTried(id: number, now: number): Promise<void>;

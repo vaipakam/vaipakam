@@ -122,7 +122,8 @@ async function settle(
   const saved = partsOf(Object.fromEntries(Object.entries(asked).filter(([f, v]) => !(f in waits) && !unchangedLevel(f, v, stored, waits)))) ?? [];
   let pending: SettingsChange | null = null;
   try {
-    const result = await deps.state.settleSettings(w, chainId, ask.issued_at, Object.keys(asked), waits, delaySeconds ?? 0, deps.now);
+    const inForce = alertFields({ ...(await readAlertSettings(deps.db, w, chainId)).stored });
+    const result = await deps.state.settleSettings(w, chainId, ask.issued_at, Object.keys(asked), waits, delaySeconds ?? 0, deps.now, inForce);
     if (result.kind === 'superseded') return { kind: 'superseded' };
     pending = result.pending;
     if (pending && result.fresh) pending = { ...pending, effectiveAt: await tellPending(deps, pending) };
@@ -214,18 +215,24 @@ export async function applyDueSettingsChanges(deps: SettingsDeps): Promise<numbe
     const change = await deps.state.takeSettings(due.id, deps.now);
     if (change === null) continue;
     const { wallet, chainId, lessened, issuedAt } = change;
+    // A field this version does not know cannot be written, so nothing of
+    // the change is: its alerts stay on.
+    if (partsOf(lessened) === null) {
+      await deps.state.finishSettings(change.id, 'superseded', deps.now);
+      continue;
+    }
     let written = false;
     try {
-      // A field this version does not know cannot be written, so nothing of
-      // the change is: its alerts stay on.
-      written = partsOf(lessened) !== null && (await applyLessenedSettings(deps.db, wallet, chainId, lessened, issuedAt));
+      written = await applyLessenedSettings(deps.db, wallet, chainId, lessened, issuedAt);
     } catch (err) {
       console.error('[agent] settings change not written:', redactedError(err));
       await deps.state.finishSettings(change.id, 'again', deps.now);
       continue;
     }
-    await deps.state.finishSettings(change.id, written ? 'applied' : 'superseded', deps.now);
+    // Refused: a later save is stored. What of this change that save left
+    // open is settled with it, so the change stays open for that.
     if (!written) continue;
+    await deps.state.finishSettings(change.id, 'applied', deps.now);
     applied += 1;
     await tellApplied(deps, change);
   }

@@ -70,6 +70,11 @@ export class SettingsChangeStore {
    * starts again whenever a lessening is new or different, and goes on as it
    * was when the save asks for exactly what already waits or only takes
    * something out. A save older than one already settled changes nothing.
+   *
+   * A change taken to be written is part of this while its outcome is open:
+   * once this save is stored, the taken write is refused. Its fields that
+   * the save did not choose and `inForce` does not hold join what waits, with
+   * a new wait. `inForce` is the settings read after the save was stored.
    */
   settleSettings(
     wallet: string,
@@ -79,6 +84,7 @@ export class SettingsChangeStore {
     lessened: AlertSettingValues,
     delaySeconds: number,
     now: number,
+    inForce: AlertSettingValues,
   ): SettleResult {
     const w = wallet.toLowerCase();
     return this.tx(() => {
@@ -93,12 +99,16 @@ export class SettingsChangeStore {
         chainId,
         issuedAt,
       );
-      const current = this.pendingOf(w, chainId);
-      const kept = Object.fromEntries(Object.entries(current?.lessened ?? {}).filter(([f]) => !touched.includes(f)));
-      const next = { ...kept, ...lessened };
+      const current = this.openOf(w, chainId, 'pending');
+      const taken = this.openOf(w, chainId, 'writing');
+      const untouched = (change: SettingsChange | null) => Object.entries(change?.lessened ?? {}).filter(([f]) => !touched.includes(f));
+      const unwritten = Object.fromEntries(untouched(taken).filter(([f, v]) => inForce[f] !== v));
+      const reopened = taken !== null && Object.keys(unwritten).length > 0;
+      if (reopened) this.sql.exec(`UPDATE settings_changes SET state = 'superseded', closed_at = ? WHERE id = ?`, now, taken.id);
+      const next = { ...unwritten, ...Object.fromEntries(untouched(current)), ...lessened };
       if (current) {
         const same = textOf(next) === textOf(current.lessened);
-        if (same || (Object.keys(lessened).length === 0 && Object.keys(next).length > 0)) {
+        if (!reopened && (same || (Object.keys(lessened).length === 0 && Object.keys(next).length > 0))) {
           this.sql.exec(`UPDATE settings_changes SET lessened = ?, issued_at = ? WHERE id = ?`, textOf(next), issuedAt, current.id);
           return { kind: 'settled' as const, pending: { ...current, lessened: next, issuedAt }, fresh: false };
         }
@@ -112,19 +122,21 @@ export class SettingsChangeStore {
         textOf(next),
         issuedAt,
         now,
-        delaySeconds,
+        Math.max(delaySeconds, reopened ? taken.delaySeconds : 0, reopened && current ? current.delaySeconds : 0),
       );
-      return { kind: 'settled' as const, pending: this.pendingOf(w, chainId), fresh: true };
+      return { kind: 'settled' as const, pending: this.openOf(w, chainId, 'pending'), fresh: true };
     });
   }
 
-  private pendingOf(w: string, chainId: number): SettingsChange | null {
+  /** The newest change of this wallet and network in `state`. */
+  private openOf(w: string, chainId: number, state: 'pending' | 'writing'): SettingsChange | null {
     const row = this.sql
       .exec<Row>(
         `SELECT id, wallet, chain_id, lessened, issued_at, delay_seconds, effective_at FROM settings_changes
-          WHERE wallet = ? AND chain_id = ? AND state = 'pending'`,
+          WHERE wallet = ? AND chain_id = ? AND state = ? ORDER BY id DESC LIMIT 1`,
         w,
         chainId,
+        state,
       )
       .toArray()[0];
     return row ? read(row) : null;

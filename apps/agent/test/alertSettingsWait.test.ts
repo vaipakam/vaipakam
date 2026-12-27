@@ -222,8 +222,8 @@ describe('saveAlertSettings on a protected account', () => {
 
   it('never lets an older save settle over a newer one', async () => {
     const s = setup();
-    expect(s.settings.settleSettings(W, CHAIN, 200, ['notify_vault_outflow'], {}, 0, NOW)).toMatchObject({ kind: 'settled', pending: null });
-    expect(s.settings.settleSettings(W, CHAIN, 100, ['notify_vault_outflow'], { notify_vault_outflow: false }, DAY, NOW)).toEqual({ kind: 'superseded' });
+    expect(s.settings.settleSettings(W, CHAIN, 200, ['notify_vault_outflow'], {}, 0, NOW, {})).toMatchObject({ kind: 'settled', pending: null });
+    expect(s.settings.settleSettings(W, CHAIN, 100, ['notify_vault_outflow'], { notify_vault_outflow: false }, DAY, NOW, {})).toEqual({ kind: 'superseded' });
   });
 
   it('decides again when another save lands between its read and its write', async () => {
@@ -308,10 +308,54 @@ describe('saveAlertSettings on a protected account', () => {
     expect(later.row()!.outflow).toBe(1);
   });
 
+  it('keeps what a save left alone of a change being written: it waits again, whichever ended first', async () => {
+    const due = NOW + 2 * DAY;
+    const other = { fields: ['vault-outflow'], effective_at: due + 2 * DAY };
+    const written = async (s: ReturnType<typeof setup>) => {
+      expect(s.row()).toMatchObject({ due: 1, outflow: null });
+      expect(await applyDueSettingsChanges(s.deps(due + 2 * DAY))).toBe(1);
+      expect(s.row()).toMatchObject({ due: 1, outflow: 0 });
+    };
+    // The run that took it ended before its write.
+    const lost = setup();
+    await lost.save({ notify_vault_outflow: false }, 100);
+    lost.settings.takeSettings(lost.settings.dueSettings(due, 5)[0]!.id, due);
+    expect(await lost.save({ notify_maturity_approaching: true }, 200, due)).toMatchObject({ waiting: other });
+    expect(lost.sent).toHaveLength(2);
+    await written(lost);
+
+    // The save is stored first, the write is refused, and only then does the save settle.
+    const refused = setup();
+    await refused.save({ notify_vault_outflow: false }, 100);
+    const settle = refused.state.settleSettings;
+    vi.spyOn(refused.state, 'settleSettings').mockImplementationOnce(async (...args) => {
+      expect(await applyDueSettingsChanges(refused.deps(due))).toBe(0);
+      return settle(...args);
+    });
+    expect(await refused.save({ notify_maturity_approaching: true }, 200, due)).toMatchObject({ waiting: other });
+    await written(refused);
+
+    // Written already, only not recorded: nothing of it waits again.
+    const done = setup();
+    await done.save({ notify_vault_outflow: false }, 100);
+    vi.spyOn(done.state, 'finishSettings').mockRejectedValueOnce(new Error('lost'));
+    await expect(applyDueSettingsChanges(done.deps(due))).rejects.toThrow('lost');
+    expect(await done.save({ notify_maturity_approaching: true }, 200, due)).toMatchObject({ waiting: null });
+    expect(done.row()!.outflow).toBe(0);
+
+    // A second lowering joins it, in one change with one new wait.
+    const both = setup();
+    await both.save({ notify_vault_outflow: false }, 100);
+    both.settings.takeSettings(both.settings.dueSettings(due, 5)[0]!.id, due);
+    expect(await both.save({ notify_maturity_approaching: false }, 200, due)).toMatchObject({
+      waiting: { fields: ['due-date-reminders', 'vault-outflow'], effective_at: due + 2 * DAY },
+    });
+  });
+
   it('never writes a waiting field this version does not know', async () => {
     const s = setup();
     await s.save({ notify_maturity_approaching: true }, 100);
-    const r = s.settings.settleSettings(W, CHAIN, 100, ['x'], { x: 1 }, 0, NOW);
+    const r = s.settings.settleSettings(W, CHAIN, 100, ['x'], { x: 1 }, 0, NOW, {});
     if (r.kind === 'settled') s.settings.startSettingsWait(r.pending!.id, NOW);
     expect(await applyDueSettingsChanges(s.deps(NOW + DAY))).toBe(0);
     expect(s.settings.dueSettings(NOW + DAY, 5)).toEqual([]);

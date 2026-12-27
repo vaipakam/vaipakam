@@ -175,8 +175,9 @@ export class TelegramState extends DurableObject {
     lessened: AlertSettingValues,
     delaySeconds: number,
     now: number,
+    inForce: AlertSettingValues,
   ): SettleResult {
-    return this.settings.settleSettings(wallet, chainId, issuedAt, touched, lessened, delaySeconds, now);
+    return this.settings.settleSettings(wallet, chainId, issuedAt, touched, lessened, delaySeconds, now, inForce);
   }
   startSettingsWait(id: number, now: number): number | null {
     return this.settings.startSettingsWait(id, now);
