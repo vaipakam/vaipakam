@@ -753,9 +753,11 @@ decision, §12 item 5).
 
 The configure phase activates it itself (`DiamondConfigSpell` calls
 `ActivateRewardCustody.fresh()` right after the reward role is set, under the
-born-in pause) and writes `reward-custody-activated.json`. Don't run
-`ActivateRewardCustody.s.sol` by hand after it: the script refuses an active
-chain. Until activation `fundRewardPool` reverts `RewardCustodyNotActivated`.
+born-in pause). After its transactions are confirmed, the phase reads the
+chain and writes `reward-custody-activated.json`
+(`ActivateRewardCustody.recordFresh()`); if a run stopped in between, running
+the phase again, or that entry alone, writes the missing record. Don't run the
+script's own `run()` by hand after it: it refuses an active chain. Until activation `fundRewardPool` reverts `RewardCustodyNotActivated`.
 The plan's two steps per chain only read it back:
 `rewardCustodyActivated()==true`, `rewardCustodyHolder()` non-zero with code.
 Commit `reward-custody-activated.json`. Extra `pause()` calls before launch

@@ -3,10 +3,10 @@ pragma solidity ^0.8.29;
 
 import {Script} from "forge-std/Script.sol";
 import {console} from "forge-std/console.sol";
-import {VPFITokenFacet} from "../src/facets/VPFITokenFacet.sol";
 import {AccessControlFacet} from "../src/facets/AccessControlFacet.sol";
 import {Deployments} from "./lib/Deployments.sol";
 import {Signers, Signer} from "./lib/Signers.sol";
+import {VpfiRegistration} from "./lib/VpfiRegistration.sol";
 
 /**
  * @title ConfigureVPFIToken (VPFI diamond registration — canonical + mirror)
@@ -44,28 +44,18 @@ import {Signers, Signer} from "./lib/Signers.sol";
  */
 contract ConfigureVPFIToken is Script {
     function run() external {
-        bool canonical = block.chainid == 8453 || block.chainid == 84532;
-
         Signer memory adminSigner = Signers.role("ADMIN");
         address diamond = Deployments.readDiamond();
         require(diamond != address(0), "ConfigureVPFIToken: diamond not deployed");
 
-        // Resolve THIS chain's VPFI token: canonical hosts the real `.vpfiToken`
-        // (artifact OR the documented `<CHAIN>_VPFI_TOKEN_ADDRESS` env fallback);
-        // a mirror holds the Burn/Mint `.vpfiMirror`. An absent token FAILS LOUD:
-        // a missing/corrupt artifact on a normal deploy must NOT silently leave
-        // `s.vpfiToken` unset. The `--skip-vpfi` case (no VPFI stack) never
-        // reaches this script — `DiamondConfigSpell` skips it as a group when
-        // SKIP_VPFI=1 (#857) — so no per-child skip logic is needed here.
-        address token = canonical
-            ? _resolveCanonicalToken()
-            : Deployments.readVpfiMirrorOptional();
-        require(
-            token != address(0),
-            canonical
-                ? "ConfigureVPFIToken: .vpfiToken not deployed (run DeployVPFIToken first)"
-                : "ConfigureVPFIToken: .vpfiMirror not deployed (run DeployCrosschain first)"
-        );
+        // This chain's token and role ({VpfiRegistration}). An absent token
+        // FAILS LOUD: a missing/corrupt artifact on a normal deploy must NOT
+        // silently leave `s.vpfiToken` unset. The `--skip-vpfi` case (no VPFI
+        // stack) never reaches this script — `DiamondConfigSpell` skips it as
+        // a group when SKIP_VPFI=1 (#857) — so no per-child skip logic is
+        // needed here.
+        (address token, bool canonical) = VpfiRegistration.resolve();
+        VpfiRegistration.requireToken(token, canonical);
 
         console.log("=== Configure VPFI Token (diamond registration) ===");
         console.log("Chain id:   ", block.chainid);
@@ -88,33 +78,15 @@ contract ConfigureVPFIToken is Script {
         console.log("Pre-flight: broadcaster holds ADMIN_ROLE");
 
         Signers.start(adminSigner);
-        VPFITokenFacet d = VPFITokenFacet(diamond);
-        d.setVPFIToken(token);
-        // Canonical flag ONLY on the canonical chain — mirrors must stay false
-        // so they cannot mint VPFI locally (they receive bridged supply).
-        if (canonical) {
-            d.setCanonicalVPFIChain(true);
-        }
+        // Mirrors keep the canonical flag false, so they cannot mint VPFI
+        // locally (they receive bridged supply).
+        VpfiRegistration.register(diamond, token, canonical);
         vm.stopBroadcast();
 
         console.log(
             canonical
                 ? "VPFI token registered + canonical flag set."
                 : "Mirror VPFI token registered (canonical flag left false)."
-        );
-    }
-
-    /// @dev Resolve the canonical `.vpfiToken` from the artifact, falling back to
-    ///      the documented chain-prefixed `<CHAIN>_VPFI_TOKEN_ADDRESS` env var
-    ///      (the legacy/bootstrap path `readVpfiToken()` honours). Non-reverting:
-    ///      returns address(0) when both are absent, so the caller can decide
-    ///      between an explicit `--skip-vpfi` skip and a fail-loud revert (#857).
-    function _resolveCanonicalToken() internal view returns (address) {
-        address a = Deployments.readVpfiTokenOptional();
-        if (a != address(0)) return a;
-        return vm.envOr(
-            string.concat(Deployments.envPrefix(), "VPFI_TOKEN_ADDRESS"),
-            address(0)
         );
     }
 }

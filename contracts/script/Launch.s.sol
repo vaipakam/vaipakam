@@ -12,6 +12,7 @@ import {Signers, Signer} from "./lib/Signers.sol";
 import {LibLaunchReadiness, ILaunchReadableDiamond, ILaunchPriceGuard} from "../src/governance/LibLaunchReadiness.sol";
 import {ILaunchGate} from "../src/interfaces/ILaunchGate.sol";
 import {LaunchGateDeployment} from "./lib/LaunchGateDeployment.sol";
+import {EnvNumbers} from "./lib/EnvNumbers.sol";
 
 /// @dev The role read this script needs of the Diamond.
 interface IRoleTable {
@@ -664,11 +665,11 @@ contract Launch is Script {
         if (_proofSet) return (true, _proofEpoch, true, _proofCalls);
         if (vm.envExists("HANDOVER_ROLE_EPOCH")) {
             given = true;
-            epoch = uint64(vm.envUint("HANDOVER_ROLE_EPOCH"));
+            epoch = EnvNumbers.u64("HANDOVER_ROLE_EPOCH");
         }
         if (vm.envExists("HANDOVER_TIMELOCK_CALLS")) {
             callsGiven = true;
-            calls = uint64(vm.envUint("HANDOVER_TIMELOCK_CALLS"));
+            calls = EnvNumbers.u64("HANDOVER_TIMELOCK_CALLS");
         }
     }
 

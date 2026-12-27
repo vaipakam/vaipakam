@@ -3443,6 +3443,11 @@ linear. Funded once at TGE via `TreasuryFacet.mintVPFI`. The genesis
 funding actions remain gated on the pre-TGE securities-lawyer
 sign-off (see "Pre-TGE prerequisites" above); `DeployFounderVesting.s.sol`
 enforces the gate (`CONFIRM_TGE_FUNDING=YES`).
+The script keeps one wallet per beneficiary in
+`contracts/deployments/<chain>/vesting-wallets.json`: the funding run mints
+into the wallet recorded there and refuses to create a second one, a grant
+or schedule other than the recorded one, and a wallet that already has its
+grant. Commit that file after the run that creates the wallet.
 
 ### Cross-references
 

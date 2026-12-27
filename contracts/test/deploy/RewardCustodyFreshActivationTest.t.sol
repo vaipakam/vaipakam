@@ -11,8 +11,13 @@ import {AdminFacet} from "../../src/facets/AdminFacet.sol";
 import {VPFITokenFacet} from "../../src/facets/VPFITokenFacet.sol";
 import {ERC20Mock} from "../mocks/ERC20Mock.sol";
 
-/// @dev The activation script under a redirected artifact root.
-contract FreshActivationHarness is ActivateRewardCustody, ArtifactRootBase {}
+/// @dev The activation script under a redirected artifact root, which is why
+///      it may write there although this is a test run.
+contract FreshActivationHarness is ActivateRewardCustody, ArtifactRootBase {
+    function _nonBroadcastWritesEnabled() internal pure override returns (bool) {
+        return true;
+    }
+}
 
 /// @title  RewardCustodyFreshActivationTest
 /// @notice #3971 — the configure step activates reward custody on a fresh
@@ -105,5 +110,72 @@ contract RewardCustodyFreshActivationTest is Test {
             )
         );
         h.freshWith(ADMIN_KEY);
+    }
+
+    // ─── The record is written afterwards, from the chain ───────────────
+
+    function _receipt(string memory name) internal pure returns (string memory) {
+        return string.concat(ARTIFACT_SCRATCH_PREFIX, "fresh-activation/", name, "/anvil/reward-custody-activated.json");
+    }
+
+    function _noReceipt(string memory name) internal {
+        if (vm.isFile(_receipt(name))) vm.removeFile(_receipt(name));
+    }
+
+    function test_TheReceiptIsWrittenOnlyFromTheConfirmedChain() public {
+        string memory name = "TheReceiptIsWrittenOnlyFromTheConfirmedChain";
+        _init(name);
+        _noReceipt(name);
+        vm.prank(admin);
+        RewardReporterFacet(diamond).setIsCanonicalRewardChain(true);
+
+        // The activation did not reach the chain: no receipt, and a refusal.
+        vm.expectRevert(
+            bytes(
+                "ActivateRewardCustody: the Diamond does not report the custody activated -- the configure step's activation did not reach the chain; run it again, then recordFresh()"
+            )
+        );
+        h.recordFresh();
+
+        h.freshWith(ADMIN_KEY);
+        assertFalse(vm.isFile(_receipt(name)), "the broadcasting step writes no receipt");
+
+        h.recordFresh();
+        string memory json = vm.readFile(_receipt(name));
+        assertEq(vm.parseJsonAddress(json, ".diamond"), diamond);
+        assertEq(vm.parseJsonAddress(json, ".holder"), RewardCustodyFacet(diamond).rewardCustodyHolder());
+        assertEq(vm.parseJsonString(json, ".mode"), "fresh-deploy");
+        assertTrue(vm.parseJsonBool(json, ".confirmedActivated"));
+
+        // Again: the same receipt stands.
+        vm.roll(vm.getBlockNumber() + 5);
+        h.recordFresh();
+        assertEq(vm.readFile(_receipt(name)), json, "a standing receipt is left as it is");
+    }
+
+    function test_AnotherDeploymentsReceiptIsNotReplaced() public {
+        string memory name = "AnotherDeploymentsReceiptIsNotReplaced";
+        _init(name);
+        vm.prank(admin);
+        RewardReporterFacet(diamond).setIsCanonicalRewardChain(true);
+        h.freshWith(ADMIN_KEY);
+        vm.writeFile(
+            _receipt(name),
+            string.concat('{"diamond":"', vm.toString(address(0x01d)), '","holder":"', vm.toString(address(0x01e)), '"}')
+        );
+        vm.expectRevert(
+            bytes(
+                "ActivateRewardCustody: reward-custody-activated.json records another Diamond or holder -- archive the old deployment's records first"
+            )
+        );
+        h.recordFresh();
+    }
+
+    function test_AnUnconfiguredDiamondHasNothingToRecord() public {
+        string memory name = "AnUnconfiguredDiamondHasNothingToRecord";
+        _init(name);
+        _noReceipt(name);
+        h.recordFresh();
+        assertFalse(vm.isFile(_receipt(name)));
     }
 }

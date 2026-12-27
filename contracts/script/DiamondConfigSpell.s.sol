@@ -83,7 +83,8 @@ import {EnvFlag} from "./lib/EnvFlag.sol";
  *           Oracle).
  *        2b. ActivateRewardCustody.fresh (#3971) — straight after the role
  *           is set: the custody activation reads the role, and the Diamond
- *           is still in its born-in pause.
+ *           is still in its born-in pause. Its record is written afterwards,
+ *           from the chain (`recordFresh`, run by the deploy scripts).
  *        3. ConfigureVPFIBuy — sets the VPFI fee-discount price config.
  *           #884: SKIPPED unless CONFIGURE_VPFI_PEG=1. The Phase-1 posture
  *           is peg-UNSET, and pricing VPFI moves the lender hold discount
