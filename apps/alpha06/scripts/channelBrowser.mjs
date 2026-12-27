@@ -78,6 +78,16 @@ try {
             if (saves === 4) return route.fulfill({headers, status: 502, body:'not JSON'})
             return route.fulfill({headers, status: 200, json: {ok:true, error:'request-superseded'}})
           }
+          if (saves > 6) {
+            assert.equal(changes.notify_maturity_approaching, false)
+            if (saves === 7) return route.fulfill({headers, status:503, json:{error:'protection-unknown'}})
+            const scheduled = saves === 8
+            assert.deepEqual(changes, scheduled
+              ? {notify_maturity_approaching:false,notify_vault_outflow:true}
+              : {notify_maturity_approaching:false})
+            return route.fulfill({headers, json:{ok:true, saved:scheduled ? ['vault-outflow'] : [],
+              waiting:{fields:['due-date-reminders','push'], effective_at:scheduled ? 1900000000 : null}}})
+          }
           assert.deepEqual(changes, {warn_hf: 2, alert_hf: 1.5, critical_hf: 1.1, notify_vault_outflow: null})
           assert.match(message, /warn at 2, alert at 1.5, critical at 1.1/)
           assert.match(message, /Due-date payment reminders: unchanged/)
@@ -242,13 +252,42 @@ try {
     if (process.env.ALPHA06_CHANNEL_SHOTS) {
       await page.screenshot({path: join(process.env.ALPHA06_CHANNEL_SHOTS, 'saved-' + width + (light ? '-light' : '-dark') + '.png')})
     }
+    const receipt = editor.getByRole('status')
+    for (const name of ['protection', 'scheduled', 'pending']) {
+      await due.selectOption('off')
+      if (name === 'scheduled') await vault.selectOption('on')
+      await review.click()
+      await editor.getByText(/changes that reduce alerts/).waitFor()
+      await button('Sign and save').click()
+      await receipt.filter({hasText:name === 'protection' ? /No settings changed/ : /Pending changes/}).waitFor()
+      await page.waitForFunction(() => document.activeElement?.matches('.alertPreferences [role=status]'))
+      assert.doesNotMatch(await receipt.innerText(), /Saved on/)
+      assert.ok(await editor.evaluate(e => e.scrollWidth <= e.clientWidth + 1))
+      await receipt.evaluate(e => e.scrollIntoView({block:'center'}))
+      if (process.env.ALPHA06_CHANNEL_SHOTS)
+        await page.screenshot({path:join(process.env.ALPHA06_CHANNEL_SHOTS, name + '-' + width + (light ? '-light' : '-dark') + '.png')})
+      if (name === 'protection') {
+        await editor.getByRole('button',{name:'Edit'}).click()
+        assert.equal(await due.inputValue(), 'off')
+      } else {
+        assert.equal(await due.inputValue(),'unchanged')
+        assert.deepEqual(await receipt.locator('li').allTextContents(), ['Due-date reminders', 'Push notifications'])
+        if (name === 'scheduled') {
+          assert.match(await receipt.innerText(), /2030.*UTC/)
+          assert.match(await receipt.innerText(), /Applied now · Vault outflows/)
+        } else {
+          assert.match(await receipt.innerText(), /Start time not yet known/)
+          assert.doesNotMatch(await receipt.innerText(), /Applied now/)
+        }
+      }
+    }
     await due.selectOption('on')
     await review.click()
     changeChain = true
     await button('Sign and save').click()
     await editor.getByText(/stopped before submission/).waitFor()
     assert.ok(wrongChain)
-    assert.equal(saves, 6)
+    assert.equal(saves, 9)
     assert.deepEqual(errors, [])
     assert.ok(await card.evaluate((e) => e.scrollWidth <= e.clientWidth + 1))
     await page.close()

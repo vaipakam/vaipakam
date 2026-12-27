@@ -165,7 +165,7 @@ export default {
     "settings/alert-saves": [
       "Alarmregeln speichern",
       "Nur Änderungen für die angezeigte Wallet und das Netzwerk werden übermittelt. Speichern bestätigt keinen Versand.",
-      "Eine Ablehnung betrifft diesen Versuch. Ohne Bestätigung kann die Änderung schon gelten. Ein neuer Versuch klärt den früheren nicht. Der Entwurf bleibt ohne automatischen Neuversand erhalten.",
+      "Bei aktiviertem Kontoschutz können Änderungen, die zu weniger Meldungen führen, später wirksam werden. Frühere Anfragen können noch ausstehen. Bei den Gesundheitsschwellen warten nur Senkungen. Die Frist beginnt mit der Benachrichtigung des Inhabers. Eine Ablehnung betrifft diesen Versuch. Ohne Bestätigung kann die Änderung schon gelten. Ein neuer Versuch klärt den früheren nicht. Der Entwurf bleibt ohne automatischen Neuversand erhalten.",
     ],
     "settings/channels": [
       "Telegram-Hinweise",

@@ -1,9 +1,21 @@
 import type { Language } from './language.ts'
 import type { preferenceResult } from './alertPreferences.ts'
 
-type Reason = Exclude<ReturnType<typeof preferenceResult>, 'saved'>
+type Reason = Exclude<ReturnType<typeof preferenceResult>, 'saved' | object>
 
 export const preferenceMessages = {
+  protection: {
+    en: "Account protection could not be checked. No settings changed.",
+    es: "No se pudo comprobar la protección de la cuenta. No se cambió ningún ajuste.",
+    fr: "Impossible de vérifier la protection du compte. Aucun réglage modifié.",
+    de: "Der Kontoschutz konnte nicht geprüft werden. Keine Einstellung wurde geändert.",
+    ta: "கணக்குப் பாதுகாப்பைச் சரிபார்க்க முடியவில்லை. அமைப்புகள் எதுவும் மாறவில்லை.",
+    hi: "खाते की सुरक्षा की जाँच नहीं हो सकी। कोई सेटिंग नहीं बदली।",
+    zh: "无法检查账户保护状态。设置未更改。",
+    ja: "アカウントの保護状態を確認できませんでした。設定は変更されていません。",
+    ko: "계정 보호 상태를 확인할 수 없습니다. 설정은 변경되지 않았습니다.",
+    ar: "تعذر التحقق من حماية الحساب. لم يتغير أي إعداد.",
+  },
   unknown: {
     en: "Save unconfirmed. The service may have received this request.",
     es: "Guardado sin confirmar. El servicio puede haber recibido la solicitud.",
@@ -137,3 +149,126 @@ export const preferenceMessages = {
     ar: "لم يُحفظ. تعذر التحقق من الطلب.",
   },
 } as const satisfies Record<Reason, Record<Language, string>>
+
+export const delayCopy = {
+  en: {
+    "pending": "Pending changes",
+    "scheduled": "Scheduled for",
+    "unknown": "Start time not yet known",
+    "applied": "Applied now",
+    "health-levels": "Health levels",
+    "due-date-reminders": "Due-date reminders",
+    "vault-outflow": "Vault outflows",
+    "vault-outflow-default": "Vault outflows (default)",
+    "push": "Push notifications",
+    "notice": "With account protection, changes that reduce alerts may take effect later."
+  },
+  es: {
+    "pending": "Cambios pendientes",
+    "scheduled": "Fecha prevista",
+    "unknown": "Aún no se conoce la fecha",
+    "applied": "Aplicado ahora",
+    "health-levels": "Niveles de salud",
+    "due-date-reminders": "Recordatorios de vencimiento",
+    "vault-outflow": "Salidas de la bóveda",
+    "vault-outflow-default": "Salidas de la bóveda (predeterminado)",
+    "push": "Notificaciones push",
+    "notice": "Con la protección de cuenta, los cambios que reducen las alertas pueden tardar en aplicarse."
+  },
+  fr: {
+    "pending": "Modifications en attente",
+    "scheduled": "Date prévue",
+    "unknown": "Date encore inconnue",
+    "applied": "Appliqué maintenant",
+    "health-levels": "Seuils de santé",
+    "due-date-reminders": "Rappels d’échéance",
+    "vault-outflow": "Sorties du coffre",
+    "vault-outflow-default": "Sorties du coffre (par défaut)",
+    "push": "Notifications push",
+    "notice": "Si le compte est protégé, les changements qui réduisent les alertes peuvent être différés."
+  },
+  de: {
+    "pending": "Ausstehende Änderungen",
+    "scheduled": "Geplant für",
+    "unknown": "Zeitpunkt noch unbekannt",
+    "applied": "Jetzt übernommen",
+    "health-levels": "Gesundheitsschwellen",
+    "due-date-reminders": "Fälligkeitserinnerungen",
+    "vault-outflow": "Tresorabflüsse",
+    "vault-outflow-default": "Tresorabflüsse (Standard)",
+    "push": "Push-Mitteilungen",
+    "notice": "Bei aktiviertem Kontoschutz können Änderungen, die zu weniger Meldungen führen, später wirksam werden."
+  },
+  ta: {
+    "pending": "நிலுவையிலுள்ள மாற்றங்கள்",
+    "scheduled": "அமலுக்கு வரும் நேரம்",
+    "unknown": "நேரம் இன்னும் தெரியவில்லை",
+    "applied": "இப்போது அமலானவை",
+    "health-levels": "கடன் நல வரம்புகள்",
+    "due-date-reminders": "தவணை நினைவூட்டல்கள்",
+    "vault-outflow": "பெட்டகத்திலிருந்து வெளியேறும் தொகைகள்",
+    "vault-outflow-default": "பெட்டக வெளியேற்றங்கள் (இயல்புநிலை)",
+    "push": "புஷ் அறிவிப்புகள்",
+    "notice": "கணக்குப் பாதுகாப்பு இருந்தால், அறிவிப்புகளைக் குறைக்கும் மாற்றங்கள் தாமதமாக அமலுக்கு வரலாம்."
+  },
+  hi: {
+    "pending": "लंबित बदलाव",
+    "scheduled": "लागू होने का समय",
+    "unknown": "समय अभी पता नहीं है",
+    "applied": "अभी लागू हुए",
+    "health-levels": "हेल्थ फ़ैक्टर के स्तर",
+    "due-date-reminders": "भुगतान की तारीख के रिमाइंडर",
+    "vault-outflow": "वॉल्ट से निकली राशि",
+    "vault-outflow-default": "वॉल्ट से निकली राशि (डिफ़ॉल्ट)",
+    "push": "पुश सूचनाएँ",
+    "notice": "खाते की सुरक्षा चालू होने पर अलर्ट घटाने वाले बदलाव बाद में लागू हो सकते हैं।"
+  },
+  zh: {
+    "pending": "待生效的更改",
+    "scheduled": "预计生效时间",
+    "unknown": "生效时间尚不明确",
+    "applied": "已生效",
+    "health-levels": "健康系数阈值",
+    "due-date-reminders": "到期提醒",
+    "vault-outflow": "金库资金转出",
+    "vault-outflow-default": "金库资金转出（默认）",
+    "push": "推送通知",
+    "notice": "启用账户保护后，减少提醒的更改可能延后生效。"
+  },
+  ja: {
+    "pending": "保留中の変更",
+    "scheduled": "適用予定日時",
+    "unknown": "適用日時は未定です",
+    "applied": "適用済み",
+    "health-levels": "健全性のしきい値",
+    "due-date-reminders": "期日のリマインダー",
+    "vault-outflow": "保管庫からの出金",
+    "vault-outflow-default": "保管庫からの出金（既定）",
+    "push": "プッシュ通知",
+    "notice": "アカウント保護が有効な場合、通知を減らす変更は後から適用されることがあります。"
+  },
+  ko: {
+    "pending": "대기 중인 변경 사항",
+    "scheduled": "적용 예정 시각",
+    "unknown": "적용 시각 미정",
+    "applied": "즉시 적용됨",
+    "health-levels": "건전성 기준값",
+    "due-date-reminders": "만기 알림",
+    "vault-outflow": "금고 출금",
+    "vault-outflow-default": "금고 출금(기본값)",
+    "push": "푸시 알림",
+    "notice": "계정 보호가 켜져 있으면 알림을 줄이는 변경 사항이 나중에 적용될 수 있습니다."
+  },
+  ar: {
+    "pending": "تغييرات معلّقة",
+    "scheduled": "موعد التطبيق",
+    "unknown": "الموعد غير معروف بعد",
+    "applied": "طُبّق الآن",
+    "health-levels": "مستويات الصحة",
+    "due-date-reminders": "تذكيرات الاستحقاق",
+    "vault-outflow": "الأموال الخارجة من الخزنة",
+    "vault-outflow-default": "الأموال الخارجة من الخزنة (الافتراضي)",
+    "push": "الإشعارات الفورية",
+    "notice": "عند تفعيل حماية الحساب قد يتأخر تطبيق التغييرات التي تقلل التنبيهات."
+  },
+} as const
