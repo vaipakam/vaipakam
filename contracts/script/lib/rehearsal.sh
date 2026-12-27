@@ -262,14 +262,18 @@ vk_pin_hand_step() {
 
 # vk_cast_send ROLE cast-send-args... — the one way the deploy scripts send a
 # transaction from the shell. A real run signs with <ROLE>_PRIVATE_KEY; a
-# rehearsal sends from <ROLE>_ADDRESS, which the fork has impersonated.
+# rehearsal sends from <ROLE>_ADDRESS, which the fork has impersonated. Under
+# the sending program (DEPLOY_LEDGER_DIR) the send goes through its ledger, like
+# every forge broadcast, so repeating a stopped line never sends it twice.
 vk_cast_send() {
   local role="$1" key_var="${1}_PRIVATE_KEY" addr
   shift
   addr=$(vk_role_address "$role") || return 1
   (
     vk_pin_hand_step || exit 1
-    if [ "$REHEARSE" = 1 ]; then
+    if [ -n "${DEPLOY_LEDGER_DIR:-}" ]; then
+      REHEARSE="$REHEARSE" node "$_REHEARSAL_LIB_DIR/../broadcast-ledger.mjs" send --dir "$DEPLOY_LEDGER_DIR" --from "$addr" -- "$@"
+    elif [ "$REHEARSE" = 1 ]; then
       cast send --unlocked --from "$addr" "$@"
     else
       cast send --private-key "${!key_var}" "$@"

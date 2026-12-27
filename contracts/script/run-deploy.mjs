@@ -27,8 +27,8 @@
  *     `line <n> done`. Repeating is safe for the forge broadcasts in it,
  *     because each one goes through the line's ledger (broadcast-ledger.mjs),
  *     which never sends a transaction twice and goes on at the exact next
- *     nonce. A single `cast send` in a line has no such ledger: that is what
- *     the person reads the chain for.
+ *     nonce. Every single send from the shell goes through it too
+ *     (`vk_cast_send`).
  *
  * Before the contracts phase of a network has begun to send, giving up costs
  * nothing: start again with a new run. After it, go on from here or give up

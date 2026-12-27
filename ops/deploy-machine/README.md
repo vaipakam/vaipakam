@@ -41,11 +41,11 @@ say which it is:
     deploy-request deploy/testnets-<name> "line 41 repeat"
     deploy-request deploy/testnets-<name> "line 41 done"
 
-`repeat` is safe for a forge broadcast. Its ledger
+`repeat` is safe for a forge broadcast and for a single send. Their ledger
 (`contracts/script/broadcast-ledger.mjs`) looks at every transaction the line
 had planned, keeps the ones that are on the network, and goes on at the exact
-next nonce. A single `cast send` has no ledger: look whether it is on the
-network, and answer `done` if it is. `forge script --resume` is never used.
+next nonce. If a single send is there with other values than the line would send
+now, it stops and says so. `forge script --resume` is never used.
 
 ## Setting it up
 

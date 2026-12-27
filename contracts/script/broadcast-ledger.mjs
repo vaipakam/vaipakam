@@ -35,6 +35,11 @@
  *   after <key>
  *       Marks the call finished, once its journal shows a successful receipt
  *       for every transaction. Otherwise it stays begun and the line stops.
+ *   send --from <address> … -- <cast send arguments>
+ *       One transaction from the shell (`vk_cast_send`), under the same rules:
+ *       noted with its nonce, receiver, value and data before it is sent. On a
+ *       repeat, one the chain holds at that nonce is checked and not sent
+ *       again; one whose nonce is still free was never mined, and is sent.
  *
  * A call's key is its arguments (without the RPC address) and how many times
  * the same arguments came before in this line, so a line that decides from the
@@ -54,6 +59,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const sha256 = (v) => createHash('sha256').update(v).digest('hex');
+const isAddress = (v) => /^0x[0-9a-fA-F]{40}$/.test(v ?? '');
 const lower = (v) => (v ? String(v).toLowerCase() : null);
 const num = (hex) => (hex === undefined || hex === null ? 0 : Number(BigInt(hex)));
 const readJson = (file) => JSON.parse(readFileSync(file, 'utf8'));
@@ -183,6 +189,16 @@ export function sameTransaction(planned, mined) {
     && BigInt(planned.value ?? 0) === BigInt(mined.value ?? 0);
 }
 
+/** How many transactions `from` has on the chain, once none of its own is still waiting. */
+async function settledCount(rpc, from, { wait, waits }) {
+  for (let i = 0; ; i += 1) {
+    const latest = await countAt(rpc, from, 'latest');
+    if ((await countAt(rpc, from, 'pending')) === latest) return latest;
+    if (i >= waits) throw new Error(`a transaction of ${from} is still waiting to be mined; nothing was sent, look at it and go on later`);
+    await wait(10_000);
+  }
+}
+
 /**
  * Finish a journal a stopped call left. `send(tx)` sends one planned
  * transaction and returns once it is mined. Returns the finished journal.
@@ -192,16 +208,7 @@ export async function finishJournal(journal, { rpc, send, since, chainId, log = 
   if (!planned.length) throw new Error('the journal of the stopped call holds no transactions');
   if (num(await rpc('eth_chainId')) !== chainId) throw new Error('the node is of another network than the journal');
   const next = new Map();
-  for (const from of new Set(planned.map((t) => lower(t.from)))) {
-    let latest;
-    for (let i = 0; ; i += 1) {
-      latest = await countAt(rpc, from, 'latest');
-      if ((await countAt(rpc, from, 'pending')) === latest) break;
-      if (i >= waits) throw new Error(`a transaction of ${from} is still waiting to be mined; nothing was sent, look at it and go on later`);
-      await wait(10_000);
-    }
-    next.set(from, latest);
-  }
+  for (const from of new Set(planned.map((t) => lower(t.from)))) next.set(from, await settledCount(rpc, from, { wait, waits }));
   const receipts = [];
   let firstMissing = -1;
   for (const [i, tx] of planned.entries()) {
@@ -228,7 +235,12 @@ export async function finishJournal(journal, { rpc, send, since, chainId, log = 
       hash = await send(tx);
       next.set(from, nonce + 1);
     }
-    const receipt = await rpc('eth_getTransactionReceipt', [hash]);
+    let receipt = await rpc('eth_getTransactionReceipt', [hash]);
+    // One of a provider's nodes can be a block behind the one that sent it.
+    for (let n = 0; !receipt && n < waits; n += 1) {
+      await wait(3_000);
+      receipt = await rpc('eth_getTransactionReceipt', [hash]);
+    }
     if (!receipt) throw new Error(`${label}: no receipt for ${hash}`);
     if (num(receipt.status) !== 1) throw new Error(`${label} (${hash}) failed on the chain; nothing after it was sent`);
     receipts.push(receipt);
@@ -244,15 +256,16 @@ export function castSend(url, signing, exec = execFileSync) {
     const auth = signing.get(lower(tx.from));
     if (!auth) throw new Error(`no key here signs for ${tx.from}`);
     const data = tx.input ?? tx.data ?? '0x';
-    const args = ['send', ...auth, '--rpc-url', url, '--nonce', String(num(tx.nonce)), '--gas-limit', String(num(tx.gas)), '--value', String(BigInt(tx.value ?? 0)), '--json'];
+    const args = ['send', ...auth, '--rpc-url', url, '--nonce', String(num(tx.nonce)), ...(tx.gas ? ['--gas-limit', String(num(tx.gas))] : []), '--value', String(BigInt(tx.value ?? 0)), '--json'];
     if (tx.to) args.push(tx.to, ...(data === '0x' ? [] : [data]));
     else args.push('--create', data);
     let out;
     try {
-      out = exec('cast', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 1 << 26 });
-    } catch {
-      // cast's own words can hold the RPC address; the chain is what counts.
-      throw new Error(`sending nonce ${num(tx.nonce)} of ${tx.from} failed; read the chain before going on`);
+      out = exec('cast', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 26 });
+    } catch (e) {
+      // cast's own words can hold the RPC address and its arguments the key.
+      const said = [url, ...auth.filter((a) => !a.startsWith('--'))].reduce((s, v) => s.split(v).join('<hidden>'), String(e.stderr ?? '')).replace(/\b(https?|wss?):\/\/[^\s"')]+/g, '<url>').trim();
+      throw new Error(`sending nonce ${num(tx.nonce)} of ${tx.from} failed; read the chain before going on${said ? `\n    ${said}` : ''}`);
     }
     return JSON.parse(out).transactionHash;
   };
@@ -284,27 +297,120 @@ function setForgeNoteAside(cacheRoot, script, chainId, key) {
   renameSync(from, to);
 }
 
-/** The scripts of a line's folder whose broadcast was begun and not finished. */
-export function unfinishedCalls(dir) {
-  if (!existsSync(dir)) return [];
-  return readdirSync(dir, { withFileTypes: true })
-    .filter((f) => f.isFile() && f.name.endsWith('.json') && f.name !== 'seen.json')
-    .map((f) => readJson(join(dir, f.name)))
-    .filter((e) => e.state === 'begun')
-    .map((e) => e.script);
+/** Every entry of a line's folder: each call's own note, without `seen.json`. */
+const entriesIn = (dir) => (existsSync(dir) ? readdirSync(dir, { withFileTypes: true }) : [])
+  .filter((f) => f.isFile() && f.name.endsWith('.json') && f.name !== 'seen.json')
+  .map((f) => ({ file: join(dir, f.name), ...readJson(join(dir, f.name)) }));
+
+/** The nonce after the last one each sender of a finished journal used. */
+export function nextNonces(journal, out = {}) {
+  for (const { transaction: t } of journal.transactions ?? []) out[lower(t.from)] = Math.max(out[lower(t.from)] ?? 0, num(t.nonce) + 1);
+  return out;
 }
 
-export async function before({ dir, records, broadcastRoot, cacheRoot = '', forgeArgs, env, log, fetchImpl = fetch, exec = execFileSync, wait = sleep, settle = settleDisk }) {
-  const { rpc: url, script, rest } = readForgeArgs(forgeArgs);
+/**
+ * The least count the chain must show for `from`, from what this deploy has
+ * already seen mined: a provider's node that is behind would otherwise hand
+ * out a nonce that is used.
+ */
+function knownCount(dir, chainId, from) {
+  const all = basename(dirname(dir)) === 'lines' ? readdirSync(dirname(dir), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => join(dirname(dir), d.name)) : [dir];
+  return Math.max(0, ...all.flatMap(entriesIn).filter((e) => e.chainId === chainId).map((e) => e.next?.[from] ?? 0));
+}
+
+/** The scripts of a line's folder whose broadcast was begun and not finished. */
+export function unfinishedCalls(dir) {
+  return entriesIn(dir).filter((e) => e.state === 'begun').map((e) => e.script);
+}
+
+/**
+ * The key of a call in THIS run of the line. The count is kept in a file the
+ * runner clears when it starts the line, beside the entries it keeps.
+ */
+function callKey(dir, name, what) {
   mkdirSync(dir, { recursive: true });
-  const digest = sha256(JSON.stringify(rest)).slice(0, 24);
-  // The count of the same call in THIS run of the line: a file the runner
-  // clears when it starts the line, beside the entries it keeps.
+  const digest = sha256(JSON.stringify(what)).slice(0, 24);
   const seenFile = join(dir, 'seen.json');
   const seen = existsSync(seenFile) ? readJson(seenFile) : {};
   seen[digest] = (seen[digest] ?? 0) + 1;
   writeDurable(seenFile, JSON.stringify(seen));
-  const key = `${script.replace(/\.s\.sol$/, '')}-${digest}-${seen[digest]}`;
+  return `${name}-${digest}-${seen[digest]}`;
+}
+
+/** What `vk_cast_send` may be given: a receiver, a function and its arguments, --value and --rpc-url. Anything else is refused by name. */
+export function readSendArgs(args) {
+  const words = [];
+  const opts = {};
+  for (let i = 0; i < args.length; i += 1) {
+    if (!args[i].startsWith('--')) words.push(args[i]);
+    else if (['--rpc-url', '--value'].includes(args[i]) && args[i + 1] !== undefined) opts[args[i]] = args[(i += 1)];
+    else throw new Error(`a send under the ledger cannot take ${args[i]}`);
+  }
+  const [to, signature, ...rest] = words;
+  if (!opts['--rpc-url']) throw new Error('a send names no --rpc-url');
+  if (!isAddress(to)) throw new Error('a send names no receiving address');
+  if (opts['--value'] !== undefined && !/^\d+$/.test(opts['--value'])) throw new Error('the value of a send is a whole number of wei');
+  return { rpc: opts['--rpc-url'], to, signature, args: rest, value: opts['--value'] ?? '0' };
+}
+
+/** One transaction from the shell, sent once however often its line is repeated. */
+export async function send({ dir, from, sendArgs, env, log, fetchImpl = fetch, exec = execFileSync, wait = sleep, waits = 18, settle = settleDisk }) {
+  if (!isAddress(from)) throw new Error('a send names no sending address');
+  const a = readSendArgs(sendArgs);
+  const name = a.signature ? a.signature.split('(')[0] : 'transfer';
+  // The value of a call can be a fee quoted again on a repeat; it is still the
+  // same call. A plain payment is told apart by it.
+  const key = callKey(dir, 'send', [lower(from), lower(a.to), a.signature ?? '', a.args, a.signature ? '' : a.value]);
+  const file = join(dir, `${key}.json`);
+  const rpc = rpcReader(a.rpc, fetchImpl);
+  const signing = signers(env, exec);
+  if (env.REHEARSE === '1') signing.set(lower(from), ['--unlocked', '--from', from]);
+  const cast = castSend(a.rpc, signing, exec);
+  const finish = async (entry, note) => {
+    const journal = await finishJournal({ transactions: [{ transaction: entry.tx }] }, { rpc, send: cast, since: entry.block, chainId: entry.chainId, wait, waits });
+    writeDurable(file, `${JSON.stringify({ ...entry, state: 'done', next: nextNonces(journal) })}\n`);
+    log(`${name}: ${note} (${journal.transactions[0].hash})`);
+  };
+
+  const left = existsSync(file) ? readJson(file) : null;
+  if (left?.state === 'done') {
+    log(`${name}: this transaction is on the chain; not sent again`);
+    return;
+  }
+  const chainId = num(await rpc('eth_chainId'));
+  if (left && (await settledCount(rpc, lower(from), { wait, waits })) > num(left.tx.nonce)) {
+    await finish(left, 'the stopped send is on the chain; not sent again');
+    return;
+  }
+  // A send the stopped run began with other words, such as a day read from the
+  // chain: settled first, so it is never followed by a second one unnoticed.
+  for (const { file: at, ...e } of entriesIn(dir).filter((x) => x.state === 'begun' && x.tx && x.file !== file)) {
+    if ((await settledCount(rpc, e.tx.from, { wait, waits })) <= num(e.tx.nonce)) {
+      writeDurable(at, `${JSON.stringify({ ...e, state: 'dropped' })}\n`);
+      continue;
+    }
+    const j = await finishJournal({ transactions: [{ transaction: e.tx }] }, { rpc, send: cast, since: e.block, chainId: e.chainId, wait, waits });
+    writeDurable(at, `${JSON.stringify({ ...e, state: 'done', next: nextNonces(j) })}\n`);
+    throw new Error(`the stopped send of ${e.script} is on the chain (${j.transactions[0].hash}) with other values than this one; nothing more was sent. If it is right, the line is done; a repeat sends the new one`);
+  }
+  const data = !a.signature ? '0x' : /^0x[0-9a-fA-F]*$/.test(a.signature) ? a.signature : String(exec('cast', ['calldata', a.signature, ...a.args], { encoding: 'utf8' })).trim();
+  const known = knownCount(dir, chainId, lower(from));
+  let nonce = await settledCount(rpc, lower(from), { wait, waits });
+  for (let i = 0; nonce < known; i += 1) {
+    if (i >= waits) throw new Error(`the network's node still shows ${nonce} transactions of ${from}, and this deploy has seen ${known}; nothing was sent`);
+    await wait(3_000);
+    nonce = await settledCount(rpc, lower(from), { wait, waits });
+  }
+  const hex = (n) => `0x${BigInt(n).toString(16)}`;
+  const entry = { state: 'begun', script: `cast send ${name}`, chainId, block: num(await rpc('eth_blockNumber')), tx: { from: lower(from), to: lower(a.to), value: hex(a.value), input: data, nonce: hex(nonce), chainId: hex(chainId) } };
+  writeDurable(file, `${JSON.stringify(entry)}\n`);
+  if (env.REHEARSE !== '1') settle(dir);
+  await finish(entry, 'sent');
+}
+
+export async function before({ dir, records, broadcastRoot, cacheRoot = '', forgeArgs, env, log, fetchImpl = fetch, exec = execFileSync, wait = sleep, settle = settleDisk }) {
+  const { rpc: url, script, rest } = readForgeArgs(forgeArgs);
+  const key = callKey(dir, script.replace(/\.s\.sol$/, ''), rest);
   const file = join(dir, `${key}.json`);
   const rpc = rpcReader(url, fetchImpl);
   const signing = signers(env, exec);
@@ -349,18 +455,21 @@ export async function before({ dir, records, broadcastRoot, cacheRoot = '', forg
   // run from an older one.
   writeDurable(journalFile, `${JSON.stringify({ ...finished, timestamp: Date.now() }, null, 2)}\n`);
   setForgeNoteAside(cacheRoot, script, entry.chainId, key);
-  writeDurable(file, `${JSON.stringify({ ...entry, state: 'done', wentOn: true })}\n`);
+  writeDurable(file, `${JSON.stringify({ ...entry, state: 'done', wentOn: true, next: nextNonces(finished) })}\n`);
   return { answer: 'skip', key };
 }
 
 export function after({ dir, broadcastRoot, key }) {
   const file = join(dir, `${key}.json`);
   const entry = readJson(file);
+  const next = {};
   for (const c of changedJournals(entry.journals, journals(broadcastRoot, entry.script))) {
-    const problems = journalProblems(readJson(join(broadcastRoot, entry.script, c)));
+    const journal = readJson(join(broadcastRoot, entry.script, c));
+    const problems = journalProblems(journal);
     if (problems.length) throw new Error(`${entry.script}: ${problems.join('; ')}`);
+    nextNonces(journal, next);
   }
-  writeDurable(file, `${JSON.stringify({ ...entry, state: 'done' })}\n`);
+  writeDurable(file, `${JSON.stringify({ ...entry, state: 'done', next })}\n`);
 }
 
 export async function main(argv = process.argv.slice(2), env = process.env) {
@@ -375,6 +484,10 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
       console.log(`${answer} ${key}`);
       return 0;
     }
+    if (own[0] === 'send' && split !== -1) {
+      await send({ dir, from: option('--from'), sendArgs: argv.slice(split + 1), env, log: (m) => console.error(`  · ledger: ${m}`) });
+      return 0;
+    }
     if (own[0] === 'after') {
       after({ dir, broadcastRoot, key: option('--key') });
       return 0;
@@ -383,7 +496,7 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
     console.error(`  ✗ ledger: ${e.message}`);
     return 1;
   }
-  console.error('usage: broadcast-ledger.mjs before --dir <folder> --journals <folder> [--records <folder>] [--cache <folder>] -- <forge arguments> | after --dir <folder> --journals <folder> --key <key>');
+  console.error('usage: broadcast-ledger.mjs before --dir <folder> --journals <folder> [--records <folder>] [--cache <folder>] -- <forge arguments> | send --dir <folder> --from <address> -- <cast send arguments> | after --dir <folder> --journals <folder> --key <key>');
   return 2;
 }
 

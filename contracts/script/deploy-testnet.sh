@@ -1355,9 +1355,10 @@ EOF
     # Ranged offers need no flag (always on, #2812); the matcher is the one switch.
     for fn in setPartialFillEnabled; do
       echo "  cast send $fn(true) on $DIAMOND_FOR_FLAGS"
-      vk_cast_send ADMIN "$DIAMOND_FOR_FLAGS" "$fn(bool)" true \
-        --rpc-url "$RPC" \
-        2>&1 | grep -E "^status" | head -1 || true
+      # A send that fails stops the phase: later contracts take their
+      # addresses from this wallet's transaction count.
+      vk_cast_send ADMIN "$DIAMOND_FOR_FLAGS" "$fn(bool)" true --rpc-url "$RPC" >/dev/null \
+        || { echo "ERROR: $fn(true) was not sent on $CHAIN_SLUG" >&2; exit 1; }
     done
     echo "  Final partial-fill flag: $(cast call $DIAMOND_FOR_FLAGS 'getPartialFillEnabled()(bool)' --rpc-url $RPC | tr '\n' ' ')"
     # #4129 — DeployDiamond step 5h switches flash lending on where its

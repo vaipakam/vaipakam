@@ -127,5 +127,19 @@ cast send --private-key "$ADMIN_PRIVATE_KEY" --rpc-url "$URL" "$DEPLOYER" --valu
 out=$(line 2>&1); rc=$?
 check "a wallet used in between stops it" '[ "$rc" != 0 ] && [[ "$out" == *"has sent something since"* ]] && [ "$(nonces)" = 15/4 ]'
 
+# ── a single send from the shell, repeated ──
+rm -rf "$DEPLOY_LEDGER_DIR"/*
+n=$(cast nonce "$ADMIN" --rpc-url "$URL")
+add() { rm -f "$DEPLOY_LEDGER_DIR/seen.json"; ADMIN_ADDRESS=$ADMIN vk_cast_send ADMIN "$counter" 'add()' --rpc-url "$URL"; }
+out=$(add 2>&1); rc=$?
+check "a single send goes through (rc $rc)" '[ "$rc" = 0 ] && [ "$(cast nonce "$ADMIN" --rpc-url "$URL")" = $((n + 1)) ] && [ "$(cast call "$counter" "count()(uint256)" --rpc-url "$URL")" = 5 ]'
+[ "$rc" = 0 ] || echo "$out"
+sed -i 's/"state":"done"/"state":"begun"/' "$DEPLOY_LEDGER_DIR"/send-*.json
+out=$(add 2>&1); rc=$?
+check "stopped after sending, it is found and not sent again" '[ "$rc" = 0 ] && [[ "$out" == *"not sent again"* ]] && [ "$(cast call "$counter" "count()(uint256)" --rpc-url "$URL")" = 5 ]'
+check "no key and no address of the node in its output" '[[ "$out" != *"$URL"* && "$out" != *"$ADMIN_PRIVATE_KEY"* ]]'
+REHEARSE=1 node "$HERE/../broadcast-ledger.mjs" send --dir "$DEPLOY_LEDGER_DIR" --from "$DEPLOYER" -- "$counter" 'add()' --rpc-url "$URL" >/dev/null 2>&1
+check "a rehearsal sends from the wallet the node holds" '[ "$(cast call "$counter" "count()(uint256)" --rpc-url "$URL")" = 6 ]'
+
 echo
 [ "$fails" = 0 ] && echo "all passed" || { echo "$fails failed"; exit 1; }

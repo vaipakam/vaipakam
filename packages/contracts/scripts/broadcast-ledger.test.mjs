@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { after, before, finishJournal, journalProblems, readForgeArgs, sameTransaction, settleDisk, signers } from '../../../contracts/script/broadcast-ledger.mjs';
+import { after, before, finishJournal, journalProblems, readForgeArgs, readSendArgs, sameTransaction, send, settleDisk, signers, unfinishedCalls } from '../../../contracts/script/broadcast-ledger.mjs';
 
 const A = `0x${'a1'.repeat(20)}`;
 const B = `0x${'b2'.repeat(20)}`;
@@ -206,4 +206,106 @@ test('a call over its whole life: begun, run again when nothing was sent, done, 
 test('a disk that cannot be settled stops the call before forge is told to run', () => {
   settleDisk(tmpdir());
   assert.throws(() => settleDisk(join(tmpdir(), 'no-such-folder-here'), (cmd, args) => { throw new Error([cmd, ...args].join(' ')); }), /^Error: sync -f /);
+});
+
+/** The shell's sends of one line against `chain`; `cut` stops a send before or after the network has it. */
+function shell(t, chain) {
+  const dir = mkdtempSync(join(tmpdir(), 'ledger-send-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const s = { dir, cut: null, sent: 0, settled: 0, said: [] };
+  const exec = (cmd, args) => {
+    if (args[0] === 'calldata') return `0x${Buffer.from(args.slice(1).join('|')).toString('hex')}\n`;
+    if (args[0] !== 'send') return execKeys(cmd, args);
+    if (s.cut === 'before') throw Object.assign(new Error('cut'), { stderr: `keyA at ${URL_WITH_KEY} said no` });
+    const at = (o) => args[args.indexOf(o) + 1];
+    const hash = chain.mine({ from: A, to: TO, input: args.at(-1), value: hex(Number(at('--value'))), nonce: hex(Number(at('--nonce'))) });
+    s.sent += 1;
+    if (s.cut === 'after') throw new Error('cut');
+    return JSON.stringify({ transactionHash: hash });
+  };
+  s.line = () => rmSync(join(dir, 'seen.json'), { force: true });
+  s.send = (...words) => send({ dir, from: A, sendArgs: [TO, ...words, '--rpc-url', URL_WITH_KEY], env: ENV, log: (m) => s.said.push(m), fetchImpl: chain.fetch, exec, wait: async () => {}, waits: 1, settle: () => { s.settled += 1; } });
+  return s;
+}
+
+test('a single send is made once, wherever its line was stopped', async (t) => {
+  for (const cut of ['before', 'after']) {
+    const chain = new Chain();
+    const s = shell(t, chain);
+    s.cut = cut;
+    await assert.rejects(s.send('set(bool)', 'true'), (e) => /sending nonce 0 .* failed/.test(e.message) && !/keyA|SECRETKEY/.test(e.message));
+    assert.deepEqual(unfinishedCalls(s.dir), ['cast send set']);
+    s.cut = null;
+    s.line();
+    await s.send('set(bool)', 'true');
+    assert.equal(chain.count(A), 1);
+    assert.deepEqual(unfinishedCalls(s.dir), []);
+    s.line();
+    await s.send('set(bool)', 'true');
+    assert.equal(chain.count(A), 1);
+    // The same words twice in one line are two sends.
+    await s.send('set(bool)', 'true');
+    assert.equal(chain.count(A), 2);
+    assert.ok(s.settled >= 2);
+    assert.ok(!/keyA|SECRETKEY/.test(s.said.join()));
+  }
+});
+
+test('a fee quoted again is the same call; other arguments stop the line once', async (t) => {
+  const chain = new Chain();
+  const s = shell(t, chain);
+  s.cut = 'after';
+  await assert.rejects(s.send('post(uint256)', '7', '--value', '100'));
+  s.cut = null;
+  s.line();
+  await s.send('post(uint256)', '7', '--value', '105');
+  assert.equal(chain.count(A), 1);
+
+  s.cut = 'after';
+  await assert.rejects(s.send('day(uint256)', '7'));
+  s.cut = null;
+  s.line();
+  await assert.rejects(s.send('day(uint256)', '8'), /with other values than this one; nothing more was sent/);
+  assert.equal(chain.count(A), 2);
+  assert.deepEqual(unfinishedCalls(s.dir), []);
+
+  // One that never reached the network does not stand in the way.
+  s.cut = 'before';
+  await assert.rejects(s.send('day(uint256)', '9'));
+  s.cut = null;
+  s.line();
+  await s.send('day(uint256)', '10');
+  assert.equal(chain.count(A), 3);
+  assert.deepEqual(unfinishedCalls(s.dir), []);
+});
+
+test('another transaction at the nonce, a waiting one, or a node that is behind stops a send', async (t) => {
+  const used = new Chain();
+  const s = shell(t, used);
+  s.cut = 'before';
+  await assert.rejects(s.send('set(bool)', 'true'));
+  used.mine(tx(A, 0, '0xff'));
+  s.cut = null;
+  s.line();
+  await assert.rejects(s.send('set(bool)', 'true'), /another transaction at that nonce/);
+
+  const waiting = new Chain();
+  waiting.pendingExtra[A] = 1;
+  const w = shell(t, waiting);
+  await assert.rejects(w.send('set(bool)', 'true'), /still waiting to be mined/);
+
+  const behind = new Chain();
+  const b = shell(t, behind);
+  await b.send('set(bool)', 'true');
+  behind.blocks.pop();
+  await assert.rejects(b.send('set(bool)', 'false'), /still shows 0 transactions .* has seen 1/);
+  assert.deepEqual([w.sent, b.sent], [0, 1]);
+});
+
+test('the words a send may have', () => {
+  assert.deepEqual(readSendArgs([TO, 'f(int256)', '-5', '--value', '3', '--rpc-url', 'u']), { rpc: 'u', to: TO, signature: 'f(int256)', args: ['-5'], value: '3' });
+  assert.throws(() => readSendArgs([TO, 'f()', '--rpc-url', 'u', '--nonce', '4']), /cannot take --nonce/);
+  assert.throws(() => readSendArgs(['0xd', 'f()', '--rpc-url', 'u']), /no receiving address/);
+  assert.throws(() => readSendArgs([TO, 'f()']), /no --rpc-url/);
+  assert.throws(() => readSendArgs([TO, '--value', '1ether', '--rpc-url', 'u']), /whole number of wei/);
 });
