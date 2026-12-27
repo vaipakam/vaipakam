@@ -24,7 +24,7 @@ import { describe, expect, it } from 'vitest';
 import { AlertStore, type StoreOp } from '../src/store';
 
 // Every migration, in order, so the harness is the schema the Worker runs on.
-const DDL = ['0001_init.sql', '0002_event_cursor.sql', '0003_slot_and_cursor_address.sql']
+const DDL = ['0001_init.sql', '0002_event_cursor.sql', '0003_slot_and_cursor_address.sql', '0004_tick_heartbeat.sql']
   .map((f) => readFileSync(new URL(`../migrations/${f}`, import.meta.url), 'utf8'))
   .join('\n');
 
