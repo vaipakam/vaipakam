@@ -106,7 +106,7 @@ class FakeDiamond {
         if (this.detailsFail.has(id)) throw new Error('rpc timeout');
         return { lenderTokenId: 1000n + id, borrowerTokenId: 2000n + id };
       }
-      case 'ownerOf': {
+      case 'holderOf': {
         const t = a[0] as bigint;
         return t >= 2000n ? BORROWER(t - 2000n) : LENDER(t - 1000n);
       }

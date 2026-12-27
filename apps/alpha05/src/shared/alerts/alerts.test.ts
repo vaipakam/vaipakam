@@ -117,9 +117,9 @@ describe('answers', () => {
     expect(readAlertAnswer('unlink', 200, { ok: true })).toEqual({ ok: false, problem: 'other', status: 200 });
   });
   it('reads a save’s push outcome, older services as stored', () => {
-    expect(readAlertAnswer({ save: { pushAlerts: true } }, 200, { ok: true, push: 'kept' })).toEqual({ ok: true, action: 'save', push: 'kept' });
-    expect(readAlertAnswer({ save: { pushAlerts: true } }, 200, { ok: true })).toEqual({ ok: true, action: 'save', push: 'stored' });
-    expect(readAlertAnswer({ save: { dueDateReminders: true } }, 200, { ok: true })).toEqual({ ok: true, action: 'save', push: 'not-requested' });
+    expect(readAlertAnswer({ save: { pushAlerts: true } }, 200, { ok: true, push: 'kept' })).toEqual({ ok: true, action: 'save', push: 'kept', waiting: null });
+    expect(readAlertAnswer({ save: { pushAlerts: true } }, 200, { ok: true })).toEqual({ ok: true, action: 'save', push: 'stored', waiting: null });
+    expect(readAlertAnswer({ save: { dueDateReminders: true } }, 200, { ok: true })).toEqual({ ok: true, action: 'save', push: 'not-requested', waiting: null });
   });
   it('names each refusal', () => {
     const cases: [Parameters<typeof readAlertAnswer>[0], number, Record<string, unknown> | null, string][] = [
@@ -178,6 +178,50 @@ describe('the link status read (#3573)', () => {
     // An answer about another network changes nothing here.
     recordAnswer(84532, w, 'link-status', { ok: true, action: 'link-status', chainId: 1, linked: false }, 4);
     expect(readKnown(84532, w).held?.at).toBe(3);
+  });
+});
+
+describe('a save that waits under protected mode', () => {
+  it('is ended without naming a value, and the record becomes what the service holds', () => {
+    const w = '0x00000000000000000000000000000000000000ce' as const;
+    const action = { save: { keepWaiting: true as const } };
+    expect(alertBody(action, w, 1, 2, SIG, KEY)).toEqual({ wallet: w, chain_id: 1, issuedAt: 2, signature: SIG, requestKey: KEY, keep_waiting: true });
+    const in_force = { warn_hf: 1.8, alert_hf: 1.4, critical_hf: 1.1, notify_maturity_approaching: true, notify_vault_outflow: false, push_channel: 'subscribed' };
+    recordAnswer(84532, w, action, readAlertAnswer(action, 200, { ok: true, push: 'not-requested', saved: [], waiting: null, in_force }), 7);
+    expect(readKnown(84532, w)).toEqual({
+      waiting: null,
+      bands: { warnHf: 1.8, alertHf: 1.4, criticalHf: 1.1, at: 7 },
+      dueDate: { on: true, at: 7 },
+      outflow: { choice: 'off', at: 7 },
+      push: { at: 7, outcome: 'stored' },
+    });
+    recordAnswer(84532, w, action, readAlertAnswer(action, 200, { ok: true, push: 'not-requested', saved: [], waiting: null, in_force: { ...in_force, push_channel: null } }), 8);
+    expect(readKnown(84532, w).push).toBeUndefined();
+  });
+  it('is read with its parts and time, and only the rest is recorded as saved', () => {
+    const w = '0x00000000000000000000000000000000000000b2' as const;
+    const action = { save: { dueDateReminders: false, vaultOutflowAlerts: 'on' as const } };
+    const answer = readAlertAnswer(action, 200, { ok: true, push: 'not-requested', saved: ['vault-outflow'], waiting: { fields: ['due-date-reminders'], effective_at: 900 } });
+    const waiting = { parts: ['due-date-reminders'], effectiveAt: 900 };
+    expect(answer).toEqual({ ok: true, action: 'save', push: 'not-requested', waiting });
+    recordAnswer(84532, w, action, answer, 5);
+    expect(readKnown(84532, w)).toMatchObject({ waiting, outflow: { choice: 'on', at: 5 } });
+    expect(readKnown(84532, w).dueDate).toBeUndefined();
+    expect(parseKnown(JSON.parse(JSON.stringify(readKnown(84532, w)))).waiting).toEqual(waiting);
+    // A later answer that names no wait clears it.
+    recordAnswer(84532, w, { save: { dueDateReminders: true } }, { ok: true, action: 'save', push: 'not-requested', waiting: null }, 6);
+    expect(readKnown(84532, w)).toMatchObject({ waiting: null, dueDate: { on: true, at: 6 } });
+  });
+
+  it('records each health level on its own: a raised one at once, a lowered one not yet', () => {
+    const w = '0x00000000000000000000000000000000000000b3' as const;
+    const save = (warnHf: number, alertHf: number, at: number, waits: boolean) =>
+      recordAnswer(84532, w, { save: { bands: { warnHf, alertHf, criticalHf: 1.05 } } }, { ok: true, action: 'save', push: 'not-requested', waiting: waits ? { parts: ['health-levels'], effectiveAt: 900 } : null }, at);
+    save(1.3, 1.25, 1, true); // nothing known from before
+    expect(readKnown(84532, w).bands).toBeUndefined();
+    save(1.5, 1.2, 2, false);
+    save(1.3, 1.25, 3, true);
+    expect(readKnown(84532, w).bands).toEqual({ warnHf: 1.5, alertHf: 1.25, criticalHf: 1.05, at: 3 });
   });
 });
 

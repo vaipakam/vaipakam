@@ -4,13 +4,12 @@
  * viem pass theirs unchanged (see `contractRevert`).
  */
 import {
-  PositionRetiredError,
+  PositionGoneError,
   positionRouteCall,
   positionRouteDeadCall,
   readPositionOwner,
   type PositionNftSurface,
 } from './positionNft.mjs';
-import { isRevert } from './contractRevert';
 
 export * from './positionNft.mjs';
 
@@ -47,9 +46,9 @@ export async function readPositionRouteDead(
 
 /**
  * Who holds the live position `tokenId`, or `'gone'` when the chain says it
- * no longer represents an open position: the token was never minted (an
- * `ownerOf` revert), or it was retired (a closed position's token keeps its
- * owner). A transport failure THROWS: it establishes nothing.
+ * does not represent an open position: the token was never minted, or it was
+ * retired (a closed position's token keeps its owner). Any read that failed
+ * THROWS, a revert or an empty answer included: it establishes nothing.
  */
 export async function readPositionHolder(
   client: ReadClient,
@@ -60,7 +59,7 @@ export async function readPositionHolder(
   try {
     return await readPositionOwner(client, surface, tokenId, blockNumber);
   } catch (e: unknown) {
-    if (e instanceof PositionRetiredError || isRevert(e)) return 'gone';
+    if (e instanceof PositionGoneError) return 'gone';
     throw e;
   }
 }

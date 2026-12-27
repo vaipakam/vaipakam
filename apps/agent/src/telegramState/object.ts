@@ -19,8 +19,10 @@
 
 import { DurableObject } from 'cloudflare:workers';
 import type { GoalInput } from '@vaipakam/lib/goals';
+import type { AlertSettingValues } from '../alertLessening';
 import { GoalStore, type Goal, type GoalDeleteOutcome, type GoalLimits, type GoalSaveOutcome } from './goals';
 import type { OwnerRequest } from './ownerLists';
+import { SettingsChangeStore, type NotedSave, type SettingsChange, type SettingsOutcome, type SettleResult } from './settingsChanges';
 import { WatchStore, type WatchAddOutcome, type WatchedLoan, type WatchLimits, type WatchRemoveOutcome, type WatchRow, type WatchUpdate } from './watches';
 import {
   TelegramStateStore,
@@ -52,6 +54,7 @@ export function stateStub(env: TelegramStateBinding): DurableObjectStub<Telegram
 
 export class TelegramState extends DurableObject {
   private readonly store: TelegramStateStore;
+  private readonly settings: SettingsChangeStore;
   private readonly goals: GoalStore;
   private readonly watches: WatchStore;
 
@@ -60,8 +63,9 @@ export class TelegramState extends DurableObject {
     const storage = ctx.storage;
     const sql = storage.sql as unknown as SqlLike;
     const tx: TxRunner = (fn) => storage.transactionSync(fn);
-    // First: it brings the schema of all three stores to the current version.
+    // First: it brings the schema of all four stores to the current version.
     this.store = new TelegramStateStore(sql, tx);
+    this.settings = new SettingsChangeStore(sql, tx);
     this.goals = new GoalStore(sql, tx);
     this.watches = new WatchStore(sql, tx);
   }
@@ -160,6 +164,56 @@ export class TelegramState extends DurableObject {
   }
   pruneClosed(now: number): void {
     this.store.pruneClosed(now);
+  }
+
+  // ─── Alert-settings changes that wait ─────────────────────────────────
+  noteSettingsSave(wallet: string, chainId: number, issuedAt: number, over: number, touched: string[], now: number): void {
+    this.settings.noteSettingsSave(wallet, chainId, issuedAt, over, touched, now);
+  }
+  unsettledSaves(notedBy: number, limit: number): NotedSave[] {
+    return this.settings.unsettledSaves(notedBy, limit);
+  }
+  dropSettingsSave(wallet: string, chainId: number, issuedAt: number): void {
+    this.settings.dropSettingsSave(wallet, chainId, issuedAt);
+  }
+  settleSettings(
+    wallet: string,
+    chainId: number,
+    issuedAt: number,
+    touched: string[],
+    lessened: AlertSettingValues,
+    delaySeconds: number,
+    now: number,
+    inForce: AlertSettingValues,
+  ): SettleResult {
+    return this.settings.settleSettings(wallet, chainId, issuedAt, touched, lessened, delaySeconds, now, inForce);
+  }
+  startSettingsWait(id: number, now: number): number | null {
+    return this.settings.startSettingsWait(id, now);
+  }
+  settingsNoticeTried(id: number, now: number): void {
+    this.settings.settingsNoticeTried(id, now);
+  }
+  untoldSettings(retryBefore: number, limit: number): SettingsChange[] {
+    return this.settings.untoldSettings(retryBefore, limit);
+  }
+  dueSettings(now: number, limit: number): SettingsChange[] {
+    return this.settings.dueSettings(now, limit);
+  }
+  takeSettings(id: number, now: number): SettingsChange | null {
+    return this.settings.takeSettings(id, now);
+  }
+  unfinishedSettings(takenBy: number, limit: number): SettingsChange[] {
+    return this.settings.unfinishedSettings(takenBy, limit);
+  }
+  finishSettings(id: number, outcome: SettingsOutcome, now: number): void {
+    this.settings.finishSettings(id, outcome, now);
+  }
+  cancelSettingsForChat(chatId: string, now: number): { wallet: string; chainId: number }[] {
+    return this.settings.cancelSettingsForChat(chatId, now);
+  }
+  pruneSettings(now: number): void {
+    this.settings.pruneSettings(now);
   }
 
   // ─── Telegram LOCK (#3088) ────────────────────────────────────────────

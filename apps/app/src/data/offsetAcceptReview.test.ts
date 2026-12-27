@@ -105,8 +105,8 @@ function client(setup: Setup, asked: string[] = []): PublicClient {
           return [0n, 0n, 0n, []];
         case "getSequencerOutageWindow":
           return [0n, 0n];
-        case "ownerOf":
-          asked.push("ownerOf");
+        case "holderOf":
+          asked.push("holderOf");
           if (setup.holder === "burned") throw new Error("ERC721NonexistentToken");
           return setup.holder ?? POSTER;
         case "isPositionRetired":
@@ -139,7 +139,7 @@ describe("readOffsetReviewLive", () => {
     expect(offsetReviewBlock(r)).toBeNull();
     // The close-out pulls from the POSTER, so that is whose funding is read.
     expect(asked).toEqual([
-      "ownerOf",
+      "holderOf",
       `allowance:${POSTER}`,
       `balanceOf:${POSTER}`,
     ]);

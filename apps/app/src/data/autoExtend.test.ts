@@ -244,7 +244,7 @@ function clientFor(over: {
           return [USDC, over.reserved ?? 7n, 3n, 2n, 4n];
         case 'getLoanDetails':
           return { status: over.status ?? 0, borrowerTokenId: 11n };
-        case 'ownerOf':
+        case 'holderOf':
           if (over.owner instanceof Error) throw over.owner;
           return over.owner ?? ME;
         case 'isPositionRetired':

@@ -15,7 +15,11 @@ import {
   ContractFunctionZeroDataError,
   HttpRequestError,
   IntegerOutOfRangeError,
+  RpcRequestError,
   TimeoutError,
+  createPublicClient,
+  custom,
+  parseAbi,
 } from 'viem';
 import { isContractAnswered, submitErrorText } from './errors';
 import { copy } from '../content/copy';
@@ -132,6 +136,52 @@ describe('isContractAnswered — optional-read fallback discriminator', () => {
         execError(new ContractFunctionZeroDataError({ functionName: 'symbol' })),
       ),
     ).toBe(true);
+  });
+
+  // The whole chain viem builds from a node's own JSON-RPC error, not a
+  // hand-shaped one: a refusal and a node failure arrive the same way.
+  const fromNode = async (error: { code: number; message: string; data?: string }) => {
+    const client = createPublicClient({
+      transport: custom(
+        {
+          request: async () => {
+            throw new RpcRequestError({ body: {}, error, url: 'https://rpc.example' });
+          },
+        },
+        { retryCount: 0 },
+      ),
+    });
+    const call = {
+      address: '0x1111111111111111111111111111111111111111',
+      abi: parseAbi(['function symbol() view returns (string)']),
+      functionName: 'symbol',
+    } as const;
+    return [
+      await client.readContract(call).catch((e: unknown) => e),
+      await client.simulateContract(call).catch((e: unknown) => e),
+    ];
+  };
+
+  it('accepts a revert as a node reports it, with or without its data', async () => {
+    for (const error of [
+      { code: 3, message: 'execution reverted: custom error', data: '0x12345678' },
+      { code: 3, message: 'execution reverted' },
+      { code: -32000, message: 'execution reverted' },
+      { code: -32603, message: 'execution reverted', data: '0x12345678' },
+    ]) {
+      for (const err of await fromNode(error)) expect(isContractAnswered(err)).toBe(true);
+    }
+  });
+
+  it('rejects a failure of the node as the node reports it', async () => {
+    for (const error of [
+      { code: -32603, message: 'internal error' },
+      { code: -32005, message: 'limit exceeded' },
+      { code: -32002, message: 'resource unavailable' },
+      { code: 429, message: 'too many requests' },
+    ]) {
+      for (const err of await fromNode(error)) expect(isContractAnswered(err)).toBe(false);
+    }
   });
 
   it('rejects a transport failure however deeply it is wrapped', () => {

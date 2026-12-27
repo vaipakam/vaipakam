@@ -204,6 +204,12 @@ const NODE_FAILURE_NAMES = new Set([
   'UnknownRpcError',
 ]);
 
+/** viem's name for "the node ran the call and the contract refused it". A
+ *  refusal travels as a JSON-RPC error too, so the same chain also carries
+ *  `RpcRequestError` (and sometimes `InternalRpcError`): this name is what
+ *  tells a refusal from a node that failed. */
+const EXECUTION_REVERTED_NAME = 'ExecutionRevertedError';
+
 /**
  * Did the CONTRACT answer — as opposed to the read never reaching a
  * usable answer (Codex #1547 r15/r16)?
@@ -243,8 +249,13 @@ export function isContractAnswered(err: unknown): boolean {
     if (typeof node !== 'object') break;
     const o = node as { name?: unknown; cause?: unknown };
     if (typeof o.name === 'string') {
-      // A node failure anywhere in the chain vetoes outright — even if
-      // an outer wrapper looks contract-shaped.
+      // The node ran the call and says the contract reverted: an answer,
+      // whatever JSON-RPC error carried it. viem places this above the
+      // carrier in the chain, so it is met first.
+      if (o.name === EXECUTION_REVERTED_NAME) return true;
+      // Any other node failure in the chain vetoes outright — even if an
+      // outer wrapper looks contract-shaped (viem wraps a plain internal
+      // error as `ContractFunctionRevertedError` as well).
       if (NODE_FAILURE_NAMES.has(o.name)) return false;
       if (
         CONTRACT_ANSWERED_NAMES.has(o.name) ||

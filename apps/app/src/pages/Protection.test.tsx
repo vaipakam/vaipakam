@@ -11,7 +11,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const OWNER = `0x${'01'.repeat(20)}` as const;
-const state = vi.hoisted(() => ({ snap: {} as Record<string, unknown>, writes: [] as unknown[] }));
+const state = vi.hoisted(() => ({ snap: {} as Record<string, unknown>, chainId: 84532, writes: [] as unknown[] }));
 
 vi.mock('wagmi', () => ({ usePublicClient: () => ({}), useWalletClient: () => ({ data: {} }) }));
 vi.mock('../contracts/diamond', async (real) => ({
@@ -30,8 +30,8 @@ vi.mock('../chain/useActiveChain', () => ({
     isConnected: true,
     onSupportedChain: true,
     address: OWNER,
-    walletChain: { chainId: 84532, diamondAddress: `0x${'02'.repeat(20)}` },
-    readChain: { chainId: 84532, diamondAddress: `0x${'02'.repeat(20)}` },
+    walletChain: { chainId: state.chainId, diamondAddress: `0x${'02'.repeat(20)}` },
+    readChain: { chainId: state.chainId, diamondAddress: `0x${'02'.repeat(20)}` },
   }),
 }));
 vi.mock('../data/protectedAccount', async (real) => ({
@@ -52,7 +52,7 @@ const row = (releaseAt: bigint) => ({
   asset: `0x${'03'.repeat(20)}`, recipient: OWNER, tokenId: 0n, amount: 25_000_000n,
 });
 
-async function page(payouts: unknown[] | null) {
+async function page(payouts: unknown[] | null, signers: unknown[] = []) {
   state.writes = [];
   state.snap = {
     supported: true, vault: `0x${'04'.repeat(20)}`, recordFailed: false,
@@ -61,25 +61,30 @@ async function page(payouts: unknown[] | null) {
       delaySeconds: 0, pendingDelay: 0, cooldownUntil: 0n, lockedAt: 0n,
       pendingDelayAt: 0n, pendingDisableAt: 0n, pendingUnlockAt: 0n, pendingCosignOffAt: 0n,
     },
-    signers: [], allowlist: [], pendingAllowlist: [], pendingSigners: [], payouts, holderLock: null,
+    signers, allowlist: [], pendingAllowlist: [], pendingSigners: [], payouts, holderLock: null,
     replacement: null, escapeOpen: false, delayBounds: null, recovery: null,
     chainNowSec: NOW, fetchedAtMs: Date.now(),
   };
   const host = document.createElement('div');
   document.body.appendChild(host);
-  await act(async () =>
-    createRoot(host).render(
-      <QueryClientProvider client={new QueryClient()}>
-        <MemoryRouter><Protection /></MemoryRouter>
-      </QueryClientProvider>,
-    ),
-  );
+  const root = createRoot(host);
+  const client = new QueryClient();
+  const render = () =>
+    act(async () =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <MemoryRouter><Protection /></MemoryRouter>
+        </QueryClientProvider>,
+      ),
+    );
+  await render();
   const button = (label: string) => [...host.querySelectorAll('button')].find((b) => b.textContent === label);
-  return { host, button };
+  return { host, button, render };
 }
 
 afterEach(() => {
   document.body.innerHTML = '';
+  state.chainId = 84532;
 });
 
 describe('the payout queue while protection is off', () => {
@@ -104,5 +109,36 @@ describe('the payout queue while protection is off', () => {
   it('draws no queue when it is empty, and says so when it could not be read', async () => {
     expect((await page([])).host.textContent).not.toContain(p.payoutsTitle);
     expect((await page(null)).host.textContent).toContain(p.payoutsUnknown);
+  });
+});
+
+describe('the co-signature of a waiting payout', () => {
+  const OTHER = `0x${'05'.repeat(20)}`;
+  const me = [{ signer: OWNER, removeAt: 0n }];
+  const due = { ...row(NOW - 1n), recipient: OTHER };
+
+  it('says that the answer could not be read, and offers neither release nor co-sign', async () => {
+    const { host, button } = await page([{ ...due, needsCosign: null }], me);
+    expect(host.textContent).toContain(p.statusCosignUnknown);
+    expect(button(p.release)).toBeUndefined();
+    expect(button(p.cosign)).toBeUndefined();
+  });
+
+  it('lets another signer add theirs, once', async () => {
+    const { host, button } = await page([{ ...due, needsCosign: true, cosigned: true }], me);
+    expect(host.textContent).toContain(p.cosignAnother);
+    await act(async () => button(p.cosign)!.click());
+    expect(state.writes).toEqual([['cosignPayout', [7n]]]);
+    expect(button(p.cosign)).toBeUndefined();
+    expect(host.textContent).not.toContain(p.cosignAnother);
+  });
+
+  it('remembers it for its own network only: the same number elsewhere is another payout', async () => {
+    const { button, render } = await page([{ ...due, needsCosign: true, cosigned: true }], me);
+    await act(async () => button(p.cosign)!.click());
+    expect(button(p.cosign)).toBeUndefined();
+    state.chainId = 421614;
+    await render();
+    expect(button(p.cosign)).toBeDefined();
   });
 });

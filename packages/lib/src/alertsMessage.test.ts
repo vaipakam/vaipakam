@@ -114,6 +114,12 @@ describe('buildAlertSettingsMessage (#2754)', () => {
     );
   });
 
+  it('names a request to keep the settings, and only when it is one', () => {
+    const msg = buildAlertSettingsMessage(WALLET, 84532, { keepWaiting: true }, 1, KEY_HASH);
+    expect(msg).toContain('Push alerts: unchanged\nChanges waiting to take effect: cancel them all, keep the settings as they are now\n\nWallet:');
+    expect(buildAlertSettingsMessage(WALLET, 84532, { dueDateReminders: true }, 1, KEY_HASH)).not.toContain('Changes waiting');
+  });
+
   it('says unchanged for every field the save leaves alone', () => {
     const msg = buildAlertSettingsMessage(WALLET, 84532, {}, 1, KEY_HASH);
     expect(msg).toContain('Health-factor alerts: unchanged');

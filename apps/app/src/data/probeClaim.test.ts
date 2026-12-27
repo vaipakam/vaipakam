@@ -29,7 +29,7 @@ function client(reads: Reads): PublicClient {
   return {
     getBlockNumber: async () => 50n,
     readContract: async ({ functionName }: { functionName: string }) => {
-      // The holder read pairs `ownerOf` with the Diamond's retirement flag.
+      // The holder read pairs `holderOf` with the Diamond's retirement flag.
       if (functionName === 'isPositionRetired' && !('isPositionRetired' in reads)) return false;
       // #4537 part B — a loan is single-collateral unless a case says otherwise.
       if (functionName === 'getLoanCollateral' && !('getLoanCollateral' in reads)) return [0, []];
@@ -65,7 +65,7 @@ describe('probeClaim — the borrower surplus lane', () => {
   it('lists a claim that consists ONLY of a frozen swap-to-repay surplus', async () => {
     const r = await probeClaim(
       client({
-        ownerOf: ME,
+        holderOf: ME,
         getClaimable: emptyClaimable,
         getBorrowerSurplusClaim: [USDC, 5_000_000n, false],
         getLoanCollateralLien: noLien,
@@ -85,7 +85,7 @@ describe('probeClaim — the borrower surplus lane', () => {
     // collateral lane carries nothing.
     const r = await probeClaim(
       client({
-        ownerOf: ME,
+        holderOf: ME,
         getClaimable: [WETH, 0n, true, 0n, 0n, 0n, 0n, false],
         getBorrowerSurplusClaim: [USDC, 5_000_000n, false],
         getLoanCollateralLien: noLien,
@@ -103,7 +103,7 @@ describe('probeClaim — the borrower surplus lane', () => {
   it('is nothing to claim when the collateral row is claimed and no other lane is open', async () => {
     const r = await probeClaim(
       client({
-        ownerOf: ME,
+        holderOf: ME,
         getClaimable: [WETH, 3n, true, 0n, 0n, 0n, 0n, false],
         getBorrowerSurplusClaim: [USDC, 5_000_000n, true],
         getLoanCollateralLien: noLien,
@@ -118,7 +118,7 @@ describe('probeClaim — the borrower surplus lane', () => {
   it('treats an already-claimed surplus as nothing to claim', async () => {
     const r = await probeClaim(
       client({
-        ownerOf: ME,
+        holderOf: ME,
         getClaimable: emptyClaimable,
         getBorrowerSurplusClaim: [USDC, 5_000_000n, true],
         getLoanCollateralLien: noLien,
@@ -133,7 +133,7 @@ describe('probeClaim — the borrower surplus lane', () => {
   it('reads a deployment without the surplus view (a revert) as no surplus lane', async () => {
     const r = await probeClaim(
       client({
-        ownerOf: ME,
+        holderOf: ME,
         getClaimable: emptyClaimable,
         getBorrowerSurplusClaim: () => {
           throw revert();
@@ -150,7 +150,7 @@ describe('probeClaim — the borrower surplus lane', () => {
   it('reports a transport failure on the surplus read as unconfirmed, never as none', async () => {
     const r = await probeClaim(
       client({
-        ownerOf: ME,
+        holderOf: ME,
         getClaimable: emptyClaimable,
         getBorrowerSurplusClaim: () => {
           throw new Error('fetch failed');
@@ -165,7 +165,7 @@ describe('probeClaim — the borrower surplus lane', () => {
 
   it('never reads the surplus lane for the lender side', async () => {
     const r = await probeClaim(
-      client({ ownerOf: ME, getClaimable: [USDC, 10n, false, 0n, 0n, 0n, 0n, false] }),
+      client({ holderOf: ME, getClaimable: [USDC, 10n, false, 0n, 0n, 0n, 0n, false] }),
       DIAMOND,
       ME,
       { ...borrowerLoan, role: 'lender' } as PositionLoan,
@@ -176,7 +176,7 @@ describe('probeClaim — the borrower surplus lane', () => {
 
 describe('probeClaim — the extra liened-collateral lane (#2373 r3)', () => {
   const base = {
-    ownerOf: ME,
+    holderOf: ME,
     // The claim row carries a loan-asset surplus…
     getClaimable: [USDC, 7_000_000n, false, 0n, 0n, 0n, 0n, false],
     getBorrowerSurplusClaim: [ZERO, 0n, false],
@@ -250,13 +250,13 @@ describe('probeClaim — the asset held proceeds are paid in (#2373 r5)', () => 
   const withHeld = [WETH, 0n, false, 0n, 0n, 0n, 9n, false];
 
   it('is the lending asset for an ERC-20 loan', async () => {
-    const r = await probeClaim(client({ ownerOf: ME, getClaimable: withHeld }), DIAMOND, ME, lender);
+    const r = await probeClaim(client({ holderOf: ME, getClaimable: withHeld }), DIAMOND, ME, lender);
     expect(r.kind === 'claimable' && r.loan.claim.heldAsset).toBe(USDC);
   });
 
   it('is the prepay asset for a rental, read from the loan', async () => {
     const r = await probeClaim(
-      client({ ownerOf: ME, getClaimable: withHeld, getLoanDetails: { prepayAsset: WETH } }),
+      client({ holderOf: ME, getClaimable: withHeld, getLoanDetails: { prepayAsset: WETH } }),
       DIAMOND,
       ME,
       { ...lender, assetType: 1 } as PositionLoan,
@@ -267,7 +267,7 @@ describe('probeClaim — the asset held proceeds are paid in (#2373 r5)', () => 
   it('is unknown, not guessed, when a rental read fails', async () => {
     const r = await probeClaim(
       client({
-        ownerOf: ME,
+        holderOf: ME,
         getClaimable: withHeld,
         getLoanDetails: () => {
           throw new Error('fetch failed');
@@ -282,7 +282,7 @@ describe('probeClaim — the asset held proceeds are paid in (#2373 r5)', () => 
 
   it('is null when nothing is held', async () => {
     const r = await probeClaim(
-      client({ ownerOf: ME, getClaimable: [USDC, 10n, false, 0n, 0n, 0n, 0n, false] }),
+      client({ holderOf: ME, getClaimable: [USDC, 10n, false, 0n, 0n, 0n, 0n, false] }),
       DIAMOND,
       ME,
       lender,
@@ -294,7 +294,7 @@ describe('probeClaim — the asset held proceeds are paid in (#2373 r5)', () => 
 describe('probeClaim — ownership', () => {
   it('is nothing to claim when another wallet holds the position NFT', async () => {
     const r = await probeClaim(
-      client({ ownerOf: '0x00000000000000000000000000000000000000bb' }),
+      client({ holderOf: '0x00000000000000000000000000000000000000bb' }),
       DIAMOND,
       ME,
       borrowerLoan,
@@ -305,7 +305,7 @@ describe('probeClaim — ownership', () => {
 
 describe('probeClaim — what the loan owed at default (#2374)', () => {
   const lenderLoan = { ...borrowerLoan, role: 'lender', lendingAsset: USDC } as unknown as PositionLoan;
-  const lenderReads = { ownerOf: ME, getClaimable: [USDC, 10n, false, 0n, 0n, 0n, 0n, false] };
+  const lenderReads = { holderOf: ME, getClaimable: [USDC, 10n, false, 0n, 0n, 0n, 0n, false] };
 
   it('carries the recorded figure on a defaulted lender claim', async () => {
     const r = await probeClaim(
@@ -388,7 +388,7 @@ describe('probeClaim — a lender claim recorded at zero (#2440)', () => {
 
   it('lists it: a close-out that received nothing still has to run to close the position', async () => {
     const r = await probeClaim(
-      client({ ownerOf: ME, getClaimable: [USDC, 0n, false, 0n, 0n, 0n, 0n, false] }),
+      client({ holderOf: ME, getClaimable: [USDC, 0n, false, 0n, 0n, 0n, 0n, false] }),
       DIAMOND,
       ME,
       repaidLender,
@@ -399,7 +399,7 @@ describe('probeClaim — a lender claim recorded at zero (#2440)', () => {
 
   it('is still nothing to claim when no close-out recorded one, or it was claimed', async () => {
     for (const row of [emptyClaimable, [USDC, 0n, true, 0n, 0n, 0n, 0n, false]]) {
-      const r = await probeClaim(client({ ownerOf: ME, getClaimable: row }), DIAMOND, ME, repaidLender);
+      const r = await probeClaim(client({ holderOf: ME, getClaimable: row }), DIAMOND, ME, repaidLender);
       expect(r.kind).toBe('none');
     }
   });
@@ -412,7 +412,7 @@ describe('probeClaim — what internal matching cleared (#2427)', () => {
     lendingAsset: USDC,
     status: 'internal_matched',
   } as unknown as PositionLoan;
-  const lenderReads = { ownerOf: ME, getClaimable: [USDC, 990n, false, 0n, 0n, 0n, 0n, false] };
+  const lenderReads = { holderOf: ME, getClaimable: [USDC, 990n, false, 0n, 0n, 0n, 0n, false] };
 
   it('carries the recorded figure on an internally matched lender claim', async () => {
     const r = await probeClaim(
@@ -482,7 +482,7 @@ describe('probeClaim — basket collateral held for the borrower (#4537 C4)', ()
   it('lists a claim whose only open lane is a held basket rest', async () => {
     const r = await probeClaim(
       client({
-        ownerOf: ME,
+        holderOf: ME,
         getClaimable: [WETH, 0n, true, 0n, 0n, 0n, 0n, false],
         getBorrowerSurplusClaim: [USDC, 0n, false],
         getLoanCollateralLien: noLien,
@@ -502,7 +502,7 @@ describe('probeClaim — basket collateral held for the borrower (#4537 C4)', ()
   it('lists a Repaid loan whose only open lane is a held basket rest', async () => {
     const r = await probeClaim(
       client({
-        ownerOf: ME,
+        holderOf: ME,
         getClaimable: [WETH, 0n, true, 0n, 0n, 0n, 0n, false],
         getBorrowerSurplusClaim: [USDC, 0n, false],
         getLoanCollateralLien: noLien,
@@ -519,7 +519,7 @@ describe('probeClaim — basket collateral held for the borrower (#4537 C4)', ()
   it('reports a transport failure on the held-rest read as unconfirmed, never as none', async () => {
     const r = await probeClaim(
       client({
-        ownerOf: ME,
+        holderOf: ME,
         getClaimable: [WETH, 0n, true, 0n, 0n, 0n, 0n, false],
         getBorrowerSurplusClaim: [USDC, 0n, false],
         getLoanCollateralLien: noLien,
@@ -537,7 +537,7 @@ describe('probeClaim — basket collateral held for the borrower (#4537 C4)', ()
   it('reads a Diamond without the view (a revert) as nothing held', async () => {
     const r = await probeClaim(
       client({
-        ownerOf: ME,
+        holderOf: ME,
         getClaimable: [WETH, 0n, true, 0n, 0n, 0n, 0n, false],
         getBorrowerSurplusClaim: [USDC, 0n, false],
         getLoanCollateralLien: noLien,
@@ -555,7 +555,7 @@ describe('probeClaim — basket collateral held for the borrower (#4537 C4)', ()
   it('never reads it for the lender side', async () => {
     const r = await probeClaim(
       client({
-        ownerOf: ME,
+        holderOf: ME,
         getClaimable: [USDC, 9n, false, 0n, 0n, 0n, 0n, false],
         getBasketRestHeld: () => {
           throw new Error('should not be read');
@@ -583,7 +583,7 @@ describe('probeClaim — the lender basket slices (#4537 C4, Codex #4824 r6)', (
   it('carries each recorded slice (leg less the rest held) beside a zero claim row', async () => {
     const r = await probeClaim(
       client({
-        ownerOf: ME,
+        holderOf: ME,
         getClaimable: [USDC, 0n, false, 0n, 0n, 0n, 0n, false],
         getOwedAtDefault: noOwed,
         basketSlicesRecorded: true,
@@ -604,7 +604,7 @@ describe('probeClaim — the lender basket slices (#4537 C4, Codex #4824 r6)', (
   it('states unread amounts rather than dropping recorded slices', async () => {
     const r = await probeClaim(
       client({
-        ownerOf: ME,
+        holderOf: ME,
         getClaimable: [USDC, 0n, false, 0n, 0n, 0n, 0n, false],
         getOwedAtDefault: noOwed,
         basketSlicesRecorded: true,
@@ -622,7 +622,7 @@ describe('probeClaim — the lender basket slices (#4537 C4, Codex #4824 r6)', (
   it('reports a transport failure on the record as unconfirmed', async () => {
     const r = await probeClaim(
       client({
-        ownerOf: ME,
+        holderOf: ME,
         getClaimable: [USDC, 0n, false, 0n, 0n, 0n, 0n, false],
         getOwedAtDefault: noOwed,
         basketSlicesRecorded: () => {
@@ -639,7 +639,7 @@ describe('probeClaim — the lender basket slices (#4537 C4, Codex #4824 r6)', (
   it('never reads them for the borrower side', async () => {
     const borrower = await probeClaim(
       client({
-        ownerOf: ME,
+        holderOf: ME,
         getClaimable: [WETH, 3n, false, 0n, 0n, 0n, 0n, false],
         getBorrowerSurplusClaim: [USDC, 0n, false],
         getLoanCollateralLien: noLien,
@@ -658,7 +658,7 @@ describe('probeClaim — the lender basket slices (#4537 C4, Codex #4824 r6)', (
   it('keeps the loan listed for slices a token refused after the lender claim ran (r7)', async () => {
     const r = await probeClaim(
       client({
-        ownerOf: ME,
+        holderOf: ME,
         getClaimable: [USDC, 0n, true, 0n, 0n, 0n, 0n, false],
         getOwedAtDefault: noOwed,
         basketSlicesRecorded: true,
@@ -679,7 +679,7 @@ describe('probeClaim — the lender basket slices (#4537 C4, Codex #4824 r6)', (
   it('drops a claimed lender loan once no slice is recorded', async () => {
     const r = await probeClaim(
       client({
-        ownerOf: ME,
+        holderOf: ME,
         getClaimable: [USDC, 0n, true, 0n, 0n, 0n, 0n, false],
         getOwedAtDefault: noOwed,
       }),

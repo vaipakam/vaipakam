@@ -1345,6 +1345,10 @@ each item is checked:
       mainnet).
 - [ ] Frontend visibly hydrates analytics + offer book correctly on
       every chain after the rehearsal.
+- [ ] Request traces are off on every Worker (dashboard, Worker, Settings,
+      Observability). Each `wrangler.jsonc` turns them off by name and
+      `check-keep-vars` asserts it, but a switch flipped in the dashboard
+      stays until the next deploy.
 - [ ] The Cloudflare account is on **Workers Paid**, the read-only RPC
       proxy (`apps/rpc-proxy`, #1724) is deployed with its eight
       dedicated `RPC_PROXY_*` secrets and a bound hostname, and the app

@@ -190,7 +190,9 @@ if (process.argv[2] === '--selftest') {
   console.log(text);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, text);
   if (process.env.GITHUB_OUTPUT) {
-    let out = `slugs=${JSON.stringify(p.slugs)}\n`;
+    // For the alert job: the whole list is read and placed on every run that
+    // gets this far; one that couldn't read it stops above, stating nothing.
+    let out = `slugs=${JSON.stringify(p.slugs)}\njudged=all\n`;
     if (problems.length) out += `problems<<EOF_COVERAGE\n${problems.map((c) => c.text).join('\n')}\nEOF_COVERAGE\nkeys=${problems.map((c) => c.key).join(',')}\n`;
     appendFileSync(process.env.GITHUB_OUTPUT, out);
   }
