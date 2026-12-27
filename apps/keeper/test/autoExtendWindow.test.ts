@@ -4,6 +4,7 @@ import { AutoLifecycleFacetABI } from '@vaipakam/contracts/abis';
 import {
   closingFirst,
   contractWindowVerdict,
+  findOpenLoans,
   fundingVerdict,
   readContractWindow,
   readFundingVerdict,
@@ -137,5 +138,36 @@ describe('the order loans are extended in', () => {
     ];
     expect(closingFirst(loans).map((l) => l.id)).toEqual([3n, 5n, 4n, 1n, 2n]);
     expect(loans[0].id, 'the list it was given is left as it was').toBe(1n);
+  });
+});
+
+describe('a look over the active loans that stops early', () => {
+  const now = BigInt(Math.floor(Date.now() / 1000));
+  const multicall = async ({ contracts }: { contracts: { functionName: string }[] }) =>
+    contracts.map((c) => ({ status: 'success', result: c.functionName === 'getAutoExtendWindow' ? [now - 10n, now + DAY] : { enabled: true } }));
+  /** A book of two pages: the first holds one loan, the second is `second`. */
+  const look = (second: () => Promise<bigint[]>, cutoff: number) => {
+    let page = 0;
+    const readContract = async () => (page++ === 0 ? [7n] : second());
+    return findOpenLoans({ readContract, multicall } as unknown as PublicClient, DIAMOND, { total: 400n, run: 0, cutoff, label: 'test' });
+  };
+  const kept = { open: [{ id: 7n, closesAt: now + DAY }], scanned: 1, unread: 0, pageUnread: true };
+
+  it('keeps what it found when a later page fails', async () => {
+    expect(await look(() => Promise.reject(new Error('down')), Date.now() + 60_000)).toEqual(kept);
+  });
+
+  it('ends at the cutoff while a later page is still unanswered, and keeps what it found', async () => {
+    const cutoff = Date.now() + 200;
+    expect(await look(() => new Promise(() => {}), cutoff)).toEqual(kept);
+    expect(Date.now() - cutoff).toBeLessThan(2_000);
+  });
+
+  it('asks for no page past the cutoff', async () => {
+    const readContract = vi.fn();
+    const client = { readContract, multicall } as unknown as PublicClient;
+    const found = await findOpenLoans(client, DIAMOND, { total: 400n, run: 0, cutoff: Date.now() - 1, label: 'test' });
+    expect(found.open).toEqual([]);
+    expect(readContract).not.toHaveBeenCalled();
   });
 });

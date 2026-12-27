@@ -93,6 +93,7 @@ import type { PassTick } from './passSchedule';
 import { getChainConfigs } from './env';
 import { withAttempt } from './attempt';
 import { settledRead } from './batchRead';
+import { boundedCall } from './passReader';
 import { priorStageCutoffMs, readCutoffMs } from './runWindow';
 import { buildKeeperContext, passIsArmed } from './keeper';
 import { OPENING_RULE_ERRORS, TERMS_REFUSAL, termsRefusalWords } from './termsRefusal';
@@ -246,37 +247,11 @@ async function processChain(env: Env, chain: ChainConfig, deadlineMs: number, ru
   // Find first, then extend in the order the windows close: the per-run cap
   // and the deadline then cut off the loans with the most time left. The
   // finding stops a stage before the read cutoff, so a long book never uses
-  // the whole window; its walk starts at a loan that moves each run
-  // (`pagedWalk`, #2572 r7), so a run it stops leaves a different tail.
-  let unread = 0;
-  let scanned = 0;
+  // the whole window.
+  const found = await findOpenLoans(publicClient, diamond, { total, run, cutoff: priorStageCutoffMs(readCutoff), label: `autoLifecycle chain=${chain.id}` });
+  const { open, scanned } = found;
+  let { unread } = found;
   let submitted = 0;
-  const scanCutoff = priorStageCutoffMs(readCutoff);
-  const open: OpenLoan[] = [];
-  scan: for (const { cursor, limit } of pagedWalk(total, SCAN_PAGE, run)) {
-    // eslint-disable-next-line no-await-in-loop
-    const page = (await publicClient.readContract({
-      address: chain.diamond as Address,
-      abi: METRICS_ABI,
-      functionName: 'getActiveLoansPaginated',
-      args: [cursor, limit],
-    })) as bigint[];
-    for (let i = 0; i < page.length; i += CONSENT_CHUNK) {
-      if (Date.now() >= scanCutoff) {
-        console.log(`[keeper] autoLifecycle chain=${chain.id} scan cutoff reached; remaining loans left for the next run`);
-        break scan;
-      }
-      const loans = page.slice(i, i + CONSENT_CHUNK);
-      // eslint-disable-next-line no-await-in-loop
-      const asked = await sortLoans(publicClient, diamond, loans, scanCutoff, `autoLifecycle chain=${chain.id} consents`);
-      scanned += loans.length;
-      for (const id of loans) {
-        const verdict = asked.get(id) ?? 'unread';
-        if (verdict === 'unread') unread++;
-        else if (verdict !== 'skip') open.push({ id, closesAt: verdict.closesAt });
-      }
-    }
-  }
 
   for (const { id } of closingFirst(open)) {
     if (submitted >= MAX_EXTENDS_PER_RUN) break;
@@ -299,7 +274,67 @@ async function processChain(env: Env, chain: ChainConfig, deadlineMs: number, ru
   console.log(
     `[keeper] autoLifecycle chain=${chain.id} scanned=${scanned} unread=${unread} extended=${submitted}`,
   );
-  return scanned > 0 && unread === 0;
+  return scanned > 0 && unread === 0 && !found.pageUnread;
+}
+
+/** What a run's look over the active loans found. */
+interface FoundLoans {
+  open: OpenLoan[];
+  scanned: number;
+  unread: number;
+  /** A page of the list was asked for and did not answer. */
+  pageUnread: boolean;
+}
+
+/**
+ * The active loans an extension may be due for now, read by `cutoff`. Every
+ * read of the look ends there, and one that fails or is still unanswered ends
+ * the look, never the run: the loans found before it are still extended. The
+ * walk starts at a loan that moves each run (`pagedWalk`, #2572 r7), so a look
+ * that stops early leaves a different tail.
+ */
+export async function findOpenLoans(
+  client: PublicClient,
+  diamond: Address,
+  { total, run, cutoff, label }: { total: bigint; run: number; cutoff: number; label: string },
+): Promise<FoundLoans> {
+  const found: FoundLoans = { open: [], scanned: 0, unread: 0, pageUnread: false };
+  const stopped = (): boolean => {
+    if (Date.now() < cutoff) return false;
+    console.log(`[keeper] ${label} scan cutoff reached; remaining loans left for the next run`);
+    return true;
+  };
+  for (const { cursor, limit } of pagedWalk(total, SCAN_PAGE, run)) {
+    if (stopped()) return found;
+    let page: bigint[];
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      page = await boundedCall(cutoff, 'the active-loan page', async () =>
+        (await client.readContract({
+          address: diamond,
+          abi: METRICS_ABI,
+          functionName: 'getActiveLoansPaginated',
+          args: [cursor, limit],
+        })) as bigint[]);
+    } catch (err) {
+      found.pageUnread = true;
+      console.warn(`[keeper] ${label} scan stopped; remaining loans left for the next run:`, redactedError(err, { stack: false }));
+      return found;
+    }
+    for (let i = 0; i < page.length; i += CONSENT_CHUNK) {
+      if (stopped()) return found;
+      const loans = page.slice(i, i + CONSENT_CHUNK);
+      // eslint-disable-next-line no-await-in-loop
+      const asked = await sortLoans(client, diamond, loans, cutoff, `${label} consents`);
+      found.scanned += loans.length;
+      for (const id of loans) {
+        const verdict = asked.get(id) ?? 'unread';
+        if (verdict === 'unread') found.unread++;
+        else if (verdict !== 'skip') found.open.push({ id, closesAt: verdict.closesAt });
+      }
+    }
+  }
+  return found;
 }
 
 /** What {@link sortLoans} says of a loan. */
