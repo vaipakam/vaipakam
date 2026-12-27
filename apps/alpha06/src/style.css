@@ -3201,3 +3201,8 @@ html[dir="rtl"] .flowArrow {
   .userGuide .guideArticle { grid-template-columns:minmax(0,2fr) minmax(0,1fr); align-items:start }
   .guideArticle aside { padding:0; border-block-start:none; border-inline-start:1px solid var(--line); padding-inline-start:1.5rem }
 }
+
+.alertPreferences .alertDelay { display:grid; gap:8px; text-align:start }
+.alertPreferences .alertDelay ul { margin:0; padding-inline-start:20px }
+.alertPreferences .alertDelay li::marker { color:var(--accent) }
+.alertPreferences .alertDelay small { border-top:1px solid var(--line); padding-block-start:8px }

@@ -76,6 +76,8 @@ To extend the suite, add a named visit in the fork rehearsal when its prerequisi
 
 ## Alert save outcomes
 
+- Run `npm run test:access` and `npm run test:channels` with an existing directory in `ALPHA06_CHANNEL_SHOTS`. Check the protection delay notice before signing. A mixed save lists pending parts (including prior requests) separately from applied parts. Verify UTC time or an unknown start, a partially changed set of health levels, and the unchanged immediate-save path. A 503 protection-unknown response must retain the draft and confirm nothing changed. A malformed waiting list must never show a completed save.
+
 The signed settings route distinguishes a named refusal from an unanswered request. Previously Alpha06 labeled nearly every failure unconfirmed. The same signature can be recorded as used before the settings write, so a repeat cannot confirm the original result. Only an explicit success clears the form. Unknown errors, conflicting responses and lost acknowledgments keep the draft. The server's free-form reason is never displayed.
 
 - Run `npm run test:channels` for light and dark at phone and desktop widths. The isolated signer uses intercepted requests only. Verify focus, help and edit retention, an unsupported network, a repeated request, malformed and contradictory acknowledgments, success, then a network change before submission.

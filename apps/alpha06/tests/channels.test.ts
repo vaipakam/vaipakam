@@ -203,3 +203,20 @@ test('preference saves require a matching service response and distinguish refus
   assert.equal(preferenceResult(409,{error:['request-superseded']}),'unknown')
   assert.equal(preferenceResult(503,{error:'unexpected'}),'unknown')
 })
+
+test('a protected save reports all pending changes, including earlier ones, separately from applied fields', () => {
+  const mixed = {ok:true, saved:['health-levels','due-date-reminders'], waiting:{
+    fields:['health-levels','push','vault-outflow-default'], effective_at:1900000000,
+  }}
+  assert.deepEqual(preferenceResult(200,mixed), {
+    pending:['health-levels','push','vault-outflow-default'], effectiveAt:1900000000, applied:['due-date-reminders'],
+  })
+  assert.deepEqual(preferenceResult(200,{ok:true,waiting:{fields:['vault-outflow'],effective_at:null}}),
+    {pending:['vault-outflow'],effectiveAt:null,applied:[]})
+  assert.equal(preferenceResult(200,{ok:true,waiting:null}), 'saved')
+  for (const waiting of [false, {}, {fields:[]}, {fields:['unexpected']}, {fields:['push'],effective_at:1e14}]) {
+    assert.equal(preferenceResult(200,{ok:true,waiting}), 'unknown')
+  }
+  assert.equal(preferenceResult(503,{error:'protection-unknown'}),'protection')
+  assert.equal(preferenceResult(500,{error:'protection-unknown'}),'unknown')
+})

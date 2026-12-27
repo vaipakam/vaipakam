@@ -165,7 +165,7 @@ export default {
     "settings/alert-saves": [
       "Enregistrement des alertes",
       "Seules les modifications de ce portefeuille et de ce réseau sont envoyées. L’enregistrement ne confirme pas l’envoi d’une alerte.",
-      "Un refus vaut pour cet essai. Sans confirmation, les modifications peuvent déjà être appliquées. Réessayer ne renseigne pas sur l’essai précédent. Le brouillon reste sans renvoi automatique.",
+      "Si le compte est protégé, les changements qui réduisent les alertes peuvent être différés. Des demandes antérieures peuvent être en attente. Seules les baisses des seuils de santé sont différées. Le délai commence à la notification du titulaire. Un refus vaut pour cet essai. Sans confirmation, les modifications peuvent déjà être appliquées. Réessayer ne renseigne pas sur l’essai précédent. Le brouillon reste sans renvoi automatique.",
     ],
     "settings/channels": [
       "Alertes Telegram",

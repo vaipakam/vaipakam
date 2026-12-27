@@ -165,7 +165,7 @@ export default {
     "settings/alert-saves": [
       "Guardar preferencias de alertas",
       "Solo se envían los cambios de esta red y billetera. Guardar no confirma el envío de alertas.",
-      "El rechazo afecta a ese intento. Si falta confirmación, el servicio ya pudo aplicar el cambio. Repetir no aclara el resultado anterior. El borrador se conserva sin reenvío automático.",
+      "Con la protección de cuenta, los cambios que reducen las alertas pueden tardar en aplicarse. Puede haber solicitudes anteriores pendientes. Solo se aplazan las bajadas de los niveles de salud. El plazo empieza al avisar al titular. El rechazo afecta a ese intento. Si falta confirmación, el servicio ya pudo aplicar el cambio. Repetir no aclara el resultado anterior. El borrador se conserva sin reenvío automático.",
     ],
     "settings/channels": [
       "Avisos de Telegram",

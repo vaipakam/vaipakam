@@ -1,6 +1,6 @@
 import { DisplayLanguage } from './displayContext.ts'
 import { Help } from './help/Guide.tsx'
-import { preferenceMessages } from './preferenceMessages.ts'
+import { delayCopy, preferenceMessages } from './preferenceMessages.ts'
 import { useContext, useEffect, useRef, useState } from 'react'
 import type { Address, EIP1193Provider } from 'viem'
 import { buildAlertSettingsMessage, newRequestKey, requestKeyHash } from '../../../packages/lib/src/alertsMessage.ts'
@@ -26,9 +26,10 @@ export function AlertPreferences({wallet, provider, availability, busy, wait, si
   const [due, setDue] = useState<Choice>('unchanged')
   const [vault, setVault] = useState<Outflow>('unchanged')
   const [review, setReview] = useState(false)
-  const [status, setStatus] = useState('')
+  const copy = delayCopy[language]
+  const [status, setStatus] = useState<string | Extract<ReturnType<typeof preferenceResult>, object>>('')
   const waiting = 'Waiting for confirmation…'
-  const receipt = useRef<HTMLSpanElement>(null)
+  const receipt = useRef<HTMLDivElement>(null)
   const heading = useRef<HTMLLegendElement>(null)
   useEffect(() => {
     if (status && status !== waiting) receipt.current?.focus()
@@ -71,13 +72,13 @@ export function AlertPreferences({wallet, provider, availability, busy, wait, si
         body: JSON.stringify({wallet, chain_id: networkId, issuedAt, requestKey, signature, ...preferenceFields(change)}),
       })
       const result = preferenceResult(res.status, await res.json())
-      if (result !== 'saved') {
+      if (typeof result === 'string' && result !== 'saved') {
         setStatus(preferenceMessages[result][language])
         return
       }
       const detail = vault !== 'unchanged' && current === 'disabled'
         ? 'Vault outflow preference saved, not sending yet.' : 'Sending depends on service availability.'
-      setStatus('Saved on ' + network.name + '. ' + summary + '. ' + detail)
+      setStatus(typeof result === 'object' ? result : 'Saved on ' + network.name + '. ' + summary + '. ' + detail)
       setLevels(empty)
       setDue('unchanged')
       setVault('unchanged')
@@ -98,8 +99,9 @@ export function AlertPreferences({wallet, provider, availability, busy, wait, si
         <legend ref={heading} tabIndex={-1}>{review ? 'Review changes' : 'Loan alerts'}<Help topic="settings/alert-saves" /></legend>
         {review ? <>
           <strong>{network.name}</strong>
-          <small>{wallet}</small>
+          <small><bdi dir="ltr">{wallet.slice(0, 22)}<wbr />{wallet.slice(22)}</bdi></small>
           <p>{summary}</p>
+          <small>{copy.notice}</small>
           <small>One wallet signature. No funds move. Other settings stay unchanged.</small>
         </> : <>
           <strong>Health-factor levels</strong>
@@ -137,7 +139,18 @@ export function AlertPreferences({wallet, provider, availability, busy, wait, si
           <button type="button" onClick={() => {setReview(false); setStatus('')}}>Edit</button>
           <button type="button" className="primary" onClick={save}>Sign and save</button>
         </div> : <button type="button" className="primary" disabled={!change || !summary} onClick={() => setReview(true)}>Review changes</button>}
-        <span ref={receipt} tabIndex={-1} role="status">{status}</span>
+        <div ref={receipt} tabIndex={-1} role="status" aria-atomic="true">
+          {typeof status === 'string' ? status : <div className="alertDelay">
+            <strong>{copy.pending} · <bdi>{network.name}</bdi></strong>
+            <ul>{status.pending.map(part => <li key={part}>{copy[part]}</li>)}</ul>
+            <small>{status.effectiveAt === null ? copy.unknown : <>
+              {copy.scheduled} · <bdi>{new Date(status.effectiveAt * 1000).toLocaleString(language, {
+                dateStyle:'medium', timeStyle:'long', timeZone:'UTC',
+              })}</bdi>
+            </>}</small>
+            {status.applied.length > 0 && <small>{copy.applied} · {status.applied.map(part => copy[part]).join(' · ')}</small>}
+          </div>}
+        </div>
       </fieldset>
     </details>
   )
