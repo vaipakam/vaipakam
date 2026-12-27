@@ -6,14 +6,8 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { createSqliteD1 } from './helpers/sqliteD1';
 import { adoptDeployment, requestChainRebuild } from '../src/deploymentEpoch';
-import {
-  REPLAY_CAUGHT_UP_BLOCKS,
-  chainHeadStatement,
-  readReplayState,
-  readReplayStates,
-  recordChainHead,
-  unknownReplayState,
-} from '../src/replayState';
+import { chainHeadStatement, recordChainHead } from '../src/replayState';
+import { REPLAY_CAUGHT_UP_BLOCKS, readReplayState, readReplayStates, unknownReplayState } from '@vaipakam/lib/indexReplay';
 import { REPLAY_ENVELOPE_KEY, withReplayEnvelope } from '../src/replayEnvelope';
 import { CURSOR_KIND, SCAN_PASS_MAX_BLOCKS } from '../src/chainIndexer';
 

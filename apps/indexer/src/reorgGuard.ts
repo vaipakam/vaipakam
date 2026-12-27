@@ -26,10 +26,11 @@
  * not keep. So a detected reorganisation requests a REBUILD of the chain
  * (`deploymentEpoch.ts`, `requestChainRebuild`): every row the replay derives
  * is deleted and the scan replays from the deploy block, reading the chain as
- * it now is. Unlike a Diamond change it keeps every row born off chain, since
+ * it now is. Unlike a Diamond change it keeps what no replay restores, since
  * the Diamond is the same: the user's signed orders (their fill and cancel
- * state restarting for the replay), alert settings and dedupe, tickets
- * (`reorgRebuildKeep.json`). It is expensive, and it is reserved for an event the
+ * state restarting for the replay), queued steps, alert settings and dedupe,
+ * tickets (one decision per table, `reorgRebuildDecisions.json`). It is
+ * expensive, and it is reserved for an event the
  * chain itself said would not happen.
  *
  * WHAT A SINGLE ODD ANSWER DOES NOT DO. A rebuild wipes and replays a whole

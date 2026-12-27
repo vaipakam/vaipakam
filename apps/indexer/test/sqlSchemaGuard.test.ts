@@ -223,7 +223,7 @@ describe('SQL-vs-schema guard (#1149)', () => {
     // retired receipt).
     // Raised 27 → 28 for #3411 (Codex #3528 r1 P1): a reorg rebuild hands a
     // kept hybrid table's replay-maintained columns back to the replay with
-    // one UPDATE per table, its column names from `reorgRebuildKeep.json`
+    // one UPDATE per table, its column names from `reorgRebuildDecisions.json`
     // (refused unless each is a plain identifier, and held equal to the
     // restore projection by check-table-classification) and every value
     // bound. Executed against the REAL migrated schema by
@@ -263,7 +263,12 @@ describe('SQL-vs-schema guard (#1149)', () => {
     // of events the book folds and the list the seed replays cannot drift;
     // every value is bound. Executed against the REAL migrated schema by
     // `test/autoLendBook.test.ts` (both reads, paging and the mark).
-    expect(skipped.length).toBeLessThanOrEqual(37);
+    // Raised 37 → 38: a reorg rebuild marks a kept position row for its pass
+    // to start again with one UPDATE per `restart` table, its column names
+    // from `reorgRebuildDecisions.json` (refused unless each is a plain
+    // identifier) and every value bound. Executed against the REAL migrated
+    // schema by `test/reorgGuard.test.ts`.
+    expect(skipped.length).toBeLessThanOrEqual(38);
   });
 
   it('every static SQL statement prepares against the migrated schema', () => {

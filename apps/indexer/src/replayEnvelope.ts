@@ -21,7 +21,7 @@
  * object, or a non-200 answer, passes through unchanged.
  */
 import { redactedError } from '@vaipakam/lib/errorDescription';
-import { readReplayState, unknownReplayState, type ReplayReadDb, type ReplayState } from './replayState';
+import { readReplayState, unknownReplayState, type ReplayReadDb, type ReplayState } from '@vaipakam/lib/indexReplay';
 
 /** The envelope key. Pinned by test so a consumer can rely on it. */
 export const REPLAY_ENVELOPE_KEY = 'ingest';
