@@ -189,6 +189,9 @@ contract Handover is Script {
     ///      the admin key or silently unheld. Set it to the zero address to
     ///      leave the role unheld on purpose.
     function _loadConfig() internal returns (Config memory c) {
+        // First: nothing else is read for a record of another network.
+        string memory addressesPath = Deployments.selectedPath();
+        string memory addrJson = Deployments.readOwnRecord(addressesPath);
         c.adminKey = Signers.role("ADMIN").key; // zero in a rehearsal (#3891)
         c.admin = vm.envAddress("ADMIN_ADDRESS");
         // D1 renamed the Safe's variable: it no longer receives
@@ -204,9 +207,6 @@ contract Handover is Script {
 
         c.botHolders = HandoverPlan.botHolders();
 
-        string memory addressesPath = _resolveAddressesPath();
-        // forge-lint: disable-next-line(unsafe-cheatcode)
-        string memory addrJson = vm.readFile(addressesPath);
         c.diamond = _readAddrOrRevert(addrJson, "diamond", addressesPath);
         c.timelock = _readAddrOrRevert(addrJson, "timelock", addressesPath);
         c.targets = HandoverPlan.targets(addrJson, c.diamond, c.timelock);
@@ -580,15 +580,6 @@ contract Handover is Script {
     }
 
     // ── Helpers ────────────────────────────────────────────────────
-
-    function _resolveAddressesPath() internal returns (string memory) {
-        try vm.envString("ADDRESSES_JSON_PATH") returns (string memory p) {
-            if (bytes(p).length > 0) return p;
-        } catch {}
-        string memory slug = vm.envString("CHAIN_SLUG");
-        require(bytes(slug).length > 0, "Set CHAIN_SLUG or ADDRESSES_JSON_PATH");
-        return Deployments.pathForSlug(slug);
-    }
 
     function _readAddrOrRevert(
         string memory json,
