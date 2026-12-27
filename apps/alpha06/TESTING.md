@@ -650,3 +650,7 @@ The source-based Anvil rehearsal locks a disposable lender vault, verifies the r
 ### Indexer replay after a deployment or reorganisation
 
 Run the Wave 9, market and worker tests and the built browser recovery test. A matching address and a completed reset still require an explicit negative replay flag per network. Test a replaying, unknown or missing status and a replay starting during pagination. Neither partial pages nor unknown amounts should populate the market cache. In Markets the other two networks must remain visible and a new complete read must succeed after recovery. Live indexer readiness does not establish keeper availability.
+
+## Local fixture clock
+
+Run `node --experimental-strip-types --test tests/rehearsal.test.ts` and `npm run test:fresh` with the CI Foundry version. The 1,024 setup blocks must advance height with no time difference between the first and last new block. Reject a short batch or the one-second-per-block default before deploying. The small confirmation batches explicitly use one-second intervals. Keep the intentional advances for maturity and grace. Repeat the shared setup with `test:rentals` and `test:collateral`.
