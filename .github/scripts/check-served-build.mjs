@@ -374,8 +374,7 @@ async function checkSite(site, { auth, github, ref, suffixPaths, approvalOn, tar
     return { problems: [problem('unverifiable', `cannot be verified: its deployment was read before the comparison but not after it: ${why}.`)], report: [] };
   }
   if (after && !deploymentUnchanged(after, v.version)) {
-    const now = after.versions.map((x) => `${x.id} at ${x.percentage}%`).join(', ');
-    return { problems: [], report: [`${site.worker}: its deployment changed during the check (${v.version} → ${now}); not judged this run.`] };
+    return changedDuringCheck(site.worker, v.version, after);
   }
 
   const summary = `${files.length} file(s) on ${hosts.length} host(s), built from ${v.short} (version ${v.version})`;
@@ -393,6 +392,17 @@ async function checkSite(site, { auth, github, ref, suffixPaths, approvalOn, tar
     ],
     report: [],
   };
+}
+
+/** The result for a site that was redeployed mid-check: no verdict either way. */
+function changedDuringCheck(worker, before, after) {
+  const now = after.versions.map((x) => `${x.id} at ${x.percentage}%`).join(', ');
+  return { notJudged: true, problems: [], report: [`${worker}: its deployment changed during the check (${before} → ${now}); not judged this run.`] };
+}
+
+/** How much of the watch this run judged, for the alert job: `some` when a site was left out. */
+function judgedScope(results, { only = null } = {}) {
+  return only || results.some((r) => r.notJudged) ? 'some' : 'all';
 }
 
 // ── selftest ─────────────────────────────────────────────────────────────
@@ -449,6 +459,13 @@ function selftest() {
   const site0 = { worker: 'vaipakam-alpha05', hosts: ['https://alpha05.vaipakam.com', 'https://vaipakam-alpha05.dawn-fire-139e.workers.dev'] };
   ok(previewHost(site0, '67d96165-ae24-4a8a-b655-192fd468d1dc') === 'https://67d96165-vaipakam-alpha05.dawn-fire-139e.workers.dev', 'preview host');
   ok(previewHost({ worker: 'x', hosts: ['https://x.example.com'] }, '67d96165-ae24-4a8a-b655-192fd468d1dc') === null, 'no workers.dev host, no preview');
+  // A site whose deployment changed mid-check is not judged, so the run says
+  // it judged only part: the alert job must not read it as a recovery.
+  const moved = changedDuringCheck('vaipakam-app', 'v1', { versions: [{ id: 'v2', percentage: 100 }] });
+  const fine = { problems: [], report: ['fine'] };
+  ok(judgedScope([fine, moved]) === 'some', 'a changed deployment is a partly judged run');
+  ok(judgedScope([fine]) === 'all', 'every site judged');
+  ok(judgedScope([fine], { only: 'vaipakam-app' }) === 'some', 'one chosen site is part of the watch');
   console.log('check-served-build selftest: OK');
 }
 
@@ -479,9 +496,11 @@ async function main() {
 
   const problems = [];
   const report = [];
+  const results = [];
   try {
     for (const site of sites) {
       const r = await checkSite(site, { auth: { account, token }, github, ref, suffixPaths, approvalOn, target });
+      results.push(r);
       problems.push(...r.problems);
       report.push(...r.report, ...r.problems.map((p) => p.text));
     }
@@ -500,6 +519,7 @@ async function main() {
   if (process.env.GITHUB_STEP_SUMMARY) {
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## Served build\n\n${report.map((l) => `- ${oneLine(l, 600)}`).join('\n')}\n`);
   }
+  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `judged=${judgedScope(results, { only })}\n`);
   if (problems.length === 0) return;
   for (const p of problems) console.log(`::error title=Served build::${oneLine(p.text, 600)}`);
   // For the alert job: single-line values under a random heredoc delimiter,

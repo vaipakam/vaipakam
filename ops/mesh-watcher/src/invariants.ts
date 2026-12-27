@@ -304,6 +304,12 @@ export interface MeshObservation {
   allLocals: ReadonlyMap<number, Omit<LocalLedger, FRESH>>;
   gaps: readonly CoverageGap[];
   /**
+   * Whether `expectedChainIds` is the mesh as it is now: read from a current
+   * Base head and not empty. When `false` nothing is removed on its say-so
+   * and the advisories that depend on Base are unknown.
+   */
+  membershipCurrent: boolean;
+  /**
    * The ONE chain this tick read, or `null` when a manually named chain
    * is not in the mesh. `books`, `freshLocals` and `allLocals` hold this
    * chain only; the rest of the mesh is read on other ticks (see

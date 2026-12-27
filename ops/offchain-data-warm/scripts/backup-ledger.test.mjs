@@ -38,7 +38,7 @@ import {
   retentionFor,
   safeKey,
 } from './lib/ledger-rules.mjs';
-import { ARCHIVE_KEY_SCOPE, LEDGER_KEY_SCOPE, runWatcher } from './backup-ledger.mjs';
+import { ARCHIVE_KEY_SCOPE, LEDGER_KEY_SCOPE, runWatcher, judgedScope } from './backup-ledger.mjs';
 import { MAX_MANIFEST_BYTES, MAX_STORED_ARCHIVE_BYTES } from '../src/limits.ts';
 import { PK_SCHEME, encodeHeader, parseArchiveHeader, parseRecipientsFile, recipientSetAt, sealArchive } from '../src/archiveFormat.ts';
 import { HEAD_BYTES, PK_FORMAT, headerCheck, readEntryInfo } from './lib/ledger-rules.mjs';
@@ -945,4 +945,9 @@ test('two public-key archives with equal bytes are a replay, January pair or not
   b2.put('vaipakam-offchain-data-warm', `manifests-yearly/2027/${N1}.json`, JSON.stringify({ archive: { sha256: sha(bytes), byteLength: bytes.length, encryption: PK_SCHEME } }), Date.UTC(2027, 0, 1, 3, 20));
   const r = await run(b2, { now: Date.UTC(2027, 0, 2, 4, 17) });
   assert.ok(r.live.some((p) => p.keys.includes(`replay:${copy}`)), JSON.stringify(r.live.map((p) => p.keys)));
+});
+
+test('a dry run judges nothing for the alert: it counts what it did not write as recorded', () => {
+  assert.equal(judgedScope({ dryRun: true }), 'none');
+  assert.equal(judgedScope({ dryRun: false }), 'all');
 });

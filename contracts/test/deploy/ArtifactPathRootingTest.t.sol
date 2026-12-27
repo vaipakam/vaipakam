@@ -116,15 +116,15 @@ contract RefreshReaderProbe is RefreshAllFacetsInPlace {
  *         | --- | --- |
  *         | `RewardCustodyCeremonyBase._recordPath` | `test_CeremonyRecord_FollowsTheRedirect` |
  *         | `RefreshAllFacetsInPlace._readAddrOptional` | `test_RefreshReader_FollowsTheRedirect` |
- *         | `Handover._resolveAddressesPath` | NOTHING — see below |
+ *         | `Deployments.selectedPath` | NOTHING — see below |
  *
  *         `_recordPath` serves BOTH ceremony writers: `ActivateRewardCustody`'s
  *         durable receipt used to compose its own path inline and now routes
  *         through it, so one test covers both. That is why the count fell from
  *         four to three rather than a fourth probe appearing.
  *
- *         `Handover._resolveAddressesPath` is genuinely uncovered. `Handover is
- *         Script` only, so it carries no artifact-root override; a probe would
+ *         `Deployments.selectedPath` (the record a governance script reads) is
+ *         uncovered for the redirect. `Handover is Script` only, so it carries no artifact-root override; a probe would
  *         have to mix {IArtifactRoot} into it and the test would then assert
  *         the probe's own wiring rather than Handover's. Correct by
  *         construction — the hand-built root is gone — and stated rather than

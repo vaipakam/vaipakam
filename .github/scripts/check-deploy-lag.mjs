@@ -550,6 +550,11 @@ async function main() {
       `## Deploy lag (grace ${age(graceSeconds)})\n\n${report.map((l) => `- ${l.replace(/[\r\n]+/g, ' ')}`).join('\n')}\n`,
     );
   }
+  // For the alert job: every discovered Worker is judged on every run.
+  if (process.env.GITHUB_OUTPUT) {
+    const { appendFileSync } = await import('node:fs');
+    appendFileSync(process.env.GITHUB_OUTPUT, 'judged=all\n');
+  }
   if (problems.length === 0) return;
   for (const p of problems) console.log(`::error title=Deploy lag::${p.text}`);
   // For the alert job. Every line is single-line and the heredoc delimiter is

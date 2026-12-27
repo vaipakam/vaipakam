@@ -69,9 +69,11 @@ so the count above stays honest:
   refilled, is rate limited with a reset further away than the step is willing
   to wait, or is rate limited again after waiting.
 - `alert-issue-step.selftest.sh` does the same for the shared alert job
-  (`alert-issue.yml`): when an open condition is announced again, when it
-  stays silent, and that an unreadable issue is an error (#5124). It runs from
-  `alert-issue-fixtures.yml`.
+  (`alert-issue.yml`): which state a run is in, which steps that state
+  reaches, when an open condition is announced again (on the issue and in the
+  chat), and that an unreadable issue is an error (#5124). It runs from
+  `alert-issue-fixtures.yml`. A checker that uses the alert job writes
+  `judged=all`, `some` or `none` to its step outputs with every verdict.
 - `gh-trace-ratelimit-wait.sh` is what that step calls to decide whether to
   wait: it reads a `GH_DEBUG=api` trace and reports whether the LAST response
   matched a rate-limit shape it supports, and how long to wait. It exists

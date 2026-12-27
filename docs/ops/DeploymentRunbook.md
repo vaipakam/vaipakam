@@ -1249,10 +1249,20 @@ cd contracts
 CHAIN_SLUG=<slug> LAUNCH_CHECK_DETAIL=true forge script script/LaunchCheck.s.sol --rpc-url <rpc>
 ```
 
-The check runs on every chain listed in `deployments/.active-chains` whose
-folder records a Diamond. Its RPC URLs come from the
-`LAUNCH_CHECK_RPC_URLS` secret in the `main-only` environment, a JSON object
-of chain folder name to URL. An unknown read is never a pass.
+The check runs on every chain listed in `deployments/.active-chains`. A
+listed chain whose folder records no Diamond, or a list that names no chain,
+fails the run and opens its own issue, "Launch check: check not running for
+a listed network"; the other chains are still checked. Its RPC URLs come
+from the `LAUNCH_CHECK_RPC_URLS` secret in the `main-only` environment, a
+JSON object of chain folder name to URL. An unknown read is never a pass,
+and an output with a line missing, repeated or not known is refused whole.
+
+A record is only ever read against its own network. `LaunchCheck`,
+`HandoverGate`, `Handover` and `Launch` compare the record's `chainId` with
+the connected chain before anything else and stop when they differ or the
+record has none: "is the record of chain X, but the connected network is
+chain Y". The remedy is the RPC URL or the selected folder, never an edit of
+the record.
 
 Every run also prints the network's wind-down state (#3858): `open`,
 `closing` with the open loans and offers and the earliest day it can be
@@ -1271,6 +1281,14 @@ comes from the registry's history, back to the registry's construction; a
 registry reused from an older deploy needs
 `LAUNCH_CHECK_FEED_REGISTRY_FROM_BLOCK` set to a block before it, or the
 read is unknown.
+
+It also reads the figures behind the prices again (`LAUNCH_CHECK_PRICE_FIGURES`,
+counts only, also in the run's summary). A registered feed whose decimal count
+is no longer the register's is a difference, and so is a sequencer feed that
+cannot be read; a feed or token that does not answer its count is unknown.
+The line also counts the cross-checked assets with no reading in the last
+day, which is told and never judged, and says that pinned price versions and
+their places left are unknown, because the guard has no read for them.
 
 ### 6. Mainnet readiness checklist
 

@@ -962,9 +962,8 @@ contract HandoverGate is Script {
     // ── Inputs and logs ─────────────────────────────────────────────────
 
     function _loadInputs() internal returns (Inputs memory inp, uint256 fromBlock) {
-        string memory path = _resolveAddressesPath();
-        // forge-lint: disable-next-line(unsafe-cheatcode)
-        string memory json = vm.readFile(path);
+        string memory path = Deployments.selectedPath();
+        string memory json = Deployments.readOwnRecord(path);
         inp.diamond = _readRequired(json, "diamond", path);
         inp.timelock = _readRequired(json, "timelock", path);
         try vm.parseJsonUint(json, ".deployBlock") returns (uint256 b) {
@@ -1144,15 +1143,6 @@ contract HandoverGate is Script {
         if (role == HandoverPlan.CANCELLER_ROLE) return "CANCELLER_ROLE";
         if (role == HandoverPlan.URGENT_APPROVER_ROLE) return "URGENT_APPROVER_ROLE";
         return vm.toString(role);
-    }
-
-    function _resolveAddressesPath() internal returns (string memory) {
-        try vm.envString("ADDRESSES_JSON_PATH") returns (string memory p) {
-            if (bytes(p).length > 0) return p;
-        } catch {}
-        string memory slug = vm.envString("CHAIN_SLUG");
-        require(bytes(slug).length > 0, "Set CHAIN_SLUG or ADDRESSES_JSON_PATH");
-        return Deployments.pathForSlug(slug);
     }
 
     function _readRequired(string memory json, string memory key, string memory path) internal pure returns (address) {
