@@ -22,7 +22,7 @@ import {
   piecesOf,
   unitDeclarations,
 } from '../../../contracts/script/review-coverage.mjs';
-import { commitId, countedAt, countedOnDisk } from '../../../contracts/script/lib/coverage-identity.mjs';
+import { commitId, countedAt, countedOnDisk, uncommitted } from '../../../contracts/script/lib/coverage-identity.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const FIXTURE = join(HERE, 'fixtures', 'review-coverage');
@@ -851,4 +851,40 @@ test('a coverage report names the code it counted: the files on disk and the com
   assert.equal(countedAt(dir, first), counted, 'an older commit is read as it was');
   assert.equal(commitId(dir, 'f'.repeat(40)), null);
   assert.equal(countedAt(dir, 'f'.repeat(40)), null);
+});
+
+test('no evidence is written from inputs that are not the commit, a linked library included', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'coverage-inputs-'));
+  const git = (cwd, ...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.test', '-c', 'commit.gpgsign=false', '-c', 'protocol.file.allow=always', ...a], { cwd, encoding: 'utf8', stdio: 'pipe' });
+  const put = (path, text) => {
+    mkdirSync(dirname(join(dir, path)), { recursive: true });
+    writeFileSync(join(dir, path), text);
+  };
+  put('linked/L.sol', 'library L {}\n');
+  git(join(dir, 'linked'), 'init', '-q');
+  git(join(dir, 'linked'), 'add', '-A');
+  git(join(dir, 'linked'), 'commit', '-q', '-m', 'one');
+  const top = join(dir, 'top');
+  put('top/contracts/src/A.sol', 'contract A {}\n');
+  put('top/contracts/review-coverage/ledger.json', '{}\n');
+  put('top/contracts/remappings.txt', 'a/=lib/a/\n');
+  put('top/contracts/lib/kept/K.sol', 'library K {}\n');
+  git(top, 'init', '-q');
+  git(top, 'submodule', 'add', '-q', join(dir, 'linked'), 'contracts/lib/linked');
+  git(top, 'add', '-A');
+  git(top, 'commit', '-q', '-m', 'one');
+  assert.deepEqual(uncommitted(top), []);
+  for (const path of ['contracts/src/A.sol', 'contracts/remappings.txt', 'contracts/lib/kept/K.sol', 'contracts/lib/linked/L.sol', 'contracts/review-coverage/ledger.json']) {
+    const file = join(top, path);
+    const before = readFileSync(file);
+    writeFileSync(file, 'changed\n');
+    assert.equal(uncommitted(top).length, 1, path);
+    writeFileSync(file, before);
+    assert.deepEqual(uncommitted(top), [], path);
+  }
+  put('top/contracts/lib/linked/New.sol', 'library N {}\n');
+  assert.equal(uncommitted(top).length, 1, 'a file added to a linked library');
+  git(join(top, 'contracts/lib/linked'), 'add', '-A');
+  git(join(top, 'contracts/lib/linked'), 'commit', '-q', '-m', 'two');
+  assert.equal(uncommitted(top).length, 1, 'a linked library at another commit');
 });

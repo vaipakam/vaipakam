@@ -6,7 +6,9 @@
  * computes the same hash from the commit being launched and refuses a report
  * whose two values are not that commit's. The producer hashes the files on
  * disk, so a changed, added or missing file shows even where the commit is
- * the right one.
+ * the right one. What it reads beside those (the libraries, whose code is part
+ * of the declarations that use it, and the remappings) must be the commit's
+ * too: it writes no evidence while any input differs ({@link uncommitted}).
  */
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -15,6 +17,9 @@ import { join, relative, sep } from 'node:path';
 
 /** What a coverage report is counted from, below the repository root. */
 export const COUNTED_PATHS = ['contracts/review-coverage', 'contracts/src'];
+
+/** Everything a coverage report reads from the checkout. */
+export const INPUT_PATHS = [...COUNTED_PATHS, 'contracts/lib', 'contracts/remappings.txt'];
 
 const git = (root, args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] });
 
@@ -35,6 +40,15 @@ export function countedOnDisk(root) {
       }));
   return hashRows(rows);
 }
+
+/**
+ * The inputs that are not HEAD's, one line each as `git status` gives them: a
+ * file changed, added or missing, and a linked library at another commit or
+ * with changes of its own. Empty when the checkout is the commit. Throws when
+ * git cannot say.
+ */
+export const uncommitted = (root) =>
+  git(root, ['status', '--porcelain', '--untracked-files=all', '--ignore-submodules=none', '--', ...INPUT_PATHS]).split('\n').filter(Boolean);
 
 /** The full id of `ref`, or null when the repository does not have it. */
 export function commitId(root, ref = 'HEAD') {

@@ -98,7 +98,8 @@ The check reads the coverage tooling's JSON from `REVIEW_COVERAGE_JSON`:
 
 A report is evidence for one commit. `commit` names it, and `countedHash` is
 a hash of `contracts/src` and `contracts/review-coverage` as the tool read
-them from the disk. The check computes both again from the commit being
+them from the disk. The tool writes no report while one of those, a library
+or the remappings differs from the commit. The check computes both again from the commit being
 launched and refuses any other value: "coverage report is for another
 commit".
 

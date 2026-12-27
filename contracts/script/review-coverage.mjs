@@ -57,7 +57,8 @@
  * over all code (design §10.6). Extra fields (per-mark shares, counts,
  * exclusions) may be added; those named keep their meaning. `commit` and
  * `countedHash` say which code was counted (lib/coverage-identity.mjs): a
- * report is evidence for that commit and no other.
+ * report is evidence for that commit and no other, so none is written while
+ * the sources, the libraries, the remappings or the records differ from it.
  */
 import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -66,7 +67,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { findSolc } from './check-signer-seam.mjs';
 import { atCommit, declarationHashes, hashOf, KINDS, normalize, ownSpan, resolvedUnits, sourceIdAt } from './lib/declaration-hash.mjs';
-import { commitId, countedOnDisk } from './lib/coverage-identity.mjs';
+import { commitId, countedOnDisk, uncommitted } from './lib/coverage-identity.mjs';
 import { isAccepted, MARKS, THREAD_FIELDS } from './lib/review-marks.mjs';
 import { mostDerived, routedCallAt } from './refactor-reports.mjs';
 
@@ -1580,6 +1581,12 @@ export async function main(argv = process.argv.slice(2)) {
   const ledger = readJson(LEDGER_FILE, { entries: {} });
   if (cmd === 'report') {
     const root = join(CONTRACTS_DIR, '..');
+    const changed = jsonOut ? uncommitted(root) : [];
+    if (changed.length) {
+      console.error(`  ✗ the JSON report is evidence for a commit, and ${changed.length} of its inputs are not that commit's:`);
+      for (const l of changed) console.error(`    ${l}`);
+      return 1;
+    }
     const r = {
       commit: commitId(root),
       countedHash: countedOnDisk(root),
