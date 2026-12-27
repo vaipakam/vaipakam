@@ -24,6 +24,7 @@ on:
     paths:
       - '.github/scripts/review-findings-check.mjs'
       - 'contracts/script/lib/review-marks.mjs'
+      - 'contracts/script/lib/coverage-identity.mjs'
       - '.github/workflows/review-findings.yml'
       - '.github/actions/setup-solc/**'
       - 'contracts/script/review-coverage.mjs'

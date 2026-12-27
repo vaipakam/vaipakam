@@ -215,7 +215,11 @@ test('no solc is a refusal, never a pass', () => {
 
 test('the launch check reads the coverage report the tool writes (#3937)', () => {
   const entry = { firstRead: 'R', secondRead: 'R2', reviewer: 'V', specification: 'S', crossReview: 'X' };
-  const all = buildReport(TREE, { entries: Object.fromEntries(TREE.map((x) => [x.hash, entry])) }, {});
-  assert.equal(coverageVerdict(all).pass, true);
-  assert.match(coverageVerdict(buildReport(TREE, { entries: {} }, {})).reason, /coverage 0%: 3 uncovered/);
+  const launch = { commit: HEAD, countedHash: 'e'.repeat(64) };
+  const judged = (entries, accepted = {}) => coverageVerdict({ ...launch, ...buildReport(TREE, { entries }, accepted) }, launch);
+  const all = Object.fromEntries(TREE.map((x) => [x.hash, entry]));
+  assert.equal(judged(all).pass, true);
+  assert.match(judged({}).reason, /coverage 0%: 3 uncovered/);
+  assert.equal(judged({}, { declarations: Object.fromEntries(TREE.map((x) => [k(x.label), { reason: 'kept', owner: 'https://example.test/words' }])) }).pass, true);
+  assert.equal(coverageVerdict({ ...launch, commit: FIXED, ...buildReport(TREE, { entries: all }, {}) }, launch).reason, 'coverage report is for another commit');
 });

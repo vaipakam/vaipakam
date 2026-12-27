@@ -922,6 +922,9 @@ of these is true:
 4. A `review-finding` card is open, in either repository.
 5. The coverage report is below 100% and an uncovered declaration is not
    listed with the owner's acceptance.
+6. The coverage report was not made from the code being launched: it names its
+   commit and a hash of what it counted, and both must be the launch's.
+7. The committed findings report shows anything this run does not read.
 
 Point 5 is what ties a fix to the launch: a fix that never reached `main`,
 or changed on the way, leaves its declarations uncovered (section 5).

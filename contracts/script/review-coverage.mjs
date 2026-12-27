@@ -50,11 +50,15 @@
  *   node contracts/script/review-coverage.mjs hashes [--file <src path>] [--solc <path>]
  *
  * `report --json <path>` writes the shape the launch check reads (#3937):
- *   { covered, total, uncovered: [{ declaration, marks, ownerAcceptance }], ... }
+ *   { commit, countedHash, covered, total, declarations, declarationsCovered,
+ *     uncovered: [{ declaration, marks, ownerAcceptance }], ... }
  * where `covered` (code with all five marks) and `total` are amounts of
  * declaration CODE (bytes of normalized text), so the share is code covered
  * over all code (design §10.6). Extra fields (per-mark shares, counts,
- * exclusions) may be added; those three keep their meaning.
+ * exclusions) may be added; those named keep their meaning. `commit` and
+ * `countedHash` say which code was counted (lib/coverage-identity.mjs): a
+ * report is evidence for that commit and no other, so none is written while
+ * the sources, the libraries, the remappings or the records differ from it.
  */
 import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -63,7 +67,8 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { findSolc } from './check-signer-seam.mjs';
 import { atCommit, declarationHashes, hashOf, KINDS, normalize, ownSpan, resolvedUnits, sourceIdAt } from './lib/declaration-hash.mjs';
-import { MARKS, THREAD_FIELDS } from './lib/review-marks.mjs';
+import { commitId, countedOnDisk, uncommitted } from './lib/coverage-identity.mjs';
+import { isAccepted, MARKS, THREAD_FIELDS } from './lib/review-marks.mjs';
 import { mostDerived, routedCallAt } from './refactor-reports.mjs';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
@@ -490,7 +495,7 @@ export function printReport(r, log = console.log) {
   log('Excluded:');
   for (const x of r.exclusions) log(`  ${x.prefix} (${x.declarations} declarations): ${x.reason}`);
   log(`Reviewed once, present in more than one place: ${r.places.length} (listed in the JSON report)`);
-  const open = r.uncovered.filter((u) => !u.ownerAcceptance).length;
+  const open = r.uncovered.filter((u) => !isAccepted(u.ownerAcceptance)).length;
   log(`Uncovered: ${r.uncovered.length} declarations (${r.uncovered.length - open} accepted by the owner)`);
 }
 
@@ -1575,7 +1580,18 @@ export async function main(argv = process.argv.slice(2)) {
   }
   const ledger = readJson(LEDGER_FILE, { entries: {} });
   if (cmd === 'report') {
-    const r = buildReport(here(), ledger, readJson(ACCEPTED_FILE, { declarations: {} }));
+    const root = join(CONTRACTS_DIR, '..');
+    const changed = jsonOut ? uncommitted(root) : [];
+    if (changed.length) {
+      console.error(`  ✗ the JSON report is evidence for a commit, and ${changed.length} of its inputs are not that commit's:`);
+      for (const l of changed) console.error(`    ${l}`);
+      return 1;
+    }
+    const r = {
+      commit: commitId(root),
+      countedHash: countedOnDisk(root),
+      ...buildReport(here(), ledger, readJson(ACCEPTED_FILE, { declarations: {} })),
+    };
     printReport(r);
     if (jsonOut) writeFileSync(jsonOut, `${JSON.stringify(r, null, 2)}\n`);
     return 0;
