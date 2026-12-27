@@ -606,6 +606,7 @@ then deploy.
       | `PLEDGE_SHORT_ALERT_ENABLED` | the upkeep pass sends no alert for an asset whose pledged total is short; the stop on new loans in that asset still holds and is still stated in the app and the readings | telling operators an asset's new loans are stopped by a short pledged total (#4399); needs `PROTOCOL_UPKEEP_ENABLED` too |
       | `PLEDGE_COUNT_ENABLED` | the upkeep pass makes no count of the live liens, so a short asset stays stopped until someone runs `countPledged` by hand or governance sets the total | correcting a short pledged total so new loans in the asset can open again (#4399); needs `PROTOCOL_UPKEEP_ENABLED` too |
       | `CLAIM_RUN_ENABLED` | the upkeep pass's collection run step skips — a holder who allowed anyone to collect a repaid loan's claim for them must collect it themselves unless someone calls the permissionless `runClaim` by hand | collecting allowed claims into the holder's own vault (#4738); needs `PROTOCOL_UPKEEP_ENABLED` too |
+      | `POSITION_UNLOCK_ENABLED` | the upkeep pass's position lock step skips — a position-token unlock, or a shorter waiting time, that a holder asked for stays unapplied after its wait is over, so the holder's tokens stay locked until the holder or someone else makes the permissionless `executeUnlock` / `executeLockDelay` call by hand | applying the unlocks and shorter waits that position-token holders without protected mode asked for (#5066); needs `PROTOCOL_UPKEEP_ENABLED` too |
       | `MATCH_AVAILABILITY_ENABLED` | the liquidator's internal match availability record skips — no window episode is recorded and no weekly report is posted; read-only, so nothing on chain waits on it, and the weeks it missed stay unmeasured | the internal match availability record and its weekly report (#4142) |
       | `PREPAY_AUTO_LIST_ENABLED` | grace auto-list pass skips — an NFT-collateral loan in its grace window is not put up for sale at the protocol floor, so the grace window can pass unsold and the lender takes the NFT in kind at default, unless someone makes the permissionless `autoListAtFloorOnGrace` call by hand | listing NFT collateral at the floor during grace (#2984) |
       | `GRACE_SALE_ENABLED` | grace-period sale pass skips — an ERC-20 loan on ERC-20 collateral in its grace period gets no sale order unless someone makes the permissionless `postGraceSaleByAnyone` call by hand, so the default at the grace end sells or moves the collateral without the earlier market attempt | posting the grace-period sale order of ERC-20 collateral (#3334) |
@@ -2270,6 +2271,7 @@ restored on its machine in step 3; its Worker keeps `"crons": []` for good
    `TIER_EXCLUSION_REFRESH_ENABLED`, `REWARD_INDEX_COMPACT_ENABLED`,
    `SANCTIONS_FLAG_REFRESH_ENABLED`, `PLEDGE_SHORT_ALERT_ENABLED`,
    `PLEDGE_COUNT_ENABLED`, `CLAIM_RUN_ENABLED`,
+   `POSITION_UNLOCK_ENABLED`,
    `MATCH_AVAILABILITY_ENABLED`, `CONFIDENCE_READING_ENABLED`,
    `SENDER_POOL_ENABLED`, `DISCOUNT_PATH_CHAIN_IDS`) empty — by editing the
    file (`sudo -e /etc/vaipakam/keeper.env`), never by assuming what it
