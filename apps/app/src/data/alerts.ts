@@ -52,7 +52,7 @@ import {
   requestKeyHash,
 } from '@vaipakam/lib/alertsMessage';
 import type { AlertSettingsChange } from '@vaipakam/lib/alertsMessage';
-import { readWaitingSettings, type AlertSettingPart, type WaitingSettings } from '@vaipakam/lib/alertSettingsWaiting';
+import { levelsInForce, readWaitingSettings, type AlertSettingPart, type WaitingSettings } from '@vaipakam/lib/alertSettingsWaiting';
 import { copy } from '../content/copy';
 import { agentOrigin as configuredAgentOrigin } from '../lib/endpoints';
 import { noteReference, serviceFetch } from '../lib/serviceRequest';
@@ -440,12 +440,8 @@ export function prefsAfterSave(before: AlertPrefs, asked: AlertPrefs, waiting: W
   const waits = (part: AlertSettingPart) => waiting?.parts.includes(part) === true;
   const next: AlertPrefs = { ...asked, waiting };
   if (waits('health-levels')) {
-    // A level that was raised is in force at once; only a lower one waits.
-    const bands = asked.risky ? asked : before;
     next.risky = before.risky;
-    next.warnHf = Math.max(before.warnHf, bands.warnHf);
-    next.alertHf = Math.max(before.alertHf, bands.alertHf);
-    next.criticalHf = Math.max(before.criticalHf, bands.criticalHf);
+    Object.assign(next, levelsInForce(before, asked.risky ? asked : before));
   }
   if (waits('due-date-reminders')) next.repayDue = before.repayDue;
   return next;

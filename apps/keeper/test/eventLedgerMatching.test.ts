@@ -77,6 +77,10 @@ describe('d1EventLedger.lateRanges', () => {
         .run();
     await row(0, null);
     await row(1, addr(9));
-    expect((await ledger.page(CHAIN, ['VaultLocked'], null, 5))!.rows.map((r) => r.fromVault)).toEqual([undefined, true]);
+    const page = async () => (await ledger.page(CHAIN, ['VaultLocked'], null, 5))!.rows.map((r) => [r.fromVault, r.arrivedLate]);
+    // Block 50 is in a range that arrived late: the vault's row did, the platform's did not.
+    expect(await page()).toEqual([[undefined, undefined], [true, true]]);
+    await d1.prepare('UPDATE vault_event_gap SET rows_added = 0 WHERE id = 2').run();
+    expect(await page()).toEqual([[undefined, undefined], [true, undefined]]);
   });
 });

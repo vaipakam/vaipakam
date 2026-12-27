@@ -475,6 +475,32 @@ describe('the open ranges', () => {
     expect(h.db.prepare('SELECT COUNT(*) AS n FROM vault_event_gap WHERE healed_at = 1000').get()).toEqual({ n: 4 });
   });
 
+  it('are read to the end from a provider that answers a hundred blocks at most, or one', async () => {
+    for (const limit of [100n, 1n]) {
+      const h = db();
+      await open(h, [{ from: at(1), to: at(400) }], at(400));
+      let now = 1_000;
+      const read = new Set<bigint>();
+      const readLogs = async (r: { from: bigint; to: bigint }) => {
+        if (r.to - r.from + 1n > limit) return { logs: [], refused: true };
+        for (let b = r.from; b <= r.to; b++) read.add(b);
+        return { logs: [], refused: false };
+      };
+      for (let pass = 0; pass < 900 && rows(h).length > 0; pass++, now += 120) await heal(h, { nowSec: now, readLogs });
+      expect(rows(h), `limit ${limit}`).toEqual([]);
+      expect(read.size).toBe(400);
+    }
+  });
+
+  it('go back to full pieces soon after a provider that was down answers again', async () => {
+    const h = db();
+    await open(h, [{ from: at(1), to: at(60_000) }], at(60_000));
+    h.db.prepare('UPDATE vault_event_gap SET piece = 1250, attempts = 2').run();
+    const asked: number[] = [];
+    await heal(h, { readLogs: async (r) => (asked.push(Number(r.to - r.from) + 1), { logs: [], refused: false }) });
+    expect(asked).toEqual([1250, 2500, 5000, 5000]);
+  });
+
   it('stay open when the piece could not be told or recorded', async () => {
     const h = db();
     await open(h, [{ from: at(1), to: at(9) }], at(9));

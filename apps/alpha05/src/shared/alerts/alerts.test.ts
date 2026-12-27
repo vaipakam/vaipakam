@@ -196,6 +196,17 @@ describe('a save that waits under protected mode', () => {
     recordAnswer(84532, w, { save: { dueDateReminders: true } }, { ok: true, action: 'save', push: 'not-requested', waiting: null }, 6);
     expect(readKnown(84532, w)).toMatchObject({ waiting: null, dueDate: { on: true, at: 6 } });
   });
+
+  it('records each health level on its own: a raised one at once, a lowered one not yet', () => {
+    const w = '0x00000000000000000000000000000000000000b3' as const;
+    const save = (warnHf: number, alertHf: number, at: number, waits: boolean) =>
+      recordAnswer(84532, w, { save: { bands: { warnHf, alertHf, criticalHf: 1.05 } } }, { ok: true, action: 'save', push: 'not-requested', waiting: waits ? { parts: ['health-levels'], effectiveAt: 900 } : null }, at);
+    save(1.3, 1.25, 1, true); // nothing known from before
+    expect(readKnown(84532, w).bands).toBeUndefined();
+    save(1.5, 1.2, 2, false);
+    save(1.3, 1.25, 3, true);
+    expect(readKnown(84532, w).bands).toEqual({ warnHf: 1.5, alertHf: 1.25, criticalHf: 1.05, at: 3 });
+  });
 });
 
 describe('what this browser knows', () => {

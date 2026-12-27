@@ -456,8 +456,9 @@ export interface AlertReport {
  */
 export async function alertOwners(d: TelegramStepDeps, writeCutoff: number = d.r.cutoff): Promise<AlertReport> {
   const report: AlertReport = { sent: 0, undelivered: 0, retrying: 0, stale: 0, unsubscribed: 0, copies: 0, copiesMissed: 0 };
-  // The late ranges first, on the cursor as the last run left it: a row past
-  // it is still this run's page to tell, so the two never both tell one.
+  // The late ranges first. Which of the two tells an event is a fact of the
+  // event (`LedgerRow.arrivedLate`), never of where a cursor stands: a run
+  // that could not read the ranges leaves theirs to a later run, untold.
   await alertLate({ ...d, r: d.r.withCutoff(leadStageCutoffMs(Date.now(), d.r.cutoff, LATE_ALERT_SHARE)) }, writeCutoff, report);
   let place: AlertPlace;
   let page: Awaited<ReturnType<EventLedger['page']>>;
@@ -481,7 +482,7 @@ export async function alertOwners(d: TelegramStepDeps, writeCutoff: number = d.r
       page,
       place,
       turns: 'ownerAlerts',
-      tells: () => true,
+      tells: (row) => row.arrivedLate !== true,
       fresh: (row) => recent(d, row.blockAt),
       late: false,
       save: (now) => boundedCall(writeCutoff, 'the alert cursor', () => d.cursors.put(ALERT_NEXT_ITEM, now)),
@@ -518,13 +519,12 @@ async function alertPage(d: TelegramStepDeps, after: LedgerPos | null, start: Le
  * An event is told when it was recent at the time its range was refused, so
  * it would have been told then, and when the range arrived recently: the same
  * age rule as any alert, counted from when the event could first be read. Only
- * the vault's own rows are told, since the platform's were there all along,
- * and not a row the ordinary cursor has still to reach in time.
+ * the rows that arrived late are told, since the platform's were there all
+ * along; the ordinary cursor passes them wherever it stands.
  */
 async function alertLate(d: TelegramStepDeps, writeCutoff: number, report: AlertReport): Promise<void> {
   try {
-    const stored = await boundedCall(d.r.cutoff, 'the late-alert cursor', () => d.cursors.get([ALERT_NEXT_ITEM, ALERT_LATE_ITEM]));
-    const reached = decodePlace(stored.get(ALERT_NEXT_ITEM)).after;
+    const stored = await boundedCall(d.r.cutoff, 'the late-alert cursor', () => d.cursors.get([ALERT_LATE_ITEM]));
     const [id, at] = (stored.get(ALERT_LATE_ITEM) ?? '0/').split('/');
     let done = Number(id);
     let place = decodePlace(at);
@@ -553,7 +553,7 @@ async function alertLate(d: TelegramStepDeps, writeCutoff: number, report: Alert
             page,
             place,
             turns: 'lateOwnerAlerts',
-            tells: (row) => row.fromVault === true && !((reached === null || posAfter(row, reached)) && recent(d, row.blockAt)),
+            tells: (row) => row.arrivedLate === true,
             fresh: (row) => recent(d, range.arrivedAt) && row.blockAt >= range.since - ALERT_MAX_AGE_SEC,
             late: true,
             save: (now) => save(`${done}/${now}`),

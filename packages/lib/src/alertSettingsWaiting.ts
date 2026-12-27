@@ -43,3 +43,19 @@ export function readWaitingSettings(raw: unknown): WaitingSettings | null {
     effectiveAt: isTime(effective_at) ? effective_at : null,
   };
 }
+
+/** The three health levels an alert is sent at. */
+export interface HealthLevels {
+  warnHf: number;
+  alertHf: number;
+  criticalHf: number;
+}
+
+/** The health levels in force after a save whose `health-levels` part waits:
+ *  each level on its own. A raised level means more alerts and is in force at
+ *  once; a lowered one waits, so the level before it still stands. */
+export const levelsInForce = (before: HealthLevels, asked: HealthLevels): HealthLevels => ({
+  warnHf: Math.max(before.warnHf, asked.warnHf),
+  alertHf: Math.max(before.alertHf, asked.alertHf),
+  criticalHf: Math.max(before.criticalHf, asked.criticalHf),
+});

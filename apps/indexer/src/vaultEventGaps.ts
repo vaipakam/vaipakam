@@ -19,9 +19,11 @@
  *    below it, so the check needs no order between blocks here.
  *  - The inbox rows go first. They are keyed, so a piece read twice writes
  *    them once, and a failed insert leaves the piece to be read again.
- *  - Bounded: a few pieces a pass, each only while the caller can afford it,
- *    and after a refusal the range waits and the next piece is smaller, in
- *    case it was the size the provider refused.
+ *  - Bounded: a few pieces a pass, each only while the caller can afford it.
+ *  - The size follows what the provider answers: a refused piece is asked for
+ *    again in half, down to one block, after a wait; a piece that was read
+ *    doubles the next one. So a provider with a small limit is read at about
+ *    that limit, and one that was only down for a while soon at full size.
  */
 import { checkVaultEmitters, readUserVaults } from './userVaults';
 import type { VaultEventLog, VaultScanResult } from './vaultEventScan';
@@ -117,20 +119,20 @@ interface OpenGap {
   to_block: number;
   since: number;
   attempts: number;
+  piece: number;
 }
 
 /**
  * Read some of the chain's open ranges again. The range tried longest ago goes
  * first, so one that keeps being refused never holds back another; a range
- * refused `n` times in a row waits up to an hour and is asked for in pieces
- * halved `n` times.
+ * refused several times in a row waits longer each time, up to an hour.
  */
 export async function healVaultEventGap(d: GapHealDeps): Promise<GapHealReport> {
   const report: GapHealReport = { events: 0, notifications: 0 };
   for (let piece = 0; piece < GAP_PIECES_PER_PASS && d.canRead(); piece++) {
     const gap = await d.db
       .prepare(
-        `SELECT id, from_block, to_block, since, attempts FROM vault_event_gap
+        `SELECT id, from_block, to_block, since, attempts, piece FROM vault_event_gap
           WHERE chain_id = ? AND healed_at IS NULL
             AND (last_try IS NULL OR last_try + MIN(3600, 60 << MIN(attempts, 6)) <= ?)
           ORDER BY COALESCE(last_try, 0), from_block LIMIT 1`,
@@ -139,18 +141,19 @@ export async function healVaultEventGap(d: GapHealDeps): Promise<GapHealReport> 
       .first<OpenGap>();
     if (!gap || !(await d.recordComplete())) break;
     const from = BigInt(gap.from_block);
-    const size = BigInt(GAP_PIECE_BLOCKS >> Math.min(gap.attempts, 5));
-    let to = from + size - 1n;
+    let to = from + BigInt(gap.piece) - 1n;
     if (to > BigInt(gap.to_block)) to = BigInt(gap.to_block);
 
-    const failed = () =>
+    // Half of what was asked, which at the end of a range is less than `piece`.
+    const half = Math.max(1, Math.floor((Number(to - from) + 1) / 2));
+    const failed = (nextPiece: number) =>
       d.db
-        .prepare('UPDATE vault_event_gap SET attempts = attempts + 1, last_try = ? WHERE id = ?')
-        .bind(d.nowSec, gap.id)
+        .prepare('UPDATE vault_event_gap SET attempts = attempts + 1, last_try = ?, piece = ? WHERE id = ?')
+        .bind(d.nowSec, nextPiece, gap.id)
         .run();
     const read = await d.readLogs({ from, to });
     if (read.refused) {
-      await failed();
+      await failed(half);
       break;
     }
     const record = await readUserVaults(d.db, d.chainId, read.logs.map((l) => l.account));
@@ -172,7 +175,7 @@ export async function healVaultEventGap(d: GapHealDeps): Promise<GapHealReport> 
     try {
       for (const b of blocks) times.set(b, await d.blockTime(b));
     } catch (err) {
-      await failed();
+      await failed(gap.piece); // the events were read: the size was fine
       throw err;
     }
     const told = kept.length === 0 ? 0 : await d.notify(kept, times);
@@ -187,9 +190,9 @@ export async function healVaultEventGap(d: GapHealDeps): Promise<GapHealReport> 
       d.db.prepare('DELETE FROM vault_event_gap WHERE id = ? AND healed_at IS NULL AND to_block <= ?').bind(gap.id, Number(to)),
       d.db
         .prepare(
-          'UPDATE vault_event_gap SET from_block = ?, attempts = 0, last_try = NULL WHERE id = ? AND from_block = ? AND healed_at IS NULL',
+          'UPDATE vault_event_gap SET from_block = ?, attempts = 0, last_try = NULL, piece = ? WHERE id = ? AND from_block = ? AND healed_at IS NULL',
         )
-        .bind(Number(to) + 1, gap.id, gap.from_block),
+        .bind(Number(to) + 1, Math.min(GAP_PIECE_BLOCKS, gap.piece * 2), gap.id, gap.from_block),
       d.db.prepare('DELETE FROM vault_event_gap WHERE chain_id = ? AND healed_at < ?').bind(d.chainId, d.nowSec - GAP_KEEP_HEALED_SEC),
     ]);
     report.events += kept.length;

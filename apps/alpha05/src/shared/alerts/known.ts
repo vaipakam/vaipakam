@@ -9,7 +9,7 @@
  * browser refuses (a private window, storage switched off) leaves the page
  * working, with nothing remembered.
  */
-import { readWaitingSettings, type AlertSettingPart, type WaitingSettings } from '@vaipakam/lib/alertSettingsWaiting';
+import { levelsInForce, readWaitingSettings, type AlertSettingPart, type WaitingSettings } from '@vaipakam/lib/alertSettingsWaiting';
 import { SUPPORTED_CHAINS } from '../../chain/chains';
 import { parsePendingRemoval, type AlertAction, type AlertAnswer, type PendingRemoval } from './alerts';
 
@@ -195,9 +195,13 @@ export function recordAnswer(chainId: number, wallet: Hex, action: AlertAction, 
   } else if (typeof action !== 'string') {
     const { bands, dueDateReminders, pushAlerts, vaultOutflowAlerts } = action.save;
     const waits = (...parts: AlertSettingPart[]) => parts.some((p) => answer.action === 'save' && answer.waiting?.parts.includes(p));
+    // A level this save raised is in force although a lowered one waits. With
+    // no levels known from before, what the others stand at is not known.
+    const known = readKnown(chainId, wallet).bands;
+    const levels = bands && waits('health-levels') ? known && levelsInForce(known, bands) : bands;
     writeKnown(chainId, wallet, {
       waiting: answer.waiting,
-      ...(bands && !waits('health-levels') ? { bands: { ...bands, at } } : {}),
+      ...(levels ? { bands: { ...levels, at } } : {}),
       ...(dueDateReminders !== undefined && !waits('due-date-reminders') ? { dueDate: { on: dueDateReminders, at } } : {}),
       ...(vaultOutflowAlerts !== undefined && !waits('vault-outflow', 'vault-outflow-default') ? { outflow: { choice: vaultOutflowAlerts, at } } : {}),
       ...(pushAlerts && answer.push !== 'not-requested' ? { push: { at, outcome: answer.push } } : {}),

@@ -9,7 +9,7 @@
 --   * healed_at NULL: the range is OPEN, still to be read. `since` is when the
 --     read was first refused, `attempts` how many tries failed since the last
 --     one that worked, `last_try` when the last refusal was (NULL after a try
---     that worked).
+--     that worked), `piece` how many blocks the next try asks for.
 --   * healed_at set: the range has been read. Each piece read is its own row,
 --     written in the same batch as the piece's events, so `id` grows in the
 --     order the ranges became readable and a reader that follows `id` misses
@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS vault_event_gap (
   since      INTEGER NOT NULL,
   attempts   INTEGER NOT NULL DEFAULT 0,
   last_try   INTEGER,
+  piece      INTEGER NOT NULL DEFAULT 5000,
   healed_at  INTEGER,
   rows_added INTEGER NOT NULL DEFAULT 0
 );

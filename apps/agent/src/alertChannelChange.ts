@@ -192,7 +192,8 @@ export interface TelegramStatePort {
   untoldSettings(retryBefore: number, limit: number): Promise<SettingsChange[]>;
   dueSettings(now: number, limit: number): Promise<SettingsChange[]>;
   takeSettings(id: number, now: number): Promise<SettingsChange | null>;
-  returnSettings(id: number, retry: boolean): Promise<void>;
+  unfinishedSettings(takenBy: number, limit: number): Promise<SettingsChange[]>;
+  finishSettings(id: number, outcome: 'applied' | 'superseded' | 'again', now: number): Promise<void>;
   cancelSettingsForChat(chatId: string, now: number): Promise<{ wallet: string; chainId: number }[]>;
   pruneSettings(now: number): Promise<void>;
 }

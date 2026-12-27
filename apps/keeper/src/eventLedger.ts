@@ -24,6 +24,10 @@ export interface LedgerRow {
   /** Emitted by an account's own vault rather than by the platform: such a
    *  row can arrive after the rows around it ({@link LateLedger}). */
   fromVault?: boolean;
+  /** One of those that did arrive after them: its block is in a
+   *  {@link LateRange} and its emitter a vault. Read in one statement with the
+   *  row itself, so a row is never seen without it. */
+  arrivedLate?: boolean;
 }
 
 /** A block range whose vault-emitted rows arrived after its other rows. The
@@ -84,7 +88,7 @@ export const rowFinalized = (row: LedgerPos, block: { number: bigint }) => BigIn
 
 /** The shared indexer's event ledger (`activity_events`). */
 export function d1EventLedger(db: D1Database): EventLedger & LateLedger {
-  type Row = { kind: string; args_json: string; block_at: number; block_number: number; log_index: number; tx_hash: string; vault_emitter: string | null };
+  type Row = { kind: string; args_json: string; block_at: number; block_number: number; log_index: number; tx_hash: string; vault_emitter: string | null; arrived_late?: number };
   const decode = (all: readonly Row[]): LedgerRow[] =>
     all.map((r) => {
       let args: Record<string, unknown> = {};
@@ -94,7 +98,7 @@ export function d1EventLedger(db: D1Database): EventLedger & LateLedger {
         // An unreadable row nominates nothing, and still holds its place, so
         // a page past it does not stop at it.
       }
-      return { kind: r.kind, args, blockAt: Number(r.block_at), block: Number(r.block_number), log: Number(r.log_index), tx: String(r.tx_hash), ...(r.vault_emitter ? { fromVault: true } : {}) };
+      return { kind: r.kind, args, blockAt: Number(r.block_at), block: Number(r.block_number), log: Number(r.log_index), tx: String(r.tx_hash), ...(r.vault_emitter ? { fromVault: true } : {}), ...(r.arrived_late ? { arrivedLate: true } : {}) };
     });
   return {
     async matching(chainId, kinds, arg, values) {
@@ -131,7 +135,12 @@ export function d1EventLedger(db: D1Database): EventLedger & LateLedger {
         const k = kinds.map((_, i) => `?${i + 5}`).join(', ');
         const rows = await db
           .prepare(
-            `SELECT kind, args_json, block_at, block_number, log_index, tx_hash, vault_emitter FROM activity_events
+            `SELECT kind, args_json, block_at, block_number, log_index, tx_hash, vault_emitter,
+                    vault_emitter IS NOT NULL AND EXISTS (
+                      SELECT 1 FROM vault_event_gap g
+                       WHERE g.chain_id = ?1 AND g.healed_at IS NOT NULL AND g.rows_added > 0
+                         AND block_number BETWEEN g.from_block AND g.to_block) AS arrived_late
+               FROM activity_events
               WHERE chain_id = ?1 AND block_number >= ?2 AND kind IN (${k})
                 AND (block_number > ?3 OR (block_number = ?3 AND log_index > ?4))
               ORDER BY block_number ASC, log_index ASC

@@ -291,7 +291,7 @@ function PayoutQueue({
   snap: ProtectedAccountSnapshot;
   runner: Pick<ReturnType<typeof useRunner>, 'busy' | 'run'>;
 }) {
-  const { address } = useActiveChain();
+  const { address, readChain } = useActiveChain();
   const { write } = useDiamondWrite();
   const nowSec = useNowSec();
   const p = copy.protection;
@@ -302,9 +302,11 @@ function PayoutQueue({
   const act = (fn: 'releasePayout' | 'cancelPayout', id: bigint) =>
     run((flow) => write(flow, fn, [id]));
   // The chain has no read of WHO co-signed, so this visit remembers its own:
-  // signing twice changes nothing, and the button would only invite it.
+  // signing twice changes nothing, and the button would only invite it. A
+  // payout's number is its own deployment's, so the network and the contract
+  // are part of what was signed: the page can change network while it is open.
   const [signedHere, setSignedHere] = useState<ReadonlySet<string>>(new Set());
-  const signedKey = (id: bigint) => `${address?.toLowerCase()}:${id}`;
+  const signedKey = (id: bigint) => `${readChain.chainId}:${readChain.diamondAddress}:${address?.toLowerCase()}:${id}`;
   const cosign = (id: bigint) =>
     run(async (flow) => {
       const key = signedKey(id);

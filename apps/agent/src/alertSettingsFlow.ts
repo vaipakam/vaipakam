@@ -208,40 +208,71 @@ export async function applyDueSettingsChanges(deps: SettingsDeps): Promise<numbe
   for (const change of await deps.state.untoldSettings(deps.now - NOTICE_RETRY_SECONDS, APPLY_BATCH)) {
     await tellPending(deps, change);
   }
-  let applied = 0;
+  let applied = await finishInterrupted(deps);
   for (const due of await deps.state.dueSettings(deps.now, APPLY_BATCH)) {
     // From here a CANCEL is too late; one that came first left nothing here.
     const change = await deps.state.takeSettings(due.id, deps.now);
     if (change === null) continue;
     const { wallet, chainId, lessened, issuedAt } = change;
-    const parts = partsOf(lessened);
     let written = false;
     try {
       // A field this version does not know cannot be written, so nothing of
       // the change is: its alerts stay on.
-      written = parts !== null && (await applyLessenedSettings(deps.db, wallet, chainId, lessened, issuedAt));
+      written = partsOf(lessened) !== null && (await applyLessenedSettings(deps.db, wallet, chainId, lessened, issuedAt));
     } catch (err) {
       console.error('[agent] settings change not written:', redactedError(err));
-      await deps.state.returnSettings(change.id, true);
+      await deps.state.finishSettings(change.id, 'again', deps.now);
       continue;
     }
-    if (!written) {
-      await deps.state.returnSettings(change.id, false);
-      continue;
-    }
+    await deps.state.finishSettings(change.id, written ? 'applied' : 'superseded', deps.now);
+    if (!written) continue;
     applied += 1;
-    try {
-      await tell(
-        deps,
-        wallet,
-        chainId,
-        (locale) => settingsCopy.applied(locale, { walletShort: shortWallet(wallet), chainId }, parts!),
-        (locale) => settingsCopy.pushApplied(locale, chainId, parts!),
-      );
-    } catch (err) {
-      console.error('[agent] settings change written but not told:', redactedError(err));
-    }
+    await tellApplied(deps, change);
   }
   await deps.state.pruneSettings(deps.now);
   return applied;
+}
+
+/** A taken change is another run's to finish for this long: longer than any
+ *  scheduled run may last. */
+const UNFINISHED_AFTER_SECONDS = 20 * 60;
+
+/** Settle the changes an earlier run took and never finished, by what the
+ *  settings say: in them already, decided by a later save, or neither, and
+ *  then the owner is told again and a new wait starts. Returns how many were
+ *  in the settings. */
+async function finishInterrupted(deps: SettingsDeps): Promise<number> {
+  let applied = 0;
+  for (const change of await deps.state.unfinishedSettings(deps.now - UNFINISHED_AFTER_SECONDS, APPLY_BATCH)) {
+    try {
+      const { stored, issuedAt } = await readAlertSettings(deps.db, change.wallet, change.chainId);
+      const inForce = Object.entries(change.lessened).every(([field, value]) => stored[field as keyof StoredAlertSettings] === value);
+      const outcome = issuedAt > change.issuedAt ? 'superseded' : inForce ? 'applied' : 'again';
+      await deps.state.finishSettings(change.id, outcome, deps.now);
+      if (outcome !== 'applied') continue;
+      applied += 1;
+      await tellApplied(deps, change);
+    } catch (err) {
+      // Not read this run: the change keeps its place for the next one.
+      console.error('[agent] unfinished settings change not settled:', redactedError(err));
+    }
+  }
+  return applied;
+}
+
+/** Tell the owner that `change` is in force, best effort. */
+async function tellApplied(deps: SettingsDeps, { wallet, chainId, lessened }: SettingsChange): Promise<void> {
+  const parts = partsOf(lessened);
+  if (parts === null) return;
+  try {
+    await tell(
+      deps,
+      wallet,
+      chainId,
+      (locale) => settingsCopy.applied(locale, { walletShort: shortWallet(wallet), chainId }, parts),
+      (locale) => settingsCopy.pushApplied(locale, chainId, parts),
+    );
+  } catch (err) {
+    console.error('[agent] settings change written but not told:', redactedError(err));
+  }
 }

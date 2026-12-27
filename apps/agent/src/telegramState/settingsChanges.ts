@@ -177,11 +177,12 @@ export class SettingsChangeStore {
   }
 
   /** Take the due change `id` to write it: from here a CANCEL is too late.
-   *  The change as it stands now, or null when it is not due any more. */
+   *  The change as it stands now, or null when it is not due any more. It
+   *  stays `writing` until {@link finishSettings} says what came of it. */
   takeSettings(id: number, now: number): SettingsChange | null {
     const row = this.sql
       .exec<Row>(
-        `UPDATE settings_changes SET state = 'applied', closed_at = ?
+        `UPDATE settings_changes SET state = 'writing', taken_at = ?
           WHERE id = ? AND state = 'pending' AND effective_at <= ?
           RETURNING id, wallet, chain_id, lessened, issued_at, delay_seconds, effective_at`,
         now,
@@ -192,21 +193,42 @@ export class SettingsChangeStore {
     return row ? read(row) : null;
   }
 
+  /** Changes taken at or before `takenBy` whose outcome was never recorded:
+   *  the run that took them ended first, or its call was lost. */
+  unfinishedSettings(takenBy: number, limit: number): SettingsChange[] {
+    return this.sql
+      .exec<Row>(
+        `SELECT id, wallet, chain_id, lessened, issued_at, delay_seconds, effective_at FROM settings_changes
+          WHERE state = 'writing' AND taken_at <= ? ORDER BY taken_at, id LIMIT ?`,
+        takenBy,
+        limit,
+      )
+      .toArray()
+      .map(read);
+  }
+
   /**
-   * The taken change `id` was not written. `retry` (the write failed) puts it
-   * back untold, unless a newer change waits by now: the owner is told again
-   * and a new wait starts, so a CANCEL sent while it was taken is never lost.
-   * Without `retry` a later save had already decided it, and it is closed.
+   * What came of the taken change `id`. `applied`: it is in the settings.
+   * `superseded`: a later save had already decided it. `again`: it was not
+   * written; it goes back untold, unless a newer change waits by now, so the
+   * owner is told again and a new wait starts, and a CANCEL sent while it was
+   * taken is never lost.
    */
-  returnSettings(id: number, retry: boolean): void {
+  finishSettings(id: number, outcome: 'applied' | 'superseded' | 'again', now: number): void {
     this.tx(() => {
-      this.sql.exec(`UPDATE settings_changes SET state = 'superseded' WHERE id = ? AND state = 'applied'`, id);
-      if (!retry) return;
+      if (outcome === 'again') {
+        this.sql.exec(
+          `UPDATE settings_changes SET state = 'pending', taken_at = NULL, effective_at = NULL, notice_attempt_at = NULL
+            WHERE id = ? AND state = 'writing'
+              AND NOT EXISTS (SELECT 1 FROM settings_changes o
+                               WHERE o.wallet = settings_changes.wallet AND o.chain_id = settings_changes.chain_id AND o.state = 'pending')`,
+          id,
+        );
+      }
       this.sql.exec(
-        `UPDATE settings_changes SET state = 'pending', closed_at = NULL, effective_at = NULL, notice_attempt_at = NULL
-          WHERE id = ? AND state = 'superseded'
-            AND NOT EXISTS (SELECT 1 FROM settings_changes o
-                             WHERE o.wallet = settings_changes.wallet AND o.chain_id = settings_changes.chain_id AND o.state = 'pending')`,
+        `UPDATE settings_changes SET state = ?, closed_at = ? WHERE id = ? AND state = 'writing'`,
+        outcome === 'applied' ? 'applied' : 'superseded',
+        now,
         id,
       );
     });
@@ -231,7 +253,7 @@ export class SettingsChangeStore {
 
   /** Drop closed changes and order marks past their retention. */
   pruneSettings(now: number): void {
-    this.sql.exec(`DELETE FROM settings_changes WHERE state <> 'pending' AND closed_at < ?`, now - CLOSED_RETENTION_SECONDS);
+    this.sql.exec(`DELETE FROM settings_changes WHERE state NOT IN ('pending', 'writing') AND closed_at < ?`, now - CLOSED_RETENTION_SECONDS);
     this.sql.exec(`DELETE FROM settings_order WHERE last_issued_at < ?`, now - ORDER_RETENTION_SECONDS);
   }
 }

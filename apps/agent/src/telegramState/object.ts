@@ -193,8 +193,11 @@ export class TelegramState extends DurableObject {
   takeSettings(id: number, now: number): SettingsChange | null {
     return this.settings.takeSettings(id, now);
   }
-  returnSettings(id: number, retry: boolean): void {
-    this.settings.returnSettings(id, retry);
+  unfinishedSettings(takenBy: number, limit: number): SettingsChange[] {
+    return this.settings.unfinishedSettings(takenBy, limit);
+  }
+  finishSettings(id: number, outcome: 'applied' | 'superseded' | 'again', now: number): void {
+    this.settings.finishSettings(id, outcome, now);
   }
   cancelSettingsForChat(chatId: string, now: number): { wallet: string; chainId: number }[] {
     return this.settings.cancelSettingsForChat(chatId, now);

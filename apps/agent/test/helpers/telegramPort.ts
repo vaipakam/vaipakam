@@ -29,7 +29,8 @@ const SETTINGS_METHODS = [
   'untoldSettings',
   'dueSettings',
   'takeSettings',
-  'returnSettings',
+  'unfinishedSettings',
+  'finishSettings',
   'cancelSettingsForChat',
   'pruneSettings',
 ] as const;

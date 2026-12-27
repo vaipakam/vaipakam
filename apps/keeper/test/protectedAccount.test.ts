@@ -477,7 +477,9 @@ class FakeLedger implements EventLedger, LateLedger {
   async page(_chainId: number, kinds: readonly string[], after: LedgerPos | null, limit: number) {
     const rest = this.rows.filter((r) => kinds.includes(r.kind) && (after === null || r.block > after.block || (r.block === after.block && r.log > after.log)))
       .sort((a, b) => (posAfter(a, b) ? 1 : -1));
-    return { rows: rest.slice(0, limit), more: rest.length > limit };
+    // As the ledger marks them: a vault's row in a range that arrived late.
+    const arrivedLate = (r: LedgerRow) => r.fromVault === true && this.late.some((g) => r.block >= g.from && r.block <= g.to);
+    return { rows: rest.slice(0, limit).map((r) => (arrivedLate(r) ? { ...r, arrivedLate: true } : r)), more: rest.length > limit };
   }
 }
 
@@ -1261,17 +1263,18 @@ describe('the Telegram steps', () => {
       expect((await run(false, true)).alerts).toMatchObject({ sent: 0, stale: 0 });
     });
 
-    it('leaves an event the ordinary cursor has still to reach in time to it, and tells it once', async () => {
+    it('tells once an event the ordinary cursor has still to reach', async () => {
       lock(150);
       arrive(3, 140, 160);
-      expect((await run(false, true)).alerts!.sent).toBe(1);
-      expect(sent[0].message.happenedAt, 'not late').toBeUndefined();
+      expect((await run(false, true)).alerts).toMatchObject({ sent: 1, stale: 0 });
+      expect(sent[0].message.happenedAt).toBe(SINCE - 60);
+      expect((await run(false, true)).alerts!.sent).toBe(0);
     });
 
     it('tells one the ordinary cursor would find too old', async () => {
       lock(150, { blockAt: NOW_SEC - 7000 });
       arrive(3, 140, 160, { since: NOW_SEC - 6900 });
-      expect((await run(false, true)).alerts).toMatchObject({ sent: 1, stale: 1 });
+      expect((await run(false, true)).alerts).toMatchObject({ sent: 1, stale: 0 });
       expect(sent[0].message.happenedAt).toBe(NOW_SEC - 7000);
     });
 
@@ -1307,9 +1310,19 @@ describe('the Telegram steps', () => {
     });
 
     it('goes on with the ordinary alerts when the late ranges cannot be read', async () => {
-      vi.spyOn(ledger, 'lateRanges').mockResolvedValue(null);
+      const unread = vi.spyOn(ledger, 'lateRanges').mockResolvedValue(null);
       lock(150);
       expect((await run(false, true)).alerts!.sent).toBe(1);
+      // One that arrived late waits for its range to be read, and is told once.
+      lock(170, {}, BOB);
+      store.subs.set(`${CHAIN}:${BOB}`, { push: true, locale: 'en' });
+      arrive(3, 165, 175);
+      sent = [];
+      expect((await run(false, true)).alerts!.sent).toBe(0);
+      unread.mockRestore();
+      expect((await run(false, true)).alerts!.sent).toBe(1);
+      expect(sent.map((a) => a.message.wallet)).toEqual([BOB]);
+      expect((await run(false, true)).alerts!.sent).toBe(0);
     });
   });
 

@@ -387,7 +387,8 @@ const SCHEMA: readonly string[] = [
      notice_attempt_at INTEGER,
      effective_at      INTEGER,
      state             TEXT    NOT NULL DEFAULT 'pending'
-                       CHECK (state IN ('pending', 'applied', 'cancelled', 'superseded')),
+                       CHECK (state IN ('pending', 'writing', 'applied', 'cancelled', 'superseded')),
+     taken_at          INTEGER,
      closed_at         INTEGER
    );
    CREATE UNIQUE INDEX IF NOT EXISTS idx_settings_changes_one_pending

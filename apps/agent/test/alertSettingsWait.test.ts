@@ -271,6 +271,43 @@ describe('saveAlertSettings on a protected account', () => {
     expect(s.row()!.outflow).toBe(0);
   });
 
+  it('finishes a change whose run ended between taking it and saying what came of it', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const due = NOW + 2 * DAY;
+    // Ended before the write: the owner is told again, and it is written after a new wait.
+    const before = setup();
+    await before.save({ notify_vault_outflow: false }, 100);
+    const taken = before.settings.takeSettings(before.settings.dueSettings(due, 5)[0]!.id, due)!;
+    expect(await applyDueSettingsChanges(before.deps(due + 60)), 'its run may still be at it').toBe(0);
+    expect(before.sent).toHaveLength(1);
+    expect(await applyDueSettingsChanges(before.deps(due + DAY))).toBe(0);
+    expect(await applyDueSettingsChanges(before.deps(due + DAY + 300))).toBe(0);
+    expect(before.sent).toHaveLength(2);
+    expect(before.row()!.outflow).not.toBe(0);
+    expect(await applyDueSettingsChanges(before.deps(due + 4 * DAY))).toBe(1);
+    expect(before.row()!.outflow).toBe(0);
+    before.settings.finishSettings(taken.id, 'again', due + 4 * DAY); // the lost run, late
+    expect(before.settings.dueSettings(due + 99 * DAY, 5)).toEqual([]);
+
+    // Ended after the write: it is told as done, not asked again.
+    const after = setup();
+    await after.save({ notify_vault_outflow: false }, 100);
+    vi.spyOn(after.state, 'finishSettings').mockRejectedValueOnce(new Error('lost'));
+    await expect(applyDueSettingsChanges(after.deps(due))).rejects.toThrow('lost');
+    expect(after.row()!.outflow).toBe(0);
+    expect(await applyDueSettingsChanges(after.deps(due + DAY))).toBe(1);
+    expect(after.settings.unfinishedSettings(due + 99 * DAY, 5)).toEqual([]);
+
+    // A later save decided the setting while it was taken.
+    const later = setup();
+    await later.save({ notify_vault_outflow: false }, 100);
+    later.settings.takeSettings(later.settings.dueSettings(due, 5)[0]!.id, due);
+    await later.save({ notify_vault_outflow: true }, 200);
+    expect(await applyDueSettingsChanges(later.deps(due + DAY))).toBe(0);
+    expect(later.settings.untoldSettings(due + DAY, 5)).toEqual([]);
+    expect(later.row()!.outflow).toBe(1);
+  });
+
   it('never writes a waiting field this version does not know', async () => {
     const s = setup();
     await s.save({ notify_maturity_approaching: true }, 100);
