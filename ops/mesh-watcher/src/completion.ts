@@ -20,3 +20,12 @@ export function failuresOf(tick: TickSummary, jobs: JobWatchSummary | null): str
   if (jobs?.error !== undefined) failures.push(`the job watch did not complete: ${jobs.error}`);
   return failures;
 }
+
+/** Whether the hourly job watch itself could not do its work. */
+export function jobWatchFailed(jobs: JobWatchSummary): boolean {
+  return (
+    jobs.error !== undefined ||
+    (jobs.delivery?.rejected ?? 0) > 0 ||
+    jobs.delivery?.stateDegraded === true
+  );
+}

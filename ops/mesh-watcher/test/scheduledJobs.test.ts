@@ -262,6 +262,35 @@ describe('GET /health says when a scheduled tick last did its work', () => {
     expect(Date.now() - Date.parse(body.lastCompletedAt)).toBeLessThan(60_000);
   });
 
+  it('stays still after a failed hourly pass until that pass succeeds', async () => {
+    const e = env(d1().binding);
+    telegramAccepts = false;
+    ages['cert-watch.yml'] = 99;
+    await expect(fire(e, FIRST_OF_HOUR)).rejects.toThrow(/rejected/);
+    // The quiet mesh ticks in between do not stand for the hourly pass.
+    await fire(e, FIRST_OF_HOUR + 5 * 60_000);
+    await fire(e, FIRST_OF_HOUR + 10 * 60_000);
+    expect(await health(e)).toEqual({ lastCompletedAt: null });
+    telegramAccepts = true;
+    await fire(e, FIRST_OF_HOUR + 60 * 60_000);
+    const body = (await health(e)) as { lastCompletedAt: string | null };
+    expect(body.lastCompletedAt).not.toBeNull();
+  });
+
+  it.each([
+    ['moves', 69, true],
+    ['stays still', 71, false],
+  ])('%s when the last successful hourly pass was %i minutes ago', async (_, minutes, moves) => {
+    const { db, binding } = d1();
+    const at = Math.floor(Date.now() / 1000) - minutes * 60;
+    db.exec(`INSERT INTO tick_heartbeat (id, completed_at) VALUES ('job-watch', ${at})`);
+    const e = env(binding);
+    // Only later ticks: the hourly pass never ran.
+    await fire(e, FIRST_OF_HOUR + 5 * 60_000);
+    const body = (await health(e)) as { lastCompletedAt: string | null };
+    expect(body.lastCompletedAt !== null).toBe(moves);
+  });
+
   it('answers 503 when the store cannot be read', async () => {
     const { db, binding } = d1();
     db.exec('DROP TABLE tick_heartbeat');

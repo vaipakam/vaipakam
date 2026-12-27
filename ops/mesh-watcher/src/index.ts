@@ -10,7 +10,7 @@
  */
 
 import { isAuthorized } from './auth';
-import { failuresOf } from './completion';
+import { failuresOf, jobWatchFailed } from './completion';
 import { describeFailure } from './errors';
 import { statusFor } from './health';
 import { parseChainId, resolveEnv, type Env } from './env';
@@ -18,6 +18,9 @@ import { cronStepSeconds } from './rotation';
 import { runTick } from './runner';
 import { runJobWatch } from './scheduledJobs';
 import { AlertStore } from './store';
+
+/** The oldest successful job watch a tick may still stand on: one hour plus slack. */
+const JOB_WATCH_MAX_AGE_SECONDS = 70 * 60;
 
 /** The first tick of each hour also looks at the scheduled jobs on GitHub. */
 function isFirstOfHour(event: ScheduledController): boolean {
@@ -40,9 +43,23 @@ async function runScheduled(event: ScheduledController, rawEnv: Env): Promise<vo
   if (jobs) console.log(`mesh-watcher job watch: ${JSON.stringify(jobs, (k, v) => (k === 'delivered' ? undefined : v))}`);
 
   const failures = failuresOf(tick, jobs);
+  const store = new AlertStore(env.DB);
+  const now = Math.floor(Date.now() / 1000);
+  // The job watch runs hourly and the heartbeat goes stale in 30 minutes, so a
+  // tick also needs a recent successful pass. Otherwise a mesh tick would
+  // report the Worker as working while the job watch is not.
+  if (jobs && !jobWatchFailed(jobs)) {
+    const kept = await store.recordJobWatch(now);
+    if (!kept.ok) failures.push(`storage not usable: ${describeFailure(kept.failure)}`);
+  }
   if (failures.length === 0) {
-    const saved = await new AlertStore(env.DB).recordCompletion(Math.floor(Date.now() / 1000));
-    if (!saved.ok) failures.push(`storage not usable: ${describeFailure(saved.failure)}`);
+    const watched = await store.loadLastJobWatch();
+    if (!watched.ok) {
+      failures.push(`storage not usable: ${describeFailure(watched.failure)}`);
+    } else if (watched.value !== null && now - watched.value <= JOB_WATCH_MAX_AGE_SECONDS) {
+      const saved = await store.recordCompletion(now);
+      if (!saved.ok) failures.push(`storage not usable: ${describeFailure(saved.failure)}`);
+    }
   }
   if (failures.length > 0) {
     throw new Error(`mesh-watcher scheduled run failed: ${failures.join('; ')}`);
