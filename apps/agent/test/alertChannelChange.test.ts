@@ -17,46 +17,12 @@ import {
   type SendOutcome,
 } from '../src/alertChannelFlow';
 import { MAX_PROTECTED_DELAY_SECONDS, type ProtectionReader, type TelegramStatePort } from '../src/alertChannelChange';
-import { TelegramStateStore } from '../src/telegramState/store';
-import { sqliteDo } from './helpers/sqliteDo';
+import type { TelegramStateStore } from '../src/telegramState/store';
+import { harness } from './helpers/telegramPort';
 
 const NOW = 1_800_000_000;
 const DAY = 86_400;
 const W = '0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
-
-/** The flows' state port over the real store on Node's SQLite (#1722): each
- *  RPC method of the object, made async as the stub makes it. */
-const PORT_METHODS = [
-  'linkedRows',
-  'linksOfChat',
-  'commit',
-  'markNotified',
-  'markNoticeAttempt',
-  'unnotifiedChanges',
-  'dueChanges',
-  'cancelPendingForChat',
-  'applyChange',
-  'pruneClosed',
-  'phraseMarksOf',
-  'chatNoticeSent',
-  'dueChatNotices',
-  'duePhraseNotices',
-  'phraseNoticeSent',
-] as const;
-function portOf(store: TelegramStateStore): TelegramStatePort {
-  const port: Record<string, unknown> = {};
-  for (const m of PORT_METHODS) {
-    const f = (store[m] as (...a: unknown[]) => unknown).bind(store);
-    port[m] = async (...a: unknown[]) => f(...a);
-  }
-  return port as unknown as TelegramStatePort;
-}
-
-function harness() {
-  const h = sqliteDo();
-  const store = new TelegramStateStore(h.sql, h.tx);
-  return { db: h.db, store, state: portOf(store) };
-}
 
 /** Link `chatId` to (W, `chainId`) now, as an immediate link does. */
 const link = (store: TelegramStateStore, chainId: number, chatId: string) =>

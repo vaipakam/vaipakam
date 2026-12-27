@@ -16,6 +16,7 @@
  */
 
 import { alertMarkerEmoji } from '@vaipakam/lib/alertsMessage';
+import type { AlertSettingPart } from './alertLessening';
 import { networkName } from './networkNames';
 import { markKeyOf, type AlertMark } from './telegramState/store';
 
@@ -881,3 +882,271 @@ export function chatChangedPush(locale: string | null | undefined, network: stri
   const c = CHAT_CHANGED_PUSH[resolveLocale(locale)];
   return { title: c.title, body: c.body(network) };
 }
+
+// ─── Alert-settings changes ─────────────────────────────────────────
+
+interface SettingsCatalogue {
+  /** Each part of the settings, as something the owner gets less of. */
+  parts: Record<AlertSettingPart, string>;
+  /** To the chat: `changes` wait until `when`. */
+  pending: (list: string, changes: string, when: string) => string;
+  /** To the chat: the wait is over and `changes` are in force. */
+  applied: (list: string, changes: string) => string;
+  /** To the chat of an account without protected mode: in force at once. */
+  now: (list: string, changes: string) => string;
+  /** Reply to CANCEL that stopped the changes for `list`. */
+  cancelDone: (list: string) => string;
+  pushPendingTitle: string;
+  pushPending: (network: string, changes: string, when: string) => string;
+  pushAppliedTitle: string;
+  pushApplied: (network: string, changes: string) => string;
+}
+
+const SETTINGS_CAT: Record<Locale, SettingsCatalogue> = {
+  en: {
+    parts: {
+      'health-levels': 'health warnings only at lower levels',
+      'due-date-reminders': 'due-date reminders off',
+      'vault-outflow': 'alerts when something leaves the vault off',
+      'vault-outflow-default': 'alerts when something leaves the vault only while protected mode is on',
+      push: 'Push alerts off',
+    },
+    pending: (list, changes, when) =>
+      `Someone asked for fewer alerts for ${list}: ${changes}. Protected mode is on, so this waits until ${when}, and every alert keeps coming until then. If you did not ask for this, reply CANCEL to stop it, and lock the vault now in the Vaipakam app. Sending LOCK here works too if you allowed Telegram locking; the bot replies whether it was recorded.`,
+    applied: (list, changes) => `As requested, the alerts for ${list} have changed: ${changes}.`,
+    now: (list, changes) =>
+      `The alerts for ${list} have changed: ${changes}. If you did not ask for this, someone may hold your wallet key: check the wallet in the Vaipakam app now. With protected mode on, a change like this waits and this chat can cancel it.`,
+    cancelDone: (list) =>
+      `Cancelled. The alert settings for ${list} stay as they were. If you did not ask for that change, someone may hold your wallet key: lock the vault now in the Vaipakam app (sending LOCK here works too if you allowed Telegram locking) and check it there.`,
+    pushPendingTitle: 'Fewer alerts requested',
+    pushPending: (n, changes, when) =>
+      `Someone asked for fewer alerts for this wallet on ${n}: ${changes}. Protected mode is on, so this waits until ${when}. If you did not ask for this, lock the vault now in the Vaipakam app and save your alert settings again there.`,
+    pushAppliedTitle: 'Alert settings changed',
+    pushApplied: (n, changes) =>
+      `As requested, the alerts for this wallet on ${n} have changed: ${changes}. If you did not ask for this, check the wallet in the Vaipakam app now.`,
+  },
+  es: {
+    parts: {
+      'health-levels': 'avisos de salud solo a niveles más bajos',
+      'due-date-reminders': 'recordatorios de vencimiento desactivados',
+      'vault-outflow': 'alertas cuando algo sale de la bóveda desactivadas',
+      'vault-outflow-default': 'alertas cuando algo sale de la bóveda solo mientras el modo protegido esté activado',
+      push: 'alertas Push desactivadas',
+    },
+    pending: (list, changes, when) =>
+      `Alguien pidió menos alertas para ${list}: ${changes}. El modo protegido está activado, así que esto espera hasta ${when} y todas las alertas siguen llegando hasta entonces. Si no lo pediste tú, responde CANCEL para detenerlo y bloquea la bóveda ahora en la app de Vaipakam. Enviar LOCK aquí también funciona si permitiste el bloqueo por Telegram; el bot responde si quedó registrado.`,
+    applied: (list, changes) => `Como se pidió, las alertas de ${list} han cambiado: ${changes}.`,
+    now: (list, changes) =>
+      `Las alertas de ${list} han cambiado: ${changes}. Si no lo pediste tú, alguien podría tener la clave de tu billetera: revísala ahora en la app de Vaipakam. Con el modo protegido activado, un cambio así espera y este chat puede cancelarlo.`,
+    cancelDone: (list) =>
+      `Cancelado. Los ajustes de alertas de ${list} se quedan como estaban. Si no pediste ese cambio, alguien podría tener la clave de tu billetera: bloquea la bóveda ahora en la app de Vaipakam (enviar LOCK aquí también funciona si permitiste el bloqueo por Telegram) y revísala allí.`,
+    pushPendingTitle: 'Se pidieron menos alertas',
+    pushPending: (n, changes, when) =>
+      `Alguien pidió menos alertas para esta billetera en ${n}: ${changes}. El modo protegido está activado, así que esto espera hasta ${when}. Si no lo pediste tú, bloquea la bóveda ahora en la app de Vaipakam y guarda allí de nuevo tus ajustes de alertas.`,
+    pushAppliedTitle: 'Ajustes de alertas cambiados',
+    pushApplied: (n, changes) =>
+      `Como se pidió, las alertas de esta billetera en ${n} han cambiado: ${changes}. Si no lo pediste tú, revisa la billetera ahora en la app de Vaipakam.`,
+  },
+  fr: {
+    parts: {
+      'health-levels': 'avertissements de santé seulement à des niveaux plus bas',
+      'due-date-reminders': "rappels d'échéance désactivés",
+      'vault-outflow': 'alertes de sortie du coffre désactivées',
+      'vault-outflow-default': 'alertes de sortie du coffre seulement quand le mode protégé est activé',
+      push: 'alertes Push désactivées',
+    },
+    pending: (list, changes, when) =>
+      `Quelqu'un a demandé moins d'alertes pour ${list} : ${changes}. Le mode protégé est activé : cela attend jusqu'au ${when}, et toutes les alertes continuent d'arriver jusque-là. Si ce n'est pas vous, répondez CANCEL pour l'arrêter et verrouillez le coffre maintenant dans l'application Vaipakam. Envoyer LOCK ici fonctionne aussi si vous avez autorisé le verrouillage par Telegram ; le bot indique s'il a été enregistré.`,
+    applied: (list, changes) => `Comme demandé, les alertes de ${list} ont changé : ${changes}.`,
+    now: (list, changes) =>
+      `Les alertes de ${list} ont changé : ${changes}. Si ce n'est pas vous, quelqu'un détient peut-être la clé de votre portefeuille : vérifiez-le maintenant dans l'app Vaipakam. Avec le mode protégé activé, un tel changement attend et ce chat peut l'annuler.`,
+    cancelDone: (list) =>
+      `Annulé. Les réglages d'alertes de ${list} restent comme avant. Si vous n'avez pas demandé ce changement, quelqu'un détient peut-être la clé de votre portefeuille : verrouillez le coffre maintenant dans l'application Vaipakam (envoyer LOCK ici fonctionne aussi si vous avez autorisé le verrouillage par Telegram) et vérifiez-le là-bas.`,
+    pushPendingTitle: "Moins d'alertes demandées",
+    pushPending: (n, changes, when) =>
+      `Quelqu'un a demandé moins d'alertes pour ce portefeuille sur ${n} : ${changes}. Le mode protégé est activé : cela attend jusqu'au ${when}. Si ce n'est pas vous, verrouillez le coffre maintenant dans l'app Vaipakam et enregistrez-y à nouveau vos réglages d'alertes.`,
+    pushAppliedTitle: "Réglages d'alertes modifiés",
+    pushApplied: (n, changes) =>
+      `Comme demandé, les alertes de ce portefeuille sur ${n} ont changé : ${changes}. Si ce n'est pas vous, vérifiez le portefeuille maintenant dans l'app Vaipakam.`,
+  },
+  de: {
+    parts: {
+      'health-levels': 'Gesundheitswarnungen erst bei niedrigeren Werten',
+      'due-date-reminders': 'Fälligkeitserinnerungen aus',
+      'vault-outflow': 'Warnungen bei Abgängen aus dem Tresor aus',
+      'vault-outflow-default': 'Warnungen bei Abgängen aus dem Tresor nur bei aktivem Schutzmodus',
+      push: 'Push-Warnungen aus',
+    },
+    pending: (list, changes, when) =>
+      `Jemand hat weniger Warnungen für ${list} verlangt: ${changes}. Der Schutzmodus ist aktiv, daher wartet das bis ${when}, und bis dahin kommen alle Warnungen weiter. Wenn du das nicht warst, antworte CANCEL, um es zu stoppen, und sperre den Tresor jetzt in der Vaipakam-App. LOCK hier zu senden funktioniert auch, wenn du das Sperren über Telegram erlaubt hast; der Bot antwortet, ob es aufgezeichnet wurde.`,
+    applied: (list, changes) => `Wie verlangt haben sich die Warnungen für ${list} geändert: ${changes}.`,
+    now: (list, changes) =>
+      `Die Warnungen für ${list} haben sich geändert: ${changes}. Wenn du das nicht warst, hat vielleicht jemand deinen Wallet-Schlüssel: Prüfe die Wallet jetzt in der Vaipakam-App. Mit aktivem Schutzmodus wartet eine solche Änderung, und dieser Chat kann sie abbrechen.`,
+    cancelDone: (list) =>
+      `Abgebrochen. Die Warneinstellungen für ${list} bleiben, wie sie waren. Wenn du diese Änderung nicht verlangt hast, hat vielleicht jemand deinen Wallet-Schlüssel: Sperre den Tresor jetzt in der Vaipakam-App (LOCK hier zu senden funktioniert auch, wenn du das Sperren über Telegram erlaubt hast) und prüfe ihn dort.`,
+    pushPendingTitle: 'Weniger Warnungen verlangt',
+    pushPending: (n, changes, when) =>
+      `Jemand hat weniger Warnungen für diese Wallet auf ${n} verlangt: ${changes}. Der Schutzmodus ist aktiv, daher wartet das bis ${when}. Wenn du das nicht warst, sperre den Tresor jetzt in der Vaipakam-App und speichere dort deine Warneinstellungen erneut.`,
+    pushAppliedTitle: 'Warneinstellungen geändert',
+    pushApplied: (n, changes) =>
+      `Wie verlangt haben sich die Warnungen für diese Wallet auf ${n} geändert: ${changes}. Wenn du das nicht warst, prüfe die Wallet jetzt in der Vaipakam-App.`,
+  },
+  ja: {
+    parts: {
+      'health-levels': '健全性の警告はより低い水準でのみ',
+      'due-date-reminders': '期日のリマインダーはオフ',
+      'vault-outflow': 'ボールトからの出庫アラートはオフ',
+      'vault-outflow-default': 'ボールトからの出庫アラートは保護モードがオンの間のみ',
+      push: 'Push アラートはオフ',
+    },
+    pending: (list, changes, when) =>
+      `${list} のアラートを減らす依頼がありました: ${changes}。保護モードがオンのため、これは ${when} まで待機し、それまですべてのアラートが届きます。心当たりがない場合は、CANCEL と返信して止め、今すぐ Vaipakam アプリでボールトをロックしてください。Telegram でのロックを許可している場合は、ここに LOCK と送ることもできます。記録されたかどうかはボットが返信します。`,
+    applied: (list, changes) => `ご依頼どおり、${list} のアラートが変更されました: ${changes}。`,
+    now: (list, changes) =>
+      `${list} のアラートが変更されました: ${changes}。心当たりがない場合、誰かがウォレットの鍵を持っている可能性があります。今すぐ Vaipakam アプリでウォレットを確認してください。保護モードがオンなら、このような変更は待機となり、このチャットから取り消せます。`,
+    cancelDone: (list) =>
+      `取り消しました。${list} のアラート設定は元のままです。この変更に心当たりがない場合、誰かがウォレットの鍵を持っている可能性があります。今すぐ Vaipakam アプリでボールトをロックし (Telegram でのロックを許可している場合は、ここに LOCK と送ることもできます)、アプリで確認してください。`,
+    pushPendingTitle: 'アラートを減らす依頼がありました',
+    pushPending: (n, changes, when) =>
+      `${n} でこのウォレットのアラートを減らす依頼がありました: ${changes}。保護モードがオンのため、${when} まで待機します。心当たりがない場合は、今すぐ Vaipakam アプリでボールトをロックし、アラート設定をもう一度保存してください。`,
+    pushAppliedTitle: 'アラート設定が変更されました',
+    pushApplied: (n, changes) =>
+      `ご依頼どおり、${n} でこのウォレットのアラートが変更されました: ${changes}。心当たりがない場合は、今すぐ Vaipakam アプリでウォレットを確認してください。`,
+  },
+  zh: {
+    parts: {
+      'health-levels': '仅在更低的水平发出健康度警告',
+      'due-date-reminders': '关闭到期提醒',
+      'vault-outflow': '关闭金库转出提醒',
+      'vault-outflow-default': '仅在保护模式开启时发出金库转出提醒',
+      push: '关闭 Push 提醒',
+    },
+    pending: (list, changes, when) =>
+      `有人请求减少 ${list} 的提醒：${changes}。保护模式已开启，因此这要等到 ${when}，在此之前所有提醒照常发送。如果不是你本人操作，请回复 CANCEL 停止，并立即在 Vaipakam 应用中锁定金库。如果你允许通过 Telegram 锁定，也可以在此发送 LOCK；机器人会回复是否已记录。`,
+    applied: (list, changes) => `按你的请求，${list} 的提醒已更改：${changes}。`,
+    now: (list, changes) =>
+      `${list} 的提醒已更改：${changes}。如果不是你本人操作，可能有人持有你的钱包密钥：请立即在 Vaipakam 应用中检查该钱包。开启保护模式后，此类更改需要等待，且此聊天可以取消。`,
+    cancelDone: (list) =>
+      `已取消。${list} 的提醒设置保持不变。如果不是你请求的更改，可能有人持有你的钱包密钥：请立即在 Vaipakam 应用中锁定金库（如果你允许通过 Telegram 锁定，也可以在此发送 LOCK），并在应用中检查。`,
+    pushPendingTitle: '有人请求减少提醒',
+    pushPending: (n, changes, when) =>
+      `有人请求减少此钱包在 ${n} 上的提醒：${changes}。保护模式已开启，因此这要等到 ${when}。如果不是你本人操作，请立即在 Vaipakam 应用中锁定金库，并在应用中重新保存提醒设置。`,
+    pushAppliedTitle: '提醒设置已更改',
+    pushApplied: (n, changes) =>
+      `按你的请求，此钱包在 ${n} 上的提醒已更改：${changes}。如果不是你本人操作，请立即在 Vaipakam 应用中检查该钱包。`,
+  },
+  ko: {
+    parts: {
+      'health-levels': '건전성 경고는 더 낮은 수준에서만',
+      'due-date-reminders': '만기 알림 꺼짐',
+      'vault-outflow': '볼트 출금 알림 꺼짐',
+      'vault-outflow-default': '볼트 출금 알림은 보호 모드가 켜져 있을 때만',
+      push: 'Push 알림 꺼짐',
+    },
+    pending: (list, changes, when) =>
+      `누군가 ${list}의 알림을 줄이도록 요청했습니다: ${changes}. 보호 모드가 켜져 있어 ${when}까지 대기하며, 그때까지 모든 알림이 계속 전송됩니다. 직접 요청하지 않았다면 CANCEL이라고 답장해 중지하고 지금 Vaipakam 앱에서 볼트를 잠그세요. Telegram 잠금을 허용했다면 여기에 LOCK을 보내도 됩니다. 기록되었는지 봇이 답장합니다.`,
+    applied: (list, changes) => `요청하신 대로 ${list}의 알림이 변경되었습니다: ${changes}.`,
+    now: (list, changes) =>
+      `${list}의 알림이 변경되었습니다: ${changes}. 직접 요청하지 않았다면 누군가 지갑 키를 가지고 있을 수 있습니다. 지금 Vaipakam 앱에서 지갑을 확인하세요. 보호 모드가 켜져 있으면 이런 변경은 대기하며 이 채팅에서 취소할 수 있습니다.`,
+    cancelDone: (list) =>
+      `취소했습니다. ${list}의 알림 설정은 그대로 유지됩니다. 이 변경을 요청하지 않았다면 누군가 지갑 키를 가지고 있을 수 있습니다. 지금 Vaipakam 앱에서 볼트를 잠그고(Telegram 잠금을 허용했다면 여기에 LOCK을 보내도 됩니다) 앱에서 확인하세요.`,
+    pushPendingTitle: '알림을 줄이는 요청이 있습니다',
+    pushPending: (n, changes, when) =>
+      `누군가 ${n}에서 이 지갑의 알림을 줄이도록 요청했습니다: ${changes}. 보호 모드가 켜져 있어 ${when}까지 대기합니다. 직접 요청하지 않았다면 지금 Vaipakam 앱에서 볼트를 잠그고 알림 설정을 다시 저장하세요.`,
+    pushAppliedTitle: '알림 설정이 변경됨',
+    pushApplied: (n, changes) =>
+      `요청하신 대로 ${n}에서 이 지갑의 알림이 변경되었습니다: ${changes}. 직접 요청하지 않았다면 지금 Vaipakam 앱에서 지갑을 확인하세요.`,
+  },
+  hi: {
+    parts: {
+      'health-levels': 'हेल्थ चेतावनियाँ सिर्फ़ निचले स्तरों पर',
+      'due-date-reminders': 'नियत तारीख के रिमाइंडर बंद',
+      'vault-outflow': 'वॉल्ट से कुछ बाहर जाने के अलर्ट बंद',
+      'vault-outflow-default': 'वॉल्ट से कुछ बाहर जाने के अलर्ट सिर्फ़ संरक्षित मोड चालू रहने पर',
+      push: 'Push अलर्ट बंद',
+    },
+    pending: (list, changes, when) =>
+      `किसी ने ${list} के अलर्ट कम करने को कहा: ${changes}। संरक्षित मोड चालू है, इसलिए यह ${when} तक प्रतीक्षा करेगा और तब तक सभी अलर्ट आते रहेंगे। अगर यह आपने नहीं किया, तो इसे रोकने के लिए CANCEL लिखकर जवाब दें और अभी Vaipakam ऐप में वॉल्ट लॉक करें। अगर आपने Telegram से लॉक करने की अनुमति दी है, तो यहाँ LOCK भेजना भी काम करता है; बॉट बताएगा कि वह दर्ज हुआ या नहीं।`,
+    applied: (list, changes) => `आपके अनुरोध के अनुसार, ${list} के अलर्ट बदल गए हैं: ${changes}।`,
+    now: (list, changes) =>
+      `${list} के अलर्ट बदल गए हैं: ${changes}। अगर यह आपने नहीं किया, तो किसी के पास आपकी वॉलेट की कुंजी हो सकती है: अभी Vaipakam ऐप में वॉलेट जांचें। संरक्षित मोड चालू होने पर ऐसा बदलाव प्रतीक्षा करता है और यह चैट उसे रद्द कर सकती है।`,
+    cancelDone: (list) =>
+      `रद्द किया गया। ${list} की अलर्ट सेटिंग पहले जैसी ही रहेंगी। अगर आपने यह बदलाव नहीं मांगा, तो किसी के पास आपकी वॉलेट की कुंजी हो सकती है: अभी Vaipakam ऐप में वॉल्ट लॉक करें (अगर आपने Telegram से लॉक करने की अनुमति दी है, तो यहाँ LOCK भेजना भी काम करता है) और वहाँ जांचें।`,
+    pushPendingTitle: 'कम अलर्ट मांगे गए',
+    pushPending: (n, changes, when) =>
+      `किसी ने ${n} पर इस वॉलेट के अलर्ट कम करने को कहा: ${changes}। संरक्षित मोड चालू है, इसलिए यह ${when} तक प्रतीक्षा करेगा। अगर यह आपने नहीं किया, तो अभी Vaipakam ऐप में वॉल्ट लॉक करें और वहाँ अपनी अलर्ट सेटिंग फिर से सहेजें।`,
+    pushAppliedTitle: 'अलर्ट सेटिंग बदलीं',
+    pushApplied: (n, changes) =>
+      `आपके अनुरोध के अनुसार, ${n} पर इस वॉलेट के अलर्ट बदल गए हैं: ${changes}। अगर यह आपने नहीं किया, तो अभी Vaipakam ऐप में वॉलेट जांचें।`,
+  },
+  ta: {
+    parts: {
+      'health-levels': 'ஆரோக்கிய எச்சரிக்கைகள் குறைந்த அளவுகளில் மட்டும்',
+      'due-date-reminders': 'தவணைத் தேதி நினைவூட்டல்கள் நிறுத்தம்',
+      'vault-outflow': 'பெட்டகத்திலிருந்து ஏதேனும் வெளியேறும்போது வரும் எச்சரிக்கைகள் நிறுத்தம்',
+      'vault-outflow-default': 'பெட்டகத்திலிருந்து ஏதேனும் வெளியேறும்போது வரும் எச்சரிக்கைகள் பாதுகாப்பு முறை இயக்கத்தில் இருக்கும்போது மட்டும்',
+      push: 'Push எச்சரிக்கைகள் நிறுத்தம்',
+    },
+    pending: (list, changes, when) =>
+      `${list} க்கான எச்சரிக்கைகளைக் குறைக்க யாரோ கேட்டுள்ளனர்: ${changes}. பாதுகாப்பு முறை இயக்கத்தில் உள்ளது, எனவே இது ${when} வரை காத்திருக்கும்; அதுவரை எல்லா எச்சரிக்கைகளும் தொடர்ந்து வரும். இதை நீங்கள் கேட்கவில்லை என்றால், நிறுத்த CANCEL என்று பதிலளித்து, இப்போதே Vaipakam செயலியில் பெட்டகத்தைப் பூட்டவும். Telegram மூலம் பூட்ட அனுமதித்திருந்தால், இங்கே LOCK அனுப்புவதும் வேலை செய்யும்; அது பதிவானதா என்று பாட் பதிலளிக்கும்.`,
+    applied: (list, changes) => `கேட்டபடி, ${list} க்கான எச்சரிக்கைகள் மாறியுள்ளன: ${changes}.`,
+    now: (list, changes) =>
+      `${list} க்கான எச்சரிக்கைகள் மாறியுள்ளன: ${changes}. இதை நீங்கள் கேட்கவில்லை என்றால், யாரோ உங்கள் வாலட் சாவியை வைத்திருக்கலாம்: இப்போதே Vaipakam செயலியில் வாலட்டைச் சரிபார்க்கவும். பாதுகாப்பு முறை இயக்கத்தில் இருந்தால், இதுபோன்ற மாற்றம் காத்திருக்கும், இந்த அரட்டை அதை ரத்து செய்யலாம்.`,
+    cancelDone: (list) =>
+      `ரத்து செய்யப்பட்டது. ${list} க்கான எச்சரிக்கை அமைப்புகள் முன்பு இருந்தபடியே இருக்கும். அந்த மாற்றத்தை நீங்கள் கேட்கவில்லை என்றால், யாரோ உங்கள் வாலட் சாவியை வைத்திருக்கலாம்: இப்போதே Vaipakam செயலியில் பெட்டகத்தைப் பூட்டி (Telegram மூலம் பூட்ட அனுமதித்திருந்தால், இங்கே LOCK அனுப்புவதும் வேலை செய்யும்), அங்கே சரிபார்க்கவும்.`,
+    pushPendingTitle: 'குறைவான எச்சரிக்கைகள் கேட்கப்பட்டன',
+    pushPending: (n, changes, when) =>
+      `${n} இல் இந்த வாலட்டின் எச்சரிக்கைகளைக் குறைக்க யாரோ கேட்டுள்ளனர்: ${changes}. பாதுகாப்பு முறை இயக்கத்தில் உள்ளது, எனவே இது ${when} வரை காத்திருக்கும். இதை நீங்கள் கேட்கவில்லை என்றால், இப்போதே Vaipakam செயலியில் பெட்டகத்தைப் பூட்டி, அங்கே உங்கள் எச்சரிக்கை அமைப்புகளை மீண்டும் சேமிக்கவும்.`,
+    pushAppliedTitle: 'எச்சரிக்கை அமைப்புகள் மாறின',
+    pushApplied: (n, changes) =>
+      `கேட்டபடி, ${n} இல் இந்த வாலட்டின் எச்சரிக்கைகள் மாறியுள்ளன: ${changes}. இதை நீங்கள் கேட்கவில்லை என்றால், இப்போதே Vaipakam செயலியில் வாலட்டைச் சரிபார்க்கவும்.`,
+  },
+  ar: {
+    parts: {
+      'health-levels': 'تحذيرات السلامة عند مستويات أدنى فقط',
+      'due-date-reminders': 'إيقاف تذكيرات تاريخ الاستحقاق',
+      'vault-outflow': 'إيقاف التنبيهات عند خروج شيء من الخزنة',
+      'vault-outflow-default': 'التنبيهات عند خروج شيء من الخزنة فقط أثناء تفعيل الوضع المحمي',
+      push: 'إيقاف تنبيهات Push',
+    },
+    pending: (list, changes, when) =>
+      `طلب أحدهم تنبيهات أقل لـ ${list}: ${changes}. الوضع المحمي مفعّل، لذا ينتظر هذا حتى ${when}، وتستمر كل التنبيهات حتى ذلك الحين. إن لم تطلب ذلك، فأرسل CANCEL لإيقافه وأقفل الخزنة الآن في تطبيق Vaipakam. إرسال LOCK هنا يعمل أيضًا إن سمحت بالقفل عبر Telegram، ويردّ البوت بما إذا كان قد سُجّل.`,
+    applied: (list, changes) => `كما طُلب، تغيّرت تنبيهات ${list}: ${changes}.`,
+    now: (list, changes) =>
+      `تغيّرت تنبيهات ${list}: ${changes}. إن لم تطلب ذلك، فقد يملك أحدهم مفتاح محفظتك: تحقق من المحفظة الآن في تطبيق Vaipakam. عند تفعيل الوضع المحمي ينتظر تغيير كهذا ويمكن لهذه المحادثة إلغاؤه.`,
+    cancelDone: (list) =>
+      `أُلغي. تبقى إعدادات تنبيهات ${list} كما كانت. إن لم تطلب هذا التغيير، فقد يملك أحدهم مفتاح محفظتك: أقفل الخزنة الآن في تطبيق Vaipakam (إرسال LOCK هنا يعمل أيضًا إن سمحت بالقفل عبر Telegram) وتحقق منها هناك.`,
+    pushPendingTitle: 'طُلبت تنبيهات أقل',
+    pushPending: (n, changes, when) =>
+      `طلب أحدهم تنبيهات أقل لهذه المحفظة على ${n}: ${changes}. الوضع المحمي مفعّل، لذا ينتظر هذا حتى ${when}. إن لم تطلب ذلك، فأقفل الخزنة الآن في تطبيق Vaipakam واحفظ إعدادات التنبيه هناك من جديد.`,
+    pushAppliedTitle: 'تغيّرت إعدادات التنبيه',
+    pushApplied: (n, changes) =>
+      `كما طُلب، تغيّرت تنبيهات هذه المحفظة على ${n}: ${changes}. إن لم تطلب ذلك، فتحقق من المحفظة الآن في تطبيق Vaipakam.`,
+  },
+};
+
+const changesText = (locale: string | null | undefined, parts: readonly AlertSettingPart[]): string => {
+  const l = resolveLocale(locale);
+  return new Intl.ListFormat(l, { type: 'conjunction' }).format(parts.map((p) => SETTINGS_CAT[l].parts[p]));
+};
+
+/** The notices about an alert-settings change (`alertSettingsFlow.ts`). The
+ *  Push ones name the network and the settings, never the wallet's chat. */
+export const settingsCopy = {
+  pending: (locale: string | null | undefined, entry: Entry, parts: readonly AlertSettingPart[], when: string) =>
+    SETTINGS_CAT[resolveLocale(locale)].pending(entryList(locale, [entry]), changesText(locale, parts), when),
+  applied: (locale: string | null | undefined, entry: Entry, parts: readonly AlertSettingPart[]) =>
+    SETTINGS_CAT[resolveLocale(locale)].applied(entryList(locale, [entry]), changesText(locale, parts)),
+  now: (locale: string | null | undefined, entry: Entry, parts: readonly AlertSettingPart[]) =>
+    SETTINGS_CAT[resolveLocale(locale)].now(entryList(locale, [entry]), changesText(locale, parts)),
+  cancelDone: (locale: string | null | undefined, entries: readonly Entry[]) =>
+    SETTINGS_CAT[resolveLocale(locale)].cancelDone(entryList(locale, entries)),
+  pushPending: (locale: string | null | undefined, chainId: number, parts: readonly AlertSettingPart[], when: string) => {
+    const c = SETTINGS_CAT[resolveLocale(locale)];
+    return { title: c.pushPendingTitle, body: c.pushPending(networkName(chainId), changesText(locale, parts), when) };
+  },
+  pushApplied: (locale: string | null | undefined, chainId: number, parts: readonly AlertSettingPart[]) => {
+    const c = SETTINGS_CAT[resolveLocale(locale)];
+    return { title: c.pushAppliedTitle, body: c.pushApplied(networkName(chainId), changesText(locale, parts)) };
+  },
+};
