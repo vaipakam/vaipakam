@@ -88,6 +88,8 @@ export interface StatementInput {
   openings: ReadonlyMap<number, LoanOpening>;
   /** Keyed `${block}|${asset}`. */
   prices: ReadonlyMap<string, StoredPrice>;
+  /** The account each vault the events name belongs to, both lower-case. */
+  vaultAccounts?: ReadonlyMap<string, string>;
   /** Transactions holding an event the index could not read. */
   undecodedTx: ReadonlySet<string>;
   /**
@@ -628,6 +630,8 @@ function parkedShareBefore(
   return sum;
 }
 
+const NO_VAULTS: ReadonlyMap<string, string> = new Map();
+
 /**
  * What arrived from the vault move that paid the leg `ev` states (see
  * `RowLeg.deliveredBy`): the VaultOutflow of the declared class that names the
@@ -635,8 +639,13 @@ function parkedShareBefore(
  * event states as sent. The settlement states itself on the declared side of
  * its move, so the move searched for is the nearest one on that side, never
  * past another event of the same kind (another settlement's own move): two
- * equal moves in one transaction are paired one to one. Null when none is
- * indexed.
+ * equal moves in one transaction are paired one to one.
+ *
+ * The settlement names an ACCOUNT and the move names where the tokens went,
+ * which is that account's vault. So the move's receiver is turned into its
+ * account first, and accounts are compared. Null when no such move is
+ * indexed; 'receiver-unknown' when the only one that fits went to an address
+ * the index knows no account for.
  */
 function deliveredTo(
   events: readonly StatementEvent[],
@@ -646,7 +655,8 @@ function deliveredTo(
   asset: string | null,
   sent: bigint,
   by: NonNullable<RowLeg['deliveredBy']>,
-): bigint | null {
+  vaultAccounts: ReadonlyMap<string, string>,
+): bigint | 'receiver-unknown' | null {
   if (loanId === null || asset === null || to === null) return null;
   const inTx = (byTx(events).get(ev.txHash) ?? [])
     .filter((e) => e.block === ev.block)
@@ -654,17 +664,24 @@ function deliveredTo(
   const at = inTx.findIndex((e) => e.logIndex === ev.logIndex);
   if (at < 0) return null;
   const step = by.moveAfter ? 1 : -1;
+  let none: 'receiver-unknown' | null = null;
   for (let i = at + step; i >= 0 && i < inTx.length; i += step) {
     const e = inTx[i]!;
-    if (e.kind === ev.kind) return null;
+    if (e.kind === ev.kind) return none;
     if (e.kind !== 'VaultOutflow') continue;
     const a = e.args;
     if (Number(a.class_) !== by.outflowClass || toBigInt(a.ref) !== BigInt(loanId)) continue;
-    if (!isAddress(a.to) || lc(a.to) !== to || !isAddress(a.asset) || lc(a.asset) !== asset) continue;
+    if (!isAddress(a.to) || !isAddress(a.asset) || lc(a.asset) !== asset) continue;
     if (toBigInt(a.amount) !== sent) continue;
+    const account = vaultAccounts.get(lc(a.to));
+    if (account === undefined && lc(a.to) !== to) {
+      none = 'receiver-unknown';
+      continue;
+    }
+    if (account !== undefined && account !== to) continue;
     return toBigInt(a.delivered);
   }
-  return null;
+  return none;
 }
 
 /**
@@ -979,8 +996,11 @@ function rowsOf(
       // The move sent the event's figure; whatever was lost on the way is
       // taken off this receipt (after the parts other rows state).
       const receiver = leg.deliveredBy.to === 'party' ? me : ev.args[leg.deliveredBy.to.arg];
-      const arrived = deliveredTo(input.events, ev, loanId, isAddress(receiver) ? lc(receiver) : null, asset, baseAmount, leg.deliveredBy);
-      if (arrived === null) {
+      const arrived = deliveredTo(input.events, ev, loanId, isAddress(receiver) ? lc(receiver) : null, asset, baseAmount, leg.deliveredBy, input.vaultAccounts ?? NO_VAULTS);
+      if (arrived === 'receiver-unknown') {
+        note = [note, 'What arrived is not stated: the receiver of the vault move is not established.'].filter(Boolean).join(' ');
+        amount = null;
+      } else if (arrived === null) {
         note = [note, 'What arrived is not stated: no vault move delivering it is in the index.'].filter(Boolean).join(' ');
         amount = null;
       } else if (arrived < baseAmount) {

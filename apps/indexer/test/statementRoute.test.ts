@@ -193,6 +193,20 @@ describe('GET /statements/{address}', () => {
     expect(byLoan.loanView).toMatchObject({ loanId: 1, sides: ['lender'] });
   });
 
+  it('reads the receiver of a vault move back to its account from the vault record', async () => {
+    const { env, event, insert } = setup();
+    const VAULT = '0x' + 'b7'.repeat(20);
+    event({ block: 210, at: T0 + 31 * DAY, tx: '0x41', kind: 'FallbackCustodyMoved', loanId: 1, args: { loanId: '1', move: 2, asset: WETH, amount: '120', counterparty: ME } });
+    event({ block: 210, at: T0 + 31 * DAY, tx: '0x41', kind: 'VaultOutflow', loanId: null, args: { owner: BORROWER, vault: '0x' + 'b8'.repeat(20), asset: WETH, tokenId: '0', amount: '120', delivered: '110', to: VAULT, class_: 13, reason: 0, ref: '1' } });
+    const receipt = async () => {
+      const body = (await (await get(env, `chainId=${CHAIN}&from=2026-03-01&to=2026-12-31`)).json()) as { rows: Row[] };
+      return body.rows.filter((r) => r.kind === 'Collateral received instead').map((r) => r.amount);
+    };
+    expect(await receipt()).toEqual([null]);
+    insert('user_vaults', { chain_id: CHAIN, account: ME, vault: VAULT, block_number: 5, log_index: 0 });
+    expect(await receipt()).toEqual(['110']);
+  });
+
   it('finds a match that names the filtered loan second, for its matcher, with that loan\'s opening', async () => {
     const { env, event } = setup();
     const MATCHER = '0x' + 'a3'.repeat(20);

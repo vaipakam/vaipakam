@@ -537,8 +537,9 @@ describe('validateOrder — the POST shape gate', () => {
     const raw = (o: Partial<SignedOrderWire>) =>
       makeOrder(o) as unknown as Record<string, unknown>;
 
-    it('rejects zero amountMax (AmountMaxMustBePositive)', () => {
-      expectError(raw({ amountMax: '0' }), 'invalid-amountMax');
+    it('takes a zero amountMax as the one amount, and keeps it as signed', () => {
+      const res = validateOrder(raw({ amountMax: '0', fillMode: '1' }), NOW);
+      expect('order' in res && res.order.amountMax).toBe('0');
     });
 
     it('rejects amountMax below amount (InvalidAmountRange)', () => {

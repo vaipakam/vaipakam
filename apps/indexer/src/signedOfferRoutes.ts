@@ -38,6 +38,7 @@ import {
 } from './marketSummary';
 import {
   SIGNED_OFFER_FIELD_NAMES,
+  ceilingOf,
   orderHashOf,
   checkSignedOfferSignature,
   type SignedOrderWire,
@@ -656,10 +657,11 @@ function validateOrder(
 
   // (c) `_writeOfferPrincipalFields` — principal + rate invariants.
   const amount = BigInt(out.amount as string);
-  const amountMax = BigInt(out.amountMax as string);
-  // `AmountMaxMustBePositive` — Phase 2 (#183) dropped the 0 ⇒ collapse
-  // fallback; a zero max is fail-loud at materialize.
-  if (amountMax === 0n) return { error: 'invalid-amountMax' };
+  // A zero max is the single-amount form: the contract reads it as `amount`
+  // (`LibSignedOffer.ceiling`, and the same reading where the order becomes an
+  // offer). Every check below uses that reading; the order itself is stored as
+  // it was signed, zero included, or its signature would no longer fit.
+  const amountMax = ceilingOf(out.amount as string, out.amountMax as string);
   // `InvalidAmountRange` — max below min.
   if (amountMax < amount) return { error: 'amount-range' };
   const rate = BigInt(out.interestRateBps as string);
@@ -717,8 +719,8 @@ function validateOrder(
   //     effCollMax = collateralAmountMax == 0 ? collateralAmount
   //                                           : collateralAmountMax;
   //     if (collateralAmount * ceiling != effCollMax * amount) revert;
-  // `ceiling` is `amountMax` here (its 0-sentinel collapse can't apply —
-  // a zero amountMax was rejected above). Mirrored EXACTLY so a ranged row
+  // `ceiling` is `amountMax` here (read through `ceilingOf`, zero as the
+  // single amount). Mirrored EXACTLY so a ranged row
   // with non-proportional collateral (e.g. 100..1000 principal against
   // 10..20 collateral) can't rest as ladder depth no keeper can consume.
   // The both-zero no-collateral shape passes trivially (0 == 0), same as
@@ -1049,7 +1051,7 @@ export async function handleSignedOfferPost(
   // dead: batch-invalidated (isSignedOfferNonceUsed — terminal for every
   // order under the nonce), ended (isSignedOfferEnded: taken by a direct
   // accept or cancelled, whatever its fill record says), or matched to the
-  // ceiling (signedOfferFilledAmount >= amountMax). This closes the "posted AFTER its lifecycle events were
+  // ceiling (signedOfferFilledAmount >= the ceiling). This closes the "posted AFTER its lifecycle events were
   // indexed" hole: the cursor is past those events, so the handlers would
   // never revisit them and the row would sit 'active' forever. Cost: a few
   // eth_calls, only reachable AFTER the signature verified (spam can't
@@ -1166,10 +1168,7 @@ export async function handleSignedOfferPost(
       return jsonResponse({ error: 'below-offer-floor', minAmount: floor[1].toString() }, 400);
     }
     if (filled !== 0n) {
-      // The contract's `_ceiling` collapses a zero amountMax to `amount`,
-      // but validateOrder rejected zero (`invalid-amountMax`), so the
-      // ceiling here is always amountMax itself.
-      const ceiling = BigInt(order.amountMax);
+      const ceiling = ceilingOf(order.amount, order.amountMax);
       if (filled >= ceiling) {
         return jsonResponse({ error: 'order-consumed' }, 409);
       }
