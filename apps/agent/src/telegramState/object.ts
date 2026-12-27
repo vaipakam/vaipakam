@@ -22,7 +22,7 @@ import type { GoalInput } from '@vaipakam/lib/goals';
 import type { AlertSettingValues } from '../alertLessening';
 import { GoalStore, type Goal, type GoalDeleteOutcome, type GoalLimits, type GoalSaveOutcome } from './goals';
 import type { OwnerRequest } from './ownerLists';
-import { SettingsChangeStore, type NotedSave, type SettingsChange, type SettleResult } from './settingsChanges';
+import { SettingsChangeStore, type NotedSave, type SettingsChange, type SettingsOutcome, type SettleResult } from './settingsChanges';
 import { WatchStore, type WatchAddOutcome, type WatchedLoan, type WatchLimits, type WatchRemoveOutcome, type WatchRow, type WatchUpdate } from './watches';
 import {
   TelegramStateStore,
@@ -206,7 +206,7 @@ export class TelegramState extends DurableObject {
   unfinishedSettings(takenBy: number, limit: number): SettingsChange[] {
     return this.settings.unfinishedSettings(takenBy, limit);
   }
-  finishSettings(id: number, outcome: 'applied' | 'superseded' | 'again', now: number): void {
+  finishSettings(id: number, outcome: SettingsOutcome, now: number): void {
     this.settings.finishSettings(id, outcome, now);
   }
   cancelSettingsForChat(chatId: string, now: number): { wallet: string; chainId: number }[] {

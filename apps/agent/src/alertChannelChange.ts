@@ -35,7 +35,7 @@ import { ProtectedAccountFacetABI, VaipakamVaultImplementationABI } from '@vaipa
 import { getDeployment } from '@vaipakam/contracts/deployments';
 import { getChainConfigs, type Env } from './env';
 import type { AlertSettingValues } from './alertLessening';
-import type { NotedSave, SettingsChange, SettleResult } from './telegramState/settingsChanges';
+import type { NotedSave, SettingsChange, SettingsOutcome, SettleResult } from './telegramState/settingsChanges';
 import type {
   AlertMark,
   ChannelOp,
@@ -197,7 +197,7 @@ export interface TelegramStatePort {
   dueSettings(now: number, limit: number): Promise<SettingsChange[]>;
   takeSettings(id: number, now: number): Promise<SettingsChange | null>;
   unfinishedSettings(takenBy: number, limit: number): Promise<SettingsChange[]>;
-  finishSettings(id: number, outcome: 'applied' | 'superseded' | 'again', now: number): Promise<void>;
+  finishSettings(id: number, outcome: SettingsOutcome, now: number): Promise<void>;
   cancelSettingsForChat(chatId: string, now: number): Promise<{ wallet: string; chainId: number }[]>;
   pruneSettings(now: number): Promise<void>;
 }

@@ -38,6 +38,9 @@ export interface SettingsChange {
  *  owner has to be told of it. */
 export type SettleResult = { kind: 'superseded' } | { kind: 'settled'; pending: SettingsChange | null; fresh: boolean };
 
+/** What came of a change taken to be written. */
+export type SettingsOutcome = 'applied' | 'superseded' | 'unwritable' | 'again';
+
 /** A signed save noted before it was stored; `stored` once a later save
  *  found it in the settings. */
 export interface NotedSave {
@@ -286,12 +289,15 @@ export class SettingsChangeStore {
 
   /**
    * What came of the taken change `id`. `applied`: it is in the settings.
-   * `superseded`: a later save had already decided it. `again`: it was not
+   * `superseded`: a later save was stored over it. While any save of the
+   * wallet and network is noted and not settled this changes nothing: that
+   * save settles the change itself and keeps what it left alone.
+   * `unwritable`: this version cannot write it. `again`: it was not
    * written; it goes back untold, unless a newer change waits by now, so the
    * owner is told again and a new wait starts, and a CANCEL sent while it was
    * taken is never lost.
    */
-  finishSettings(id: number, outcome: 'applied' | 'superseded' | 'again', now: number): void {
+  finishSettings(id: number, outcome: SettingsOutcome, now: number): void {
     this.tx(() => {
       if (outcome === 'again') {
         this.sql.exec(
@@ -303,10 +309,13 @@ export class SettingsChangeStore {
         );
       }
       this.sql.exec(
-        `UPDATE settings_changes SET state = ?, closed_at = ? WHERE id = ? AND state = 'writing'`,
+        `UPDATE settings_changes SET state = ?, closed_at = ? WHERE id = ? AND state = 'writing'
+            AND (? <> 'superseded' OR NOT EXISTS (SELECT 1 FROM settings_saves n
+                                                   WHERE n.wallet = settings_changes.wallet AND n.chain_id = settings_changes.chain_id))`,
         outcome === 'applied' ? 'applied' : 'superseded',
         now,
         id,
+        outcome,
       );
     });
   }

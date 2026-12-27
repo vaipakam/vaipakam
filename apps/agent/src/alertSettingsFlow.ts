@@ -214,9 +214,8 @@ export async function applyDueSettingsChanges(deps: SettingsDeps): Promise<numbe
   for (const change of await deps.state.untoldSettings(deps.now - NOTICE_RETRY_SECONDS, APPLY_BATCH)) {
     await tellPending(deps, change);
   }
-  // An unfinished change is judged by the settings only once every stored save
-  // was settled with it.
-  let applied = (await settleNoted(deps)) ? await finishInterrupted(deps) : 0;
+  await settleNoted(deps);
+  let applied = await finishInterrupted(deps);
   for (const due of await deps.state.dueSettings(deps.now, APPLY_BATCH)) {
     // From here a CANCEL is too late; one that came first left nothing here.
     const change = await deps.state.takeSettings(due.id, deps.now);
@@ -225,7 +224,7 @@ export async function applyDueSettingsChanges(deps: SettingsDeps): Promise<numbe
     // A field this version does not know cannot be written, so nothing of
     // the change is: its alerts stay on.
     if (partsOf(lessened) === null) {
-      await deps.state.finishSettings(change.id, 'superseded', deps.now);
+      await deps.state.finishSettings(change.id, 'unwritable', deps.now);
       continue;
     }
     let written = false;
@@ -248,11 +247,9 @@ export async function applyDueSettingsChanges(deps: SettingsDeps): Promise<numbe
 }
 
 /** Settle the saves that were stored and whose settling never happened, and
- *  forget the ones that were never stored. False when some are left. */
-async function settleNoted(deps: SettingsDeps): Promise<boolean> {
-  const noted = await deps.state.unsettledSaves(deps.now - UNFINISHED_AFTER_SECONDS, APPLY_BATCH);
-  let all = noted.length < APPLY_BATCH;
-  for (const { wallet, chainId, issuedAt, stored: overwritten } of noted) {
+ *  forget the ones that were never stored. */
+async function settleNoted(deps: SettingsDeps): Promise<void> {
+  for (const { wallet, chainId, issuedAt, stored: overwritten } of await deps.state.unsettledSaves(deps.now - UNFINISHED_AFTER_SECONDS, APPLY_BATCH)) {
     try {
       const { stored, issuedAt: storedAt } = await readAlertSettings(deps.db, wallet, chainId);
       if (storedAt === issuedAt || (overwritten && storedAt > issuedAt)) {
@@ -261,10 +258,8 @@ async function settleNoted(deps: SettingsDeps): Promise<boolean> {
       await deps.state.dropSettingsSave(wallet, chainId, issuedAt);
     } catch (err) {
       console.error('[agent] noted settings save not settled:', redactedError(err));
-      all = false;
     }
   }
-  return all;
 }
 
 /** A save or a taken change is another run's to finish for this long: longer

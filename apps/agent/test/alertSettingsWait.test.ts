@@ -398,6 +398,24 @@ describe('saveAlertSettings on a protected account', () => {
     expect(two.row()!.outflow).toBe(1);
   });
 
+  it('leaves an unfinished change to the save being stored over it', async () => {
+    const due = NOW + 2 * DAY;
+    const s = setup();
+    await s.save({ notify_vault_outflow: false }, 100);
+    s.settings.takeSettings(s.settings.dueSettings(due, 5)[0]!.id, due);
+    // The scheduled step runs once the save is stored and before it is settled.
+    const settle = s.state.settleSettings;
+    vi.spyOn(s.state, 'settleSettings').mockImplementationOnce(async (...args) => {
+      expect(await applyDueSettingsChanges(s.deps(due + 3600))).toBe(0);
+      return settle(...args);
+    });
+    expect(await s.save({ notify_maturity_approaching: true }, 200, due + 3600)).toMatchObject({
+      waiting: { fields: ['vault-outflow'], effective_at: due + 3600 + 2 * DAY },
+    });
+    expect(await applyDueSettingsChanges(s.deps(due + 3600 + 2 * DAY))).toBe(1);
+    expect(s.row()!.outflow).toBe(0);
+  });
+
   it('lets a save that was not stored, or whose waiting part was not recorded, change nothing that waits', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const s = setup();
