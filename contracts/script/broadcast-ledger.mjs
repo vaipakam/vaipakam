@@ -382,20 +382,24 @@ export async function send({ dir, from, sendArgs, env, log, fetchImpl = fetch, e
     return;
   }
   const chainId = num(await rpc('eth_chainId'));
-  if (left && (await settledCount(rpc, lower(from), { wait, waits })) > num(left.tx.nonce)) {
+  if (left?.state === 'begun' && (await settledCount(rpc, lower(from), { wait, waits })) > num(left.tx.nonce)) {
     await finish(left, 'the stopped send is on the chain; not sent again');
     return;
   }
-  // A send the stopped run began with other words, such as a day read from the
-  // chain: settled first, so it is never followed by a second one unnoticed.
-  for (const { file: at, ...e } of entriesIn(dir).filter((x) => x.state === 'begun' && x.tx && x.file !== file)) {
-    if ((await settledCount(rpc, e.tx.from, { wait, waits })) <= num(e.tx.nonce)) {
+  // A new send follows only once this run has met every send an earlier run of
+  // the line made. One it has not met was made with other words, such as a day
+  // read from the chain, so this is that call again with a changed value.
+  const seen = readJson(join(dir, 'seen.json'));
+  const met = (at) => { const [, digest, n] = /-([0-9a-f]{24})-(\d+)\.json$/.exec(at); return Number(n) <= (seen[digest] ?? 0); };
+  for (const { file: at, ...e } of entriesIn(dir).filter((x) => x.tx && !x.told && x.state !== 'dropped' && !met(x.file))) {
+    if (e.state === 'begun' && (await settledCount(rpc, e.tx.from, { wait, waits })) <= num(e.tx.nonce)) {
       writeDurable(at, `${JSON.stringify({ ...e, state: 'dropped' })}\n`);
       continue;
     }
     const j = await finishJournal({ transactions: [{ transaction: e.tx }] }, { rpc, send: cast, since: e.block, chainId: e.chainId, wait, waits });
-    writeDurable(at, `${JSON.stringify({ ...e, state: 'done', next: nextNonces(j) })}\n`);
-    throw new Error(`the stopped send of ${e.script} is on the chain (${j.transactions[0].hash}) with other values than this one; nothing more was sent. If it is right, the line is done; a repeat sends the new one`);
+    // Said once: the person's answer to it decides, and `repeat` means go on.
+    writeDurable(at, `${JSON.stringify({ ...e, state: 'done', next: nextNonces(j), told: true })}\n`);
+    throw new Error(`an earlier ${e.script} of this line is on the chain (${j.transactions[0].hash}) with other values than this one; nothing more was sent. If it is right, the line is done; a repeat sends the new one`);
   }
   const data = !a.signature ? '0x' : /^0x[0-9a-fA-F]*$/.test(a.signature) ? a.signature : String(exec('cast', ['calldata', a.signature, ...a.args], { encoding: 'utf8' })).trim();
   const known = knownCount(dir, chainId, lower(from));

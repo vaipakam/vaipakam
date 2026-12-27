@@ -251,7 +251,7 @@ test('a single send is made once, wherever its line was stopped', async (t) => {
   }
 });
 
-test('a fee quoted again is the same call; other arguments stop the line once', async (t) => {
+test('a fee quoted again is the same call', async (t) => {
   const chain = new Chain();
   const s = shell(t, chain);
   s.cut = 'after';
@@ -260,22 +260,38 @@ test('a fee quoted again is the same call; other arguments stop the line once', 
   s.line();
   await s.send('post(uint256)', '7', '--value', '105');
   assert.equal(chain.count(A), 1);
+});
 
-  s.cut = 'after';
-  await assert.rejects(s.send('day(uint256)', '7'));
-  s.cut = null;
-  s.line();
-  await assert.rejects(s.send('day(uint256)', '8'), /with other values than this one; nothing more was sent/);
-  assert.equal(chain.count(A), 2);
-  assert.deepEqual(unfinishedCalls(s.dir), []);
+test('an earlier send of the line with other arguments stops it once, finished or not', async (t) => {
+  for (const cut of ['after', null]) {
+    const chain = new Chain();
+    const s = shell(t, chain);
+    await s.send('open()');
+    s.cut = cut;
+    const first = s.send('day(uint256)', '7');
+    await (cut ? assert.rejects(first) : first);
+    s.cut = null;
+    s.line();
+    await s.send('open()');
+    await assert.rejects(s.send('day(uint256)', '8'), /with other values than this one; nothing more was sent/);
+    assert.equal(chain.count(A), 2);
+    // Nothing is half sent, so a person can answer `done`; a repeat goes on.
+    assert.deepEqual(unfinishedCalls(s.dir), []);
+    s.line();
+    await s.send('open()');
+    await s.send('day(uint256)', '8');
+    assert.equal(chain.count(A), 3);
+  }
 
   // One that never reached the network does not stand in the way.
+  const chain = new Chain();
+  const s = shell(t, chain);
   s.cut = 'before';
   await assert.rejects(s.send('day(uint256)', '9'));
   s.cut = null;
   s.line();
   await s.send('day(uint256)', '10');
-  assert.equal(chain.count(A), 3);
+  assert.equal(chain.count(A), 1);
   assert.deepEqual(unfinishedCalls(s.dir), []);
 });
 

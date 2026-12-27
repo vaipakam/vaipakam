@@ -44,8 +44,9 @@ say which it is:
 `repeat` is safe for a forge broadcast and for a single send. Their ledger
 (`contracts/script/broadcast-ledger.mjs`) looks at every transaction the line
 had planned, keeps the ones that are on the network, and goes on at the exact
-next nonce. If a single send is there with other values than the line would send
-now, it stops and says so. `forge script --resume` is never used.
+next nonce. If a single send of the line is there with other values than the line
+would send now, finished or not, it stops once and says so; `repeat` after that
+sends the new one. `forge script --resume` is never used.
 
 ## Setting it up
 
