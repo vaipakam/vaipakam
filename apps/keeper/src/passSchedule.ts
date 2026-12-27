@@ -25,6 +25,19 @@
  * structurally expensive — which is exactly why they are left alone
  * until there is a profile. Slowing an expensive pass without measuring
  * it is how you find out later that it was not the expensive one.
+ *
+ * ── The groups (2026-12) ─────────────────────────────────────────────
+ *
+ * Every request to a network's provider costs the same whatever it reads, so
+ * a pass is no faster than its own deadline needs: every minute, every five
+ * minutes, every half hour or every hour. Three reward passes that also carry
+ * a backlog keep a quick cadence and rest while a network has no work for
+ * them (`idleRest.ts`).
+ *
+ * The passes slower than five minutes each have a minute to themselves; the
+ * offsets below keep it so. The five-minute ones run beside them. The two
+ * grace-period passes over the open loans share a minute on purpose: passes
+ * that start together read the open-loan list once (`activeLoanWindow.ts`).
  */
 import type { Env } from './env';
 import { isTickDue, isWithinUtcMinuteWindow } from '@vaipakam/lib/cronCadence';
@@ -35,7 +48,7 @@ import { runDailyOracleSnapshot } from './dailyOracleSnapshot';
 import { runMatcher } from './matcher';
 import { runLiquidityConfidence } from './liquidityConfidence';
 import { PASS_CADENCE_SEC as LIQUIDATOR_CADENCE_SEC, runLiquidator } from './liquidator';
-import { runAutoLifecycle } from './autoLifecycle';
+import { PASS_CADENCE_SEC as AUTO_LIFECYCLE_CADENCE_SEC, runAutoLifecycle } from './autoLifecycle';
 import { runPreGraceWatcher } from './preGraceWatcher';
 import { runRewardBudgetRemit } from './rewardBudgetRemit';
 import { PASS_CADENCE_SEC as SANCTIONS_HOLD_CADENCE_SEC, runRewardSanctionsHold } from './rewardSanctionsHold';
@@ -187,23 +200,20 @@ export const KEEPER_PASSES: readonly KeeperPass[] = [
   },
   {
     name: 'autoLifecycle',
-    // EVERY TICK (Codex #1913 r2, by the same discriminator as the two
-    // below). It stops after MAX_EXTENDS_PER_TICK submissions and
-    // re-scans from zero next tick, and it does NOT order candidates by
-    // urgency — so a backlog drains at a fixed rate in scan order, and
-    // slowing the tick slows the drain proportionally against deadlines
-    // measured in days but enforced to the second. The liquidator's
-    // per-tick cap is safe because it sorts most-at-risk first; this
-    // one has no such ordering.
-    cadenceMinutes: 1,
-    why: 'bounded per-tick drain with no urgency ordering — slowing it slows the drain',
+    // Its cap per run holds five loans for each minute of the cadence, so a
+    // backlog drains as fast as it did every minute, and it takes the loans
+    // whose windows close first (`closingFirst`), so what a run leaves is what
+    // has the most time.
+    cadenceMinutes: AUTO_LIFECYCLE_CADENCE_SEC / 60,
+    offsetMinutes: 2,
+    why: 'extends loans inside a window of days, the one that closes first going first — minutes are not material',
     run: runAutoLifecycle,
   },
   {
     name: 'preGraceWatcher',
     // Warns on loans within 24h of their grace boundary, and throttles
     // repeat warnings on the same loan.
-    cadenceMinutes: 15,
+    cadenceMinutes: 30,
     offsetMinutes: 4,
     why: 'warns inside a 24h window with a repeat throttle — minutes are not material',
     run: runPreGraceWatcher,
@@ -228,10 +238,7 @@ export const KEEPER_PASSES: readonly KeeperPass[] = [
     // Settles a periodic-interest period already past its grace window,
     // which is measured in days. Same bounds as graceDefault: one chain, one
     // scan window and one attempt per run, each costing a quote round, a
-    // simulation and a send. :05/:20/:35/:50 — clear of every staggered
-    // pass (the 5-minute ones sit on :02–:03 modulo 5, the :04-modulo-5
-    // minutes are preGraceWatcher's, rewardSanctionsHold's and the
-    // heartbeat's, and rewardDayClose has :10/:25/:40/:55).
+    // simulation and a send. :05/:20/:35/:50 — clear of the passes slower than five minutes.
     cadenceMinutes: PERIODIC_SETTLE_CADENCE_SEC / 60,
     offsetMinutes: 5,
     why: 'acts on periods already days past grace; each attempt costs quotes and a simulation',
@@ -241,23 +248,25 @@ export const KEEPER_PASSES: readonly KeeperPass[] = [
     name: 'rewardBudgetRemit',
     cadenceMinutes: 5,
     offsetMinutes: 2,
-    why: 'funds budgets on demand over a multi-day window',
+    why: 'funds budgets on demand over a multi-day window; rests while every mirror is settled',
     run: runRewardBudgetRemit,
   },
   {
     name: 'remitAck',
-    // EVERY TICK (Codex #1913 r2 P2). The 15-minute backoff I derived a
+    // EVERY TICK while a reservation waits (Codex #1913 r2 P2), and a rest
+    // while none does (`ackRest`). The 15-minute backoff I derived a
     // 5m cadence from is an ATTEMPT backoff governing re-sends. First
     // discovery has no prior attempt, so nothing bounds it but this
     // cadence: a delivery landing just after the offset stayed Pending
     // on Base for the rest of the window.
     cadenceMinutes: 1,
-    why: 'first-receipt discovery is unbounded by the re-send backoff',
+    why: 'first-receipt discovery is unbounded by the re-send backoff; rests while nothing waits',
     run: runRemitAck,
   },
   {
     name: 'commitmentReport',
-    // EVERY TICK (Codex #1913 r2 P1). It pauses after 20 pages or 8
+    // EVERY TICK while a day has work, and a rest while none does
+    // (`commitmentRest`) (Codex #1913 r2 P1). It pauses after 20 pages or 8
     // batches and resumes from a D1-persisted frontier on the NEXT
     // tick, so a historical gap needs several invocations to drain. A
     // 30-minute cadence turned each continuation from a one-minute wait
@@ -268,7 +277,7 @@ export const KEEPER_PASSES: readonly KeeperPass[] = [
     // true and irrelevant: what matters is that the pass carries
     // persisted work whose drain rate IS the tick rate.
     cadenceMinutes: 1,
-    why: 'resumes a persisted frontier — the drain rate is the tick rate',
+    why: 'resumes a persisted frontier — the drain rate is the tick rate; rests while no day has work',
     run: runCommitmentReport,
   },
   {
@@ -283,8 +292,7 @@ export const KEEPER_PASSES: readonly KeeperPass[] = [
   {
     name: 'rewardHorizonHeartbeat',
     cadenceMinutes: HORIZON_HEARTBEAT_CADENCE_SEC / 60,
-    // :44 — clear of every staggered pass (the 5-minute ones sit on :02–:03
-    // modulo 5, preGraceWatcher on :04/:19/:34/:49, rewardSanctionsHold on :14).
+    // :44 — clear of the passes slower than five minutes.
     offsetMinutes: 44,
     why: 'touches every live reward entry about every 12 h, far inside the 7-day observation gap; hourly spreads the batches and retries a failed touch within the hour (#2517)',
     run: runRewardHorizonHeartbeat,
@@ -292,19 +300,15 @@ export const KEEPER_PASSES: readonly KeeperPass[] = [
   {
     name: 'rewardDayClose',
     cadenceMinutes: DAY_CLOSE_CADENCE_SEC / 60,
-    // :10/:25/:40/:55 — clear of every staggered pass (the 5-minute ones sit on
-    // :02–:03 modulo 5, preGraceWatcher on :04/:19/:34/:49, the hourly ones on
-    // :14 and :44).
+    // :10/:40 — clear of the passes slower than five minutes.
     offsetMinutes: 10,
-    why: 'a reward day closes once a day, then waits on CCIP and a 4 h grace; a quarter-hour keeps each step within minutes of becoming possible (#2612)',
+    why: 'a reward day closes once a day, then waits on CCIP and a 4 h grace; a half hour is a small part of either (#2612)',
     run: runRewardDayClose,
   },
   {
     name: 'rewardCloseOut',
     cadenceMinutes: CLOSE_OUT_CADENCE_SEC / 60,
-    // :00/:15/:30/:45 — clear of every staggered pass (the 5-minute ones sit
-    // on :02–:03 modulo 5, the 15-minute ones on :04, :05, :09 and :10
-    // modulo 15, the hourly ones on :14 and :44).
+    // :00/:30 — clear of the passes slower than five minutes.
     offsetMinutes: 0,
     why: 'proves finished reward days closed and releases what they held; a day proven closed stays closed, so minutes are not material (#2984)',
     run: runRewardCloseOut,
@@ -312,10 +316,7 @@ export const KEEPER_PASSES: readonly KeeperPass[] = [
   {
     name: 'rewardZeroedDay',
     cadenceMinutes: ZEROED_DAY_CADENCE_SEC / 60,
-    // :09/:24/:39/:54 — the one quarter-hour offset still clear of every
-    // staggered pass (the 5-minute ones sit on :02–:03 modulo 5, the
-    // 15-minute ones on :00, :04, :05 and :10 modulo 15, the hourly ones on
-    // :14 and :44).
+    // :09/:39 — clear of the passes slower than five minutes.
     offsetMinutes: 9,
     why: 'quotes a zeroed reward day so Base can compensate it before its lapse, and lapses it once the frozen window passes; a lapse window is days long (#2984)',
     run: runRewardZeroedDay,
@@ -323,9 +324,7 @@ export const KEEPER_PASSES: readonly KeeperPass[] = [
   {
     name: 'rewardDeliveryConflict',
     cadenceMinutes: DELIVERY_CONFLICT_CADENCE_SEC / 60,
-    // :01/:16/:31/:46 — clear of every staggered pass (the 5-minute ones sit
-    // on :02–:03 modulo 5, the other 15-minute ones on :00, :04, :05, :09 and
-    // :10 modulo 15, the hourly ones on :14, :29, :44 and :59).
+    // :01/:31 — clear of the passes slower than five minutes.
     offsetMinutes: 1,
     why: 'skips a mirror day whose delivered parts conflict once the contract allows it, a day after the conflict, and recycles what landed for it; a conflict is a source fault, so minutes are not material (#2961)',
     run: runRewardDeliveryConflict,
@@ -333,9 +332,7 @@ export const KEEPER_PASSES: readonly KeeperPass[] = [
   {
     name: 'rewardReturnTransport',
     cadenceMinutes: RETURN_TRANSPORT_CADENCE_SEC / 60,
-    // :29 — clear of every staggered pass (the 5-minute ones sit on :02–:03
-    // modulo 5, the 15-minute ones on :00, :04, :05, :09 and :10 modulo 15,
-    // the hourly ones on :14 and :44).
+    // :29 — clear of the passes slower than five minutes.
     offsetMinutes: 29,
     why: 'sends reward VPFI home and the messages that release Base\'s reservations; each waits on CCIP for minutes to hours, and each send pays a CCIP fee (#2984)',
     run: runRewardReturnTransport,
@@ -343,9 +340,7 @@ export const KEEPER_PASSES: readonly KeeperPass[] = [
   {
     name: 'protocolUpkeep',
     cadenceMinutes: PROTOCOL_UPKEEP_CADENCE_SEC / 60,
-    // :59 — the last hourly minute clear of every staggered pass (the
-    // 5-minute ones sit on :02–:03 modulo 5, the 15-minute ones on :00, :04,
-    // :05, :09 and :10 modulo 15, the hourly ones on :14, :29 and :44).
+    // :59 — the last hourly minute clear of the passes slower than five minutes.
     offsetMinutes: 59,
     why: 'rolls back expired buyback intents and keeps the tier LTV cache from lapsing; an expired intent and a 14-day cache wait hours without harm (#2984)',
     run: runProtocolUpkeep,
@@ -353,13 +348,16 @@ export const KEEPER_PASSES: readonly KeeperPass[] = [
   {
     name: 'prepayAutoList',
     cadenceMinutes: PREPAY_AUTO_LIST_CADENCE_SEC / 60,
-    why: 'lists NFT collateral at the floor during grace; the shortest grace in the deploy settings is six hours (#4423), and every unlisted minute is one a buyer at the floor cannot take it (#2984)',
+    // The same minute as graceSale: the two share one reading of the loans.
+    offsetMinutes: 1,
+    why: 'lists NFT collateral at the floor during grace; the shortest grace in the deploy settings is six hours (#4423), and five minutes of it are a small part (#2984)',
     run: runPrepayAutoList,
   },
   {
     name: 'graceSale',
     cadenceMinutes: GRACE_SALE_CADENCE_SEC / 60,
-    why: 'posts the grace-period sale of ERC-20 collateral; the order runs to the grace end, the shortest grace in the deploy settings is six hours (#4423), and every minute before it is posted is one no buyer can take it (#3334)',
+    offsetMinutes: 1,
+    why: 'posts the grace-period sale of ERC-20 collateral; the order runs to the grace end, the shortest grace in the deploy settings is six hours (#4423), and five minutes of it are a small part (#3334)',
     run: runGraceSale,
   },
   {
@@ -371,10 +369,7 @@ export const KEEPER_PASSES: readonly KeeperPass[] = [
   {
     name: 'sanctionsStandInRefresh',
     cadenceMinutes: STANDIN_REFRESH_CADENCE_SEC / 60,
-    // :21 — one of the minutes still clear of every staggered pass (the
-    // 5-minute ones sit on :02–:03 modulo 5, the 15-minute ones on :00, :01,
-    // :04, :05, :09 and :10 modulo 15, the hourly ones on :14, :29, :44 and
-    // :59).
+    // :21 — one of the minutes still clear of the passes slower than five minutes.
     offsetMinutes: 21,
     why: 'refreshes the testnet sanctions stand-in a day before the timelocks\' 7-day age limit; an hour is far inside that day (#3113)',
     run: runSanctionsStandInRefresh,
@@ -382,10 +377,7 @@ export const KEEPER_PASSES: readonly KeeperPass[] = [
   {
     name: 'positionUpkeep',
     cadenceMinutes: POSITION_UPKEEP_CADENCE_SEC / 60,
-    // :36 — one of the minutes still clear of every staggered pass (the
-    // 5-minute ones sit on :02–:03 modulo 5, the 15-minute ones on :00, :01,
-    // :04, :05, :09 and :10 modulo 15, the other hourly ones on :06, :14, :21,
-    // :29, :44, :51 and :59).
+    // :36 — one of the minutes still clear of the passes slower than five minutes.
     offsetMinutes: 36,
     why: 'deducts each NFT rental\'s elapsed day and finishes and announces the dated end of loans left in the fallback state; a rental day is due once a day and a fallback end is weeks after entry, so an hour is not material (#3097, #3865)',
     // #3865 — the fallback-end pass (`fallbackEnd.ts`) runs in this slot,
@@ -404,10 +396,8 @@ export const KEEPER_PASSES: readonly KeeperPass[] = [
   {
     name: 'expiredTeardown',
     cadenceMinutes: EXPIRED_TEARDOWN_CADENCE_SEC / 60,
-    // :06 — clear of every staggered pass (the 5-minute ones sit on :02–:03
-    // modulo 5, the 15-minute ones on :00, :01, :04, :05, :09 and :10 modulo
-    // 15, the other hourly ones on :14, :21, :29, :36, :44, :51 and :59), and it leaves
-    // :11 modulo 15, the last free quarter-hour offset, for a pass that needs it.
+    // :06 — clear of the passes slower than five minutes, and it leaves
+    // :11 modulo 15, the last free one, for a pass that needs it.
     offsetMinutes: 6,
     why: 'tears down intents, prepay listings and sale listings already past windows measured in hours or days; nothing is time-critical, so hourly (#3097)',
     run: runExpiredTeardown,
@@ -415,9 +405,7 @@ export const KEEPER_PASSES: readonly KeeperPass[] = [
   {
     name: 'vaultBeaconUpkeep',
     cadenceMinutes: VAULT_BEACON_UPKEEP_CADENCE_SEC / 60,
-    // :26 — clear of every staggered pass (the 5-minute ones sit on :02–:03
-    // modulo 5, the 15-minute ones on :00, :01, :04, :05, :09 and :10 modulo
-    // 15, the other hourly ones on :06, :14, :21, :29, :36, :44, :51 and :59).
+    // :26 — clear of the passes slower than five minutes.
     // It shares :11 modulo 15 with priceCheckpoint (:11 and :41) and
     // assetRankings (:56), which fill it.
     offsetMinutes: 26,
@@ -427,11 +415,8 @@ export const KEEPER_PASSES: readonly KeeperPass[] = [
   {
     name: 'priceCheckpoint',
     cadenceMinutes: PRICE_CHECKPOINT_CADENCE_SEC / 60,
-    // :11 and :41 — half an hour apart and clear of every staggered pass (the
-    // 5-minute ones sit on :02–:04 modulo 5, the 15-minute ones on :00, :01,
-    // :04, :05, :09 and :10 modulo 15, the hourly ones on :06, :14, :21, :26,
-    // :29, :36, :44, :51 and :59). With vaultBeaconUpkeep at :26 and
-    // assetRankings at :56, :11 modulo 15 is full.
+    // :11 and :41 — half an hour apart and clear of the passes slower than
+    // five minutes. With vaultBeaconUpkeep at :26 and assetRankings at :56, :11 modulo 15 is full.
     offsetMinutes: 11,
     why: "records hourly prices for forced sales, guarded offers and funded Auto-lend rules. The second run retries missing checkpoints",
     run: runPriceCheckpoint,
@@ -439,7 +424,8 @@ export const KEEPER_PASSES: readonly KeeperPass[] = [
   {
     name: 'rateReferenceUpdate',
     cadenceMinutes: RATE_REFERENCE_UPDATE_CADENCE_SEC / 60,
-    why: 'writes each rate reference series within a minute of its interval; every staggered minute of the hour is already taken, and a run with nothing due only reads (#3337)',
+    offsetMinutes: 0,
+    why: 'writes each rate reference series no later than its interval, which is an hour at the defaults; a run with nothing due only reads (#3337)',
     run: runRateReferenceUpdate,
   },
   {
@@ -463,10 +449,8 @@ export const KEEPER_PASSES: readonly KeeperPass[] = [
   {
     name: 'rewardStagingUpkeep',
     cadenceMinutes: REWARD_STAGING_UPKEEP_CADENCE_SEC / 60,
-    // :51 — clear of every staggered pass (the 5-minute ones sit on :02–:04
-    // modulo 5, the 15-minute ones on :00, :01, :04, :05, :09 and :10 modulo
-    // 15, the other hourly ones on :06, :14, :21, :29, :36, :44 and :59), and
-    // it keeps :11 modulo 15 free for a quarter-hour pass.
+    // :51 — clear of the passes slower than five minutes, and
+    // it keeps :11 modulo 15 free for another pass.
     offsetMinutes: 51,
     why: "continues, resolves and (past their deadlines) unwinds reward staging records, domains and legacy slices, and registers for released batches' windows; deadlines and windows are days long, so an hour is not material (#3097)",
     run: runRewardStagingUpkeep,
@@ -474,10 +458,7 @@ export const KEEPER_PASSES: readonly KeeperPass[] = [
   {
     name: 'assetRankings',
     cadenceMinutes: ASSET_RANKINGS_CADENCE_SEC / 60,
-    // :56 — the last minute clear of every staggered pass (the 5-minute ones
-    // sit on :02–:04 modulo 5, the 15-minute ones on :00, :01, :04, :05, :09
-    // and :10 modulo 15, the hourly ones on :06, :11, :14, :21, :26, :29, :36,
-    // :41, :44, :51 and :59).
+    // :56 — the last minute clear of the passes slower than five minutes.
     offsetMinutes: 56,
     why: 'refreshes the daily market-cap rankings the app\'s asset trust tiers read; a pair is fetched once a UTC day and a failed fetch is retried the next hour (#3446)',
     run: runAssetRankings,

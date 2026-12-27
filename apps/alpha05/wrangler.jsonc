@@ -20,7 +20,10 @@
   // already right if one is ever added.
   "keep_vars": true,
   "observability": {
-    "enabled": true
+    "enabled": true,
+    // Request traces record every outside address in full, so they stay off by
+    // name rather than by the platform's default (check-keep-vars asserts it).
+    "traces": { "enabled": false }
   },
   "assets": {
     // Vite's default outDir; `pnpm run deploy` builds first so it exists.

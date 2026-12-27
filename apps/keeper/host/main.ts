@@ -44,6 +44,7 @@ import { fileURLToPath } from 'node:url';
 import { discountPathPosture } from '../src/discountPath';
 import { describePostures, sourcePostures, type MarketDataSettings } from '../src/marketDataSources';
 import { keeperBuild, setKeeperBuild } from '../src/decisionRecord';
+import { reportRequestCounts, underJob } from '../src/requestCounts';
 import { buildHostEnv } from './hostEnv';
 import { createHostLeaseRenewal, createHostTick } from './hostTick';
 import { createTickRunner, minuteFloor, msUntilNextMinute } from './scheduler';
@@ -218,7 +219,10 @@ function autoPauseMain(): void {
  */
 function runEveryMinute(tag: string, pass: string, run: () => Promise<void>, onSkip: () => Promise<void>): void {
   const runner = createTickRunner({
-    runTick: async (_at, launch) => launch(pass, run),
+    runTick: async (_at, launch) => {
+      reportRequestCounts((l) => log(`[${tag}] ${l}`));
+      launch(pass, () => underJob(pass, run));
+    },
     onSkip,
     log,
   });

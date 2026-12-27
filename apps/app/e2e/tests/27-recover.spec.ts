@@ -59,6 +59,13 @@ const NFT_MINT_ABI = parseAbi(['function mint(address to, uint256 tokenId)']);
 const MOCK_ORACLE = '0x000000000000000000000000000000000000bEEF' as Address;
 const ALWAYS_FALSE_CODE = '0x600060005260206000f3';
 
+/** Where the account below is delegated to: a contract that stands in for
+ *  a contract wallet's own signature check (ERC-1271). */
+const WALLET_CODE = '0x0000000000000000000000000000000000001271' as Address;
+/** Confirms every signature: returns the ERC-1271 magic value `0x1626ba7e`
+ *  for any call. `ALWAYS_FALSE_CODE` at the same address refuses them all. */
+const CONFIRMS_EVERY_SIGNATURE = '0x631626ba7e60e01b60005260206000f3';
+
 async function setSanctionsOracle(target: Address): Promise<void> {
   // The setter is owner-gated — sent as the deployment admin.
   await sendAsAdmin('setSanctionsOracle', [target]);
@@ -631,5 +638,90 @@ test('a record another tab removes releases only the matching unresolved card', 
       (key) => window.localStorage.removeItem(key),
       `app.recoverPending.${CHAIN_ID}.${account.address.toLowerCase()}`,
     );
+  }
+});
+
+/**
+ * An account with code of its own adopts like any other: the network asks
+ * the account itself whether it signed (ERC-1271). The test account gets
+ * code by delegation, the one way an account can have code and still send
+ * its own transactions here. First its code refuses the signature: the page
+ * says so and nothing is sent. Then it confirms, and the same steps adopt.
+ */
+test('an account whose own code checks signatures adopts, and is told when it does not confirm', async ({
+  launchWallet,
+}) => {
+  const { page, account } = await launchWallet('borrower');
+  const token = MOCKS!.liquidToken as Address;
+  const originalOracle = (await pub.readContract({
+    address: DIAMOND,
+    abi: DIAMOND_ABI_VIEM,
+    functionName: 'getSanctionsOracle',
+  })) as Address;
+  const tracked = async () =>
+    (await pub.readContract({
+      address: DIAMOND,
+      abi: DIAMOND_ABI_VIEM,
+      functionName: 'getTrackedHolding',
+      args: [account.address, token, 0n],
+    })) as bigint;
+  try {
+    await anvilRpc('anvil_setCode', [MOCK_ORACLE, ALWAYS_FALSE_CODE]);
+    await setSanctionsOracle(MOCK_ORACLE);
+    const vault = await ensureVault(account);
+    const dust = parseUnits('0.75', 18);
+    const mintHash = await walletFor(account).writeContract({
+      address: token,
+      abi: MINT_ABI,
+      functionName: 'mint',
+      args: [vault, dust],
+      chain: forkChain,
+      account,
+    });
+    await confirm(mintHash, 'mint (recover seeding)');
+    const trackedBefore = await tracked();
+
+    await anvilRpc('anvil_setCode', [WALLET_CODE, ALWAYS_FALSE_CODE]);
+    await anvilRpc('anvil_setCode', [
+      account.address,
+      `0xef0100${WALLET_CODE.slice(2)}`,
+    ]);
+    const sentBefore = await pub.getTransactionCount({
+      address: account.address,
+    });
+
+    await page.goto('/recover', { waitUntil: 'domcontentloaded' });
+    await connectWallet(page);
+    await page.getByLabel(/token contract address/i).fill(token);
+    await expect(page.getByText(/recoverable surplus/i)).toBeVisible({
+      timeout: 30_000,
+    });
+    await page.getByLabel(/sender address/i).fill(account.address);
+    await page.getByLabel(/amount to recover/i).fill('0.75');
+    await page.getByRole('button', { name: /review recovery/i }).click();
+    await page.getByLabel(/type confirm/i).fill('confirm');
+    const sign = page.getByRole('button', { name: /sign & add to vault/i });
+    await sign.click();
+
+    // Refused by the account's own code: said on the review, nothing sent.
+    await expect(
+      page.getByText(/your wallet did not confirm the signature/i),
+    ).toBeVisible({ timeout: 60_000 });
+    expect(await pub.getTransactionCount({ address: account.address })).toBe(
+      sentBefore,
+    );
+    expect(await tracked()).toBe(trackedBefore);
+
+    // The account confirms now; the same review goes through.
+    await anvilRpc('anvil_setCode', [WALLET_CODE, CONFIRMS_EVERY_SIGNATURE]);
+    await page.getByLabel(/type confirm/i).fill('confirm');
+    await sign.click();
+    await expect(page.getByText(/tokens added to your vault/i)).toBeVisible({
+      timeout: 90_000,
+    });
+    expect((await tracked()) - trackedBefore).toBe(dust);
+  } finally {
+    await anvilRpc('anvil_setCode', [account.address, '0x']);
+    await setSanctionsOracle(originalOracle);
   }
 });

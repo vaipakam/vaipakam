@@ -52,6 +52,7 @@ import {
   slotIndex,
   type TickRequest,
 } from './rotation';
+import { JOB_ALERT_CODES } from './scheduledJobs';
 import { makeBaseRedactor } from './redact';
 import { formatAlert, sendOpsMessage } from './telegram';
 
@@ -480,7 +481,8 @@ export async function runTick(
         // re-add must serve its full window, not resume the old count.
         // Keyed on the EXPECTED set, not the successfully-read one: a
         // chain whose read merely failed is still in the mesh.
-        { kind: 'pruneStreaks', keepChainIds: obs.expectedChainIds },
+        // Chain 0 holds the job watch's run, which is not a chain's.
+        { kind: 'pruneStreaks', keepChainIds: [0, ...obs.expectedChainIds] },
         // Only the observed chain's records (and chain 0's): another
         // chain's alerts were not evaluated this tick, so their absence
         // here says nothing about whether they cleared.
@@ -489,7 +491,12 @@ export async function runTick(
           keepKeys: findings.map((f) => f.key),
           ownedChainIds: ownedAlertChainIds(obs.observedChainId),
           // Also spared: whatever this tick could not judge.
-          spareCodes: [...EVENT_ALERT_CODES, ...unjudgedCodes(obs, gaps)],
+          spareCodes: [
+            ...EVENT_ALERT_CODES,
+            // The hourly job watch keeps its own records (`scheduledJobs.ts`).
+            ...JOB_ALERT_CODES,
+            ...unjudgedCodes(obs, gaps),
+          ],
         },
       );
     }

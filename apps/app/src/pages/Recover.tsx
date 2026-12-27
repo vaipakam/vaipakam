@@ -1595,7 +1595,7 @@ export function Recover() {
   // from a key mismatch (#1520 / #1686). The old shape recorded a bare verdict
   // and cleared it from an effect, so a render could read the PREVIOUS chain's
   // answer for one commit — and this value is a gate, not a caption: signing is
-  // enabled on `oracleState === 'ready' && accountKind === 'eoa'`, so a stale
+  // enabled on `oracleState === 'ready'`, so a stale
   // 'ready' briefly enabled recovery on a chain whose oracle is unset.
   //
   // `oracleAttempt` is part of the key on purpose. Retrying bumps it, which
@@ -1670,75 +1670,10 @@ export function Recover() {
     };
   }, [publicClient, walletChain, oracleAttempt, oracleKey]);
 
-  // Contract-account gate (Codex #1547 r6): `adoptUntracked`
-  // authorises with ECDSA.recover and requires the recovered signer to
-  // EQUAL msg.sender, so a smart-contract account (Safe & co.) can
-  // never satisfy it — its "signature" is a contract-side validation
-  // the facet doesn't consult. Block before the form instead of
-  // walking the user through CONFIRM, a signature and a transaction
-  // that can only revert.
-  //
-  // Fails OPEN (Codex #1547 r6): a failed code read must not lock a
-  // real EOA out of recovery. The pre-sign path still surfaces the
-  // contract-side revert for the case this probe missed.
-  //
-  // The verdict is TAGGED with the identity it was read for (Codex
-  // #1547 r11) and only counts while that tag still matches the
-  // connected wallet. Untagged state left the PREVIOUS account's
-  // verdict on screen while the new account's probe was in flight, so
-  // switching an EOA → Safe rendered the recovery form under the old
-  // 'eoa' answer until the slower probe answered. A stale tag reads as
-  // 'probing', which is what the availability card already covers.
-  const [accountProbe, setAccountProbe] = useState<{
-    key: string;
-    kind: 'eoa' | 'contract';
-  } | null>(null);
-  // The probe is keyed on EVERY input that can change its answer (#1520;
-  // Codex #1684 r1). It used to tag only address and chainId, so replacing
-  // `publicClient` while both held steady started a fresh `getCode` without
-  // invalidating the old result — the previous kind stayed on screen until the
-  // new call settled. Pending is now derived from a key mismatch, which is
-  // what lets the synchronous reset go: there is no state to clear, because a
-  // result that does not match the live key is already not being read.
-  const accountProbeKey =
-    publicClient && address
-      ? `${address}|${walletChain?.chainId ?? ''}|${publicClient.uid}`
-      : null;
-  const accountKind: 'probing' | 'eoa' | 'contract' =
-    accountProbeKey !== null && accountProbe?.key === accountProbeKey
-      ? accountProbe.kind
-      : 'probing';
-  useEffect(() => {
-    if (!publicClient || !address || accountProbeKey === null) return;
-    let cancelled = false;
-    const record = (kind: 'eoa' | 'contract') => {
-      if (!cancelled) setAccountProbe({ key: accountProbeKey, kind });
-    };
-    (async () => {
-      try {
-        const code = await publicClient.getCode({ address });
-        // viem answers `undefined` for an account with no code; some
-        // nodes answer the empty-bytes literal instead.
-        const raw = (code ?? '0x').toLowerCase();
-        const hasCode = raw !== '0x' && raw !== '0x0';
-        // EIP-7702 DELEGATED EOAs are still EOAs (Codex #1547 r8): an
-        // account that signed a 7702 authorization carries exactly
-        // 0xef0100 ‖ <delegate address> as its code, but its private
-        // key still signs ordinary ECDSA messages — so
-        // `ECDSA.recover(...) == msg.sender` holds and recovery works
-        // fine. Blocking on "any code at all" would lock every
-        // smart-account-upgraded EOA out of recovery. Only NON-
-        // delegated code is a true contract account.
-        const delegatedEoa = raw.startsWith('0xef0100');
-        record(hasCode && !delegatedEoa ? 'contract' : 'eoa');
-      } catch {
-        record('eoa'); // fail OPEN
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [publicClient, address, walletChain?.chainId, accountProbeKey]);
+  // Every kind of account may adopt (#3780): the contract checks the
+  // declaration with the caller's own key or, for a contract wallet, with
+  // that wallet's own answer (ERC-1271). So nothing here asks what kind of
+  // account is connected, and the signature is passed on as it comes.
 
   // Live token meta + the unsolicited-surplus cap for the entered
   // token: surplus = max(0, balanceOf(vault) − protocol-tracked).
@@ -2330,11 +2265,36 @@ export function Recover() {
             ackTextHash,
           },
         });
+        // The network's own check of the real signature, before anything is
+        // sent. A contract wallet can take longer than the deadline to
+        // collect its approvals, or approve in a way that its contract does
+        // not confirm; the network says so here, where nothing is sent. Only
+        // an answer of the contract stops the step: a node that can't be
+        // reached leaves the decision to the wallet's own check.
+        await publicClient
+          .simulateContract({
+            address: diamond,
+            abi: DIAMOND_ABI_VIEM,
+            functionName: 'adoptUntracked',
+            args: [
+              snapshot.kind,
+              token,
+              snapshot.tokenId,
+              amount,
+              declaredSource,
+              deadline,
+              signature,
+            ],
+            account: address,
+          })
+          .catch((err: unknown) => {
+            if (isContractAnswered(err)) throw err;
+          });
       } catch (err) {
-        // The signature never happened, so nothing can execute — the
-        // reservation must not outlive it (Codex #1547 r10), or a
-        // declined prompt would lock this wallet out of recovery until
-        // the deadline it never signed. Identity-matched like every
+        // Nothing was signed, or what was signed is refused: nothing can
+        // execute, so the reservation must not outlive it (Codex #1547
+        // r10), or a declined prompt would lock this wallet out of recovery
+        // until the deadline it never signed. Identity-matched like every
         // other clear.
         forgetPending(null);
         throw err;
@@ -2561,8 +2521,8 @@ export function Recover() {
       // was never made — and treating it as ambiguous stranded the flow
       // on a pending card until the signed 30-minute deadline expired,
       // over a transaction that does not exist. The signature alone
-      // can't execute anything (`adoptUntracked` requires the
-      // recovered signer to equal msg.sender, so nobody can relay it),
+      // can't execute anything (`adoptUntracked` takes only the
+      // sender's own signature, so nobody can relay it),
       // so drop this attempt's record — identity-matched, never a newer
       // one — and go back to review with the normal rejection message.
       // Ambiguous transport failures keep the pending treatment below.
@@ -3293,9 +3253,7 @@ export function Recover() {
             )}
           </span>
         </div>
-      ) : oracleState === 'probing' || accountKind === 'probing' ? (
-        // Both availability probes run in parallel and both fail
-        // closed, so one "checking" line covers them (Codex #1547 r6).
+      ) : oracleState === 'probing' ? (
         <section className="card">
           <p className="muted" style={{ margin: 0 }}>
             {copy.recover.checkingAvailability}
@@ -3350,22 +3308,6 @@ export function Recover() {
             <strong>{copy.recover.unavailableTitle}</strong>
             <br />
             {copy.recover.sanctionedBlockedBody}
-          </span>
-        </div>
-      ) : accountKind === 'contract' ? (
-        // Smart-contract account (Codex #1547 r6): the facet recovers
-        // the signer from the acknowledgement with ECDSA and requires
-        // it to EQUAL msg.sender, which a contract account can never
-        // satisfy — so the form would end in a guaranteed revert after
-        // the user typed CONFIRM and approved a transaction. Block it
-        // here instead. Ordered AFTER the sanctions gate: a flagged
-        // wallet's blocked state is the more consequential fact.
-        <div className="banner banner-warn" role="alert">
-          <Lock aria-hidden />
-          <span className="banner-body">
-            <strong>{copy.recover.contractWalletTitle}</strong>
-            <br />
-            {copy.recover.contractWalletBody}
           </span>
         </div>
       ) : step.kind === 'review' || reviewBusy ? (
@@ -3726,7 +3668,6 @@ export function Recover() {
 
       {/* Standing warning — visible alongside the form and review. */}
       {oracleState === 'ready' &&
-      accountKind === 'eoa' &&
       address &&
       onSupportedChain &&
       !adoptionBlocked &&

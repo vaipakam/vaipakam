@@ -115,7 +115,7 @@ import type { PassTick } from './passSchedule';
 import { deadlineClient, failedOnOwnCall, PastRunDeadline, settledChunkedRead, settledGroupedRead, type BatchResult } from './batchRead';
 import { boundedCall } from './passReader';
 import { shortErr } from './callErrors';
-import { readActiveWindow, type ScanWindow } from './activeLoanWindow';
+import { sharedActiveWindow, type ScanWindow } from './activeLoanWindow';
 import { pagedWalk, pickBatch } from './rotate';
 import { priorStageCutoffMs, readCutoffMs, runIndex } from './runWindow';
 import { StepSender } from './stepSender';
@@ -416,24 +416,22 @@ async function scanLoans(
   due: Record<Step, Due[]>,
   cut: { windowCutoff: number; loanReadsCutoff: number; detailsCutoff: number; routesCutoff: number },
 ): Promise<void> {
-  const scan = await readActiveWindow(deps.readClient, diamond, deps.visit, cut.windowCutoff);
+  const scan = await sharedActiveWindow(deps.readClient, diamond, deps.visit, cut.windowCutoff);
   report.window = scan.window;
   if (scan.ids.length === 0) return;
-  const [now, graceSec] = await Promise.all([
-    call(cut.windowCutoff, "the window block's time", () => deps.client.getBlock({ blockNumber: scan.blockNumber })).then((b) => b.timestamp),
-    // The intent cancel grace is a chain setting; without it no intent is
-    // judged this run (the listings still are).
-    call(cut.windowCutoff, 'the intent cancel grace', () =>
-      deps.client.readContract({ address: diamond, abi: ABI, functionName: 'getIntentCancelGraceSeconds', blockNumber: scan.blockNumber }) as Promise<number | bigint>,
-    ).then(
-      (v) => BigInt(v),
-      (err: unknown) => {
-        if (err instanceof PastRunDeadline) throw err;
-        sender.noteUnread('intent', `the intent cancel grace (${shortErr(err)})`);
-        return null;
-      },
-    ),
-  ]);
+  const now = scan.blockTime;
+  // The intent cancel grace is a chain setting; without it no intent is
+  // judged this run (the listings still are).
+  const graceSec = await call(cut.windowCutoff, 'the intent cancel grace', () =>
+    deps.client.readContract({ address: diamond, abi: ABI, functionName: 'getIntentCancelGraceSeconds', blockNumber: scan.blockNumber }) as Promise<number | bigint>,
+  ).then(
+    (v) => BigInt(v),
+    (err: unknown) => {
+      if (err instanceof PastRunDeadline) throw err;
+      sender.noteUnread('intent', `the intent cancel grace (${shortErr(err)})`);
+      return null;
+    },
+  );
   const reads = await settledGroupedRead(
     deps.readClient,
     scan.ids,

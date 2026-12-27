@@ -751,7 +751,7 @@ describe('findDefaultable', () => {
   it('reads the active list AND every eligibility answer at one pinned block', async () => {
     const seen: (bigint | undefined)[] = [];
     const client = {
-      getBlockNumber: async () => 555n,
+      getBlock: async () => ({ number: 555n, timestamp: 0n }),
       readContract: async (args: { functionName: string; blockNumber?: bigint }) => {
         seen.push(args.blockNumber);
         if (args.functionName === 'getActiveLoansCount') return 3n;
@@ -780,7 +780,7 @@ describe('findDefaultable', () => {
     const pages: [bigint, bigint][] = [];
     let aggregates = 0;
     const client = {
-      getBlockNumber: async () => 9n,
+      getBlock: async () => ({ number: 9n, timestamp: 0n }),
       readContract: async (args: { functionName: string; args?: [bigint, bigint] }) => {
         if (args.functionName === 'getActiveLoansCount') return total;
         if (args.functionName === 'getActiveLoansPaginated') {
@@ -817,7 +817,7 @@ describe('findDefaultable', () => {
     let aggregates = 0;
     const shared = new Error('aggregate3 rejected');
     const client = {
-      getBlockNumber: async () => 7n,
+      getBlock: async () => ({ number: 7n, timestamp: 0n }),
       readContract: async (args: { functionName: string }) => {
         if (args.functionName === 'getActiveLoansCount') return BigInt(ids.length);
         if (args.functionName === 'getActiveLoansPaginated') return ids;
@@ -842,7 +842,7 @@ describe('findDefaultable', () => {
     const ids = Array.from({ length: 150 }, (_, i) => BigInt(i + 1));
     let aggregates = 0;
     const client = {
-      getBlockNumber: async () => 7n,
+      getBlock: async () => ({ number: 7n, timestamp: 0n }),
       readContract: async (args: { functionName: string }) => {
         if (args.functionName === 'getActiveLoansCount') return BigInt(ids.length);
         if (args.functionName === 'getActiveLoansPaginated') return ids;
@@ -866,7 +866,7 @@ describe('findDefaultable', () => {
 
   it('stops the scan when the active-loan window is not read by its cutoff (#3069)', async () => {
     const client = {
-      getBlockNumber: async () => 7n,
+      getBlock: async () => ({ number: 7n, timestamp: 0n }),
       readContract: () => new Promise(() => {}),
       multicall: async () => [],
     } as unknown as PublicClient;

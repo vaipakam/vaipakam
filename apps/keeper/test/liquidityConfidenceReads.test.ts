@@ -340,8 +340,11 @@ async function run(
   keeperDb: unknown = db(),
   env: Record<string, unknown> = {},
   scheduledTimeMs?: number,
+  keepDecimals = false,
 ): Promise<void> {
-  const { runLiquidityConfidence } = await import('../src/liquidityConfidence');
+  const { runLiquidityConfidence, resetKeptDecimals } = await import('../src/liquidityConfidence');
+  // Decimals outlive a run; each test starts without them.
+  if (!keepDecimals) resetKeptDecimals();
   // The fence holds for the chain the pass resolves (#2569 r5).
   armHeldFence([{ id: 84532, diamond: getDeployment(84532)!.diamond }]);
   await runLiquidityConfidence({
@@ -402,6 +405,32 @@ describe('liquidityConfidence read budget (#1896)', () => {
     // 5. The pass still did its work — a change that reduced counts by not
     //    running would satisfy everything above.
     expect(tally.price.length).toBeGreaterThan(0);
+  });
+
+  it('keeps decimals between runs for an hour, then asks again', async () => {
+    const { DECIMALS_KEPT_MS } = await import('../src/liquidityConfidence');
+    expect(DECIMALS_KEPT_MS).toBe(3_600_000);
+    const { tally, restore } = install();
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const started = Date.now();
+    let at = started;
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => at);
+    const asked = async (keep: boolean) => {
+      tally.decimals.length = 0;
+      await run(at + 60_000, db(), {}, undefined, keep);
+      return count(tally.decimals, QUOTES[1]);
+    };
+    try {
+      expect(await asked(false)).toBe(1);
+      at = started + DECIMALS_KEPT_MS - 1_000;
+      expect(await asked(true)).toBe(0);
+      at = started + DECIMALS_KEPT_MS;
+      expect(await asked(true)).toBe(1);
+    } finally {
+      restore();
+      clock.mockRestore();
+      log.mockRestore();
+    }
   });
 
   it('does NOT cache a failed decimals read — it retries', async () => {

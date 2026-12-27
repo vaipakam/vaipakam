@@ -52,7 +52,7 @@ import { NFTPrepayListingFacetABI, OfferParallelSaleFacetABI, ProfileFacetABI } 
 import { deadlineClient, settledChunkedRead } from './batchRead';
 import { boundedCall, finalizedBy } from './passReader';
 import { shortErr } from './callErrors';
-import { readActiveWindow, type ScanWindow } from './activeLoanWindow';
+import { sharedActiveWindow, type ScanWindow } from './activeLoanWindow';
 import type { EventLedger } from './eventLedger';
 import { attemptOrder, readLedgerRotation } from './ledgerRotation';
 import { priorStageCutoffMs, readCutoffMs } from './runWindow';
@@ -182,7 +182,7 @@ export async function syncSaleListings(chainId: number, diamond: Address, sender
 
   // 1. Loan listings.
   try {
-    const scan = await readActiveWindow(deps.readClient, diamond, deps.visit, scanCutoff);
+    const scan = await sharedActiveWindow(deps.readClient, diamond, deps.visit, scanCutoff);
     out.window = scan.window;
     const res = await settledChunkedRead(
       deps.readClient,

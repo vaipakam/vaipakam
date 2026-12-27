@@ -9,7 +9,7 @@
 // is never quoted (Base has no figure to compensate against) and never lapses
 // (its users' claims for later days defer behind it).
 //
-// Per mirror, per run (every 15 minutes), for each day of its window that the
+// Per mirror, per run (every 30 minutes), for each day of its window that the
 // mirror records as deliberately zeroed (`getDayDeliberatelyZeroed`). The
 // window is `REWARD_ZEROED_DAY_WINDOW_DAYS` elapsed days a run, rotating above
 // a stored floor of settled days, so no zeroed day is left out for good:
@@ -106,7 +106,7 @@ export const ABI = [
 ] as Abi;
 const MESSENGER_ABI = VaipakamRewardMessengerABI as Abi;
 
-export const PASS_CADENCE_SEC = 15 * 60;
+export const PASS_CADENCE_SEC = 30 * 60;
 /** Sends per chain per run: quote pages, dispatches and lapses together. */
 export const MAX_SENDS_PER_RUN = 12;
 export const RECEIPT_TIMEOUT_MS = 30_000;

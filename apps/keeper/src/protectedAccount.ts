@@ -83,7 +83,7 @@ import { alertOwners, protectedStoreOf, LOCK_REQUEST_TTL_SEC, lockFromTelegram, 
 import type { PassTick } from './passSchedule';
 import { deadlineClient, PastRunDeadline } from './batchRead';
 import { shortErr } from './callErrors';
-import { d1EventLedger, type EventLedger, type LedgerRow } from './eventLedger';
+import { d1EventLedger, type EventLedger, type LateLedger, type LedgerRow } from './eventLedger';
 import { attemptOrder, readLedgerRotation, type LedgerRotation } from './ledgerRotation';
 import { d1ScanCursors, type FinalBlock, type ScanCursors } from './scanCursors';
 import { boundedCall, PassReader, type ReadCall } from './passReader';
@@ -205,6 +205,8 @@ export const PAYOUT_FLOOR_ITEM = 'payout-floor';
 export const PAYOUT_NEXT_ITEM = 'payout-next';
 export const CHANGE_FLOOR_ITEM = 'change-floor';
 export const CHANGE_NEXT_ITEM = 'change-next';
+/** The last late range the change floor was put back for. */
+export const CHANGE_LATE_ITEM = 'change-late';
 
 /** `LibProtectedAccount.ROW_*`. */
 const ROW_QUEUED = 1;
@@ -305,7 +307,7 @@ export interface ProtectedDeps {
   context: () => KeeperContext | null;
   sendDeadline: number;
   cursors: ScanCursors;
-  ledger: EventLedger;
+  ledger: EventLedger & LateLedger;
   /** Which run this is (`runIndex`), for the rotated batched reads. */
   visit?: number;
   /** The Telegram steps (`protectedTelegram.ts`); each off when its flag is. */
@@ -843,6 +845,7 @@ class Step {
       kinds: CHANGE_EVENTS,
       floorItem: CHANGE_FLOOR_ITEM,
       nextItem: CHANGE_NEXT_ITEM,
+      late: { ledger: this.deps.ledger, item: CHANGE_LATE_ITEM },
       limit: PAGE,
       cutoff: this.r.cutoff,
       nominee: changeOf,

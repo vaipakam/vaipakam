@@ -3,7 +3,7 @@
  * the watcher loop readable and centralises query shapes so schema
  * changes in `migrations/*.sql` touch only this file.
  */
-
+import type { AlertSettingField, AlertSettingValues, StoredAlertSettings } from './alertLessening';
 
 export type Band = 'healthy' | 'warn' | 'alert' | 'critical';
 
@@ -95,7 +95,7 @@ function isMissingOrderColumn(err: unknown): boolean {
  *  case nothing was written. */
 export type ThresholdsUpsertOutcome = 'applied' | 'superseded';
 
-type ThresholdsUpsert = Omit<
+export type ThresholdsUpsert = Omit<
   UserThresholds,
   | 'warn_hf'
   | 'alert_hf'
@@ -125,6 +125,12 @@ type ThresholdsUpsert = Omit<
   /** #3836 — the time the wallet signed this save. The row keeps the
    *  newest one applied, and an older save changes nothing. */
   issued_at: number;
+  /** The signed time the row held when the caller decided what to write.
+   *  Given, the write applies only while the row still holds it. */
+  over_issued_at?: number;
+  /** Keep every setting as stored and end what waits (`alertSettingsFlow.ts`);
+   *  the write itself only takes the signed time. */
+  keep_waiting?: true;
 };
 
 /** What a BANDLESS upsert's INSERT arm writes when no row exists —
@@ -167,7 +173,7 @@ function hasBands(
  * inserts; a row made by the link handshake holds no time yet and takes
  * any save.
  */
-function thresholdsUpsertSql(withFlag: boolean, withBands: boolean, withOutflow = false): string {
+function thresholdsUpsertSql(withFlag: boolean, withBands: boolean, withOutflow = false, onRead = false): string {
   const flagCol = (withFlag ? ', notify_maturity_approaching' : '') + (withOutflow ? ', notify_vault_outflow' : '');
   const flagPlaceholder = (withFlag ? ', ?' : '') + (withOutflow ? ', ?' : '');
   const bandArm = withBands
@@ -193,7 +199,9 @@ function thresholdsUpsertSql(withFlag: boolean, withBands: boolean, withOutflow 
          locale = COALESCE(excluded.locale, user_thresholds.locale),
          ${flagArm}settings_issued_at = excluded.settings_issued_at,
          updated_at = excluded.updated_at
-       WHERE excluded.settings_issued_at >= COALESCE(user_thresholds.settings_issued_at, 0)`;
+       WHERE excluded.settings_issued_at >= COALESCE(user_thresholds.settings_issued_at, 0)${
+         onRead ? '\n         AND COALESCE(user_thresholds.settings_issued_at, 0) = ?' : ''
+       }`;
 }
 
 /** Run one upsert shape and say whether it wrote (#3836): an older save
@@ -223,7 +231,7 @@ async function upsertThresholdsLegacy(
   const withOutflow = t.notify_vault_outflow !== undefined;
   return runUpsert(
     db
-      .prepare(thresholdsUpsertSql(false, hasBands(t), withOutflow))
+      .prepare(thresholdsUpsertSql(false, hasBands(t), withOutflow, t.over_issued_at !== undefined))
       .bind(
         t.wallet.toLowerCase(),
         t.chain_id,
@@ -236,6 +244,7 @@ async function upsertThresholdsLegacy(
         t.issued_at,
         now,
         now,
+        ...(t.over_issued_at === undefined ? [] : [t.over_issued_at]),
       ),
   );
 }
@@ -278,7 +287,7 @@ export async function upsertThresholds(
   try {
     return await runUpsert(
       db
-        .prepare(thresholdsUpsertSql(true, hasBands(t), withOutflow))
+        .prepare(thresholdsUpsertSql(true, hasBands(t), withOutflow, t.over_issued_at !== undefined))
         .bind(
           t.wallet.toLowerCase(),
           t.chain_id,
@@ -292,6 +301,7 @@ export async function upsertThresholds(
           t.issued_at,
           now,
           now,
+          ...(t.over_issued_at === undefined ? [] : [t.over_issued_at]),
         ),
     );
   } catch (err) {
@@ -316,6 +326,75 @@ export async function upsertThresholds(
     // the "toggle is theater" bug all over again).
     throw new OptOutStorageUnavailableError();
   }
+}
+
+/** What `wallet` has stored on `chainId`, and the signed time of the save
+ *  that stored it (0 when none did). A wallet with no row has the defaults a
+ *  first save would write. A schema older than a column reads as that
+ *  column's default. */
+export async function readAlertSettings(
+  db: D1Database,
+  wallet: string,
+  chainId: number,
+): Promise<{ stored: StoredAlertSettings; issuedAt: number }> {
+  const row = await db
+    .prepare(`SELECT * FROM user_thresholds WHERE wallet = ? AND chain_id = ?`)
+    .bind(wallet.toLowerCase(), chainId)
+    .first<Record<string, unknown>>();
+  const outflow = row?.notify_vault_outflow ?? null;
+  return {
+    stored: {
+      warn_hf: Number(row?.warn_hf ?? DEFAULT_BANDS.warn_hf),
+      alert_hf: Number(row?.alert_hf ?? DEFAULT_BANDS.alert_hf),
+      critical_hf: Number(row?.critical_hf ?? DEFAULT_BANDS.critical_hf),
+      push_channel: typeof row?.push_channel === 'string' ? row.push_channel : null,
+      notify_maturity_approaching: Number(row?.notify_maturity_approaching ?? 1) !== 0,
+      notify_vault_outflow: outflow === null ? null : Number(outflow) !== 0,
+    },
+    issuedAt: Number(row?.settings_issued_at ?? 0),
+  };
+}
+
+/** Write a settings change whose wait is over: only the fields it carries,
+ *  and only while no save signed later than `issuedAt` is stored. The row's
+ *  signed time stays: this is that save taking effect, not a new one. False
+ *  when nothing was written. */
+export async function applyLessenedSettings(
+  db: D1Database,
+  wallet: string,
+  chainId: number,
+  lessened: Readonly<AlertSettingValues>,
+  issuedAt: number,
+): Promise<boolean> {
+  const has = (f: AlertSettingField) => (Object.hasOwn(lessened, f) ? 1 : 0);
+  const level = (f: AlertSettingField) => (typeof lessened[f] === 'number' ? lessened[f] : null);
+  const res = await db
+    .prepare(
+      `UPDATE user_thresholds SET
+         warn_hf = COALESCE(?, warn_hf),
+         alert_hf = COALESCE(?, alert_hf),
+         critical_hf = COALESCE(?, critical_hf),
+         push_channel = CASE WHEN ? = 1 THEN NULL ELSE push_channel END,
+         notify_maturity_approaching = CASE WHEN ? = 1 THEN 0 ELSE notify_maturity_approaching END,
+         notify_vault_outflow = CASE WHEN ? = 1 THEN ? ELSE notify_vault_outflow END,
+         updated_at = ?
+       WHERE wallet = ? AND chain_id = ? AND COALESCE(settings_issued_at, 0) <= ?`,
+    )
+    .bind(
+      level('warn_hf'),
+      level('alert_hf'),
+      level('critical_hf'),
+      has('push_channel'),
+      has('notify_maturity_approaching'),
+      has('notify_vault_outflow'),
+      lessened.notify_vault_outflow === false ? 0 : null,
+      Math.floor(Date.now() / 1000),
+      wallet.toLowerCase(),
+      chainId,
+      issuedAt,
+    )
+    .run();
+  return Number(res.meta?.changes ?? 0) > 0;
 }
 
 /** Read the notify-state row for a loan. Returns defaults when the

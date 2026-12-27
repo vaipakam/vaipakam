@@ -261,6 +261,22 @@ describe('the network check', () => {
     expect(n.checks).toEqual(['A']);
   });
 
+  it('is made again after a fault of that provider', async () => {
+    let down = false;
+    const { checks, options } = net(() => (down ? { status: 503 } : { result: '0x1' }));
+    const one = parseProviderList(CHAIN, A)!;
+    const read = () => readClient(one, options).getBalance({ address: ADDR });
+    await read();
+    await read();
+    expect(checks).toEqual(['A']);
+    down = true;
+    await expect(read()).rejects.toThrow();
+    down = false;
+    clock += 61_000;
+    await read();
+    expect(checks).toEqual(['A', 'A']);
+  });
+
   it('keeps a provider of another network from serving, and its head from counting', async () => {
     let down = true;
     const n = net(

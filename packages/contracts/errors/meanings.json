@@ -1,6 +1,6 @@
 {
   "_readme": "Written by hand. What each error the platform ships means, in plain words, who can act on it (user, operator, nobody) and whether it is internal (it should be impossible; the apps then show it as a fault of the platform, never as something the user did). A key is an error NAME (applies to every error of that name) or a full signature such as NotOwner(address) (that error only; it wins over the name). message is the text shown to whoever hits the error: what happened and what they can do. shownByName lists errors users are known to reach that still show their name turned into words; give each a message and move it out. maxErrorsWithoutEntry may only fall. The generated catalogue is src/errorCatalogue.json (scripts/build-error-catalogue.mjs).",
-  "maxErrorsWithoutEntry": 1311,
+  "maxErrorsWithoutEntry": 1309,
   "shownByName": [
     "AmountMutationUnsupportedForShape",
     "InsufficientAllowance",
@@ -2328,6 +2328,14 @@
     "BasketSlicesRefused": {
       "actor": "nobody",
       "message": "Every collateral share kept for the lender was refused by its token, so nothing moved. The shares stay recorded for a later claim."
+    },
+    "RecoveryDeadlineExpired": {
+      "actor": "user",
+      "message": "The time limit on your signed declaration passed before it reached the chain, so nothing was added. Review it and sign again; if your wallet collects several approvals, collect them within the time limit."
+    },
+    "RecoverySignatureInvalid": {
+      "actor": "user",
+      "message": "Your wallet did not confirm the signature on this declaration, so nothing was added. Sign again with the connected account; a wallet that needs several approvals must have all of them."
     }
   }
 }

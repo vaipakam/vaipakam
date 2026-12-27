@@ -155,7 +155,7 @@ test('push is offered only when the service can send; reminders and health lines
   await expect(push.getByTestId('alert-push-available')).toContainText('Push alerts can be sent now, from the Vaipakam channel', { timeout: 30_000 });
   await expect(push.getByTestId('alert-push-channel')).toHaveAttribute('href', /\/channels\/0x00000000000000000000000000000000000e2e01$/);
   await push.getByTestId('alert-push-enable').click();
-  await expect(push.getByTestId('alert-push-on')).toContainText('Switched on from this browser at', { timeout: 30_000 });
+  await expect(push.getByTestId('alert-push-on')).toContainText('On, as last seen from this browser at', { timeout: 30_000 });
   const pushReq = await lastRequest('/thresholds');
   expect(pushReq.body).toMatchObject({ push_channel: 'subscribed' });
   expect(pushReq.body).not.toHaveProperty('warn_hf');
@@ -165,7 +165,7 @@ test('push is offered only when the service can send; reminders and health lines
   // Payment reminders: off, then on, each save carrying only that switch.
   await expect(page.getByTestId('alert-due-state')).toContainText('on unless they were switched off elsewhere');
   await page.getByTestId('alert-due-toggle').click();
-  await expect(page.getByTestId('alert-due-state')).toContainText('Switched off from this browser at', { timeout: 30_000 });
+  await expect(page.getByTestId('alert-due-state')).toContainText('Off, as last seen from this browser at', { timeout: 30_000 });
   const off = await lastRequest('/thresholds');
   expect(off.body).toMatchObject({ notify_maturity_approaching: false });
   expect(off.body).not.toHaveProperty('push_channel');
@@ -179,7 +179,7 @@ test('push is offered only when the service can send; reminders and health lines
   await page.getByTestId('inbox-bell').click();
   await expect(page.getByTestId('alert-due-toggle')).toBeDisabled();
   await expect(page.getByTestId('alert-telegram-unlink')).toBeDisabled();
-  await expect(page.getByTestId('alert-due-state')).toContainText('Switched on from this browser at', { timeout: 30_000 });
+  await expect(page.getByTestId('alert-due-state')).toContainText('On, as last seen from this browser at', { timeout: 30_000 });
   await expect(page.getByTestId('alert-due-toggle')).toBeEnabled();
 
   // Health warnings: fixed lines in Basic, editable in Advanced.
@@ -298,7 +298,7 @@ test('with Terms in force, linking Telegram asks for them first; switching off n
 
   // Switching reminders off is not a sign-up: no Terms asked.
   await page.getByTestId('alert-due-toggle').click();
-  await expect(page.getByTestId('alert-due-state')).toContainText('Switched off from this browser at', { timeout: 30_000 });
+  await expect(page.getByTestId('alert-due-state')).toContainText('Off, as last seen from this browser at', { timeout: 30_000 });
   expect(flags.sentTransactions).toBe(0);
 
   // Leaving the page mid-acceptance keeps the action the prompt was for:

@@ -53,6 +53,9 @@ type Copy = {
   alertChange: (w: string, c: number, what: string, by: string | null, when: string, lockHint: boolean) => string;
   /** The words for one delayed change, filled from its fields. */
   change: (k: ChangeKind, f: ChangeFields) => string;
+  /** The first line of an alert whose event could only be read later than it
+   *  happened; `when` is UTC. */
+  late: (when: string) => string;
   pushTitle: string;
 };
 
@@ -139,6 +142,7 @@ const COPY: Record<Locale, Copy> = {
       },
       UNIT_WORDS.en,
     ),
+    late: (when) => `Late alert: this happened at ${when} UTC and could only be read now.`,
     pushTitle: 'Vaipakam protected vault',
   },
   es: {
@@ -174,6 +178,7 @@ const COPY: Record<Locale, Copy> = {
       },
       UNIT_WORDS.es,
     ),
+    late: (when) => `Aviso tardío: esto ocurrió el ${when} UTC y solo se pudo leer ahora.`,
     pushTitle: 'Bóveda protegida de Vaipakam',
   },
   fr: {
@@ -209,6 +214,7 @@ const COPY: Record<Locale, Copy> = {
       },
       UNIT_WORDS.fr,
     ),
+    late: (when) => `Alerte tardive : cela s'est produit le ${when} UTC et n'a pu être lu que maintenant.`,
     pushTitle: 'Coffre protégé Vaipakam',
   },
   de: {
@@ -244,6 +250,7 @@ const COPY: Record<Locale, Copy> = {
       },
       UNIT_WORDS.de,
     ),
+    late: (when) => `Verspätete Meldung: Dies geschah am ${when} UTC und konnte erst jetzt gelesen werden.`,
     pushTitle: 'Geschützter Vaipakam-Tresor',
   },
   ja: {
@@ -279,6 +286,7 @@ const COPY: Record<Locale, Copy> = {
       },
       UNIT_WORDS.ja,
     ),
+    late: (when) => `遅れて届いた通知：これは ${when} UTC に発生し、今になって読み取れました。`,
     pushTitle: 'Vaipakam 保護ボールト',
   },
   zh: {
@@ -314,6 +322,7 @@ const COPY: Record<Locale, Copy> = {
       },
       UNIT_WORDS.zh,
     ),
+    late: (when) => `迟到的提醒：此事发生于 ${when} UTC，直到现在才读取到。`,
     pushTitle: 'Vaipakam 受保护金库',
   },
   ko: {
@@ -349,6 +358,7 @@ const COPY: Record<Locale, Copy> = {
       },
       UNIT_WORDS.ko,
     ),
+    late: (when) => `늦은 알림: 이 일은 ${when} UTC에 일어났으며 이제야 읽을 수 있었습니다.`,
     pushTitle: 'Vaipakam 보호 볼트',
   },
   hi: {
@@ -384,6 +394,7 @@ const COPY: Record<Locale, Copy> = {
       },
       UNIT_WORDS.hi,
     ),
+    late: (when) => `देर से आया अलर्ट: यह ${when} UTC पर हुआ और अभी जाकर पढ़ा जा सका।`,
     pushTitle: 'Vaipakam सुरक्षित वॉल्ट',
   },
   ta: {
@@ -419,6 +430,7 @@ const COPY: Record<Locale, Copy> = {
       },
       UNIT_WORDS.ta,
     ),
+    late: (when) => `தாமதமான எச்சரிக்கை: இது ${when} UTC இல் நிகழ்ந்தது, இப்போதுதான் படிக்க முடிந்தது.`,
     pushTitle: 'Vaipakam பாதுகாக்கப்பட்ட பெட்டகம்',
   },
   ar: {
@@ -454,6 +466,7 @@ const COPY: Record<Locale, Copy> = {
       },
       UNIT_WORDS.ar,
     ),
+    late: (when) => `تنبيه متأخر: حدث هذا في ${when} UTC ولم تتسنَّ قراءته إلا الآن.`,
     pushTitle: 'خزنة Vaipakam المحمية',
   },
 };

@@ -932,6 +932,22 @@ const copySource = {
     bandsInvalid:
       'The three levels must decrease — warn above alert, alert above critical, and critical above 1.00.',
     saved: 'Saved.',
+    /* A change that means fewer alerts waits on a protected account, like
+       removing its Telegram chat does. */
+    waitingUntil: tmpl(
+      'Protected mode is on, so a change that means fewer alerts takes effect on {{date}}. Until then you keep getting the alerts shown here. Anything else you changed is saved. A linked Telegram chat can also reply CANCEL to keep its alerts.',
+      ['date'],
+    ),
+    waitingUntold:
+      'Protected mode is on, so a change that means fewer alerts waits. The wait starts once your alert channel has our message about it, and until it ends you keep getting the alerts shown here. Anything else you changed is saved.',
+    waitingPast: tmpl(
+      'A change that means fewer alerts was due to take effect on {{date}}, unless it was cancelled. This page can’t tell which, so the switches here may differ from what the alert service has. Save your choice again to be sure.',
+      ['date'],
+    ),
+    waitingKeep: 'Keep my alerts as they are now',
+    waitingKept: 'No change to your alerts is waiting any more. The switches here show what the alert service has.',
+    settingsProtectionUnknown:
+      'Nothing was saved: the alert service could not check whether this wallet has protected mode on. Please try again in a little while.',
     // Rollout-window failure surfaced to the user when the agent can't
     // yet store a due-date-reminder opt-out (thrown, shown as the card's
     // error line).
@@ -3318,15 +3334,6 @@ const copySource = {
     unavailableUnreachableBody:
       'The check that decides whether recovery can run on this network didn’t answer — most likely a passing network problem, not anything about your tokens. Nothing has been sent and nothing has moved. Try the check again in a moment.',
     retryCheck: 'Check again',
-    // Smart-contract accounts are blocked BEFORE the form (Codex #1547
-    // r6): recovery is authorised by a plain wallet signature that the
-    // network re-derives and compares against the sender, and a
-    // contract account has no such signature to give — every attempt
-    // would fail at the last step, after the user had already typed
-    // CONFIRM and approved a transaction.
-    contractWalletTitle: 'This kind of wallet can’t use recovery yet',
-    contractWalletBody:
-      'Recovery has to be authorised by a signature from an ordinary wallet address, and this one is a smart-contract account (a Safe or similar). Those aren’t supported here yet, so nothing can be recovered from this account for now — your tokens stay exactly where they are.',
     checkingAvailability: 'Checking whether recovery is available here…',
     formTitle: 'What arrived, and from where',
     tokenLabel: 'Token contract address',
@@ -3854,6 +3861,8 @@ const copySource = {
     statusWaiting: tmpl('Waits until {{when}}', ['when']),
     statusDue: 'Ready to release',
     statusNeedsCosign: 'Needs a co-signature',
+    statusCosignUnknown: 'Whether a co-signature is needed could not be read',
+    cosignAnother: 'A co-signature is in. You can add yours too.',
     statusLockedRow: 'Held by the lock',
     release: 'Release',
     cosign: 'Co-sign',

@@ -5,7 +5,7 @@
  * the FIRST thing that would refuse its release.
  */
 import { describe, expect, it } from 'vitest';
-import { additionStatus, ownFundingVerdict, chainNowOf, hasReplacement, isDue, isManager, payoutStatus, replacementStage, type ProtectedAccountRecord } from './protectedAccount';
+import { additionStatus, ownFundingVerdict, chainNowOf, cosignOffer, hasReplacement, isDue, isManager, payoutStatus, replacementStage, type ProtectedAccountRecord } from './protectedAccount';
 
 const ACCOUNT = '0x00000000000000000000000000000000000000a1';
 const CONTROLLER = '0x00000000000000000000000000000000000000c2';
@@ -31,33 +31,60 @@ const record = (over: Partial<ProtectedAccountRecord> = {}): ProtectedAccountRec
 });
 
 describe('payoutStatus', () => {
-  const row = { releaseAt: 1_000n, cosigned: false };
+  const row = { releaseAt: 1_000n, cosigned: false, needsCosign: false as boolean | null };
 
   it('reports the lock before anything else', () => {
-    expect(payoutStatus(row, record({ locked: true, requireCosign: true }), 5_000n)).toBe('locked');
+    expect(payoutStatus({ ...row, needsCosign: true }, record({ locked: true }), 5_000n)).toBe('locked');
+    expect(payoutStatus({ ...row, needsCosign: null }, record({ locked: true }), 5_000n)).toBe('locked');
   });
 
-  it('waits until the release time', () => {
-    expect(payoutStatus(row, record(), 999n)).toBe('waiting');
+  it('waits until the release time, whatever the co-signature answer', () => {
+    for (const needsCosign of [true, false, null]) {
+      expect(payoutStatus({ ...row, needsCosign }, record(), 999n)).toBe('waiting');
+    }
   });
 
   it('is due at exactly the release time', () => {
     expect(payoutStatus(row, record(), 1_000n)).toBe('due');
   });
 
-  it('needs a co-signature only when the account requires one', () => {
-    expect(payoutStatus(row, record({ requireCosign: true }), 1_000n)).toBe('needsCosign');
-    expect(payoutStatus({ ...row, cosigned: true }, record({ requireCosign: true }), 1_000n)).toBe('due');
+  it("takes the row's own answer, not the account's setting", () => {
+    // An unverified destination needs a co-signature with the setting off,
+    // and an account without signers needs none with it on.
+    expect(payoutStatus({ ...row, needsCosign: true }, record(), 1_000n)).toBe('needsCosign');
+    expect(payoutStatus(row, record({ requireCosign: true }), 1_000n)).toBe('due');
+    expect(payoutStatus({ ...row, needsCosign: true, cosigned: true }, record(), 1_000n)).toBe('due');
   });
 
-  it('reports the time before the missing co-signature', () => {
-    expect(payoutStatus(row, record({ requireCosign: true }), 10n)).toBe('waiting');
-    // Codex #3489 r2: the row's own reading of the release rule wins over the
-    // account setting: an unverified destination needs a co-sign with the
-    // setting off, and a signerless account needs none with it on.
-    expect(payoutStatus({ ...row, needsCosign: true }, record(), 1_000n)).toBe('needsCosign');
-    expect(payoutStatus({ ...row, needsCosign: false }, record({ requireCosign: true }), 1_000n)).toBe('due');
-    expect(payoutStatus({ ...row, needsCosign: null }, record({ requireCosign: true }), 1_000n)).toBe('needsCosign');
+  it('states an unread answer as unknown with the setting on or off, never as due', () => {
+    for (const requireCosign of [true, false]) {
+      expect(payoutStatus({ ...row, needsCosign: null }, record({ requireCosign }), 1_000n)).toBe('cosignUnknown');
+    }
+  });
+});
+
+describe('cosignOffer', () => {
+  const ME = '0x00000000000000000000000000000000000000aa' as const;
+  const row = {
+    recipient: '0x00000000000000000000000000000000000000BB' as `0x${string}`,
+    cosigned: false,
+    needsCosign: true as boolean | null,
+  };
+
+  it('stays open to another signer once one co-signature is in', () => {
+    expect(cosignOffer(row, true, ME)).toBe('first');
+    expect(cosignOffer({ ...row, cosigned: true }, true, ME)).toBe('another');
+  });
+
+  it('is unknown when the row could not say', () => {
+    expect(cosignOffer({ ...row, needsCosign: null }, true, ME)).toBe('unknown');
+  });
+
+  it('offers nothing where none is needed, to a wallet that is no signer, or for a payout to itself', () => {
+    expect(cosignOffer({ ...row, needsCosign: false }, true, ME)).toBe('none');
+    expect(cosignOffer(row, false, ME)).toBe('none');
+    expect(cosignOffer(row, true, undefined)).toBe('none');
+    expect(cosignOffer({ ...row, recipient: ME }, true, ME.toUpperCase().replace('0X', '0x'))).toBe('none');
   });
 });
 

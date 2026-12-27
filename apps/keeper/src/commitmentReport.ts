@@ -61,6 +61,7 @@ import {
 } from './db';
 import { reportSendError } from './submissionQueue';
 import { readCutoffMs } from './runWindow';
+import { IdleRest } from './idleRest';
 import { redactedError } from '@vaipakam/lib/errorDescription';
 import { readClient } from './providers';
 import { messageFeeHeld } from './signingGuard';
@@ -107,6 +108,10 @@ function readNumber(env: Env, key: PlainVarKey, fallback: number): number {
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : fallback;
 }
 
+/** A mirror with no day to report rests: a day waits hours for its funding
+ *  stamp and its close, which this pass cannot hurry. */
+export const commitmentRest = new IdleRest();
+
 export async function runCommitmentReport(env: Env, tick: PassTick): Promise<void> {
   if (!passIsArmed(env, 'commitmentReport', 'REWARD_COMMIT_ENABLED')) return;
 
@@ -115,7 +120,7 @@ export async function runCommitmentReport(env: Env, tick: PassTick): Promise<voi
   await Promise.all(
     getChainConfigs(env).map(async (chain) => {
       try {
-        await reportFromMirror(env, chain, tick.deadlineMs);
+        await commitmentRest.run(tick, chain, () => reportFromMirror(env, chain, tick.deadlineMs));
       } catch (err) {
         console.error(`[keeper] commitmentReport chain=${chain.id} failed:`, redactedError(err));
       }
@@ -126,7 +131,10 @@ export async function runCommitmentReport(env: Env, tick: PassTick): Promise<voi
 /** Shared per-invocation work budgets (batch txs + range-page reads). */
 type TickBudget = { batches: number; pages: number };
 
-async function reportFromMirror(env: Env, chain: ChainConfig, deadlineMs: number): Promise<void> {
+/** Report what one mirror's days need. True when every day was looked at and
+ *  none has work this pass could do: each is dispatched already, or still
+ *  waits for its funding stamp or its close. */
+async function reportFromMirror(env: Env, chain: ChainConfig, deadlineMs: number): Promise<boolean> {
   const publicClient = readClient(chain.providers);
   const diamond = chain.diamond as Address;
 
@@ -140,14 +148,14 @@ async function reportFromMirror(env: Env, chain: ChainConfig, deadlineMs: number
   const localChainId = Number(cfg[1]);
   const baseChainId = Number(cfg[2]);
   const isCanonical = cfg[3];
-  if (isCanonical || baseChainId === 0) return;
+  if (isCanonical || baseChainId === 0) return true;
 
   const [currentDay, active] = (await publicClient.readContract({
     address: diamond,
     abi: LENS_ABI,
     functionName: 'getInteractionCurrentDay',
   })) as readonly [bigint, boolean];
-  if (!active || currentDay <= 1n) return;
+  if (!active || currentDay <= 1n) return true;
 
   // Unarmed program: no gate on Base, nothing to report (the on-chain send
   // guard agrees). `governorCommitArmedFromDay` reaches mirrors via the V2
@@ -158,10 +166,10 @@ async function reportFromMirror(env: Env, chain: ChainConfig, deadlineMs: number
     functionName: 'getGovernorCommitState',
   })) as readonly [bigint, bigint, bigint, bigint];
   const armedFromDay = commitState[0];
-  if (armedFromDay === 0n) return;
+  if (armedFromDay === 0n) return true;
 
   const ctx = buildKeeperContext(env, chain, publicClient, { notAfterMs: deadlineMs });
-  if (!ctx || !ctx.wallet.account) return;
+  if (!ctx || !ctx.wallet.account) return false;
 
   // FULL bounded range every tick (Codex #1425 r2): floor at armedFromDay,
   // capped at lookback + backscan days below currentDay. Days can resolve
@@ -210,12 +218,17 @@ async function reportFromMirror(env: Env, chain: ChainConfig, deadlineMs: number
 
   const budget: TickBudget = { batches: MAX_BATCHES_PER_TICK, pages: MAX_PAGES_PER_TICK };
 
+  let idle = true;
   for (const d of dayList) {
-    if (budget.batches <= 0 || budget.pages <= 0) break;
+    if (budget.batches <= 0 || budget.pages <= 0) {
+      idle = false;
+      break;
+    }
     // #2572 — past the run's deadline the send queue refuses every batch and
     // report before broadcast; the remaining days resume next run.
     if (Date.now() >= deadlineMs) {
       console.log(`[keeper] commitmentReport chain=${chain.id} run deadline reached at day=${d}; resumes next run`);
+      idle = false;
       break;
     }
     if (resolved.has(Number(d))) {
@@ -236,6 +249,7 @@ async function reportFromMirror(env: Env, chain: ChainConfig, deadlineMs: number
         args: [d],
       })) as boolean;
       if (ready) {
+        idle = false;
         await sendReport(publicClient, ctx, diamond, d);
       } else {
         // On-chain preconditions for both the batch path (Δ pricing) and the
@@ -254,6 +268,7 @@ async function reportFromMirror(env: Env, chain: ChainConfig, deadlineMs: number
           args: [d],
         })) as bigint;
         if (closedAt === 0n) continue;
+        idle = false;
 
         const [, , totalLender, totalBorrower] = (await publicClient.readContract({
           address: diamond,
@@ -319,9 +334,11 @@ async function reportFromMirror(env: Env, chain: ChainConfig, deadlineMs: number
     } catch (err) {
       // Benign races (a competing tick advanced the cursor, the stamp landing
       // mid-scan, etc.) — log and let the next tick re-evaluate.
+      idle = false;
       reportSendError(`[keeper] commitmentReport chain=${chain.id} day=${d}`, err, `skipped: ${redactedError(err, { stack: false })}`, console.log);
     }
   }
+  return idle;
 }
 
 /**

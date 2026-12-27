@@ -29,7 +29,7 @@ import {
   type GraceBucket,
 } from '../lib/grace';
 import { formatTokenAmount } from '../lib/format';
-import { readPositionOwnerOn } from './positionNft';
+import { PositionGoneError, readPositionOwnerOn } from './positionNft';
 
 export { defaultGraceSeconds };
 
@@ -100,8 +100,8 @@ export async function assertAssetNotPausedLive(opts: {
   }
 }
 
-/** Live position-NFT ownership gate (Diamond ownerOf). Throws when the
- *  connected wallet no longer holds the position (transferred/burned)
+/** Live position-NFT ownership gate. Throws when the
+ *  connected wallet no longer holds the position (transferred or closed)
  *  or the read fails — fail closed either way, nothing was sent. */
 export async function assertPositionNftHeldLive(opts: {
   publicClient: PublicClient;
@@ -113,15 +113,11 @@ export async function assertPositionNftHeldLive(opts: {
   try {
     owner = (await readPositionOwnerOn(opts.publicClient, opts.diamondAddress, BigInt(opts.tokenId))) as string;
   } catch (err) {
-    // Fail closed either way, but say the TRUE thing: a revert means
-    // the token is gone (burned/claimed → the position really moved);
-    // a transport failure means we couldn't check — "transferred"
-    // would be a false claim and "refresh" wouldn't help.
-    const isRevert =
-      err instanceof BaseError &&
-      (err.walk((e) => e instanceof ContractFunctionRevertedError) !== null ||
-        err.walk((e) => e instanceof ContractFunctionZeroDataError) !== null);
-    throw new Error(isRevert ? copy.errors.positionMoved : copy.errors.checkRetry);
+    // Fail closed either way, but say the TRUE thing: only the chain's own
+    // answer means the token is gone (closed or claimed → the position
+    // really moved); any other failure means we couldn't check —
+    // "transferred" would be a false claim and "refresh" wouldn't help.
+    throw new Error(err instanceof PositionGoneError ? copy.errors.positionMoved : copy.errors.checkRetry);
   }
   if (owner.toLowerCase() !== opts.expectedOwner.toLowerCase()) {
     throw new Error(copy.errors.positionMoved);

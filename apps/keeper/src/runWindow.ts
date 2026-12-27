@@ -26,6 +26,8 @@
  *      ({@link priorStageCutoffMs}), so a stage that runs to its cutoff never
  *      leaves the one after it no time at all; and a stage run ahead of
  *      others takes only a share of the window ({@link leadStageCutoffMs}).
+ *      Runners that send, one after another in one window, share it the same
+ *      way ({@link runInTurn}).
  *
  * Leaf module: no keeper imports, so any pass (and the schedule) can use it.
  */
@@ -72,6 +74,31 @@ export function priorStageCutoffMs(nextStageCutoffMs: number): number {
  */
 export function leadStageCutoffMs(nowMs: number, cutoffMs: number, share: number): number {
   return nowMs + Math.max(0, Math.floor((cutoffMs - nowMs) * share));
+}
+
+/** One of several runners that share a schedule slot, or one chain's turn in it. */
+export interface TurnRunner {
+  /** Whether it will work this run. One that is switched off is still called
+   *  (it says so itself) but no time is set aside for it. */
+  readonly works: boolean;
+  readonly run: (tick: PassTick) => Promise<void>;
+}
+
+/**
+ * Run `runners` one after another inside ONE window, so that none can use the
+ * time of those after it: each is given a deadline at an equal share of what is
+ * left among the runners still to work, itself included. The last gets all that
+ * is left, and time an earlier one did not use goes to the later ones. A runner
+ * bounds its reads and sends by the tick it is handed, as it would alone.
+ */
+export async function runInTurn(tick: PassTick, runners: readonly TurnRunner[], nowMs: () => number = Date.now): Promise<void> {
+  let left = runners.filter((r) => r.works).length;
+  for (const r of runners) {
+    const deadlineMs = r.works ? leadStageCutoffMs(nowMs(), tick.deadlineMs, 1 / left) : tick.deadlineMs;
+    if (r.works) left -= 1;
+    // eslint-disable-next-line no-await-in-loop
+    await r.run({ ...tick, deadlineMs });
+  }
 }
 
 /** Which run of a pass this is, counting `stepMs` steps from the tick's

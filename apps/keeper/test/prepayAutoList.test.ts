@@ -14,9 +14,8 @@ import {
   type Hex,
   type PublicClient,
 } from 'viem';
-import { SCAN_WINDOW } from '../src/activeLoanWindow';
 import { SEND_RESERVE_MS, STAGE_RESERVE_MS } from '../src/runWindow';
-import { ABI, MAX_ATTEMPTS_PER_RUN, autoListOnce, describeReport, listingEvent, notApplicable } from '../src/prepayAutoList';
+import { ABI, LOANS_PER_RUN, MAX_ATTEMPTS_PER_RUN, autoListOnce, describeReport, listingEvent, notApplicable } from '../src/prepayAutoList';
 import type { KeeperContext } from '../src/keeper';
 
 const CHAIN = 84532;
@@ -328,17 +327,17 @@ describe('a run', () => {
     // visits 0 and 2. Rotating by the global visit would take the same batch
     // on both (offset 0 and 2 × width ≡ 0), and the second half never.
     const n = MAX_ATTEMPTS_PER_RUN * 2;
-    for (let i = 1; i <= SCAN_WINDOW * 2; i += 1) {
+    for (let i = 1; i <= LOANS_PER_RUN * 2; i += 1) {
       d.loans.set(BigInt(i), i <= n ? inGraceLoan() : inGraceLoan({ maturity: NOW + 60n }));
     }
     const first = await run({ visit: 0 });
-    expect(first.window).toEqual({ index: 0, count: 2, total: SCAN_WINDOW * 2, round: 0 });
+    expect(first.window).toEqual({ index: 0, count: 2, total: LOANS_PER_RUN * 2, round: 0 });
     expect(d.sent).toHaveLength(MAX_ATTEMPTS_PER_RUN);
     const other = await run({ visit: 1 });
     expect(other.window?.index).toBe(1);
     expect(other.inGrace).toBe(0);
     const again = await run({ visit: 2 });
-    expect(again.window).toEqual({ index: 0, count: 2, total: SCAN_WINDOW * 2, round: 1 });
+    expect(again.window).toEqual({ index: 0, count: 2, total: LOANS_PER_RUN * 2, round: 1 });
     expect(new Set(d.sent).size, 'every in-grace loan of window 0 across its two visits').toBe(n);
   });
 

@@ -187,12 +187,16 @@ export function buildTelegramUnlinkMessage(
  * - `vaultOutflowAlerts` (#3434): an alert for every movement out of the
  *   owner's vault — `on`, `off`, or `default` (on while the owner's
  *   protected mode is on, off otherwise).
+ * - `keepWaiting`: every change still waiting on a protected account is
+ *   cancelled and the settings in force stay. Signed on its own, with no
+ *   value: the browser may not know the settings, and the service does.
  */
 export interface AlertSettingsChange {
   bands?: { warnHf: number; alertHf: number; criticalHf: number };
   dueDateReminders?: boolean;
   pushAlerts?: true;
   vaultOutflowAlerts?: 'on' | 'off' | 'default';
+  keepWaiting?: true;
 }
 
 /**
@@ -216,7 +220,7 @@ export function buildAlertSettingsMessage(
   issuedAt: number,
   keyHash: string,
 ): string {
-  const { bands, dueDateReminders, pushAlerts, vaultOutflowAlerts } = change;
+  const { bands, dueDateReminders, pushAlerts, vaultOutflowAlerts, keepWaiting } = change;
   return [
     'Vaipakam — Save alert settings',
     '',
@@ -243,6 +247,8 @@ export function buildAlertSettingsMessage(
             vaultOutflowAlerts === 'default' ? 'on while protected mode is on (default)' : vaultOutflowAlerts
           }`,
         ]),
+    // Written only when asked for, for the same reason.
+    ...(keepWaiting ? ['Changes waiting to take effect: cancel them all, keep the settings as they are now'] : []),
     '',
     ...trailer(wallet, chainId, issuedAt, keyHash),
   ].join('\n');

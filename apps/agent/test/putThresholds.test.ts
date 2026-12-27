@@ -151,3 +151,23 @@ describe('settingsFieldsBody (#3434)', () => {
     expect(settingsFieldsBody(false, true)).toEqual({ fields: [], sending: { 'vault-outflow': false } });
   });
 });
+
+describe('a request to keep the settings', () => {
+  const ASK = { wallet: FULL.wallet, chain_id: FULL.chain_id, keep_waiting: true };
+  it('is taken alone and named in the signed text', () => {
+    const p = parsePutThresholds(ASK);
+    expect(settingsChangeOf(p!)).toEqual({ keepWaiting: true });
+  });
+  it('is refused beside a setting, or as anything but true', () => {
+    for (const extra of [
+      { warn_hf: 1.5, alert_hf: 1.2, critical_hf: 1.05 },
+      { notify_maturity_approaching: true },
+      { notify_vault_outflow: null },
+      { push_channel: 'subscribed' },
+      { keep_waiting: false },
+      { keep_waiting: 'yes' },
+    ]) {
+      expect(parsePutThresholds({ ...ASK, ...extra })).toBeNull();
+    }
+  });
+});

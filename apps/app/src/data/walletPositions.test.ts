@@ -30,8 +30,8 @@ describe('sortCheckAnswers (#4358)', () => {
       ok(ME), ok(false), summary(), ok(0),
       // 6: someone else holds it now (the indexer was behind)
       ok(YOU), ok(false), summary(), ok(0),
-      // 7: ownerOf reverted — never minted
-      fail, fail, fail, fail,
+      // 7: nobody holds it — never minted
+      ok('0x0000000000000000000000000000000000000000'), ok(false), fail, fail,
       // 8: retired — a closed position keeps its owner
       ok(ME), ok(true), summary(), ok(0),
       // the holder lock
@@ -50,6 +50,12 @@ describe('sortCheckAnswers (#4358)', () => {
     expect(out.positions).toEqual([]);
     expect(out.unverified).toBe(1);
     expect(out.holderLocked).toBeNull();
+  });
+
+  it('counts a token whose holder read failed as unverified, never dropping it in silence', () => {
+    const out = sortCheckAnswers(1, ME, [5n], [fail, ok(false), summary(), ok(0), ok(false)]);
+    expect(out.positions).toEqual([]);
+    expect(out.unverified).toBe(1);
   });
 
   it('keeps a confirmed token whose summary or route could not be read, saying so', () => {

@@ -36,6 +36,7 @@ import { getChainConfigs } from './env';
 import { buildKeeperContext, passIsArmed, type KeeperContext } from './keeper';
 import { reportSendError } from './submissionQueue';
 import { readCutoffMs, runIndex } from './runWindow';
+import { IdleRest } from './idleRest';
 import { rotate } from './rotate';
 import { isUnroutedRead, owedButBlocked, readRemitDayStatuses } from './remitDayStatus';
 import { redactedError } from '@vaipakam/lib/errorDescription';
@@ -399,6 +400,10 @@ export function remitRefusalText(baseChainId: number, mirrorId: number, refusal:
   );
 }
 
+/** The canonical network rests while every mirror's days are settled, and a
+ *  network that is not canonical rests too: it has nothing to send. */
+export const budgetRest = new IdleRest();
+
 export async function runRewardBudgetRemit(env: Env, tick: PassTick): Promise<void> {
   if (!passIsArmed(env, 'rewardBudgetRemit', 'REWARD_REMIT_ENABLED')) return;
 
@@ -407,7 +412,7 @@ export async function runRewardBudgetRemit(env: Env, tick: PassTick): Promise<vo
   await Promise.all(
     getChainConfigs(env).map(async (chain) => {
       try {
-        await remitFromCanonical(env, chain, tick.deadlineMs, run);
+        await budgetRest.run(tick, chain, () => remitFromCanonical(env, chain, tick.deadlineMs, run));
       } catch (err) {
         console.error(`[keeper] rewardBudgetRemit chain=${chain.id} failed:`, redactedError(err));
       }
@@ -415,7 +420,8 @@ export async function runRewardBudgetRemit(env: Env, tick: PassTick): Promise<vo
   );
 }
 
-async function remitFromCanonical(env: Env, chain: ChainConfig, deadlineMs: number, run = 0): Promise<void> {
+/** Fund every mirror's owed days. True when nothing is left owed to any. */
+async function remitFromCanonical(env: Env, chain: ChainConfig, deadlineMs: number, run = 0): Promise<boolean> {
   const publicClient = readClient(chain.providers);
   const diamond = chain.diamond as Address;
 
@@ -427,17 +433,17 @@ async function remitFromCanonical(env: Env, chain: ChainConfig, deadlineMs: numb
   })) as readonly [Address, number, number, boolean, bigint];
   const localChainId = Number(cfg[1]);
   const isCanonical = cfg[3];
-  if (!isCanonical) return;
+  if (!isCanonical) return true;
 
   const [currentDay, active] = (await publicClient.readContract({
     address: diamond,
     abi: INTERACTION_ABI,
     functionName: 'getInteractionCurrentDay',
   })) as readonly [bigint, boolean];
-  if (!active || currentDay <= 1n) return; // no finalized (day < currentDay) yet
+  if (!active || currentDay <= 1n) return true; // no finalized (day < currentDay) yet
 
   const ctx = buildKeeperContext(env, chain, publicClient, { notAfterMs: deadlineMs });
-  if (!ctx || !ctx.wallet.account) return;
+  if (!ctx || !ctx.wallet.account) return false;
 
   // Mirror list comes from the ON-CHAIN reward topology (the expected reward
   // sources minus Base itself), NOT from getChainConfigs — funding a mirror is a
@@ -449,7 +455,7 @@ async function remitFromCanonical(env: Env, chain: ChainConfig, deadlineMs: numb
     functionName: 'getExpectedSourceChainIds',
   })) as readonly number[];
   const mirrorIds = expected.map(Number).filter((id) => id !== localChainId);
-  if (mirrorIds.length === 0) return;
+  if (mirrorIds.length === 0) return true;
 
   const lookback = readNumber(env, 'REWARD_REMIT_LOOKBACK_DAYS', DEFAULT_LOOKBACK_DAYS);
   const laneCap = readBigint(env, 'REWARD_REMIT_LANE_CAP', DEFAULT_LANE_CAP);
@@ -537,6 +543,7 @@ async function remitFromCanonical(env: Env, chain: ChainConfig, deadlineMs: numb
   console.log(
     `[keeper] rewardBudgetRemit coverage: ${covered}/${attempted} destination(s) completed`,
   );
+  return covered === attempted;
 }
 
 /**
