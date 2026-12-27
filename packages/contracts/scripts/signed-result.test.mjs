@@ -16,7 +16,7 @@ const COMMIT = 'c'.repeat(40);
 const sha = (b) => createHash('sha256').update(b).digest('hex');
 const rehearsal = (network) => ({
   kind: 'vaipakam-deploy-rehearsal-verdict', version: 1, result: 'pass', network, commit: COMMIT, predeploy: 'elsewhere',
-  treeDigest: H('a'), buildDigest: H('f'), inputDigest: H('b'), planDigest: H('d'), chains: ['base'], forks: [{ chain: 'base', forkBlock: 5 }], saves: [H('1'), H('2')],
+  treeDigest: H('a'), buildDigest: H('f'), inputDigest: H('b'), planDigest: H('d'), chains: ['base'], forks: [{ chain: 'base', forkBlock: 5, nonces: { [`0x${'5'.repeat(40)}`]: 7 } }], saves: [H('1'), H('2')],
 });
 
 /**
@@ -142,6 +142,7 @@ test('the parts are joined only when they belong together', () => {
   one(v, agreement, { ...want, saves: [H('2')] }, /saves/);
   one(v, [], want, /no second provider confirmed/);
   one(v, [{ chain: 'base', block: 6 }], want, /no second provider confirmed/);
+  one({ ...v, forks: [{ chain: 'base', forkBlock: 5, nonces: null }] }, agreement, want, /how many transactions the signing roles/);
   one({ ...v, chains: ['base', 'x'] }, agreement, want, /a fork for every network/);
 });
 
@@ -194,7 +195,7 @@ test('the signing job copies plain files only: a link in the run would carry a f
     const secret = join(root, 'secret');
     mkdirSync(runDir);
     writeFileSync(secret, 'of the signing machine');
-    const texts = { 'plan.txt': 'chains base-sepolia\n', 'build-files.txt': 'list\n', 'report.md': 'r' };
+    const texts = { 'plan.txt': 'chains base-sepolia\n', 'build-files.txt': 'list\n', 'report.md': 'r', 'live-code.json': '{}' };
     const verdict = { ...rehearsal('testnet'), planDigest: sha(texts['plan.txt']), buildDigest: sha(texts['build-files.txt']) };
     texts['verdict.json'] = JSON.stringify(verdict);
     texts['fork-agreement.json'] = JSON.stringify([{ chain: 'base', block: 5 }]);

@@ -30,6 +30,18 @@ deploy_settings_file() {
   esac
 }
 
+# deploy_secrets_file <default .env>: where this machine keeps the secrets. On
+# the sending machine (#5225 part 6) systemd decrypts them into a folder only
+# the running service can read and names it in CREDENTIALS_DIRECTORY; anywhere
+# else they are in the .env.
+deploy_secrets_file() {
+  if [ -n "${CREDENTIALS_DIRECTORY:-}" ] && [ -f "$CREDENTIALS_DIRECTORY/deploy-secrets" ]; then
+    printf '%s/deploy-secrets\n' "$CREDENTIALS_DIRECTORY"
+  else
+    printf '%s\n' "$1"
+  fi
+}
+
 # load_deploy_env [--secrets-optional] <settings file> <.env> [load_env_file options]
 #   Checks the two files' names against deploy-inputs.json, then loads the
 #   settings and after them the secrets. The options go to the secrets file.

@@ -121,6 +121,7 @@ RH_SETTINGS_FILE="${RH_SETTINGS_FILE:-}"
 RH_MAX_VERDICT_AGE_HOURS="${RH_MAX_VERDICT_AGE_HOURS:-24}"
 RH_READBACK="${RH_READBACK:-$SCRIPT_DIR/readback.mjs}"
 RH_FORK_AGREEMENT="${RH_FORK_AGREEMENT:-$SCRIPT_DIR/fork-agreement.mjs}"
+RH_LIVE_CODE="${RH_LIVE_CODE:-$SCRIPT_DIR/live-code.mjs}"
 
 PLAN=""
 NETWORK="testnet"
@@ -239,7 +240,7 @@ READBACK_SUMMARY=""
 OFFCHAIN_SUMMARY=""
 SMOKE_ROWS=()
 SMOKE_CHANGES=()
-declare -A FORK_URL FORK_BLOCK
+declare -A FORK_URL FORK_BLOCK FORK_NONCES
 CHAINS=()
 STEP_LINES=()
 UNCOVERED=()
@@ -413,6 +414,7 @@ save_run() {
       read -r cid _ <<<"$(chain_of "$c")"
       facts+=("$(rh_fork_save "$c" "$cid" "${FORK_BLOCK[$c]}" "${FORK_URL[$c]}" "$SCRATCH/save")") || return 1
       [ -n "${facts[-1]}" ] || return 1
+      facts[-1]=$(jq -c --argjson n "${FORK_NONCES[$c]}" '. + {nonces: $n}' <<<"${facts[-1]}") || return 1
       log "  ✓ $c saved at block $(jq -r .latestBlock <<<"${facts[-1]}")"
     done
   fi
@@ -443,6 +445,19 @@ save_run() {
   echo "save digest: $digest"
 }
 
+# fork_nonces CHAIN — how many transactions each signing role had sent when the
+# fork was taken, as {"<address>":<count>}. The new contracts' addresses follow
+# from it, so a deploy begins only where the counts are still these
+# (run-deploy.mjs).
+fork_nonces() {
+  local a n out='{}'
+  for a in "${roles[@]}"; do
+    n=$(cast nonce "$a" --rpc-url "${FORK_URL[$1]}") || return 1
+    out=$(jq -c --arg a "$a" --argjson n "$n" '.[$a | ascii_downcase] = $n' <<<"$out") || return 1
+  done
+  printf '%s' "$out"
+}
+
 # save_field NAME — one text field of the save this run came from.
 save_field() { jq -r ".$1" "$SAVE_FILE"; }
 
@@ -470,6 +485,7 @@ continue_run() {
     rh_fork_resume "$facts" "$rpc_var" "$SCRATCH/save" "$LOGS" "$@" || return 1
     FORK_URL[$c]="$RH_LAST_URL"
     FORK_BLOCK[$c]=$(jq -r .forkBlock <<<"$facts")
+    FORK_NONCES[$c]=$(jq -c .nonces <<<"$facts")
     log "  ✓ $c carried on from block $(jq -r .latestBlock <<<"$facts") (forked at ${FORK_BLOCK[$c]})"
   done
   if [ "${RH_SKIP_FORKS:-0}" != 1 ]; then
@@ -519,7 +535,7 @@ write_report_and_verdict() {
   forks_json=""
   local c
   for c in "${CHAINS[@]+"${CHAINS[@]}"}"; do
-    forks_json+=$(printf '{"chain":"%s","forkBlock":%s},' "$c" "${FORK_BLOCK[$c]:-null}")
+    forks_json+=$(printf '{"chain":"%s","forkBlock":%s,"nonces":%s},' "$c" "${FORK_BLOCK[$c]:-null}" "${FORK_NONCES[$c]:-null}")
   done
   forks_json="[${forks_json%,}]"
   saves_json=$(printf '"%s",' "${SAVES[@]+"${SAVES[@]}"}"); saves_json="[${saves_json%,}]"
@@ -780,6 +796,9 @@ for c in "${CHAINS[@]}"; do
     FORK_BLOCK[$c]=$(awk -F'\t' -v s="$c" '$1 == s { print $3 }' "$LOGS/forks.tsv" | tail -1)
   fi
   [ -n "${FORK_URL[$c]}" ] || { log "✗ no fork for $c"; exit 1; }
+  if [ "${RH_SKIP_FORKS:-0}" != 1 ]; then
+    FORK_NONCES[$c]=$(fork_nonces "$c") || { log "✗ the signing roles' transaction counts on $c could not be read"; exit 1; }
+  fi
   log "  ✓ $c forked at block ${FORK_BLOCK[$c]} (chain id $cid)"
   i=$((i + 1))
 done
@@ -852,6 +871,53 @@ if [ "$HAS_RELAY" = 1 ] && unit "relay install" relay; then
   fi
   relay_report_or_fail
 fi
+# run_plan_line LINE CHAIN — a deploy step or hand command, run by the program
+# that sends the real deploy (run-deploy.mjs), against the chain's fork. So
+# each rehearsal also proves that program and its ledger of broadcasts.
+#
+# RH_CUT_LINE names one line to switch off in its middle: once its fork has
+# RH_CUT_BLOCKS (20) new blocks, every process of the line is killed at once,
+# as a power cut would, and the line is started again.
+run_plan_line() {
+  local args=(line --state "$SCRATCH/run" --plan "$PLAN" --line "$1" --local-url "${FORK_URL[$2]}"
+    --deploy-script "$RH_DEPLOY_SCRIPT" --env-file "$RH_ENV_FILE") pid from now
+  if [ "${RH_CUT_LINE:-}" = "$1" ]; then
+    from=$(cast block-number --rpc-url "${FORK_URL[$2]}") || return 1
+    "$RH_NODE" "$SCRIPT_DIR/run-deploy.mjs" "${args[@]}" &
+    pid=$!
+    while kill -0 "$pid" 2>/dev/null; do
+      now=$(cast block-number --rpc-url "${FORK_URL[$2]}") || return 1
+      if [ "$now" -ge "$((from + ${RH_CUT_BLOCKS:-20}))" ]; then
+        kill_tree "$pid"
+        echo "== switched off here after $((now - from)) blocks, and started again =="
+        break
+      fi
+      sleep 0.2
+    done
+    wait "$pid" 2>/dev/null || true
+  fi
+  "$RH_NODE" "$SCRIPT_DIR/run-deploy.mjs" "${args[@]}"
+}
+
+# kill_tree PID — stop a process and everything below it, all at once: each is
+# held first, so none can start another or clean up in between. It returns
+# once all of them have ended: a large forge takes a moment to go.
+kill_tree() {
+  local all=("$1") i=0 p
+  while [ "$i" -lt "${#all[@]}" ]; do
+    kill -STOP "${all[$i]}" 2>/dev/null || true
+    while IFS= read -r p; do [ -n "$p" ] && all+=("$p"); done < <(pgrep -P "${all[$i]}" || true)
+    i=$((i + 1))
+  done
+  kill -KILL "${all[@]}" 2>/dev/null || true
+  for p in "${all[@]}"; do
+    while case "$(ps -o stat= -p "$p" 2>/dev/null)" in '' | Z*) false ;; esac; do sleep 0.1; done
+  done
+}
+if [ -n "${RH_CUT_LINE:-}" ]; then
+  uncovered "plan:$RH_CUT_LINE was switched off in its middle on purpose and started again (RH_CUT_LINE)"
+fi
+
 n=0
 for s in "${STEP_LINES[@]}"; do
   n=$((n + 1))
@@ -866,9 +932,7 @@ for s in "${STEP_LINES[@]}"; do
       chain="${words[1]}"; phase="${words[2]}"
       log "  → [$n] plan:$ln $chain $phase"
       steplog="$LOGS/$(printf '%03d' "$n")-$chain-$phase.log"
-      if ! (cd "$REPO_ROOT" && VAIPAKAM_REHEARSAL_RPC_URL="${FORK_URL[$chain]}" \
-            bash "$RH_DEPLOY_SCRIPT" "$chain" --phase "$phase" "${words[@]:3}" --rehearse) 2>&1 \
-          | rh_redact > "$steplog"; then
+      if ! run_plan_line "$ln" "$chain" 2>&1 | rh_redact > "$steplog"; then
         FAILED_STAGE="steps (plan:$ln $chain $phase)"
         tail -20 "$steplog" | sed 's/^/      /' | tee -a "$LOGS/driver.log"
         exit 1
@@ -934,9 +998,7 @@ for s in "${STEP_LINES[@]}"; do
       text="${s#*|}"; text="${text#*-- }"
       log "  → [$n] plan:$ln $chain hand step: $text"
       steplog="$LOGS/$(printf '%03d' "$n")-$chain-cmd.log"
-      if ! (cd "$CONTRACTS_DIR" && REHEARSE=1 VAIPAKAM_REHEARSAL=1 VAIPAKAM_REHEARSAL_RPC_URL="${FORK_URL[$chain]}" \
-            RPC="${FORK_URL[$chain]}" bash -c "source '$SCRIPT_DIR/lib/rehearsal.sh' && rehearsal_enter \"\$RPC\" '$CONTRACTS_DIR' '$RH_ENV_FILE' || exit 1; set -eo pipefail; $text") 2>&1 \
-          | rh_redact > "$steplog"; then
+      if ! run_plan_line "$ln" "$chain" 2>&1 | rh_redact > "$steplog"; then
         FAILED_STAGE="steps (plan:$ln hand step)"
         tail -20 "$steplog" | sed 's/^/      /' | tee -a "$LOGS/driver.log"
         exit 1
@@ -974,6 +1036,16 @@ else
     exit 1
   fi
   log "  ✓ $READBACK_SUMMARY"
+  # What the live networks have to hold after the real deploy, address by
+  # address (live-code.mjs), read before a later stage adds to the forks.
+  lc_args=(collect --records "$SCRATCH" --out "$SCRATCH/live-code.json")
+  for c in "${CHAINS[@]}"; do lc_args+=(--rpc "$c=${FORK_URL[$c]}"); done
+  if ! lc=$("$RH_NODE" "$RH_LIVE_CODE" "${lc_args[@]}" 2>&1 | rh_redact); then
+    log "  ✗ $lc"
+    FAILED_STAGE="readback (the code at each address)"
+    exit 1
+  fi
+  log "  ✓ code recorded at every address ($lc)"
 fi
 
 # ── 8. offchain ────────────────────────────────────────────────────────

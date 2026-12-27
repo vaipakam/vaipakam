@@ -384,7 +384,7 @@ SETTINGS_FILE="$(deploy_settings_file mainnet)"
 __env_optional=()
 [ "$REHEARSE" = 1 ] && __env_optional=(--secrets-optional)
 # shellcheck disable=SC2046 # zero or one option, never with spaces
-load_deploy_env "${__env_optional[@]+"${__env_optional[@]}"}" "$SETTINGS_FILE" "$CONTRACTS_DIR/.env" $(rehearsal_env_load_flags) || exit 1
+load_deploy_env "${__env_optional[@]+"${__env_optional[@]}"}" "$SETTINGS_FILE" "$(deploy_secrets_file "$CONTRACTS_DIR/.env")" $(rehearsal_env_load_flags) || exit 1
 # #3896 — the input digest the rehearsal gate compares, worked out here,
 # before this script derives or exports anything, which is the point at which
 # the rehearsal driver works out its own.

@@ -1,0 +1,11 @@
+# At boot, before any request is looked at: whatever was asked for or accepted
+# before the machine stopped is dropped. A deploy goes on only when a person
+# asks for it again (ops/deploy-machine/README.md).
+
+[Unit]
+Description=Vaipakam deploy: drop requests from before the restart
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/rm -f /var/spool/vaipakam-deploy/request /var/lib/vaipakam-deploy/accepted

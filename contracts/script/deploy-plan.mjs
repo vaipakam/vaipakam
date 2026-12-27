@@ -594,24 +594,46 @@ const VPFI_DECIMALS = 18n;
 export const MINTED = 'MINT';
 
 /**
+ * Why a hand step could not be run again after a stop inside it; null when it
+ * can. The sending program repeats a line from its beginning, so a step that
+ * sends holds one send, at its end, and before it only values and pauses: a
+ * check of the state before the send would refuse the repeat, and a second
+ * send could find the first one's change gone. Checks, and changes to a
+ * record, are steps of their own.
+ */
+export function notRepeatable(text) {
+  const sends = text.match(/\bvk_cast_send\b|--broadcast\b/g)?.length ?? 0;
+  if (sends > 1) return 'it sends more than once';
+  if (sends === 0) return null;
+  // The parts of the step, each `$(…)` read as one word: a value may hold any reading.
+  let flat = text;
+  for (let was = ''; was !== flat;) [was, flat] = [flat, flat.replace(/\$\(\([^()]*\)\)|\$\([^()]*\)|'[^']*'/g, 'x')];
+  const parts = flat.split(/;|&&|\|\|?|\n/).map((x) => x.trim()).filter(Boolean);
+  // A quoted value and a bare one start differently, so a text has one reading.
+  const values = /^[A-Za-z_]\w*=("[^"]*"|[^\s"]\S*|)(\s+[A-Za-z_]\w*=("[^"]*"|[^\s"]\S*|))*$/;
+  const other = parts.slice(0, -1).find((x) => !values.test(x) && !/^sleep \d+$/.test(x) && x !== 'set -eo pipefail');
+  if (other) return `it does something else before or after its send: ${other}`;
+  return /\bvk_cast_send\b|--broadcast\b/.test(parts.at(-1)) ? null : 'its send is not the last thing it does';
+}
+
+/**
  * Replaces a chain's recorded sanctions delisting timelock with a new one:
  * the old one first loses its right to delist, so the two are never both
  * removers of the list, then its record goes and the deploy script makes,
  * appoints and records the new one. Every step is read back.
  */
 function freshTimelockSteps(slug) {
+  const file = `F="\${VAIPAKAM_REHEARSAL_ROOT:-deployments}/${slug}/addresses.json"; S=$(jq -er .sanctionsList "$F");`;
+  const recorded = 'T=$(jq -er .sanctionsDelistingTimelock "$F");';
+  const isRemover = `$(cast call "$S" 'isRemover(address)(bool)' "$T" --rpc-url "$R")`;
   return [
-    'set -eo pipefail;',
-    on(slug),
-    `F="\${VAIPAKAM_REHEARSAL_ROOT:-deployments}/${slug}/addresses.json"; OLD=$(jq -er .sanctionsDelistingTimelock "$F"); S=$(jq -er .sanctionsList "$F");`,
-    `vk_cast_send ADMIN "$S" 'setRemover(address,bool)' "$OLD" false --rpc-url "$R";`,
-    `test "$(cast call "$S" 'isRemover(address)(bool)' "$OLD" --rpc-url "$R")" = false;`,
-    `T=$(mktemp); jq 'del(.sanctionsDelistingTimelock)' "$F" > "$T"; cp "$T" "$F";`,
-    'forge script script/DeploySanctionsDelisting.s.sol --rpc-url "$R" --broadcast --slow;',
-    'NEW=$(jq -er .sanctionsDelistingTimelock "$F"); test "$NEW" != "$OLD";',
-    `test "$(cast call "$S" 'isRemover(address)(bool)' "$NEW" --rpc-url "$R")" = true;`,
-    `test "$(cast call "$NEW" 'isProposer(address)(bool)' "$SANCTIONS_DELISTER_ADDRESS" --rpc-url "$R")" = true`,
-  ].join(' ');
+    `${on(slug)} ${file} ${recorded} vk_cast_send ADMIN "$S" 'setRemover(address,bool)' "$T" false --rpc-url "$R"`,
+    `${on(slug)} ${file} ${recorded} test "${isRemover}" = false`,
+    `${on(slug)} ${file} N=$(mktemp); jq 'del(.sanctionsDelistingTimelock)' "$F" > "$N"; cp "$N" "$F"`,
+    `${on(slug)} forge script script/DeploySanctionsDelisting.s.sol --rpc-url "$R" --broadcast --slow`,
+    // The old one is no remover any more, so one that is one is the new one.
+    `${on(slug)} ${file} ${recorded} test "${isRemover}" = true; test "$(cast call "$T" 'isProposer(address)(bool)' "$SANCTIONS_DELISTER_ADDRESS" --rpc-url "$R")" = true`,
+  ];
 }
 
 /**
@@ -619,19 +641,18 @@ function freshTimelockSteps(slug) {
  * minting right and is still paused here, so its own mint refuses: the
  * token's owner (the admin) is the minter for this one mint and hands the
  * right back at once. The pauses let an RPC that answers from several nodes
- * catch up with the call before it.
+ * catch up with the call before it. The supply is read against what a new
+ * token starts with, so the check needs no figure from before the mint.
  */
-function mintToAdminSteps(wei) {
-  const minter = `"$(cast call "$V" 'minter()(address)' --rpc-url "$R")" = "$(cast to-check-sum-address "$D")"`;
-  const held = `$(cast call "$V" 'balanceOf(address)(uint256)' "$A" --rpc-url "$R" | cut -d' ' -f1)`;
+function mintToAdminSteps(prefix, wei) {
+  const send = (call) => `${prefix} vk_cast_send ADMIN "$V" ${call} --rpc-url "$R"`;
+  const read = (what) => `$(cast call "$V" '${what}()(uint256)' --rpc-url "$R" | cut -d' ' -f1)`;
   return [
-    'set -eo pipefail; A="$(vk_role_address ADMIN)";',
-    `test ${minter}; B=${held};`,
-    `vk_cast_send ADMIN "$V" 'setMinter(address)' "$A" --rpc-url "$R"; sleep 6;`,
-    `vk_cast_send ADMIN "$V" 'mint(address,uint256)' "$A" ${wei} --rpc-url "$R"; sleep 6;`,
-    `vk_cast_send ADMIN "$V" 'setMinter(address)' "$D" --rpc-url "$R"; sleep 6;`,
-    `test ${minter}; test "${held}" = "$(node -p "String(\${B}n + ${wei}n)")"`,
-  ].join(' ');
+    send(`'setMinter(address)' "$(vk_role_address ADMIN)"`),
+    send(`'mint(address,uint256)' "$(vk_role_address ADMIN)" ${wei}`).replace('vk_cast_send', 'sleep 6; vk_cast_send'),
+    send(`'setMinter(address)' "$D"`).replace('vk_cast_send', 'sleep 6; vk_cast_send'),
+    `${prefix} sleep 6; test "$(cast call "$V" 'minter()(address)' --rpc-url "$R")" = "$(cast to-check-sum-address "$D")"; I=${read('INITIAL_MINT')}; test "${read('totalSupply')}" = "$(node -p "String(\${I}n + ${wei}n)")"`,
+  ];
 }
 
 /** The prefix every hand step on a chain starts with: its name (which the
@@ -650,6 +671,8 @@ export function buildPlan(d, { anchor, terms, desiredDigest, desiredPath }) {
   const step = (s, phase, ...flags) => L.push(`step ${s} ${phase}${flags.length ? ` ${flags.join(' ')}` : ''}`);
   const cmd = (s, text) => {
     if (text.includes('#')) throw new Error(`a hand step may not contain '#': ${text}`);
+    const why = notRepeatable(text);
+    if (why) throw new Error(`a hand step has to bear being run again after a stop, and this one cannot: ${why}`);
     L.push(`cmd ${s} -- ${text}`);
   };
   const manual = (s, text) => L.push(`manual ${s} -- ${text.replace(/#/g, 'no.')}`);
@@ -735,7 +758,7 @@ export function buildPlan(d, { anchor, terms, desiredDigest, desiredPath }) {
   const sc = d.sanctionsClearance;
   if (sc?.freshTimelocks) {
     say('Fresh sanctions delisting timelocks, in place of the recorded ones (guide 5.1).');
-    for (const s of ordered.filter((x) => sc.freshTimelocks.includes(x))) cmd(s, freshTimelockSteps(s));
+    for (const s of ordered.filter((x) => sc.freshTimelocks.includes(x))) for (const text of freshTimelockSteps(s)) cmd(s, text);
   }
   if (sc) {
     const ids = sc.timelocks.map((x) => CHAINS[x].chainId).join(',');
@@ -753,7 +776,7 @@ export function buildPlan(d, { anchor, terms, desiredDigest, desiredPath }) {
   const from = d.rewards.poolFundedFrom ?? 'ADMIN';
   say(`Fund the canonical reward pool with ${d.rewards.baseRewardPoolVpfi} VPFI before its anchor (guide 5.5 step 1).`);
   const V = `V=$(jq -r .vpfiToken "\${VAIPAKAM_REHEARSAL_ROOT:-deployments}/${canon}/addresses.json");`;
-  if (from === MINTED) cmd(canon, `${on(canon)} ${V} ${mintToAdminSteps(wei)}`);
+  if (from === MINTED) for (const text of mintToAdminSteps(`${on(canon)} ${V}`, wei)) cmd(canon, text);
   else if (from !== 'ADMIN') cmd(canon, `${on(canon)} ${V} vk_cast_send ${from} "$V" 'transfer(address,uint256)' "$(vk_role_address ADMIN)" ${wei} --rpc-url "$R"`);
   cmd(canon, `${on(canon)} ${V} vk_cast_send ADMIN "$V" 'approve(address,uint256)' "$D" ${wei} --rpc-url "$R"`);
   cmd(canon, `${on(canon)} vk_cast_send ADMIN "$D" 'fundRewardPool(uint256)' ${wei} --rpc-url "$R"`);
@@ -901,4 +924,4 @@ export function main(argv = process.argv.slice(2), { now = () => Math.floor(Date
   return 0;
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) process.exit(main());
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) process.exitCode = main();

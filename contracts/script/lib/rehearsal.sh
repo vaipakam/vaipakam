@@ -43,6 +43,7 @@ REHEARSE="${REHEARSE:-0}"
 # Only a plan's own hand step names a chain (vk_pin_hand_step), after this file
 # is loaded. One left in the operator's shell would pin another chain's price.
 unset VK_CHAIN
+_REHEARSAL_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # rehearsal_prescan "$@" — sets REHEARSE=1 when the operator's arguments carry
 # `--rehearse`. Read-only and run BEFORE `.env` is loaded, because the loader
@@ -261,17 +262,24 @@ vk_pin_hand_step() {
 
 # vk_cast_send ROLE cast-send-args... — the one way the deploy scripts send a
 # transaction from the shell. A real run signs with <ROLE>_PRIVATE_KEY; a
-# rehearsal sends from <ROLE>_ADDRESS, which the fork has impersonated.
+# rehearsal sends from <ROLE>_ADDRESS, which the fork has impersonated. Under
+# the sending program (DEPLOY_LEDGER_DIR) the send goes through its ledger, like
+# every forge broadcast, so repeating a stopped line never sends it twice.
 vk_cast_send() {
   local role="$1" key_var="${1}_PRIVATE_KEY" addr
   shift
   addr=$(vk_role_address "$role") || return 1
   (
     vk_pin_hand_step || exit 1
-    if [ "$REHEARSE" = 1 ]; then
+    if [ -n "${DEPLOY_LEDGER_DIR:-}" ]; then
+      REHEARSE="$REHEARSE" node "$_REHEARSAL_LIB_DIR/../broadcast-ledger.mjs" send --dir "$DEPLOY_LEDGER_DIR" --from "$addr" -- "$@"
+    elif [ "$REHEARSE" = 1 ]; then
       cast send --unlocked --from "$addr" "$@"
     else
-      cast send --private-key "${!key_var}" "$@"
+      # cast's words can hold the node's address, whose path is its key.
+      set -o pipefail
+      { cast send --private-key "${!key_var}" "$@" 2>&1 >&3 3>&- \
+          | sed -E "s#(https?|wss?)://[^[:space:]\"')]+#<url>#g" >&2; } 3>&1
     fi
   )
 }
@@ -327,9 +335,34 @@ forge() {
   (
     vk_pin_hand_step || exit 1
     if [ "$REHEARSE" = 1 ]; then
-      command forge "$@" --unlocked --sender "$DEPLOYER_ADDRESS"
-    else
-      command forge "$@"
+      set -- "$@" --unlocked --sender "$DEPLOYER_ADDRESS"
     fi
+    if [ -z "${DEPLOY_LEDGER_DIR:-}" ]; then
+      command forge "$@"
+      exit
+    fi
+    rehearsal_ledgered_forge "$@"
   )
+}
+
+# rehearsal_ledgered_forge ARGS... — one broadcast under the sending program's
+# ledger (#5225 part 6, broadcast-ledger.mjs): a call a stopped run already
+# made is not sent twice, and one it left half sent is finished from its
+# journal. The runner (run-deploy.mjs) names the folder, live and in a
+# rehearsal alike; a step run by hand has none, so nothing changes for it.
+rehearsal_ledgered_forge() {
+  local ledger answer key chain journals
+  ledger="$_REHEARSAL_LIB_DIR/../broadcast-ledger.mjs"
+  chain="${CHAIN_SLUG:-${VK_CHAIN:-}}"
+  journals="${BROADCAST_ROOT:-${FOUNDRY_BROADCAST:-$_REHEARSAL_LIB_DIR/../../broadcast}}"
+  answer=$(REHEARSE="$REHEARSE" node "$ledger" before --dir "$DEPLOY_LEDGER_DIR" --journals "$journals" \
+    --cache "${FOUNDRY_CACHE_PATH:-$_REHEARSAL_LIB_DIR/../../cache}" ${chain:+--records "${RECORDS_ROOT:-$_REHEARSAL_LIB_DIR/../../deployments}/$chain"} -- "$@") || return 1
+  key="${answer#* }"
+  case "$answer" in
+    "skip "*) return 0 ;;
+    "run "*) ;;
+    *) echo "Error: the broadcast ledger gave no answer; nothing was sent." >&2; return 1 ;;
+  esac
+  command forge "$@" || return
+  node "$ledger" after --dir "$DEPLOY_LEDGER_DIR" --journals "$journals" --key "$key"
 }

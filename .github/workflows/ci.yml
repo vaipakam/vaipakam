@@ -2046,7 +2046,7 @@ jobs:
   load-env:
     name: .env data loader (unconditional)
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
 
     steps:
       - name: Checkout
@@ -2091,6 +2091,12 @@ jobs:
       - name: The deploy preparation's steps
         run: bash contracts/script/prepare-deploy.test.sh
 
+      # The sending machine (#5225): what a request may hold, that no code of
+      # an unreviewed or unsigned tag runs, the way on after a stop, and that
+      # records holding a key are never published. Stubs only.
+      - name: The sending machine's request, preparation and sending
+        run: bash ops/deploy-machine/deploy-machine.test.sh
+
       # The per-wave top-level suite selection (priority plan 2026-12-06,
       # item 5): which suites a change reaches. Needs node and git only.
       - name: The wave suite selection
@@ -2117,6 +2123,11 @@ jobs:
           persist-credentials: false
           fetch-depth: 1
 
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+
       - name: Certificate watch tests
         run: node --test ops/cert-watch/test/*.test.mjs
 
@@ -2135,6 +2146,11 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
 
       - name: Cross-watch tests
         run: node --test ops/cross-watch/test/*.test.mjs

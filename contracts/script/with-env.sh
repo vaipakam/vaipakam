@@ -58,7 +58,7 @@ source "$SCRIPT_DIR/lib/load-env.sh"
 # shellcheck source=lib/deploy-env.sh
 source "$SCRIPT_DIR/lib/deploy-env.sh"
 if [ -n "$NETWORK_SET" ]; then
-  if ! load_deploy_env "$(deploy_settings_file "$NETWORK_SET")" "$CONTRACTS_DIR/.env"; then
+  if ! load_deploy_env "$(deploy_settings_file "$NETWORK_SET")" "$(deploy_secrets_file "$CONTRACTS_DIR/.env")"; then
     echo "The settings and contracts/.env were NOT loaded (see the error above); nothing was run." >&2
     exit 1
   fi

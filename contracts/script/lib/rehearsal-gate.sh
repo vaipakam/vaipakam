@@ -20,9 +20,11 @@
 #       REHEARSAL_GATE_SIGNED from `--signed <deploy tag>`: the result GitHub
 #       signed for that tag, fetched before with `signed-result.mjs fetch`
 #       (#5225). A main network accepts nothing else.
-#   rehearsal_gate_check <network> <chain>
+#   rehearsal_gate_check <network> <chain> [<unix time>]
 #       At the top of the contracts phase of a fresh deploy, in a real run.
 #       Refuses (returns 1) or sets REHEARSAL_GATE_RESULT to one JSON line.
+#       The time is given only once a deploy has begun to send, on any of its
+#       networks: the forks' age is judged at that time.
 #   rehearsal_gate_build
 #       Right after the check, from contracts/, before the phase's first
 #       `forge script`: makes sure there is a build to deploy from. A deploy
@@ -66,7 +68,7 @@ rehearsal_gate_capture_inputs() {
 }
 
 rehearsal_gate_check() {
-  local network="$1" chain="$2" args
+  local network="$1" chain="$2" begun_at="${3:-}" args
   if [ "${REHEARSE:-0}" = 1 ]; then return 0; fi
   if [ -z "$REHEARSAL_GATE_INPUT_DIGEST" ]; then
     echo "  ✗ rehearsal gate: the input digest could not be worked out from the settings file (node and script/rehearsal-inputs.mjs are needed)" >&2
@@ -74,6 +76,7 @@ rehearsal_gate_check() {
   fi
   args=(check --network "$network" --chain "$chain" --input-digest "$REHEARSAL_GATE_INPUT_DIGEST"
     --build "$REHEARSAL_GATE_BUILD")
+  [ -n "$begun_at" ] && args+=(--now "$begun_at")
   [ -n "$REHEARSAL_GATE_PLAN" ] && args+=(--plan "$REHEARSAL_GATE_PLAN")
   [ -n "$REHEARSAL_GATE_SIGNED" ] && args+=(--signed "$REHEARSAL_GATE_SIGNED")
   [ "$REHEARSAL_GATE_OVERRIDE_SET" = 1 ] && args+=(--without-rehearsal "$REHEARSAL_GATE_OVERRIDE_REASON")

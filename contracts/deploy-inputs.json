@@ -258,6 +258,14 @@
       "reason": "How much the read-only launch check prints; it changes no reading and no verdict."
     },
     {
+      "pattern": "DEPLOY_LEDGER_DIR",
+      "reason": "Where the ledger of broadcasts is kept, set by run-deploy.mjs for each line: it records what was sent and changes nothing that is sent."
+    },
+    {
+      "pattern": "DEPLOY_SENDING_SINCE",
+      "reason": "Since when this deploy has been sending, set by run-deploy.mjs for each line: the rehearsal's age is judged at that time, and nothing that is sent depends on it."
+    },
+    {
       "pattern": "VK_CHAIN",
       "reason": "Which chain a plan's hand step is on: the plan's own text sets it on each such line, and lib/rehearsal.sh clears one inherited from the environment when it is loaded."
     },

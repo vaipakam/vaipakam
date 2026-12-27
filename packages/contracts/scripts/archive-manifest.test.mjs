@@ -396,6 +396,8 @@ test('liveGroupMembers excludes the caller lineage and nothing else (r27)', () =
   assert.deepEqual(liveGroupMembers(100, { exclude: [200], table }).map((r) => r.pid), [300]);
   assert.deepEqual(liveGroupMembers(100, { exclude: [200, 300], table }), []);
   assert.deepEqual(liveGroupMembers(400, { exclude: [200], table }).map((r) => r.pid), [400]);
+  const ended = table.map((r) => (r.pid === 300 ? { ...r, stat: 'Z+' } : { ...r, stat: 'S' }));
+  assert.deepEqual(liveGroupMembers(100, { exclude: [200], table: ended }), [], 'a process that has ended and is not collected yet sends nothing');
   assert.equal(liveGroupMembers(100, { exclude: [200], table: null }), null, 'an unreadable table is unknown, not empty');
 });
 

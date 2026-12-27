@@ -393,7 +393,7 @@ SETTINGS_FILE="$(deploy_settings_file testnet)"
 __env_optional=()
 [ "$REHEARSE" = 1 ] && __env_optional=(--secrets-optional)
 # shellcheck disable=SC2046 # zero or one option, never with spaces
-load_deploy_env "${__env_optional[@]+"${__env_optional[@]}"}" "$SETTINGS_FILE" "$CONTRACTS_DIR/.env" $(rehearsal_env_load_flags) || exit 1
+load_deploy_env "${__env_optional[@]+"${__env_optional[@]}"}" "$SETTINGS_FILE" "$(deploy_secrets_file "$CONTRACTS_DIR/.env")" $(rehearsal_env_load_flags) || exit 1
 # #3896 — the input digest the rehearsal gate compares, worked out here,
 # before this script derives or exports anything, which is the point at which
 # the rehearsal driver works out its own.
@@ -958,40 +958,10 @@ record_retired_diamond_for_indexer() {
 
 # ── Phase: contracts ──────────────────────────────────────────────────
 
-phase_contracts() {
-  _preflight_gate
-  # #3824 — this phase always deploys the platform token and its transport;
-  # the launch list must expect them on this chain.
-  if ! require_skip_vpfi_agrees "$CHAIN_ID" 0 0 "$DEPLOY_DIR/addresses.json"; then
-    exit 1
-  fi
-  if [ "$CONFIRM_MULTISIG" != "1" ]; then
-    cat >&2 <<EOF
-Refusing --phase contracts on mainnet without --confirm-i-have-multisig-ready.
-
-This phase deploys Diamond + Timelock + VPFI lane + reward messenger on $CHAIN_SLUG.
-Once landed, the role-rotation ceremony (DeploymentRunbook §6) must run on
-the same day to renounce DEPLOYER_ROLE / DEFAULT_ADMIN_ROLE / etc.
-
-Re-run with the flag once the multisig signers are reachable.
-EOF
-    exit 1
-  fi
-
-  # #3896 — the rehearsal gate, once per chain, before anything this phase
-  # sends: a fresh deploy (--fresh, or no Diamond recorded yet) needs a green
-  # rehearsal of this commit, these inputs and this plan, forked less than
-  # 24 hours ago, or --without-rehearsal "<reason>". A rehearsal run itself is
-  # what produces the verdict, so it skips this.
-  if [ "$FRESH" = "1" ] || ! jq -e '.diamond // empty' "$DEPLOY_DIR/addresses.json" >/dev/null 2>&1; then
-    rehearsal_gate_check testnet "$CHAIN_SLUG" || exit 1
-  fi
-
-  # The build comes before the phase's first script: every `forge script` here
-  # runs with --no-compile, so what is sent is what the gate just compared.
-  echo "[1] build"
-  rehearsal_gate_build || exit 1
-
+# What the contracts phase does once, before its first broadcast: the token
+# preflight, and the archive of the deployment it replaces. A stop in here has
+# sent nothing, so the phase is simply run again.
+prepare_fresh_contracts() {
   # #857 — VPFI-token config validation: ONE pre-broadcast gate. The single
   # source of truth for the fresh-mint / force-rotate / carry-forward decision
   # (and every reuse-address check) lives in DeployVPFIToken._resolveMode(); run
@@ -1145,6 +1115,65 @@ on mainnet have a high blast radius.
 EOF
     exit 1
   fi
+}
+
+# A contracts phase the sending program stopped in after its first broadcast
+# (#5225 part 6, broadcast-ledger.mjs). The program names one folder per plan
+# line; the time in this file is when the phase began to send. Going on then
+# means: the same signed rehearsal, judged at the time the deploy began to send
+# (its 24 hours are for starting a deploy, not for finishing one), no second archive and no second
+# token preflight, and every broadcast through the ledger, which never repeats
+# one. Prints the time, or nothing when this is a new start.
+contracts_begun_at() {
+  [ -n "${DEPLOY_LEDGER_DIR:-}" ] && [ -f "$DEPLOY_LEDGER_DIR/contracts.begun" ] || return 0
+  cat "$DEPLOY_LEDGER_DIR/contracts.begun"
+}
+
+phase_contracts() {
+  local begun_at
+  begun_at=$(contracts_begun_at)
+  _preflight_gate
+  # #3824 — this phase always deploys the platform token and its transport;
+  # the launch list must expect them on this chain.
+  if ! require_skip_vpfi_agrees "$CHAIN_ID" 0 0 "$DEPLOY_DIR/addresses.json"; then
+    exit 1
+  fi
+  if [ "$CONFIRM_MULTISIG" != "1" ]; then
+    cat >&2 <<EOF
+Refusing --phase contracts on mainnet without --confirm-i-have-multisig-ready.
+
+This phase deploys Diamond + Timelock + VPFI lane + reward messenger on $CHAIN_SLUG.
+Once landed, the role-rotation ceremony (DeploymentRunbook §6) must run on
+the same day to renounce DEPLOYER_ROLE / DEFAULT_ADMIN_ROLE / etc.
+
+Re-run with the flag once the multisig signers are reachable.
+EOF
+    exit 1
+  fi
+
+  # #3896 — the rehearsal gate, once per chain, before anything this phase
+  # sends: a fresh deploy (--fresh, or no Diamond recorded yet) needs a green
+  # rehearsal of this commit, these inputs and this plan, forked less than
+  # 24 hours ago, or --without-rehearsal "<reason>". A rehearsal run itself is
+  # what produces the verdict, so it skips this.
+  if [ "$FRESH" = "1" ] || ! jq -e '.diamond // empty' "$DEPLOY_DIR/addresses.json" >/dev/null 2>&1; then
+    # The age of the rehearsal is asked until the deploy begins to send, on any
+    # of its networks (run-deploy.mjs says since when; nobody else may).
+    local sending_since=""
+    [ -z "${DEPLOY_LEDGER_DIR:-}" ] || sending_since="${DEPLOY_SENDING_SINCE:-}"
+    rehearsal_gate_check testnet "$CHAIN_SLUG" "${sending_since:-$begun_at}" || exit 1
+  fi
+
+  # The build comes before the phase's first script: every `forge script` here
+  # runs with --no-compile, so what is sent is what the gate just compared.
+  echo "[1] build"
+  rehearsal_gate_build || exit 1
+
+  if [ -z "$begun_at" ]; then
+    prepare_fresh_contracts
+  else
+    echo "[0] going on with the contracts phase that began to send at $(date -u -d "@$begun_at" +%Y-%m-%dT%H:%MZ)"
+  fi
 
   # Dirty-tree check is INTENTIONALLY LIFTED on testnet (deploy-mainnet.sh
   # keeps it). Testnet rehearsals routinely iterate on uncommitted
@@ -1233,9 +1262,15 @@ EOF
     echo "ERROR: DEPLOY_SKIP_ARTIFACTS=${DEPLOY_SKIP_ARTIFACTS} is set — a live deploy MUST publish its artifact (the census inventory is built from it); unset it" >&2; exit 1
   fi
   LIVE_PUB_TOKEN="$$-$(date +%s)-$RANDOM"   # durable per-deploy token: only THIS deploy can end what it began (Codex #2070 r25 P1)
-  node "$REPO_ROOT/packages/contracts/scripts/archive-manifest.mjs" live-begin "$RECORDS_ROOT/archive-manifest.json" "$CHAIN_SLUG" "$LIVE_PUB_TOKEN" "$$" \
+  node "$REPO_ROOT/packages/contracts/scripts/archive-manifest.mjs" live-begin "$RECORDS_ROOT/archive-manifest.json" "$CHAIN_SLUG" "$LIVE_PUB_TOKEN" "$$" ${begun_at:+--force} \
     || { echo "ERROR: could not mark the live publication in archive-manifest.json (another deploy on $CHAIN_SLUG may be in progress — check for a live forge child before live-begin --force)" >&2; exit 1; }
   export VAIPAKAM_LIVE_PUBLICATION_TOKEN="$LIVE_PUB_TOKEN"
+  # From here on this phase sends. Going on after a stop takes over the marker
+  # above, which it may only once the stopped run's processes are proven gone.
+  if [ -n "${DEPLOY_LEDGER_DIR:-}" ] && [ -z "$begun_at" ]; then
+    printf '%s' "$DEPLOY_RUN_STARTED_AT" > "$DEPLOY_LEDGER_DIR/contracts.begun"
+    sync "$DEPLOY_LEDGER_DIR/contracts.begun"
+  fi
   echo "[2] DeployDiamond.s.sol"
   forge script script/DeployDiamond.s.sol --rpc-url "$RPC" --ffi --broadcast --slow --gas-estimate-multiplier "${FORGE_GAS_MULTIPLIER:-130}"
   require_broadcast_ok DeployDiamond.s.sol
@@ -1322,9 +1357,10 @@ EOF
     # Ranged offers need no flag (always on, #2812); the matcher is the one switch.
     for fn in setPartialFillEnabled; do
       echo "  cast send $fn(true) on $DIAMOND_FOR_FLAGS"
-      vk_cast_send ADMIN "$DIAMOND_FOR_FLAGS" "$fn(bool)" true \
-        --rpc-url "$RPC" \
-        2>&1 | grep -E "^status" | head -1 || true
+      # A send that fails stops the phase: later contracts take their
+      # addresses from this wallet's transaction count.
+      vk_cast_send ADMIN "$DIAMOND_FOR_FLAGS" "$fn(bool)" true --rpc-url "$RPC" >/dev/null \
+        || { echo "ERROR: $fn(true) was not sent on $CHAIN_SLUG" >&2; exit 1; }
     done
     echo "  Final partial-fill flag: $(cast call $DIAMOND_FOR_FLAGS 'getPartialFillEnabled()(bool)' --rpc-url $RPC | tr '\n' ' ')"
     # #4129 — DeployDiamond step 5h switches flash lending on where its

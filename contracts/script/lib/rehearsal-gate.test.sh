@@ -192,6 +192,10 @@ for set_to in "" "FOUNDRY_OUT=out" "FOUNDRY_CACHE_PATH=cache" "FOUNDRY_OUT=out F
   done
 done
 
+# ── no program a deploy calls forces its exit (rehearsal-gate.mjs says why) ──
+forced=$(grep -lE 'process\.exit\((await )?main\(' "$SCRIPT_DIR"/*.mjs "$SCRIPT_DIR/../../packages/contracts/scripts/archive-manifest.mjs")
+[ -z "$forced" ] && ok "no deploy program ends with a forced exit" || bad "a forced exit can freeze: $forced"
+
 # ── no input digest, no gate ──
 reset; REHEARSAL_GATE_PLAN="$WORK/plan"; saved="$REHEARSAL_GATE_INPUT_DIGEST"; REHEARSAL_GATE_INPUT_DIGEST=""
 if rehearsal_gate_check testnet base-sepolia 2>"$WORK/err"; then bad "the gate passed with no input digest"

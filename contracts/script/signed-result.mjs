@@ -80,7 +80,7 @@ const SIGNED = 'signed.json';
 const SIGNATURE = 'signed.sigstore.json';
 const ARCHIVE = 'build.tar.gz';
 /** What the rehearsal folder gives the release, beside the build archive. */
-const FROM_RUN = ['verdict.json', 'report.md', 'plan.txt', 'build-files.txt', 'fork-agreement.json'];
+const FROM_RUN = ['verdict.json', 'report.md', 'plan.txt', 'build-files.txt', 'fork-agreement.json', 'live-code.json'];
 
 const HEX64 = /^[0-9a-f]{64}$/;
 const COMMIT = /^[0-9a-f]{40}$/;
@@ -203,6 +203,7 @@ export function joinProblems(verdict, agreement, { commit, network, buildDigest:
   if ((verdict.saves ?? []).join(',') !== saves.join(',')) out.push('the saves the rehearsal went through are not the ones its jobs handed on');
   const agreed = new Map(agreement.map((a) => [a.chain, a.block]));
   for (const f of verdict.forks ?? []) {
+    if (!Object.keys(f.nonces ?? {}).length) out.push(`the rehearsal does not say how many transactions the signing roles had sent on ${f.chain}`);
     if (agreed.get(f.chain) !== f.forkBlock) out.push(`no second provider confirmed ${f.chain}'s fork block ${f.forkBlock}`);
   }
   if ((verdict.forks ?? []).length !== (verdict.chains ?? []).length || !verdict.chains?.length) out.push('the rehearsal does not state a fork for every network');
@@ -335,4 +336,4 @@ export function main(argv = process.argv.slice(2)) {
   }
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) process.exit(main());
+if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) process.exitCode = main();

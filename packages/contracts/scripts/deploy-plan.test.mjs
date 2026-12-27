@@ -10,7 +10,7 @@ import {
   CARRIED,
   CHAINS,
   CONTRACTS_DIR,
-  buildPlan,
+  buildPlan, notRepeatable,
   derivedLanes,
   derivedRewardSources,
   envDisagreements,
@@ -183,36 +183,50 @@ test('the reward steps run in the guide order: fund, anchor canonical first, arm
 });
 
 test('the reward pool is minted to the admin, who gives the minting right back, or paid from a role', () => {
-  const before = (d) => { const l = plan(d).split('\n'); return l[l.findIndex((x) => /fundRewardPool/.test(x)) - 2]; };
-  const mint = before(real());
-  const at = ['minter()(address)', `'setMinter(address)' "$A"`, `'mint(address,uint256)' "$A" 100000000000000000000000 `, `'setMinter(address)' "$D"`, 'test "$(cast call "$V" \'balanceOf'].map((x) => mint.indexOf(x));
-  assert.ok(at.every((x, i) => x >= 0 && (i === 0 || x > at[i - 1])), `${at}`);
-  assert.ok(mint.lastIndexOf('minter()(address)') > at[3], 'the right is read back');
-  assert.doesNotMatch(mint, /'transfer\(/);
+  const before = (d, n) => { const l = plan(d).split('\n'); const at = l.findIndex((x) => /fundRewardPool/.test(x)) - 1; return l.slice(at - n, at); };
+  const mint = before(real(), 4);
+  [/'setMinter\(address\)' "\$\(vk_role_address ADMIN\)"/, /'mint\(address,uint256\)' "\$\(vk_role_address ADMIN\)" 100000000000000000000000 /, /'setMinter\(address\)' "\$D"/, /'minter\(\)\(address\)'.*'totalSupply\(\)\(uint256\)'/].forEach((re, i) => assert.match(mint[i], re));
+  assert.ok(mint.every((l) => !l.includes("'transfer(")));
   const d = real();
   d.rewards.poolFundedFrom = 'TREASURY';
-  assert.match(before(d), /vk_cast_send TREASURY "\$V" 'transfer\(address,uint256\)' "\$\(vk_role_address ADMIN\)" 100000000000000000000000 /);
+  assert.match(before(d, 1)[0], /vk_cast_send TREASURY "\$V" 'transfer\(address,uint256\)' "\$\(vk_role_address ADMIN\)" 100000000000000000000000 /);
 });
 
-test('the minting step does what it says, and fails when the balance does not add up', () => {
-  const line = plan().split('\n').find((l) => l.includes("'mint(address,uint256)'")).replace(/^cmd \S+ -- /, '');
+test('the minting steps do what they say, each bears a repeat after its send, and a wrong supply fails', () => {
+  const all = plan().split('\n');
+  const at = all.findIndex((l) => l.includes("'setMinter(address)'"));
+  const steps = all.slice(at, at + 4).map((l) => l.replace(/^cmd \S+ -- /, ''));
   const run = (short) => {
     const dir = mkdtempSync(join(tmpdir(), 'plan-mint-'));
     mkdirSync(join(dir, 'base-sepolia'));
     writeFileSync(join(dir, 'base-sepolia/addresses.json'), '{"diamond":"0xDd","vpfiToken":"0xVV"}');
-    const stubs = `M=${dir}/minter; H=${dir}/held; echo 0xDd > $M; echo 90000000000000000000000001 > $H
+    writeFileSync(join(dir, 'minter'), '0xDd\n');
+    writeFileSync(join(dir, 'supply'), '23000000000000000000000000\n');
+    // As under the sending program: a send met again is not made again.
+    const stubs = `set -eo pipefail; M=${dir}/minter; H=${dir}/supply
 sleep() { :; }; vk_role_address() { echo 0xAA; }
-vk_cast_send() { case "$3" in setMinter*) echo "$4" > $M ;; mint*) [ "$(cat $M)" = 0xAA ] || return 1; echo ${short ? '1' : '90100000000000000000000001'} > $H ;; esac; echo "$3 $4" >> ${dir}/sent; }
-cast() { case "$1 $3" in "call minter"*) cat $M ;; "call balanceOf"*) echo "$(cat $H) [9e25]" ;; to-check*) echo "$2" ;; esac; }
+vk_cast_send() { grep -qxF "$3 $4" ${dir}/sent 2>/dev/null && return 0; case "$3" in setMinter*) echo "$4" > $M ;; mint*) [ "$(cat $M)" = 0xAA ] || return 1; echo ${short ? '1' : '23100000000000000000000000'} > $H ;; esac; echo "$3 $4" >> ${dir}/sent; }
+cast() { case "$1 $3" in "call minter"*) cat $M ;; "call totalSupply"*) echo "$(cat $H) [2.3e25]" ;; "call INITIAL_MINT"*) echo "23000000000000000000000000 [2.3e25]" ;; to-check*) echo "$2" ;; esac; }
 RPC=x; `;
-    const r = spawnSync('bash', ['-c', stubs + line], { encoding: 'utf8', env: { ...process.env, VAIPAKAM_REHEARSAL_ROOT: dir } });
-    return { r, sent: readFileSync(join(dir, 'sent'), 'utf8').trim().split('\n'), minter: readFileSync(join(dir, 'minter'), 'utf8').trim() };
+    const codes = steps.flatMap((x) => [x, x]).map((x) => spawnSync('bash', ['-c', stubs + x], { encoding: 'utf8', env: { ...process.env, VAIPAKAM_REHEARSAL_ROOT: dir } }).status);
+    return { codes, sent: readFileSync(join(dir, 'sent'), 'utf8').trim().split('\n'), minter: readFileSync(join(dir, 'minter'), 'utf8').trim() };
   };
   const good = run(false);
-  assert.equal(good.r.status, 0, good.r.stderr);
+  assert.deepEqual(good.codes, Array(8).fill(0));
   assert.deepEqual(good.sent, ['setMinter(address) 0xAA', 'mint(address,uint256) 0xAA', 'setMinter(address) 0xDd']);
   assert.equal(good.minter, '0xDd');
-  assert.notEqual(run(true).r.status, 0);
+  assert.deepEqual(run(true).codes.slice(6), [1, 1]);
+});
+
+test('a hand step that sends holds that one send, last, with only values and pauses before it', () => {
+  const S = `vk_cast_send ADMIN "$D" 'f(uint256)' $((T + 1)) --rpc-url "$R"`;
+  for (const ok of [S, `D=$(jq -r .d "f"); T=$(cast call "$D" 'g()(uint256)' | cut -d' ' -f1); sleep 6; ${S}`, 'A=1 B=2 forge script x --broadcast --slow', 'test a = b; cp a b', `P=$(( $(cast call "$D" 'g()') - 1 )); ${S}`]) assert.equal(notRepeatable(ok), null, ok);
+  for (const [bad, why] of [[`${S}; ${S}`, /more than once/], [`test "$(cast call "$D" 'g()')" = 1; ${S}`, /something else/], [`jq -er .x f && ${S}`, /something else/], [`cp a b; ${S}`, /something else/], [`${S}; T=1`, /something else|not the last/]]) assert.match(notRepeatable(bad) ?? '', why, bad);
+  // Read once: a pattern with several readings of these would not come back.
+  for (const long of ['A='.repeat(5000), 'A="a b=" '.repeat(5000)]) assert.match(notRepeatable(`${long}!x y; ${S}`), /something else/);
+  const d = real();
+  d.manual = [{ after: 'configure', chains: 'all', run: `test 1 = 1; ${S}`, what: 'x' }];
+  assert.throws(() => plan(d), /has to bear being run again/);
 });
 
 test('the canonical chain closes, finalizes and broadcasts the day before the armed day, after the reward grace', () => {
@@ -242,9 +256,8 @@ test('fresh delisting timelocks come before the clearance rewiring, and the old 
   assert.deepEqual(fresh.map(([l]) => l.split(' ')[1]), ['base-sepolia', 'arb-sepolia']);
   assert.ok(fresh[1][1] < lines.findIndex((l) => l.includes('ConfigureSanctionsClearance')));
   assert.ok(fresh[0][1] > lines.indexOf('step bnb-testnet configure'));
-  for (const [l] of fresh) {
-    const at = [`'setRemover(address,bool)' "$OLD" false`, 'del(.sanctionsDelistingTimelock)', 'forge script script/DeploySanctionsDelisting.s.sol', 'test "$NEW" != "$OLD"'].map((x) => l.indexOf(x));
-    assert.ok(at.every((x, i) => x > 0 && (i === 0 || x > at[i - 1])));
+  for (const [, i] of fresh) {
+    [[-3, /'setRemover\(address,bool\)' "\$T" false/], [-2, /'isRemover\(address\)\(bool\)' "\$T".* = false$/], [-1, /del\(\.sanctionsDelistingTimelock\)/], [1, /isRemover.* = true; test .*isProposer/]].forEach(([n, re]) => assert.match(lines[i + n], re));
   }
   const d = real();
   delete d.sanctionsClearance.freshTimelocks;
@@ -604,4 +617,10 @@ test('no step starts forge around the wrapper that adds --no-compile', () => {
     assert.doesNotMatch(l, /(command|env|xargs|exec|nice)\s+(\S+\s+)*forge\b|\/forge\b|\bforge\s+(create|build|test)\b/, l);
     assert.match(l, /(^|[\s;(])forge script /, l);
   }
+});
+
+test('no plan line stops reading a cast answer early', () => {
+  // `cast … | head` closes the pipe while cast may still be writing. The hand
+  // lines run with pipefail, so that race then stops the deploy (#5225).
+  for (const l of plan().split('\n').filter((x) => x.startsWith('cmd '))) assert.doesNotMatch(l, /\|\s*head\b/, l);
 });

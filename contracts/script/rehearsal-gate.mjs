@@ -95,6 +95,15 @@ export function readPlan(text) {
   return { planDigest: sha256(text), chains, desired };
 }
 
+/** Why the forks a verdict was made on are too old to begin a deploy now; '' when they are not. */
+export function forkAgeProblem(verdict, nowSec) {
+  const taken = Number(verdict.forkTakenAt);
+  if (!Number.isFinite(taken) || taken <= 0) return 'the verdict records no fork time';
+  if (taken > nowSec + 300) return 'the verdict says its forks were taken in the future';
+  const hours = (nowSec - taken) / 3600;
+  return hours >= MAX_AGE_HOURS ? `the forks are ${hours.toFixed(1)} hours old; a verdict is valid for ${MAX_AGE_HOURS} hours` : '';
+}
+
 /**
  * Every value in which `verdict` differs from `present`, as one sentence
  * each. Empty means the verdict covers this deploy. `signed` says that the
@@ -114,12 +123,8 @@ export function differences(verdict, present, nowSec, signed = false) {
   const now = [...present.chains].sort();
   if (rehearsed.join(' ') !== now.join(' ')) out.push(`chain set: rehearsed ${rehearsed.join(' ') || 'none'}, the plan names ${now.join(' ')}`);
   if (!present.chains.includes(present.chain)) out.push(`${present.chain} is not in the plan's chain set (${now.join(' ')})`);
-  const taken = Number(verdict.forkTakenAt);
-  if (!Number.isFinite(taken) || taken <= 0) out.push('the verdict records no fork time');
-  else if (taken > nowSec + 300) out.push('the verdict says its forks were taken in the future');
-  else if (nowSec - taken >= MAX_AGE_HOURS * 3600) {
-    out.push(`the forks are ${((nowSec - taken) / 3600).toFixed(1)} hours old; a verdict is valid for ${MAX_AGE_HOURS} hours`);
-  }
+  const age = forkAgeProblem(verdict, nowSec);
+  if (age) out.push(age);
   return out;
 }
 
@@ -280,4 +285,8 @@ export function main(argv = process.argv.slice(2), now = Math.floor(Date.now() /
   return 0;
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) process.exit(main());
+// The exit code is set, never forced with process.exit(): Node 24 can freeze
+// for good in process.exit() while its compiler still works in the background
+// (seen here about once in ten test runs), which would hold a deploy. Every
+// program a deploy or a rehearsal calls ends this way.
+if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) process.exitCode = main();

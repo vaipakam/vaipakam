@@ -33,6 +33,12 @@
 # The release gate uses no cache: it passes `cache: 'false'`, and the same
 # digest and provenance checks run on the file it downloads.
 #
+# It also names the Node the repository's own scripts run on. Every job that
+# uses this action runs some, and the runner image's own Node is one that can
+# freeze while a program ends (Node 24.24: `process.exit()` waits for a
+# compiler thread that waits for it). A job that needs another version sets it
+# after this action.
+#
 # Not carried over from foundry-toolchain: its RPC-response cache
 # (~/.foundry/cache/rpc). No job here runs fork tests (no FORK_URL_* is set in
 # any workflow), so that cache held nothing.
@@ -58,6 +64,11 @@ inputs:
 runs:
   using: composite
   steps:
+    # No `cache:` input, so nothing is restored from a cache here.
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0 # zizmor: ignore[cache-poisoning]
+      with:
+        node-version: 22
+
     - name: Check the cache input
       shell: bash
       env:

@@ -255,7 +255,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const contracts = resolve(dirname(fileURLToPath(import.meta.url)), '..');
   if (!existsSync(join(contracts, 'src'))) { console.error('wave-suites: no contracts/src beside this script'); process.exit(2); }
   try {
-    process.exit(main(process.argv.slice(2), { contracts }));
+    process.exitCode = main(process.argv.slice(2), { contracts });
   } catch (e) {
     console.error(`wave-suites: ${(e.stderr || e.message || String(e)).toString().trim()}`);
     process.exit(2);

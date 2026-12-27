@@ -1,0 +1,47 @@
+# Sends an accepted deploy (ops/deploy-machine/README.md). The only process on
+# the machine that ever holds the keys: systemd decrypts them into a folder in
+# memory that only this run can read, and removes it at the end.
+#
+# It can write its own state folder and nothing else. A file changed in the
+# checkout or in the build is not prevented here but refused: the sending
+# program wants a clean checkout of the signed commit, and every forge step
+# compares the whole build with the signed list first.
+
+[Unit]
+Description=Vaipakam deploy: send an accepted request
+Documentation=https://github.com/vaipakam/vaipakam/blob/main/ops/deploy-machine/README.md
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=vaipakam-deploy
+Group=vaipakam-deploy
+LoadCredentialEncrypted=deploy-secrets:/etc/credstore.encrypted/deploy-secrets
+ExecStart=/usr/bin/env -i PATH=/usr/local/bin:/usr/bin:/bin HOME=/var/lib/vaipakam-deploy LANG=C.UTF-8 CREDENTIALS_DIRECTORY=%d /opt/vaipakam-deploy/send.sh
+ReadWritePaths=/var/lib/vaipakam-deploy
+# A deploy waits hours for a chain's clock. It never starts again by itself.
+TimeoutStartSec=infinity
+Restart=no
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectProc=invisible
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+# MemoryDenyWriteExecute is deliberately NOT set: V8 needs W+X pages.
+SystemCallArchitectures=native
+# No core dump may ever hold a key.
+LimitCORE=0

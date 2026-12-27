@@ -1,0 +1,43 @@
+# Checks one request and gets the tag's code and signed build ready
+# (ops/deploy-machine/README.md). No key is handed to it. When it succeeds, the
+# sending service starts.
+
+[Unit]
+Description=Vaipakam deploy: check a request and prepare it
+Documentation=https://github.com/vaipakam/vaipakam/blob/main/ops/deploy-machine/README.md
+Wants=network-online.target
+After=network-online.target
+OnSuccess=vaipakam-deploy-send.service
+
+[Service]
+Type=oneshot
+User=vaipakam-deploy
+Group=vaipakam-deploy
+ExecStart=/usr/bin/env -i PATH=/usr/local/bin:/usr/bin:/bin HOME=/var/lib/vaipakam-deploy LANG=C.UTF-8 /opt/vaipakam-deploy/prepare.sh
+ReadWritePaths=/var/lib/vaipakam-deploy /var/spool/vaipakam-deploy
+TimeoutStartSec=60min
+
+# No key is handed to this service, and another service's are out of its sight.
+InaccessiblePaths=-/run/credentials -/etc/credstore.encrypted
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectProc=invisible
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+# MemoryDenyWriteExecute is deliberately NOT set: V8 needs W+X pages.
+SystemCallArchitectures=native
+# No core dump may ever hold a key.
+LimitCORE=0
