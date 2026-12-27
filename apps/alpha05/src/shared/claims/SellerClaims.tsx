@@ -10,6 +10,8 @@ import { useOwnRead } from '../reads/useOwnRead';
 import { worldKey } from '../reads/identityKey';
 import { IndexerUnavailable } from '../reads/world/indexerClient';
 import { useWorldRail } from '../reads/world/WorldRailContext';
+import { indexMayMiss, indexWhole } from '../reads/world/ingestHealth';
+import { IndexNote } from '../ui/IndexNote';
 import { useTxEntries, useTxStore } from '../tx/txStore';
 import { reviewIdentity } from '../ui/ActionFlow';
 import { FormField } from '../ui/FormField';
@@ -54,7 +56,9 @@ export function SellerClaims({ own, chain, frozen }: { own: OwnStateClient; chai
 
   // #4427: when the index cannot name every loan, the chain is read too
   // (the wallet's position tokens and the loans this browser showed it).
-  const indexShort = !configured || discovery.status === 'error' || discovery.data?.complete === false;
+  // An index that is rebuilding cannot name them all either (#3733).
+  const mayMiss = configured && indexMayMiss(world.freshnessFor(chain.chainId));
+  const indexShort = !configured || mayMiss || discovery.status === 'error' || discovery.data?.complete === false;
   const chainFinds = useChainFinds('sold', own, chain, indexShort);
   const found = discovery.data?.loanIds ?? [];
   const ids = [...new Set([...found, ...chainFinds.ids, ...(lookup !== null ? [lookup] : [])].map((i) => i.toString()))].map((s) => BigInt(s)).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
@@ -94,7 +98,7 @@ export function SellerClaims({ own, chain, frozen }: { own: OwnStateClient; chai
         )
       : ((failure as Error | null)?.message ?? '');
   const lookupRow = lookup !== null ? (list.find((r) => r.loanId === lookup) ?? null) : null;
-  const settled = discovery.status === 'success' && discovery.data.complete && (ids.length === 0 || (rows.data !== null && rows.error === null));
+  const settled = configured && indexWhole(world.freshnessFor(chain.chainId)) && discovery.status === 'success' && discovery.data.complete && (ids.length === 0 || (rows.data !== null && rows.error === null));
 
   return (
     <section className="home-section" aria-labelledby="claims-seller">
@@ -107,6 +111,7 @@ export function SellerClaims({ own, chain, frozen }: { own: OwnStateClient; chai
         </p>
       )}
       {discovery.data?.complete === false && <p className="tier-a">{text('sellerClaim.discoveryIncomplete')}</p>}
+      {configured && <IndexNote chainId={chain.chainId} />}
       <ChainFindsNote finds={chainFindsNoteFacts(chainFinds)} prefix="sellerClaim" testId="seller-chain" />
       {rows.state === 'failed' && rows.data === null && <p className="tier-a">{format('sellerClaim.rowsFailed', { reason: rows.error ?? '' })}</p>}
       {shown.length + held.length > 0 && (

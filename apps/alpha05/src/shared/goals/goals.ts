@@ -18,12 +18,18 @@
  * waits to be lent plus what is lent now.
  */
 import { buildDeleteGoalMessage, buildListGoalsMessage, buildSaveGoalMessage, parseGoalInput, type GoalInput } from '@vaipakam/lib/goals';
+import { requestKeyHash } from '@vaipakam/lib/alertsMessage';
 import type { MyAutoLend } from '../autolend/myAutoLend';
 import { ASSET_ERC20, type LiveLoanRow } from '../positions/model';
 
 type Hex = `0x${string}`;
 
-export type GoalAction = { kind: 'save'; goalId: number | null; goal: GoalInput } | { kind: 'delete'; goalId: number } | { kind: 'list' };
+/** One signed request. Each carries its request key (#3836), so the text
+ *  signed and the body sent name the same key. */
+export type GoalAction =
+  | { kind: 'save'; goalId: number | null; goal: GoalInput; requestKey: Hex }
+  | { kind: 'delete'; goalId: number; requestKey: Hex }
+  | { kind: 'list'; requestKey: Hex };
 
 /** The goal as the service stores it: checked, so it can be signed. */
 export function checkedGoal(raw: GoalInput): GoalInput | null {
@@ -32,9 +38,10 @@ export function checkedGoal(raw: GoalInput): GoalInput | null {
 }
 
 export function goalMessage(action: GoalAction, wallet: Hex, chainId: number, issuedAt: number): string {
-  if (action.kind === 'list') return buildListGoalsMessage(wallet, chainId, issuedAt);
-  if (action.kind === 'delete') return buildDeleteGoalMessage(wallet, chainId, action.goalId, issuedAt);
-  return buildSaveGoalMessage(wallet, chainId, action.goalId, action.goal, issuedAt);
+  const kh = requestKeyHash(action.requestKey);
+  if (action.kind === 'list') return buildListGoalsMessage(wallet, chainId, issuedAt, kh);
+  if (action.kind === 'delete') return buildDeleteGoalMessage(wallet, chainId, action.goalId, issuedAt, kh);
+  return buildSaveGoalMessage(wallet, chainId, action.goalId, action.goal, issuedAt, kh);
 }
 
 export function goalPath(action: GoalAction): string {
@@ -42,7 +49,7 @@ export function goalPath(action: GoalAction): string {
 }
 
 export function goalBody(action: GoalAction, wallet: Hex, chainId: number, issuedAt: number, signature: Hex): Record<string, unknown> {
-  const signed = { wallet, chain_id: chainId, issuedAt, signature };
+  const signed = { wallet, chain_id: chainId, issuedAt, signature, requestKey: action.requestKey };
   if (action.kind === 'list') return signed;
   if (action.kind === 'delete') return { ...signed, goalId: action.goalId };
   return { ...signed, ...(action.goalId === null ? {} : { goalId: action.goalId }), goal: action.goal };
@@ -56,12 +63,12 @@ export interface Goal extends GoalInput {
   updatedAt: number;
 }
 
-export type GoalProblem = 'used' | 'refused' | 'verify-down' | 'chain-not-served' | 'not-found' | 'too-many-goals' | 'changes-spent' | 'other';
+export type GoalProblem = 'used' | 'superseded' | 'refused' | 'verify-down' | 'chain-not-served' | 'not-found' | 'too-many-goals' | 'changes-spent' | 'other';
 
 export type GoalAnswer =
   | { ok: true; kind: 'save'; id: number }
   | { ok: true; kind: 'delete' }
-  | { ok: true; kind: 'list'; goals: Goal[]; maxGoals: number | null }
+  | { ok: true; kind: 'list'; goals: Goal[]; maxGoals: number | null; scope: 'wallet' | 'chain' }
   | { ok: false; problem: GoalProblem; status: number; limit: number | null };
 
 const posInt = (x: unknown): x is number => Number.isSafeInteger(x) && (x as number) > 0;
@@ -84,15 +91,18 @@ export function readGoalAnswer(action: GoalAction, status: number, data: Record<
   if (status >= 200 && status < 300 && data) {
     if (action.kind === 'save' && data.ok === true && posInt(data.id)) return { ok: true, kind: 'save', id: data.id };
     if (action.kind === 'delete' && data.ok === true) return { ok: true, kind: 'delete' };
-    if (action.kind === 'list' && Array.isArray(data.goals)) {
+    // A contract wallet's signature proves it on one network, so its list
+    // covers that network only; an answer that does not say is not read.
+    if (action.kind === 'list' && (data.scope === 'wallet' || data.scope === 'chain') && Array.isArray(data.goals)) {
       const goals = data.goals.map(parseGoal);
       if (goals.some((g) => g === null)) return fail('other');
       const lim = data.limits as Record<string, unknown> | undefined;
-      return { ok: true, kind: 'list', goals: goals as Goal[], maxGoals: posInt(lim?.maxPerWallet) ? (lim.maxPerWallet as number) : null };
+      return { ok: true, kind: 'list', goals: goals as Goal[], maxGoals: posInt(lim?.maxPerWallet) ? (lim.maxPerWallet as number) : null, scope: data.scope };
     }
     return fail('other');
   }
   if (status === 409 && error === 'request-already-used') return fail('used');
+  if (status === 409 && error === 'request-superseded') return fail('superseded');
   if (status === 503 && error === 'verification-unavailable') return fail('verify-down');
   if (status === 400 && error === 'chain-not-served') return fail('chain-not-served');
   if (status === 404 && error === 'goal-not-found') return fail('not-found');

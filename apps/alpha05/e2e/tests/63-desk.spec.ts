@@ -91,6 +91,9 @@ test('the desk lists the markets from the index, ladders a market by rate with i
   await expect(asks.nth(0)).not.toContainText('Yours');
   await expect(asks.nth(0).getByTestId(`desk-offer-${b}`)).toHaveText(`Offer #${b}: 0.03 WETH open`);
   await expect(asks.nth(1)).toHaveAttribute('data-rate', '650');
+  // The deepest rate fills its bar; the others are drawn against it.
+  await expect(asks.nth(0).locator('.ladder-bar span')).toHaveAttribute('style', 'width: 100%;');
+  await expect(asks.nth(1).locator('.ladder-bar span')).toHaveAttribute('style', 'width: 50%;');
   await expect(asks.nth(1).getByTestId(`desk-offer-${c}`)).toBeVisible();
   const bids = page.getByTestId('desk-bids').getByTestId('desk-bid-step');
   await expect(bids).toHaveCount(1);

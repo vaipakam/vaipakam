@@ -93,6 +93,15 @@ export function parsePushStatus(raw: unknown): PushStatus | null {
   return null;
 }
 
+/** The service's word that push alerts are not offered: a choice about the
+ *  service, not a fault or a missing setting, so the pages say only that and
+ *  offer nothing to switch on, subscribe to or pay for. */
+export const PUSH_NOT_OFFERED = 'not-offered';
+
+export function pushNotOffered(push: PushStatus | null): boolean {
+  return push?.kind === 'unavailable' && push.reason === PUSH_NOT_OFFERED;
+}
+
 /** Where the wallet subscribes to the service's push channel. */
 export function pushChannelUrl(channel: Hex): string {
   return `https://app.push.org/channels/${channel}`;

@@ -208,7 +208,9 @@ export interface RecyclingAccountData {
   scope: RecyclingScope;
   coverageFromDay: number | null;
   daily: RecyclingDay[];
-  cumulative: RecyclingCumulative;
+  /** `null` while the indexer is still replaying this chain's records: no
+   *  day and no total is stated then. */
+  cumulative: RecyclingCumulative | null;
   backing: BackingView;
 }
 
@@ -608,7 +610,10 @@ export function parseRecyclingSeries(raw: unknown): RecyclingAccountData | null 
   const { scope, daily, cumulative } = raw;
   if (scope !== 'global' && scope !== 'local-only' && scope !== 'empty') return null;
   if (!Array.isArray(daily) || !daily.every(isDay)) return null;
-  if (!isCumulative(cumulative)) return null;
+  // Totals are absent only in the answer that says why: the replay is not
+  // finished, and then it lists no day either.
+  const replaying = cumulative === null && raw.pending === 'replaying' && daily.length === 0;
+  if (!replaying && !isCumulative(cumulative)) return null;
   if (
     !isInt(raw.chainId) ||
     !isInt(raw.days) ||
@@ -626,7 +631,7 @@ export function parseRecyclingSeries(raw: unknown): RecyclingAccountData | null 
     scope,
     coverageFromDay: raw.coverageFromDay as number | null,
     daily,
-    cumulative,
+    cumulative: replaying ? null : (cumulative as RecyclingCumulative),
     backing: parseBacking(raw.backing),
   };
 }

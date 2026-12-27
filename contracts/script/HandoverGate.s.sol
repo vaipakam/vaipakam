@@ -69,6 +69,8 @@ import {LibLaunchReadiness} from "../src/governance/LibLaunchReadiness.sol";
  *        PAUSER_ADDRESS              — the Pauser Safe.
  *        KEEPER_ADDRESS / WATCHER_ADDRESS / NOTIF_BILLER_ADDRESS — the bot
  *            keys, as given to `Handover.s.sol` (zero = role must be unheld).
+ *            The third must be unheld whatever it says, while nothing bills
+ *            a notification (`HandoverPlan.NOTIFICATIONS_BILLED`).
  *        TIMELOCK_EXECUTOR           — optional; zero (the default) is the
  *            open executor `DeployTimelock` installs.
  *        CCIP_TOKEN_ADMIN_REGISTRY   — optional; unset leaves the CCT
@@ -562,7 +564,11 @@ contract HandoverGate is Script {
             expected[k] = _one(inp.timelock);
             for (uint256 i; i < bots.length; ++i) {
                 if (role == bots[i]) {
-                    expected[k] = inp.botHolders[i] == address(0) ? new address[](0) : _one(inp.botHolders[i]);
+                    // A role the plan leaves unheld has no holder, whatever
+                    // the operator's variable or an older record names.
+                    expected[k] = HandoverPlan.leftUnheld(role) || inp.botHolders[i] == address(0)
+                        ? new address[](0)
+                        : _one(inp.botHolders[i]);
                 }
             }
         }
@@ -970,11 +976,7 @@ contract HandoverGate is Script {
         inp.governanceSafe = vm.envAddress("EMERGENCY_REVOKER_ADDRESS");
         inp.pauserSafe = vm.envAddress("PAUSER_ADDRESS");
         inp.executor = vm.envOr("TIMELOCK_EXECUTOR", address(0));
-        string[] memory botEnv = HandoverPlan.botRoleEnvNames();
-        inp.botHolders = new address[](botEnv.length);
-        for (uint256 i; i < botEnv.length; ++i) {
-            inp.botHolders[i] = vm.envAddress(botEnv[i]);
-        }
+        inp.botHolders = HandoverPlan.botHolders();
         inp.targets = HandoverPlan.targets(json, inp.diamond, inp.timelock);
         HandoverPlan.logTestnetAdminHeld(json, inp.diamond);
         inp.vpfiToken = HandoverPlan.vpfiToken(json);

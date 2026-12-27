@@ -1,3 +1,5 @@
+import valuation from '@vaipakam/contracts/abis/NumeraireValueFacet.json'
+import {openingHealth,healthTextAtOpen} from "./ltv.ts"
 import { requireTokens, legs } from './tokenChecks.ts'
 import {networkId} from './chains.ts'
 import rateLink from '@vaipakam/contracts/abis/RateLinkFacet.json'
@@ -13,11 +15,17 @@ import admin from '@vaipakam/contracts/abis/AdminFacet.json'
 import offerBook from '@vaipakam/contracts/abis/OfferCancelFacet.json'
 import create from '@vaipakam/contracts/abis/OfferCreateFacet.json'
 import clock from '@vaipakam/contracts/abis/LoanClockFacet.json'
+import exposure from '@vaipakam/contracts/abis/CollateralConcentrationFacet.json'
+import type { Language } from './language.ts'
+import { translate } from './language.ts'
+import { liquidationText, repaymentText, tokenNoticeText } from './repaymentCopy.ts'
+import { readStamp } from './openingStamp.ts'
 import { assets, pairs, type SymbolName, exact } from './model.ts'
 import {
   clients,
   diamond,
   post,
+  postOffer,
   sender,
   type Review,
   type Offer,
@@ -28,6 +36,7 @@ import {
 import { snapshot } from './automationData.ts'
 import { currentRequest, permit2, permitTypes, type Payoff } from './conversion.ts'
 const abi = [
+  ...valuation,
   ...rateLink,
   ...settings,
   ...refinance,
@@ -39,6 +48,7 @@ const abi = [
   ...offerBook,
   ...create,
   ...clock,
+  ...exposure,
 ] as Abi
 type Options = { enabled: boolean; maxRateBps: number; maxNewExpiry: bigint }
 type Call = { name: string; args: unknown[] }
@@ -176,49 +186,65 @@ export function action(d: Details, label: string, call: Call, token?: Address): 
 async function warning(d: Details, rate: number, days: number) {
   const [mask, band] = await d.read<[number, Review['band']]>('rateWarnings', d.s.tokens[0], BigInt(days), BigInt(rate))
   if (Boolean(mask) !== band.outside) throw Error()
-  if (band.outside)
-    return (
-      'I understand this APR is outside the usual range, ' +
-      band.distanceBps +
-      ' basis points ' +
-      (band.above ? 'above' : 'below') +
-      ' the term average of ' +
-      Number(band.termAverage1e18) / 1e16 +
-      '%.'
-    )
+  if (!band.outside) return
+  const average = Number(band.termAverage1e18) / 1e16 + '%'
+  return {
+    fingerprint: [band.distanceBps,band.above,band.termAverage1e18].join(':'),
+    display(language:Language) {
+      const distance = (band.above ? '+' : '−') + band.distanceBps
+      return repaymentText(language)('I understand this APR is outside the usual range. Difference from the term average ({average}) in basis points',{average}) + ' · ' +
+        (language === 'ar' ? '\u2066'+distance+'\u2069' : distance)
+    },
+  }
 }
+export const transferred = (d: Details) => !isAddressEqual(d.old.borrower, d.p.account)
 export async function createRequest(
   d: Details,
   rate: number,
   days: number,
   expiresAt: bigint,
   label: string,
+  language: Language = 'en',
 ): Promise<Task> {
   const tokenWarning = await requireTokens(legs(d.p.pair), d.p.provider)
+  // The existing collateral stays in place only for the wallet that opened the
+  // loan. Its vault holds it. Any other holder would have to pledge again.
+  if (transferred(d)) throw Error('Transferred position')
   const consent = await warning(d, rate, days)
+  const limits = await readStamp(d.read, d.s.tokens[1])
   const t = { pair: d.p.pair, lend: false, amount: d.old.principal, collateral: d.old.collateralAmount, days, rate }
+  const hf = await openingHealth(d.read,d.s.tokens[0],t.amount,d.s.tokens[1],t.collateral,limits.line)
   return {
-    label,
-    warning: [consent, tokenWarning].filter(Boolean).join(' '),
+    label: label + " " + liquidationText(limits,language) + " " +
+      repaymentText(language)('Estimated opening health with unchanged principal and collateral') + ' · ' +
+      (hf === undefined ? translate(language,'Unavailable') : healthTextAtOpen(hf)),
+    warning: [consent?.display(language), tokenNoticeText(tokenWarning,language)].filter(Boolean).join(' '),
     run: async (report) => {
       if (tokenWarning !== await requireTokens(legs(d.p.pair), d.p.provider))
         throw Error('Token risks changed. Review again.')
-      const next = await details(d.p)
-      if (
-        next.key !== d.key ||
-        next.now > d.now + 300n ||
-        next.s.funds[1].allowance ||
-        (await warning(next, rate, days)) !== consent
-      )
-        throw Error()
-      return sender(
+      const recheck = async () => {
+        const next = await details(d.p)
+        const live = await readStamp(next.read, d.s.tokens[1])
+        if (
+          next.key !== d.key ||
+          next.now > d.now + 300n ||
+          next.s.funds[1].allowance ||
+          live.line !== limits.line ||
+          live.discount !== limits.discount ||
+          (await warning(next, rate, days))?.fingerprint !== consent?.fingerprint
+        )
+          throw Error()
+      }
+      await recheck()
+      return postOffer(
         d.p.account,
         d.p.provider,
         report,
-        false,
-        undefined,
-        abi,
-      )('createOffer', [{ ...post(t, d.now, !!consent), expiresAt, refinanceTargetLoanId: d.s.id }, d.now + 300n])
+        { ...post(t, d.now, !!consent, limits), expiresAt, refinanceTargetLoanId: d.s.id },
+        d.now + 300n,
+        { carryOver: true },
+        recheck,
+      )
     },
   }
 }
@@ -287,7 +313,7 @@ type Preview = {
   needed: bigint
   ownBalance: bigint
 }
-export async function vaultSale(d: Details, asset: SymbolName, amount: bigint) {
+export async function vaultSale(d: Details, asset: SymbolName, amount: bigint, language:Language='en') {
   const addr = assets[asset],
     id = d.s.id,
     unit = d.p.pair.coin
@@ -296,19 +322,9 @@ export async function vaultSale(d: Details, asset: SymbolName, amount: bigint) {
   const minOut = q.floor > q.needed ? q.floor : q.needed
   return action(
     d,
-    'Sell ' +
-      exact(amount) +
-      ' ' +
-      asset +
-      ' from the vault. Estimated proceeds ' +
-      exact(q.expectedOut) +
-      ' ' +
-      unit +
-      ', minimum ' +
-      exact(minOut) +
-      ' ' +
-      unit +
-      '. The full debt must be covered or the transaction reverts.',
+    repaymentText(language)('Sell {amount} from the vault. Estimated proceeds {estimate}, minimum {minimum}. The full debt must be covered or the transaction reverts.', {
+      amount:exact(amount)+' '+asset, estimate:exact(q.expectedOut)+' '+unit, minimum:exact(minOut)+' '+unit,
+    }),
     {
       name: 'repayWithVaultAsset',
       args: [

@@ -1,3 +1,5 @@
+import { submitted } from './receiptRecovery.ts'
+import { networkId as submissionNetwork } from './chains.ts'
 import { confirmed } from './confirmations.ts'
 import { outcome } from './receipt.ts'
 import { erc20Abi, parseAbi, isAddressEqual, type Abi, type Address, type EIP1193Provider } from 'viem'
@@ -101,6 +103,7 @@ export async function move(f: Funds, expected: bigint, progress: Progress) {
   if (!matchesPreview(f.id, f.amount, expected, next.expected)) throw Error('Preview changed')
   progress('Confirm in your wallet')
   const hash = await next.wallet.writeContract(next.request)
+  submitted(submissionNetwork, diamond, f.account, diamond, hash)
   progress('Waiting for confirmation', hash)
   const receipt = await next.client.waitForTransactionReceipt({ hash, timeout: 120000 })
   if (receipt.transactionHash !== hash) return 'Wallet transaction replaced. Check the replacement before retrying.'

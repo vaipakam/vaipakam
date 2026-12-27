@@ -89,8 +89,6 @@ contract ConfidenceWalkForkTest is Test {
     address internal constant USDC = 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48;
     address internal constant WETH = 0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2;
 
-    uint160 internal constant MIN_SQRT_RATIO_PLUS = 4295128740;
-    uint160 internal constant MAX_SQRT_RATIO_MINUS = 1461446703485210103287273052203988822378723970341;
 
     bool internal forkEnabled;
     ConfidenceWalkHarness internal h;
@@ -126,14 +124,16 @@ contract ConfidenceWalkForkTest is Test {
     function _e1(address pool, bool sellWeth) internal {
         if (pool == address(0)) return;
         uint256 snap = vm.snapshotState();
-        (, int24 oldTick,,,,,) = IV3PoolLike(pool).slot0();
+        (uint160 oldPrice, int24 oldTick,,,,,) = IV3PoolLike(pool).slot0();
         uint128 oldLiq = IV3PoolLike(pool).liquidity();
         bool zeroForOne = (IV3PoolLike(pool).token0() == WETH) == sellWeth;
-        // About a 1% move on the deepest pools: enough to cross several
-        // initialized ticks at either fee tier.
+        // A 1% price move at most, set by the swap's own price limit: enough to
+        // cross several initialized ticks at either fee tier, and never more
+        // than the walk's read bound covers, however thin the pool has become.
+        uint160 limit = uint160(uint256(oldPrice) * (zeroForOne ? 995 : 1005) / 1000);
         int256 amount = sellWeth ? int256(3_000 ether) : int256(10_000_000e6);
         IV3PoolLike(pool).swap(
-            address(this), zeroForOne, amount, zeroForOne ? MIN_SQRT_RATIO_PLUS : MAX_SQRT_RATIO_MINUS, abi.encode(pool)
+            address(this), zeroForOne, amount, limit, abi.encode(pool)
         );
         (, int24 newTick,,,,,) = IV3PoolLike(pool).slot0();
         assertTrue(newTick != oldTick, "the swap moved the tick");

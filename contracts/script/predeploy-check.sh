@@ -52,6 +52,9 @@
 #       preview) is current. Read from the same AST artifacts as 1c.
 #   1g. Signer seam guard (#3891) — every operator script signs and starts a
 #       broadcast only through script/lib/Signers.sol.
+#   1g1. In-place change guard — every script entry that changes deployed code
+#       in place first asks script/lib/InPlaceChange.sol, which allows a local
+#       node or a local fork and refuses a live network.
 #
 #   2. Forge test suite:
 #        • default            — the deploy-sanity suite (test/deploy/*),
@@ -576,6 +579,12 @@ else
   echo "  ✗ review-coverage ledger refused an entry (see above)" >&2
   FAIL=1
 fi
+# The second round's record (#5016): well formed, never whether it is
+# complete. Completeness is asked of the audit tag and the mainnet deploy.
+if ! node "$SCRIPT_DIR/second-round.mjs" check; then
+  echo "  ✗ second-round record refused (see above)" >&2
+  FAIL=1
+fi
 
 # ── 1e4. Entry gates (#3944) ─────────────────────────────────────────
 # Each entry point's checks (modifiers, and the gate calls reached before it
@@ -645,6 +654,40 @@ elif node "$SCRIPT_DIR/check-signer-seam.mjs"; then
 else
   echo "  ✗ signer seam guard failed — sign through script/lib/Signers.sol" >&2
   echo "    (see above), or exempt a test-actor script with its reason" >&2
+  FAIL=1
+fi
+
+# ── 1g0. Deploy inputs guard (#3891) ──────────────────────────────────
+# Every variable an operator script reads is in deploy-inputs.json, so the
+# digest that ties a rehearsal to a deploy covers it and a wrong name in a
+# settings file is refused. Parser AST and shell text, like 1g.
+echo
+echo "[predeploy 1g0/4] deploy inputs guard (#3891)"
+if [ "$BUILD_OK" -ne 1 ]; then
+  echo "  ✗ skipped — step 1 failed, so the pinned solc may be missing" >&2
+  FAIL=1
+elif node "$SCRIPT_DIR/rehearsal-inputs.mjs" check; then
+  : # the script prints its own line
+else
+  echo "  ✗ deploy inputs guard failed — name the variable in contracts/deploy-inputs.json (see above)" >&2
+  FAIL=1
+fi
+
+# ── 1g1. In-place change guard ─────────────────────────────────────────
+# A live network, main or test, takes new contract code by a fresh deploy.
+# Every script that changes deployed code in place asks the one rule,
+# InPlaceChange.requireLocal, before anything else, so a new script cannot
+# leave it out. Parser AST only, like 1g.
+echo
+echo "[predeploy 1g1/4] in-place change guard"
+if [ "$BUILD_OK" -ne 1 ]; then
+  echo "  ✗ skipped — step 1 failed, so the pinned solc may be missing" >&2
+  FAIL=1
+elif node "$SCRIPT_DIR/check-in-place-change.mjs"; then
+  : # the script prints its own line
+else
+  echo "  ✗ in-place change guard failed — open the entry with" >&2
+  echo "    InPlaceChange.requireLocal(\"<script>\") (see above)" >&2
   FAIL=1
 fi
 
@@ -962,7 +1005,7 @@ fi
 # snapshot precedes the first write.
 #
 # COVERAGE LIMIT, stated rather than implied: "first write" is found by
-# looking for `forge inspect`, `python3 - `, `jq ` and `cat > "$`. A script
+# looking for `forge inspect`, `contract_abi `, `python3 - `, `jq ` and `cat > "$`. A script
 # writing by some other means is checked for the idiom but NOT for ordering.
 # Widen the pattern rather than trusting silence.
 # Discovery keys on the SHAPE of the emission, never on the NAMES of the
@@ -1040,7 +1083,7 @@ else
     # this check exists to forbid.
     commit_snap_line="$(grep -n '^TREE_COMMIT_AT_START=' "$f" | head -1 | cut -d: -f1)"
     commit_snap_total="$(grep -oE '(^|[;[:space:]])TREE_COMMIT_AT_START=' "$f" | wc -l | tr -d ' ')"
-    first_write="$(grep -nE 'forge inspect|python3 - |jq |cat > "\$' "$f" \
+    first_write="$(grep -nE 'forge inspect|contract_abi |python3 - |jq |cat > "\$' "$f" \
       | grep -v '^[0-9]*:#' | head -1 | cut -d: -f1)"
     if [ "$extra_pairs" -ne 0 ]; then
       echo "  ✗ $s — emits more than one provenance stamp with DIFFERENT variables; every emission must use the validated pair (#1490)" >&2
@@ -1102,7 +1145,8 @@ fi
 #     explain why a thing is shaped the way it is are worth keeping.
 #
 #     `.env.example` is scanned too. It is not a deploy script, but it is
-#     what an operator copies, and it was the worst offender — it shipped
+#     what an operator copies, and so is the committed settings file its
+#     settings moved to (#5225). It was the worst offender — it shipped
 #     LZ_ENDPOINT_* and a whole fixed-rate-buy block for deleted scripts
 #     while omitting every CCIP_* variable the current deploy requires.
 #     The scanned SET matters as much as the pattern. `lzEid` /
@@ -1117,6 +1161,7 @@ LZ_RESIDUE='BASE_EID|LOCAL_EID|RewardOApp|OFTAdapter|LZ_ENDPOINT|REMOTE_EID|LOCA
 LZ_SCAN=(
   "${DEPLOY_SH[@]}"
   "../.env.example"
+  "../deployments/testnets.settings.env"
   "lib/Deployments.sol"
   "DeployDiamond.s.sol"
 )
@@ -1162,7 +1207,7 @@ if ! command -v jq >/dev/null 2>&1; then
   echo "  ✗ jq not installed — required to compare ABIs" >&2
   FAIL=1
 else
-  # Compare one committed per-facet ABI JSON against `forge inspect`.
+  # Compare one committed per-facet ABI JSON against step 1's build.
   # A non-facet JSON (no resolvable contract) is skipped.
   #
   # `hard` arg: 1 = drift fails the gate (frontend ABIs ship inside this
@@ -1179,6 +1224,12 @@ else
   # call drift that actually breaks the keeper bot.
   # shellcheck source=lib/abi-drift.sh
   source "$SCRIPT_DIR/lib/abi-drift.sh"
+  # shellcheck source=lib/contract-abi.sh
+  source "$SCRIPT_DIR/lib/contract-abi.sh"
+  # Step 1's build is what is compared; without one, forge compiles again.
+  compiled_abi() {
+    if [ "$BUILD_OK" -eq 1 ]; then contract_abi "$1"; else forge inspect "$1" abi --json; fi
+  }
   # A 5th argument names the facet manifest of a SPLIT directory (#4443):
   # there a facet's file holds its functions only, and the errors and events
   # every facet shares are written once in _shared.json. For a facet the
@@ -1209,7 +1260,7 @@ else
       fi
       local proxy_name proxy_abi
       for proxy_name in $(jq -r '.proxy[]?' "$manifest"); do
-        if proxy_abi="$(forge inspect "$proxy_name" abi --json 2>/dev/null)"; then
+        if proxy_abi="$(compiled_abi "$proxy_name" 2>/dev/null)"; then
           printf '%s' "$proxy_abi" \
             | jq -c '.[] | select(.type == "error" or .type == "event")' >>"$tmp_seen"
         fi
@@ -1244,7 +1295,7 @@ else
         fi
         continue
       fi
-      if ! fresh="$(forge inspect "$name" abi --json 2>/dev/null)"; then
+      if ! fresh="$(compiled_abi "$name" 2>/dev/null)"; then
         # No resolvable contract for this JSON. For a hard dir that is a
         # failure — a facet renamed/removed but its committed ABI left
         # behind would otherwise ship stale selectors while the gate
@@ -1257,7 +1308,7 @@ else
         fi
         continue
       fi
-      # Compare the COMMITTED content (git HEAD) against `forge inspect`,
+      # Compare the COMMITTED content (git HEAD) against the compiled ABI,
       # not the working-tree file. The deploy's consumers receive the
       # committed/published package, not the local working tree — a
       # regenerated-but-uncommitted JSON would otherwise read in-sync

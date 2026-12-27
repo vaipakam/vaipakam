@@ -1,5 +1,5 @@
 {
-  "_comment": "The deploy's input set for a rehearsal verdict and the real deploy's gate (#3891, design section 18). The input digest hashes the name and value of every variable in the deploy's environment that is named in the operator .env file or listed under inputs, less the leftOut patterns. check-deploy-inputs (rehearsal-inputs.mjs check) refuses a variable an operator script reads by a literal name that is in neither list, and a script that builds a variable name at run time unless dynamicSites names it with the patterns it can read.",
+  "_comment": "The deploy's input set for a rehearsal verdict and the real deploy's gate (#3891, design section 18). The input digest hashes the name and value of every variable in the deploy's environment that is named in the settings file of the deploy's networks (deployments/<testnets|mainnets>.settings.env) or listed under inputs, less the leftOut patterns. check-deploy-inputs (rehearsal-inputs.mjs check) refuses a variable an operator script reads by a literal name that is in neither list, and a script that builds a variable name at run time unless dynamicSites names it with the patterns it can read.",
   "inputs": [
     "AAVE_V3_POOL",
     "ADDRESSES_JSON_PATH",
@@ -54,6 +54,7 @@
     "FAUCET_SWAP_ADAPTER",
     "FEED_REGISTRY_DELAY_SECONDS",
     "FORGE_GAS_MULTIPLIER",
+    "FOUNDRY_OUT",
     "HANDOVER_GATE_LOG_CHUNK",
     "HANDOVER_ROLE_EPOCH",
     "HANDOVER_TIMELOCK_CALLS",
@@ -62,6 +63,8 @@
     "INTERACTION_LAUNCH_TIMESTAMP",
     "KEEPER_BACKUP_OWNER",
     "KEEPER_BOT_OWNER",
+    "KEEPER_READING_SEND",
+    "LAUNCH_CHECK_FEED_REGISTRY_FROM_BLOCK",
     "LAUNCH_LIST_FILE",
     "MIRROR_REWARD_DEPLOYMENTS",
     "MWETH_USD_FEED",
@@ -135,6 +138,8 @@
     "TIMELOCK_EXECUTOR",
     "TIMELOCK_MIN_DELAY",
     "TIMELOCK_PROPOSER",
+    "TIMELOCK_STANDARD_DELAY",
+    "TIMELOCK_URGENT_APPROVER",
     "TREASURY_ADDRESS",
     "UNISWAP_V3_FACTORY",
     "UNISWAP_V3_ROUTER",
@@ -152,6 +157,8 @@
     "VPFI_BUY_WEI_PER_VPFI",
     "VPFI_DISCOUNT_ETH_PRICE_ASSET",
     "VPFI_DISCOUNT_RATE",
+    "VPFI_INITIAL_MINTER",
+    "VPFI_OWNER",
     "VPFI_RECIPIENT_1",
     "VPFI_RECIPIENT_2",
     "VPFI_RECIPIENT_3",
@@ -160,6 +167,7 @@
     "VPFI_TOKEN_FORCE_REDEPLOY",
     "VPFI_TOKEN_FRESH",
     "VPFI_TOKEN_REUSE_ADDRESS",
+    "VPFI_TREASURY",
     "ZEROX_ALLOWANCE_TARGET",
     "ZEROX_PROXY"
   ],
@@ -237,21 +245,26 @@
       "reason": "Chain-prefixed variants of literal keys."
     },
     {
-      "path": "script/Handover.s.sol",
+      "path": "script/lib/HandoverPlan.sol",
       "patterns": [
-        "*"
+        "*_ADDRESS"
       ],
-      "reason": "The bot-holder variables named in the handover plan."
-    },
-    {
-      "path": "script/HandoverGate.s.sol",
-      "patterns": [
-        "*"
-      ],
-      "reason": "The bot-holder variables named in the handover plan."
+      "reason": "Each bot role's holder, by the names botRoleEnvNames() lists."
     }
   ],
   "leftOut": [
+    {
+      "pattern": "LAUNCH_CHECK_DETAIL",
+      "reason": "How much the read-only launch check prints; it changes no reading and no verdict."
+    },
+    {
+      "pattern": "VK_CHAIN",
+      "reason": "Which chain a plan's hand step is on: the plan's own text sets it on each such line, and lib/rehearsal.sh clears one inherited from the environment when it is loaded."
+    },
+    {
+      "pattern": "DBUS_SESSION_BUS_ADDRESS",
+      "reason": "The desktop login session's own socket, which only shares the hashed *_ADDRESS suffix: no script reads it, and a login shell has it where a service unit does not."
+    },
     {
       "pattern": "*PRIVATE_KEY",
       "reason": "Signing keys: a rehearsal holds none and pins them to zero (design section 18, kind 1)."
@@ -326,7 +339,7 @@
     },
     {
       "pattern": "STORAGE_LAYOUT_BASE",
-      "reason": "A baseline golden file the pre-deploy check compares the storage layout against (CI's merge check). It adds a check and changes nothing the deploy sends; the once-per-tree helper always runs the check when it is set."
+      "reason": "A baseline golden file the pre-deploy check compares the storage layout against (CI's merge check). It adds a check and changes nothing the deploy sends; the once-per-tree helper always runs the check when it is set, and refuses it beside a signed result."
     }
   ],
   "hashedPatterns": [
@@ -362,6 +375,66 @@
     {
       "pattern": "*_ROLE",
       "reason": "Access-control role names, hashed into role ids; never an environment name."
+    }
+  ],
+  "secrets": [
+    {
+      "pattern": "*PRIVATE_KEY",
+      "reason": "Signing keys. A key never leaves the machine that sends."
+    },
+    {
+      "pattern": "*_RPC_URL",
+      "reason": "RPC addresses: a provider's address carries its access key."
+    },
+    {
+      "pattern": "*_RPC_URLS",
+      "reason": "Lists of RPC addresses, as above."
+    },
+    {
+      "pattern": "FORK_URL_*",
+      "reason": "RPC addresses for the live-fork tests, as above."
+    },
+    {
+      "pattern": "RPC_*",
+      "reason": "RPC addresses under the Workers' names, as above."
+    },
+    {
+      "pattern": "*_API_KEY",
+      "reason": "Provider and explorer credentials."
+    },
+    {
+      "pattern": "*_API_TOKEN",
+      "reason": "Provider credentials (Cloudflare), as above."
+    },
+    {
+      "pattern": "*_AUTH_TOKEN",
+      "reason": "Webhook and service credentials, such as the event webhook's signing token."
+    },
+    {
+      "pattern": "CLOUDFLARE_*",
+      "reason": "The Cloudflare account and its credentials, used by the off-chain phases only."
+    },
+    {
+      "pattern": "B2_*",
+      "reason": "Backup storage credentials, used by the off-chain phases only."
+    },
+    {
+      "pattern": "TG_*",
+      "reason": "Telegram bot credentials and the chat ids they post to."
+    }
+  ],
+  "publicValues": [
+    {
+      "pattern": "NFT_*",
+      "reason": "Image and page addresses shown in every position token's public metadata; an address there is not a provider's."
+    },
+    {
+      "pattern": "VAULT_LISTING_CONDUIT_KEY",
+      "reason": "The marketplace's conduit id, 32 bytes read from its public contract, not a signing key."
+    },
+    {
+      "pattern": "UNPAUSE_TIMELOCK_SALT",
+      "reason": "A number that makes a timelock batch id unique; the batch is public on chain."
     }
   ]
 }

@@ -914,7 +914,7 @@ async function main() {
       const literals = requiredLiteralProblems(
         translated as Bundle,
         policy.requiredLiterals,
-        { partial: missingOnly },
+        { complete: !missingOnly },
       );
       if (
         strayKeys.length > 0 ||

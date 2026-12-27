@@ -10,6 +10,7 @@ const ZERO = '0x0000000000000000000000000000000000000000' as const;
 function offer(id: bigint, over: Partial<StoredOffer> = {}): StoredOffer {
   return {
     id,
+    positionTokenId: 0n,
     creator: '0x1111111111111111111111111111111111111111',
     offerType: OFFER_TYPE_LENDER,
     assetType: 0,

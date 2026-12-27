@@ -21,7 +21,10 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Bundle } from '../src/bundleOps.ts';
+import { changedLeaves, pruneTo, withoutLeaves } from '../src/followEnglish.ts';
 import { writeFileAtomic } from './writeFileAtomic.ts';
+
+export { changedLeaves, pruneTo, withoutLeaves };
 
 const isBranch = (v: unknown): v is Bundle =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -138,45 +141,6 @@ export function gitBlobText(blob: string, cwd: string): string {
   }
 }
 
-/**
- * The leaves of `now` whose value differs from the same leaf in `old`,
- * keeping the nesting. A leaf `old` lacks is not "changed" (a locale that
- * lacks it is caught as missing); an array is one leaf.
- */
-export function changedLeaves(old: Bundle, now: Bundle): Bundle {
-  const out: Bundle = {};
-  for (const [key, value] of Object.entries(now)) {
-    if (!Object.hasOwn(old, key)) continue;
-    const before = old[key];
-    if (isBranch(value)) {
-      if (!isBranch(before)) {
-        out[key] = value; // a leaf became a section: all of it is new text
-        continue;
-      }
-      const sub = changedLeaves(before, value);
-      if (Object.keys(sub).length > 0) out[key] = sub;
-    } else if (JSON.stringify(before) !== JSON.stringify(value)) {
-      out[key] = value;
-    }
-  }
-  return out;
-}
-
-/**
- * `subject` less every key `source` does not have, in `subject`'s own
- * order (unlike `orderLike`, it reorders nothing, so the diff shows only
- * the removals).
- */
-export function pruneTo(source: Bundle, subject: Bundle): Bundle {
-  const out: Bundle = {};
-  for (const [key, value] of Object.entries(subject)) {
-    if (!Object.hasOwn(source, key)) continue;
-    const counterpart = source[key];
-    out[key] = isBranch(value) && isBranch(counterpart) ? pruneTo(counterpart, value) : value;
-  }
-  return out;
-}
-
 /** A leaf's path as keys (keys may contain dots). */
 function* leaves(b: Bundle, prefix: string[] = []): Generator<[string[], string | string[]]> {
   for (const [key, value] of Object.entries(b)) {
@@ -232,22 +196,6 @@ export function editedLeaves(old: Bundle, now: Bundle): Bundle {
     } else if (JSON.stringify(before) !== JSON.stringify(value)) {
       out[key] = value;
     }
-  }
-  return out;
-}
-
-/** `source` less every leaf `drop` holds (by path), with empty sections removed. */
-export function withoutLeaves(source: Bundle, drop: Bundle): Bundle {
-  const out: Bundle = {};
-  for (const [key, value] of Object.entries(source)) {
-    const d = Object.hasOwn(drop, key) ? drop[key] : undefined;
-    if (d === undefined) {
-      out[key] = value;
-    } else if (isBranch(value) && isBranch(d)) {
-      const sub = withoutLeaves(value, d);
-      if (Object.keys(sub).length > 0) out[key] = sub;
-    }
-    // A leaf in `drop`, or a section `drop` holds as a leaf: removed.
   }
   return out;
 }

@@ -124,6 +124,23 @@ describe('parseRecyclingSeries — the series', () => {
     expect(p!.backing.kind).toBe('published');
   });
 
+  const pendingAnswer = (over: Record<string, unknown> = {}) =>
+    series({ pending: 'replaying', scope: 'empty', fromDay: null, toDay: null, coverageFromDay: null, daily: [], cumulative: null, ...over });
+
+  it('accepts an answer whose figures are still being replayed, with its backing', () => {
+    const p = parseRecyclingSeries(pendingAnswer());
+    expect(p?.cumulative).toBeNull();
+    expect(p?.backing.kind).toBe('published');
+  });
+
+  it.each([
+    ['totals missing with nothing pending', series({ cumulative: null })],
+    ['an unknown pending reason', pendingAnswer({ pending: 'soon' })],
+    ['days beside pending totals', pendingAnswer({ daily: [day()] })],
+  ])('refuses %s', (_why, raw) => {
+    expect(parseRecyclingSeries(raw)).toBeNull();
+  });
+
   it('accepts an open day and an estimate day in their indexer shapes', () => {
     const p = parseRecyclingSeries(
       series({

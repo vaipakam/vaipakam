@@ -10,9 +10,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+
+import { ARCHIVE_KEY_SCOPE, LEDGER_KEY_SCOPE } from './backup-ledger.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PRELOAD = pathToFileURL(join(HERE, 'test-helpers', 'fake-fetch-preload.mjs')).href;
@@ -91,4 +94,82 @@ test('the lifecycle tool refuses the master key', () => {
   const r = runScript('apply-bucket-lifecycle.mjs', ['--check'], { world: lifecycleWorld(master, DECL.rules), env: keyEnv });
   assert.equal(r.code, 2, r.out);
   assert.match(r.out, /looks like the MASTER key/);
+});
+
+// ── b2-keys ─────────────────────────────────────────────────────────────
+
+const MASTER = { id: 'master', bucket: null, capabilities: ['listBuckets', 'listKeys', 'writeKeys', 'deleteKeys'] };
+const accountKeys = [
+  { id: 'k1', name: 'watcher', bucket: WARM, capabilities: READ },
+  { id: 'k2', name: 'watcher-20261223-114553', bucket: WARM, capabilities: READ },
+  { id: 'k3', name: 'uploader', bucket: 'other', capabilities: ['listBuckets', 'writeFiles'] },
+  { id: 'k4', name: 'wide', bucket: null, capabilities: READ },
+];
+const keysWorld = (over = {}) => ({ buckets: [{ name: WARM }, { name: 'other' }], keys: [MASTER, ...accountKeys], ...over });
+const masterEnv = { BACKBLAZE_MASTER_KEY_ID: 'master', BACKBLAZE_MASTER_APP_KEY: 'the-secret' };
+const b2Keys = (args, world = keysWorld(), env = masterEnv) => runScript('b2-keys.mjs', args, { world, env });
+
+test('the key list names every key on every page, its buckets and rights, and no secret', () => {
+  const r = b2Keys([]);
+  assert.equal(r.code, 0, r.out);
+  for (const k of accountKeys) assert.match(r.out, new RegExp(`^${k.name}\\n  id       ${k.id}$`, 'm'));
+  assert.match(r.out, /4 application key\(s\)/);
+  assert.match(r.out, /wide\n.*\n  buckets  EVERY bucket/);
+  assert.doesNotMatch(r.out, /the-secret/);
+});
+
+test('a key is revoked by its id and its name together, and only then', () => {
+  for (const [args, why] of [
+    [['--revoke', 'k1'], /give both/],
+    [['--name', 'watcher'], /give both/],
+    [['--revoke', 'k1', '--name', 'watcher-20261223-114553'], /is named watcher, not .* Nothing was revoked/],
+    [['--revoke', 'k9', '--name', 'watcher'], /no key on the account has the id k9\. Nothing was revoked/],
+    [['--revoke', '--name'], /usage/],
+    [['--delete', 'k1'], /usage/],
+  ]) {
+    const r = b2Keys(args);
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, why);
+  }
+  const ok = b2Keys(['--revoke', 'k1', '--name', 'watcher']);
+  assert.equal(ok.code, 0, ok.out);
+  assert.match(ok.out, /Revoked watcher \(k1\)\. It is no longer on the account/);
+});
+
+test('the account decides whether a key is gone, not the answer to the revoke', () => {
+  const lost = (store) => keysWorld({ faults: [{ path: '/b2_delete_key', status: 500, store }] });
+  const gone = b2Keys(['--revoke', 'k1', '--name', 'watcher'], lost(true));
+  assert.equal(gone.code, 0, gone.out);
+  const kept = b2Keys(['--revoke', 'k1', '--name', 'watcher'], lost(false));
+  assert.equal(kept.code, 1, kept.out);
+  assert.match(kept.out, /is STILL on the account/);
+});
+
+test('the key list refuses any key but the master, and a half pair', () => {
+  const narrow = b2Keys([], keysWorld(), { BACKBLAZE_MASTER_KEY_ID: 'k1', BACKBLAZE_MASTER_APP_KEY: 's' });
+  assert.equal(narrow.code, 1, narrow.out);
+  assert.match(narrow.out, /not the account master key/);
+});
+
+// ── setup-backup-ledger, a second run ───────────────────────────────────
+
+test('a second setup run makes nothing and names every key of each purpose', () => {
+  // `gh` answers only the listing: any other call is a change, and fails.
+  const bin = mkdtempSync(join(tmpdir(), 'fake-gh-'));
+  const four = ['B2_ARCHIVE_READ_KEY_ID', 'B2_ARCHIVE_READ_KEY', 'B2_LEDGER_KEY_ID', 'B2_LEDGER_KEY'].map((n) => `${n} 2026-12-23`).join('\\n');
+  writeFileSync(join(bin, 'gh'), `#!/bin/sh\n[ "$1 $2" = "secret list" ] || exit 9\nprintf '${four}\\n'\n`);
+  chmodSync(join(bin, 'gh'), 0o755);
+  const LEDGER = 'vaipakam-offchain-backup-ledger';
+  const pair = (base, bucket, capabilities) => [base, `${base}-20261223-114553`].map((name, i) => ({ id: `${bucket}-${i}`, name, bucket, capabilities }));
+  // The in-memory B2 has no call that makes a key or a bucket, so an attempt would fail the run.
+  const world = {
+    buckets: [{ name: WARM }, { name: LEDGER, lock: true }],
+    keys: [MASTER, ...pair('vaipakam-backup-watcher-archive-read', WARM, ARCHIVE_KEY_SCOPE.allowed), ...pair('vaipakam-backup-watcher-ledger', LEDGER, LEDGER_KEY_SCOPE.allowed)],
+  };
+  const r = runScript('setup-backup-ledger.mjs', [], { world, env: { ...masterEnv, PATH: `${bin}:${process.env.PATH}` } });
+  assert.equal(r.code, 0, r.out);
+  assert.equal(r.out.match(/Nothing to make/g)?.length, 2, r.out);
+  assert.equal(r.out.match(/2 keys exist for this purpose/g)?.length, 2, r.out);
+  assert.match(r.out, /vaipakam-backup-watcher-ledger-20261223-114553 \(/);
+  assert.doesNotMatch(r.out, /NEXT, in this order/);
 });

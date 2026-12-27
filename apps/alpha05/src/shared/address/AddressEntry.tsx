@@ -7,6 +7,7 @@
  * The caller decides what may be done with the address `entryReady` returns.
  */
 import type { ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 import { useCopy } from '../copy/useCopy';
 import { WhyLink } from '../help/WhyLink';
 import { Notice } from '../ui/Notice';
@@ -72,7 +73,13 @@ export function AddressEntry({ id, label, value, onChange, known, checked, onChe
       )}
       {known.state === 'failed' && (
         <Notice tone="warn" tier="A">
-          <span data-testid={`${testId}-known-failed`}>{text('address.knownFailed')}</span>
+          <span data-testid={`${testId}-known-failed`}>{text(known.bookProblem ? 'address.knownBook' : 'address.knownFailed')}</span>
+          {known.bookProblem && (
+            <>
+              {' '}
+              <Link to="/protection#book-title">{text('address.openBook')}</Link>
+            </>
+          )}
         </Notice>
       )}
       {c.kind === 'invalid' && value.trim().length >= 42 && (

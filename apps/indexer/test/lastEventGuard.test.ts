@@ -28,7 +28,7 @@ import { DatabaseSync } from 'node:sqlite';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 import { LAST_EVENT_SET, LAST_EVENT_UPSERT_SET } from '../src/lastEvent';
-import rebuildKeep from '../src/reorgRebuildKeep.json';
+import rebuildDecisions from '../src/reorgRebuildDecisions.json';
 
 const REPO = new URL('../../../', import.meta.url);
 const MIGRATIONS_DIR = new URL('apps/indexer/migrations/', REPO);
@@ -55,8 +55,12 @@ const CLASSIFICATION: Record<string, Classification> = {
   loans: EVENT_ROW,
   loan_lifecycle_state: EVENT_ROW,
   rental_rights: EVENT_ROW,
+  vault_arrival_scan: not('one scan per vault under a fenced lease (vaultArrivals.ts); reads no Diamond event'),
+  vault_arrival_candidates: not('token arrivals merged by min/max block, so order never matters (vaultArrivals.ts); reads no Diamond event'),
   user_vaults: not('one row per account, written once from the Diamond\'s UserVaultCreated and never changed after'),
+  auction_holds: not('one row per rate auction hold, written once from its first AuctionFundsHeld and never changed after'),
   auto_lend_slot: EVENT_ROW,
+  offer_refund_holds: EVENT_ROW,
   lending_balance: EVENT_ROW,
   basket_slot_assets: EVENT_ROW,
   swap_to_repay_intents: EVENT_ROW,
@@ -310,14 +314,14 @@ describe('every derived row names the event that last changed it (#3921 B2)', ()
 
   it('names no write by an interpolated table but the reorg rebuild, which resets the columns it must', () => {
     // The one dynamic writer: a reorg rebuild sets a kept hybrid table's
-    // replayed columns back to where the scan starts (src/reorgRebuildKeep.json).
+    // replayed columns back to where the scan starts (src/reorgRebuildDecisions.json).
     // Those columns are event-derived figures, so for an event-derived table
     // the reset must take the last-event columns back to unknown too.
     const dynamic = found.filter((w) => w.table.startsWith('${'));
     expect(dynamic.filter((w) => !w.where.startsWith('apps/indexer/src/deploymentEpoch.ts:')).map((w) => w.where)).toEqual([]);
-    for (const [t, p] of Object.entries(rebuildKeep.project) as [string, { set: Record<string, unknown> }][]) {
-      if (!required.includes(t)) continue;
-      for (const c of LAST_EVENT_COLUMNS) expect(p.set[c], `reorgRebuildKeep.json: ${t} must reset ${c} to null`).toBeNull();
+    for (const [t, p] of Object.entries(rebuildDecisions.decisions) as [string, { do: string; set: Record<string, unknown> }][]) {
+      if (p.do !== 'project' || !required.includes(t)) continue;
+      for (const c of LAST_EVENT_COLUMNS) expect(p.set[c], `reorgRebuildDecisions.json: ${t} must reset ${c} to null`).toBeNull();
     }
   });
 

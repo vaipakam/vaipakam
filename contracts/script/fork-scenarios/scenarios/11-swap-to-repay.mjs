@@ -10,7 +10,7 @@
  * start it.
  */
 import { DIAMOND, ERC20, MOCKS, TREASURY, VENUE_ROUTE, borrower, lender, outsider, parseUnits, pub, tx } from '../lib/chain.mjs';
-import { ABIS, STATUS, claimAndExpect, txValidUntil, delta, expectPosition, openLoan, positionOf, read, snapshot, vaultAddressFor, bothNfts, NFT_STATUS, perSecondInterest } from '../lib/flow.mjs';
+import { ABIS, STATUS, claimAndExpect, txValidUntil, delta, expectPosition, openLoan, waitOutHolderStep, positionOf, read, snapshot, vaultAddressFor, bothNfts, NFT_STATUS, perSecondInterest } from '../lib/flow.mjs';
 import { f18 } from '../lib/chain.mjs';
 import { simulate } from '../lib/errors.mjs';
 import { cannotContinue, check, expectLedger, expectRefusal, requireEnvelope } from '../lib/report.mjs';
@@ -41,6 +41,8 @@ export async function run() {
     const overCap = await simulate(DIAMOND, ABIS.swapToRepay, 'swapToRepayFull', [loanId, VENUE_ROUTE, loan.collateralAmount + 1n, await txValidUntil()], borrower.address);
     expectRefusal('A11.2', 'a collateral cap larger than the collateral held is refused', overCap, 'InvalidAmount');
 
+    // Everything past the caller checks is behind the new borrower side's wait.
+    await waitOutHolderStep(loanId, borrower);
     const noRoute = await simulate(DIAMOND, ABIS.swapToRepay, 'swapToRepayFull', [loanId, [], loan.collateralAmount, await txValidUntil()], borrower.address);
     expectRefusal('A11.3', 'with no swap route, the repayment is refused rather than attempted', noRoute, 'NoEnabledSwapRoute');
 
@@ -106,19 +108,19 @@ export async function run() {
 
     // Everything the sale raised is accounted, EACH recipient against its own
     // expectation: the lender's vault gets principal + interest net of the
-    // treasury's fee, the treasury exactly that fee, the borrower's WALLET the
+    // treasury's fee, the treasury exactly that fee, the borrower's VAULT the
     // surplus as principal asset. Only the sale's size — what #2317 changes —
     // is read from the chain; the debt split is not.
     const raised = before['lending.venue'] - after['lending.venue'];
-    expectLedger('A11.6', 'the full swap settles exactly: principal + interest net of the treasury fee to the lender\'s vault, the fee to the treasury, the surplus to the borrower\'s wallet',
+    expectLedger('A11.6', 'the full swap settles exactly: principal + interest net of the treasury fee to the lender\'s vault, the fee to the treasury, the surplus to the borrower\'s vault',
       before, after, {
         'collateral.borrowerVault': -sold,
         'collateral.venue': sold,
         'lending.venue': -raised,
         'lending.lenderVault': payoff - interestCut,
         'lending.treasury': interestCut,
-        'lending.borrowerEOA': raised - payoff,
-      }, `payoff=${f18(payoff)} interest=${f18(interestDue)} raised=${f18(raised)} surplusToWallet=${f18(raised - payoff)}`);
+        'lending.borrowerVault': raised - payoff,
+      }, `payoff=${f18(payoff)} interest=${f18(interestDue)} raised=${f18(raised)} surplus=${f18(raised - payoff)}`);
 
     await expectPosition('A11.6c', 'the full swap changes the position exactly: status Repaid on the loan and both position NFTs, the lien down to the unsold collateral — NFT holders and recorded terms unchanged',
       loanId, fullPos, { status: STATUS.Repaid, ...bothNfts(NFT_STATUS.LoanRepaid), lienAmount: fullPos.lienAmount - sold });
@@ -129,26 +131,27 @@ export async function run() {
       !lien.released && lien.amount === loan.collateralAmount - sold,
       `unsold=${f18(loan.collateralAmount - sold)} lien.amount=${f18(lien.amount)} lien.released=${lien.released}`);
 
-    // …and the claim actually pays it out. Both sides then claim: the
+    // …and the claim frees it. Both sides then claim: the
     // borrower the unsold collateral, the lender the repayment credited to
     // their vault; with both claimed the loan settles.
     const unsold = loan.collateralAmount - sold;
     let pos = await positionOf(loanId);
     pos = await claimAndExpect({
       id: 'A11.6d', who: 'borrower', account: borrower, fn: 'claimAsBorrower', loanId, tokens, holders, before: pos,
-      moves: { 'collateral.borrowerVault': -unsold, 'collateral.borrowerEOA': unsold },
-      changes: { borrowerNftOwner: null, lienReleased: true, lienAmount: 0n },
+      owed: { collateral: unsold, lending: raised - payoff },
+      changes: { lienReleased: true, lienAmount: 0n },
     });
     await claimAndExpect({
       id: 'A11.6e', who: 'lender', account: lender, fn: 'claimAsLender', loanId, tokens, holders, before: pos,
-      moves: { 'lending.lenderVault': -(payoff - interestCut), 'lending.lenderEOA': payoff - interestCut },
-      changes: { lenderNftOwner: null, status: STATUS.Settled },
+      owed: { lending: payoff - interestCut },
+      changes: { status: STATUS.Settled },
     });
   }
 
   // ------------------------------------------------------------- partial
   {
     const { loanId: noPartial } = await openLoan({ lender, borrower, borrowerCanRepayFromWallet: false });
+    await waitOutHolderStep(noPartial, borrower);
     const refused = await simulate(DIAMOND, ABIS.swapToRepayPartial, 'swapToRepayPartial', [noPartial, parseUnits('0.1', 18), VENUE_ROUTE, await txValidUntil()], borrower.address);
     expectRefusal('A11.7', 'a partial swap on a loan that never allowed partial repayment is refused', refused, 'PartialRepayNotAllowed');
 
@@ -168,6 +171,7 @@ export async function run() {
       requireEnvelope('minPartialBps', worst >= minPart,
         `selling 0.1 collateral yields at worst ${f18(worst)}, below the asset's minimum partial ${f18(minPart)} (${minPartialBps} bps)`);
     }
+    await waitOutHolderStep(loanId, borrower);
     const hfBefore = await read(ABIS.risk, 'calculateHealthFactor', [loanId]);
     const loanBefore = await read(ABIS.loan, 'getLoanDetails', [loanId]);
     const partialPos = await positionOf(loanId);
@@ -196,7 +200,7 @@ export async function run() {
         'collateral.borrowerVault': -SOLD,
         'collateral.venue': SOLD,
         'lending.venue': -psProceeds,
-        'lending.lenderEOA': psProceeds - psCut,
+        'lending.lenderVault': psProceeds - psCut,
         'lending.treasury': psCut,
       });
     // The recorded collateral and its lien fall by exactly what was sold, so

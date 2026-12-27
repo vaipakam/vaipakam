@@ -650,10 +650,12 @@ export const STATUS_EDGE_LABELS: Record<string, ActivityLabel> = {
   InternalMatched: { label: 'Loan closed by internal matching', category: 'loan-close', priority: 72 },
 };
 
-/** Where a row's display label is translated: the per-kind catalog, or the
- *  per-destination catalog for a status edge into an end state. */
+/** Where a row's display label is translated: the per-kind catalog, the
+ *  per-destination catalog for a status edge into an end state, or the
+ *  catalog for a vault movement that did not leave the vault (or whose
+ *  destination was not read). */
 export interface LabelSource {
-  catalog: 'labels' | 'statusEdgeLabels';
+  catalog: 'labels' | 'statusEdgeLabels' | 'vaultMoveLabels';
   key: string;
 }
 
@@ -667,11 +669,33 @@ function statusEdgeOf(ev: IndexedActivityEvent): string | null {
   return name !== undefined && Object.hasOwn(STATUS_EDGE_LABELS, name) ? name : null;
 }
 
+/** Labels for a `VaultOutflow` that is not a move out of the vault. Priority
+ *  and category are those of the event's own entry: only the words differ. */
+export const VAULT_MOVE_LABELS: Record<string, ActivityLabel> = {
+  inside: { ...ACTIVITY_LABELS.VaultOutflow, label: 'Released inside your vault' },
+  unknown: { ...ACTIVITY_LABELS.VaultOutflow, label: 'Vault movement' },
+};
+
+/** Which of {@link VAULT_MOVE_LABELS} names a vault movement, or null when the
+ *  event is another kind or the money did leave the vault. The event's name
+ *  alone does not say: `VaultOutflow` also records a release to the vault
+ *  itself, so its `to` is compared with its `vault`. */
+function vaultMoveOf(ev: IndexedActivityEvent): string | null {
+  if (ev.kind !== 'VaultOutflow') return null;
+  const { vault, to } = (typeof ev.args === 'object' && ev.args !== null ? ev.args : {}) as Record<string, unknown>;
+  if (typeof vault !== 'string' || typeof to !== 'string' || vault === '' || to === '') return 'unknown';
+  return vault.toLowerCase() === to.toLowerCase() ? 'inside' : null;
+}
+
 /** The label entry and catalog key one event is named by. */
 function labelOf(ev: IndexedActivityEvent): { meta: ActivityLabel | undefined; source: LabelSource } {
   const edge = statusEdgeOf(ev);
   if (edge !== null) {
     return { meta: STATUS_EDGE_LABELS[edge], source: { catalog: 'statusEdgeLabels', key: edge } };
+  }
+  const move = vaultMoveOf(ev);
+  if (move !== null) {
+    return { meta: VAULT_MOVE_LABELS[move], source: { catalog: 'vaultMoveLabels', key: move } };
   }
   return {
     meta: Object.hasOwn(ACTIVITY_LABELS, ev.kind) ? ACTIVITY_LABELS[ev.kind] : undefined,

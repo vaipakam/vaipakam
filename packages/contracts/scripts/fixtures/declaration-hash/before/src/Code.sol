@@ -3,6 +3,7 @@ pragma solidity 0.8.29;
 
 import {LibX as X} from "./Lib.sol";
 import {LibX, LibLoop, LibBound} from "./Lib.sol";
+import {IFeed, IQuiet, LibCopied, Outside} from "./vendor/Copied.sol";
 
 abstract contract Guarded {
     using LibBound for uint256;
@@ -101,5 +102,39 @@ contract Large is Limited {
 
     function cap() external pure override returns (uint256) {
         return 6;
+    }
+}
+
+contract Uses {
+    IFeed internal feed;
+
+    function typed() external view returns (IFeed) {
+        return feed;
+    }
+
+    function called() external view returns (uint256) {
+        return feed.read();
+    }
+
+    function field() external view returns (uint256) {
+        return LibCopied.row().amount;
+    }
+
+    function byLibrary(uint256 x) external pure returns (uint256) {
+        return LibCopied.twice(x);
+    }
+
+    function quiet(IQuiet q) external view returns (uint256) {
+        return q.still();
+    }
+}
+
+contract Inherits is Outside {
+    function _seen() internal pure override returns (uint256) {
+        return 3;
+    }
+
+    function other() external pure returns (uint256) {
+        return 4;
     }
 }

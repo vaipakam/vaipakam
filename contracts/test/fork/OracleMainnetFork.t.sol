@@ -53,6 +53,8 @@ contract OracleMainnetForkTest is Test {
     // Token addresses
     address internal constant USDC = 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48;
     address internal constant WETH = 0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2;
+    // The registry's name for ETH; it lists no feed for the WETH token.
+    address internal constant ETH_DENOM = 0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE;
 
     bool internal forkEnabled;
 
@@ -69,10 +71,10 @@ contract OracleMainnetForkTest is Test {
     function test_Fork_ChainlinkEthUsdFeed() public view {
         if (!forkEnabled) return;
         IChainlinkFeedRegistry reg = IChainlinkFeedRegistry(CHAINLINK_FEED_REGISTRY);
-        (, int256 answer, , uint256 updatedAt, ) = reg.latestRoundData(WETH, USD_DENOM);
+        (, int256 answer, , uint256 updatedAt, ) = reg.latestRoundData(ETH_DENOM, USD_DENOM);
         assertGt(answer, 0, "ETH price non-positive");
         // Plausibility: $100 < ETH < $100k — wide enough to survive any era.
-        uint8 dec = reg.decimals(WETH, USD_DENOM);
+        uint8 dec = reg.decimals(ETH_DENOM, USD_DENOM);
         // safe: fork test reads live Chainlink feed; the test guard above
         // asserts `answer > 0` before casting.
         // forge-lint: disable-next-line(unsafe-typecast)

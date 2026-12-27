@@ -28,10 +28,10 @@
 //      reserved 0, naming a charge "now" only while the window is open. A small reserve is added through its
 //      six-row receipt (the exact amount stated): approve if needed, sign
 //      the Reserve commitment in the borrower's vault domain (#3379 B3 part
-//      2c-3a), then fundBorrowingReserve(0, loanId, 0, amount, proof) carrying
+//      2c-3a), then fundBorrowingReserve(borrowingId, 0, 0, amount, proof) carrying
 //      exactly that signature (#3808: the reserve is the
-//      loan's borrowing's, opened for the loan by the deposit if it is in
-//      none); getBorrowingReserve shows it reserved and the receipt carries
+//      loan's borrowing's, which saving the borrower's limits opened if the
+//      loan was in none); getBorrowingReserve shows it reserved and the receipt carries
 //      BorrowingReserveFunded.
 //   4. Borrower: the reserve is withdrawn through its receipt with exactly
 //      one withdrawBorrowingReserve(borrower, borrowingId, 0, amount); the
@@ -107,14 +107,18 @@ import {
 } from './driver.mjs';
 import { awaitSurface, notReadyReason } from './readiness.mjs';
 import { createManifest, runVerdict } from './outcomeManifest.mjs';
-import { createWritePlan } from './writePlan.mjs';
+import { consumedSends, createWritePlan } from './writePlan.mjs';
 import { decodeTxForComparison } from './refinanceExpected.mjs';
 import { creatorVaultAddress } from './offerPostExpected.mjs';
 import { nonceBaseline, reconcileNonce } from './noWriteSettlement.mjs';
 import { readPinned } from './pinnedRead.mjs';
 import { splitBlocked } from './readOnlyFindings.mjs';
 import { redactUrl } from './redact.mjs';
-import {
+import { positionHolderReader } from './positionHolder.mjs';
+import { importWithLib } from './sharedLib.mjs';
+
+// This module takes the app's own target rule from the shared library.
+const {
   autoExtendPlanSteps,
   capsMismatches,
   fill,
@@ -124,8 +128,7 @@ import {
   fundedRowFor,
   reserveFigureMismatches,
   squash,
-} from './autoExtendExpected.mjs';
-import { positionHolderReader } from './positionHolder.mjs';
+} = await importWithLib(() => import('./autoExtendExpected.mjs'));
 
 // Output hygiene first: the RPC URL may carry a provider key, and viem embeds
 // request URLs in its errors. Every console line is scrubbed.
@@ -281,6 +284,7 @@ try {
   pre.deadlines = await read('getLoanDeadlines', [LOAN_ID], at);
   // #3808 — the reserve is the loan's borrowing's (0 = in none yet).
   pre.borrowingId = await read('borrowingOf', [LOAN_ID], at);
+  pre.borrowingLoans = pre.borrowingId === 0n ? [] : await read('getBorrowingLoans', [pre.borrowingId], at);
   pre.reserve = pre.borrowingId === 0n ? 0n : (await read('getBorrowingReserve', [pre.borrowingId, BORROWER], at)).paymentReserve;
   pre.asset = pre.funding[0];
   const tokenRead = (functionName, args = []) => pub.readContract({ address: pre.asset, abi: erc20Abi, functionName, args, blockNumber: at });
@@ -305,6 +309,8 @@ const preflightFailures = [
   want(eq(pre.lHolder, LENDER), `loan ${LOAN_ID}'s lender position is held by ${pre.lHolder}, not ${LENDER_ROLE} ${LENDER}`),
   want(pre.switchOn === true, 'the protocol auto-extend switch is off'),
   want(pre.paused === false, 'the protocol is paused'),
+  // Limits are the borrowing's: saving them here would change its other loans.
+  want(pre.borrowingLoans.length <= 1, `loan ${LOAN_ID} shares borrowing ${pre.borrowingId} with other loans (${pre.borrowingLoans.join(', ')}), whose limits this drive would change`),
   want(pre.reserve === 0n, `the borrower already holds a reserve of ${pre.reserve} on loan ${LOAN_ID}'s borrowing ${pre.borrowingId} — withdraw it first`),
   // Each deposit spends the allowance it uses, so only a zero start makes
   // "nothing left standing" mean zero at the end, whatever approvals ran.
@@ -392,6 +398,7 @@ const MANIFEST = createManifest({
       checks: {
         receipt: SIX,
         saved: 'the page says the limits are saved',
+        borrowing: 'the loan counts in one borrowing afterwards: the one it was in, or one the save opened',
         chain: 'the receipt carries AutoExtendBorrowerCapsChanged and getAutoExtendBorrowerCaps returns those limits, set by the borrower, at its block',
       },
     },
@@ -730,8 +737,12 @@ async function minedReceipt(id) {
   if (r.status !== 'success') stop(`${id} ${s.record.hash} reverted at block ${r.blockNumber}`);
   return r;
 }
-const diamondEvents = (receipt, eventName) =>
-  parseEventLogs({ abi: DIAMOND_ABI, eventName, logs: receipt.logs.filter((l) => eq(l.address, DIAMOND)) }).filter((e) => e.args.loanId === LOAN_ID);
+/** The receipt's `eventName` events about `subject`: the loan or the
+ *  borrowing, whichever that event names. */
+const diamondEvents = (receipt, eventName, subject) =>
+  parseEventLogs({ abi: DIAMOND_ABI, eventName, logs: receipt.logs.filter((l) => eq(l.address, DIAMOND)) }).filter((e) =>
+    Object.entries(subject).every(([k, v]) => e.args[k] === v),
+  );
 /** Payouts to the borrower that a protected account's gate queued or kept in
  *  its vault instead of paying (preflight refuses such a wallet; this catches
  *  one switched on mid-run). Each is money the run did not return. */
@@ -740,10 +751,13 @@ const divertedPayouts = (receipt) =>
   parseEventLogs({ abi: DIAMOND_ABI, eventName: ['PayoutQueued', 'PayoutHeldInVault'], logs: receipt.logs.filter((l) => eq(l.address, DIAMOND)) })
     .filter((e) => eq(e.args.account, BORROWER))
     .map((e) => `${e.eventName} ${e.args.amount} of ${e.args.asset}${e.eventName === 'PayoutQueued' ? ` (queue id ${e.args.id}, releases ${new Date(Number(e.args.releaseAt) * 1000).toISOString()})` : ' (kept in the vault)'} — ${receipt.transactionHash}`);
-/** #3808 — the borrowing the reserve is for: the one the loan counted in at
- *  startup, else the one the first deposit opened (learnt from its event).
- *  The withdrawals' expected requests read it through this getter. */
+/** #3808 — the borrowing the loan counts in: 0 while in none, null while
+ *  unread. Read at startup, and again once the borrower's limits are mined,
+ *  which opens one for a loan in none. Every borrower step's expected request
+ *  reads it through a getter. */
 let BORROWING_ID = null;
+/** The most one extension may add to the loan's initiation fee, as quoted. */
+let ADDED_FEE = null;
 /** The borrower's payment reserve for that borrowing at `blockNumber`. */
 const reserveAt = (blockNumber) =>
   readPinned(async () =>
@@ -820,9 +834,17 @@ async function saveLimits(side, page, card, rateBps, dateValue, latestEnd) {
   await armedClick(side, page, confirm, editor.getByText(AE.saved), editor, `saving the ${side}'s limits`);
   check(`${side}Caps`, 'saved', `${side}: the page says the limits are saved`, true);
   const receipt = await minedReceipt(side === 'borrower' ? 'b-caps' : 'l-caps');
-  const ev = diamondEvents(receipt, side === 'borrower' ? 'AutoExtendBorrowerCapsChanged' : 'AutoExtendLenderCapsChanged');
+  if (side === 'borrower') {
+    const was = BORROWING_ID;
+    BORROWING_ID = await readPinned(() => read('borrowingOf', [LOAN_ID], receipt.blockNumber));
+    check('borrowerCaps', 'borrowing', 'the limits are on the borrowing the loan counts in', BORROWING_ID > 0n && (was === 0n || BORROWING_ID === was), `borrowing ${was} before, ${BORROWING_ID} after`);
+  }
+  const ev =
+    side === 'borrower'
+      ? diamondEvents(receipt, 'AutoExtendBorrowerCapsChanged', { borrowingId: BORROWING_ID })
+      : diamondEvents(receipt, 'AutoExtendLenderCapsChanged', { loanId: LOAN_ID });
   const caps = await readPinned(() => read(side === 'borrower' ? 'getAutoExtendBorrowerCaps' : 'getAutoExtendLenderCaps', [LOAN_ID], receipt.blockNumber));
-  const mism = capsMismatches({ side, rateBps, latestEnd, setter: side === 'borrower' ? BORROWER : LENDER }, caps);
+  const mism = capsMismatches({ side, rateBps, latestEnd, maxExtensionFee: ADDED_FEE, setter: side === 'borrower' ? BORROWER : LENDER }, caps);
   check(`${side}Caps`, 'chain', `${side}: the chain holds exactly those limits`, ev.length === 1 && mism.length === 0, `${ev.length} event(s); ${mism.join(', ') || 'getter matches'} — ${receipt.transactionHash}, block ${receipt.blockNumber}`);
 }
 
@@ -884,14 +906,10 @@ async function fundReserve(page, card, suffix) {
   await shot('borrower', `auto-extend-fund${suffix}-receipt`);
   await armedClick('borrower', page, panel.getByTestId('confirm-receipt-confirm'), panel.getByText(R.added), panel, `adding ${exact} to the reserve`);
   const receipt = await minedReceipt(`b-fund${suffix}`);
-  const ev = diamondEvents(receipt, 'BorrowingReserveFunded');
-  // The deposit names the borrowing it funded: the loan's, or one it opened.
-  const funded = ev.length === 1 ? ev[0].args.borrowingId : null;
-  const sameBorrowing = funded !== null && (BORROWING_ID === null || funded === BORROWING_ID);
-  if (BORROWING_ID === null && funded !== null) BORROWING_ID = funded;
+  const ev = diamondEvents(receipt, 'BorrowingReserveFunded', { borrowingId: BORROWING_ID });
   const f = await reserveAt(receipt.blockNumber);
-  const evOk = sameBorrowing && eq(ev[0].args.holder, BORROWER) && eq(ev[0].args.asset, pre.asset) && ev[0].args.amount === RESERVE && ev[0].args.reserved === RESERVE;
-  const detail = `BorrowingReserveFunded ${ev.length === 1 ? `borrowing ${funded}, amount ${ev[0].args.amount}, reserved ${ev[0].args.reserved}` : `×${ev.length}`}; getBorrowingReserve reserved ${f} — ${receipt.transactionHash}, block ${receipt.blockNumber}`;
+  const evOk = ev.length === 1 && eq(ev[0].args.holder, BORROWER) && eq(ev[0].args.asset, pre.asset) && ev[0].args.amount === RESERVE && ev[0].args.reserved === RESERVE;
+  const detail = `BorrowingReserveFunded ${ev.length === 1 ? `borrowing ${BORROWING_ID}, amount ${ev[0].args.amount}, reserved ${ev[0].args.reserved}` : `×${ev.length}`}; getBorrowingReserve reserved ${f} — ${receipt.transactionHash}, block ${receipt.blockNumber}`;
   if (suffix) check('claims', 'fund', 'a second reserve is reserved on chain', evOk && f === RESERVE, detail);
   else {
     check('fund', 'added', 'the page says the reserve was added', true);
@@ -910,11 +928,10 @@ async function withdrawReserve(page, scope, done, label, id) {
   if (id === 'withdraw') judgeReceipt('withdraw', rows, fill(R.receiptWithdraw.youReceive, { amount: shown }));
   await armedClick('borrower', page, scope.getByTestId('confirm-receipt-confirm'), done, scope, `withdrawing the reserve ${label}`);
   const receipt = await minedReceipt(id === 'withdraw' ? 'b-withdraw' : 'b-withdraw-2');
-  const ev = diamondEvents(receipt, 'BorrowingReserveWithdrawn');
+  const ev = diamondEvents(receipt, 'BorrowingReserveWithdrawn', { borrowingId: BORROWING_ID });
   const f = await reserveAt(receipt.blockNumber);
   const ok =
     ev.length === 1 &&
-    ev[0].args.borrowingId === BORROWING_ID &&
     eq(ev[0].args.holder, BORROWER) &&
     ev[0].args.amount === RESERVE &&
     ev[0].args.reserved === 0n &&
@@ -937,7 +954,6 @@ try {
     const lang = await pollUntil('<html lang>', () => page.evaluate(() => document.documentElement.lang || null), { timeoutMs: 30_000, everyMs: 1_000 });
     if (!/^en(-|$)/i.test(lang ?? '')) await blocked(`the ${role} page renders <html lang="${lang}">, not English`);
   }
-  if (pre.borrowingId !== 0n) BORROWING_ID = pre.borrowingId;
   B_END = await endOfDay(bp, B_END_DATE);
   L_END = await endOfDay(lp, L_END_DATE);
   // Re-read just before the plan: a pause since the preflight would have
@@ -948,6 +964,10 @@ try {
   if (!(L_END < B_END && L_END > endNow && L_END - startNow > 2 * 86_400)) {
     await blocked(`the latest end dates do not land as planned (${L_END_DATE} → ${L_END}, ${B_END_DATE} → ${B_END}, effective loan end ${endNow}, chain time ${startNow})`);
   }
+  BORROWING_ID = await readPinned(() => read('borrowingOf', [LOAN_ID], startHead.number));
+  if (BORROWING_ID !== pre.borrowingId) await blocked(`loan ${LOAN_ID} moved from borrowing ${pre.borrowingId} to ${BORROWING_ID} since the preflight`);
+  // The added fee the app quotes for that end and puts in the limits.
+  ADDED_FEE = (await readPinned(() => read('quoteExtensionFee', [LOAN_ID, BigInt(B_END)], startHead.number)))[1];
   PLAN = createWritePlan(
     autoExtendPlanSteps({
       borrower: BORROWER,
@@ -958,7 +978,7 @@ try {
       borrowingId: () => BORROWING_ID,
       amount: RESERVE,
       chainId: CHAIN_ID,
-      borrowerCaps: { rateBps: B_RATE_BPS, latestEnd: B_END },
+      borrowerCaps: { rateBps: B_RATE_BPS, latestEnd: B_END, maxExtensionFee: ADDED_FEE },
       lenderCaps: { rateBps: L_RATE_BPS, latestEnd: L_END },
       vault: () => BORROWER_VAULT,
       signed: signedRecord,
@@ -1274,7 +1294,7 @@ let gateEscape = false;
 const nonceLines = [];
 let noncesOk = true;
 for (const [role, who] of [['borrower', BORROWER], ['lender', LENDER]]) {
-  const allowed = (PLAN?.steps() ?? []).filter((s) => s.role === role && s.status === 'consumed').length;
+  const allowed = consumedSends(PLAN?.steps() ?? [], role).length;
   const r = await reconcileNonce(pub, who, nonces[role]);
   if (r.kind === 'unknown') {
     noncesOk = false;

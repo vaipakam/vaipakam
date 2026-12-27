@@ -23,7 +23,14 @@
  *       default or the full check) covers the present tree and the present
  *       context. Exit 1 with the reason otherwise.
  *
- * Only the default check is ever answered from a verdict. The full check
+ *   covers --mode <default|full> --signed <deploy tag>
+ *       The same from the result GitHub signed for the tag (#5225): the tree
+ *       is the present one and the check it ran was at least as strong. The
+ *       full check is accepted here, because the run is one the workflow made
+ *       for this very commit and tag, and the signed result it belongs to is
+ *       valid for a day only.
+ *
+ * Without a signed result only the default check is ever answered from a verdict. The full check
  * (mainnet) runs every time: its regression includes the live-fork suites,
  * which read live chains and the deployment records under
  * `contracts/deployments`, both outside the tree digest and outside anything
@@ -54,6 +61,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { REPO_ROOT, treeDigest } from './rehearsal-tree.mjs';
+import { readSigned } from './signed-result.mjs';
 
 export const DEFAULT_DIR = join(REPO_ROOT, 'contracts', 'deployments', '.forge-test', 'predeploy');
 export const KIND = 'vaipakam-predeploy-verdict';
@@ -70,6 +78,17 @@ export function toolchain() {
 
 export const verdictPath = (dir, digest) => join(dir, `${digest}.json`);
 
+/** Where forge writes, in its resolved configuration and in the environment. */
+export const LOCATION_KEYS = ['out', 'cache_path'];
+const LOCATION_ENV = new Set(['FOUNDRY_OUT', 'FOUNDRY_CACHE_PATH']);
+
+/** Forge's resolved configuration without the location keys. Pure. */
+export function withoutLocations(json) {
+  const config = JSON.parse(json);
+  for (const k of LOCATION_KEYS) delete config[k];
+  return JSON.stringify(config);
+}
+
 /**
  * forge's own resolved configuration, as the check's forge sees it (run from
  * contracts/, like the check): foundry.toml, the selected profile, every
@@ -77,11 +96,16 @@ export const verdictPath = (dir, digest) => join(dir, `${digest}.json`);
  * folded into one digest. Reading forge's answer instead of each source in
  * turn is what keeps a setting from reaching forge without reaching the
  * verdict (#3896).
+ *
+ * Where the output and the compile index are written ({@link LOCATION_KEYS})
+ * is left out: it changes no decision of the check, and the check runs in
+ * folders of its own (lib/predeploy-once.sh), whose verdict the deploy reads
+ * back from the ordinary ones.
  */
 export function forgeConfig() {
   try {
     const out = execFileSync('forge', ['config', '--json'], { cwd: join(REPO_ROOT, 'contracts'), encoding: 'utf8', maxBuffer: 1 << 26 });
-    return createHash('sha256').update(out).digest('hex');
+    return createHash('sha256').update(withoutLocations(out)).digest('hex');
   } catch {
     return 'forge config unavailable';
   }
@@ -90,7 +114,7 @@ export function forgeConfig() {
 /** Everything outside the tree that changes what the check decides. */
 export function checkContext({ env = process.env, tool = toolchain, config = forgeConfig } = {}) {
   const foundry = Object.keys(env)
-    .filter((k) => k.startsWith('FOUNDRY_') && !(k === 'FOUNDRY_PROFILE' && env[k] === 'default'))
+    .filter((k) => k.startsWith('FOUNDRY_') && !LOCATION_ENV.has(k) && !(k === 'FOUNDRY_PROFILE' && env[k] === 'default'))
     .sort()
     .map((k) => `${k}=${env[k]}`);
   return { toolchain: tool(), forgeConfig: config(), foundry: foundry.join(' ') || 'none' };
@@ -116,12 +140,20 @@ export function whyNot(verdict, present) {
   return '';
 }
 
+/** Why a signed result's check does not cover a step, or ''. Pure. */
+export function whyNotSigned(signed, { treeDigest: tree, mode }) {
+  const p = signed.predeploy ?? {};
+  if (p.treeDigest !== tree) return 'the signed pre-deploy check is of another tree';
+  if (!MODES.includes(p.mode) || MODES.indexOf(p.mode) < MODES.indexOf(mode)) return `the signed pre-deploy check is the ${p.mode ?? 'missing'} one, and this step needs the ${mode} one`;
+  return '';
+}
+
 function option(args, name) {
   const i = args.indexOf(name);
   return i >= 0 ? args[i + 1] : undefined;
 }
 
-export function main(argv = process.argv.slice(2), { now = () => new Date(), context = checkContext } = {}) {
+export function main(argv = process.argv.slice(2), { now = () => new Date(), context = checkContext, signedResult = readSigned } = {}) {
   const [cmd, ...args] = argv;
   const dir = resolve(option(args, '--dir') ?? DEFAULT_DIR);
   const mode = option(args, '--mode');
@@ -175,7 +207,24 @@ export function main(argv = process.argv.slice(2), { now = () => new Date(), con
     return 0;
   }
   if (cmd === 'covers') {
-    const { digest } = treeDigest();
+    const { commit, digest } = treeDigest();
+    const tag = args.includes('--signed') ? (option(args, '--signed') ?? '') : undefined;
+    if (tag !== undefined) {
+      let why;
+      let found;
+      try {
+        found = signedResult(tag, { commit });
+        why = whyNotSigned(found.signed, { treeDigest: digest, mode });
+      } catch (e) {
+        why = e.message;
+      }
+      if (why) {
+        console.error(`  · ${why}`);
+        return 1;
+      }
+      console.log(`signed for ${tag}`);
+      return 0;
+    }
     const f = verdictPath(dir, digest);
     let verdict = null;
     try {
@@ -191,7 +240,7 @@ export function main(argv = process.argv.slice(2), { now = () => new Date(), con
     console.log(relative(REPO_ROOT, f));
     return 0;
   }
-  console.error('usage: predeploy-verdict.mjs start | record --mode <m> --start <digest> --start-context <digest> | covers --mode <m> [--dir <d>]');
+  console.error('usage: predeploy-verdict.mjs start | record --mode <m> --start <digest> --start-context <digest> | covers --mode <m> [--dir <d>] [--signed <deploy tag>]');
   return 2;
 }
 

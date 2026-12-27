@@ -72,7 +72,7 @@ import {
   type OutageWindow,
   type PauseLog,
 } from '@vaipakam/lib/loanClock';
-import { readOutageWindowSnapshot } from '@vaipakam/lib/loanClockSnapshot';
+import { graceBucketsFromJson, readOutageWindowSnapshot } from '@vaipakam/lib/loanClockSnapshot';
 import {
   insertNotificationRows,
   recipientFor,
@@ -655,15 +655,23 @@ export async function sweepCalendarNotifications(
     const totalPaused = lastPause
       ? Number(lastPause.pausedBefore + (lastPause.end - lastPause.start))
       : 0;
-    let graceBuckets: GraceBucketJson[] | null = null;
-    if (cfg.grace_buckets_json !== '[]') {
-      try {
-        const parsed = JSON.parse(cfg.grace_buckets_json) as GraceBucketJson[];
-        if (Array.isArray(parsed) && parsed.length > 0) graceBuckets = parsed;
-      } catch {
-        // Malformed snapshot → default schedule (fail-open, never wedge).
-      }
+    // The stored schedule is read whole or not at all: a reminder sent on the
+    // default for a schedule that could not be read is never taken back. The
+    // refresh writes the column again, so a damaged one does not stay.
+    let stored: unknown;
+    try {
+      stored = JSON.parse(cfg.grace_buckets_json);
+    } catch {
+      stored = undefined;
     }
+    if (graceBucketsFromJson(stored) === null) {
+      console.warn(
+        `[calendarNotifications] sweep skipped: the stored grace schedule for chain ${chainId} is damaged`,
+      );
+      return EMPTY_SWEEP;
+    }
+    const parsed = stored as GraceBucketJson[];
+    const graceBuckets = parsed.length > 0 ? parsed : null;
 
     // Window: every real active loan whose maturity is within 7d ahead
     // (T-7d arm) or within the WIDEST possible grace plus the grace_ended

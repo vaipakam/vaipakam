@@ -49,6 +49,7 @@ import type { Env } from './env';
 import { slotRefusal, takeCredentialSlot } from './rateLimit';
 import { getDeployment } from '@vaipakam/contracts/deployments';
 import { createPublicClient, http, keccak256, toBytes } from 'viem';
+import { aggregateReads, MULTICALL3_ADDRESS } from '@vaipakam/lib/multicall';
 import { readJsonBody } from '@vaipakam/lib/requestBody';
 import { redactedError } from '@vaipakam/lib/errorDescription';
 
@@ -494,13 +495,9 @@ async function preflightCommitOnChain(
     // an unfillable order.
     try {
       const orderHashCheck = parsed.orderHash;
-      // The ledger entry and its validated flag are read at one block, so a
-      // buyback that ends between the two reads is never judged on half of
-      // each state.
-      const blockNumber = await client.getBlockNumber({ cacheTime: 0 });
-      const orderField = await client.readContract({
-        address: expectedDiamond as `0x${string}`,
-        abi: [
+      // The ledger entry and its validated flag are answered by one call, so
+      // a buyback that ends meanwhile is never judged on half of each state.
+      const ledgerAbi = [
           {
             type: 'function',
             name: 'getBuybackOrder',
@@ -519,10 +516,27 @@ async function preflightCommitOnChain(
               },
             ],
           },
-        ] as const,
-        functionName: 'getBuybackOrder',
-        args: [orderHashCheck],
-        blockNumber,
+          {
+            type: 'function',
+            name: 'isBuybackValidated',
+            stateMutability: 'view',
+            inputs: [{ name: 'orderHash', type: 'bytes32' }],
+            outputs: [{ type: 'bool' }],
+          },
+        ] as const;
+      const slots = await aggregateReads(
+        client,
+        MULTICALL3_ADDRESS,
+        (['getBuybackOrder', 'isBuybackValidated'] as const).map((functionName) => ({
+          address: expectedDiamond as `0x${string}`,
+          abi: ledgerAbi,
+          functionName,
+          args: [orderHashCheck],
+        })),
+      );
+      const [orderField, validated] = slots.map((slot) => {
+        if (slot.status === 'failure') throw new Error('buyback ledger read refused');
+        return slot.result;
       });
       const fields = orderField as {
         token: `0x${string}`;
@@ -551,21 +565,6 @@ async function preflightCommitOnChain(
       // Also assert isBuybackValidated still true (the diamond
       // clears it at terminal; covers Filled/Expired states the
       // status check above already catches but defence-in-depth).
-      const validated = (await client.readContract({
-        address: expectedDiamond as `0x${string}`,
-        abi: [
-          {
-            type: 'function',
-            name: 'isBuybackValidated',
-            stateMutability: 'view',
-            inputs: [{ name: 'orderHash', type: 'bytes32' }],
-            outputs: [{ type: 'bool' }],
-          },
-        ] as const,
-        functionName: 'isBuybackValidated',
-        args: [orderHashCheck],
-        blockNumber,
-      })) as boolean;
       if (!validated) {
         return { kind: 'reject', reason: 'buyback-not-validated' };
       }

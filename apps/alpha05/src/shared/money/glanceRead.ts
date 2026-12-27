@@ -8,7 +8,7 @@
  */
 import type { Abi, PublicClient } from 'viem';
 import { RepayFacetABI } from '@vaipakam/contracts/abis';
-import { readAssetClass } from '../offers/assets';
+import { readOpeningClass } from '../offers/assets';
 import { readEquivalentFor } from '../reads/numeraireValue';
 import { GLANCE_FIGURES, GLANCE_LEG, type AssetValue, type GlanceAsset, type GlanceFigure } from './glance';
 
@@ -71,10 +71,10 @@ export async function readGlanceValuation(c: PublicClient, diamond: Hex, input: 
     claim: input.claim,
   };
   // One class read per asset, shared by every figure.
-  const classes = new Map<string, Promise<Awaited<ReturnType<typeof readAssetClass>> | null>>();
+  const classes = new Map<string, Promise<Awaited<ReturnType<typeof readOpeningClass>> | null>>();
   const classOf = (asset: Hex) => {
     const key = asset.toLowerCase();
-    if (!classes.has(key)) classes.set(key, settled(readAssetClass(c, diamond, asset, at)));
+    if (!classes.has(key)) classes.set(key, settled(readOpeningClass(c, diamond, asset, at)));
     return classes.get(key)!;
   };
   const values = {} as Record<GlanceFigure, Map<string, AssetValue>>;

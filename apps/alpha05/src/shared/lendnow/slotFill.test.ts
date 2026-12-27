@@ -5,7 +5,7 @@ import { resolveTermAt, type StoredOffer } from '../offers/acceptTerms';
 import type { IntentSummary } from '../offers/intents';
 import type { IntentVerdict } from '../autolend/whyIntent';
 import { lifFeeOf } from '../offers/initiationFee';
-import { filledLoan, measureSlotFill, spentCredit, slotFillBlockers, slotFillChanged, slotFillReceipt, type SlotFillReview } from './slotFill';
+import { filledLoan, measureSlotFill, spentCredit, slotFillBlockers, slotFillChanged, slotFillTermsChanged, slotFillReceipt, type SlotFillReview } from './slotFill';
 
 const copy = { text: (k: string) => k, format: (k: string, v?: Record<string, string>) => (v ? `${k}:${Object.values(v).join('|')}` : k) } as never;
 const words = { amount: (_a: `0x${string}`, v: bigint) => v.toString(), symbol: () => 'TOK' };
@@ -62,6 +62,9 @@ describe('slotFillChanged', () => {
     expect(slotFillChanged(at(0n), at(600n), copy)).toBe('lendNow.changedCollateral');
     expect(slotFillChanged(at(500n), at(0n), copy)).toBe('lendNow.changedCollateral');
     expect(slotFillChanged(at(500n), at(500n), copy)).toBeNull();
+    // An open review restates it, price update after price update.
+    expect(slotFillTermsChanged(at(500n), at(600n), copy)).toBeNull();
+    expect(slotFillTermsChanged(review(), review({ fill: 900n }), copy)).toBe('lendNow.changedAmount');
   });
   it("reports the protocol's share moving, to or from unread, and the request's terms changing", () => {
     expect(slotFillChanged(review(), review({ treasuryFeeBps: 1200n }), copy)).toBe('lendNow.changedFee');

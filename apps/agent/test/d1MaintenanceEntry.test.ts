@@ -125,7 +125,7 @@ describe('scheduled, on a build with no D1 binding', () => {
 });
 
 describe('scheduled cadence (#2236)', () => {
-  it('acts only on minutes divisible by the cadence, and a skipped minute does nothing at all', async () => {
+  it('acts only on the cadence and the always-on pass’s own minute, and a skipped minute does nothing at all', async () => {
     expect(AGENT_TICK_CADENCE_MINUTES).toBe(5);
     for (let m = 0; m < 10; m++) {
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -135,9 +135,10 @@ describe('scheduled cadence (#2236)', () => {
         NO_BINDINGS,
         ctx,
       );
-      // On a build with no D1 binding a DUE tick says so once; a skipped one
+      // On a build with no D1 binding a DUE tick says so once, and so does
+      // the watched-loan pass, which needs no switch (#3769); a skipped one
       // returns before even that, having touched nothing.
-      expect(warn.mock.calls.length, `minute +${m}`).toBe(m % 5 === 0 ? 1 : 0);
+      expect(warn.mock.calls.length, `minute +${m}`).toBe(m % 5 === 0 || m === 9 ? 1 : 0);
       expect(ctx.waitUntil).not.toHaveBeenCalled();
       warn.mockRestore();
     }

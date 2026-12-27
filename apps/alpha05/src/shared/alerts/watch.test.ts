@@ -1,23 +1,26 @@
+import { requestKeyHash } from '@vaipakam/lib/alertsMessage';
 import { buildUnwatchLoanMessage, buildWatchLoanMessage } from '@vaipakam/lib/watchedLoans';
 import { describe, expect, it } from 'vitest';
 import { knownAfter, readKnownWatch, readWatchAnswer, watchable, watchBody, watchMessage, watchPath, writeKnownWatch } from './watch';
 
 const W = '0x00000000000000000000000000000000000000aa' as const;
 const S = '0x1234' as const;
-const watch = { kind: 'watch', loanId: 7n } as const;
-const unwatch = { kind: 'unwatch', loanId: 7n } as const;
-const list = { kind: 'list' } as const;
+const K = `0x${'11'.repeat(32)}` as const;
+const KH = requestKeyHash(K);
+const watch = { kind: 'watch', loanId: 7n, requestKey: K } as const;
+const unwatch = { kind: 'unwatch', loanId: 7n, requestKey: K } as const;
+const list = { kind: 'list', requestKey: K } as const;
 
 describe('watch requests', () => {
   it('signs the shared message for the named loan', () => {
-    expect(watchMessage(watch, W, 84532, 100)).toBe(buildWatchLoanMessage(W, 84532, 7, 100));
-    expect(watchMessage(unwatch, W, 84532, 100)).toBe(buildUnwatchLoanMessage(W, 84532, 7, 100));
+    expect(watchMessage(watch, W, 84532, 100)).toBe(buildWatchLoanMessage(W, 84532, 7, 100, KH));
+    expect(watchMessage(unwatch, W, 84532, 100)).toBe(buildUnwatchLoanMessage(W, 84532, 7, 100, KH));
   });
   it('sends each action to its route with the loan id as a number', () => {
     expect(watchPath(watch)).toBe('/watch/loans/add');
     expect(watchPath(unwatch)).toBe('/watch/loans/remove');
     expect(watchPath(list)).toBe('/watch/loans/list');
-    expect(watchBody(watch, W, 1, 2, S)).toEqual({ wallet: W, chain_id: 1, issuedAt: 2, signature: S, loanId: 7 });
+    expect(watchBody(watch, W, 1, 2, S)).toEqual({ wallet: W, chain_id: 1, issuedAt: 2, signature: S, requestKey: K, loanId: 7 });
     expect(watchBody(list, W, 1, 2, S)).not.toHaveProperty('loanId');
   });
   it('refuses an id the service cannot take', () => {
@@ -41,16 +44,19 @@ describe('readWatchAnswer', () => {
     expect(readWatchAnswer(watch, 409, { error: 'wallet-holds-a-position' })).toMatchObject({ problem: 'holds-a-position' });
     expect(readWatchAnswer(unwatch, 404, { error: 'not-watching' })).toMatchObject({ problem: 'not-watching' });
     expect(readWatchAnswer(watch, 409, { error: 'request-already-used' })).toMatchObject({ problem: 'used' });
+    expect(readWatchAnswer(watch, 409, { error: 'request-superseded' })).toMatchObject({ problem: 'superseded' });
     expect(readWatchAnswer(watch, 500, null)).toMatchObject({ problem: 'other', status: 500 });
   });
   it('reads a list strictly', () => {
-    expect(readWatchAnswer(list, 200, { loans: [{ chainId: 1, loanId: 7, watchedAt: 5 }], limits: { maxLoansPerWallet: 10 } })).toEqual({
+    expect(readWatchAnswer(list, 200, { loans: [{ chainId: 1, loanId: 7, watchedAt: 5 }], scope: 'wallet', limits: { maxLoansPerWallet: 10 } })).toEqual({
       ok: true,
       kind: 'list',
       loans: [{ chainId: 1, loanId: 7n, watchedAt: 5 }],
       maxLoans: 10,
+      scope: 'wallet',
     });
-    expect(readWatchAnswer(list, 200, { loans: [{ chainId: 1 }] })).toMatchObject({ ok: false, problem: 'other' });
+    expect(readWatchAnswer(list, 200, { loans: [] })).toMatchObject({ ok: false, problem: 'other' });
+    expect(readWatchAnswer(list, 200, { loans: [{ chainId: 1 }], scope: 'wallet' })).toMatchObject({ ok: false, problem: 'other' });
   });
 });
 
@@ -59,6 +65,7 @@ describe('what this browser knows', () => {
     expect(knownAfter(watch, { ok: true, kind: 'watch', already: true, telegramLinked: true }, 9)).toEqual({ state: 'watching', at: 9 });
     expect(knownAfter(unwatch, { ok: false, problem: 'not-watching', status: 404, limit: null }, 9)).toEqual({ state: 'stopped', at: 9 });
     expect(knownAfter(watch, { ok: false, problem: 'busy' as never, status: 429, limit: null }, 9)).toBeNull();
+    expect(knownAfter(unwatch, { ok: false, problem: 'superseded', status: 409, limit: null }, 9)).toBeNull();
     expect(knownAfter(watch, { ok: false, problem: 'used', status: 409, limit: null }, 9)).toBeNull();
   });
   it('keeps a record per network, wallet and loan', () => {

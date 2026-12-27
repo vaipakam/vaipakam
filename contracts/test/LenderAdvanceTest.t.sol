@@ -85,9 +85,9 @@ contract LenderSideHarnessFacet is DiamondReentrancyGuard {
     }
 
     /// @dev Reserve `amount` of `asset` in the stored lender's vault for the
-    ///      holder's claim, as a VPFI slice's delivery does.
+    ///      holder's claim, as the claim's own writer does.
     function harnessReserveProceeds(uint256 loanId, address asset, uint256 amount) external {
-        LibEncumbrance.encumberLenderProceeds(
+        LibEncumbrance.setLenderProceeds(
             loanId, LibVaipakam.storageSlot().loans[loanId].lender, asset, amount
         );
     }

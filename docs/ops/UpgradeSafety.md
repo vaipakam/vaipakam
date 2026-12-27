@@ -7,6 +7,20 @@ Covers the two upgrade surfaces in the Vaipakam protocol:
 
 Plus pre-flight checks that apply to both.
 
+> **A live network, main or test, takes new contract code only by a fresh
+> deploy.** Every script that changes deployed code in place
+> (`RefreshAllFacetsInPlace`, `RefreshChangedFacetsInPlace`, `RedeployFacets`,
+> `ReplaceStaleFacets`, `UpgradeOracleFacet`, `MigrateRiskTermsCommitReveal`,
+> the `multicallDeploy` cut builder and `redeploy-testnet-inplace.sh`) runs on
+> a local node or a local fork, and refuses any other chain before it reads a
+> key or builds anything. There is no override. The rule is
+> `InPlaceChange.requireLocal` in `contracts/script/lib/InPlaceChange.sol`, and
+> pre-deploy step 1g1 (`check-in-place-change.mjs`) refuses a new script that
+> changes deployed code without asking it. The procedures below describe such
+> a change on a local fork, and what a later decision to allow one on a live
+> network would have to cover. The stop, pause and settings procedures in the
+> incident runbook are not affected.
+
 ---
 
 ## Invariant: storage layout is append-only

@@ -6,12 +6,12 @@
  * only the hashes it marks as failed, and reads the receipt and the
  * explanation from the network's own node. The API is the common
  * `account/txlist` shape (Etherscan v2: one key for every network, chosen by
- * `chainid`). The key is never logged; a failure is described by the
- * explorer's status message, with anything shaped like a URL removed.
+ * `chainid`). A failure is described in this file's own words: the explorer's
+ * text is read to choose which of them applies and is never repeated.
  */
-import { cleanMessage } from './rpc';
+import { StatedFailure } from '@vaipakam/lib/nodeRpc';
 
-export class ExplorerFailure extends Error {
+export class ExplorerFailure extends StatedFailure {
   constructor(
     /**
      * transient: a wait. unreadable: the explorer will not serve this list at
@@ -76,6 +76,13 @@ export function keyPacer(gapMs: number, sleep: (ms: number) => Promise<void>, cl
   };
 }
 
+/** Why the explorer will not serve a list, in our words. */
+function refusalReason(said: string): string {
+  if (/api ?key/i.test(said) && /invalid|missing|expired|unknown/i.test(said)) return 'the key is not accepted';
+  if (/not supported|not covered|upgrade|free api/i.test(said)) return "the key's plan does not cover this network";
+  return 'the list was refused';
+}
+
 const realSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 /** One pacer for the process: every explorer built here shares it, whatever its network. */
 const sharedPacer = keyPacer(MIN_REQUEST_GAP_MS, realSleep);
@@ -124,8 +131,8 @@ export function txlistExplorer(opts: {
     let res: Response;
     try {
       res = await f(u.toString(), { signal: AbortSignal.timeout(timeoutMs) });
-    } catch (e) {
-      throw new ExplorerFailure('transient', `the explorer did not answer (${e instanceof Error ? e.name : 'error'})`);
+    } catch {
+      throw new ExplorerFailure('transient', 'the explorer did not answer');
     }
     if (res.status === 429) throw new ExplorerFailure('transient', `explorer HTTP 429`, true);
     if (res.status >= 500) throw new ExplorerFailure('transient', `explorer HTTP ${res.status}`);
@@ -137,11 +144,11 @@ export function txlistExplorer(opts: {
     }
     if (body.status === '1' && Array.isArray(body.result)) return body.result as Array<Record<string, string>>;
     if (body.status === '0' && /no transactions found/i.test(String(body.message)) && Array.isArray(body.result)) return [];
-    const why = cleanMessage(typeof body.result === 'string' ? `${body.message}: ${body.result}` : body.message);
+    const said = `${String(body.message)}: ${typeof body.result === 'string' ? body.result : ''}`;
     // A rate limit is a wait; anything else (a bad key, a network or tier the
     // plan does not cover) means the list cannot be read on this network.
-    const limited = /rate limit|max calls|too many/i.test(why);
-    throw new ExplorerFailure(limited ? 'transient' : 'unreadable', `explorer: ${why}`, limited);
+    const limited = /rate limit|max calls|too many/i.test(said);
+    throw new ExplorerFailure(limited ? 'transient' : 'unreadable', `explorer: ${limited ? 'over its rate limit' : refusalReason(said)}`, limited);
   };
 
   const range = async (address: string, from: number, to: number): Promise<FoundTx[]> => {

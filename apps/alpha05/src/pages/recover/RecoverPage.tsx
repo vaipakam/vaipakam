@@ -4,6 +4,7 @@ import { useAccount } from 'wagmi';
 import { useOwnStateClient, type OwnStateClient } from '../../chain/ownRail';
 import { getSupportedChain, type SupportedChain } from '../../chain/chains';
 import { useCopy } from '../../shared/copy/useCopy';
+import { ServiceSection } from '../../shared/capability/ServiceSection';
 import { WhyLink } from '../../shared/help/WhyLink';
 import { parseTokenId } from '../../shared/nft/nft';
 import { useAssetStandard } from '../../shared/nft/useStandard';
@@ -119,27 +120,29 @@ function RecoverBody({ chain, own }: { chain: SupportedChain; own: OwnStateClien
           focusFromList={focusFromList}
         />
       )}
-      <UnrecognisedItems
-        chain={chain}
-        account={own.account}
-        open
-        testId="recover-unrecognised"
-        action={(i) => (
-          <div className="form-actions">
-            <button
-              type="button"
-              className="btn"
-              onClick={() => {
-                setPickedFromList({ asset: i.asset, tokenId: i.tokenId });
-                pick(i.asset, i.tokenId);
-              }}
-              data-testid={`recover-pick-${arrivalKey(i)}`}
-            >
-              {text('unrecognised.pick')}
-            </button>
-          </div>
-        )}
-      />
+      <ServiceSection of="unrecognised">
+        <UnrecognisedItems
+          chain={chain}
+          account={own.account}
+          open
+          testId="recover-unrecognised"
+          action={(i) => (
+            <div className="form-actions">
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  setPickedFromList({ asset: i.asset, tokenId: i.tokenId });
+                  pick(i.asset, i.tokenId);
+                }}
+                data-testid={`recover-pick-${arrivalKey(i)}`}
+              >
+                {text('unrecognised.pick')}
+              </button>
+            </div>
+          )}
+        />
+      </ServiceSection>
       <p className="tier-b">
         <Link to="/vault" className="btn recover-vault-link">
           <PlaceIcon place="/vault" size={18} />

@@ -33,6 +33,9 @@ export interface KnownAddresses {
   /** `reading` until the chain answers; `failed` when it could not be read
    *  or a source gave no answer; `complete` once every source is in. */
   state: 'reading' | 'failed' | 'complete';
+  /** Set when the state is `failed` because the saved book was not read in
+   *  full: reading again does not help, the reader has to settle the book. */
+  bookProblem?: 'unreadable' | 'kept';
 }
 
 /** What the text in an address box is, before anything is sent. */

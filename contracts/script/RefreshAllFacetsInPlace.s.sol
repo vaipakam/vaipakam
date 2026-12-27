@@ -10,6 +10,7 @@ import {IDiamondLoupe} from "@diamond-3/interfaces/IDiamondLoupe.sol";
 import {Deployments} from "./lib/Deployments.sol";
 import {Signers, Signer} from "./lib/Signers.sol";
 import {StorageLayoutRecord} from "./lib/StorageLayoutRecord.sol";
+import {InPlaceChange} from "./lib/InPlaceChange.sol";
 import {DeployDiamond} from "./DeployDiamond.s.sol";
 import {DiamondLoupeFacet} from "../src/facets/DiamondLoupeFacet.sol";
 import {OwnershipFacet} from "../src/facets/OwnershipFacet.sol";
@@ -827,6 +828,8 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
     }
 
     function refresh() external {
+        // A live network takes new code only by a fresh deploy; see InPlaceChange.
+        InPlaceChange.requireLocal("RefreshAllFacetsInPlace");
         uint256 cid = block.chainid;
         require(
             cid == 84532 || // Base Sepolia

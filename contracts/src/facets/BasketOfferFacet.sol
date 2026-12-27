@@ -6,7 +6,6 @@ import {LibTiming} from "../libraries/LibTiming.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
 import {LibOfferCreate} from "../libraries/LibOfferCreate.sol";
 import {LibBasketOfferCreate} from "../libraries/LibBasketOfferCreate.sol";
-import {LibUserVault} from "../libraries/LibUserVault.sol";
 import {LibOfferAdmission} from "../libraries/LibOfferAdmission.sol";
 import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
 import {LibDepositoryLedger} from "../libraries/LibDepositoryLedger.sol";
@@ -76,7 +75,7 @@ contract BasketOfferFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
         LibVaipakam.Offer memory offer = LibBasketOfferCreate.build(msg.sender, params, legs);
         offerId = LibOfferCreate.rest(msg.sender, offer);
         LibBasketOfferCreate.recordLegs(offerId, legs, params.lendingAsset);
-        LibUserVault.getOrCreate(msg.sender);
+        LibFacet.getOrCreateVault(msg.sender);
         if (params.offerType == LibVaipakam.OfferType.Lender) {
             _deposit(msg.sender, params.lendingAsset, params.amountMax == 0 ? params.amount : params.amountMax);
         } else {
@@ -120,10 +119,11 @@ contract BasketOfferFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
         uint256 free = LibEncumbrance.freeBalance(
             signer, params.lendingAsset, 0, LibVaipakam.trackedHolding(signer, params.lendingAsset, 0)
         );
+        free = LibDepositoryLedger.withdrawable(signer, params.lendingAsset, 0, free);
         if (free < amount) {
             revert OfferMaterializeFacet.SignedOfferInsufficientFreeBalance(params.lendingAsset, free, amount);
         }
-        LibDepositoryLedger.spend(signer, params.lendingAsset, 0, amount);
+        LibDepositoryLedger.debit(signer, params.lendingAsset, 0, amount);
         LibReadyBalance.spendViaHost(signer, params.lendingAsset, amount);
         LibBasketOfferCreate.finish(signer, offerId, params, legs, LibOfferAdmission.Route.SignedMaterialize);
         _emitLegs(offerId, legs);

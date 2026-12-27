@@ -9,6 +9,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { AUTO_PAUSE_STATE_DIR } from '../host/autoPauseHost';
 import { HOST_SETTINGS } from '../host/hostEnv';
 import { PLAIN_VAR_KEYS, SECRET_BINDING_KEYS } from '../src/env';
 import { DEFAULT_STATE_DIR } from '../host/chainOnlyStore';
@@ -220,6 +221,8 @@ describe('host deploy kit paths', () => {
     expect(unit).toMatch(/^ExecStart=\/usr\/bin\/env -i \/usr\/local\/bin\/node --env-file=%d\/auto-pause.env \/opt\/vaipakam-keeper\/current\/keeper-host.mjs --auto-pause$/m);
     expect(unit).not.toContain('keeper.env:');
     expect(unit).not.toContain('safety-relayer.env');
+    // The directory the code writes its provider record to.
+    expect(unit).toContain(`StateDirectory=${AUTO_PAUSE_STATE_DIR.replace('/var/lib/', '')}\nStateDirectoryMode=0700`);
     expect(unit).toContain('ExecStartPre=/usr/bin/cmp /opt/vaipakam-keeper/kit-commit /opt/vaipakam-keeper/current/SOURCE_COMMIT');
     expect(unit).toContain('TimeoutStopSec=infinity');
     expect(unit).toMatch(/^Slice=vaipakam\.slice$/m);

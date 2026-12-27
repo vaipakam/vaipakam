@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 
 import {Script} from "forge-std/Script.sol";
 import {EncodeMultiSend} from "./utils/EncodeMultiSend.sol";
+import {InPlaceChange} from "./lib/InPlaceChange.sol";
 
 /**
  * @title multicallDeploy
@@ -49,7 +50,7 @@ import {EncodeMultiSend} from "./utils/EncodeMultiSend.sol";
  */
 contract MulticallDeployScript is Script {
     /// @notice Compute the MultiSend payload for the
-    ///         executor-upgrade + diamondCut batch. Pure: doesn't
+    ///         executor-upgrade + diamondCut batch. A read: it doesn't
     ///         touch chain state.
     /// @param  executorProxy    Address of the deployed
     ///                          `CollateralListingExecutor` ERC1967
@@ -69,7 +70,9 @@ contract MulticallDeployScript is Script {
         address newExecutorImpl,
         address diamond,
         bytes memory diamondCutData
-    ) public pure returns (bytes memory multiSendCalldata) {
+    ) public view returns (bytes memory multiSendCalldata) {
+        // A live network takes new code only by a fresh deploy; see InPlaceChange.
+        InPlaceChange.requireLocal("multicallDeploy");
         EncodeMultiSend.SubCall[] memory calls = new EncodeMultiSend.SubCall[](2);
 
         // (a) UUPS upgrade — `upgradeToAndCall(newImpl, "")`.

@@ -1,114 +1,197 @@
-import { useEffect, useState } from 'react'
+import { DisplayLanguage, useDisplayText } from './displayContext.ts'
+import { useState, useEffect, useContext } from 'react'
 import type { Address } from 'viem'
-import { useWalletProvider } from './walletContext.ts'
-import { clients, diamond, portfolioAbi } from './protocol.ts'
-import { assets, exact, pct, type Pair } from './model.ts'
-import { draftAmount } from './ltv.ts'
+import { exact, pct, type Pair } from './model.ts'
+import { usePairRisk } from './usePairRisk.ts'
+import { thresholdPrice, afterFall, draftMetrics, orderLower, targetAmount, healthLabel } from './ltv.ts'
+import { RiskRange } from './RiskRange.tsx'
 import { Help } from './help/Guide.tsx'
-
-type Risk = { ltv: bigint; cap: bigint; floor: bigint; tiered: boolean; maximum: bigint; block: bigint }
 export function DraftRisk({
   account,
   pair,
   lend,
   a,
   c,
-  set,
+  find,
+  setLoan,
+  setPledge,
 }: {
-  account: Address
+  account?: Address
   pair: Pair
   lend: boolean
   a: bigint
   c: bigint
-  set: (value: string) => void
+  find: boolean
+  setLoan: (s: string) => void
+  setPledge: (s: string) => void
 }) {
-  const provider = useWalletProvider()
-  const [risk, show] = useState<Risk | null>()
-  const [target, choose] = useState<number>()
+  const t = useDisplayText()
+  const language = useContext(DisplayLanguage)
+  const { result: r, refresh } = usePairRisk(pair, account)
+  const [fixedLoan, fix] = useState(lend)
+  const [check, set] = useState<{ source: typeof r; a: bigint; c: bigint; text: string }>()
   useEffect(() => {
-    if (!provider) return
+    if (!r || !a || !c) return
     let live = true
-    async function read() {
-      if (!provider) return
-      const { client, guard } = clients(provider, account)
-      await guard()
-      const block = await client.getBlock({ blockTag: 'latest' })
-      const readAt = <T,>(functionName: string, ...args: unknown[]) =>
-        client.readContract({
-          address: diamond,
-          abi: portfolioAbi,
-          functionName,
-          args,
-          blockNumber: block.number,
-        }) as Promise<T>
-      const coin = assets[pair.coin],
-        pledge = assets[pair.pledge]
-      const [ltv, [cap], [floor, tiered, maximum]] = await Promise.all([
-        readAt<bigint>('calculateLTV', coin, a, pledge, c),
-        readAt<[bigint]>('newLoanInitLtvCapBps', pledge),
-        readAt<[bigint, boolean, bigint]>('initRiskBounds', coin, pledge, a, c),
-      ])
-      await guard()
-      if (live) show({ ltv, cap, floor, tiered, maximum, block: block.number })
+    function done(text: string) {
+      if (live) set({ source: r, a, c, text })
     }
-    const timer = setTimeout(
+    const id = setTimeout(
       () =>
-        read().catch(() => {
-          if (live) show(null)
-        }),
+        void r.verify(a, c).then(
+          ([floor, , max]) => done(c < floor || a > max ? 'Outside opening limits' : 'Amount bounds checked'),
+          () => done('Amount bounds unavailable'),
+        ),
       450,
     )
     return () => {
       live = false
-      clearTimeout(timer)
+      clearTimeout(id)
     }
-  }, [account, pair, provider, a, c])
-  if (!risk) return <small>{risk === null || !provider ? 'Draft LTV unavailable' : 'Checking draft LTV…'}</small>
-  const { ltv, cap, floor, tiered, maximum } = risk
-  if (maximum === (1n << 256n) - 1n) return <small>Opening LTV bounds unavailable</small>
-  const value = target ?? Math.max(1, Math.min(Number(ltv), Number(cap)))
-  const amount = draftAmount(lend, BigInt(value), cap, floor, maximum)
+  }, [r, a, c])
+  if (!r)
+    return (
+      <small>
+        {r === null ? (
+          <button className="riskRetry" type="button" onClick={refresh}>
+            {t('LTV limits unavailable')} · {t('Retry')}
+          </button>
+        ) : (
+          t('Checking opening limits…')
+        )}
+      </small>
+    )
+  const { prices: p, upper, line, required } = r
+  const fixed = fixedLoan ? a : c
+  const minimum = find ? 0n : r.minimum
+  const lower = p && !fixedLoan && minimum ? orderLower(p, minimum, c) : 1n
+  const metrics = p && draftMetrics(p, a, c, line)
+  const bounds = metrics && (metrics.hf < required || metrics.target > upper
+    ? 'Outside opening limits'
+    : check?.source === r && check.a === a && check.c === c
+      ? check.text
+      : 'Checking amounts…')
+  const limit = p && targetAmount(p, fixedLoan, fixed, upper, r)
   return (
     <section className="draftRisk">
       <strong>
-        Draft LTV <Help topic="markets/ltv" /> {ltv > 1000000n ? '> 10,000%' : pct(Number(ltv))}
+        {t(find ? 'Search amounts' : 'Draft amounts')} <Help topic="markets/ltv" />
       </strong>
-      <small>
-        Opening cap {pct(Number(cap))} · Block {String(risk.block)}
-      </small>
-      {(ltv > cap || a > maximum || c < floor) && <span role="status">Outside opening limits</span>}
-      <small>
-        {cap === 0n
-          ? 'Opening disabled'
-          : lend
-            ? 'Minimum collateral ' + exact(floor) + ' ' + pair.pledge
-            : 'Maximum loan ' + exact(maximum) + ' ' + pair.coin}
-      </small>
-      {tiered && draftAmount(lend, cap, cap, floor, maximum) && (
+      <dl className="openingLimits">
+        <dt>{t('Opening cap')}</dt>
+        <dd><bdi dir="ltr">{pct(Number(upper))}</bdi></dd>
+        <dt>{t('Required health')}</dt>
+        <dd><bdi dir="ltr">≥ {exact(required)}</bdi></dd>
+        <dt>{t('Liquidation threshold')}</dt>
+        <dd><bdi dir="ltr">{pct(line)}</bdi></dd>
+      </dl>
+      {!a && c > 0n && <small>{t('Health requires a loan amount.')}</small>}
+      {metrics && (
         <>
-          <label>
-            Target LTV · {pct(value)}
-            <input
-              type="range"
-              min="1"
-              max={Number(cap)}
-              step="1"
-              value={value}
-              aria-valuetext={pct(value)}
-              onChange={(e) => choose(Number(e.target.value))}
-            />
-          </label>
-          {target !== undefined && amount && (
-            <button type="button" onClick={() => set(exact(amount))}>
-              Set {lend ? 'collateral' : 'loan'} to {exact(amount)} {lend ? pair.pledge : pair.coin}
-            </button>
-          )}
-          <small>
-            Estimated from opening limits. {lend ? 'Loan amount' : 'Collateral'} stays fixed. Review checks current
-            prices again.
+          <dl className="draftMetrics">
+            <dt>LTV</dt>
+            <dd><bdi dir="ltr">{metrics.ltv === 0n ? '<0.01%' : pct(Number(metrics.ltv))}</bdi></dd>
+            <dt>{t('Est. health')}</dt>
+            <dd><bdi dir="ltr">{healthLabel(metrics.hf)}</bdi></dd>
+          </dl>
+          <small role="status" aria-busy={bounds === 'Checking amounts…'}>
+            {bounds && t(bounds)}
           </small>
         </>
       )}
+      {!upper ? (
+        <small>{t('Opening unavailable')}</small>
+      ) : !p ? (
+        <small>{t('Prices unavailable')}</small>
+      ) : (
+        <>
+          {minimum === undefined && <small>{t('Order minimum unavailable. The slider uses price limits only.')}</small>}
+          <small>{t('Keep fixed')}</small>
+          <div className="riskModes">
+            {['Loan', 'Collateral'].map((s, i) => (
+              <button key={s} type="button" aria-pressed={fixedLoan === !i} onClick={() => fix(!i)}>
+                {t(s)}
+              </button>
+            ))}
+          </div>
+          {!fixed ? (
+            <small>{t(fixedLoan ? 'Enter the loan amount to adjust collateral.' : 'Enter collateral to adjust the loan amount.')}</small>
+          ) : !limit || lower > upper || (!!minimum && fixedLoan && a < minimum) ? (
+            <small>{t('No slider range for this amount under the order minimum and opening cap.')}</small>
+          ) : (
+            <>
+              <small>
+                {t(fixedLoan ? 'Collateral at cap' : 'Loan at cap')}{' '}
+                <bdi dir="ltr">{exact(limit)} {fixedLoan ? pair.pledge : pair.coin}</bdi>
+                {lower > 1n && <> · {t('First step by order size')} <bdi dir="ltr">{pct(Number(lower))} LTV</bdi></>}
+              </small>
+              <RiskRange
+                lower={Number(lower)}
+                upper={Number(upper)}
+                line={line}
+                metrics={metrics}
+                value={metrics && Number(metrics.target)}
+                change={(v) => {
+                  const n = targetAmount(p, fixedLoan, fixed, BigInt(v), r)
+                  if (n) (fixedLoan ? setPledge : setLoan)(exact(n))
+                }}
+              />
+              <small>
+                {t(fixedLoan ? 'Adjusts collateral in 0.01% LTV steps.' : 'Adjusts the loan amount in 0.01% LTV steps.')}{' '}
+                {find && t('Each match can have different amounts.')+' '}{t('Prices can change before filling.')}
+              </small>
+            </>
+          )}
+        </>
+      )}
+      {metrics && p && (
+        <details>
+          <summary>{t('Collateral price scenarios')}</summary>
+          <p>
+            {t('Est. price at health 1')} ·{' '}
+            <bdi dir="ltr">
+              {Number(exact(thresholdPrice(a, c, line)!)).toLocaleString(language, { maximumSignificantDigits: 6 })}{' '}
+              <span className="riskPair">{pair.coin} / {pair.pledge}</span>
+            </bdi>
+          </p>
+          <table className="priceScenarios" aria-label={t('Collateral price scenarios')}>
+            <thead>
+              <tr>
+                <th scope="col">{t('Price change')}</th>
+                <th scope="col">LTV</th>
+                <th scope="col">{t('Health factor')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {[5, 10, 20, 30].map((drop) => {
+                const m = afterFall(p, a, c, line, drop)
+                return (
+                  <tr key={drop}>
+                    <th scope="row"><bdi dir="ltr">−{drop}%</bdi></th>
+                    {m ? (
+                      <>
+                        <td><bdi dir="ltr">{pct(Number(m.ltv))}</bdi></td>
+                        <td>
+                          <bdi dir="ltr">{healthLabel(m.hf)}</bdi>
+                          {m.hf < 10n ** 18n && <small>{t('Below 1')}</small>}
+                        </td>
+                      </>
+                    ) : (
+                      <td colSpan={2}>{t('Unavailable')}</td>
+                    )}
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+          <small>
+            {t('Only the collateral price changes here. Interest, prices and loan terms can change the result. Liquidation can occur below health 1.')}
+          </small>
+        </details>
+      )}
+      <button type="button" onClick={refresh}>
+        {t('Refresh')} · {t('Block')} {String(r.blockNumber)} · {new Date(Number(r.timestamp) * 1000).toLocaleTimeString(language)}
+      </button>
     </section>
   )
 }

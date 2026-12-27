@@ -1,3 +1,4 @@
+import { newRequestKey } from '@vaipakam/lib/alertsMessage';
 import { useState, type FormEvent } from 'react';
 import { getSupportedChain } from '../../chain/chains';
 import { useOwnStateClient } from '../../chain/ownRail';
@@ -34,6 +35,9 @@ import {
 
 type Hex = `0x${string}`;
 
+/** Whose goals a list covers: the wallet's on every network, or this one's. */
+type Scope = 'wallet' | 'chain';
+
 const ROUTE: SignedRoute<GoalAction, GoalAnswer> = { message: goalMessage, path: goalPath, body: goalBody, read: readGoalAnswer };
 
 /** The end of a `YYYY-MM-DD` day in UTC, in unix seconds, or null. */
@@ -60,9 +64,9 @@ export function GoalsSection({ read, meta, chainId, wallet, client = AGENT }: { 
   // The list belongs to the wallet that signed for it: kept with its
   // identity and hidden at once under any other (the hook drops a late
   // answer for a previous identity).
-  const [held, setHeld] = useState<{ who: string; goals: Goal[]; max: number | null } | null>(null);
+  const [held, setHeld] = useState<{ who: string; goals: Goal[]; max: number | null; scope: Scope } | null>(null);
   const listed = held !== null && held.who === who ? held : null;
-  const setListed = (l: { goals: Goal[]; max: number | null }) => setHeld({ who, ...l });
+  const setListed = (l: { goals: Goal[]; max: number | null; scope: Scope }) => setHeld({ who, ...l });
   const live = read.data;
   const own = useOwnStateClient();
   const chain = own ? getSupportedChain(own.chainId) : null;
@@ -74,11 +78,11 @@ export function GoalsSection({ read, meta, chainId, wallet, client = AGENT }: { 
   const allMeta: TokenMetaMap | null = meta || slotMeta ? { ...(slotMeta ?? {}), ...(meta ?? {}) } : null;
 
   const list = async () => {
-    const a = await send({ kind: 'list' });
-    if (a?.ok && a.kind === 'list') setListed({ goals: a.goals, max: a.maxGoals });
+    const a = await send({ kind: 'list', requestKey: newRequestKey() });
+    if (a?.ok && a.kind === 'list') setListed({ goals: a.goals, max: a.maxGoals, scope: a.scope });
   };
   const remove = async (id: number) => {
-    const a = await send({ kind: 'delete', goalId: id });
+    const a = await send({ kind: 'delete', goalId: id, requestKey: newRequestKey() });
     if (a?.ok && listed) setListed({ ...listed, goals: listed.goals.filter((g) => g.id !== id) });
   };
   const save = async (action: GoalAction) => {
@@ -114,10 +118,15 @@ export function GoalsSection({ read, meta, chainId, wallet, client = AGENT }: { 
               <p className="tier-b">
                 {here.length === 0
                   ? text('goals.none')
-                  : listed.max === null
+                  : listed.max === null || listed.scope === 'chain'
                     ? format('goals.count', { count: String(here.length) })
                     : format('goals.countMax', { count: String(listed.goals.length), max: String(listed.max) })}
               </p>
+              {listed.scope === 'chain' && (
+                <p className="tier-a" data-testid="goals-scope">
+                  {text('goals.scopeChain')}
+                </p>
+              )}
               {elsewhere > 0 && <p className="tier-b">{format('goals.otherNetwork', { count: String(elsewhere) })}</p>}
               <ul className="plain-list">
                 {here.map((g) => (
@@ -234,7 +243,7 @@ function NewGoal({ live, slots, meta, busy, onSave }: { live: LiveLoans | null; 
     const built = goalFromForm({ name, target, date: endOfUtcDay(date), attach }, live?.rows ?? [], nowSec());
     if (!built.ok) return setError(FORM_ERRORS[built.problem]);
     setError(null);
-    onSave({ kind: 'save', goalId: null, goal: built.goal });
+    onSave({ kind: 'save', goalId: null, goal: built.goal, requestKey: newRequestKey() });
   };
 
   return (
@@ -339,6 +348,8 @@ function RunLine({ run }: { run: SignedRun<GoalAnswer> }) {
     switch (a.problem) {
       case 'used':
         return text('goals.used');
+      case 'superseded':
+        return text('goals.superseded');
       case 'refused':
         return text('goals.refused');
       case 'verify-down':

@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { escapeState, type EscapeFacts } from './EscapeNotice';
 
 const OPEN = { enabled: false, locked: false, delaySeconds: 0, requireCosign: false, retired: false, controller: '0x0000000000000000000000000000000000000000' as const };
+const SAVED = '0x00000000000000000000000000000000000000bb' as const;
 const PROTECTED = { ...OPEN, enabled: true, delaySeconds: 172_800 };
-const f = (p: Partial<EscapeFacts>): EscapeFacts => ({ paused: true, escapeOpen: false, opensAt: 1_000, protection: OPEN, chainNow: 500, readAt: 0, ...p });
+const f = (p: Partial<EscapeFacts>): EscapeFacts => ({ paused: true, escapeOpen: false, opensAt: 1_000, protection: OPEN, exit: { escaping: p.escapeOpen ?? false, recovery: null }, chainNow: 500, readAt: 0, ...p });
 
 describe('escapeState', () => {
   it('says nothing when the protocol is not paused, and says so when that is unread', () => {
@@ -18,9 +19,16 @@ describe('escapeState', () => {
     expect(escapeState(f({ opensAt: null }), 500)).toBe('routeUnread');
     expect(escapeState(f({ escapeOpen: null }), 500)).toBe('routeUnread');
   });
-  it('once open: straight to the wallet without protected mode, still queued with it', () => {
+  it('once open: paid to the wallet, or closed for a protected account with no recovery address in force', () => {
     expect(escapeState(f({ escapeOpen: true }), 2_000)).toBe('openPlain');
     expect(escapeState(f({ escapeOpen: true, protection: PROTECTED }), 2_000)).toBe('openProtected');
+    expect(escapeState(f({ escapeOpen: true, protection: { ...PROTECTED, locked: true } }), 2_000)).toBe('openProtected');
     expect(escapeState(f({ escapeOpen: true, protection: null }), 2_000)).toBe('openModeUnread');
+  });
+  it('once open: paid to the recovery address in force, with protected mode on or off', () => {
+    const exit = { escaping: true, recovery: SAVED };
+    expect(escapeState(f({ escapeOpen: true, exit }), 2_000)).toBe('openRecovery');
+    expect(escapeState(f({ escapeOpen: true, protection: PROTECTED, exit }), 2_000)).toBe('openRecovery');
+    expect(escapeState(f({ escapeOpen: true, exit: { escaping: true, recovery: 'unread' } }), 2_000)).toBe('openRecoveryUnread');
   });
 });

@@ -376,6 +376,31 @@ contract StandingInstructionTest is SetupTest {
         _si().runCollateralTopUp(B);
     }
 
+    /// @dev While the list cannot be read, the top-up is skipped for an owner
+    ///      confirmed flagged earlier and runs for any other.
+    function test_topUp_outage_skippedOnlyForAConfirmedOwner() public {
+        _fund(borrower, COLLATERAL, 3000 ether);
+        _set(1.3e18, 1.6e18, false, false, 0);
+        _mockHf(1.2e18);
+        MockSanctionsList m = new MockSanctionsList();
+        ProfileFacet p = ProfileFacet(address(diamond));
+        p.setSanctionsOracle(address(m));
+        m.setFlagged(borrower, true);
+        p.refreshSanctionsFlag(borrower);
+        m.setRevertOnRead(true);
+        vm.prank(runner);
+        _si().runCollateralTopUp(B);
+        assertEq(_loan().collateralAmount, 5000 ether, "nothing moved");
+
+        m.setRevertOnRead(false);
+        m.setFlagged(borrower, false);
+        p.refreshSanctionsFlag(borrower);
+        m.setRevertOnRead(true);
+        vm.prank(runner);
+        _si().runCollateralTopUp(B);
+        assertGt(_loan().collateralAmount, 5000 ether, "the top-up ran");
+    }
+
     /// @dev The top-up stands in for adding collateral, which a flagged
     ///      holder may not do: it is skipped by name and moves nothing.
     function test_topUp_skippedWhileTheOwnerIsSanctioned() public {

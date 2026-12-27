@@ -47,19 +47,21 @@ library LibTestCollateralCut {
     }
 
     function lienSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](12);
+        s = new bytes4[](14);
         s[0] = CollateralLienFacet.releaseCollateralLien.selector;
         s[1] = CollateralLienFacet.decrementCollateralLien.selector;
         s[2] = CollateralLienFacet.incrementCollateralLien.selector;
         s[3] = CollateralLienFacet.recreateCollateralLien.selector;
         s[4] = CollateralLienFacet.rekeyCollateralLienOnRefinance.selector;
-        s[5] = CollateralLienFacet.encumberLenderProceeds.selector;
+        s[5] = CollateralLienFacet.reserveFinalClaim.selector;
         s[6] = CollateralLienFacet.pledgeRecordStep.selector;
         s[7] = CollateralLienFacet.stateCollateralTerms.selector; // #3379 B3 2c-3c
         s[8] = CollateralLienFacet.decrementBasketLegLien.selector; // #4537 part B
         s[9] = CollateralLienFacet.consolidateBasketLegs.selector; // #4537 part B
         s[10] = CollateralLienFacet.incrementBasketLegLien.selector; // #4537 part B
         s[11] = CollateralLienFacet.getBasketLien.selector; // #4537 part B
+        s[12] = CollateralLienFacet.setRentLien.selector;
+        s[13] = CollateralLienFacet.getLoanReservations.selector;
     }
 
     /// @notice `cuts` with both collateral hosts appended.

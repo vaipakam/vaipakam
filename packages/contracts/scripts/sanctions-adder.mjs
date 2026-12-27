@@ -38,8 +38,8 @@
  * (a malformed or moved record, an unwitnessed delisting, too many
  * delistings, an older or conflicting publication), a list that moved past
  * the finalized block, a key that is not the list's adder ALONE (also a
- * remover or the owner), and an RPC that
- * serves a different chain. `SERVICE_CHAINS` holds testnets only: the
+ * remover, the owner or the pending owner), a daily limit it cannot read, and
+ * an RPC that serves a different chain. `SERVICE_CHAINS` holds testnets only: the
  * mainnet adder host is not decided (#2443). It never delists and never
  * rolls back.
  *
@@ -76,9 +76,12 @@ import {
   chainClients,
   configuredChains,
   keepPublication,
+  lacksFunction,
+  listRoleRefusal,
   loadDeployments,
   notifyOps,
   privateKeySecret,
+  readListRoles,
   readPrivateKey,
   redact,
   sendTransaction,
@@ -112,7 +115,11 @@ export async function loadPublication({ fetchSource, stateDir, keepFiles = DEFAU
  *   readCurrent()   → the list at the finalized block (readCurrentFromChain)
  *   latestVersion() → `listVersion` at the latest block
  *   roles()         → the signing key's roles on the list:
- *                     { adder, remover, owner } (booleans)
+ *                     { adder, remover, owner, pendingOwner } (booleans)
+ *   additionsLeftToday()
+ *                   → how many addresses the list lets the adder list today,
+ *                     Infinity when it has no such limit; throws when that
+ *                     cannot be read (see {@link readAdditionsLeft})
  *   send(call, { onSubmitted })
  *                   → simulates, signs and sends one call and waits for it to
  *                     be INCLUDED; calls `onSubmitted(hash)` with the signed
@@ -166,9 +173,8 @@ export async function runChain({ publication, readCurrent, latestVersion, roles,
     // that is true, so a role granted to it later stops the service.
     const r = await roles();
     if (!r.adder) throw new Error('the signing key is not an adder of this SanctionsList — the owner appoints it with setAdder');
-    if (r.remover || r.owner) {
-      throw new Error(`the signing key is also the list's ${[r.remover && 'remover', r.owner && 'owner'].filter(Boolean).join(' and ')} — an unattended key must be the adder alone; revoke the extra role (setRemover(key, false), or move ownership) before it runs again`);
-    }
+    const extraRole = listRoleRefusal(r, { job: 'the adder', own: 'adder' });
+    if (extraRole) throw new Error(extraRole);
     const update = buildUpdate({
       parsed,
       sourceHash,
@@ -627,16 +633,19 @@ export function summarizeChain(c, sourceFile) {
     lines.push(`final: the list at finalized block ${c.finalizedAt.number} holds exactly this update, including its ${c.added.length} new address(es). Transactions sent: ${c.sent.map((e) => e.tx).join(', ')}.${note}`);
   } else if (c.heldForLaterDay) lines.push("the list's daily cap on the adder's listings is spent for today; nothing sent.");
   else lines.push(c.pendingAdditions > 0 ? 'nothing left to list from this publication; nothing sent.' : 'already follows this publication; nothing sent.');
-  if (c.heldForLaterDay && c.pendingAdditions === c.heldForLaterDay) {
-    // The list's daily cap (#3239): the rest of the publication is declared
-    // outstanding and lands on a later UTC day, or the remover applies it.
-    lines.push(`${c.heldForLaterDay} addition(s) of this publication wait for the next UTC day under the list's daily cap on the adder; the next run lists them, or the remover can apply them now.`);
-  } else if (c.pendingAdditions > 0) {
-    // After this run sent every missing address, a non-zero count means the
-    // list declares more additions than the publication has: an earlier
-    // update overstated it. The adder cannot lower a recorded count, so this
-    // needs the owner.
-    lines.push(`the list still declares ${c.pendingAdditions} addition(s) outstanding that this publication does not supply — an earlier update overstated the count, and the list will not read as current until a person corrects it.`);
+  // The additions the list declares outstanding are of two kinds, each stated
+  // with its own number: those this publication has and the list's daily cap
+  // (#3239) holds back, and any beyond them.
+  const waiting = c.heldForLaterDay ?? 0;
+  if (waiting > 0) {
+    lines.push(`${waiting} addition(s) of this publication wait under the list's daily cap on the adder; the runs of one or more later UTC days list them, or the remover can apply them now.`);
+  }
+  const unexplained = c.pendingAdditions - waiting;
+  if (unexplained > 0) {
+    // The list declares more additions than the publication has: an earlier
+    // update overstated the count. The adder cannot lower a recorded count,
+    // so this needs the owner.
+    lines.push(`the list still declares ${unexplained} addition(s) outstanding that this publication does not supply — an earlier update overstated the count, and the list will not read as current until a person corrects it.`);
   }
   if (c.pendingDelistings > 0) lines.push(removerLine(c, sourceFile));
   return lines.join('\n  ');
@@ -705,6 +714,26 @@ async function check() {
   console.log(`sanctions-adder: release ok (fixture ${parsed.publicationId}, ${parsed.addresses.length} addresses)`);
 }
 
+/**
+ * How many addresses `list` lets the adder list today (#3239), or Infinity
+ * for a list PROVEN to be built before that limit. A failed read is not a
+ * limit of none: an update planned past the limit is refused whole, and the
+ * day would list nothing. So any other failure throws, which stops this
+ * chain's run before anything is sent, and the next run reads again.
+ */
+export async function readAdditionsLeft(client, list, abi) {
+  try {
+    return Number(await client.readContract({ address: list, abi, functionName: 'adderAdditionsLeftToday' }));
+  } catch (e) {
+    const why = (x) => x?.shortMessage ?? x?.message ?? x;
+    const older = await lacksFunction(client, list, 'adderAdditionsLeftToday()').catch((codeError) => {
+      throw new Error(`how many addresses the list still takes today could not be read (${why(e)}), nor whether it has a daily limit (${why(codeError)})`);
+    });
+    if (older) return Infinity;
+    throw new Error(`how many addresses the list still takes today could not be read (${why(e)}); the next run reads it again`);
+  }
+}
+
 /** {@link runChain}'s effects for one chain, against its RPC. */
 function chainEffects(c, account, abi) {
   const { client, wallet } = chainClients(c, account);
@@ -712,25 +741,8 @@ function chainEffects(c, account, abi) {
     // Checks the RPC serves chain `c.id` before reading anything.
     readCurrent: () => readCurrentFromChain(client, c.list, abi, BigInt(c.id)),
     latestVersion: () => client.readContract({ address: c.list, abi, functionName: 'listVersion' }),
-    roles: async () => {
-      const [adder, remover, owner] = await Promise.all([
-        client.readContract({ address: c.list, abi, functionName: 'isAdder', args: [account.address] }),
-        client.readContract({ address: c.list, abi, functionName: 'isRemover', args: [account.address] }),
-        client.readContract({ address: c.list, abi, functionName: 'owner' }),
-      ]);
-      return { adder, remover, owner: getAddress(owner) === account.address };
-    },
-    // The list's daily cap on an adder's listings (#3239). A list built
-    // before the cap has no such read and no cap; any failure to read it
-    // plans without one, and the contract still refuses an update past a cap
-    // it does enforce, so this never lets more through.
-    additionsLeftToday: async () => {
-      try {
-        return Number(await client.readContract({ address: c.list, abi, functionName: 'adderAdditionsLeftToday' }));
-      } catch {
-        return Infinity;
-      }
-    },
+    roles: () => readListRoles(client, { list: c.list, abi, key: account.address }),
+    additionsLeftToday: () => readAdditionsLeft(client, c.list, abi),
     send: async (call, { onSubmitted }) => {
       const label = `applyUpdate at version ${call.expectedVersion}`;
       const included = await sendTransaction({ client, wallet, account, to: c.list, data: call.calldata, onSubmitted, label });

@@ -71,6 +71,13 @@ A successful answer is wrapped:
 | `about` | `{ what, source, excludes[], cacheSeconds }`: what the route returns, where its figures come from, what they leave out, and how long the answer may be cached (`null` when the route states no cache time) |
 | `notice` | the notice above |
 | `data` | the route's own answer |
+| `ingest` | `{ chainId, replaying, reason, cursorBlock, safeHead, safeHeadObservedAt, lagBlocks, caughtUpWithinBlocks }`: whether the indexer is rebuilding that chain's records now, and how far behind the chain it is |
+
+**Reading `ingest`.** While `replaying` is `true`, the records are being read
+again from the start (`reason` is `deployment` or `rebuild`), so lists and
+totals are incomplete. `null` in any field means the indexer cannot say. A
+`replaying` of `null` never means "not rebuilding", and a `lagBlocks` of
+`null` never means zero.
 
 **Reading `asOf`.** The block is read *before* the data, so every record at
 or below that block is in the answer. The answer may also include a little

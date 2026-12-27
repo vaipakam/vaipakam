@@ -11,7 +11,7 @@ const IMPOSTOR = '0x648897f2c549956eFfF626D57fBc3E39761e6792';
 const WALLET = '0xCeF8D4D9FF706B39baF07Ff9630AE81d632e55dc';
 const STRANGER = '0x1DAefA360ED370285f003Fa2d92DB75628088282';
 
-const flagRead = watchedRead('isSanctionedAddress(address)', DIAMOND, WALLET);
+const flagRead = watchedRead('isRecipientBarred(address)', DIAMOND, WALLET);
 const bool = (b) => encodeAbiParameters([{ type: 'bool' }], [b]);
 const plain = (id, to, data) => ({ jsonrpc: '2.0', id, method: 'eth_call', params: [{ to, data }, '0x10'] });
 const aggregate = (id, calls, to = MULTICALL) =>
@@ -54,7 +54,7 @@ describe('page sanctions read ledger', () => {
 
   it('ignores the same call for another wallet or on another contract', () => {
     const l = ledgerAt([100]);
-    const other = watchedRead('isSanctionedAddress(address)', DIAMOND, STRANGER).calldata;
+    const other = watchedRead('isRecipientBarred(address)', DIAMOND, STRANGER).calldata;
     expect(l.onRequest(JSON.stringify([plain(1, DIAMOND, other), plain(2, OTHER, flagRead.calldata)]))).toBeNull();
     expect(l.judge('flag', 0, true)).toEqual({ state: 'none' });
   });

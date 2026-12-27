@@ -25,10 +25,15 @@
  * list is everything. The deposit record names an NFT collection but not its
  * token ids, so a collection is named without figures unless a loan names
  * the token.
+ *
+ * A listed ERC-1155 lot is not in the vault's own balance: it sits in the
+ * vault's listing-locker for that loan or offer (VLT-354). Those lockers
+ * are read for every loan and offer whose collateral is the row's token,
+ * and the figure is stated as its own.
  */
 import type { Abi, PublicClient } from 'viem';
-import { erc20Abi } from 'viem';
-import { LenderIntentViewFacetABI, LoanFacetABI, MetricsFacetABI, OfferCancelFacetABI, VaultDepositoryFacetABI, VaultFactoryFacetABI } from '@vaipakam/contracts/abis';
+import { encodeAbiParameters, erc20Abi, keccak256 } from 'viem';
+import { LenderIntentViewFacetABI, LoanFacetABI, MetricsFacetABI, OfferCancelFacetABI, VaultDepositoryFacetABI, VaultFactoryFacetABI, VaipakamVaultImplementationABI } from '@vaipakam/contracts/abis';
 import { answerOrNull } from '../reads/answer';
 import { NFT_ABI, readStandard, type Standard } from '../nft/nft';
 
@@ -40,6 +45,7 @@ const INTENT = LenderIntentViewFacetABI as Abi;
 const LOAN = LoanFacetABI as Abi;
 const METRICS = MetricsFacetABI as Abi;
 const OFFER = OfferCancelFacetABI as Abi;
+const VAULT = VaipakamVaultImplementationABI as Abi;
 const ZERO = '0x0000000000000000000000000000000000000000';
 
 /** The protocol's `AssetType` positions. */
@@ -67,6 +73,9 @@ export interface HoldingSubject {
 export interface HoldingRow extends HoldingSubject {
   /** What the vault holds on chain (an ERC-721: 1 or 0). */
   inVault: bigint | null;
+  /** ERC-1155 units listed for sale, in the vault's listing-lockers; 0 for
+   *  any other standard. */
+  listed: bigint | null;
   /** What the protocol counts as the wallet's (the tracked holding). */
   tracked: bigint | null;
   /** What the wallet may withdraw now, after every position. */
@@ -191,9 +200,10 @@ export async function readVaultHoldings(c: PublicClient, diamond: Hex, account: 
       >,
   );
   const ids = [...new Set([...history.assets, ...positions.loanIds].map((id) => id.toString()))].map((id) => BigInt(id));
-  const records = await readLoanLegs(ids, (id) =>
-    answerOrNull(c.readContract({ address: diamond, abi: LOAN, functionName: 'getLoanDetails', args: [id], ...at }) as Promise<LoanLegs>),
-  );
+  const records = await readLoanLegs(ids, async (id) => {
+    const l = await answerOrNull(c.readContract({ address: diamond, abi: LOAN, functionName: 'getLoanDetails', args: [id], ...at }) as Promise<LoanLegs>);
+    return l === null ? null : { ...l, ref: id };
+  });
   const legs = loanAssets(records.loans);
   // Every offer the wallet ever created: its escrow was pulled into this
   // vault, and stays here when the offer's position token changes hands.
@@ -205,7 +215,7 @@ export async function readVaultHoldings(c: PublicClient, diamond: Hex, account: 
   );
   const offerRecords = await readLoanLegs(offerIds.assets, async (id) => {
     const o = await answerOrNull(c.readContract({ address: diamond, abi: OFFER, functionName: 'getOffer', args: [id], ...at }) as Promise<OfferRecord>);
-    return o === null ? null : offerLegs(o);
+    return o === null ? null : { ...offerLegs(o), ref: id };
   });
   const made = loanAssets(offerRecords.loans, 'offer');
   // Every standing offer the wallet owns, cancelled ones too: funding one
@@ -224,7 +234,12 @@ export async function readVaultHoldings(c: PublicClient, diamond: Hex, account: 
     complete: positions.complete,
   };
   const { subjects, collections } = holdingSubjects(deposited, all);
-  const rows = await Promise.all(subjects.map((s) => readHoldingRow(c, diamond, account, vault, s, block)));
+  // Where a listed lot could be: the lockers of the loans and offers above
+  // whose collateral is that token. A source that was not read whole means a
+  // locker may be unnamed.
+  const lots = [...listingLots(records.loans, false), ...listingLots(offerRecords.loans, true)];
+  const lotsComplete = positions.complete && history.complete && records.complete && offerIds.complete && offerRecords.complete;
+  const rows = await Promise.all(subjects.map((s) => readHoldingRow(c, diamond, account, vault, s, block, lots, lotsComplete)));
   return {
     vault,
     rows,
@@ -238,9 +253,30 @@ export async function readVaultHoldings(c: PublicClient, diamond: Hex, account: 
 /** Each loan's record; a loan whose read had no answer makes the position
  *  sources incomplete, so the page says an asset may be missing rather than
  *  implying none. */
-export async function readLoanLegs(ids: readonly bigint[], read: (id: bigint) => Promise<LoanLegs | null>): Promise<{ loans: LoanLegs[]; complete: boolean }> {
+export async function readLoanLegs<T extends LoanLegs>(ids: readonly bigint[], read: (id: bigint) => Promise<T | null>): Promise<{ loans: T[]; complete: boolean }> {
   const answers = await Promise.all(ids.map((id) => read(id)));
-  return { loans: answers.filter((a): a is LoanLegs => a !== null), complete: answers.every((a) => a !== null) };
+  return { loans: answers.filter((a): a is Awaited<T> => a !== null), complete: answers.every((a) => a !== null) };
+}
+
+/** An ERC-1155 lot a loan or an offer could have listed for sale. */
+export interface ListingLot {
+  asset: Hex;
+  tokenId: bigint;
+  /** The key of the vault's listing-locker for that loan or offer. */
+  key: Hex;
+}
+
+/** The protocol's key for a listing's locker: 1 for a loan's listing, 2 for
+ *  an offer's, with the id. */
+export function listingKey(offerKeyed: boolean, ref: bigint): Hex {
+  return keccak256(encodeAbiParameters([{ type: 'uint8' }, { type: 'uint256' }], [offerKeyed ? 2 : 1, ref]));
+}
+
+/** The lots the records' ERC-1155 collateral could have listed. */
+export function listingLots(records: readonly (LoanLegs & { ref: bigint })[], offerKeyed: boolean): ListingLot[] {
+  return records
+    .filter((r) => r.collateralAssetType === KIND.erc1155)
+    .map((r) => ({ asset: r.collateralAsset, tokenId: r.collateralTokenId, key: listingKey(offerKeyed, r.ref) }));
 }
 
 /** Every leg the loans name: the lent asset, the collateral, and a rental's
@@ -301,7 +337,16 @@ function leg(erc20: PositionAssets['erc20'], nfts: PositionAssets['nfts'], asset
   else if (type === KIND.erc1155) nfts.push({ standard: 'erc1155', asset, tokenId, source });
 }
 
-async function readHoldingRow(c: PublicClient, diamond: Hex, account: Hex, vault: Hex, s: HoldingSubject, block: bigint): Promise<HoldingRow> {
+async function readHoldingRow(
+  c: PublicClient,
+  diamond: Hex,
+  account: Hex,
+  vault: Hex,
+  s: HoldingSubject,
+  block: bigint,
+  lots: readonly ListingLot[],
+  lotsComplete: boolean,
+): Promise<HoldingRow> {
   const at = { blockNumber: block };
   const kind = KIND[s.standard];
   const view = (address: Hex, abi: Abi, functionName: string, args: readonly unknown[]) =>
@@ -312,19 +357,36 @@ async function readHoldingRow(c: PublicClient, diamond: Hex, account: Hex, vault
     const owner = (await view(s.asset, NFT_ABI as Abi, 'ownerOf', [s.tokenId])) as Hex | null;
     return owner === null ? 0n : owner.toLowerCase() === vault.toLowerCase() ? 1n : 0n;
   };
-  const [held, tracked, withdrawable, untracked] = await Promise.all([
+  const inLockers = async (): Promise<bigint | null> => {
+    if (s.standard !== 'erc1155') return 0n;
+    const mine = lots.filter((l) => l.tokenId === s.tokenId && l.asset.toLowerCase() === s.asset.toLowerCase());
+    const each = await Promise.all(
+      mine.map(async (l) => {
+        const locker = (await view(vault, VAULT, 'listingEscrowAddress', [l.key])) as Hex | null;
+        return locker === null ? null : ((await view(s.asset, NFT_ABI as Abi, 'balanceOf', [locker, s.tokenId])) as bigint | null);
+      }),
+    );
+    return each.reduce<bigint | null>((sum, n) => (sum === null || n === null ? null : sum + n), 0n);
+  };
+  const [held, lockerHeld, tracked, withdrawable, untracked] = await Promise.all([
     inVault(),
+    inLockers(),
     view(diamond, FACTORY, 'getTrackedHolding', [account, s.asset, s.tokenId]) as Promise<bigint | null>,
     view(diamond, DEPOSITORY, 'withdrawableNow', [account, kind, s.asset, s.tokenId]) as Promise<bigint | null>,
     view(diamond, DEPOSITORY, 'untrackedHolding', [account, kind, s.asset, s.tokenId]) as Promise<bigint | null>,
   ]);
-  return { ...s, inVault: held, tracked, withdrawable, untracked };
+  // With a source unread, a lot could sit in a locker nothing here names, so
+  // a shortfall cannot be stated.
+  const shortfall = held !== null && lockerHeld !== null && tracked !== null && held + lockerHeld < tracked;
+  const listed = s.standard === 'erc1155' && !lotsComplete && shortfall ? null : lockerHeld;
+  return { ...s, inVault: held, listed, tracked, withdrawable, untracked };
 }
 
 /** What the page states for one row, from the protocol's figures alone. */
 export interface HoldingFigures {
-  /** What the protocol counts and the vault holds: the smaller of the two
-   *  (an unsolicited transfer never raises it); null when either is unread. */
+  /** What the protocol counts and the vault holds, listed units included:
+   *  the smaller of the two (an unsolicited transfer never raises it); null
+   *  when any is unread. */
   counted: bigint | null;
   /** The protocol's own answer; null when unread. */
   withdrawable: bigint | null;
@@ -333,6 +395,8 @@ export interface HoldingFigures {
   held: bigint | null;
   /** In the vault outside the protocol's count; null when unread. */
   untracked: bigint | null;
+  /** ERC-1155 units listed for sale; null when unread. */
+  listed: bigint | null;
   /** The vault holds LESS than the protocol counts (a token that moved the
    *  balance itself); the page shows both. */
   short: boolean;
@@ -343,8 +407,9 @@ export interface HoldingFigures {
 }
 
 export function holdingFigures(r: HoldingRow): HoldingFigures {
-  const counted = r.inVault !== null && r.tracked !== null ? (r.inVault < r.tracked ? r.inVault : r.tracked) : null;
-  const unread = r.inVault === null || r.tracked === null || r.withdrawable === null || r.untracked === null;
+  const inHand = r.inVault !== null && r.listed !== null ? r.inVault + r.listed : null;
+  const counted = inHand !== null && r.tracked !== null ? (inHand < r.tracked ? inHand : r.tracked) : null;
+  const unread = inHand === null || r.tracked === null || r.withdrawable === null || r.untracked === null;
   // A row with any figure unread shows none as free or held (RB-VAULT): the
   // free and held figures are withheld, not shown beside a warning.
   const withdrawable = unread ? null : r.withdrawable;
@@ -354,7 +419,8 @@ export function holdingFigures(r: HoldingRow): HoldingFigures {
     withdrawable,
     held,
     untracked: r.untracked,
-    short: r.inVault !== null && r.tracked !== null && r.inVault < r.tracked,
+    listed: r.listed,
+    short: inHand !== null && r.tracked !== null && inHand < r.tracked,
     allHeld: !unread && counted !== null && counted > 0n && withdrawable === 0n,
     unread,
   };
@@ -379,7 +445,7 @@ export function isDust(r: HoldingRow, decimals: number | null): boolean {
 export function isEmpty(r: HoldingRow): boolean {
   const f = holdingFigures(r);
   if (f.unread) return false;
-  return r.inVault === 0n && r.tracked === 0n && r.untracked === 0n;
+  return r.inVault === 0n && r.listed === 0n && r.tracked === 0n && r.untracked === 0n;
 }
 
 /** The rows shown by default, and how many the "show small and empty"

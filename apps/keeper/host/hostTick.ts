@@ -20,6 +20,7 @@ import { runKeeperTick } from '../src/tick';
 import { buildHostEnv } from './hostEnv';
 import { createPrivateDbGate, type PrivateDbCheck } from './privateDbGate';
 import { createChainOnlyHost } from './chainOnlyHost';
+import { createProviderWatch } from './providerWatch';
 import type { GoodTick } from '../src/chainOnly/goodTick';
 
 type Launch = (passName: string, run: () => Promise<void>) => void;
@@ -37,6 +38,8 @@ export interface HostTickDeps {
   /** Injected for tests; defaults to the machine's chain-only step (#4850),
    *  which runs the normal path unchanged while the mode is off. */
   chainOnly?: ReturnType<typeof createChainOnlyHost>;
+  /** Injected for tests; defaults to the machine's watch over its providers (#4921). */
+  providerWatch?: ReturnType<typeof createProviderWatch>;
   /** Injected for tests; defaults to the global `fetch`. */
   fetchFn?: typeof fetch;
 }
@@ -53,9 +56,13 @@ export function createHostTick(deps: HostTickDeps) {
   const privateGate = deps.privateGate ?? createPrivateDbGate();
   const runTick = deps.runTick ?? runKeeperTick;
   const chainOnly = deps.chainOnly ?? createChainOnlyHost({ log: deps.log });
+  const providerWatch = deps.providerWatch ?? createProviderWatch({ log: (l) => deps.log(`[keeper-host] ${l}`) });
   return async (scheduledTimeMs: number, launch: Launch): Promise<void> => {
     // Rebuilt per tick, as a Worker resolves its bindings per invocation.
     const { env } = buildHostEnv(deps.vars(), deps.fetchFn);
+    // #4921 — what the last ticks learned of the providers, in either mode and
+    // whatever the databases answer. Never awaited: it holds back no pass.
+    void providerWatch(env);
     // #4850 — the chain-only step decides first; it calls back into the
     // ordinary path below when the tick is a normal one.
     await chainOnly(env, scheduledTimeMs, launch, async (onGoodTick, schemaOk, tracked) => {

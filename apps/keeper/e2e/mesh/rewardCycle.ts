@@ -82,14 +82,22 @@ export interface RemittedDelivery {
   remitTxs: { from: Address; hash: Hex; to: Address | null }[];
 }
 
-/** Every transaction mined on `sc` after block `fromBlock`. */
+/** Who "sends" the system transactions an OP-stack chain puts at the head of
+ *  every block. Anvil writes them too for a chain id it knows as one (Base
+ *  Sepolia's, from Foundry 1.10): nobody submits them. */
+const OP_STACK_DEPOSITOR = '0xdeaddeaddeaddeaddeaddeaddeaddeaddead0001';
+
+/** Every transaction somebody submitted to `sc` after block `fromBlock`. */
 export async function transactionsSince(sc: MeshChain, fromBlock: bigint): Promise<{ from: Address; hash: Hex; to: Address | null }[]> {
   const head = await sc.blockNumber();
   const out: { from: Address; hash: Hex; to: Address | null }[] = [];
   for (let b = fromBlock + 1n; b <= head; b++) {
     // eslint-disable-next-line no-await-in-loop
     const block = await sc.pub.getBlock({ blockNumber: b, includeTransactions: true });
-    for (const tx of block.transactions) out.push({ from: tx.from, hash: tx.hash, to: tx.to ?? null });
+    for (const tx of block.transactions) {
+      if (tx.from.toLowerCase() === OP_STACK_DEPOSITOR) continue;
+      out.push({ from: tx.from, hash: tx.hash, to: tx.to ?? null });
+    }
   }
   return out;
 }

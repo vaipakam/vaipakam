@@ -18,6 +18,7 @@ import type { SupportedChain } from '../../chain/chains';
 import { useCopy } from '../copy/useCopy';
 import { useChainRead } from '../reads/chainRead';
 import { formatSpan, formatUtc } from '../ui/format';
+import { useReviewHeld } from '../ui/ReviewHeld';
 import { walletKindFromCode } from './accountWallet';
 import type { TxStep, WindowChoice } from './deadline';
 
@@ -52,6 +53,7 @@ export function useApprovalWindow(step: TxStep, chain: SupportedChain | null) {
 /** The choice on a review, or the fixed-window note; nothing for a key wallet. */
 export function ApprovalWindowChoice({ step, chain, state }: { step: TxStep; chain: SupportedChain; state: ReturnType<typeof useApprovalWindow> }) {
   const { text, format } = useCopy();
+  const held = useReviewHeld();
   const now = useChainRead(['latest-time'], async (c) => (await c.getBlock({ blockTag: 'latest' })).timestamp, { enabled: state.wallet.kind === 'contract', chain });
   if (state.wallet.kind !== 'contract') return null;
   const cls = stepClass(step);
@@ -63,7 +65,7 @@ export function ApprovalWindowChoice({ step, chain, state }: { step: TxStep; cha
     <div data-testid="approval-window">
       <label>
         {text('approvalWindow.label')}{' '}
-        <select value={state.window} onChange={(e) => state.setWindow(Number(e.target.value))}>
+        <select value={state.window} disabled={held} onChange={(e) => state.setWindow(Number(e.target.value))}>
           {state.windows.choices.map((w) => (
             <option key={w} value={w}>
               {formatSpan(w)}

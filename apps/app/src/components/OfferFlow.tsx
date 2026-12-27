@@ -43,9 +43,9 @@ import {
   signOfferPostProof,
   type VaultProof,
 } from '../contracts/offerPostProof';
-import { acceptLoanStep, NetworkFeeCancelledError } from '../data/networkFeeConfirm';
+import { acceptLoanStep } from '../data/networkFeeConfirm';
 import {
-  disablePermit2ForSession,
+  permit2SendFailed,
   usePermit2Signing,
 } from '../contracts/usePermit2Signing';
 import {
@@ -70,11 +70,9 @@ import { useProtocolFees, readLiveProtocolFees } from '../data/fees';
 import { formatLifRate, sameLifTerms } from '../lib/initiationFee';
 import { useOfferBookFloor, useOpenOfferCount } from '../data/offerFloor';
 import { useGraceLabel } from '../data/protocol';
-import { assertWalletNotSanctionedLive } from '../data/sanctions';
+import { checkOpeningStep } from '../contracts/openingChecks';
 import {
   assertAcceptPreviewClearLive,
-  assertAssetNotPausedLive,
-  assertErc20BalanceLive,
   isAssetIlliquidLive,
 } from '../contracts/preflights';
 import type { IndexedOffer } from '../data/indexer';
@@ -1876,13 +1874,6 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
     if (!receipt || !address || !walletChain || !walletClient || !publicClient) {
       throw new Error(copy.wallet.connectFirst);
     }
-    // The checklist's sanctions item is a CACHED read — re-screen the
-    // wallet live before any approval can mine.
-    await assertWalletNotSanctionedLive(
-      publicClient,
-      walletChain.diamondAddress,
-      address,
-    );
     // Liquidity can flip between review and submit (and a stale cached
     // "liquid" can survive a failed refetch) — re-read live, fail
     // closed, and force a re-review if the in-kind-default warning
@@ -1953,30 +1944,22 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
     const stake = offerStake(payload, { carryOver: false });
     const token = stake.asset;
     const amount = stake.amount;
-    // Paused legs make createOffer revert (requireAssetNotPaused), and
-    // the checklist's balance item is a CACHED read — re-check all
-    // three live, in ONE round-trip (they're independent), before the
-    // approval can mine.
-    await Promise.all([
-      assertAssetNotPausedLive({
-        publicClient,
-        diamondAddress: walletChain.diamondAddress,
-        asset: payload.lendingAsset as `0x${string}`,
-      }),
-      assertAssetNotPausedLive({
-        publicClient,
-        diamondAddress: walletChain.diamondAddress,
-        asset: payload.collateralAsset as `0x${string}`,
-      }),
-      assertErc20BalanceLive({
-        publicClient,
-        token,
-        owner: address,
-        amount,
-        symbol:
-          side === 'lender' ? lendingMeta.data?.symbol : collateralMeta.data?.symbol,
-      }),
-    ]);
+    // The checklist holds CACHED reads, and an approval succeeds whatever
+    // the post would do: the wallet's screen, both legs' pauses and the
+    // balance are read live here, and again before every later prompt.
+    await checkOpeningStep(flow, {
+      publicClient,
+      diamondAddress: walletChain.diamondAddress,
+      wallet: address,
+      assets: [payload.lendingAsset as Address, payload.collateralAsset as Address],
+      pulls: [
+        {
+          token,
+          amount,
+          symbol: side === 'lender' ? lendingMeta.data?.symbol : collateralMeta.data?.symbol,
+        },
+      ],
+    });
     // #1036 — re-verify both legs at SUBMIT time, post mode too: the
     // creator's own ERC-20 goes into vault custody at the requested
     // amount, so a blocked/unverified token must abort before the
@@ -2063,7 +2046,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
             const { hash } = await write(flow, 'createOffer', [payload, validUntil, proof]);
             return hash;
           } catch (permitErr) {
-            disablePermit2ForSession();
+            permit2SendFailed(flow, permitErr);
             throw permitErr;
           }
         }
@@ -2115,27 +2098,6 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
     // (or changed) after the offer was selected while disconnected.
     if (selected.creator.toLowerCase() === address.toLowerCase()) {
       throw new Error(copy.match.ownOffer);
-    }
-    // Re-screen the CONNECTED wallet live — the checklist's sanctions
-    // item is a cached read and a flag can land inside its window.
-    await assertWalletNotSanctionedLive(
-      publicClient,
-      walletChain.diamondAddress,
-      address,
-    );
-    // The contract screens the offer CREATOR too — if they were
-    // flagged after posting, the accept is doomed; fail before any
-    // signature or approval (fail-open on read errors).
-    const creatorFlagged = await publicClient
-      .readContract({
-        address: walletChain.diamondAddress,
-        abi: DIAMOND_ABI_VIEM,
-        functionName: 'isSanctionedAddress',
-        args: [selected.creator as `0x${string}`],
-      })
-      .catch(() => false);
-    if (creatorFlagged) {
-      throw new Error(copy.match.counterpartyBlocked);
     }
     // The reviewed receipt quoted fee percentages from the CACHED
     // config — refuse to sign against a stale fee quote.
@@ -2301,6 +2263,31 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
         offerId: BigInt(selected.offerId),
         acceptor: address,
       });
+      // Both parties' screens, the legs' pauses and the balance, read live
+      // before the signature and again before every later prompt. The signer
+      // holds the signed terms to these reviewed ones, so what is checked
+      // here is what the accept takes.
+      const t = reviewedAcceptTerms;
+      const paysCollateral = side === 'borrower';
+      await checkOpeningStep(flow, {
+        publicClient,
+        diamondAddress: walletChain.diamondAddress,
+        wallet: address,
+        others: [{ offerId: BigInt(selected.offerId) }],
+        assets: [t.lendingAsset, t.collateralAsset],
+        pulls:
+          (paysCollateral ? t.collateralAssetType : t.assetType) === AssetType.ERC20
+            ? [
+                {
+                  token: paysCollateral ? t.collateralAsset : t.lendingAsset,
+                  amount: paysCollateral ? t.collateralAmount : t.amount,
+                  symbol: paysCollateral
+                    ? selectedCollateralMeta.data?.symbol
+                    : lendingMeta.data?.symbol,
+                },
+              ]
+            : [],
+      });
       stepper.next('sign');
       signed = await signAcceptTerms(flow, {
         offerId: BigInt(selected.offerId),
@@ -2347,30 +2334,6 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
       const payAmount = acceptorPaysCollateral
         ? terms.collateralAmount
         : terms.amount;
-      // acceptOffer enforces requireAssetNotPaused on both legs, and
-      // approve() succeeds regardless of balance — re-check all three
-      // live, in ONE round-trip, before the approval can mine.
-      await Promise.all([
-        assertAssetNotPausedLive({
-          publicClient,
-          diamondAddress: walletChain.diamondAddress,
-          asset: terms.lendingAsset,
-        }),
-        assertAssetNotPausedLive({
-          publicClient,
-          diamondAddress: walletChain.diamondAddress,
-          asset: terms.collateralAsset,
-        }),
-        assertErc20BalanceLive({
-          publicClient,
-          token: payToken,
-          owner: address,
-          amount: payAmount,
-          symbol: acceptorPaysCollateral
-            ? selectedCollateralMeta.data?.symbol
-            : lendingMeta.data?.symbol,
-        }),
-      ]);
       // Permit2 first (#1038) — same rules as submitPost (approval
       // actually needed + a standing token→Permit2 approval covering
       // the amount), plus offer-shape eligibility the facet enforces:
@@ -2450,9 +2413,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
               );
               return hash;
             } catch (permitErr) {
-              // #4321 — a cancel on the network fee card sent nothing, so
-              // it says nothing about Permit2.
-              if (!(permitErr instanceof NetworkFeeCancelledError)) disablePermit2ForSession();
+              permit2SendFailed(flow, permitErr);
               throw permitErr;
             }
           }

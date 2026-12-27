@@ -165,8 +165,8 @@ function ExitFlow({ loanId, form, chain, own, meta, onClose }: { loanId: bigint;
         throw new StatedRefusal({ code: 'ExitRunStopped', reason, reopensAt: null, remedy: null });
       };
       // Read the preview again right before sending: a run no longer due,
-      // or due for another amount than the route was quoted for, is said
-      // and nothing is sent.
+      // is said
+      // and nothing is sent; a new amount takes a new route in the same read.
       const fresh = await read(review.identity, review);
       const moved = exitChanged(review, fresh, copy);
       if (moved !== null) return stop(moved);
@@ -176,7 +176,7 @@ function ExitFlow({ loanId, form, chain, own, meta, onClose }: { loanId: bigint;
       const dry = await askThrough(own, (c) => c.simulateContract({ address: diamond, ...call, account }));
       if (dry.kind === 'reverted') return stop(format('runYourself.dryRunRefused', { reason: refusalFromError(dry.error).reason }));
       if (dry.kind === 'unreadable') return stop(format('flow.unreadable', { reason: dry.reason }));
-      setNote(format('accept.stepOf', { n: '1', total: '1', what: text('runYourself.stepSend') }));
+      setNote(format('flow.stepOf', { n: '1', total: '1', what: text('runYourself.stepSend') }));
       return sendWrite(config, { address: diamond, ...call, chainId: chain.chainId, account });
     },
     measure: async (receipt) => (review ? measureExit(review, receipt.logs, diamond, amount, copy) : []),
@@ -202,9 +202,9 @@ function ExitFlow({ loanId, form, chain, own, meta, onClose }: { loanId: bigint;
     review,
     read: (before) => read(before.identity, before),
     sameSubject: (a, b) => a.read.loanId === b.read.loanId && a.form === b.form,
-    changed: (before, next) => exitChanged(before, next, copy) !== null,
+    changed: (before, next) => exitChanged(before, next, copy),
     setReview,
-    onChanged: () => undefined,
+    tx,
   });
 
   const reviewOpened = useRef(false);

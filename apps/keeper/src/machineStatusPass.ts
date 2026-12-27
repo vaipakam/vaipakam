@@ -32,6 +32,8 @@ import {
   recordTickRole,
   type MachineRow,
 } from './machineStatus';
+import { servingText } from './providerNotices';
+import { networkHealth } from './providers';
 import { resolveOpsAlerts, sendOpsAlert, type OpsAlertOutcome } from './opsAlert';
 
 /** The flag's value as the pass gates read it: `true` or `1` exactly. */
@@ -77,6 +79,7 @@ export async function runMachineStatus(
     roleNote: null,
     build: keeperBuild(),
     signer,
+    providers: servingText(networkHealth()),
     nowMs,
     update: readUpdateRecord(),
   });
@@ -124,6 +127,7 @@ export async function recordDecline(db: D1Database, runnerId: string, reason: st
     roleNote: reason,
     build: keeperBuild(),
     signer: null,
+    providers: null,
     nowMs,
     update: readUpdateRecord(),
   });

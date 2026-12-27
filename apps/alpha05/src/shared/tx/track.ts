@@ -2,7 +2,7 @@
  * The transaction tracker's transitions (rulebook §3.2), as a pure function
  * so the sequence a page may show is one rule: idle → review → signing →
  * submitted → mined → measured, with `failed` reachable from signing only
- * (nothing was submitted), `receipt-unknown` from submission (the hash
+ * (no hash came back), `receipt-unknown` from submission (the hash
  * exists and is kept; `resume` puts it back in `submitted`, in flight
  * again, BEFORE any wait starts, so no reset or second resume can race
  * the receipt), and `superseded`
@@ -28,7 +28,7 @@ export type TxEvent =
   | { type: 'receipt-unknown'; hash: `0x${string}`; message: string }
   /** Track a `receipt-unknown` hash again: back to `submitted`, in flight. */
   | { type: 'resume'; hash: `0x${string}` }
-  | { type: 'failed'; message: string }
+  | { type: 'failed'; message: string; maybeSent?: true; approvalLeft?: true; unwound?: readonly LegOutcome[] }
   | { type: 'reset' };
 
 export class IllegalTransition extends Error {
@@ -66,7 +66,7 @@ export function transition(phase: TxPhase, event: TxEvent): TxPhase {
       break;
     case 'signing':
       if (event.type === 'submitted') return { kind: 'submitted', hash: event.hash, at: event.at, ...(event.viaAccount ? { viaAccount: true as const } : {}) };
-      if (event.type === 'failed') return { kind: 'failed', message: event.message };
+      if (event.type === 'failed') return { kind: 'failed', message: event.message, ...(event.maybeSent ? { maybeSent: true as const } : {}), ...(event.approvalLeft ? { approvalLeft: true as const } : {}), ...(event.unwound && event.unwound.length > 0 ? { unwound: event.unwound } : {}) };
       break;
     case 'submitted':
     case 'receipt-unknown': {

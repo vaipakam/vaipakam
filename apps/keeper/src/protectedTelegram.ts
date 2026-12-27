@@ -48,14 +48,15 @@
 import { erc20Abi, formatUnits, type Address } from 'viem';
 import { EpochFenceRefusal } from './epochFence';
 import { delivered, worthRetrying, type Alert, type DeliveryOutcome } from './alertDelivery';
-import { lockReason, type AgentClient, type AgentLockOutcome, type LockHandledAnswer } from './agentClient';
+import { turnsOf, type ItemTurns } from './itemTurns';
+import { AgentRequestFailed, lockReason, type AgentClient, type AgentLockOutcome, type LockHandledAnswer } from './agentClient';
 import { PastRunDeadline } from './batchRead';
 import { shortErr } from './callErrors';
 import { decodePos, encodePos, posAfter, type EventLedger, type LedgerPos, type LedgerRow } from './eventLedger';
 import { boundedCall, type PassReader } from './passReader';
 import { protectedCopy, shortAddress } from './protectedCopy';
 import { readProtectedAccount } from './protectedVault';
-import { RUN_DEADLINE_MARGIN_MS } from './runWindow';
+import { leadStageCutoffMs, RUN_DEADLINE_MARGIN_MS } from './runWindow';
 import type { ScanCursors } from './scanCursors';
 import type { StepSender } from './stepSender';
 
@@ -82,10 +83,31 @@ export { LOCK_REQUEST_TTL_SEC };
 /** A request dropped without a message when older than this. */
 export const LOCK_REQUEST_SILENT_SEC = 24 * 60 * 60;
 /** Requests read per chain per run. */
-export const LOCK_PAGE = 20;
+export const LOCK_PAGE = 50;
+/** This many wallets in a row that cannot be finished is the endpoint or the
+ *  channel, not the wallets, so a step stops for the run. */
+export const UNFINISHED_IN_A_ROW = 3;
 /** Ledger rows read per chain per run for the alerts. */
 export const ALERT_PAGE = 50;
+/** Cursor item: how far the alerts got ({@link AlertPlace}). */
 export const ALERT_NEXT_ITEM = 'alert-next';
+
+/** How far the alerts got: the last event with nothing unfinished before it,
+ *  and the events past it that are already finished. */
+export interface AlertPlace {
+  after: LedgerPos | null;
+  ahead: readonly string[];
+}
+/** Both parts as ONE stored value, so no failed write can keep one of them
+ *  without the other and send an alert twice. Pure. */
+export function encodePlace({ after, ahead }: AlertPlace): string {
+  return `${after === null ? '' : encodePos(after)}${ahead.length > 0 ? `|${ahead.join()}` : ''}`;
+}
+/** Pure. */
+export function decodePlace(raw: string | undefined): AlertPlace {
+  const [at, ahead = ''] = (raw ?? '').split('|');
+  return { after: decodePos(at), ahead: ahead.split(',').filter(Boolean) };
+}
 /** An event older than this when first read is not alerted. */
 export const ALERT_MAX_AGE_SEC = 60 * 60;
 /**
@@ -221,6 +243,8 @@ export interface TelegramStepDeps {
   /** The run's send deadline (ms); the run ends `RUN_DEADLINE_MARGIN_MS`
    *  after it, and a request's record may be written until then. */
   sendDeadline: number;
+  /** How often the pass runs these steps on this chain (ms). */
+  cadenceMs: number;
 }
 
 interface AccountLock {
@@ -262,29 +286,60 @@ export async function lockFromTelegram(d: TelegramStepDeps, sendCutoff: number =
   // reserve ahead of the deadline, so even a receipt that takes its whole
   // wait (`RECEIPT_TIMEOUT_MS`) leaves the report time before the run ends.
   const recordCutoff = d.sendDeadline + RUN_DEADLINE_MARGIN_MS;
+  // Oldest first, but a wallet this step tried and could not finish goes
+  // after the others (`itemTurns.ts`), so it never keeps the front run after
+  // run: the agent orders by a wallet's oldest open request, so one that
+  // sends LOCK again would otherwise stay first for as long as it does.
+  const turns = turnsOf('lock', d.chainId, d.diamond, { everyMs: d.cadenceMs, windows: 1 });
+  await workLocks(d, turns.order(reqs, (q) => q.wallet), turns, { sendCutoff, recordCutoff }, out);
+  return out;
+}
+
+/** Work `reqs` in order into `out`, recording in `turns` each wallet that was
+ *  tried and not finished. One wallet's own fault passes over that wallet
+ *  only; what would stop every request after it ends the step. */
+async function workLocks(
+  d: TelegramStepDeps,
+  reqs: readonly LockRequest[],
+  turns: ItemTurns,
+  cut: { sendCutoff: number; recordCutoff: number },
+  out: LockResult[],
+): Promise<void> {
+  let unreadInARow = 0;
   for (const q of reqs) {
     // eslint-disable-next-line no-await-in-loop
-    const outcome = await lockOne(d, q, sendCutoff);
-    if (outcome === null) break; // not finished: the next run starts here
+    const outcome = await lockOne(d, q, cut.sendCutoff);
+    if (outcome === 'no-time') return; // not tried: it keeps its place
+    if (outcome === 'no-send-left') continue; // a later one may need no send
+    if (outcome === 'unread' || outcome === 'stopped') {
+      turns.tried(q.wallet);
+      unreadInARow += 1;
+      if (outcome === 'stopped' || unreadInARow >= UNFINISHED_IN_A_ROW || Date.now() >= cut.sendCutoff) return;
+      continue;
+    }
+    unreadInARow = 0;
     let answer: LockHandledAnswer;
     try {
       // The agent records the outcome first and answers in the chat after,
       // so a request the chain has acted on is never acted on again because
       // its answer was slow, and a repeated report sends nothing twice.
       // eslint-disable-next-line no-await-in-loop
-      answer = await boundedCall(recordCutoff, 'the lock request report', () => d.store.markHandled(d.chainId, q.wallet, q.id, outcome));
+      answer = await boundedCall(cut.recordCutoff, 'the lock request report', () => d.store.markHandled(d.chainId, q.wallet, q.id, outcome));
     } catch (err) {
       if (err instanceof PastRunDeadline || err instanceof EpochFenceRefusal) throw err;
       // Unreported, the requests are read again next run; a lock made since
       // they were sent is then answered as already locked, not made again.
       d.sender.noteUnread(`lock:${q.wallet}`, `the report of its LOCK request (${shortErr(err)})`);
       out.push({ wallet: q.wallet, outcome, answered: null, recorded: null });
-      // Stop at a failing report so it does not repeat for the whole page.
-      break;
+      // Only a 400 is about this report. An agent that did not answer, or
+      // refused the keeper itself, would fail the whole page.
+      if (!(err instanceof AgentRequestFailed && err.status === 400)) return;
+      turns.tried(q.wallet);
+      continue;
     }
+    turns.done(q.wallet);
     out.push({ wallet: q.wallet, outcome, answered: answeredBy(answer), recorded: answer.recorded });
   }
-  return out;
 }
 
 /** Whether the agent's answer reached the chat: null when none was sent (a
@@ -308,10 +363,15 @@ export interface LockResult {
   recorded: boolean | null;
 }
 
-/** What a wallet's open requests came to, or null when this run cannot
- *  finish them. The agent answers each outcome in the chat but a silent one
+/** Why a request is not finished this run: its settings or its lock could not
+ *  be read, the sender stopped for the run while on it, no send is left in
+ *  the step's budget, or the step's share of the window is spent. */
+type LockUnfinished = 'unread' | 'stopped' | 'no-send-left' | 'no-time';
+
+/** What a wallet's open requests came to, or why this run cannot finish
+ *  them. The agent answers each outcome in the chat but a silent one
  *  (`dropped-old`). */
-async function lockOne(d: TelegramStepDeps, q: LockRequest, sendCutoff: number): Promise<LockOutcome | null> {
+async function lockOne(d: TelegramStepDeps, q: LockRequest, sendCutoff: number): Promise<LockOutcome | LockUnfinished> {
   const age = d.nowSec() - q.requestedAt;
   if (age > LOCK_REQUEST_SILENT_SEC) return 'dropped-old';
   if (age > LOCK_REQUEST_TTL_SEC) return 'expired';
@@ -321,7 +381,7 @@ async function lockOne(d: TelegramStepDeps, q: LockRequest, sendCutoff: number):
   } catch (err) {
     if (err instanceof PastRunDeadline) throw err;
     d.sender.noteUnread(`lock:${q.wallet}`, `its account's settings (${shortErr(err)})`);
-    return null;
+    return 'unread';
   }
   if (!a.enabled) return 'not-protected';
   // A lock set since the newest request already did everything they asked:
@@ -341,13 +401,13 @@ async function lockOne(d: TelegramStepDeps, q: LockRequest, sendCutoff: number):
   // A lock starts only inside the step's share of the read window (never
   // past the read cutoff), so its report fits in the run and the releases
   // after it keep their time.
-  if (Date.now() >= Math.min(sendCutoff, d.r.cutoff)) return null;
+  if (Date.now() >= Math.min(sendCutoff, d.r.cutoff)) return 'no-time';
   const res = await d.sender.call('lock', q.wallet, 'lockVaultFor', [q.wallet]);
   if (res === 'landed') {
     d.markLocked(q.wallet);
     return wasLocked ? 'locked-again' : 'locked';
   }
-  if (res === 'skipped' || res === 'idle') return null;
+  if (res === 'skipped' || res === 'idle') return d.sender.stopped ? 'stopped' : 'no-send-left';
   if (res === NOT_GRANTED) return 'not-allowed';
   if (res === 'ProtectedModeOff') return 'not-protected';
   return `refused: ${res}`;
@@ -390,11 +450,13 @@ export interface AlertReport {
 export async function alertOwners(d: TelegramStepDeps, writeCutoff: number = d.r.cutoff): Promise<AlertReport> {
   const report: AlertReport = { sent: 0, undelivered: 0, retrying: 0, stale: 0, unsubscribed: 0, copies: 0, copiesMissed: 0 };
   let stored: Map<string, string>;
+  let place: AlertPlace;
   let after: LedgerPos | null = null;
   let page: Awaited<ReturnType<EventLedger['page']>>;
   try {
     stored = await boundedCall(d.r.cutoff, 'the alert cursor', () => d.cursors.get([ALERT_NEXT_ITEM]));
-    after = decodePos(stored.get(ALERT_NEXT_ITEM));
+    place = decodePlace(stored.get(ALERT_NEXT_ITEM));
+    after = place.after;
     // The page starts at the cursor's BLOCK, not after its row: the rows of
     // the cursor's transaction already worked are read again as context, so
     // a run that resumes inside a transaction classifies it whole (#4890).
@@ -415,63 +477,64 @@ export async function alertOwners(d: TelegramStepDeps, writeCutoff: number = d.r
     return report;
   }
   d.onAlertScan?.();
-  let done: LedgerPos | null = null;
-  let written: LedgerPos | null = null;
+  const { rows, dropped, replaced } = alertRows(page.rows, page.more, after);
+  // The rows this step is finished with. The cursor stands before the first
+  // one it is not; the finished ones past that are kept by position, so an alert
+  // that waits holds back only its own owner's, and none is sent twice.
+  const finishedRows = new Set(place.ahead);
+  let written = encodePlace(place);
   const checkpoint = async () => {
-    if (done === null || done === written) return;
-    const at = done;
+    let at: LedgerPos | null = after;
+    const ahead: string[] = [];
+    let contiguous = true;
+    for (const row of rows) {
+      if (after !== null && !posAfter(row, after)) continue;
+      const finished = finishedRows.has(encodePos(row));
+      if (!finished) contiguous = false;
+      else if (contiguous) at = { block: row.block, log: row.log };
+      else ahead.push(encodePos(row));
+    }
+    const now = encodePlace({ after: at, ahead });
+    if (now === written) return;
     try {
-      await boundedCall(writeCutoff, 'the alert cursor', () => d.cursors.put(ALERT_NEXT_ITEM, encodePos(at)));
-      written = at;
+      await boundedCall(writeCutoff, 'the alert cursor', () => d.cursors.put(ALERT_NEXT_ITEM, now));
+      written = now;
     } catch {
       // Unwritten, the next run sends from the last place written.
     }
   };
-  // Whom each account's alerts go to: its manager at the head, read once per
-  // account this step (see `managerOf`).
-  const managers = new Map<Address, Address>();
-  // A borrowing's owner, read once per borrowing this step.
-  const owners = new Map<bigint, Address | null>();
   // Who else hears of a recovery step, read once per account this step.
   const copiesTo = new Map<string, Recipients | null>();
-  const { rows, dropped, replaced } = alertRows(page.rows, page.more, after);
+  // Each row still to be worked, with the owner it is for: known before the
+  // order is set, because the turns are the owners'.
+  const pending = rows.filter((row) => (after === null || posAfter(row, after)) && !finishedRows.has(encodePos(row)));
+  const works = await addressed(d, pending, dropped, replaced);
+  // Owners with an alert that waits: their later ones wait behind it, in
+  // order. Every other owner's go on. One that waited last run is worked after
+  // the others (`itemTurns.ts`), and a few in a row waiting is the channel or
+  // the endpoint, not the owners, so the step stops.
+  const waiting = new Set<string>();
+  const turns = turnsOf('ownerAlerts', d.chainId, d.diamond, { everyMs: d.cadenceMs, windows: 1 });
+  let waitingInARow = 0;
   try {
-    for (const row of rows) {
-      // A row the cursor already passed is context for its transaction only.
-      if (after !== null && !posAfter(row, after)) continue;
+    for (const w of turns.order(works, (x) => x.turn)) {
+      const { row, step, own, account, manager } = w;
       let finished = true;
       let wentOut = false;
-      const key = rowKey(row);
-      // A role change restating a step of the same transaction: the step's
-      // own alert says it.
-      const step = dropped.has(row) ? null : classifyProtectionStep(asLog(row), row.blockAt);
-      const own = OWN_ALERT.has(row.kind) && !(row.kind === 'ReplacementProposed' && replaced.has(key));
-      const gather = row.kind === GATHER_EVENT || row.kind === GATHER_CANCELLED;
-      // The vault the row is about. A gather names none: its vault is the
-      // borrowing's owner, read at the head once the row is known fresh.
-      let account: Address | null = gather ? null : own ? lower(row.args.account) : lower(step?.account);
-      const fresh = d.nowSec() - row.blockAt <= ALERT_MAX_AGE_SEC;
       if (!own && step === null) {
         // Not a step (or a duplicate of one): nobody to tell.
-      } else if (!fresh) {
+      } else if (!w.fresh) {
         report.stale += 1;
-      } else {
-        if (gather) {
-          // eslint-disable-next-line no-await-in-loop
-          const owner = await borrowingOwner(d, owners, uint(row.args.borrowingId));
-          if (owner === 'unread') {
-            d.sender.noteUnread('alert', `the owner of borrowing ${String(row.args.borrowingId)} (a gather)`);
-            break;
-          }
-          account = owner;
-        }
-        if (account !== null) {
-          // eslint-disable-next-line no-await-in-loop
-          const manager = await managerOf(d, managers, account);
-          if (manager === null) {
-            d.sender.noteUnread('alert', `whom ${account}'s alerts go to (its protected-account settings)`);
-            break;
-          }
+      } else if (waiting.has(w.turn)) {
+        continue;
+      } else if (account === 'unread') {
+        d.sender.noteUnread('alert', `the owner of borrowing ${String(row.args.borrowingId)} (a gather)`);
+        finished = false;
+      } else if (account !== null) {
+        if (manager === null) {
+          d.sender.noteUnread('alert', `whom ${account}'s alerts go to (its protected-account settings)`);
+          finished = false;
+        } else {
           let sub: Subscriber | null;
           try {
             // eslint-disable-next-line no-await-in-loop
@@ -482,7 +545,7 @@ export async function alertOwners(d: TelegramStepDeps, writeCutoff: number = d.r
             break;
           }
           // eslint-disable-next-line no-await-in-loop
-          const alert = own ? await ownAlert(d, row.kind, row.args, account, manager) : await stepAlert(d, step!, replaced.has(key), account, manager);
+          const alert = own ? await ownAlert(d, row.kind, row.args, account, manager) : await stepAlert(d, step!, replaced.has(rowKey(row)), account, manager);
           if (alert === 'wait') {
             finished = false;
           } else if (alert === 'skip') {
@@ -500,8 +563,8 @@ export async function alertOwners(d: TelegramStepDeps, writeCutoff: number = d.r
               // second try would repeat it on the channel that worked.
               report.sent += 1;
             } else if (worthRetrying(outcome)) {
-              // Keep its place: the next run sends it again, and the events
-              // after it wait behind it rather than overtake it.
+              // Keep its place: the next run sends it again, and this owner's
+              // later events wait behind it rather than overtake it.
               report.retrying += 1;
               finished = false;
               wentOut = false;
@@ -520,8 +583,15 @@ export async function alertOwners(d: TelegramStepDeps, writeCutoff: number = d.r
         }
         // A row whose vault cannot be read alerts nobody, and keeps its place.
       }
-      if (!finished) break;
-      done = { block: row.block, log: row.log };
+      if (!finished) {
+        waiting.add(w.turn);
+        turns.tried(w.turn);
+        waitingInARow += 1;
+        if (waitingInARow >= UNFINISHED_IN_A_ROW) break;
+        continue;
+      }
+      finishedRows.add(encodePos(row));
+      if (wentOut) waitingInARow = 0;
       // eslint-disable-next-line no-await-in-loop
       if (wentOut) await checkpoint();
     }
@@ -542,18 +612,13 @@ export async function alertOwners(d: TelegramStepDeps, writeCutoff: number = d.r
  * #3092 r9). Read at the head, once per account a step; null when it could
  * not be read, and the alert then waits.
  */
-async function managerOf(d: TelegramStepDeps, seen: Map<Address, Address>, account: Address): Promise<Address | null> {
-  if (seen.has(account)) return seen.get(account)!;
-  let manager: Address | null;
+async function managerOf(d: TelegramStepDeps, cutoff: number, account: Address): Promise<Address | null> {
   try {
-    const a = await readProtectedAccount(d.r, account);
-    manager = a.retired ? lower(a.controller) : account;
-  } catch (err) {
-    if (err instanceof PastRunDeadline) throw err;
+    const a = await boundedCall(cutoff, "the account's settings", () => readProtectedAccount(d.r, account));
+    return a.retired ? lower(a.controller) : account;
+  } catch {
     return null;
   }
-  if (manager !== null) seen.set(account, manager);
-  return manager;
 }
 
 /**
@@ -561,20 +626,72 @@ async function managerOf(d: TelegramStepDeps, seen: Map<Address, Address>, accou
  * at the head, once per borrowing a step; `unread` when the read failed (the
  * alert then waits), null for a borrowing with no owner (nobody to tell).
  */
-async function borrowingOwner(d: TelegramStepDeps, seen: Map<bigint, Address | null>, id: bigint | null): Promise<Address | null | 'unread'> {
+async function borrowingOwner(d: TelegramStepDeps, cutoff: number, id: bigint | null): Promise<Address | null | 'unread'> {
   if (id === null) return null;
-  if (seen.has(id)) return seen.get(id)!;
-  let owner: Address | null;
   try {
-    const v = await d.r.one<{ owner: string }>('getBorrowing', [id]);
-    owner = lower(v?.owner);
-    if (owner === ZERO) owner = null;
-  } catch (err) {
-    if (err instanceof PastRunDeadline) throw err;
+    const v = await boundedCall(cutoff, "the borrowing's owner", () => d.r.one<{ owner: string }>('getBorrowing', [id]));
+    const owner = lower(v?.owner);
+    return owner === ZERO ? null : owner;
+  } catch {
     return 'unread';
   }
-  seen.set(id, owner);
-  return owner;
+}
+
+/** An event still to be alerted, and whom it is for. */
+interface AddressedRow {
+  row: LedgerRow;
+  /** The step it announces; null for an event with its own alert, or none. */
+  step: ProtectionStep | null;
+  own: boolean;
+  /** Recent enough to alert. */
+  fresh: boolean;
+  /** The vault it is about: null for nobody, `unread` when that is not known. */
+  account: Address | null | 'unread';
+  /** Whom that vault's alerts go to; null when it could not be read. */
+  manager: Address | null;
+  /** Whose turn it takes: the wallet that hears of it, or the nearest name for
+   *  that wallet the reads gave. An event that alerts nobody has its own. */
+  turn: string;
+}
+
+/**
+ * `rows` with whom each is for. One owner's events may name it as an account,
+ * an owner, a vault, a retired account it manages or only a borrowing, so the
+ * owner is read before the turns are set: named by the event's own words, one
+ * owner's alerts would take several turns and pass each other. Only a recent
+ * event is looked up, each vault and borrowing once, side by side, within
+ * half of the step's time, so a read that hangs leaves the others theirs.
+ */
+async function addressed(d: TelegramStepDeps, rows: readonly LedgerRow[], dropped: ReadonlySet<LedgerRow>, replaced: ReadonlySet<string>): Promise<AddressedRow[]> {
+  const cutoff = leadStageCutoffMs(Date.now(), d.r.cutoff, 0.5);
+  const once = <K, V>(read: (key: K) => Promise<V>) => {
+    const seen = new Map<K, Promise<V>>();
+    return (key: K) => {
+      const had = seen.get(key) ?? read(key);
+      seen.set(key, had);
+      return had;
+    };
+  };
+  const ownerOf = once((id: bigint | null) => borrowingOwner(d, cutoff, id));
+  const manages = once((account: Address) => managerOf(d, cutoff, account));
+  return Promise.all(
+    rows.map(async (row): Promise<AddressedRow> => {
+      // A role change restating a step of the same transaction: the step's
+      // own alert says it.
+      const step = dropped.has(row) ? null : classifyProtectionStep(asLog(row), row.blockAt);
+      const own = OWN_ALERT.has(row.kind) && !(row.kind === 'ReplacementProposed' && replaced.has(rowKey(row)));
+      const fresh = d.nowSec() - row.blockAt <= ALERT_MAX_AGE_SEC;
+      const nobody = { row, step, own, fresh, account: null, manager: null, turn: `event:${encodePos(row)}` };
+      if (!fresh || (!own && step === null)) return nobody;
+      // A gather names no vault: its vault is the borrowing's owner.
+      const gather = row.kind === GATHER_EVENT || row.kind === GATHER_CANCELLED;
+      const account = gather ? await ownerOf(uint(row.args.borrowingId)) : own ? lower(row.args.account) : lower(step?.account);
+      if (account === null) return nobody;
+      if (account === 'unread') return { ...nobody, account, turn: `borrowing:${String(row.args.borrowingId)}` };
+      const manager = await manages(account);
+      return { ...nobody, account, manager, turn: manager ?? account };
+    }),
+  );
 }
 const ZERO = '0x0000000000000000000000000000000000000000';
 

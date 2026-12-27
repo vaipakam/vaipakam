@@ -94,7 +94,7 @@ export async function readTakeBackReview(
         // #3205: through the position-NFT door (the PositionNFT); a retired
         // token has no holder.
         readLiveHolderOrNull(c, diamond, loan.borrowerTokenId),
-        readBorrowerRoute(c, diamond, loan.borrowerTokenId),
+        readBorrowerRoute(c, diamond, loan.borrowerTokenId, loanId),
         read<boolean>(ADMIN, 'paused'),
         read<readonly [bigint, boolean]>(REFINANCE, 'getRefinanceRequest', [loanId]),
         read<number>(ORACLE, 'checkLiquidity', [loan.collateralAsset]).then((v) => (v === null ? null : Number(v))),
@@ -130,6 +130,7 @@ export async function readTakeBackReview(
       borrowerLock: facts.borrowerLock,
       swapOrderDead: facts.swapOrderDead,
       refinanceLive: facts.refinanceLive,
+      collateralAsset: facts.loan.collateralAsset,
       collateralLiquid: facts.collateralLiquid,
       maxWithdrawable: facts.maxWithdrawable,
     },

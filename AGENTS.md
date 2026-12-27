@@ -371,11 +371,8 @@ separate so branch protection and attribution stay clean:
   GitHub account when that account is available. Commits from this path are
   expected to be signed and satisfy the repository's verified-signature rule.
 - Use the GitHub connector `vaipakam` account only for posting review trigger
-  comments such as `@claude adversarial-review`. Do not use the connector
-  to create or update files unless the user explicitly approves that trade-off.
-- After every push to an active PR, post the requested trigger comment from the
-  connector account. The standing trigger for Claude-only review rounds is:
-  `@claude adversarial-review`.
+  comments. Do not use the connector to create or update files unless the user
+  explicitly approves that trade-off. No workflow answers an `@claude` mention.
 - Do not post Codex trigger comments unless the user explicitly asks for one.
 - If a workflow-file change is needed and the local token lacks `workflow`
   scope, stop and ask the user to refresh local auth/scope. Do not fall back to

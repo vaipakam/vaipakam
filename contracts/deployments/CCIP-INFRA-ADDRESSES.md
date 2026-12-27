@@ -1,16 +1,17 @@
 # CCIP & External Infra Addresses — Deploy Reference
 
 Chainlink CCIP infrastructure (and other external/public) addresses the deploy
-scripts read from `.env` per chain. These are **published by the provider**
+scripts read per chain from the committed settings file
+(`testnets.settings.env` in this folder, #5225). These are **published by the provider**
 (Chainlink / chain canonical lists), not deployed by us — copy them into
-`contracts/.env` before deploying a chain so `deploy-testnet.sh` /
+that file before deploying a chain so `deploy-testnet.sh` /
 `deploy-chain.sh` can wire the cross-chain layer.
 
 **How the scripts consume these** (see `deploy-testnet.sh` / `deploy-chain.sh`):
 the per-slug form is **required** — a bare `CCIP_ROUTER` with no matching
 `CCIP_ROUTER_<SLUG>` is a deliberate hard-error (it would silently wire the
 wrong chain's router). The active chain's set is resolved from `<VAR>_<SLUG>`,
-so one `.env` serves every chain without manual editing between runs.
+so one file serves every chain without manual editing between runs.
 
 - `--phase contracts` needs: `CCIP_ROUTER_<SLUG>`, `CCIP_RMN_PROXY_<SLUG>`
 - `--phase ccip-wire` additionally needs: `CCIP_TOKEN_ADMIN_REGISTRY_<SLUG>`,

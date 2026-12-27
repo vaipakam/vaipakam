@@ -2486,6 +2486,16 @@ contract SetupTest is Test {
         VaultFactoryFacet(address(diamond)).recordVaultDepositERC20(
             actor, token, amount
         );
+        TestMutatorFacet(address(diamond)).creditDepositoryHoldingRaw(actor, token, amount);
+    }
+
+    /// @dev Money that rests in `actor`'s vault without being theirs:
+    ///      tracked there, never credited to them.
+    function _restInVault(address actor, address token, uint256 amount) internal {
+        address proxy = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(actor);
+        ERC20Mock(token).mint(proxy, amount);
+        vm.prank(address(diamond));
+        VaultFactoryFacet(address(diamond)).recordVaultDepositERC20(actor, token, amount);
     }
 
     /**

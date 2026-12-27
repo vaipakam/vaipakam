@@ -44,7 +44,7 @@ import { isEoaStyle } from '../claims/rewards';
 import { ASSET_TYPE } from '../nft/nft';
 import { readProtection, type Protection } from '../protection/payout';
 import { answerOrNull } from '../reads/answer';
-import { frozenState, readSanctionsPosture, type FrozenState } from '../sanctions/posture';
+import { readOpeningState, type OpeningState } from '../sanctions/posture';
 import { ADOPTION_ACK_HASH, adoptAmount, subjectTokenId, type AdoptDraft, type RecoverSubject } from './adoption';
 
 export * from './adoption';
@@ -85,7 +85,8 @@ export interface RecoverFacts {
    *  after a de-listing and bars the vault only while the screen still
    *  flags that source, so the record alone is not the bar. */
   ban: BanRecord | null | 'unread';
-  frozen: FrozenState;
+  /** Whether the sanctions screen lets this wallet adopt. */
+  opening: OpeningState;
   /** The account's protected mode (whether a replacement retired it, and
    *  whether the mode is on); null when unread. */
   protection: Protection | null;
@@ -111,11 +112,11 @@ export async function readRecoverFacts(c: PublicClient, diamond: Hex, account: H
     answerOrNull(c.readContract({ address: diamond, abi, functionName, args, ...at }) as Promise<T>);
   const kind = ASSET_TYPE[subject.standard];
   const id = subjectTokenId(subject);
-  const [vault, untracked, banned, posture, protection, code, paused, oracle, ackHash, nonce] = await Promise.all([
+  const [vault, untracked, banned, opening, protection, code, paused, oracle, ackHash, nonce] = await Promise.all([
     c.readContract({ address: diamond, abi: FACTORY, functionName: 'getUserVaultAddress', args: [account], ...at }) as Promise<Hex>,
     read<bigint>(DEPOSITORY, 'untrackedHolding', [account, kind, subject.asset, id]),
     read<Hex>(DEPOSITORY, 'vaultBannedSource', [account]),
-    readSanctionsPosture(c, diamond, account, block),
+    readOpeningState(c, diamond, account, block),
     readProtection(c, diamond, account, block),
     c.getCode({ address: account, blockNumber: block }),
     read<boolean>(ADMIN, 'paused'),
@@ -131,7 +132,7 @@ export async function readRecoverFacts(c: PublicClient, diamond: Hex, account: H
     vault: vault.toLowerCase() === ZERO ? null : vault,
     untracked,
     ban,
-    frozen: frozenState(posture),
+    opening,
     protection,
     eoaStyle: isEoaStyle(code),
     paused,
@@ -186,8 +187,8 @@ export function adoptStops(f: RecoverFacts, copy: Copy): string[] {
   if (f.ban === 'unread') return [text('recover.banUnread')];
   if (barredBy(f) !== null) return [text('recover.barred')];
   if (f.ban !== null && f.ban.screen === 'unavailable') return [text('recover.banScreenUnread')];
-  if (f.frozen === 'flagged') return [text('recover.flagged')];
-  if (f.frozen === 'unknown' || f.frozen === 'outage') return [text('recover.selfScreenUnread')];
+  if (f.opening === 'flagged') return [text('recover.flagged')];
+  if (f.opening !== null) return [text('recover.selfScreenUnread')];
   if (f.screenSet === false) return [text('recover.screenUnset')];
   if (f.screenSet === null) return [text('recover.screenUnread')];
   if (f.paused === null) return [text('recover.pauseUnread')];

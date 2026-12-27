@@ -102,8 +102,8 @@ export interface Env {
   // ── Per-chain RPC endpoints (Secrets Store — they carry API keys) ───
   //
   // Keyed by EVM chain id: `RPC_8453`, `RPC_42161`, `RPC_84532`, ...
-  // Each is a Secrets Store binding to the store's slug-named secret
-  // (`RPC_84532` → `RPC_BASE_SEPOLIA`), resolved to a string by
+  // Each is a Secrets Store binding to this Worker's own store entry
+  // (`RPC_84532` → `RPC_MESH_BASE_SEPOLIA`), resolved to a string by
   // `resolveEnv`. A plain per-Worker secret of the same name also works.
   // Keying by chain id rather than a short name means a chain added to
   // `getExpectedSourceChainIds()` needs one secret and no code change.
@@ -243,9 +243,10 @@ export interface SecretBinding {
  * (store `vaipakam-credentials`, declared under `secrets_store_secrets`
  * in `wrangler.jsonc`): the ops bot pair and the per-chain RPC URLs. The
  * RPC bindings keep the chain-id naming {@link rpcFor} reads, and point at
- * the store's slug-named secrets (`RPC_84532` → `RPC_BASE_SEPOLIA`), so the
- * watcher shares one copy of each credential with the keeper, indexer and
- * agent instead of holding a second per-Worker copy that can drift.
+ * this Worker's own store entries (`RPC_84532` → `RPC_MESH_BASE_SEPOLIA`), so
+ * its use of a network shows apart from the indexer's and the agent's at the
+ * provider. A store entry, not a per-Worker secret, so every service's keys
+ * are listed and rotated in one place.
  *
  * `WATCHER_RUN_TOKEN` is deliberately absent: it is this Worker's own
  * per-Worker secret and arrives as a plain string.

@@ -60,3 +60,47 @@ export function instructionTimes(start: string, hours: string, at: bigint, matur
   if (end > at + 90n * 86400n || end > maturity) throw Error('End within 90 days and no later than maturity.')
   return { earliest: start.match(/^0+$/) ? 0n : earliest, end }
 }
+
+export function releaseHealth(hf: bigint | undefined, held: bigint, left: bigint) {
+  if (!hf || hf < 0n || hf >= (1n << 256n) - 1n || left <= 0n || left >= held) return
+  return { before: hf, after: (hf * left) / held }
+}
+
+export function releaseBalance(held: bigint, limit: bigint | undefined, amount: bigint) {
+  if (limit === undefined || amount <= 0n || amount >= held || amount > limit) return
+  return held - amount
+}
+export function installment(
+  principal: bigint,
+  amount: bigint,
+  q: { refusal: string; interestCharged: bigint; lateFee: bigint; payerTotal: bigint; remainingAfter: bigint },
+) {
+  if (
+    q.refusal !== '0x' ||
+    amount <= 0n ||
+    amount >= principal ||
+    q.remainingAfter !== principal - amount ||
+    q.interestCharged < q.lateFee ||
+    q.payerTotal !== amount + q.interestCharged
+  )
+    return
+  return q
+}
+
+export function payoffParts(principal: bigint, total: bigint | undefined, at: bigint, due: bigint) {
+  if (principal <= 0n || total === undefined || total < principal || due <= 0n) return
+  return { label: at > due ? 'Interest and late charges' : 'Interest due', amount: total - principal }
+}
+
+export function recordedClaim(
+  record: { claimKnown: boolean; claimableNow: { asset: string; amount: bigint } } | undefined,
+  loan: { principalAsset: string; collateralAsset: string },
+  pair: { coin: string; pledge: string },
+) {
+  if (!record?.claimKnown) return
+  const { asset, amount } = record.claimableNow
+  const address = asset.toLowerCase()
+  if (address === loan.principalAsset.toLowerCase()) return { amount, symbol: pair.coin }
+  if (address === loan.collateralAsset.toLowerCase()) return { amount, symbol: pair.pledge }
+  if (address === zeroAddress && amount === 0n) return { amount, symbol: '' }
+}

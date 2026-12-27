@@ -22,31 +22,28 @@ import {LibBatchCredit} from "./LibBatchCredit.sol";
  *         This ledger counts only the first kind, and the depository withdraw
  *         is bounded by `min(this ledger, tracked − liens − earmark)`. A
  *         purpose-bound balance never enters it, so it stays out of the
- *         withdraw's reach whether or not some lifecycle path liened it: the
- *         lien model was built to protect the routes that existed before the
- *         depository, and only VPFI had a user-facing exit then, so many
- *         purpose-bound balances in other assets carry no lien.
+ *         withdraw's reach, and out of every other spend the owner asks for,
+ *         as well as under the lien or reservation its own record keeps: two
+ *         independent guards on the same money.
  *
  *         Credits: a depository deposit, an adoption, a payment credited to
  *         a protected account's vault, a payout kept in a locked vault, a
  *         cancelled queued payout. Debits: a depository withdraw (paid now
  *         or queued), and the owner spending free vault balance through
  *         another route (a vault-backed signed offer, the part of an
- *         auto-extension charge drawn beyond its reserve), which is taken
- *         from this ledger first. VPFI spent from the vault (an unstake, a
- *         fee paid in VPFI) is not debited here: every VPFI balance owed to
- *         someone else was already reserved, because VPFI always had an
- *         exit, so a stale VPFI figure can reach only the owner's own free
- *         VPFI.
+ *         auto-extension charge drawn beyond its reserve), which this ledger
+ *         must cover. VPFI spent from the vault (an unstake, a
+ *         fee paid in VPFI) is not debited here; those two routes are bounded
+ *         by the vault's free balance, which every reservation lowers, and a
+ *         stale VPFI figure can reach only the owner's own free VPFI.
  *
  *         Written only through this library; storage is
  *         `LibVaipakam.Storage.depositoryHolding`, with the per-owner asset
  *         list `depositoryAssets` / `depositoryAssetListed`.
  */
 library LibDepositoryLedger {
-    /// @notice A depository withdraw asked for more than the ledger holds.
-    ///         The caller bounds the request by {withdrawable} first, so
-    ///         this is an accounting fault, never an expected refusal.
+    /// @notice A withdraw or a spend asked for more than the ledger holds.
+    ///         `holding` is what of the asset is the owner's own.
     error DepositoryHoldingExceeded(uint256 requested, uint256 holding);
 
     /// @notice The owner's depository holding of `asset` / `tokenId`.
@@ -101,8 +98,14 @@ library LibDepositoryLedger {
         }
     }
 
-    /// @notice Debit a depository withdraw. Checked: the caller has bounded
-    ///         `amount` by {withdrawable}.
+    /// @notice Debit `amount` the owner takes or spends: a depository
+    ///         withdraw, or any use of vault balance they already hold (an
+    ///         advance repaid, a signed offer's stake, a lending balance, an
+    ///         auction hold). The one debit, and it refuses above what the
+    ///         ledger records as theirs, so money that rests in the vault for
+    ///         somebody else can never be spent by its owner, whichever step
+    ///         asks. The caller bounds `amount` by {withdrawable} first where
+    ///         it can take the rest from the wallet.
     function debit(address user, address asset, uint256 tokenId, uint256 amount) internal {
         mapping(uint256 => uint256) storage m = LibVaipakam.storageSlot().depositoryHolding[user][asset];
         uint256 h = m[tokenId];
@@ -111,19 +114,5 @@ library LibDepositoryLedger {
             m[tokenId] = h - amount;
         }
         LibBatchCredit.onDebit(user, asset, tokenId, amount);
-    }
-
-    /// @notice The owner spent `amount` of free vault balance through
-    ///         another route; take it from the depository holding first
-    ///         (saturating: what the holding does not cover came from the
-    ///         owner's other free balance).
-    function spend(address user, address asset, uint256 tokenId, uint256 amount) internal {
-        mapping(uint256 => uint256) storage m = LibVaipakam.storageSlot().depositoryHolding[user][asset];
-        uint256 h = m[tokenId];
-        if (h == 0 || amount == 0) return;
-        unchecked {
-            m[tokenId] = amount < h ? h - amount : 0;
-        }
-        LibBatchCredit.onDebit(user, asset, tokenId, amount < h ? amount : h);
     }
 }

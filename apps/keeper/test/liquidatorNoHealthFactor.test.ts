@@ -315,6 +315,14 @@ describe('liquidator and loans with no health factor (#2579)', () => {
     expect(events).toEqual(['submit 81', 'finalized block', 'finality check']);
   });
 
+  it('a loan tried and still at risk goes after those not tried, so it never keeps the front', async () => {
+    const book: Book = { loans: [91n, 92n], illiquid: new Set(), underwater: new Set([91n]) };
+    await tick(book);
+    events.length = 0;
+    await tick({ ...book, underwater: new Set([91n, 92n]) });
+    expect(events).toEqual(['submit 92', 'submit 91']);
+  });
+
   it('an empty book forgets every remembered loan', async () => {
     await tick({ loans: [71n], illiquid: new Set([71n]) });
     expect((await tick({ loans: [71n], illiquid: new Set([71n]) })).aggregates).toEqual([]);

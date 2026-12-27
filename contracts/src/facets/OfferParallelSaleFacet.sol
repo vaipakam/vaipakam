@@ -19,6 +19,7 @@ import {IListingExecutorRecorder} from "../seaport/IListingExecutorRecorder.sol"
 import {VaipakamVaultImplementation} from "../VaipakamVaultImplementation.sol";
 import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
+import {LibOfferRefund} from "../libraries/LibOfferRefund.sol";
 import {
     FeeLeg,
     MAX_FEE_LEGS,
@@ -446,11 +447,11 @@ contract OfferParallelSaleFacet is
 
     /// @dev The parties the fill of `offerId`'s listing pays, which the sync
     ///      screens: the seller-signed fee-leg recipients the pinned executor
-    ///      recorded (value recipients in BOTH scenarios), then one party for
-    ///      the sale's proceeds.
-    ///      - Scenario A (pre-loan): the offer creator, the value recipient on
-    ///        that path, screened at fill by the registry-aware
-    ///        `assertOfferFillNotSanctioned`. ONLY pre-loan (Codex #1146-r2 P2):
+    ///      recorded (value recipients in BOTH scenarios), then the sale's own.
+    ///      - Scenario A (pre-loan): the offer creator and, where it is someone
+    ///        else, the holder of the offer's token, who receives the proceeds
+    ///        (#3744): the two `assertOfferFillNotSanctioned` screens at fill.
+    ///        ONLY pre-loan (Codex #1146-r2 P2):
     ///        once accepted the creator is no longer a live recipient, so
     ///        screening it would let a stale original-seller marker cancel a
     ///        clean current holder's sale.
@@ -469,17 +470,26 @@ contract OfferParallelSaleFacet is
         if (pinnedExecutor != address(0)) {
             legs = IListingExecutorRecorder(pinnedExecutor).offerFeeLegs(orderHash);
         }
-        parties = new address[](legs.length + 1);
+        uint256 loanId = s.offerIdToLoanId[uint256(offerId)];
+        address party;
+        address holder;
+        if (loanId == 0) {
+            LibVaipakam.Offer storage offer = s.offers[uint256(offerId)];
+            party = offer.creator;
+            holder = LibOfferRefund.holder(offer);
+        } else {
+            party = LibPositionNFT.holderOrZero(s.loans[loanId].borrowerTokenId);
+            holder = party;
+        }
+        parties = new address[](legs.length + (holder == party ? 1 : 2));
         for (uint256 i = 0; i < legs.length; ) {
             parties[i] = legs[i].recipient;
             unchecked {
                 ++i;
             }
         }
-        uint256 loanId = s.offerIdToLoanId[uint256(offerId)];
-        parties[legs.length] = loanId == 0
-            ? s.offers[uint256(offerId)].creator
-            : LibPositionNFT.holderOrZero(s.loans[loanId].borrowerTokenId);
+        parties[legs.length] = party;
+        if (holder != party) parties[legs.length + 1] = holder;
     }
 
     /// @dev Register `who`'s live sanctions status into the committed registry

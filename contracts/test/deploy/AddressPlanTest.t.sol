@@ -19,6 +19,17 @@ contract SenderProbe {
     }
 }
 
+/// @dev Answers the two immutables the launch check reads.
+contract SatelliteProbe {
+    address public immutable diamond;
+    bytes32 public immutable PROXY_INIT_CODE_HASH;
+
+    constructor(address diamond_, bytes32 hash_) {
+        diamond = diamond_;
+        PROXY_INIT_CODE_HASH = hash_;
+    }
+}
+
 /**
  * @title  AddressPlanTest — the same-address plan (#4365)
  * @notice The factory's rules (the address depends on the caller and the salt
@@ -183,6 +194,30 @@ contract AddressPlanTest is Test {
         assertEq(AddressPlan.namespace(), "local");
     }
 
+    /// Once the plan records a caller, every other key is refused; before
+    /// that, nobody is.
+    function test_OnlyTheRecordedCallerDeploys() public {
+        address recorded = vm.addr(PLAN_KEY);
+        this.requireRecorded(vm.toString(recorded), recorded);
+        this.requireRecorded("", vm.addr(OTHER_KEY));
+        vm.expectRevert(bytes("AddressPlan: PLAN_CALLER is not the plan caller the plan records for testnet"));
+        this.requireRecorded(vm.toString(recorded), vm.addr(OTHER_KEY));
+    }
+
+    /// Real chains and rehearsals are bound; tests and browser-test nodes,
+    /// which sign with throwaway keys, are not.
+    function test_RecordedCallerBindsRealRunsAndRehearsals() public pure {
+        assertTrue(AddressPlan.recordedCallerBinds(false, false, false), "a real chain is not bound");
+        assertTrue(AddressPlan.recordedCallerBinds(false, true, true), "a rehearsal is not bound");
+        assertFalse(AddressPlan.recordedCallerBinds(false, true, false), "a browser-test node is bound");
+        assertFalse(AddressPlan.recordedCallerBinds(true, false, false), "a test is bound");
+    }
+
+    /// The external call `expectRevert` needs around the library's check.
+    function requireRecorded(string calldata recorded, address signer) external pure {
+        AddressPlan.requireRecordedCaller(recorded, signer, "testnet");
+    }
+
     // ─── The launch check ─────────────────────────────────────────────
 
     /// A planned token proxy on a mirror testnet passes; a record naming
@@ -205,6 +240,65 @@ contract AddressPlanTest is Test {
 
         vm.etch(token, hex"6000");
         assertEq(_status(token, planCaller.addr), "differs", "code that is not this build's passes");
+    }
+
+    /// The compiler's metadata hash names the folder a tree was built in, so
+    /// the same source built elsewhere passes; any other byte that differs,
+    /// the marker around the hash included, does not.
+    function test_LaunchCheckIgnoresOnlyTheMetadataHash() public pure {
+        // Code, a nested contract's metadata, code, the contract's own metadata.
+        bytes memory meta1 = abi.encodePacked(hex"a2646970667358221220", bytes32(uint256(1)), hex"64736f6c634300081d0033");
+        bytes memory meta2 = abi.encodePacked(hex"a2646970667358221220", bytes32(uint256(2)), hex"64736f6c634300081d0033");
+        bytes memory built = abi.encodePacked(hex"6001600201", meta1, hex"600300", meta1);
+        assertTrue(LaunchAddressPlan.sameButMetadataHash(built, abi.encodePacked(hex"6001600201", meta2, hex"600300", meta2)));
+
+        uint256 ignored;
+        for (uint256 i; i < built.length; ++i) {
+            bytes memory live = bytes.concat(built);
+            live[i] ^= 0x01;
+            if (LaunchAddressPlan.sameButMetadataHash(built, live)) ++ignored;
+        }
+        assertEq(ignored, 64, "only the two hashes may differ");
+
+        // A hash the live code claims where this build has none counts as code.
+        bytes memory plain = abi.encodePacked(hex"a2646970667358221220", bytes32(uint256(1)), hex"64736f6c634400081d0033");
+        bytes memory other = abi.encodePacked(hex"a2646970667358221220", bytes32(uint256(2)), hex"64736f6c634400081d0033");
+        assertFalse(LaunchAddressPlan.sameButMetadataHash(plain, other));
+        assertFalse(LaunchAddressPlan.sameButMetadataHash(built, bytes.concat(built, hex"00")));
+    }
+
+    /// The vault proxy's code hash and the satellites' Diamond are immutables,
+    /// which the code comparison leaves out: each is read on its own.
+    function test_LaunchCheckReadsWhatTheCodeComparisonLeavesOut() public {
+        bytes32 planned = vm.parseJsonBytes32(_plan(), ".namespaces.testnet.vaultProxyInitCodeHash");
+        address diamond = makeAddr("diamond");
+        SatelliteProbe nft = new SatelliteProbe(diamond, bytes32(0));
+        string memory good = _satellites(diamond, address(nft), address(new SatelliteProbe(diamond, planned)));
+        assertEq(_testnetRow(good, "VaultProxyCode"), "ok");
+        assertEq(_testnetRow(good, "SatelliteDiamond"), "ok");
+
+        string memory otherCode =
+            _satellites(diamond, address(nft), address(new SatelliteProbe(diamond, keccak256("another folder"))));
+        assertEq(_testnetRow(otherCode, "VaultProxyCode"), "differs", "another vault proxy code passes");
+        address stranger = address(new SatelliteProbe(makeAddr("other"), planned));
+        assertEq(_testnetRow(_satellites(diamond, address(nft), stranger), "SatelliteDiamond"), "differs", "a beacon of another Diamond passes");
+        assertEq(_testnetRow(_satellites(diamond, stranger, address(nft)), "SatelliteDiamond"), "differs", "a token of another Diamond passes");
+
+        // Nothing to read, or nothing recorded, is unknown.
+        assertEq(_testnetRow("{}", "VaultProxyCode"), "unknown");
+        assertEq(_testnetRow("{}", "SatelliteDiamond"), "unknown");
+        LaunchAddressPlan.Finding[] memory f = LaunchAddressPlan.checkAgainst(_plan(), good, "", "mainnet", "");
+        assertEq(_find(f, "VaultProxyCode"), "unknown", "an unrecorded hash passes");
+    }
+
+    function _satellites(address diamond, address nft, address beacon) internal pure returns (string memory) {
+        return string.concat(
+            '{"diamond":"', vm.toString(diamond), '","positionNFT":"', vm.toString(nft), '","vaultBeacon":"', vm.toString(beacon), '"}'
+        );
+    }
+
+    function _testnetRow(string memory json, string memory label) internal view returns (string memory) {
+        return _find(LaunchAddressPlan.checkAgainst(_plan(), json, "", "testnet", ""), label);
     }
 
     /// A plan caller not recorded yet is unknown, never a pass.

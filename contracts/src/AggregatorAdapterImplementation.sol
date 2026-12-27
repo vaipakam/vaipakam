@@ -76,9 +76,8 @@ interface IVaipakamIntentSurface {
 
     function isSanctionedAddress(address who) external view returns (bool);
 
-    function getSanctionsOracle() external view returns (address);
 
-    function sanctionsStatus(address who) external view returns (LibVaipakam.SanctionsRead);
+    function openingSanctionsStatus(address who) external view returns (LibVaipakam.SanctionsRead);
 
     function claimAsLender(uint256 loanId) external;
 
@@ -691,9 +690,10 @@ contract AggregatorAdapterImplementation is
         if (_openingBlocked(authorizedPrincipal)) revert PrincipalSanctioned();
     }
 
-    /// @dev The fail-open screen for the principal's own withdrawal and sweeps:
-    ///      a flagged principal is refused, but an unreadable screen lets the
-    ///      capital out (PLT-065: a wallet's own withdrawal stays open).
+    /// @dev The screen for the principal's own withdrawal and sweeps: a flagged
+    ///      principal is refused, and while the list cannot be read only one
+    ///      confirmed flagged earlier is (PLT-065: a wallet's own withdrawal
+    ///      stays open).
     function _screenPrincipalForExit() private view {
         if (IVaipakamIntentSurface(diamond).isSanctionedAddress(authorizedPrincipal)) {
             revert PrincipalSanctioned();
@@ -701,15 +701,13 @@ contract AggregatorAdapterImplementation is
     }
 
     /// @dev PLT-065 — the Diamond's strict OPENING screen, read through its
-    ///      external views: refused when the screen is set and `who` is
+    ///      external view: refused when the screen is set and `who` is
     ///      flagged OR the screen cannot be read. An unset screen passes. Used
     ///      on every row that lends anew (fund, match, roll, re-fund); the
-    ///      withdrawal row keeps the fail-open read, so an outage never traps
+    ///      withdrawal row asks {_screenPrincipalForExit}, so an outage never traps
     ///      the principal's capital.
     function _openingBlocked(address who) private view returns (bool) {
-        IVaipakamIntentSurface d = IVaipakamIntentSurface(diamond);
-        if (d.getSanctionsOracle() == address(0)) return false;
-        return d.sanctionsStatus(who) != LibVaipakam.SanctionsRead.Clean;
+        return IVaipakamIntentSurface(diamond).openingSanctionsStatus(who) != LibVaipakam.SanctionsRead.Clean;
     }
 
     /// @notice Keeper/principal: fill this adapter's intent against an on-chain

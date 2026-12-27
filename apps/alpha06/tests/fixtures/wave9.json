@@ -1,0 +1,4109 @@
+{
+ "schema": 1,
+ "format": "vaipakam-wave9-fixtures",
+ "status": "provisional: regenerate from the merged wave 9 commit",
+ "sourceCommit": "4dc64b1fad2579fb6fc43a513575ee43eff9f061",
+ "notes": [
+  "Test values only. The signer is the public development key in apps/alpha06/tests/fixtures/sharedList.v1.json; never use it on a live network.",
+  "Every integer in messages, args and decoded values is a decimal string. Addresses are examples, not deployed contracts.",
+  "Type strings were compared with the contract source, and struct hashes and digests were computed twice by separate code. Nothing here was run against a deployed contract.",
+  "These show encoding. They are not offers that a network would accept.",
+  "One-time help for wave 9: regenerated once from the merged commit, not maintained for later releases. The contract source and exported ABIs are what to follow."
+ ],
+ "signing": [
+  {
+   "name": "createOffer: lender, ERC-20",
+   "signer": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+   "domain": {
+    "name": "Vaipakam Vault",
+    "version": "1",
+    "chainId": 84532,
+    "verifyingContract": "0x1111111111111111111111111111111111111111"
+   },
+   "primaryType": "OfferPost",
+   "types": {
+    "OfferPost": [
+     {
+      "name": "nonce",
+      "type": "uint256"
+     },
+     {
+      "name": "deadline",
+      "type": "uint256"
+     },
+     {
+      "name": "setAsideAsset",
+      "type": "address"
+     },
+     {
+      "name": "setAsideTokenId",
+      "type": "uint256"
+     },
+     {
+      "name": "setAsideAmount",
+      "type": "uint256"
+     },
+     {
+      "name": "offerType",
+      "type": "uint8"
+     },
+     {
+      "name": "lendingAsset",
+      "type": "address"
+     },
+     {
+      "name": "amount",
+      "type": "uint256"
+     },
+     {
+      "name": "interestRateBps",
+      "type": "uint256"
+     },
+     {
+      "name": "collateralAsset",
+      "type": "address"
+     },
+     {
+      "name": "collateralAmount",
+      "type": "uint256"
+     },
+     {
+      "name": "durationDays",
+      "type": "uint256"
+     },
+     {
+      "name": "assetType",
+      "type": "uint8"
+     },
+     {
+      "name": "tokenId",
+      "type": "uint256"
+     },
+     {
+      "name": "quantity",
+      "type": "uint256"
+     },
+     {
+      "name": "creatorRiskAndTermsConsent",
+      "type": "bool"
+     },
+     {
+      "name": "prepayAsset",
+      "type": "address"
+     },
+     {
+      "name": "collateralAssetType",
+      "type": "uint8"
+     },
+     {
+      "name": "collateralTokenId",
+      "type": "uint256"
+     },
+     {
+      "name": "collateralQuantity",
+      "type": "uint256"
+     },
+     {
+      "name": "allowsPartialRepay",
+      "type": "bool"
+     },
+     {
+      "name": "amountMax",
+      "type": "uint256"
+     },
+     {
+      "name": "interestRateBpsMax",
+      "type": "uint256"
+     },
+     {
+      "name": "collateralAmountMax",
+      "type": "uint256"
+     },
+     {
+      "name": "periodicInterestCadence",
+      "type": "uint8"
+     },
+     {
+      "name": "expiresAt",
+      "type": "uint64"
+     },
+     {
+      "name": "fillMode",
+      "type": "uint8"
+     },
+     {
+      "name": "allowsPrepayListing",
+      "type": "bool"
+     },
+     {
+      "name": "allowsParallelSale",
+      "type": "bool"
+     },
+     {
+      "name": "refinanceTargetLoanId",
+      "type": "uint256"
+     },
+     {
+      "name": "useFullTermInterest",
+      "type": "bool"
+     },
+     {
+      "name": "lifecycleFlex",
+      "type": "uint8"
+     },
+     {
+      "name": "integrator",
+      "type": "address"
+     },
+     {
+      "name": "linkKind",
+      "type": "uint8"
+     },
+     {
+      "name": "linkMarginBps",
+      "type": "int16"
+     },
+     {
+      "name": "rateFarFromAverageAcknowledged",
+      "type": "bool"
+     },
+     {
+      "name": "minLiquidationLtvBps",
+      "type": "uint16"
+     },
+     {
+      "name": "maxLiqDiscountBps",
+      "type": "uint16"
+     },
+     {
+      "name": "dueBy",
+      "type": "uint64"
+     }
+    ]
+   },
+   "message": {
+    "nonce": "1",
+    "deadline": "1900000000",
+    "setAsideAsset": "0x2222222222222222222222222222222222222222",
+    "setAsideTokenId": "0",
+    "setAsideAmount": "1000000000000000000000",
+    "offerType": "0",
+    "lendingAsset": "0x2222222222222222222222222222222222222222",
+    "amount": "1000000000000000000000",
+    "interestRateBps": "500",
+    "collateralAsset": "0x3333333333333333333333333333333333333333",
+    "collateralAmount": "1000000000000000000",
+    "durationDays": "30",
+    "assetType": "0",
+    "tokenId": "0",
+    "quantity": "0",
+    "creatorRiskAndTermsConsent": true,
+    "prepayAsset": "0x0000000000000000000000000000000000000000",
+    "collateralAssetType": "0",
+    "collateralTokenId": "0",
+    "collateralQuantity": "0",
+    "allowsPartialRepay": false,
+    "amountMax": "0",
+    "interestRateBpsMax": "0",
+    "collateralAmountMax": "0",
+    "periodicInterestCadence": "0",
+    "expiresAt": "1900000000",
+    "fillMode": "0",
+    "allowsPrepayListing": false,
+    "allowsParallelSale": false,
+    "refinanceTargetLoanId": "0",
+    "useFullTermInterest": false,
+    "lifecycleFlex": "0",
+    "integrator": "0x0000000000000000000000000000000000000000",
+    "linkKind": "0",
+    "linkMarginBps": "0",
+    "rateFarFromAverageAcknowledged": false,
+    "minLiquidationLtvBps": "0",
+    "maxLiqDiscountBps": "10000",
+    "dueBy": "0"
+   },
+   "typeString": "OfferPost(uint256 nonce,uint256 deadline,address setAsideAsset,uint256 setAsideTokenId,uint256 setAsideAmount,uint8 offerType,address lendingAsset,uint256 amount,uint256 interestRateBps,address collateralAsset,uint256 collateralAmount,uint256 durationDays,uint8 assetType,uint256 tokenId,uint256 quantity,bool creatorRiskAndTermsConsent,address prepayAsset,uint8 collateralAssetType,uint256 collateralTokenId,uint256 collateralQuantity,bool allowsPartialRepay,uint256 amountMax,uint256 interestRateBpsMax,uint256 collateralAmountMax,uint8 periodicInterestCadence,uint64 expiresAt,uint8 fillMode,bool allowsPrepayListing,bool allowsParallelSale,uint256 refinanceTargetLoanId,bool useFullTermInterest,uint8 lifecycleFlex,address integrator,uint8 linkKind,int16 linkMarginBps,bool rateFarFromAverageAcknowledged,uint16 minLiquidationLtvBps,uint16 maxLiqDiscountBps,uint64 dueBy)",
+   "typeHash": "0xe65ecb92109e79f490628757adce6f04ca46832ff2d1c0765bab8533123c22dd",
+   "domainSeparator": "0x3933316f4d115ea0c5685d1ff553312914dc3556e57cc68568369b7547de61b3",
+   "structHash": "0xa0307d64d9171170a5592c24025db6152838e8d59106ac91749d0607140c5686",
+   "digest": "0xc9edc0d68e9d24d616305bbfbd99514798abc2fa4826ed759fee72aa9c0f9d26",
+   "signature": "0x1c79f008231242b2909eea17fe16622e8102ec42a460dbe833c028a8a4ad912532cc08c737f4b40b0ecba9c421efed85a8b19bf0b9c741e0465eba25dd82eb311b"
+  },
+  {
+   "name": "createOffer: borrower with opening limits",
+   "signer": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+   "domain": {
+    "name": "Vaipakam Vault",
+    "version": "1",
+    "chainId": 84532,
+    "verifyingContract": "0x1111111111111111111111111111111111111111"
+   },
+   "primaryType": "OfferPost",
+   "types": {
+    "OfferPost": [
+     {
+      "name": "nonce",
+      "type": "uint256"
+     },
+     {
+      "name": "deadline",
+      "type": "uint256"
+     },
+     {
+      "name": "setAsideAsset",
+      "type": "address"
+     },
+     {
+      "name": "setAsideTokenId",
+      "type": "uint256"
+     },
+     {
+      "name": "setAsideAmount",
+      "type": "uint256"
+     },
+     {
+      "name": "offerType",
+      "type": "uint8"
+     },
+     {
+      "name": "lendingAsset",
+      "type": "address"
+     },
+     {
+      "name": "amount",
+      "type": "uint256"
+     },
+     {
+      "name": "interestRateBps",
+      "type": "uint256"
+     },
+     {
+      "name": "collateralAsset",
+      "type": "address"
+     },
+     {
+      "name": "collateralAmount",
+      "type": "uint256"
+     },
+     {
+      "name": "durationDays",
+      "type": "uint256"
+     },
+     {
+      "name": "assetType",
+      "type": "uint8"
+     },
+     {
+      "name": "tokenId",
+      "type": "uint256"
+     },
+     {
+      "name": "quantity",
+      "type": "uint256"
+     },
+     {
+      "name": "creatorRiskAndTermsConsent",
+      "type": "bool"
+     },
+     {
+      "name": "prepayAsset",
+      "type": "address"
+     },
+     {
+      "name": "collateralAssetType",
+      "type": "uint8"
+     },
+     {
+      "name": "collateralTokenId",
+      "type": "uint256"
+     },
+     {
+      "name": "collateralQuantity",
+      "type": "uint256"
+     },
+     {
+      "name": "allowsPartialRepay",
+      "type": "bool"
+     },
+     {
+      "name": "amountMax",
+      "type": "uint256"
+     },
+     {
+      "name": "interestRateBpsMax",
+      "type": "uint256"
+     },
+     {
+      "name": "collateralAmountMax",
+      "type": "uint256"
+     },
+     {
+      "name": "periodicInterestCadence",
+      "type": "uint8"
+     },
+     {
+      "name": "expiresAt",
+      "type": "uint64"
+     },
+     {
+      "name": "fillMode",
+      "type": "uint8"
+     },
+     {
+      "name": "allowsPrepayListing",
+      "type": "bool"
+     },
+     {
+      "name": "allowsParallelSale",
+      "type": "bool"
+     },
+     {
+      "name": "refinanceTargetLoanId",
+      "type": "uint256"
+     },
+     {
+      "name": "useFullTermInterest",
+      "type": "bool"
+     },
+     {
+      "name": "lifecycleFlex",
+      "type": "uint8"
+     },
+     {
+      "name": "integrator",
+      "type": "address"
+     },
+     {
+      "name": "linkKind",
+      "type": "uint8"
+     },
+     {
+      "name": "linkMarginBps",
+      "type": "int16"
+     },
+     {
+      "name": "rateFarFromAverageAcknowledged",
+      "type": "bool"
+     },
+     {
+      "name": "minLiquidationLtvBps",
+      "type": "uint16"
+     },
+     {
+      "name": "maxLiqDiscountBps",
+      "type": "uint16"
+     },
+     {
+      "name": "dueBy",
+      "type": "uint64"
+     }
+    ]
+   },
+   "message": {
+    "nonce": "2",
+    "deadline": "1900000000",
+    "setAsideAsset": "0x3333333333333333333333333333333333333333",
+    "setAsideTokenId": "0",
+    "setAsideAmount": "1000000000000000000",
+    "offerType": "1",
+    "lendingAsset": "0x2222222222222222222222222222222222222222",
+    "amount": "1000000000000000000000",
+    "interestRateBps": "500",
+    "collateralAsset": "0x3333333333333333333333333333333333333333",
+    "collateralAmount": "1000000000000000000",
+    "durationDays": "30",
+    "assetType": "0",
+    "tokenId": "0",
+    "quantity": "0",
+    "creatorRiskAndTermsConsent": true,
+    "prepayAsset": "0x0000000000000000000000000000000000000000",
+    "collateralAssetType": "0",
+    "collateralTokenId": "0",
+    "collateralQuantity": "0",
+    "allowsPartialRepay": false,
+    "amountMax": "0",
+    "interestRateBpsMax": "0",
+    "collateralAmountMax": "0",
+    "periodicInterestCadence": "0",
+    "expiresAt": "1900000000",
+    "fillMode": "0",
+    "allowsPrepayListing": false,
+    "allowsParallelSale": false,
+    "refinanceTargetLoanId": "0",
+    "useFullTermInterest": false,
+    "lifecycleFlex": "0",
+    "integrator": "0x0000000000000000000000000000000000000000",
+    "linkKind": "0",
+    "linkMarginBps": "0",
+    "rateFarFromAverageAcknowledged": false,
+    "minLiquidationLtvBps": "8500",
+    "maxLiqDiscountBps": "600",
+    "dueBy": "0"
+   },
+   "typeString": "OfferPost(uint256 nonce,uint256 deadline,address setAsideAsset,uint256 setAsideTokenId,uint256 setAsideAmount,uint8 offerType,address lendingAsset,uint256 amount,uint256 interestRateBps,address collateralAsset,uint256 collateralAmount,uint256 durationDays,uint8 assetType,uint256 tokenId,uint256 quantity,bool creatorRiskAndTermsConsent,address prepayAsset,uint8 collateralAssetType,uint256 collateralTokenId,uint256 collateralQuantity,bool allowsPartialRepay,uint256 amountMax,uint256 interestRateBpsMax,uint256 collateralAmountMax,uint8 periodicInterestCadence,uint64 expiresAt,uint8 fillMode,bool allowsPrepayListing,bool allowsParallelSale,uint256 refinanceTargetLoanId,bool useFullTermInterest,uint8 lifecycleFlex,address integrator,uint8 linkKind,int16 linkMarginBps,bool rateFarFromAverageAcknowledged,uint16 minLiquidationLtvBps,uint16 maxLiqDiscountBps,uint64 dueBy)",
+   "typeHash": "0xe65ecb92109e79f490628757adce6f04ca46832ff2d1c0765bab8533123c22dd",
+   "domainSeparator": "0x3933316f4d115ea0c5685d1ff553312914dc3556e57cc68568369b7547de61b3",
+   "structHash": "0xeac722fadbb7451f271bdf6a758150675ad948c169ca1f6f7dc274711ccd51b8",
+   "digest": "0xd2dc10922c6995afe199f7fec3ad741701a96edfb4004ddf3b1cb356587edf67",
+   "signature": "0xe48aea1edca9dd1e24071d63b9e982b4d9865c27257df81bdc927850b42f83e5161a881adfde6df2ba72a895b7cd715d59f504669511fd3562fdbe4aa02ba0541b"
+  },
+  {
+   "name": "createOffer: borrower with a due-by date",
+   "signer": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+   "domain": {
+    "name": "Vaipakam Vault",
+    "version": "1",
+    "chainId": 84532,
+    "verifyingContract": "0x1111111111111111111111111111111111111111"
+   },
+   "primaryType": "OfferPost",
+   "types": {
+    "OfferPost": [
+     {
+      "name": "nonce",
+      "type": "uint256"
+     },
+     {
+      "name": "deadline",
+      "type": "uint256"
+     },
+     {
+      "name": "setAsideAsset",
+      "type": "address"
+     },
+     {
+      "name": "setAsideTokenId",
+      "type": "uint256"
+     },
+     {
+      "name": "setAsideAmount",
+      "type": "uint256"
+     },
+     {
+      "name": "offerType",
+      "type": "uint8"
+     },
+     {
+      "name": "lendingAsset",
+      "type": "address"
+     },
+     {
+      "name": "amount",
+      "type": "uint256"
+     },
+     {
+      "name": "interestRateBps",
+      "type": "uint256"
+     },
+     {
+      "name": "collateralAsset",
+      "type": "address"
+     },
+     {
+      "name": "collateralAmount",
+      "type": "uint256"
+     },
+     {
+      "name": "durationDays",
+      "type": "uint256"
+     },
+     {
+      "name": "assetType",
+      "type": "uint8"
+     },
+     {
+      "name": "tokenId",
+      "type": "uint256"
+     },
+     {
+      "name": "quantity",
+      "type": "uint256"
+     },
+     {
+      "name": "creatorRiskAndTermsConsent",
+      "type": "bool"
+     },
+     {
+      "name": "prepayAsset",
+      "type": "address"
+     },
+     {
+      "name": "collateralAssetType",
+      "type": "uint8"
+     },
+     {
+      "name": "collateralTokenId",
+      "type": "uint256"
+     },
+     {
+      "name": "collateralQuantity",
+      "type": "uint256"
+     },
+     {
+      "name": "allowsPartialRepay",
+      "type": "bool"
+     },
+     {
+      "name": "amountMax",
+      "type": "uint256"
+     },
+     {
+      "name": "interestRateBpsMax",
+      "type": "uint256"
+     },
+     {
+      "name": "collateralAmountMax",
+      "type": "uint256"
+     },
+     {
+      "name": "periodicInterestCadence",
+      "type": "uint8"
+     },
+     {
+      "name": "expiresAt",
+      "type": "uint64"
+     },
+     {
+      "name": "fillMode",
+      "type": "uint8"
+     },
+     {
+      "name": "allowsPrepayListing",
+      "type": "bool"
+     },
+     {
+      "name": "allowsParallelSale",
+      "type": "bool"
+     },
+     {
+      "name": "refinanceTargetLoanId",
+      "type": "uint256"
+     },
+     {
+      "name": "useFullTermInterest",
+      "type": "bool"
+     },
+     {
+      "name": "lifecycleFlex",
+      "type": "uint8"
+     },
+     {
+      "name": "integrator",
+      "type": "address"
+     },
+     {
+      "name": "linkKind",
+      "type": "uint8"
+     },
+     {
+      "name": "linkMarginBps",
+      "type": "int16"
+     },
+     {
+      "name": "rateFarFromAverageAcknowledged",
+      "type": "bool"
+     },
+     {
+      "name": "minLiquidationLtvBps",
+      "type": "uint16"
+     },
+     {
+      "name": "maxLiqDiscountBps",
+      "type": "uint16"
+     },
+     {
+      "name": "dueBy",
+      "type": "uint64"
+     }
+    ]
+   },
+   "message": {
+    "nonce": "3",
+    "deadline": "1900000000",
+    "setAsideAsset": "0x3333333333333333333333333333333333333333",
+    "setAsideTokenId": "0",
+    "setAsideAmount": "1000000000000000000",
+    "offerType": "1",
+    "lendingAsset": "0x2222222222222222222222222222222222222222",
+    "amount": "1000000000000000000000",
+    "interestRateBps": "500",
+    "collateralAsset": "0x3333333333333333333333333333333333333333",
+    "collateralAmount": "1000000000000000000",
+    "durationDays": "0",
+    "assetType": "0",
+    "tokenId": "0",
+    "quantity": "0",
+    "creatorRiskAndTermsConsent": true,
+    "prepayAsset": "0x0000000000000000000000000000000000000000",
+    "collateralAssetType": "0",
+    "collateralTokenId": "0",
+    "collateralQuantity": "0",
+    "allowsPartialRepay": false,
+    "amountMax": "0",
+    "interestRateBpsMax": "0",
+    "collateralAmountMax": "0",
+    "periodicInterestCadence": "0",
+    "expiresAt": "1900000000",
+    "fillMode": "0",
+    "allowsPrepayListing": false,
+    "allowsParallelSale": false,
+    "refinanceTargetLoanId": "0",
+    "useFullTermInterest": false,
+    "lifecycleFlex": "0",
+    "integrator": "0x0000000000000000000000000000000000000000",
+    "linkKind": "0",
+    "linkMarginBps": "0",
+    "rateFarFromAverageAcknowledged": false,
+    "minLiquidationLtvBps": "8500",
+    "maxLiqDiscountBps": "600",
+    "dueBy": "1902592000"
+   },
+   "typeString": "OfferPost(uint256 nonce,uint256 deadline,address setAsideAsset,uint256 setAsideTokenId,uint256 setAsideAmount,uint8 offerType,address lendingAsset,uint256 amount,uint256 interestRateBps,address collateralAsset,uint256 collateralAmount,uint256 durationDays,uint8 assetType,uint256 tokenId,uint256 quantity,bool creatorRiskAndTermsConsent,address prepayAsset,uint8 collateralAssetType,uint256 collateralTokenId,uint256 collateralQuantity,bool allowsPartialRepay,uint256 amountMax,uint256 interestRateBpsMax,uint256 collateralAmountMax,uint8 periodicInterestCadence,uint64 expiresAt,uint8 fillMode,bool allowsPrepayListing,bool allowsParallelSale,uint256 refinanceTargetLoanId,bool useFullTermInterest,uint8 lifecycleFlex,address integrator,uint8 linkKind,int16 linkMarginBps,bool rateFarFromAverageAcknowledged,uint16 minLiquidationLtvBps,uint16 maxLiqDiscountBps,uint64 dueBy)",
+   "typeHash": "0xe65ecb92109e79f490628757adce6f04ca46832ff2d1c0765bab8533123c22dd",
+   "domainSeparator": "0x3933316f4d115ea0c5685d1ff553312914dc3556e57cc68568369b7547de61b3",
+   "structHash": "0x34a789217c5568cfc5eeaf3b4f6f86200645c0621df7524e981f5d801e3e4907",
+   "digest": "0x27b0e5dbffb2ad3f1caeb078f0ca4044160f49c233661f22e9f79c1ee49e0a08",
+   "signature": "0xdd9881d0453987a6bae4ec7b66ebc01779a724f74bc0abdb5c01493b857d29016afce667d6cd8a33e057ff246ae037655eefbb635c7eb447777c1cdee8a3b6b01c"
+  },
+  {
+   "name": "createOffer: borrower with ERC-721 collateral",
+   "signer": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+   "domain": {
+    "name": "Vaipakam Vault",
+    "version": "1",
+    "chainId": 84532,
+    "verifyingContract": "0x1111111111111111111111111111111111111111"
+   },
+   "primaryType": "OfferPost",
+   "types": {
+    "OfferPost": [
+     {
+      "name": "nonce",
+      "type": "uint256"
+     },
+     {
+      "name": "deadline",
+      "type": "uint256"
+     },
+     {
+      "name": "setAsideAsset",
+      "type": "address"
+     },
+     {
+      "name": "setAsideTokenId",
+      "type": "uint256"
+     },
+     {
+      "name": "setAsideAmount",
+      "type": "uint256"
+     },
+     {
+      "name": "offerType",
+      "type": "uint8"
+     },
+     {
+      "name": "lendingAsset",
+      "type": "address"
+     },
+     {
+      "name": "amount",
+      "type": "uint256"
+     },
+     {
+      "name": "interestRateBps",
+      "type": "uint256"
+     },
+     {
+      "name": "collateralAsset",
+      "type": "address"
+     },
+     {
+      "name": "collateralAmount",
+      "type": "uint256"
+     },
+     {
+      "name": "durationDays",
+      "type": "uint256"
+     },
+     {
+      "name": "assetType",
+      "type": "uint8"
+     },
+     {
+      "name": "tokenId",
+      "type": "uint256"
+     },
+     {
+      "name": "quantity",
+      "type": "uint256"
+     },
+     {
+      "name": "creatorRiskAndTermsConsent",
+      "type": "bool"
+     },
+     {
+      "name": "prepayAsset",
+      "type": "address"
+     },
+     {
+      "name": "collateralAssetType",
+      "type": "uint8"
+     },
+     {
+      "name": "collateralTokenId",
+      "type": "uint256"
+     },
+     {
+      "name": "collateralQuantity",
+      "type": "uint256"
+     },
+     {
+      "name": "allowsPartialRepay",
+      "type": "bool"
+     },
+     {
+      "name": "amountMax",
+      "type": "uint256"
+     },
+     {
+      "name": "interestRateBpsMax",
+      "type": "uint256"
+     },
+     {
+      "name": "collateralAmountMax",
+      "type": "uint256"
+     },
+     {
+      "name": "periodicInterestCadence",
+      "type": "uint8"
+     },
+     {
+      "name": "expiresAt",
+      "type": "uint64"
+     },
+     {
+      "name": "fillMode",
+      "type": "uint8"
+     },
+     {
+      "name": "allowsPrepayListing",
+      "type": "bool"
+     },
+     {
+      "name": "allowsParallelSale",
+      "type": "bool"
+     },
+     {
+      "name": "refinanceTargetLoanId",
+      "type": "uint256"
+     },
+     {
+      "name": "useFullTermInterest",
+      "type": "bool"
+     },
+     {
+      "name": "lifecycleFlex",
+      "type": "uint8"
+     },
+     {
+      "name": "integrator",
+      "type": "address"
+     },
+     {
+      "name": "linkKind",
+      "type": "uint8"
+     },
+     {
+      "name": "linkMarginBps",
+      "type": "int16"
+     },
+     {
+      "name": "rateFarFromAverageAcknowledged",
+      "type": "bool"
+     },
+     {
+      "name": "minLiquidationLtvBps",
+      "type": "uint16"
+     },
+     {
+      "name": "maxLiqDiscountBps",
+      "type": "uint16"
+     },
+     {
+      "name": "dueBy",
+      "type": "uint64"
+     }
+    ]
+   },
+   "message": {
+    "nonce": "4",
+    "deadline": "1900000000",
+    "setAsideAsset": "0x4444444444444444444444444444444444444444",
+    "setAsideTokenId": "42",
+    "setAsideAmount": "1",
+    "offerType": "1",
+    "lendingAsset": "0x2222222222222222222222222222222222222222",
+    "amount": "1000000000000000000000",
+    "interestRateBps": "500",
+    "collateralAsset": "0x4444444444444444444444444444444444444444",
+    "collateralAmount": "0",
+    "durationDays": "30",
+    "assetType": "0",
+    "tokenId": "0",
+    "quantity": "0",
+    "creatorRiskAndTermsConsent": true,
+    "prepayAsset": "0x0000000000000000000000000000000000000000",
+    "collateralAssetType": "1",
+    "collateralTokenId": "42",
+    "collateralQuantity": "0",
+    "allowsPartialRepay": false,
+    "amountMax": "0",
+    "interestRateBpsMax": "0",
+    "collateralAmountMax": "0",
+    "periodicInterestCadence": "0",
+    "expiresAt": "1900000000",
+    "fillMode": "0",
+    "allowsPrepayListing": false,
+    "allowsParallelSale": false,
+    "refinanceTargetLoanId": "0",
+    "useFullTermInterest": false,
+    "lifecycleFlex": "0",
+    "integrator": "0x0000000000000000000000000000000000000000",
+    "linkKind": "0",
+    "linkMarginBps": "0",
+    "rateFarFromAverageAcknowledged": false,
+    "minLiquidationLtvBps": "0",
+    "maxLiqDiscountBps": "10000",
+    "dueBy": "0"
+   },
+   "typeString": "OfferPost(uint256 nonce,uint256 deadline,address setAsideAsset,uint256 setAsideTokenId,uint256 setAsideAmount,uint8 offerType,address lendingAsset,uint256 amount,uint256 interestRateBps,address collateralAsset,uint256 collateralAmount,uint256 durationDays,uint8 assetType,uint256 tokenId,uint256 quantity,bool creatorRiskAndTermsConsent,address prepayAsset,uint8 collateralAssetType,uint256 collateralTokenId,uint256 collateralQuantity,bool allowsPartialRepay,uint256 amountMax,uint256 interestRateBpsMax,uint256 collateralAmountMax,uint8 periodicInterestCadence,uint64 expiresAt,uint8 fillMode,bool allowsPrepayListing,bool allowsParallelSale,uint256 refinanceTargetLoanId,bool useFullTermInterest,uint8 lifecycleFlex,address integrator,uint8 linkKind,int16 linkMarginBps,bool rateFarFromAverageAcknowledged,uint16 minLiquidationLtvBps,uint16 maxLiqDiscountBps,uint64 dueBy)",
+   "typeHash": "0xe65ecb92109e79f490628757adce6f04ca46832ff2d1c0765bab8533123c22dd",
+   "domainSeparator": "0x3933316f4d115ea0c5685d1ff553312914dc3556e57cc68568369b7547de61b3",
+   "structHash": "0x6886fe2a5d4845c66d10631c680b424d31ec94f6b6fc948b4e3eaf2a88539763",
+   "digest": "0x53ded6c0acccf42a53791237399ae42a61bea34239124df5ed6507301f7f9288",
+   "signature": "0xb0f67e30503400afdbc174f2d3b9661a8bed07c3e7bab74102375333ae9a590950381af32571ab7a3c459fd83556e038aaf2c136e05d992d1cefe4876bae117c1c"
+  },
+  {
+   "name": "createOffer: rental request, 5% buffer",
+   "signer": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+   "domain": {
+    "name": "Vaipakam Vault",
+    "version": "1",
+    "chainId": 84532,
+    "verifyingContract": "0x1111111111111111111111111111111111111111"
+   },
+   "primaryType": "OfferPost",
+   "types": {
+    "OfferPost": [
+     {
+      "name": "nonce",
+      "type": "uint256"
+     },
+     {
+      "name": "deadline",
+      "type": "uint256"
+     },
+     {
+      "name": "setAsideAsset",
+      "type": "address"
+     },
+     {
+      "name": "setAsideTokenId",
+      "type": "uint256"
+     },
+     {
+      "name": "setAsideAmount",
+      "type": "uint256"
+     },
+     {
+      "name": "offerType",
+      "type": "uint8"
+     },
+     {
+      "name": "lendingAsset",
+      "type": "address"
+     },
+     {
+      "name": "amount",
+      "type": "uint256"
+     },
+     {
+      "name": "interestRateBps",
+      "type": "uint256"
+     },
+     {
+      "name": "collateralAsset",
+      "type": "address"
+     },
+     {
+      "name": "collateralAmount",
+      "type": "uint256"
+     },
+     {
+      "name": "durationDays",
+      "type": "uint256"
+     },
+     {
+      "name": "assetType",
+      "type": "uint8"
+     },
+     {
+      "name": "tokenId",
+      "type": "uint256"
+     },
+     {
+      "name": "quantity",
+      "type": "uint256"
+     },
+     {
+      "name": "creatorRiskAndTermsConsent",
+      "type": "bool"
+     },
+     {
+      "name": "prepayAsset",
+      "type": "address"
+     },
+     {
+      "name": "collateralAssetType",
+      "type": "uint8"
+     },
+     {
+      "name": "collateralTokenId",
+      "type": "uint256"
+     },
+     {
+      "name": "collateralQuantity",
+      "type": "uint256"
+     },
+     {
+      "name": "allowsPartialRepay",
+      "type": "bool"
+     },
+     {
+      "name": "amountMax",
+      "type": "uint256"
+     },
+     {
+      "name": "interestRateBpsMax",
+      "type": "uint256"
+     },
+     {
+      "name": "collateralAmountMax",
+      "type": "uint256"
+     },
+     {
+      "name": "periodicInterestCadence",
+      "type": "uint8"
+     },
+     {
+      "name": "expiresAt",
+      "type": "uint64"
+     },
+     {
+      "name": "fillMode",
+      "type": "uint8"
+     },
+     {
+      "name": "allowsPrepayListing",
+      "type": "bool"
+     },
+     {
+      "name": "allowsParallelSale",
+      "type": "bool"
+     },
+     {
+      "name": "refinanceTargetLoanId",
+      "type": "uint256"
+     },
+     {
+      "name": "useFullTermInterest",
+      "type": "bool"
+     },
+     {
+      "name": "lifecycleFlex",
+      "type": "uint8"
+     },
+     {
+      "name": "integrator",
+      "type": "address"
+     },
+     {
+      "name": "linkKind",
+      "type": "uint8"
+     },
+     {
+      "name": "linkMarginBps",
+      "type": "int16"
+     },
+     {
+      "name": "rateFarFromAverageAcknowledged",
+      "type": "bool"
+     },
+     {
+      "name": "minLiquidationLtvBps",
+      "type": "uint16"
+     },
+     {
+      "name": "maxLiqDiscountBps",
+      "type": "uint16"
+     },
+     {
+      "name": "dueBy",
+      "type": "uint64"
+     }
+    ]
+   },
+   "message": {
+    "nonce": "5",
+    "deadline": "1900000000",
+    "setAsideAsset": "0x2222222222222222222222222222222222222222",
+    "setAsideTokenId": "0",
+    "setAsideAmount": "7350000000000000000",
+    "offerType": "1",
+    "lendingAsset": "0x4444444444444444444444444444444444444444",
+    "amount": "1000000000000000000",
+    "interestRateBps": "500",
+    "collateralAsset": "0x2222222222222222222222222222222222222222",
+    "collateralAmount": "0",
+    "durationDays": "7",
+    "assetType": "1",
+    "tokenId": "42",
+    "quantity": "1",
+    "creatorRiskAndTermsConsent": true,
+    "prepayAsset": "0x2222222222222222222222222222222222222222",
+    "collateralAssetType": "0",
+    "collateralTokenId": "0",
+    "collateralQuantity": "0",
+    "allowsPartialRepay": false,
+    "amountMax": "0",
+    "interestRateBpsMax": "0",
+    "collateralAmountMax": "0",
+    "periodicInterestCadence": "0",
+    "expiresAt": "1900000000",
+    "fillMode": "0",
+    "allowsPrepayListing": false,
+    "allowsParallelSale": false,
+    "refinanceTargetLoanId": "0",
+    "useFullTermInterest": false,
+    "lifecycleFlex": "0",
+    "integrator": "0x0000000000000000000000000000000000000000",
+    "linkKind": "0",
+    "linkMarginBps": "0",
+    "rateFarFromAverageAcknowledged": false,
+    "minLiquidationLtvBps": "0",
+    "maxLiqDiscountBps": "10000",
+    "dueBy": "0"
+   },
+   "typeString": "OfferPost(uint256 nonce,uint256 deadline,address setAsideAsset,uint256 setAsideTokenId,uint256 setAsideAmount,uint8 offerType,address lendingAsset,uint256 amount,uint256 interestRateBps,address collateralAsset,uint256 collateralAmount,uint256 durationDays,uint8 assetType,uint256 tokenId,uint256 quantity,bool creatorRiskAndTermsConsent,address prepayAsset,uint8 collateralAssetType,uint256 collateralTokenId,uint256 collateralQuantity,bool allowsPartialRepay,uint256 amountMax,uint256 interestRateBpsMax,uint256 collateralAmountMax,uint8 periodicInterestCadence,uint64 expiresAt,uint8 fillMode,bool allowsPrepayListing,bool allowsParallelSale,uint256 refinanceTargetLoanId,bool useFullTermInterest,uint8 lifecycleFlex,address integrator,uint8 linkKind,int16 linkMarginBps,bool rateFarFromAverageAcknowledged,uint16 minLiquidationLtvBps,uint16 maxLiqDiscountBps,uint64 dueBy)",
+   "typeHash": "0xe65ecb92109e79f490628757adce6f04ca46832ff2d1c0765bab8533123c22dd",
+   "domainSeparator": "0x3933316f4d115ea0c5685d1ff553312914dc3556e57cc68568369b7547de61b3",
+   "structHash": "0x7f49a7a72c3d79bdd766cba97a2cd188f075aeb5c83607790d0c249e04f4108c",
+   "digest": "0xf873b0d40178d3cf5149f44d462ff98dbce5d76eb7704ac7d2400d0dc95670a0",
+   "signature": "0x4d612904c6403a67c07a4508f886ad07151394187baf9d823f44642ba5bbccbf3d10b182c7a505290227ce8bb879ba04eef69c6512f72bb23719a7ff722273d01c"
+  },
+  {
+   "name": "createOffer: lender, ERC-20, by Permit2",
+   "note": "The same offer proven by one Permit2 signature.",
+   "signer": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+   "domain": {
+    "name": "Permit2",
+    "chainId": 84532,
+    "verifyingContract": "0x000000000022D473030F116dDEE9F6B43aC78BA3"
+   },
+   "primaryType": "PermitWitnessTransferFrom",
+   "types": {
+    "PermitWitnessTransferFrom": [
+     {
+      "name": "permitted",
+      "type": "TokenPermissions"
+     },
+     {
+      "name": "spender",
+      "type": "address"
+     },
+     {
+      "name": "nonce",
+      "type": "uint256"
+     },
+     {
+      "name": "deadline",
+      "type": "uint256"
+     },
+     {
+      "name": "witness",
+      "type": "OfferPost"
+     }
+    ],
+    "TokenPermissions": [
+     {
+      "name": "token",
+      "type": "address"
+     },
+     {
+      "name": "amount",
+      "type": "uint256"
+     }
+    ],
+    "OfferPost": [
+     {
+      "name": "nonce",
+      "type": "uint256"
+     },
+     {
+      "name": "deadline",
+      "type": "uint256"
+     },
+     {
+      "name": "setAsideAsset",
+      "type": "address"
+     },
+     {
+      "name": "setAsideTokenId",
+      "type": "uint256"
+     },
+     {
+      "name": "setAsideAmount",
+      "type": "uint256"
+     },
+     {
+      "name": "offerType",
+      "type": "uint8"
+     },
+     {
+      "name": "lendingAsset",
+      "type": "address"
+     },
+     {
+      "name": "amount",
+      "type": "uint256"
+     },
+     {
+      "name": "interestRateBps",
+      "type": "uint256"
+     },
+     {
+      "name": "collateralAsset",
+      "type": "address"
+     },
+     {
+      "name": "collateralAmount",
+      "type": "uint256"
+     },
+     {
+      "name": "durationDays",
+      "type": "uint256"
+     },
+     {
+      "name": "assetType",
+      "type": "uint8"
+     },
+     {
+      "name": "tokenId",
+      "type": "uint256"
+     },
+     {
+      "name": "quantity",
+      "type": "uint256"
+     },
+     {
+      "name": "creatorRiskAndTermsConsent",
+      "type": "bool"
+     },
+     {
+      "name": "prepayAsset",
+      "type": "address"
+     },
+     {
+      "name": "collateralAssetType",
+      "type": "uint8"
+     },
+     {
+      "name": "collateralTokenId",
+      "type": "uint256"
+     },
+     {
+      "name": "collateralQuantity",
+      "type": "uint256"
+     },
+     {
+      "name": "allowsPartialRepay",
+      "type": "bool"
+     },
+     {
+      "name": "amountMax",
+      "type": "uint256"
+     },
+     {
+      "name": "interestRateBpsMax",
+      "type": "uint256"
+     },
+     {
+      "name": "collateralAmountMax",
+      "type": "uint256"
+     },
+     {
+      "name": "periodicInterestCadence",
+      "type": "uint8"
+     },
+     {
+      "name": "expiresAt",
+      "type": "uint64"
+     },
+     {
+      "name": "fillMode",
+      "type": "uint8"
+     },
+     {
+      "name": "allowsPrepayListing",
+      "type": "bool"
+     },
+     {
+      "name": "allowsParallelSale",
+      "type": "bool"
+     },
+     {
+      "name": "refinanceTargetLoanId",
+      "type": "uint256"
+     },
+     {
+      "name": "useFullTermInterest",
+      "type": "bool"
+     },
+     {
+      "name": "lifecycleFlex",
+      "type": "uint8"
+     },
+     {
+      "name": "integrator",
+      "type": "address"
+     },
+     {
+      "name": "linkKind",
+      "type": "uint8"
+     },
+     {
+      "name": "linkMarginBps",
+      "type": "int16"
+     },
+     {
+      "name": "rateFarFromAverageAcknowledged",
+      "type": "bool"
+     },
+     {
+      "name": "minLiquidationLtvBps",
+      "type": "uint16"
+     },
+     {
+      "name": "maxLiqDiscountBps",
+      "type": "uint16"
+     },
+     {
+      "name": "dueBy",
+      "type": "uint64"
+     }
+    ]
+   },
+   "message": {
+    "permitted": {
+     "token": "0x2222222222222222222222222222222222222222",
+     "amount": "1000000000000000000000"
+    },
+    "spender": "0x1111111111111111111111111111111111111111",
+    "nonce": "1",
+    "deadline": "1900000000",
+    "witness": {
+     "nonce": "1",
+     "deadline": "1900000000",
+     "setAsideAsset": "0x2222222222222222222222222222222222222222",
+     "setAsideTokenId": "0",
+     "setAsideAmount": "1000000000000000000000",
+     "offerType": "0",
+     "lendingAsset": "0x2222222222222222222222222222222222222222",
+     "amount": "1000000000000000000000",
+     "interestRateBps": "500",
+     "collateralAsset": "0x3333333333333333333333333333333333333333",
+     "collateralAmount": "1000000000000000000",
+     "durationDays": "30",
+     "assetType": "0",
+     "tokenId": "0",
+     "quantity": "0",
+     "creatorRiskAndTermsConsent": true,
+     "prepayAsset": "0x0000000000000000000000000000000000000000",
+     "collateralAssetType": "0",
+     "collateralTokenId": "0",
+     "collateralQuantity": "0",
+     "allowsPartialRepay": false,
+     "amountMax": "0",
+     "interestRateBpsMax": "0",
+     "collateralAmountMax": "0",
+     "periodicInterestCadence": "0",
+     "expiresAt": "1900000000",
+     "fillMode": "0",
+     "allowsPrepayListing": false,
+     "allowsParallelSale": false,
+     "refinanceTargetLoanId": "0",
+     "useFullTermInterest": false,
+     "lifecycleFlex": "0",
+     "integrator": "0x0000000000000000000000000000000000000000",
+     "linkKind": "0",
+     "linkMarginBps": "0",
+     "rateFarFromAverageAcknowledged": false,
+     "minLiquidationLtvBps": "0",
+     "maxLiqDiscountBps": "10000",
+     "dueBy": "0"
+    }
+   },
+   "digest": "0xce8df16afcd293afacaeb4324a10d211ae05ecf0d8937ff7a98cdaf050821acc",
+   "signature": "0x8499993164358735151776d83a559349f1af950e452026b38330779de6cfd28d03f7197d3f1081bc2f66969fa77bc673389cde01fb4c0c8cb8a33d5d664d72e11b"
+  },
+  {
+   "name": "acceptOffer: borrower accepts a lender offer",
+   "signer": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+   "domain": {
+    "name": "Vaipakam Vault",
+    "version": "1",
+    "chainId": 84532,
+    "verifyingContract": "0x1111111111111111111111111111111111111111"
+   },
+   "primaryType": "Accept",
+   "types": {
+    "Accept": [
+     {
+      "name": "nonce",
+      "type": "uint256"
+     },
+     {
+      "name": "deadline",
+      "type": "uint256"
+     },
+     {
+      "name": "setAsideAsset",
+      "type": "address"
+     },
+     {
+      "name": "setAsideTokenId",
+      "type": "uint256"
+     },
+     {
+      "name": "setAsideAmount",
+      "type": "uint256"
+     },
+     {
+      "name": "offerCreator",
+      "type": "address"
+     },
+     {
+      "name": "offerKey",
+      "type": "bytes32"
+     },
+     {
+      "name": "offerType",
+      "type": "uint8"
+     },
+     {
+      "name": "lendingAsset",
+      "type": "address"
+     },
+     {
+      "name": "collateralAsset",
+      "type": "address"
+     },
+     {
+      "name": "amount",
+      "type": "uint256"
+     },
+     {
+      "name": "collateralAmount",
+      "type": "uint256"
+     },
+     {
+      "name": "interestRateBps",
+      "type": "uint256"
+     },
+     {
+      "name": "durationDays",
+      "type": "uint256"
+     },
+     {
+      "name": "tokenId",
+      "type": "uint256"
+     },
+     {
+      "name": "collateralTokenId",
+      "type": "uint256"
+     },
+     {
+      "name": "quantity",
+      "type": "uint256"
+     },
+     {
+      "name": "collateralQuantity",
+      "type": "uint256"
+     },
+     {
+      "name": "assetType",
+      "type": "uint8"
+     },
+     {
+      "name": "collateralAssetType",
+      "type": "uint8"
+     },
+     {
+      "name": "prepayAsset",
+      "type": "address"
+     },
+     {
+      "name": "useFullTermInterest",
+      "type": "bool"
+     },
+     {
+      "name": "allowsPartialRepay",
+      "type": "bool"
+     },
+     {
+      "name": "allowsPrepayListing",
+      "type": "bool"
+     },
+     {
+      "name": "allowsParallelSale",
+      "type": "bool"
+     },
+     {
+      "name": "refinanceTargetLoanId",
+      "type": "uint256"
+     },
+     {
+      "name": "linkedLoanId",
+      "type": "uint256"
+     },
+     {
+      "name": "parallelSaleOrderHash",
+      "type": "bytes32"
+     },
+     {
+      "name": "periodicInterestCadence",
+      "type": "uint8"
+     },
+     {
+      "name": "riskAndTermsConsent",
+      "type": "bool"
+     },
+     {
+      "name": "acknowledgedIlliquidLendingAsset",
+      "type": "address"
+     },
+     {
+      "name": "acknowledgedIlliquidCollateralAsset",
+      "type": "address"
+     },
+     {
+      "name": "riskTermsHash",
+      "type": "bytes32"
+     },
+     {
+      "name": "acceptorFull",
+      "type": "bool"
+     },
+     {
+      "name": "acceptorMaxCStar",
+      "type": "uint256"
+     },
+     {
+      "name": "acceptorAllowFullDowngrade",
+      "type": "bool"
+     },
+     {
+      "name": "integrator",
+      "type": "address"
+     },
+     {
+      "name": "rateFarFromAverageAcknowledged",
+      "type": "bool"
+     },
+     {
+      "name": "minLiquidationLtvBps",
+      "type": "uint16"
+     },
+     {
+      "name": "maxLiqDiscountBps",
+      "type": "uint16"
+     },
+     {
+      "name": "dueBy",
+      "type": "uint64"
+     }
+    ]
+   },
+   "message": {
+    "nonce": "11",
+    "deadline": "1900000000",
+    "setAsideAsset": "0x3333333333333333333333333333333333333333",
+    "setAsideTokenId": "0",
+    "setAsideAmount": "1000000000000000000",
+    "offerCreator": "0x6666666666666666666666666666666666666666",
+    "offerKey": "0xa66cc928b5edb82af9bd49922954155ab7b0942694bea4ce44661d9a8736c688",
+    "offerType": "0",
+    "lendingAsset": "0x2222222222222222222222222222222222222222",
+    "collateralAsset": "0x3333333333333333333333333333333333333333",
+    "amount": "1000000000000000000000",
+    "collateralAmount": "1000000000000000000",
+    "interestRateBps": "500",
+    "durationDays": "30",
+    "tokenId": "0",
+    "collateralTokenId": "0",
+    "quantity": "0",
+    "collateralQuantity": "0",
+    "assetType": "0",
+    "collateralAssetType": "0",
+    "prepayAsset": "0x0000000000000000000000000000000000000000",
+    "useFullTermInterest": false,
+    "allowsPartialRepay": false,
+    "allowsPrepayListing": false,
+    "allowsParallelSale": false,
+    "refinanceTargetLoanId": "0",
+    "linkedLoanId": "0",
+    "parallelSaleOrderHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "periodicInterestCadence": "0",
+    "riskAndTermsConsent": true,
+    "acknowledgedIlliquidLendingAsset": "0x0000000000000000000000000000000000000000",
+    "acknowledgedIlliquidCollateralAsset": "0x0000000000000000000000000000000000000000",
+    "riskTermsHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "acceptorFull": false,
+    "acceptorMaxCStar": "0",
+    "acceptorAllowFullDowngrade": false,
+    "integrator": "0x0000000000000000000000000000000000000000",
+    "rateFarFromAverageAcknowledged": false,
+    "minLiquidationLtvBps": "8500",
+    "maxLiqDiscountBps": "600",
+    "dueBy": "0"
+   },
+   "typeString": "Accept(uint256 nonce,uint256 deadline,address setAsideAsset,uint256 setAsideTokenId,uint256 setAsideAmount,address offerCreator,bytes32 offerKey,uint8 offerType,address lendingAsset,address collateralAsset,uint256 amount,uint256 collateralAmount,uint256 interestRateBps,uint256 durationDays,uint256 tokenId,uint256 collateralTokenId,uint256 quantity,uint256 collateralQuantity,uint8 assetType,uint8 collateralAssetType,address prepayAsset,bool useFullTermInterest,bool allowsPartialRepay,bool allowsPrepayListing,bool allowsParallelSale,uint256 refinanceTargetLoanId,uint256 linkedLoanId,bytes32 parallelSaleOrderHash,uint8 periodicInterestCadence,bool riskAndTermsConsent,address acknowledgedIlliquidLendingAsset,address acknowledgedIlliquidCollateralAsset,bytes32 riskTermsHash,bool acceptorFull,uint256 acceptorMaxCStar,bool acceptorAllowFullDowngrade,address integrator,bool rateFarFromAverageAcknowledged,uint16 minLiquidationLtvBps,uint16 maxLiqDiscountBps,uint64 dueBy)",
+   "typeHash": "0x6e4faf211d115ea1ed8efcf6a2509cac9bcde9ff1d8d509ae815831f88211347",
+   "domainSeparator": "0x3933316f4d115ea0c5685d1ff553312914dc3556e57cc68568369b7547de61b3",
+   "structHash": "0x94ccdef120bc752b9a5a66eee99d40dda64efd4552a329f611e220b29437bf93",
+   "digest": "0x6424a309e47372bb81a2c523f328c5c03ac81d713e5cd85cfc955a75c55a2725",
+   "signature": "0xe03347c2aef9de88ae41b3e3c0081c0977c1998f684b3c9468479dfe0b055e7d2823157d2a721963458ddd3f9f6a7d843c706d7b44530119a9e40216c207a3901b"
+  },
+  {
+   "name": "acceptOffer: lender accepts a dated request",
+   "signer": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+   "domain": {
+    "name": "Vaipakam Vault",
+    "version": "1",
+    "chainId": 84532,
+    "verifyingContract": "0x1111111111111111111111111111111111111111"
+   },
+   "primaryType": "Accept",
+   "types": {
+    "Accept": [
+     {
+      "name": "nonce",
+      "type": "uint256"
+     },
+     {
+      "name": "deadline",
+      "type": "uint256"
+     },
+     {
+      "name": "setAsideAsset",
+      "type": "address"
+     },
+     {
+      "name": "setAsideTokenId",
+      "type": "uint256"
+     },
+     {
+      "name": "setAsideAmount",
+      "type": "uint256"
+     },
+     {
+      "name": "offerCreator",
+      "type": "address"
+     },
+     {
+      "name": "offerKey",
+      "type": "bytes32"
+     },
+     {
+      "name": "offerType",
+      "type": "uint8"
+     },
+     {
+      "name": "lendingAsset",
+      "type": "address"
+     },
+     {
+      "name": "collateralAsset",
+      "type": "address"
+     },
+     {
+      "name": "amount",
+      "type": "uint256"
+     },
+     {
+      "name": "collateralAmount",
+      "type": "uint256"
+     },
+     {
+      "name": "interestRateBps",
+      "type": "uint256"
+     },
+     {
+      "name": "durationDays",
+      "type": "uint256"
+     },
+     {
+      "name": "tokenId",
+      "type": "uint256"
+     },
+     {
+      "name": "collateralTokenId",
+      "type": "uint256"
+     },
+     {
+      "name": "quantity",
+      "type": "uint256"
+     },
+     {
+      "name": "collateralQuantity",
+      "type": "uint256"
+     },
+     {
+      "name": "assetType",
+      "type": "uint8"
+     },
+     {
+      "name": "collateralAssetType",
+      "type": "uint8"
+     },
+     {
+      "name": "prepayAsset",
+      "type": "address"
+     },
+     {
+      "name": "useFullTermInterest",
+      "type": "bool"
+     },
+     {
+      "name": "allowsPartialRepay",
+      "type": "bool"
+     },
+     {
+      "name": "allowsPrepayListing",
+      "type": "bool"
+     },
+     {
+      "name": "allowsParallelSale",
+      "type": "bool"
+     },
+     {
+      "name": "refinanceTargetLoanId",
+      "type": "uint256"
+     },
+     {
+      "name": "linkedLoanId",
+      "type": "uint256"
+     },
+     {
+      "name": "parallelSaleOrderHash",
+      "type": "bytes32"
+     },
+     {
+      "name": "periodicInterestCadence",
+      "type": "uint8"
+     },
+     {
+      "name": "riskAndTermsConsent",
+      "type": "bool"
+     },
+     {
+      "name": "acknowledgedIlliquidLendingAsset",
+      "type": "address"
+     },
+     {
+      "name": "acknowledgedIlliquidCollateralAsset",
+      "type": "address"
+     },
+     {
+      "name": "riskTermsHash",
+      "type": "bytes32"
+     },
+     {
+      "name": "acceptorFull",
+      "type": "bool"
+     },
+     {
+      "name": "acceptorMaxCStar",
+      "type": "uint256"
+     },
+     {
+      "name": "acceptorAllowFullDowngrade",
+      "type": "bool"
+     },
+     {
+      "name": "integrator",
+      "type": "address"
+     },
+     {
+      "name": "rateFarFromAverageAcknowledged",
+      "type": "bool"
+     },
+     {
+      "name": "minLiquidationLtvBps",
+      "type": "uint16"
+     },
+     {
+      "name": "maxLiqDiscountBps",
+      "type": "uint16"
+     },
+     {
+      "name": "dueBy",
+      "type": "uint64"
+     }
+    ]
+   },
+   "message": {
+    "nonce": "12",
+    "deadline": "1900000000",
+    "setAsideAsset": "0x0000000000000000000000000000000000000000",
+    "setAsideTokenId": "0",
+    "setAsideAmount": "0",
+    "offerCreator": "0x6666666666666666666666666666666666666666",
+    "offerKey": "0xa66cc928b5edb82af9bd49922954155ab7b0942694bea4ce44661d9a8736c688",
+    "offerType": "1",
+    "lendingAsset": "0x2222222222222222222222222222222222222222",
+    "collateralAsset": "0x3333333333333333333333333333333333333333",
+    "amount": "1000000000000000000000",
+    "collateralAmount": "1000000000000000000",
+    "interestRateBps": "500",
+    "durationDays": "29",
+    "tokenId": "0",
+    "collateralTokenId": "0",
+    "quantity": "0",
+    "collateralQuantity": "0",
+    "assetType": "0",
+    "collateralAssetType": "0",
+    "prepayAsset": "0x0000000000000000000000000000000000000000",
+    "useFullTermInterest": false,
+    "allowsPartialRepay": false,
+    "allowsPrepayListing": false,
+    "allowsParallelSale": false,
+    "refinanceTargetLoanId": "0",
+    "linkedLoanId": "0",
+    "parallelSaleOrderHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "periodicInterestCadence": "0",
+    "riskAndTermsConsent": true,
+    "acknowledgedIlliquidLendingAsset": "0x0000000000000000000000000000000000000000",
+    "acknowledgedIlliquidCollateralAsset": "0x0000000000000000000000000000000000000000",
+    "riskTermsHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "acceptorFull": false,
+    "acceptorMaxCStar": "0",
+    "acceptorAllowFullDowngrade": false,
+    "integrator": "0x0000000000000000000000000000000000000000",
+    "rateFarFromAverageAcknowledged": false,
+    "minLiquidationLtvBps": "0",
+    "maxLiqDiscountBps": "10000",
+    "dueBy": "1902591999"
+   },
+   "typeString": "Accept(uint256 nonce,uint256 deadline,address setAsideAsset,uint256 setAsideTokenId,uint256 setAsideAmount,address offerCreator,bytes32 offerKey,uint8 offerType,address lendingAsset,address collateralAsset,uint256 amount,uint256 collateralAmount,uint256 interestRateBps,uint256 durationDays,uint256 tokenId,uint256 collateralTokenId,uint256 quantity,uint256 collateralQuantity,uint8 assetType,uint8 collateralAssetType,address prepayAsset,bool useFullTermInterest,bool allowsPartialRepay,bool allowsPrepayListing,bool allowsParallelSale,uint256 refinanceTargetLoanId,uint256 linkedLoanId,bytes32 parallelSaleOrderHash,uint8 periodicInterestCadence,bool riskAndTermsConsent,address acknowledgedIlliquidLendingAsset,address acknowledgedIlliquidCollateralAsset,bytes32 riskTermsHash,bool acceptorFull,uint256 acceptorMaxCStar,bool acceptorAllowFullDowngrade,address integrator,bool rateFarFromAverageAcknowledged,uint16 minLiquidationLtvBps,uint16 maxLiqDiscountBps,uint64 dueBy)",
+   "typeHash": "0x6e4faf211d115ea1ed8efcf6a2509cac9bcde9ff1d8d509ae815831f88211347",
+   "domainSeparator": "0x3933316f4d115ea0c5685d1ff553312914dc3556e57cc68568369b7547de61b3",
+   "structHash": "0x5dbf9c4b3d493dd656068e205c7b4dab41d69c04a110b53ed9e5bb92be679be8",
+   "digest": "0x5d2b30c98e157488e0c3e0861ccfbaceccae4ab5588613d3c354a255e63f96ef",
+   "signature": "0x26cc743835547af7e0a98bd0152e181545ab9c502a8876208c5f0fe5932d45c20ecb7e77887705c5c80167e1d95e6d8832a6eac340d5708825be0050d54b69ed1c"
+  },
+  {
+   "name": "acceptSignedOffer: open to everyone, maker",
+   "signer": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+   "domain": {
+    "name": "Vaipakam SignedOffer",
+    "version": "1",
+    "chainId": 84532,
+    "verifyingContract": "0x00000000000000000000000000000000000d1a00"
+   },
+   "primaryType": "SignedOffer",
+   "types": {
+    "SignedOffer": [
+     {
+      "name": "offerType",
+      "type": "uint8"
+     },
+     {
+      "name": "lendingAsset",
+      "type": "address"
+     },
+     {
+      "name": "amount",
+      "type": "uint256"
+     },
+     {
+      "name": "amountMax",
+      "type": "uint256"
+     },
+     {
+      "name": "interestRateBps",
+      "type": "uint256"
+     },
+     {
+      "name": "interestRateBpsMax",
+      "type": "uint256"
+     },
+     {
+      "name": "collateralAsset",
+      "type": "address"
+     },
+     {
+      "name": "collateralAmount",
+      "type": "uint256"
+     },
+     {
+      "name": "collateralAmountMax",
+      "type": "uint256"
+     },
+     {
+      "name": "durationDays",
+      "type": "uint256"
+     },
+     {
+      "name": "assetType",
+      "type": "uint8"
+     },
+     {
+      "name": "collateralAssetType",
+      "type": "uint8"
+     },
+     {
+      "name": "tokenId",
+      "type": "uint256"
+     },
+     {
+      "name": "quantity",
+      "type": "uint256"
+     },
+     {
+      "name": "collateralTokenId",
+      "type": "uint256"
+     },
+     {
+      "name": "collateralQuantity",
+      "type": "uint256"
+     },
+     {
+      "name": "prepayAsset",
+      "type": "address"
+     },
+     {
+      "name": "allowsPartialRepay",
+      "type": "bool"
+     },
+     {
+      "name": "allowsPrepayListing",
+      "type": "bool"
+     },
+     {
+      "name": "allowsParallelSale",
+      "type": "bool"
+     },
+     {
+      "name": "expiresAt",
+      "type": "uint64"
+     },
+     {
+      "name": "fillMode",
+      "type": "uint8"
+     },
+     {
+      "name": "periodicInterestCadence",
+      "type": "uint8"
+     },
+     {
+      "name": "refinanceTargetLoanId",
+      "type": "uint256"
+     },
+     {
+      "name": "useFullTermInterest",
+      "type": "bool"
+     },
+     {
+      "name": "lifecycleFlex",
+      "type": "uint8"
+     },
+     {
+      "name": "integrator",
+      "type": "address"
+     },
+     {
+      "name": "creatorFull",
+      "type": "bool"
+     },
+     {
+      "name": "creatorMaxCStar",
+      "type": "uint256"
+     },
+     {
+      "name": "creatorAllowFullDowngrade",
+      "type": "bool"
+     },
+     {
+      "name": "maxTreasuryFeeBps",
+      "type": "uint16"
+     },
+     {
+      "name": "maxLoanInitiationFeeBps",
+      "type": "uint16"
+     },
+     {
+      "name": "allowedTaker",
+      "type": "address"
+     },
+     {
+      "name": "coSigner",
+      "type": "address"
+     },
+     {
+      "name": "signer",
+      "type": "address"
+     },
+     {
+      "name": "nonce",
+      "type": "uint256"
+     },
+     {
+      "name": "deadline",
+      "type": "uint256"
+     },
+     {
+      "name": "setKind",
+      "type": "uint8"
+     },
+     {
+      "name": "setLow",
+      "type": "uint256"
+     },
+     {
+      "name": "setHigh",
+      "type": "uint256"
+     },
+     {
+      "name": "setRoot",
+      "type": "bytes32"
+     },
+     {
+      "name": "setListCount",
+      "type": "uint32"
+     },
+     {
+      "name": "setListHash",
+      "type": "bytes32"
+     },
+     {
+      "name": "exclusionsHash",
+      "type": "bytes32"
+     },
+     {
+      "name": "loans",
+      "type": "uint16"
+     },
+     {
+      "name": "startTime",
+      "type": "uint64"
+     },
+     {
+      "name": "linkKind",
+      "type": "uint8"
+     },
+     {
+      "name": "linkMarginBps",
+      "type": "int16"
+     },
+     {
+      "name": "rateFarFromAverageAcknowledged",
+      "type": "bool"
+     },
+     {
+      "name": "minLiquidationLtvBps",
+      "type": "uint16"
+     },
+     {
+      "name": "maxLiqDiscountBps",
+      "type": "uint16"
+     },
+     {
+      "name": "dueBy",
+      "type": "uint64"
+     },
+     {
+      "name": "takerRoot",
+      "type": "bytes32"
+     },
+     {
+      "name": "listOpenAt",
+      "type": "uint64"
+     },
+     {
+      "name": "openToAllAt",
+      "type": "uint64"
+     }
+    ]
+   },
+   "message": {
+    "offerType": "0",
+    "lendingAsset": "0x2222222222222222222222222222222222222222",
+    "amount": "1000000000000000000000",
+    "amountMax": "1000000000000000000000",
+    "interestRateBps": "500",
+    "interestRateBpsMax": "500",
+    "collateralAsset": "0x3333333333333333333333333333333333333333",
+    "collateralAmount": "1000000000000000000",
+    "collateralAmountMax": "1000000000000000000",
+    "durationDays": "30",
+    "assetType": "0",
+    "collateralAssetType": "0",
+    "tokenId": "0",
+    "quantity": "0",
+    "collateralTokenId": "0",
+    "collateralQuantity": "0",
+    "prepayAsset": "0x0000000000000000000000000000000000000000",
+    "allowsPartialRepay": false,
+    "allowsPrepayListing": false,
+    "allowsParallelSale": false,
+    "expiresAt": "1900000000",
+    "fillMode": "0",
+    "periodicInterestCadence": "0",
+    "refinanceTargetLoanId": "0",
+    "useFullTermInterest": false,
+    "lifecycleFlex": "0",
+    "integrator": "0x0000000000000000000000000000000000000000",
+    "creatorFull": false,
+    "creatorMaxCStar": "0",
+    "creatorAllowFullDowngrade": false,
+    "maxTreasuryFeeBps": "1000",
+    "maxLoanInitiationFeeBps": "100",
+    "allowedTaker": "0x0000000000000000000000000000000000000000",
+    "coSigner": "0x0000000000000000000000000000000000000000",
+    "signer": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+    "nonce": "21",
+    "deadline": "1900000000",
+    "setKind": "0",
+    "setLow": "0",
+    "setHigh": "0",
+    "setRoot": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "setListCount": "0",
+    "setListHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "exclusionsHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "loans": "0",
+    "startTime": "0",
+    "linkKind": "0",
+    "linkMarginBps": "0",
+    "rateFarFromAverageAcknowledged": false,
+    "minLiquidationLtvBps": "0",
+    "maxLiqDiscountBps": "10000",
+    "dueBy": "0",
+    "takerRoot": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "listOpenAt": "0",
+    "openToAllAt": "0"
+   },
+   "typeString": "SignedOffer(uint8 offerType,address lendingAsset,uint256 amount,uint256 amountMax,uint256 interestRateBps,uint256 interestRateBpsMax,address collateralAsset,uint256 collateralAmount,uint256 collateralAmountMax,uint256 durationDays,uint8 assetType,uint8 collateralAssetType,uint256 tokenId,uint256 quantity,uint256 collateralTokenId,uint256 collateralQuantity,address prepayAsset,bool allowsPartialRepay,bool allowsPrepayListing,bool allowsParallelSale,uint64 expiresAt,uint8 fillMode,uint8 periodicInterestCadence,uint256 refinanceTargetLoanId,bool useFullTermInterest,uint8 lifecycleFlex,address integrator,bool creatorFull,uint256 creatorMaxCStar,bool creatorAllowFullDowngrade,uint16 maxTreasuryFeeBps,uint16 maxLoanInitiationFeeBps,address allowedTaker,address coSigner,address signer,uint256 nonce,uint256 deadline,uint8 setKind,uint256 setLow,uint256 setHigh,bytes32 setRoot,uint32 setListCount,bytes32 setListHash,bytes32 exclusionsHash,uint16 loans,uint64 startTime,uint8 linkKind,int16 linkMarginBps,bool rateFarFromAverageAcknowledged,uint16 minLiquidationLtvBps,uint16 maxLiqDiscountBps,uint64 dueBy,bytes32 takerRoot,uint64 listOpenAt,uint64 openToAllAt)",
+   "typeHash": "0x739bd1e1bdfae004b5d04fd4ad0797a3439899a53c8251b6ef4d3e1cf3c05682",
+   "domainSeparator": "0x93589cab03d929f4a22614bc712798d1ab6af7bf1142af75cc7f2f4956b7dd61",
+   "structHash": "0x5cc445a2efcac1111823dc7e4057c86b1c8ad29a28038fb27087604e74f1b7cd",
+   "digest": "0xf2f042867dbd48d33929f3aa155e1b510053ba4200d7fe81a750593eac6deb78",
+   "signature": "0xf91986ef8c214e599797b5ef9d27c5ab966fa9ae7938484248ea5cb4496054563733848e940709272cd25bd322413848f4b19f4eaf48c3aa3ce7170ec0fccb651b",
+   "indexerOrderJson": "{\"offerType\":\"0\",\"lendingAsset\":\"0x2222222222222222222222222222222222222222\",\"amount\":\"1000000000000000000000\",\"amountMax\":\"1000000000000000000000\",\"interestRateBps\":\"500\",\"interestRateBpsMax\":\"500\",\"collateralAsset\":\"0x3333333333333333333333333333333333333333\",\"collateralAmount\":\"1000000000000000000\",\"collateralAmountMax\":\"1000000000000000000\",\"durationDays\":\"30\",\"assetType\":\"0\",\"collateralAssetType\":\"0\",\"tokenId\":\"0\",\"quantity\":\"0\",\"collateralTokenId\":\"0\",\"collateralQuantity\":\"0\",\"prepayAsset\":\"0x0000000000000000000000000000000000000000\",\"allowsPartialRepay\":false,\"allowsPrepayListing\":false,\"allowsParallelSale\":false,\"expiresAt\":\"1900000000\",\"fillMode\":\"0\",\"periodicInterestCadence\":\"0\",\"refinanceTargetLoanId\":\"0\",\"useFullTermInterest\":false,\"lifecycleFlex\":\"0\",\"integrator\":\"0x0000000000000000000000000000000000000000\",\"creatorFull\":false,\"creatorMaxCStar\":\"0\",\"creatorAllowFullDowngrade\":false,\"maxTreasuryFeeBps\":\"1000\",\"maxLoanInitiationFeeBps\":\"100\",\"allowedTaker\":\"0x0000000000000000000000000000000000000000\",\"coSigner\":\"0x0000000000000000000000000000000000000000\",\"signer\":\"0x70997970C51812dc3A010C7d01b50e0d17dc79C8\",\"nonce\":\"21\",\"deadline\":\"1900000000\",\"setKind\":\"0\",\"setLow\":\"0\",\"setHigh\":\"0\",\"setRoot\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"setListCount\":\"0\",\"setListHash\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"exclusionsHash\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"loans\":\"0\",\"startTime\":\"0\",\"linkKind\":\"0\",\"linkMarginBps\":\"0\",\"rateFarFromAverageAcknowledged\":false,\"minLiquidationLtvBps\":\"0\",\"maxLiqDiscountBps\":\"10000\",\"dueBy\":\"0\",\"takerRoot\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"listOpenAt\":\"0\",\"openToAllAt\":\"0\"}"
+  },
+  {
+   "name": "acceptSignedOffer: for a list of wallets, maker",
+   "signer": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+   "domain": {
+    "name": "Vaipakam SignedOffer",
+    "version": "1",
+    "chainId": 84532,
+    "verifyingContract": "0x00000000000000000000000000000000000d1a00"
+   },
+   "primaryType": "SignedOffer",
+   "types": {
+    "SignedOffer": [
+     {
+      "name": "offerType",
+      "type": "uint8"
+     },
+     {
+      "name": "lendingAsset",
+      "type": "address"
+     },
+     {
+      "name": "amount",
+      "type": "uint256"
+     },
+     {
+      "name": "amountMax",
+      "type": "uint256"
+     },
+     {
+      "name": "interestRateBps",
+      "type": "uint256"
+     },
+     {
+      "name": "interestRateBpsMax",
+      "type": "uint256"
+     },
+     {
+      "name": "collateralAsset",
+      "type": "address"
+     },
+     {
+      "name": "collateralAmount",
+      "type": "uint256"
+     },
+     {
+      "name": "collateralAmountMax",
+      "type": "uint256"
+     },
+     {
+      "name": "durationDays",
+      "type": "uint256"
+     },
+     {
+      "name": "assetType",
+      "type": "uint8"
+     },
+     {
+      "name": "collateralAssetType",
+      "type": "uint8"
+     },
+     {
+      "name": "tokenId",
+      "type": "uint256"
+     },
+     {
+      "name": "quantity",
+      "type": "uint256"
+     },
+     {
+      "name": "collateralTokenId",
+      "type": "uint256"
+     },
+     {
+      "name": "collateralQuantity",
+      "type": "uint256"
+     },
+     {
+      "name": "prepayAsset",
+      "type": "address"
+     },
+     {
+      "name": "allowsPartialRepay",
+      "type": "bool"
+     },
+     {
+      "name": "allowsPrepayListing",
+      "type": "bool"
+     },
+     {
+      "name": "allowsParallelSale",
+      "type": "bool"
+     },
+     {
+      "name": "expiresAt",
+      "type": "uint64"
+     },
+     {
+      "name": "fillMode",
+      "type": "uint8"
+     },
+     {
+      "name": "periodicInterestCadence",
+      "type": "uint8"
+     },
+     {
+      "name": "refinanceTargetLoanId",
+      "type": "uint256"
+     },
+     {
+      "name": "useFullTermInterest",
+      "type": "bool"
+     },
+     {
+      "name": "lifecycleFlex",
+      "type": "uint8"
+     },
+     {
+      "name": "integrator",
+      "type": "address"
+     },
+     {
+      "name": "creatorFull",
+      "type": "bool"
+     },
+     {
+      "name": "creatorMaxCStar",
+      "type": "uint256"
+     },
+     {
+      "name": "creatorAllowFullDowngrade",
+      "type": "bool"
+     },
+     {
+      "name": "maxTreasuryFeeBps",
+      "type": "uint16"
+     },
+     {
+      "name": "maxLoanInitiationFeeBps",
+      "type": "uint16"
+     },
+     {
+      "name": "allowedTaker",
+      "type": "address"
+     },
+     {
+      "name": "coSigner",
+      "type": "address"
+     },
+     {
+      "name": "signer",
+      "type": "address"
+     },
+     {
+      "name": "nonce",
+      "type": "uint256"
+     },
+     {
+      "name": "deadline",
+      "type": "uint256"
+     },
+     {
+      "name": "setKind",
+      "type": "uint8"
+     },
+     {
+      "name": "setLow",
+      "type": "uint256"
+     },
+     {
+      "name": "setHigh",
+      "type": "uint256"
+     },
+     {
+      "name": "setRoot",
+      "type": "bytes32"
+     },
+     {
+      "name": "setListCount",
+      "type": "uint32"
+     },
+     {
+      "name": "setListHash",
+      "type": "bytes32"
+     },
+     {
+      "name": "exclusionsHash",
+      "type": "bytes32"
+     },
+     {
+      "name": "loans",
+      "type": "uint16"
+     },
+     {
+      "name": "startTime",
+      "type": "uint64"
+     },
+     {
+      "name": "linkKind",
+      "type": "uint8"
+     },
+     {
+      "name": "linkMarginBps",
+      "type": "int16"
+     },
+     {
+      "name": "rateFarFromAverageAcknowledged",
+      "type": "bool"
+     },
+     {
+      "name": "minLiquidationLtvBps",
+      "type": "uint16"
+     },
+     {
+      "name": "maxLiqDiscountBps",
+      "type": "uint16"
+     },
+     {
+      "name": "dueBy",
+      "type": "uint64"
+     },
+     {
+      "name": "takerRoot",
+      "type": "bytes32"
+     },
+     {
+      "name": "listOpenAt",
+      "type": "uint64"
+     },
+     {
+      "name": "openToAllAt",
+      "type": "uint64"
+     }
+    ]
+   },
+   "message": {
+    "offerType": "0",
+    "lendingAsset": "0x2222222222222222222222222222222222222222",
+    "amount": "1000000000000000000000",
+    "amountMax": "1000000000000000000000",
+    "interestRateBps": "500",
+    "interestRateBpsMax": "500",
+    "collateralAsset": "0x3333333333333333333333333333333333333333",
+    "collateralAmount": "1000000000000000000",
+    "collateralAmountMax": "1000000000000000000",
+    "durationDays": "30",
+    "assetType": "0",
+    "collateralAssetType": "0",
+    "tokenId": "0",
+    "quantity": "0",
+    "collateralTokenId": "0",
+    "collateralQuantity": "0",
+    "prepayAsset": "0x0000000000000000000000000000000000000000",
+    "allowsPartialRepay": false,
+    "allowsPrepayListing": false,
+    "allowsParallelSale": false,
+    "expiresAt": "1900000000",
+    "fillMode": "0",
+    "periodicInterestCadence": "0",
+    "refinanceTargetLoanId": "0",
+    "useFullTermInterest": false,
+    "lifecycleFlex": "0",
+    "integrator": "0x0000000000000000000000000000000000000000",
+    "creatorFull": false,
+    "creatorMaxCStar": "0",
+    "creatorAllowFullDowngrade": false,
+    "maxTreasuryFeeBps": "1000",
+    "maxLoanInitiationFeeBps": "100",
+    "allowedTaker": "0x0000000000000000000000000000000000000000",
+    "coSigner": "0x0000000000000000000000000000000000000000",
+    "signer": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+    "nonce": "22",
+    "deadline": "1900000000",
+    "setKind": "0",
+    "setLow": "0",
+    "setHigh": "0",
+    "setRoot": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "setListCount": "0",
+    "setListHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "exclusionsHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "loans": "0",
+    "startTime": "0",
+    "linkKind": "0",
+    "linkMarginBps": "0",
+    "rateFarFromAverageAcknowledged": false,
+    "minLiquidationLtvBps": "0",
+    "maxLiqDiscountBps": "10000",
+    "dueBy": "0",
+    "takerRoot": "0x380071b47e50e3d88cbf69deb8538df90513360640d140a87fe6e1ec0c66fc83",
+    "listOpenAt": "0",
+    "openToAllAt": "0"
+   },
+   "typeString": "SignedOffer(uint8 offerType,address lendingAsset,uint256 amount,uint256 amountMax,uint256 interestRateBps,uint256 interestRateBpsMax,address collateralAsset,uint256 collateralAmount,uint256 collateralAmountMax,uint256 durationDays,uint8 assetType,uint8 collateralAssetType,uint256 tokenId,uint256 quantity,uint256 collateralTokenId,uint256 collateralQuantity,address prepayAsset,bool allowsPartialRepay,bool allowsPrepayListing,bool allowsParallelSale,uint64 expiresAt,uint8 fillMode,uint8 periodicInterestCadence,uint256 refinanceTargetLoanId,bool useFullTermInterest,uint8 lifecycleFlex,address integrator,bool creatorFull,uint256 creatorMaxCStar,bool creatorAllowFullDowngrade,uint16 maxTreasuryFeeBps,uint16 maxLoanInitiationFeeBps,address allowedTaker,address coSigner,address signer,uint256 nonce,uint256 deadline,uint8 setKind,uint256 setLow,uint256 setHigh,bytes32 setRoot,uint32 setListCount,bytes32 setListHash,bytes32 exclusionsHash,uint16 loans,uint64 startTime,uint8 linkKind,int16 linkMarginBps,bool rateFarFromAverageAcknowledged,uint16 minLiquidationLtvBps,uint16 maxLiqDiscountBps,uint64 dueBy,bytes32 takerRoot,uint64 listOpenAt,uint64 openToAllAt)",
+   "typeHash": "0x739bd1e1bdfae004b5d04fd4ad0797a3439899a53c8251b6ef4d3e1cf3c05682",
+   "domainSeparator": "0x93589cab03d929f4a22614bc712798d1ab6af7bf1142af75cc7f2f4956b7dd61",
+   "structHash": "0xfbcf03b2acf2eaa8b4185133fa416ef017bd215224da5b8df30d718ea3cefc7b",
+   "digest": "0xd0b37b83e576c1185adfab371900318ea287c2e7c91ff797e64f3587739bae51",
+   "signature": "0xd9272ba73e7cc3271ecc4de69df75fa980208e2f3c6ef742d9f18463ba9ba01f64c27778f55db001da9e64f7f68dbb894dc2ef58a2f440ebdd590e6aaf3bdde31b",
+   "indexerOrderJson": "{\"offerType\":\"0\",\"lendingAsset\":\"0x2222222222222222222222222222222222222222\",\"amount\":\"1000000000000000000000\",\"amountMax\":\"1000000000000000000000\",\"interestRateBps\":\"500\",\"interestRateBpsMax\":\"500\",\"collateralAsset\":\"0x3333333333333333333333333333333333333333\",\"collateralAmount\":\"1000000000000000000\",\"collateralAmountMax\":\"1000000000000000000\",\"durationDays\":\"30\",\"assetType\":\"0\",\"collateralAssetType\":\"0\",\"tokenId\":\"0\",\"quantity\":\"0\",\"collateralTokenId\":\"0\",\"collateralQuantity\":\"0\",\"prepayAsset\":\"0x0000000000000000000000000000000000000000\",\"allowsPartialRepay\":false,\"allowsPrepayListing\":false,\"allowsParallelSale\":false,\"expiresAt\":\"1900000000\",\"fillMode\":\"0\",\"periodicInterestCadence\":\"0\",\"refinanceTargetLoanId\":\"0\",\"useFullTermInterest\":false,\"lifecycleFlex\":\"0\",\"integrator\":\"0x0000000000000000000000000000000000000000\",\"creatorFull\":false,\"creatorMaxCStar\":\"0\",\"creatorAllowFullDowngrade\":false,\"maxTreasuryFeeBps\":\"1000\",\"maxLoanInitiationFeeBps\":\"100\",\"allowedTaker\":\"0x0000000000000000000000000000000000000000\",\"coSigner\":\"0x0000000000000000000000000000000000000000\",\"signer\":\"0x70997970C51812dc3A010C7d01b50e0d17dc79C8\",\"nonce\":\"22\",\"deadline\":\"1900000000\",\"setKind\":\"0\",\"setLow\":\"0\",\"setHigh\":\"0\",\"setRoot\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"setListCount\":\"0\",\"setListHash\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"exclusionsHash\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"loans\":\"0\",\"startTime\":\"0\",\"linkKind\":\"0\",\"linkMarginBps\":\"0\",\"rateFarFromAverageAcknowledged\":false,\"minLiquidationLtvBps\":\"0\",\"maxLiqDiscountBps\":\"10000\",\"dueBy\":\"0\",\"takerRoot\":\"0x380071b47e50e3d88cbf69deb8538df90513360640d140a87fe6e1ec0c66fc83\",\"listOpenAt\":\"0\",\"openToAllAt\":\"0\"}"
+  },
+  {
+   "name": "indexer: PublishSignedOffer",
+   "signer": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+   "domain": {
+    "name": "Vaipakam SignedOffer",
+    "version": "1",
+    "chainId": 84532,
+    "verifyingContract": "0x00000000000000000000000000000000000d1a00"
+   },
+   "primaryType": "PublishSignedOffer",
+   "types": {
+    "PublishSignedOffer": [
+     {
+      "name": "orderHash",
+      "type": "bytes32"
+     }
+    ]
+   },
+   "message": {
+    "orderHash": "0x5cc445a2efcac1111823dc7e4057c86b1c8ad29a28038fb27087604e74f1b7cd"
+   },
+   "typeString": "PublishSignedOffer(bytes32 orderHash)",
+   "typeHash": "0xff25f134524302ed5eed0603984c29c6be89c3024bdacd6ed8fa0e8def38f65b",
+   "domainSeparator": "0x93589cab03d929f4a22614bc712798d1ab6af7bf1142af75cc7f2f4956b7dd61",
+   "structHash": "0x3fb2607959bd302f7073a732fdc973475d0eac0a3da26a9535f7203ff1f37a48",
+   "digest": "0xf42c19b60d4615ae8cb065b572172b87d90bb58f3abeecf2f4b5ef0dbdae9726",
+   "signature": "0xb6b700691b4d2049388afc9b7c238fbf3e01ed78f2f0bb91296e0d841aba19b85199b46e0b5e6453eeba106f3b2543e0d5f566ddea05ad387da98967d505dba81b"
+  },
+  {
+   "name": "indexer: WithdrawSignedOfferPublication",
+   "signer": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+   "domain": {
+    "name": "Vaipakam SignedOffer",
+    "version": "1",
+    "chainId": 84532,
+    "verifyingContract": "0x00000000000000000000000000000000000d1a00"
+   },
+   "primaryType": "WithdrawSignedOfferPublication",
+   "types": {
+    "WithdrawSignedOfferPublication": [
+     {
+      "name": "orderHash",
+      "type": "bytes32"
+     }
+    ]
+   },
+   "message": {
+    "orderHash": "0x5cc445a2efcac1111823dc7e4057c86b1c8ad29a28038fb27087604e74f1b7cd"
+   },
+   "typeString": "WithdrawSignedOfferPublication(bytes32 orderHash)",
+   "typeHash": "0x26133555e58ae6f9ad5258919ec42c73e0c5e0e793ff2da0a0b7b1f817a22c8e",
+   "domainSeparator": "0x93589cab03d929f4a22614bc712798d1ab6af7bf1142af75cc7f2f4956b7dd61",
+   "structHash": "0x7936e9f06d71a76f8133c3cbf1449e0d1cef0283d0490913dd6ea15766e80c44",
+   "digest": "0x8b54659e8f3a99cf64e0bf72649ec85e6daef7627042de9d34ef9006e2b676be",
+   "signature": "0x7e1612839f939eb0b56aa8c32de6d77281fe7fb454a3d49b60e3195713899a8e4c16c765fb0db6bdd59fe7a439ceed20911e49b2c70450b4da316fd67385fdbc1c"
+  },
+  {
+   "name": "addLendingBalance: no renewal",
+   "signer": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+   "domain": {
+    "name": "Vaipakam Vault",
+    "version": "1",
+    "chainId": 84532,
+    "verifyingContract": "0x1111111111111111111111111111111111111111"
+   },
+   "primaryType": "LendingBalance",
+   "types": {
+    "LendingBalance": [
+     {
+      "name": "nonce",
+      "type": "uint256"
+     },
+     {
+      "name": "deadline",
+      "type": "uint256"
+     },
+     {
+      "name": "setAsideAsset",
+      "type": "address"
+     },
+     {
+      "name": "setAsideTokenId",
+      "type": "uint256"
+     },
+     {
+      "name": "setAsideAmount",
+      "type": "uint256"
+     },
+     {
+      "name": "renewCeiling",
+      "type": "uint256"
+     },
+     {
+      "name": "renewInterest",
+      "type": "bool"
+     },
+     {
+      "name": "renewUntil",
+      "type": "uint64"
+     }
+    ]
+   },
+   "message": {
+    "nonce": "31",
+    "deadline": "1900000000",
+    "setAsideAsset": "0x2222222222222222222222222222222222222222",
+    "setAsideTokenId": "0",
+    "setAsideAmount": "500000000000000000000",
+    "renewCeiling": "0",
+    "renewInterest": false,
+    "renewUntil": "0"
+   },
+   "typeString": "LendingBalance(uint256 nonce,uint256 deadline,address setAsideAsset,uint256 setAsideTokenId,uint256 setAsideAmount,uint256 renewCeiling,bool renewInterest,uint64 renewUntil)",
+   "typeHash": "0xe4425054004a6643d872082d94c3918d5955cd96e90bcbda99abacf333801059",
+   "domainSeparator": "0x3933316f4d115ea0c5685d1ff553312914dc3556e57cc68568369b7547de61b3",
+   "structHash": "0x50a75e7868ddb313964cd1b66b65ccdd7cbdd79924b0c5036ef0b5d6a247f324",
+   "digest": "0x485b2876ee23dd66ab8183f3ea8ff599bc27d0b0d7ebf0b97eebaeda56f85526",
+   "signature": "0x8aa38fae53eda675711fe1db6e4465c4a12a984f8a1b90dbe29caf5d65d98cc838773dcd313765144538d5a473463568aba989bda457b8dd61cddad92db9cefd1c"
+  },
+  {
+   "name": "fundBorrowingReserve: payment",
+   "signer": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+   "domain": {
+    "name": "Vaipakam Vault",
+    "version": "1",
+    "chainId": 84532,
+    "verifyingContract": "0x1111111111111111111111111111111111111111"
+   },
+   "primaryType": "Reserve",
+   "types": {
+    "Reserve": [
+     {
+      "name": "nonce",
+      "type": "uint256"
+     },
+     {
+      "name": "deadline",
+      "type": "uint256"
+     },
+     {
+      "name": "setAsideAsset",
+      "type": "address"
+     },
+     {
+      "name": "setAsideTokenId",
+      "type": "uint256"
+     },
+     {
+      "name": "setAsideAmount",
+      "type": "uint256"
+     },
+     {
+      "name": "borrowingId",
+      "type": "uint256"
+     },
+     {
+      "name": "loanId",
+      "type": "uint256"
+     },
+     {
+      "name": "reserveKind",
+      "type": "uint8"
+     }
+    ]
+   },
+   "message": {
+    "nonce": "32",
+    "deadline": "1900000000",
+    "setAsideAsset": "0x2222222222222222222222222222222222222222",
+    "setAsideTokenId": "0",
+    "setAsideAmount": "1000000000000000000",
+    "borrowingId": "9",
+    "loanId": "0",
+    "reserveKind": "0"
+   },
+   "typeString": "Reserve(uint256 nonce,uint256 deadline,address setAsideAsset,uint256 setAsideTokenId,uint256 setAsideAmount,uint256 borrowingId,uint256 loanId,uint8 reserveKind)",
+   "typeHash": "0x7f488de1690c0494a6a39b61942f842fa0494e6abfb28d201a09902bb6dbeb28",
+   "domainSeparator": "0x3933316f4d115ea0c5685d1ff553312914dc3556e57cc68568369b7547de61b3",
+   "structHash": "0x3665fe9a9c9b8b3aab88fb0b6ee6b3255d1fa372233f0106cf4132e23faf44d0",
+   "digest": "0x2252734b715e149180c2ed8c88748cb816528545035e28c3843ee002790825a3",
+   "signature": "0x2b572dda1a4f73b68a32f4bf8e33a6d8659eaf37d6378d955ee033698584afc53ec4fe5dccff35c2c12bef65e52f8a44b2b3fb7151963383c81df26ed4b40ab21c"
+  },
+  {
+   "name": "fundBorrowingReserve: collateral",
+   "signer": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+   "domain": {
+    "name": "Vaipakam Vault",
+    "version": "1",
+    "chainId": 84532,
+    "verifyingContract": "0x1111111111111111111111111111111111111111"
+   },
+   "primaryType": "Reserve",
+   "types": {
+    "Reserve": [
+     {
+      "name": "nonce",
+      "type": "uint256"
+     },
+     {
+      "name": "deadline",
+      "type": "uint256"
+     },
+     {
+      "name": "setAsideAsset",
+      "type": "address"
+     },
+     {
+      "name": "setAsideTokenId",
+      "type": "uint256"
+     },
+     {
+      "name": "setAsideAmount",
+      "type": "uint256"
+     },
+     {
+      "name": "borrowingId",
+      "type": "uint256"
+     },
+     {
+      "name": "loanId",
+      "type": "uint256"
+     },
+     {
+      "name": "reserveKind",
+      "type": "uint8"
+     }
+    ]
+   },
+   "message": {
+    "nonce": "33",
+    "deadline": "1900000000",
+    "setAsideAsset": "0x3333333333333333333333333333333333333333",
+    "setAsideTokenId": "0",
+    "setAsideAmount": "1000000000000000000",
+    "borrowingId": "9",
+    "loanId": "0",
+    "reserveKind": "1"
+   },
+   "typeString": "Reserve(uint256 nonce,uint256 deadline,address setAsideAsset,uint256 setAsideTokenId,uint256 setAsideAmount,uint256 borrowingId,uint256 loanId,uint8 reserveKind)",
+   "typeHash": "0x7f488de1690c0494a6a39b61942f842fa0494e6abfb28d201a09902bb6dbeb28",
+   "domainSeparator": "0x3933316f4d115ea0c5685d1ff553312914dc3556e57cc68568369b7547de61b3",
+   "structHash": "0x19c18a7bfb7fcfe153e51a07f52e757b16517c164cd0fb30d42d7052102260d7",
+   "digest": "0xae93e3954893ec706acbca3f3b2a0f0188741c0d744deb48b2ea0fad553f6c26",
+   "signature": "0x4b1b73ba5c9dc6ba2e8c574f7e302bf54f4d3c173f90c8104bfb157f3b65328a60a3ac48064626e140ae4574965b302b8c1462c5ea20ca301d8f7638dc2558ff1c"
+  }
+ ],
+ "calls": [
+  {
+   "name": "createOffer: lender, ERC-20",
+   "function": "createOffer",
+   "selector": "0x3d25b8f9",
+   "args": {
+    "params": {
+     "offerType": "0",
+     "lendingAsset": "0x2222222222222222222222222222222222222222",
+     "amount": "1000000000000000000000",
+     "interestRateBps": "500",
+     "collateralAsset": "0x3333333333333333333333333333333333333333",
+     "collateralAmount": "1000000000000000000",
+     "durationDays": "30",
+     "assetType": "0",
+     "tokenId": "0",
+     "quantity": "0",
+     "creatorRiskAndTermsConsent": true,
+     "prepayAsset": "0x0000000000000000000000000000000000000000",
+     "collateralAssetType": "0",
+     "collateralTokenId": "0",
+     "collateralQuantity": "0",
+     "allowsPartialRepay": false,
+     "amountMax": "0",
+     "interestRateBpsMax": "0",
+     "collateralAmountMax": "0",
+     "periodicInterestCadence": "0",
+     "expiresAt": "1900000000",
+     "fillMode": "0",
+     "allowsPrepayListing": false,
+     "allowsParallelSale": false,
+     "refinanceTargetLoanId": "0",
+     "useFullTermInterest": false,
+     "lifecycleFlex": "0",
+     "integrator": "0x0000000000000000000000000000000000000000",
+     "linkKind": "0",
+     "linkMarginBps": "0",
+     "rateFarFromAverageAcknowledged": false,
+     "minLiquidationLtvBps": "0",
+     "maxLiqDiscountBps": "10000",
+     "dueBy": "0"
+    },
+    "validUntil": "1900000000",
+    "proof": {
+     "proof": "1",
+     "nonce": "1",
+     "deadline": "1900000000",
+     "sig": "0x1c79f008231242b2909eea17fe16622e8102ec42a460dbe833c028a8a4ad912532cc08c737f4b40b0ecba9c421efed85a8b19bf0b9c741e0465eba25dd82eb311b"
+    }
+   },
+   "calldata": "0x3d25b8f90000000000000000000000000000000000000000000000000000000000000000000000000000000000000000222222222222222222222222222222222222222200000000000000000000000000000000000000000000003635c9adc5dea0000000000000000000000000000000000000000000000000000000000000000001f400000000000000000000000033333333333333333333333333333333333333330000000000000000000000000000000000000000000000000de0b6b3a7640000000000000000000000000000000000000000000000000000000000000000001e000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000713fb300000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002710000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000713fb30000000000000000000000000000000000000000000000000000000000000004800000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000713fb300000000000000000000000000000000000000000000000000000000000000008000000000000000000000000000000000000000000000000000000000000000411c79f008231242b2909eea17fe16622e8102ec42a460dbe833c028a8a4ad912532cc08c737f4b40b0ecba9c421efed85a8b19bf0b9c741e0465eba25dd82eb311b00000000000000000000000000000000000000000000000000000000000000"
+  },
+  {
+   "name": "createOffer: borrower with opening limits",
+   "function": "createOffer",
+   "selector": "0x3d25b8f9",
+   "args": {
+    "params": {
+     "offerType": "1",
+     "lendingAsset": "0x2222222222222222222222222222222222222222",
+     "amount": "1000000000000000000000",
+     "interestRateBps": "500",
+     "collateralAsset": "0x3333333333333333333333333333333333333333",
+     "collateralAmount": "1000000000000000000",
+     "durationDays": "30",
+     "assetType": "0",
+     "tokenId": "0",
+     "quantity": "0",
+     "creatorRiskAndTermsConsent": true,
+     "prepayAsset": "0x0000000000000000000000000000000000000000",
+     "collateralAssetType": "0",
+     "collateralTokenId": "0",
+     "collateralQuantity": "0",
+     "allowsPartialRepay": false,
+     "amountMax": "0",
+     "interestRateBpsMax": "0",
+     "collateralAmountMax": "0",
+     "periodicInterestCadence": "0",
+     "expiresAt": "1900000000",
+     "fillMode": "0",
+     "allowsPrepayListing": false,
+     "allowsParallelSale": false,
+     "refinanceTargetLoanId": "0",
+     "useFullTermInterest": false,
+     "lifecycleFlex": "0",
+     "integrator": "0x0000000000000000000000000000000000000000",
+     "linkKind": "0",
+     "linkMarginBps": "0",
+     "rateFarFromAverageAcknowledged": false,
+     "minLiquidationLtvBps": "8500",
+     "maxLiqDiscountBps": "600",
+     "dueBy": "0"
+    },
+    "validUntil": "1900000000",
+    "proof": {
+     "proof": "1",
+     "nonce": "2",
+     "deadline": "1900000000",
+     "sig": "0xe48aea1edca9dd1e24071d63b9e982b4d9865c27257df81bdc927850b42f83e5161a881adfde6df2ba72a895b7cd715d59f504669511fd3562fdbe4aa02ba0541b"
+    }
+   },
+   "calldata": "0x3d25b8f90000000000000000000000000000000000000000000000000000000000000001000000000000000000000000222222222222222222222222222222222222222200000000000000000000000000000000000000000000003635c9adc5dea0000000000000000000000000000000000000000000000000000000000000000001f400000000000000000000000033333333333333333333333333333333333333330000000000000000000000000000000000000000000000000de0b6b3a7640000000000000000000000000000000000000000000000000000000000000000001e000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000713fb300000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000021340000000000000000000000000000000000000000000000000000000000000258000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000713fb30000000000000000000000000000000000000000000000000000000000000004800000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000713fb30000000000000000000000000000000000000000000000000000000000000000800000000000000000000000000000000000000000000000000000000000000041e48aea1edca9dd1e24071d63b9e982b4d9865c27257df81bdc927850b42f83e5161a881adfde6df2ba72a895b7cd715d59f504669511fd3562fdbe4aa02ba0541b00000000000000000000000000000000000000000000000000000000000000"
+  },
+  {
+   "name": "createOffer: borrower with a due-by date",
+   "function": "createOffer",
+   "selector": "0x3d25b8f9",
+   "args": {
+    "params": {
+     "offerType": "1",
+     "lendingAsset": "0x2222222222222222222222222222222222222222",
+     "amount": "1000000000000000000000",
+     "interestRateBps": "500",
+     "collateralAsset": "0x3333333333333333333333333333333333333333",
+     "collateralAmount": "1000000000000000000",
+     "durationDays": "0",
+     "assetType": "0",
+     "tokenId": "0",
+     "quantity": "0",
+     "creatorRiskAndTermsConsent": true,
+     "prepayAsset": "0x0000000000000000000000000000000000000000",
+     "collateralAssetType": "0",
+     "collateralTokenId": "0",
+     "collateralQuantity": "0",
+     "allowsPartialRepay": false,
+     "amountMax": "0",
+     "interestRateBpsMax": "0",
+     "collateralAmountMax": "0",
+     "periodicInterestCadence": "0",
+     "expiresAt": "1900000000",
+     "fillMode": "0",
+     "allowsPrepayListing": false,
+     "allowsParallelSale": false,
+     "refinanceTargetLoanId": "0",
+     "useFullTermInterest": false,
+     "lifecycleFlex": "0",
+     "integrator": "0x0000000000000000000000000000000000000000",
+     "linkKind": "0",
+     "linkMarginBps": "0",
+     "rateFarFromAverageAcknowledged": false,
+     "minLiquidationLtvBps": "8500",
+     "maxLiqDiscountBps": "600",
+     "dueBy": "1902592000"
+    },
+    "validUntil": "1900000000",
+    "proof": {
+     "proof": "1",
+     "nonce": "3",
+     "deadline": "1900000000",
+     "sig": "0xdd9881d0453987a6bae4ec7b66ebc01779a724f74bc0abdb5c01493b857d29016afce667d6cd8a33e057ff246ae037655eefbb635c7eb447777c1cdee8a3b6b01c"
+    }
+   },
+   "calldata": "0x3d25b8f90000000000000000000000000000000000000000000000000000000000000001000000000000000000000000222222222222222222222222222222222222222200000000000000000000000000000000000000000000003635c9adc5dea0000000000000000000000000000000000000000000000000000000000000000001f400000000000000000000000033333333333333333333333333333333333333330000000000000000000000000000000000000000000000000de0b6b3a76400000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000713fb300000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000021340000000000000000000000000000000000000000000000000000000000000258000000000000000000000000000000000000000000000000000000007167400000000000000000000000000000000000000000000000000000000000713fb30000000000000000000000000000000000000000000000000000000000000004800000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000000300000000000000000000000000000000000000000000000000000000713fb30000000000000000000000000000000000000000000000000000000000000000800000000000000000000000000000000000000000000000000000000000000041dd9881d0453987a6bae4ec7b66ebc01779a724f74bc0abdb5c01493b857d29016afce667d6cd8a33e057ff246ae037655eefbb635c7eb447777c1cdee8a3b6b01c00000000000000000000000000000000000000000000000000000000000000"
+  },
+  {
+   "name": "createOffer: borrower with ERC-721 collateral",
+   "function": "createOffer",
+   "selector": "0x3d25b8f9",
+   "args": {
+    "params": {
+     "offerType": "1",
+     "lendingAsset": "0x2222222222222222222222222222222222222222",
+     "amount": "1000000000000000000000",
+     "interestRateBps": "500",
+     "collateralAsset": "0x4444444444444444444444444444444444444444",
+     "collateralAmount": "0",
+     "durationDays": "30",
+     "assetType": "0",
+     "tokenId": "0",
+     "quantity": "0",
+     "creatorRiskAndTermsConsent": true,
+     "prepayAsset": "0x0000000000000000000000000000000000000000",
+     "collateralAssetType": "1",
+     "collateralTokenId": "42",
+     "collateralQuantity": "0",
+     "allowsPartialRepay": false,
+     "amountMax": "0",
+     "interestRateBpsMax": "0",
+     "collateralAmountMax": "0",
+     "periodicInterestCadence": "0",
+     "expiresAt": "1900000000",
+     "fillMode": "0",
+     "allowsPrepayListing": false,
+     "allowsParallelSale": false,
+     "refinanceTargetLoanId": "0",
+     "useFullTermInterest": false,
+     "lifecycleFlex": "0",
+     "integrator": "0x0000000000000000000000000000000000000000",
+     "linkKind": "0",
+     "linkMarginBps": "0",
+     "rateFarFromAverageAcknowledged": false,
+     "minLiquidationLtvBps": "0",
+     "maxLiqDiscountBps": "10000",
+     "dueBy": "0"
+    },
+    "validUntil": "1900000000",
+    "proof": {
+     "proof": "1",
+     "nonce": "4",
+     "deadline": "1900000000",
+     "sig": "0xb0f67e30503400afdbc174f2d3b9661a8bed07c3e7bab74102375333ae9a590950381af32571ab7a3c459fd83556e038aaf2c136e05d992d1cefe4876bae117c1c"
+    }
+   },
+   "calldata": "0x3d25b8f90000000000000000000000000000000000000000000000000000000000000001000000000000000000000000222222222222222222222222222222222222222200000000000000000000000000000000000000000000003635c9adc5dea0000000000000000000000000000000000000000000000000000000000000000001f400000000000000000000000044444444444444444444444444444444444444440000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001e000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000002a00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000713fb300000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002710000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000713fb30000000000000000000000000000000000000000000000000000000000000004800000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000000400000000000000000000000000000000000000000000000000000000713fb30000000000000000000000000000000000000000000000000000000000000000800000000000000000000000000000000000000000000000000000000000000041b0f67e30503400afdbc174f2d3b9661a8bed07c3e7bab74102375333ae9a590950381af32571ab7a3c459fd83556e038aaf2c136e05d992d1cefe4876bae117c1c00000000000000000000000000000000000000000000000000000000000000"
+  },
+  {
+   "name": "createOffer: rental request, 5% buffer",
+   "function": "createOffer",
+   "selector": "0x3d25b8f9",
+   "args": {
+    "params": {
+     "offerType": "1",
+     "lendingAsset": "0x4444444444444444444444444444444444444444",
+     "amount": "1000000000000000000",
+     "interestRateBps": "500",
+     "collateralAsset": "0x2222222222222222222222222222222222222222",
+     "collateralAmount": "0",
+     "durationDays": "7",
+     "assetType": "1",
+     "tokenId": "42",
+     "quantity": "1",
+     "creatorRiskAndTermsConsent": true,
+     "prepayAsset": "0x2222222222222222222222222222222222222222",
+     "collateralAssetType": "0",
+     "collateralTokenId": "0",
+     "collateralQuantity": "0",
+     "allowsPartialRepay": false,
+     "amountMax": "0",
+     "interestRateBpsMax": "0",
+     "collateralAmountMax": "0",
+     "periodicInterestCadence": "0",
+     "expiresAt": "1900000000",
+     "fillMode": "0",
+     "allowsPrepayListing": false,
+     "allowsParallelSale": false,
+     "refinanceTargetLoanId": "0",
+     "useFullTermInterest": false,
+     "lifecycleFlex": "0",
+     "integrator": "0x0000000000000000000000000000000000000000",
+     "linkKind": "0",
+     "linkMarginBps": "0",
+     "rateFarFromAverageAcknowledged": false,
+     "minLiquidationLtvBps": "0",
+     "maxLiqDiscountBps": "10000",
+     "dueBy": "0"
+    },
+    "validUntil": "1900000000",
+    "proof": {
+     "proof": "1",
+     "nonce": "5",
+     "deadline": "1900000000",
+     "sig": "0x4d612904c6403a67c07a4508f886ad07151394187baf9d823f44642ba5bbccbf3d10b182c7a505290227ce8bb879ba04eef69c6512f72bb23719a7ff722273d01c"
+    }
+   },
+   "calldata": "0x3d25b8f9000000000000000000000000000000000000000000000000000000000000000100000000000000000000000044444444444444444444444444444444444444440000000000000000000000000000000000000000000000000de0b6b3a764000000000000000000000000000000000000000000000000000000000000000001f40000000000000000000000002222222222222222222222222222222222222222000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000070000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000002a0000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000000100000000000000000000000022222222222222222222222222222222222222220000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000713fb300000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002710000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000713fb30000000000000000000000000000000000000000000000000000000000000004800000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000000500000000000000000000000000000000000000000000000000000000713fb300000000000000000000000000000000000000000000000000000000000000008000000000000000000000000000000000000000000000000000000000000000414d612904c6403a67c07a4508f886ad07151394187baf9d823f44642ba5bbccbf3d10b182c7a505290227ce8bb879ba04eef69c6512f72bb23719a7ff722273d01c00000000000000000000000000000000000000000000000000000000000000"
+  },
+  {
+   "name": "createOffer: lender, ERC-20, by Permit2",
+   "function": "createOffer",
+   "selector": "0x3d25b8f9",
+   "args": {
+    "params": {
+     "offerType": "0",
+     "lendingAsset": "0x2222222222222222222222222222222222222222",
+     "amount": "1000000000000000000000",
+     "interestRateBps": "500",
+     "collateralAsset": "0x3333333333333333333333333333333333333333",
+     "collateralAmount": "1000000000000000000",
+     "durationDays": "30",
+     "assetType": "0",
+     "tokenId": "0",
+     "quantity": "0",
+     "creatorRiskAndTermsConsent": true,
+     "prepayAsset": "0x0000000000000000000000000000000000000000",
+     "collateralAssetType": "0",
+     "collateralTokenId": "0",
+     "collateralQuantity": "0",
+     "allowsPartialRepay": false,
+     "amountMax": "0",
+     "interestRateBpsMax": "0",
+     "collateralAmountMax": "0",
+     "periodicInterestCadence": "0",
+     "expiresAt": "1900000000",
+     "fillMode": "0",
+     "allowsPrepayListing": false,
+     "allowsParallelSale": false,
+     "refinanceTargetLoanId": "0",
+     "useFullTermInterest": false,
+     "lifecycleFlex": "0",
+     "integrator": "0x0000000000000000000000000000000000000000",
+     "linkKind": "0",
+     "linkMarginBps": "0",
+     "rateFarFromAverageAcknowledged": false,
+     "minLiquidationLtvBps": "0",
+     "maxLiqDiscountBps": "10000",
+     "dueBy": "0"
+    },
+    "validUntil": "1900000000",
+    "proof": {
+     "proof": "3",
+     "nonce": "1",
+     "deadline": "1900000000",
+     "sig": "0x8499993164358735151776d83a559349f1af950e452026b38330779de6cfd28d03f7197d3f1081bc2f66969fa77bc673389cde01fb4c0c8cb8a33d5d664d72e11b"
+    }
+   },
+   "calldata": "0x3d25b8f90000000000000000000000000000000000000000000000000000000000000000000000000000000000000000222222222222222222222222222222222222222200000000000000000000000000000000000000000000003635c9adc5dea0000000000000000000000000000000000000000000000000000000000000000001f400000000000000000000000033333333333333333333333333333333333333330000000000000000000000000000000000000000000000000de0b6b3a7640000000000000000000000000000000000000000000000000000000000000000001e000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000713fb300000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002710000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000713fb30000000000000000000000000000000000000000000000000000000000000004800000000000000000000000000000000000000000000000000000000000000003000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000713fb300000000000000000000000000000000000000000000000000000000000000008000000000000000000000000000000000000000000000000000000000000000418499993164358735151776d83a559349f1af950e452026b38330779de6cfd28d03f7197d3f1081bc2f66969fa77bc673389cde01fb4c0c8cb8a33d5d664d72e11b00000000000000000000000000000000000000000000000000000000000000"
+  },
+  {
+   "name": "acceptOffer: borrower accepts a lender offer",
+   "function": "acceptOffer",
+   "selector": "0x07e5cda9",
+   "args": {
+    "offerId": "7",
+    "terms": {
+     "acceptor": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+     "offerCreator": "0x6666666666666666666666666666666666666666",
+     "offerKey": "0xa66cc928b5edb82af9bd49922954155ab7b0942694bea4ce44661d9a8736c688",
+     "offerType": "0",
+     "lendingAsset": "0x2222222222222222222222222222222222222222",
+     "collateralAsset": "0x3333333333333333333333333333333333333333",
+     "amount": "1000000000000000000000",
+     "collateralAmount": "1000000000000000000",
+     "interestRateBps": "500",
+     "durationDays": "30",
+     "tokenId": "0",
+     "collateralTokenId": "0",
+     "quantity": "0",
+     "collateralQuantity": "0",
+     "assetType": "0",
+     "collateralAssetType": "0",
+     "prepayAsset": "0x0000000000000000000000000000000000000000",
+     "useFullTermInterest": false,
+     "allowsPartialRepay": false,
+     "allowsPrepayListing": false,
+     "allowsParallelSale": false,
+     "refinanceTargetLoanId": "0",
+     "linkedLoanId": "0",
+     "parallelSaleOrderHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "periodicInterestCadence": "0",
+     "riskAndTermsConsent": true,
+     "acknowledgedIlliquidLendingAsset": "0x0000000000000000000000000000000000000000",
+     "acknowledgedIlliquidCollateralAsset": "0x0000000000000000000000000000000000000000",
+     "nonce": "11",
+     "deadline": "1900000000",
+     "riskTermsHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "acceptorFull": false,
+     "acceptorMaxCStar": "0",
+     "acceptorAllowFullDowngrade": false,
+     "integrator": "0x0000000000000000000000000000000000000000",
+     "rateFarFromAverageAcknowledged": false,
+     "minLiquidationLtvBps": "8500",
+     "maxLiqDiscountBps": "600",
+     "dueBy": "0"
+    },
+    "signature": "0xe03347c2aef9de88ae41b3e3c0081c0977c1998f684b3c9468479dfe0b055e7d2823157d2a721963458ddd3f9f6a7d843c706d7b44530119a9e40216c207a3901b"
+   },
+   "calldata": "0x07e5cda9000000000000000000000000000000000000000000000000000000000000000700000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c80000000000000000000000006666666666666666666666666666666666666666a66cc928b5edb82af9bd49922954155ab7b0942694bea4ce44661d9a8736c68800000000000000000000000000000000000000000000000000000000000000000000000000000000000000002222222222222222222222222222222222222222000000000000000000000000333333333333333333333333333333333333333300000000000000000000000000000000000000000000003635c9adc5dea000000000000000000000000000000000000000000000000000000de0b6b3a764000000000000000000000000000000000000000000000000000000000000000001f4000000000000000000000000000000000000000000000000000000000000001e000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000b00000000000000000000000000000000000000000000000000000000713fb30000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000021340000000000000000000000000000000000000000000000000000000000000258000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000005200000000000000000000000000000000000000000000000000000000000000041e03347c2aef9de88ae41b3e3c0081c0977c1998f684b3c9468479dfe0b055e7d2823157d2a721963458ddd3f9f6a7d843c706d7b44530119a9e40216c207a3901b00000000000000000000000000000000000000000000000000000000000000"
+  },
+  {
+   "name": "acceptOffer: lender accepts a dated request",
+   "function": "acceptOffer",
+   "selector": "0x07e5cda9",
+   "args": {
+    "offerId": "7",
+    "terms": {
+     "acceptor": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+     "offerCreator": "0x6666666666666666666666666666666666666666",
+     "offerKey": "0xa66cc928b5edb82af9bd49922954155ab7b0942694bea4ce44661d9a8736c688",
+     "offerType": "1",
+     "lendingAsset": "0x2222222222222222222222222222222222222222",
+     "collateralAsset": "0x3333333333333333333333333333333333333333",
+     "amount": "1000000000000000000000",
+     "collateralAmount": "1000000000000000000",
+     "interestRateBps": "500",
+     "durationDays": "29",
+     "tokenId": "0",
+     "collateralTokenId": "0",
+     "quantity": "0",
+     "collateralQuantity": "0",
+     "assetType": "0",
+     "collateralAssetType": "0",
+     "prepayAsset": "0x0000000000000000000000000000000000000000",
+     "useFullTermInterest": false,
+     "allowsPartialRepay": false,
+     "allowsPrepayListing": false,
+     "allowsParallelSale": false,
+     "refinanceTargetLoanId": "0",
+     "linkedLoanId": "0",
+     "parallelSaleOrderHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "periodicInterestCadence": "0",
+     "riskAndTermsConsent": true,
+     "acknowledgedIlliquidLendingAsset": "0x0000000000000000000000000000000000000000",
+     "acknowledgedIlliquidCollateralAsset": "0x0000000000000000000000000000000000000000",
+     "nonce": "12",
+     "deadline": "1900000000",
+     "riskTermsHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "acceptorFull": false,
+     "acceptorMaxCStar": "0",
+     "acceptorAllowFullDowngrade": false,
+     "integrator": "0x0000000000000000000000000000000000000000",
+     "rateFarFromAverageAcknowledged": false,
+     "minLiquidationLtvBps": "0",
+     "maxLiqDiscountBps": "10000",
+     "dueBy": "1902591999"
+    },
+    "signature": "0x26cc743835547af7e0a98bd0152e181545ab9c502a8876208c5f0fe5932d45c20ecb7e77887705c5c80167e1d95e6d8832a6eac340d5708825be0050d54b69ed1c"
+   },
+   "calldata": "0x07e5cda9000000000000000000000000000000000000000000000000000000000000000700000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c80000000000000000000000006666666666666666666666666666666666666666a66cc928b5edb82af9bd49922954155ab7b0942694bea4ce44661d9a8736c68800000000000000000000000000000000000000000000000000000000000000010000000000000000000000002222222222222222222222222222222222222222000000000000000000000000333333333333333333333333333333333333333300000000000000000000000000000000000000000000003635c9adc5dea000000000000000000000000000000000000000000000000000000de0b6b3a764000000000000000000000000000000000000000000000000000000000000000001f4000000000000000000000000000000000000000000000000000000000000001d000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000c00000000000000000000000000000000000000000000000000000000713fb300000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000027100000000000000000000000000000000000000000000000000000000071673fff0000000000000000000000000000000000000000000000000000000000000520000000000000000000000000000000000000000000000000000000000000004126cc743835547af7e0a98bd0152e181545ab9c502a8876208c5f0fe5932d45c20ecb7e77887705c5c80167e1d95e6d8832a6eac340d5708825be0050d54b69ed1c00000000000000000000000000000000000000000000000000000000000000"
+  },
+  {
+   "name": "acceptSignedOffer: open to everyone",
+   "function": "acceptSignedOffer",
+   "selector": "0xdd7afc50",
+   "args": {
+    "o": {
+     "offerType": "0",
+     "lendingAsset": "0x2222222222222222222222222222222222222222",
+     "amount": "1000000000000000000000",
+     "amountMax": "1000000000000000000000",
+     "interestRateBps": "500",
+     "interestRateBpsMax": "500",
+     "collateralAsset": "0x3333333333333333333333333333333333333333",
+     "collateralAmount": "1000000000000000000",
+     "collateralAmountMax": "1000000000000000000",
+     "durationDays": "30",
+     "assetType": "0",
+     "collateralAssetType": "0",
+     "tokenId": "0",
+     "quantity": "0",
+     "collateralTokenId": "0",
+     "collateralQuantity": "0",
+     "prepayAsset": "0x0000000000000000000000000000000000000000",
+     "allowsPartialRepay": false,
+     "allowsPrepayListing": false,
+     "allowsParallelSale": false,
+     "expiresAt": "1900000000",
+     "fillMode": "0",
+     "periodicInterestCadence": "0",
+     "refinanceTargetLoanId": "0",
+     "useFullTermInterest": false,
+     "lifecycleFlex": "0",
+     "integrator": "0x0000000000000000000000000000000000000000",
+     "creatorFull": false,
+     "creatorMaxCStar": "0",
+     "creatorAllowFullDowngrade": false,
+     "maxTreasuryFeeBps": "1000",
+     "maxLoanInitiationFeeBps": "100",
+     "allowedTaker": "0x0000000000000000000000000000000000000000",
+     "coSigner": "0x0000000000000000000000000000000000000000",
+     "signer": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+     "nonce": "21",
+     "deadline": "1900000000",
+     "setKind": "0",
+     "setLow": "0",
+     "setHigh": "0",
+     "setRoot": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "setListCount": "0",
+     "setListHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "exclusionsHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "loans": "0",
+     "startTime": "0",
+     "linkKind": "0",
+     "linkMarginBps": "0",
+     "rateFarFromAverageAcknowledged": false,
+     "minLiquidationLtvBps": "0",
+     "maxLiqDiscountBps": "10000",
+     "dueBy": "0",
+     "takerRoot": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "listOpenAt": "0",
+     "openToAllAt": "0"
+    },
+    "sig": "0xf91986ef8c214e599797b5ef9d27c5ab966fa9ae7938484248ea5cb4496054563733848e940709272cd25bd322413848f4b19f4eaf48c3aa3ce7170ec0fccb651b",
+    "set": {
+     "others": [],
+     "index": "0"
+    },
+    "terms": {
+     "acceptor": "0x7777777777777777777777777777777777777777",
+     "offerCreator": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+     "offerKey": "0x5cc445a2efcac1111823dc7e4057c86b1c8ad29a28038fb27087604e74f1b7cd",
+     "offerType": "0",
+     "lendingAsset": "0x2222222222222222222222222222222222222222",
+     "collateralAsset": "0x3333333333333333333333333333333333333333",
+     "amount": "1000000000000000000000",
+     "collateralAmount": "1000000000000000000",
+     "interestRateBps": "500",
+     "durationDays": "30",
+     "tokenId": "0",
+     "collateralTokenId": "0",
+     "quantity": "0",
+     "collateralQuantity": "0",
+     "assetType": "0",
+     "collateralAssetType": "0",
+     "prepayAsset": "0x0000000000000000000000000000000000000000",
+     "useFullTermInterest": false,
+     "allowsPartialRepay": false,
+     "allowsPrepayListing": false,
+     "allowsParallelSale": false,
+     "refinanceTargetLoanId": "0",
+     "linkedLoanId": "0",
+     "parallelSaleOrderHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "periodicInterestCadence": "0",
+     "riskAndTermsConsent": true,
+     "acknowledgedIlliquidLendingAsset": "0x0000000000000000000000000000000000000000",
+     "acknowledgedIlliquidCollateralAsset": "0x0000000000000000000000000000000000000000",
+     "nonce": "23",
+     "deadline": "1900000000",
+     "riskTermsHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "acceptorFull": false,
+     "acceptorMaxCStar": "0",
+     "acceptorAllowFullDowngrade": false,
+     "integrator": "0x0000000000000000000000000000000000000000",
+     "rateFarFromAverageAcknowledged": false,
+     "minLiquidationLtvBps": "8500",
+     "maxLiqDiscountBps": "600",
+     "dueBy": "0"
+    },
+    "acceptSig": "0x",
+    "auth": {
+     "validUntil": "1900000000",
+     "coSignature": "0x",
+     "takerProof": []
+    }
+   },
+   "calldata": "0xdd7afc500000000000000000000000000000000000000000000000000000000000000000000000000000000000000000222222222222222222222222222222222222222200000000000000000000000000000000000000000000003635c9adc5dea0000000000000000000000000000000000000000000000000003635c9adc5dea0000000000000000000000000000000000000000000000000000000000000000001f400000000000000000000000000000000000000000000000000000000000001f400000000000000000000000033333333333333333333333333333333333333330000000000000000000000000000000000000000000000000de0b6b3a76400000000000000000000000000000000000000000000000000000de0b6b3a7640000000000000000000000000000000000000000000000000000000000000000001e000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000713fb30000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000003e800000000000000000000000000000000000000000000000000000000000000640000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c8000000000000000000000000000000000000000000000000000000000000001500000000000000000000000000000000000000000000000000000000713fb3000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000271000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000c400000000000000000000000000000000000000000000000000000000000000cc0000000000000000000000000777777777777777777777777777777777777777700000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c85cc445a2efcac1111823dc7e4057c86b1c8ad29a28038fb27087604e74f1b7cd00000000000000000000000000000000000000000000000000000000000000000000000000000000000000002222222222222222222222222222222222222222000000000000000000000000333333333333333333333333333333333333333300000000000000000000000000000000000000000000003635c9adc5dea000000000000000000000000000000000000000000000000000000de0b6b3a764000000000000000000000000000000000000000000000000000000000000000001f4000000000000000000000000000000000000000000000000000000000000001e000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001700000000000000000000000000000000000000000000000000000000713fb3000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002134000000000000000000000000000000000000000000000000000000000000025800000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000d200000000000000000000000000000000000000000000000000000000000000d400000000000000000000000000000000000000000000000000000000000000041f91986ef8c214e599797b5ef9d27c5ab966fa9ae7938484248ea5cb4496054563733848e940709272cd25bd322413848f4b19f4eaf48c3aa3ce7170ec0fccb651b00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000004000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000713fb3000000000000000000000000000000000000000000000000000000000000000060000000000000000000000000000000000000000000000000000000000000008000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "note": "acceptSig is left empty here: a real fill carries the taker's own Accept signature over these terms (see the acceptOffer cases), in the taker's vault domain. offerKey is the signed offer's struct hash."
+  },
+  {
+   "name": "acceptSignedOffer: for a list of wallets",
+   "function": "acceptSignedOffer",
+   "selector": "0xdd7afc50",
+   "args": {
+    "o": {
+     "offerType": "0",
+     "lendingAsset": "0x2222222222222222222222222222222222222222",
+     "amount": "1000000000000000000000",
+     "amountMax": "1000000000000000000000",
+     "interestRateBps": "500",
+     "interestRateBpsMax": "500",
+     "collateralAsset": "0x3333333333333333333333333333333333333333",
+     "collateralAmount": "1000000000000000000",
+     "collateralAmountMax": "1000000000000000000",
+     "durationDays": "30",
+     "assetType": "0",
+     "collateralAssetType": "0",
+     "tokenId": "0",
+     "quantity": "0",
+     "collateralTokenId": "0",
+     "collateralQuantity": "0",
+     "prepayAsset": "0x0000000000000000000000000000000000000000",
+     "allowsPartialRepay": false,
+     "allowsPrepayListing": false,
+     "allowsParallelSale": false,
+     "expiresAt": "1900000000",
+     "fillMode": "0",
+     "periodicInterestCadence": "0",
+     "refinanceTargetLoanId": "0",
+     "useFullTermInterest": false,
+     "lifecycleFlex": "0",
+     "integrator": "0x0000000000000000000000000000000000000000",
+     "creatorFull": false,
+     "creatorMaxCStar": "0",
+     "creatorAllowFullDowngrade": false,
+     "maxTreasuryFeeBps": "1000",
+     "maxLoanInitiationFeeBps": "100",
+     "allowedTaker": "0x0000000000000000000000000000000000000000",
+     "coSigner": "0x0000000000000000000000000000000000000000",
+     "signer": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+     "nonce": "22",
+     "deadline": "1900000000",
+     "setKind": "0",
+     "setLow": "0",
+     "setHigh": "0",
+     "setRoot": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "setListCount": "0",
+     "setListHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "exclusionsHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "loans": "0",
+     "startTime": "0",
+     "linkKind": "0",
+     "linkMarginBps": "0",
+     "rateFarFromAverageAcknowledged": false,
+     "minLiquidationLtvBps": "0",
+     "maxLiqDiscountBps": "10000",
+     "dueBy": "0",
+     "takerRoot": "0x380071b47e50e3d88cbf69deb8538df90513360640d140a87fe6e1ec0c66fc83",
+     "listOpenAt": "0",
+     "openToAllAt": "0"
+    },
+    "sig": "0xd9272ba73e7cc3271ecc4de69df75fa980208e2f3c6ef742d9f18463ba9ba01f64c27778f55db001da9e64f7f68dbb894dc2ef58a2f440ebdd590e6aaf3bdde31b",
+    "set": {
+     "others": [],
+     "index": "0"
+    },
+    "terms": {
+     "acceptor": "0x0000000000000000000000000000000000001000",
+     "offerCreator": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+     "offerKey": "0xfbcf03b2acf2eaa8b4185133fa416ef017bd215224da5b8df30d718ea3cefc7b",
+     "offerType": "0",
+     "lendingAsset": "0x2222222222222222222222222222222222222222",
+     "collateralAsset": "0x3333333333333333333333333333333333333333",
+     "amount": "1000000000000000000000",
+     "collateralAmount": "1000000000000000000",
+     "interestRateBps": "500",
+     "durationDays": "30",
+     "tokenId": "0",
+     "collateralTokenId": "0",
+     "quantity": "0",
+     "collateralQuantity": "0",
+     "assetType": "0",
+     "collateralAssetType": "0",
+     "prepayAsset": "0x0000000000000000000000000000000000000000",
+     "useFullTermInterest": false,
+     "allowsPartialRepay": false,
+     "allowsPrepayListing": false,
+     "allowsParallelSale": false,
+     "refinanceTargetLoanId": "0",
+     "linkedLoanId": "0",
+     "parallelSaleOrderHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "periodicInterestCadence": "0",
+     "riskAndTermsConsent": true,
+     "acknowledgedIlliquidLendingAsset": "0x0000000000000000000000000000000000000000",
+     "acknowledgedIlliquidCollateralAsset": "0x0000000000000000000000000000000000000000",
+     "nonce": "23",
+     "deadline": "1900000000",
+     "riskTermsHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "acceptorFull": false,
+     "acceptorMaxCStar": "0",
+     "acceptorAllowFullDowngrade": false,
+     "integrator": "0x0000000000000000000000000000000000000000",
+     "rateFarFromAverageAcknowledged": false,
+     "minLiquidationLtvBps": "8500",
+     "maxLiqDiscountBps": "600",
+     "dueBy": "0"
+    },
+    "acceptSig": "0x",
+    "auth": {
+     "validUntil": "1900000000",
+     "coSignature": "0x",
+     "takerProof": [
+      "0x977d0dc52bb075214f0529475b354e64bb848f777575dfa1f8d774e547c8fbb9"
+     ]
+    }
+   },
+   "calldata": "0xdd7afc500000000000000000000000000000000000000000000000000000000000000000000000000000000000000000222222222222222222222222222222222222222200000000000000000000000000000000000000000000003635c9adc5dea0000000000000000000000000000000000000000000000000003635c9adc5dea0000000000000000000000000000000000000000000000000000000000000000001f400000000000000000000000000000000000000000000000000000000000001f400000000000000000000000033333333333333333333333333333333333333330000000000000000000000000000000000000000000000000de0b6b3a76400000000000000000000000000000000000000000000000000000de0b6b3a7640000000000000000000000000000000000000000000000000000000000000000001e000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000713fb30000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000003e800000000000000000000000000000000000000000000000000000000000000640000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c8000000000000000000000000000000000000000000000000000000000000001600000000000000000000000000000000000000000000000000000000713fb300000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000027100000000000000000000000000000000000000000000000000000000000000000380071b47e50e3d88cbf69deb8538df90513360640d140a87fe6e1ec0c66fc83000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000c400000000000000000000000000000000000000000000000000000000000000cc0000000000000000000000000000000000000000000000000000000000000100000000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c8fbcf03b2acf2eaa8b4185133fa416ef017bd215224da5b8df30d718ea3cefc7b00000000000000000000000000000000000000000000000000000000000000000000000000000000000000002222222222222222222222222222222222222222000000000000000000000000333333333333333333333333333333333333333300000000000000000000000000000000000000000000003635c9adc5dea000000000000000000000000000000000000000000000000000000de0b6b3a764000000000000000000000000000000000000000000000000000000000000000001f4000000000000000000000000000000000000000000000000000000000000001e000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001700000000000000000000000000000000000000000000000000000000713fb3000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002134000000000000000000000000000000000000000000000000000000000000025800000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000d200000000000000000000000000000000000000000000000000000000000000d400000000000000000000000000000000000000000000000000000000000000041d9272ba73e7cc3271ecc4de69df75fa980208e2f3c6ef742d9f18463ba9ba01f64c27778f55db001da9e64f7f68dbb894dc2ef58a2f440ebdd590e6aaf3bdde31b00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000004000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000713fb3000000000000000000000000000000000000000000000000000000000000000060000000000000000000000000000000000000000000000000000000000000008000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001977d0dc52bb075214f0529475b354e64bb848f777575dfa1f8d774e547c8fbb9",
+   "note": "acceptSig is left empty here: a real fill carries the taker's own Accept signature over these terms (see the acceptOffer cases), in the taker's vault domain. offerKey is the signed offer's struct hash."
+  },
+  {
+   "name": "cancelSignedOffer",
+   "function": "cancelSignedOffer",
+   "selector": "0xe7305ecc",
+   "args": {
+    "o": {
+     "offerType": "0",
+     "lendingAsset": "0x2222222222222222222222222222222222222222",
+     "amount": "1000000000000000000000",
+     "amountMax": "1000000000000000000000",
+     "interestRateBps": "500",
+     "interestRateBpsMax": "500",
+     "collateralAsset": "0x3333333333333333333333333333333333333333",
+     "collateralAmount": "1000000000000000000",
+     "collateralAmountMax": "1000000000000000000",
+     "durationDays": "30",
+     "assetType": "0",
+     "collateralAssetType": "0",
+     "tokenId": "0",
+     "quantity": "0",
+     "collateralTokenId": "0",
+     "collateralQuantity": "0",
+     "prepayAsset": "0x0000000000000000000000000000000000000000",
+     "allowsPartialRepay": false,
+     "allowsPrepayListing": false,
+     "allowsParallelSale": false,
+     "expiresAt": "1900000000",
+     "fillMode": "0",
+     "periodicInterestCadence": "0",
+     "refinanceTargetLoanId": "0",
+     "useFullTermInterest": false,
+     "lifecycleFlex": "0",
+     "integrator": "0x0000000000000000000000000000000000000000",
+     "creatorFull": false,
+     "creatorMaxCStar": "0",
+     "creatorAllowFullDowngrade": false,
+     "maxTreasuryFeeBps": "1000",
+     "maxLoanInitiationFeeBps": "100",
+     "allowedTaker": "0x0000000000000000000000000000000000000000",
+     "coSigner": "0x0000000000000000000000000000000000000000",
+     "signer": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+     "nonce": "21",
+     "deadline": "1900000000",
+     "setKind": "0",
+     "setLow": "0",
+     "setHigh": "0",
+     "setRoot": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "setListCount": "0",
+     "setListHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "exclusionsHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "loans": "0",
+     "startTime": "0",
+     "linkKind": "0",
+     "linkMarginBps": "0",
+     "rateFarFromAverageAcknowledged": false,
+     "minLiquidationLtvBps": "0",
+     "maxLiqDiscountBps": "10000",
+     "dueBy": "0",
+     "takerRoot": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "listOpenAt": "0",
+     "openToAllAt": "0"
+    }
+   },
+   "calldata": "0xe7305ecc0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000222222222222222222222222222222222222222200000000000000000000000000000000000000000000003635c9adc5dea0000000000000000000000000000000000000000000000000003635c9adc5dea0000000000000000000000000000000000000000000000000000000000000000001f400000000000000000000000000000000000000000000000000000000000001f400000000000000000000000033333333333333333333333333333333333333330000000000000000000000000000000000000000000000000de0b6b3a76400000000000000000000000000000000000000000000000000000de0b6b3a7640000000000000000000000000000000000000000000000000000000000000000001e000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000713fb30000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000003e800000000000000000000000000000000000000000000000000000000000000640000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c8000000000000000000000000000000000000000000000000000000000000001500000000000000000000000000000000000000000000000000000000713fb300000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000027100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+  },
+  {
+   "name": "addLendingBalance: no renewal",
+   "function": "addLendingBalance",
+   "selector": "0xef43bd47",
+   "args": {
+    "lendingAsset": "0x2222222222222222222222222222222222222222",
+    "amount": "500000000000000000000",
+    "renewCeiling": "0",
+    "renewInterest": false,
+    "renewUntil": "0",
+    "proof": {
+     "proof": "1",
+     "nonce": "31",
+     "deadline": "1900000000",
+     "sig": "0x8aa38fae53eda675711fe1db6e4465c4a12a984f8a1b90dbe29caf5d65d98cc838773dcd313765144538d5a473463568aba989bda457b8dd61cddad92db9cefd1c"
+    }
+   },
+   "calldata": "0xef43bd47000000000000000000000000222222222222222222222222222222222222222200000000000000000000000000000000000000000000001b1ae4d6e2ef50000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000c00000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000001f00000000000000000000000000000000000000000000000000000000713fb300000000000000000000000000000000000000000000000000000000000000008000000000000000000000000000000000000000000000000000000000000000418aa38fae53eda675711fe1db6e4465c4a12a984f8a1b90dbe29caf5d65d98cc838773dcd313765144538d5a473463568aba989bda457b8dd61cddad92db9cefd1c00000000000000000000000000000000000000000000000000000000000000"
+  },
+  {
+   "name": "fundBorrowingReserve: payment",
+   "function": "fundBorrowingReserve",
+   "selector": "0x436f7cdc",
+   "args": {
+    "borrowingId": "9",
+    "loanId": "0",
+    "kind": "0",
+    "amount": "1000000000000000000",
+    "proof": {
+     "proof": "1",
+     "nonce": "32",
+     "deadline": "1900000000",
+     "sig": "0x2b572dda1a4f73b68a32f4bf8e33a6d8659eaf37d6378d955ee033698584afc53ec4fe5dccff35c2c12bef65e52f8a44b2b3fb7151963383c81df26ed4b40ab21c"
+    }
+   },
+   "calldata": "0x436f7cdc0000000000000000000000000000000000000000000000000000000000000009000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000de0b6b3a764000000000000000000000000000000000000000000000000000000000000000000a00000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000713fb300000000000000000000000000000000000000000000000000000000000000008000000000000000000000000000000000000000000000000000000000000000412b572dda1a4f73b68a32f4bf8e33a6d8659eaf37d6378d955ee033698584afc53ec4fe5dccff35c2c12bef65e52f8a44b2b3fb7151963383c81df26ed4b40ab21c00000000000000000000000000000000000000000000000000000000000000"
+  },
+  {
+   "name": "fundBorrowingReserve: collateral",
+   "function": "fundBorrowingReserve",
+   "selector": "0x436f7cdc",
+   "args": {
+    "borrowingId": "9",
+    "loanId": "0",
+    "kind": "1",
+    "amount": "1000000000000000000",
+    "proof": {
+     "proof": "1",
+     "nonce": "33",
+     "deadline": "1900000000",
+     "sig": "0x4b1b73ba5c9dc6ba2e8c574f7e302bf54f4d3c173f90c8104bfb157f3b65328a60a3ac48064626e140ae4574965b302b8c1462c5ea20ca301d8f7638dc2558ff1c"
+    }
+   },
+   "calldata": "0x436f7cdc0000000000000000000000000000000000000000000000000000000000000009000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000de0b6b3a764000000000000000000000000000000000000000000000000000000000000000000a00000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000002100000000000000000000000000000000000000000000000000000000713fb300000000000000000000000000000000000000000000000000000000000000008000000000000000000000000000000000000000000000000000000000000000414b1b73ba5c9dc6ba2e8c574f7e302bf54f4d3c173f90c8104bfb157f3b65328a60a3ac48064626e140ae4574965b302b8c1462c5ea20ca301d8f7638dc2558ff1c00000000000000000000000000000000000000000000000000000000000000"
+  },
+  {
+   "name": "borrowInstant: with opening limits",
+   "function": "borrowInstant",
+   "selector": "0xcf2c23cb",
+   "args": {
+    "req": {
+     "lendingAsset": "0x2222222222222222222222222222222222222222",
+     "collateralAsset": "0x3333333333333333333333333333333333333333",
+     "amountWanted": "1000000000000000000000",
+     "collateralOffered": "1000000000000000000",
+     "kind": "0",
+     "termDays": "30",
+     "maxRateBps": "700",
+     "allowsPartialRepay": false,
+     "minTotal": "500000000000000000000",
+     "validUntil": "1900000000",
+     "riskAndTermsConsent": true,
+     "rateFarFromAverageAcknowledged": false,
+     "minLiquidationLtvBps": "8500",
+     "maxLiqDiscountBps": "600",
+     "borrowingId": "0"
+    },
+    "sources": [
+     {
+      "kind": "0",
+      "owner": "0x6666666666666666666666666666666666666666",
+      "slot": "2",
+      "offerId": "0"
+     },
+     {
+      "kind": "1",
+      "owner": "0x0000000000000000000000000000000000000000",
+      "slot": "0",
+      "offerId": "7"
+     }
+    ]
+   },
+   "calldata": "0xcf2c23cb0000000000000000000000002222222222222222222222222222222222222222000000000000000000000000333333333333333333333333333333333333333300000000000000000000000000000000000000000000003635c9adc5dea000000000000000000000000000000000000000000000000000000de0b6b3a76400000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001e00000000000000000000000000000000000000000000000000000000000002bc000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001b1ae4d6e2ef50000000000000000000000000000000000000000000000000000000000000713fb300000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002134000000000000000000000000000000000000000000000000000000000000025800000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000000000000000000000000000006666666666666666666666666666666666666666000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000007"
+  }
+ ],
+ "events": [
+  {
+   "name": "LoanInitiatedDetails: Accept, stored offer 7",
+   "emitter": "Diamond",
+   "event": "LoanInitiatedDetails",
+   "signature": "LoanInitiatedDetails(uint256,address,address,(address,uint256,uint256,uint64,uint8,uint8,uint256,uint256,address,uint256,uint256,uint256,address,uint256,uint256,bool,bool,bool,uint8,address,uint256,uint256,uint256,uint8,bytes32,uint16,uint16,address,uint8,bool))",
+   "topics": [
+    "0x1c3b9aab612a53a4fce2e8affe0683f4dc9bfe5014bcf060a6280cab64e6cf3b",
+    "0x0000000000000000000000000000000000000000000000000000000000000065",
+    "0x0000000000000000000000006666666666666666666666666666666666666666",
+    "0x0000000000000000000000007777777777777777777777777777777777777777"
+   ],
+   "data": "0x000000000000000000000000222222222222222222222222222222222222222200000000000000000000000000000000000000000000000000000000000001f4000000000000000000000000000000000000000000000000000000000000001e00000000000000000000000000000000000000000000000000000000713fb300000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000033333333333333333333333333333333333333330000000000000000000000000000000000000000000000000de0b6b3a7640000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000017979cfe362a000000000000000000000000000000000000000000000000000000000000000000c900000000000000000000000000000000000000000000000000000000000000ca0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000700000000000000000000000000000000000000000000000000000000000003e80000000000000000000000000000000000000000000000000000000000000014000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "decoded": {
+    "loanId": "101",
+    "lender": "0x6666666666666666666666666666666666666666",
+    "borrower": "0x7777777777777777777777777777777777777777",
+    "details": {
+     "principalAsset": "0x2222222222222222222222222222222222222222",
+     "interestRateBps": "500",
+     "durationDays": "30",
+     "dueTimestamp": "1900000000",
+     "assetType": "0",
+     "collateralAssetType": "0",
+     "tokenId": "0",
+     "quantity": "0",
+     "collateralAsset": "0x3333333333333333333333333333333333333333",
+     "collateralAmount": "1000000000000000000",
+     "collateralTokenId": "0",
+     "collateralQuantity": "0",
+     "prepayAsset": "0x0000000000000000000000000000000000000000",
+     "prepayAmount": "0",
+     "bufferAmount": "0",
+     "riskAndTermsConsentFromBoth": true,
+     "allowsPartialRepay": false,
+     "allowsPrepayListing": false,
+     "periodicInterestCadence": "0",
+     "matcher": "0x0000000000000000000000000000000000000000",
+     "healthFactorAtInit": "1700000000000000000",
+     "lenderTokenId": "201",
+     "borrowerTokenId": "202",
+     "sourceKind": "0",
+     "sourceRef": "0x0000000000000000000000000000000000000000000000000000000000000007",
+     "treasuryFeeBpsAtInit": "1000",
+     "loanInitiationFeeBpsAtInit": "20",
+     "integrator": "0x0000000000000000000000000000000000000000",
+     "warnings": "0",
+     "rateFromLink": false
+    }
+   }
+  },
+  {
+   "name": "LoanInitiatedDetails: BookMatch, lender offer 7",
+   "emitter": "Diamond",
+   "event": "LoanInitiatedDetails",
+   "signature": "LoanInitiatedDetails(uint256,address,address,(address,uint256,uint256,uint64,uint8,uint8,uint256,uint256,address,uint256,uint256,uint256,address,uint256,uint256,bool,bool,bool,uint8,address,uint256,uint256,uint256,uint8,bytes32,uint16,uint16,address,uint8,bool))",
+   "topics": [
+    "0x1c3b9aab612a53a4fce2e8affe0683f4dc9bfe5014bcf060a6280cab64e6cf3b",
+    "0x0000000000000000000000000000000000000000000000000000000000000065",
+    "0x0000000000000000000000006666666666666666666666666666666666666666",
+    "0x0000000000000000000000007777777777777777777777777777777777777777"
+   ],
+   "data": "0x000000000000000000000000222222222222222222222222222222222222222200000000000000000000000000000000000000000000000000000000000001f4000000000000000000000000000000000000000000000000000000000000001e00000000000000000000000000000000000000000000000000000000713fb300000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000033333333333333333333333333333333333333330000000000000000000000000000000000000000000000000de0b6b3a7640000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000017979cfe362a000000000000000000000000000000000000000000000000000000000000000000c900000000000000000000000000000000000000000000000000000000000000ca0000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000000700000000000000000000000000000000000000000000000000000000000003e80000000000000000000000000000000000000000000000000000000000000014000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "decoded": {
+    "loanId": "101",
+    "lender": "0x6666666666666666666666666666666666666666",
+    "borrower": "0x7777777777777777777777777777777777777777",
+    "details": {
+     "principalAsset": "0x2222222222222222222222222222222222222222",
+     "interestRateBps": "500",
+     "durationDays": "30",
+     "dueTimestamp": "1900000000",
+     "assetType": "0",
+     "collateralAssetType": "0",
+     "tokenId": "0",
+     "quantity": "0",
+     "collateralAsset": "0x3333333333333333333333333333333333333333",
+     "collateralAmount": "1000000000000000000",
+     "collateralTokenId": "0",
+     "collateralQuantity": "0",
+     "prepayAsset": "0x0000000000000000000000000000000000000000",
+     "prepayAmount": "0",
+     "bufferAmount": "0",
+     "riskAndTermsConsentFromBoth": true,
+     "allowsPartialRepay": false,
+     "allowsPrepayListing": false,
+     "periodicInterestCadence": "0",
+     "matcher": "0x0000000000000000000000000000000000000000",
+     "healthFactorAtInit": "1700000000000000000",
+     "lenderTokenId": "201",
+     "borrowerTokenId": "202",
+     "sourceKind": "1",
+     "sourceRef": "0x0000000000000000000000000000000000000000000000000000000000000007",
+     "treasuryFeeBpsAtInit": "1000",
+     "loanInitiationFeeBpsAtInit": "20",
+     "integrator": "0x0000000000000000000000000000000000000000",
+     "warnings": "0",
+     "rateFromLink": false
+    }
+   }
+  },
+  {
+   "name": "LoanInitiatedDetails: Slot, slot number 2",
+   "emitter": "Diamond",
+   "event": "LoanInitiatedDetails",
+   "signature": "LoanInitiatedDetails(uint256,address,address,(address,uint256,uint256,uint64,uint8,uint8,uint256,uint256,address,uint256,uint256,uint256,address,uint256,uint256,bool,bool,bool,uint8,address,uint256,uint256,uint256,uint8,bytes32,uint16,uint16,address,uint8,bool))",
+   "topics": [
+    "0x1c3b9aab612a53a4fce2e8affe0683f4dc9bfe5014bcf060a6280cab64e6cf3b",
+    "0x0000000000000000000000000000000000000000000000000000000000000065",
+    "0x0000000000000000000000006666666666666666666666666666666666666666",
+    "0x0000000000000000000000007777777777777777777777777777777777777777"
+   ],
+   "data": "0x000000000000000000000000222222222222222222222222222222222222222200000000000000000000000000000000000000000000000000000000000001f4000000000000000000000000000000000000000000000000000000000000001e00000000000000000000000000000000000000000000000000000000713fb300000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000033333333333333333333333333333333333333330000000000000000000000000000000000000000000000000de0b6b3a7640000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000017979cfe362a000000000000000000000000000000000000000000000000000000000000000000c900000000000000000000000000000000000000000000000000000000000000ca0000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000003e80000000000000000000000000000000000000000000000000000000000000014000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "decoded": {
+    "loanId": "101",
+    "lender": "0x6666666666666666666666666666666666666666",
+    "borrower": "0x7777777777777777777777777777777777777777",
+    "details": {
+     "principalAsset": "0x2222222222222222222222222222222222222222",
+     "interestRateBps": "500",
+     "durationDays": "30",
+     "dueTimestamp": "1900000000",
+     "assetType": "0",
+     "collateralAssetType": "0",
+     "tokenId": "0",
+     "quantity": "0",
+     "collateralAsset": "0x3333333333333333333333333333333333333333",
+     "collateralAmount": "1000000000000000000",
+     "collateralTokenId": "0",
+     "collateralQuantity": "0",
+     "prepayAsset": "0x0000000000000000000000000000000000000000",
+     "prepayAmount": "0",
+     "bufferAmount": "0",
+     "riskAndTermsConsentFromBoth": true,
+     "allowsPartialRepay": false,
+     "allowsPrepayListing": false,
+     "periodicInterestCadence": "0",
+     "matcher": "0x0000000000000000000000000000000000000000",
+     "healthFactorAtInit": "1700000000000000000",
+     "lenderTokenId": "201",
+     "borrowerTokenId": "202",
+     "sourceKind": "2",
+     "sourceRef": "0x0000000000000000000000000000000000000000000000000000000000000002",
+     "treasuryFeeBpsAtInit": "1000",
+     "loanInitiationFeeBpsAtInit": "20",
+     "integrator": "0x0000000000000000000000000000000000000000",
+     "warnings": "0",
+     "rateFromLink": false
+    }
+   }
+  },
+  {
+   "name": "LoanInitiatedDetails: SignedOffer, reserved",
+   "note": "Nothing emits this value in this commit.",
+   "emitter": "Diamond",
+   "event": "LoanInitiatedDetails",
+   "signature": "LoanInitiatedDetails(uint256,address,address,(address,uint256,uint256,uint64,uint8,uint8,uint256,uint256,address,uint256,uint256,uint256,address,uint256,uint256,bool,bool,bool,uint8,address,uint256,uint256,uint256,uint8,bytes32,uint16,uint16,address,uint8,bool))",
+   "topics": [
+    "0x1c3b9aab612a53a4fce2e8affe0683f4dc9bfe5014bcf060a6280cab64e6cf3b",
+    "0x0000000000000000000000000000000000000000000000000000000000000065",
+    "0x0000000000000000000000006666666666666666666666666666666666666666",
+    "0x0000000000000000000000007777777777777777777777777777777777777777"
+   ],
+   "data": "0x000000000000000000000000222222222222222222222222222222222222222200000000000000000000000000000000000000000000000000000000000001f4000000000000000000000000000000000000000000000000000000000000001e00000000000000000000000000000000000000000000000000000000713fb300000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000033333333333333333333333333333333333333330000000000000000000000000000000000000000000000000de0b6b3a7640000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000017979cfe362a000000000000000000000000000000000000000000000000000000000000000000c900000000000000000000000000000000000000000000000000000000000000ca0000000000000000000000000000000000000000000000000000000000000003da25c42e211bc215a80b4fc50f9a0d005d77bf5c2f0d1d6ce4ddf8cfa9249b4700000000000000000000000000000000000000000000000000000000000003e80000000000000000000000000000000000000000000000000000000000000014000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "decoded": {
+    "loanId": "101",
+    "lender": "0x6666666666666666666666666666666666666666",
+    "borrower": "0x7777777777777777777777777777777777777777",
+    "details": {
+     "principalAsset": "0x2222222222222222222222222222222222222222",
+     "interestRateBps": "500",
+     "durationDays": "30",
+     "dueTimestamp": "1900000000",
+     "assetType": "0",
+     "collateralAssetType": "0",
+     "tokenId": "0",
+     "quantity": "0",
+     "collateralAsset": "0x3333333333333333333333333333333333333333",
+     "collateralAmount": "1000000000000000000",
+     "collateralTokenId": "0",
+     "collateralQuantity": "0",
+     "prepayAsset": "0x0000000000000000000000000000000000000000",
+     "prepayAmount": "0",
+     "bufferAmount": "0",
+     "riskAndTermsConsentFromBoth": true,
+     "allowsPartialRepay": false,
+     "allowsPrepayListing": false,
+     "periodicInterestCadence": "0",
+     "matcher": "0x0000000000000000000000000000000000000000",
+     "healthFactorAtInit": "1700000000000000000",
+     "lenderTokenId": "201",
+     "borrowerTokenId": "202",
+     "sourceKind": "3",
+     "sourceRef": "0xda25c42e211bc215a80b4fc50f9a0d005d77bf5c2f0d1d6ce4ddf8cfa9249b47",
+     "treasuryFeeBpsAtInit": "1000",
+     "loanInitiationFeeBpsAtInit": "20",
+     "integrator": "0x0000000000000000000000000000000000000000",
+     "warnings": "0",
+     "rateFromLink": false
+    }
+   }
+  },
+  {
+   "name": "LoanInitiatedDetails: CollectionParent, reserved",
+   "note": "Nothing emits this value in this commit.",
+   "emitter": "Diamond",
+   "event": "LoanInitiatedDetails",
+   "signature": "LoanInitiatedDetails(uint256,address,address,(address,uint256,uint256,uint64,uint8,uint8,uint256,uint256,address,uint256,uint256,uint256,address,uint256,uint256,bool,bool,bool,uint8,address,uint256,uint256,uint256,uint8,bytes32,uint16,uint16,address,uint8,bool))",
+   "topics": [
+    "0x1c3b9aab612a53a4fce2e8affe0683f4dc9bfe5014bcf060a6280cab64e6cf3b",
+    "0x0000000000000000000000000000000000000000000000000000000000000065",
+    "0x0000000000000000000000006666666666666666666666666666666666666666",
+    "0x0000000000000000000000007777777777777777777777777777777777777777"
+   ],
+   "data": "0x000000000000000000000000222222222222222222222222222222222222222200000000000000000000000000000000000000000000000000000000000001f4000000000000000000000000000000000000000000000000000000000000001e00000000000000000000000000000000000000000000000000000000713fb300000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000033333333333333333333333333333333333333330000000000000000000000000000000000000000000000000de0b6b3a7640000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000017979cfe362a000000000000000000000000000000000000000000000000000000000000000000c900000000000000000000000000000000000000000000000000000000000000ca0000000000000000000000000000000000000000000000000000000000000004000000000000000000000000000000000000000000000000000000000000000800000000000000000000000000000000000000000000000000000000000003e80000000000000000000000000000000000000000000000000000000000000014000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "decoded": {
+    "loanId": "101",
+    "lender": "0x6666666666666666666666666666666666666666",
+    "borrower": "0x7777777777777777777777777777777777777777",
+    "details": {
+     "principalAsset": "0x2222222222222222222222222222222222222222",
+     "interestRateBps": "500",
+     "durationDays": "30",
+     "dueTimestamp": "1900000000",
+     "assetType": "0",
+     "collateralAssetType": "0",
+     "tokenId": "0",
+     "quantity": "0",
+     "collateralAsset": "0x3333333333333333333333333333333333333333",
+     "collateralAmount": "1000000000000000000",
+     "collateralTokenId": "0",
+     "collateralQuantity": "0",
+     "prepayAsset": "0x0000000000000000000000000000000000000000",
+     "prepayAmount": "0",
+     "bufferAmount": "0",
+     "riskAndTermsConsentFromBoth": true,
+     "allowsPartialRepay": false,
+     "allowsPrepayListing": false,
+     "periodicInterestCadence": "0",
+     "matcher": "0x0000000000000000000000000000000000000000",
+     "healthFactorAtInit": "1700000000000000000",
+     "lenderTokenId": "201",
+     "borrowerTokenId": "202",
+     "sourceKind": "4",
+     "sourceRef": "0x0000000000000000000000000000000000000000000000000000000000000008",
+     "treasuryFeeBpsAtInit": "1000",
+     "loanInitiationFeeBpsAtInit": "20",
+     "integrator": "0x0000000000000000000000000000000000000000",
+     "warnings": "0",
+     "rateFromLink": false
+    }
+   }
+  },
+  {
+   "name": "LoanInitiatedDetails: RateAuction, bid 15",
+   "emitter": "Diamond",
+   "event": "LoanInitiatedDetails",
+   "signature": "LoanInitiatedDetails(uint256,address,address,(address,uint256,uint256,uint64,uint8,uint8,uint256,uint256,address,uint256,uint256,uint256,address,uint256,uint256,bool,bool,bool,uint8,address,uint256,uint256,uint256,uint8,bytes32,uint16,uint16,address,uint8,bool))",
+   "topics": [
+    "0x1c3b9aab612a53a4fce2e8affe0683f4dc9bfe5014bcf060a6280cab64e6cf3b",
+    "0x0000000000000000000000000000000000000000000000000000000000000065",
+    "0x0000000000000000000000006666666666666666666666666666666666666666",
+    "0x0000000000000000000000007777777777777777777777777777777777777777"
+   ],
+   "data": "0x000000000000000000000000222222222222222222222222222222222222222200000000000000000000000000000000000000000000000000000000000001f4000000000000000000000000000000000000000000000000000000000000001e00000000000000000000000000000000000000000000000000000000713fb300000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000033333333333333333333333333333333333333330000000000000000000000000000000000000000000000000de0b6b3a7640000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000017979cfe362a000000000000000000000000000000000000000000000000000000000000000000c900000000000000000000000000000000000000000000000000000000000000ca0000000000000000000000000000000000000000000000000000000000000005000000000000000000000000000000000000000000000000000000000000000f00000000000000000000000000000000000000000000000000000000000003e80000000000000000000000000000000000000000000000000000000000000014000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "decoded": {
+    "loanId": "101",
+    "lender": "0x6666666666666666666666666666666666666666",
+    "borrower": "0x7777777777777777777777777777777777777777",
+    "details": {
+     "principalAsset": "0x2222222222222222222222222222222222222222",
+     "interestRateBps": "500",
+     "durationDays": "30",
+     "dueTimestamp": "1900000000",
+     "assetType": "0",
+     "collateralAssetType": "0",
+     "tokenId": "0",
+     "quantity": "0",
+     "collateralAsset": "0x3333333333333333333333333333333333333333",
+     "collateralAmount": "1000000000000000000",
+     "collateralTokenId": "0",
+     "collateralQuantity": "0",
+     "prepayAsset": "0x0000000000000000000000000000000000000000",
+     "prepayAmount": "0",
+     "bufferAmount": "0",
+     "riskAndTermsConsentFromBoth": true,
+     "allowsPartialRepay": false,
+     "allowsPrepayListing": false,
+     "periodicInterestCadence": "0",
+     "matcher": "0x0000000000000000000000000000000000000000",
+     "healthFactorAtInit": "1700000000000000000",
+     "lenderTokenId": "201",
+     "borrowerTokenId": "202",
+     "sourceKind": "5",
+     "sourceRef": "0x000000000000000000000000000000000000000000000000000000000000000f",
+     "treasuryFeeBpsAtInit": "1000",
+     "loanInitiationFeeBpsAtInit": "20",
+     "integrator": "0x0000000000000000000000000000000000000000",
+     "warnings": "0",
+     "rateFromLink": false
+    }
+   }
+  },
+  {
+   "name": "LoanInitiated: from stored offer 7",
+   "emitter": "Diamond",
+   "event": "LoanInitiated",
+   "signature": "LoanInitiated(uint256,uint256,address,address,uint256,uint256,address,address)",
+   "topics": [
+    "0xfa472ecddba5a89d570d60abb7cdd94425e61013ddd2474787dfffe1c7e5d833",
+    "0x0000000000000000000000000000000000000000000000000000000000000065",
+    "0x0000000000000000000000000000000000000000000000000000000000000007",
+    "0x0000000000000000000000006666666666666666666666666666666666666666"
+   ],
+   "data": "0x000000000000000000000000777777777777777777777777777777777777777700000000000000000000000000000000000000000000003635c9adc5dea000000000000000000000000000000000000000000000000000000de0b6b3a764000000000000000000000000000066666666666666666666666666666666666666660000000000000000000000007777777777777777777777777777777777777777",
+   "decoded": {
+    "loanId": "101",
+    "offerId": "7",
+    "lender": "0x6666666666666666666666666666666666666666",
+    "borrower": "0x7777777777777777777777777777777777777777",
+    "principal": "1000000000000000000000",
+    "collateralAmount": "1000000000000000000",
+    "lenderHolder": "0x6666666666666666666666666666666666666666",
+    "borrowerHolder": "0x7777777777777777777777777777777777777777"
+   }
+  },
+  {
+   "name": "LoanInitiated: no stored offer",
+   "emitter": "Diamond",
+   "event": "LoanInitiated",
+   "signature": "LoanInitiated(uint256,uint256,address,address,uint256,uint256,address,address)",
+   "topics": [
+    "0xfa472ecddba5a89d570d60abb7cdd94425e61013ddd2474787dfffe1c7e5d833",
+    "0x0000000000000000000000000000000000000000000000000000000000000066",
+    "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "0x0000000000000000000000006666666666666666666666666666666666666666"
+   ],
+   "data": "0x000000000000000000000000777777777777777777777777777777777777777700000000000000000000000000000000000000000000001b1ae4d6e2ef50000000000000000000000000000000000000000000000000000006f05b59d3b2000000000000000000000000000066666666666666666666666666666666666666660000000000000000000000007777777777777777777777777777777777777777",
+   "decoded": {
+    "loanId": "102",
+    "offerId": "0",
+    "lender": "0x6666666666666666666666666666666666666666",
+    "borrower": "0x7777777777777777777777777777777777777777",
+    "principal": "500000000000000000000",
+    "collateralAmount": "500000000000000000",
+    "lenderHolder": "0x6666666666666666666666666666666666666666",
+    "borrowerHolder": "0x7777777777777777777777777777777777777777"
+   }
+  },
+  {
+   "name": "LoanTermFromDueBy",
+   "emitter": "Diamond",
+   "event": "LoanTermFromDueBy",
+   "signature": "LoanTermFromDueBy(uint256,uint256,uint64,uint256)",
+   "topics": [
+    "0x2eecbc1f385b7009c5509339066312e6df137cde20f653d67a6481948a10a8b4",
+    "0x0000000000000000000000000000000000000000000000000000000000000065",
+    "0x0000000000000000000000000000000000000000000000000000000000000007"
+   ],
+   "data": "0x00000000000000000000000000000000000000000000000000000000713fb300000000000000000000000000000000000000000000000000000000000000001d",
+   "decoded": {
+    "loanId": "101",
+    "offerId": "7",
+    "dueBy": "1900000000",
+    "termDays": "29"
+   }
+  },
+  {
+   "name": "BasketLegsOpened: two assets",
+   "emitter": "Diamond",
+   "event": "BasketLegsOpened",
+   "signature": "BasketLegsOpened(uint256,address[],uint256[],uint16[],uint16[])",
+   "topics": [
+    "0x778f0b9efe1e644f33a6e68b5a41e0e001a1782180f585b303844233e34e6290",
+    "0x0000000000000000000000000000000000000000000000000000000000000067"
+   ],
+   "data": "0x000000000000000000000000000000000000000000000000000000000000008000000000000000000000000000000000000000000000000000000000000000e0000000000000000000000000000000000000000000000000000000000000014000000000000000000000000000000000000000000000000000000000000001a000000000000000000000000000000000000000000000000000000000000000020000000000000000000000003333333333333333333333333333333333333333000000000000000000000000222222222222222222222222222222222222222200000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000de0b6b3a764000000000000000000000000000000000000000000000000001b1ae4d6e2ef50000000000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000000000001b580000000000000000000000000000000000000000000000000000000000001d4c000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000017700000000000000000000000000000000000000000000000000000000000001b58",
+   "decoded": {
+    "loanId": "103",
+    "assets": [
+     "0x3333333333333333333333333333333333333333",
+     "0x2222222222222222222222222222222222222222"
+    ],
+    "amounts": [
+     "1000000000000000000",
+     "500000000000000000000"
+    ],
+    "openingCapsBps": [
+     "7000",
+     "7500"
+    ],
+    "lenderCapsBps": [
+     "6000",
+     "7000"
+    ]
+   }
+  },
+  {
+   "name": "SignedOfferFilled",
+   "emitter": "Diamond",
+   "event": "SignedOfferFilled",
+   "signature": "SignedOfferFilled(bytes32,address,address,uint256,uint256)",
+   "topics": [
+    "0xe66ab277dcfea026acd7a5ace7df6a444ce515c15bc30a31075a7879619530a3",
+    "0xda25c42e211bc215a80b4fc50f9a0d005d77bf5c2f0d1d6ce4ddf8cfa9249b47",
+    "0x0000000000000000000000006666666666666666666666666666666666666666",
+    "0x0000000000000000000000007777777777777777777777777777777777777777"
+   ],
+   "data": "0x00000000000000000000000000000000000000000000000000000000000000070000000000000000000000000000000000000000000000000000000000000065",
+   "decoded": {
+    "orderHash": "0xda25c42e211bc215a80b4fc50f9a0d005d77bf5c2f0d1d6ce4ddf8cfa9249b47",
+    "signer": "0x6666666666666666666666666666666666666666",
+    "acceptor": "0x7777777777777777777777777777777777777777",
+    "offerId": "7",
+    "loanId": "101"
+   }
+  },
+  {
+   "name": "CollectionOfferFilled",
+   "emitter": "Diamond",
+   "event": "CollectionOfferFilled",
+   "signature": "CollectionOfferFilled(uint256,uint256,uint256,uint256,uint16)",
+   "topics": [
+    "0xe0ac9fbc67f5d9a62b3e23b079e1740f0b9b807d9596835e1a70d5f599aed1c3",
+    "0x0000000000000000000000000000000000000000000000000000000000000008",
+    "0x0000000000000000000000000000000000000000000000000000000000000065"
+   ],
+   "data": "0x000000000000000000000000000000000000000000000000000000000000002a00000000000000000000000000000000000000000000000000000000000000090000000000000000000000000000000000000000000000000000000000000003",
+   "decoded": {
+    "offerId": "8",
+    "loanId": "101",
+    "tokenId": "42",
+    "sliceOfferId": "9",
+    "loansLeft": "3"
+   }
+  },
+  {
+   "name": "CommitmentUsed: an offer post by signature",
+   "emitter": "The user's vault",
+   "event": "CommitmentUsed",
+   "signature": "CommitmentUsed(bytes32,uint8,uint8)",
+   "topics": [
+    "0x7122e89e391bea8b2f3cfa03a2fc1a2b318a2ffdc6f21352349ab44af4a869ba",
+    "0xa0307d64d9171170a5592c24025db6152838e8d59106ac91749d0607140c5686"
+   ],
+   "data": "0x00000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000000000000001",
+   "decoded": {
+    "commitment": "0xa0307d64d9171170a5592c24025db6152838e8d59106ac91749d0607140c5686",
+    "kind": "2",
+    "proof": "1"
+   }
+  },
+  {
+   "name": "CommitmentRevoked",
+   "emitter": "The user's vault",
+   "event": "CommitmentRevoked",
+   "signature": "CommitmentRevoked(bytes32)",
+   "topics": [
+    "0xce74c86723eb341b2b5a9556ca850bd38379354716865843754239aec149b0c9",
+    "0xa0307d64d9171170a5592c24025db6152838e8d59106ac91749d0607140c5686"
+   ],
+   "data": "0x",
+   "decoded": {
+    "commitment": "0xa0307d64d9171170a5592c24025db6152838e8d59106ac91749d0607140c5686"
+   }
+  }
+ ],
+ "errors": [
+  {
+   "error": "CommitmentNotProven",
+   "raisedBy": "vault",
+   "params": [
+    "bytes32 commitment",
+    "uint8 proof"
+   ],
+   "args": [
+    "0xa0307d64d9171170a5592c24025db6152838e8d59106ac91749d0607140c5686",
+    "1"
+   ],
+   "data": "0x0869cca4a0307d64d9171170a5592c24025db6152838e8d59106ac91749d0607140c56860000000000000000000000000000000000000000000000000000000000000001"
+  },
+  {
+   "error": "CommitmentExpired",
+   "raisedBy": "vault",
+   "params": [
+    "bytes32 commitment",
+    "uint256 deadline"
+   ],
+   "args": [
+    "0xa0307d64d9171170a5592c24025db6152838e8d59106ac91749d0607140c5686",
+    "1900000000"
+   ],
+   "data": "0x8c68b006a0307d64d9171170a5592c24025db6152838e8d59106ac91749d0607140c568600000000000000000000000000000000000000000000000000000000713fb300"
+  },
+  {
+   "error": "CommitmentUsedAlready",
+   "raisedBy": "vault",
+   "params": [
+    "bytes32 commitment"
+   ],
+   "args": [
+    "0xa0307d64d9171170a5592c24025db6152838e8d59106ac91749d0607140c5686"
+   ],
+   "data": "0xd28caed4a0307d64d9171170a5592c24025db6152838e8d59106ac91749d0607140c5686"
+  },
+  {
+   "error": "CommitmentNotFree",
+   "raisedBy": "vault",
+   "params": [
+    "bytes32 commitment",
+    "uint256 free",
+    "uint256 amount"
+   ],
+   "args": [
+    "0xa0307d64d9171170a5592c24025db6152838e8d59106ac91749d0607140c5686",
+    "1",
+    "2"
+   ],
+   "data": "0x35827df0a0307d64d9171170a5592c24025db6152838e8d59106ac91749d0607140c568600000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000002"
+  },
+  {
+   "error": "OpeningStampBelowBound",
+   "raisedBy": "Diamond",
+   "params": [
+    "uint256 lineBps",
+    "uint256 boundLineBps",
+    "uint256 discountBps",
+    "uint256 boundDiscountBps"
+   ],
+   "args": [
+    "8000",
+    "8500",
+    "770",
+    "600"
+   ],
+   "data": "0x73de3b6a0000000000000000000000000000000000000000000000000000000000001f40000000000000000000000000000000000000000000000000000000000000213400000000000000000000000000000000000000000000000000000000000003020000000000000000000000000000000000000000000000000000000000000258"
+  },
+  {
+   "error": "OfferTermsMismatch",
+   "raisedBy": "Diamond",
+   "params": [
+    "uint8 field"
+   ],
+   "args": [
+    "9"
+   ],
+   "data": "0x9494c3440000000000000000000000000000000000000000000000000000000000000009"
+  },
+  {
+   "error": "DueByTooClose",
+   "raisedBy": "Diamond",
+   "params": [
+    "uint64 dueBy",
+    "uint256 at"
+   ],
+   "args": [
+    "1900000000",
+    "1899913601"
+   ],
+   "data": "0x4c85e8f700000000000000000000000000000000000000000000000000000000713fb30000000000000000000000000000000000000000000000000000000000713e6181"
+  },
+  {
+   "error": "DeadlinePassed",
+   "raisedBy": "Diamond",
+   "params": [
+    "uint256 validUntil"
+   ],
+   "args": [
+    "1900000000"
+   ],
+   "data": "0xbfb22adf00000000000000000000000000000000000000000000000000000000713fb300"
+  },
+  {
+   "error": "AcceptNonceUsed",
+   "raisedBy": "Diamond",
+   "params": [],
+   "args": [],
+   "data": "0x37e5fd0e"
+  },
+  {
+   "error": "FunctionDoesNotExist",
+   "raisedBy": "Diamond",
+   "params": [],
+   "args": [],
+   "data": "0xa9ad62f8"
+  }
+ ],
+ "dueBy": [
+  {
+   "dueBy": "1900000000",
+   "blockTime": "1899913600",
+   "secondsLeft": "86400",
+   "termDays": "1",
+   "accepted": true,
+   "termChangesAt": "1899913601"
+  },
+  {
+   "dueBy": "1900000000",
+   "blockTime": "1899913601",
+   "secondsLeft": "86399",
+   "termDays": "0",
+   "accepted": false,
+   "termChangesAt": null
+  },
+  {
+   "dueBy": "1900000000",
+   "blockTime": "1899827200",
+   "secondsLeft": "172800",
+   "termDays": "2",
+   "accepted": true,
+   "termChangesAt": "1899827201"
+  },
+  {
+   "dueBy": "1900000000",
+   "blockTime": "1899827201",
+   "secondsLeft": "172799",
+   "termDays": "1",
+   "accepted": true,
+   "termChangesAt": "1899913601"
+  },
+  {
+   "dueBy": "1900000000",
+   "blockTime": "1897408000",
+   "secondsLeft": "2592000",
+   "termDays": "30",
+   "accepted": true,
+   "termChangesAt": "1897408001"
+  },
+  {
+   "dueBy": "1900000000",
+   "blockTime": "1900000000",
+   "secondsLeft": "0",
+   "termDays": "0",
+   "accepted": false,
+   "termChangesAt": null
+  }
+ ],
+ "vaultAddress": {
+  "diamond": "0x00000000000000000000000000000000000d1a00",
+  "owner": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+  "proxyInitCodeHash": "0x1d9a5549cbd9f3befa83a54b78041555dfe16ae2748d94459d2c8e266d2337c7",
+  "vault": "0x359d7b73B6Bc477a3ED06a78F6c6Cf0449101995"
+ }
+}

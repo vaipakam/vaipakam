@@ -112,10 +112,10 @@ function useChainSearch(chain: SupportedChain, wallet: Hex) {
 
 /**
  * #4427 A4 — the activity page's search of the chain, offered while the index
- * cannot be read. It says what it searches, how far it has got, what it
+ * cannot be read or may leave records out (`indexAnswers`). It says what it searches, how far it has got, what it
  * cannot find, and where it stopped; it signs nothing.
  */
-export function ChainSearch({ chain, wallet }: { chain: SupportedChain; wallet: Hex }) {
+export function ChainSearch({ chain, wallet, indexAnswers }: { chain: SupportedChain; wallet: Hex; indexAnswers: boolean }) {
   const copy = useCopy();
   const { text, format } = copy;
   const { state: s, go, stop, nft } = useChainSearch(chain, wallet);
@@ -125,7 +125,7 @@ export function ChainSearch({ chain, wallet }: { chain: SupportedChain; wallet: 
   return (
     <div className="activity-chain-search" data-testid="activity-chain-search">
       <h3>{text('activity.chainSearch.title')}</h3>
-      <p className="tier-b">{format('activity.chainSearch.lead', { span: SEARCH_SPAN.toString() })}</p>
+      <p className="tier-b">{format(indexAnswers ? 'activity.chainSearch.leadShort' : 'activity.chainSearch.lead', { span: SEARCH_SPAN.toString() })}</p>
       <p className="tier-b">{text('activity.chainSearch.limits')}</p>
       {nft === null && <p className="tier-a">{text('activity.chainSearch.noNft')}</p>}
       {s.status === 'idle' && (

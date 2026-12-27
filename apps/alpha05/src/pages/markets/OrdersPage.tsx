@@ -19,7 +19,9 @@ import { useScreenChain, useChainRead } from '../../shared/reads/chainRead';
 import { worldKey } from '../../shared/reads/identityKey';
 import { assetName, tokenAmount, useTokenMeta } from '../../shared/reads/tokens';
 import { useWorldRail } from '../../shared/reads/world/WorldRailContext';
+import { indexCurrent } from '../../shared/reads/world/ingestHealth';
 import { formatBps, formatUtc, shortAddress } from '../../shared/ui/format';
+import { IndexNote } from '../../shared/ui/IndexNote';
 import { useNow } from '../../shared/ui/useNow';
 import '../../shared/markets/pairs.css';
 
@@ -116,7 +118,7 @@ export function OrdersPage() {
   const loading = checking || (side !== 'auto' && index.origin && book.isPending) || (showAuto && read.state === 'reading');
   const partial = (showAuto && (!fund || BigInt(fund.scanned) < fund.total)) ||
     (side !== 'auto' && (!index.origin || book.isError || book.data?.pages.some(p => p.unread) ||
-      world.freshness.kind !== 'fresh' || world.freshness.refreshError || world.freshness.halted ||
+      !indexCurrent(world.freshnessFor(chainId)) ||
       links.error || posted.some(o => !links.data || links.data.get(String(o.id)) === 'unread')));
   return <main className="page">
     <div className="market-bar journey-bar order-heading">
@@ -164,6 +166,7 @@ export function OrdersPage() {
       {badPair && <p role="alert">{text('orders.invalid')}</p>}
       {showAuto && <p>{text('orders.autoHint')}</p>}
       {loading ? <p role="status">{text('markets.loading')}</p> : partial && <p role="status">{text('markets.partial')}</p>}
+      {side !== 'auto' && <IndexNote chainId={chainId} />}
       {!loading && !rows.length && <p>{text(onlyMine && !owner ? 'orders.connect' : 'orders.empty')}</p>}
       <div className="order-list">
         {rows.map(o => <article className="order-row" key={o.offer ? String(o.offer.id) : [o.owner,o.lending,o.collateral,o.intent?.slot].join(':')}>

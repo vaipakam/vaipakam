@@ -1,3 +1,4 @@
+import { useDisplayText } from './displayContext.ts'
 import {network} from './chains.ts'
 import { useWalletProvider } from './walletContext.ts'
 import { createContext, useState, useEffect } from 'react'
@@ -10,6 +11,7 @@ import { walletTerms, signTerms, explorer, type WalletTerms } from './protocol.t
 
 export const TermsContext = createContext<{ open: () => void; revision: number }>({ open: () => {}, revision: 0 })
 export function Welcome({ account, request, updated }: { account: Address; request: number; updated: () => void }) {
+  const t = useDisplayText()
   const selectedProvider = useWalletProvider()
   const [state, set] = useState<WalletTerms>()
   const [opened, show] = useState(false)
@@ -64,13 +66,13 @@ export function Welcome({ account, request, updated }: { account: Address; reque
         Terms accepted for {short(account)}. {link}
       </div>
     ) : null
-  if (!state && !failure) return <small role="status">Checking wallet terms…</small>
+  if (!state && !failure) return <small role="status">{t('Checking wallet terms…')}</small>
   if (failure || state?.kind !== 'required' || !opened) {
     return (
       <div className="between access termsNotice" role="status">
         <span>
         {failure
-          ? 'Could not verify wallet terms.'
+          ? t('Could not verify wallet terms.')
           : state?.kind === 'pending'
             ? 'Waiting for your access transaction.'
             : state?.kind === 'unsupported'
@@ -78,7 +80,7 @@ export function Welcome({ account, request, updated }: { account: Address; reque
               : 'Review the risks and terms before opening a loan or posting an order.'}
         {link}</span>
         <button onClick={() => retry((x) => x + 1)}>
-          {!failure && state?.kind === 'required' ? 'Review risks and terms' : 'Check again'}
+          {!failure && state?.kind === 'required' ? t('Review risks and terms') : t('Check again')}
         </button>
       </div>
     )

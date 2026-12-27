@@ -9,7 +9,6 @@
 import { getAddress, isAddress, type Abi, type PublicClient } from 'viem';
 import { getDeployment } from '@vaipakam/contracts/deployments';
 import type { SupportedChain } from '../../chain/chains';
-import { refusalFromError } from '../eligibility/refusal';
 import { faucetAssets } from '../faucet/faucet';
 import { ORACLE } from './reads';
 
@@ -51,10 +50,6 @@ export function parsePasted(text: string): Hex | null {
   return isAddress(t, { strict: false }) ? getAddress(t) : null;
 }
 
-/** The liquidity probe's refusals that mean the protocol distrusts the
- *  asset's price (its sources disagree), by error name. */
-const DISTRUST_ERRORS: ReadonlySet<string> = new Set(['OraclePriceDivergence', 'OracleCrossCheckDivergence']);
-
 /** `OracleFacet.PriceStatus`, by enum position. */
 const PRICE = ['priced', 'unavailable', 'distrusted'] as const;
 
@@ -67,29 +62,19 @@ const PRICE = ['priced', 'unavailable', 'distrusted'] as const;
  */
 export type AssetClass = 'liquid' | 'illiquid' | 'distrusted';
 
-export async function readAssetClass(client: PublicClient, diamond: Hex, asset: Hex, at?: { blockNumber: bigint }): Promise<AssetClass> {
-  return classBy(client, diamond, asset, 'checkLiquidityOnActiveNetwork', at);
-}
-
 /**
- * #4475 — an asset's class as loan creation reads it: the admission probe
- * (`checkLiquidity`, current depth), which `LoanFacet` records on the loan
- * and which decides whether a loan records an opening stamp. It can differ
- * from {@link readAssetClass}, whose close-out probe reads durable depth: a
- * pool that has just lost depth is still liquid to close out a loan but is
- * not to open one. Use this one for what a loan opened now would record.
+ * The one class read in this app. It asks the probe a new loan is judged by
+ * (`checkLiquidity`): `LoanFacet` records its answer on the loan, and the
+ * offer previews, the sale admission and the numeraire value read it too, so
+ * what a review states is what a loan opened now would carry. The protocol's
+ * other probe (`checkLiquidityOnActiveNetwork`) routes the close-out of a loan
+ * that already exists, reads depth differently and can answer `liquid` for an
+ * asset a new loan would record as illiquid, so no screen here reads it. A
+ * running loan's own class is the one recorded on it.
+ *
+ * A read that fails propagates: the caller says the class is unknown.
  */
 export async function readOpeningClass(client: PublicClient, diamond: Hex, asset: Hex, at?: { blockNumber: bigint }): Promise<AssetClass> {
-  return classBy(client, diamond, asset, 'checkLiquidity', at);
-}
-
-async function classBy(
-  client: PublicClient,
-  diamond: Hex,
-  asset: Hex,
-  probe: 'checkLiquidity' | 'checkLiquidityOnActiveNetwork',
-  at?: { blockNumber: bigint },
-): Promise<AssetClass> {
   const [status] = (await client.readContract({
     address: diamond,
     abi: ORACLE as Abi,
@@ -98,24 +83,16 @@ async function classBy(
     ...(at ?? {}),
   })) as readonly [number, bigint, number];
   if (PRICE[Number(status)] === 'distrusted') return 'distrusted';
-  try {
-    const s = Number(
-      await client.readContract({
-        address: diamond,
-        abi: ORACLE as Abi,
-        functionName: probe,
-        args: [asset],
-        ...(at ?? {}),
-      }),
-    );
-    return s === 0 ? 'liquid' : 'illiquid';
-  } catch (e) {
-    // The protocol's price-trust refusals are its answer; anything else (a
-    // sequencer outage included) is a class it cannot give now and
-    // propagates, so the caller says the class is unknown, and why.
-    if (DISTRUST_ERRORS.has(refusalFromError(e).code)) return 'distrusted';
-    throw e;
-  }
+  const s = Number(
+    await client.readContract({
+      address: diamond,
+      abi: ORACLE as Abi,
+      functionName: 'checkLiquidity',
+      args: [asset],
+      ...(at ?? {}),
+    }),
+  );
+  return s === 0 ? 'liquid' : 'illiquid';
 }
 
 /** The pair a Borrow or Lend page last used, kept per network in this

@@ -12,4 +12,6 @@ export default defineConfig({
   resolve: {
     alias: { viem: fileURLToPath(new URL('./node_modules/viem', import.meta.url)) },
   },
+  // Test databases refuse what the hosted SQLite refuses.
+  test: { setupFiles: ['../../packages/lib/test-setup/hostedSqliteLimits.ts'] },
 });

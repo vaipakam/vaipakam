@@ -66,10 +66,11 @@ gas) or expose the discount path before audit clearance.
 
 ## 1. Set deploy-side env vars
 
-Edit `contracts/.env` and add (Base mainnet shown — see the
+Add to the committed settings file of the main networks (`mainnets.settings.env`
+beside `contracts/deployments/testnets.settings.env`; it is written before their
+first deploy, #5225). Base mainnet is shown; see the
 [multi-chain table](#multi-chain-address-table) for other
-chains). The user has already prefilled the Base mainnet trio
-in `contracts/.env.example` at lines 312–323; copy to `.env`:
+chains:
 
 ```bash
 # The EOA the keeper bot will sign txs from.
@@ -127,13 +128,22 @@ or without `0x`, as the env file holds it). Only then does the address
 
 ## 2. Deploy `FlashLoanLiquidator`
 
+`with-env.sh --network mainnet` reads the main networks' settings file (Step 1)
+and then the secrets in `contracts/.env`, both as data. A plain `forge script`
+sees neither and stops on the missing `KEEPER_BOT_OWNER`. On a test network,
+use `--network testnet`. Keep the single quotes: the values are filled in after
+the load.
+
 ```bash
+cd contracts
+bash script/with-env.sh --network mainnet '
 forge script script/DeployFlashLoanLiquidator.s.sol:DeployFlashLoanLiquidator \
-  --rpc-url $VITE_BASE_RPC_URL \
+  --rpc-url "$BASE_RPC_URL" \
   --broadcast \
   --verify \
-  --etherscan-api-key $BASESCAN_API_KEY \
+  --etherscan-api-key "$ETHERSCAN_API_KEY" \
   -vv
+'
 ```
 
 What it does:
@@ -394,7 +404,7 @@ Balancer V2 is deployed on; BNB Chain has no Balancer V2 per
 | BNB Chain | 56 | `0x6807dc923806fE8Fd134338EABCA509979a7e0cB` | *(none — Balancer V2 not deployed)* |
 | Polygon PoS | 137 | `0x794a61358D6845594F94dc1DB02A252b5b4814aD` | `0xBA12…F2C8` |
 
-Mirror these into `contracts/.env` per the per-chain prefix
+Mirror these into the settings file per the per-chain prefix
 convention used by `DeployFlashLoanLiquidator.s.sol`:
 
 | Chain | Env var prefix |
@@ -436,9 +446,12 @@ match the address derived from the keeper's `KEEPER_PRIVATE_KEY`.
 Step 1's mismatch — no on-chain damage done, just redeploy:
 
 ```bash
-# Fix .env first, then:
+# Fix the settings file first, then, from contracts/:
+bash script/with-env.sh --network mainnet '
 forge script script/DeployFlashLoanLiquidator.s.sol:DeployFlashLoanLiquidator \
-  --rpc-url $VITE_BASE_RPC_URL --broadcast --verify
+  --rpc-url "$BASE_RPC_URL" --broadcast --verify \
+  --etherscan-api-key "$ETHERSCAN_API_KEY"
+'
 # Re-run Step 3 (export deployments), Step 4 (update
 # flashLoanProviders.ts to the NEW address), Step 5 (no change).
 ```

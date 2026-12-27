@@ -5,7 +5,7 @@ import {Script} from "forge-std/Script.sol";
 import {console} from "forge-std/console.sol";
 import {IERC173} from "@diamond-3/interfaces/IERC173.sol";
 import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
-import {ISanctionsList} from "../src/interfaces/ISanctionsList.sol";
+import {IPlatformSanctionsList} from "../src/interfaces/ISanctionsList.sol";
 import {TestnetChains} from "../src/compliance/TestnetChains.sol";
 import {TestnetSanctionsOverlay} from "../src/compliance/TestnetSanctionsOverlay.sol";
 import {Deployments} from "./lib/Deployments.sol";
@@ -181,7 +181,12 @@ contract ConfigureSanctionsOracle is Script, ArtifactRootBase {
     ///      malformed answer — is a no.
     function _reusable(address overlay, address admin) internal view returns (bool) {
         (bool read, address up) = TotalRead.addressOf(overlay, TestnetSanctionsOverlay.upstream.selector);
-        return read && up == address(0) && AdminControl.aloneControls(overlay, admin);
+        if (!read || up != address(0) || !AdminControl.aloneControls(overlay, admin)) return false;
+        // The Diamond takes only a list that answers for its own record alone
+        // (PLT-067).
+        (bool ok, bytes memory ret) =
+            overlay.staticcall(abi.encodeCall(IPlatformSanctionsList.listedByOwnList, (admin)));
+        return ok && ret.length == 32 && abi.decode(ret, (uint256)) < 2;
     }
 
     /// @dev The Diamond now routes to `target`, and both the oracle and the
@@ -191,7 +196,8 @@ contract ConfigureSanctionsOracle is Script, ArtifactRootBase {
             ProfileFacet(diamond).getSanctionsOracle() == target,
             "ConfigureSanctionsOracle: the Diamond does not report the configured oracle"
         );
-        ISanctionsList(target).isSanctioned(admin);
+        IPlatformSanctionsList(target).isSanctioned(admin);
+        IPlatformSanctionsList(target).listedByOwnList(admin);
         ProfileFacet(diamond).isSanctionedAddress(admin);
     }
 }

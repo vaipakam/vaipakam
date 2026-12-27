@@ -85,7 +85,13 @@ describe('rehearsal off-chain stage — the arming list', () => {
 
   it('refuses a flag no pass reads, by name', () => {
     expect(() => armedFlagsFor(file({ x: ['GRACE_DEFAULT_ENABLE'] }), 'x')).toThrow(/GRACE_DEFAULT_ENABLE\b/);
-    expect(() => armedFlagsFor(file({ x: ['KEEPER_ENABLED'] }), 'x')).toThrow(/KEEPER_ENABLED/);
+  });
+
+  it('reads a list with the master switch the deploy plan requires, and leaves it out', () => {
+    // `deploy-plan.mjs` refuses an armed list without KEEPER_ENABLED, so the
+    // list both accept names it; every step sets the switch itself.
+    expect(armedFlagsFor(file({ x: ['KEEPER_ENABLED', 'GRACE_DEFAULT_ENABLED'] }), 'x')).toEqual(['GRACE_DEFAULT_ENABLED']);
+    expect(() => armedFlagsFor(file({ x: ['KEEPER_ENABLED', 'KEEPER_ENABLED'] }), 'x')).toThrow(/more than once/);
   });
 
   it('refuses a malformed file or list, and a repeated flag', () => {

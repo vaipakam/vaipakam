@@ -3,6 +3,7 @@ import { parseStoredOrderJson, canonicalOrderJson } from '@vaipakam/lib/signedOf
 import { createParams } from '../post/postModel';
 import { IndexerUnavailable, type IndexerPoster } from '../reads/world/indexerClient';
 import {
+  freshSignCheck,
   identityOf,
   listSignedOrder,
   openToAllTime,
@@ -356,7 +357,7 @@ describe('a private order’s review (#4204)', () => {
   it('states the one wallet, that it is not listed, and that the platform vouches for neither', () => {
     const r = signNewReceipt(sign, read, amount, copy);
     expect(r.title).toBe('privateLink.reviewTitle');
-    expect(r.rows[1]).toMatchObject({ label: 'signNew.rowTaker', value: { kind: 'text', text: `signNew.takerOnly(${FRIEND})` }, binding: true });
+    expect(r.rows[1]).toEqual({ label: 'privateLink.rowTaker', value: { kind: 'text', text: FRIEND }, binding: true });
     expect(r.consequences).toEqual(expect.arrayContaining(['privateLink.notListed', 'privateLink.vouch']));
   });
 });
@@ -393,11 +394,22 @@ describe('a private order that opens to any wallet (#4810)', () => {
     expect(signBlockers(scheduled, read(opensAt), { identity: me, bookConfigured: true })).toEqual(['opened']);
   });
 
+  it('asks for the signature only on the chain’s clock as it stands then', async () => {
+    const sign = signDraftFrom(draft, 84532, ME, TERMS, { nonce: 1n, taker: FRIEND, openToAllAt: opensAt });
+    const ctx = { identity: me, bookConfigured: true };
+    expect(await freshSignCheck(async () => read(opensAt - 1n), sign, ctx)).toEqual({ ok: true });
+    expect(await freshSignCheck(async () => read(opensAt), sign, ctx)).toEqual({ ok: false, blockers: ['opened'] });
+    expect(await freshSignCheck(async () => read(draft.expiresAt), sign, ctx)).toEqual({ ok: false, blockers: ['lapsed'] });
+    expect(await freshSignCheck(() => Promise.reject(new Error('no node answered\nmore')), sign, ctx)).toEqual({ ok: false, unread: 'no node answered' });
+  });
+
   it('states the open time as binding and the publication as the maker’s choice, with two prompts when scheduled', () => {
     const scheduled = signDraftFrom(draft, 84532, ME, TERMS, { nonce: 1n, taker: FRIEND, openToAllAt: opensAt });
     const r = signNewReceipt(scheduled, read(NOW), amount, copy);
     expect(r.prompts).toBe(2);
-    expect(r.rows.find((x) => x.label === 'signNew.rowOpensToAll')).toMatchObject({ binding: true });
+    expect(r.rows.find((x) => x.label === 'privateLink.rowOpensToAll')).toMatchObject({ binding: true });
+    expect(r.rows[1]).toMatchObject({ label: 'privateLink.rowTakerUntil', value: { kind: 'text', text: FRIEND } });
+    expect(r.consequences).toContain('signNew.clockRuns');
     expect(r.rows.find((x) => x.label === 'signNew.rowPublication')).toMatchObject({ binding: false, value: { kind: 'text', text: 'signNew.publishScheduled' } });
     expect(r.consequences).toContain('signNew.publishNote');
     const linkOnly = signNewReceipt(signDraftFrom(draft, 84532, ME, TERMS, { nonce: 1n, taker: FRIEND, openToAllAt: opensAt, publish: false }), read(NOW), amount, copy);

@@ -105,36 +105,40 @@ jobs:
     # and every shard was still running chunks at 120 min (73-90 min of
     # chunks each, not finished). Twelve shards give each about 2-3 chunks
     # (35-40 min) after the same 30-47 min of build, about 85 min a shard.
-    # Add a matrix entry before raising this.
-    timeout-minutes: 120
+    # Run 51134436268 (2026-12-22, main 10da432b1f, 42 chunks) outgrew that:
+    # the build and guards took 35-55 min and a chunk 14-33 min, nearly all of
+    # it solc, so a shard of three or four chunks needed 105 min or more and
+    # the slower runners were cut off at 120. Sixteen shards give each at most
+    # three chunks, one of them top-level: about 130 min on a slow runner. The
+    # limit leaves that room, because a shard that is cut off uploads no
+    # verdict and the whole gate has to run again. Add a matrix entry before
+    # raising it further.
+    timeout-minutes: 180
     strategy:
       # Every shard runs to completion even when one fails, so one red run
       # names every failing chunk.
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
     defaults:
       run:
         working-directory: contracts
 
     steps:
       - name: Checkout (with submodules — chainlink-evm, OZ, diamond-3, etc.)
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
         with:
           persist-credentials: false
           submodules: recursive
 
       - name: Install Foundry
-        uses: ./.github/actions/setup-foundry  # cached + digest-pinned; see its header
+        uses: ./.github/actions/setup-foundry  # digest-pinned; see its header
         with:
-          # PINNED by number, never `stable` (#1984, owner decision
-          # 2026-10-28): the release gate's compiler must not change without a
-          # commit. v1.8.6 ran the last green sharded full regression
-          # (2026-10-25) and has the Foundry fix for stale cached bytecode
-          # behind `type(X).runtimeCode` that `test/helpers/LibOneTx*Fill`
-          # need, which is why this is not ci.yml's v1.8.3. Bump it by PR, in
-          # the same change as the three e2e workflows.
-          version: v1.8.6
+          # The release gate uses no cache: the pinned release is downloaded
+          # and its digest and provenance checked on every run.
+          cache: 'false'
+          # The version is the action's own pin, the one every job uses, so
+          # the release gate and the PR lanes cannot drift apart (#5225).
 
       # No forge cache here (#3548). The release gate compiles what it
       # tests from this commit alone: a restored `out/` could carry
@@ -159,7 +163,7 @@ jobs:
       # failing chunks rather than only a missing manifest.
       - name: Upload this shard's manifest
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: regression-manifest-${{ matrix.shard }}
           path: ${{ runner.temp }}/regression-manifest/shard-${{ matrix.shard }}.tsv
@@ -219,7 +223,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout (full history, for the fix-commit ancestry check)
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -229,12 +233,13 @@ jobs:
         run: git submodule update --init --depth 1 contracts/lib/limit-order-protocol contracts/lib/solidity-utils
       # setup-node v4 caches only when given `cache:`, which this step is not,
       # and the job installs no packages: nothing is restored from a cache.
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4 # zizmor: ignore[cache-poisoning]
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v4 # zizmor: ignore[cache-poisoning]
         with:
           node-version: 22
       # The coverage report comes from the coverage tooling's JSON command
       # (contracts/script/review-coverage.mjs). Until that tool lands there is
       # no report, and the check refuses with "coverage report not available".
+      - uses: ./.github/actions/setup-solc # digest-pinned, no cache
       - name: Coverage report
         run: |
           if [ -f contracts/script/review-coverage.mjs ]; then
@@ -252,6 +257,15 @@ jobs:
         run: |
           export REVIEW_COVERAGE_JSON="$RUNNER_TEMP/review-coverage.json"
           node .github/scripts/review-findings-check.mjs
+      # Every declaration read again, fresh and in full, after the refactor
+      # (#5016). Asked of every release ref but the v0.9-pre-refactor tags. It
+      # needs the full history and tags the checkout above fetches. It runs
+      # when the step before it refused too, so one run names everything owed.
+      - name: Second round complete
+        if: ${{ !cancelled() }}
+        env:
+          REF: ${{ github.ref }}
+        run: node contracts/script/second-round.mjs gate --ref "$REF"
 
   mainnet-gate-full:
     name: mainnet-gate-full (forge + predeploy-check --full)
@@ -268,12 +282,12 @@ jobs:
       # The plan is built from the test tree alone (no compile), so no
       # submodules and no Foundry.
       - name: Checkout
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
         with:
           persist-credentials: false
 
       - name: Download every shard's manifest
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: regression-manifest-*
           path: ${{ runner.temp }}/regression-manifest

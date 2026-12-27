@@ -24,7 +24,6 @@ import {
   identifyOracle,
   keyControls,
   listRoleKeyVet,
-  listRoleRefusal,
   planChain,
   planChains,
   readConfig,
@@ -37,6 +36,7 @@ import {
   summarize,
   wantsPublication,
 } from './sanctions-delister.mjs';
+import { listRoleRefusal } from './sanctions-service.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const KEY = getAddress('0x00000000000000000000000000000000000000aa');
@@ -973,8 +973,13 @@ test('an oracle is the stand-in only on its own answer, and never RedStone', asy
   assert.deepEqual(await identifyOracle(answering(true), ORACLE.toLowerCase(), []), { address: ORACLE, identity: 'stand-in', updatedAt: 123n, owner: STAND_IN_OWNER, pendingOwner: ZERO, refresher: null });
   // A stand-in built before the role reverts it: it has no refresher (#3118 r2).
   const revert = Object.assign(new Error('execution reverted'), { name: 'ContractFunctionExecutionError', cause: Object.assign(new Error('reverted'), { name: 'ContractFunctionRevertedError' }) });
-  const preRole = await identifyOracle(answering(true, 123n, 1_000n, { owner: STAND_IN_OWNER, pendingOwner: ZERO, refresher: revert }), ORACLE, []);
+  const failing = (code) => ({ ...answering(true, 123n, 1_000n, { owner: STAND_IN_OWNER, pendingOwner: ZERO, refresher: revert }), getCode: async () => (code instanceof Error ? Promise.reject(code) : code) });
+  const preRole = await identifyOracle(failing('0x6080604052'), ORACLE, []);
   assert.equal(preRole.refresher, ZERO);
+  // The same failure from one that HAS the function, or whose code can't be
+  // read, says nothing: an RPC fault can look like a revert.
+  assert.equal((await identifyOracle(failing('0x6080632a8aab8c14'), ORACLE, [])).refresher, null);
+  assert.equal((await identifyOracle(failing(new Error('rpc down')), ORACLE, [])).refresher, null);
   const withRefresher = await identifyOracle(answering(true, 123n, 1_000n, { owner: STAND_IN_OWNER, pendingOwner: ZERO, refresher: OTHER.toLowerCase() }), ORACLE, []);
   assert.equal(withRefresher.refresher, OTHER);
   // Who controls it is read, and an unreadable owner is unknown, not assumed.

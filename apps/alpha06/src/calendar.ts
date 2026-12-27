@@ -57,3 +57,21 @@ export function reminder(id: number | bigint, due: bigint, now: bigint) {
     '',
   ].join('\r\n')
 }
+
+export function durationLabel(language: string, value: number, unit: 'day' | 'hour' | 'minute' = 'day') {
+  return new Intl.NumberFormat(language, { style: 'unit', unit, unitDisplay: 'long' }).format(value)
+}
+
+export function localCutoff(language: string, cutoff: bigint) {
+  return new Intl.DateTimeFormat(language, {
+    dateStyle: 'medium', timeStyle: 'short', hourCycle: 'h23', calendar: 'gregory',
+  }).format(Number(cutoff) * 1000)
+}
+
+export function timeRemaining(language: string, seconds: number) {
+  const minutes = Math.ceil(seconds / 60)
+  const hours = Math.floor(minutes / 60)
+  if (!hours) return durationLabel(language, minutes, 'minute')
+  const rest = minutes % 60
+  return durationLabel(language, hours, 'hour') + (rest ? ' ' + durationLabel(language, rest, 'minute') : '')
+}

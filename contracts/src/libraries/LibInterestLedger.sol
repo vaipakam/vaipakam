@@ -430,16 +430,13 @@ library LibInterestLedger {
     ///                    its share of the interest, in proportion, is the
     ///                    holder's PAID, not parked: a later sale cannot turn
     ///                    it into a seller claim.
-    /// @param reserved    Whether the held credit sits under the active-held
-    ///                    reservation (a frozen park) or not (a handover).
     function holderParked(
         LibVaipakam.Storage storage s,
         LibVaipakam.Loan storage loan,
         uint256 holderGross,
         uint256 holderNet,
         uint256 parked,
-        uint256 kept,
-        bool reserved
+        uint256 kept
     ) internal {
         if (holderNet == 0 || loan.assetType != LibVaipakam.AssetType.ERC20) return;
         // A short arrival (a token that charges on transfer) parks less; the
@@ -467,7 +464,6 @@ library LibInterestLedger {
         LibVaipakam.InterestLedger storage l = s.interestLedger[loan.id];
         l.parkedInterestNet += net;
         l.parkedInterestGross += arrivedGross;
-        if (reserved) l.parkedInterestReservedNet += net;
     }
 
     /// @notice Takes an interest slice off the open seller claims, oldest

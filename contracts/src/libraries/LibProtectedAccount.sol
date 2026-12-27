@@ -439,6 +439,32 @@ library LibProtectedAccount {
         return IVaultProtectionRead(vault).signerEntry(who).active;
     }
 
+    /// @notice Whether queued payout `id` has a co-signature that counts now
+    ///         (VLT-522): one of the account's signers in force gave it, and
+    ///         the sanctions list reads clean for that signer. While the list
+    ///         cannot be read none counts; with no list set the co-signature
+    ///         of any signer in force does.
+    /// @dev    The one answer: the release asks it, and the row's `cosigned`
+    ///         as read outside ({VaultPayoutFacet.getPendingPayout}) reports
+    ///         it. Walks the vault's signers (five at most) and stops at the
+    ///         first that counts, so one signer leaving never hides another's.
+    function hasCountingCosign(uint256 id) internal view returns (bool) {
+        LibVaipakam.Storage storage s = _s();
+        LibVaipakam.PendingPayout storage p = s.pendingPayouts[id];
+        if (!p.cosigned) return false;
+        address vault = s.userVaipakamVaults[p.user];
+        if (vault == address(0)) return false;
+        (,,,,, address[] memory signers,) = IVaultProtectionRead(vault).protectionState();
+        for (uint256 i; i < signers.length; ++i) {
+            if (!s.payoutCosigns[id][signers[i]]) continue;
+            if (
+                s.sanctionsOracle == address(0)
+                    || LibVaipakam.sanctionsStatus(signers[i]) == LibVaipakam.SanctionsRead.Clean
+            ) return true;
+        }
+        return false;
+    }
+
     /// @notice Whether a payout from `account` may go to `recipient`: the
     ///         manager wallet always may; otherwise only an active
     ///         allowlisted destination on the vault's own record.
@@ -817,7 +843,7 @@ library LibProtectedAccount {
         // account has signers, whatever the account's own co-sign setting.
         // The account's own co-sign setting binds only while it has a signer
         // (removing the last one leaves nobody to co-sign, Codex #3489 r1).
-        if (cosignNeeded(p.user, p.recipient) && !p.cosigned) revert CosignRequired(id);
+        if (cosignNeeded(p.user, p.recipient) && !hasCountingCosign(id)) revert CosignRequired(id);
         if (part >= p.amount) {
             part = p.amount;
             p.state = ROW_RELEASED;

@@ -24,6 +24,10 @@ After=network-online.target
 Type=simple
 DynamicUser=yes
 LoadCredential=auto-pause.env:/etc/vaipakam/auto-pause.env
+# What was said of the providers, so a restart does not say it again
+# (/var/lib/vaipakam-auto-pause/providers.json; no URL, no key).
+StateDirectory=vaipakam-auto-pause
+StateDirectoryMode=0700
 # The same kit binding as the keeper: starts only on the units of the release
 # it would run.
 ExecStartPre=/usr/bin/cmp /opt/vaipakam-keeper/kit-commit /opt/vaipakam-keeper/current/SOURCE_COMMIT

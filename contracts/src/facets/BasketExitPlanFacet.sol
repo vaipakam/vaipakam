@@ -183,7 +183,7 @@ contract BasketExitPlanFacet {
         p.calm = CALM_NOT_READ;
         uint256 cap = LibVaipakam.cfgMaxSwapToRepaySlippageBps();
         p.tolerance = st.toleranceBps > cap ? uint16(cap) : st.toleranceBps;
-        p.skip = LibStandingInstructions.commonSkip(LibVaipakam.storageSlot(), loanId, loan, holder);
+        p.skip = LibStandingInstructions.commonSkip(LibVaipakam.storageSlot(), loanId, loan, holder, false);
         if (p.skip == 0 && LibProtectedAccount.positionExit(holder) == LibProtectedAccount.PositionExit.Held) {
             p.skip = LibStandingInstructions.SKIP_ACCOUNT_LOCKED;
         }

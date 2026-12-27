@@ -214,6 +214,9 @@ describe('the scan core finishes whole blocks within the allowance (#2221)', () 
     expect(r.scannedTo).toBe(BigInt(HEAD));
     expect(cursorOf(h)).toBe(HEAD);
     expect(recordedBlocks(h)).toEqual(EVENT_BLOCKS);
+    // #3733 — the pass records the safe head it scanned against, in its
+    // cursor write, for the replay lag.
+    expect(h.db.prepare('SELECT safe_head FROM indexer_deployment WHERE chain_id = ?').get(BASE)).toEqual({ safe_head: HEAD });
   });
 
   // Both meters a block can run short on: chain reads, and D1 queries.
@@ -348,8 +351,16 @@ describe('a heavy block left unfinished (Codex #2836 r1)', () => {
     // A pass that finishes its window does heal it: the same comparison
     // shows the row's reads.
     eventsInBlock = {};
-    const bareDone = await passWithMethods(chainDb());
-    const seededDone = chainDb();
+    // A first pass on a fresh database spends nearly the whole query allowance
+    // on one-time work, so compare the second pass of each, as a running
+    // indexer would be.
+    const warmed = async () => {
+      const h = chainDb();
+      await passWithMethods(h);
+      return h;
+    };
+    const bareDone = await passWithMethods(await warmed());
+    const seededDone = await warmed();
     seedStubOffer(seededDone, 7);
     const withRowDone = await passWithMethods(seededDone);
     expect(withRowDone.result.unfinishedBlock).toBeUndefined();

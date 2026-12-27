@@ -30,6 +30,23 @@ the third consumer (the connected app) didn't become the third copy.
 - The app's `src/i18n/index.ts` — a thin `initVaipakamI18n({...})`
   call wiring the app's own bundles + lazy loaders.
 
+## Text that is not translated yet
+
+New and changed text ships in English only. The one rule, for every surface:
+**what is not translated yet is absent** from the language's file, and its
+readers get the English. A translation that is present must be sound, so the
+checks still refuse a damaged one.
+
+After editing English:
+
+- the app (`copy.ts`): `pnpm --filter @vaipakam/app i18n:template`
+- the user guides and the site's strings: `pnpm --filter @vaipakam/i18n sync-english`
+
+Each takes the translations of the changed text out. To see what is waiting,
+run `pnpm --filter @vaipakam/i18n untranslated`; CI writes the same list to
+the workspaces job's summary. Before mainnet every language must be complete
+again: `pnpm --filter @vaipakam/i18n untranslated --require-all`.
+
 ## Translating a locale
 
 ```bash
@@ -62,8 +79,8 @@ Both paths merge in place and report what each locale is still missing.
 Neither reorders the file by default (`--reorder` opts in): normalising
 a bundle whose order has already drifted rewrites most of it, which is
 worth doing as its own mechanical commit but never alongside content.
-Each consuming app should also carry a coverage test that fails when a
-locale in its `TRANSLATED_LOCALES` falls behind `en.json` — see
+Each consuming app should also carry a check that refuses a translation
+that is not sound — see
 `apps/app/scripts/check-locale-coverage.ts`.
 
 Review the diff before committing — the glossary check flags missing

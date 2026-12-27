@@ -17,15 +17,17 @@
  * step clears; it is named as such, and the dry run after the approval is
  * the protocol's verdict on the whole request.
  */
+import { readOpenLimit } from '../risk/riskChange';
 import type { Abi, PublicClient } from 'viem';
 import { OfferCreateFacetABI, RiskFacetABI } from '@vaipakam/contracts/abis';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { CopyAccess, CopyKey } from '../copy/useCopy';
 import { refusalFromError, revertArgs, UNRECOGNISED } from '../eligibility/refusal';
-import { readAssetClass, type AssetClass } from '../offers/assets';
+import { readOpeningClass, type AssetClass } from '../offers/assets';
 import { shortfall } from '../offers/model';
 import { CONFIG, ORACLE, readGraceSeconds, readTreasuryFeeBps, readVault, readWalletFunds, tokenAcceptsApproval, type WalletFunds } from '../offers/reads';
 import { readLifTerms, sameLifTerms, type LifTerms } from '../offers/initiationFee';
+import { readLateFeeSchedule, type LateFeeSchedule } from '../whatIf/whatIf';
 import { assetName, tokenAmount, type TokenMetaMap } from '../reads/tokens';
 import { askThrough } from '../tx/simulate';
 import { chainValidUntil } from '../tx/deadline';
@@ -102,6 +104,9 @@ export interface PostReview {
   risk: PostRisk;
   maxDurationDays: bigint;
   graceSeconds: bigint;
+  /** The late-fee schedule a short request's review states (#4546); null
+   *  when unread. */
+  lateFee: LateFeeSchedule | null;
   /** OFF-14: the grace a missed period gets before it can be settled, read
    *  live; null without a schedule, or when it could not be read. */
   periodGraceSeconds: bigint | null;
@@ -134,6 +139,9 @@ export interface PostReview {
    *  collateral with no market price). null for a lending offer or an NFT.
    *  Read by the one rule every route shares (`readStampBasis`). */
   stampBasis: StampBasis | null;
+  /** #4531 — the highest loan-to-value a loan on this collateral may open at
+   *  now; null when unread or when no loan-to-value applies. */
+  openLimitBps: bigint | null;
   readAt: number;
 }
 
@@ -358,11 +366,12 @@ export async function readPostReview(own: OwnStateClient, diamond: Hex, draft: P
   const { pair, parsed } = draft;
   const leg = pair.leg;
   const stake = stakeOf(draft.side, parsed, pair);
-  const [lendingClass, collateralClass, maxDurationDays, graceSeconds, lif, vault, held, protocolShareBps] = await Promise.all([
-    r<AssetClass>((c) => readAssetClass(c, diamond, pair.lending)),
-    r<AssetClass>((c) => readAssetClass(c, diamond, pair.collateral)),
+  const [lendingClass, collateralClass, maxDurationDays, graceSeconds, lateFee, lif, vault, held, protocolShareBps] = await Promise.all([
+    r<AssetClass>((c) => readOpeningClass(c, diamond, pair.lending)),
+    r<AssetClass>((c) => readOpeningClass(c, diamond, pair.collateral)),
     r<bigint>((c) => readMaxDurationDays(c, diamond)),
     r<bigint>((c) => readGraceSeconds(c, diamond, BigInt(parsed.durationDays))),
+    r<LateFeeSchedule | null>((c) => readLateFeeSchedule(c, diamond)).catch(() => null),
     r<LifTerms>((c) => readLifTerms(c, diamond)),
     r<Hex>((c) => readVault(c, diamond, account)),
     leg.kind === 'erc721'
@@ -376,7 +385,7 @@ export async function readPostReview(own: OwnStateClient, diamond: Hex, draft: P
   // #4475 — a request binds its borrower's stamp: the bound posted is the
   // stamp this review shows, so a loan never opens on worse figures.
   const stampBasis =
-    draft.side === 'borrower' && leg.kind === 'erc20' ? await r<StampBasis>((c) => readStampBasis(c, diamond, pair.lending, pair.collateral)) : null;
+    draft.side === 'borrower' && leg.kind === 'erc20' ? await r<StampBasis>((c) => readStampBasis(c, diamond, pair.lending, pair.collateral, [lendingClass, collateralClass])) : null;
   const params = createParams(parsed, pair, draft.expiresAt, draft.side, draft.integrator, boundFromStamp(stampBasis?.stamp ?? null));
   let holding: Holding;
   if (leg.kind === 'erc721') {
@@ -442,7 +451,7 @@ export async function readPostReview(own: OwnStateClient, diamond: Hex, draft: P
           .catch((e: unknown) => ({ kind: 'unread' as const, reason: refusalFromError(e).reason }))
       : Promise.resolve({ kind: 'unpriced' as const });
   const collateralRanged = parsed.collateralFloor < parsed.collateral;
-  const [direct, largest, largestAtFloor, probe, start, partialFill, periodGraceSeconds, tariff, guardPriced] = await Promise.all([
+  const [direct, largest, largestAtFloor, probe, start, partialFill, periodGraceSeconds, tariff, guardPriced, openLimitBps] = await Promise.all([
     lender ? ltv(parsed.amountMax, parsed.collateral) : ltv(parsed.amount, parsed.collateralFloor),
     ranged ? ltv(parsed.amountMax, parsed.collateral) : Promise.resolve(null),
     ranged && collateralRanged ? ltv(parsed.amountMax, parsed.collateralFloor) : Promise.resolve(null),
@@ -470,6 +479,7 @@ export async function readPostReview(own: OwnStateClient, diamond: Hex, draft: P
     parsed.cadence === 0 ? Promise.resolve(null) : r<bigint>((c) => readGraceSeconds(c, diamond, BigInt(periodGraceLookupDays(parsed.cadence)))).catch(() => null),
     readPostTariff(own, diamond, parsed, pair, lendingClass),
     parsed.guardBps === null ? Promise.resolve(null) : r<boolean>((c) => readGuardPriced(c, diamond, pair.lending, pair.collateral)),
+    priced && !lender ? r<bigint | null>((c) => readOpenLimit(c, diamond, pair.collateral)).catch(() => null) : Promise.resolve(null),
   ]);
   const probed = probe === null ? null : judgeLimit(probe, allowanceCovers);
   const risk: PostRisk = {
@@ -491,9 +501,11 @@ export async function readPostReview(own: OwnStateClient, diamond: Hex, draft: P
     lendingClass,
     collateralClass,
     stampBasis,
+    openLimitBps,
     risk,
     maxDurationDays,
     graceSeconds,
+    lateFee,
     periodGraceSeconds,
     tariff,
     guardPriced,

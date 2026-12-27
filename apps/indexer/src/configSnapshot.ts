@@ -38,11 +38,8 @@ import { MULTICALL3_ADDRESS } from '@vaipakam/lib/multicall';
 import { VALUE_NOT_CARRIED_GETTER_NAMES } from './stateHistory';
 import { describeFailure, redactedError } from '@vaipakam/lib/errorDescription';
 
-/** A call that reached a Diamond without the getter: the decoded name, the
- *  raw selector, or viem's generic wording. Tested, never printed (#2759). */
-const MISSING_SELECTOR =
-  /function.*(does not exist|not found)|FunctionNotFound|FunctionDoesNotExist|0xa9ad62f8/i;
 import { pauseLogToJson, readPauseLog } from '@vaipakam/lib/loanClock';
+import { isFunctionDoesNotExistRevert } from '@vaipakam/lib/contractRevert';
 import type { Env } from './env';
 import { jsonResponse } from './offerRoutes';
 import { chainNotServed } from './servedChain';
@@ -489,19 +486,10 @@ export async function maybeRefreshProtocolConfig(opts: {
           blockNumber: opts.blockNumber,
         }) as Promise<readonly { maxDurationDays: bigint; graceSeconds: bigint }[]>
       ).catch((err: unknown) => {
-        // The Diamond's fallback reverts `FunctionDoesNotExist()`
-        // (selector 0xa9ad62f8) for an uncut selector — match the
-        // decoded name AND the raw selector, exactly like the connected app's
-        // shared `isMissingSelectorError` does, plus viem's generic
-        // wordings (Codex #1298 r4: the spaced-string-only matcher
-        // missed the repo's own error, so a pre-getter diamond fell
-        // into the transient branch and re-forced the three config
-        // reads on every near-head scan forever).
-        const raw = (err as { data?: unknown })?.data;
-        if (
-          MISSING_SELECTOR.test(typeof raw === 'string' ? raw : '') ||
-          MISSING_SELECTOR.test(String(err))
-        ) {
+        // A Diamond without the getter reverts `FunctionDoesNotExist()`. The
+        // revert's data decides it, never the error's wording: a provider's
+        // own error can say "not found" too.
+        if (isFunctionDoesNotExistRevert(err)) {
           return [] as const; // pre-getter diamond — definitively no buckets
         }
         // eslint-disable-next-line no-console

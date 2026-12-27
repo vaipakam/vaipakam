@@ -310,9 +310,7 @@ contract InstantTakeoverFacet is DiamondReentrancyGuard, DiamondPausable {
         // The holder's instruction is spent with the position.
         delete s.saleInstruction[loanId];
 
-        // Any reservation on the outgoing holder's proceeds and the loan's
-        // active-held reservation move as on a direct sale.
-        LibEncumbrance.releaseLenderProceeds(loanId, loan.lender);
+        // The loan's held reservation moves as on a direct sale.
         LibEncumbrance.migrateActiveHeld(loanId, incoming);
 
         // The outgoing slot's exposure is released (it leaves the slot figure

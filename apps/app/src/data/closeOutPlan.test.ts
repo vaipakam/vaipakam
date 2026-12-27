@@ -47,7 +47,7 @@ vi.mock('../contracts/preflights', () => ({
   readGraceSecondsLive: vi.fn(async () => reads.grace),
 }));
 vi.mock('./sanctions', () => ({
-  assertWalletNotSanctionedLive: vi.fn(async () => {
+  assertRecipientNotBarredLive: vi.fn(async () => {
     if (reads.sanctioned) throw new Error('wallet sanctioned');
   }),
 }));

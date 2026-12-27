@@ -1,0 +1,128 @@
+.app .vaultControls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  overflow-wrap: anywhere;
+}
+.app .vaultControls :is(p, h3, h4, dl, dd) {
+  margin: 0;
+}
+.app .vaultControls :is(.vaultCard, details) {
+  background: var(--input);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 16px;
+}
+.app .vaultControls :is(.vaultCard, details[open], .vaultSection) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+.app .vaultControls summary {
+  cursor: pointer;
+  font-weight: 650;
+  padding-block: 4px;
+}
+.app .vaultControls :is(h3, h4, .vaultLine) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.app .vaultControls .vaultLine {
+  justify-content: space-between;
+}
+.app .vaultControls :is(p, dt, small, ol) {
+  color: var(--muted);
+  font-size: 0.9rem;
+  line-height: 1.55;
+}
+.app .vaultControls ol {
+  padding-inline-start: 1.4em;
+  margin: 0;
+}
+.app .vaultControls li + li {
+  margin-top: 8px;
+}
+.app .vaultControls .vaultState {
+  color: var(--green);
+  background: var(--tint);
+  border-radius: 10px;
+  padding: 7px 12px;
+  font-weight: 600;
+}
+.app .vaultControls .vaultFacts {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.app .vaultControls .vaultFacts > div {
+  display: grid;
+  gap: 5px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  min-width: 0;
+}
+.app .vaultControls bdi {
+  font:
+    0.86rem/1.55 ui-monospace,
+    monospace;
+  overflow-wrap: anywhere;
+  direction: ltr;
+}
+.app .vaultControls .vaultNotice {
+  border-inline-start: 3px solid var(--blue);
+  padding-inline-start: 12px;
+}
+.app .vaultControls textarea {
+  resize: vertical;
+  width: 100%;
+  min-height: 92px;
+  direction: ltr;
+}
+.app .vaultControls :is(button, input, textarea, label) {
+  min-width: 0;
+  max-width: 100%;
+}
+.app .vaultControls button:not(.icon) {
+  white-space: normal;
+  height: auto;
+}
+.app .vaultControls .vaultSection > button {
+  width: 100%;
+}
+.app .vaultControls .vaultRow {
+  display: grid;
+  gap: 8px;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.app .vaultControls .vaultRow span {
+  color: var(--blue);
+  font-size: 0.875rem;
+}
+@media (max-width: 480px) {
+  .app .vaultControls :is(.vaultCard, details) {
+    padding: 12px;
+  }
+}
+.app .vaultControls .vaultFacts > div {
+  margin: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.app .vaultControls .vaultFacts dd {
+  text-align: start;
+}
+.app .vaultControls .vaultFacts > div:not(:has(bdi)) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+}
+.app .vaultControls .vaultFacts bdi {
+  display: block;
+  text-align: left;
+}
+.app .vaultControls .vaultState[data-inactive] {
+  color: var(--ink);
+  background: var(--wash);
+}

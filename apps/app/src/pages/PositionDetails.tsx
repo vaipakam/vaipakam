@@ -35,11 +35,10 @@ import { FEE_MODE_FULL, FEE_MODE_HOLD_ONLY, useFeeEntitlement } from '../data/ta
 import { VPFI_DECIMALS } from '../data/vpfi';
 import { useLoanRisk, healthView, liquidationPriceText } from '../data/risk';
 import { formatRemaining, useGraceSeconds } from '../data/grace';
-import { assertWalletNotSanctionedLive, useSanctionsCheck } from '../data/sanctions';
+import { assertRecipientNotBarredLive, readRecipientBarred, useRecipientBarCheck } from '../data/sanctions';
 import {
   assertErc20BalanceLive,
   assertPositionNftHeldLive,
-  isAssetIlliquidLive,
   readGraceSecondsLive,
 } from '../contracts/preflights';
 import {
@@ -113,6 +112,7 @@ import { BasketRestHeldCard } from '../components/BasketRestHeldCard';
 import { borrowerClaimableStatus } from '../data/basketRestHeld';
 import { BasketSlicesCard } from '../components/BasketSlicesCard';
 import { sliceOutcome } from '../data/basketSlices';
+import { healthKnownAfterTopUp } from '../data/collateralAdded';
 import {
   probeSaleHoldLive,
   useSaleListingHold,
@@ -124,6 +124,7 @@ import { LoanSalePendingCard } from '../components/LoanSalePendingCard';
 import { AutoExtendCard } from '../components/AutoExtendCard';
 import { GraceSaleCard } from '../components/GraceSaleCard';
 import { BasketTopUpCard } from '../components/BasketTopUpCard';
+import { amountTokens, assertCollateralTokenLive, sameCollateral, useLoanTokens, withLoanTokens } from '../data/loanTokens';
 import { RefinanceCarryCard } from '../components/RefinanceCarryCard';
 import { PeriodicInterestCard } from '../components/PeriodicInterestCard';
 import { LOCK_EARLY_WITHDRAWAL_SALE, useLoanSalePending } from '../data/loanSalePending';
@@ -234,7 +235,16 @@ function feeModeWord(mode: number): string {
 
 function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined }) {
   const loanId = Number(loanIdParam);
-  const loan = useLoan(Number.isFinite(loanId) ? loanId : undefined);
+  const loanRead = useLoan(Number.isFinite(loanId) ? loanId : undefined);
+  // The loan's tokens come from its own record on chain, and every amount on
+  // this page, shown or typed, is in those tokens' units. Until that read
+  // answers no token details are asked for, so no amount can be typed.
+  const loanTokens = useLoanTokens(loanRead.data ? loanRead.data.loanId : undefined);
+  const loanData = useMemo(
+    () => withLoanTokens(loanRead.data, loanTokens.data),
+    [loanRead.data, loanTokens.data],
+  );
+  const loan = { ...loanRead, data: loanData };
   // #1355 — the loan's stamped fee-entitlement record (per-party VPFI
   // fee modes + absorbed tariffs). Zero-default for a loan that never
   // touched the tariff path; the display keys off the Full stamps.
@@ -311,17 +321,35 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
     loan.data !== null &&
     loan.data !== undefined &&
     loan.data.assetType !== AssetType.ERC20;
-  const principalMeta = useTokenMeta(
-    loanIsRental ? undefined : loan.data?.lendingAsset,
-  );
   // NFT collateral (ERC-721/1155) has no ERC-20 metadata to read.
   const collateralIsNft =
     loan.data !== null &&
     loan.data !== undefined &&
     loan.data.collateralAssetType !== AssetType.ERC20;
-  const collateralMeta = useTokenMeta(
-    collateralIsNft ? undefined : (loan.data?.collateralAsset ?? undefined),
-  );
+  const amountToken = amountTokens(loanTokens.data);
+  // An amount typed for one collateral token says nothing about another: when
+  // the loan's collateral token changes, the typed amounts and an open review
+  // of them go with it.
+  const [typedFor, setTypedFor] = useState(amountToken.collateral);
+  if (amountToken.collateral !== undefined && typedFor !== amountToken.collateral) {
+    setTypedFor(amountToken.collateral);
+    if (typedFor !== undefined) {
+      setCollateralInput('');
+      setWithdrawInput('');
+      setConfirmingSurface(null);
+    }
+  }
+  const principalDetails = useTokenMeta(amountToken.principal);
+  const collateralDetails = useTokenMeta(amountToken.collateral);
+  // Unread tokens are unread details: a card that waits for them says so.
+  const principalMeta = {
+    data: principalDetails.data,
+    isError: principalDetails.isError || loanTokens.isError,
+  };
+  const collateralMeta = {
+    data: collateralDetails.data,
+    isError: collateralDetails.isError || loanTokens.isError,
+  };
 
   // Claim rights and role permissions travel with the POSITION NFTs,
   // not the original addresses — a wallet that bought/received a
@@ -509,6 +537,9 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
         // pre-match collateral as still locked.
         principal: live.principal,
         collateralAmount: live.collateralAmount,
+        // The collateral that amount is of: the two are only shown together.
+        collateralAsset: live.collateralAsset as string,
+        collateralAssetType: live.collateralAssetType,
       };
     },
   });
@@ -620,8 +651,8 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
   // chain — gate them BEFORE the approval/click so a flagged wallet
   // never pays gas for a doomed tx. Repay/close stays open (Tier-2
   // wind-down is deliberately unscreened).
-  const sanctions = useSanctionsCheck();
-  const sanctionsClear = sanctions.ready && !sanctions.flagged;
+  const sanctions = useRecipientBarCheck();
+  const sanctionsClear = sanctions.ready && !sanctions.barred;
 
   // Page-owned pending-refinance state — deliberately independent of
   // the strategy cards' mount gates. A live request interlocks the
@@ -1373,7 +1404,11 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
     liveRead
       ? {
           principal: liveRead.principal.toString(),
-          collateralAmount: liveRead.collateralAmount.toString(),
+          // The row's token comes from its own read; an amount read under
+          // another token is left out until both reads agree.
+          ...(sameCollateral(liveRead, loan.data)
+            ? { collateralAmount: liveRead.collateralAmount.toString() }
+            : {}),
         }
       : null;
   const row = {
@@ -1962,7 +1997,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
       isLenderHolder &&
       !soldThisSession &&
       !isRental &&
-      !(sanctions.ready && sanctions.flagged),
+      !(sanctions.ready && sanctions.barred),
     saleAttemptable,
     principal: { ready: Boolean(principal), failed: principalMeta.isError },
     sanctionsReady: sanctions.ready,
@@ -2236,7 +2271,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
       } else if (kind === 'claim-borrower') {
         // Claims screen msg.sender on-chain and the page's gate is a
         // CACHED read — re-screen live before the wallet prompt.
-        await assertWalletNotSanctionedLive(
+        await assertRecipientNotBarredLive(
           publicClient,
           walletChain.diamondAddress,
           address,
@@ -2268,7 +2303,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
         setClaimed((c) => ({ ...c, borrower: true }));
         setDoneMessage(`${copy.claims.claimed} ${claimPaysText}`);
       } else {
-        await assertWalletNotSanctionedLive(
+        await assertRecipientNotBarredLive(
           publicClient,
           walletChain.diamondAddress,
           address,
@@ -2334,17 +2369,24 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
     try {
       // addCollateral screens msg.sender — re-screen live before the
       // approval (the page gate is a cached read).
-      await assertWalletNotSanctionedLive(
+      await assertRecipientNotBarredLive(
         publicClient,
         walletChain.diamondAddress,
         address,
       );
-      // Three independent live gates, one round-trip: addCollateral
+      // Two independent live gates, one round-trip: addCollateral
       // authorizes the CURRENT borrower-position holder
-      // (requireBorrowerNftOwner), approve() ignores balances, and the
-      // contract rejects top-ups on unpriced collateral
-      // (IlliquidAsset; fail-open read — the contract still guards).
-      const [, , collateralIlliquid] = await Promise.all([
+      // (requireBorrowerNftOwner), and approve() ignores balances. The
+      // price is not a gate: a loan's own ERC-20 collateral can be added
+      // whether or not it can be valued now (#5015).
+      await assertCollateralTokenLive({
+        client: publicClient,
+        diamond: walletChain.diamondAddress,
+        loanId: Number(row.loanId),
+        expected: row,
+        onChanged: () => void queryClient.invalidateQueries({ queryKey: ['loan'] }),
+      });
+      await Promise.all([
         assertPositionNftHeldLive({
           publicClient,
           diamondAddress: walletChain.diamondAddress,
@@ -2358,16 +2400,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
           amount: wei,
           symbol: collateralMeta.data.symbol,
         }),
-        isAssetIlliquidLive({
-          publicClient,
-          diamondAddress: walletChain.diamondAddress,
-          asset: row.collateralAsset,
-        }),
       ]);
-      if (collateralIlliquid) {
-        setError(copy.errors.collateralNotPriced);
-        return;
-      }
       await ensureAllowance({ flow,
             onPrompt: () => setPhase('approving'),
         publicClient,
@@ -2378,8 +2411,14 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
         amount: wei,
       });
       setPhase('submitting');
-      await write(flow, 'addCollateral', [BigInt(row.loanId), wei], { loanStep: feeLoanStep });
-      setDoneMessage(copy.positions.details.done.collateralAdded);
+      const { receipt } = await write(flow, 'addCollateral', [BigInt(row.loanId), wei], {
+        loanStep: feeLoanStep,
+      });
+      setDoneMessage(
+        healthKnownAfterTopUp(receipt.logs, walletChain.diamondAddress, BigInt(row.loanId))
+          ? copy.positions.details.done.collateralAdded
+          : copy.positions.details.done.collateralAddedHealthUnknown,
+      );
       setCollateralInput('');
       setConfirmingSurface(null);
       void queryClient.invalidateQueries({ queryKey: ['loan'] });
@@ -2430,12 +2469,19 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
       // the CURRENT borrower-position holder — re-check both live. The
       // sanctions read fails CLOSED here: every pre-check follows one
       // rule, and an unanswered one sends nothing.
-      await assertWalletNotSanctionedLive(
+      await assertRecipientNotBarredLive(
         publicClient,
         walletChain.diamondAddress,
         address,
         { failClosed: true },
       );
+      await assertCollateralTokenLive({
+        client: publicClient,
+        diamond: walletChain.diamondAddress,
+        loanId: Number(row.loanId),
+        expected: row,
+        onChanged: () => void queryClient.invalidateQueries({ queryKey: ['loan'] }),
+      });
       [, saleState, swapOrder, liveMax, paused, liveRefi] = await Promise.all([
         assertPositionNftHeldLive({
           publicClient,
@@ -2668,14 +2714,11 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
         BigInt(row.lenderTokenId),
       ).catch(() => null)) as string | null;
       if (lenderHolder) {
-        const lenderFlagged = await publicClient
-          .readContract({
-            address: walletChain.diamondAddress,
-            abi: DIAMOND_ABI_VIEM,
-            functionName: 'isSanctionedAddress',
-            args: [lenderHolder as `0x${string}`],
-          })
-          .catch(() => false);
+        const lenderFlagged = await readRecipientBarred(
+          publicClient,
+          walletChain.diamondAddress,
+          lenderHolder as `0x${string}`,
+        ).catch(() => false);
         if (lenderFlagged) {
           setError(copy.errors.lenderBlockedPartial);
           return;
@@ -3662,7 +3705,9 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
                   youReceive:
                     row.status === 'fallback_pending'
                       ? copy.positions.details.addCollateral.receiveFallbackCure
-                      : copy.positions.details.addCollateral.receiveSafer,
+                      : risk.data?.priced && !risk.isError
+                        ? copy.positions.details.addCollateral.receiveSafer
+                        : copy.positions.details.addCollateral.receiveMoreCollateral,
                   youLock: copy.positions.details.addCollateralReceipt(collateralInput, collateral.symbol),
                   youMayOwe: copy.positions.details.addCollateral.oweNothingMore,
                   youCanLose:
@@ -3673,6 +3718,11 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
                   whenThisEnds: copy.positions.details.addCollateral.endsImmediately,
                 }}
               >
+                {row.status === 'active' && risk.data && !risk.data.priced ? (
+                  <p className="muted" style={{ margin: '0 0 12px' }}>
+                    {copy.positions.details.addCollateral.healthUnknown}
+                  </p>
+                ) : null}
                 {row.status === 'fallback_pending' ? (
                   // A fallback-pending top-up CURES only if it restores
                   // the loan's required health thresholds — a partial
@@ -4056,7 +4106,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
       !closedThisSession &&
       !isRental &&
       principal &&
-      !(sanctions.ready && sanctions.flagged) ? (
+      !(sanctions.ready && sanctions.barred) ? (
         !loanLive.data ||
         !sanctions.ready ||
         feeEnt.data === undefined ||
@@ -4464,7 +4514,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
       ) &&
       !soldThisSession &&
       !isRental &&
-      !(sanctions.ready && sanctions.flagged) ? (
+      !(sanctions.ready && sanctions.barred) ? (
         <LenderExitOptionsCard
           isAdvanced={isAdvanced}
           onSwitchToAdvanced={() => setMode('advanced')}
@@ -4611,7 +4661,8 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
           // for read.
           saleToolsSettled={[
             feeEnt,
-            principalMeta,
+            loanTokens,
+            principalDetails,
             loanLive,
             liveStatus,
             bannerTerms,
@@ -4917,7 +4968,8 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
           active={row.status === 'active' && !closedThisSession}
           isRental={isRental}
           cadence={pageCadence}
-          principalAsset={row.lendingAsset as `0x${string}`}
+          principalAsset={amountToken.principal}
+          tokensUnread={loanTokens.isError}
           busy={busy}
           setBusy={setBusy}
         />
@@ -4929,6 +4981,9 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
           to any viewer of an active ERC-20 loan; holder actions need a fresh
           ownership read. */}
       <GraceSaleCard
+        // What was typed is in one token's units: another collateral token
+        // starts the form again.
+        key={typedFor ?? 'unread'}
         loanId={row.loanId}
         active={row.status === 'active' && !closedThisSession}
         erc20Pair={!isRental && !collateralIsNft}
@@ -4937,6 +4992,15 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
         collateralAmount={BigInt(row.collateralAmount ?? '0')}
         principalMeta={principalMeta.data}
         collateralMeta={collateralMeta.data}
+        assertCollateralToken={() =>
+          assertCollateralTokenLive({
+            client: readClient!,
+            diamond: readChain.diamondAddress,
+            loanId: Number(row.loanId),
+            expected: row,
+            onChanged: () => void queryClient.invalidateQueries({ queryKey: ['loan'] }),
+          })
+        }
         busy={busy}
         setBusy={setBusy}
       />

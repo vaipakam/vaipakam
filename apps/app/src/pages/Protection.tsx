@@ -275,6 +275,120 @@ function PendingAdditions({
   );
 }
 
+/**
+ * The payouts waiting to leave `account`'s vault, with what the connected
+ * wallet may do about each: anyone releases a due one, the account's manager
+ * or a signer cancels, a signer co-signs. The one list for an account with
+ * protection on and for one with it off, whose withdrawal waits here when the
+ * platform's withdrawal limit asks for it.
+ */
+function PayoutQueue({
+  account,
+  snap,
+  runner: { busy, run },
+}: {
+  account: `0x${string}`;
+  snap: ProtectedAccountSnapshot;
+  runner: Pick<ReturnType<typeof useRunner>, 'busy' | 'run'>;
+}) {
+  const { address } = useActiveChain();
+  const { write } = useDiamondWrite();
+  const nowSec = useNowSec();
+  const p = copy.protection;
+  const record = snap.record!;
+  const now = chainNowOf(snap, nowSec);
+  const signer = isSignerOf(snap, address);
+  const canGuard = signer || isManager(account, record, address);
+  const act = (fn: 'releasePayout' | 'cosignPayout' | 'cancelPayout', id: bigint) =>
+    run((flow) => write(flow, fn, [id]));
+  return (
+    <section className="card">
+      <h2 className="card-title">{p.payoutsTitle}</h2>
+      {snap.payouts === null ? (
+        <p className="banner banner-warn">{p.payoutsUnknown}</p>
+      ) : snap.payouts.length === 0 ? (
+        <p className="muted">{p.payoutsEmpty}</p>
+      ) : (
+        snap.payouts.map((row) => {
+          const status = payoutStatus(row, record, now);
+          return (
+            <div key={row.id.toString()} className="item-row">
+              <span className="row-main">
+                <span className="row-title">
+                  <PayoutAmount row={row} /> → {shortAddress(row.recipient)}
+                </span>
+                <br />
+                <span className="row-sub">
+                  <strong>{row.code ? p.requestCode(row.code) : p.requestCodeUnknown}</strong> ·{' '}
+                  {status === 'waiting'
+                    ? p.statusWaiting(when(row.releaseAt))
+                    : status === 'due'
+                      ? p.statusDue
+                      : status === 'needsCosign'
+                        ? p.statusNeedsCosign
+                        : p.statusLockedRow}
+                </span>
+              </span>
+              <span className="cluster">
+                {status === 'due' ? (
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={busy}
+                    onClick={() => act('releasePayout', row.id)}
+                  >
+                    {p.release}
+                  </button>
+                ) : null}
+                {/* A signer never co-signs a payout to itself (the contract refuses it). */}
+                {signer && needsCosign(row, record) && !row.cosigned && row.recipient.toLowerCase() !== address?.toLowerCase() ? (
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    disabled={busy}
+                    onClick={() => act('cosignPayout', row.id)}
+                  >
+                    {p.cosign}
+                  </button>
+                ) : null}
+                {canGuard ? (
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    disabled={busy}
+                    onClick={() => act('cancelPayout', row.id)}
+                  >
+                    {p.cancel}
+                  </button>
+                ) : null}
+              </span>
+            </div>
+          );
+        })
+      )}
+      <p className="muted">{record.enabled ? p.codeHint : p.payoutsLimitNote}</p>
+    </section>
+  );
+}
+
+/** The same list while protection is off. Nothing is drawn for a queue read
+ *  as empty; one that can't be read is said to be unread. */
+function PayoutQueueWhileOff({ account, snap }: { account: `0x${string}`; snap: ProtectedAccountSnapshot }) {
+  const runner = useRunner();
+  const empty = snap.payouts !== null && snap.payouts.length === 0;
+  return (
+    <>
+      <Feedback error={runner.error} done={runner.done} />
+      {empty ? null : <PayoutQueue account={account} snap={snap} runner={runner} />}
+    </>
+  );
+}
+
+/** Whether `who` is one of the account's secondary signers, as read. */
+function isSignerOf(snap: ProtectedAccountSnapshot, who: string | undefined): boolean {
+  return Boolean(who && snap.signers?.some((s) => s.signer.toLowerCase() === who.toLowerCase()));
+}
+
 function AccountView({
   account,
   snap,
@@ -299,9 +413,7 @@ function AccountView({
   // that cool-down OR locked (an unlock request aside, which is how a lock
   // ends), so neither state offers one.
   const loosenBlocked = cooling || record.locked;
-  const signer = Boolean(
-    address && snap.signers?.some((s) => s.signer.toLowerCase() === address.toLowerCase()),
-  );
+  const signer = isSignerOf(snap, address);
   const canGuard = manager || signer;
   // A lock a signer holds bars the owner's wallet from cancelling or
   // redirecting a replacement; a lock by the owner's wallet (or its keeper)
@@ -470,72 +582,7 @@ function AccountView({
         </section>
       ) : null}
 
-      <section className="card">
-        <h2 className="card-title">{p.payoutsTitle}</h2>
-        {snap.payouts === null ? (
-          <p className="banner banner-warn">{p.payoutsUnknown}</p>
-        ) : snap.payouts.length === 0 ? (
-          <p className="muted">{p.payoutsEmpty}</p>
-        ) : (
-          snap.payouts.map((row) => {
-            const status = payoutStatus(row, record, now);
-            return (
-              <div key={row.id.toString()} className="item-row">
-                <span className="row-main">
-                  <span className="row-title">
-                    <PayoutAmount row={row} /> → {shortAddress(row.recipient)}
-                  </span>
-                  <br />
-                  <span className="row-sub">
-                    <strong>{row.code ? p.requestCode(row.code) : p.requestCodeUnknown}</strong> ·{' '}
-                    {status === 'waiting'
-                      ? p.statusWaiting(when(row.releaseAt))
-                      : status === 'due'
-                        ? p.statusDue
-                        : status === 'needsCosign'
-                          ? p.statusNeedsCosign
-                          : p.statusLockedRow}
-                  </span>
-                </span>
-                <span className="cluster">
-                  {status === 'due' ? (
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      disabled={busy}
-                      onClick={() => tx('releasePayout', [row.id])}
-                    >
-                      {p.release}
-                    </button>
-                  ) : null}
-                  {/* A signer never co-signs a payout to itself (the contract refuses it). */}
-                  {signer && needsCosign(row, record) && !row.cosigned && row.recipient.toLowerCase() !== address?.toLowerCase() ? (
-                    <button
-                      type="button"
-                      className="btn btn-secondary"
-                      disabled={busy}
-                      onClick={() => tx('cosignPayout', [row.id])}
-                    >
-                      {p.cosign}
-                    </button>
-                  ) : null}
-                  {canGuard ? (
-                    <button
-                      type="button"
-                      className="btn btn-secondary"
-                      disabled={busy}
-                      onClick={() => tx('cancelPayout', [row.id])}
-                    >
-                      {p.cancel}
-                    </button>
-                  ) : null}
-                </span>
-              </div>
-            );
-          })
-        )}
-        <p className="muted">{p.codeHint}</p>
-      </section>
+      <PayoutQueue account={account} snap={snap} runner={{ busy, run }} />
 
       {manager ? (
         <section className="card">
@@ -1342,7 +1389,10 @@ function SignerEntryCard() {
             data.record?.enabled ? (
               <AccountView account={account} snap={data} asSigner />
             ) : (
-              <p className="muted">{p.statusOff}</p>
+              <>
+                <p className="muted">{p.statusOff}</p>
+                {data.record ? <PayoutQueueWhileOff account={account} snap={data} /> : null}
+              </>
             )
           ) : data.pendingSigners === null ? (
             <UnavailableState body={p.signerRoleUnknown} />
@@ -1430,7 +1480,14 @@ export function Protection() {
         <div className="stack">
           {hasRecoveryRequest ? <RecoveryProofCard /> : null}
           <RecoveryAddressCard snap={data} />
-          {data.record.enabled ? <AccountView account={address} snap={data} asSigner={false} /> : <EnableForm snap={data} />}
+          {data.record.enabled ? (
+            <AccountView account={address} snap={data} asSigner={false} />
+          ) : (
+            <>
+              <PayoutQueueWhileOff account={address} snap={data} />
+              <EnableForm snap={data} />
+            </>
+          )}
           <OwnHolderLock snap={data} holder={address} />
           {(retired.data ?? []).map((account) => (
             <RetiredAccountCard key={account.toLowerCase()} account={account} />

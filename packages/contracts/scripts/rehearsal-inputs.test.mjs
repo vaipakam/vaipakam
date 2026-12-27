@@ -2,7 +2,10 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { checkReads, envFileNames, envReadsIn, envPrefixLiteralsIn, checkShellReads, inputDigest, readInputs, shellSources } from '../../../contracts/script/rehearsal-inputs.mjs';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { CONTRACTS_DIR } from '../../../contracts/script/check-signer-seam.mjs';
+import { checkReads, envFileNames, envReadsIn, envPrefixLiteralsIn, checkShellReads, inputDigest, readInputs, secretsFileProblems, settingsFileProblems, shellSources } from '../../../contracts/script/rehearsal-inputs.mjs';
 
 const spec = readInputs();
 const lit = (value) => ({ nodeType: 'Literal', kind: 'string', value });
@@ -39,7 +42,9 @@ test('a name only the .env file carries is in the set', () => {
 
 test('no key, RPC value or declared difference is in the set', () => {
   const { names } = inputDigest(rehearsalEnv, fileNames, spec);
-  for (const n of names) assert.doesNotMatch(n, /PRIVATE_KEY$|_RPC_URL$|^VAIPAKAM_REHEARSAL|^FOUNDRY_/);
+  for (const n of names) assert.doesNotMatch(n, /PRIVATE_KEY$|_RPC_URL$|^VAIPAKAM_REHEARSAL|^FOUNDRY_(BROADCAST|CACHE_PATH)$/);
+  // Another output folder is another build, so it must match.
+  assert.ok(names.includes('FOUNDRY_OUT'));
 });
 
 test('test 10: a variable read outside the input set and the left-out list fails the check', () => {
@@ -114,4 +119,61 @@ test('every setting a wrapper takes from its caller is in the digest or named as
   ].join('\n');
   const p = checkShellReads(new Map([['script/deploy-x.sh', text]]), spec);
   assert.deepEqual(p.map((x) => x.split(' ')[2]).sort(), ['NEW_FLAG', 'NEW_MULTIPLIER', 'SELF_DEFAULT']);
+});
+
+test("a login session's own address is not a deploy input; a role's address still is", () => {
+  const spec = readInputs();
+  const base = inputDigest({}, [], spec).digest;
+  assert.equal(inputDigest({ DBUS_SESSION_BUS_ADDRESS: 'unix:path=/run/user/1000/bus' }, [], spec).digest, base);
+  assert.notEqual(inputDigest({ NEW_ROLE_ADDRESS: '0x1' }, [], spec).digest, base);
+});
+
+test('the committed testnet settings file holds only settings a deploy reads', () => {
+  const text = readFileSync(join(CONTRACTS_DIR, 'deployments/testnets.settings.env'), 'utf8');
+  assert.deepEqual(settingsFileProblems(text, spec), []);
+  const names = envFileNames(text);
+  // What the preflight asks for, the keys and RPC addresses aside.
+  for (const n of ['DEPLOYER_ADDRESS', 'ADMIN_ADDRESS', 'TREASURY_ADDRESS', 'VPFI_OWNER', 'VPFI_TREASURY', 'VPFI_INITIAL_MINTER', 'TIMELOCK_PROPOSER', 'PAUSER_ADDRESS', 'BASE_CHAIN_ID']) {
+    assert.ok(names.includes(n), n);
+  }
+});
+
+test('a settings file refuses a secret by name, by look and in a comment', () => {
+  const hex = `0x${'ab'.repeat(32)}`;
+  const one = (text) => settingsFileProblems(text, spec);
+  for (const n of ['ADMIN_PRIVATE_KEY', 'BASE_SEPOLIA_RPC_URL', 'LAUNCH_CHECK_RPC_URLS', 'ETHERSCAN_API_KEY', 'CLOUDFLARE_API_TOKEN', 'ALCHEMY_WEBHOOK_AUTH_TOKEN', 'TG_OPS_BOT_TOKEN']) {
+    assert.match(one(`${n}=x`).join(), /is a secret/, n);
+  }
+  assert.match(one(`ADMIN_ADDRESS=${hex}`).join(), /32-byte hex/);
+  assert.match(one(`# the old one was ${hex.slice(2)}`).join(), /32-byte hex/);
+  assert.match(one('TREASURY_ADDRESS=https://p.example/v2/k').join(), /address of a server/);
+  assert.deepEqual(one('ADMIN_ADDRESS=0x4444444444444444444444444444444444444444'), []);
+  assert.deepEqual(one(`NFT_CONTRACT_IMAGE=ipfs://Qm\nVAULT_LISTING_CONDUIT_KEY=${hex}`), []);
+});
+
+test('no refusal of a settings file prints a value', () => {
+  const p = settingsFileProblems(`ADMIN_PRIVATE_KEY=0x${'cd'.repeat(32)}\nTREASURY_ADDRESS=https://p.example/v2/k`, spec).join();
+  assert.doesNotMatch(p, /cdcd|p\.example/);
+});
+
+test('a settings file refuses a name no deploy reads and a name set twice', () => {
+  const one = (text) => settingsFileProblems(text, spec);
+  assert.match(one('ADMIN_ADRESS=0x1').join(), /ADMIN_ADRESS is not a setting/);
+  assert.match(one('VK_CHAIN=base').join(), /VK_CHAIN is not a setting/);
+  assert.match(one('CCIP_ROUTER_NOWHERE=0x1').join(), /is not a setting/);
+  assert.match(one('PAUSER_ADDRESS=0x1\n\nexport PAUSER_ADDRESS=0x2').join(), /line 3: PAUSER_ADDRESS is already set on line 1/);
+  // For one chain, by prefix or by suffix.
+  assert.deepEqual(one('CCIP_ROUTER_BASE_SEPOLIA=0x1\nBNB_TESTNET_UNISWAP_V3_ROUTER=0x1\nUSDC_FEED=0x1'), []);
+});
+
+test('the .env takes secrets only, and a refusal names nothing from it', () => {
+  const p = secretsFileProblems('# keys\nADMIN_PRIVATE_KEY=0xs\nBASE_SEPOLIA_RPC_URL=https://k\nTREASURY_ADDRESS=0x5\nMY_PASTE=0xs', spec);
+  assert.deepEqual(p.map((x) => x.slice(0, 7)), ['line 4:', 'line 5:']);
+  assert.doesNotMatch(p.join(), /TREASURY|MY_PASTE|0x/);
+});
+
+test('no name is both a secret and an input, and every secret and public value has a reason', () => {
+  const text = spec.inputs.filter((n) => !/^NFT_|^VAULT_LISTING/.test(n)).map((n) => `${n}=1`).join('\n');
+  assert.deepEqual(settingsFileProblems(text, spec), []);
+  for (const e of [...spec.secrets, ...spec.publicValues]) assert.ok(e.reason.length > 20, e.pattern);
 });

@@ -6,6 +6,8 @@ import {PositiveFlowsStaged} from "./PositiveFlowsStaged.sol";
 import {LibVaipakam} from "../../src/libraries/LibVaipakam.sol";
 import {LibSwap} from "../../src/libraries/LibSwap.sol";
 import {OfferCreateFacet} from "../../src/facets/OfferCreateFacet.sol";
+import {VaultOutflowFacet} from "../../src/facets/VaultOutflowFacet.sol";
+import {LibHolderStepGuard} from "../../src/libraries/LibHolderStepGuard.sol";
 import {LoanFacet} from "../../src/facets/LoanFacet.sol";
 import {ClaimFacet} from "../../src/facets/ClaimFacet.sol";
 import {ClaimViewFacet} from "../../src/facets/ClaimViewFacet.sol";
@@ -30,12 +32,14 @@ import {OfferPostCommit} from "../lib/OfferPostCommit.sol";
  *         sold stays the borrower's. The adapter is removed from the
  *         Diamond's swap list before the scenario ends.
  *
- *         Every scenario takes two steps (#3574): the first posts the offer;
- *         the second, once its terms have stood the minimum age, registers
- *         the adapter, opens the loan, swaps, checks the split, closes the
- *         loan out and removes the adapter. The adapter is recorded as a
- *         setting to put back, so a run that stops part-way through the
- *         second step can be unwound (`unwind()`). `run()` is the simulation
+ *         Every scenario takes three steps (#3574): the first posts the
+ *         offer; the second, once its terms have stood the minimum age, opens
+ *         the loan and reads when the borrower side's own steps may first
+ *         spend from its vault (#4211); the third, from that time on,
+ *         registers the adapter, swaps, checks the split, closes the loan out
+ *         and removes the adapter. The adapter is recorded as a setting to
+ *         put back, so a run that stops part-way through the third step can
+ *         be unwound (`unwind()`). `run()` is the simulation
  *         and `stage()` the broadcastable run ({PositiveFlowsStaged},
  *         `script/positive-flows/run-staged.sh`).
  *         Fixture and ids: {PositiveFlowsBase}.
@@ -43,6 +47,8 @@ import {OfferPostCommit} from "../lib/OfferPostCommit.sol";
 contract PositiveFlowsSwapToRepay is PositiveFlowsStaged {
     /// @dev The offer the first step posts and the second fills.
     string private constant OFFER = "offer";
+    /// @dev The loan the second step opens and the third repays.
+    string private constant LOAN = "loan";
 
     FixedRateSwapAdapter private adapter;
 
@@ -58,21 +64,38 @@ contract PositiveFlowsSwapToRepay is PositiveFlowsStaged {
             "PF-119, PF-114");
     }
 
-    /// @dev Post the offer; then fill it, swap and close out.
+    /// @dev Post the offer; fill it; then, once the borrower side may act
+    ///      from its vault, swap and close out.
     function _stepCount(uint256) internal pure override returns (uint256) {
-        return 2;
+        return 3;
     }
 
     function _runStep(uint256 index, uint256 step) internal override {
         if (step == 0) return _keep(OFFER, _postOffer(index));
+        if (step == 1) return _openLoan();
+        uint256 loanId = _kept(LOAN);
         LibSwap.AdapterCall[] memory route;
         (adapter, route) = _registerRunSwapAdapter();
-        uint256 loanId = _acceptAs(borrowerKey, _kept(OFFER), address(weth), COLLATERAL_AMOUNT);
-        console.log("Loan initiated:", loanId);
         if (index == 0) _swapToRepayFull(loanId, route);
         else if (index == 1) _swapToRepayPartial(loanId, route);
         else revert("PositiveFlowsSwapToRepay: no scenario at index");
         _removeFixedRateAdapter(adapter);
+    }
+
+    /// @dev The borrower takes the offer. A step the borrower side chooses to
+    ///      pay from its vault waits after the loan opens (#4211, the
+    ///      withdrawal delay in force for the account), so the Diamond should
+    ///      say the step is closed now and when it opens; the swap runs then.
+    ///      The time is read from the Diamond, never assumed.
+    function _openLoan() internal {
+        uint256 loanId = _acceptAs(borrowerKey, _kept(OFFER), address(weth), COLLATERAL_AMOUNT);
+        console.log("Loan initiated:", loanId);
+        _keep(LOAN, loanId);
+        (uint8 code, uint256 opensAt) = VaultOutflowFacet(diamond).holderStepBlocker(loanId, borrower);
+        require(code == LibHolderStepGuard.NEWLY_HELD && opensAt > block.timestamp,
+            "a swap-to-repay should wait after the loan opens");
+        console.log("The borrower's own steps from the vault open at (unix):", opensAt);
+        _nextStepNotBefore(opensAt);
     }
 
     /// @dev PF-118 lends on a full-term loan, so the payoff carries interest
@@ -159,10 +182,9 @@ contract PositiveFlowsSwapToRepay is PositiveFlowsStaged {
     ///      (lender and treasury) and the rest comes off the principal. The
     ///      lender's part is held for the lender position in the lender's
     ///      vault and any surplus for the borrower position in the borrower's
-    ///      (#3629); nothing reaches a wallet. On a loan opened moments earlier no whole
-    ///      day has accrued, so the interest share is 0 here and the whole
-    ///      proceeds come off the principal; the accounting check does not
-    ///      assume that.
+    ///      (#3629); nothing reaches a wallet. The loan has run for the
+    ///      borrower side's wait by now, so some interest has accrued; the
+    ///      accounting check does not assume how much.
     function _swapToRepayPartial(uint256 loanId, LibSwap.AdapterCall[] memory route) internal {        LibVaipakam.Loan memory before = LoanFacet(diamond).getLoanDetails(loanId);
 
         uint256 sell = COLLATERAL_AMOUNT / 4;

@@ -86,8 +86,10 @@ export interface LoanRisk {
   /** False when the health-factor or LTV read reverted → illiquid legs,
    *  no automatic liquidation applies. */
   priced: boolean;
+  /** 1e18-scaled. */
   healthFactor: bigint;
-  ltv: bigint;
+  /** The loan-to-value in basis points, as `LibRiskMath.ltvBps` answers. */
+  ltvBps: bigint;
   /** Present only when the caller asked about a collateral and the loan is
    *  priced; see `LiquidationPrice`. */
   liquidationPrice?: LiquidationPrice;
@@ -152,9 +154,9 @@ export function loanRiskFromSlots(
   const hf = ok.get('hf');
   const ltv = ok.get('ltv');
   if (typeof hf !== 'bigint' || typeof ltv !== 'bigint') {
-    return { priced: false, healthFactor: 0n, ltv: 0n };
+    return { priced: false, healthFactor: 0n, ltvBps: 0n };
   }
-  const risk: LoanRisk = { priced: true, healthFactor: hf, ltv };
+  const risk: LoanRisk = { priced: true, healthFactor: hf, ltvBps: ltv };
   if (plan.some((e) => e.key === 'unitValue')) {
     risk.liquidationPrice = liquidationPriceOf(hf, ok.get('unitValue'), ok.get('numeraire'));
   }

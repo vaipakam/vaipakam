@@ -38,9 +38,11 @@ const MIGRATIONS = [
   '0005_loans_and_activity.sql',
   '0027_notify_maturity_opt_in.sql',
   '0034_test_alert_cooldown.sql',
+  '0063_indexer_deployment.sql',
   '0116_settings_issued_at.sql',
   '0145_user_vaults_and_vault_events.sql',
   '0148_owner_outflow_and_delegation_alerts.sql',
+  '0170_indexer_replay_state.sql',
 ];
 
 function sqliteD1() {
@@ -49,6 +51,7 @@ function sqliteD1() {
   // The indexer has finished every block these tests store, unless a test
   // says otherwise (`ingested`).
   db.prepare(`INSERT INTO indexer_cursor (chain_id, kind, last_block, updated_at) VALUES (?, 'diamond', 1000000, 0)`).run(84532);
+  db.prepare(`INSERT INTO indexer_deployment (chain_id, diamond, deploy_block, adopted_at, replay_reason) VALUES (?, '0xd', 1, 1, NULL)`).run(84532);
   const stmt = (sql: string) => {
     let args: unknown[] = [];
     const s = {
@@ -189,6 +192,58 @@ describe('runVaultOutflowPass', () => {
     await runVaultOutflowPass(deps);
     expect(sent).toEqual([]);
     expect(cursorOf(db)).toEqual({ b: 10, l: 0 });
+  });
+
+  it('waits while the indexer reads the network again, then tells each movement still recent, once', async () => {
+    const { d1, db } = sqliteD1();
+    settings(db, OWNER, 1);
+    const { deps, sent } = outflowDeps(d1);
+    // The rebuild left its mark; the rows come back as the replay advances.
+    setCursor(db, -1, -1);
+    db.prepare(`UPDATE indexer_deployment SET replay_reason = 'rebuild'`).run();
+    addRow(db, 10, 0, 1, move(), NOW - OUTFLOW_MAX_AGE_SECONDS - 1);
+    addRow(db, 11, 0, 2, move(), NOW - 600);
+    await runVaultOutflowPass(deps);
+    expect(sent).toEqual([]);
+    expect(cursorOf(db)).toEqual({ b: -1, l: -1 });
+    // The indexer cannot say: still not settled.
+    db.prepare(`UPDATE indexer_deployment SET replay_reason = 'unrecorded'`).run();
+    await runVaultOutflowPass(deps);
+    expect(cursorOf(db)).toEqual({ b: -1, l: -1 });
+
+    db.prepare(`UPDATE indexer_deployment SET replay_reason = NULL`).run();
+    await runVaultOutflowPass(deps);
+    expect(sent.map((m) => (m.alert as { txHash: string }).txHash)).toEqual([tx(2)]);
+    expect(cursorOf(db)).toEqual({ b: 11, l: 0 });
+    await runVaultOutflowPass(deps);
+    expect(sent).toHaveLength(1);
+  });
+
+  it('takes up again after a rebuild even with nothing recent to tell', async () => {
+    const { d1, db } = sqliteD1();
+    settings(db, OWNER, 1);
+    setCursor(db, -1, -1);
+    addRow(db, 10, 3, 1, move(), NOW - OUTFLOW_MAX_AGE_SECONDS - 1);
+    const { deps, sent } = outflowDeps(d1);
+    await runVaultOutflowPass(deps);
+    expect(sent).toEqual([]);
+    expect(cursorOf(db)).toEqual({ b: 10, l: 3 });
+  });
+
+  it('leaves the mark of a rebuild that lands while it works', async () => {
+    const { d1, db } = sqliteD1();
+    settings(db, OWNER, 1);
+    setCursor(db, 1, 0);
+    addRow(db, 10, 0, 1, move());
+    const { deps } = outflowDeps(d1, {
+      deliver: async () => {
+        db.prepare(`UPDATE indexer_deployment SET replay_reason = 'rebuild'`).run();
+        db.prepare(`UPDATE vault_outflow_alert_cursor SET block_number = -1, log_index = -1`).run();
+        return 'sent';
+      },
+    });
+    await runVaultOutflowPass(deps);
+    expect(cursorOf(db)).toEqual({ b: -1, l: -1 });
   });
 
   it('sends one alert per owner and transaction, and skips OwnRelease and owners without settings', async () => {
@@ -695,8 +750,8 @@ describe('owner alert budget (#3434)', () => {
 
   it('gives each owner alert pass a minute of its own, and none when the time is unknown', () => {
     const at = (minute: number) => Date.UTC(2026, 11, 8, 3, minute);
-    expect([0, 1, 2, 3, 4, 5, 7, 8].map((m) => ownerAlertPassAt(at(m)))).toEqual([
-      null, null, 'outflow', 'delegation', 'vaultCode', null, 'outflow', 'delegation',
+    expect([0, 1, 2, 3, 4, 5, 7, 8, 9, 14].map((m) => ownerAlertPassAt(at(m)))).toEqual([
+      null, null, 'outflow', 'delegation', 'vaultCode', null, 'outflow', 'delegation', 'watchedLoans', 'vaultCode',
     ]);
     expect(ownerAlertPassAt(undefined)).toBeNull();
     expect(ownerAlertPassAt(Number.NaN)).toBeNull();

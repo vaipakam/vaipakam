@@ -418,13 +418,7 @@
         "internalType": "uint256"
       }
     ],
-    "outputs": [
-      {
-        "name": "",
-        "type": "uint8",
-        "internalType": "uint8"
-      }
-    ],
+    "outputs": [],
     "stateMutability": "nonpayable"
   },
   {

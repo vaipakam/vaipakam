@@ -46,3 +46,33 @@ test('the lender sees a verified opening despite a later acceptance or payment f
   assert.notEqual(provisional({...p,events:[]},1002)?.revision,data.revision)
   assert.equal(provisional({...p,events:[{...e,amount:'999'}]},1002)?.changes.find(c=>c.kind==='loan')?.opening,undefined)
 })
+
+import { readQueue } from '../src/readQueue.ts'
+test('fifteen selected networks share up to three reads and cancel obsolete work', async () => {
+  const c = new AbortController()
+  const calls: number[] = []
+  const finish: (()=>void)[] = []
+  const queue = readQueue<number>(c.signal, async id => {
+    calls.push(id)
+    await new Promise<void>(resolve => finish.push(resolve))
+  })
+  queue(Array.from({length:15},(_,i)=>i))
+  queue([0,1,2,3])
+  assert.deepEqual(calls,[0,1,2])
+  finish[0]()
+  await new Promise(resolve=>setImmediate(resolve))
+  assert.deepEqual(calls,[0,1,2,3])
+  c.abort()
+  finish.forEach(f=>f())
+  queue([2])
+  await new Promise(resolve=>setImmediate(resolve))
+  assert.equal(calls.length,4)
+})
+test('completed reads allow independent retries',async()=>{
+  const calls:number[]=[]
+  const queue=readQueue<number>(new AbortController().signal, async id=>{ calls.push(id) })
+  queue([97,421614])
+  await new Promise(resolve=>setImmediate(resolve))
+  queue([97])
+  assert.deepEqual(calls,[97,421614,97])
+})

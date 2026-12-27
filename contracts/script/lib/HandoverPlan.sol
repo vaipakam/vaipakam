@@ -96,6 +96,35 @@ library HandoverPlan {
         r[2] = LibAccessControl.NOTIF_BILLER_ROLE;
     }
 
+    /// @notice Whether anything bills a wallet for a notification. False: no
+    ///         service does, so nobody may hold `NOTIF_BILLER_ROLE`, on any
+    ///         network, from the first day.
+    /// @dev    The ONE place of this decision. The handover refuses a holder,
+    ///         and the handover gate and the daily launch check expect none,
+    ///         through {leftUnheld}. To start billing, set it to true in a
+    ///         reviewed change: the handover then asks for
+    ///         `NOTIF_BILLER_ADDRESS` as for the other bot keys. On a network
+    ///         already handed over, a Timelock proposal grants the role too.
+    bool internal constant NOTIFICATIONS_BILLED = false;
+
+    /// @notice Whether the plan leaves bot role `role` without any holder.
+    function leftUnheld(bytes32 role) internal pure returns (bool) {
+        return role == LibAccessControl.NOTIF_BILLER_ROLE && !NOTIFICATIONS_BILLED;
+    }
+
+    /// @notice Each bot role's holder as the operator named it, parallel to
+    ///         {botRoles}. A role the plan leaves unheld needs no variable;
+    ///         every other one is REQUIRED, so an unset variable reverts
+    ///         instead of leaving the role unheld without a word.
+    function botHolders() internal view returns (address[] memory h) {
+        bytes32[] memory r = botRoles();
+        string[] memory n = botRoleEnvNames();
+        h = new address[](r.length);
+        for (uint256 i; i < r.length; ++i) {
+            h[i] = leftUnheld(r[i]) ? CHEATS.envOr(n[i], address(0)) : CHEATS.envAddress(n[i]);
+        }
+    }
+
     /// @notice Every Diamond role the protocol defines
     ///         (`LibAccessControl.knownRoles()`, the one list). The handover
     ///         gate checks each one's holders against the plan; the launch

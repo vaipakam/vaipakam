@@ -315,9 +315,8 @@ contract SanctionsActiveLenderFreezeTest is SetupTest {
         );
 
         // A later in-kind default reserves the COLLATERAL asset through the
-        // terminal ledger — this used to trip `encumberLenderProceeds`'s
-        // single-asset assert when the active park had (wrongly) shared it.
-        TestMutatorFacet(address(diamond)).callEncumberLenderProceeds(
+        // final claim's own ledger.
+        TestMutatorFacet(address(diamond)).callSetLenderProceeds(
             LOAN_ID, storedLender, mockCollateralERC20, 500 ether
         );
 

@@ -41,10 +41,17 @@ Each deploy host must have:
   Use a throw-away deployer key held only for the duration of the run;
   rotate ownership to the timelock in §6.
 
-**Secrets never checked in. Never printed to logs. Use `.env.local` +
-`source` from outside the repo, or a proper secret manager.**
+**Secrets are never checked in and never printed to logs.** They live in the
+git-ignored `contracts/.env`, which is read as data and never sourced. Every
+public address and value lives in the committed settings file of its networks,
+`contracts/deployments/<testnets|mainnets>.settings.env` (#5225). The deploy
+wrappers load both; a command typed by hand runs through
+`bash script/with-env.sh --network <testnet|mainnet> '…'`, which does the same.
 
-### Required env vars (populate from `.env.local` per chain)
+### Required env vars
+
+The keys (`*_PRIVATE_KEY`), the RPC addresses and the API keys go in
+`contracts/.env`; everything else below goes in the settings file.
 
 Cross-referenced against the deploy scripts in `contracts/script/` and
 [`frontend/src/contracts/config.ts`](../frontend/src/contracts/config.ts).
@@ -137,12 +144,16 @@ addresses written by §2.1's deployment artifacts on every chain.
 
 ### 2.1 Cross-chain stack (every chain): `DeployCrosschain.s.sol`
 
+The deploy wrapper runs it, with the committed settings and the secrets of
+`contracts/.env` loaded and the publication marker held. It is not run by hand:
+the artifact gate refuses the identity keys without that marker
+(contracts/README.md).
+
 ```bash
-forge script script/DeployCrosschain.s.sol \
-  --rpc-url $<CHAIN>_RPC_URL --ffi --broadcast --verify
+bash script/deploy-chain.sh <chain-slug> --resume
 ```
 
-`--ffi` is required: the script checks the chain's storage-layout record
+The wrapper passes `--ffi`, which is required: the script checks the chain's storage-layout record
 before its first transaction and rewrites the record and its anchor at the
 end, because the proxies it deploys are code that record governs (#2092).
 
@@ -217,9 +228,13 @@ It wires four things in one pass:
   pointing the mirror VPFI at its Burn/Mint pool.
 
 ```bash
+# --network mainnet for the main networks; reads the committed settings
+# (guardian, registries, limits), then the secrets in contracts/.env.
+bash script/with-env.sh --network testnet '
 CCIP_LANE_CHAIN_IDS=11155111,421614,… \
   forge script script/ConfigureCcip.s.sol \
-    --rpc-url $<LOCAL>_RPC_URL --broadcast -vvv
+    --rpc-url "$<LOCAL>_RPC_URL" --broadcast -vvv
+'
 ```
 
 Channel topology is hub-and-spoke (the channels always pair a mirror

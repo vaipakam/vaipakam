@@ -7,7 +7,7 @@
  *                           A secret: never printed.
  *   INDEXER_ORIGIN          the indexer's public origin.
  *   CHAIN_CHECKER_PREVIOUS  the folder holding the last published status files
- *                           (absent on the first run).
+ *                           (empty on the first run; unset runs without one).
  *   CHAIN_CHECKER_OUT       the folder this run writes its status files to.
  *   CHAIN_CHECKER_DESIRED   the desired-state files whose `keeper.armed` say
  *                           which keeper passes each chain arms
@@ -17,15 +17,16 @@
  * a problem stands, `problems` and `keys` to GITHUB_OUTPUT and exit code 1.
  * Exit code 2 is a run that failed before a verdict.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync, appendFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync, appendFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { DEPLOYMENTS } from '@vaipakam/contracts/deployments';
 import { chainReader } from '../src/chainReader';
 import { indexApi } from '../src/indexApi';
 import { NO_DEPLOYMENT, problems, safeKey, summary } from '../src/report';
-import { checkChain, type ChainStatus } from '../src/run';
-import { jsonRpc } from '../src/rpc';
+import { checkChain, notChecked, type ChainStatus } from '../src/run';
+import { jsonRpc, StatedFailure, statedText } from '@vaipakam/lib/nodeRpc';
+import { readPrevious } from './previous';
 
 function armedByChain(paths: readonly string[]): Map<number, Set<string>> {
   const bySlug = new Map<string, string[]>();
@@ -47,7 +48,7 @@ async function main(): Promise<void> {
   try {
     urls = raw ? (JSON.parse(raw) as Record<string, string>) : {};
   } catch {
-    throw new Error('CHAIN_CHECKER_RPC_URLS is not a JSON object (its value is not printed)');
+    throw new StatedFailure('CHAIN_CHECKER_RPC_URLS is not a JSON object (its value is not printed)');
   }
   const origin = process.env.INDEXER_ORIGIN ?? 'https://indexer.vaipakam.com';
   const prevDir = process.env.CHAIN_CHECKER_PREVIOUS ?? '';
@@ -58,33 +59,26 @@ async function main(): Promise<void> {
   const health = await index.health();
   const now = new Date().toISOString();
 
-  // The chains: every one the indexer reports, plus any the checker has a node for.
-  const chainIds = [...new Set([...health.map((h) => h.chainId), ...Object.keys(urls).map(Number)])].sort((a, b) => a - b);
-  const previous = new Map<number, ChainStatus>();
+  const previous = prevDir ? readPrevious(prevDir) : new Map<number, ChainStatus>();
+
+  // The chains: every one the indexer reports, any the checker has a node for,
+  // and any deployed chain the last run reported on, so a chain that drops out
+  // of both lists is said to be unchecked instead of leaving the report.
+  const chainIds = [...new Set([...health.map((h) => h.chainId), ...Object.keys(urls).map(Number), ...[...previous.keys()].filter((id) => DEPLOYMENTS[id])])].sort((a, b) => a - b);
   const current: ChainStatus[] = [];
   for (const chainId of chainIds) {
-    const prevPath = join(prevDir, `${chainId}.json`);
-    const prev = prevDir && existsSync(prevPath) ? (JSON.parse(readFileSync(prevPath, 'utf8')) as ChainStatus) : null;
-    if (prev) previous.set(chainId, prev);
+    const prev = previous.get(chainId) ?? null;
     const dep = DEPLOYMENTS[chainId];
     const name = (dep as { chainSlug?: string } | undefined)?.chainSlug ?? `chain ${chainId}`;
     const url = urls[String(chainId)];
-    if (!dep || !url) {
-      const why = !dep ? NO_DEPLOYMENT : 'no checker node is configured';
-      current.push({
-        chainId,
-        name,
-        checkedAt: now,
-        block: { number: null, source: null, indexLastBlock: null, indexAgeSeconds: null },
-        checked: null,
-        overdue: null,
-        unchecked: [why],
-        findings: prev?.findings ?? [],
-        confirmed: [],
-        activityRecheck: prev?.activityRecheck ?? [],
-        autoLendPairs: prev?.autoLendPairs ?? [],
-        line: `${name}: not checked this run (${why})`,
-      });
+    if (!dep) {
+      // Out of scope: with no deployment there is nothing on chain to differ
+      // from, so what an earlier deployment left behind stops being a problem.
+      current.push(notChecked({ chainId, name, checkedAt: now }, null, NO_DEPLOYMENT));
+      continue;
+    }
+    if (!url) {
+      current.push(notChecked({ chainId, name, checkedAt: now }, prev, 'no checker node is configured'));
       continue;
     }
     const chain = chainReader(jsonRpc(url), { diamond: dep.diamond, positionNft: (dep as { positionNFT: string }).positionNFT });
@@ -122,6 +116,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((err: unknown) => {
-  console.error(err instanceof Error ? err.message : 'the chain checker failed');
+  console.error(statedText(err));
   process.exit(2);
 });

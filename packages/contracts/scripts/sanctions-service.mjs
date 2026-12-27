@@ -9,6 +9,8 @@
  *   - the chains a service may sign on, and the RPC variable each reads;
  *   - this release's deployments.json, the only source of contract addresses;
  *   - the private-key check;
+ *   - which of a list's roles a key holds, and the refusal of any it may not;
+ *   - the proof that a contract predates a function it is asked for;
  *   - how a downloaded OFAC file is kept on disk, and how a state file is
  *     written;
  *   - how one transaction is simulated, signed, recorded and sent;
@@ -17,7 +19,7 @@
  */
 import { readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { BaseError, RpcRequestError, TransactionNotFoundError, createPublicClient, createWalletClient, defineChain, http, keccak256 } from 'viem';
+import { BaseError, RpcRequestError, TransactionNotFoundError, createPublicClient, createWalletClient, defineChain, http, keccak256, toFunctionSelector } from 'viem';
 
 /**
  * The chains a sanctions service may sign on, with the RPC variable each
@@ -135,6 +137,59 @@ export function chainClients(c, account) {
     client: createPublicClient({ chain, transport: http(c.rpc) }),
     wallet: createWalletClient({ account, chain, transport: http(c.rpc) }),
   };
+}
+
+/** The four roles an account can hold on a `SanctionsList`, as a refusal names them. */
+const LIST_ROLES = Object.freeze([
+  ['adder', "the list's adder"],
+  ['remover', "the list's remover"],
+  ['owner', "the list's owner"],
+  ['pendingOwner', "the list's pending owner"],
+]);
+
+/**
+ * Which of a list's four roles `key` holds, as booleans. An account offered
+ * the ownership counts: it takes the list whenever it accepts. Throws when
+ * any of them cannot be read, so a caller never judges a key on half of them.
+ */
+export async function readListRoles(client, { list, abi, key }) {
+  const read = (functionName, args = []) => client.readContract({ address: list, abi, functionName, args });
+  const [adder, remover, owner, pendingOwner] = await Promise.all([read('isAdder', [key]), read('isRemover', [key]), read('owner'), read('pendingOwner')]);
+  const isKey = (a) => String(a).toLowerCase() === key.toLowerCase();
+  return { adder, remover, owner: isKey(owner), pendingOwner: isKey(pendingOwner) };
+}
+
+/**
+ * Why a service's key may not be used, given the `roles` it holds on a list,
+ * or null. Each service's key does one job, so that a stolen copy can do no
+ * more than that job: `job` names it, and `own` is the one list role the job
+ * is (null when it is none of them). Any other role refuses.
+ */
+export function listRoleRefusal(roles, { job = 'a proposer', own = null } = {}) {
+  const extra = LIST_ROLES.filter(([role]) => role !== own && roles[role]).map(([, name]) => name);
+  if (!extra.length) return null;
+  return `the signing key is also ${extra.join(' and ')} on this chain — an unattended key must be ${job} alone; remove the extra role before it runs again`;
+}
+
+/**
+ * Whether the contract at `address` is PROVEN to have no function
+ * `signature`: its code was read, and the function's selector is not in it,
+ * also not in the shorter form the compiler may store it in (a selector that
+ * ends in zero bits, moved right by some of them).
+ * Asked after a call to that function failed, to tell a contract built before
+ * the function from a call that only got no answer. The failed call itself
+ * proves nothing: an RPC fault can come back looking like a revert. Throws
+ * when the code cannot be read, or there is none.
+ */
+export async function lacksFunction(client, address, signature) {
+  const code = await client.getCode({ address });
+  if (!code || code === '0x') throw new Error(`there is no contract code at ${address}`);
+  const inCode = code.toLowerCase();
+  for (let s = BigInt(toFunctionSelector(signature)); ; s >>= 1n) {
+    const hex = s.toString(16);
+    if (inCode.includes(hex.length % 2 ? `0${hex}` : hex)) return false;
+    if (s % 2n) return true;
+  }
 }
 
 /**

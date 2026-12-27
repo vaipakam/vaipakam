@@ -14,23 +14,30 @@
  * collected by the retry, whose receipt names only those shares (unknown when
  * their amounts could not be read), says a share a token refuses again stays
  * recorded, and that the position closes once none is left.
+ *
+ * Collected for an account the reader manages, the receipt names that account
+ * first, says the payout is its own and goes into its vault, and never calls
+ * any of it the reader's (`managedCopy.ts`).
  */
-import type { CopyAccess } from '../copy/useCopy';
+import type { CopyAccess, CopyKey } from '../copy/useCopy';
 import { assetAmount } from '../positions/assetAmount';
 import type { Receipt, ReceiptRow } from '../receipt/types';
 import type { TokenMetaMap } from '../reads/tokens';
 import { routedDestination, routeNotes } from '../protection/payoutCopy';
+import { forReader } from '../protection/managedCopy';
+import { shortAddress } from '../ui/format';
 import { ASSET_ERC20, isFallback, sideClaimableStatus, slicesUnread, type ClaimLane, type LaneKind } from './loanClaim';
 import type { LoanClaimReview } from './loanClaimReview';
 
+type Hex = `0x${string}`;
 type Copy = Pick<CopyAccess, 'text' | 'format'>;
 
 /** `LibVaipakam.LoanStatus.Defaulted`. */
 const DEFAULTED = 2;
 
 /** The label every surface gives a payout of this kind. */
-export function laneLabel(kind: LaneKind, side: LoanClaimReview['side'], copy: Copy): string {
-  const { text } = copy;
+export function laneLabel(kind: LaneKind, side: LoanClaimReview['side'], copy: Copy, managed: Hex | null = null): string {
+  const text = (k: CopyKey) => copy.text(forReader(k, managed));
   switch (kind) {
     case 'row':
       return text(side === 'lender' ? 'loanClaim.laneLender' : 'loanClaim.laneCollateral');
@@ -57,14 +64,16 @@ function laneValue(l: ClaimLane, meta: TokenMetaMap | null, copy: Copy): Receipt
 
 /** Where the payment lands: the claimant's own vault, credited as its
  *  funds (RB-PAYOUT-ROUTE). */
-export function claimDestination(r: Pick<LoanClaimReview, 'route' | 'protection'>, copy: Copy): string | null {
-  return r.route === 'wallet' ? copy.text('loanClaim.toWallet') : routedDestination(r.route, r.protection, copy);
+export function claimDestination(r: Pick<LoanClaimReview, 'route' | 'protection' | 'managed'>, copy: Copy): string | null {
+  return r.route === 'wallet' ? copy.text('loanClaim.toWallet') : routedDestination(r.route, r.protection, copy, r.managed);
 }
 
 export function loanClaimReceipt(r: LoanClaimReview, meta: TokenMetaMap | null, copy: Copy): Receipt {
-  const { text, format } = copy;
+  const { format } = copy;
+  const text = (k: CopyKey) => copy.text(forReader(k, r.managed));
   const unknown = { kind: 'unknown' as const, why: text('receipt.unknown') };
-  const rows: ReceiptRow[] = r.lanes.map((l): ReceiptRow => ({ label: laneLabel(l.kind, r.side, copy), value: laneValue(l, meta, copy), binding: true }));
+  const rows: ReceiptRow[] = r.lanes.map((l): ReceiptRow => ({ label: laneLabel(l.kind, r.side, copy, r.managed), value: laneValue(l, meta, copy), binding: true }));
+  if (r.managed !== null) rows.unshift({ label: text('loanClaim.rowFor'), value: { kind: 'text', text: format('loanClaim.forManaged', { address: shortAddress(r.managed) }) }, binding: true });
   // Zero is said only of a claim read open with nothing in it; a claim that
   // could not be read is unknown, never zero.
   const retry = r.call === 'claimBasketSlices';
@@ -85,12 +94,12 @@ export function loanClaimReceipt(r: LoanClaimReview, meta: TokenMetaMap | null, 
   const fallback = r.side === 'lender' && isFallback(Number(r.loan.status));
   const slices = r.lanes.some((l) => l.kind === 'basketSlice') || (r.claim !== null && slicesUnread(r.side, r.claim));
   const consequences = [
-    text(retry ? 'loanClaim.retryCloses' : 'loanClaim.closes'),
+    text(retry ? 'loanClaim.retryCloses' : slices ? 'loanClaim.closesAfterShares' : 'loanClaim.closes'),
     ...(slices ? [text('loanClaim.slicesKeptNote')] : []),
     ...(fallback ? [text('loanClaim.fallbackEnds')] : []),
     ...(!retry && r.side === 'lender' && r.sellersShare !== null && r.sellersShare > 0n ? [text('loanClaim.sellersNote')] : []),
     ...(sellersUnread ? [text('loanClaim.sellersUnreadNote')] : []),
-    ...routeNotes(r.route, r.protection, copy),
+    ...routeNotes(r.route, r.protection, copy, r.managed),
     ...(r.route === 'queued' ? [text('loanClaim.queueFullNote')] : []),
     text('loanClaim.pauseHolds'),
   ];

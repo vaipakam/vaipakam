@@ -339,7 +339,6 @@ contract ParkEveryLenderLegTest is SetupTest {
         assertTrue(parked, "parked");
         LibVaipakam.ParkedLeg memory leg = SettlementLegFacet(address(diamond)).getParkedLenderLeg(LOAN);
         assertEq(leg.amount, PRINCIPAL, "terminal record");
-        assertTrue(leg.reserveAll, "reserved in full when released");
         assertEq(_bal(bVault), PRINCIPAL, "waits in the borrower's vault");
     }
 

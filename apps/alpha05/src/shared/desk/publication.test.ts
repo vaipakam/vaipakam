@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { IndexerUnavailable, type IndexerClient, type IndexerPoster } from '../reads/world/indexerClient';
-import { publicationFrom, publicationTypedData, readPublication, scheduleOnBook, withdrawPublication } from './publication';
+import { bookStep, publicationFrom, publicationTypedData, readPublication, scheduleOnBook, withdrawPublication } from './publication';
 import type { SignedOrderWire } from './signedOrder';
 
 type Hex = `0x${string}`;
@@ -99,5 +99,17 @@ describe('the book’s publication of a private order (#4810)', () => {
     );
     expect(refused).toEqual({ kind: 'not-signed', reason: 'declined' });
     expect(none).toEqual([]);
+  });
+});
+
+describe('the book step a status allows', () => {
+  it('lists what the book does not hold, takes off what it does, and rests on an answer', () => {
+    expect(bookStep({ kind: 'not-held' })).toBe('schedule');
+    expect(bookStep({ kind: 'scheduled', from: 1 })).toBe('withdraw');
+    expect(bookStep({ kind: 'listed', since: 1 })).toBe('withdraw');
+    expect(bookStep({ kind: 'rechecking' })).toBe('withdraw');
+    expect(bookStep({ kind: 'withdrawn', at: 1 })).toBeNull();
+    expect(bookStep({ kind: 'not-listed', reason: 'expired' })).toBeNull();
+    expect(bookStep(undefined)).toBeNull();
   });
 });

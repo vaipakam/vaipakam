@@ -9,7 +9,7 @@ import type { OwnStateClient } from '../../chain/ownRail';
 import type { SupportedChain } from '../../chain/chains';
 import { useHoldDiscount } from '../consent/holdDiscount';
 import { useCopy } from '../copy/useCopy';
-import { refusalFromError, StatedRefusal } from '../eligibility/refusal';
+import { refusalFromError, stopped, stoppedSend } from '../eligibility/refusal';
 import { WhyLink } from '../help/WhyLink';
 import { GUIDE_ORIGIN, guideUrl } from '../help/guide';
 import { useMode } from '../../app/ModeContext';
@@ -147,7 +147,7 @@ export function AcceptOffer({ flowKey, source, chain, own, meta, terms, compactO
       let n = 0;
       const say = (what: string) =>
         setStep(
-          format('accept.stepOf', {
+          format('flow.stepOf', {
             n: String(++n),
             total: String(total),
             what,
@@ -213,22 +213,9 @@ export function AcceptOffer({ flowKey, source, chain, own, meta, terms, compactO
       }
 
       // Anything that stops the acceptance after the approval puts it back.
-      const stop = async (reason: string): Promise<never> => {
-        if (!approved)
-          throw new StatedRefusal({
-            code: 'AcceptStopped',
-            reason,
-            reopensAt: null,
-            remedy: null,
-          });
-        approvalLeft.current = null;
-        const after = await putBack(collateral, prior, lock, since);
-        throw new StatedRefusal({
-          code: 'AcceptStopped',
-          reason: `${reason} ${after.sentence}`,
-          reopensAt: null,
-          remedy: null,
-        });
+      // What was approved is put back by the tracker, on every ending.
+      const stop = (reason: string): never => {
+        throw stopped('AcceptStopped', reason);
       };
 
       // The call: `acceptOffer` for a stored offer, `acceptSignedOffer` for
@@ -277,17 +264,14 @@ export function AcceptOffer({ flowKey, source, chain, own, meta, terms, compactO
           account,
         });
       } catch (e) {
-        return stop(
-          format('accept.stoppedAfterApproval', {
-            reason: refusalFromError(e).reason,
-          }),
-        );
+        throw stoppedSend('AcceptStopped', e, (reason) => format('accept.stoppedAfterApproval', { reason }));
       }
     },
     // A sent acceptance that did not take effect (it reverted because
     // someone took the offer first, or the wallet cancelled or replaced it)
     // used none of the approval this flow made: the tracker runs this to put
     // it back, and the outcome says whether that happened.
+    approvalStands: () => approvalLeft.current !== null,
     unwind: async () => {
       const left = approvalLeft.current;
       approvalLeft.current = null;

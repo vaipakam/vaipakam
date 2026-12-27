@@ -7,6 +7,10 @@ import { redactedError } from '@vaipakam/lib/errorDescription';
 
 const TELEGRAM_API = 'https://api.telegram.org';
 
+/** How long one send may take, its answer read, before it counts as
+ *  unanswered: the Push send's own limit (`PUSH_REQUEST_TIMEOUT_MS`). */
+export const TELEGRAM_REQUEST_TIMEOUT_MS = 5_000;
+
 /** Send a plain-text message to a chat. No formatting — keeps the
  *  alert body robust against Telegram Markdown / HTML parser quirks.
  *
@@ -54,6 +58,7 @@ export async function sendMessage(
         text,
         disable_web_page_preview: true,
       }),
+      signal: AbortSignal.timeout(TELEGRAM_REQUEST_TIMEOUT_MS),
     });
   } catch (err) {
     // Network-level failure (DNS, timeout) — same swallow policy. NOTHING
@@ -233,6 +238,25 @@ export function extractCancelCommand(update: TelegramUpdate): {
   const text = update?.message?.text?.trim() ?? '';
   if (!chatId || !CANCEL_RE.test(text)) return null;
   return { chatId: String(chatId), isPrivate: update.message?.chat?.type === 'private' };
+}
+
+const STATUS_RE = /^(?:\/?(?:start|help|stop)(?:@\w+)?|\/start(?:@\w+)?\s.*)$/is;
+
+/**
+ * A question about this chat: `start`, `help` or `stop`, with or without the
+ * slash and the bot's name, read case-blind, or the start command with a payload that
+ * is no link code. The owner is told whether the chat is linked and where
+ * that is changed; `stop` changes nothing by itself, because removing an
+ * alert chat needs the wallet's signature. Only a PRIVATE chat is answered: a
+ * group's other members must not read which wallets it is linked to, and a
+ * group may use these words for another bot. Read {@link extractLinkCode}
+ * first: a start with a code is a link, not a question.
+ */
+export function extractStatusCommand(update: TelegramUpdate): { chatId: string } | null {
+  const chatId = update?.message?.chat?.id;
+  const text = update?.message?.text?.trim() ?? '';
+  if (!chatId || update.message?.chat?.type !== 'private' || !STATUS_RE.test(text)) return null;
+  return { chatId: String(chatId) };
 }
 
 /**

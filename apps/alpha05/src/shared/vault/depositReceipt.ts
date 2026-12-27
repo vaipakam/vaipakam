@@ -78,7 +78,6 @@ export function depositReceipt(r: DepositReview, meta: TokenMetaMap | null, copy
     ...(r.vpfi !== null ? vpfiDepositNotes(r.vpfi, copy) : []),
     text('vaultDeposit.noScreening'),
     ...(r.paused === null ? [text('vaultDeposit.pauseUnread')] : []),
-    ...(r.frozen === 'unknown' || r.frozen === 'outage' ? [text('vaultDeposit.screenUnread')] : []),
     ...(sign ? [format('vpfiPermit.after', { lapse }), text('vpfiPermit.kept')] : []),
     ...(!sign && h.kind === 'erc20' && h.approvalSteps > 0 ? [text('vaultDeposit.approvalBack')] : []),
     ...(h.kind === 'erc721' && h.approvalSteps > 0 ? [text('vaultDeposit.approvalNftBack')] : []),

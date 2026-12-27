@@ -113,7 +113,7 @@ function RunFlow({ loan, due, chain, own, meta, onClose }: Omit<RunItYourselfCar
       const dry = await askThrough(own, (c) => c.simulateContract({ address: diamond, ...call, account }));
       if (dry.kind === 'reverted') return stop(format('runYourself.dryRunRefused', { reason: refusalFromError(dry.error).reason }));
       if (dry.kind === 'unreadable') return stop(format('flow.unreadable', { reason: dry.reason }));
-      setStep(format('accept.stepOf', { n: '1', total: '1', what: text('runYourself.stepSend') }));
+      setStep(format('flow.stepOf', { n: '1', total: '1', what: text('runYourself.stepSend') }));
       return sendWrite(config, { address: diamond, ...call, chainId: chain.chainId, account });
     },
     measure: async (receipt) =>
@@ -144,9 +144,9 @@ function RunFlow({ loan, due, chain, own, meta, onClose }: Omit<RunItYourselfCar
     review,
     read: (before) => read(before.identity, before),
     sameSubject,
-    changed: (before, next) => runChanged(before, next, copy) !== null,
+    changed: (before, next) => runChanged(before, next, copy),
     setReview,
-    onChanged: () => undefined,
+    tx,
   });
 
   const reviewOpened = useRef(false);

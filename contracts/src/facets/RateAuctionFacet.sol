@@ -18,16 +18,14 @@ import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 import {DiamondPausable} from "../libraries/LibPausable.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {VaultFactoryFacet} from "./VaultFactoryFacet.sol";
-import {OracleFacet} from "./OracleFacet.sol";
+import {RateAuctionSettleFacet} from "./RateAuctionSettleFacet.sol";
 import {NumeraireValueFacet} from "./NumeraireValueFacet.sol";
 import {RiskPreviewFacet} from "./RiskPreviewFacet.sol";
-import {RiskAccessFacet} from "./RiskAccessFacet.sol";
 import {RateLinkFacet} from "./RateLinkFacet.sol";
 import {IntegratorFacet} from "./IntegratorFacet.sol";
 import {CollateralConcentrationFacet} from "./CollateralConcentrationFacet.sol";
 import {CadenceAdmissionFacet} from "./CadenceAdmissionFacet.sol";
 import {LibCadenceAdmission} from "../libraries/LibCadenceAdmission.sol";
-import {LibPriceGuard} from "../libraries/LibPriceGuard.sol";
 
 /**
  * @title  RateAuctionFacet
@@ -468,6 +466,8 @@ contract RateAuctionFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcc
         }
         if (LibRateAuction.ended(a)) revert RateAuctionEnded(auctionId, LibRateAuction.endAt(a));
         if (amount == 0) revert IVaipakamErrors.InvalidAmount();
+        // Collateral added backs only loans not yet opened: a new commitment.
+        RateAuctionSettleFacet(address(this)).requireMayFundAuction(msg.sender);
         LibFacet.requireAssetNotPaused(a.collateralAsset);
         a.collateralPosted += amount;
         emit RateAuctionCollateralAdded(auctionId, amount, a.collateralPosted);
@@ -557,7 +557,7 @@ contract RateAuctionFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcc
         uint256 auctionId = b.auctionId;
         LibVaipakam.RateAuction storage a = s.rateAuctions[auctionId];
         _requireTakingBids(s, a, auctionId);
-        _requireParty(msg.sender, a.lendingAsset, a.collateralAsset);
+        RateAuctionSettleFacet(address(this)).requireAuctionParty(msg.sender, a.lendingAsset, a.collateralAsset);
         _requireStampInside(a.collateralAsset, a.minLiquidationLtvBps, a.maxLiqDiscountBps);
         (bool onLadder, uint16 step) = LibRateAuction.stepOf(a, rateBps);
         if (!onLadder) revert AuctionRateNotOnLadder(rateBps, a.maxRateBps, a.stepBps);
@@ -722,7 +722,7 @@ contract RateAuctionFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcc
     ) private view returns (uint256 required) {
         if (!c.enabled) revert RateAuctionDisabled();
         if (!r.riskAndTermsConsent) revert IVaipakamErrors.RiskAndTermsConsentRequired();
-        _requireParty(borrower, r.lendingAsset, r.collateralAsset);
+        RateAuctionSettleFacet(address(this)).requireAuctionParty(borrower, r.lendingAsset, r.collateralAsset);
         _requireStampInside(r.collateralAsset, r.minLiquidationLtvBps, r.maxLiqDiscountBps);
         uint256 open = s.openRateAuctionsOf[borrower];
         if (open >= c.maxOpenPerWallet) revert RateAuctionTooManyOpen(borrower, open, c.maxOpenPerWallet);
@@ -826,34 +826,6 @@ contract RateAuctionFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcc
         return floor + (floor * c.cushionBps + 9_999) / 10_000;
     }
 
-    /// @dev The refusals every committing party shares (AUC-016, AUC-035):
-    ///      the pair (first version: two different ERC-20s, both liquid and
-    ///      priced, the asset lent not priced by an exchange rate), a flagged
-    ///      or locked account, a wallet not current on the
-    ///      Terms or on a closing network, a paused asset, and a pair the
-    ///      party's risk-access standing does not admit.
-    function _requireParty(address party, address lendingAsset, address collateralAsset) private view {
-        if (
-            lendingAsset == collateralAsset || lendingAsset == address(0) || collateralAsset == address(0)
-                || OracleFacet(address(this)).checkLiquidity(lendingAsset) != LibVaipakam.LiquidityStatus.Liquid
-                || OracleFacet(address(this)).checkLiquidity(collateralAsset) != LibVaipakam.LiquidityStatus.Liquid
-        ) revert RateAuctionPairNotEligible(lendingAsset, collateralAsset);
-        // A token priced by an exchange rate may be collateral but never the
-        // asset lent (#3683): every loan the auction would open is refused
-        // at settle, so the open and each bid refuse it now.
-        LibPriceGuard.requireNotRatePricedLending(lendingAsset);
-        // An opening step: the strict screen, refused while it cannot be
-        // read (PLT-065).
-        LibVaipakam.assertMayOpenScreen(party);
-        LibProtectedAccount.requireCanOpen(party);
-        LibTerms.requireMayOpen(party);
-        LibFacet.requireAssetNotPaused(lendingAsset);
-        LibFacet.requireAssetNotPaused(collateralAsset);
-        if (LibVaipakam.cfgRiskAccessGateEnabled()) {
-            RiskAccessFacet(address(this)).requireActorMayTransact(party, _pair(lendingAsset, collateralAsset));
-        }
-    }
-
     /// @dev #4475 — the borrower's bound against what a loan on the
     ///      collateral would stamp now, refused by the stamp rule's one host.
     ///      Outside it every loan of the auction would be refused at the
@@ -878,7 +850,7 @@ contract RateAuctionFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcc
         _requireTakingBids(s, a, auctionId);
         if (!consent) revert IVaipakamErrors.RiskAndTermsConsentRequired();
         if (bidder == a.borrower) revert AuctionSelfBid(auctionId);
-        _requireParty(bidder, a.lendingAsset, a.collateralAsset);
+        RateAuctionSettleFacet(address(this)).requireAuctionParty(bidder, a.lendingAsset, a.collateralAsset);
         _requireStampInside(a.collateralAsset, a.minLiquidationLtvBps, a.maxLiqDiscountBps);
         bool onLadder;
         (onLadder, step) = LibRateAuction.stepOf(a, rateBps);
@@ -961,6 +933,9 @@ contract RateAuctionFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcc
     ///      vault first (the depository ledger and a protected account's Ready
     ///      balance drawn for it, as an instant borrow draws its collateral),
     ///      then a measured deposit of the rest from the owner's wallet.
+    ///      Every caller asks `RateAuctionSettleFacet.requireMayFundAuction`
+    ///      first (open, bid and improve through `requireAuctionParty`), so
+    ///      what the vault already holds is judged as a wallet pull is.
     function _draw(address owner, address asset, uint256 amount)
         private
         returns (uint256 fromVault, uint256 fromWallet)
@@ -969,7 +944,7 @@ contract RateAuctionFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcc
         uint256 usable = LibReadyBalance.spendableViaHost(owner, asset);
         if (usable > free) usable = free;
         fromVault = usable >= amount ? amount : usable;
-        LibDepositoryLedger.spend(owner, asset, 0, fromVault);
+        LibDepositoryLedger.debit(owner, asset, 0, fromVault);
         LibReadyBalance.spendViaHost(owner, asset, fromVault);
         fromWallet = amount - fromVault;
         if (fromWallet == 0) return (fromVault, 0);

@@ -161,11 +161,13 @@ function OfferRow({
   const cancel = useCancelOfferHeld(o.id);
   const t = o.terms;
   const createdHere = t !== null ? t.creator.toLowerCase() === viewer.toLowerCase() : o.created;
-  // Open: the creator may cancel, and anyone once its route is dead (#4245).
+  // Open: whoever holds the offer's token may cancel (#3744), and anyone once
+  // its route is dead (#4245). An owner not read leaves it to the cancel's own
+  // check.
   // Expired: anyone may clean it up.
   const verdict = rowRouteVerdict(o);
   const dead = verdict === 'dead';
-  const action: CopyKey | null = o.state === 'open' && (createdHere || dead) ? 'offers.cancel' : o.state === 'expired' ? 'offers.cleanUp' : null;
+  const action: CopyKey | null = o.state === 'open' && ((o.owns ?? createdHere) || dead) ? 'offers.cancel' : o.state === 'expired' ? 'offers.cleanUp' : null;
   return (
     <li className="card" data-offer-id={id} data-testid={`offer-row-${id}`}>
       <p className="row-head">
@@ -205,8 +207,8 @@ function OfferRow({
       {o.state === 'expired' && <p className="tier-a">{text('offers.expiredHolds')}</p>}
       {o.state === 'accepted' && <p className="tier-b">{text('offers.filledNote')}</p>}
       {o.state === 'sale-consumed' && <p className="tier-a">{text('offers.soldNote')}</p>}
-      {o.created && !o.held && o.state === 'open' && <p className="tier-a">{text('offers.createdNotHeld')}</p>}
-      {o.held && !createdHere && o.state === 'open' && <p className="tier-a">{text('offers.heldNotCreated')}</p>}
+      {o.owns === false && createdHere && <p className="tier-a">{text('offers.createdNotHeld')}</p>}
+      {o.owns === true && !createdHere && <p className="tier-a">{text('offers.heldNotCreated')}</p>}
       {cancel.held ? (
         <CancelOffer
           id={o.id}

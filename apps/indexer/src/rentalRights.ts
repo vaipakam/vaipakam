@@ -22,6 +22,7 @@
  * not before the time asked about: the vault's own comparison
  * (`expires >= block.timestamp`). An expiry fires no event, so a row stops
  * being active by time alone; `isActiveRental` is the one statement of that.
+ * A read also leaves out a rental whose loan has ended (`ACTIVE_RENTAL_SQL`).
  */
 
 import type { Env } from './env';
@@ -91,6 +92,21 @@ export function rentalRightRows(logs: readonly RentalLog[]): RentalRightRow[] {
 export function isActiveRental(row: { quantity: string; expires: number }, at: number): boolean {
   return row.quantity !== '0' && row.expires >= at;
 }
+
+/**
+ * The SQL condition both rental reads use for "this row still gives its user a
+ * right". It binds one value, the time asked about.
+ *
+ * Besides the vault's own comparison (`isActiveRental`), the rental's loan
+ * must not be one the index knows has ended: the contracts end the renter's
+ * right when the loan ends, and a loan whose closing transaction was missed
+ * is found ended by the repair, which records no rental event. A missing loan
+ * row keeps the rental, since the event is then all that is known.
+ */
+export const ACTIVE_RENTAL_SQL = `quantity <> '0' AND expires >= ? AND NOT EXISTS (
+  SELECT 1 FROM loans l
+   WHERE l.chain_id = rental_rights.chain_id AND l.loan_id = rental_rights.loan_id
+     AND l.status NOT IN ('active', 'fallback_pending'))`;
 
 /**
  * The time a rental read judges "active" at: the later of the server's clock

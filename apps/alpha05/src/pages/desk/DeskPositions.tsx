@@ -9,6 +9,7 @@ import { usePositionBook } from '../../shared/positions/usePositionBook';
 import { worldKey } from '../../shared/reads/identityKey';
 import { assetName, tokenAmount, useTokenMeta, type TokenMetaMap } from '../../shared/reads/tokens';
 import { useWorldRail } from '../../shared/reads/world/WorldRailContext';
+import { NoneFound, useIndexWhole } from '../../shared/ui/IndexNote';
 import { formatBps, formatScaled, formatUtc } from '../../shared/ui/format';
 import { OwnStamp } from '../../shared/ui/OwnStamp';
 
@@ -117,6 +118,7 @@ export function DeskHistory({ viewer, copy }: { viewer: Hex; copy: CopyAccess })
   const reason = noIndex ? text('offerBook.noIndex') : indexReason(history.error, text);
   const olderFailed = history.isFetchNextPageError;
   const loaded = history.data !== undefined;
+  const whole = useIndexWhole(world.chainId);
   return (
     <section className="home-section" aria-labelledby="desk-history-title" data-testid="desk-history">
       <h2 id="desk-history-title">{text('desk.historyTitle')}</h2>
@@ -135,7 +137,7 @@ export function DeskHistory({ viewer, copy }: { viewer: Hex; copy: CopyAccess })
               refresh the cached list stands under the warning, claiming nothing. */}
           {!failed && rows.length === 0 && unread === 0 && !history.hasNextPage && (
             <p className="tier-b home-empty" data-testid="desk-history-none">
-              {text('desk.historyNone')}
+              <NoneFound chainId={world.chainId}>{text('desk.historyNone')}</NoneFound>
             </p>
           )}
           {rows.length > 0 && (
@@ -162,6 +164,7 @@ export function DeskHistory({ viewer, copy }: { viewer: Hex; copy: CopyAccess })
             </button>
           ) : (
             !failed &&
+            whole &&
             rows.length > 0 && (
               <p className="tier-b" data-testid="desk-history-end">
                 {text('desk.historyEnd')}

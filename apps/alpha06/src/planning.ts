@@ -22,9 +22,24 @@ export function exclusion(o: Quote, q: Search, now: number) {
   if (q.collateral && (q.lend ? o.collateral < q.collateral : o.collateral > q.collateral))
     return q.lend ? 'Too little collateral' : 'Requires more collateral'
 }
-export function matches(rows: Quote[], q: Search, now: number) {
+export type Difference = Exclude<ReturnType<typeof exclusion>, undefined | 'Other side or market'>
+
+// Count only the first mismatch for each counterparty order. Matching a single
+// amount is distinct from contributing a leg to a combined route.
+export function directSearch(rows: Quote[], q: Search, now: number) {
+  const reasons = new Map<Difference, number>()
+  const list = matches(rows, q, now, reason => reasons.set(reason, (reasons.get(reason) ?? 0) + 1))
+  const skipped = [...reasons.values()].reduce((total, count) => total + count, 0)
+  return {list, reasons, skipped, checked: list.length + skipped}
+}
+
+export function matches(rows: Quote[], q: Search, now: number, mismatch?: (reason: Difference) => void) {
   return rows
-    .filter((o) => !exclusion(o, q, now))
+    .filter((o) => {
+      const why = exclusion(o, q, now)
+      if (why && why !== 'Other side or market') mismatch?.(why)
+      return !why
+    })
     .sort(
       (a, b) =>
         (q.lend ? b.rate - a.rate : a.rate - b.rate) ||

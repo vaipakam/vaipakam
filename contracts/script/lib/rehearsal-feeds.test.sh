@@ -53,7 +53,7 @@ send "$GUARD" 'setAssetDirect(address,address)' 0x000000000000000000000000000000
 
 # A day passes: every feed is now stale to the guard.
 rh_clock_set "$((T0 + 86400))" "$URL"
-[ "$(cast call "$GUARD" 'readFeed(address,bool)(bool,uint256,uint8)' "$REAL" true --rpc-url "$URL" | head -1)" = false ] \
+[ "$(cast call "$GUARD" 'readFeed(address,bool)(bool,uint256,uint8)' "$REAL" true --rpc-url "$URL" | sed -n 1p)" = false ] \
   && ok "after the clock step the feed reads as stale" || bad "the feed did not go stale"
 
 LIST="FEED $REAL eth-numeraire
@@ -68,7 +68,7 @@ else
 fi
 NOW=$((T0 + 86400)) # the time the re-stamp read at its start
 for f in "$REAL" "$MOCK" "$REAL2"; do
-  [ "$(cast call "$GUARD" 'readFeed(address,bool)(bool,uint256,uint8)' "$f" true --rpc-url "$URL" | head -1)" = true ] \
+  [ "$(cast call "$GUARD" 'readFeed(address,bool)(bool,uint256,uint8)' "$f" true --rpc-url "$URL" | sed -n 1p)" = true ] \
     && ok "the guard reads $f again" || bad "the guard still refuses $f"
 done
 r=$(cast call "$REAL" 'latestRoundData()(uint80,int256,uint256,uint256,uint80)' --rpc-url "$URL" | cut -d' ' -f1 | tr '\n' ' ')
@@ -87,6 +87,15 @@ rh_clock_set "$(( $(cast block latest --field timestamp --rpc-url "$URL") + 8640
 : > "$OUT"
 RH_FEED_LIST="FEED $REAL eth-numeraire" rh_feeds_restamp base-sepolia "$URL" "$GUARD" 0 "$STANDIN" "$OUT" 2>"$WORK/err" \
   && grep -q "eth-numeraire	stand-in	" "$OUT" && ok "a second step re-stamps the stand-in" || bad "second step: $(cat "$WORK/err") $(cat "$OUT")"
+
+# A feed that answers with the present time keeps its code: it is part of the
+# deploy, and the code read back from the run must be the deployed one.
+CURRENT=$(deploy FakeCurrentFeed '')
+code_before=$(cast code "$CURRENT" --rpc-url "$URL")
+: > "$OUT"
+RH_FEED_LIST="FEED $CURRENT rig" rh_feeds_restamp base-sepolia "$URL" "$GUARD" 0 "$STANDIN" "$OUT" 2>"$WORK/err" \
+  && grep -q "rig	current	" "$OUT" && [ "$(cast code "$CURRENT" --rpc-url "$URL")" = "$code_before" ] \
+  && ok "a feed that is always current keeps its own code" || bad "current feed: $(cat "$WORK/err") $(cat "$OUT")"
 
 # What cannot be re-stamped fails by name.
 RH_FEED_LIST="UNCOVERED pyth-cross-check (signed updates carry their own publish time)" \

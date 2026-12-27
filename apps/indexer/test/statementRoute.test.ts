@@ -110,7 +110,7 @@ function setup() {
   insert('statement_prices', { chain_id: CHAIN, block_number: 10, asset: USDC, status: 'priced', price: '100000000', price_decimals: 8, asset_decimals: 6, unit: 'USD', block_at: T0 });
   insert('statement_prices', { chain_id: CHAIN, block_number: 200, asset: USDC, status: 'refused', reason: 'StalePriceData', asset_decimals: 6, unit: 'USD', block_at: T0 + 30 * DAY });
   const env = { DB: h.d1, STATEMENT_RATELIMIT: OPEN, RPC_BASE_SEPOLIA: 'http://127.0.0.1:9' } as unknown as Env;
-  return { env, event, insert };
+  return { env, event, insert, db: h.db };
 }
 
 const get = (env: Env, qs: string, addr = ME) => handleStatement(new Request(`https://x/statements/${addr}?${qs}`), env, addr);
@@ -130,6 +130,30 @@ describe('GET /statements/{address}', () => {
     // The repayment's transaction holds an unread event.
     expect((body.rows[1] as { markCodes: string[] }).markCodes).toEqual(['holder-derived', 'unread-event']);
     expect(body.marks.map((m) => m.code)).toEqual(['holder-derived', 'unread-event']);
+  });
+
+  it('marks every total, and the seller claim’s sums, when the period was not read in full', async () => {
+    const gaps: Array<[string, string, ((h: ReturnType<typeof setup>) => void)?]> = [
+      ['participants-incomplete', 'from=2026-03-01&to=2026-03-01', (h) => h.db.exec('UPDATE activity_participants_state SET done = 0')],
+      ['index-reach', 'from=2026-03-01&to=2026-03-01', (h) => h.db.exec('DELETE FROM chain_event_log WHERE block_number > 10')],
+      ['unread-coverage', 'from=2026-02-28&to=2026-03-01'],
+    ];
+    type Body = { totals: Row[]; marks: Array<{ code: string }>; loanView: { sellerClaim: Row } | null };
+    const read = async (period: string, open?: (h: ReturnType<typeof setup>) => void) => {
+      const h = setup();
+      h.event({ block: 10, at: T0, tx: '0x11', kind: 'SellerInterestClaimRecorded', loanId: 1, args: { loanId: '1', seller: ME, grossAdded: '7' } });
+      open?.(h);
+      return (await (await get(h.env, `chainId=${CHAIN}&${period}&loan=1`)).json()) as Body;
+    };
+    const whole = await read('from=2026-03-01&to=2026-03-01');
+    expect(whole.totals).toMatchObject([{ amount: '1000000000', value: '1000', incomplete: false, valueIncomplete: false }]);
+    expect(whole.loanView!.sellerClaim).toMatchObject({ grossOwed: '7', incomplete: false });
+    for (const [code, period, open] of gaps) {
+      const body = await read(period, open);
+      expect(body.marks.map((m) => m.code)).toContain(code);
+      expect(body.totals).toMatchObject([{ amount: '1000000000', value: '1000', incomplete: true, valueIncomplete: true }]);
+      expect(body.loanView!.sellerClaim).toMatchObject({ grossOwed: '7', incomplete: true });
+    }
   });
 
   it('gives the same figures in the CSV as in the JSON', async () => {

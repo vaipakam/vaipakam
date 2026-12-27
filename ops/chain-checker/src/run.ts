@@ -2,13 +2,14 @@
  * One chain's check (#4430): pin a block, read both sides there, compare, and
  * carry the result into a status the next run reads back.
  */
-import { compareActivityRow, chainBook, compareAutoLend, compareLoans, compareOffers, pairKey, type ChainLoanView } from './compare';
+import { activityKey, compareActivityRow, chainBook, compareAutoLend, compareLoans, compareOffers, isPair, pairKey, type ChainLoanView } from './compare';
 import { confirmed, track, type TrackedFinding } from './debounce';
+import { checkpointHours, OVERDUE_FLAGS, overdueFindings, pastGrace, type OverdueCounts, type OverdueKind } from './overdue';
+import { BASKET_SLOT_COLLATERAL } from '@vaipakam/lib/lendBookAnswer';
 import { IndexReadFailure } from './indexApi';
-import { checkpointHours, OVERDUE_FLAGS, overdueFindings, pastGrace, type OverdueCounts } from './overdue';
-import { choosePin } from './pin';
-import { RpcFailure, stateGone } from './rpc';
-import type { ChainLoan, ChainReader, ChainSlot, Finding, IndexActivityRow, IndexApi, IndexChainHealth, IndexLoan } from './types';
+import { choosePin, type BlockTime, type Pin } from './pin';
+import { stateGone, statedText } from '@vaipakam/lib/nodeRpc';
+import type { ChainLoan, ChainReader, ChainSlot, Finding, IndexActivityRow, IndexApi, IndexChainHealth, IndexLendBook, IndexLoan } from './types';
 
 /** Activity rows read back from the index per run, and how many are checked. */
 export const ACTIVITY_WINDOW = 400;
@@ -37,7 +38,9 @@ export interface ChainStatus {
   line: string;
 }
 
+/** One activity row to read again: where it is, and the difference it carries. */
 export interface ActivityRef {
+  key: string;
   blockNumber: number;
   logIndex: number;
 }
@@ -65,10 +68,33 @@ function sample<T>(rows: readonly T[], n: number, random: () => number): T[] {
   return out;
 }
 
-/** A failure as one short line: never a URL (the clients keep none), never a stack. */
-function describe(e: unknown): string {
-  const m = e instanceof RpcFailure || e instanceof IndexReadFailure ? e.message : e instanceof Error ? `${e.name}: ${e.message}` : 'unknown error';
-  return (m.split('\n')[0] ?? '').slice(0, 300);
+/**
+ * The status of a chain this run compared nothing on, whatever the reason: no
+ * node configured, a node that does not answer, a block it does not hold.
+ * Nothing was compared, so nothing recovered: every difference stands as it
+ * was, carried, the confirmed ones stay open, and what the next run must read
+ * again is kept.
+ */
+export function notChecked(
+  chain: Pick<ChainStatus, 'chainId' | 'name' | 'checkedAt'> & { block?: ChainStatus['block'] },
+  previous: ChainStatus | null,
+  why: string,
+): ChainStatus {
+  const differences = (previous?.findings ?? []).filter((f) => f.kind !== 'unchecked');
+  return {
+    chainId: chain.chainId,
+    name: chain.name,
+    checkedAt: chain.checkedAt,
+    block: chain.block ?? { number: null, source: null, indexLastBlock: null, indexAgeSeconds: null },
+    checked: null,
+    overdue: null,
+    unchecked: [why],
+    findings: differences.map((f) => ({ ...f, carried: true as const })),
+    confirmed: confirmed(differences).map((f) => f.key),
+    activityRecheck: previous?.activityRecheck ?? [],
+    autoLendPairs: previous?.autoLendPairs ?? [],
+    line: `${chain.name}: not checked this run (${why})`,
+  };
 }
 
 export async function checkChain(i: ChainCheckInput): Promise<ChainStatus> {
@@ -81,44 +107,30 @@ export async function checkChain(i: ChainCheckInput): Promise<ChainStatus> {
     block: { number: null, source: null, indexLastBlock: i.health?.lastBlock ?? null, indexAgeSeconds: i.health?.ageSeconds ?? null },
   } satisfies Partial<ChainStatus>;
 
-  // A run that cannot compare keeps the last run's findings as they were: it
-  // neither confirms nor clears anything it did not look at.
-  const notChecked = (why: string): ChainStatus => ({
-    ...base,
-    checked: null,
-    overdue: null,
-    unchecked: [why],
-    // Nothing was compared, so nothing recovered: every difference stands as
-    // it was, carried, and the confirmed ones stay open.
-    findings: previousFindings.filter((f) => f.kind !== 'unchecked').map((f) => ({ ...f, carried: true as const })),
-    confirmed: confirmed(previousFindings.filter((f) => f.kind !== 'unchecked')).map((f) => f.key),
-    activityRecheck: i.previous?.activityRecheck ?? [],
-    autoLendPairs: i.previous?.autoLendPairs ?? [],
-    line: `${i.name}: not checked this run (${why})`,
-  });
+  const blind = (why: string, block: ChainStatus['block'] = base.block): ChainStatus => notChecked({ ...base, block }, i.previous, why);
 
-  let latest: bigint;
+  let latest: BlockTime;
   try {
-    latest = (await i.chain.latest()).number;
+    latest = await i.chain.latest();
   } catch (e) {
-    return notChecked(`the checker's node: ${describe(e)}`);
+    return blind(`the checker's node: ${statedText(e)}`);
   }
-  const pin = choosePin(i.chainId, i.health, latest);
-  if ('unchecked' in pin) return notChecked(pin.unchecked);
+  let pin: Pin;
+  try {
+    pin = await choosePin(i.chainId, i.health, latest, (b) => i.chain.blockTimestamp(b));
+  } catch (e) {
+    const asked = { ...base.block, number: String(i.health?.lastBlock ?? ''), source: 'index' as const };
+    return blind(stateGone(e) ? `the checker's node does not serve block ${asked.number}` : statedText(e), asked);
+  }
+  if ('unchecked' in pin) return blind(pin.unchecked);
   const at = pin.block;
+  const now = pin.timestamp;
   const block = { ...base.block, number: String(at), source: pin.source };
 
   const findings: Finding[] = pin.finding ? [pin.finding] : [];
   const unchecked: string[] = [];
   // Facts about what a part does not compare by design: stated, never counted as a gap.
   const notes: string[] = [];
-  let now: bigint;
-  try {
-    now = await i.chain.blockTimestamp(at);
-  } catch (e) {
-    if (stateGone(e)) return { ...notChecked(`the checker's node does not serve block ${at}`), block };
-    return { ...notChecked(describe(e)), block };
-  }
 
   let openLoans = 0;
   let openOffers = 0;
@@ -130,6 +142,8 @@ export async function checkChain(i: ChainCheckInput): Promise<ChainStatus> {
   let autoLendPairs: string[] = [...(i.previous?.autoLendPairs ?? [])];
   const active: ChainLoanView[] = [];
   let loansRead = false;
+  // Each open loan's collateral legs as the index gives them, for the baskets.
+  const indexLegs = new Map<number, IndexLoan['collateralLegs']>();
 
   // Each part is read on its own: a part the chain or the index cannot answer
   // (a Diamond that predates a read, a route the indexer does not serve) is
@@ -150,7 +164,7 @@ export async function checkChain(i: ChainCheckInput): Promise<ChainStatus> {
         return;
       }
       notCompared.push(prefix);
-      findings.push({ key: `unchecked:${i.chainId}:${name}`, kind: 'unchecked', text: `${name} not checked: ${describe(e)}` });
+      findings.push({ key: `unchecked:${i.chainId}:${name}`, kind: 'unchecked', text: `${name} not checked: ${statedText(e)}` });
     }
   }
 
@@ -162,63 +176,91 @@ export async function checkChain(i: ChainCheckInput): Promise<ChainStatus> {
       notCompared.push(`loan:${i.chainId}:`);
       return;
     }
+    const chainListedNoRecord: number[] = [];
     for (const id of chainLoanIds) {
       const loan = await i.chain.loan(at, id);
+      if (loan === null) {
+        chainListedNoRecord.push(Number(id));
+        continue;
+      }
       chainOpen.push({ loan, lenderHolder: await i.chain.ownerOf(at, loan.lenderTokenId), borrowerHolder: await i.chain.ownerOf(at, loan.borrowerTokenId) });
     }
     const indexActive = await i.index.activeLoans(i.chainId);
     const indexActiveIds = new Set(indexActive.map((l) => Number(l.loanId)));
+    for (const l of indexActive) indexLegs.set(Number(l.loanId), l.collateralLegs);
     const indexById = new Map<number, IndexLoan | null>();
     for (const v of chainOpen) {
       const id = Number(v.loan.id);
       if (!indexActiveIds.has(id)) indexById.set(id, await i.index.loan(i.chainId, id));
     }
     const chainOpenIds = new Set(chainOpen.map((v) => Number(v.loan.id)));
-    const chainById = new Map<number, ChainLoan>();
+    const chainById = new Map<number, ChainLoan | null>();
     for (const id of indexActiveIds) if (!chainOpenIds.has(id)) chainById.set(id, await i.chain.loan(at, BigInt(id)));
-    findings.push(...compareLoans({ chainId: i.chainId, chainOpen, indexActive, indexById, chainById }));
+    findings.push(...compareLoans({ chainId: i.chainId, chainOpen, indexActive, indexById, chainById, chainListedNoRecord }));
     openLoans = chainOpen.length;
     active.push(...chainOpen.filter((v) => v.loan.status === 0));
     loansRead = true;
   });
 
   // ── Overdue steps, from the chain alone ─────────────────────────────────
-  await part('overdue steps', `overdue:${i.chainId}:`, async () => {
+  // Each kind is its own part, with its own key and its own carry-forward:
+  // one read that fails leaves what the others counted in full.
+  async function overduePart(kind: OverdueKind, name: string, fn: () => Promise<number | null>): Promise<void> {
+    const key = `overdue:${i.chainId}:${kind}`;
     // Counted over the open loans the loans part read; with none read, no
     // count is given rather than a zero that was never measured.
     if (!loansRead) {
-      notCompared.push(`overdue:${i.chainId}:`);
+      notCompared.push(key);
       return;
     }
-    if (i.armed.has(OVERDUE_FLAGS.grace)) {
-      let n = 0;
-      for (const v of active) if (pastGrace(now, await i.chain.graceEnd(at, v.loan.id))) n++;
-      counts.grace = n;
+    if (!i.armed.has(OVERDUE_FLAGS[kind])) return;
+    await part(name, key, async () => {
+      counts[kind] = await fn();
+      findings.push(...overdueFindings(i.chainId, { grace: null, periodic: null, checkpoint: null, [kind]: counts[kind] }));
+    });
+  }
+
+  await overduePart('grace', 'overdue grace steps', async () => {
+    let n = 0;
+    for (const v of active) if (pastGrace(now, await i.chain.graceEnd(at, v.loan.id))) n++;
+    return n;
+  });
+  await overduePart('periodic', 'overdue interest steps', async () => {
+    let n = 0;
+    for (const v of active) {
+      const due = await i.chain.periodicDue(at, v.loan.id);
+      if (due && pastGrace(now, due.graceEndsAt)) n++;
     }
-    if (i.armed.has(OVERDUE_FLAGS.periodic)) {
-      let n = 0;
-      for (const v of active) {
-        const due = await i.chain.periodicDue(at, v.loan.id);
-        if (due && pastGrace(now, due.graceEndsAt)) n++;
+    return n;
+  });
+  await overduePart('checkpoint', 'missing price records', async () => {
+    const assets = new Set<string>();
+    let basketsUnread = 0;
+    for (const v of active) {
+      if (v.loan.assetType !== 0 || v.loan.collateralAssetType !== 0) continue;
+      assets.add(v.loan.principalAsset.toLowerCase());
+      if (v.loan.collateralAsset.toLowerCase() !== BASKET_SLOT_COLLATERAL.toLowerCase()) {
+        assets.add(v.loan.collateralAsset.toLowerCase());
+        continue;
       }
-      counts.periodic = n;
+      // A basket loan records no single collateral: its legs are the index's.
+      const legs = indexLegs.get(Number(v.loan.id));
+      if (legs?.state === 'read' && legs.found === 'basket' && legs.legs.length > 0) {
+        for (const l of legs.legs) assets.add(l.asset.toLowerCase());
+      } else basketsUnread++;
     }
-    if (i.armed.has(OVERDUE_FLAGS.checkpoint)) {
-      const assets = new Set<string>();
-      for (const v of active) {
-        if (v.loan.assetType === 0 && v.loan.collateralAssetType === 0) {
-          assets.add(v.loan.principalAsset.toLowerCase());
-          assets.add(v.loan.collateralAsset.toLowerCase());
-        }
-      }
-      const [h1, h2] = checkpointHours(now);
-      let n = 0;
-      for (const a of assets) {
-        if ((await i.chain.checkpoint(at, a, h1)) === 0n && (await i.chain.checkpoint(at, a, h2)) === 0n && (await i.chain.priceReads(at, a))) n++;
-      }
-      counts.checkpoint = n;
+    const [h1, h2] = checkpointHours(now);
+    let n = 0;
+    for (const a of assets) {
+      if ((await i.chain.checkpoint(at, a, h1)) === 0n && (await i.chain.checkpoint(at, a, h2)) === 0n && (await i.chain.priceReads(at, a))) n++;
     }
-    findings.push(...overdueFindings(i.chainId, counts));
+    if (basketsUnread === 0) return n;
+    // Short of the legs, a count of none says nothing: what was found is
+    // still reported, and the last run's finding stands otherwise.
+    unchecked.push(`missing price records: the basket collateral of ${basketsUnread} loan${basketsUnread === 1 ? '' : 's'} (the index does not give it)`);
+    if (n > 0) return n;
+    notCompared.push(`overdue:${i.chainId}:checkpoint`);
+    return null;
   });
 
   await part('offers', `offer:${i.chainId}:`, async () => {
@@ -241,15 +283,32 @@ export async function checkChain(i: ChainCheckInput): Promise<ChainStatus> {
     }
     const slots: ChainSlot[] = [];
     for (const f of funded) slots.push(...(await i.chain.ownerAssetSlots(at, f.owner, f.lendingAsset)));
-    const book = chainBook(slots, funded);
+    const pairSlots = slots.filter((s) => isPair(pairKey(s.lendingAsset, s.collateralAsset)));
+    const basketSlots = slots.length - pairSlots.length;
+    // The lend book answers pairs only, so the index's record of these has no
+    // public answer to compare.
+    if (basketSlots > 0) unchecked.push(`Auto-lend: ${basketSlots} basket slot${basketSlots === 1 ? '' : 's'} (the lend book answers pairs only)`);
+    const book = chainBook(pairSlots, funded);
     // Pairs compared last run stay in: when a pair's last funded slot leaves
     // the chain's list, the index must show none for it either.
-    const pairs = new Set([...book.keys(), ...(i.previous?.autoLendPairs ?? [])]);
+    const pairs = new Set([...book.keys(), ...(i.previous?.autoLendPairs ?? []).filter(isPair)]);
     const carry: string[] = [];
     for (const pair of pairs) {
       const chainSide = book.get(pair) ?? { slots: [], balances: new Map<string, bigint>() };
       const [lending, collateral] = pair.split('/') as [string, string];
-      const answer = await i.index.lendBook(i.chainId, lending, collateral);
+      let answer: IndexLendBook | 'not-served';
+      try {
+        answer = await i.index.lendBook(i.chainId, lending, collateral);
+      } catch (e) {
+        // One pair's answer says nothing about the others. An indexer that
+        // gives no answer at all would be asked once per pair, so it ends the
+        // part instead.
+        if (!(e instanceof IndexReadFailure) || !e.answered) throw e;
+        findings.push({ key: `unchecked:${i.chainId}:Auto-lend:${pair}`, kind: 'unchecked', text: `Auto-lend ${pair} not checked: ${statedText(e)}` });
+        notCompared.push(`autolend:${i.chainId}:${pair}:`);
+        carry.push(pair);
+        continue;
+      }
       if (answer === 'not-served') {
         unchecked.push('Auto-lend: the indexer does not serve its lend book route');
         notCompared.push(`autolend:${i.chainId}:`);
@@ -275,10 +334,16 @@ export async function checkChain(i: ChainCheckInput): Promise<ChainStatus> {
     // Rows that differed last run are read again from the index as it holds
     // them now: a row it has since corrected is compared as corrected, and a
     // row it has since removed is no longer a difference.
-    const posKey = (r: ActivityRef): string => `${r.blockNumber}:${r.logIndex}`;
+    const posKey = (r: Pick<ActivityRef, 'blockNumber' | 'logIndex'>): string => `${r.blockNumber}:${r.logIndex}`;
     const again: IndexActivityRow[] = [];
     for (const ref of i.previous?.activityRecheck ?? []) {
-      if (BigInt(ref.blockNumber) > at) continue;
+      // Past this run's block (the index went back): not compared, so it stands
+      // and is read again once the index has caught up.
+      if (BigInt(ref.blockNumber) > at) {
+        notCompared.push(ref.key);
+        activityRecheck.push(ref);
+        continue;
+      }
       const now = await i.index.activityAt(i.chainId, ref.blockNumber, ref.logIndex);
       if (now) again.push(now);
     }
@@ -299,21 +364,22 @@ export async function checkChain(i: ChainCheckInput): Promise<ChainStatus> {
         }
       }
       const v = compareActivityRow(i.chainId, row, log, { diamond: i.diamond, positionNft: i.positionNft, accountVault });
+      const ref: ActivityRef = { key: activityKey(i.chainId, row), blockNumber: row.blockNumber, logIndex: row.logIndex };
       if ('finding' in v) {
         findings.push(v.finding);
-        activityRecheck.push({ blockNumber: row.blockNumber, logIndex: row.logIndex });
+        activityRecheck.push(ref);
       } else if ('unchecked' in v) {
         unchecked.push(v.unchecked);
-        notCompared.push(`activity:${i.chainId}:${row.txHash.toLowerCase()}:${row.logIndex}`);
+        notCompared.push(ref.key);
         // A row that differed before and cannot be judged now is read again
         // next run, so its difference is neither lost nor left uncompared.
-        if (rechecked.has(posKey(row))) activityRecheck.push({ blockNumber: row.blockNumber, logIndex: row.logIndex });
+        if (rechecked.has(posKey(row))) activityRecheck.push(ref);
       }
-      activityRows++;
+      if (!('unchecked' in v)) activityRows++;
     }
   });
 
-  if (blockGone) return { ...notChecked(`the checker's node does not serve block ${at}`), block };
+  if (blockGone) return blind(`the checker's node does not serve block ${at}`, block);
   // The activity part not compared at all: last run's rows to read again stand.
   if (notCompared.includes(`activity:${i.chainId}:`)) activityRecheck.splice(0, activityRecheck.length, ...(i.previous?.activityRecheck ?? []));
 

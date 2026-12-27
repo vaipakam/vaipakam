@@ -20,6 +20,8 @@ import { refusalFromError, StatedRefusal } from '../eligibility/refusal';
 import { tokenAcceptsApproval } from '../offers/reads';
 import { setAllowance, type AllowanceIo } from './approval';
 import type { CleanUpResult } from './cleanUp';
+import { rememberApproval } from './approvalMemory';
+import { SubmissionUnknown } from './submission';
 
 type Hex = `0x${string}`;
 
@@ -97,15 +99,17 @@ export function approvalFlow(d: ApprovalFlowDeps): ApprovalFlow {
     return {
       read: (block) => readAllowance(token, block, since),
       accepts: (amount) => own.read((c) => tokenAcceptsApproval(c, token, account, diamond, amount)).then((x) => x.value),
-      send: (amount) =>
-        sendWrite(config, {
+      send: (amount) => {
+        if (amount > 0n) rememberApproval(chainId, account, token);
+        return sendWrite(config, {
           address: token,
           abi: erc20Abi,
           functionName: 'approve',
           args: [diamond, amount],
           chainId,
           account,
-        }),
+        });
+      },
       wait: (hash) => waitForSentReceipt(config, hash, chainId).then((m) => m.blockNumber),
       onStep,
     };
@@ -124,7 +128,9 @@ export function approvalFlow(d: ApprovalFlowDeps): ApprovalFlow {
       set.why === 'changed'
         ? text('approval.restoreChanged')
         : set.pending !== null
-          ? format('approval.restorePending', { hash: set.pending.hash })
+          ? set.pending.hash === null
+            ? text('approval.restoreMaybeSent')
+            : format('approval.restorePending', { hash: set.pending.hash })
           : set.why === 'refused'
             ? text('approval.restoreRefused')
             : text('approval.restoreNotLanded');
@@ -143,8 +149,14 @@ export function approvalFlow(d: ApprovalFlowDeps): ApprovalFlow {
     const set = await setAllowance(io, amount, prior);
     if (set.ok) return set.at;
     // The wallet refused the first prompt: nothing was sent.
-    if (set.why === 'refused' && set.sent === 0) throw new Error(set.reason ?? 'refused');
+    if (set.why === 'refused' && set.sent === 0) throw new Error(set.reason ?? 'refused', { cause: set.cause });
     if (set.why === 'changed') throw allowanceMoved(copy);
+    // The wallet did not say whether it sent the step: what the allowance
+    // reads is stated, and nothing is put back while the step may land.
+    if (set.pending !== null && set.pending.hash === null) {
+      const now = set.now === null ? text('approval.allowanceUnknown') : d.exactAmount(token, set.now);
+      throw new SubmissionUnknown(format('approval.maybeSent', { amount: d.exactAmount(token, set.pending.amount), now }), set.cause);
+    }
     // A step of this flow that landed (the one to zero, ahead of a refused or
     // failed one) left the allowance away from `prior`: it is put back, but
     // only while the allowance still reads the value this flow set. Any other
@@ -154,7 +166,7 @@ export function approvalFlow(d: ApprovalFlowDeps): ApprovalFlow {
     throw new StatedRefusal({
       code: 'ApprovalNotSet',
       reason:
-        (set.pending !== null
+        (set.pending !== null && set.pending.hash !== null
           ? set.pending.amount === 0n
             ? format('approval.zeroUnread', { hash: set.pending.hash })
             : format('approval.unread', { hash: set.pending.hash, amount: d.exactAmount(token, set.pending.amount) })

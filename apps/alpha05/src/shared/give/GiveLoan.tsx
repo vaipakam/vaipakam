@@ -192,9 +192,9 @@ function GiveLoanFlow({ loanId, chain, own, meta, receiver, onClose }: GiveLoanP
     review,
     read: (before) => readGiveReview(own, diamond, before.loanId, before.receiver, before.identity, copy),
     sameSubject: (a, b) => a.loanId === b.loanId && a.receiver === b.receiver,
-    changed: (before, next) => giveChangedBetween(before, next, copy) !== null,
+    changed: (before, next) => giveChangedBetween(before, next, copy),
     setReview,
-    onChanged: () => undefined,
+    tx,
   });
 
   const reviewOpened = useRef(false);

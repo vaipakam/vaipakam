@@ -31,6 +31,8 @@
     "translate": "tsx scripts/translate-i18n.ts",
     "merge-patch": "tsx scripts/merge-locale-patch.ts",
     "translate-guides": "tsx scripts/translate-guides.ts",
+    "sync-english": "tsx scripts/sync-english.ts",
+    "untranslated": "tsx scripts/untranslated.ts",
     "test": "tsx --test test/*.test.ts"
   },
   "dependencies": {

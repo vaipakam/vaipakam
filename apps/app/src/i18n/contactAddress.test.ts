@@ -11,7 +11,6 @@ import { CONTACT_VARIABLES, SUPPORT_EMAIL } from '@vaipakam/lib/contacts';
 import { copy } from '../content/copy';
 import { EXPORT_NOTE } from '../lib/dataRights';
 import { supportMailto } from '../data/support';
-import ja from './locales/ja.json';
 
 describe('the support address comes from the contact setting (#4471)', () => {
   it('fills the address before i18next is ready', () => {
@@ -25,7 +24,7 @@ describe('the support address comes from the contact setting (#4471)', () => {
     await i18n.init({
       lng: 'en',
       fallbackLng: 'en',
-      resources: { en: { translation: {} }, ja: { translation: ja } },
+      resources: { en: { translation: {} }, ja: { translation: { copy: { support: { mailButton: '{{supportEmail}} にメール' } } } } },
       interpolation: { escapeValue: false, defaultVariables: { ...CONTACT_VARIABLES } },
     });
     expect(copy.support.mailButton).toBe(`Email ${SUPPORT_EMAIL}`);
@@ -33,6 +32,7 @@ describe('the support address comes from the contact setting (#4471)', () => {
     expect(copy.dataRights.diagProcessedChainOnly('Base')).toContain(SUPPORT_EMAIL);
     await i18n.changeLanguage('ja');
     expect(copy.support.mailButton).toBe(`${SUPPORT_EMAIL} にメール`);
+    // A string the locale does not have yet shows the English, filled too.
     for (const text of [copy.dataRights.diagNotConfigured, copy.dataRights.scopeAlerts]) {
       expect(text).toContain(SUPPORT_EMAIL);
       expect(text).not.toContain('{{');

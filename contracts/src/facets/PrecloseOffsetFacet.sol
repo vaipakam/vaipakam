@@ -518,16 +518,7 @@ contract PrecloseOffsetFacet is
         )) return;
         // #3760 — through the one lender-side writer: an open advance on the
         // position takes its part first; the rest is held and reserved.
-        lenderTotal = LibLenderSide.addHeld(s, loanId, payAssetOffset, lenderTotal);
-        // #597 — reserve the held VPFI against the old lender's unstake path for
-        // the (now brief) window between this write and `claimAsLender`. VPFI is
-        // the one principal asset with a user-facing tracked-balance exit; no-op
-        // otherwise. Released path-agnostically in `ClaimFacet._claimAsLenderImpl`.
-        if (payAssetOffset == s.vpfiToken) {
-            LibEncumbrance.encumberLenderProceeds(
-                loanId, loan.lender, payAssetOffset, lenderTotal
-            );
-        }
+        LibLenderSide.addHeld(s, loanId, payAssetOffset, lenderTotal);
     }
 
     /**

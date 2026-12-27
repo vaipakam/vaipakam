@@ -49,7 +49,7 @@ import {Signers, Signer} from "./lib/Signers.sol";
  *            re-run to continue — keeps a single run's gas bounded).
  *
  *        Run (per chain):
- *          bash script/with-env.sh 'forge script script/FinalizeInteractionDays.s.sol \
+ *          bash script/with-env.sh --network testnet 'forge script script/FinalizeInteractionDays.s.sol \
  *            --rpc-url "$BASE_SEPOLIA_RPC_URL" --broadcast --slow'
  *        (`.env` read as data, #1939. Single quotes, so the RPC URL is
  *        expanded after the load, not before it.)

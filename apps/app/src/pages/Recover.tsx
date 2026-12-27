@@ -76,7 +76,8 @@ import { publishReceiptInvalidation } from '../chain/receiptSync';
 import { DIAMOND_ABI_VIEM } from '../contracts/diamond';
 import { cleanTokenLabel } from '@vaipakam/lib/tokenLabel';
 import {
-  assertWalletNotSanctionedLive,
+  assertMayOpenLive,
+  isOpeningUnread,
   useSanctionsCheck,
 } from '../data/sanctions';
 import {
@@ -1149,6 +1150,8 @@ export function Recover() {
   const { data: walletClient } = useWalletClient();
   const queryClient = useQueryClient();
   const sanctions = useSanctionsCheck();
+  // An adoption is new money into the vault, so it asks the opening screen.
+  const adoptionBlocked = sanctions.barred || sanctions.opening === 'flagged';
   // The reading aid below the declaration is only honest if the
   // reader's OWN bundle actually carries it, so it is gated on the
   // resource rather than on the language code: what we check is
@@ -2116,29 +2119,17 @@ export function Recover() {
       // cached read can be up to five minutes old; a flagged wallet
       // must not reach the wallet prompt.
       //
-      // FAIL-CLOSED (Codex #1547 r8): the default posture is fail-OPEN
-      // ("the contract screens this path anyway"), which is wrong here
-      // — we just proved, one check above, that the screening oracle
-      // is the thing deciding this transaction's outcome, and an
-      // unreadable wallet-specific query is the SAME class of failure
-      // as an unreadable availability probe. Waving it through let a
-      // user sign against a screen nobody could read. So an unreadable
-      // screen aborts into the same retryable blocked treatment the
-      // availability probe gets, and a FLAGGED wallet aborts with its
-      // own definite message.
+      // An adoption asks the opening screen, so a screen that can't be read
+      // refuses it as surely as a flag does. The two stay distinct below: an
+      // unread one aborts into the same retryable treatment the availability
+      // probe gets, and a FLAGGED wallet aborts with its own definite message.
       try {
-        await assertWalletNotSanctionedLive(publicClient, diamond, address, {
-          failClosed: true,
-        });
+        await assertMayOpenLive(publicClient, diamond, address);
       } catch (err) {
-        // Distinguish the two verdicts by the message the helper
-        // throws: a read failure is a passing network problem the user
-        // can retry out of (and should leave the page's own gate
-        // showing that), a flagged wallet is a settled fact.
-        const unreadableScreen =
-          err instanceof Error &&
-          err.message === copy.errors.sanctionsCheckRetry;
-        if (unreadableScreen && genRef.current === gen) {
+        // A screen that can't be read is a passing condition the user can
+        // retry out of, and the page's own gate should keep showing it; a
+        // flagged wallet is a settled fact.
+        if (err instanceof Error && isOpeningUnread(err) && genRef.current === gen) {
           // Refill the auto-retry budget: a NEW observation, exactly as
           // the availability probe's own catch does.
           oracleAutoRetriesRef.current = 0;
@@ -3348,7 +3339,7 @@ export function Recover() {
             </button>
           </span>
         </div>
-      ) : sanctions.flagged ? (
+      ) : adoptionBlocked ? (
         // The connected wallet ITSELF is flagged (Codex #1547 r1) —
         // recovery is a fund-moving surface, so don't render a form
         // whose submit is doomed; the live pre-sign re-screen backs
@@ -3738,7 +3729,7 @@ export function Recover() {
       accountKind === 'eoa' &&
       address &&
       onSupportedChain &&
-      !sanctions.flagged &&
+      !adoptionBlocked &&
       (step.kind === 'form' || step.kind === 'review' || reviewBusy) ? (
         <div className="banner banner-warn" role="note">
           <TriangleAlert aria-hidden />

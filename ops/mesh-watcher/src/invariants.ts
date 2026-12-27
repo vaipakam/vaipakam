@@ -14,7 +14,7 @@
  *   sufficient* evidence of a problem. A quiet chain with no claims,
  *   forfeits or expiries due satisfies the stuck-settlement condition
  *   perfectly legitimately, so it ships labelled and non-paging until
- *   #1442 settles the settlement-EXPECTED qualifier. Shipping it as a
+ *   #5184 settles the settlement-EXPECTED qualifier. Shipping it as a
  *   pager would train the operator to ignore it.
  *
  * Nothing here does I/O, so every branch is reachable from a unit test
@@ -1260,7 +1260,7 @@ export function checkHardInvariants(
  *   due in the window satisfies both halves legitimately; commitments
  *   stay reserved until a user or horizon event retires them. The
  *   settlement-EXPECTED qualifier that would make this pageable is open
- *   design work on #1442.
+ *   design work on #5184.
  *
  * Retirement is read from the CHAIN'S OWN ledger when reachable, because
  * that moves the instant the chain retires anything — independent of

@@ -42,6 +42,8 @@ export interface NearestQuery {
 
 /** The closest candidates with their rate gap, and how many stand in all. */
 export async function nearestOpposite(env: Env, q: NearestQuery): Promise<{ rows: (OfferRow & { rate_gap: number })[]; count: number }> {
+  // A row still waiting for its own chain read (`is_stub`) is not listed: its
+  // figures are the ones it was created with.
   // The two statements carry the same filter, written out in each. The only
   // interpolation is the one term rule (`offerTermSql.ts`, literal arguments),
   // which the schema guard expands, so it prepares both against the schema.
@@ -51,7 +53,7 @@ export async function nearestOpposite(env: Env, q: NearestQuery): Promise<{ rows
     env.DB.prepare(
       `SELECT *, MAX(0, interest_rate_bps - ?, ? - MAX(interest_rate_bps, interest_rate_bps_max)) AS rate_gap
          FROM offers
-        WHERE chain_id = ? AND status = 'active' AND offer_type = ?
+        WHERE chain_id = ? AND status = 'active' AND is_stub = 0 AND offer_type = ?
           AND lending_asset = ? AND collateral_asset = ?
           AND asset_type = 0 AND collateral_asset_type = 0
           AND is_sale_vehicle = 0 AND is_offset_vehicle = 0 AND takeover_loan_id = 0
@@ -68,7 +70,7 @@ export async function nearestOpposite(env: Env, q: NearestQuery): Promise<{ rows
     env.DB.prepare(
       `SELECT COUNT(*) AS n
          FROM offers
-        WHERE chain_id = ? AND status = 'active' AND offer_type = ?
+        WHERE chain_id = ? AND status = 'active' AND is_stub = 0 AND offer_type = ?
           AND lending_asset = ? AND collateral_asset = ?
           AND asset_type = 0 AND collateral_asset_type = 0
           AND is_sale_vehicle = 0 AND is_offset_vehicle = 0 AND takeover_loan_id = 0

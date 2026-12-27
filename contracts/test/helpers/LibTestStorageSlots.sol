@@ -57,6 +57,15 @@ library LibTestStorageSlots {
         return _entry(bytes32(loanId), slot);
     }
 
+    /// @notice `Storage.offerPrepayListingOrderHash[offerId]`.
+    function offerPrepayListingOrderHash(uint96 offerId) internal view returns (bytes32 slot) {
+        mapping(uint96 => bytes32) storage m = LibVaipakam.storageSlot().offerPrepayListingOrderHash;
+        assembly ("memory-safe") {
+            slot := m.slot
+        }
+        return _entry(bytes32(uint256(offerId)), slot);
+    }
+
     /// @notice First word of `Storage.parkedLenderLeg[loanId]` (its `payer`).
     function parkedLenderLeg(uint256 loanId) internal view returns (bytes32 slot) {
         mapping(uint256 => LibVaipakam.ParkedLeg) storage m = LibVaipakam.storageSlot().parkedLenderLeg;

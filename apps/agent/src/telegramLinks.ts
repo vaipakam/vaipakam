@@ -147,6 +147,17 @@ export async function recordLockRequests(
   return links.map((l, i) => ({ ...l, locale: loc[i] ?? 'en' }));
 }
 
+/** The wallets a chat is linked to, each with its owner's language. */
+export async function linksOfChat(
+  state: { linksOfChat(chatId: string): Promise<{ wallet: string; chainId: number }[]> },
+  locales: LocaleReader,
+  chatId: string,
+): Promise<{ wallet: string; chainId: number; locale: string }[]> {
+  const links = await state.linksOfChat(chatId);
+  const loc = await locales(links);
+  return links.map((l, i) => ({ ...l, locale: loc[i] ?? 'en' }));
+}
+
 /**
  * #1722 — warn each chat whose recorded LOCK has had no answer from a keeper
  * for {@link LOCK_UNANSWERED_SEC}: the keeper polled when the LOCK was

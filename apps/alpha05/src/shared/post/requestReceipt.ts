@@ -19,7 +19,10 @@ import { tariffConsequences, tariffRows } from './tariffReview';
 import { guardConsequences, guardRows } from './guardPost';
 import { scheduleConsequences, scheduleRows } from './scheduleReview';
 import { loanRiskKey } from '../risk/keyRisks';
+import { dueSection } from '../repay/dueLine';
+import { shortTermSections } from '../shortTerm/shortTerm';
 import { stampRows } from '../risk/openingStamp';
+import { openingRisk, openingRows, riskBar } from '../risk/riskChange';
 
 type Hex = `0x${string}`;
 
@@ -67,6 +70,15 @@ export function requestReceipt(r: PostReview, meta: TokenMetaMap | null, copy: P
   const h = r.holding;
   const tokenName = lockedName(h, pair.collateral, meta, format);
   const collection = assetName(pair.collateral, meta);
+  const lent = (v: bigint, exact: boolean) => (exact ? exactTokenAmount(v, pair.lending, meta, format) : tokenAmount(v, pair.lending, meta, format));
+
+  // #4531 — a request can open at more than one size: the picture shows the
+  // riskiest one the rows below state.
+  const sizes = [r.risk.direct, r.risk.largest, r.risk.largestAtFloor].filter((x) => x !== null);
+  const ltvs = sizes.flatMap((x) => (x.kind === 'value' ? [x.bps] : []));
+  // With a size unread, the riskiest one is unknown, not the highest read.
+  const riskiest = ltvs.length === sizes.length ? ltvs.reduce((max, v) => (v > max ? v : max), 0n) : null;
+  const opening = sizes.some((x) => x.kind === 'unpriced' || x.kind === 'worthless') ? null : openingRisk(riskiest, BigInt(r.stampBasis?.stamp?.lineBps ?? 0), r.openLimitBps);
 
   const rows: Receipt['rows'] = [
     h.kind === 'erc20'
@@ -152,6 +164,7 @@ export function requestReceipt(r: PostReview, meta: TokenMetaMap | null, copy: P
       : textRow('request.rowExpiry', format('request.expiryAt', { time: formatUtc(Number(r.draft.expiresAt)) }), true),
     textRow('request.rowLtvDirect', illiquid ? text('request.ltvIlliquid') : ltvText(r.risk.direct, copy), false),
     ...(r.risk.largest ? [textRow('request.rowLtvLargest', illiquid ? text('request.ltvIlliquid') : largestText(r.risk.largest, r.risk.largestAtFloor, copy), false)] : []),
+    ...openingRows(opening, copy, sizes.length > 1 ? 'highest' : 'stated'),
     ...(advanced ? startRows(r.risk.start, copy) : []),
     {
       label: text('accept.rowApproval'),
@@ -191,6 +204,7 @@ export function requestReceipt(r: PostReview, meta: TokenMetaMap | null, copy: P
     ...(r.lendingClass === 'illiquid' ? [text('accept.loseIlliquidLending')] : []),
     ...(r.collateralClass === 'illiquid' ? [text('accept.loseIlliquidCollateral')] : []),
     ...(!illiquid ? [text('accept.loseLiquidation')] : []),
+    ...(h.kind === 'erc20' ? [text('request.classAtOpening')] : []),
     text(parsed.fullTerm ? (parsed.allowsPartialRepay ? 'accept.loseFullTermPartial' : 'accept.loseFullTerm') : 'accept.loseProRata'),
     text('accept.losePause'),
     text('request.loseBinding'),
@@ -200,9 +214,23 @@ export function requestReceipt(r: PostReview, meta: TokenMetaMap | null, copy: P
     title: text('request.title'),
     rows,
     consequences,
+    risk: riskBar(opening?.change ?? null),
     // A posted request is classed again when it fills, so its settlement
     // is not known now.
     ifWrong: text(loanRiskKey('borrower', 'unknown')),
+    // #4546 — a range states the fee on the most it can borrow.
+    sections: [
+      dueSection(
+        { total: (largest ?? f).owedAtDue, termDays: parsed.durationDays, graceSeconds: r.graceSeconds, cadence: parsed.cadence, opensAt: null },
+        lent,
+        copy,
+      ),
+      ...shortTermSections(
+        { termDays: parsed.durationDays, graceSeconds: r.graceSeconds, lateFee: r.lateFee, principal: ranged ? parsed.amountMax : parsed.amount, proRata: !parsed.fullTerm },
+        lent,
+        copy,
+      ),
+    ],
     prompts: promptCount(r),
     readAt: r.readAt,
   };

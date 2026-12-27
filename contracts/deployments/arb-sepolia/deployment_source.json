@@ -1,9 +1,9 @@
 {
   "chainSlug": "arb-sepolia",
   "chainId": 421614,
-  "deployedAt": "2026-12-15T20:11:21+0530",
-  "monorepoCommit": "ee5c10b0a88655b302354fac89aa4e9dbcbf15a4 (dirty)",
+  "deployedAt": "2026-12-24T14:27:35+0000",
+  "monorepoCommit": "9de1b7fb919277488da9e5d75385546f14873fbe (dirty)",
   "deployer": "0xb985F8987720C6d76f02909890AA21C11bC6EBCA",
-  "diamond": "0x8dfc4E2cb6e68A7427a165E16496cd9e7E4cD66B",
-  "rehearsalGate": {"gate":"overridden","reason":"owner decision 2026-12-15 14:06 UTC: rehearsal too slow (per-script recompiles), deploy directly on testnet","notCovered":["no plan was named: pass --plan <the plan file the rehearsal ran>"],"chain":"arb-sepolia","network":"testnet","commit":"ee5c10b0a88655b302354fac89aa4e9dbcbf15a4","treeDigest":"1ff5e781b05a0e11cacac9296a6043532c7fcbc44f07865c85531b883e67dfb0","inputDigest":"916482cfc9aa402ab11201a468d5111c4a8e6a86caa39a54d57099999805d666","planDigest":"","checkedAt":"2026-12-15T14:26:12.000Z"}
+  "diamond": "0x01703a75B3f0d3F42d880B5333ee0dC980B617E4",
+  "rehearsalGate": {"gate":"overridden","reason":"owner decision 2026-12-24: deploy after trial 4, remaining checks after the deployment","notCovered":["the rehearsal did not pass (result fail, at readback (343 rows: 340 met or info, 0 awaiting a ruling, 3 not met or unreadable))"],"chain":"arb-sepolia","network":"testnet","commit":"9de1b7fb919277488da9e5d75385546f14873fbe","treeDigest":"e1f889b4423ae934180deddbe947aa80eae0b4ceca1af822f27d42b8b697c958","inputDigest":"bfa7fe3359af4a467f8c66321e68056d111d1c2e1582319afefcac97f9a564a8","planDigest":"c062a5f3294497f7cc611a30699d989b0cfb50e76206bb9647db3c53685abbce","checkedAt":"2026-12-24T14:13:33.000Z"}
 }

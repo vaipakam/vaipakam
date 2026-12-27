@@ -1,12 +1,13 @@
 import { encodeAbiParameters, encodeEventTopics, type Abi, type Log } from 'viem';
 import { describe, expect, it } from 'vitest';
 import { VaultOutflowFacetABI } from '@vaipakam/contracts/abis';
-import { creditedPlan, loanClaimKnown, paidAssets, readyToClaim, standardOf } from './claimWithdraw';
+import { readyState, creditedPlan, loanClaimKnown, paidAssets, readyToClaim, standardOf } from './claimWithdraw';
 import type { ClaimLane } from './loanClaim';
 import { loanClaimKey, parseLoanClaimKey } from './LoanClaim';
 
 type Hex = `0x${string}`;
 const DIAMOND = '0x00000000000000000000000000000000000000d1' as Hex;
+const ME = '0x00000000000000000000000000000000000000aa' as Hex;
 const VAULT = '0x00000000000000000000000000000000000000bb' as Hex;
 const MY_VAULT = '0x00000000000000000000000000000000000000cc' as Hex;
 const WETH = '0x00000000000000000000000000000000000000e1' as Hex;
@@ -134,5 +135,26 @@ describe('claim and withdraw (#3631)', () => {
     // Without the loan's tokens named, the extra credit is counted, never guessed.
     const plan = creditedPlan(lanes, logs, DIAMOND, MY_VAULT, [7n], ID);
     expect([plan.drafts.length, plan.unlisted, plan.identity]).toEqual([1, 1, ID]);
+  });
+});
+
+describe('how the total reads a payout', () => {
+  const claim = { claimed: true, basket: { slicesRecorded: true, slices: 'unread', heldRest: [] } } as never;
+  const row = (over: object) => ({ side: 'lender' as const, loan: { status: 2 } as never, claim, holder: ME as Hex | null, ...over });
+  it('is unknown while a basket’s recorded shares have no amounts, so the total is incomplete', () => {
+    expect(readyState(row({}), 'open', ME)).toBe('unknown');
+    expect(readyToClaim([{ lanes: [], state: readyState(row({}), 'open', ME) }])).toMatchObject({ totals: [], ready: 0, unread: 1 });
+    expect(readyState(row({}), 'closed', ME)).toBe('closed');
+  });
+  it('is unknown for an unread claim, contingent in fallback, and otherwise the rule’s own answer', () => {
+    const read = { claim: { claimed: false, basket: null } as never };
+    expect(readyState(row({ claim: null }), 'open', ME)).toBe('unknown');
+    expect(readyState(row({ ...read, loan: { status: 4 } as never }), 'open', ME)).toBe('contingent');
+    expect(readyState(row(read), 'open', ME)).toBe('open');
+  });
+  it('never counts a payout another account holds, even one this wallet manages', () => {
+    const read = { claim: { claimed: false, basket: null } as never };
+    expect(readyState(row({ ...read, holder: VAULT }), 'open', ME)).toBe('closed');
+    expect(readyState(row({ ...read, holder: ME.toUpperCase().replace('0X', '0x') as Hex }), 'open', ME)).toBe('open');
   });
 });

@@ -9,6 +9,7 @@ import { BOOK_POLL_MS, indexReason } from '../../shared/offers/OfferBook';
 import { worldKey } from '../../shared/reads/identityKey';
 import { tokenAmount, type TokenMetaMap } from '../../shared/reads/tokens';
 import { useWorldRail } from '../../shared/reads/world/WorldRailContext';
+import { NoneFound } from '../../shared/ui/IndexNote';
 import type { Unplaced } from '../../shared/reads/world/unplaced';
 import { formatBps, formatSpan, formatUtc, formatUtcDate } from '../../shared/ui/format';
 
@@ -156,7 +157,7 @@ function TapeView({ market, meta, nowSec, copy }: { market: MarketTerms; meta: T
           ) : (
             data.unread === 0 && (
               <p className="tier-b home-empty" data-testid="desk-tape-none">
-                {text('desk.tapeNone')}
+                <NoneFound chainId={world.chainId}>{text('desk.tapeNone')}</NoneFound>
               </p>
             )
           )}
@@ -287,7 +288,7 @@ function ChartView({
           {data.candles.length === 0 ? (
             data.unread === 0 && (
               <p className="tier-b home-empty" data-testid="desk-chart-none">
-                {text('desk.chartNone')}
+                <NoneFound chainId={world.chainId}>{text('desk.chartNone')}</NoneFound>
               </p>
             )
           ) : (

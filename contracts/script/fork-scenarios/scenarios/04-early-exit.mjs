@@ -59,13 +59,13 @@ export async function run() {
     let prePosAfter = await positionOf(loanId);
     prePosAfter = await claimAndExpect({
       id: 'A4.3', who: 'borrower', account: borrower, fn: 'claimAsBorrower', loanId, tokens, holders, before: prePosAfter,
-      moves: { 'collateral.borrowerVault': -closed.collateralAmount, 'collateral.borrowerEOA': closed.collateralAmount },
-      changes: { borrowerNftOwner: null, lienReleased: true, lienAmount: 0n },
+      owed: { collateral: closed.collateralAmount },
+      changes: { lienReleased: true, lienAmount: 0n },
     });
     await claimAndExpect({
       id: 'A4.3b', who: 'lender', account: lender, fn: 'claimAsLender', loanId, tokens, holders, before: prePosAfter,
-      moves: { 'lending.lenderVault': -(payoff - preCut), 'lending.lenderEOA': payoff - preCut },
-      changes: { lenderNftOwner: null, status: STATUS.Settled },
+      owed: { lending: payoff - preCut },
+      changes: { status: STATUS.Settled },
     });
   }
 
@@ -90,15 +90,15 @@ export async function run() {
     const mid = await read(ABIS.loan, 'getLoanDetails', [loanId]);
     // Spec: a non-periodic partial pays the interest accrued so far (to the
     // second, rounded down once — #3169) plus the principal reduction,
-    // straight to the lender's WALLET; the treasury takes its fee on the
+    // to the lender's own VAULT; the treasury takes its fee on the
     // interest only.
     const partAt = BigInt((await pub.getBlock({ blockNumber: receipt.blockNumber })).timestamp);
     const partInterest = perSecondInterest(opened.principal, opened.interestRateBps, partAt - BigInt(opened.startTime));
     const partCut = (partInterest * BigInt(opened.treasuryFeeBpsAtInit)) / 10_000n;
-    expectLedger('A4.5b', 'the partial repayment moves exactly: accrued interest + the principal reduction from the borrower, to the lender\'s wallet, the treasury\'s fee on the interest only',
+    expectLedger('A4.5b', 'the partial repayment moves exactly: accrued interest + the principal reduction from the borrower, to the lender\'s vault, the treasury\'s fee on the interest only',
       before, after, {
         'lending.borrowerEOA': -(part + partInterest),
-        'lending.lenderEOA': part + partInterest - partCut,
+        'lending.lenderVault': part + partInterest - partCut,
         'lending.treasury': partCut,
       }, `secondsElapsed=${partAt - BigInt(opened.startTime)} interest=${f18(partInterest)}`);
     check('A4.5', 'a partial repayment reduces the outstanding principal by exactly the payment and leaves the loan Active',
@@ -147,7 +147,7 @@ export async function run() {
     expectRefusal('A4.9', 'a zero listing window is refused — every sale listing carries a finite expiry', perpetual, 'SaleListingWindowInvalid');
 
     const impostor = await simulate(DIAMOND, ABIS.earlyWithdrawal, 'createLoanSaleOffer', [loanId, 600n, true, BigInt(3 * 86_400), ...NO_DRIFT_SALE_BOUNDS, await txValidUntil()], outsider.address);
-    expectRefusal('A4.10', 'a third party cannot list someone else\'s position', impostor, 'KeeperAccessRequired');
+    expectRefusal('A4.10', 'a third party cannot list someone else\'s position', impostor, 'NotNFTOwner');
 
     if (ok.ok) {
       const beforeList = await snapshot(tokens, holders);

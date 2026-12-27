@@ -20,7 +20,6 @@ import { TermsPrompt } from '../../shared/terms/TermsPrompt';
 import { useTerms } from '../../shared/terms/useTerms';
 import { useTermsGate } from '../../shared/terms/useTermsGate';
 import { useStoredValue } from '../../shared/tx/txStore';
-import { offerTermNow } from '@vaipakam/lib/dueBy';
 
 /** The store key a signed order's fill keeps its state under (its review,
  *  consent and transaction), so a navigation never drops one in flight. */
@@ -42,13 +41,12 @@ const STANDING_KEY: Readonly<
 /** The desk's one signed-fill slot (see `DeskSignedBook`). */
 interface FillSlot {
   order: BookSignedOrder;
+  /** The desk market the fill was opened from, as its address names it. An
+   *  order due by a date reads a shorter term every day, so its market is
+   *  kept here rather than worked out again. */
+  market: string;
   /** True while the Terms prompt is accepted first (OFF-35). */
   awaitingTerms: boolean;
-}
-
-/** The market an order names, as the desk keys it. */
-function orderMarketKey(o: BookSignedOrder): string {
-  return marketKey({ lending: o.order.lendingAsset as Hex, collateral: o.order.collateralAsset as Hex, durationDays: offerTermNow(o.order) });
 }
 
 /**
@@ -85,18 +83,18 @@ export function DeskSignedBook({
   // An order left waiting on a Terms prompt that is no longer open holds
   // nothing: the next fill may take the slot.
   const slot = stored !== null && stored.awaitingTerms && !termsOpen ? null : stored;
-  const slotMarket = slot === null ? null : orderMarketKey(slot.order);
+  const slotMarket = slot === null ? null : slot.market;
   // A fill under review on another market is not this section's to show,
   // and the slot stays taken until it is closed there.
   const fillHere = slot !== null && !slot.awaitingTerms && slotMarket === marketKey(market) ? slot.order : null;
   const fillElsewhere = slot !== null && !slot.awaitingTerms && slotMarket !== marketKey(market) ? slotMarket : null;
   const fill = (o: BookSignedOrder) => {
     if (terms.data?.kind === 'needed') {
-      setSlot({ order: o, awaitingTerms: true });
+      setSlot({ order: o, market: marketKey(market), awaitingTerms: true });
       termsGate.start(terms.data);
       return;
     }
-    setSlot({ order: o, awaitingTerms: false });
+    setSlot({ order: o, market: marketKey(market), awaitingTerms: false });
   };
   const fillDisabled = terms.state !== 'ready' || termsOpen || slot !== null;
   const noIndex = world.indexer.origin === null;
@@ -159,7 +157,7 @@ export function DeskSignedBook({
           own={own}
           onAccepted={() => {
             termsGate.end();
-            setSlot((s) => (s === null ? null : { order: s.order, awaitingTerms: false }));
+            setSlot((s) => (s === null ? null : { ...s, awaitingTerms: false }));
           }}
           onClose={() => {
             setSlot((s) => (s !== null && s.awaitingTerms ? null : s));

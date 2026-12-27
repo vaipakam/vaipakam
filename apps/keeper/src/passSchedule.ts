@@ -34,7 +34,7 @@ import { runWatcher } from './watcher';
 import { runDailyOracleSnapshot } from './dailyOracleSnapshot';
 import { runMatcher } from './matcher';
 import { runLiquidityConfidence } from './liquidityConfidence';
-import { runLiquidator } from './liquidator';
+import { PASS_CADENCE_SEC as LIQUIDATOR_CADENCE_SEC, runLiquidator } from './liquidator';
 import { runAutoLifecycle } from './autoLifecycle';
 import { runPreGraceWatcher } from './preGraceWatcher';
 import { runRewardBudgetRemit } from './rewardBudgetRemit';
@@ -128,7 +128,7 @@ export const KEEPER_PASSES: readonly KeeperPass[] = [
   },
   {
     name: 'liquidator',
-    cadenceMinutes: 1,
+    cadenceMinutes: LIQUIDATOR_CADENCE_SEC / 60,
     why: 'autonomous liquidation — protocol safety, every tick',
     run: runLiquidator,
   },

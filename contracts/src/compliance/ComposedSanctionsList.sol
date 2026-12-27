@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
-import {ISanctionsList} from "../interfaces/ISanctionsList.sol";
+import {ISanctionsList, IPlatformSanctionsList} from "../interfaces/ISanctionsList.sol";
 
 /**
  * @title  ComposedSanctionsList
@@ -30,13 +30,11 @@ import {ISanctionsList} from "../interfaces/ISanctionsList.sol";
  *         **Secondary failure propagates; it is never swallowed here.** For an
  *         address the own record does NOT flag, `isSanctioned` returns the
  *         secondary's answer and lets a secondary revert propagate unchanged.
- *         The Diamond wraps every oracle read in `try`, and it — not the list
- *         — decides what an unreadable answer means: its fail-open screens
- *         treat it as clean, its fail-closed screens (frozen-proceeds release,
- *         confirmed-flag position moves, recovery) refuse to proceed. Catching
- *         the revert here and answering from the own record alone would turn
- *         every fail-closed screen fail-open during a secondary outage,
- *         silently, which is exactly the kind of unstated posture change the
+ *         The Diamond bounds every list read, and it — not the list — decides
+ *         what an unreadable answer means: an opening step, the only kind that
+ *         asks this question (PLT-067), refuses to proceed. Catching the revert
+ *         here and answering from the own record alone would open positions
+ *         unscreened by the secondary during its outage, silently, which is exactly the kind of unstated posture change the
  *         platform's compliance rules forbid. An address the own record DOES
  *         flag answers `true` without reading the secondary: that flag is a
  *         fact this contract holds, and no outage elsewhere can make it less
@@ -47,7 +45,7 @@ import {ISanctionsList} from "../interfaces/ISanctionsList.sol";
  *         the Diamond in the open (`setSanctionsOracle` emits), never a silent
  *         change under an address the Diamond already trusts.
  */
-abstract contract ComposedSanctionsList is ISanctionsList {
+abstract contract ComposedSanctionsList is IPlatformSanctionsList {
     /// @dev The secondary oracle, or `address(0)` when there is none.
     ISanctionsList internal immutable _secondary;
 
@@ -77,6 +75,11 @@ abstract contract ComposedSanctionsList is ISanctionsList {
         if (_flaggedByOwnRecord(addr)) return true;
         if (address(_secondary) == address(0)) return false;
         return _secondary.isSanctioned(addr);
+    }
+
+    /// @inheritdoc IPlatformSanctionsList
+    function listedByOwnList(address who) external view returns (bool) {
+        return _flaggedByOwnRecord(who);
     }
 
     /// @dev Which source flags `addr`. Reads the secondary unconditionally,

@@ -82,6 +82,7 @@ function input(wallet: string, events: StatementEvent[], over: Partial<Statement
     openings: new Map([[1, opening()]]),
     prices: new Map(),
     undecodedTx: new Set(),
+    coverageMarks: [],
     ...over,
   };
 }
@@ -394,9 +395,10 @@ describe('statement rows: scenarios', () => {
       ev('SellerInterestClaimClosed', { seller: LENDER, grossOwed: '90', netOwed: '88', asset: USDC, paid: '58', credited: '0', fullyPaid: true }, { at: T0 + 50 * DAY }),
     ];
     const open = buildLoanView(input(LENDER, events, { to: T0 + 10 * DAY }), 1);
-    expect(open.sellerClaim).toEqual({ grossOwed: '90', grossPaid: '30', paidAtClose: [], open: true });
+    expect(open.sellerClaim).toEqual({ grossOwed: '90', grossPaid: '30', paidAtClose: [], open: true, incomplete: false });
     const closed = buildLoanView(input(LENDER, events), 1);
     expect(closed.sellerClaim).toEqual({
+      incomplete: false,
       grossOwed: '90',
       grossPaid: '30',
       paidAtClose: [{ asset: USDC, paid: '58', grossOwed: '90', netOwed: '88', fullyPaid: true }],
@@ -697,7 +699,7 @@ describe('statement rows: review round 2 (#4106)', () => {
     // The second paid the rest: the claim is gone, no mark.
     expect(rows[1]!.markCodes).not.toContain('seller-share-open');
     // The seller's own view: owed in full, paid in full, not open.
-    expect(buildLoanView(input(BUYER, events), 1).sellerClaim).toEqual({ grossOwed: '30', grossPaid: '30', paidAtClose: [], open: false });
+    expect(buildLoanView(input(BUYER, events), 1).sellerClaim).toEqual({ grossOwed: '30', grossPaid: '30', paidAtClose: [], open: false, incomplete: false });
   });
 
   it('pays the oldest claim first when one seller has two', () => {
@@ -709,8 +711,8 @@ describe('statement rows: review round 2 (#4106)', () => {
       ev('SellerInterestPaid', { seller: BUYER, asset: USDC, gross: '10', net: '10', credited: '0' }, { block: 60 }),
       ev('SellerInterestPaid', { seller: OTHER, asset: USDC, gross: '5', net: '5', credited: '0' }, { block: 60 }),
     ];
-    expect(buildLoanView(input(BUYER, events), 1).sellerClaim).toEqual({ grossOwed: '18', grossPaid: '10', paidAtClose: [], open: true });
-    expect(buildLoanView(input(OTHER, events), 1).sellerClaim).toEqual({ grossOwed: '5', grossPaid: '5', paidAtClose: [], open: false });
+    expect(buildLoanView(input(BUYER, events), 1).sellerClaim).toEqual({ grossOwed: '18', grossPaid: '10', paidAtClose: [], open: true, incomplete: false });
+    expect(buildLoanView(input(OTHER, events), 1).sellerClaim).toEqual({ grossOwed: '5', grossPaid: '5', paidAtClose: [], open: false, incomplete: false });
   });
 
   it('states a partial liquidation\'s bonus as a receipt for its liquidator, with no amount', () => {
@@ -1065,6 +1067,7 @@ describe('statement rows: review round 8 (#4106)', () => {
       ev('SellerInterestClaimClosed', { seller: LENDER, grossOwed: '90', netOwed: '70', asset: WETH, paid: '40000000000000000', credited: '0', fullyPaid: true }, { at: T0 + 50 * DAY }),
     ];
     expect(buildLoanView(input(LENDER, events), 1).sellerClaim).toEqual({
+      incomplete: false,
       grossOwed: '90',
       grossPaid: '20',
       paidAtClose: [{ asset: WETH, paid: '40000000000000000', grossOwed: '90', netOwed: '70', fullyPaid: true }],
@@ -1312,7 +1315,7 @@ describe('statement rows: parked interest released at a sale (#4106 follow-up)',
       ev('LoanInterestPaid', { asset: USDC, gross: '20' }, { tx: later, block: 60 }),
       ev('SellerInterestPaid', { seller: BUYER, asset: USDC, gross: '5', net: '5', credited: '5' }, { tx: later, block: 60 }),
     ];
-    expect(buildLoanView(input(BUYER, events), 1).sellerClaim).toEqual({ grossOwed: '5', grossPaid: '5', paidAtClose: [], open: false });
+    expect(buildLoanView(input(BUYER, events), 1).sellerClaim).toEqual({ grossOwed: '5', grossPaid: '5', paidAtClose: [], open: false, incomplete: false });
   });
 
   it('does not let a release pay down an earlier claim of the same seller', () => {
@@ -1322,7 +1325,7 @@ describe('statement rows: parked interest released at a sale (#4106 follow-up)',
       ev('SellerInterestPaid', { seller: BUYER, asset: USDC, gross: '8', net: '8', credited: '8' }, { tx: sale, block: 50 }),
       ev('LoanSaleCompleted', {}, { tx: sale, block: 50 }),
     ];
-    expect(buildLoanView(input(BUYER, events), 1).sellerClaim).toEqual({ grossOwed: '8', grossPaid: '0', paidAtClose: [], open: true });
+    expect(buildLoanView(input(BUYER, events), 1).sellerClaim).toEqual({ grossOwed: '8', grossPaid: '0', paidAtClose: [], open: true, incomplete: false });
   });
 });
 
@@ -1370,7 +1373,7 @@ describe('statement rows: review round 25 (#4106)', () => {
       ev('SellerInterestPaid', { seller: BUYER, asset: USDC, gross: '6', net: '6', credited: '6' }, { tx, block: 50 }),
       ev('LoanSaleCompleted', {}, { tx, block: 50 }),
     ];
-    expect(buildLoanView(input(BUYER, events), 1).sellerClaim).toEqual({ grossOwed: '8', grossPaid: '2', paidAtClose: [], open: true });
+    expect(buildLoanView(input(BUYER, events), 1).sellerClaim).toEqual({ grossOwed: '8', grossPaid: '2', paidAtClose: [], open: true, incomplete: false });
   });
 });
 
@@ -1545,6 +1548,7 @@ describe('statement rows: review round 20 (#4106)', () => {
       ev('SellerInterestClaimClosed', { seller: LENDER, grossOwed: '80', netOwed: '76', asset: USDC, paid: '76', credited: '76', fullyPaid: true }, { at: T0 + 50 * DAY }),
     ];
     expect(buildLoanView(input(LENDER, events), 1).sellerClaim).toEqual({
+      incomplete: false,
       grossOwed: '100',
       grossPaid: '20',
       paidAtClose: [{ asset: USDC, paid: '76', grossOwed: '80', netOwed: '76', fullyPaid: true }],

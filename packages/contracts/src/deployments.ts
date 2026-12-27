@@ -372,6 +372,8 @@ export const LAUNCH_LIST_ROW_IDS = [
   'vault-signed-collateral',
   'vault-signed-renewals',
   'basket-loans-complete',
+  'grace-sales',
+  'vault-lien-increases',
 ] as const;
 
 /** One launch list row id. */
@@ -749,6 +751,9 @@ export interface TestnetMocks {
   liquidToken2UsdFeed?: HexAddress;
   /** MockChainlinkAggregator mWeth/USD. */
   mWethUsdFeed?: HexAddress;
+  /** The feed that prices the network's gas token, where that is not `weth`
+   *  (BNB testnet). Absent elsewhere. */
+  gasTokenUsdFeed?: HexAddress;
   /** The rig's own `MockChainlinkRegistry`, recorded by a rig deployed
    *  before #2880. A chain deployed since has none here: its rig registers
    *  its feeds in the chain's real registry, the top-level `feedRegistry`.

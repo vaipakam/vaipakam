@@ -5,6 +5,7 @@ import {
   chatLabel,
   LINK_CODE_LENGTH,
   extractLinkCode,
+  extractStatusCommand,
   isTelegramDelivery,
   newLinkCode,
   webhookSecret,
@@ -83,6 +84,28 @@ describe('extractLinkCode', () => {
 
   it('ignores updates without a chat id', () => {
     expect(extractLinkCode({ message: { text: CODE } })).toBeNull();
+  });
+});
+
+describe('extractStatusCommand', () => {
+  const inPrivate = (text: string): TelegramUpdate => ({ message: { chat: { id: 42, type: 'private' }, text } });
+
+  it('reads start, help and stop, and a /start whose payload is no code', () => {
+    for (const t of ['/start', 'Start', 'START ', '/help', 'help', 'Stop', '/start@VaipakamBot', '/start hello', '/start 123456']) {
+      expect(extractStatusCommand(inPrivate(t)), t).toEqual({ chatId: '42' });
+    }
+  });
+
+  it('ignores other chat', () => {
+    for (const t of ['hello', 'start now', 'restart', '/startle', 'please help', '']) {
+      expect(extractStatusCommand(inPrivate(t)), t).toBeNull();
+    }
+  });
+
+  it('answers a private chat only', () => {
+    for (const type of ['group', 'supergroup', 'channel', undefined]) {
+      expect(extractStatusCommand({ message: { chat: { id: 42, type }, text: '/start' } })).toBeNull();
+    }
   });
 });
 

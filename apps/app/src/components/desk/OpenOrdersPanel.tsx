@@ -36,7 +36,7 @@ import {
 } from '../../data/tariff';
 import { VPFI_DECIMALS } from '../../data/vpfi';
 import { ensureAllowance, useTokenMeta } from '../../contracts/erc20';
-import { type ApprovalFlow, approvalsUsed, withApprovals } from '../../contracts/approvalFlow';
+import { type ApprovalFlow, approvalsUsed, withApprovals, setStepCheck } from '../../contracts/approvalFlow';
 import { readTxValidUntil } from '../../contracts/txDeadline';
 import {
   assertAssetNotPausedLive,
@@ -44,7 +44,7 @@ import {
   assertRowActionStillValid,
   isAssetIlliquidLive,
 } from '../../contracts/preflights';
-import { assertWalletNotSanctionedLive } from '../../data/sanctions';
+import { assertMayOpenLive } from '../../data/sanctions';
 import { CANCEL_COOLDOWN_SECONDS } from '../../contracts/loanLive';
 import { useMyOffersFull } from '../../data/hooks';
 import {
@@ -375,7 +375,7 @@ function AmendForm({
           : copy.errors.termsNotAccepted,
       );
     }
-    await assertWalletNotSanctionedLive(
+    await assertMayOpenLive(
       publicClient,
       walletChain.diamondAddress,
       address,
@@ -426,7 +426,9 @@ function AmendForm({
     setError(null);
     try {
       // Preflights BEFORE the allowance transaction — approval gas
-      // must never be spent on an amend modifyOffer will reject.
+      // must never be spent on an amend modifyOffer will reject. Asked
+      // again before each approve prompt (a reset to zero makes two).
+      setStepCheck(flow, runAmendPreflights);
       await runAmendPreflights();
       await ensureAllowance({ flow,
         publicClient,

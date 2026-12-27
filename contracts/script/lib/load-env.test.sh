@@ -93,7 +93,7 @@ check 'an unknown option is refused before the file is read' 1 '' \
 # against a copy of the tree whose contracts/.env is a fixture.
 TREE="$WORK/tree"
 mkdir -p "$TREE/contracts/script/lib"
-cp "$LIB" "$TREE/contracts/script/lib/"
+cp "$LIB" "$(dirname "$LIB")/deploy-env.sh" "$TREE/contracts/script/lib/"
 cp "$(dirname "$(dirname "$LIB")")/with-env.sh" "$TREE/contracts/script/"
 wrap_case() {
   local name="$1" want_status="$2" want_out="$3" body="$4"

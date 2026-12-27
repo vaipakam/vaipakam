@@ -194,7 +194,7 @@
     "precloseTitle": "提前关闭与再融资",
     "precloseDesc": "借款方可提前还款、将债务转移给另一位借款方，或通过新的出借头寸进行抵销——同时保护原出借方的权益。",
     "alertsTitle": "仓位提醒",
-    "alertsDesc": "当贷款健康因子下降、还款期或宽限期结束前、以及定期利息到期前，免费通过 Telegram 提醒。在发送方支持的地方提供 Push 通知，费用仅在你的钱包同意后支付。"
+    "alertsDesc": "当贷款健康因子下降、还款期或宽限期结束前、以及定期利息到期前，免费通过 Telegram 提醒。"
   },
   "howItWorksSection": {
     "sectionLabel": "运作机制",
@@ -214,7 +214,7 @@
     "step3Desc": "通过仪表盘监控头寸。LTV 上升时增加抵押，Health Factor 充裕时提取多余抵押。在突破关键阈值前会收到提醒。",
     "step3Detail1": "实时 LTV 跟踪",
     "step3Detail2": "抵押品管理",
-    "step3Detail3": "Telegram 与 Push 提醒",
+    "step3Detail3": "Telegram 提醒",
     "step4Title": "结算或领取",
     "step4Desc": "按时还款并取回抵押品。出借方使用 NFT 领取本金与利息。如发生违约，将根据协议规则进行清算或全额抵押品转移。",
     "step4Detail1": "出示 NFT 即可领取资金",

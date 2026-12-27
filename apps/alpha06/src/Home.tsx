@@ -1,3 +1,5 @@
+import { useDisplayText } from './displayContext.ts'
+import { indexed } from './indexAgreement.ts'
 import { Identity } from './ui.tsx'
 import { Help } from './help/Guide.tsx'
 import { limited } from './discovery.ts'
@@ -9,14 +11,14 @@ export function Home({ feed, connected, t }: { t: (key: string) => string; feed?
   return (
     <>
       <div className="between">
-        <span className="eyebrow">VAIPAKAM · TESTNET</span>
+        <span className="eyebrow">VAIPAKAM · {t('Test networks')}</span>
         {connected && (
           <a href="#/activity/alerts">
             <Bell /> {t('Needs attention')} <ArrowRight />
           </a>
         )}
       </div>
-      <h1>{t('What would you like to do?')}<Help topic="start/overview"/></h1>
+      <h1 className="homeHeading">{t('What would you like to do?')}<Help topic="start/overview"/></h1>
       <section className="choices">
         {(
           [
@@ -51,20 +53,20 @@ export function Home({ feed, connected, t }: { t: (key: string) => string; feed?
               return (
                 <a className="between feature" key={pair.id} href={'#/markets/' + pair.id}>
                   <Identity pair={pair} />
-                  <small>{rows.length} open {rows.length === 1 ? 'order' : 'orders'}</small>
+                  <small>{t('Open orders')} · {rows.length}</small>
                   <span className="postedRate">
                     {supply.length
-                      ? 'Lowest offer · ' + pct(Math.min(...supply.map((o) => o.rate))) + ' APR'
-                      : 'Borrow requests only'}
+                      ? t('Lowest offer') + ' · ' + pct(Math.min(...supply.map((o) => o.rate))) + ' APR'
+                      : t('Borrow requests only')}
                   </span>
                   <ArrowRight />
                 </a>
               )
             })
         ) : (
-          <p>{feed ? 'No open orders' : 'Waiting for market data'}</p>
+          <p role="status">{t(feed ? 'No open orders' : 'Waiting for market data')}</p>
         )}
-        <footer><Badge id={network.id} /><small>Indicative posted rates. Availability can change before signing.</small></footer>
+        <footer><Badge id={network.id} /><small>{t('Indicative posted rates. Availability can change before signing.')}</small></footer>
       </section>
     </>
   )
@@ -77,6 +79,7 @@ import { Badge, type Books } from './Networks.tsx'
 import { amounts, counters } from './overview.ts'
 import { exact } from './model.ts'
 export function Overview({ books, title }: { books: Books; title: string }) {
+  const t = useDisplayText()
   const [stats, set] = useState<Partial<Record<Network, ReturnType<typeof counters> | null>>>({})
   useEffect(() => {
     const controller = new AbortController()
@@ -86,7 +89,7 @@ export function Overview({ books, title }: { books: Books; title: string }) {
         const save = (value: ReturnType<typeof counters> | null) => {
           if (!controller.signal.aborted) set((s) => ({ ...s, [id]: value }))
         }
-        await fetch(indexer + '/loans/stats?chainId=' + id, {
+        await indexed(id, indexer + '/loans/stats?chainId=' + id, {
           credentials: 'omit',
           referrerPolicy: 'no-referrer',
           signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12000)]),
@@ -109,7 +112,7 @@ export function Overview({ books, title }: { books: Books; title: string }) {
     <>
       <div className="between section">
         <h2>{title}</h2>
-        <a href="#/activity">View activity →</a>
+        <a href="#/activity">{t('View activity')} →</a>
       </div>
       <p>Test networks only. Counts reflect indexed records. Expand a network for its latest figures.</p>
       <section className="panel pad overview">
@@ -128,7 +131,7 @@ export function Overview({ books, title }: { books: Books; title: string }) {
                     row.total +
                     ' total records'
                   : row === null
-                    ? 'Counts unavailable'
+                    ? t('Counts unavailable')
                     : 'Loading counts…'}
               </summary>
               {row && (

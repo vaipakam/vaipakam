@@ -16,7 +16,7 @@ import type { CopyAccess } from '../copy/useCopy';
 import { refusalFromError } from '../eligibility/refusal';
 import type { Refusal } from '../eligibility/types';
 import type { Receipt, ReceiptRow, ReceiptText } from '../receipt/types';
-import { frozenState, isFrozenRefusal, readSanctionsPosture, type FrozenState } from '../sanctions/posture';
+import { callerBar, frozenState, readSanctionsPosture, type FrozenState } from '../sanctions/posture';
 import { askThrough } from '../tx/simulate';
 import type { LegOutcome } from '../tx/outcome';
 import { shortAddress } from '../ui/format';
@@ -78,9 +78,10 @@ export function createVaultChanged(a: CreateVaultReview, b: CreateVaultReview, c
  *  a flagged wallet. */
 export function createVaultBlockers(r: CreateVaultReview, copy: Copy): string[] {
   if (r.existing !== null) return [copy.text('vault.alreadyExists')];
-  if (r.frozen === 'flagged') return [copy.text('vault.createFlagged')];
+  const bar = callerBar(r.frozen);
+  if (bar !== null) return [copy.text(bar === 'flagged' ? 'vault.createFlagged' : 'vault.createFlaggedBefore')];
   if (r.dryRun === 'unread') return [copy.text('vault.dryRunUnread')];
-  if (r.dryRun !== null && isFrozenRefusal(r.dryRun)) return [copy.text(r.dryRun.code === 'SanctionsOracleUnavailable' ? 'vault.createOutage' : 'vault.createFlagged')];
+  if (r.dryRun !== null && r.dryRun.code === 'SanctionsOracleUnavailable') return [copy.text('vault.createOutage')];
   if (r.dryRun !== null) return [copy.format('repay.dryRunRefused', { reason: r.dryRun.reason })];
   return [];
 }
