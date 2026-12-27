@@ -260,6 +260,7 @@ const CLOSED_KEY: Readonly<Record<TopUpClosed, CopyKey>> = {
   sharedBorrowing: 'basketTopUp.closedShared',
   reserveHeld: 'basketTopUp.closedReserveHeld',
   noPricedLeg: 'basketTopUp.closedNoPricedLeg',
+  legPricesUnread: 'basketTopUp.closedLegPricesUnread',
   noLeg: 'basketTopUp.closedNoLeg',
   legUnpriced: 'basketTopUp.closedLegUnpriced',
   legPriceUnread: 'basketTopUp.closedLegPriceUnread',

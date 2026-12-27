@@ -1096,6 +1096,7 @@ const KNOWN_STATES = new Set([
   'blocked-price-distrusted',
   'value-unread',
   'blocked-last-sale',
+  'basket-elsewhere',
   'blocked-paused',
   'blocked-kyc',
   'unknown',
