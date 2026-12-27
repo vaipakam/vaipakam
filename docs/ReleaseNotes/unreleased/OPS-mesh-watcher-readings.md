@@ -1,4 +1,4 @@
-## Operations — the mesh watcher says what it judged (PR pending)
+## Operations — the mesh watcher says what it judged
 
 The mesh watcher now changes its stored state only on a current, complete
 reading. A sent alert is forgotten only when the run read what that alert is
