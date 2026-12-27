@@ -344,6 +344,33 @@ event's fields, transaction and ready time are kept. `viem` inside that module
 resolves to this Worker's own copy (`paths` in `tsconfig.json`, `alias` in
 `wrangler.jsonc` and `vitest.config.ts`).
 
+## Watching the watchers
+
+Two places that do not share a fault look at each other.
+
+**This Worker looks at GitHub.** On the first tick of each hour it reads
+GitHub's public list of runs, without a token, for each scheduled check in
+`src/scheduledJobs.ts`: one request per check and one for which of them are
+switched off. A check is told as not running when it is switched off, or its
+last completed scheduled run on `main` is older than twice its interval plus
+six hours (30 hours for the backup ledger). Runs by hand and on a pull request
+do not count. What a run found is that check's own alert. When GitHub cannot
+be read, earlier alerts are kept, and it is said after six hours in a row. A
+test compares each interval with the workflow file, and refuses a scheduled
+check that reports through the alert job and is not listed.
+
+**The Worker's own runs.** A scheduled run ends as a failure when it could not
+do its work: the tick did not complete, a message was refused, there is no
+alert destination, or its storage could not be used. A broken ledger that was
+told, and a missing reading, are not failures.
+
+`GET /health` answers `{ "lastCompletedAt": … }`, the time a scheduled run
+last did its work, and nothing else. `POST /run` does not move it. It is what
+a check outside this Worker reads. It needs `npm run db:migrate`
+(`tick_heartbeat`) before the deploy.
+
+---
+
 ## How this is built, and why
 
 Seven review rounds during B4-c produced ~48 findings (the programme total across B4-c and its #1448 follow-up is higher — see the completion plan). Roughly four were in the ledger
