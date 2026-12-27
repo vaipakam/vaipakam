@@ -1,19 +1,3 @@
-# Vaipakam — Guide utilisateur (Mode Basique)
-
-Explications claires et accessibles de chaque carte de l'application.
-Chaque section correspond à une icône d'information `(i)` à côté du
-titre d'une carte.
-
-> **Vous lisez la version Basique.** Elle correspond au mode
-> **Basique** de l'app (la vue plus simple, avec moins de contrôles
-> et des valeurs par défaut plus sûres). Pour une présentation plus
-> technique et détaillée, basculez l'app en mode **Avancé** —
-> ouvrez les Paramètres (icône d'engrenage en haut à droite) →
-> **Mode** → **Avancé**. Les liens « En savoir plus » (i) dans l'app
-> ouvriront alors le guide Avancé.
-
----
-
 <a id="chapter.dashboard"></a>
 
 ## Tableau de bord
@@ -531,23 +515,6 @@ ouvert. (Si des conditions différentes sont nécessaires, refinance
 — l'application crée un nouveau prêt et règle celui-ci dans la même
 transaction.)
 
-<a id="loan-details.collateral-risk"></a>
-
-### Collatéral & Risque
-
-Le collatéral sur ce prêt, plus les chiffres de risque en direct —
-Health Factor et LTV. Le **Health Factor** est un score de sécurité
-unique : au-dessus de 1, le collatéral couvre confortablement le
-prêt ; proche de 1, c'est risqué et le prêt pourrait être liquidé.
-Le **LTV** mesure "combien a été emprunté par rapport à la valeur
-de ce qui a été déposé". Les seuils où la position devient
-dangereuse figurent sur la même carte.
-
-Si le collatéral est illiquide (un NFT ou un token sans flux de
-prix en direct), ces chiffres ne peuvent pas être calculés. Les
-deux parties ont accepté ce résultat lors de la création de
-l'offre.
-
 <a id="loan-details.collateral-risk:lender"></a>
 
 #### Si tu es le prêteur
@@ -689,11 +656,15 @@ Un montant n'est affiché que si l'index en a enregistré un ; sinon, la ligne i
 
 ### Telegram, push et alertes
 
+> Les alertes Push ne sont pas encore proposées : rien n’est envoyé sur Push et rien n’est facturé pour cela. Ce que cette section dit de Push s’applique dès qu’elles seront proposées. Telegram transmet les mêmes alertes, gratuitement.
+
 Sous la boîte, la page Alertes configure les alertes qui vous atteignent hors de l'application. Chaque changement est une signature gratuite dans votre portefeuille, pas une transaction. Pour lier Telegram, appuyez sur Lier Telegram, envoyez le code à usage unique au bot Vaipakam dans les dix minutes, puis envoyez une alerte de test : le lien fonctionne dès que ce message arrive dans votre discussion. Push n'est proposé que lorsque le service d'alertes dit pouvoir envoyer maintenant ; vous vous abonnez aussi au canal Vaipakam dans votre application push, et vous vous désabonnez là-bas pour arrêter. Les alertes de santé sont toujours actives dès que Telegram ou push est configuré, à une santé de 1,5, 1,2 et 1,05. Les rappels de paiement se désactivent et se réactivent. La page montre ce que ce navigateur a fait ; un lien ou un réglage fait sur un autre appareil peut exister.
 
 <a id="alerts-paid-push"></a>
 
 ### Alertes push payantes
+
+> Les alertes Push ne sont pas encore proposées : rien n’est envoyé sur Push et rien n’est facturé pour cela. Ce que cette section dit de Push s’applique dès qu’elles seront proposées. Telegram transmet les mêmes alertes, gratuitement.
 
 Sur certains réseaux, le service d'alertes facture de petits frais en VPFI pour les alertes push liées à un prêt. Il ne peut vous les facturer que si vous avez d'abord accepté sur la chaîne, et au plus à hauteur de ce que vous avez accepté de payer. La section Alertes push payantes indique les frais sur ce réseau et si le service les facture ici. Les frais sont pris sur le VPFI libre de votre coffre, au plus une fois par côté du prêt, lors de l'envoi de la première alerte push payante sur ce prêt ; des frais déjà facturés ne sont pas remboursés, et les alertes Telegram sont gratuites. Une hausse des frais dans la limite de votre plafond est facturée sans nouvelle demande. Vous pouvez retirer votre accord à tout moment.
 
@@ -712,6 +683,8 @@ un collatéral très volatil, tu peux vouloir fixer des seuils plus
 <a id="alerts.delivery-channels"></a>
 
 ### Canaux de livraison
+
+> Les alertes Push ne sont pas encore proposées : rien n’est envoyé sur Push et rien n’est facturé pour cela. Ce que cette section dit de Push s’applique dès qu’elles seront proposées. Telegram transmet les mêmes alertes, gratuitement.
 
 Là où les pings arrivent réellement. Tu peux choisir Telegram (un
 bot t'envoie un DM), ou Push Protocol (notifications directement
@@ -1083,32 +1056,6 @@ rendu (ou ce qu'il en reste) pour l'emprunteur, ou un NFT rendu à la
 fin d'une location. Home les liste en premier et vous envoie vers
 Claims, qui montre chaque montant avant l'encaissement.
 
-<a id="home-loans"></a>
-
-### Home : vos loans
-
-Chaque loan en cours montre votre côté, ses conditions, son
-collatéral et sa prochaine échéance, la plus urgente d'abord. Un loan
-est dû à sa date d'échéance. Ensuite court un délai de grâce pendant
-lequel l'emprunteur peut encore rembourser avec des frais de retard.
-Une fois ce délai écoulé, n'importe qui peut lancer le défaut, qui
-règle le loan sur le collatéral. Le health factor compare la valeur
-du collatéral à la dette : sous 1, le loan peut être liquidé. Un loan
-dans un actif sans prix n'a pas de health factor. Les loans ouverts à
-partir d'une de vos offres sont montrés ensemble.
-
-Un loan qui paie des intérêts périodiquement a aussi des échéances intermédiaires, jusqu'à son échéance finale incluse. Les intérêts encore dus à la fin du délai de grâce d'une échéance peuvent être payés en vendant du collatéral, et le loan reste ouvert ; Home montre la prochaine échéance et place en premier une échéance impayée, même si elle tombe à l'échéance finale, car son délai de grâce peut finir avant celui du loan. Le protocole peut désactiver ce règlement ; Home indique alors qu'aucun collatéral n'est vendu à une échéance.
-
-<a id="home-exposure"></a>
-
-### Home : prêté et emprunté
-
-Quand vous prêtez et empruntez à la fois, Home compare les deux côtés
-selon leur valeur du jour. Les loans impossibles à évaluer, comme les
-NFT ou les actifs sans prix, sont comptés et laissés de côté, et Home
-ne nomme le côté le plus grand que s'ils ne pourraient pas changer la
-réponse.
-
 <a id="home-faucet"></a>
 
 ### Home : actifs de test
@@ -1183,12 +1130,6 @@ Ouvrir un prêt coûte une petite part du montant, prélevée une fois, dans le 
 
 Un prêt peut vous coûter votre garantie. Si vous n'avez pas remboursé à la fin du délai de grâce, le prêt est en défaut et le prêteur est payé sur votre garantie : vendue pour lui là où le protocole le peut, remise telle quelle sinon. Avec une garantie liquide, si sa valeur baisse jusqu'à ce que le facteur de santé passe sous 1, n'importe qui peut liquider le prêt et vous perdez de la garantie. Avec des intérêts sur toute la durée, vous devez les intérêts de toute la durée même en remboursant tôt. Avec un calendrier d'intérêts, une période manquée est payée en vendant une partie de votre garantie. Votre garantie reste bloquée jusqu'au remboursement ou au règlement du prêt.
 
-<a id="borrow-request"></a>
-
-### Borrow : Publier votre propre demande
-
-Si aucune offre ne convient, vous pouvez publier votre propre demande d'emprunt pour vos deux tokens : le montant exact, le taux que vous paierez, la durée et la garantie que vous bloquez. La publication déplace la garantie de votre wallet vers votre propre vault, où elle reste tant que la demande est ouverte. Un prêteur qui l'accepte ouvre le prêt aussitôt, à vos conditions, sans vous redemander ; le montant, moins les frais d'ouverture, arrive dans votre wallet. Vous pouvez annuler à partir de cinq minutes après la publication, et la garantie revient dans votre wallet. Une demande expirée ne peut plus être acceptée ; sa garantie reste dans votre vault jusqu'à ce que vous, ou n'importe qui, la clôturiez, puis revient uniquement dans votre wallet. Tant que la page Offres de la prochaine app n'est pas construite, vous suivez, annulez et clôturez une demande sur la page Offres de l'app actuelle ; la vérification le dit avant que quoi que ce soit ne soit bloqué. Sous chaque montant que vous saisissez, le formulaire indique la valeur que le protocole lui donne maintenant, dans sa propre unité ; pour un actif sans prix, il le dit au lieu d'afficher un chiffre.
-
 <a id="borrow-request-terms"></a>
 
 ### Borrow : Les conditions de la demande
@@ -1206,12 +1147,6 @@ Si une offre ouverte d'un prêteur correspond déjà à votre demande, l'app vou
 ### Borrow : un NFT en garantie
 
 Une demande peut bloquer un NFT au lieu d'un jeton. Choisissez la collection comme ce que vous bloquez (les collections de test sont marquées comme NFT, ou collez une adresse) ; qu'une adresse soit un jeton ou une collection de NFT est lu dans son contrat. Saisissez ensuite le numéro du NFT, son identifiant de jeton, affiché dans votre portefeuille ou sur la page de la collection ; le formulaire indique aussitôt si votre portefeuille le détient. Le protocole évalue un NFT à zéro, quel que soit son prix ailleurs : un prêt garanti par un NFT n'a ni ratio prêt-valeur ni liquidation fondée sur un prix, et si vous ne remboursez pas avant la fin du délai de grâce, le prêteur reçoit le NFT lui-même. La publication demande à votre portefeuille d'autoriser le protocole pour ce seul NFT, jamais pour le reste de votre collection, et son transfert dans votre coffre efface cette autorisation de lui-même ; si la demande s'arrête après l'autorisation, l'application demande de la rétablir et dit si c'est fait. Les NFT qui existent en quantités (collections multi-jetons) fonctionnent de la même façon, avec une quantité : saisissez le numéro du jeton et combien en bloquer, et le formulaire indique combien votre portefeuille en détient. Une telle collection ne peut pas autoriser un seul jeton, seulement tous les vôtres qu'elle contient : la publication accorde donc cette autorisation pour cette demande seulement et la retire ensuite par une étape de plus dans le portefeuille, que la demande ait abouti ou non ; une autorisation que vous aviez déjà donnée reste telle que vous l'aviez réglée. Accepter l'offre d'un prêteur qui demande un NFT se fait encore dans l'application actuelle pour l'instant.
-
-<a id="borrow-request-range"></a>
-
-### Borrow: Une fourchette de montants (Avancé)
-
-En mode Avancé, une demande peut accepter une fourchette : le plus petit et le plus grand montant qu'un prêteur peut prêter, à votre taux unique, et, si vous le souhaitez, une garantie plus faible pour le plus petit prêt. Un prêteur qui accepte la demande directement prête le plus petit montant et ne bloque que la garantie fixée pour lui ; le reste revient à votre portefeuille. Les appariements peuvent prêter davantage, jusqu'au plus grand montant, tant que l'appariement est activé sur le réseau ; la vérification indique s'il l'est, et que tant qu'il est désactivé la fourchette n'est remplie qu'une fois. Le protocole refuse un plus grand montant que votre garantie ne couvre pas aux prix du jour, et la vérification indique le maximum qu'elle couvre. La vérification affiche le ratio prêt-valeur aux deux extrémités et avertit lorsqu'un prêteur ne pourrait pas accepter la demande directement aux prix du jour. Les options définies en mode Avancé s'appliquent encore si vous passez en mode Basique : le formulaire le dit et vous permet de les effacer. Un appariement ne bloque que la garantie que demande son prêteur, au moins le plancher ; la revue indique donc le plus grand appariement de toute votre garantie jusqu'au seul plancher, et avertit qu'un prêt apparié peut démarrer plus risqué qu'un prêt direct. Tant que l'appariement est activé, la garantie qu'un appariement ne bloque pas reste avec la demande pour les appariements suivants et ne revient à votre portefeuille qu'à la clôture de la demande ou quand vous l'annulez.
 
 <a id="borrow-request-fill"></a>
 
@@ -1261,12 +1196,6 @@ Les frais d'ouverture sont à la charge de l'emprunteur : une petite part du mon
 
 Prêter peut vous faire perdre de l'argent. Si l'emprunteur n'a pas remboursé à la fin du délai de grâce, le prêt est en défaut et vous êtes payé sur la garantie : vendue pour vous là où le protocole le peut, remise telle quelle sinon, et une vente peut rapporter moins que ce qui vous est dû. Avec une garantie liquide, n'importe qui peut liquider le prêt dès que son facteur de santé passe sous 1 ; la vente vous rembourse en premier, mais une forte baisse peut laisser moins que ce qui vous est dû. Un jeton illiquide est valorisé à zéro, il n'y a donc pas de liquidation fondée sur le prix, et en cas de défaut vous recevez toute la garantie, quelle que soit sa valeur. Vous ne pouvez pas reprendre le montant avant la fin du prêt ; sortir plus tôt signifie vendre votre position à un autre prêteur. Avec des intérêts au prorata, un remboursement anticipé vous rapporte moins. Une pause repousse l'échéance, et les intérêts continuent de courir pendant celle-ci.
 
-<a id="lend-offer"></a>
-
-### Lend : Publier votre propre offre
-
-Si aucune demande ne convient, vous pouvez publier votre propre offre de prêt pour vos deux jetons : le montant exact que vous prêtez, le taux que vous demandez, la durée et la garantie qu'un emprunteur doit bloquer. La publication déplace le montant de votre portefeuille vers votre propre coffre, où il reste bloqué tant que l'offre est ouverte. Un emprunteur qui l'accepte ouvre le prêt aussitôt, à vos conditions, sans vous redemander : il reçoit le montant moins ses frais d'ouverture, et sa garantie est bloquée dans son coffre pour vous. Tant que l'appariement est activé sur le réseau, n'importe qui peut aussi associer votre offre à la demande d'un emprunteur ; sans parts, ce prêt prête tout votre montant à votre taux, contre au moins la garantie que vous demandez. La vérification indique si l'appariement est activé en ce moment. Vous pouvez annuler à partir de cinq minutes après la publication, et le montant revient dans votre portefeuille. Une offre expirée ne peut plus être acceptée ; son montant reste dans votre coffre jusqu'à ce que vous, ou n'importe qui, la fermiez, puis revient uniquement dans votre portefeuille. Tant que la page Offres de la prochaine application n'est pas construite, vous suivez, annulez et fermez une offre sur la page Offres de l'application actuelle ; la vérification le dit avant que rien ne soit bloqué. Si une demande d'emprunt ouverte correspond déjà à votre offre, l'app vous la montre d'abord : financez-la maintenant, à ses propres conditions et dans chaque limite que vous avez fixée, ou publiez quand même.
-
 <a id="lend-offer-terms"></a>
 
 ### Lend : Les conditions de l'offre
@@ -1284,12 +1213,6 @@ Sous le taux, sur les deux formulaires de publication, l'offre d'un prêteur et 
 ### Réseaux à file d'attente publique
 
 Sur Ethereum, BNB Chain et Polygon (et BNB Testnet et Polygon Amoy), une transaction envoyée attend dans une file publique avant d'être incluse, et quiconque observe cette file, robots compris, peut la voir et agir avant vous : prendre une offre avant que votre annulation n'arrive, ou agir sur un prêt avant votre remboursement. Sur ces réseaux, la revue de la publication, de la prise ou de l'annulation d'une offre, du remboursement et de l'ajout de garantie le signale donc avant l'ouverture de votre portefeuille. Certains portefeuilles peuvent envoyer une transaction en privé ; regardez dans leurs réglages de réseau ou de sécurité. L'application ne peut pas choisir cette voie pour vous, et l'envoi habituel ne change que qui peut voir la transaction avant qu'elle n'arrive. Base, Arbitrum et Optimism n'ont pas de file publique : rien n'y est affiché.
-
-<a id="lend-offer-parts"></a>
-
-### Lend : Une offre en parts (Avancé)
-
-En mode avancé, une offre de prêt peut être prêtée en parts. Le montant saisi reste le montant entier : la publication bloque tout, et un emprunteur qui prend votre offre directement emprunte tout. Vous ajoutez la plus petite part qu'un appariement peut prêter. Tant que l'appariement est activé sur le réseau, les apparieurs peuvent prêter votre offre à plusieurs emprunteurs, chaque prêt entre la plus petite part et ce qui reste, à votre taux. Chacun demande au moins la part de votre garantie qui correspond à sa part, arrondie vers le bas, et la vérification montre ce que demande la plus petite part. Dès qu'un appariement a prêté une part, aucun emprunteur ne peut prendre le reste directement ; seuls d'autres appariements le peuvent, et vous pouvez annuler l'offre pour reprendre le reste. Quand il reste moins que la plus petite part, le protocole le renvoie à votre portefeuille et ferme l'offre. La vérification indique si l'appariement est activé en ce moment ; tant qu'il est désactivé, seul un emprunteur qui prend tout ouvre un prêt. Le mode d'exécution fonctionne comme pour une demande : partiel par défaut, tout ou rien pour un seul prêt du montant entier (donc sans parts), ou immédiat ou annulé, qui exige une expiration ; il ne peut pas être modifié après la publication. Le protocole refuse une offre qui demande moins de garantie que le montant entier n'en exige aux prix du jour, et la vérification indique le minimum demandé. Les options fixées en mode avancé s'appliquent toujours si vous passez en mode Basic : le formulaire le dit et vous permet de les effacer. Sans parts, une offre ne se remplit jamais qu'en entier : elle est donc publiée en tout ou rien ; partiel et immédiat ou annulé demandent des parts.
 
 <a id="lend-offer-schedule"></a>
 
@@ -1335,16 +1258,6 @@ Viennent ensuite les dates du prêt (l'échéance de la période en cours avant 
 
 Si vous détenez le côté prêteur d'un prêt en cours, la page affiche aussi votre remise sur les frais pour ce prêt : la remise sur la part du protocole dans vos intérêts. C'est la plus basse entre votre remise au moment où vous avez pris la position et votre remise à chaque règlement, et la page indique quand la première la plafonne. Elle ne compte que tant que votre réglage de remise sur les frais est activé, et la page indique quand il est désactivé. Le mode Avancé affiche en plus les deux valeurs, la façon dont ce réseau accorde la remise et si un tarif de frais Full s'y ajoute. Là où les contrats de ce réseau ne la communiquent pas encore, la page le dit au lieu d'afficher une absence de remise.
 
-<a id="repay"></a>
-
-### Rembourser intégralement
-
-Sur un prêt en cours, la page propose de le rembourser intégralement. Tout le monde peut rembourser, sauf le prêteur. Si vous ne détenez pas la position d'emprunteur, payer ne vous donne aucun droit sur la garantie : seul son détenteur peut la récupérer. Le remboursement est suspendu dès la fin du délai de grâce (le prêt passe alors en défaut) et tant qu'un ordre de swap-to-repay est en attente.
-
-Ce que vous devez augmente à chaque seconde, et le protocole prend le montant au moment où votre remboursement est confirmé. L'examen montre deux chiffres : ce que cela coûte maintenant et ce que cela coûterait environ trente minutes plus tard. Votre portefeuille approuve exactement le second chiffre. Si vous aviez déjà approuvé davantage, même un montant illimité, l'approbation est ramenée à ce chiffre pour le remboursement, car le remboursement ne fixe lui-même aucun maximum. L'approbation limite le montant, pas le temps : un remboursement confirmé plus tard ne passe que tant que ce qui est dû y tient encore, sinon il est refusé et rien ne bouge. Sur un prêt qui facture la durée entière, le montant ne grandit pas avant l'échéance, donc un remboursement plus tardif peut encore passer. Ce que le remboursement n'utilise pas de l'approbation est remis en place ensuite. Puis l'emprunteur récupère la garantie et le prêteur récupère le principal et les intérêts dans Claims.
-
-Si le prêt a dépassé son échéance et se trouve dans son délai de grâce, la vérification décompte jusqu'à la fin du délai selon l'horloge de la chaîne. Ensuite, le protocole refuse un remboursement et n'importe qui peut déclarer un défaut ; la transaction minée en premier l'emporte, alors envoyez votre remboursement bien avant. À une heure ou moins de la fin, la vérification vous dit de l'envoyer maintenant. Un paiement partiel affiche le même décompte.
-
 <a id="interest-schedule"></a>
 
 ### Échéancier des intérêts
@@ -1361,14 +1274,6 @@ Le détenteur de la position emprunteur peut rembourser une partie du principal 
 
 La vérification montre la part, les intérêts, le principal restant et ce que couvre l'autorisation. Sur un prêt au prorata avant son échéance, les intérêts sont exacts. Sur un prêt à intérêts sur toute la durée, ou après l'échéance, on lit « au plus » : le chiffre du protocole que lit l'application compte aussi le reste de la durée ou des pénalités de retard, qu'un paiement partiel ne facture pas. Le paiement partiel est suspendu tant qu'une demande de refinancement du prêt ou une offre de compensation sur la position emprunteur est active, et dès la fin du délai de grâce.
 
-<a id="add-collateral"></a>
-
-### Ajouter de la garantie
-
-Le détenteur de la position emprunteur peut ajouter de la garantie à un prêt en cours depuis sa page. Cela relève le facteur de santé du prêt et abaisse son ratio prêt-valeur, ce qui l'éloigne de la liquidation. Vous ajoutez davantage du même jeton que le prêt détient déjà : le protocole n'en accepte pas d'autre, et n'accepte un complément que pour une garantie qu'il évalue actuellement. Saisissez le montant ; le formulaire indique ce que détient votre portefeuille.
-
-L'examen montre la garantie avant et après, où elle est conservée (dans votre coffre, liée au prêt jusqu'à sa fin), ainsi que le facteur de santé et le ratio prêt-valeur du prêt maintenant. Votre portefeuille approuve exactement le montant si votre approbation ne le couvre pas déjà, et l'application essaie d'abord le complément en simulation. Ensuite, l'application affiche le facteur de santé et le ratio prêt-valeur calculés par le protocole après le complément. L'ajout reste possible même quand le protocole est en pause. Un prêt en fallback repart s'il retrouve, grâce au complément, les limites d'ouverture du protocole ; sinon la garantie est ajoutée et le prêt reste en fallback. La garantie ajoutée peut être perdue avec le reste si le prêt est liquidé ou fait défaut. Si vous avez repris la position emprunteur et que le prêt est en fallback, le complément va dans le coffre de l'emprunteur que le prêt enregistre, et ne passe dans le vôtre que s'il remet le prêt en cours.
-
 <a id="take-back-collateral"></a>
 
 ### Reprendre de la garantie
@@ -1377,25 +1282,17 @@ Tant qu'un prêt court, le détenteur de la position d'emprunteur peut reprendre
 
 La revue montre la garantie maintenant et après, qu'elle passe de votre coffre à votre portefeuille, la limite actuelle, ainsi que le facteur de santé et le ratio prêt/valeur actuels. Aucune approbation n'est nécessaire : votre portefeuille demande une seule confirmation, après que l'app a testé le retrait en simulation. Le protocole revérifie ses limites à la confirmation : si les prix ont bougé et que le montant ne passe plus, le retrait est refusé et rien ne bouge. Une pause du protocole, un ordre swap-to-repay en attente, une demande de refinancement en cours ou une mise en vente par le prêteur le bloque, et le protocole ne laisse reprendre de garantie que pour un jeton qu'il valorise. Si le mode protégé est activé sur votre compte, la garantie attend dans sa file de paiements pendant le délai du compte avant d'arriver dans votre portefeuille, et la revue le dit.
 
-<a id="collect-a-payout"></a>
-
-### Encaisser un versement
-
-Quand un prêt prend fin, le protocole enregistre ce qui revient à chaque partie, et le détenteur de chaque position l'encaisse depuis la page du prêt ou depuis Réclamations. Il paie celui qui détient la position aujourd'hui : une position que vous avez achetée vous paie. Le versement du prêteur est le principal et les intérêts, ou ce qu'un défaut ou une liquidation a récupéré, plus les fonds retenus pour le prêteur et, pour une location, le NFT loué. Le versement de l'emprunteur est la garantie rendue ou ce qui reste, plus un excédent retenu pour l'emprunteur. L'encaissement brûle votre jeton de position, et une fois que les deux parties ont encaissé, le prêt est soldé.
-
-La revue liste chaque paiement que fait la réclamation et ce que les anciens vendeurs d’une position de prêteur prennent en premier (des intérêts gagnés et non payés). Une réclamation paie votre propre coffre, compté comme vos fonds, vous choisissez donc d’avance : « Claim and withdraw », ou « Claim to my vault » pour prêter de nouveau l’argent ou l’utiliser en garantie. Avec « Claim and withdraw », une fois la réclamation confirmée, l’app ouvre le retrait d’exactement ce qui est arrivé dans votre coffre, et votre portefeuille vous demande une seconde confirmation ; avec le mode protégé activé, ce retrait attend le délai de votre compte. Si un retrait est refusé ou que vous le fermez, la réclamation reste acquise et l’argent reste dans votre coffre, d’où vous pouvez le retirer de nouveau. Aucune approbation n’est nécessaire, et chaque étape est d’abord essayée en simulation. Une pause du protocole arrête toute réclamation. Tant qu’un prêt est en fallback, le paiement de l’emprunteur attend que le prêteur réclame, et la réclamation du prêteur met fin au fallback : l’emprunteur ne peut plus le régulariser. La carte finale montre ce que la transaction a réellement payé. Claims et l’accueil commencent par « Ready to claim » : le total, par jeton, de chaque paiement que vous pouvez réclamer maintenant ; les paiements qui attendent encore ou n’ont pas pu être lus sont nommés, pas ajoutés.
-
 <a id="claim-everything"></a>
 
 ### Tout réclamer
 
-Claims s'ouvre sur « Tout réclamer » : chaque versement que vous pouvez encaisser maintenant, réuni en une seule transaction. Il liste les versements des prêts terminés dont vous détenez la position, les récompenses d'interaction, le capital non prêté de vos offres permanentes, le VPFI libre de votre coffre et, si vous êtes bénéficiaire, la paie retirable. Chaque versement a un interrupteur, vous pouvez donc en exclure n'importe lequel. Le VPFI libre du coffre est désactivé sauf si vous l'activez, car il fixe votre niveau de remise sur les frais, de même que le capital d'une offre permanente qui prête encore. Les intérêts qui vous sont dus sur une position vendue, et un prêt en fallback, s'encaissent séparément. Chaque versement s'exécute seul dans la transaction : celui que le protocole refuse est ignoré et reste listé, et les autres sont tout de même payés. Une transaction porte au plus 30 versements ; le reste attend une seconde transaction. Rien ne quitte votre portefeuille, votre portefeuille demande donc une fois, après un essai, et la carte finale montre chaque versement encaissé ou ignoré et où l'argent est arrivé. Une pause arrête toute réclamation. Il offre le même choix qu’un paiement seul : réclamer les paiements de prêts et les retirer vers votre portefeuille, ou les garder dans votre coffre. Chacun des autres paiements va là où sa propre ligne l’indique, et chaque jeton retiré demande une confirmation de plus à votre portefeuille.
+Claims s'ouvre sur « Tout réclamer » : chaque versement que vous pouvez encaisser maintenant, réuni en une seule transaction. Il liste les versements des prêts terminés dont vous détenez la position, les récompenses d'interaction, le capital non prêté de vos offres permanentes, le VPFI libre de votre coffre et, si vous êtes bénéficiaire, la paie retirable. Chaque versement a un interrupteur, vous pouvez donc en exclure n'importe lequel. Le VPFI libre du coffre est désactivé sauf si vous l'activez, car il fixe votre niveau de remise sur les frais, de même que le capital d'une offre permanente qui prête encore. Les intérêts qui vous sont dus sur une position vendue, et un prêt en fallback, s'encaissent séparément. Chaque versement s'exécute seul dans la transaction : celui que le protocole refuse est ignoré et reste listé, et les autres sont tout de même payés. Une transaction porte au plus 30 versements ; le reste attend une seconde transaction. Rien ne quitte votre portefeuille, votre portefeuille demande donc une fois, après un essai, et la carte finale montre chaque versement encaissé ou ignoré et où l'argent est arrivé. Une pause arrête toute réclamation. Il offre le même choix qu’un paiement seul : réclamer les paiements de prêts et les retirer vers votre portefeuille, ou les garder dans votre coffre. Chacun des autres paiements va là où sa propre ligne l’indique, et chaque jeton retiré demande une confirmation de plus à votre portefeuille. Le VPFI libre part comme un retrait : quand la limite de retrait de la plateforme s'applique, le montant entier attend dans votre file de versements.
 
 <a id="payout-queue"></a>
 
 ### Versements en attente dans votre file
 
-Avec le mode protégé actif, tout ce qui quitte votre coffre vers votre portefeuille attend le délai de votre compte dans une file de versements. Réclamations liste ce qui y attend, le plus proche d'abord, chacun avec un court code de demande : chaque alerte sur un versement affiche le même code, ce qui vous permet de relier un message à une demande. Chaque ligne indique ce qu'elle paie, où elle va et quand elle peut être libérée. Une fois un versement dû, n'importe qui peut le libérer, et il ne paie que la destination qu'il a enregistrée ; si cette destination n'est plus autorisée, le libérer l'annule. Vous, ou l'un de vos signataires secondaires, pouvez annuler un versement à tout moment, même pendant une pause, et l'actif reste dans votre coffre. Si votre compte exige une approbation, un signataire secondaire approuve d'abord chaque versement ; un signataire trouve votre compte en mode avancé en collant son adresse. Une pause retient les libérations jusqu'à sa fin ou, après une longue pause, jusqu'à l'ouverture de sa voie de sortie. Chaque action sollicite votre portefeuille une fois, et la carte de fin montre ce que la transaction a fait.
+Avec le mode protégé actif, tout ce qui quitte votre coffre vers votre portefeuille attend le délai de votre compte dans une file de versements. Sans lui, seul un retrait au-delà de la limite de retrait de la plateforme y attend, et c'est alors le montant entier qui attend. Réclamations liste ce qui y attend, le plus proche d'abord, chacun avec un court code de demande : chaque alerte sur un versement affiche le même code, ce qui vous permet de relier un message à une demande. Chaque ligne indique ce qu'elle paie, où elle va et quand elle peut être libérée. Une fois un versement dû, n'importe qui peut le libérer, et il ne paie que la destination qu'il a enregistrée ; si cette destination n'est plus autorisée, le libérer l'annule. Vous, ou l'un de vos signataires secondaires, pouvez annuler un versement à tout moment, même pendant une pause, et l'actif reste dans votre coffre. Si votre compte exige une approbation, un signataire secondaire approuve d'abord chaque versement ; un signataire trouve votre compte en mode avancé en collant son adresse. Une pause retient les libérations jusqu'à sa fin ou, après une longue pause, jusqu'à l'ouverture de sa voie de sortie. Chaque action sollicite votre portefeuille une fois, et la carte de fin montre ce que la transaction a fait.
 
 <a id="seller-interest"></a>
 
@@ -1425,13 +1322,13 @@ La page Coffre montre votre propre coffre sur le réseau auquel vous êtes conne
 
 ### Déposer dans votre coffre
 
-Déposer, sur la page Coffre, déplace un jeton ou un NFT de votre portefeuille vers votre propre coffre, hors de tout prêt. Choisissez ce que vous déposez : un jeton suggéré ou une collection de test, ou collez une adresse ; s'il s'agit d'un jeton, d'un NFT ou d'une collection multi-jetons est lu dans son contrat. Saisissez ensuite le montant, l'identifiant du NFT, ou l'identifiant du jeton et la quantité. Si des Conditions d'utilisation sont en vigueur et que vous ne les avez pas acceptées, l'application les demande d'abord, et de nouveau avant la signature si vous passez à un portefeuille qui ne les a pas acceptées. La revue indique ce qui quitte votre portefeuille et vers quel coffre ; si vous n'avez pas encore de coffre, le dépôt le crée. Un jeton demande une approbation pour exactement le montant, un NFT pour ce seul jeton, et une collection multi-jetons une approbation retirée juste après le dépôt, en une étape de portefeuille de plus. Le protocole vérifie le dépôt avant que votre portefeuille l'envoie, et refuse un jeton qui n'arrive pas en entier, comme un jeton prélevant des frais au transfert. Si le dépôt n'aboutit pas, l'application propose de remettre l'approbation. Ce qui arrive est compté comme vôtre. Sans le mode protégé, vous pouvez le retirer aussitôt ; avec lui, un retrait attend le délai de votre compte, et rien ne sort tant que le compte est verrouillé. La revue indique ce qui s'applique. Tant que le protocole est en pause, les dépôts sont fermés.
+Déposer, sur la page Coffre, déplace un jeton ou un NFT de votre portefeuille vers votre propre coffre, hors de tout prêt. Choisissez ce que vous déposez : un jeton suggéré ou une collection de test, ou collez une adresse ; s'il s'agit d'un jeton, d'un NFT ou d'une collection multi-jetons est lu dans son contrat. Saisissez ensuite le montant, l'identifiant du NFT, ou l'identifiant du jeton et la quantité. Si des Conditions d'utilisation sont en vigueur et que vous ne les avez pas acceptées, l'application les demande d'abord, et de nouveau avant la signature si vous passez à un portefeuille qui ne les a pas acceptées. La revue indique ce qui quitte votre portefeuille et vers quel coffre ; si vous n'avez pas encore de coffre, le dépôt le crée. Un jeton demande une approbation pour exactement le montant, un NFT pour ce seul jeton, et une collection multi-jetons une approbation retirée juste après le dépôt, en une étape de portefeuille de plus. Le protocole vérifie le dépôt avant que votre portefeuille l'envoie, et refuse un jeton qui n'arrive pas en entier, comme un jeton prélevant des frais au transfert. Si le dépôt n'aboutit pas, l'application propose de remettre l'approbation. Ce qui arrive est compté comme vôtre. Sans le mode protégé, vous pouvez le retirer aussitôt ; avec lui, un retrait attend le délai de votre compte, et rien ne sort tant que le compte est verrouillé. La revue indique ce qui s'applique. La limite de retrait de la plateforme peut aussi faire attendre un retrait, avec ou sans le mode protégé. Tant que le protocole est en pause, les dépôts sont fermés.
 
 <a id="vault-withdraw"></a>
 
 ### Retirer de votre coffre
 
-Retirer, sur un actif de la page Coffre, renvoie la part libre vers votre portefeuille. Libre signifie qu'aucun prêt, offre, réclamation, offre permanente ni paiement en file ne la retient ; le chiffre du protocole lui-même décide, et le formulaire l'affiche et refuse davantage. Un NFT que votre registre de dépôts ne nomme que par sa collection se retire en saisissant son identifiant sous cette collection. L'application ne retire que vers le portefeuille qui signe. La revue indique ce qui quitte quel coffre et où cela va. Sans le mode protégé, cela arrive aussitôt dans votre portefeuille. Avec lui, le protocole le met en file pour le délai de votre compte, avec l'approbation d'un signataire secondaire si votre compte l'exige ; vous pouvez annuler un retrait en file depuis la file des paiements de la page Réclamations, et il reste alors dans votre coffre. Tant que le compte est verrouillé, rien ne peut être retiré. Rien ne quitte votre portefeuille et aucune approbation n'est demandée. Tant que le protocole est en pause, les retraits sont fermés jusqu'à l'ouverture de sa voie de secours ; voir Quand le protocole est en pause.
+Retirer, sur un actif de la page Coffre, renvoie la part libre vers votre portefeuille. Libre signifie qu'aucun prêt, offre, réclamation, offre permanente ni paiement en file ne la retient ; le chiffre du protocole lui-même décide, et le formulaire l'affiche et refuse davantage. Un NFT que votre registre de dépôts ne nomme que par sa collection se retire en saisissant son identifiant sous cette collection. L'application ne retire que vers le portefeuille qui signe. La revue indique ce qui quitte quel coffre et où cela va. Sans le mode protégé, cela arrive aussitôt dans votre portefeuille. Avec lui, le protocole le met en file pour le délai de votre compte, avec l'approbation d'un signataire secondaire si votre compte l'exige ; vous pouvez annuler un retrait en file depuis la file des paiements de la page Réclamations, et il reste alors dans votre coffre. Quand la limite de retrait de la plateforme s'applique, le montant entier attend dans votre file de versements. Tant que le compte est verrouillé, rien ne peut être retiré. Rien ne quitte votre portefeuille et aucune approbation n'est demandée. Tant que le protocole est en pause, les retraits sont fermés jusqu'à l'ouverture de sa voie de secours ; voir Quand le protocole est en pause.
 
 <a id="vault-safety"></a>
 
@@ -1443,7 +1340,7 @@ La carte Sécurité du compte de la page Coffre indique si votre compte fonction
 
 ### Quand le protocole est en pause
 
-Tant que le protocole est en pause, la page Coffre l'indique en haut : les retraits sont fermés, tandis que le remboursement total ou partiel et l'ajout de garantie restent ouverts. S'il s'agit d'une pause administrative, elle indique aussi quand sa voie de secours s'ouvre, telle que le protocole la publie, avec un compte à rebours. Une fois la voie ouverte, Retirer sur tout actif ayant une part libre renvoie ce qui vous appartient directement vers votre portefeuille ; la revue dit que cela passe par la voie de secours, et la voie ne rend jamais ce qu'un prêt, une offre ou une réclamation retient. Avec le mode protégé, vos retraits attendent toujours le délai de votre compte dans la file de paiements, comme d'habitude. Une pause automatique, ou un protocole pas encore lancé, n'ouvre aucune voie de secours, et la page indique qu'aucune n'est prévue.
+Tant que le protocole est en pause, la page Coffre l'indique en haut : les retraits sont fermés, tandis que le remboursement total ou partiel et l'ajout de garantie restent ouverts. S'il s'agit d'une pause administrative, elle indique aussi quand sa voie de secours s'ouvre, telle que le protocole la publie, avec un compte à rebours. Une fois la voie ouverte, Retirer sur tout actif ayant une part libre renvoie ce qui vous appartient directement vers votre portefeuille ; la revue dit que cela passe par la voie de secours, et la voie ne rend jamais ce qu'un prêt, une offre ou une réclamation retient. Si une adresse de récupération est en vigueur sur votre compte, le retrait est versé aussitôt à cette adresse et non à votre portefeuille. Avec le mode protégé et sans adresse de récupération en vigueur, rien de nouveau ne peut être mis en file, et vous pourrez de nouveau retirer à la fin de la pause. Une pause automatique, ou un protocole pas encore lancé, n'ouvre aucune voie de secours, et la page indique qu'aucune n'est prévue.
 
 <a id="protection-addresses"></a>
 
@@ -1469,29 +1366,11 @@ Avec le mode protégé activé, la page Protection liste aussi vos signataires s
 
 Offres liste chaque offre que vous avez créée sur le réseau auquel vous êtes connecté, et chaque offre dont vous détenez le jeton de position, la plus récente d'abord. Chacune affiche l'état que rapporte le protocole : ouverte, exécutée, vendue, expirée ou annulée, et les filtres au-dessus de la liste comptent chaque état. Une demande d'emprunt apparaît comme vendue quand sa garantie a été vendue par son annonce sur la place de marché avant que quiconque l'accepte : aucun prêt n'a été ouvert, et le produit de la vente est allé dans le coffre de son créateur. Une offre ouverte garde dans votre coffre ce qu'elle prête ou engage jusqu'à ce qu'elle soit exécutée ou annulée ; une offre expirée l'y garde jusqu'à ce qu'elle soit nettoyée. Quand le protocole annule une offre que rien n'a exécutée, il efface ses conditions, donc la page n'affiche que son numéro et son état. Si un autre portefeuille détient le jeton de position d'une offre que vous avez créée, vous pouvez toujours l'annuler et le retour vous revient ; si vous détenez celui d'une offre créée par un autre portefeuille, seul celui-ci peut l'annuler avant son expiration. Sous vos offres se trouve le carnet d'offres, décrit ci-dessous.
 
-<a id="offer-book"></a>
-
-### Le carnet d'offres
-
-Sous vos offres, le carnet d'offres liste toutes les offres ouvertes du réseau, la plus récente d'abord ; il n'est lu qu'une fois un portefeuille connecté. Des onglets séparent les prêts d'un jeton des locations de NFT, un filtre affiche les offres des prêteurs, les demandes des emprunteurs ou les deux, et une fois connecté vous pouvez masquer vos propres offres. Les offres plus anciennes se chargent avec « Afficher les offres plus anciennes » ; les filtres s'appliquent à ce qui a été lu, et la ligne de décompte indique combien. Le carnet vient de l'index du protocole, qui peut avoir quelques minutes de retard sur la chaîne ; il ne fait donc que vous signaler des offres : ouvrez-en une pour la voir telle que la chaîne la détient. Une offre dont l'échéance est passée est marquée expirée ; n'importe qui peut la nettoyer, et ce qu'elle bloquait revient à son créateur. Si l'index ne peut pas être lu, le carnet le dit au lieu d'afficher qu'il n'y a aucune offre.
-
 <a id="offer-detail"></a>
 
 ### La page d'une offre
 
 Chaque offre a sa propre page, lue sur la chaîne une fois un portefeuille connecté. Elle indique qui l'a publiée, le montant, ce qui est déjà pourvu, la garantie, la durée et quand l'offre expire. De là, vous pouvez prendre en entier une offre de prêt ouverte, avec la même revue et le même consentement que dans Emprunter et Prêter : emprunter sur l'offre d'un prêteur, ou financer la demande d'un emprunteur. Annuler et Nettoyer y fonctionnent comme sur vos offres. Les locations, les offres avec garantie NFT, les ventes d'un prêt en cours et les offres de clôture anticipée se prennent pour l'instant dans l'application actuelle, et la page y renvoie. Une offre n'est pas réservée pendant que vous l'examinez ; quelqu'un d'autre peut la prendre ou l'annuler avant vous. Sur une offre ouverte token contre token que vous avez publiée, une section explique pourquoi elle n'est pas encore appariée : les offres ouvertes les plus proches de l'autre côté de la paire, et la première chose que le protocole lui-même refuse pour la plus proche, comme le taux, la durée ou une option de remboursement. Elle peut aussi dire qu'une paire serait appariée maintenant et attend seulement que quelqu'un envoie l'appariement, ou que rien ne se trouve de l'autre côté. Elle ne promet jamais d'appariement. Un écart de taux comporte un bouton qui ouvre la modification de l'offre avec le taux qui le comble déjà saisi ; un écart de durée ou d'option de remboursement demande d'annuler l'offre et de la republier, car ceux-ci ne peuvent pas changer.
-
-<a id="offer-cancel"></a>
-
-### Annuler une offre
-
-Annuler sur une offre ouverte que vous avez créée la retire du carnet et rend ce qu'elle bloque encore dans votre coffre : le montant non prêté ou le NFT d'une offre de prêt, la garantie inutilisée d'une demande, ou les frais prépayés et la marge d'une demande de location. Une offre que rien n'a exécutée ne peut pas être annulée pendant ses cinq premières minutes, pour qu'une annulation ne fasse jamais la course avec une acceptation ; la vérification indique quand elle le pourra et lève le blocage d'elle-même. La part déjà exécutée le reste. Une offre expirée a un bouton Nettoyer qui rend de la même façon ce qu'elle bloquait ; n'importe qui peut nettoyer une offre expirée, et le retour va toujours à son créateur. La vérification dit ce qui revient et où : sans mode protégé, cela arrive tout de suite dans votre portefeuille ; avec lui, cela attend le délai de votre compte dans la file des paiements, ou reste dans votre coffre tant que le compte est verrouillé. Quand l'application ne peut pas chiffrer le retour, par exemple pour une offre liée à un prêt en cours, la vérification le dit et la carte finale montre ce qui a bougé. Tant que le protocole est en pause, l'annulation est fermée. Rien ne quitte votre portefeuille et aucune approbation n'est demandée, donc votre portefeuille demande une seule fois.
-
-<a id="offer-edit"></a>
-
-### Modifier une offre
-
-« Modifier cette offre », sur la page d'une offre de prêt ou d'une demande ouverte que vous avez publiée, change sa fourchette de taux, sa fourchette de montant ou sa garantie sans l'annuler. La durée et les options de remboursement restent telles que publiées ; pour les changer, annulez et republiez. Une demande de refinancement ne peut changer que son taux, et une vente ou une offre de clôture anticipée ne peut pas changer. Le formulaire part des chiffres de l'offre elle-même. La vérification montre chaque chiffre avant et après et ce qui bouge : augmenter ce que l'offre bloque fait passer la différence de votre portefeuille à votre coffre, après une autorisation d'exactement ce montant ; le baisser renvoie la différence à votre portefeuille, ou à votre file de paiements quand le mode protégé est actif. Un changement de taux ne déplace rien. Après une modification, l'offre ne peut pas être prise pendant une courte attente, pour que personne ne la prenne à des conditions qu'il n'a pas vues. Si quelqu'un prend toute l'offre avant, la modification est refusée et rien ne bouge. Tant que le protocole est en pause, les modifications sont fermées.
 
 <a id="lend-auto"></a>
 
@@ -1529,20 +1408,6 @@ Lorsqu'une version des Conditions d'utilisation est en vigueur, l'app vous deman
 
 L’invite affiche aussi une courte liste des risques principaux au-dessus de l’étape d’acceptation, pour que vous lisiez ce qui peut mal tourner avant d’accepter. Chaque récapitulatif qui ouvre un prêt ou une location ajoute une ligne, « Si les choses tournent mal », qui dit ce qui arrive à votre côté de ce prêt, avec un lien vers la page des risques principaux. Cette page est aussi dans le pied de page et ne demande aucun portefeuille.
 
-<a id="settings"></a>
-
-### Paramètres
-
-Les paramètres se trouvent en bas du menu. Le mode, le thème et la langue ne demandent aucun portefeuille et restent dans ce navigateur. Le thème suit votre appareil jusqu'à ce que vous en choisissiez un, et une langue pas encore traduite s'affiche en anglais jusqu'à sa traduction. Avec un portefeuille connecté, les paramètres indiquent quelle version des Conditions d'utilisation vous avez acceptée sur ce réseau, ou qu'une version est en vigueur sans être encore acceptée ; elle vous est demandée lors de la première action qui en a besoin, jamais là. Le réglage de la remise sur les frais est le même que sur l'accueil. Les paramètres indiquent aussi ce que ce navigateur conserve pour l'app, que rien de secret n'est conservé et que l'app n'envoie ni rapports d'erreur ni diagnostics. Les paramètres permettent aussi de télécharger dans un fichier les enregistrements de l'app dans ce navigateur, ou d'effacer tout ce que ce site conserve ici. Avant l'effacement, ils indiquent combien d'éléments seront supprimés ; l'effacement déconnecte votre portefeuille, remet le mode, le thème et la langue par défaut, puis montre ce qui a été supprimé. Vos positions sur la chaîne, vos réglages d'alertes auprès du service d'alertes, le site vitrine et votre app de portefeuille ne sont pas touchés.
-
-Les paramètres indiquent aussi en toutes lettres votre niveau de risque sur ce réseau, si ce réseau l'applique et si le mode strict est activé. Si de nouvelles conditions de risque ont suspendu votre niveau, vous pouvez le confirmer à nouveau là, en une étape de portefeuille. Pour relever ou abaisser votre niveau, ou activer ou désactiver le mode strict, passez en mode Avancé : chaque changement est une confirmation de portefeuille avec son propre reçu, et ne déplace aucun fonds. Abaisser prend effet immédiatement et ferme les paires au-dessus du nouveau niveau aux nouvelles offres et demandes, y compris les vôtres encore ouvertes ; vos prêts en cours ne sont pas touchés. Relever peut attendre le délai du protocole, et l'application indique quand il compte.
-
-Les paramètres listent aussi les autorisations permanentes que votre portefeuille donne au protocole sur ce réseau : quelle quantité d'un jeton il peut déplacer sans vous redemander, ou une autorisation sur une collection de NFT ou un seul NFT. Chacune peut être retirée en une confirmation de portefeuille, qui ne déplace aucun fonds. La liste vérifie les actifs suggérés et chaque actif que vos dépôts, prêts et offres ici mentionnent, et vous pouvez ajouter un autre jeton à vérifier ; une autorisation pour tout autre jeton n'y est pas trouvée, votre portefeuille peut donc montrer le reste. Si une autre autorisation couvre aussi le même actif, comme celle de toute la collection pour un NFT, l'examen indique qu'elle reste en place après le retrait.
-
-Les paramètres indiquent aussi si des keepers peuvent agir pour votre portefeuille sur ce réseau, et quels keepers vous avez approuvés. Tout est désactivé au départ. Un keeper n'agit que tant que l'accès des keepers est activé et qu'il détient l'action ; une étape sur un prêt exige en plus que ce prêt ou cette offre nomme le keeper. Un keeper ne reçoit jamais vos fonds et ne peut rien réclamer, retirer ni transférer. Vous pouvez désactiver l'accès ou retirer un keeper en une confirmation dans le portefeuille, dans les deux modes ; pour activer l'accès, approuver un keeper ou changer ce qu'il peut faire, passez en mode Avancé.
-
-Vous pouvez aussi installer l'app sur votre téléphone ou votre ordinateur : elle s'ouvre alors depuis l'écran d'accueil ou la liste des apps, avec des raccourcis vers Offres, Positions, Coffre et Alertes. Utilisez l'option Installer l'app ou Ajouter à l'écran d'accueil de votre navigateur (sur iPhone ou iPad : Safari, puis Partager, puis Sur l'écran d'accueil) ou, en mode Avancé, Installer l'app dans les paramètres lorsque votre navigateur le propose. L'app garde des copies de ses propres fichiers de code pour s'ouvrir plus vite ; vos positions et chaque montant sont toujours lus sur le réseau.
-
 <a id="rent-review"></a>
 
 ### Louer : louer un NFT
@@ -1572,12 +1437,6 @@ Le NFT reste dans votre coffre tant que l'offre est ouverte et tant qu'il est lo
 ### Louer : demander à louer un NFT
 
 Dans Louer, Publier une demande de location ouvre le même court formulaire qu'une offre, rédigé pour vous en tant que locataire : la collection et le numéro du jeton (et, pour une collection multi-jetons, la quantité), le jeton dans lequel vous payez, le tarif journalier en un seul chiffre, la durée en jours, la règle de location et la durée pendant laquelle la demande reste ouverte. La vérification montre que le loyer de toute la durée et une marge passent dès maintenant de votre portefeuille à votre propre coffre, la part de marge que cette demande fixe au réglage du jour, que la durée court à partir du moment où un propriétaire accepte la demande, et qu'un propriétaire qui l'accepte démarre la location aussitôt, sans autre étape de votre part. Si votre portefeuille détient trop peu, ou détient déjà ce NFT, la vérification le dit avant toute étape dans le portefeuille ; un jeton qui n'existe pas encore est signalé. Votre portefeuille approuve ensuite exactement le loyer et la marge et publie la demande, que l'application essaie d'abord en simulation. Ensuite, l'application vérifie sur la chaîne que la demande a été enregistrée et que le loyer et la marge sont arrivés dans votre coffre, et renvoie vers la page de la demande.
-
-<a id="rent-request-risks"></a>
-
-### Louer : risques d'une demande de location
-
-Le loyer et la marge restent dans votre coffre tant que la demande est ouverte, et vous ne pouvez pas les retirer avant de l'annuler ou qu'elle prenne fin. Tant qu'aucun propriétaire ne l'a acceptée, vous pouvez annuler la demande depuis sa page après ses cinq premières minutes, et ils reviennent dans votre portefeuille. Un propriétaire qui l'accepte démarre la location aussitôt à exactement ces conditions : vous détenez le droit d'utiliser le NFT, jamais le NFT lui-même. Une fois tous les jours convenus réglés, ce que n'importe qui peut faire, la location se clôt d'elle-même et vous pouvez réclamer votre marge ; d'ici là, clôturez-la depuis sa page de position. Clôturer en retard coûte des frais de retard pris sur la marge, et en cas de défaut le loyer va au propriétaire et la marge au protocole. Une demande expirée laisse le loyer et la marge dans votre coffre jusqu'à ce qu'elle soit fermée. La part de marge est le réglage du protocole au moment où la demande est enregistrée : s'il change après votre vérification, une part plus élevée est refusée si votre portefeuille a approuvé exactement ce montant, et prélevée si une approbation antérieure la couvre ; le résultat indique ce qui a bougé.
 
 <a id="rent-take"></a>
 
@@ -1638,12 +1497,6 @@ Votre niveau de remise sur les frais est établi sur le réseau d'origine de VPF
 ### Récompenses : signer au lieu d'approuver
 
 Si votre portefeuille a déjà approuvé Permit2 pour le VPFI, un contrat partagé que de nombreuses applications utilisent pour déplacer des jetons par signature, l'examen du dépôt de VPFI propose « Signer au lieu d'approuver ». Vous signez alors un transfert unique d'exactement le montant, valable 30 minutes, puis vous envoyez le dépôt : deux étapes dans le portefeuille et aucune approbation au protocole. La signature ne peut servir qu'une fois, seulement dans une transaction que votre propre portefeuille envoie, et seulement vers votre propre coffre ; inutilisée, elle expire. L'application ne vous demande jamais d'approuver Permit2 lui-même, car cette approbation est illimitée et partagée avec d'autres applications. Sans elle, l'examen garde l'approbation habituelle d'exactement le montant. Sur un réseau sans Permit2, ce choix n'est pas proposé.
-
-<a id="desk-markets"></a>
-
-### Rate desk : marchés et échelles de taux
-
-Le Rate desk, sous Avancé dans le menu, présente les offres ouvertes de prêt de jetons sur ce réseau, regroupées en marchés : un jeton prêté contre un jeton en garantie, pour une durée. Chaque marché indique combien d'offres de prêteurs et de demandes d'emprunteurs il contient, et le meilleur taux de chaque côté. En choisissant un marché, vous voyez son échelle de taux : les offres des prêteurs du taux le plus bas vers le haut, les demandes des emprunteurs du taux le plus haut vers le bas. Chaque taux indique combien d'offres s'y trouvent et leurs montants ouverts additionnés. Ce total est une profondeur, pas un montant que vous pouvez prendre d'un coup : chaque offre reste acceptée séparément, avec sa propre garantie et ses propres conditions. Le taux médian se situe à mi-chemin entre les deux meilleurs taux ; l'application le calcule, le protocole ne le publie pas. Le desk lit l'index du protocole, qui peut avoir quelques minutes de retard sur la chaîne, et la page propre d'une offre la vérifie sur la chaîne avant que vous l'acceptiez. Les ordres signés sont comptés dans les marchés et listés sous l'échelle, à part. En mode Basique, une carte en haut explique ce qu'est la page et renvoie vers Borrow et Lend, qui font la même chose étape par étape.
 
 <a id="desk-signed-book"></a>
 

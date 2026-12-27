@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
+import {NumeraireConfigFacet} from "../src/facets/NumeraireConfigFacet.sol";
+import {RiskFacet} from "../src/facets/RiskFacet.sol";
+import {BorrowingFacet} from "../src/facets/BorrowingFacet.sol";
+import {StandingInstructionFacet} from "../src/facets/StandingInstructionFacet.sol";
 import {Vm} from "forge-std/Vm.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {IOrderMixin} from "@1inch/limit-order-protocol/contracts/interfaces/IOrderMixin.sol";
@@ -21,6 +26,7 @@ import {RepayPeriodicFacet} from "../src/facets/RepayPeriodicFacet.sol";
 import {AddCollateralFacet} from "../src/facets/AddCollateralFacet.sol";
 import {DefaultedFacet} from "../src/facets/DefaultedFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
+import {LibTestStorageSlots} from "./helpers/LibTestStorageSlots.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {NFTPrepayListingFacet} from "../src/facets/NFTPrepayListingFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
@@ -738,6 +744,177 @@ contract GraceSaleTest is CustodyInvariantBase {
         AddCollateralFacet(address(diamond)).addCollateral(loanId, 1e18);
         vm.stopPrank();
         assertFalse(GraceSaleQuoteFacet(address(diamond)).getGraceSale(loanId).live, "the order is gone");
+    }
+
+    /// @notice A standing repayment that is due and funded runs although
+    ///         anyone posted a grace order first: the order gives way, as it
+    ///         does to a repayment by hand, and the exact due is drawn.
+    function test_byAnyone_standingRepayment_runsAndTearsItDown() public {
+        (uint256 loanId, uint256 b) = _borrowingInGrace(0, false, true);
+        address holder = _borrower(loanId);
+        _fundReserve(holder, b, 0, usdc, 10_000e18);
+        _postByAnyone(loanId);
+        vm.prank(makeAddr("runner"));
+        StandingInstructionFacet(address(diamond)).runPayments(b);
+        assertEq(uint8(_status(loanId)), uint8(LibVaipakam.LoanStatus.Repaid), "repaid from the reserve");
+        assertFalse(GraceSaleQuoteFacet(address(diamond)).getGraceSale(loanId).live, "the order is gone");
+    }
+
+    /// @notice The standing interest payment too: the loan stays open and the
+    ///         order is gone.
+    function test_byAnyone_standingInterest_runsAndTearsItDown() public {
+        (uint256 loanId, uint256 b) = _borrowingInGrace(0, true, false);
+        address holder = _borrower(loanId);
+        _fundReserve(holder, b, 0, usdc, 10_000e18);
+        _postByAnyone(loanId);
+        vm.recordLogs();
+        vm.prank(makeAddr("runner"));
+        StandingInstructionFacet(address(diamond)).runPayments(b);
+        assertTrue(_sawEvent(StandingInstructionFacet.InterestPaidFromReserve.selector), "the interest was paid");
+        assertEq(uint8(_status(loanId)), uint8(LibVaipakam.LoanStatus.Active), "still open");
+        _assertNoOrder(loanId);
+    }
+
+    /// @notice And the standing collateral top-up.
+    function test_byAnyone_standingTopUp_runsAndTearsItDown() public {
+        (uint256 loanId, uint256 b) = _borrowingInGrace(1.3e18, false, false);
+        address holder = _borrower(loanId);
+        _fundReserve(holder, b, 1, weth, 100e18);
+        _postByAnyone(loanId);
+        uint256 before = _collateral(loanId);
+        vm.mockCall(
+            address(diamond), abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector, loanId), abi.encode(1.2e18)
+        );
+        vm.prank(makeAddr("runner"));
+        StandingInstructionFacet(address(diamond)).runCollateralTopUp(b);
+        assertGt(_collateral(loanId), before, "topped up");
+        _assertNoOrder(loanId);
+    }
+
+    /// @notice The holder's own order still skips a standing repayment.
+    function test_holdersOwnOrder_standingRepaymentSkips() public {
+        (uint256 loanId, uint256 b) = _borrowingInGrace(0, false, true);
+        address holder = _borrower(loanId);
+        _fundReserve(holder, b, 0, usdc, 10_000e18);
+        uint256 floor = _floor(loanId);
+        _postHolder(loanId, _collateral(loanId), floor * 2, floor * 2, address(0));
+        vm.recordLogs();
+        StandingInstructionFacet(address(diamond)).runPayments(b);
+        assertTrue(_sawEvent(StandingInstructionFacet.StandingInstructionSkipped.selector), "skipped");
+        assertEq(uint8(_status(loanId)), uint8(LibVaipakam.LoanStatus.Active), "nothing paid");
+        assertTrue(GraceSaleQuoteFacet(address(diamond)).getGraceSale(loanId).live, "the holder's order stands");
+    }
+
+    /// @notice The holder's own order skips the interest payment and the
+    ///         top-up too, and stands.
+    function test_holdersOwnOrder_standingInterestAndTopUpSkip() public {
+        (uint256 loanId, uint256 b) = _borrowingInGrace(1.3e18, true, false);
+        address holder = _borrower(loanId);
+        _fundReserve(holder, b, 0, usdc, 10_000e18);
+        _fundReserve(holder, b, 1, weth, 100e18);
+        uint256 floor = _floor(loanId);
+        _postHolder(loanId, _collateral(loanId), floor * 2, floor * 2, address(0));
+        uint256 before = _collateral(loanId);
+        _mockHealth(loanId);
+        vm.recordLogs();
+        StandingInstructionFacet(address(diamond)).runPayments(b);
+        assertFalse(_sawEvent(StandingInstructionFacet.InterestPaidFromReserve.selector), "no interest paid");
+        StandingInstructionFacet(address(diamond)).runCollateralTopUp(b);
+        assertEq(_collateral(loanId), before, "nothing added");
+        assertTrue(GraceSaleQuoteFacet(address(diamond)).getGraceSale(loanId).live, "the holder's order stands");
+    }
+
+    /// @notice A payment that fails part way leaves the order anyone posted
+    ///         standing, with the reserve and the lot where they were.
+    function test_byAnyone_failedStandingPayment_keepsTheOrder() public {
+        (uint256 loanId, uint256 b) = _borrowingInGrace(0, true, false);
+        address holder = _borrower(loanId);
+        _fundReserve(holder, b, 0, usdc, 10_000e18);
+        _postByAnyone(loanId);
+        uint256 lot = IERC20(weth).balanceOf(_vaultOf(loanId));
+        uint256 money = IERC20(usdc).balanceOf(_vaultOf(loanId));
+        vm.mockCallRevert(
+            address(diamond), abi.encodeWithSelector(RepayPeriodicFacet.bookInterestPayment.selector), bytes("refused")
+        );
+        vm.recordLogs();
+        StandingInstructionFacet(address(diamond)).runPayments(b);
+        assertTrue(_sawEvent(StandingInstructionFacet.StandingInstructionAttemptFailed.selector), "it failed, by name");
+        assertTrue(GraceSaleQuoteFacet(address(diamond)).getGraceSale(loanId).byAnyone, "the order stands");
+        assertEq(IERC20(weth).balanceOf(_vaultOf(loanId)), lot, "the lot is where it was");
+        assertEq(IERC20(usdc).balanceOf(_vaultOf(loanId)), money, "so is the reserve");
+    }
+
+    /// @notice A top-up skipped because the loan cannot be moved into the
+    ///         owner's vault leaves the order standing too.
+    function test_byAnyone_topUpNotConsolidated_keepsTheOrder() public {
+        (uint256 loanId, uint256 b) = _borrowingInGrace(1.3e18, false, false);
+        _fundReserve(_borrower(loanId), b, 1, weth, 100e18);
+        _postByAnyone(loanId);
+        uint256 before = _collateral(loanId);
+        LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(loanId);
+        l.borrower = makeAddr("earlier borrower");
+        VaultFactoryFacet(address(diamond)).getOrCreateUserVault(l.borrower);
+        TestMutatorFacet(address(diamond)).setLoan(loanId, l);
+        // While the borrower's own offer is listed for sale the position is
+        // not moved, so the loan stays in the earlier borrower's name.
+        bytes32 slot = LibTestStorageSlots.offerPrepayListingOrderHash(uint96(l.offerId));
+        vm.store(address(diamond), slot, keccak256("listed"));
+        _mockHealth(loanId);
+        vm.expectEmit(true, true, false, true, address(diamond));
+        emit StandingInstructionFacet.StandingInstructionSkipped(loanId, 1, 8, 0, address(this));
+        StandingInstructionFacet(address(diamond)).runCollateralTopUp(b);
+        assertTrue(GraceSaleQuoteFacet(address(diamond)).getGraceSale(loanId).byAnyone, "the order stands");
+        assertEq(_collateral(loanId), before, "nothing added");
+    }
+
+    function _mockHealth(uint256 loanId) internal {
+        vm.mockCall(
+            address(diamond), abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector, loanId), abi.encode(1.2e18)
+        );
+    }
+
+    function _assertNoOrder(uint256 loanId) internal {
+        assertFalse(GraceSaleQuoteFacet(address(diamond)).getGraceSale(loanId).live, "the order is gone");
+        vm.expectRevert(abi.encodeWithSelector(SwapToRepayIntentFacet.IntentNoCommit.selector, loanId));
+        SwapToRepayIntentFacet(address(diamond)).getIntentCommit(loanId);
+    }
+
+    /// @dev An eligible loan in its holder's borrowing, with the standing
+    ///      instructions set before the due date, moved into its grace period.
+    function _borrowingInGrace(uint64 trigger, bool payInterest, bool repayAtDue)
+        internal
+        returns (uint256 loanId, uint256 b)
+    {
+        loanId = _openAllowed();
+        if (payInterest) {
+            NumeraireConfigFacet(address(diamond)).setPeriodicInterestEnabled(true);
+            LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(loanId);
+            l.periodicInterestCadence = LibVaipakam.PeriodicInterestCadence.Monthly;
+            l.lastPeriodicInterestSettledAt = uint64(l.startTime);
+            TestMutatorFacet(address(diamond)).setLoan(loanId, l);
+        }
+        address holder = _borrower(loanId);
+        vm.startPrank(holder);
+        b = BorrowingFacet(address(diamond)).borrowingOf(loanId);
+        if (b == 0) b = BorrowingFacet(address(diamond)).openBorrowing(loanId);
+        StandingInstructionFacet(address(diamond)).setStandingInstructions(
+            b,
+            0,
+            StandingInstructionFacet.InstructionInput(
+                trigger, trigger == 0 ? 0 : 1.6e18, payInterest, repayAtDue, repayAtDue ? 1 hours : 0
+            )
+        );
+        vm.stopPrank();
+        (uint256 dueAt,,,,,) = GraceSaleFacet(address(diamond)).graceSaleWindow(loanId);
+        vm.warp(dueAt + 1);
+    }
+
+    function _fundReserve(address holder, uint256 b, uint8 kind, address asset, uint256 amount) internal {
+        ERC20Mock(asset).mint(holder, amount);
+        vm.startPrank(holder);
+        IERC20(asset).approve(address(diamond), amount);
+        LibTestOfferPost.fundBorrowingReserve(address(diamond), b, 0, kind, amount);
+        vm.stopPrank();
     }
 
     /// @notice The holder's OWN order is not torn down by a repayment: the

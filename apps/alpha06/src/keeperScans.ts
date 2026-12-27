@@ -7,12 +7,12 @@ export const actions = {
 type Step = keyof typeof actions
 export const steps = Object.keys(actions) as Step[]
 
-export function observation(data: unknown, diamond: string, step: Step | 'owner alerts' | 'roll', now: number) {
+export function observation(data: unknown, diamond: string, step: Step | 'owner alerts' | 'roll', now: number, chain: number = networkId) {
   if (
     !data ||
     typeof data !== 'object' ||
     !('chainId' in data) ||
-    data.chainId !== networkId ||
+    data.chainId !== chain ||
     !('steps' in data) ||
     !Array.isArray(data.steps)
   )

@@ -158,13 +158,18 @@ echo "Merging per-chain addresses.json files into a consolidated JSON"
 # carry different keys), and we want to preserve that variance in the
 # output rather than flatten to a unified schema. `jq` would also work
 # but the orchestration is shell-quoting-heavy; Python keeps it readable.
-python3 - "$DEPLOYMENTS_DIR" "$FRONTEND_OUT_FILE" <<'PYEOF'
+python3 - "$DEPLOYMENTS_DIR" "$FRONTEND_OUT_FILE" "$CONTRACTS_DIR" <<'PYEOF'
 import json
 import sys
 from pathlib import Path
 
 deployments_dir = Path(sys.argv[1])
 out_file = Path(sys.argv[2])
+# The reviewed files (the active-chains list, the launch list and the gas
+# table) are read from the repository. Only the per-chain records come from
+# `deployments_dir`, which a rehearsal points at its scratch folder; reading a
+# reviewed file beside the records failed there.
+contracts_dir = Path(sys.argv[3])
 
 # Active-chains allow-list. When `.active-chains` exists the export
 # only includes per-chain folders whose chainId appears in the list.
@@ -189,7 +194,7 @@ out_file = Path(sys.argv[2])
 # value (audit trail of what was deployed when), but stop being
 # crawled by the workers and stop appearing in the frontend's
 # chain picker.
-allow_list_path = deployments_dir / ".active-chains"
+allow_list_path = contracts_dir / "deployments" / ".active-chains"
 allow_list: set[str] | None = None
 if allow_list_path.exists():
     allow_list = set()
@@ -214,7 +219,7 @@ warnings: list[str] = []
 # launch list. A declaration naming anything else is refused, not exported:
 # every consumer narrows on it before the canonical flags, so an unknown id
 # would be read as "installed" there.
-launch_list = json.loads((deployments_dir.parent / "script" / "launch" / "launch-list.json").read_text())
+launch_list = json.loads((contracts_dir / "script" / "launch" / "launch-list.json").read_text())
 launch_ids = {row["id"] for row in launch_list["rows"]}
 
 # #4855 — each network's gas coin and fee model, from the one reviewed file
@@ -222,19 +227,26 @@ launch_ids = {row["id"] for row in launch_list["rows"]}
 # only a chain folder's deploy-written files, so this survives it). Every
 # entry is checked here, used or not, so a bad row cannot wait for its network.
 import re
-network_gas_raw = json.loads((deployments_dir / "network-gas.json").read_text())
+network_gas_raw = json.loads((contracts_dir / "deployments" / "network-gas.json").read_text())
 network_gas: dict[str, dict] = {}
 for gid, row in (network_gas_raw.get("networks") or {}).items():
     ok = (
         re.fullmatch(r"[1-9][0-9]*", gid) is not None
         and isinstance(row, dict)
-        and set(row) == {"name", "nativeSymbol", "wrappedNativeToken", "feeModel"}
+        and set(row) - {"testnetUsdFeed"} == {"name", "nativeSymbol", "wrappedNativeToken", "feeModel"}
         and isinstance(row["name"], str) and row["name"]
         and isinstance(row["nativeSymbol"], str) and re.fullmatch(r"[A-Z]{2,8}", row["nativeSymbol"]) is not None
         and isinstance(row["wrappedNativeToken"], str)
         and re.fullmatch(r"0x[0-9a-fA-F]{40}", row["wrappedNativeToken"]) is not None
         and int(row["wrappedNativeToken"], 16) != 0
         and row["feeModel"] in ("gasOnly", "opStack")
+        # Read by the testnet rig only; never exported.
+        and ("testnetUsdFeed" not in row or (
+            row["nativeSymbol"] != "ETH"
+            and isinstance(row["testnetUsdFeed"], str)
+            and re.fullmatch(r"0x[0-9a-fA-F]{40}", row["testnetUsdFeed"]) is not None
+            and int(row["testnetUsdFeed"], 16) != 0
+        ))
     )
     if not ok:
         sys.exit(f"  ✗ network-gas.json: entry {gid!r} is malformed {row!r}; refusing to export")

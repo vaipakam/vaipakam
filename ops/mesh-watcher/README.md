@@ -199,7 +199,7 @@ plan's §M7 records it. Three things it deliberately is **not**:
   due in the window satisfies both halves legitimately — commitments stay
   reserved until a user or horizon event retires them. The
   settlement-EXPECTED qualifier that would make this pageable is open
-  design work on **#1442**. Shipping it as a pager today would train the
+  design work on **#5184**. Shipping it as a pager today would train the
   operator to ignore it.
 
 **Both halves come from the same ledger.** When the chain is reachable,
@@ -676,7 +676,7 @@ account or chain set.
    the same copies the keeper, indexer and agent read. `wrangler.jsonc`'s
    `secrets_store_secrets` binds `TG_OPS_BOT_TOKEN` (the OPS bot, never
    `TG_BOT_TOKEN`), `TG_OPS_CHAT_ID`, and one `RPC_<chainId>` per reward chain
-   to the store's slug-named secret (`RPC_84532` → `RPC_BASE_SEPOLIA`). Each
+   to this Worker's own store entry (`RPC_84532` → `RPC_MESH_BASE_SEPOLIA`). Each
    must exist in the store before the deploy; a chain added to
    `getExpectedSourceChainIds()` needs one more binding. Create or rotate them
    with `wrangler secrets-store secret create|update`, **never**

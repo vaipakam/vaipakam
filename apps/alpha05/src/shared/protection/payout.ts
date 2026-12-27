@@ -119,8 +119,13 @@ export async function readProtection(c: PublicClient, diamond: Hex, account: Hex
  *    the vault if the queue turns out full; the outcome says which);
  *  - `held`: the account's own vault while it is locked;
  *  - `vault`: paid into the account's vault from another one;
- *  - `unknown`: the mode could not be read. */
-export type PayoutRoute = 'credit' | 'wallet' | 'queued' | 'held' | 'vault' | 'unknown';
+ *  - `recovery`: the account's recovery address, at once, while a pause's
+ *    escape route is open (the account's own withdrawal only, see
+ *    `ownWithdrawal.ts`);
+ *  - `closed`: nowhere, because a pause takes no new withdrawal from a
+ *    protected account without a recovery address in force;
+ *  - `unknown`: the mode, or the recovery address, could not be read. */
+export type PayoutRoute = 'credit' | 'wallet' | 'queued' | 'held' | 'vault' | 'recovery' | 'closed' | 'unknown';
 
 export function payoutRoute(protection: Protection | null, account: Hex, source: Hex): PayoutRoute {
   if (protection === null) return 'unknown';

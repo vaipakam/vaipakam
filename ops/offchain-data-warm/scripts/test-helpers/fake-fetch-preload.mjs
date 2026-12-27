@@ -14,4 +14,5 @@ const b2 = fakeB2({ now: Date.now() });
 for (const b of world.buckets ?? []) b2.bucket(b.name, b);
 for (const k of world.keys ?? []) b2.key(k.id, k);
 for (const f of world.files ?? []) b2.put(f.bucket, f.name, f.body ?? 'x');
+for (const f of world.faults ?? []) b2.faults.push({ match: (p) => p.endsWith(f.path), status: f.status, store: f.store });
 globalThis.fetch = b2.fetch;

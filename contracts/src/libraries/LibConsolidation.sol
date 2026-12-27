@@ -248,30 +248,6 @@ library LibConsolidation {
             // money never splits across two vaults. The holder's claims pay
             // from that vault to the holder's as they always do.
             if (LibAdvance.locked(s, loanId)) return true;
-            // #597 dependency (Codex #655 Msm + YPp): any UNRESERVED portion of
-            // a VPFI `heldForLender` amount, once moved into the holder's vault,
-            // is a FREE, unstake-drainable balance (the holder could
-            // `withdrawVPFIFromVault` before claim). So skip unless the held VPFI
-            // is **fully reserved IN VPFI** — the fully-reserved case is safe
-            // because the lender-side re-key (§2 step 5,
-            // `LibEncumbrance.rekeyLienToHolder`) carries BOTH reservations
-            // across with the balance.
-            //
-            // #2364 — "reserved" is the sum of BOTH ledgers a held amount can be
-            // reserved through: the `lenderProceedsEncumbered` ledger (the
-            // preclose / offset / partial-match accruals, #597) and the dedicated
-            // `heldForLenderEncumbered` ledger (an active Class B park,
-            // `LibCloseoutFreeze._parkActiveLenderShare`). Reading only the first
-            // classed a fully reserved active park as unreserved and refused a
-            // clean holder's consolidation. `vpfiReservedOnSide` is the one
-            // reader of that sum (the #2342 tier exclusion reads it too), so the
-            // two rules cannot disagree about what is reserved.
-            uint256 held = s.heldForLender[loanId];
-            if (
-                held != 0 &&
-                loan.principalAsset == s.vpfiToken &&
-                LibEncumbrance.vpfiReservedOnSide(loanId, true) < held
-            ) return true;
         } else {
             // Borrower-side-only locks.
             if (s.prepayListingOrderHash[loanId] != bytes32(0)) return true;
@@ -427,7 +403,7 @@ library LibConsolidation {
         uint256 credited = _moveERC20(stored, current, asset, amount, loanId, loan.lenderTokenId);
         if (credited < amount) {
             LibLenderSide.capHeld(s, loanId, credited);
-            LibEncumbrance.capLenderHeldReservations(loanId, current, asset, credited);
+            LibEncumbrance.capActiveHeld(loanId, current, credited);
         }
         amount = credited;
     }

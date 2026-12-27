@@ -24,4 +24,7 @@ interface ImportMetaEnv {
    *  proxy serves, or (a testnet build without the proxy) full URLs with
    *  `{chainId}`. Empty: every passkey step is sent from an ordinary wallet. */
   readonly VITE_PASSKEY_BUNDLERS?: string;
+  /** Browser tests only: `1` says the stand-in service answers the routes
+   *  still to come, so their sections are shown (shared/capability/serviceGaps). */
+  readonly VITE_SERVICE_GAPS_ANSWERED?: string;
 }

@@ -231,7 +231,7 @@
     "precloseTitle": "Preclose & Refinance",
     "precloseDesc": "Borrowers can early-repay, transfer debt to another borrower, or offset with a new lender position — all while protecting the original lender.",
     "alertsTitle": "Position Alerts",
-    "alertsDesc": "Free Telegram alerts when a loan’s health factor falls, before a repayment or grace period ends, and before periodic interest is due. Push notifications are offered where the sender supports them, paid only with your wallet’s consent."
+    "alertsDesc": "Free Telegram alerts when a loan’s health factor falls, before a repayment or grace period ends, and before periodic interest is due."
   },
   "howItWorksSection": {
     "sectionLabel": "How It Works",
@@ -251,7 +251,7 @@
     "step3Desc": "Monitor the position via the dashboard. Add collateral if LTV rises. Withdraw excess if Health Factor is strong. Get notified before critical thresholds are breached.",
     "step3Detail1": "Real-time LTV tracking",
     "step3Detail2": "Collateral management",
-    "step3Detail3": "Telegram and Push alerts",
+    "step3Detail3": "Telegram alerts",
     "step4Title": "Settle or Claim",
     "step4Desc": "Repay on time and reclaim the collateral. Lenders claim principal + interest using the NFT. If default occurs, liquidation or full collateral transfer follows the protocol rules.",
     "step4Detail1": "Present NFT to claim funds",

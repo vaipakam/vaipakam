@@ -23,7 +23,10 @@ on:
     branches: [main]
     paths:
       - '.github/scripts/review-findings-check.mjs'
+      - 'contracts/script/lib/review-marks.mjs'
       - '.github/workflows/review-findings.yml'
+      - '.github/actions/setup-solc/**'
+      - 'contracts/script/review-coverage.mjs'
 
 permissions:
   contents: read
@@ -34,13 +37,20 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
         with:
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
       - run: node .github/scripts/review-findings-check.mjs --selftest
+      # The same coverage step the weekly report and the release gate run, so a
+      # missing tool shows here and not in the scheduled run. Counts only.
+      - name: Linked contract libraries
+        run: git submodule update --init --depth 1 contracts/lib/limit-order-protocol contracts/lib/solidity-utils
+      - uses: ./.github/actions/setup-solc # digest-pinned, no cache
+      - name: Coverage report
+        run: node contracts/script/review-coverage.mjs report --json "$RUNNER_TEMP/review-coverage.json"
 
   report:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
@@ -53,7 +63,7 @@ jobs:
       contents: read
       issues: read
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -61,9 +71,10 @@ jobs:
       # libraries kept as submodules have to be here (#4007).
       - name: Linked contract libraries
         run: git submodule update --init --depth 1 contracts/lib/limit-order-protocol contracts/lib/solidity-utils
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
+      - uses: ./.github/actions/setup-solc # digest-pinned, no cache
       - name: Coverage report
         run: |
           if [ -f contracts/script/review-coverage.mjs ]; then

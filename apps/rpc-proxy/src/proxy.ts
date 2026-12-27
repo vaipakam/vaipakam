@@ -25,7 +25,11 @@
  *
  * Every refusal at the HTTP level (4xx/5xx) is one the app's transport
  * treats as "this endpoint failed", so it moves on to its public fallback;
- * a per-call JSON-RPC error is answered in place.
+ * a per-call JSON-RPC error is answered in place. The app moves on from one of
+ * those too, unless its code says a signer or a node turned the call down for
+ * good (`SIGNER_CODES`), which no read can be told: such a code is passed on
+ * as an upstream failure, so a provider that words a spent limit that way
+ * never holds a page to this endpoint.
  *
  * The upstream URL carries the provider key, so it is never written into a
  * response or a log. An upstream error's message is scrubbed of the URL's
@@ -57,6 +61,12 @@ const HEX_DATA = /^0x[0-9a-f]*$/i;
 /** Parts of the upstream URL at least this long are scrubbed by value. */
 const MIN_SCRUBBED_FRAGMENT = 8;
 const MAX_MESSAGE = 500;
+
+/** Codes about a transaction or a signature: rejected (-32003), refused by the
+ *  user (4001; 5000 in CAIP), or a wallet session that failed to settle (7000). viem's `fallback` stops at them instead of
+ *  trying the next endpoint. Every call forwarded here is a read, so from this
+ *  upstream they can only mean that the provider didn't serve it. */
+const SIGNER_CODES: ReadonlySet<number> = new Set([-32003, 4001, 5000, 7000]);
 
 type RpcId = string | number | null;
 
@@ -166,7 +176,7 @@ function passOn(id: RpcId, upstream: unknown, fragments: readonly string[]): Rpc
   if (typeof o.error === 'object' && o.error !== null) {
     const e = o.error as Record<string, unknown>;
     const error: RpcError = {
-      code: typeof e.code === 'number' && Number.isInteger(e.code) ? e.code : -32603,
+      code: typeof e.code === 'number' && Number.isInteger(e.code) && !SIGNER_CODES.has(e.code) ? e.code : -32603,
       message: typeof e.message === 'string' ? scrub(e.message, fragments) : 'upstream error',
     };
     if (typeof e.data === 'string' && HEX_DATA.test(e.data)) error.data = e.data;

@@ -24,7 +24,7 @@ import { treasuryShareBps, type LoanDetails } from '../positions/loanView';
 import type { IndexerClient } from '../reads/world/indexerClient';
 import { ACTOR_LOANS_MAX_PAGES, discoverActorLoans } from '../reads/world/actorLoans';
 import { answerOrNull } from '../reads/answer';
-import { frozenRefusal, type FrozenState } from '../sanctions/posture';
+import { callerBar, frozenRefusal, type FrozenState } from '../sanctions/posture';
 
 type Hex = `0x${string}`;
 
@@ -204,7 +204,8 @@ export function sellerVerdict(row: SellerRow, seller: Hex, paused: boolean | nul
     closed([{ code, reason, reopensAt: null, remedy: null } satisfies Refusal], switchClass, readAt, 'own');
   if (paused === null) return unknownVerdict(text('sellerClaim.unread'));
   if (paused) return refuse('EnforcedPause', text('sellerClaim.paused'), '2');
-  if (frozen === 'flagged' || frozen === 'outage') return closed([frozenRefusal(frozen, copy)], null, readAt, 'own');
+  const bar = callerBar(frozen);
+  if (bar !== null) return closed([frozenRefusal(bar, copy)], null, readAt, 'own');
   if (row.loan === null || row.claims === null || row.held === null) return unknownVerdict(text('sellerClaim.unread'));
   const held = heldTotal(row)!;
   const part = splitPart(row, seller);

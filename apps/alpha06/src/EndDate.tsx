@@ -1,4 +1,9 @@
-import { useState } from 'react'
+import { Help } from './help/Guide.tsx'
+import type { Topic } from './help/topics.ts'
+import { durationLabel } from './calendar.ts'
+import {DisplayLanguage} from './displayContext.ts'
+import {ruleText} from './ruleCopy.ts'
+import { useContext, useState } from 'react'
 import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react'
 import { Dialog } from './ui.tsx'
 import { settlementDates, termDays, utcDate } from './planning.ts'
@@ -8,65 +13,71 @@ export function EndDate({
   date,
   setDate,
   label,
+  topic = 'lending/auto-lend',
+  showHelp = false,
   optional = false,
-}: DateChoice & { label: string; optional?: boolean }) {
+}: DateChoice & { label: string; optional?: boolean; topic?: Topic; showHelp?: boolean }) {
   const [opened, open] = useState(false)
+  const locale=useContext(DisplayLanguage)
+  const l=ruleText(locale)
   const now = Date.now()
   const dates = settlementDates(now)
   const days = termDays(date, now)
   const caption = dates.find((v) => v.date === date)?.label ?? (date ? 'Custom date' : 'Common dates')
   const short = (day: string) =>
-    new Date(day).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
+    new Date(day).toLocaleDateString(locale, { month: 'short', day: 'numeric', timeZone: 'UTC' })
   return (
     <div className="endDate">
-      <span className="dateLabel">{label} · UTC</span>
+      <span className="dateLabel">{label} · UTC{showHelp && <Help topic={topic}/>}</span>
       <button
         type="button"
         aria-haspopup="dialog"
-        aria-label={label + ' · UTC · ' + (date || 'Choose date')}
+        aria-label={label + ' · UTC · ' + (date || l('Choose date'))}
         className="input dateTrigger"
         onClick={() => open(true)}
       >
         <CalendarDays aria-hidden />
         {date
-          ? new Date(date).toLocaleDateString('en-US', {
+          ? new Date(date).toLocaleDateString(locale, {
               month: 'short',
               day: 'numeric',
               year: 'numeric',
               timeZone: 'UTC',
             })
-          : 'Choose date'}
-        {days > 0 && <small>{days}d</small>}
+          : l('Choose date')}
+        {days > 0 && <small>{locale === 'en' ? days+'d' : durationLabel(locale, days)}</small>}
       </button>
-      {opened && <Calendar date={date} setDate={setDate} close={() => open(false)} />}
+      {opened && <Calendar topic={topic} date={date} setDate={setDate} close={() => open(false)} />}
       <div className="between">
-        <small>{caption}</small>
+        <small>{l(caption)}</small>
         {(date || optional) && (
           <button type="button" aria-pressed={optional ? !date : undefined} onClick={() => setDate('')}>
-            {optional ? 'Any term' : 'Clear'}
+            {optional ? l('Any term') : l('Clear')}
           </button>
         )}
       </div>
-      <div className="milestones" role="group" aria-label="Common repayment dates">
+      <div className="milestones" role="group" aria-label={l('Common repayment dates')}>
         {dates.map((v) => (
           <button
             type="button"
             key={v.date}
             aria-pressed={date === v.date}
-            title={v.label + ' · ' + v.date}
+            title={l(v.label) + ' · ' + v.date}
             onClick={() => setDate(v.date)}
           >
             {short(v.date)}
-            <small>{v.label}</small>
+            <small>{l(v.label)}</small>
           </button>
         ))}
       </div>
-      {Number.isNaN(days) && <small role="alert">Choose a date in the next 365 days.</small>}
+      {Number.isNaN(days) && <small role="alert">{l('Choose a date in the next 365 days.')}</small>}
     </div>
   )
 }
 
-function Calendar({ date, setDate, close }: DateChoice & { close: () => void }) {
+function Calendar({ date, setDate, close, topic }: DateChoice & { topic: Topic; close: () => void }) {
+  const locale=useContext(DisplayLanguage)
+  const l=ruleText(locale)
   const now = Date.now()
   const min = utcDate(now, 1),
     max = utcDate(now, 365)
@@ -75,31 +86,31 @@ function Calendar({ date, setDate, close }: DateChoice & { close: () => void }) 
   const offset = (n: number) => utcDate(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + n, 1)).slice(0, 7)
   const count = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 0)).getUTCDate()
   return (
-    <Dialog topic="markets/terms" title="End date · UTC" close={close}>
+    <Dialog topic={topic} title={l('End date · UTC')} close={close}>
       <div className="monthNav">
         <button
           type="button"
-          aria-label="Previous month"
+          aria-label={l('Previous month')}
           disabled={month <= min.slice(0, 7)}
           onClick={() => show(offset(-1))}
         >
-          <ChevronLeft />
+          {locale==="ar"?<ChevronRight />:<ChevronLeft />}
         </button>
         <strong aria-live="polite">
-          {start.toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' })}
+          {start.toLocaleDateString(locale, { month: 'long', year: 'numeric', timeZone: 'UTC' })}
         </strong>
         <button
           type="button"
-          aria-label="Next month"
+          aria-label={l('Next month')}
           disabled={month >= max.slice(0, 7)}
           onClick={() => show(offset(1))}
         >
-          <ChevronRight />
+          {locale==="ar"?<ChevronLeft />:<ChevronRight />}
         </button>
       </div>
       <div className="monthDays">
-        {['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map((day) => (
-          <small key={day}>{day}</small>
+        {['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map((day,i) => (
+          <small key={day}>{locale==='en'?day:new Date(Date.UTC(2024,0,7+i)).toLocaleDateString(locale,{weekday:'short',timeZone:'UTC'})}</small>
         ))}
         {Array.from({ length: count }, (_, i) => {
           const day = utcDate(start.getTime(), i)
@@ -121,7 +132,7 @@ function Calendar({ date, setDate, close }: DateChoice & { close: () => void }) 
           )
         })}
       </div>
-      <small>Choose a date 1 to 365 days from today.</small>
+      <small>{l('Choose a date 1 to 365 days from today.')}</small>
     </Dialog>
   )
 }

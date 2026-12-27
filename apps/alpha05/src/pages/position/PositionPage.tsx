@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useSwitchChain } from 'wagmi';
 import { LOAN_LINK_CHAIN_PARAM, linkChainId } from '../../shared/loans/loanLink';
+import { ServiceSection } from '../../shared/capability/ServiceSection';
 import { LoanLinkCard } from './LoanLinkCard';
 import { WatchLoanCard } from './WatchLoanCard';
 import { GiveLoanCard, giveKey } from '../../shared/give/GiveLoan';
@@ -12,6 +13,7 @@ import { getSupportedChain, type SupportedChain } from '../../chain/chains';
 import { useOwnStateClient, type OwnStateClient } from '../../chain/ownRail';
 import { useCopy, type CopyKey } from '../../shared/copy/useCopy';
 import { CADENCE_NAME, isCadence } from '../../shared/offers/cadence';
+import { repayWindowOpen } from '../../shared/eligibility/repay';
 import { ASSET_ERC20, LOAN_STATUS_ACTIVE, LOAN_STATUS_FALLBACK_PENDING, isLiveStatus, loanObligations, loanStatusName } from '../../shared/positions/model';
 import { assetAmount } from '../../shared/positions/assetAmount';
 import { InterestLine, ReadState, StageLine } from '../../shared/positions/PositionSections';
@@ -37,6 +39,8 @@ import { StandingReserveCard } from './StandingReserveCard';
 import { RepayAllCard, useRepayAllHeld } from './RepayAllCard';
 import { dueRunStep } from '../../shared/runYourself/due';
 import { LoanStatement } from './LoanStatement';
+import { RepayDueLine } from './RepayDueLine';
+import { RepayNowLine } from './RepayNowLine';
 import { LoanClaims } from './LoanClaims';
 import { ClaimRunCard } from './ClaimRunCard';
 import { Fact, Facts } from './Facts';
@@ -294,7 +298,11 @@ function LoanBody({ loanId, view: v, own, chain, meta }: { loanId: bigint; view:
       )}
       {erc20 && live && role?.borrower === true && <LoanLinkCard loanId={loanId} chainId={chain.chainId} />}
       {erc20 && ((l.status === LOAN_STATUS_ACTIVE && role?.lender === true) || giving !== null) && <GiveLoanCard loanId={loanId} chain={chain} own={own} meta={meta} />}
-      {l.status === LOAN_STATUS_ACTIVE && v.holders.lender !== null && v.holders.borrower !== null && !holder && <WatchLoanCard loanId={loanId} chainId={chain.chainId} wallet={account} />}
+      {l.status === LOAN_STATUS_ACTIVE && v.holders.lender !== null && v.holders.borrower !== null && !holder && (
+        <ServiceSection of="watchLoan">
+          <WatchLoanCard loanId={loanId} chainId={chain.chainId} wallet={account} />
+        </ServiceSection>
+      )}
       <LoanClaims loanId={loanId} view={v} own={own} chain={chain} meta={meta} frozen={frozen} />
       {/* #4739 — a side's collection run by anyone, into its holder's own vault,
           under the holder's allowance (#4736). */}
@@ -325,6 +333,14 @@ function LoanBody({ loanId, view: v, own, chain, meta }: { loanId: bigint; view:
 
       {live && erc20 && role !== null && (role.lender || role.borrower) && (
         <LoanStatement role={role} durationDays={l.durationDays} fullTermInterest={l.useFullTermInterest} chain={chain} loan={cashLoanOf(loanId, v)} />
+      )}
+      {/* Only while the protocol takes a full repayment; a date not read hides nothing. */}
+      {erc20 && role?.borrower === true && repayWindowOpen(l.status, v.deadlines?.graceEnd ?? null, BigInt(nowSec)) !== false && (
+        <RepayNowLine loanId={loanId} asset={l.principalAsset} chain={chain} meta={meta} />
+      )}
+      {/* The due date is a running loan's: one in fallback has no date to wait for. */}
+      {l.status === LOAN_STATUS_ACTIVE && erc20 && role?.borrower === true && (
+        <RepayDueLine loanId={loanId} asset={l.principalAsset} chain={chain} meta={meta} deadlines={v.deadlines} chainNow={v.chainNow} nextPayment={v.schedule?.periodEndAt ?? null} />
       )}
 
       {live && (

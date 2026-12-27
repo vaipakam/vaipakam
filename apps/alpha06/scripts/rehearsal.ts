@@ -1,3 +1,4 @@
+import { estimate, move } from '../src/funds.ts'
 import {checkAccess} from './access.ts'
 import {items} from './items.ts'
 import { confirmations } from '../src/confirmations.ts'
@@ -344,6 +345,9 @@ export async function run(url: string, browser?: Visit) {
   await visit('claim', b, { id: position.id })
   const claims = await previewClaims([row], 'wallet')
   console.log(await submitClaims(claims, console.log))
+  const funds = { account: b.account, provider: b.provider, coin: 'WETH' as const, amount: t.collateral }
+  assert.equal(await weth(), original)
+  await move(funds, await estimate(funds), console.log)
   if ((await weth()) !== t.collateral + original) throw Error('Check collateral release')
   console.log('Partial repayment, payoff, claim and withdrawal verified')
   if (!(await call('evm_revert', [before]))) throw Error('Snapshot restore failed')

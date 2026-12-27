@@ -5,7 +5,7 @@ import type { SupportedChain } from '../../chain/chains';
 import { useCopy, type CopyAccess } from '../../shared/copy/useCopy';
 import { refusalFromError, StatedRefusal } from '../../shared/eligibility/refusal';
 import {
-  cashLogs,
+  cashLegs, cashLogs,
   listingCall,
   MAX_SELL_NOW_SOURCES,
   quoteListing,
@@ -466,12 +466,13 @@ function CashFlow(props: GetCashProps & { route: Route; read: GetCashRead | null
     measure: async (receipt): Promise<LegOutcome[]> => {
       const got = cashLogs(receipt.logs, diamond, loanId);
       if (!plan) return [];
-      if (plan.route === 'now') {
-        const label = format('getCash.legSoldNow', { amount: tokenAmount(got.soldNow?.received ?? plan.least, loan.lending, meta, format) });
-        return [got.soldNow !== null ? { status: 'done', label } : { status: 'not-done', label, reason: text('getCash.legMissing') }];
-      }
-      const label = text('getCash.legListed');
-      return [got.listed ? { status: 'done', label } : { status: 'not-done', label, reason: text('getCash.legMissing') }];
+      return cashLegs(got, plan.route, {
+        sold: (received) => format('getCash.legSoldNow', { amount: tokenAmount(received, loan.lending, meta, format) }),
+        listed: text('getCash.legListed'),
+        sale: text('getCash.legSale'),
+        listing: text('getCash.legListing'),
+        unread: text('getCash.legUnread'),
+      });
     },
   });
 

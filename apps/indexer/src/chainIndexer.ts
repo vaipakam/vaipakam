@@ -63,6 +63,7 @@ import { ORPHAN_MOVE_COST, orphanMoveAffords, withdrawOrphanLoan } from './loanO
 // see the module for why the copy it replaced was a defect (#2190 round 3).
 import { LOAN_STATUS_TO_INDEXER_TERMINAL } from './loanStatusProjection';
 import { recordLoanLifecycle } from './loanLifecycleGuard';
+import { recordOfferRefundHolds } from './offerRefundHolds';
 import {
   RENTAL_SEED_CURSOR_KIND,
   RENTAL_SEED_PASS_COST,
@@ -78,6 +79,7 @@ import {
   recordAutoLendBook,
   seedAutoLendBook,
 } from './autoLendBook';
+import { recordAuctionHolds } from './auctionHolds';
 import {
   quarantineStatements,
   discloseQuarantineReleases,
@@ -178,6 +180,7 @@ import {
   describeReplacedAnchor,
   readAnchorCandidate,
 } from './reorgGuard';
+import { chainHeadStatement, recordChainHead } from './replayState';
 import { activityRefs } from '@vaipakam/lib/activityRefs';
 import { activityActor } from '@vaipakam/lib/activityActor';
 import { basketSettlementForm } from '@vaipakam/lib/basketSettlementKind';
@@ -390,10 +393,19 @@ async function readNotifiedCursor(env: Env, chainId: number, kind: string): Prom
 /** The highest block whose inbox rows are PROVEN written: the keeper-facing
  *  stamp or the written frontier, whichever is higher ({@link notifiedFrontier}). */
 async function readNotifiedWatermark(env: Env, chainId: number): Promise<bigint | null> {
-  const [stamp, written] = await Promise.all([
-    readNotifiedCursor(env, chainId, NOTIFIED_CURSOR_KIND),
-    readNotifiedCursor(env, chainId, NOTIFIED_WRITTEN_CURSOR_KIND),
-  ]);
+  // Both cursors in ONE read: the pass has a fixed number of D1 statements, and
+  // the one saved here is what the safe-head record costs it (#3733).
+  const { results } = await env.DB.prepare(
+    `SELECT kind, last_block FROM indexer_cursor WHERE chain_id = ? AND kind IN (?, ?)`,
+  )
+    .bind(chainId, NOTIFIED_CURSOR_KIND, NOTIFIED_WRITTEN_CURSOR_KIND)
+    .all<{ kind: string; last_block: number }>();
+  const at = (kind: string): bigint | null => {
+    const row = (results ?? []).find((r) => r.kind === kind);
+    return row ? BigInt(row.last_block) : null;
+  };
+  const stamp = at(NOTIFIED_CURSOR_KIND);
+  const written = at(NOTIFIED_WRITTEN_CURSOR_KIND);
   return notifiedFrontier(stamp, written);
 }
 
@@ -1226,6 +1238,51 @@ export const RECONCILE_BUDGET_OWN_INVOCATION: ReconcileOptions = { maxRows: 1, m
  */
 function liveSideSql(column: 'lender_current_owner' | 'borrower_current_owner' | 'creator_current_owner'): string {
   return `(${column} IS NULL OR ${column} != '0x0000000000000000000000000000000000000000')`;
+}
+
+/**
+ * The statements that write a position token's holder on every row that records
+ * the token: the lender and borrower sides of a loan, and the offer it was
+ * minted for. A closed side stays closed ({@link liveSideSql}).
+ */
+function positionHolderStatements(
+  env: Env,
+  chainId: number,
+  tokenId: string,
+  holder: string,
+  now: number,
+  pos: RowPosition,
+): D1PreparedStatement[] {
+  return [
+    env.DB.prepare(
+      `UPDATE loans SET lender_current_owner = ?, updated_at = ?, ${LAST_EVENT_SET}
+       WHERE chain_id = ? AND lender_token_id = ?
+         AND ${liveSideSql('lender_current_owner')}`,
+    ).bind(holder, now, ...lastEventBinds(pos), chainId, tokenId),
+    env.DB.prepare(
+      `UPDATE loans SET borrower_current_owner = ?, updated_at = ?, ${LAST_EVENT_SET}
+       WHERE chain_id = ? AND borrower_token_id = ?
+         AND ${liveSideSql('borrower_current_owner')}`,
+    ).bind(holder, now, ...lastEventBinds(pos), chainId, tokenId),
+    env.DB.prepare(
+      `UPDATE offers SET creator_current_owner = ?, updated_at = ?, ${LAST_EVENT_SET}
+       WHERE chain_id = ? AND position_token_id = ?
+         AND ${liveSideSql('creator_current_owner')}`,
+    ).bind(holder, now, ...lastEventBinds(pos), chainId, tokenId),
+  ];
+}
+
+/** Run {@link positionHolderStatements}. Returns the rows written. */
+async function writePositionHolder(
+  env: Env,
+  chainId: number,
+  tokenId: string,
+  holder: string,
+  now: number,
+  pos: RowPosition,
+): Promise<number> {
+  const writes = await env.DB.batch(positionHolderStatements(env, chainId, tokenId, holder, now, pos));
+  return writes.reduce((n, r) => n + (r.meta?.changes ?? 0), 0);
 }
 
 /**
@@ -2512,6 +2569,9 @@ async function runChainPass(
   // must see. The one step kept is the market-summary sweep, which removes
   // markets whose only order expired BY CLOCK.
   if (heldOnGuess) {
+    // #3733 — the head is unknown this tick, and is recorded as unknown
+    // (replayState.ts), so no lag is stated from an older reading.
+    await recordChainHead(env.DB, { chainId, safeHead: null });
     await sweepMarketSummaries(env, chainId, Math.floor(Date.now() / 1000));
     return {
       ...emptyResult('settled-head-unavailable'),
@@ -2608,6 +2668,9 @@ async function runChainPass(
   }
 
   if (scanFrom > head) {
+    // #3733 — record the safe head, which ends a replay whose cursor has
+    // reached it (replayState.ts).
+    await recordChainHead(env.DB, { chainId, safeHead: head });
     // #1415 second guard: a head MATERIALLY below our own cursor is
     // never healthy on these chains (the safe-tag reorg horizon is far
     // smaller) — likelier a lagging replica or a mis-pointed RPC that
@@ -3062,6 +3125,9 @@ async function runChainPass(
     // comings-into-force and each wallet's acceptances. Its own two tables
     // only; the book's marks are folded from them at read time.
     await recordTermsLogs(env.DB, chainId, logs, blockTimestamps);
+    // #3744 — offer amounts kept for an offer token's holder, their
+    // collections, and the holder as the token moves. Its own table only.
+    await recordOfferRefundHolds(env.DB, chainId, logs, blockTimestamps);
     // #3882 — the rental rights table, folded from VaultRentalUpdated alone.
     // Its own table only; a later update replaces a row, an older one never.
     await recordRentalRights(env.DB, chainId, logs, Math.floor(Date.now() / 1000));
@@ -3070,6 +3136,10 @@ async function runChainPass(
     // the market ledger's own events. Its two tables only; a later event
     // replaces a group of columns, an older one never.
     await recordAutoLendBook(env.DB, chainId, logs, Math.floor(Date.now() / 1000));
+    // #4987 — which vault holds what for a rate auction, from
+    // AuctionFundsHeld alone. Its own table only; the first event of a hold
+    // is its record.
+    await recordAuctionHolds(env.DB, chainId, logs);
     // #1131 Rate Desk phase 3 — signed-offer book lifecycle. Reconciles the
     // off-chain `signed_offers` rows against the on-chain fill/cancel/nonce
     // events. Runs after the offer/loan passes; it touches only its own table.
@@ -3320,6 +3390,10 @@ async function runChainPass(
         ? [anchorUpsert(env.DB, { chainId, block: nextAnchor.block, hash: nextAnchor.hash, nowSec: now })]
         : []),
       ...(scanTo >= scanFrom ? releaseReplayedRows(env.DB, { chainId, through: scanTo, nowSec: now }) : []),
+      // #3733 — the safe head this pass scanned against, and the end of a
+      // replay this cursor write catches up (replayState.ts). Last, so it
+      // reads the cursor just written.
+      chainHeadStatement(env.DB, { chainId, safeHead: head, nowSec: now }),
     ]);
   }
 
@@ -3634,6 +3708,47 @@ export interface DecodedLog {
   logIndex: number;
 }
 
+interface CreatedFields {
+  assetType: number | bigint;
+  collateralAssetType: number | bigint;
+  amount: bigint;
+  tokenId: bigint;
+  collateralAsset: Address;
+  collateralAmount: bigint;
+  interestRateBps: bigint;
+  durationDays: bigint;
+  amountMax: bigint;
+  interestRateBpsMax: bigint;
+  expiresAt: bigint;
+  fillMode: number | bigint;
+  linkKind: number | bigint;
+}
+
+/** What `OfferCreatedDetails` states of a new offer, for the row written
+ *  without the offer's own read: that read may never be possible (a cancelled
+ *  unfilled offer is deleted on chain), and then this is all the row will ever
+ *  hold. Without the event the figures are placeholders, asset `'0x'`. */
+function createdTermColumns(terms: { lendingAsset: Address; fields: CreatedFields } | undefined) {
+  if (!terms) return ['0x', '0x', 0, 0, '0', '0', '0', 0, 0, '0', 0, 0, 0] as const;
+  const f = terms.fields;
+  return [
+    terms.lendingAsset.toLowerCase(),
+    f.collateralAsset.toLowerCase(),
+    Number(f.assetType),
+    Number(f.collateralAssetType),
+    f.tokenId.toString(),
+    f.amount.toString(),
+    f.amountMax.toString(),
+    Number(f.interestRateBps),
+    Number(f.interestRateBpsMax),
+    f.collateralAmount.toString(),
+    // stored-term: written as stored, never read here as the term.
+    Number(f.durationDays),
+    Number(f.expiresAt),
+    Number(f.fillMode),
+  ] as const;
+}
+
 export async function processOfferLogs(
   logs: DecodedLog[],
   env: Env,
@@ -3732,6 +3847,9 @@ export async function processOfferLogs(
   // companion (same transaction as OfferCreated). Written with the row; a
   // later OfferModified in the batch replays over it in log order.
   const createdLink = new Map<bigint, number>();
+  // …and the terms that companion states, for an offer the chain can no longer
+  // answer for (cancelled unfilled before it was indexed).
+  const createdTerms = new Map<bigint, { lendingAsset: Address; fields: CreatedFields }>();
   // #4537 — a basket offer's legs, from BasketLegsOffered (same step as
   // OfferCreated, whose companions name no collateral). An offer leg's
   // opening cap is always zero (it is stamped only when a loan opens), so the
@@ -3759,7 +3877,9 @@ export async function processOfferLogs(
         })),
       });
     } else if (log.eventName === 'OfferCreatedDetails') {
-      createdLink.set(a.offerId as bigint, Number((a.fields as { linkKind: number | bigint }).linkKind));
+      const fields = a.fields as CreatedFields;
+      createdLink.set(a.offerId as bigint, Number(fields.linkKind));
+      createdTerms.set(a.offerId as bigint, { lendingAsset: a.lendingAsset as Address, fields });
     } else if (log.eventName === 'OfferCreated') {
       created.push({
         offerId: a.offerId as bigint,
@@ -4036,7 +4156,8 @@ export async function processOfferLogs(
       continue;
     }
 
-    // Fallback: RPC failed during the inline fetch. Record the offer
+    // Fallback: RPC failed during the inline fetch, or the offer is already
+    // deleted. Record what its creation event states, and the offer
     // as a stub (`is_stub = 1`) so `refreshStubOffers` heals
     // it on a later tick. The targeted predicate selects on this
     // boolean, not on `lending_asset` content — once
@@ -4044,22 +4165,24 @@ export async function processOfferLogs(
     // to 0, the row drops out of the refresh queue forever.
     const result = await env.DB.prepare(
       `INSERT OR IGNORE INTO offers
-        (chain_id, offer_id, status, creator, offer_type, lending_asset,
-         collateral_asset, asset_type, collateral_asset_type,
+        (chain_id, offer_id, status, creator, offer_type,
+         lending_asset, collateral_asset, asset_type, collateral_asset_type,
+         token_id, amount, amount_max, interest_rate_bps, interest_rate_bps_max,
+         collateral_amount, duration_days, expires_at, fill_mode,
          principal_liquidity, collateral_liquidity,
-         amount, interest_rate_bps, collateral_amount, duration_days,
          creator_current_owner,
          is_stub, link_kind,
          first_seen_block, created_log_index, first_seen_at, updated_at,
          last_event_block, last_event_tx_index, last_event_log_index)
        VALUES
-        (?, ?, 'active', ?, ?, '0x', '0x', 0, 0, 1, 1, '0', 0, '0', 0, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        (?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
       .bind(
         chainId,
         Number(o.offerId),
         o.creator.toLowerCase(),
         o.offerType,
+        ...createdTermColumns(createdTerms.get(o.offerId)),
         // Seed current-owner = creator. Heal path doesn't touch this
         // column; subsequent Transfer events overwrite as needed.
         o.creator.toLowerCase(),
@@ -4829,10 +4952,11 @@ export async function runHealLanes(
 }
 
 /** What one `refreshOfferDetails` normally spends: the details read and the
- *  position-NFT `ownerOf` read on the chain, and the row UPDATE in D1. A
+ *  position-NFT `ownerOf` read on the chain, and in D1 the row UPDATE and the
+ *  three holder writes. A
  *  NORMAL figure for a soft stop, not a bound: a retried read costs more.
  *  Correctness comes from where the lanes run (see `runChainPass`). */
-const OFFER_DETAIL_REFRESH_COST: Cost = { external: 2, d1Queries: 1 };
+const OFFER_DETAIL_REFRESH_COST: Cost = { external: 3, d1Queries: 6 };
 /** The same for one `refreshStubLoans` row: the read and the UPDATE. */
 const LOAN_DETAIL_REFRESH_COST: Cost = { external: 1, d1Queries: 1 };
 /** A stub lane's own selection: one D1 read, no chain read. */
@@ -4885,6 +5009,8 @@ export async function refreshStubOffers(
   // the refresh set. Genuinely-deleted offers (zero-fill cancels) are handled in
   // `refreshOfferDetails`, which clears `is_stub` on a zero read so the dead row
   // drops out of this queue instead of starving real stubs.
+  // The same marker (`collateral_range_stale`) also stands for a holder that
+  // could not be read: the row is read again until that read answers.
   // #2382 r6 — the range is re-read on an EXPLICIT marker, set by every path
   // that can change it (migration 0054's backfill of active rows, an insert,
   // a match) and cleared only by a completed read. Earlier revisions inferred
@@ -4931,6 +5057,52 @@ export async function refreshStubOffers(
   }
   if (lastTried !== null) await saveRotation(env.DB, chainId, OFFER_HEAL_ROTATION_KIND, lastTried);
   return refreshed;
+}
+
+/**
+ * The participation rows a repaired holder is owed (#763). The Transfer
+ * handler records each holder in history; the offer repair learns one the
+ * handler missed, so it records it too, under the same rule as the status
+ * repair ({@link _verifiedParticipantStatements}): an existing row keeps its
+ * time, and a new one is dated by the chain's block time. A row wrongly seeded
+ * for the creator earlier stays, since history is only added to. Null when a
+ * loan needs a row and the block time could not be read.
+ */
+async function repairedParticipantStatements(
+  client: PublicClient,
+  env: Env,
+  chainId: number,
+  offer: { positionTokenId: bigint },
+  holder: string,
+  atBlock: bigint,
+): Promise<D1PreparedStatement[] | null> {
+  const token = offer.positionTokenId.toString();
+  const loans = await env.DB.prepare(
+    `SELECT loan_id, lender_token_id, borrower_token_id FROM loans
+      WHERE chain_id = ? AND (lender_token_id = ? OR borrower_token_id = ?)`,
+  )
+    .bind(chainId, token, token)
+    .all<{ loan_id: number; lender_token_id: string; borrower_token_id: string }>();
+  if (loans.results.length === 0) return [];
+  let observedAt: number;
+  try {
+    observedAt = Number((await client.getBlock({ blockNumber: atBlock })).timestamp);
+  } catch {
+    return null;
+  }
+  return loans.results.flatMap((l) =>
+    _verifiedParticipantStatements(
+      env,
+      chainId,
+      l.loan_id,
+      {
+        lender: l.lender_token_id === token ? holder : null,
+        borrower: l.borrower_token_id === token ? holder : null,
+      },
+      observedAt,
+      readPosition(atBlock),
+    ),
+  );
 }
 
 /**
@@ -5062,17 +5234,27 @@ async function refreshOfferDetails(
   // holder's `/offers/by-owner`. So an unanswered read keeps what is stored,
   // and only a row with NOTHING stored (a stub's empty seed) falls back to
   // the creator, the old no-transfer default.
+  //
+  // An unanswered read also leaves the row marked (`collateral_range_stale`),
+  // so the holder is read again. `'gone'` is an answer; a token id of 0 has
+  // nothing to read.
   await recordOfferPositionToken(env, chainId, offerId, o.positionTokenId);
   let observedOwner: string | null = null;
+  let holderAnswered = o.positionTokenId <= 0n;
   if (o.positionTokenId > 0n) {
     try {
       const holder = await readPositionHolder(client, positionNftForDiamond(diamond), o.positionTokenId, atBlock);
+      holderAnswered = true;
       if (holder !== 'gone') observedOwner = holder.toLowerCase();
     } catch {
       // unanswered — keep the stored holder (see above).
     }
   }
-  await env.DB.prepare(
+  // Null: a row is undated; keep it queued.
+  const participants =
+    observedOwner === null ? [] : await repairedParticipantStatements(client, env, chainId, o, observedOwner, atBlock);
+  const rowDone = holderAnswered && participants !== null;
+  const details = env.DB.prepare(
     `UPDATE offers SET
        creator = ?, offer_type = ?, lending_asset = ?, collateral_asset = ?,
        asset_type = ?, collateral_asset_type = ?,
@@ -5090,7 +5272,7 @@ async function refreshOfferDetails(
        min_term_days = COALESCE(?, min_term_days),
        creator_current_owner = COALESCE(?, NULLIF(creator_current_owner, ''), ?),
        is_stub = 0,
-       collateral_range_stale = 0,
+       collateral_range_stale = ?,
        updated_at = ?,
        ${LAST_EVENT_SET}
      WHERE chain_id = ? AND offer_id = ?`,
@@ -5132,15 +5314,24 @@ async function refreshOfferDetails(
       minTermFromDetail(o.periodicInterestCadence),
       observedOwner,
       o.creator.toLowerCase(),
+      rowDone ? 0 : 1,
       now,
       // #3921 B2 — a read pinned at the pass's settled block: the row now
       // reflects every event up to the end of it.
       ...lastEventBinds(readPosition(atBlock)),
       chainId,
       offerId,
-    )
-    .run();
-  return 'healed';
+    );
+  // A loan opened meanwhile copied the unconfirmed holder from this offer. One
+  // batch: the row leaves the queue only if that copy is corrected too.
+  await env.DB.batch([
+    details,
+    ...(observedOwner === null
+      ? []
+      : positionHolderStatements(env, chainId, o.positionTokenId.toString(), observedOwner, now, readPosition(atBlock))),
+    ...(participants ?? []),
+  ]);
+  return rowDone ? 'healed' : 'failed';
 }
 
 // ──────────────────────────────────────────────────────────────────
@@ -6736,7 +6927,9 @@ export async function processLoanLogs(
       // #3334 — a grace-period sale order: the holder's own, or the one
       // anyone may post inside grace. Nothing about the loan changes until a
       // fill, which closes it through SwapToRepayIntentFilled. One row per
-      // order hash, replaced whole (a reorg replay writes the same row).
+      // order hash, written whole from its posting. An ended order stays
+      // ended when an earlier posting is read again: only a posting later
+      // than the row's last event opens it. A rebuild clears the rows first.
       const namedTaker = (a.namedTaker as string).toLowerCase();
       await env.DB.prepare(
         `INSERT OR REPLACE INTO grace_sale_orders
@@ -6745,8 +6938,12 @@ export async function processLoanLogs(
             sizing, posted_tx_hash, posted_block, posted_log_index,
             ended_at, end_reason, ended_by, ended_tx_hash,
             last_event_block, last_event_tx_index, last_event_log_index)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                 NULL, NULL, NULL, NULL, ?, ?, ?)`,
+         SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                NULL, NULL, NULL, NULL, ?, ?, ?
+          WHERE NOT EXISTS (
+            SELECT 1 FROM grace_sale_orders g
+             WHERE g.chain_id = ? AND g.order_hash = ? AND g.ended_at IS NOT NULL
+               AND (g.last_event_block, g.last_event_log_index) >= (?, ?))`,
       )
         .bind(
           chainId,
@@ -6766,6 +6963,10 @@ export async function processLoanLogs(
           Number(log.blockNumber),
           Number(log.logIndex),
           ...lastEventBinds(eventPosition(log)),
+          chainId,
+          (a.orderHash as string).toLowerCase(),
+          Number(log.blockNumber),
+          Number(log.logIndex),
         )
         .run();
     } else if (log.eventName === 'GraceSaleOrderEnded') {
@@ -8259,32 +8460,12 @@ export async function processLoanLogs(
         },
         liveSideSql,
       );
-      const ownerWrites = await env.DB.batch([
-        env.DB.prepare(
-          `UPDATE loans SET lender_current_owner = ?, updated_at = ?, ${LAST_EVENT_SET}
-           WHERE chain_id = ? AND lender_token_id = ?
-             AND ${liveSideSql('lender_current_owner')}`,
-        ).bind(to, now, ...lastEventBinds(eventPosition(log)), chainId, tokenId),
-        env.DB.prepare(
-          `UPDATE loans SET borrower_current_owner = ?, updated_at = ?, ${LAST_EVENT_SET}
-           WHERE chain_id = ? AND borrower_token_id = ?
-             AND ${liveSideSql('borrower_current_owner')}`,
-        ).bind(to, now, ...lastEventBinds(eventPosition(log)), chainId, tokenId),
-        env.DB.prepare(
-          `UPDATE offers SET creator_current_owner = ?, updated_at = ?, ${LAST_EVENT_SET}
-           WHERE chain_id = ? AND position_token_id = ?
-             AND ${liveSideSql('creator_current_owner')}`,
-        ).bind(to, now, ...lastEventBinds(eventPosition(log)), chainId, tokenId),
-      ]);
       // RPC read-diet PR 0 — count only Transfers that re-pointed a TRACKED
       // row (mint-before-insert Transfers match nothing and are seeded by
       // the LoanInitiated/OfferCreated handlers, whose own keys fire in the
       // same scan). Trades AND claim-burns both count: each changes who the
       // holder is, which is what claimables/own-position views key on.
-      const ownerRowsTouched = ownerWrites.reduce(
-        (n, r) => n + (r.meta?.changes ?? 0),
-        0,
-      );
+      const ownerRowsTouched = await writePositionHolder(env, chainId, tokenId, to, now, eventPosition(log));
       if (ownerRowsTouched > 0) ownershipTransfers++;
       // #1130 — append-only participation history: the transfer RECIPIENT
       // becomes a participant of whichever loan side this tokenId sits on.
@@ -8803,7 +8984,8 @@ async function _deletePrepayListing(
 ///      that ended it. Keyed by ORDER HASH, never by loan: an intent event
 ///      for a swap-to-repay commit carries a hash no grace row has, so it
 ///      touches nothing here. A row already ended keeps its first end (a
-///      replay of the same events writes the same one).
+///      replay of the same events writes the same one), and an ending read
+///      again never ends a later posting of the same hash.
 async function _endGraceSaleOrder(
   env: Env,
   chainId: number,
@@ -8820,7 +9002,8 @@ async function _endGraceSaleOrder(
     `UPDATE grace_sale_orders
         SET ended_at = ?, end_reason = ?, ended_by = ?, ended_tx_hash = ?,
             ${LAST_EVENT_SET}
-      WHERE chain_id = ? AND order_hash = ? AND ended_at IS NULL`,
+      WHERE chain_id = ? AND order_hash = ? AND ended_at IS NULL
+        AND (posted_block, posted_log_index) <= (?, ?)`,
   )
     .bind(
       chainTimeOf(blockTimestamps, log.blockNumber),
@@ -8830,6 +9013,8 @@ async function _endGraceSaleOrder(
       ...lastEventBinds(eventPosition(log)),
       chainId,
       orderHash.toLowerCase(),
+      Number(log.blockNumber),
+      Number(log.logIndex),
     )
     .run();
 }

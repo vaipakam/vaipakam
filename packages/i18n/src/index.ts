@@ -23,6 +23,7 @@ export {
   type PlaceholderDrift,
   type LeafTypeDrift,
 } from './bundleOps';
+export { changedLeaves, followEnglish, pruneTo, withoutLeaves } from './followEnglish';
 export {
   RTL_LOCALES,
   isRtlLocale,

@@ -14,7 +14,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -26,6 +26,8 @@ import {
   BUILD_CACHE_DIR,
   BUILD_OUT_DIR,
   buildCommand,
+  CONTRACTS_DIR,
+  ownBuildCommand,
   contractArtifact,
   erc7201,
   GOLDEN_FILE,
@@ -601,6 +603,28 @@ test('a malformed acknowledgement is an error, not a silent ack', () => {
 });
 
 // ─── CLI ─────────────────────────────────────────────────────────────────
+
+// forge lets the variables win over the flags, and a rehearsal exports one: a
+// check's own build once replaced the rehearsal's compile index that way.
+test("a check's own build never lands in the folders the environment names", () => {
+  const before = { ...process.env };
+  process.env.FOUNDRY_OUT = '/the/deploy/out';
+  process.env.FOUNDRY_CACHE_PATH = '/the/rehearsal/cache';
+  try {
+    const { args, env } = ownBuildCommand(['--force', '--ast'], '/own/out', '/own/cache');
+    assert.deepEqual(args, ['build', '--force', '--ast', '--out', '/own/out', '--cache-path', '/own/cache']);
+    assert.deepEqual([env.FOUNDRY_PROFILE, env.FOUNDRY_OUT, env.FOUNDRY_CACHE_PATH], ['quick', '/own/out', '/own/cache']);
+  } finally {
+    for (const k of ['FOUNDRY_OUT', 'FOUNDRY_CACHE_PATH']) {
+      if (before[k] === undefined) delete process.env[k];
+      else process.env[k] = before[k];
+    }
+  }
+  // Every script that builds for itself goes through ownBuildCommand.
+  const dir = join(CONTRACTS_DIR, 'script');
+  const own = readdirSync(dir).filter((f) => f.endsWith('.mjs') && /'--cache-path'/.test(readFileSync(join(dir, f), 'utf8')));
+  assert.deepEqual(own, ['storage-layout-guard.mjs']);
+});
 
 test('the guard builds its own artifacts, apart from the shared out/', () => {
   const { cmd, args, env } = buildCommand();

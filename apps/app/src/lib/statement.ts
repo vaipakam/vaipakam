@@ -142,6 +142,9 @@ export interface StatementLoanView {
     grossPaid: string;
     paidAtClose: StatementSellerClaimClose[];
     open: boolean;
+    /** The period was not read in full, so these sums may be missing
+     *  something. Absent from an index that does not state it. */
+    incomplete?: boolean;
   } | null;
 }
 
@@ -341,6 +344,7 @@ export function isLoanView(v: unknown): v is StatementLoanView {
       typeof v.sellerClaim.grossOwed === 'string' &&
       typeof v.sellerClaim.grossPaid === 'string' &&
       typeof v.sellerClaim.open === 'boolean' &&
+      (v.sellerClaim.incomplete === undefined || typeof v.sellerClaim.incomplete === 'boolean') &&
       Array.isArray(v.sellerClaim.paidAtClose) &&
       v.sellerClaim.paidAtClose.every(isSellerClaimClose)
     )

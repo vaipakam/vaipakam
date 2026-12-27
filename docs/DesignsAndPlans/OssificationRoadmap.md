@@ -297,11 +297,10 @@ on-chain authorization, not delay:
   not seized, and consent does not change that.
 - **Once per loan side.** The per-side `…NotifBilled` flag still makes a retry
   a no-op, now also after the loan closes or consent is withdrawn.
-- **A dedicated bot key, not the admin.** Since #669 `Handover.s.sol` grants
-  `NOTIF_BILLER_ROLE` to `NOTIF_BILLER_ADDRESS` and the admin renounces it, so
-  it is not left on the ADMIN EOA. (An earlier revision of this paragraph said
-  it stayed there until a separate rotation; that described the pre-#669
-  handover.)
+- **Never the admin; today nobody.** Nothing bills a notification, so
+  `Handover.s.sol` leaves `NOTIF_BILLER_ROLE` unheld and refuses a holder, and
+  the admin renounces it (`HandoverPlan.NOTIFICATIONS_BILLED`). Once billing
+  starts, the role goes to a bot key of its own (#669).
 
 So the realistic blast radius of a compromised biller key is now an *early*
 charge: a clean wallet that already agreed to pay, at most the cap it chose,

@@ -92,7 +92,7 @@ export function QueuePayoutAction({ account, id, action, chain, own, meta, onClo
       if (dry.kind === 'reverted') return stop(format('repay.dryRunRefused', { reason: refusalFromError(dry.error).reason }));
       if (dry.kind === 'unreadable') return stop(format('flow.unreadable', { reason: dry.reason }));
       setStep(
-        format('accept.stepOf', { n: '1', total: '1', what: text(action === 'release' ? 'queue.stepRelease' : action === 'cancel' ? 'queue.stepCancel' : 'queue.stepCosign') }),
+        format('flow.stepOf', { n: '1', total: '1', what: text(action === 'release' ? 'queue.stepRelease' : action === 'cancel' ? 'queue.stepCancel' : 'queue.stepCosign') }),
       );
       return sendWrite(config, { address: diamond, abi: PAYOUT, functionName, args: [id], chainId: chain.chainId, account: viewer });
     },
@@ -121,9 +121,9 @@ export function QueuePayoutAction({ account, id, action, chain, own, meta, onClo
     review,
     read: (before) => read(before.identity),
     sameSubject: (a, b) => a.id === b.id && a.action === b.action,
-    changed: (before, next) => queueChanged(before, next, copy) !== null,
+    changed: (before, next) => queueChanged(before, next, copy),
     setReview,
-    onChanged: () => undefined,
+    tx,
   });
 
   const reviewOpened = useRef(false);

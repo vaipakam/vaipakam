@@ -34,7 +34,7 @@ an extension reserve). That is new money, and new money is instant, as rule 1
 of the issue says. They are unchanged.
 
 The owner's own spends of **existing free vault balance** are exactly the
-places the depository ledger is debited by `LibDepositoryLedger.spend`, plus
+places the depository ledger is debited by `LibDepositoryLedger.debit`, plus
 the instant market's collateral sizing:
 
 | Spend | Where | Under the rule |

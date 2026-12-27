@@ -22,6 +22,7 @@
  * reviewed figure as its least, so it fills only at that figure or better.
  * Nothing here re-derives a rule the contracts hold.
  */
+import type { LegOutcome } from '../tx/outcome';
 import { parseEventLogs, type Abi, type Log, type PublicClient } from 'viem';
 import {
   EarlyWithdrawalDirectFacetABI,
@@ -387,8 +388,9 @@ export interface CashLogs {
   sold: boolean;
   listed: boolean;
   /** What the door's sale measured into the seller's vault
-   *  (`SellNowFilled.received`), and the buyer's kind. */
-  soldNow: { received: bigint; kind: SellSource['kind'] } | null;
+   *  (`SellNowFilled.received`), and the buyer's kind (null for a kind this
+   *  build does not know). */
+  soldNow: { received: bigint; kind: SellSource['kind'] | null } | null;
 }
 
 export function cashLogs(logs: readonly Log[], diamond: Hex, loanId: bigint): CashLogs {
@@ -401,7 +403,21 @@ export function cashLogs(logs: readonly Log[], diamond: Hex, loanId: bigint): Ca
     if (e.eventName === 'InstantTakenOver' && typeof e.args.principalPaid === 'bigint') out.takenOverPaid = e.args.principalPaid;
     if (e.eventName === 'LoanSold') out.sold = true;
     if (e.eventName === 'LoanSaleOfferLinked') out.listed = true;
-    if (e.eventName === 'SellNowFilled' && typeof e.args.received === 'bigint') out.soldNow = { received: e.args.received, kind: kinds[Number(e.args.kind)] ?? 'buyOffer' };
+    if (e.eventName === 'SellNowFilled' && typeof e.args.received === 'bigint') out.soldNow = { received: e.args.received, kind: kinds[Number(e.args.kind)] ?? null };
   }
   return out;
+}
+
+/** What a transaction that SUCCEEDED is said to have done. The event missing
+ *  from its logs is not proof that nothing happened, so it is `unknown`, and
+ *  no amount is named: only a measured one is ever stated. */
+export function cashLegs(
+  got: CashLogs,
+  route: 'now' | 'list',
+  words: { sold: (received: bigint) => string; listed: string; sale: string; listing: string; unread: string },
+): LegOutcome[] {
+  if (route === 'now') {
+    return [got.soldNow ? { status: 'done', label: words.sold(got.soldNow.received) } : { status: 'unknown', label: words.sale, reason: words.unread }];
+  }
+  return [got.listed ? { status: 'done', label: words.listed } : { status: 'unknown', label: words.listing, reason: words.unread }];
 }

@@ -269,6 +269,27 @@ contract ServiceCapacityDepositTest is SetupTest {
         _f().postCapacityDeposit(SOLVER, 10e18, _bind());
     }
 
+    /// @dev PLT-067: a post is a new commitment and asks the second screen too;
+    ///      a withdrawal reads the own list alone.
+    function test_Sanctions_SecondScreen_RefusesAPost_NotAWithdrawal() public {
+        address e = _ready();
+        _post(SOLVER, 10e18);
+        MockSanctionsList m = _oracle();
+        m.setSecondFlagged(op, true);
+        _approve(1e18);
+        vm.prank(op);
+        vm.expectRevert(abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, op));
+        _f().postCapacityDeposit(SOLVER, 1e18, _bind());
+        m.setSecondReverts(true);
+        vm.prank(op);
+        vm.expectRevert(IVaipakamErrors.SanctionsOracleUnavailable.selector);
+        _f().postCapacityDeposit(SOLVER, 1e18, _bind());
+        assertEq(vpfi.balanceOf(e), 10e18, "nothing moved");
+        (uint8 status, uint256 paid) = _withdraw(SOLVER, 10e18);
+        assertEq(status, LibServiceCapacity.STATUS_OK);
+        assertEq(paid, 10e18, "paid out");
+    }
+
     /// @dev A first flag on a WITHDRAWAL parks the request (capped to the
     ///      principal) and pays nothing; with the marker persisted the next call
     ///      reverts; an authoritative clean read then releases the parked cap and

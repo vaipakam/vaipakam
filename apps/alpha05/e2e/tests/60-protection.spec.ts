@@ -216,6 +216,13 @@ test('without protected mode destinations do not apply; an exchange address is s
   await add.locator('#book-exchange').fill('Example Exchange');
   await expect(save).toBeDisabled();
   await add.getByTestId('address-book-exchange-ack').check();
+  await expect(save).toBeEnabled();
+  // The tick is for this exchange and this address: another name takes it off.
+  await add.locator('#book-exchange').fill('Other Exchange');
+  await expect(add.getByTestId('address-book-exchange-ack')).not.toBeChecked();
+  await expect(save).toBeDisabled();
+  await add.locator('#book-exchange').fill('Example Exchange');
+  await add.getByTestId('address-book-exchange-ack').check();
   await fitsWidth(page);
   await save.click();
   const saved = book.getByTestId('address-book-entry');

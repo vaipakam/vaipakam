@@ -17,6 +17,7 @@ import {RiskFacet} from "../src/facets/RiskFacet.sol";
 import {MockChainlinkPairFeed} from "./mocks/MockChainlinkRegistry.sol";
 import {VaipakamFeedRegistry} from "../src/oracle/VaipakamFeedRegistry.sol";
 import {TestnetFeedRegistration} from "./lib/TestnetFeedRegistration.sol";
+import {GasTokenPrice} from "./lib/GasTokenPrice.sol";
 import {MockUniswapV3Factory} from "./mocks/MockUniswapV3.sol";
 import {Deployments} from "./lib/Deployments.sol";
 import {TestnetMockNames} from "./lib/TestnetMockNames.sol";
@@ -72,6 +73,7 @@ import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
  *         `.testnetMocks` object (`liquidToken`, `liquidToken2`,
  *         `illiquidToken`, `illiquidToken2`, `rentalNft`, `multiToken`, `feedRegistry`,
  *         `liquidTokenUsdFeed`, `liquidToken2UsdFeed`, `ethUsdFeed`,
+ *         `gasTokenUsdFeed` where the gas token is not the WETH,
  *         `uniswapV3Factory`, `liquidTokenWethPool`,
  *         `liquidToken2WethPool`, `zeroExProxy`, `mockSwapAdapter`)
  *         — the exact shape the `TestnetMocks` interface
@@ -192,6 +194,12 @@ contract DeployTestnetMocks is Script {
     ///      loans behave like ETH loans.
     uint256 constant DEFAULT_MWETH_USD_PRICE = 3_000e8;
 
+    /// @dev The network's gas token and the price the rig gives it, resolved
+    ///      before the first broadcast. State variables, because the deploy
+    ///      body's frame has no room for them.
+    GasTokenPrice.GasToken private _gasToken;
+    uint256 private _gasTokenPrice8;
+
     function run() external virtual {
         uint256 cid = block.chainid;
         require(
@@ -306,6 +314,9 @@ contract DeployTestnetMocks is Script {
         } else {
             wethQuotePrice8 = mWethUsdPrice;
         }
+        // The network's gas token, where it is not the WETH priced above.
+        _gasToken = GasTokenPrice.read(cid);
+        _gasTokenPrice8 = GasTokenPrice.resolve(_gasToken, weth, wethQuotePrice8);
 
         // (b) FAUCET_SWAP_ADAPTER reuse. Probe the override (owner() version
         //     gate + the price-aware tokenUsdPrice8 getter) with staticcalls
@@ -473,6 +484,18 @@ contract DeployTestnetMocks is Script {
             console.log("Seeded mWETH + WETH from live MWETH_USD_FEED (static snapshot):", ethUsdFeedAddr);
         }
 
+        // The gas token gets a price and nothing else: no pool, no risk
+        // params, no swap route, so it stays illiquid.
+        address gasTokenFeed;
+        if (_gasTokenPrice8 != 0) {
+            gasTokenFeed = address(
+                new MockChainlinkPairFeed(SafeCast.toInt256(_gasTokenPrice8), 8, GasTokenPrice.pair(_gasToken))
+            );
+            console.log("Gas token:             ", _gasToken.token);
+            console.log("  its USD feed:        ", gasTokenFeed);
+            console.log("  its price (8-dec):   ", _gasTokenPrice8);
+        }
+
         MockUniswapV3Factory univ3 = new MockUniswapV3Factory();
         // tLIQ ($2,000) / mUSDC ($1) / mWETH (== WETH) all quoted against
         // WETH (`wethQuotePrice8`). Each pool's spot is re-derived from the
@@ -572,11 +595,15 @@ contract DeployTestnetMocks is Script {
         );
         Signers.start(adminSigner);
         {
-            TestnetFeedRegistration.Feed[] memory feeds = new TestnetFeedRegistration.Feed[](4);
+            TestnetFeedRegistration.Feed[] memory feeds = new TestnetFeedRegistration.Feed[](gasTokenFeed == address(0) ? 4 : 5);
             feeds[0] = TestnetFeedRegistration.Feed(liquidToken, USD_DENOM, address(liquidFeed), "tLIQ / USD");
             feeds[1] = TestnetFeedRegistration.Feed(liquidToken2, USD_DENOM, address(liquid2Feed), "mUSDC / USD");
             feeds[2] = TestnetFeedRegistration.Feed(mWeth, USD_DENOM, ethUsdFeedAddr, "ETH / USD");
             feeds[3] = TestnetFeedRegistration.Feed(weth, USD_DENOM, ethUsdFeedAddr, "ETH / USD");
+            if (gasTokenFeed != address(0)) {
+                feeds[4] =
+                    TestnetFeedRegistration.Feed(_gasToken.token, USD_DENOM, gasTokenFeed, GasTokenPrice.pair(_gasToken));
+            }
             TestnetFeedRegistration.register(registry, feeds);
         }
         // #3272 part 2 - the pricing entries live in the price guard. Its
@@ -676,6 +703,9 @@ contract DeployTestnetMocks is Script {
         // the live MWETH_USD_FEED override) so the pool stays 1:1.
         vm.serializeAddress(obj, "mWethUsdFeed", ethUsdFeedAddr);
         vm.serializeAddress(obj, "ethUsdFeed", ethUsdFeedAddr);
+        // Only where the rig made one: a network whose gas token is its WETH
+        // has no such key.
+        if (gasTokenFeed != address(0)) vm.serializeAddress(obj, "gasTokenUsdFeed", gasTokenFeed);
         vm.serializeAddress(obj, "uniswapV3Factory", address(univ3));
         vm.serializeAddress(obj, "liquidTokenWethPool", liquidPool);
         vm.serializeAddress(obj, "liquidToken2WethPool", liquid2Pool);

@@ -28,6 +28,8 @@ import { isRevert } from './simulate';
 import { assertLiveWallet } from './walletGuard';
 import { recordSentKind, requireAccountCode, sendsAccountTxIds } from './accountWallet';
 import { requireKnownDelegationFor } from './delegation';
+import { provesNotSent, SubmissionUnknown } from './submission';
+import { copy } from '../../content/copy';
 
 /** One way of asking for the estimate, tried in order. */
 export type GasEstimator = () => Promise<bigint>;
@@ -90,7 +92,14 @@ export async function sendWrite<
     recordSentKind(hash, kind);
     return hash;
   };
-  if (p.gas !== undefined) return writeContract(config, parameters).then(sent);
+  // Everything before this point ends with nothing sent. From here the wallet
+  // has the step, and only an error that proves it was not sent says so.
+  const ask = (params: typeof parameters) =>
+    writeContract(config, params).then(sent, (e: unknown) => {
+      if (provesNotSent(e)) throw e;
+      throw new SubmissionUnknown(copy.flow.submissionUnknown.text.replace('{{detail}}', shortDetail(e)), e);
+    });
+  if (p.gas !== undefined) return ask(parameters);
   type Estimate = Parameters<typeof estimateContractGas>[1];
   const request = { address: p.address, abi: p.abi, functionName: p.functionName, args: p.args, value: p.value };
   const gas = await gasLimitThrough([
@@ -103,5 +112,12 @@ export async function sendWrite<
       return estimateContractGas(config.getClient({ chainId: p.chainId }), { ...request, account: p.account } as Estimate);
     },
   ]);
-  return writeContract(config, { ...parameters, gas } as typeof parameters).then(sent);
+  return ask({ ...parameters, gas } as typeof parameters);
+}
+
+/** The wallet's own words, first line only. */
+function shortDetail(e: unknown): string {
+  const said = e as { shortMessage?: unknown; message?: unknown } | null;
+  const words = typeof said?.shortMessage === 'string' ? said.shortMessage : typeof said?.message === 'string' ? said.message : String(e);
+  return (words.split('\n')[0] ?? '').slice(0, 160).replace(/\.$/, '');
 }

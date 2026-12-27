@@ -435,12 +435,10 @@ library LibCloseoutFreeze {
     ///      current position holder (a no-op for a clean holder, and a
     ///      self-heal of a stale marker), and reserves the amount through the
     ///      dedicated active-held ledger.
-    /// @dev The active-held ledger, not the single-terminal
-    ///      `encumberLenderProceeds` ledger: that one records ONE asset per
-    ///      loan and asserts every later reservation matches it, so a held
-    ///      payment in the payment asset would brick a later in-kind default
-    ///      reserving the collateral asset (Codex #1122-rework). The dedicated
-    ///      ledger migrates with the held balance on consolidation and sale.
+    /// @dev The active-held ledger, not the final claim's: that one holds one
+    ///      amount in one asset, and the held payment asset can differ from
+    ///      the asset a later in-kind default pays the lender in. The held
+    ///      ledger moves with the balance on consolidation and sale.
     ///      No VPFI fee-tier exclusion while the loan is open (the position
     ///      can move before the claim); once the loan is terminal,
     ///      `LibTierExclusion` excludes this reservation like any other (#2342).
@@ -458,7 +456,6 @@ library LibCloseoutFreeze {
         kept = LibLenderSide.addHeld(s, loanId, asset, amount);
         if (kept == 0) return 0;
         LibSanctionedLock.recordFrozenClaimant(s, loanId, true, LibPositionNFT.ownerOf(loan.lenderTokenId));
-        LibEncumbrance.encumberActiveHeld(loanId, loan.lender, asset, kept);
         emit LenderPaymentHeld(loanId, loan.lender, asset, kept);
     }
 

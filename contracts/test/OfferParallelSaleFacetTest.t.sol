@@ -670,6 +670,20 @@ contract OfferParallelSaleFacetTest is SetupTest {
         OfferParallelSaleFacet(address(diamond)).syncPrepaySaleOffer(uint96(OFFER_ID));
     }
 
+    /// @dev PLT-064: before a loan exists a flagged seller cannot fill; once
+    ///      the offer is a loan, a flag on the earlier holder holds nobody back.
+    function test_fillScreen_earlierSellerCountsOnlyBeforeTheLoan() public {
+        MockSanctionsList m = new MockSanctionsList();
+        _postOfferListingWithFee(m, makeAddr("cleanOfferFee"));
+        m.setFlagged(borrowerHolder, true);
+        vm.prank(address(mockExecutor));
+        vm.expectRevert(abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, borrowerHolder));
+        PrepayListingFacet(address(diamond)).assertOfferFillNotSanctioned(uint96(OFFER_ID), borrowerHolder);
+        TestMutatorFacet(address(diamond)).setOfferIdToLoanId(OFFER_ID, 9_300);
+        vm.prank(address(mockExecutor));
+        PrepayListingFacet(address(diamond)).assertOfferFillNotSanctioned(uint96(OFFER_ID), borrowerHolder);
+    }
+
     function test_syncPrepaySaleOffer_cleanRecipients_leavesListingLive() public {
         MockSanctionsList m = new MockSanctionsList();
         address cleanFee = makeAddr("cleanOfferFee2");
@@ -723,6 +737,32 @@ contract OfferParallelSaleFacetTest is SetupTest {
         assertEq(b.length, 2, "one fee leg plus the live holder");
         assertEq(b[0], fee, "the fee-leg recipient first");
         assertEq(b[1], liveBorrower, "Scenario B: the live borrower-position holder, not the creator");
+    }
+
+    /// @dev #3744 — before a loan exists the proceeds go to the holder of the
+    ///      offer's token, so a holder other than the creator is a party the
+    ///      sync screens: once flagged it is registered and the listing ends.
+    function test_syncPrepaySaleOffer_offerTokenHolder_isAPartyBeforeTheLoan() public {
+        MockSanctionsList m = new MockSanctionsList();
+        address fee = makeAddr("holderPartyFee");
+        _postOfferListingWithFee(m, fee);
+        address holder = makeAddr("offerTokenHolder");
+        LibVaipakam.Offer memory o = _baseOffer();
+        o.positionTokenId = 7_801;
+        TestMutatorFacet(address(diamond)).setOffer(OFFER_ID, o);
+        TestMutatorFacet(address(diamond)).mintNFTRaw(holder, 7_801);
+
+        (, address[] memory p) = OfferParallelSaleFacet(address(diamond)).prepaySaleOfferParties(uint96(OFFER_ID));
+        assertEq(p.length, 3, "fee leg, creator, holder");
+        assertEq(p[1], borrowerHolder, "the creator");
+        assertEq(p[2], holder, "the holder of the offer's token");
+
+        m.setFlagged(holder, true);
+        vm.expectEmit(true, true, false, true, address(diamond));
+        emit OfferParallelSaleFacet.PrepaySaleOfferSynced(uint96(OFFER_ID), nonCreator, true);
+        vm.prank(nonCreator);
+        OfferParallelSaleFacet(address(diamond)).syncPrepaySaleOffer(uint96(OFFER_ID));
+        assertTrue(ProfileFacet(address(diamond)).isSanctionsConfirmedFlagged(holder), "registered");
     }
 
     function test_syncPrepaySaleOffer_noListing_reverts() public {

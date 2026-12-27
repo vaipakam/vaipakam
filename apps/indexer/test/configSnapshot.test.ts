@@ -8,6 +8,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { encodeAbiParameters, type Hex, type PublicClient } from 'viem';
+import { ContractFunctionRevertedError } from 'viem';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
 import { getDeployment } from '@vaipakam/contracts/deployments';
 import {
@@ -471,9 +472,7 @@ describe('configSnapshot', () => {
     // re-force the three config reads on every near-head scan forever.
     const h = refreshHarness({
       graceRead: async () => {
-        throw new Error(
-          'The contract function "getGraceBuckets" reverted. Error: FunctionDoesNotExist() (0xa9ad62f8)',
-        );
+        throw new ContractFunctionRevertedError({ abi: [], data: '0xa9ad62f8', functionName: 'getGraceBuckets' });
       },
     });
     await maybeRefreshProtocolConfig({
@@ -486,6 +485,24 @@ describe('configSnapshot', () => {
       headBlock: 110n,
     });
     expect(h.row()?.gb).toBe('[]');
+  });
+
+  it('does not read an error’s wording as a missing function', async () => {
+    const h = refreshHarness({
+      graceRead: async () => {
+        throw new Error('gateway error: function not found');
+      },
+    });
+    await maybeRefreshProtocolConfig({
+      env: h.env,
+      chainId: 84532,
+      client: h.client,
+      diamond: DIAMOND,
+      scannedEventNames: [],
+      blockNumber: 100n,
+      headBlock: 110n,
+    });
+    expect(h.row()?.gb).toBeNull();
   });
 
   it('preserves a snapshotted bucket set through a transient grace-read failure', async () => {

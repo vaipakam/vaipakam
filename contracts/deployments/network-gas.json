@@ -12,13 +12,16 @@
     "values one wei of fee as one base unit of it, through the Diamond's own getNumeraireValue. It is never a",
     "test mock: a network whose gas coin is not ETH must not name its deployment's `weth`.",
     "feeModel: gasOnly (the fee is gas used x gas price) or opStack (plus the L1 data fee and operator fee).",
-    "nativeSymbol: the gas coin, for the reader and for the export's checks."
+    "nativeSymbol: the gas coin, for the reader and for the export's checks.",
+    "testnetUsdFeed: only on a testnet whose gas coin is not ETH. The coin's live USD feed there; the testnet rig",
+    "(DeployTestnetMocks) copies its price when it deploys, so the gas token is priced from the first day.",
+    "contracts/script/readback.mjs checks on every deployed network that the gas token's price answers."
   ],
   "networks": {
     "1": { "name": "Ethereum", "nativeSymbol": "ETH", "wrappedNativeToken": "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2", "feeModel": "gasOnly" },
     "10": { "name": "Optimism", "nativeSymbol": "ETH", "wrappedNativeToken": "0x4200000000000000000000000000000000000006", "feeModel": "opStack" },
     "56": { "name": "BNB Chain", "nativeSymbol": "BNB", "wrappedNativeToken": "0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c", "feeModel": "gasOnly" },
-    "97": { "name": "BNB Chain Testnet", "nativeSymbol": "BNB", "wrappedNativeToken": "0xae13d989daC2f0dEbFf460aC112a837C89BAa7cd", "feeModel": "gasOnly" },
+    "97": { "name": "BNB Chain Testnet", "nativeSymbol": "BNB", "wrappedNativeToken": "0xae13d989daC2f0dEbFf460aC112a837C89BAa7cd", "feeModel": "gasOnly", "testnetUsdFeed": "0x2514895c72f50D8bd4B4F9b1110F0D6bD2c97526" },
     "137": { "name": "Polygon PoS", "nativeSymbol": "POL", "wrappedNativeToken": "0x0d500B1d8E8eF31E21C99d1Db9A6444d3ADf1270", "feeModel": "gasOnly" },
     "8453": { "name": "Base", "nativeSymbol": "ETH", "wrappedNativeToken": "0x4200000000000000000000000000000000000006", "feeModel": "opStack" },
     "42161": { "name": "Arbitrum One", "nativeSymbol": "ETH", "wrappedNativeToken": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1", "feeModel": "gasOnly" },

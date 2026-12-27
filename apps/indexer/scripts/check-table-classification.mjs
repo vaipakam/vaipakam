@@ -65,6 +65,7 @@ import { dirname, join, relative } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import process from 'node:process';
 import { PRIVATE_DATABASES, privateTables } from './lib/d1-workers.mjs';
+import { chainScopedTables, rebuildDecisionProblems } from './lib/rebuild-decisions.mjs';
 import {
   BORN_OFF_CHAIN_TABLES as CONVERTER_IMPORTS,
   RESTORE_PROJECTIONS,
@@ -177,6 +178,7 @@ export const CLASSIFICATION = {
   auto_lend_slot: { class: 'replay-derived', reason: 'each Auto-lend slot\'s terms, link, live principal and instant consent, folded from the market ledger\'s events alone (#4147)' },
   basket_slot_assets: { class: 'replay-derived', reason: 'the assets each basket Auto-lend slot accepts with the owner\'s cap, folded from BasketSlotSet / BasketSlotCancelled alone (#4537)' },
   lending_balance: { class: 'replay-derived', reason: 'each lender\'s lending balance and open room per asset, folded from LendingBalanceSet alone (#4147)' },
+  auction_holds: { class: 'replay-derived', reason: 'which account\'s vault holds which asset for each rate auction hold, read off AuctionFundsHeld alone (#4987)' },
   user_vaults: {
     class: 'replay-derived',
     reason: 'the vault the factory created for each account, read off UserVaultCreated alone; the emitter record vault-emitted events are checked against',
@@ -185,6 +187,8 @@ export const CLASSIFICATION = {
     class: 'replay-derived',
     reason: 'one row per rental, read off VaultRentalUpdated alone (#3882); a clearing keeps the row',
   },
+  vault_arrival_scan: { class: 'replay-derived', reason: 'per-vault arrival scan state; rebuilt lazily from token logs (#3435)' },
+  vault_arrival_candidates: { class: 'replay-derived', reason: 'token arrivals into a vault, rebuilt lazily from token logs (#3435)' },
   loan_lifecycle_state: {
     class: 'replay-derived',
     reason: 'the status each loan last announced, read off LoanInitiated / LoanStatusChanged (#2337)',
@@ -208,6 +212,7 @@ export const CLASSIFICATION = {
   swap_to_repay_intents: { class: 'replay-derived', reason: 'chainIndexer-only writes (#1450 r32)' },
   grace_sale_orders: { class: 'replay-derived', reason: 'grace-period sale orders from GraceSaleOrderPosted / GraceSaleOrderEnded and the intent fill and cancel events (#3334); chainIndexer-only writes' },
   grace_sale_relay: { class: 'replay-derived', reason: 'the agent\'s relay status per grace-period sale order (#3334); cleared, the agent\'s pass hands every live order to the relay again (an idempotent submission) and records the answer afresh, and an ended order needs no status' },
+  offer_refund_holds: { class: 'replay-derived', reason: 'offer amounts kept for a position token holder, from OfferRefundHeld, OfferRefundCollected and Transfer (#3744)' },
   position_side_moves: { class: 'replay-derived', reason: 'chainIndexer-only writes from position-NFT Transfer logs (#3205)' },
   loan_orphans: {
     class: 'born-off-chain',
@@ -609,18 +614,12 @@ if (!epochKeep || typeof epochKeep.keep !== 'object' || epochKeep.keep === null)
   console.error(`✗ ${relative(REPO_ROOT, EPOCH_KEEP_PATH)}: expected a { keep: { table: reason } } object`);
   process.exit(1);
 }
-const chainScopedFromDdl = (() => {
-  const dir = join(INDEXER_DIR, 'migrations');
-  const out = new Set();
-  const createTable = /CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?["`\[]?([a-z][a-z0-9_]*)["`\]]?\s*\(([\s\S]*?)\n\s*\)\s*;/gi;
-  for (const f of readdirSync(dir).filter((n) => n.endsWith('.sql')).sort()) {
-    const sql = readFileSync(join(dir, f), 'utf8');
-    for (const m of sql.matchAll(createTable)) {
-      if (/(^|[\s,(])chain_id\b/i.test(m[2])) out.add(m[1]);
-    }
-  }
-  return out;
-})();
+const chainScopedFromDdl = chainScopedTables(
+  readdirSync(join(INDEXER_DIR, 'migrations'))
+    .filter((n) => n.endsWith('.sql'))
+    .sort()
+    .map((f) => readFileSync(join(INDEXER_DIR, 'migrations', f), 'utf8')),
+);
 if (chainScopedFromDdl.size === 0) {
   console.error('✗ diamond-epoch keep guard scanned no CREATE TABLE with chain_id — the DDL parse is broken, not the schema');
   process.exit(1);
@@ -637,57 +636,25 @@ if (badKeep.length > 0) {
   process.exit(1);
 }
 
-// ── Reorg-rebuild keep list (#3411, Codex #3528 r1) ──────────────────
-// A reorg rebuild replays the SAME Diamond, so it keeps every chain-scoped
-// row born off chain — the restore treatment, applied to one chain. The
-// runtime list (`src/reorgRebuildKeep.json`) is held EQUAL to the
-// classification here, so a born-off-chain or hybrid table added tomorrow
-// cannot be wiped by a rebuild without someone deciding it:
-//   - every chain-scoped born-off-chain table is in the Diamond keep list or
-//     in `keep`, and `keep` names nothing else;
-//   - every chain-scoped hybrid table is in `project`, `project` names
-//     nothing else, and its `set` equals the restore converter's projection.
-const REBUILD_KEEP_PATH = join(INDEXER_DIR, 'src', 'reorgRebuildKeep.json');
-const rebuildKeep = JSON.parse(readFileSync(REBUILD_KEEP_PATH, 'utf8'));
+// ── Reorg-rebuild decisions (#3411) ──────────────────────────────────
+// A reorg rebuild replays the SAME Diamond. What it does with each
+// chain-scoped table is decided table by table, with a reason, in
+// `src/reorgRebuildDecisions.json`; a table with no decision is refused, so
+// one added tomorrow cannot be wiped by a rebuild without someone deciding it.
+// The rule itself is `lib/rebuild-decisions.mjs`, where it is tested.
+const REBUILD_PATH = join(INDEXER_DIR, 'src', 'reorgRebuildDecisions.json');
 {
-  const problems = [];
-  const keepEntries = rebuildKeep && typeof rebuildKeep.keep === 'object' && rebuildKeep.keep !== null ? rebuildKeep.keep : null;
-  const projEntries =
-    rebuildKeep && typeof rebuildKeep.project === 'object' && rebuildKeep.project !== null ? rebuildKeep.project : null;
-  if (!keepEntries || !projEntries) {
-    problems.push('expected { keep: { table: reason }, project: { table: { reason, set } } }');
-  } else {
-    const classOf = (t) => (Object.hasOwn(CLASSIFICATION, t) ? CLASSIFICATION[t].class : undefined);
-    for (const t of [...chainScopedFromDdl].sort()) {
-      const c = classOf(t);
-      if (c === 'born-off-chain' && !Object.hasOwn(epochKeep.keep, t) && !Object.hasOwn(keepEntries, t)) {
-        problems.push(`${t} is born off chain and chain-scoped: a rebuild would delete it; add it to keep`);
-      }
-      if (c === 'hybrid' && !Object.hasOwn(projEntries, t)) {
-        problems.push(`${t} is hybrid and chain-scoped: a rebuild would delete it; add it to project`);
-      }
-    }
-    for (const [t, reason] of Object.entries(keepEntries)) {
-      if (!chainScopedFromDdl.has(t)) problems.push(`keep.${t}: no such table with a chain_id column`);
-      else if (classOf(t) !== 'born-off-chain') problems.push(`keep.${t}: only born-off-chain tables belong here (class ${classOf(t)})`);
-      if (Object.hasOwn(epochKeep.keep, t)) problems.push(`keep.${t}: already kept on every Diamond change; remove it here`);
-      if (typeof reason !== 'string' || reason.trim() === '') problems.push(`keep.${t}: needs a reason`);
-    }
-    for (const [t, p] of Object.entries(projEntries)) {
-      if (!chainScopedFromDdl.has(t)) problems.push(`project.${t}: no such table with a chain_id column`);
-      else if (classOf(t) !== 'hybrid') problems.push(`project.${t}: only hybrid tables belong here (class ${classOf(t)})`);
-      if (!p || typeof p.reason !== 'string' || p.reason.trim() === '') problems.push(`project.${t}: needs a reason`);
-      const set = p && typeof p.set === 'object' && p.set !== null ? p.set : null;
-      const restore = Object.hasOwn(RESTORE_PROJECTIONS, t) ? RESTORE_PROJECTIONS[t]({}) : null;
-      if (!set || Object.keys(set).length === 0) problems.push(`project.${t}: needs a non-empty set`);
-      else if (!restore || JSON.stringify(Object.entries(set).sort()) !== JSON.stringify(Object.entries(restore).sort())) {
-        problems.push(`project.${t}: set must equal the restore converter's RESTORE_PROJECTIONS.${t}`);
-      }
-    }
-  }
+  const problems = rebuildDecisionProblems({
+    chainScoped: chainScopedFromDdl,
+    recordTable: 'indexer_deployment',
+    keptOnDiamondChange: epochKeep.keep,
+    decisions: JSON.parse(readFileSync(REBUILD_PATH, 'utf8')).decisions,
+    classOf: (t) => (Object.hasOwn(CLASSIFICATION, t) ? CLASSIFICATION[t].class : undefined),
+    projectionOf: (t) => (Object.hasOwn(RESTORE_PROJECTIONS, t) ? RESTORE_PROJECTIONS[t]({}) : null),
+  });
   if (problems.length > 0) {
     console.error(
-      `✗ ${relative(REPO_ROOT, REBUILD_KEEP_PATH)} does not match the classification:\n` +
+      `✗ ${relative(REPO_ROOT, REBUILD_PATH)} must decide every chain-scoped table:\n` +
         problems.map((p) => `  - ${p}`).join('\n'),
     );
     process.exit(1);

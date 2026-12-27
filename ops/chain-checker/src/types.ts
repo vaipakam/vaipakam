@@ -58,7 +58,8 @@ export interface ChainReader {
   blockTimestamp(block: bigint): Promise<bigint>;
   activeLoanIds(block: bigint): Promise<bigint[] | 'too-many'>;
   activeOfferIds(block: bigint): Promise<bigint[] | 'too-many'>;
-  loan(block: bigint, id: bigint): Promise<ChainLoan>;
+  /** The loan, or null when the chain has no such loan at the block. */
+  loan(block: bigint, id: bigint): Promise<ChainLoan | null>;
   /** The token's holder, or null when the token does not exist (burned). */
   ownerOf(block: bigint, tokenId: bigint): Promise<string | null>;
   graceEnd(block: bigint, id: bigint): Promise<bigint>;
@@ -85,6 +86,8 @@ export interface IndexLoan {
   borrowerTokenId: string;
   lenderCurrentOwner: string | null;
   borrowerCurrentOwner: string | null;
+  /** A basket loan's collateral legs (#4537); null for single collateral. */
+  collateralLegs?: { state: 'not-read' } | { state: 'read'; found: string; legs: { asset: string }[] } | null;
 }
 
 export interface IndexChainHealth {

@@ -113,7 +113,7 @@ cf-indexer, cf-agent, verify, pause-rehearsal`. There is **no `--resume`** in
 |---|---|---|
 | Node | **22+** (root `package.json` `engines.node >=22.0.0`; the scripts' own preflight only demands 20+ and auto-switches via nvm) | `package.json`; `deploy-testnet.sh` "Node version preflight" |
 | pnpm | 10.4.1 (`packageManager`) — run `pnpm install` at the repo root first; every `cf-*` phase refuses without `apps/<x>/node_modules`, and the abi-sync/typechecks need it (FreshDeployHardeningPlan lesson 10) | `package.json`; `deploy-testnet.sh` `phase_cf_*` |
-| Foundry | forge/cast/anvil. CI's release gate pins **v1.8.6** (`.github/workflows/mainnet-gate.yml`); use the same locally. No `nice`/`ionice` prefix (CLAUDE.md "Executing forge") | CLAUDE.md "Three foundry.toml profiles" |
+| Foundry | forge/cast/anvil. CI's release gate pins **v1.10.1** (`.github/actions/setup-foundry/action.yml`, one version for every job); use the same locally, older ones lack `forge script --no-compile`. No `nice`/`ionice` prefix (CLAUDE.md "Executing forge") | CLAUDE.md "Three foundry.toml profiles" |
 | jq, curl, git | used by every phase | `deploy-testnet.sh` |
 | wrangler | via each app's devDependencies; Cloudflare auth for the account (`wrangler whoami` can false-negative on token scope — a deploy is the real test) | DeploymentRunbook "Prerequisites"; user memory |
 | Sibling repo `vaipakam-keeper-bot` | optional; `abi-sync` exports to `<repo-root>/../vaipakam-keeper-bot` only if present. check that it is cloned beside the repo — without it the keeper-bot sync is skipped | `deploy-testnet.sh` `phase_abi_sync`; `exportAbis.sh` |
@@ -122,12 +122,27 @@ Work from a **clean checkout/worktree of `main`** at a known commit:
 `deployment_source.json` stamps `(dirty)` when tracked source differs from
 HEAD (`deploy-testnet.sh`, "Provenance snapshot").
 
-### 1.2 `contracts/.env` — variable NAMES and purpose
+### 1.2 The settings file and `contracts/.env`
 
-Template: `contracts/.env.example`. The wrappers read `.env` as data
-(`contracts/script/lib/load-env.sh`); **a value in `.env` replaces one exported
-in the shell** (BNBTestnetDeploy.md §2; FreshDeployHardeningPlan lesson 4), so
-put per-run topology in `.env`, not on the command line.
+Two files (#5225), both read as data (`contracts/script/lib/deploy-env.sh`):
+
+- **`contracts/deployments/testnets.settings.env`** is committed and holds every
+  setting below: addresses, lanes, feeds, delays, images. Change it by a
+  reviewed pull request before the rehearsal. The rehearsal and the deploy after
+  it read the same file, and the gate compares its digest.
+- **`contracts/.env`** is never committed and holds secrets only: the keys, the
+  RPC addresses, the provider credentials. Template: `contracts/.env.example`.
+
+The deploy refuses a secret in the first, anything else in the second, a name no
+deploy reads, and a name set twice. Check both before you start:
+
+```bash
+node script/rehearsal-inputs.mjs check-files deployments/testnets.settings.env .env
+```
+
+**A value in either file replaces one exported in the shell** (BNBTestnetDeploy.md
+§2; FreshDeployHardeningPlan lesson 4), so per-run topology goes in the settings
+file, not on the command line.
 
 Keys and accounts:
 - `DEPLOYER_PRIVATE_KEY`, `DEPLOYER_ADDRESS` — broadcasts the deploy scripts.
@@ -153,8 +168,9 @@ Keys and accounts:
 - `TIMELOCK_MIN_DELAY` (optional; testnet floor 1h, default 48h; the restart wait),
   `TIMELOCK_STANDARD_DELAY` (optional; default 7 days, never below the restart wait),
   `TIMELOCK_EXECUTOR` (leave unset = open execution).
-- `KEEPER_ADDRESS`, `WATCHER_ADDRESS`, `NOTIF_BILLER_ADDRESS` — bot EOAs;
-  required only by the `handover` phase. `KEEPER_BOT_OWNER` (same EOA as the
+- `KEEPER_ADDRESS`, `WATCHER_ADDRESS` — bot EOAs; required only by the
+  `handover` phase. Leave `NOTIF_BILLER_ADDRESS` unset: nobody holds that
+  role. `KEEPER_BOT_OWNER` (same EOA as the
   keeper).
 - `CCIP_ROUTER_<SLUG>`, `CCIP_RMN_PROXY_<SLUG>` (contracts phase),
   `CCIP_TOKEN_ADMIN_REGISTRY_<SLUG>`, `CCIP_REGISTRY_MODULE_OWNER_CUSTOM_<SLUG>`
@@ -174,7 +190,7 @@ Keys and accounts:
   phase derives it itself.
 - `BASE_REWARD_DEPLOYMENT` (mirrors) and `MIRROR_REWARD_DEPLOYMENTS` (Base):
   leave them unset. The configure phase takes each from the chains' own
-  records, which the contracts phases wrote, and refuses a value in `.env`
+  records, which the contracts phases wrote, and refuses a set value
   that names any other Diamond (a stale one from the deployment being
   replaced).
   `REWARD_EXPECTED_SOURCE_CHAIN_IDS` — Base: `84532,421614,97` (**must include
@@ -203,11 +219,6 @@ Keys and accounts:
 - `PRICE_GUARD_DELAY_SECONDS` (optional; testnet default 0).
 - `INTERACTION_LAUNCH_TIMESTAMP` (+ optional `INTERACTION_CAP_VPFI_PER_ETH`) for
   `SetInteractionLaunch.s.sol` — the SAME value on every chain.
-- `REWARD_CUSTODY_PAUSE_EPOCH` (+ the `REWARD_CUSTODY_*` answers, all zero on a
-  fresh Diamond) for `ActivateRewardCustody.s.sol`. A mirror needs no token
-  variable: `Deployments.readVpfiToken()` reads `.vpfiToken`, else the
-  mirror's `.vpfiMirror` (hardening lesson 5, fixed), and only then the
-  prefixed `<PREFIX>_VPFI_TOKEN_ADDRESS`.
 - `REHEARSAL_ALLOW_CHAIN_ID` — ONLY for rehearsal flow scripts against a
   rehearsal Diamond (never the live one; §8).
 - `ETHERSCAN_API_KEY` — only if verifying sources.
@@ -237,8 +248,18 @@ Keys and accounts:
 ### 1.4 Cloudflare
 
 - Secrets Store `1e66429d0fa24aa38a27bc05b7bcf63e` must already hold
-  `RPC_BASE_SEPOLIA`, `RPC_ARB_SEPOLIA`, `RPC_BNB_TESTNET` with `--scopes
-  workers`. Verify (lists names only):
+  one RPC entry per service and network, each with `--scopes workers`,
+  **before any Worker is published** (wrangler refuses a binding to an entry
+  the store does not hold):
+  - indexer: `RPC_BASE_SEPOLIA`, `RPC_ARB_SEPOLIA`, `RPC_BNB_TESTNET`
+  - agent: `RPC_AGENT_BASE_SEPOLIA`, `RPC_AGENT_ARB_SEPOLIA`,
+    `RPC_AGENT_BNB_TESTNET`
+  - mesh watcher: `RPC_MESH_BASE_SEPOLIA`, `RPC_MESH_ARB_SEPOLIA`,
+    `RPC_MESH_BNB_TESTNET`
+  - apps' proxy: `RPC_PROXY_BASE_SEPOLIA`, `RPC_PROXY_ARB_SEPOLIA`,
+    `RPC_PROXY_BNB_TESTNET`
+
+  Verify (lists names only):
   `npx wrangler secrets-store secret list 1e66429d0fa24aa38a27bc05b7bcf63e --remote --per-page 100`
   (DeploymentRunbook "Prerequisites: one-time Worker RPC-secret setup"). The
   `cf-*` phases hard-fail if missing (`lib/worker-secrets.sh`).
@@ -297,6 +318,18 @@ guard; `[1e]` permissionless-steps ledger; `[2/4]` deploy-sanity suite
 (`test/deploy/*`: EIP-170 sizes, selector coverage); `[2b]`/`[2c]` guardrails;
 `[3/4]` deploy shell-script lint; `[4/4]`/`[4b]` committed ABIs and TS
 `Deployment` keys match.
+
+Inside the rehearsal and the `contracts` phase the check works in a copy of the
+build (`out-check/`, `cache-check/`, removed at the end), because a test run
+rewrites forge's record of the build. Run by hand, as above, it uses `out/`
+itself, so build again with `forge build --skip test` before a deploy step.
+
+**One build per deploy.** The deploy scripts run every `forge script` with
+`--no-compile`. A phase that finds no build, or a source changed after the
+build, stops and names the file; it never compiles quietly. The rehearsal's
+verdict records the build digest, and the `contracts` phase refuses a build
+whose files differ. On a machine without the rehearsed build, a later phase
+started by hand needs `FOUNDRY_PROFILE=default forge build --skip test` first.
 
 A passing run records its verdict against the tree digest (every tracked or
 untracked file outside `contracts/deployments`, plus the commit) under the
@@ -364,21 +397,44 @@ its own record"). Commit both files with the deploy.
 
 ## 3. Per-chain deploy
 
+**Every switch is stated.** The desired file says, for each on/off switch an
+admin can set and for each network, whether it is on or off and who decided:
+a row under `settings`, or an entry under `switches`. The plan and the
+readback refuse a file that leaves one out. Claim runs, grace-period sales,
+rate auctions and basket loans are off on purpose; each has a `settings` row
+that sets it off and reads it back. Turn one on by changing its row. The two
+switches that need an earned tier start off too and go on after the warm-up
+(section 7.6).
+
 **Rehearse first (#3891).** From `contracts/`, print the plan from the desired
 state and run it against local forks, with no key:
 
 ```bash
 node script/deploy-plan.mjs plan deployments/testnets.desired.json \
-  --anchor today --env-file .env > /tmp/plan.txt
+  --anchor today --env-file deployments/testnets.settings.env > /tmp/plan.txt
 bash script/rehearse.sh --plan /tmp/plan.txt
 ```
 
 The run writes a report and a verdict under
 `deployments/.forge-test/rehearsal/<run>/`. The plan is also the order of the
 real deploy below: the phases in sections 3.1 to 3.10, and the steps in
-section 5 as exact commands. Run those commands from `contracts/`, with `.env`
-loaded and `script/lib/rehearsal.sh` sourced. A step the plan lists as
+section 5 as exact commands. Run those commands from `contracts/`, with both
+files loaded (`load_deploy_env`) and `script/lib/rehearsal.sh` sourced. A step the plan lists as
 `manual` has no command yet, and the rehearsal reports it as not covered.
+
+A rehearsal can be saved and carried on (#5225). With
+`--save-at-budget <minutes>` it stops before the time runs out, between two
+steps after the off-chain stage, exits 3 and prints a save digest; carry it on
+with:
+
+```bash
+bash script/rehearse.sh --continue <run> --save-digest <digest>
+```
+
+It needs the same commit, build, settings, folder path and forge version, and an
+RPC that still serves the block the forks started from. A refusal names what differs and leaves
+the save usable. The forks keep their first age, so the 24 hours do not start
+again. A saved run is never green.
 
 After the readback, the rehearsal runs the off-chain stack against the forks
 (#3894, #3896): it builds the indexer's local database from zero, then on
@@ -401,15 +457,18 @@ into one module; a narrowed run's verdict is never green.
 **The rehearsal gates the real deploy (#3896).** Keep the plan file the
 rehearsal ran. The contracts phase of a fresh deploy takes it with `--plan`
 and refuses unless a green verdict under `deployments/.forge-test/rehearsal/`
-has the same commit, tree, `.env` inputs, plan and chain set, with forks taken
+has the same commit, tree, settings, plan and chain set, with forks taken
 less than 24 hours before that chain's contracts phase. The refusal names
 each value that differs. Do not regenerate the plan for the real deploy: a
 plan made on another day carries another anchor, so its digest differs. In an
 emergency, `--without-rehearsal "<reason>"` passes instead; the reason is
 written into the phase marker, the chain's `.history` and
-`deployment_source.json`. The verdict is a local file, so the gate catches
-mistakes, not someone who means to skip it. `deploy-chain.sh` follows no plan,
-so on a testnet it deploys a Diamond only with `--without-rehearsal`.
+`deployment_source.json`. A local verdict is a plain file, so the gate catches
+mistakes, not someone who means to skip it. With `--signed deploy/<name>`
+beside `--plan` the gate takes the signed result of the GitHub workflow in
+place of a local verdict. Fetch and unpack that result first; the plan file is
+the one it holds (DeploymentRunbook, "Prepare a deploy on GitHub").
+`deploy-chain.sh` follows no plan, so on a testnet it deploys a Diamond only with `--without-rehearsal`.
 
 Run each phase per chain and eyeball its output before the next. Do Base first.
 
@@ -433,10 +492,11 @@ bash contracts/script/deploy-testnet.sh base-sepolia --phase contracts \
 # then arb-sepolia, then bnb-testnet, same flags
 ```
 
-What it does (`phase_contracts`): the rehearsal gate (`--plan`, or
-`--without-rehearsal "<reason>"`); `[1c]` VPFI token preflight (canonical);
+What it does (`phase_contracts`): the rehearsal gate (`--plan`,
+`--signed <tag>`, or `--without-rehearsal "<reason>"`); `[1c]` VPFI token preflight (canonical);
 orphan guard; `[0a]` archive + manifest; `[0b]` retired-Diamond seed attempt;
-`[1]` `forge build --skip test`; `[1b]` predeploy-check; `[2·arb]`
+`[1]` build (kept as rehearsed when the gate passed, else `forge build --skip
+test`); `[1b]` predeploy-check; `[2·arb]`
 `ARB_L2_DEPLOY_BLOCK` on Arbitrum; manifest `live-begin`;
 `[2]` `DeployDiamond.s.sol` (`--ffi`); `[3]` `DeployTimelock.s.sol`; `[3a]`
 `DeployLaunchGate.s.sol`; `[3a']` `DeployFeedRegistry.s.sol`; `[3b]`
@@ -472,7 +532,7 @@ cast call $D 'getTreasury()(address)' --rpc-url "$<RPC_VAR>"    # TREASURY_ADDRE
 jq -r .monorepoCommit contracts/deployments/<slug>/deployment_source.json  # no " (dirty)"
 ```
 
-Nothing to copy into `.env`: configure reads the new Diamonds from these
+Nothing to copy into the settings file: configure reads the new Diamonds from these
 records.
 
 Known traps: an Arbitrum diamond cut sent with a too-low gas estimate left a
@@ -508,7 +568,8 @@ Deploys `DeployUniV3Adapter.s.sol` (PancakeSwap V3) at adapter index 0; skips
 bash contracts/script/deploy-testnet.sh <slug> --phase testnet-mocks
 ```
 
-`DeployTestnetMocks.s.sol`: faucet tokens/NFTs, their feeds, a registered
+`DeployTestnetMocks.s.sol`: faucet tokens/NFTs, their feeds, the price of the
+network's gas token (`contracts/deployments/network-gas.json`), a registered
 MockSwapAdapter, recorded under `.testnetMocks`. Never re-run without intent
 (a second run deploys a second rig and orphans faucet balances); marker
 `phase-testnet-mocks.done`. Check: `checkLiquidity(address)(uint8)` → 0 for
@@ -528,7 +589,8 @@ bash contracts/script/deploy-testnet.sh <slug> --phase configure
 Runs `DiamondConfigSpell.s.sol` (`ConfigureVPFIToken` — `setVPFIToken`, Base
 `setCanonicalVPFIChain(true)`; `ConfigureOracle` — adopts the rig's wiring,
 completes the PriceGuard entries under the testnet's zero delay, writes the PAA
-quote list; `ConfigureRewardReporter`; `ConfigureNFTImageURIs`) then
+quote list; `ConfigureRewardReporter`; the reward-custody activation, §5.4;
+`ConfigureNFTImageURIs`) then
 `ConfigureSanctionsOracle.s.sol` (testnet overlay) (`phase_configure`).
 
 Read back (DeploymentRunbook "3b", "Post-step verification"):
@@ -539,7 +601,7 @@ new Base Diamond; `getRewardRole()` (0 Base, 1 mirrors);
 `getSanctionsOracle()` non-zero. An unset reward var only WARNs and skips on
 testnet — check the readbacks.
 
-### 3.7 Reward-custody activation (every chain) — MANUAL, see §5.4
+### 3.7 Reward-custody activation (every chain) — part of `configure`, see §5.4
 
 ### 3.8 Settings restore, sanctions records, keeper role — MANUAL, see §5
 
@@ -641,8 +703,11 @@ handover). Order matters: §5.1–§5.4 before launch; §5.5 governs launch timi
   the new messengers, see `ConfigureSanctionsClearance.s.sol`,
   `DeploySanctionsDelisting.s.sol` (precedent ReleaseNotes-2026-11-04 BNB
   thread). The stand-in must be marked updated at least every 7 days or the
-  automated delisting route closes (same thread). Exact commands:
-  **UNVERIFIED** — read those scripts' headers before running.
+  automated delisting route closes (same thread). The plan has the exact
+  steps: the chains listed under `sanctionsClearance.freshTimelocks` in the
+  desired file get a new timelock in place of the recorded one, then the
+  clearance is wired on every chain. Leave that list out to keep the recorded
+  timelocks.
 
 ### 5.2 Keeper and bot roles (no handover path)
 
@@ -651,10 +716,18 @@ handover). Order matters: §5.1–§5.4 before launch; §5.5 governs launch timi
   `cast send $D 'grantRole(bytes32,address)' $(cast keccak KEEPER_ROLE) <keeper EOA> --private-key "$ADMIN_PRIVATE_KEY" --rpc-url "$<RPC_VAR>"`
   (`LibAccessControl.KEEPER_ROLE = keccak256("KEEPER_ROLE")`). Gates the mirror
   commitment report, the asset-tier relay and a `ClaimFacet` keeper path.
-- `WATCHER_ROLE` (gates `AdminFacet.autoPause`) and `NOTIF_BILLER_ROLE`
-  (`markNotifBilled`) to their bot keys — **granted on this deploy** (owner
-  decision, §12 item 6), the same `grantRole` call with
-  `$(cast keccak WATCHER_ROLE)` / `$(cast keccak NOTIF_BILLER_ROLE)`.
+- `WATCHER_ROLE` (gates `AdminFacet.autoPause`) goes only to the auto-pause
+  watcher's own account, which may hold no other role (#4190,
+  KeeperMachine.md section 4c). The deploy waits for no such account: while
+  there is none, no bot gets the role, and the admin grants it later with the
+  same call.
+- `NOTIF_BILLER_ROLE` (`markNotifBilled`): **to nobody.** Nothing bills a
+  notification and push alerts are off. The admin holds the role from the
+  Diamond's initialization, so it gives it up on every chain (`roles.unheld`
+  in `testnets.desired.json`; the deploy plan prints the step):
+  `cast send $D 'renounceRole(bytes32,address)' $(cast keccak NOTIF_BILLER_ROLE) "$ADMIN_ADDRESS" --private-key "$ADMIN_PRIVATE_KEY" --rpc-url "$<RPC_VAR>"`,
+  then read `hasRole` back as false. `readback.mjs` fails while any account
+  holds it, the admin included. Undo: the admin grants it again.
 - Base: the remittance keeper = keeper wallet (precedent; setter name
   **UNVERIFIED** — see AdminConfigurableKnobsAndSwitches.md reward sections).
 - **`keeperAddress`** in each `contracts/deployments/<slug>/addresses.json`
@@ -676,29 +749,14 @@ strictly increase; hash non-zero) and read `getCurrentTos()` back
 **On this deploy: arm it with version 1 on all three chains** (owner
 decision, §12 item 5).
 
-### 5.4 Reward-custody activation (every chain, after configure, before launch)
+### 5.4 Reward-custody activation (every chain) — done by `configure`
 
-`rewardCustodyActivated()` reads false on a fresh Diamond; until activation
-`fundRewardPool` reverts `RewardCustodyNotActivated` (GovernanceRunbook "VPFI
-recycling — activation ceremony", Gate A). Requires role Canonical/Mirror (so
-after configure) and the MANUAL pause (the born-paused state counts as paused;
-`ActivateRewardCustody.run()` additionally calls `pause()` itself and activates
-at epoch+1).
-
-```bash
-cd contracts
-# 1. read the live pause epoch (pauseTransitions from LibPausable's slot);
-#    the script's preflight refuses a mismatch and names it. Read method:
-#    UNVERIFIED — the refusal message is the practical check.
-# On a mirror the script reads the artifact's .vpfiMirror itself (lesson 5).
-REWARD_CUSTODY_PAUSE_EPOCH=<live epoch> \
-  forge script script/ActivateRewardCustody.s.sol --rpc-url "$<RPC_VAR>" --broadcast --slow
-# 2. after the transactions confirm:
-forge script script/ActivateRewardCustody.s.sol --sig "record()" --rpc-url "$<RPC_VAR>"
-```
-
-All `REWARD_CUSTODY_*` answers stay zero on a fresh Diamond (precedent: "every
-ledger row at zero ... no VPFI was moved"). Read back
+The configure phase activates it itself (`DiamondConfigSpell` calls
+`ActivateRewardCustody.fresh()` right after the reward role is set, under the
+born-in pause) and writes `reward-custody-activated.json`. Don't run
+`ActivateRewardCustody.s.sol` by hand after it: the script refuses an active
+chain. Until activation `fundRewardPool` reverts `RewardCustodyNotActivated`.
+The plan's two steps per chain only read it back:
 `rewardCustodyActivated()==true`, `rewardCustodyHolder()` non-zero with code.
 Commit `reward-custody-activated.json`. Extra `pause()` calls before launch
 are harmless to the launch check (it reads the first-unpause record) —
@@ -721,7 +779,7 @@ Order:
    `getDeliveredFreshBound()` shows no headroom.
 2. **Anchor, Base first, then mirrors, SAME value** (one-shot; a mirror on a
    different value has every day zeroed on Base):
-   `INTERACTION_LAUNCH_TIMESTAMP=<unix ts, 00:00 UTC> forge script script/SetInteractionLaunch.s.sol --rpc-url "$<RPC_VAR>" --broadcast`
+   `bash script/with-env.sh --network testnet 'INTERACTION_LAUNCH_TIMESTAMP=<unix ts, 00:00 UTC> forge script script/SetInteractionLaunch.s.sol --rpc-url "$<RPC_VAR>" --broadcast'`
    (reads the Diamond from the artifact; `ADMIN_PRIVATE_KEY`). Precedent: the
    midnight UTC of the relaunch day.
 3. **Base: arm D*** — no script exists:
@@ -808,8 +866,8 @@ bash contracts/script/deploy-testnet.sh <slug> --phase handover --confirm-i-have
 `Handover.s.sol` (header and `HandoverPlan.sol`): DEFAULT_ADMIN_ROLE →
 Timelock; EMERGENCY_REVOKER_ROLE → governance Safe; ADMIN/KYC/ORACLE/RISK/
 VAULT/UNPAUSER → Timelock; PAUSER → Pauser Safe; ERC-173 → Timelock;
-KEEPER/WATCHER/NOTIF_BILLER → `KEEPER_ADDRESS`/`WATCHER_ADDRESS`/
-`NOTIF_BILLER_ADDRESS` (zero = unheld); first leg of every owned contract's
+KEEPER/WATCHER → `KEEPER_ADDRESS`/`WATCHER_ADDRESS` (zero = unheld); NOTIF_BILLER
+unheld; first leg of every owned contract's
 transfer (CCIP stack, VPFI token, feedRegistry, vaultBeacon, positionNFT,
 protocolRegistry, priceGuard, swap adapters, satellites, sanctions contracts)
 → Timelock; guardians → Pauser Safe (`_rotateGuardians`); CCT admin
@@ -959,12 +1017,35 @@ records existed, passed at 08:00 UTC, and the keeper matched at 08:00:13 UTC.
 
 ---
 
+### 7.6 After the warm-up: the switches that need an earned tier
+
+A tier is earned by the keeper's hourly readings and never given by hand, so
+on a fresh network every asset starts with none. Two switches refuse loans on
+such an asset. They are off at the deploy and go on later, per network:
+
+- `ConfigFacet.setRiskAccessGateEnabled(true)`, the vault risk levels;
+- `ConfigFacet.setDepthTieredLtvEnabled(true)`, the loan limits by tier.
+
+1. **Keeper operator, at section 7.5:** arm the readings. They are the warm-up.
+2. **Keeper operator, each day:** read `getEffectiveLiquidityTier` for each
+   test asset. The loan limits need tier 1 or higher on every test asset,
+   and the price-impact census taken (`SlippageCensusGuide.md`). The risk
+   levels need every asset a default vault must be able to use to hold the
+   tier the default level asks for. An asset that never gets there on the
+   test markets is a finding to report, not a reason to skip the step.
+3. **Whoever runs the deploy:** in `deployments/testnets.desired.json`, move
+   the switch from `switches` to a `settings` row with the value `true`, in a
+   reviewed change.
+4. **The testnet admin (`ADMIN_ADDRESS`):** send that row's two commands, the
+   setting and its readback, as the plan prints them.
+
 ## 8. Verification and smoke tests
 
 1. `--phase verify` green on every chain (§3.10) + per-lane limiter reads
    (§4.3).
-2. Launch report all `met` (`forge script script/Launch.s.sol --sig "report()" --rpc-url ...`
-   with `CHAIN_SLUG` set, as `phase_verify` runs it).
+2. Launch report all `met` (as `phase_verify` runs it; by hand, from `contracts/`:
+   `bash script/with-env.sh --network testnet 'CHAIN_SLUG=<slug> forge script script/Launch.s.sol --sig "report()" --rpc-url "$<RPC_VAR>"'`,
+   which reads the settings file and then the secrets).
 3. Reward reads (DeploymentRunbook "3b" post-step verification): identical
    `getInteractionLaunchTimestamp()` on all chains; Base
    `getDeliveredFreshBound()` remaining > 0.
@@ -1044,19 +1125,19 @@ records existed, passed at 08:00 UTC, and the keeper matched at 08:00:13 UTC.
 
 ## 10. Checklist
 
-- [ ] Clean `main` worktree, `pnpm install`, Node 22, forge v1.8.6.
-- [ ] `.env` complete (§1.2); Secrets Store RPCs present; accounts funded.
+- [ ] Clean `main` worktree, `pnpm install`, Node 22, forge v1.10.1.
+- [ ] The settings file merged and `.env` complete (§1.2); Secrets Store RPCs present; accounts funded.
 - [ ] `bash script/build-and-regress.sh` green (chunks); `predeploy-check.sh` green.
 - [ ] Owner OK: orphan prior Diamonds; drain Base remittances (nonce/reservations settled); keeper remit flags disarmed.
 - [ ] Recorded the old operating settings (§2.4 item 5); `--fresh` carries `keeperAddress` and the sanctions records and archives `reward-custody-activated.json` itself.
 - [ ] `preflight` ×3.
 - [ ] `contracts --fresh` Base, Arb, BNB; paused; treasury; clean stamp.
-- [ ] `.env`: `REWARD_EXPECTED_SOURCE_CHAIN_IDS`, lane lists (reward deployments come from the records).
+- [ ] Settings file: `REWARD_EXPECTED_SOURCE_CHAIN_IDS`, lane lists (reward deployments come from the records).
 - [ ] `ccip-wire` ×3; limiter reads per lane.
 - [ ] BNB `swap-adapters`.
 - [ ] `testnet-mocks` ×3; mocks Liquid.
 - [ ] `configure` ×3; reward/sanctions readbacks.
-- [ ] `ActivateRewardCustody` run + record ×3.
+- [ ] Reward custody read back as active ×3, and its record names the new Diamond (`configure` activates it).
 - [ ] KEEPER_ROLE (+ others as decided); `keeperAddress`; sanctions records; settings restored.
 - [ ] (Optional) ToS; broadcast budget.
 - [ ] Base: fund pool → anchor (Base, then mirrors, same ts) → arm D* → wait → `launch` Base.
@@ -1154,7 +1235,7 @@ then take `main` at that point as the deploy's commit (§1.1).
 2. **Role handover: skip it.** The testnets stay admin-owned; do not run the
    `handover` or `handover-gate` phases (§6). §11 item 2 is settled by this.
 3. **Base reward pool: 100,000 VPFI, from the treasury wallet**
-   (`TREASURY_ADDRESS` in `contracts/.env`). `fundRewardPool` is ADMIN-only
+   (`TREASURY_ADDRESS` in the settings file). `fundRewardPool` is ADMIN-only
    and pulls from its caller, and the treasury wallet is not the admin, so:
    first check the treasury holds at least 100,000 VPFI on Base Sepolia
    (`balanceOf`), then transfer 100,000 VPFI from the treasury wallet to the
@@ -1163,6 +1244,11 @@ then take `main` at that point as the deploy's commit (§1.1).
    `fundRewardPool(100000e18)` (§5.5 step 1). Read `getDeliveredFreshBound()`
    afterwards. The pool's funding then records the admin as payer; the
    treasury-to-admin transfer is the visible first leg.
+   **Replaced on 2026-12-24 for test networks:** the 100,000 VPFI are newly
+   minted to the admin, who puts them into the pool; the treasury is
+   untouched. `rewards.poolFundedFrom` in the desired file says `MINT`, and
+   the plan has the steps (the admin takes the minting right for that one
+   mint and gives it back). A main network's file may not say so.
 4. **Rewards start: as soon as all three chains are deployed; Arbitrum
    Sepolia and BNB testnet may launch after Base Sepolia.** Concretely:
    once `contracts`, `ccip-wire`, `testnet-mocks`, `configure` and custody
@@ -1183,13 +1269,12 @@ then take `main` at that point as the deploy's commit (§1.1).
    Recompute it at deploy time; if the file changed, stop and ask. Read
    `getCurrentTos()` before (expect 0) and after (expect 1 and the hash).
 6. **Keeper: arm the same passes as are armed now, plus the hourly price
-   checkpoint (`PRICE_CHECKPOINT_ENABLED`); grant `WATCHER_ROLE` and
-   `NOTIF_BILLER_ROLE`.** Before the deploy, record the flags currently set
+   checkpoint (`PRICE_CHECKPOINT_ENABLED`); grant `WATCHER_ROLE` only to the
+   auto-pause watcher's own account (§5.2).** Before the deploy, record the flags currently set
    in the keeper machine's `/etc/vaipakam/keeper.env` (KeeperMachine.md), so
-   the same set is re-armed one at a time afterwards (§7.5). Grant the two
-   roles on every chain to the bot keys that run those services (§5.2); if
-   either service has no key of its own yet, ask which wallet before
-   granting.
+   the same set is re-armed one at a time afterwards (§7.5).
+   `NOTIF_BILLER_ROLE` goes to nobody (2026-12-23; it was on this list
+   before): push alerts are off, and nothing bills.
 7. **Sanctions delisting route: rewire it after all three chains exist, as
    last time** (§5.1), and re-record the standalone sanctions contracts in
    each `addresses.json`.

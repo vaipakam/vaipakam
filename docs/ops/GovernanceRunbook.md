@@ -78,11 +78,16 @@ these steps as phases; the commands below are what those phases execute.
 
 ### 1. Deploy the Timelock
 
+`TIMELOCK_PROPOSER` and `PAUSER_ADDRESS` (the two Safes) come from the network
+set's committed settings file, and the key from `contracts/.env`.
+`with-env.sh --network` reads both as data. From `contracts/`, with the
+network's own RPC name:
+
 ```bash
-TIMELOCK_PROPOSER=<GOVERNANCE_SAFE> \
-PAUSER_ADDRESS=<PAUSER_SAFE> \
+bash script/with-env.sh --network mainnet '
 forge script script/DeployTimelock.s.sol \
-  --rpc-url $RPC --broadcast
+  --rpc-url "$BASE_RPC_URL" --broadcast
+'
 ```
 
 The script records the address in `deployments/<chain>/addresses.json`
@@ -113,21 +118,24 @@ Steps 2 to 4 are one script, `Handover.s.sol`. (#936 retired the older
 `GrantOpsRoles` + `TransferAdminToTimelock` pair that used to be steps 2
 and 3: they split the roles differently and did not know the D1 topology.)
 
+`ADMIN_ADDRESS`, `EMERGENCY_REVOKER_ADDRESS` (the Governance Safe) and
+`PAUSER_ADDRESS` (the Pauser Safe) come from the settings file, and
+`ADMIN_PRIVATE_KEY` from `contracts/.env`. `CCIP_TOKEN_ADMIN_REGISTRY` is
+optional and rotates the VPFI CCT admin.
+
 ```bash
-ADMIN_PRIVATE_KEY=... ADMIN_ADDRESS=<ADMIN_EOA> \
-EMERGENCY_REVOKER_ADDRESS=<GOVERNANCE_SAFE> \
-PAUSER_ADDRESS=<PAUSER_SAFE> \
-CHAIN_SLUG=<chain-slug> \
-CCIP_TOKEN_ADMIN_REGISTRY=<registry>   # optional; rotates the VPFI CCT admin
+bash script/with-env.sh --network mainnet '
+CHAIN_SLUG=<chain-slug> CCIP_TOKEN_ADMIN_REGISTRY=<registry> \
 forge script script/Handover.s.sol \
-  --rpc-url $RPC --broadcast
+  --rpc-url "$BASE_RPC_URL" --broadcast
+'
 ```
 
 Before broadcasting, the script refuses a stale `DEFAULT_ADMIN_ADDRESS`,
 requires the two Safes, the admin EOA and the Timelock to be distinct,
 and requires the Timelock to grant `CANCELLER_ROLE` to `PAUSER_ADDRESS` and
 `PROPOSER_ROLE` to `EMERGENCY_REVOKER_ADDRESS` (otherwise the Timelock was
-deployed under a different `.env`). Then, as
+deployed under different settings). Then, as
 the admin EOA:
 
 1. Grants `DEFAULT_ADMIN_ROLE` to the Timelock (first, so a later failure
@@ -138,11 +146,15 @@ the admin EOA:
    `ORACLE_ADMIN_ROLE`, `RISK_ADMIN_ROLE` and `VAULT_ADMIN_ROLE` to the
    Timelock.
 4. Grants `PAUSER_ROLE` to the Pauser Safe.
-4b. Grants `KEEPER_ROLE`, `WATCHER_ROLE` and `NOTIF_BILLER_ROLE` to the
-   bot keys named by `KEEPER_ADDRESS`, `WATCHER_ADDRESS` and
-   `NOTIF_BILLER_ADDRESS` (#669). All three variables are required; the
-   zero address leaves that role unheld on purpose, to be granted later
-   by a Timelock proposal. A bot key may not be the admin, either Safe,
+4b. Grants `KEEPER_ROLE` and `WATCHER_ROLE` to the bot keys named by
+   `KEEPER_ADDRESS` and `WATCHER_ADDRESS` (#669). Both variables are
+   required; the zero address leaves that role unheld on purpose, to be
+   granted later by a Timelock proposal. `NOTIF_BILLER_ROLE` is left
+   unheld, because nothing bills a notification: leave
+   `NOTIF_BILLER_ADDRESS` unset or zero. To start billing, set
+   `HandoverPlan.NOTIFICATIONS_BILLED` to true in a reviewed change; on a
+   network already handed over, grant the role by a Timelock proposal
+   too. A bot key may not be the admin, either Safe,
    the Timelock or the Diamond.
 5. Transfers ERC-173 Diamond ownership to the Timelock. Ownership can
    only move to an address that already holds the role root (#906), which
@@ -646,7 +658,7 @@ even for the gap between the deploy and the handover.
    the Timelock executed any call, since, re-run `handover-gate`). It
    broadcasts nothing. The requirements:
    - a treasury (`getTreasury()`, the current vault code's `TREASURY`, non-zero);
-   - a sanctions oracle that answers `isSanctioned`;
+   - a sanctions oracle that answers `isSanctioned` and `listedByOwnList`;
    - the declared WETH, an 18-decimal token contract, which the Diamond's
      own oracle prices from the ETH reference feed right now;
    - an enabled swap adapter that answers `adapterName()`;
@@ -1447,7 +1459,9 @@ Establish both by hand on the TARGET Diamond before scheduling anything:
   On a partial or stacked target, verify that the whole set was refreshed
   together (this is what `RefreshAllFacetsInPlace` exists for) rather than
   spot-checking a facet, and read the cap knob as well.
-  `RefreshChangedFacetsInPlace` (#2576) satisfies the same check on a testnet:
+  Both refresh scripts run on a local fork only; a live network gets a fresh
+  deploy, which installs the whole set (UpgradeSafety.md). There,
+  `RefreshChangedFacetsInPlace` (#2576) satisfies the same check:
   it refreshes every facet whose executable code differs from the build, which
   is every facet the inlined library reached, and then verifies that every
   routed selector runs this tree's code.
@@ -2509,7 +2523,8 @@ that day, an armed side whose reported liability is zero, a recycled-only side.
   `getUserSoonestRewardExpiry` are NEW selectors the complete refresh ADDS —
   the Claim Center countdown reads the view and shows an error, not a dark
   state, where it is unrouted) — carry one behaviour across
-  inlined library code and several self-call seams. `RefreshAllFacetsInPlace` is the vehicle: it
+  inlined library code and several self-call seams. A fresh deploy is the vehicle on a live
+  network, and `RefreshAllFacetsInPlace` on a local fork (UpgradeSafety.md): it
   refreshes all of them and removes retired selectors from the loupe. The expiry sweep reaches its transfer test by staticcall to
   `InteractionRewardsLensFacet.claimTransferable` on EVERY chain, mirror or
   not, so a sweep host refreshed without that selector routed reverts every

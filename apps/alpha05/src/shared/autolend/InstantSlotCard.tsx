@@ -15,6 +15,7 @@ import { askThrough } from '../tx/simulate';
 import { useStoredValue } from '../tx/txStore';
 import { useTrackedTx } from '../tx/useTrackedTx';
 import { ActionFlow, reviewIdentity, type Recheck } from '../ui/ActionFlow';
+import { HeldFieldset } from '../ui/ReviewHeld';
 import { INSTANT_CHOICE_PRESELECTED, instantSlotCall, offersInstant, readInstantCardFacts, type InstantChoice } from './instantCard';
 import { presetLogs } from './preset';
 
@@ -153,7 +154,7 @@ export function InstantSlotCard({ intent, active, chain, own, meta }: InstantSlo
     ready: !none,
     node: (
       <div className="accept-gate">
-        <fieldset className="choice-group" disabled={tx.phase.kind !== 'review'}>
+        <HeldFieldset className="choice-group">
           <legend className="sr-only">{text('autoLend.instantCardTitle')}</legend>
           <label>
             <input type="checkbox" checked={picked.fills} onChange={(e) => setChoice({ ...picked, fills: e.target.checked })} data-testid="autolend-instant-fills" />
@@ -163,7 +164,7 @@ export function InstantSlotCard({ intent, active, chain, own, meta }: InstantSlo
             <input type="checkbox" checked={picked.takeover} onChange={(e) => setChoice({ ...picked, takeover: e.target.checked })} data-testid="autolend-instant-takeover" />
             <span>{text('autoLend.rowTakeover')}</span>
           </label>
-        </fieldset>
+        </HeldFieldset>
         {none && <p className="tier-b">{text('autoLend.instantCardNone')}</p>}
         <ApprovalWindowChoice step="instantSlotConsent" chain={chain} state={approvalWindow} />
       </div>

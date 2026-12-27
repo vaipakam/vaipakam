@@ -92,7 +92,7 @@ Reached from the Lend page, beside the single-pair Auto-lend form, which stays a
    Beside the answers, the asset facts that explain them (price status, tier, the asset's own pause, access category), shown through the shared facts library and panel of #3881, so this screen and the check page cannot differ. The check states facts about the pair and never rates the asset. A route the row says no to offers no control: an instant-market consent on a pair the market does not serve is shown off with its reason and sends no step, because the protocol would refuse it and the whole setup would not land. A row whose slot cannot be set cannot be confirmed, and says why.
 4. **Facts beside each field**, each with its period and sample:
    - beside the rate: the range and the half-amount rate of loans on that pair at that term over the last period, from the rate curve;
-   - beside the term and the rate together: the share of the last period that slots on that pair, with a floor at or below the typed one and a longest term at or above the typed one, were lent (section 9.2);
+   - beside the term and the rate together: the share of the last 30 days that slots on that pair, in the same band of rates and the same band of longest terms as the typed row, were lent (section 9.2);
    - beside the loan-to-value limit: the network's cap for that collateral's tier now, read from the chain.
    A thin sample reads "too few loans to compare". No field shows a suggested value.
 5. **How the rows share the balance.** Once there are two or more rows, one plain line under them, built from the lender's own figures: "If 7,000 is lent against [first collateral] first, up to 3,000 remains for [second collateral]. A pair's largest exposure limits what it can lend; it does not reserve money for it." The first figure is the lesser of the room the first row has left (its largest exposure less what its slot already has out on loans, where it changes an existing slot) and the balance after; the second is what is left of the balance after. Where nothing is left, the line says nothing remains for the second until money comes back. The line takes the rows in the order typed and says "if": it states the rule of `LendingBalanceDesign.md` 3.1, not the order in which borrowers will come.
@@ -199,12 +199,24 @@ The builder measures the gas of a full batch on a fork and reports it before the
 
 ### 9.2 The "slots like this one" fact
 
-A new read on the index: for a pair, a term and a floor, over the last period,
+*Changed on 2026-12-23, before the build. The first text compared the typed row with every slot at or below its floor and left the asking wallet's own slots out. Two such answers can be subtracted from each other, which shows one lender's figure. The fact stays; the questions that can be asked are now fixed.*
 
-- the slots considered: active for the whole period, floor at or below the asked floor, longest term at or above the asked term, the asking wallet's own slots left out;
-- the answer: how many slots and how many owners, and the amount-weighted share of the period their exposure was out on loans.
+A new read on the index: for a pair, over the last 30 days up to 00:00 UTC.
 
-It is refused below a minimum of slots and owners (the same thresholds the slot history uses), so one lender's position is never readable from it. With #3811 a slot holds no money, so the share is of the slot's largest exposure, and the answer says so.
+**Fixed groups.** Each slot belongs to one group only: its pair, its band of lowest rates and its band of longest terms. The edges of the bands are set in the code. At the start a rate band is 2 percentage points wide, and the term bands end at 30, 90, 180 and 365 days, with one for longer terms. The screen sends the typed rate and term, and the answer names the band it is about. Groups never overlap, and no route gives a total across them. New edges start only after a full period without an answer.
+
+**The answer.** The share of the period that the group's money was lent, weighted by money and time and rounded to the nearest 5 percentage points; the number of slots and of lenders as "5 or more", "10 or more" or "25 or more"; the period; and the basis.
+
+- **All lenders are counted, the reader's own slots too.** The question carries no wallet, so the answer is the same for everybody, and the screen says so.
+- **A lender is a managing wallet.** Accounts that one wallet manages count as one lender.
+- **The weight is a slot's money: what it has out on loans, plus what it could still lend** by the contract's own rule. It is not the slot's largest exposure. The share is the part of that money that was out on loans, so a slot that was fully lent counts in full. What is out belongs to its own slot. What waits is one balance behind all slots of a lender, so a group counts that balance once at any moment, however many of the lender's slots are in it.
+- **Left out, and said so:** slots linked to the market rate, and baskets.
+
+**When it is not shown.** Fewer than 5 slots or 5 lenders in the group, or one lender with more than half of its weight (the same weight as above). Both have one refusal with one text: "Not shown: too few lenders in this range, or one of them has most of the money." It is true in both cases and does not say which one it was. A technical reason, such as a record that can't be read, keeps its own name.
+
+**One answer a day.** The day's answer is stored and served again as it was, also after the index is rebuilt. Neither the typed rate and term nor the asker's address is logged.
+
+What stays possible: the answers of two days can differ because one lender came or went. The rounding and the rule on one large lender leave at most a rough hint, and every slot's own record is a public chain fact in any case.
 
 ### 9.3 The figures and checks of section 5
 
@@ -260,7 +272,7 @@ This list is what the screen can read from the lender's side; it is not every ch
 
 1. The page: the build fails on a claim whose ledger row is false and on a refused word; the JSON holds exactly the published statements.
 2. The screen: the balance as a difference with no balance, a balance below the figure to reach, and a balance at or above it (nothing added); the vault and wallet parts of an addition; "Lent now" shown apart and never counted in the balance; the shared-balance line absent with one row, built from the first two rows' own figures, and saying nothing remains where the first takes it all; the route check per row, with an instant-market consent shown off and no step sent on a pair `instantPairEligible` refuses, and the app's off-chain tier never read for it; a row whose slot cannot be set refused by name; on the asset card, "can lend now" per pair never added up across pairs, each reason of 9.3 from its read, no row ever saying that nothing stops a fill, and the waiting line only where no reason applies; a slot with less than one day left before its lend-until time, and one whose room left is above zero but below its smallest fill, each naming its reason; a slot with the calm-price check off whose pair has no usable price, naming the asset and lending zero; a market-linked slot whose reference refuses at one day, held back by name, and one whose reference serves one day but refuses at the slot's longest term (a short average known, a long one not), shown as a note and not held back; stop new fills sending one cancel per active slot of that pair in one confirmation, working while the platform is paused, its statement that open loans continue and that their repayments are held for the lender position until claimed and not lent again, and the pair then reading "stopped"; a setup whose balance already reaches the figure sending no addition step; the shared-balance line on a changed slot that already has loans out; "can lend now" where the balance left after one slot's smallest fill is below the other's; the batch's steps and order for each combination of switches; the step count refusal; the slot and closing-day limits; a row for an existing slot becomes a change; an existing slot with the calm-price check off gets the switch-on step unless off is chosen again; no control pre-fills or splits an amount; a thin sample reads as too few loans; all steps or none; the confirmations counted on the review for a wallet with no allowance, with enough allowance and with free vault balance covering the addition; the allowance put back when the batch is stopped.
-3. The fact read: the thresholds; the asking wallet left out; the share against exposure.
+3. The fact read: each threshold, and one lender with just over half of the weight; both give the same refusal; every slot in one group only, and all answers a caller can get for one day are for groups that don't overlap; two accounts of one managing wallet count as one lender; one balance behind three slots counted once; five lenders whose money was all out for the whole period give 100%; the day's answer the same after a rebuild of the index.
 4. The statement: one test per mapping row; a lender and a borrower of the same loan see mirror rows; a loan bought mid-life; a loan sold mid-life; a loan sold before the period and paid as a seller inside it; a default with collateral received; interest re-lent still shown as received; a reward row; a price stored at ingest appears and a refused price leaves the cell empty with its reason; an event before the build reads "not recorded"; a seller claim open at the period's end and settled before the download still reads as open in that period's per-loan view; an undecodable event marks the statement and the totals; CSV and JSON agree; the filters; no row kind or column uses a refused word.
 5. A live review on the testnet site after deploy, per the standing rule.
 
@@ -305,7 +317,7 @@ Build the statement first, then the screen and the page when the lending balance
 1. Which published configuration fields answer each row of the page's network table, and any row that needs a new published field.
 2. The measured gas of a full setup batch, and the row limit that follows.
 3. Whether any interest payment event lacks the treasury share, which events the statement lists as deliberately left out, and the measured cost of the price read at ingest.
-4. The period and thresholds of the "slots like this one" read, where the slot history's own do not fit.
+4. The edges of the bands of the "slots like this one" read (section 9.2), once there are enough slots to see which ones say something.
 5. For the term floor: the term a takeover's admission reads the floor at (the remaining term or the base term), confirmed against the takeover's code before the rule is written.
 6. For "Lent" and "Lent now": whether a slot's live principal still counts a loan whose lender position was sold. If it does, the card reads the wallet's own held positions for those figures instead, and says which it reads.
 

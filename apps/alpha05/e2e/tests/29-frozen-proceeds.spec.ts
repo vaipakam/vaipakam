@@ -8,8 +8,7 @@
  * names what a running loan already reserved for the lender position, and
  * Claims states "Frozen, awaiting de-listing" with no claim offered. While
  * the screen cannot be read, a wallet confirmed flagged before stays frozen
- * (release is fail-closed), and the claim's dry run refusal is said in the
- * same words. Once de-listed, the payout collects in full.
+ * the same way: the card says why and offers no claim. Once de-listed, the payout collects in full.
  *
  * Runs on the desktop and the phone project. The screen is a contract
  * placed with `anvil_setCode` at a fixed address and set as the Diamond's
@@ -96,18 +95,15 @@ test('a flagged lender’s payout waits frozen, through an outage, and collects 
   await expect(card.getByTestId(`claims-open-lender-${loanId}`)).toHaveCount(0);
   await fitsWidth(page);
 
-  // The screen cannot be read: a wallet confirmed flagged before stays
-  // frozen. The caller check lets the claim be asked, and the protocol's dry
-  // run refuses the frozen payout until the screen answers again.
+  // The screen cannot be read: a wallet confirmed flagged before is still
+  // refused by the protocol, so the card names the outage and offers no claim.
   await anvilRpc('anvil_setCode', [ORACLE, OUTAGE]);
   await page.reload();
   await connectWallet(page);
   await expect(page.getByTestId('frozen-notice')).toHaveAttribute('data-state', 'outage', { timeout: 60_000 });
   await expect(page.getByTestId('frozen-notice')).toContainText('a payment due to it in this time is parked the same way');
-  await card.getByTestId(`claims-open-lender-${loanId}`).click({ timeout: 60_000 });
-  const flow = card.getByTestId('loan-claim-panel-lender');
-  await expect(flow).toContainText('Frozen until the sanctions screen can be read', { timeout: 60_000 });
-  await expect(flow.getByRole('button', { name: 'Confirm in wallet' })).toBeDisabled();
+  await expect(card.locator('[data-code="SanctionedAddress"]')).toContainText('Frozen until the sanctions screen can be read', { timeout: 60_000 });
+  await expect(card.getByTestId(`claims-open-lender-${loanId}`)).toHaveCount(0);
   await fitsWidth(page);
 
   // De-listed: nothing is frozen, and the payout collects in full, the
@@ -117,11 +113,8 @@ test('a flagged lender’s payout waits frozen, through an outage, and collects 
   await page.reload();
   await connectWallet(page);
   const freed = page.locator(`[data-claim="lender:${loanId}"]`);
-  // The claim flow opened during the outage may still be held open.
   const panel = freed.getByTestId('loan-claim-panel-lender');
-  const open = freed.getByTestId(`claims-open-lender-${loanId}`);
-  await expect(panel.or(open)).toBeVisible({ timeout: 60_000 });
-  if (!(await panel.isVisible())) await open.click();
+  await freed.getByTestId(`claims-open-lender-${loanId}`).click({ timeout: 60_000 });
   await expect(page.getByTestId('frozen-notice')).toHaveCount(0);
   // The payout, the reserved part with it, is credited to the lender's own
   // vault, free to withdraw.

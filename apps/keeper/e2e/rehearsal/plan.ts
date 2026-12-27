@@ -74,6 +74,9 @@ export function readRehearsalInputs(env: Readonly<Record<string, string | undefi
   return { root: root.root, persistTo: paths.persistTo, deploymentsPath: paths.deploymentsPath, rpcUrl, desiredStatePath };
 }
 
+/** The keeper's master switch, which every rehearsal step sets itself. */
+const MASTER_SWITCH = 'KEEPER_ENABLED';
+
 const KNOWN_FLAGS: ReadonlySet<string> = new Set(PASS_ARMING_FLAGS);
 
 /**
@@ -81,8 +84,10 @@ const KNOWN_FLAGS: ReadonlySet<string> = new Set(PASS_ARMING_FLAGS);
  * for is refused, not read as "nothing armed": an omitted chain and a chain
  * deliberately armed with nothing must read differently, and the second is an
  * empty list. A flag no pass reads is refused by name, so a typo cannot arm
- * nothing in silence. `KEEPER_ENABLED` is not an arming flag here: every step
- * sets it, as the keeper machine does.
+ * nothing in silence. `KEEPER_ENABLED` is no pass's flag: the deploy plan
+ * requires it in every list that arms a pass (`deploy-plan.mjs`), and every
+ * step here sets it, as the keeper machine does. So a list that names it is
+ * read, and it is left out of the flags returned.
  */
 export function armedFlagsFor(desired: unknown, slug: string): PassArmingFlag[] {
   const keeper = (desired as { keeper?: unknown } | null)?.keeper;
@@ -95,11 +100,11 @@ export function armedFlagsFor(desired: unknown, slug: string): PassArmingFlag[] 
   if (!Array.isArray(list) || list.some((f) => typeof f !== 'string')) {
     throw new Error(`rehearsal: keeper.armed.${slug} is not a list of flag names`);
   }
-  const unknown = (list as string[]).filter((f) => !KNOWN_FLAGS.has(f));
+  const unknown = (list as string[]).filter((f) => f !== MASTER_SWITCH && !KNOWN_FLAGS.has(f));
   if (unknown.length > 0) throw new Error(`rehearsal: keeper.armed.${slug} names flags no keeper pass reads: ${unknown.join(', ')}`);
   const dupes = (list as string[]).filter((f, i) => list.indexOf(f) !== i);
   if (dupes.length > 0) throw new Error(`rehearsal: keeper.armed.${slug} lists ${[...new Set(dupes)].join(', ')} more than once`);
-  return [...(list as PassArmingFlag[])];
+  return (list as string[]).filter((f): f is PassArmingFlag => f !== MASTER_SWITCH);
 }
 
 /**

@@ -128,10 +128,22 @@ export const BUILD_CACHE_DIR = join(CONTRACTS_DIR, 'cache-storage-layout');
  * foundry.toml, and the directories are the guard's own.
  */
 export function buildCommand() {
+  return ownBuildCommand(['--ast', '--extra-output', 'storageLayout'], BUILD_OUT_DIR, BUILD_CACHE_DIR);
+}
+
+/**
+ * The one way a check makes a build of its own: src/ under `quick`, into
+ * `outDir` and `cacheDir` and nowhere else. Both places are given twice because
+ * forge lets FOUNDRY_CACHE_PATH win over the flag, and a caller may have set
+ * either variable for the build the deploy uses. A deploy rehearsal sets the
+ * first, so a check's build used to replace the rehearsal's compile index, and
+ * every later script compiled again or was refused.
+ */
+export function ownBuildCommand(args, outDir, cacheDir) {
   return {
     cmd: 'forge',
-    args: ['build', '--ast', '--extra-output', 'storageLayout', '--out', BUILD_OUT_DIR, '--cache-path', BUILD_CACHE_DIR],
-    env: { ...process.env, FOUNDRY_PROFILE: 'quick' },
+    args: ['build', ...args, '--out', outDir, '--cache-path', cacheDir],
+    env: { ...process.env, FOUNDRY_PROFILE: 'quick', FOUNDRY_OUT: outDir, FOUNDRY_CACHE_PATH: cacheDir },
   };
 }
 

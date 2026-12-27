@@ -404,6 +404,7 @@ describe('handleRecyclingSeries — refusing to publish a wrong number', () => {
 
   it('returns an explicit empty shape for a chain with no series', async () => {
     const { env } = makeHarness();
+    await ensureRecycleSeriesBackfill(env, CHAIN);
     const body = await readSeries(env);
     expect(body.fromDay).toBeNull();
     expect(body.daily).toEqual([]);
@@ -425,6 +426,32 @@ describe('handleRecyclingSeries — refusing to publish a wrong number', () => {
     expect(day(body, 1).freshDrawdown).toBe(huge.toString());
     expect(body.cumulative.absorbed).toBe(huge.toString());
     expect(body.cumulative.freshDrawdown).toBe(huge.toString());
+  });
+});
+
+describe('handleRecyclingSeries — while the first replay has not finished', () => {
+  const unfinish = (h: SqliteD1) =>
+    h.db.prepare(`UPDATE recycle_series_state SET backfill_done = 0`).run();
+
+  it('states no figure, and states them once the replay is done', async () => {
+    const { h, env } = makeHarness();
+    await scanPass([stamped(5n)], env, CHAIN);
+    unfinish(h);
+    const pending = (await readSeries(env)) as unknown as Record<string, unknown>;
+    expect(pending.pending).toBe('replaying');
+    expect(pending.cumulative).toBeNull();
+    expect(pending.daily).toEqual([]);
+    await ensureRecycleSeriesBackfill(env, CHAIN);
+    const done = await readSeries(env);
+    expect(done.cumulative).not.toBeNull();
+    expect(day(done, 5).stamped).toBe(true);
+  });
+
+  it('serves no zero totals when there are no rows and the replay has not finished', async () => {
+    const { env } = makeHarness();
+    const body = (await readSeries(env)) as unknown as Record<string, unknown>;
+    expect(body.pending).toBe('replaying');
+    expect(body.cumulative).toBeNull();
   });
 });
 
@@ -631,6 +658,7 @@ describe('handleRecyclingSeries — scope, coverage and partial globals', () => 
 
   it('keeps the empty response schema identical to a populated one', async () => {
     const { env } = makeHarness();
+    await ensureRecycleSeriesBackfill(env, CHAIN);
     const body = await readSeries(env);
     expect(body.cumulative.selfFunded).toBe(false);
     expect(body.cumulative.absorbedLocal).toBe('0');

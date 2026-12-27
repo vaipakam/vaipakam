@@ -58,6 +58,9 @@ export const SLOT_MAX_TERM_DAYS = 365;
 export const MIN_LEND_WINDOW_SEC = 86_400;
 /** A slot's room is held at this, as the market ledger holds it. */
 export const SLOT_ROOM_CAP = (1n << 128n) - 1n;
+/** The collateral key a basket slot has on chain: the owner's basket slot on
+ *  the lending asset, never a pair. */
+export const BASKET_SLOT_COLLATERAL = '0x0000000000000000000000000000000000000000';
 
 /** The term ranges, in days. `maxDays` null = no upper bound. */
 export const TERM_RANGES = [

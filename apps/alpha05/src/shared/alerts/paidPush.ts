@@ -26,7 +26,7 @@ import type { Receipt, ReceiptRow, ReceiptText } from '../receipt/types';
 import { frozenState, isFrozenRefusal, readSanctionsPosture, type FrozenState } from '../sanctions/posture';
 import { askThrough } from '../tx/simulate';
 import type { LegOutcome } from '../tx/outcome';
-import type { PushStatus } from './alerts';
+import { pushNotOffered, type PushStatus } from './alerts';
 
 type Hex = `0x${string}`;
 type Copy = Pick<CopyAccess, 'text' | 'format'>;
@@ -85,11 +85,14 @@ export async function readPaidPush(c: PublicClient, diamond: Hex, account: Hex):
 }
 
 /** Whether the alert service bills paid push on `chainId`: from its push
- *  status answer, or unknown when that answer could not be read. */
-export type Billing = 'charges' | 'free' | 'unknown';
+ *  status answer, or unknown when that answer could not be read. While push
+ *  alerts are not offered there is nothing to agree to, whatever networks
+ *  the answer lists; a stored agreement can still be withdrawn. */
+export type Billing = 'charges' | 'free' | 'not-offered' | 'unknown';
 
 export function billingOn(push: PushStatus | null, chainId: number): Billing {
   if (push === null) return 'unknown';
+  if (pushNotOffered(push)) return 'not-offered';
   return push.billedChainIds.includes(chainId) ? 'charges' : 'free';
 }
 
@@ -123,11 +126,12 @@ export const vpfi = (v: bigint): string => formatUnits(v, VPFI_DECIMALS);
  *  offered an agreement (ACC-16); a screen that cannot be read does not stop
  *  one, since agreeing moves nothing and the bill screens the payer itself,
  *  refusing while the screen cannot be read. */
-export type ConsentProblem = 'nothing-stored' | 'not-billed' | 'billing-unknown' | 'flagged' | 'below-fee' | 'above-ceiling' | 'same-cap';
+export type ConsentProblem = 'nothing-stored' | 'not-offered' | 'not-billed' | 'billing-unknown' | 'flagged' | 'below-fee' | 'above-ceiling' | 'same-cap';
 
 export function consentProblem(choice: ConsentChoice, facts: PaidPushFacts, billing: Billing): ConsentProblem | null {
   if (choice.kind === 'withdraw') return facts.cap === 0n ? 'nothing-stored' : null;
   if (billing === 'unknown') return 'billing-unknown';
+  if (billing === 'not-offered') return 'not-offered';
   if (billing === 'free') return 'not-billed';
   if (facts.frozen === 'flagged') return 'flagged';
   if (choice.cap > CONSENT_CEILING) return 'above-ceiling';

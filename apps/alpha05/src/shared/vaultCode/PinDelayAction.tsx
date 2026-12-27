@@ -99,7 +99,7 @@ export function PinDelayActionFlow({ chain, own, action, onClose }: { chain: Sup
         if (nonce === null) return stop(text('vaultCode.nonceUnread'));
         if (chainNow === null) return stop(text('vaultCode.clockUnread'));
         expiry = pinSignatureExpiry(chainNow);
-        setStep(format('accept.stepOf', { n: '1', total: String(steps), what: text('vaultCode.stepSign') }));
+        setStep(format('flow.stepOf', { n: '1', total: String(steps), what: text('vaultCode.stepSign') }));
         signature = await signTypedDataFor(config, chain.chainId, { account, domain, types: PIN_DELAY_TYPES, primaryType: 'PinDelay', message: { vault: f.vault, delay: BigInt(delay), nonce, expiry } });
         // The wallet prompt can sit open for a while. If the vault's delay
         // facts moved meanwhile (the waiting lowering applied, or a new one
@@ -111,7 +111,7 @@ export function PinDelayActionFlow({ chain, own, action, onClose }: { chain: Sup
       const dry = await askThrough(own, (c) => c.simulateContract({ ...call, account }));
       if (dry.kind === 'reverted') return stop(format('vaultCode.dryRunRefused', { reason: refusalFromError(dry.error).reason }));
       if (dry.kind === 'unreadable') return stop(format('flow.unreadable', { reason: dry.reason }));
-      setStep(format('accept.stepOf', { n: String(steps), total: String(steps), what: text('vaultCode.stepSend') }));
+      setStep(format('flow.stepOf', { n: String(steps), total: String(steps), what: text('vaultCode.stepSend') }));
       return sendWrite(config, { ...call, chainId: chain.chainId, account } as never);
     },
     measure: async (_receipt, at) => {
@@ -153,9 +153,9 @@ export function PinDelayActionFlow({ chain, own, action, onClose }: { chain: Sup
     review,
     read: (before) => read(before.identity),
     sameSubject: (a, b) => sameAction(a.action, b.action),
-    changed: (before, next) => factsKey(before.facts) !== factsKey(next.facts),
+    changed: (before, next) => (factsKey(before.facts) !== factsKey(next.facts) ? text('vaultCode.delayChanged') : null),
     setReview,
-    onChanged: () => undefined,
+    tx,
   });
 
   const reviewOpened = useRef(false);

@@ -160,3 +160,9 @@ export function importList(book: Book, s: SignedList) {
     throw Error('This version or a newer one is already saved.')
   return { ...book, lists: [s, ...book.lists.filter((x) => !sameList(x.list, s.list))] }
 }
+
+export function findContacts(contacts: Contact[], query: string) {
+  const q = query.trim().toLowerCase()
+  return contacts.filter(c => c.name.toLowerCase().includes(q) || c.wallet.toLowerCase().includes(q))
+    .sort((a,b) => a.name.localeCompare(b.name) || a.wallet.localeCompare(b.wallet))
+}

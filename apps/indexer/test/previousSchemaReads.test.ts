@@ -58,8 +58,10 @@ const READS = [
   `/loans/by-borrower/${WALLET}?chainId=${CHAIN}`,
   `/loans/by-current-holder/${WALLET}?chainId=${CHAIN}`,
   `/loans/1?chainId=${CHAIN}`,
+  `/offers/kept-amounts/${WALLET}?chainId=${CHAIN}`,
   `/rates/curve?chainId=${CHAIN}&asset=${LEND}`,
   `/lenders/auto-lend-share?chainId=${CHAIN}&lendingAsset=${LEND}`,
+  `/loans/slot-history?chainId=${CHAIN}&owner=${WALLET}&${PAIR}&slot=0`,
   `/lenders/wait?chainId=${CHAIN}&${PAIR}`,
   `/market/lend-book?chainId=${CHAIN}&${PAIR}`,
   `/market/asset-depth?chainId=${CHAIN}&${PAIR}`,
@@ -83,6 +85,7 @@ const NEEDS: Partial<Record<(typeof READS)[number], string>> = {
   [`/market/lend-book?chainId=${CHAIN}&${PAIR}`]: '0165',
   [`/market/asset-depth?chainId=${CHAIN}&${PAIR}`]: '0165',
   [`/statements/${WALLET}/lender-share?chainId=${CHAIN}&${PERIOD}`]: '0165',
+  [`/offers/kept-amounts/${WALLET}?chainId=${CHAIN}`]: '0169',
 };
 
 const OPEN = { limit: async () => ({ success: true }) };
@@ -106,6 +109,18 @@ async function answersOn(applied: readonly string[]) {
        VALUES (?, 1, 1, 'active', ?, ?, '1000', '2000', ?, ?, 30, 5, ?, ?, ?, ?, ?, ?)`,
     )
     .run(CHAIN, WALLET, WALLET, LEND, COLL, now, now, WALLET, WALLET, WALLET, WALLET);
+  h.db
+    .prepare(
+      `INSERT INTO activity_events (chain_id, block_number, log_index, tx_hash, kind, args_json, block_at)
+       VALUES (?, 5, 0, ?, 'LenderIntentSet', ?, ?)`,
+    )
+    .run(
+      CHAIN,
+      HASH,
+      JSON.stringify({ owner: WALLET, lendingAsset: LEND, collateralAsset: COLL, slot: 0, maxExposure: '1000',
+        minRateBps: 500, maxInitLtvBps: 7000, maxDurationDays: 60, minFillAmount: '100', lendUntil: 0 }),
+      now - 1, // the index vouches for what is before its own time
+    );
   h.db
     .prepare(`INSERT INTO indexer_cursor (chain_id, kind, last_block, updated_at) VALUES (?, 'ingested-before-time', ?, ?)`)
     .run(CHAIN, now, now);
@@ -149,6 +164,22 @@ describe('public reads on an earlier schema', () => {
         }
       }
     }
+  }, 60_000);
+
+  it("states the chain's replay state on every answer that reads one chain's records (#3733)", async () => {
+    // These answer for no one chain, state the replay under their own key, or
+    // (the config) serve one whole read of the chain rather than built-up rows.
+    const OUTSIDE = ['/health/ingest', '/assets/rankings', '/config/'];
+    const now = await answersOn(FILES);
+    for (const [path, a] of now) {
+      if (a.status !== 200) continue;
+      if (OUTSIDE.some((p) => path.startsWith(p))) expect(a.body, path).not.toHaveProperty('ingest');
+      // No deployment is recorded here, so the state is unknown, never "not replaying".
+      else expect(a.body.ingest, path).toMatchObject({ chainId: CHAIN, replaying: null, lagBlocks: null });
+    }
+    // Before the columns exist the reads still answer, and say the same.
+    const path = `/offers/active?chainId=${CHAIN}`;
+    expect((await answersOn(BEFORE)).get(path)!.body.ingest).toMatchObject({ chainId: CHAIN, replaying: null });
   }, 60_000);
 
   it('serves a loan before the grace-sale tables, with the sale order not known', async () => {

@@ -260,7 +260,7 @@ function AdoptFlow({ chain, own, draft, onChange, onClose }: AdoptProps & { draf
         .then((x) => x.value);
       if (nonce === null) return stop(text('recover.nonceUnread'));
       await screened();
-      setStep(format('accept.stepOf', { n: '1', total: '2', what: text('recover.stepSign') }));
+      setStep(format('flow.stepOf', { n: '1', total: '2', what: text('recover.stepSign') }));
       const signature = await signTypedDataFor(config, chain.chainId, {
         account,
         domain: adoptionDomain(chain.chainId, diamond),
@@ -277,7 +277,7 @@ function AdoptFlow({ chain, own, draft, onChange, onClose }: AdoptProps & { draf
       // The last read before the send: the screen may have flagged the
       // source while the wallet was signing.
       await screened();
-      setStep(format('accept.stepOf', { n: '2', total: '2', what: text('recover.stepSend') }));
+      setStep(format('flow.stepOf', { n: '2', total: '2', what: text('recover.stepSend') }));
       return sendWrite(config, { address: diamond, ...call, chainId: chain.chainId, account });
     },
     measure: async (receipt) => (review ? measure(review, receipt.logs) : []),
@@ -317,9 +317,9 @@ function AdoptFlow({ chain, own, draft, onChange, onClose }: AdoptProps & { draf
     review,
     read: (before) => read(before.draft, before.identity),
     sameSubject: (a, b) => sameDraft(a.draft, b.draft),
-    changed: (before, next) => adoptChanged(before, next, copy) !== null,
+    changed: (before, next) => adoptChanged(before, next, copy),
     setReview,
-    onChanged: () => undefined,
+    tx,
   });
 
   const reviewOpened = useRef(false);

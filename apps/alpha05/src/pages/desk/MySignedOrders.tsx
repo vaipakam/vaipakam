@@ -278,7 +278,7 @@ export function CancelSigned({
       const dry = await askThrough(own, (c) => c.simulateContract({ address: diamond, abi: SIGNED_OFFER, ...call, account: viewer }));
       if (dry.kind === 'reverted') return stop(format('signedCancel.dryRunRefused', { reason: refusalFromError(dry.error).reason }));
       if (dry.kind === 'unreadable') return stop(format('flow.unreadable', { reason: dry.reason }));
-      setStep(format('accept.stepOf', { n: '1', total: '1', what: text('signedCancel.stepSend') }));
+      setStep(format('flow.stepOf', { n: '1', total: '1', what: text('signedCancel.stepSend') }));
       return sendWrite(config, { address: diamond, abi: SIGNED_OFFER, ...call, chainId: chain.chainId, account: viewer });
     },
     measure: async (receipt) => {
@@ -311,9 +311,9 @@ export function CancelSigned({
     review,
     read: (before) => read(before.identity),
     sameSubject: (a, b) => targetKey(a.target) === targetKey(b.target),
-    changed: (before, next) => signedCancelChanged(before, next, copy) !== null,
+    changed: (before, next) => signedCancelChanged(before, next, copy),
     setReview,
-    onChanged: () => undefined,
+    tx,
   });
 
   const reviewOpened = useRef(false);

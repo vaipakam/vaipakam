@@ -371,6 +371,20 @@ describe('refreshMarketSummaries — windowed sweep (#1270)', () => {
       )
       .all() as Array<{ lending_asset: string; total: number }>;
 
+  it('finds the touched rows by pair, not by reading every row of the chain', async () => {
+    const h = freshDb();
+    const sent: string[] = [];
+    const recording = {
+      prepare: (sql: string) => ({ bind: () => sent.push(sql) }),
+      batch: async () => [],
+    } as unknown as D1Database;
+    await refreshMarketSummaries(recording, CHAIN_ID, 0, 1_000, 0, 0);
+    const plan = h.db
+      .prepare(`EXPLAIN QUERY PLAN ${sent[0]}`)
+      .all(CHAIN_ID, 0, 1_000, 0, 0) as Array<{ detail: string }>;
+    expect(plan.find((r) => /market_summary/.test(r.detail))?.detail).toMatch(/lending_asset=\? AND collateral_asset=\?/);
+  });
+
   it('a market whose rows all cancelled is DELETED on its next touch', async () => {
     const h = freshDb();
     insertOffer(h, { offerType: 0, lendingAsset: L1, durationDays: 30, rateBps: 500 });

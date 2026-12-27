@@ -816,17 +816,11 @@ contract FallbackCustodyFacet is
             borrowerGets = LibSanctionedLock.depositLocked(
                 s, loan.borrower, loanId, loan.principalAsset, borrowerGets
             );
-            // #661 (Codex #674 P1) — the FallbackPending retry is a FOURTH
-            // borrower-VPFI-surplus terminal: reserve it against the unstake
-            // path, like the default / liquidation surplus sites. Released in
-            // `claimAsBorrower` (which runs `releaseBorrowerProceeds`). No-op for
-            // non-VPFI. (The lender retry-proceeds reserve is the separate
-            // pre-existing #592 gap noted on `lenderProceedsEncumbered`.)
-            if (loan.principalAsset == s.vpfiToken) {
-                LibEncumbrance.encumberBorrowerProceeds(
-                    loanId, loan.borrower, loan.principalAsset, borrowerGets
-                );
-            }
+            // The borrower position's surplus, reserved in every asset, as at
+            // every other close; released by the borrower's claim.
+            LibEncumbrance.encumberBorrowerProceeds(
+                loanId, loan.borrower, loan.principalAsset, borrowerGets
+            );
         }
 
         LibLenderSide.setFinal(s, loanId, LibVaipakam.ClaimInfo({

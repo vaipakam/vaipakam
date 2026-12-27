@@ -324,6 +324,7 @@ function LoanViewPanel({ page }: { page: StatementPage }) {
           {v.sellerClaim.open ? ` · ${s.sellerClaimOpen}` : ''}
         </p>
       ) : null}
+      {v.sellerClaim?.incomplete ? <p className="muted">{s.sellerClaimIncomplete}</p> : null}
       {/* Each close as it paid: in its own asset (the collateral for an
           in-kind close), on the claim's net figure, beside what the claim
           still owed then. Never added to the amount paid while open. */}

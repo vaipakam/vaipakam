@@ -8,7 +8,7 @@
  * The rules (RB-GLANCE in Alpha05AppDesign.md §4):
  * - a figure is a total in the unit of account, each asset valued by the
  *   protocol's own rule (a debt rounded up, an asset rounded down);
- * - an asset the protocol gives no price (or whose price sources disagree)
+ * - an asset the protocol gives no price (or whose price it does not trust)
  *   is not counted, and the figure says how many such assets there are;
  * - a figure with nothing it could value says "no price", never zero;
  * - a figure any of whose reads failed, or whose list was not read to its

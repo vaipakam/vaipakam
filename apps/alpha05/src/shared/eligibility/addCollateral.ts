@@ -6,24 +6,29 @@
  * before signing stays the protocol's own last word.
  *
  * What it holds, and why:
- * - a pending swap-to-repay order on the borrower position: the protocol
- *   refuses a top-up while one is committed;
+ * - a pending order the holder placed on the borrower position: the
+ *   protocol refuses a top-up while one is committed. An order anyone posted
+ *   in the grace period does not hold: the top-up takes it down;
  * - any wallet but the borrower position's holder: the protocol takes a
  *   top-up from that holder only;
  * - a loan that is neither running nor in fallback: there is nothing to
  *   secure (a loan in fallback takes a top-up, which can cure it);
  * - a rental: it has no collateral leg;
- * - a collateral asset governance has paused;
- * - collateral the protocol does not price now: it takes a top-up only for
- *   priced (liquid) collateral, read live, not from the loan's opening class.
- * Deliberately NOT held: the protocol pause (a borrower can always lower
- * their risk), a lender's sale listing, a refinance request and an offset.
+ * - a loan backed by an NFT: only ERC-20 collateral can be added to;
+ * - a loan backed by a basket: this step adds to one collateral token, and a
+ *   basket has its own top-up.
+ * Deliberately NOT held: the protocol pause and a pause of the collateral
+ * token (a borrower can always lower their risk), collateral with no price
+ * now or none when the loan opened (PLT-041: adding the loan's own
+ * collateral needs no price; the health factor is then unknown), a lender's
+ * sale listing, a refinance request and an offset.
  *
  * The amount itself (more than nothing, within the wallet's balance) is
  * checked where it is entered.
  */
 import type { CopyAccess } from '../copy/useCopy';
-import { LOCK_SWAP_INTENT, STATUS_ACTIVE, STATUS_FALLBACK_PENDING, swapOrderKey } from './repay';
+import { orderHold, STATUS_ACTIVE, STATUS_FALLBACK_PENDING, swapOrderKey } from './repay';
+import { isBasketCollateral } from './singleCollateral';
 import { closed, OPEN, unknownVerdict, type Refusal, type Verdict } from './types';
 
 type Hex = `0x${string}`;
@@ -42,24 +47,27 @@ export interface AddCollateralInputs {
    *  (the position moved after it was placed); absent or null when no
    *  order is pending or it was not read. */
   swapOrderDead?: boolean | null;
-  /** Whether governance has paused the collateral asset; null when unread. */
-  assetPaused: boolean | null;
-  /** Whether the protocol prices the collateral asset now (`checkLiquidity`
-   *  reads Liquid); null when unread. */
-  collateralLiquid: boolean | null;
+  /** Whether the pending order was posted by anyone in the grace period;
+   *  null when none is pending or it was not read. */
+  orderByAnyone?: boolean | null;
+  /** The collateral's `LibVaipakam.AssetType`. */
+  collateralAssetType: number;
+  /** The loan's one collateral token; zero on a basket loan. */
+  collateralAsset: string;
 }
 
 export function addCollateralVerdict(i: AddCollateralInputs, payer: Hex, copy: Pick<CopyAccess, 'text'>, readAt: number): Verdict {
   const { text } = copy;
   const refuse = (code: string, reason: string): Verdict => closed([{ code, reason, reopensAt: null, remedy: null } satisfies Refusal], null, readAt, 'own');
   if (i.borrowerLock === null || i.borrowerHolder === null) return unknownVerdict(text('addColl.unread'));
-  if (i.borrowerLock === LOCK_SWAP_INTENT) return refuse('IntentPending', text(swapOrderKey('addColl', i.swapOrderDead)));
+  const hold = orderHold(i);
+  if (hold === 'unread') return unknownVerdict(text('addColl.unread'));
+  if (hold === 'holder') return refuse('IntentPending', text(swapOrderKey('addColl', i.swapOrderDead)));
   if (i.borrowerHolder.toLowerCase() !== payer.toLowerCase()) return refuse('NotNFTOwner', text('addColl.notBorrower'));
   if (i.status !== STATUS_ACTIVE && i.status !== STATUS_FALLBACK_PENDING) return refuse('LoanNotActive', text('repay.notRunning'));
   if (i.assetType !== ASSET_ERC20) return refuse('RentalCollateralNotAllowed', text('addColl.rental'));
-  if (i.assetPaused === null || i.collateralLiquid === null) return unknownVerdict(text('addColl.unread'));
-  if (i.assetPaused) return refuse('AssetPaused', text('addColl.assetPaused'));
-  if (!i.collateralLiquid) return refuse('IlliquidAsset', text('addColl.illiquid'));
+  if (i.collateralAssetType !== ASSET_ERC20) return refuse('IlliquidAsset', text('addColl.nftCollateral'));
+  if (isBasketCollateral(i.collateralAsset)) return refuse('BasketNotSupported', text('addColl.basket'));
   return { ...OPEN, readAt, rail: 'own' };
 }
 

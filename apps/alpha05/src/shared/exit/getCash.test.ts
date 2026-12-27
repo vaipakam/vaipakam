@@ -3,7 +3,7 @@ import { encodeAbiParameters, encodeErrorResult, encodeEventTopics, type Abi, ty
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
 import type { StoredOffer } from '../offers/acceptTerms';
 import type { IntentSummary } from '../offers/intents';
-import { buyingCandidates, buyOfferCandidate, cashLogs, getCashKey, handoverCandidates, rankOptions, routeState, searchedAll, sellNowCall, sameSource, type CashLoan, type GetCash, type SellOption } from './getCash';
+import { buyingCandidates, buyOfferCandidate, cashLegs, cashLogs, getCashKey, handoverCandidates, rankOptions, routeState, searchedAll, sellNowCall, sameSource, type CashLoan, type GetCash, type SellOption } from './getCash';
 import { mapLimit } from '../reads/mapLimit';
 
 type Hex = `0x${string}`;
@@ -131,6 +131,10 @@ describe('cashLogs', () => {
     expect(cashLogs(logs, DIAMOND, 9n).soldNow).toEqual({ received: 995n, kind: 'buyingSlot' });
     expect(cashLogs(logs, DIAMOND, 8n).soldNow).toBeNull();
   });
+  it('names no buyer kind it does not know', () => {
+    const logs = [log('SellNowFilled', { tokenId: 41n, loanId: 9n, seller: ME, kind: 9, index: 1n, received: 995n, least: 990n })];
+    expect(cashLogs(logs, DIAMOND, 9n).soldNow).toEqual({ received: 995n, kind: null });
+  });
 });
 
 const opt = (source: SellOption['source'], received: bigint, held = 0n): SellOption => ({ source, received, held });
@@ -211,5 +215,28 @@ describe('mapLimit', () => {
     });
     expect(out).toEqual([50, 10, 30, 20, 40]);
     expect(most).toBe(2);
+  });
+});
+
+describe('what a successful transaction is said to have done', () => {
+  const words = {
+    sold: (received: bigint) => `Sold: ${received}`,
+    listed: 'Listed for sale',
+    sale: 'The sale',
+    listing: 'The listing',
+    unread: 'could not read what it did',
+  };
+  const none = { takenOverPaid: null, sold: false, listed: false, soldNow: null };
+
+  it('states the measured amount when the event is there', () => {
+    expect(cashLegs({ ...none, soldNow: { received: 995n, kind: 'takeover' } }, 'now', words)).toEqual([{ status: 'done', label: 'Sold: 995' }]);
+    expect(cashLegs({ ...none, listed: true }, 'list', words)).toEqual([{ status: 'done', label: 'Listed for sale' }]);
+  });
+  it('says unknown, naming no amount, when the event is missing', () => {
+    for (const route of ['now', 'list'] as const) {
+      const [leg] = cashLegs(none, route, words);
+      expect(leg.status).toBe('unknown');
+      expect(leg.label).not.toMatch(/\d/);
+    }
   });
 });

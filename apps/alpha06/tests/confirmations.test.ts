@@ -74,3 +74,12 @@ test('vault funding stays visible once the indexer takes over from the local rec
     if (chainId === 84532) assert.deepEqual(unindexed(local, indexed, Date.now()), [])
   }
 })
+
+import {receiptRevision} from '../src/confirmations.ts'
+test('a second transaction in the same block and late receipts invalidate stale balance reads',()=>{
+ const high={hash:'0x1',block:11n}
+ const other={hash:'0x2',block:11n}
+ assert.notEqual(receiptRevision([high]),receiptRevision([high,other]))
+ assert.notEqual(receiptRevision([high]),receiptRevision([high,{...other,block:10n}]))
+ assert.equal(receiptRevision(undefined),receiptRevision([]))
+})

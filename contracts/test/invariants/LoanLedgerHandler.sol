@@ -16,7 +16,6 @@ import {Vm} from "forge-std/Vm.sol";
 import {ClaimFacet} from "../../src/facets/ClaimFacet.sol";
 import {ClaimViewFacet} from "../../src/facets/ClaimViewFacet.sol";
 import {FeeLevelsFacet} from "../../src/facets/FeeLevelsFacet.sol";
-import {ConfigFacet} from "../../src/facets/ConfigFacet.sol";
 
 /**
  * @title  LoanLedgerHandler
@@ -44,11 +43,12 @@ import {ConfigFacet} from "../../src/facets/ConfigFacet.sol";
  *           takes at most the collateral the forced-sale preview allows (`maxSell`) and gives
  *           only principal asset for it.
  *         - ACCEPT: at origination the borrower is charged the Loan Initiation Fee for the
- *           loan's agreed term (spec "Treasury Fees", scaled by term since #3649), the acceptor
- *           receives the matcher share of the part of that fee above the treasury floor, and the
- *           Diamond keeps the rest; the side that did not accept moves exactly the principal
- *           (lender) or the principal less the fee (borrower). The fee, the floor and the
- *           matcher rate are read from the Diamond's settings in force, never hard-coded.
+ *           loan's agreed term (spec "Treasury Fees", scaled by term since #3649) and the
+ *           Diamond keeps all of it: a matcher share is paid only to a third party that
+ *           matched the loan, never to a party to it (PLT-003), and every loan here opens by
+ *           a party's own accept. So the lender moves exactly the principal and the borrower
+ *           exactly the principal less the fee, whichever of them accepts. The fee is read
+ *           from the Diamond's settings in force, never hard-coded.
  *         - INTEREST: a loan closed by one full repayment, on time and with no earlier partial,
  *           pays exactly `floor(principal x rate x elapsed / (365 days x 10_000))` of interest
  *           (spec "Interest Formula": to the second, rounded down once per settlement).
@@ -626,13 +626,6 @@ contract LoanLedgerHandler is Test {
         }
     }
 
-    /// @dev The matcher share of an initiation fee `fee` (#4226): a fixed share of the
-    ///      whole fee charged (rounding down), as the accept charge sizes it. `principal` is
-    ///      no longer read: the share no longer depends on a floor of the principal.
-    function _matcherShare(uint256 fee, uint256 /* principal */ ) internal view returns (int256) {
-        return int256((fee * ConfigFacet(diamond).getLifMatcherFeeBps()) / BPS);
-    }
-
     function _afterAccept(uint256 lenBefore, Snap memory before, bool borrowerAccepted) internal {
         if (inner.loanIdsLength() == lenBefore) {
             _requireNoMovement(before, "accept (no loan)");
@@ -669,42 +662,38 @@ contract LoanLedgerHandler is Test {
     function _checkAccept(uint256 loanId, int256[2] memory dB, bool borrowerAccepted) internal {
         LibVaipakam.Loan memory L = _loan(loanId);
         LoanBook storage b = books[loanId];
-        // Origination (spec "Treasury Fees" and the matcher kickback): the borrower is charged
-        // the Loan Initiation Fee F for the loan's agreed term (#3649), the matcher share S of
-        // the part of F above the treasury floor goes to whoever completed the match -- on a
-        // direct accept, the acceptor -- and the Diamond keeps F - S. The counterparty who did
-        // not accept moves exactly P (lender) or P - F (borrower). F, the floor and the matcher
-        // rate come from the Diamond's settings in force: no actor holds VPFI or names a
-        // referrer or integrator, so no discount or other share applies.
+        // Origination (spec "Treasury Fees", PLT-003): the borrower is charged the Loan
+        // Initiation Fee F for the loan's agreed term (#3649) and the Diamond keeps all of it.
+        // No share goes to the acceptor on either branch: a matcher share is paid only to a
+        // third party that matched the loan, and here a party accepted it. The lender moves
+        // exactly P, the borrower P - F. F comes from the Diamond's settings in force: no
+        // actor holds VPFI or names a referrer or integrator, so no discount or other share
+        // applies.
         acceptChecks++;
         int256 p = int256(L.principal);
         (uint256 fee,,) = FeeLevelsFacet(diamond).quoteLoanInitiationFee(L.principal, L.durationDays);
-        int256 fLo = int256(fee);
-        int256 fHi = fLo;
+        int256 expectedFee = int256(fee);
         if (borrowerAccepted) {
-            // dL = -P, dB = P - F + S, dD = F - S: only F - S is observable.
+            // dL = -P, dB = P - F, dD = F.
             if (b.dLender[USDC] != -p) {
                 acceptViolations++;
                 _flag(string.concat("accept: lender delta ", vm.toString(b.dLender[USDC]), " != -principal ", vm.toString(p)));
             }
-            int256 s = _matcherShare(fee, L.principal);
             int256 kept = b.dDiamond[USDC];
-            if (kept != fLo - s) {
+            if (kept != expectedFee) {
                 acceptViolations++;
-                _flag(string.concat("accept: Diamond kept ", vm.toString(kept), ", expected the fee less the matcher share ", vm.toString(fLo - s)));
+                _flag(string.concat("accept: Diamond kept ", vm.toString(kept), ", expected the whole initiation fee ", vm.toString(expectedFee)));
             }
         } else {
-            // dL = -P + S, dB = P - F, dD = F - S: F and S are both observable.
+            // dL = -P, dB = P - F, dD = F.
             int256 f = p - dB[USDC];
-            int256 sh = b.dLender[USDC] + p;
-            if (f < fLo || f > fHi) {
+            if (f != expectedFee) {
                 acceptViolations++;
-                _flag(string.concat("accept: borrower was charged ", vm.toString(f), ", the initiation fee is ", vm.toString(fLo)));
+                _flag(string.concat("accept: borrower was charged ", vm.toString(f), ", the initiation fee is ", vm.toString(expectedFee)));
             }
-            int256 s = _matcherShare(fee, L.principal);
-            if (sh != s) {
+            if (b.dLender[USDC] != -p) {
                 acceptViolations++;
-                _flag(string.concat("accept: lender acceptor's share ", vm.toString(sh), ", the matcher share is ", vm.toString(s)));
+                _flag(string.concat("accept: accepting lender moved ", vm.toString(b.dLender[USDC]), ", not exactly -principal ", vm.toString(p)));
             }
         }
         if (b.dLender[WETH] != 0 || dB[WETH] != 0 || b.dDiamond[WETH] != 0 || b.dCaller[WETH] != 0) {
@@ -803,7 +792,7 @@ contract LoanLedgerHandler is Test {
     ///      rest of L's payoff and the treasury cut. The contract's `RefinancePayoffSettled`
     ///      states that net principal, and it is used for one thing only, to apportion B's
     ///      single delta: the replacement loan's borrower is credited the net principal (so its
-    ///      Loan Initiation Fee and C's matcher share are checked as on any lender accept), and
+    ///      Loan Initiation Fee and C's exact principal are checked as on any lender accept), and
     ///      everything else B moved is the original loan's payoff, which must then be exactly
     ///      principal plus interest to the second when it closes on time with no partial. The
     ///      totals across the two books stay exactly what was observed.

@@ -23,12 +23,14 @@ import { useQueryClient } from '@tanstack/react-query';
 import { encodeFunctionData } from 'viem';
 import { getDeployment, isNotInstalled, PLATFORM_TOKEN_AND_TRANSPORT } from '@vaipakam/contracts/deployments';
 import { copy } from '../content/copy';
-import { ownFundingVerdict, ownWithdrawalVerdict, payoutOutcome, useProtectedAccount } from '../data/protectedAccount';
-import { formatExactSpan, shortAddress } from '../lib/format';
+import { ASSET_KIND, ownFundingVerdict } from '../data/protectedAccount';
+import { useOwnWithdrawal, withdrawalOutcome, withdrawalSendable } from '../data/ownWithdrawal';
+import { withdrawalDoneText, withdrawalReceives, withdrawalRefusalText } from '../lib/withdrawalText';
+import { shortAddress } from '../lib/format';
 import { useActiveChain } from '../chain/useActiveChain';
 import { useLatestAttempt } from '../lib/useLatestAttempt';
-import { assertWalletNotSanctionedLive, useSanctionsCheck } from '../data/sanctions';
-import { assertErc20BalanceLive } from '../contracts/preflights';
+import { assertMayOpenLive, assertRecipientNotBarredLive, openingNotice, useSanctionsCheck } from '../data/sanctions';
+import { checkOpeningStep } from '../contracts/openingChecks';
 import { readVpfiTokenLive, useVpfi, useVpfiTierTable, VPFI_DECIMALS, clearVpfiTokenCache } from '../data/vpfi';
 import {
   DIAMOND_ABI_VIEM,
@@ -40,7 +42,7 @@ import type { TxSimInput } from '../contracts/useTxSimulation';
 import { ensureAllowance } from '../contracts/erc20';
 import { type ApprovalFlow, withApprovals } from '../contracts/approvalFlow';
 import {
-  disablePermit2ForSession,
+  permit2SendFailed,
   usePermit2Signing,
 } from '../contracts/usePermit2Signing';
 import { permit2RouteOpen } from '../lib/submitProgress';
@@ -73,40 +75,6 @@ export function Vpfi() {
   const { setOpen } = useWalletModal();
   const vpfi = useVpfi();
   const { write } = useDiamondWrite();
-  // Protected account mode decides what a withdrawal does: paid now, or
-  // queued behind the account's delay. It must be READ before a withdrawal
-  // is offered, and a locked or replaced account cannot withdraw here.
-  const protection = useProtectedAccount(address ?? undefined);
-  const protRecord =
-    protection.data && !protection.isError && !protection.data.recordFailed ? protection.data.record : undefined;
-  const protOn = protRecord?.enabled === true;
-  // One rule for whether this withdrawal can be sent now (the contract's):
-  // a locked or retired account, or a full queue, is refused before sending.
-  const withdrawal = ownWithdrawalVerdict(protection.data, protection.isError);
-  const withdrawRefusal =
-    !address || protection.isLoading
-      ? null
-      : withdrawal.kind === 'unread'
-        ? copy.vpfi.withdrawProtectionUnknown
-        : withdrawal.kind === 'queueFull'
-          ? copy.vpfi.withdrawQueueFull
-          : withdrawal.kind === 'locked' || withdrawal.kind === 'retired'
-            ? copy.vpfi.withdrawProtectionBlocked
-            : null;
-  const withdrawReady = withdrawal.kind === 'open';
-  // A deposit reads the same funding rule as the depository card: a wallet
-  // whose account was moved to a new wallet cannot fund it (the contract
-  // refuses), so neither the deposit nor its approval is offered.
-  const funding = ownFundingVerdict(protection.data, protection.isError);
-  const depositRefusal =
-    !address || protection.isLoading
-      ? null
-      : funding.kind === 'unread'
-        ? copy.vpfi.depositProtectionUnknown
-        : funding.kind === 'retired'
-          ? copy.vpfi.depositRetired(shortAddress(funding.controller))
-          : null;
-  const depositReady = funding.kind === 'open';
   const permit2 = usePermit2Signing();
   const { data: walletClient } = useWalletClient();
   const publicClient = usePublicClient({ chainId: walletChain?.chainId });
@@ -116,12 +84,14 @@ export function Vpfi() {
   // Figures only from a read of THIS chain (#2812 r3): while the table is
   // loading or unreadable the page shows none, never a default set.
   const tierRows = tierTable.state === 'live' ? tierTable.rows : [];
-  // Deposits (and consent writes) revert for flagged wallets — block
-  // BEFORE the approval tx, same gate as the offer flows. Held pending
-  // while the check loads.
+  // A deposit is new money into a vault, so it asks the opening screen and
+  // is blocked BEFORE the approval tx, like the offer flows. A withdrawal
+  // and the discount consent ask only whether the wallet is barred. Held
+  // pending while the check loads.
   const sanctions = useSanctionsCheck();
-  const sanctionsClear = sanctions.ready && !sanctions.flagged;
+  const sanctionsClear = sanctions.barReady && !sanctions.barred;
   const [action, setAction] = useState<VaultAction>('deposit');
+  const depositNotice = action === 'deposit' && address ? openingNotice(sanctions) : null;
   const [amount, setAmount] = useState('');
   const [reviewing, setReviewing] = useState(false);
   // #1037 — which prompt the in-flight action is on (null = idle).
@@ -162,6 +132,30 @@ export function Vpfi() {
     return exactUnitsOrNull(amount, VPFI_DECIMALS);
   }, [amount]);
 
+  // One rule for where this withdrawal goes and whether it can be sent now
+  // (`data/ownWithdrawal.ts`), asked about exactly what is typed. Deposits read
+  // the same protection answer.
+  const { protection, plan, confirm } = useOwnWithdrawal(
+    action === 'withdraw' && snapshot?.token && amountWei
+      ? { kind: ASSET_KIND.ERC20, asset: snapshot.token, amount: amountWei }
+      : null,
+  );
+  const withdrawRefusal = address ? withdrawalRefusalText(plan) : null;
+  const withdrawReady = withdrawalSendable(plan);
+  // A deposit reads the same funding rule as the depository card: a wallet
+  // whose account was moved to a new wallet cannot fund it (the contract
+  // refuses), so neither the deposit nor its approval is offered.
+  const funding = ownFundingVerdict(protection.data, protection.isError);
+  const depositRefusal =
+    !address || protection.isLoading
+      ? null
+      : funding.kind === 'unread'
+        ? copy.vpfi.depositProtectionUnknown
+        : funding.kind === 'retired'
+          ? copy.vpfi.depositRetired(shortAddress(funding.controller))
+          : null;
+  const depositReady = funding.kind === 'open';
+
   // Withdrawals above the FREE balance revert (encumbered VPFI backs
   // active loans) — the Max button and over-max check must use free.
   const maxWei =
@@ -185,18 +179,14 @@ export function Vpfi() {
     }
     if (!withdrawReady) return null;
     return {
-      youReceive: protOn
-        ? `${copy.vpfi.withdrawQueuedYouReceive(amtStr, formatExactSpan(protRecord?.delaySeconds ?? 0))}${
-            protRecord?.requireCosign ? ` ${copy.vpfi.withdrawQueuedCosign}` : ''
-          }`
-        : copy.vpfi.withdrawYouReceive(amtStr),
+      youReceive: withdrawalReceives(plan, amtStr),
       youLock: copy.vpfi.nothing,
       youMayOwe: copy.vpfi.nothing,
       youCanLose: `${copy.vpfi.receiptWithdraw.youCanLoseLead} ${copy.vpfi.withdrawWarning}`,
       fees: copy.vpfi.receiptWithdraw.fees,
       whenThisEnds: copy.vpfi.receiptWithdraw.whenThisEnds,
     };
-  }, [action, amountWei, overMax, withdrawReady, protOn, protRecord]);
+  }, [action, amountWei, overMax, withdrawReady, plan]);
 
   // #1028 item 2 — advisory pre-sign dry run of the exact vault
   // action calldata. Deposits approve first, so the zero-allowance
@@ -218,6 +208,9 @@ export function Vpfi() {
 
   function refresh() {
     void queryClient.invalidateQueries({ queryKey: ['vpfi'] });
+    // A withdrawal can take a place in the queue and use the limit's room.
+    void queryClient.invalidateQueries({ queryKey: ['protectedAccount'] });
+    void queryClient.invalidateQueries({ queryKey: ['withdrawLimit'] });
   }
 
   async function runVaultAction() {
@@ -236,9 +229,9 @@ export function Vpfi() {
     setPhase('pending');
     setError(null);
     try {
-      // The page gates on a CACHED sanctions read — re-screen live
-      // before any approval/write (deposit AND withdraw are Tier-1).
-      await assertWalletNotSanctionedLive(
+      // The page gates on a CACHED read — re-screen live before any
+      // approval/write, by the rule the contract asks of each action.
+      await (action === 'deposit' ? assertMayOpenLive : assertRecipientNotBarredLive)(
         publicClient,
         walletChain.diamondAddress,
         address,
@@ -263,12 +256,12 @@ export function Vpfi() {
         // The Max/over-max gates use the CACHED snapshot balance —
         // re-read live so funds moved after review fail before the
         // approval can mine.
-        await assertErc20BalanceLive({
+        await checkOpeningStep(flow, {
           publicClient,
-          token: snapshot.token,
-          owner: address,
-          amount: amountWei,
-          symbol: 'VPFI',
+          diamondAddress: walletChain.diamondAddress,
+          wallet: address,
+          assets: [],
+          pulls: [{ token: snapshot.token, amount: amountWei, symbol: 'VPFI' }],
         });
         // Permit2 first (#1038): one gasless signature instead of the
         // approval transaction — only when an approval would be
@@ -317,7 +310,7 @@ export function Vpfi() {
                 ]);
                 deposited = true;
               } catch (permitErr) {
-                disablePermit2ForSession();
+                permit2SendFailed(flow, permitErr);
                 throw permitErr;
               }
             }
@@ -342,18 +335,10 @@ export function Vpfi() {
         setDone(copy.vpfi.depositDone);
       } else {
         setPhase('submitting');
-        if (!withdrawReady) throw new Error(withdrawRefusal ?? copy.vpfi.withdrawProtectionUnknown);
+        const sent = await confirm();
         const { receipt: txReceipt } = await write(flow, 'withdrawVPFIFromVault', [amountWei]);
-        // The receipt says what happened: paid now, queued behind the delay,
-        // or held in the vault; never assume the wallet was paid.
-        const outcome = payoutOutcome(txReceipt.logs, address).kind;
-        setDone(
-          outcome === 'held'
-            ? copy.vpfi.withdrawHeldDone
-            : outcome === 'queued'
-              ? copy.vpfi.withdrawQueuedDone
-              : copy.vpfi.withdrawDone,
-        );
+        // The receipt says what happened; the wallet is never assumed paid.
+        setDone(withdrawalDoneText(withdrawalOutcome(txReceipt.logs, address, address, sent)));
       }
       setAmount('');
       setReviewing(false);
@@ -374,7 +359,7 @@ export function Vpfi() {
       // Tier-1 write — re-screen live (the page gate is a cached read;
       // the setter itself doesn't re-read sanctions).
       if (address && walletChain && publicClient) {
-        await assertWalletNotSanctionedLive(
+        await assertRecipientNotBarredLive(
           publicClient,
           walletChain.diamondAddress,
           address,
@@ -848,6 +833,12 @@ export function Vpfi() {
                 {action === 'deposit' ? copy.vpfi.reviewDeposit : copy.vpfi.reviewWithdraw}
               </button>
             ) : (
+              <>
+              {depositNotice !== null ? (
+                <p className="muted" role="status">
+                  {depositNotice}
+                </p>
+              ) : null}
               <button
                 type="button"
                 className="btn btn-primary btn-block"
@@ -855,7 +846,7 @@ export function Vpfi() {
                 disabled={
                   busy ||
                   !onSupportedChain ||
-                  !sanctionsClear ||
+                  !(action === 'deposit' ? sanctions.openingReady && sanctions.opening === 'clean' : sanctionsClear) ||
                   (action === 'deposit' && flowDisabled('vpfi-deposit')) ||
                   // clients hydrate async after connect — without this
                   // the click lands in runVaultAction's early return
@@ -882,6 +873,7 @@ export function Vpfi() {
                     ? copy.vpfi.depositCta
                     : copy.vpfi.withdrawCta}
               </button>
+              </>
             )}
           </section>
         </>

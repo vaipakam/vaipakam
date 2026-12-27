@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest';
-import { addPending, bookSnapshot, dropPending, parseBook, provePending, readBook, removeEntry, saveEntry, subscribeBook } from './book';
+import { describe, expect, it, vi } from 'vitest';
+import { addPending, bookSnapshot, bookStored, dropPending, forgetKept, parseBook, provePending, readBook, removeEntry, saveEntry, startNewBook, subscribeBook } from './book';
 import { newChallenge } from './proof';
+import { entryReady } from './AddressEntry';
+import { knownAddresses, type UsedAddresses } from './knownAddresses';
+import { classifyCandidate } from './lookalike';
 
 type Hex = `0x${string}`;
 const ME = '0x00000000000000000000000000000000000000e1' as Hex;
@@ -57,5 +60,122 @@ describe('the saved-address book', () => {
     expect(readBook(10, ME).entries).toHaveLength(0);
     expect(provePending(10, ME, second, entry)).toBe(true);
     expect(readBook(10, ME)).toMatchObject({ entries: [{ label: 'Cold' }], pending: [] });
+  });
+});
+
+describe('a book that cannot be read', () => {
+  const KEY = `alpha05.addressBook.v1:1:${ME.toLowerCase()}`;
+  const good = { address: DEST, label: 'Cold', kind: 'exchange' as const, proof: null, exchange: 'X', savedAt: 1 };
+
+  it('is not treated as empty and written over', () => {
+    window.localStorage.setItem(KEY, 'not json');
+    expect(readBook(1, ME).state).toBe('unreadable');
+    expect(saveEntry(1, ME, good)).toBe(false);
+    expect(removeEntry(1, ME, DEST)).toBe(false);
+    expect(window.localStorage.getItem(KEY)).toBe('not json');
+  });
+
+  it('is replaced only by the explicit new-book action', () => {
+    window.localStorage.setItem(KEY, 'not json');
+    startNewBook(1, ME);
+    expect(readBook(1, ME).state).toBe('ok');
+    expect(saveEntry(1, ME, good)).toBe(true);
+  });
+
+  it('keeps an entry it cannot read, word for word, through a save', () => {
+    const bad = { address: 'nope', label: 'Old', extra: [1, 2] };
+    window.localStorage.setItem(KEY, JSON.stringify({ entries: [bad], pending: [{ odd: true }] }));
+    expect(saveEntry(1, ME, good)).toBe(true);
+    const stored = JSON.parse(window.localStorage.getItem(KEY)!);
+    expect(stored.entries).toContainEqual(bad);
+    expect(stored.entries).toContainEqual(good);
+    expect(stored.pending).toEqual([{ odd: true }]);
+  });
+
+  it('can be replaced for the visit when storage refuses both reads and writes', () => {
+    const get = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('refused'); });
+    const set = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('refused'); });
+    try {
+      expect(saveEntry(3, ME, good)).toBe(false);
+      startNewBook(3, ME);
+      expect(saveEntry(3, ME, good)).toBe(true);
+      expect(readBook(3, ME).entries).toHaveLength(1);
+      expect(bookStored(3, ME)).toBe(false);
+    } finally {
+      get.mockRestore();
+      set.mockRestore();
+    }
+  });
+
+  it('keeps a new book for the visit when it can be written but not read back', () => {
+    const get = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('refused'); });
+    try {
+      startNewBook(4, ME);
+      expect(saveEntry(4, ME, good)).toBe(true);
+      expect(readBook(4, ME).entries).toHaveLength(1);
+    } finally {
+      get.mockRestore();
+    }
+  });
+
+  it('never writes a book held for the visit over stored text that cannot be read', () => {
+    const k = `alpha05.addressBook.v1:5:${ME.toLowerCase()}`;
+    const set = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('full'); });
+    try {
+      expect(saveEntry(5, ME, good)).toBe(true);
+    } finally {
+      set.mockRestore();
+    }
+    window.localStorage.setItem(k, 'not json');
+    expect(removeEntry(5, ME, DEST)).toBe(true);
+    expect(readBook(5, ME).entries).toHaveLength(0);
+    expect(window.localStorage.getItem(k)).toBe('not json');
+  });
+
+  it('works for the visit when there is no storage', () => {
+    expect(readBook(2, ME, null).state).toBe('off');
+    window.localStorage.removeItem(KEY);
+  });
+});
+
+describe('items kept aside can be removed by the reader', () => {
+  const ACC = '0x00000000000000000000000000000000000000e2' as Hex;
+  const KEY = `alpha05.addressBook.v1:7:${ACC}`;
+  const NEW = '0x00000000000000000000000000000000000000b2' as Hex;
+  const good = { address: '0x00000000000000000000000000000000000000A1', label: 'Cold', kind: 'wallet', proof: { at: 1, purpose: 'destination' }, exchange: null, savedAt: 1 };
+  const waiting = { challenge: newChallenge({ chainId: 7, diamond: DIAMOND, account: ACC, destination: DEST, purpose: 'destination' }, 1), label: 'Later' };
+  const used: UsedAddresses = { destinations: [], pending: [], signers: [], nominees: [], keepers: [] };
+  const known = () => knownAddresses(ACC, readBook(7, ACC), null, used, 'ready');
+  const ready = () => entryReady(classifyCandidate(NEW, known().list), true, known());
+
+  it('keeps the list failed until they are removed, and leaves the rest as it was', () => {
+    window.localStorage.setItem(KEY, JSON.stringify({ entries: [good, { nope: 1 }], pending: [waiting] }));
+    expect(known().state).toBe('failed');
+    expect(known().bookProblem).toBe('kept');
+    expect(ready()).toBeNull();
+    const before = JSON.parse(window.localStorage.getItem(KEY)!);
+    expect(forgetKept(7, ACC, readBook(7, ACC).raw!)).toBe(true);
+    const after = JSON.parse(window.localStorage.getItem(KEY)!);
+    expect(after.entries).toEqual([before.entries[0]]);
+    expect(after.pending).toEqual(before.pending);
+    expect(known().state).toBe('complete');
+    expect(known().bookProblem).toBeUndefined();
+    expect(ready()?.toLowerCase()).toBe(NEW);
+  });
+
+  it('removes nothing when the stored text changed after it was shown', () => {
+    window.localStorage.setItem(KEY, JSON.stringify({ entries: [{ nope: 1 }], pending: [] }));
+    const seen = readBook(7, ACC).raw!;
+    const changed = JSON.stringify({ entries: [{ nope: 2 }], pending: [] });
+    window.localStorage.setItem(KEY, changed);
+    expect(forgetKept(7, ACC, seen)).toBe(false);
+    expect(window.localStorage.getItem(KEY)).toBe(changed);
+  });
+
+  it('is refused on an unreadable book', () => {
+    window.localStorage.setItem(KEY, 'not json');
+    expect(forgetKept(7, ACC, 'not json')).toBe(false);
+    expect(window.localStorage.getItem(KEY)).toBe('not json');
+    expect(known().bookProblem).toBe('unreadable');
   });
 });

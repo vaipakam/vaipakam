@@ -2,19 +2,26 @@
  *  substantiate, and never a zero. */
 import { describe, expect, it } from 'vitest';
 import { copy } from '../content/copy';
-import { liquidationPriceText, type LoanRisk } from './risk';
+import { healthView, liquidationPriceText, type LoanRisk } from './risk';
 
 const WAD = 10n ** 18n;
 const priced = (over: Partial<LoanRisk> = {}): LoanRisk => ({
   priced: true,
   healthFactor: 2n * WAD,
-  ltv: 4n * 10n ** 17n,
+  ltvBps: 4_000n,
   liquidationPrice: {
     kind: 'priced',
     perUnitWad: 30_000n * WAD,
     numeraire: { symbol: 'USD', isDefault: true },
   },
   ...over,
+});
+
+describe('healthView', () => {
+  it('states the loan-to-value the protocol reports, in basis points, as a percentage', () => {
+    expect(healthView(priced()).ltvPct).toBe('40%');
+    expect(healthView(priced({ ltvBps: 11_250n })).ltvPct).toBe('112.5%');
+  });
 });
 
 describe('liquidationPriceText', () => {
@@ -55,7 +62,7 @@ describe('liquidationPriceText', () => {
   });
 
   it('gives a reason, not a figure, for every case without one', () => {
-    expect(liquidationPriceText({ priced: false, healthFactor: 0n, ltv: 0n }, 'WBTC')).toBe(
+    expect(liquidationPriceText({ priced: false, healthFactor: 0n, ltvBps: 0n }, 'WBTC')).toBe(
       copy.risk.liquidationPriceNotPriced,
     );
     expect(liquidationPriceText(priced({ liquidationPrice: { kind: 'none' } }), 'WBTC')).toBe(

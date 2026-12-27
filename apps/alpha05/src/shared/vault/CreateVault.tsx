@@ -56,7 +56,7 @@ export function CreateVault({ chain, own, onClose }: { chain: SupportedChain; ow
       const dry = await askThrough(own, (c) => c.simulateContract({ address: diamond, ...call, account }));
       if (dry.kind === 'reverted') return stop(format('repay.dryRunRefused', { reason: refusalFromError(dry.error).reason }));
       if (dry.kind === 'unreadable') return stop(format('flow.unreadable', { reason: dry.reason }));
-      setStep(format('accept.stepOf', { n: '1', total: '1', what: text('vault.stepCreate') }));
+      setStep(format('flow.stepOf', { n: '1', total: '1', what: text('vault.stepCreate') }));
       return sendWrite(config, { address: diamond, ...call, chainId: chain.chainId, account });
     },
     measure: async (receipt) => measureCreateVault(receipt.logs, diamond, account, copy),
@@ -84,9 +84,9 @@ export function CreateVault({ chain, own, onClose }: { chain: SupportedChain; ow
     review,
     read: (before) => read(before.identity),
     sameSubject: () => true,
-    changed: (before, next) => createVaultChanged(before, next, copy) !== null,
+    changed: (before, next) => createVaultChanged(before, next, copy),
     setReview,
-    onChanged: () => undefined,
+    tx,
   });
 
   const reviewOpened = useRef(false);

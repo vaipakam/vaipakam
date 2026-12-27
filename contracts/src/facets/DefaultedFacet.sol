@@ -420,7 +420,7 @@ contract DefaultedFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamErr
                 }
 
                 // Record collateral claim for the lender
-                uint256 lenderKept = LibLenderSide.setFinal(s, loanId, LibVaipakam.ClaimInfo({
+                LibLenderSide.setFinal(s, loanId, LibVaipakam.ClaimInfo({
                     asset: LibLoanCollateral.asset(loan),
                     amount: LibLoanCollateral.amount(loan),
                     assetType: LibLoanCollateral.assetType(loan),
@@ -428,22 +428,6 @@ contract DefaultedFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamErr
                     quantity: LibLoanCollateral.quantity(loan),
                     claimed: false
                 }));
-                // #592 (ReservationV2 §4.1) — in-kind/illiquid default: the
-                // lender claim asset is the COLLATERAL, not the principal. VPFI
-                // is collateral-eligible, so when the (ERC-20) collateral that
-                // just landed in the stored lender's vault IS VPFI, reserve it
-                // against the unstake path — keyed on the collateral asset, the
-                // same asset ClaimFacet releases on (`claim.asset`). NFT
-                // collateral can't be VPFI and has no fungible unstake door.
-                if (
-                    !parked &&
-                    LibLoanCollateral.assetType(loan) == LibVaipakam.AssetType.ERC20 &&
-                    LibLoanCollateral.asset(loan) == s.vpfiToken
-                ) {
-                    LibEncumbrance.encumberLenderProceeds(
-                        loanId, loan.lender, LibLoanCollateral.asset(loan), lenderKept
-                    );
-                }
 
                 // Any heldForLender from prior preclose top-ups are handled by
                 // ClaimFacet.claimAsLender, which withdraws them in the correct
@@ -456,9 +440,8 @@ contract DefaultedFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamErr
 
         // NFT-specific handling (if lendingAsset is NFT)
         if (loan.assetType != LibVaipakam.AssetType.ERC20) {
-            // An NFT rental carries no collateral lien (D-1); the release is
-            // the idempotent no-op it always was here, kept so every whole-
-            // collateral route releases before it moves anything.
+            // A rental's lien is on its prepaid rent and buffer; it ends
+            // here, before either is paid out.
             _releaseLienAtDefault(loanId);
             // Reset renter
             LibFacet.crossFacetCall(
@@ -474,20 +457,7 @@ contract DefaultedFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamErr
             // NFT stays in vault — returned to lender via ClaimFacet.claimAsLender
             // (NFT-gated: lender must own the Vaipakam position NFT to claim).
 
-            // #821 (Codex #832 r3 P1) — both prepay withdrawals below pull from
-            // the borrower's vault on the NFT-rental default. Arm the move-out
-            // exemption so a borrower flagged after init doesn't brick the default
-            // (the prepay is pushed OUT to the already-screened treasury / lender).
-            LibSanctionedLock.beginMoveOut(s, loan.borrower);
-            // Buffer to treasury immediately (no claim needed for treasury).
-            // #2440 — through the one treasury fee leg, so the forfeited buffer
-            // is accrued as it arrived like every other treasury inflow (it
-            // was sent unaccrued before, which on a Diamond-as-treasury
-            // deployment left it outside `treasuryBalances`).
-            // #3669 — a refused share waits, liened, in the borrower's vault.
-            LibFacet.treasuryShareOrPark(1, loan.borrower, loan.prepayAsset, loan.bufferAmount);
-
-            // Lender's prepay share: rental fees minus treasury fee (buffer already sent to treasury)
+            // Lender's prepay share: rental fees minus treasury fee
             (uint256 treasuryFee, uint256 prepayToLender) = LibEntitlement.splitTreasury(
                 loan,
                 loan.prepayAmount
@@ -512,31 +482,51 @@ contract DefaultedFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamErr
                 treasuryFee = rentNewTreasury;
             }
 
-            // Withdraw full prepay from borrower vault. #2440 — a forced
-            // close-out acts on what arrived: a short delivery comes out of the
-            // treasury fee first and the lender's share only after (lender
-            // first), and is never made up from the Diamond's other balance.
-            {
-                uint256 shortfall = loan.prepayAmount - LibVaultOutflow.toDiamondERC20(loan.borrower, loan.prepayAsset, loan.prepayAmount, loanId, OutflowReason.RENTAL);
-                if (shortfall > treasuryFee) {
-                    prepayToLender -= shortfall - treasuryFee;
-                    treasuryFee = 0;
-                } else {
-                    treasuryFee -= shortfall;
-                }
-            }
-            LibSanctionedLock.endMoveOut(s);
+            // The three payments leave the renter's vault straight to where
+            // they are owed, each waiting there under a lien when the token
+            // refuses it, so no party's vault ever stops the default. The
+            // rental's lien was released above, so what it held is free
+            // here. A token that lost balance on its own can leave less: the
+            // default acts on what is there, the lender's rent first, then
+            // the treasury's fee on it, then the buffer.
+            uint256 there = LibEncumbrance.vaultFree(loan.borrower, true, loan.prepayAsset, 0);
+            if (prepayToLender > there) prepayToLender = there;
+            there -= prepayToLender;
+            if (treasuryFee > there) treasuryFee = there;
+            there -= treasuryFee;
 
-            // Treasury fee from rental portion
-            // #2440 — measured, accrued as it arrived (TreasuryFeeFacet).
-            LibFacet.treasuryShareOrPark(2, loan.borrower, loan.prepayAsset, treasuryFee); // #3669
-
-            // Lender gets remainder. #821 — vault-lock for a flagged stored lender
-            // (T-051 — the Diamond-side transfer ticks protocolTrackedVaultBalance).
-            // #2440 — the claim names what the vault received.
-            prepayToLender = LibSanctionedLock.depositLocked(
-                s, loan.lender, loanId, loan.prepayAsset, prepayToLender
+            // The lender's rent, vault to vault (#821 — a flag on either
+            // party never stops it). The claim names what arrived, or the
+            // whole share when it waits in the renter's vault.
+            prepayToLender = abi.decode(
+                LibFacet.crossFacetCallReturn(
+                    abi.encodeCall(
+                        SettlementLegFacet.payDefaultedRentOrPark,
+                        (
+                            // #3268 — rent pays no principal.
+                            LibVaipakam.LegTerms(
+                                loanId,
+                                loan.lenderTokenId,
+                                LibVaipakam.LegPurpose.Repayment,
+                                loan.prepayAsset,
+                                prepayToLender,
+                                0
+                            )
+                        )
+                    ),
+                    VaultDepositFailed.selector
+                ),
+                (uint256)
             );
+            // The treasury's fee on the rent, then the forfeited buffer, each
+            // through the one treasury leg (#2440 accrued as it arrives,
+            // #3669 parked when refused), under the move-out exemption (#821).
+            LibSanctionedLock.beginMoveOut(s, loan.borrower);
+            LibFacet.treasuryShareOrPark(1, loan.borrower, loan.prepayAsset, treasuryFee);
+            LibFacet.treasuryShareOrPark(
+                1, loan.borrower, loan.prepayAsset, loan.bufferAmount < there ? loan.bufferAmount : there
+            );
+            LibSanctionedLock.endMoveOut(s);
             // #998 S10 (#1006 / #1132) — both holders' fail-closed markers are
             // recorded centrally at the `Defaulted` transition (terminalizeFromAny).
 

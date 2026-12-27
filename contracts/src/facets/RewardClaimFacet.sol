@@ -106,7 +106,7 @@ contract RewardClaimFacet is
         returns (uint256 paid, uint256 fromDay, uint256 toDay)
     {
         // #921 item 1 — Tier-1 sanctions gate: a direct VPFI payout to
-        // `msg.sender`. #1566 — the BARRED screen, not the fail-open one: a
+        // `msg.sender`. #1566 — the screen that remembers a confirmed flag: a
         // wallet carrying a committed flag (the #1123 marker) stays refused
         // while the oracle is unreachable; the expiry clock pauses on exactly
         // this predicate. A confirmed-flagged owner's reward settles through

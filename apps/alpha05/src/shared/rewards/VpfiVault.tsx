@@ -7,7 +7,7 @@ import { useCopy } from '../copy/useCopy';
 import { WhyLink } from '../help/WhyLink';
 import { tokenAmount, useTokenMeta } from '../reads/tokens';
 import { useOwnRead } from '../reads/useOwnRead';
-import { useFrozenState } from '../sanctions/FrozenNotice';
+import { useFrozenState, useOpeningState } from '../sanctions/FrozenNotice';
 import { OwnStamp } from '../ui/OwnStamp';
 import { DepositVault, useDepositHeld } from '../vault/DepositVault';
 import { useWithdrawHeld, WithdrawVault } from '../vault/WithdrawVault';
@@ -44,6 +44,8 @@ export function VpfiVault({ chain, own }: { chain: SupportedChain; own: OwnState
   const meta = useTokenMeta(token ? [token] : []).data ?? null;
   const paused = useOwnRead(['rewards', 'paused', diamond], (c) => readPaused(c, diamond), { perBlock: true });
   const frozen = useFrozenState(diamond, account);
+  const opening = useOpeningState(diamond, account);
+  const depositRefused = opening === 'flagged' || opening === 'unavailable';
   const deposit = useDepositHeld(VPFI_DEPOSIT_KEY);
   const withdraw = useWithdrawHeld(VPFI_WITHDRAW_KEY);
 
@@ -154,7 +156,15 @@ export function VpfiVault({ chain, own }: { chain: SupportedChain; own: OwnState
               {text('rewardsVault.paused')}
             </p>
           )}
-          {frozen === 'flagged' && <p className="tier-a">{text('rewardsVault.flagged')}</p>}
+          {frozen === 'flagged' ? (
+            <p className="tier-a">{text('rewardsVault.flagged')}</p>
+          ) : (
+            depositRefused && (
+              <p className="tier-a" data-testid="rewards-vpfi-refused">
+                {text(opening === 'flagged' ? 'vaultDeposit.flagged' : 'vaultDeposit.screenUnavailable')}
+              </p>
+            )
+          )}
           {closed !== null && closed !== 'unread' && (
             <p className="tier-b" data-testid="rewards-vpfi-withdraw-closed">
               {text(closed === 'no-vault' ? 'rewardsVault.closedNoVault' : closed === 'none' ? 'rewardsVault.closedNone' : 'rewardsVault.closedHeld')}
@@ -165,7 +175,7 @@ export function VpfiVault({ chain, own }: { chain: SupportedChain; own: OwnState
               type="button"
               className="btn btn-primary"
               onClick={openDeposit}
-              disabled={paused.data === true || frozen === 'flagged'}
+              disabled={paused.data === true || frozen === 'flagged' || depositRefused}
               data-testid="rewards-vpfi-deposit"
             >
               {text('rewardsVault.deposit')}

@@ -34,13 +34,16 @@ import { freshData } from '../lib/freshData';
 import {
   ROUTE_NOT_READ,
   graceRelayBlock,
+  graceOrderExpired,
+  gracePostingOpen,
   readGraceExtension,
-  shownToBuyersFor,
+  graceOrderSending,
   useAnyonePlan,
   useGraceRelay,
   useGraceRelayPosture,
   useGraceSale,
   type GraceFillBlock,
+  type GraceOrderSending,
   type GraceRelayBlock,
   type GraceSaleOrder,
 } from '../data/graceSale';
@@ -142,6 +145,36 @@ export function ownOrderReceipt(
   };
 }
 
+/** Who reviews the order anyone may post: the borrower position's holder,
+ *  whose collateral it offers, another wallet, or one whose holding could not
+ *  be read. */
+export type AnyoneViewer = 'holder' | 'other' | 'unknown';
+
+/** The review of the order anyone may post, by who reviews it. Only a wallet
+ *  known not to hold the borrower position is told that nothing of its own is
+ *  offered. */
+export function anyoneOrderReceipt(
+  viewer: AnyoneViewer,
+  plan: { lot: bigint; startPrice: bigint },
+  deadline: number,
+  principalMeta: Meta,
+  collateralMeta: Meta,
+): ReceiptData {
+  const g = copy.graceSale;
+  if (viewer === 'other') return g.anyoneReceipt;
+  const lot = exact(plan.lot, collateralMeta);
+  const price = `${plan.startPrice > 0n ? g.planStart(exact(plan.startPrice, principalMeta)) : g.planStartFloor} ${g.planEnd(formatDateTime(deadline))}`;
+  const r = viewer === 'holder' ? g.anyoneReceiptHolder : g.anyoneReceiptUnknown;
+  return {
+    youReceive: r.youReceive,
+    youLock: r.youLock(lot),
+    youMayOwe: g.anyoneReceipt.youMayOwe,
+    youCanLose: `${r.youCanLose} ${price} ${g.atDefault}`,
+    fees: g.postReceipt.fees,
+    whenThisEnds: viewer === 'holder' ? g.anyoneReceiptHolder.whenThisEnds : g.anyoneReceipt.whenThisEnds,
+  };
+}
+
 function routeWord(route: number): string {
   if (route === 0) return copy.graceSale.routeSale;
   if (route === 1) return copy.graceSale.routeUnpricedFallback;
@@ -164,6 +197,7 @@ export function GraceSaleCard({
   collateralAmount,
   principalMeta,
   collateralMeta,
+  assertCollateralToken,
   busy,
   setBusy,
 }: {
@@ -177,6 +211,8 @@ export function GraceSaleCard({
   collateralAmount: bigint;
   principalMeta: Meta;
   collateralMeta: Meta;
+  /** Refuses when the loan no longer holds the token the lot was typed for. */
+  assertCollateralToken: () => Promise<void>;
   busy: boolean;
   setBusy: (b: boolean) => void;
 }) {
@@ -187,7 +223,9 @@ export function GraceSaleCard({
   const g = freshData(state);
   const relay = useGraceRelay(loanId, shown && Boolean(g?.order));
   const relayRow = freshData(relay);
-  const posture = useGraceRelayPosture(shown && Boolean(g?.order));
+  // Asked before an order is posted too: a service that will not send it to
+  // buyers is stated before anyone signs.
+  const posture = useGraceRelayPosture(shown && Boolean(g && (g.order || (g.enabled && g.allowed))));
   const { readChain, address } = useActiveChain();
   const client = usePublicClient({ chainId: readChain.chainId });
   const queryClient = useQueryClient();
@@ -204,7 +242,7 @@ export function GraceSaleCard({
 
   const now = useNowSec();
   const order = g?.order ?? null;
-  const inGrace = g ? now >= g.dueAt && now < g.graceEnd : false;
+  const inGrace = g ? gracePostingOpen(g.dueAt, g.graceEnd, now) : false;
   const anyoneOpen = Boolean(g && g.enabled && g.allowed && !g.optedOut && !order && inGrace);
   const plan = useAnyonePlan(loanId, g?.anyoneDeadline ?? 0, shown && anyoneOpen);
 
@@ -269,6 +307,7 @@ export function GraceSaleCard({
       if (!typed || typed.lot === null || typed.start === null || typed.min === null || typed.end === null || typed.buyer === 'invalid') {
         throw new Error(copy.graceSale.formChanged);
       }
+      await assertCollateralToken();
       const ext = await extension();
       const namedTaker = typed.buyer;
       const f = freshGraceOrderFields({ deadline: BigInt(typed.end), namedTaker, extension: ext });
@@ -290,6 +329,10 @@ export function GraceSaleCard({
 
   const postAnyone = () =>
     run(async (flow) => {
+      // The card's clock ticks slowly: ask again with the time of the press.
+      if (!gracePostingOpen(g.dueAt, g.graceEnd, Math.floor(Date.now() / 1000))) {
+        throw new Error(copy.graceSale.anyoneNotOpen);
+      }
       const ext = await extension();
       const f = freshGraceOrderFields({ deadline: BigInt(g.anyoneDeadline), namedTaker: null, extension: ext });
       await write(flow, 'postGraceSaleByAnyone', [BigInt(loanId), f.salt, f.makerTraits, ext]);
@@ -301,6 +344,8 @@ export function GraceSaleCard({
       async (flow) => void (await write(flow, g.optedOut ? 'clearAutoListOptOut' : 'optOutOfAutoList', [BigInt(loanId)])),
       copy.graceSale.optChanged,
     );
+
+  const relayLine = relayBlockLine(graceRelayBlock(freshData(posture), readChain.chainId));
 
   return (
     <section className="card" data-testid="grace-sale-card">
@@ -333,8 +378,7 @@ export function GraceSaleCard({
           mine={own}
           poster={relayRow?.orderHash?.toLowerCase() === order.orderHash.toLowerCase() ? relayRow.poster : null}
           viewer={address ?? null}
-          relayShown={shownToBuyersFor(relayRow, order.orderHash)}
-          relayBlock={graceRelayBlock(freshData(posture), readChain.chainId)}
+          sending={graceOrderSending(relayRow, order.orderHash, freshData(posture), readChain.chainId)}
           now={now}
           principalMeta={principalMeta}
           collateralMeta={collateralMeta}
@@ -373,6 +417,7 @@ export function GraceSaleCard({
         <div style={{ marginTop: 16 }} data-testid="grace-sale-own">
           <h4 style={{ margin: '0 0 4px' }}>{copy.graceSale.ownTitle}</h4>
           <p className="muted">{copy.graceSale.ownIntro}</p>
+          {relayLine ? <p className="muted" data-testid="grace-sale-own-relay">{relayLine}</p> : null}
           <label className="field">
             <span>{copy.graceSale.lotInput}</span>
             <input className="input" inputMode="decimal" value={lot} onChange={(e) => setLot(e.target.value)} />
@@ -451,6 +496,7 @@ export function GraceSaleCard({
                   : copy.graceSale.planStartFloor}{' '}
                 {copy.graceSale.planEnd(formatDateTime(g.anyoneDeadline))}
               </p>
+              {relayLine ? <p className="muted" data-testid="grace-sale-anyone-relay">{relayLine}</p> : null}
               {address ? (
                 confirm !== 'anyone' ? (
                   <button type="button" className="btn btn-secondary btn-sm" disabled={busy || !ready}
@@ -459,7 +505,11 @@ export function GraceSaleCard({
                   </button>
                 ) : (
                   <ConfirmReceipt busy={busy} disabled={!ready} confirmLabel={copy.graceSale.confirmAnyone}
-                    onBack={() => setConfirm(null)} onConfirm={() => void postAnyone()} data={copy.graceSale.anyoneReceipt} />
+                    onBack={() => setConfirm(null)} onConfirm={() => void postAnyone()}
+                    data={anyoneOrderReceipt(
+                      !ownershipKnown ? 'unknown' : holdsBorrower ? 'holder' : 'other',
+                      plan.data, g.anyoneDeadline, principalMeta, collateralMeta,
+                    )} />
                 )
               ) : null}
             </>
@@ -485,13 +535,29 @@ export function fillBlockLine(block: GraceFillBlock): string {
   }
 }
 
+/** Why this service may not send orders to the order relay; null when nothing
+ *  stops it. */
+export function relayBlockLine(block: GraceRelayBlock): string | null {
+  switch (block) {
+    case null:
+      return null;
+    case 'network_not_served':
+      return copy.graceSale.relayNotServed;
+    case 'not_set_up_here':
+      return copy.graceSale.relayNotSetUp;
+    case 'retry_off':
+      return copy.graceSale.relayRetryOff;
+    case 'unknown':
+      return copy.graceSale.relayPostureUnknown;
+  }
+}
+
 export function LiveOrder({
   order,
   mine,
   poster,
   viewer,
-  relayShown,
-  relayBlock,
+  sending,
   now,
   principalMeta,
   collateralMeta,
@@ -500,9 +566,7 @@ export function LiveOrder({
   mine: boolean;
   poster: string | null;
   viewer: string | null;
-  relayShown: ReturnType<typeof shownToBuyersFor>;
-  /** Why this service may not send the order to the relay; null when nothing stops it. */
-  relayBlock: GraceRelayBlock;
+  sending: GraceOrderSending;
   /** Now, in seconds. */
   now: number;
   principalMeta: Meta;
@@ -517,38 +581,36 @@ export function LiveOrder({
       ? copy.graceSale.postedByYou
       : copy.graceSale.postedByHolder;
   const shownText =
-    relayShown.shown === 'yes'
+    sending.shown === 'yes'
       ? copy.graceSale.shownYes
-      : relayShown.shown === 'notYet'
+      : sending.shown === 'notYet'
         ? copy.graceSale.shownNotYet
-        : relayShown.shown === 'failed'
-          ? copy.graceSale.shownFailed(relayShown.lastError ?? '—')
+        : sending.shown === 'failed'
+          ? copy.graceSale.shownFailed(sending.lastError ?? '—')
           : copy.graceSale.shownUnknown;
-  const blockText =
-    relayBlock === 'notServed'
-      ? copy.graceSale.relayNotServed
-      : relayBlock === 'noKey'
-        ? copy.graceSale.relayNoKey
-        : relayBlock === 'retryOff'
-          ? copy.graceSale.relayRetryOff
-          : relayBlock === 'unknown'
-            ? copy.graceSale.relayPostureUnknown
-            : null;
+  const nextText = sending.retried ? copy.graceSale.shownRetried : relayBlockLine(sending.block);
   const atFloor = order.startPrice === 0n;
-  // The commit outlives its end time until someone takes it down, so the
-  // contract still reads it live; past the end no buyer can fill it.
+  // What the recorded order means for a repayment or a cure. It holds for as
+  // long as the order is recorded, not only while a buyer can fill it.
+  const cureLine = (
+    <p className="muted" data-testid="grace-sale-cure">
+      {order.byAnyone ? copy.graceSale.clearedByRepay : copy.graceSale.repayHeld}
+    </p>
+  );
   // The commit outlives its end time until someone takes it down, so the
   // contract still reads it live; past the end, or with the position moved,
   // no buyer can ever fill it.
-  if (order.endTime <= now || order.fill.blocks.includes('moved')) {
+  const expired = graceOrderExpired(order.endTime, now);
+  if (expired || order.fill.blocks.includes('moved')) {
     return (
       <div data-testid="grace-sale-expired" style={{ marginBottom: 12 }}>
         <h4 style={{ margin: '0 0 4px' }}>{copy.graceSale.expiredTitle}</h4>
         <p className="muted">{who}</p>
         <p className="muted">{copy.graceSale.lotLine(exact(order.lot, collateralMeta))}</p>
         <p className="muted">
-          {order.endTime <= now ? copy.graceSale.expiredLine(formatDateTime(order.endTime)) : copy.graceSale.movedLine}
+          {expired ? copy.graceSale.expiredLine(formatDateTime(order.endTime)) : copy.graceSale.movedLine}
         </p>
+        {cureLine}
       </div>
     );
   }
@@ -578,14 +640,11 @@ export function LiveOrder({
         <p className="muted">{copy.graceSale.anyBuyerLine}</p>
       )}
       {order.namedTakerRefused ? <p className="muted">{copy.graceSale.namedBuyerRefused}</p> : null}
-      {!order.byAnyone && mine ? <p className="muted">{copy.graceSale.repayHeld}</p> : null}
-      {order.byAnyone ? <p className="muted">{copy.graceSale.clearedByRepay}</p> : null}
+      {cureLine}
       <p className="muted" data-testid="grace-sale-shown">
         {copy.graceSale.shownLabel} {shownText}
       </p>
-      {relayShown.shown !== 'yes' && blockText ? (
-        <p className="muted" data-testid="grace-sale-relay-block">{blockText}</p>
-      ) : null}
+      {nextText ? <p className="muted" data-testid="grace-sale-relay-block">{nextText}</p> : null}
     </div>
   );
 }

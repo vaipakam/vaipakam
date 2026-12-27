@@ -22,8 +22,8 @@ type Hex = `0x${string}`;
 const PREFIX = 'alpha05.privateOffers.v2:';
 /** Where orders signed for the earlier format were kept (#4810: the order
  *  gained the taker-list fields). They are left untouched there, so the
- *  device never drops a record on its own; the chain no longer takes them,
- *  and the list says how many there are. */
+ *  device never drops a record on its own; the list says how many there are
+ *  and whether this network's protocol still takes them. */
 const EARLIER_PREFIX = 'alpha05.privateOffers.v1:';
 const HASH = /^0x[0-9a-f]{64}$/;
 const SIGNATURE = /^0x(?:[0-9a-f]{2})+$/;
@@ -253,7 +253,7 @@ export function usePrivateOffers(chainId: number | null, signer: Hex | null): Ke
 }
 
 /** How many rows this device keeps for one wallet on one network in the
- *  earlier format: orders that can no longer be taken. Counted, not read
+ *  earlier format. Counted, not read
  *  as orders. */
 export function earlierFormatCount(raw: string | null, chainId: number): number {
   if (raw === null) return 0;

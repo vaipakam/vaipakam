@@ -12,7 +12,7 @@
 import type { Abi, PublicClient } from 'viem';
 import { NumeraireValueFacetABI } from '@vaipakam/contracts/abis';
 import type { CopyAccess } from '../copy/useCopy';
-import { readAssetClass, type AssetClass } from '../offers/assets';
+import { readOpeningClass, type AssetClass } from '../offers/assets';
 import { formatScaled } from '../ui/format';
 
 type Hex = `0x${string}`;
@@ -55,7 +55,7 @@ export async function readEquivalentFor(
 
 /** The equivalent of `amount` of `asset`, reading its class first. */
 export async function readNumeraireEquivalent(c: PublicClient, diamond: Hex, asset: Hex, amount: bigint, leg: ValueLeg): Promise<NumeraireEquivalent> {
-  return readEquivalentFor(c, diamond, asset, amount, leg, await readAssetClass(c, diamond, asset));
+  return readEquivalentFor(c, diamond, asset, amount, leg, await readOpeningClass(c, diamond, asset));
 }
 
 /** Below this a figure cut to two decimals would read as zero. */

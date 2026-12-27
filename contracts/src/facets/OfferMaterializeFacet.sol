@@ -218,6 +218,12 @@ contract OfferMaterializeFacet is DiamondPausable, IVaipakamErrors {
             // the signer originally deposited it.
             uint256 raw = LibVaipakam.trackedHolding(creator, fundedAsset, 0);
             uint256 free = LibEncumbrance.freeBalance(creator, fundedAsset, 0, raw);
+            // A signed order spends only what is the signer's own (its
+            // depository holding); a collection slice spends the parent's
+            // principal, which that ledger never counted.
+            if (source == Source.Signed || source == Source.SignedCollection) {
+                free = LibDepositoryLedger.withdrawable(creator, fundedAsset, 0, free);
+            }
             if (free < amount) {
                 revert SignedOfferInsufficientFreeBalance(fundedAsset, free, amount);
             }
@@ -227,7 +233,7 @@ contract OfferMaterializeFacet is DiamondPausable, IVaipakamErrors {
             // collection slice's principal is the parent's escrow, which is
             // not that balance.
             if (source == Source.Signed || source == Source.SignedCollection) {
-                LibDepositoryLedger.spend(creator, fundedAsset, 0, amount);
+                LibDepositoryLedger.debit(creator, fundedAsset, 0, amount);
                 LibReadyBalance.spendViaHost(creator, fundedAsset, amount);
             }
         } else {

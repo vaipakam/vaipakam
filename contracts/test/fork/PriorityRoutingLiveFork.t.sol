@@ -5,14 +5,20 @@ import {Test, Vm} from "forge-std/Test.sol";
 import {LibVaipakam} from "../../src/libraries/LibVaipakam.sol";
 import {ERC20Mock} from "../mocks/ERC20Mock.sol";
 import {LibTestOfferPost} from "../helpers/TestOfferPoster.sol";
+import {LibTestTerms} from "../helpers/LibTestTerms.sol";
+import {LibTestTiming} from "../helpers/LibTestTiming.sol";
+import {LibTestCalmPair} from "../helpers/LibTestCalmPair.sol";
 
 /**
  * @title  PriorityRoutingLiveFork
  * @notice #2550 arming precondition 4 (`VpfiPriorityRoutingPerkDesign.md`,
  *         "Pricing and arming"): on a FORK of a chain running the DEPLOYED
- *         bytecode, set the price, buy a credit, exhaust a solver's bucket, and
+ *         bytecode, buy credits at the price, exhaust a solver's bucket, and
  *         confirm a flagged fill succeeds and spends exactly one credit while an
- *         unflagged one is refused — the effect proven before any live sale.
+ *         unflagged one is refused. A deployment whose perk is already armed is
+ *         the ordinary start: its live price is the one bought at. Where the
+ *         perk is still unpriced, the arming write is made on the fork first and
+ *         proven too, so one test covers a chain before and after its arming.
  *
  * @dev    Everything the proof is about runs the deployed facets unchanged: the
  *         capacity limiter, the perk sale, the opt-in, `matchIntent`'s charge
@@ -30,11 +36,11 @@ import {LibTestOfferPost} from "../helpers/TestOfferPoster.sol";
  *         enforcement is on, the throwaway actors are given the tier it requires.
  *
  *         Self-gates on `FORK_URL_BASE_SEPOLIA` like the other fork suites, and
- *         reads the Diamond from `FORK_DIAMOND` (defaulting to Base Sepolia's) and
+ *         reads the Diamond from `FORK_DIAMOND` (defaulting to Base Sepolia's
+ *         committed deployment artifact), the block from `FORK_BLOCK` (0 = latest) and
  *         the role holders from `FORK_ADMIN` / `FORK_RISK_ADMIN` / `FORK_KYC_ADMIN`
  *         (each defaulting to the owner). The Solver curve is the chain's own,
- *         which must already be lit (precondition 2); the price is the decided
- *         2 VPFI per credit.
+ *         which must already be lit (precondition 2).
  */
 interface IDiamondForProof {
     // ServiceCapacityFacet
@@ -47,7 +53,6 @@ interface IDiamondForProof {
     // LenderIntentFacet
     function setLenderIntentEnabled(bool) external;
     function setLenderIntent(address, address, uint8, uint256, uint256, uint16, uint32, uint256, bool, uint64, bool, bool, LibVaipakam.IntentRateTerms calldata, uint64) external;
-    function addLendingBalance(address, uint256) external;
     function setLenderIntentPriority(address, address, uint8, bool) external;
     function getLenderIntentPriority(address, address, address, uint8, address, address)
         external
@@ -55,7 +60,6 @@ interface IDiamondForProof {
         returns (bool, uint256, bool, bool);
     // OfferMatchIntentFacet / OfferCreateFacet / RiskFacet / VPFIDiscountFacet / Admin
     function matchIntent(address, address, address, uint8, uint256, uint256) external returns (uint256);
-    function createOffer(LibVaipakam.CreateOfferParams calldata, uint64) external returns (uint256);
     function updateRiskParams(address, uint256, uint256) external;
     function depositVPFIToVault(uint256) external;
     function getVPFIToken() external view returns (address);
@@ -104,20 +108,13 @@ interface IERC20Lite {
 }
 
 contract PriorityRoutingLiveFork is Test {
-    address internal constant BASE_SEPOLIA_DIAMOND = 0x2535baC87F3df287268fC697F2f31cf418365303;
-    /// @dev A Base Sepolia block BEFORE the perk was armed there — Solver curve
-    ///      lit, lender intents on, perk unpriced and never sold (Codex #2582 r3).
-    ///      The proof is of the arming transition, so it forks the state that
-    ///      transition starts from; a later run therefore stays green after the
-    ///      live arming. `FORK_BLOCK` overrides it (0 = latest) for another chain.
-    uint256 internal constant BASE_SEPOLIA_PRE_ARM_BLOCK = 48309942;
-
     uint256 internal constant PERK = 1; // LibPriorityRouting.PERK_ID
     uint8 internal constant SOLVER = uint8(LibVaipakam.ServiceCapacityRole.Solver);
     /// @dev The decided price (owner, 2026-10-19; recorded on #2550 and in the
-    ///      design note). The Solver curve is NOT set here: arming precondition 2
+    ///      design note), written only where the fork's perk is still unpriced. The
+    ///      Solver curve is NOT set here: arming precondition 2
     ///      is that the chain's OWN curve is lit, so the proof runs on it.
-    uint256 internal constant PRICE = 2e18; // VPFI per credit
+    uint256 internal constant ARMING_PRICE = 2e18; // VPFI per credit
 
     uint256 internal constant PRINCIPAL = 1000 ether;
     /// @dev 10x the principal (a 10% LTV, HF ~8 at an 80% threshold), so the
@@ -143,6 +140,7 @@ contract PriorityRoutingLiveFork is Test {
     uint8 internal constant KYC_TIER2 = 2; // LibVaipakam.KYCTier.Tier2
 
     IDiamondForProof internal d;
+    uint256 internal price; // the price the credits are bought at
     address internal admin;
     address internal riskAdmin;
     address internal kycAdmin;
@@ -156,13 +154,18 @@ contract PriorityRoutingLiveFork is Test {
     function setUp() public {
         string memory url = vm.envOr("FORK_URL_BASE_SEPOLIA", string(""));
         if (bytes(url).length == 0) return; // self-gate: no RPC, no proof
-        address target = vm.envOr("FORK_DIAMOND", BASE_SEPOLIA_DIAMOND);
-        uint256 pin = vm.envOr("FORK_BLOCK", target == BASE_SEPOLIA_DIAMOND ? BASE_SEPOLIA_PRE_ARM_BLOCK : 0);
+        address target = vm.envOr("FORK_DIAMOND", address(0));
+        uint256 pin = vm.envOr("FORK_BLOCK", uint256(0));
         if (pin == 0) vm.createSelectFork(url);
         else vm.createSelectFork(url, pin);
-        // The default target is Base Sepolia's: proof against it must BE Base
-        // Sepolia (Codex #2582 r4); an explicit FORK_DIAMOND names its own chain.
-        if (target == BASE_SEPOLIA_DIAMOND) require(block.chainid == 84532, "default target: the fork is not Base Sepolia");
+        if (target == address(0)) {
+            // The default target is Base Sepolia's: proof against it must BE Base
+            // Sepolia (Codex #2582 r4); an explicit FORK_DIAMOND names its own chain.
+            require(block.chainid == 84532, "default target: the fork is not Base Sepolia");
+            target = vm.parseJsonAddress(
+                vm.readFile(string.concat(vm.projectRoot(), "/deployments/base-sepolia/addresses.json")), ".diamond"
+            );
+        }
         live = true;
         d = IDiamondForProof(target);
         address own = d.owner();
@@ -218,12 +221,12 @@ contract PriorityRoutingLiveFork is Test {
         d.updateKYCTier(who, KYC_TIER2);
     }
 
-    /// @dev Buy `units` credits for `who` with exactly `units * PRICE` VPFI from
+    /// @dev Buy `units` credits for `who` with exactly `units * price` VPFI from
     ///      their vault, asserting the exact debit (Codex #2582 r1) and where the
     ///      VPFI landed: the recycle bucket and the lifetime perk spend each rise
     ///      by exactly the spend (Codex #2582 r10).
     function _buyCredit(address who, uint256 units_) internal {
-        uint256 cost = units_ * PRICE;
+        uint256 cost = units_ * price;
         address vpfi = d.getVPFIToken();
         deal(vpfi, who, cost);
         vm.startPrank(who);
@@ -276,20 +279,25 @@ contract PriorityRoutingLiveFork is Test {
 
     function _openIntent(address who) internal {
         _kyc(who);
+        LibTestTerms.accept(address(d), who);
         ERC20Mock(lendAsset).mint(who, 10 * PRINCIPAL);
         vm.startPrank(who);
         d.setLenderIntent(lendAsset, collAsset, 0, 10_000 ether, MIN_RATE_BPS, 5000, MAX_DURATION, 100 ether, false, 0, false, true, LibVaipakam.IntentRateTerms(0, 0, false), type(uint64).max);
         ERC20Mock(lendAsset).approve(address(d), 5 * PRINCIPAL);
-        d.addLendingBalance(lendAsset, 5 * PRINCIPAL);
+        LibTestOfferPost.addLendingBalance(address(d), lendAsset, 5 * PRINCIPAL);
         vm.stopPrank();
+        LibTestTiming.waitOutIntentAge(address(d), who, lendAsset, collAsset);
     }
 
     function _postBorrower(string memory name) internal returns (uint256 offerId) {
         address b = makeAddr(name);
         _kyc(b);
+        LibTestTerms.accept(address(d), b);
         ERC20Mock(collAsset).mint(b, 1_000_000 ether);
-        vm.startPrank(b);
+        vm.prank(b);
         ERC20Mock(collAsset).approve(address(d), type(uint256).max);
+        // One call's prank: the poster pranks as the creator itself.
+        vm.prank(b);
         offerId = LibTestOfferPost.poster().createOffer(address(d), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
@@ -329,7 +337,6 @@ contract PriorityRoutingLiveFork is Test {
             }),
             type(uint64).max
         );
-        vm.stopPrank();
     }
 
     function _count(Vm.Log[] memory logs, bytes32 topic0) internal view returns (uint256 n) {
@@ -363,9 +370,9 @@ contract PriorityRoutingLiveFork is Test {
         assertEq(u, unlocks, string.concat(tag, ": priority view creditUnlocks"));
     }
 
-    function _assertPerkConfig(uint256 price, uint32 duration, uint256 sold, string memory tag) internal view {
+    function _assertPerkConfig(uint256 wantPrice, uint32 duration, uint256 sold, string memory tag) internal view {
         (uint256 p, uint32 dur, uint256 s_) = d.getPerkConfig(PERK);
-        assertEq(p, price, string.concat(tag, ": price"));
+        assertEq(p, wantPrice, string.concat(tag, ": price"));
         assertEq(dur, duration, string.concat(tag, ": duration"));
         assertEq(s_, sold, string.concat(tag, ": units sold"));
     }
@@ -404,36 +411,12 @@ contract PriorityRoutingLiveFork is Test {
             vm.skip(true);
             return;
         }
-        // 1. Light the limiter, then arm the perk: the arming write is the price.
-        //    The proof is of the FIRST-TIME arming (Codex #2582 r2): the perk is
-        //    unpriced and has never sold, and the price write emits the one-time
-        //    arming event.
-        _assertPerkConfig(0, 0, 0, "pre-state");
+        // 1. The perk is armed: already, or by the price write made here.
         // Precondition 2: the chain's own Solver curve is lit, and the proof runs
         // on it as deployed.
         LibVaipakam.CapacityCurve memory curve = d.getCapacityCurve(SOLVER);
         assertGt(curve.freeTier, 0, "precondition: the chain's Solver curve is lit");
-        vm.startPrank(admin);
-        vm.recordLogs();
-        d.setPerkConfig(PERK, PRICE, 0);
-        Vm.Log[] memory armLogs = vm.getRecordedLogs();
-        vm.stopPrank();
-        assertEq(_count(armLogs, T_PERK_ARMED), 1, "the price write arms the perk, once");
-        for (uint256 i = 0; i < armLogs.length; i++) {
-            if (armLogs[i].emitter == address(d) && armLogs[i].topics.length > 0 && armLogs[i].topics[0] == T_PERK_ARMED) {
-                assertEq(abi.decode(armLogs[i].data, (uint256)), PRICE, "armed at the configured price");
-            }
-        }
-        _assertPerkConfig(PRICE, 0, 0, "armed");
-        // The price write leaves the chain's curve exactly as it was.
-        // Every field (Codex #2582 r4).
-        LibVaipakam.CapacityCurve memory after_ = d.getCapacityCurve(SOLVER);
-        assertEq(after_.freeTier, curve.freeTier, "arming leaves the curve: freeTier");
-        assertEq(after_.freeRatePerSec, curve.freeRatePerSec, "arming leaves the curve: freeRatePerSec");
-        assertEq(after_.bondAt4x, curve.bondAt4x, "arming leaves the curve: bondAt4x");
-        assertEq(after_.classCost, curve.classCost, "arming leaves the curve: classCost");
-        assertEq(after_.epoch, curve.epoch, "arming leaves the curve: epoch");
-        assertEq(after_.setAt, curve.setAt, "arming leaves the curve: setAt");
+        uint256 soldBefore = _armIfUnpriced(curve);
         _assertStatusAllTrue();
 
         // 2. BOTH owners buy one credit each, at exactly the price; only the
@@ -445,7 +428,7 @@ contract PriorityRoutingLiveFork is Test {
         _buyCredit(plain, 1);
         // The protocol's durable sale record moved with the two sales (Codex
         // #2582 r5): it is what freezes the perk's mode after a first sale.
-        _assertPerkConfig(PRICE, 0, 3, "after both sales");
+        _assertPerkConfig(price, 0, soldBefore + 3, "after both sales");
         _assertPriority(flagged, false, 2, true, false, "bought, not yet opted in");
         _assertPriority(plain, false, 1, true, false, "control bought");
         vm.recordLogs();
@@ -459,7 +442,18 @@ contract PriorityRoutingLiveFork is Test {
         //     fill that would not otherwise have happened (Codex #2582 r6). A
         //     bucket seen for the first time holds exactly one free action, so
         //     this fill is also what first spends the solver's capacity.
-        _coveredFillKeepsTheCredit();
+        //     Every offer the proof fills is posted first, and one wait lets the
+        //     newest terms reach the minimum age: no time passes after the bucket
+        //     is exhausted, so it cannot refill between the steps below.
+        uint256 cp0 = _postBorrower("proof-borrower-0");
+        uint256 cp1 = _postBorrower("proof-borrower-1");
+        uint256 cp2 = _postBorrower("proof-borrower-2");
+        uint256 cp3 = _postBorrower("proof-borrower-3");
+        uint256 cp4 = _postBorrower("proof-borrower-4");
+        LibTestTiming.waitOutTermsAge(address(d), cp4);
+        // A slot fills only a pair with the last two hourly prices on record.
+        LibTestCalmPair.checkpoint(address(d), lendAsset, collAsset);
+        _coveredFillKeepsTheCredit(cp0);
 
         // 3b. Exhaust whatever capacity is left through the Diamond-gated charge
         //     the gated routes use, until the limiter refuses; the loop does not
@@ -478,8 +472,6 @@ contract PriorityRoutingLiveFork is Test {
         _assertPriority(plain, false, 1, false, false, "exhausted, control not opted in");
 
         // The deployed preview — what the keeper decides by — agrees for both.
-        uint256 cp1 = _postBorrower("proof-borrower-1");
-        uint256 cp2 = _postBorrower("proof-borrower-2");
         _assertOkPreview(_preview(flagged, cp1), true, "preview flagged");
         _assertRefusedPreview(_preview(plain, cp2), "preview control");
 
@@ -487,11 +479,10 @@ contract PriorityRoutingLiveFork is Test {
         //    (2 -> 1, then 1 -> 0), with no capacity charge.
         _priorityFill(cp1, "proof-borrower-1", 1);
         _assertPriority(flagged, true, 1, false, true, "exhausted, one credit left");
-        _priorityFill(_postBorrower("proof-borrower-4"), "proof-borrower-4", 0);
+        _priorityFill(cp4, "proof-borrower-4", 0);
 
         // 4b. The same opted-in intent with its credit spent is refused like any
         //     other: the opt-in alone unlocks nothing (Codex #2582 r6).
-        uint256 cp3 = _postBorrower("proof-borrower-3");
         _assertPriority(flagged, true, 0, false, false, "zero credits");
         _assertRefusedPreview(_preview(flagged, cp3), "zero credits");
         vm.prank(solver);
@@ -505,6 +496,43 @@ contract PriorityRoutingLiveFork is Test {
         vm.expectPartialRevert(bytes4(keccak256("ServiceCapacityExhausted(uint8,address,uint256,uint256)")));
         d.matchIntent(plain, lendAsset, collAsset, 0, cp2, PRINCIPAL);
         assertEq(_credits(plain), 1, "the control's credit was not spent");
+    }
+
+    /// @dev The perk's start, read rather than assumed. Priced already: the live
+    ///      price is used, and only a counted perk (no duration) fits the proof.
+    ///      Unpriced: the price write is made here and must be the FIRST-TIME arming
+    ///      (Codex #2582 r2) — never sold, one arming event, the curve left as it was.
+    /// @return sold Units sold before this test's own purchases.
+    function _armIfUnpriced(LibVaipakam.CapacityCurve memory curve) internal returns (uint256 sold) {
+        uint32 duration;
+        (price, duration, sold) = d.getPerkConfig(PERK);
+        if (price != 0) {
+            assertEq(duration, 0, "armed already: a counted perk");
+            return sold;
+        }
+        price = ARMING_PRICE;
+        _assertPerkConfig(0, 0, 0, "pre-state");
+        vm.startPrank(admin);
+        vm.recordLogs();
+        d.setPerkConfig(PERK, price, 0);
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        vm.stopPrank();
+        assertEq(_count(logs, T_PERK_ARMED), 1, "the price write arms the perk, once");
+        for (uint256 i = 0; i < logs.length; i++) {
+            if (logs[i].emitter == address(d) && logs[i].topics.length > 0 && logs[i].topics[0] == T_PERK_ARMED) {
+                assertEq(abi.decode(logs[i].data, (uint256)), price, "armed at the configured price");
+            }
+        }
+        _assertPerkConfig(price, 0, 0, "armed");
+        // The price write leaves the chain's curve exactly as it was.
+        // Every field (Codex #2582 r4).
+        LibVaipakam.CapacityCurve memory after_ = d.getCapacityCurve(SOLVER);
+        assertEq(after_.freeTier, curve.freeTier, "arming leaves the curve: freeTier");
+        assertEq(after_.freeRatePerSec, curve.freeRatePerSec, "arming leaves the curve: freeRatePerSec");
+        assertEq(after_.bondAt4x, curve.bondAt4x, "arming leaves the curve: bondAt4x");
+        assertEq(after_.classCost, curve.classCost, "arming leaves the curve: classCost");
+        assertEq(after_.epoch, curve.epoch, "arming leaves the curve: epoch");
+        assertEq(after_.setAt, curve.setAt, "arming leaves the curve: setAt");
     }
 
     /// @dev One exhausted, credit-paid fill of the flagged intent, leaving
@@ -534,8 +562,7 @@ contract PriorityRoutingLiveFork is Test {
 
     /// @dev The flagged intent's fill while capacity covers it: charged to the
     ///      solver, the credit untouched, no priority record.
-    function _coveredFillKeepsTheCredit() internal {
-        uint256 cp0 = _postBorrower("proof-borrower-0");
+    function _coveredFillKeepsTheCredit(uint256 cp0) internal {
         _assertPriority(flagged, true, 2, true, false, "covered");
         _assertOkPreview(_preview(flagged, cp0), false, "covered preview");
         LibVaipakam.CapacityBucket memory b0 = d.getCapacityBucket(SOLVER, solver);

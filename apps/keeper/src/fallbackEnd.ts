@@ -60,6 +60,7 @@
 // Gated by KEEPER_ENABLED + FALLBACK_END_ENABLED (the reads and the notices);
 // the finish sends also by FALLBACK_FINISH_ENABLED. Ships disarmed.
 
+import { turnsOf } from './itemTurns';
 import { decodeEventLog, type Abi, type Address, type Hex, type Log, type PublicClient } from 'viem';
 import { AdminFacetABI, FallbackCustodyFacetABI, LoanFacetABI } from '@vaipakam/contracts/abis';
 import type { FallbackRole, FallbackStage } from '@vaipakam/lib/telegramAlerts/message';
@@ -468,7 +469,7 @@ export async function fallbackEndOnce(chainId: number, diamond: Address, deps: F
   }
 
   // Step 4 — the notices.
-  if (deps.noticesArmed) await sendNotices(chainId, diamond, deps, pending, blockTime, scan.blockNumber, readCutoff, report);
+  if (deps.noticesArmed) await sendNotices(chainId, diamond, deps, pending, blockTime, scan.blockNumber, scan.window.count, readCutoff, report);
   report.stopped = sender.stopped ? sender.stopReason : null;
   return report;
 }
@@ -481,6 +482,7 @@ async function sendNotices(
   pending: readonly PendingFallback[],
   blockTime: number,
   blockNumber: bigint,
+  windows: number,
   readCutoff: number,
   report: FallbackEndReport,
 ): Promise<void> {
@@ -547,10 +549,12 @@ async function sendNotices(
     blockNumber,
   );
 
-  // The walk's start moves each run, so notices that did not go (nobody can
-  // receive them, say) cannot hold the rest past the cap.
+  // A seat whose notice did not go, whatever the reason, goes after the others
+  // (`itemTurns.ts`), so those nobody can receive never use up the run's cap.
   let sent = 0;
-  for (const s of walkFrom(seats, deps.visit)) {
+  const turns = turnsOf('fallbackEndNotice', chainId, diamond, { everyMs: PASS_CADENCE_SEC * 1000, windows });
+  const seatId = (s: Seat) => `${s.d.p.loanId}:${s.d.p.enteredAt}:${s.role}`;
+  for (const s of turns.order(seats, seatId)) {
     const [owner, retired] = holders.get(s) ?? [];
     if (owner?.status !== 'success' || retired?.status !== 'success') {
       unreadLoans.add(s.d.p.loanId);
@@ -574,6 +578,9 @@ async function sendNotices(
     sent += 1;
     // eslint-disable-next-line no-await-in-loop
     const outcome = await deps.notify({ holder: holder as Address, role: s.role, loanId: s.d.p.loanId, stage: s.d.stage, endAt: s.d.p.endAt });
+    // Its turn is taken whatever comes of it, and stays taken until the notice
+    // is on record: a sent one that could not be recorded comes up again.
+    turns.tried(seatId(s));
     if (!delivered(outcome)) {
       if (worthRetrying(outcome)) report.noticesRetry += 1;
       else report.noticesNoChannel += 1;
@@ -583,6 +590,7 @@ async function sendNotices(
     try {
       // eslint-disable-next-line no-await-in-loop
       await deps.store.markSent(key, rank, Math.floor(Date.now() / 1000));
+      turns.done(seatId(s));
     } catch (err) {
       report.unread.set('notice stamp', shortErr(err));
     }

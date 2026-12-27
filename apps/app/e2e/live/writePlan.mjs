@@ -157,3 +157,12 @@ export function createWritePlan(steps) {
     steps: () => state.map((s) => ({ ...s, record: { ...s.record } })),
   };
 }
+
+/**
+ * The allowed transactions, `role`'s only when given. A nonce counts sends:
+ * a signed message is a step of the plan but never moves one, so every
+ * reconciliation of a wallet's nonce counts these and nothing else.
+ */
+export function consumedSends(steps, role) {
+  return steps.filter((s) => s.kind === 'tx' && s.status === 'consumed' && (role === undefined || s.role === role));
+}

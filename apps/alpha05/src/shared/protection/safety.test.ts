@@ -140,9 +140,11 @@ describe('safetyBlockers', () => {
 describe('safetyChanged', () => {
   it('the mode, the due changes, the queue a lock cancels and the pause are changes', () => {
     expect(safetyChanged(review('lock', { mode: ON }), review('lock', { mode: ON }), copy)).toBeNull();
-    expect(safetyChanged(review('lock', { mode: ON }), review('lock', { mode: LOCKED }), copy)).toBe('safety.changedMode');
+    expect(safetyChanged(review('unlock', { mode: ON }), review('unlock', { mode: LOCKED }), copy)).toBe('safety.changedMode');
     expect(safetyChanged(review('finalize', { mode: ON }), review('finalize', { mode: ON }, { due: ['unlock'] }), copy)).toBe('safety.changedDue');
-    expect(safetyChanged(review('lock', { mode: ON }), review('lock', { mode: ON, openRows: 1 }), copy)).toBe('safety.changedRows');
+    // Nothing someone else does to the account meanwhile holds a lock back.
+    for (const action of ['lock', 'lockNfts'] as const)
+      expect(safetyChanged(review(action, { mode: ON, openRows: 0 }), review(action, { mode: { ...ON, pendingDelayAt: 5 }, openRows: 3 }), copy)).toBeNull();
     expect(safetyChanged(review('enable'), review('enable', { paused: true }), copy)).toBe('repay.changedVerdict');
   });
 });

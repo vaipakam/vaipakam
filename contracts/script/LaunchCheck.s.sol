@@ -6,6 +6,7 @@ import {console} from "forge-std/console.sol";
 import {HandoverGate} from "./HandoverGate.s.sol";
 import {Deployments} from "./lib/Deployments.sol";
 import {HandoverPlan} from "./lib/HandoverPlan.sol";
+import {ArtifactDeploy} from "./lib/ArtifactDeploy.sol";
 import {LaunchList} from "./lib/LaunchList.sol";
 import {LaunchRows} from "./lib/LaunchRows.sol";
 import {LaunchListCheck} from "./lib/LaunchListCheck.sol";
@@ -83,7 +84,18 @@ contract LaunchCheck is HandoverGate {
         Unknown
     }
 
+    /// @notice Create the check as a contract of its own, then run it there.
+    /// @dev Foundry refuses a SCRIPT contract that uses its own address, and
+    ///      the check needs one: it reads through external self-calls so that
+    ///      a failed read is reported as unknown and never ends the run.
+    ///      Nothing is broadcast; the created contract lives only in the
+    ///      local run.
     function run() external override {
+        LaunchCheck(ArtifactDeploy.deploy(type(LaunchCheck).name)).check();
+    }
+
+    /// @notice The whole check, run in the contract {run} creates.
+    function check() external {
         string memory path = _resolveAddressesPath();
         // forge-lint: disable-next-line(unsafe-cheatcode)
         string memory json = vm.readFile(path);
@@ -370,8 +382,8 @@ contract LaunchCheck is HandoverGate {
 
     /// @dev #4365 — every must-match row of the address plan: the recorded
     ///      address is the plan's prediction (so equal on every network of
-    ///      the namespace) and holds this build's code. Counts only on the
-    ///      public line; the addresses with `LAUNCH_CHECK_DETAIL=true`.
+    ///      the namespace) and holds this build's code, the compiler's metadata
+    ///      hash aside. Counts only on the public line; the addresses with `LAUNCH_CHECK_DETAIL=true`.
     ///      The governance Safe row reads the handover record beside the
     ///      deployment record; the path is resolved here, not passed, to keep
     ///      `run`'s frame within the stack.

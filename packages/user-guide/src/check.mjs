@@ -7,11 +7,11 @@
  *
  *  1. Structure, per file: an anchor used twice, a misplaced or malformed
  *     marker, a summary over 280 characters (`parseGuide`).
- *  2. Parity, per mode, against the English file (ported from the site's
- *     former `check-guide-anchor-parity.mjs`, #1561 / #1594 / #1597): every
- *     anchor in every language, every root chapter anchored, the same chapter
- *     count, and now the same markers (the same statements per section, and a
- *     summary wherever English has one).
+ *  2. Parity, per mode, against the English file: every root chapter
+ *     anchored, and each section a translation HAS known to the English,
+ *     with the same headings, the same statements, and a summary wherever
+ *     English has one. A section it does not have is not translated yet:
+ *     it is noted, and readers get the English one (`segments.mjs`).
  *  3. Statements, on the English file: an id in the held range, an id the
  *     canonical record does not list or has not approved, and an id whose
  *     lock entry is missing or names a different approval hash than the
@@ -21,19 +21,13 @@
  *
  * What it reports without refusing: the sections that name no statement.
  */
-import { parseGuide, guideFileName } from './sections.mjs';
+import { parseGuide, guideFileName, headingDepths } from './sections.mjs';
+import { PREAMBLE, segments, untranslatedKeys } from './segments.mjs';
 import { fromMarkdown } from 'mdast-util-from-markdown';
 
 /** Statement numbers kept off every public page. */
 export const HELD_RANGE = [900, 999];
 
-/** Anchor divergences that predate the check, `<Mode>:<anchor>` → locales.
- *  Empty: a new entry is a regression and needs the issue that closes it. */
-export const KNOWN_GAPS = {};
-/** Editions short of the English chapter list, `<Mode>:<locale>` → count. Empty. */
-export const KNOWN_CHAPTER_GAPS = {};
-
-const ANCHOR_RE = /<a id="([^"]+)"><\/a>/g;
 const ANCHOR_ONLY_RE = /^<a id="[^"]+"><\/a>$/;
 
 const isAnchorMarker = (node) =>
@@ -53,10 +47,8 @@ const held = (id) => {
  * @param {Map<string, string>} input.records  statement id → its approval hash in the record ('' when unapproved)
  * @param {{sections?: Record<string, Record<string, string | {recheck: number}>>}} input.lock
  * @param {boolean} [input.preMainnet]  refuse recheck entries
- * @param {object} [input.knownGaps]
- * @param {object} [input.knownChapterGaps]
  */
-export function checkGuides({ files, records, lock, preMainnet = false, knownGaps = KNOWN_GAPS, knownChapterGaps = KNOWN_CHAPTER_GAPS }) {
+export function checkGuides({ files, records, lock, preMainnet = false }) {
   const problems = [];
   const notes = [];
   const report = (kind, text) => problems.push({ kind, text });
@@ -80,10 +72,6 @@ export function checkGuides({ files, records, lock, preMainnet = false, knownGap
     });
   }
 
-  const chapters = (f) => fromMarkdown(f.text).children.filter((n) => n.type === 'heading' && n.depth === 2).length;
-  const anchors = (f) => new Set([...f.text.matchAll(ANCHOR_RE)].map((m) => m[1]));
-  const seenGaps = new Set();
-  const seenChapterGaps = new Set();
   const lockSections = lock?.sections ?? {};
   const named = new Set();
 
@@ -93,59 +81,58 @@ export function checkGuides({ files, records, lock, preMainnet = false, knownGap
       report('setup', `${mode}: no English edition to compare against`);
       continue;
     }
-    const enAnchors = anchors(en);
-    const enChapters = chapters(en);
     const enSections = new Map(parsed.get(en.name).sections.map((s) => [s.anchor, s]));
+    let enPieces;
+    try {
+      enPieces = new Map(segments(en.text).map((s) => [s.key, s.text]));
+    } catch (error) {
+      report('structure', `${en.name}: ${error.message}`);
+      continue;
+    }
 
     for (const [locale, f] of locales) {
       if (locale === 'en') continue;
-      const key = `${mode}:${locale}`;
-      const count = chapters(f);
-      const short = enChapters - count;
-      const allowed = knownChapterGaps[key] ?? 0;
-      if (short < 0) {
-        report('chapter-extra', `${f.name}: has ${count} chapters, ${en.name} has ${enChapters}; the translation carries a section the source does not`);
-        if (allowed > 0) seenChapterGaps.add(key);
-      } else if (short > allowed) {
-        report('chapter-missing', `${f.name}: has ${count} chapters, ${en.name} has ${enChapters}${allowed ? ` (${allowed} recorded as a known gap)` : ''}`);
-        if (allowed > 0) seenChapterGaps.add(key);
-      } else if (short < allowed) {
-        report('chapter-stale', `KNOWN_CHAPTER_GAPS ${key} records ${allowed} missing chapter(s) but only ${short} are; ${short === 0 ? 'remove it' : 'lower it'}`);
-        seenChapterGaps.add(key);
-      } else if (allowed > 0) seenChapterGaps.add(key);
-
-      const theirs = anchors(f);
-      const known = (a) => (knownGaps[`${mode}:${a}`] ?? []).includes(locale);
-      for (const a of enAnchors) {
-        if (theirs.has(a)) continue;
-        if (known(a)) seenGaps.add(`${mode}:${a}:${locale}`);
-        else report('anchor', `${f.name}: missing anchor #${a} (present in ${en.name})`);
+      let pieces;
+      try {
+        pieces = segments(f.text);
+      } catch (error) {
+        report('structure', `${f.name}: ${error.message}`);
+        continue;
       }
-      for (const a of theirs) {
-        if (enAnchors.has(a)) continue;
-        if (known(a)) seenGaps.add(`${mode}:${a}:${locale}`);
-        else report('anchor', `${f.name}: has anchor #${a} the English edition doesn't`);
-      }
+      // A section this edition does not have is not translated yet: readers
+      // get the English one (`completeGuide`).
+      const waiting = untranslatedKeys(en.text, f.text);
+      if (waiting.length > 0) notes.push(`${f.name}: ${waiting.length} section(s) shown in English until translated`);
 
-      // Marker parity: the same statements per section, and a summary
-      // wherever English has one (a translation follows the English text).
-      // Every English section must also be a section here (its anchor on a
-      // `##` or `###` heading), or its markers are never compared and the
-      // shared reader cannot find it. A missing anchor is reported above.
+      // A section it does have must match the English one: known there, with
+      // the same headings, the same statements, and a summary wherever
+      // English has one. A lost or damaged anchor leaves its heading in the
+      // section before it, so the headings show it.
       const ownSections = new Map(parsed.get(f.name).sections.map((s) => [s.anchor, s]));
-      for (const e of enSections.values()) {
-        if (!ownSections.has(e.anchor) && theirs.has(e.anchor)) {
-          report('markers', `${f.name}: #${e.anchor} is not a section here (its anchor must sit on the line before a ## or ### heading, as in ${en.name})`);
+      for (const piece of pieces) {
+        const english = enPieces.get(piece.key);
+        const at = piece.key === PREAMBLE ? 'the opening text' : `#${piece.key}`;
+        if (english === undefined) {
+          report('anchor', `${f.name}: has anchor ${at} the English edition doesn't`);
+          continue;
         }
-      }
-      for (const s of ownSections.values()) {
-        const e = enSections.get(s.anchor);
+        const want = headingDepths(english).join(', ');
+        const got = headingDepths(piece.text).join(', ');
+        if (want !== got) {
+          report('headings', `${f.name}: ${at} has headings of level [${got}], ${en.name} has [${want}]`);
+        }
+        const e = enSections.get(piece.key);
         if (!e) continue;
+        const s = ownSections.get(piece.key);
+        if (!s) {
+          report('markers', `${f.name}: ${at} is not a section here (its anchor must sit on the line before a ## or ### heading, as in ${en.name})`);
+          continue;
+        }
         if (e.statements.join(',') !== s.statements.join(',')) {
-          report('markers', `${f.name}:${s.line}: #${s.anchor} names statements [${s.statements.join(', ')}], ${en.name} names [${e.statements.join(', ')}]`);
+          report('markers', `${f.name}:${s.line}: ${at} names statements [${s.statements.join(', ')}], ${en.name} names [${e.statements.join(', ')}]`);
         }
         if ((e.summary === null) !== (s.summary === null)) {
-          report('markers', `${f.name}:${s.line}: #${s.anchor} ${s.summary === null ? 'has no summary; ' + en.name + ' has one' : 'has a summary ' + en.name + ' does not'}`);
+          report('markers', `${f.name}:${s.line}: ${at} ${s.summary === null ? 'has no summary; ' + en.name + ' has one' : 'has a summary ' + en.name + ' does not'}`);
         }
       }
     }
@@ -180,7 +167,7 @@ export function checkGuides({ files, records, lock, preMainnet = false, knownGap
           report('lock', `${where} with no lock entry; after checking the section against it, add "${key}": { "${id}": "${approved}" } to statements.lock.json`);
         } else if (typeof entry === 'string') {
           if (entry !== approved) {
-            report('lock', `${where}: the statement changed since the section was checked (lock ${entry}, record ${approved}); recheck the section in every language, then update the lock`);
+            report('lock', `${where}: the statement changed since the section was checked (lock ${entry}, record ${approved}); recheck the section, then update the lock`);
           }
         } else if (entry && Number.isInteger(entry.recheck) && entry.recheck > 0) {
           if (preMainnet) report('lock', `${where}: recheck #${entry.recheck} is still open, and no recheck may stand before mainnet`);
@@ -197,14 +184,6 @@ export function checkGuides({ files, records, lock, preMainnet = false, knownGap
     for (const id of Object.keys(ids ?? {})) {
       if (!named.has(`${key} ${id}`)) report('lock', `statements.lock.json: ${key} ${id} is locked, but no section names it; remove the entry`);
     }
-  }
-  for (const [key, locales] of Object.entries(knownGaps)) {
-    for (const locale of locales) {
-      if (!seenGaps.has(`${key}:${locale}`)) report('anchor', `KNOWN_GAPS entry ${key}:${locale} no longer diverges; remove it`);
-    }
-  }
-  for (const key of Object.keys(knownChapterGaps)) {
-    if (!seenChapterGaps.has(key)) report('chapter-stale', `KNOWN_CHAPTER_GAPS entry ${key} no longer diverges; remove it`);
   }
   return { problems, notes };
 }

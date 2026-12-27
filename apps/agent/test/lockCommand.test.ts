@@ -158,7 +158,7 @@ describe('recordLockRequests', () => {
 describe('the reply', () => {
   it('names every link and says nothing is locked yet', () => {
     const text = lockRecorded('en', [{ walletShort: '0xaaa…', chainId: 84532 }, { walletShort: '0xaaa…', chainId: 421614 }]);
-    expect(text).toContain('wallet 0xaaa… on chain 84532; wallet 0xaaa… on chain 421614');
+    expect(text).toContain('wallet 0xaaa… on Base Sepolia; wallet 0xaaa… on Arbitrum Sepolia');
     expect(text).toContain('Nothing is locked yet');
   });
 
@@ -171,7 +171,7 @@ describe('the reply', () => {
 
   it('says plainly when nothing will act on the request, and where to lock instead', () => {
     const text = lockNotRunning('en', [{ walletShort: '0xaaa…', chainId: 97 }]);
-    expect(text).toContain('not running right now for wallet 0xaaa… on chain 97');
+    expect(text).toContain('not running right now for wallet 0xaaa… on BNB Testnet');
     expect(text).toContain('nothing will be locked from this message');
     expect(text).toContain('Vaipakam app');
   });

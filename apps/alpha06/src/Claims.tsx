@@ -1,11 +1,13 @@
+import { useAdvancedText, useTransactionText } from './transactionContext.ts'
 import { FundFlow } from './FundFlow.tsx'
-import {network} from './chains.ts'
+import { network } from './chains.ts'
 import { useState } from 'react'
 import type { Hex } from 'viem'
 import { Dialog, Pages } from './ui.tsx'
 import { Slider } from './Slider.tsx'
 import { exact, parse } from './model.ts'
-import { localTime } from './waitTime.ts'
+import { Transfer } from './Balances.tsx'
+import { estimate, type Funds } from './funds.ts'
 import { explorer, type Holding } from './protocol.ts'
 import { preference, eligible, keyOf, maxBatch, totals, type Credit } from './claimPlan.ts'
 import { previewClaims, submitClaims, type Review } from './claimBatch.ts'
@@ -14,16 +16,20 @@ function amounts(rows: Credit[]) {
   return rows.map((c) => exact(c.amount) + ' ' + c.coin).join(' + ')
 }
 export function Claims({ loans, first, close }: { loans: Holding[]; first?: Holding; close: () => void }) {
+  const a = useAdvancedText()
+  const txText = useTransactionText()
   // Freeze the selection while the portfolio polls. Simulate again before signing.
   const [all] = useState(loans)
   const options = all.filter(eligible)
   const [selected, set] = useState(first ? [first] : options.slice(0, maxBatch))
   const account = (first ?? loans[0]).account
-  const [saved] = useState(() => preference(account, first ? 'wallet' : 'vault'))
+  const [saved] = useState(() => preference(account, 'vault'))
   const [remember, persist] = useState(saved.remember)
   const [mode, change] = useState<'vault' | 'wallet' | 'add'>(saved.mode)
   const [id, target] = useState('')
   const [input, edit] = useState('')
+  const [received, record] = useState<Credit[]>([])
+  const [withdrawal, openWithdrawal] = useState<{ funds: Funds; preview: bigint }>()
   const [review, show] = useState<Review>()
   const [busy, wait] = useState(false),
     [hash, track] = useState<Hex>(),
@@ -49,13 +55,17 @@ export function Claims({ loans, first, close }: { loans: Holding[]; first?: Hold
     let sent = false
     try {
       if (review) {
-        const result = await submitClaims(review, (s, h) => {
-          status(s)
-          if (h) {
-            sent = true
-            track(h)
-          }
-        })
+        const result = await submitClaims(
+          review,
+          (s, h) => {
+            status(s)
+            if (h) {
+              sent = true
+              track(h)
+            }
+          },
+          record,
+        )
         status(result)
       } else {
         status('Checking all steps on ' + network.name + '…')
@@ -73,8 +83,25 @@ export function Claims({ loans, first, close }: { loans: Holding[]; first?: Hold
       wait(false)
     }
   }
+  async function reviewWithdrawal(item: Credit) {
+    if (!hash || !review || busy) return
+    const funds = { ...item, account: review.rows[0].account, provider: review.rows[0].provider }
+    wait(true)
+    try {
+      openWithdrawal({ funds, preview: await estimate(funds) })
+    } catch {
+      status('Claim confirmed. Withdrawal unavailable. The claim remains in your vault.')
+    } finally {
+      wait(false)
+    }
+  }
+  if (withdrawal) return <Transfer {...withdrawal} close={close} />
   return (
-    <Dialog topic="portfolio/claims" title={first ? 'Claim · Loan #' + first.id : 'Claim positions'} close={busy ? undefined : close}>
+    <Dialog
+      topic="portfolio/claims"
+      title={first ? 'Claim · Loan #' + first.id : 'Claim positions'}
+      close={busy ? undefined : close}
+    >
       {!hash && (
         <>
           {!review && (
@@ -137,7 +164,7 @@ export function Claims({ loans, first, close }: { loans: Holding[]; first?: Hold
                         status('')
                       }}
                     >
-                      {{ vault: 'Keep in vault', wallet: 'Withdraw', add: 'Add collateral' }[x]}
+                      {{ vault: 'Keep in vault', wallet: a('withdrawLater'), add: 'Add collateral' }[x]}
                     </button>
                   ),
                 )}
@@ -150,7 +177,7 @@ export function Claims({ loans, first, close }: { loans: Holding[]; first?: Hold
                     disabled={busy}
                     onChange={(e) => persist(preference(account, 'vault', e.target.checked ? mode : 'forget').remember)}
                   />
-                  Remember this destination for this account on this device
+                  Remember this choice for this account on this device
                 </label>
               )}
               {mode === 'add' && (
@@ -202,19 +229,13 @@ export function Claims({ loans, first, close }: { loans: Holding[]; first?: Hold
           {!!selected.length && (
             <dl>
               <div>
-                <dt>Estimated claim</dt>
+                <dt>{txText('Estimated claim')}</dt>
                 <dd>{amounts(credits)}</dd>
               </div>
               {(review || !first) && (
                 <div>
-                  <dt>Positions</dt>
+                  <dt>{txText('Positions')}</dt>
                   <dd>{selected.map((l) => '#' + l.id + (l.borrower ? ' borrower' : ' lender')).join(', ')}</dd>
-                </div>
-              )}
-              {mode === 'wallet' && (
-                <div>
-                  <dt>Requested wallet</dt>
-                  <dd title={selected[0].account}>{selected[0].account}</dd>
                 </div>
               )}
               {selected.map(
@@ -229,17 +250,6 @@ export function Claims({ loans, first, close }: { loans: Holding[]; first?: Hold
                     </div>
                   ),
               )}
-              {review?.transfers.map((t) => (
-                <div key={t.coin}>
-                  <dt>{t.id ? 'Queue withdrawal' : 'Withdraw now'}</dt>
-                  <dd>
-                    {amounts([t])}
-                    {!!t.id && (
-                      <small className="claimEta">Estimated release · {localTime(review.timestamp + t.wait)}</small>
-                    )}
-                  </dd>
-                </div>
-              ))}
               {mode === 'add' && loan && (
                 <div>
                   <dt>Pledge to #{loan.id}</dt>
@@ -252,17 +262,22 @@ export function Claims({ loans, first, close }: { loans: Holding[]; first?: Hold
           )}
           <p>
             {mode === 'wallet'
-              ? 'Only newly released funds can be withdrawn. Any remainder stays in your vault. Limits or withdrawal settings may queue a payout. Return to Pending payouts to release it when eligible. Emergency recovery can redirect it.'
-              : mode === 'add'
-                ? 'This locks a fixed amount from your available vault funds as collateral. It can use existing funds if your claim delivers less. Collateral can be liquidated.'
-                : 'Funds stay in your vault. Withdraw later from Your funds.'}
+              ? a('separateWithdrawal')
+              : mode === 'add' ? a('claimLock') : a('stay')}
           </p>
           {review && (
-              <FundFlow from="Selected positions" amount={selected.length+' selected'} to={mode==='add'?'Your vault and pledged collateral':mode==='wallet'?'Your vault, then withdrawal':'Your vault'}
-                effect="The claim settles the selected positions. Withdrawal limits apply separately."/>
+            <FundFlow
+              from="Selected positions"
+              caption="Selected" amount={String(selected.length)}
+              to={mode === 'add' ? 'Your vault and pledged collateral' : 'Your vault'}
+              effect="The claim settles the selected positions. Withdrawal limits apply separately."
+            />
           )}
           {review && (
-            <p>{network.name} · One transaction retires the selected position NFTs. If a step reverts, all steps revert.</p>
+            <p>
+              {network.name} · One transaction retires the selected position NFTs. The selected claims settle together
+              or all revert.
+            </p>
           )}
           {review && (
             <button
@@ -272,28 +287,25 @@ export function Claims({ loans, first, close }: { loans: Holding[]; first?: Hold
                 status('')
               }}
             >
-              Back
+              {a('back')}
             </button>
           )}
           <button className="primary" disabled={invalid || busy} onClick={run}>
-            {!review
-              ? 'Review transaction'
-              : mode === 'vault'
-                ? 'Claim to vault'
-                : mode === 'add'
-                  ? 'Claim and add collateral'
-                  : review.transfers.some((t) => t.id)
-                    ? 'Claim and queue withdrawal'
-                    : 'Claim and withdraw'}
+            {txText(!review ? 'Review transaction' : mode === 'add' ? 'Claim and add collateral' : 'Claim to vault')}
           </button>
         </>
       )}
-      {msg && <p role="status">{msg}</p>}
+      {msg && <p role="status">{txText(msg)}</p>}
       {hash && (
         <a href={explorer + '/tx/' + hash} target="_blank" rel="noreferrer">
-          View transaction
+          {txText('View transaction')}
         </a>
       )}
+      {received.map((item) => (
+        <button key={item.coin} className="primary claimWithdrawal" disabled={busy} onClick={() => reviewWithdrawal(item)}>
+          <span>{a('reviewWithdrawal')}</span> <span>{exact(item.amount)} {item.coin}</span>
+        </button>
+      ))}
       {hash && !busy && (
         <button
           onClick={() => {

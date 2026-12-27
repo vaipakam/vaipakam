@@ -103,7 +103,7 @@ describe('run it yourself part 3: before sending', () => {
     const a = review();
     expect(exitChanged(a, review(), copy)).toBeNull();
     expect(exitChanged(a, review({ read: read({ preview: preview({ due: false }) }) }), copy)).toBe('runYourself.exitNoLongerDue');
-    expect(exitChanged(a, review({ quote: { ...a.quote, sell: 51n } }), copy)).toBe('runYourself.changedQuote');
+    expect(exitChanged(a, review({ quote: { ...a.quote, sell: 51n } }), copy)).toBeNull();
     expect(exitChanged(a, review({ read: read({ preview: preview({ form: EXIT_FORM.Reduce }) }) }), copy)).toBe('runYourself.exitFormChanged');
   });
   it('blocks on no route, an unread dry run, or a refusing one', () => {

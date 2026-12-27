@@ -419,12 +419,13 @@ contract PositiveFlowsOperatorAdmin is PositiveFlowsStaged {
 
     /// @dev One standard loan, opened by `newBorrower` against `newLender`'s
     ///      offer `offerId`, repaid in full and claimed by both. Returns the
-    ///      loan initiation fee net of the matcher's share, read from what the
-    ///      borrower received in its vault and wallet together.
+    ///      loan initiation fee, read from what the borrower received in its
+    ///      vault and wallet together.
     function _fillRoundTrip(uint256 offerId) internal returns (uint256 initiationFee) {
-        // The net principal lands in the borrower's vault (#3205 part 2); the
-        // matcher's share of the fee, which on a direct accept is the
-        // borrower's, still goes to its wallet. Both count as received.
+        // The net principal lands in the borrower's vault (#3205 part 2). The
+        // wallet is read too, so any part of the fee paid back to the
+        // borrower would show: a direct accept has no matcher but a party,
+        // and a party is paid no matcher's share.
         uint256 vaultBefore = _vaultBalance(usdc, newBorrower);
         uint256 walletBefore = usdc.balanceOf(newBorrower);
         uint256 loanId = _acceptAs(newBorrowerKey, offerId, address(weth), COLLATERAL_AMOUNT);
@@ -480,7 +481,7 @@ contract PositiveFlowsOperatorAdmin is PositiveFlowsStaged {
         (uint256 originalLifBps, uint256 n, uint256 y,,,,) = FeeLevelsFacet(diamond).getLoanInitiationFee();
         console.log("Loan initiation fee bps pre:", originalLifBps);
         require(
-            _fillRoundTrip(offerId) == _netInitiationFee(originalLifBps),
+            _fillRoundTrip(offerId) == _roundTripFee(originalLifBps),
             "PF-324: the first loan should pay the configured initiation fee"
         );
 
@@ -516,7 +517,7 @@ contract PositiveFlowsOperatorAdmin is PositiveFlowsStaged {
     function _nextLoanPaysNewFee(uint256 offerId) internal {
         (, uint256 lifBps) = ConfigFacet(diamond).getFeesConfig();
         require(
-            _fillRoundTrip(offerId) == _netInitiationFee(lifBps),
+            _fillRoundTrip(offerId) == _roundTripFee(lifBps),
             "PF-324: the next loan should pay the new initiation fee"
         );
         console.log("The next loan paid the new initiation fee at bps:", lifBps);
@@ -532,15 +533,14 @@ contract PositiveFlowsOperatorAdmin is PositiveFlowsStaged {
     }
 
     /// @dev What `_fillRoundTrip` measures as the fee: the initiation fee on
-    ///      LOAN_AMOUNT for the round trip's term at first-period rate `lifBps`, less
-    ///      the matcher's share, which goes back to the accepting borrower
-    ///      (the matcher on a direct accept). The fee is read from the
+    ///      LOAN_AMOUNT for the round trip's term at first-period rate `lifBps`, whole:
+    ///      on a direct accept the accepting borrower is the matcher, and a
+    ///      party to the loan is paid no matcher's share. The fee is read from the
     ///      Diamond's own quote (#4226, the rate by day), which must be the
     ///      first-period rate scaled by the term for a term inside the first
-    ///      period; the matcher's share is
-    ///      {_matcherShareOf}. The
-    ///      round-trip borrower holds no VPFI, so no discount applies.
-    function _netInitiationFee(uint256 lifBps) internal view returns (uint256) {
+    ///      period. The round-trip borrower holds no VPFI, so no discount
+    ///      applies.
+    function _roundTripFee(uint256 lifBps) internal view returns (uint256) {
         (uint256 gross, uint256 rateBpsDown,) =
             FeeLevelsFacet(diamond).quoteLoanInitiationFee(LOAN_AMOUNT, DURATION_DAYS);
         (, uint256 firstPeriodDays,,,,,) = FeeLevelsFacet(diamond).getLoanInitiationFee();
@@ -550,6 +550,6 @@ contract PositiveFlowsOperatorAdmin is PositiveFlowsStaged {
                 "PF-324: the round trip's term should pay the first-period rate by day"
             );
         }
-        return gross - _matcherShareOf(gross, LOAN_AMOUNT);
+        return gross;
     }
 }

@@ -47,6 +47,9 @@ import {
   discloseQuarantineReleases,
   QUARANTINE_STALE_SECONDS,
 } from '../src/loanQuarantine';
+import { recordRentalRights, RENTAL_SEED_CURSOR_KIND } from '../src/rentalRights';
+import { handleRentalsByCollection, handleRentalsMayUse } from '../src/rentalRoutes';
+import { CURSOR_KIND } from '../src/chainIndexer';
 import { createSqliteD1, type SqliteD1 } from './helpers/sqliteD1';
 import { restoreOf } from './helpers/restorable';
 
@@ -463,6 +466,50 @@ describe('reconcileAfterScan against a real database', () => {
       .prepare('SELECT COUNT(*) AS n FROM notifications WHERE chain_id = ? AND loan_id = ?')
       .get(CHAIN, 21) as { n: number };
     expect(notif.n).toBe(2);
+  });
+
+  it('the rental reads drop a rental whose loan the repair finds ended', async () => {
+    const h = createSqliteD1(ALL_MIGRATIONS);
+    const env = { DB: h.d1, RPC_BASE_SEPOLIA: 'http://127.0.0.1:9' } as unknown as Env;
+    const now = Math.floor(Date.now() / 1000);
+    const nft = '0x' + 'ab'.repeat(20);
+    const user = '0x' + '0b'.repeat(20);
+    seedActiveLoan(h, 21);
+    seedActiveLoan(h, 22);
+    const rent = (loanId: number) => ({
+      eventName: 'VaultRentalUpdated',
+      args: {
+        lender: '0x' + '0a'.repeat(20),
+        nftContract: nft,
+        tokenId: BigInt(loanId),
+        loanId: BigInt(loanId),
+        user,
+        expires: BigInt(now + 10 * 86_400),
+        quantity: 1n,
+      },
+      blockNumber: 50n,
+      logIndex: loanId,
+    });
+    // 23 has no loan row: the event is all that is known about it.
+    await recordRentalRights(h.d1 as never, CHAIN, [rent(21), rent(22), rent(23)], now);
+    const mark = h.db.prepare('INSERT OR REPLACE INTO indexer_cursor (chain_id, kind, last_block, updated_at) VALUES (?, ?, ?, ?)');
+    mark.run(CHAIN, CURSOR_KIND, 100, now);
+    mark.run(CHAIN, RENTAL_SEED_CURSOR_KIND, 100, now);
+    const listed = async () => {
+      const q = `chainId=${CHAIN}&collection=${nft}`;
+      const all = await handleRentalsByCollection(new Request(`https://x/rentals/by-collection?${q}`), env);
+      const mine = await handleRentalsMayUse(new Request(`https://x/rentals/may-use?${q}&user=${user}`), env);
+      const ids = async (r: Response) => ((await r.json()) as { rentals: { rentalId: string }[] }).rentals.map((x) => x.rentalId);
+      return [await ids(all), await ids(mine)];
+    };
+    expect(await listed()).toEqual([['21', '22', '23'], ['21', '22', '23']]);
+    await runRepair(h);
+    expect(h.db.prepare('SELECT status FROM loans WHERE chain_id = ? AND loan_id = 21').get(CHAIN)).toEqual({ status: 'repaid' });
+    h.db.prepare("UPDATE loans SET status = 'active' WHERE chain_id = ? AND loan_id = 22").run(CHAIN);
+    expect(await listed()).toEqual([['22', '23'], ['22', '23']]);
+    // A replay of the old event does not bring the ended rental back.
+    await recordRentalRights(h.d1 as never, CHAIN, [rent(21)], now);
+    expect(await listed()).toEqual([['22', '23'], ['22', '23']]);
   });
 
   it('leaves a loan the chain still calls running completely untouched', async () => {

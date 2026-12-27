@@ -13,6 +13,7 @@
  * a basket) is "nothing held"; a transport failure is `unconfirmed`, never
  * "nothing held".
  */
+import { pairBasketRest } from '@vaipakam/lib/basketRest';
 import { useQuery } from '@tanstack/react-query';
 import { usePublicClient } from 'wagmi';
 import type { PublicClient } from 'viem';
@@ -61,12 +62,10 @@ export async function readBasketRestHeld(
       functionName: 'getBasketRestHeld',
       args: [BigInt(loanId)],
     } as never)) as readonly [readonly `0x${string}`[], readonly bigint[]];
-    const out: HeldRest[] = [];
-    assets.forEach((asset, i) => {
-      const amount = amounts[i] ?? 0n;
-      if (amount > 0n) out.push({ asset, amount });
-    });
-    return out;
+    // Lists that do not match say nothing about a missing amount.
+    const rest = pairBasketRest(assets, amounts);
+    if (rest === null) return 'unconfirmed';
+    return rest.filter((r) => r.amount > 0n);
   } catch (e) {
     return isRevert(e) ? [] : 'unconfirmed';
   }

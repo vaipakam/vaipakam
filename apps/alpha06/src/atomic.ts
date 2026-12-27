@@ -1,3 +1,5 @@
+import { submitted } from './receiptRecovery.ts'
+import { networkId as submissionNetwork } from './chains.ts'
 import { parseAbi, parseEventLogs, isAddressEqual, type Address, type Hex, type EIP1193Provider } from 'viem'
 import { batchAbi } from './claimPlan.ts'
 import { atomicOrders, strictCalls, routeGas, executionFee } from './atomicPlan.ts'
@@ -36,6 +38,8 @@ export async function previewAtomic(trade: Trade, account: Address, provider: EI
       }
     }),
   )
+  if (legs.some(({r}) => !r.stamp || r.stamp.line !== legs[0].r.stamp?.line || r.stamp.discount !== legs[0].r.stamp?.discount))
+    throw Error('Liquidation limits changed. Review the loans again.')
   const { allowance, token } = legs[0].r
   if (legs.some(({ r }) => r.token !== token || r.allowance !== allowance || r.balance < stake))
     throw Error('Check your combined collateral balance and allowance.')
@@ -98,6 +102,7 @@ export async function borrowAtomic(plan: Batch, progress: Progress, ack: boolean
   await guard()
   progress('Confirm all loans in one transaction. ' + executionFee(estimate, price))
   const hash = await wallet.writeContract(request)
+  submitted(submissionNetwork, diamond, account, diamond, hash)
   progress('Waiting for all loans', hash)
   const receipt = await client.waitForTransactionReceipt({ hash, timeout: 120000 })
   if (

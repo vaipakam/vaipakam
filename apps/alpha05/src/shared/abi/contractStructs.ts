@@ -14,6 +14,7 @@ import type OfferMutateTyped from './typed/OfferMutateFacet';
 import type RiskAccessTyped from './typed/RiskAccessFacet';
 import type SignedOfferTyped from './typed/SignedOfferFacet';
 import type VPFIDiscountTyped from './typed/VPFIDiscountFacet';
+import type VaultAssetRepayTyped from './typed/VaultAssetRepayFacet';
 import type VaultProtectionTyped from './typed/VaultProtection';
 import type { ArgOf, ArgsOf, ElementOf, ReturnOf } from './structs';
 
@@ -50,3 +51,5 @@ export type PairIdStruct = ArgOf<typeof RiskAccessTyped, 'setIlliquidPairConsent
 export type PermitTransferFrom = ArgOf<typeof VPFIDiscountTyped, 'depositVPFIToVaultWithPermit', 1>;
 /** `VaultProtectionBase.Auth`. */
 export type VaultProtectionAuth = ArgOf<typeof VaultProtectionTyped, 'lock', 0>;
+/** `VaultAssetRepayFacet.SaleRepay`. */
+export type SaleRepay = ArgOf<typeof VaultAssetRepayTyped, 'repayWithVaultAsset', 0>;

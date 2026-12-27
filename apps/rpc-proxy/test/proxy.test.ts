@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createPublicClient, custom, fallback, http } from 'viem';
 import { _resetRpcIdentityCache } from '@vaipakam/lib/rpcIdentity';
 import { RPC_PROXY_MAX_BATCH, RPC_PROXY_MAX_UPSTREAM_BYTES } from '@vaipakam/lib/rpcProxyPolicy';
 import type { Env } from '../src/env';
@@ -313,6 +314,33 @@ describe('rpc-proxy: upstream', () => {
     expect(body[0].error).toEqual({ code: 3, message: 'execution reverted', data: '0x08c379a0' });
     expect(body[1].error.code).toBe(-32000);
     expect(body[1].error.data).toBeUndefined();
+  });
+
+  // The app's own transport shape: the proxy, not retried, then the public
+  // endpoint. However the provider words a spent limit, the read is answered.
+  it.each([
+    ['an HTTP 429', () => new Response('limit', { status: 429 })],
+    ['an HTTP 402', () => new Response('limit', { status: 402 })],
+    ['one error for the batch', () => Response.json({ jsonrpc: '2.0', id: null, error: { code: -32005, message: 'daily limit reached' } })],
+    ...[-32005, -32003, -32000, -32001, -32029, 4001, 5000, 7000, 429, 35].map(
+      (code): [string, () => Response] => [
+        `a ${code} inside a 200`,
+        () => Response.json([{ jsonrpc: '2.0', id: 0, error: { code, message: 'daily limit reached' } }]),
+      ],
+    ),
+  ])('lets the app move on to the public endpoint after %s', async (_name, limited) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const u = upstream();
+    const upstreamFetch = (async (url: unknown, init?: RequestInit) =>
+      Array.isArray(JSON.parse(String(init?.body))) ? limited() : u.fetchStub(url as string, init)) as typeof fetch;
+    const viaProxy = http('https://rpc.example/rpc/84532', {
+      batch: true,
+      retryCount: 0,
+      fetchFn: async (_url, init) => handle(post(JSON.parse(String(init?.body))), env(), upstreamFetch),
+    });
+    const publicEndpoint = custom({ request: async () => '0x2a' });
+    const client = createPublicClient({ transport: fallback([viaProxy, publicEndpoint], { retryCount: 0 }) });
+    expect(await client.getBlockNumber({ cacheTime: 0 })).toBe(42n);
   });
 
   it('refuses an upstream answer over the byte cap without reading past it', async () => {

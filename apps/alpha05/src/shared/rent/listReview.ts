@@ -15,7 +15,7 @@ import type { CopyAccess, CopyKey } from '../copy/useCopy';
 import { refusalFromError, UNRECOGNISED } from '../eligibility/refusal';
 import { SWITCH_EFFECTS } from '../eligibility/switchClasses';
 import { diamondMayMove, holds, readErc721, readErc1155, type Erc721State, type Erc1155State } from '../nft/nft';
-import { readAssetClass, type AssetClass } from '../offers/assets';
+import { readOpeningClass, type AssetClass } from '../offers/assets';
 import { readGraceSeconds, readTreasuryFeeBps, readVault } from '../offers/reads';
 import { assumedProof, assumeSignedOverride } from '../post/vaultCommit';
 import { CREATE_ABI, judgeDryRun, readMaxDurationDays, type CreateVerdict } from '../post/postReview';
@@ -85,7 +85,7 @@ export async function readListReview(own: OwnStateClient, diamond: Hex, draft: L
     draft.standard === 'erc721'
       ? r<Erc721State>((c) => readErc721(c, draft.nft, draft.tokenId, account, diamond))
       : r<Erc1155State>((c) => readErc1155(c, draft.nft, draft.tokenId, account, diamond)),
-    r<AssetClass>((c) => readAssetClass(c, diamond, draft.payment)),
+    r<AssetClass>((c) => readOpeningClass(c, diamond, draft.payment)),
     r<bigint>((c) => readTodayBufferBps(c, diamond)),
     r<bigint>((c) => readGraceSeconds(c, diamond, draft.days)),
     r<bigint>((c) => readMaxDurationDays(c, diamond)),

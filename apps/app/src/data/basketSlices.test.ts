@@ -15,7 +15,7 @@ import {
   type Log,
 } from 'viem';
 import { DIAMOND_ABI_VIEM } from '../contracts/diamond';
-import { readBasketSlices, sliceOutcome, slicesFromLegs } from './basketSlices';
+import { readBasketSlices, sliceOutcome } from './basketSlices';
 
 const DIAMOND = '0x00000000000000000000000000000000000000d1' as const;
 const OTHER = '0x00000000000000000000000000000000000000d2' as const;
@@ -53,22 +53,6 @@ const client = (reads: Reads, blocks: unknown[] = []) =>
   }) as never;
 
 const leg = (asset: `0x${string}`, amount: bigint) => ({ asset, amount });
-
-describe('slicesFromLegs', () => {
-  it('is each leg less the rest held for the borrower, matched by position, zero slices left out', () => {
-    expect(
-      slicesFromLegs(
-        [leg(WETH, 10n), leg(WBTC, 5n), leg(USDC, 7n)],
-        [leg(WETH, 4n), leg(WBTC, 5n), leg(USDC, 0n)],
-      ),
-    ).toEqual([leg(WETH, 6n), leg(USDC, 7n)]);
-  });
-
-  it('is unknown when the two reads do not name the same legs', () => {
-    expect(slicesFromLegs([leg(WETH, 10n)], [leg(WBTC, 4n)])).toBeNull();
-    expect(slicesFromLegs([leg(WETH, 10n)], [])).toBeNull();
-  });
-});
 
 describe('readBasketSlices', () => {
   it('reads nothing recorded as no slices, and never reads the amounts', async () => {

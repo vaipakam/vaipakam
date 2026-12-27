@@ -7,7 +7,7 @@ import type { OwnStateClient } from '../../chain/ownRail';
 import type { SupportedChain } from '../../chain/chains';
 import { useMode } from '../../app/ModeContext';
 import { useCopy } from '../copy/useCopy';
-import { refusalFromError, StatedRefusal } from '../eligibility/refusal';
+import { refusalFromError, stopped, stoppedSend } from '../eligibility/refusal';
 import { WhyLink } from '../help/WhyLink';
 import { GUIDE_ORIGIN, guideUrl } from '../help/guide';
 import { legVerdict, moved } from '../offers/acceptOutcome';
@@ -109,7 +109,7 @@ export function RequestToRent({ draft, chain, own, meta, terms, onEdit, onClose 
       const r = review;
       const total = requestPromptCount(r);
       let n = 0;
-      const say = (what: string) => setStep(format('accept.stepOf', { n: String(++n), total: String(total), what }));
+      const say = (what: string) => setStep(format('flow.stepOf', { n: String(++n), total: String(total), what }));
       const pay = r.draft.payment;
       const need = requestCost(r).total;
       approvalLeft.current = null;
@@ -127,11 +127,9 @@ export function RequestToRent({ draft, chain, own, meta, terms, onEdit, onClose 
         approvalLeft.current = { token: pay, prior, amount: need, since };
       }
 
-      const stop = async (reason: string): Promise<never> => {
-        if (!approved) throw new StatedRefusal({ code: 'RequestStopped', reason, reopensAt: null, remedy: null });
-        approvalLeft.current = null;
-        const after = await putBack(pay, prior, need, since);
-        throw new StatedRefusal({ code: 'RequestStopped', reason: `${reason} ${after.sentence}`, reopensAt: null, remedy: null });
+      // What was approved is put back by the tracker, on every ending.
+      const stop = (reason: string): never => {
+        throw stopped('RequestStopped', reason);
       };
 
       // The deadline (#3412) is read from the chain's clock now, so the
@@ -168,9 +166,10 @@ export function RequestToRent({ draft, chain, own, meta, terms, onEdit, onClose 
       try {
         return await sendWrite(config, { address: diamond, abi: CREATE_ABI, functionName: 'createOffer', args, chainId: chain.chainId, account });
       } catch (e) {
-        return stop(format('rentRequest.stoppedAfterApproval', { reason: requestRefusal(e, copy) }));
+        throw stoppedSend('RequestStopped', e, () => format('rentRequest.stoppedAfterApproval', { reason: requestRefusal(e, copy) }));
       }
     },
+    approvalStands: () => approvalLeft.current !== null,
     unwind: async () => {
       const left = approvalLeft.current;
       approvalLeft.current = null;

@@ -3,12 +3,12 @@ import type { Address } from 'viem'
 // Links made before explicit tagging all originated on this deployment.
 // Never infer a legacy link's domain from the currently connected wallet.
 export const originalDiamond: Address = '0x8dfc4E2cb6e68A7427a165E16496cd9e7E4cD66B'
-export const offerDomain = (contract: Address) =>
-  ({ name: 'Vaipakam SignedOffer', version: '1', chainId: 84532, verifyingContract: contract }) as const
+export const offerDomain = (contract: Address, chainId:number=84532) =>
+  ({ name: 'Vaipakam SignedOffer', version: '1', chainId, verifyingContract: contract }) as const
 export const original = { domain: offerDomain(originalDiamond), since: 1797343710 }
 export type Deployment = typeof original
-export function deployment(contract: Address, date: string): Deployment {
-  return { domain: offerDomain(contract), since: /^\d+-unix$/.test(date) ? Number(date.split('-')[0]) : 0 }
+export function deployment(contract: Address, date: string, chainId=84532): Deployment {
+  return { domain: offerDomain(contract,chainId), since: /^\d+-unix$/.test(date) ? Number(date.split('-')[0]) : 0 }
 }
 export const obsolete =
   'This offer belongs to an earlier deployment. Its signature is void. Ask the lender for a new offer.'

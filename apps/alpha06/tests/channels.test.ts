@@ -1,7 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { configured, agent, answer, events, markerChoice } from '../src/channels.ts'
-import { draftAmount } from '../src/ltv.ts'
+import { validFields, configured, agent, answer, events, markerChoice } from '../src/channels.ts'
 
 test('alert controls require explicit opt-in, trusted endpoint and supported testnet', () => {
   for (const id of [84532, 97, 421614]) assert.equal(configured('true', agent, id), true)
@@ -10,10 +9,11 @@ test('alert controls require explicit opt-in, trusted endpoint and supported tes
   assert.equal(configured('true', agent, 1), false)
 })
 test('link, status, pending changes and phrase scope are never inferred from transport success', () => {
-  const link = 'https://t.me/ExampleBot?start=abc'
-  assert.equal(answer('link', 97, { ok: true, bot_url: link, code: 'abc' }).link, link)
-  for (const bot_url of [link + 'x', link + '&a=x', link.replace('me/', 'me.example/'), null])
-    assert.throws(() => answer('link', 97, { ok: true, bot_url, code: 'abc' }))
+  const code = 'ABCDEFGHJKLMNPQRSTUVWXYZ'
+  const link = 'https://t.me/VaipakamBot?start=' + code
+  assert.equal(answer('link', 97, { ok: true, bot_url: link, code }).link, link)
+  for (const bot_url of [link.replace('VaipakamBot', 'VaipakamLabsBot'), link.replace('VaipakamBot', 'OtherBot'), link + 'x', link + '&a=x', link.replace('me/', 'me.example/'), undefined])
+    assert.throws(() => answer('link', 97, { ok: true, bot_url, code }))
   const status = { ok: true, chain_id: 97, linked: true, pending: { kind: 'replace', effective_at: null } }
   assert.match(answer('status', 97, status).text, /replacement.*unknown/)
   assert.throws(() => answer('status', 84532, status))
@@ -32,15 +32,174 @@ test('event history uses known labels and ignores repeated or malformed records'
     { label: 'Loan opened', id: 5, at: 1234000 },
   ])
 })
-test('draft LTV rounds collateral up and principal down and refuses unavailable bounds', () => {
-  assert.equal(draftAmount(true, 3000n, 5000n, 10n, 100n), 17n)
-  assert.equal(draftAmount(false, 3000n, 5000n, 10n, 101n), 60n)
-  for (const target of [0n, 5001n]) assert.equal(draftAmount(false, target, 5000n, 10n, 100n), undefined)
-  assert.equal(draftAmount(false, 3000n, 5000n, 10n, (1n << 256n) - 1n), undefined)
-})
 test('a marker choice is an id on the shared list or none, never another value (#4888)', () => {
   const ids = [1, 2, 3, 16]
   assert.equal(markerChoice('2', ids), 2)
   assert.equal(markerChoice('16', ids), 16)
   for (const v of ['0', '', '17', '-1', '2.0', '02', ' 2', '1e1', 'fox']) assert.equal(markerChoice(v, ids), 0, v)
+})
+
+test('service readiness rejects malformed field lists before showing controls', () => {
+  assert.ok(validFields({fields:['vault-outflow']}))
+  for (const value of [null, {}, {fields:[null]}, {fields:'unknown'}]) assert.equal(validFields(value), false)
+})
+
+test('only a valid testnet handshake with a null URL can use the pinned bot fallback', () => {
+  const code = 'ABCDEFGHJKLMNPQRSTUVWXYZ'
+  const valid = { ok: true, bot_url: null, code }
+  for (const id of [84532, 97, 421614]) {
+    const result = answer('link', id, valid)
+    assert.equal(result.link, 'https://t.me/VaipakamBot?start=' + code)
+    assert.match(result.text, /Link pending/)
+    assert.ok(!result.text.includes(code))
+  }
+  for (const invalid of [undefined, null, '0'.repeat(24), code + 'A', code.slice(1), code + '&x=1'])
+    assert.equal(answer('link', 84532, { ...valid, code: invalid }).link, undefined)
+  assert.equal(answer('link', 1, valid).link, undefined)
+  assert.throws(() => answer('link', 84532, { ...valid, ok: false }))
+  assert.throws(() => answer('link', 84532, { ...valid, bot_url: 'https://t.me/VaipakamBot?start='+'A'.repeat(24) }))
+})
+
+import {
+  draftMetrics,
+  scale,
+  orderLower,
+  openingRange,
+  afterFall,
+  targetAmount,
+  positionAmount,
+  positionEstimate,
+  thresholdPrice,
+  openingHealth,
+} from '../src/ltv.ts'
+const feeds = { debt: [100000000n, 8], pledge: [2000n * scale, 18] } as const
+test('the slider minimum is conditional on order size, not a protocol minimum LTV', () => {
+  assert.equal(orderLower(feeds, 0n, scale), 1n)
+  assert.equal(orderLower(feeds, 10n * scale, scale), 50n)
+  assert.equal(orderLower(feeds, 10n * scale + 1n, scale), 51n)
+  assert.equal(openingRange(7500n, 8000, false, (125n * scale) / 100n)?.upper, 6400n)
+  assert.equal(openingRange(7000n, 8000, true, 0n)?.upper, 7000n)
+  assert.equal(openingRange(7000n, 0, true, 0n), undefined)
+  assert.equal(openingRange(0n, 8000, true, 0n)?.upper, 0n)
+  assert.equal(openingRange(7000n, 8000, false, 0n), undefined)
+})
+test('the LTV target rounds debt down and collateral up for independent feed scales', () => {
+  const p = { debt: [33n, 1], pledge: [71n, 1] } as const
+  for (const bps of [1n, 2312n, 5000n, 9999n]) {
+    const a = targetAmount(p, false, scale, bps)!
+    const c = targetAmount(p, true, scale, bps)!
+    const fits = (x: bigint, y: bigint) => {
+      const m = draftMetrics(p, x, y, 8000)!
+      return m.debt * 10000n <= m.value * bps
+    }
+    assert.ok(fits(a, scale) && !fits(a + 1n, scale))
+    assert.ok(fits(scale, c) && !fits(scale, c - 1n))
+  }
+  for (const bps of [0n, 10001n]) assert.equal(targetAmount(p, true, scale, bps), undefined)
+  assert.equal(targetAmount({ ...p, debt: [0n, 1] }, false, scale, 5000n), undefined)
+  assert.equal(draftMetrics(p, scale, 0n, 8000), undefined)
+})
+test('each opening health uses its own rounded debt and collateral value', async () => {
+  assert.equal(
+    await openingHealth(async (_, asset) => (asset === 'c' ? 2000n : 1000n), 'a', 1n, 'c', 1n, 8000),
+    (16n * scale) / 10n,
+  )
+  assert.equal(
+    await openingHealth(
+      async () => {
+        throw Error()
+      },
+      'a',
+      1n,
+      'c',
+      1n,
+      8000,
+    ),
+    undefined,
+  )
+  assert.equal(thresholdPrice(1000n * scale, scale, 8000), 1250n * scale)
+  assert.equal(afterFall(feeds, 1000n * scale, scale, 8000, 20)?.hf, (128n * scale) / 100n)
+  assert.equal(afterFall(feeds, 1200n * scale, scale, 8000, 30)!.hf < scale, true)
+})
+test('health edits never convert partial repayment into full repayment', () => {
+  for (const adding of [false, true]) {
+    const n = positionAmount(adding, scale, 100n, (15n * scale) / 10n)!
+    assert.equal(n, adding ? 50n : 34n)
+    assert.ok(positionEstimate(adding, scale, 100n, n)! >= (15n * scale) / 10n)
+    assert.equal(positionAmount(adding, scale, 100n, scale), undefined)
+  }
+  assert.equal(positionAmount(false, scale, 1n, 2n * scale), undefined)
+})
+
+import { riskBand } from '../src/ltv.ts'
+test('the warning band is ten percentage points and over-cap drafts stay visible', () => {
+  assert.equal(riskBand(undefined, 6000), 'empty')
+  assert.equal(riskBand(4999, 6000), 'below')
+  assert.equal(riskBand(5000, 6000), 'near')
+  assert.equal(riskBand(6000, 6000), 'near')
+  assert.equal(riskBand(6001, 6000), 'over')
+  assert.equal(riskBand(11000, 6000), 'over')
+  assert.equal(riskBand(100, 500), 'near')
+  const m = draftMetrics(feeds, 1200n * scale + 1n, scale, 9000)!
+  assert.equal(m.ltv, 6000n)
+  assert.equal(riskBand(Number(m.target), 6000), 'over')
+})
+
+test('an opening at the cap also satisfies the separately rounded health floor', () => {
+  const p = { debt: [1n, 0], pledge: [1n, 0] } as const
+  const bounds = { line: 9000, required: (15n * scale) / 10n }
+  assert.equal(targetAmount(p, true, 1n, 6000n, bounds), 3n)
+  assert.equal(targetAmount(p, false, 2n, 6000n, bounds), undefined)
+  assert.equal(targetAmount(p, false, 3n, 6000n, bounds), 1n)
+})
+
+import { alertChange, preferenceFields, vaultAvailability } from '../src/alertPreferences.ts'
+
+test('alert edits preserve omitted settings, including explicit false and the protected default', () => {
+  assert.deepEqual(preferenceFields(alertChange([], 'unchanged', 'unchanged')!), {})
+  assert.deepEqual(preferenceFields(alertChange([], 'off', 'unchanged')!), {notify_maturity_approaching: false})
+  assert.deepEqual(preferenceFields(alertChange([], 'unchanged', 'off')!), {notify_vault_outflow: false})
+  assert.deepEqual(preferenceFields(alertChange([], 'on', 'default')!), {notify_maturity_approaching: true, notify_vault_outflow: null})
+  assert.deepEqual(preferenceFields(alertChange(['2.0','1.5','1.01'], 'unchanged', 'on')!), {
+    warn_hf: 2, alert_hf: 1.5, critical_hf: 1.01, notify_vault_outflow: true,
+  })
+})
+test('invalid or partial health levels block the entire edit', () => {
+  for (const levels of [['2','',''], ['1.5','1.5','1.1'], ['3','2','1'], ['3','2','1.9999999999999999999'],
+    ['3','2','1.0000000000000001'], ['1e3','2','1.1'], ['Infinity','2','1.1'], ['2','1.5','1.6']])
+    assert.equal(alertChange(levels, 'on', 'default'), undefined)
+})
+test('vault sending status is separate from storage support', () => {
+  const fields = ['vault-outflow']
+  assert.equal(vaultAvailability({fields: []}), 'absent')
+  assert.equal(vaultAvailability({fields}), 'unknown')
+  assert.equal(vaultAvailability({fields, sending: {'vault-outflow': false}}), 'disabled')
+  assert.equal(vaultAvailability({fields, sending: {'vault-outflow': true}}), 'enabled')
+})
+
+import { preferenceResult } from '../src/alertPreferences.ts'
+
+test('preference saves require a matching service response and distinguish refusals from a lost reply', () => {
+  assert.equal(preferenceResult(200, {ok:true}), 'saved')
+  assert.equal(preferenceResult(200, {ok:true,push:'unchanged'}), 'saved')
+  for (const [code,error,expected] of [
+    [400,'invalid-json','invalid'], [400,'invalid-payload','invalid'], [413,'body-too-large','invalid'],
+    [400,'chain-not-configured','network'], [400,'verification_failed','expired'],
+    [401,'signature-required','signature'], [401,'verification_failed','signature'],
+    [409,'request-superseded','superseded'], [409,'request-already-used','repeat'],
+    [409,'push-unavailable','push'], [429,'rate-limited','limited'], [429,'verification_failed','limited'],
+    [503,'verification-unavailable','unverified'], [503,'order-unavailable','unavailable'],
+    [503,'outflow-unavailable','unavailable'], [503,'optout-unavailable','unavailable'],
+    [503,'rate-limit-binding-missing','unavailable'], [503,'rate-limit-unavailable','unavailable'],
+  ] as const) {
+    assert.equal(preferenceResult(code, {error,reason:'not display copy'}),expected)
+    assert.equal(preferenceResult(502,{error}), 'unknown')
+    assert.equal(preferenceResult(code,{ok:true,error}), 'unknown')
+  }
+  for (const body of [undefined,null,[],{},'OK',{ok:'true'},{ok:true,error:'oops'}]) {
+    assert.equal(preferenceResult(200,body),'unknown')
+  }
+  assert.equal(preferenceResult(202,{ok:true}),'unknown')
+  assert.equal(preferenceResult(409,{error:['request-superseded']}),'unknown')
+  assert.equal(preferenceResult(503,{error:'unexpected'}),'unknown')
 })

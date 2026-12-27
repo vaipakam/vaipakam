@@ -30,11 +30,10 @@ import { usePublicClient, useWalletClient } from 'wagmi';
 import { useQueryClient } from '@tanstack/react-query';
 import { useActiveChain } from '../chain/useActiveChain';
 import { getSupportedChain } from '../chain/chains';
-import { DIAMOND_ABI_VIEM, useDiamondWrite } from '../contracts/diamond';
+import { useDiamondWrite } from '../contracts/diamond';
 import { ensureAllowance, useTokenMeta } from '../contracts/erc20';
 import { type ApprovalFlow, withApprovals } from '../contracts/approvalFlow';
-import { assertAssetNotPausedLive, assertErc20BalanceLive } from '../contracts/preflights';
-import { assertWalletNotSanctionedLive } from '../data/sanctions';
+import { checkOpeningStep } from '../contracts/openingChecks';
 import { readLiveProtocolFees, useProtocolFees } from '../data/fees';
 import { formatLifRate, sameLifTerms } from '../lib/initiationFee';
 import {
@@ -320,16 +319,6 @@ export function BasketAccept() {
       const stepper = makeStepper(total, setProgress);
       setProgress({ kind: 'sign', current: 0, total });
 
-      await assertWalletNotSanctionedLive(publicClient, walletChain.diamondAddress, address);
-      const creatorFlagged = await publicClient
-        .readContract({
-          address: walletChain.diamondAddress,
-          abi: DIAMOND_ABI_VIEM,
-          functionName: 'isSanctionedAddress',
-          args: [o.creator],
-        })
-        .catch(() => false);
-      if (creatorFlagged) throw new Error(copy.match.counterpartyBlocked);
       const liveFees = await readLiveProtocolFees(publicClient, walletChain.diamondAddress);
       if (
         liveFees.treasuryFeeBps !== fees.treasuryFeeBps ||
@@ -339,6 +328,17 @@ export function BasketAccept() {
         throw new Error(copy.match.termsChanged);
       }
 
+      // Both parties' screens, every asset's pause and each balance, read
+      // live before the signature and again before every later prompt. The
+      // signer holds the signed basket to this reviewed one.
+      await checkOpeningStep(flow, {
+        publicClient,
+        diamondAddress: walletChain.diamondAddress,
+        wallet: address,
+        others: [{ offerId: BigInt(offerId) }],
+        assets: [o.lendingAsset, ...reviewed.legs.map((l) => l.asset)],
+        pulls,
+      });
       stepper.next('sign');
       let signed;
       try {
@@ -360,31 +360,6 @@ export function BasketAccept() {
         throw err;
       }
 
-      // The opening refuses a paused asset, and an approval succeeds
-      // whatever the balance: check both live before any approval mines.
-      await Promise.all([
-        assertAssetNotPausedLive({
-          publicClient,
-          diamondAddress: walletChain.diamondAddress,
-          asset: o.lendingAsset,
-        }),
-        ...signed.basket.legs.map((l) =>
-          assertAssetNotPausedLive({
-            publicClient,
-            diamondAddress: walletChain.diamondAddress,
-            asset: l.asset,
-          }),
-        ),
-        ...pulls.map((p) =>
-          assertErc20BalanceLive({
-            publicClient,
-            token: p.token,
-            owner: address,
-            amount: p.amount,
-            symbol: p.symbol,
-          }),
-        ),
-      ]);
       for (const p of pulls) {
         await ensureAllowance({
           flow,

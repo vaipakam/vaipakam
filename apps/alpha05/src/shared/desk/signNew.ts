@@ -26,7 +26,7 @@ import { refusalFromError } from '../eligibility/refusal';
 import { readTreasuryFeeBps } from '../offers/reads';
 import { lifRateBpsUp, readLifTerms, type LifTerms } from '../offers/initiationFee';
 import { isContractAnswer } from '../reads/answer';
-import { formatBps, formatUtc } from '../ui/format';
+import { formatBps } from '../ui/format';
 import type { CopyAccess } from '../copy/useCopy';
 import { ASSET_TYPE } from '../nft/nft';
 import { createParams } from '../post/postModel';
@@ -42,7 +42,7 @@ import { loanRiskKey } from '../risk/keyRisks';
 import { isPrivateOrder, namesList, namesTaker } from './privateLink';
 import { buildTakerList } from './takerList';
 import { stageFormProblem } from './takerStages';
-import { stageSentences } from './takerText';
+import { stageSentences, takerRows } from './takerText';
 import { selectorOf } from '../capability/routes';
 import type { SignedFormat } from './ticket';
 
@@ -351,6 +351,31 @@ export function signBlockers(d: SignDraft, r: SignReview | null, ctx: { identity
   return out;
 }
 
+/** The answer of the check made right before the wallet is asked to sign:
+ *  nothing stops it, or what does, or why it could not be read. */
+export type FreshSignCheck = { ok: true } | { ok: false; blockers: SignBlocker[] } | { ok: false; unread: string };
+
+/**
+ * Read the chain again and apply `signBlockers` to that answer, right before
+ * the signature is asked for. The review's own read can be a refresh behind,
+ * and an order signed after its lapse or its open time is not the one the
+ * review describes. An unread clock stops the signature too.
+ */
+export async function freshSignCheck(
+  read: () => Promise<SignReview>,
+  d: SignDraft,
+  ctx: { identity: string | null; bookConfigured: boolean },
+): Promise<FreshSignCheck> {
+  let r: SignReview;
+  try {
+    r = await read();
+  } catch (e) {
+    return { ok: false, unread: (e as Error).message?.split('\n')[0] ?? 'no answer' };
+  }
+  const blockers = signBlockers(d, r, ctx);
+  return blockers.length === 0 ? { ok: true } : { ok: false, blockers };
+}
+
 /** How much more the vault must hold free for a fill to draw the stake;
  *  0 when it holds enough now, null when that could not be read. */
 export function stakeShortfall(d: Pick<SignDraft, 'order'>, r: Pick<SignReview, 'free'>): bigint | null {
@@ -377,11 +402,7 @@ export function signNewReceipt(d: SignDraft, r: SignReview, amount: AmountWords,
         ]
       : []),
     ...(!listed && namesTaker(d.order)
-      ? [{ label: text('signNew.rowTaker'), value: { kind: 'text' as const, text: format('signNew.takerOnly', { wallet: d.order.allowedTaker }) }, binding: true }]
-      : []),
-    // #4810 — the named wallet's turn, then any wallet's: signed, so binding.
-    ...(!listed && opensToAll(d.order)
-      ? [{ label: text('signNew.rowOpensToAll'), value: { kind: 'text' as const, text: format('signNew.opensToAll', { at: formatUtc(openToAllTime(d.order)) }) }, binding: true }]
+      ? takerRows(d.order, copy).map(({ label, value, binding }): ReceiptRow => ({ label, value, binding }))
       : []),
     // The book's keeping is the maker's separate consent, not the order's.
     ...(opensToAll(d.order)
@@ -435,6 +456,9 @@ export function signNewReceipt(d: SignDraft, r: SignReview, amount: AmountWords,
           text('privateLink.vouch'),
         ]
       : []),
+    // The clock runs on while the wallet asks, and a signature given after
+    // the time is one any wallet may use at once.
+    ...(opensToAll(d.order) ? [text('signNew.clockRuns')] : []),
   ];
   const short = stakeShortfall(d, r);
   if (short !== null && short > 0n) {

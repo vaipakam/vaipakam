@@ -347,7 +347,7 @@ import {
   refinancePlanSteps,
   REQUEST_WINDOW_SEC,
 } from './refinanceExpected.mjs';
-import { createWritePlan } from './writePlan.mjs';
+import { consumedSends, createWritePlan } from './writePlan.mjs';
 import { creatorVaultAddress } from './offerPostExpected.mjs';
 import { formatLedgerRow, ledgerRows, runTouchedSteps } from './touchedState.mjs';
 import { bracketOf, compareBorrowerReceipt, compareLenderReceipt } from './reviewTerms.mjs';
@@ -651,19 +651,15 @@ const refusals = []; // write-gate refusals — each one fails the drive
  */
 let PLAN = null;
 const planSteps = () => (PLAN ? PLAN.steps() : []);
-/** Consumed steps of `kind`, flattened for the report and the flow. */
-const consumedSteps = (kind, role) =>
-  planSteps()
-    .filter((st) => st.kind === kind && st.status === 'consumed' && (!role || st.role === role))
-    .map((st) => ({
-      id: st.id,
-      role: st.role,
-      purpose: st.purpose,
-      hash: st.record.hash ?? null,
-      signature: st.record.signature ?? null,
-      outcome: st.record.outcome ?? 'awaiting provider',
-    }));
-const sendsOf = (role) => consumedSteps('tx', role);
+/** The allowed transactions, flattened for the report and the flow. */
+const sendsOf = (role) =>
+  consumedSends(planSteps(), role).map((st) => ({
+    id: st.id,
+    role: st.role,
+    purpose: st.purpose,
+    hash: st.record.hash ?? null,
+    outcome: st.record.outcome ?? 'awaiting provider',
+  }));
 const hashedSends = (role) => sendsOf(role).filter((t) => t.hash);
 const anythingAllowed = () => planSteps().some((st) => st.status === 'consumed');
 

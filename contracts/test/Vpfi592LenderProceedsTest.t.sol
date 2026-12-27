@@ -27,7 +27,7 @@ import {defaultQuote} from "./helpers/ForcedSaleQuote.sol";
  *         the stored lender's vault, and RELEASES them exactly when the current
  *         lender-position holder claims. Uses the `repayLoan` terminal as the
  *         representative path; every other gated terminal (default / preclose /
- *         liquidation) wires the IDENTICAL `encumberLenderProceeds` gate, and
+ *         liquidation) wires the same reservation, written with the claim row, and
  *         the release point is shared + already covered by the #585 suite.
  * @dev    Seeds the loan directly via `TestMutatorFacet.scaffoldActiveLoan`
  *         (then designates VPFI) to bypass the offer-create VPFI fee/discount
@@ -244,10 +244,9 @@ contract Vpfi592LenderProceedsTest is SetupTest {
         );
     }
 
-    /// @dev A non-VPFI principal asset carries NO reservation (no user-facing
-    ///      tracked-withdraw door to protect). Same flow with mockCollateralERC20
-    ///      as the principal asset while VPFI = mockERC20.
-    function test_592_repayLoan_nonVpfiPrincipal_carriesNoReservation() public {
+    /// @dev The reservation is the same in every ERC-20: same flow with
+    ///      mockCollateralERC20 as the principal asset while VPFI = mockERC20.
+    function test_592_repayLoan_nonVpfiPrincipal_carriesTheSameReservation() public {
         address storedLender = makeAddr("storedNonVpfiLender");
         vm.prank(owner);
         VPFITokenFacet(address(diamond)).setVPFIToken(mockERC20);
@@ -282,13 +281,13 @@ contract Vpfi592LenderProceedsTest is SetupTest {
         vm.prank(borrower);
         RepayFacet(address(diamond)).repayLoan(LOAN);
 
-        // No reservation under either asset for the stored lender.
+        // Reserved in the asset it was paid in.
         assertEq(
             TestMutatorFacet(address(diamond)).getEncumberedRaw(
                 storedLender, mockCollateralERC20, 0
             ),
-            0,
-            "non-VPFI principal carries no reservation"
+            PRINCIPAL,
+            "every principal asset is reserved for the holder"
         );
     }
 

@@ -92,6 +92,9 @@ export const EXIT_WRITES: ReadonlySet<string> = new Set([
   // A past seller's interest claim (#1209): the interest they earned on a
   // position they sold, paid into their vault and withdrawn from there.
   'claimAsSeller',
+  // #3744 — an offer amount kept for the offer token's holder: their own
+  // money or collateral, moved into their vault.
+  'collectOfferRefund',
   // #3808 — a borrowing's unused reserve: the depositor's own money.
   'withdrawBorrowingReserve',
   // #3808 — cancelling a queued gather of the caller's own loan: it opens

@@ -12,11 +12,17 @@
  * request, so the page states what THIS browser did ({@link KnownWatch}) and
  * says a watch set elsewhere may exist.
  */
+import { requestKeyHash } from '@vaipakam/lib/alertsMessage';
 import { buildListWatchedLoansMessage, buildUnwatchLoanMessage, buildWatchLoanMessage } from '@vaipakam/lib/watchedLoans';
 
 type Hex = `0x${string}`;
 
-export type WatchAction = { kind: 'watch'; loanId: bigint } | { kind: 'unwatch'; loanId: bigint } | { kind: 'list' };
+/** One signed request. Each carries its request key (#3836), so the text
+ *  signed and the body sent name the same key. */
+export type WatchAction =
+  | { kind: 'watch'; loanId: bigint; requestKey: Hex }
+  | { kind: 'unwatch'; loanId: bigint; requestKey: Hex }
+  | { kind: 'list'; requestKey: Hex };
 
 /** The service takes loan ids as JSON numbers, so a larger id cannot be
  *  watched; the page says so instead of sending a request it would refuse. */
@@ -28,9 +34,10 @@ export function watchable(loanId: bigint): boolean {
 
 /** The exact message the wallet signs. */
 export function watchMessage(action: WatchAction, wallet: Hex, chainId: number, issuedAt: number): string {
-  if (action.kind === 'list') return buildListWatchedLoansMessage(wallet, chainId, issuedAt);
+  const kh = requestKeyHash(action.requestKey);
+  if (action.kind === 'list') return buildListWatchedLoansMessage(wallet, chainId, issuedAt, kh);
   const id = Number(action.loanId);
-  return action.kind === 'watch' ? buildWatchLoanMessage(wallet, chainId, id, issuedAt) : buildUnwatchLoanMessage(wallet, chainId, id, issuedAt);
+  return action.kind === 'watch' ? buildWatchLoanMessage(wallet, chainId, id, issuedAt, kh) : buildUnwatchLoanMessage(wallet, chainId, id, issuedAt, kh);
 }
 
 export function watchPath(action: WatchAction): string {
@@ -38,7 +45,7 @@ export function watchPath(action: WatchAction): string {
 }
 
 export function watchBody(action: WatchAction, wallet: Hex, chainId: number, issuedAt: number, signature: Hex): Record<string, unknown> {
-  const signed = { wallet, chain_id: chainId, issuedAt, signature };
+  const signed = { wallet, chain_id: chainId, issuedAt, signature, requestKey: action.requestKey };
   return action.kind === 'list' ? signed : { ...signed, loanId: Number(action.loanId) };
 }
 
@@ -46,6 +53,9 @@ export function watchBody(action: WatchAction, wallet: Hex, chainId: number, iss
 export type WatchProblem =
   /** The signed request was already accepted once: sign again. */
   | 'used'
+  /** A request signed later was already applied to this loan's watch, so
+   *  this one changed nothing: sign again. */
+  | 'superseded'
   /** The signature did not prove the wallet, or the request was too old. */
   | 'refused'
   /** The service could not check a smart account's signature right now. */
@@ -74,7 +84,7 @@ export interface WatchedEntry {
 export type WatchAnswer =
   | { ok: true; kind: 'watch'; already: boolean; telegramLinked: boolean }
   | { ok: true; kind: 'unwatch' }
-  | { ok: true; kind: 'list'; loans: WatchedEntry[]; maxLoans: number | null }
+  | { ok: true; kind: 'list'; loans: WatchedEntry[]; maxLoans: number | null; scope: 'wallet' | 'chain' }
   | { ok: false; problem: WatchProblem; status: number; limit: number | null };
 
 function posInt(x: unknown): x is number {
@@ -99,15 +109,18 @@ export function readWatchAnswer(action: WatchAction, status: number, data: Recor
       return { ok: true, kind: 'watch', already: data.already === true, telegramLinked: data.telegramLinked };
     }
     if (action.kind === 'unwatch' && data.ok === true && data.watching === false) return { ok: true, kind: 'unwatch' };
-    if (action.kind === 'list' && Array.isArray(data.loans)) {
+    // A contract wallet's signature proves it on one network, so its list
+    // covers that network only; an answer that does not say is not read.
+    if (action.kind === 'list' && (data.scope === 'wallet' || data.scope === 'chain') && Array.isArray(data.loans)) {
       const loans = data.loans.map(parseEntry);
       if (loans.some((l) => l === null)) return fail('other');
       const lim = data.limits as Record<string, unknown> | undefined;
-      return { ok: true, kind: 'list', loans: loans as WatchedEntry[], maxLoans: posInt(lim?.maxLoansPerWallet) ? (lim.maxLoansPerWallet as number) : null };
+      return { ok: true, kind: 'list', loans: loans as WatchedEntry[], maxLoans: posInt(lim?.maxLoansPerWallet) ? (lim.maxLoansPerWallet as number) : null, scope: data.scope };
     }
     return fail('other');
   }
   if (status === 409 && error === 'request-already-used') return fail('used');
+  if (status === 409 && error === 'request-superseded') return fail('superseded');
   if (status === 503 && error === 'verification-unavailable') return fail('verify-down');
   if (status === 503 && error === 'loan-unreadable') return fail('loan-unreadable');
   if (status === 400 && error === 'chain-not-served') return fail('chain-not-served');

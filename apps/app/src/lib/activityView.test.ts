@@ -14,6 +14,7 @@ import {
   labelForKind,
   ACTIVITY_LABELS,
   STATUS_EDGE_LABELS,
+  VAULT_MOVE_LABELS,
 } from './activityView';
 import { copySource } from '../content/copy';
 import type { IndexedActivityEvent } from '../data/indexer';
@@ -95,6 +96,11 @@ describe('activity feed labels are translatable (extraction guard)', () => {
   });
 
   it('every status-edge label has a matching catalog label, and no stale one', () => {
+    const moves = copySource.activity.vaultMoveLabels;
+    for (const [move, meta] of Object.entries(VAULT_MOVE_LABELS)) {
+      expect(moves[move], `missing catalog label for ${move}`).toBe(meta.label);
+    }
+    expect(Object.keys(moves).sort()).toEqual(Object.keys(VAULT_MOVE_LABELS).sort());
     const catalog = copySource.activity.statusEdgeLabels;
     for (const [status, meta] of Object.entries(STATUS_EDGE_LABELS)) {
       expect(catalog[status], `missing status-edge catalog label for ${status}`).toBe(meta.label);
@@ -191,6 +197,19 @@ describe('#2703 — a wallet’s rows, by loan or by the participants rule', () 
 
   it('reads no participant from args the indexer could not parse', () => {
     expect(isWalletActivity(ev({ kind: 'UserVaultCreated', args: `{"user":"${ME}"` }), ME, loans)).toBe(false);
+  });
+});
+
+describe('a vault movement is named by where it went', () => {
+  const VAULT = '0xAbCdEf0000000000000000000000000000000001';
+  const move = (args: Record<string, unknown>) =>
+    coalesceByTx([ev({ kind: 'VaultOutflow', logIndex: 0, args })])[0].label;
+
+  it('tells apart a release inside the vault, a payment out, and an unknown destination', () => {
+    expect(move({ vault: VAULT, to: VAULT.toLowerCase() })).toBe('Released inside your vault');
+    expect(move({ vault: VAULT, to: '0x0000000000000000000000000000000000000002' })).toBe('Moved out of vault');
+    expect(move({ vault: VAULT })).toBe('Vault movement');
+    expect(move({ to: VAULT })).toBe('Vault movement');
   });
 });
 

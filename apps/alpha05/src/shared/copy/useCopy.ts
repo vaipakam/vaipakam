@@ -48,11 +48,17 @@ export interface CopyAccess {
   entry: (key: CopyKey) => Copy;
 }
 
+/** English for a one-day term (#4546): a filled "1 days" reads "1 day". Only
+ *  the whole number one is meant, never the end of "11" or "0.1". */
+export function oneDay(s: string): string {
+  return s.replace(/(?<![\d.,])1 days\b/g, '1 day');
+}
+
 export function useCopy(): CopyAccess {
   const { t } = useTranslation();
   const text = useCallback((key: CopyKey) => t(key, { defaultValue: copyEntry(key).text }), [t]);
   const format = useCallback(
-    (key: CopyKey, vars: Readonly<Record<string, string>>) => t(key, { defaultValue: copyEntry(key).text, interpolation: { escapeValue: false }, ...vars }),
+    (key: CopyKey, vars: Readonly<Record<string, string>>) => oneDay(t(key, { defaultValue: copyEntry(key).text, interpolation: { escapeValue: false }, ...vars })),
     [t],
   );
   const entry = useCallback((key: CopyKey) => ({ ...copyEntry(key), text: text(key) }), [text]);

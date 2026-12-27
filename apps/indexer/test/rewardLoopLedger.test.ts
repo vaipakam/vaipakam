@@ -383,6 +383,7 @@ describe('GET /metrics/loop-closure — which days are known (#1349 M5)', () => 
 
   it('a LAGGING record: the day it stops in is partial, the days after it unrecorded', async () => {
     const { env } = makeHarness();
+    await ensureRewardLoopBackfill(env, CHAIN);
     // The record reaches only to 06:00 three days ago.
     const stoppedAt = (TODAY - 3) * 86400 + 6 * 3600;
     await _stampIngestedBeforeTime(env, CHAIN, BigInt(stoppedAt));
@@ -398,6 +399,7 @@ describe('GET /metrics/loop-closure — which days are known (#1349 M5)', () => 
 
   it('the stamp is monotonic: a regressed head never moves the record back', async () => {
     const { env } = makeHarness();
+    await ensureRewardLoopBackfill(env, CHAIN);
     await _stampIngestedBeforeTime(env, CHAIN, BigInt(TODAY * 86400 + 60));
     await _stampIngestedBeforeTime(env, CHAIN, BigInt((TODAY - 2) * 86400));
     const b = await body(env);
@@ -800,6 +802,42 @@ describe('/rewards/claimed (RW-31)', () => {
     const r = await fetchClaimed(env, ALICE);
     expect(r.body.pending).toBe('replaying');
     expect(r.body.totals).toBeNull();
+  });
+
+  it('the loop route states no figure while the replay has not finished, and returns them after it', async () => {
+    const { env } = makeHarness();
+    await recordThroughYesterday(env);
+    const get = async () => {
+      const res = await handleLoopClosure(
+        new Request(`http://indexer.local/metrics/loop-closure?chainId=${CHAIN}&days=7`),
+        env,
+      );
+      return (await res.json()) as {
+        recordedBefore: string | null;
+        pending: string | null;
+        daily: { status: string; distributed: string | null }[];
+        cumulative: unknown;
+      };
+    };
+    const before = await get();
+    expect(before.pending).toBe('replaying');
+    expect(before.recordedBefore).toBeNull();
+    expect(before.cumulative).toBeNull();
+    expect(before.daily.every((d) => d.status === 'unrecorded' && d.distributed === null)).toBe(true);
+    await ensureRewardLoopBackfill(env, CHAIN);
+    const after = await get();
+    expect(after.pending).toBeNull();
+    expect(after.cumulative).not.toBeNull();
+    expect(after.daily.some((d) => d.status === 'complete')).toBe(true);
+  });
+
+  it('the loop route reads rows and completeness markers in one batch', async () => {
+    const { env } = makeHarness();
+    const db = env.DB;
+    let batches = 0;
+    const counted = { ...env, DB: { prepare: db.prepare.bind(db), batch: (s: never) => { batches++; return db.batch(s); } } } as unknown as Env;
+    await handleLoopClosure(new Request(`http://indexer.local/metrics/loop-closure?chainId=${CHAIN}&days=7`), counted);
+    expect(batches).toBe(1);
   });
 
   it('refuses a malformed wallet', async () => {

@@ -92,7 +92,7 @@ contract BasketMatchFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
             result.errorCode = LibOfferMatch.MatchError.Paused;
             return result;
         }
-        if (LibVaipakam.isSanctionedAddress(matcher)) {
+        if (LibVaipakam.openingScreenBlocks(matcher)) {
             result.errorCode = LibOfferMatch.MatchError.Sanctioned;
             return result;
         }

@@ -331,6 +331,19 @@ describe('sweepCalendarNotifications (over the migrated schema)', () => {
       event_kind: string | null;
     }>;
 
+  for (const [name, stored] of [
+    ['unparseable text', 'not json'],
+    ['a bucket with a bad number', '[{"maxDurationDays":"0","graceSeconds":"-5"}]'],
+  ]) {
+    it(`writes no reminder on a stored schedule that is damaged: ${name}`, async () => {
+      const h = createSqliteD1(ALL_MIGRATIONS);
+      seedGraceConfig(h, stored);
+      seedLoan(h, 1, NOW + 6 * DAY - 30 * DAY, 30);
+      await sweepCalendarNotifications(h.d1 as never, CHAIN, NOW, HEAD);
+      expect(rowsInDb(h)).toHaveLength(0);
+    });
+  }
+
   it('inserts due milestones stamped at the head block, idempotent across ticks', async () => {
     const h = createSqliteD1(ALL_MIGRATIONS);
     seedGraceConfig(h);

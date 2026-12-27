@@ -1,6 +1,6 @@
 /**
- * Guardrail (#1596, Codex #1607 r18): the two i18n baselines may only
- * SHRINK. Fails if a change ADDS a `(key, locale)` pair to either.
+ * Guardrail (#1596, Codex #1607 r18): the English-valued baseline may only
+ * SHRINK. Fails if a change ADDS a `(key, locale)` pair to it.
  *
  *   tsx scripts/check-baselines-shrink-only.ts --base <git-ref>
  *
@@ -18,9 +18,8 @@
  * tree is immutable. It needs a reference point outside the change,
  * which is what the merge base is.
  *
- * Both baselines are covered. `untranslated-baseline.json` carries the
- * identical rule ("Shrink it — never grow it") and had the identical
- * gap.
+ * A string a language simply does not have needs no record: it is not
+ * translated yet, and its readers get the English.
  *
  * NOT a substitute for review. Someone with commit rights can always
  * change the rule itself. What this stops is the quiet case: a pair
@@ -63,7 +62,6 @@ const POLICY: Readonly<Record<string, AcceptedAsTranslatedEntry>> = (() => {
 
 /** Repo-relative, because that is how `git show <ref>:<path>` addresses. */
 const BASELINES = [
-  'apps/app/src/i18n/untranslated-baseline.json',
   'apps/app/src/i18n/english-valued-baseline.json',
 ];
 

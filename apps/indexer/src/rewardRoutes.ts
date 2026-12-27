@@ -50,6 +50,7 @@ import type { Env } from './env';
 import { chainNotServed, requestedChainId } from './servedChain';
 import { jsonResponse } from './offerRoutes';
 import { INGESTED_BEFORE_TIME_KIND } from './rewardLoopLedger';
+import { recordState } from './recordCompleteness';
 
 const DAY_SECONDS = 86_400;
 
@@ -107,49 +108,43 @@ export async function handleLoopClosure(
   const cutoff = todayId - days + 1;
 
   try {
-    const [dayRows, absorbedRows, totals, watermark] = await Promise.all([
+    // One batch is one D1 transaction: the rows and both completeness markers
+    // come from the same snapshot (see `handleRewardsClaimed`).
+    const [dayRes, absorbedRes, totalsRes, watermarkRes] = await env.DB.batch([
       env.DB.prepare(
         `SELECT day_id, user, distributed, vault_delivered,
                 reward_funded_debits
            FROM reward_day_user
           WHERE chain_id = ? AND day_id >= ?
           ORDER BY day_id ASC`,
-      )
-        .bind(chainId, cutoff)
-        .all<{
-          day_id: number;
-          user: string;
-          distributed: string;
-          vault_delivered: string;
-          reward_funded_debits: string;
-        }>(),
+      ).bind(chainId, cutoff),
       env.DB.prepare(
         `SELECT day_id, absorbed FROM reward_loop_day
           WHERE chain_id = ? AND day_id >= ?`,
-      )
-        .bind(chainId, cutoff)
-        .all<{ day_id: number; absorbed: string }>(),
+      ).bind(chainId, cutoff),
       env.DB.prepare(
-        `SELECT cum_distributed, cum_absorbed, retained_stock
+        `SELECT cum_distributed, cum_absorbed, retained_stock, backfill_done
            FROM reward_loop_totals WHERE chain_id = ?`,
-      )
-        .bind(chainId)
-        .first<{
-          cum_distributed: string;
-          cum_absorbed: string;
-          retained_stock: string;
-        }>(),
+      ).bind(chainId),
       env.DB.prepare(
         `SELECT last_block FROM indexer_cursor
           WHERE chain_id = ? AND kind = ?`,
-      )
-        .bind(chainId, INGESTED_BEFORE_TIME_KIND)
-        .first<{ last_block: number }>(),
+      ).bind(chainId, INGESTED_BEFORE_TIME_KIND),
     ]);
-    const recordedBefore =
-      watermark && Number.isFinite(Number(watermark.last_block)) && Number(watermark.last_block) > 0
-        ? Number(watermark.last_block)
-        : null;
+    const dayRows = (dayRes?.results ?? []) as {
+      day_id: number;
+      user: string;
+      distributed: string;
+      vault_delivered: string;
+      reward_funded_debits: string;
+    }[];
+    const absorbedRows = (absorbedRes?.results ?? []) as { day_id: number; absorbed: string }[];
+    const totals = totalsRes?.results?.[0] as
+      | { cum_distributed: string; cum_absorbed: string; retained_stock: string; backfill_done: number }
+      | undefined;
+    const state = recordState(watermarkRes?.results?.[0] as { last_block: number } | undefined, totals);
+    // Until the record is stateable, answer as with nothing recorded.
+    const recordedBefore = state.pending === null ? state.recordedBefore : null;
 
     // Fold per-(user, day) rows into per-day aggregates in BigInt —
     // the per-user max(0, …) netting happens HERE, before summation.
@@ -157,7 +152,7 @@ export async function handleLoopClosure(
       number,
       { distributed: bigint; netVaultDelivered: bigint }
     >();
-    for (const r of dayRows.results ?? []) {
+    for (const r of dayRows) {
       const d = byDay.get(r.day_id) ?? {
         distributed: 0n,
         netVaultDelivered: 0n,
@@ -174,7 +169,7 @@ export async function handleLoopClosure(
     // `ratio: null` bucket per the zero-distribution convention) from a
     // missing bucket. Days without events simply have no rows.
     const absorbedByDay = new Map<number, bigint>();
-    for (const r of absorbedRows.results ?? []) {
+    for (const r of absorbedRows) {
       absorbedByDay.set(r.day_id, BigInt(r.absorbed));
     }
 
@@ -229,6 +224,9 @@ export async function handleLoopClosure(
         recordedBefore === null
           ? null
           : new Date(recordedBefore * 1000).toISOString(),
+      // Why nothing is stated: no recorded moment yet, or the chain's
+      // one-time replay of older claims has not finished.
+      pending: state.pending,
       daily,
       // Lifetime figures are stated only against a recorded moment: with
       // none, a missing totals row would read as "zero, lifetime" — the same
@@ -305,12 +303,7 @@ export async function handleRewardsClaimed(
     const rows = (rowsRes?.results ?? []) as { day_id: number; distributed: string; vault_delivered: string }[];
     const totals = totalsRes?.results?.[0] as { backfill_done: number } | undefined;
     const watermark = watermarkRes?.results?.[0] as { last_block: number } | undefined;
-    const recordedBefore =
-      watermark && Number.isFinite(Number(watermark.last_block)) && Number(watermark.last_block) > 0
-        ? Number(watermark.last_block)
-        : null;
-    const pending =
-      recordedBefore === null ? 'unrecorded' : totals?.backfill_done ? null : 'replaying';
+    const { recordedBefore, pending } = recordState(watermark, totals);
 
     let claimed = 0n;
     let vaultDelivered = 0n;

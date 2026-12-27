@@ -291,7 +291,7 @@ function ClaimAllFlow({ chain, own, payouts, picked, meta, onClose }: FlowProps)
       const est = await askThrough(own, (c) => c.estimateContractGas({ address: diamond, abi: MULTICALL, functionName: 'multicall', args: [required], account }));
       if (est.kind === 'reverted') return stop(format('repay.dryRunRefused', { reason: refusalFromError(est.error).reason }));
       if (est.kind === 'unreadable') return stop(format('flow.unreadable', { reason: est.reason }));
-      setStep(format('accept.stepOf', { n: '1', total: mode === 'withdraw' && hasLoanLeg(review.send) ? '2' : '1', what: text('claimAll.stepSend') }));
+      setStep(format('flow.stepOf', { n: '1', total: mode === 'withdraw' && hasLoanLeg(review.send) ? '2' : '1', what: text('claimAll.stepSend') }));
       return sendWrite(config, {
         address: diamond,
         abi: MULTICALL,
@@ -343,9 +343,9 @@ function ClaimAllFlow({ chain, own, payouts, picked, meta, onClose }: FlowProps)
     review,
     read: (before) => read(before.identity, before.picked),
     sameSubject: (a, b) => a.picked.join('|') === b.picked.join('|'),
-    changed: (before, next) => claimAllChanged(before, next, copy) !== null,
+    changed: (before, next) => claimAllChanged(before, next, copy),
     setReview,
-    onChanged: () => undefined,
+    tx,
   });
 
   const reviewOpened = useRef(false);

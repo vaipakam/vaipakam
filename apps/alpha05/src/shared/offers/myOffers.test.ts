@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { filterCounts, inFilter, offerState, rowRouteVerdict, type MyOffer } from './myOffers';
 
-const row = (state: MyOffer['state'], id = 1n): MyOffer => ({ id, state, terms: null, created: true, held: true, routeDead: null });
+const row = (state: MyOffer['state'], id = 1n): MyOffer => ({ id, state, terms: null, created: true, held: true, owns: true, routeDead: null });
 
 describe('offerState', () => {
   it('reads the protocol’s state codes, and an unknown code as unknown', () => {

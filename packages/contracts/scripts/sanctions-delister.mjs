@@ -118,9 +118,12 @@ import {
   configuredChains,
   createSendQueues,
   keepPublication,
+  lacksFunction,
+  listRoleRefusal,
   loadDeployments,
   notifyOps,
   privateKeySecret,
+  readListRoles,
   readPrivateKey,
   redact,
   sendTransaction,
@@ -462,21 +465,6 @@ export function refusal(snap) {
     return `who controls ${r.controls.unknown.join(' and ')} could not be read${why}, so the key is not used on this chain this run`;
   }
   return null;
-}
-
-/**
- * Why the key may not be used on a chain, given its roles on the list
- * recorded there, or null. The key must be a proposer and nothing else, so a
- * stolen copy can do no more than propose into a window the Safe may veto. A
- * role on a list is a power over that chain's screening whatever this service
- * does there, so it is checked on EVERY chain the key is used on — a timelock
- * chain and a chain that only hosts an attestor alike — in one place, the
- * client lookup ({@link createClientLookup}), before any read or send.
- */
-export function listRoleRefusal({ adder, remover, owner, pendingOwner = false }) {
-  const extra = [adder && "the list's adder", remover && "the list's remover", owner && "the list's owner", pendingOwner && "the list's pending owner"].filter(Boolean);
-  if (!extra.length) return null;
-  return `the signing key is also ${extra.join(' and ')} on this chain — an unattended key must be a proposer alone; remove the extra role before it runs again`;
 }
 
 /**
@@ -1282,19 +1270,22 @@ export function createClientLookup(clientsByChain, vet = async () => null) {
 
 /**
  * The lookup's vet for this service: on a chain whose list this release
- * records, the key's adder, remover, owner and pending-owner roles there
- * (a pending owner takes the list whenever it accepts), judged by
- * {@link listRoleRefusal}. A list that cannot be read refuses too — the key
- * is not used on a chain where its roles are unknown.
+ * records, the key may hold none of that list's roles
+ * (sanctions-service `listRoleRefusal`), so a stolen copy can do no more than
+ * propose into a window the Safe may veto. A role on a list is a power over
+ * that chain's screening whatever this service does there, so it is checked
+ * on EVERY chain the key is used on — a timelock chain and a chain that only
+ * hosts an attestor alike — in one place, the client lookup
+ * ({@link createClientLookup}), before any read or send. A list that cannot
+ * be read refuses too — the key is not used on a chain where its roles are
+ * unknown.
  */
 export function listRoleKeyVet({ listByChain, key, abi }) {
   return async (chainId, { client }) => {
     const at = listByChain.get(Number(chainId));
     if (!at) return null;
     try {
-      const read = (functionName, args = []) => client.readContract({ address: at, abi, functionName, args });
-      const [adder, remover, owner, pendingOwner] = await Promise.all([read('isAdder', [key]), read('isRemover', [key]), read('owner'), read('pendingOwner')]);
-      return listRoleRefusal({ adder, remover, owner: sameAddress(owner, key), pendingOwner: sameAddress(pendingOwner, key) });
+      return listRoleRefusal(await readListRoles(client, { list: at, abi, key }));
     } catch (e) {
       return `the key's roles on list ${at} could not be read, so the key is not used on this chain: ${e?.shortMessage ?? e?.message ?? e}`;
     }
@@ -1349,14 +1340,10 @@ export async function identifyOracle(client, address, abi) {
       return null;
     }
   };
-  // #3113: a stand-in built before the refresher role REVERTS `refresher()`
-  // (it has no such function): it has no refresher, which is the zero address.
-  // A call that got no answer (an RPC failure) is still unknown.
-  const reverted = (error) => {
-    for (let e = error; e; e = e.cause) if (e.name === 'ContractFunctionRevertedError') return true;
-    return false;
-  };
-  const refresherOf = (r) => ('error' in r && reverted(r.error) ? zeroAddress : addressOrNull(r));
+  // #3113: a stand-in built before the refresher role has no such function,
+  // so it has no refresher, which is the zero address. That is stated only
+  // when its code proves it; a call that got no answer is still unknown.
+  const refresherOf = async (r) => ('error' in r && (await lacksFunction(client, at, 'refresher()').catch(() => false)) ? zeroAddress : addressOrNull(r));
   if (marker.value === true) {
     return {
       address: at,
@@ -1365,7 +1352,7 @@ export async function identifyOracle(client, address, abi) {
       owner: addressOrNull(owner),
       pendingOwner: addressOrNull(pendingOwner),
       // #3113: zero when it has none (or predates the role), null when unread.
-      refresher: refresherOf(refresher),
+      refresher: await refresherOf(refresher),
     };
   }
   const detail =

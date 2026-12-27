@@ -7,7 +7,7 @@ import { parseOfferId } from '../../pages/offers/OfferPage';
 type Found = Extract<OfferDetail, { kind: 'offer' }>;
 
 function detail(over: Partial<Found> = {}, o = offer()): Found {
-  return { kind: 'offer', id: o.id, offer: o, state: 'open', purpose: 'plain', linkedLoanId: 0n, routeDead: null, block: 1n, ...over };
+  return { kind: 'offer', id: o.id, offer: o, state: 'open', purpose: 'plain', linkedLoanId: 0n, routeDead: null, owner: o.creator, block: 1n, ...over };
 }
 
 describe('an offer’s page', () => {
@@ -26,6 +26,10 @@ describe('an offer’s page', () => {
   });
   it('lets the creator cancel and anyone clean up an expired offer', () => {
     expect(detailAction(detail(), LENDER)).toEqual({ kind: 'cancel' });
+    // The right to cancel follows the offer's token (#3744).
+    expect(detailAction(detail({ owner: BORROWER }), BORROWER)).toEqual({ kind: 'cancel' });
+    expect(detailAction(detail({ owner: BORROWER }), LENDER)).toEqual({ kind: 'moved' });
+    expect(detailAction(detail({ owner: null }), LENDER)).toEqual({ kind: 'cancel' });
     expect(detailAction(detail({ state: 'expired' }), BORROWER)).toEqual({ kind: 'clean-up' });
     expect(detailAction(detail({ state: 'expired' }), null)).toEqual({ kind: 'connect' });
   });

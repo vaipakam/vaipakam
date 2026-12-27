@@ -24,6 +24,11 @@
  *    is read from the bindings without resolving a secret, and says so:
  *    a configured chain whose secret fails to resolve stays in the set,
  *    because its standing cursor is the stall the prober exists to see.
+ *  - `replay` (#3733): per chain, whether the rows are being replayed
+ *    after a deployment adoption or a reorg rebuild, the cursor, the safe
+ *    head the last pass read and the lag in blocks. The cursor's age cannot
+ *    show a replay, because a replay scans every few seconds. See
+ *    replayState.ts.
  *  - `lifecycle` (#2337): per chain, how many loan-status announcements
  *    disagreed with the status diagram, the oldest of them by name, and how
  *    many loans the check tracks (and how many from initiation, the ones it
@@ -42,12 +47,12 @@
  * response is never cached — a stale health answer is worse than none.
  */
 import { CURSOR_KIND } from './chainIndexer';
-import { RESET_REBUILD } from './deploymentEpoch';
 import { schemaGate, type SchemaCheck } from './schemaGate';
 import { redactedError } from '@vaipakam/lib/errorDescription';
 import { readLifecycleHealth, type LifecycleHealth } from './loanLifecycleGuard';
 import { VAULT_EVENT_REFUSED_KIND, VAULT_EVENT_REJECTED_KIND } from './vaultEventScan';
 import { USER_VAULT_SEED_CURSOR_KIND } from './userVaults';
+import { readReplayStates, RESET_REBUILD, unknownReplayState, type ReplayState } from '@vaipakam/lib/indexReplay';
 
 /** The narrow D1 surface this route reads. */
 interface D1Like {
@@ -90,6 +95,13 @@ export interface ChainIngestState {
    *  rather than clamped to 0, which would report an unknown as fresh. Null
    *  when there is no cursor. */
   ageSeconds: number | null;
+  /**
+   * #3733 — whether the chain's rows are being replayed (and why), the
+   * cursor, the safe head the last pass read and the lag between them in
+   * blocks (replayState.ts). `replaying` is null and the rest unknown for a
+   * chain without a deployment record or on a database before migration 0170.
+   */
+  replay: ReplayState;
 }
 
 /** The chains this deployment is configured to scan (#2498). */
@@ -226,6 +238,7 @@ export async function readIngestHealth(
       adopted_blind: null,
     }));
   }
+  const replay = await readReplayStates(db);
   const chains: ChainIngestState[] = rows.map((r) => ({
     chainId: r.chain_id,
     lastBlock: r.last_block,
@@ -242,6 +255,7 @@ export async function readIngestHealth(
             resetKind: !r.reset_pending ? null : r.reset_pending === RESET_REBUILD ? 'rebuild' : 'diamond-change',
             adoptedBlind: (r.adopted_blind ?? 0) !== 0,
           },
+    replay: replay.get(r.chain_id) ?? { ...unknownReplayState(), cursorBlock: r.last_block },
   }));
   return {
     checkedAt: nowSec,

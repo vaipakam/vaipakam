@@ -24,7 +24,7 @@ import type { CopyAccess } from '../copy/useCopy';
 import { closeRentalVerdict } from '../eligibility/closeRental';
 import type { Verdict } from '../eligibility/types';
 import { treasuryShareBps, type LoanDetails } from '../positions/loanView';
-import { readLoanFacts } from '../repay/repayReview';
+import { dateSooner, readLoanFacts } from '../repay/repayReview';
 import { readPayoff, readPayoffAt, type Payoff } from '../repay/payoff';
 
 type Hex = `0x${string}`;
@@ -174,12 +174,13 @@ export const STATED_RENTAL_FIELDS = [
 
 /** What a re-read found changed, in words, or null when nothing the review
  *  states moved. The figures now are not compared: the days used grow with
- *  time, and the figures at the kept moment are what the review binds. */
+ *  time, and the figures at the kept moment are what the review binds: only higher
+ *  ones, or a date that comes sooner, count. */
 export function closeChangedBetween(a: CloseReview, b: CloseReview, copy: Pick<CopyAccess, 'text'>): string | null {
   const { text } = copy;
   if (STATED_RENTAL_FIELDS.some((k) => a.loan[k] !== b.loan[k])) return text('rentClose.changedRental');
-  if (a.lenderHolder !== b.lenderHolder || a.borrowerHolder !== b.borrowerHolder || a.graceEnd !== b.graceEnd || a.maturity !== b.maturity) return text('rentClose.changedHolders');
-  if (a.late.by !== b.late.by || a.atBy.lateFee !== b.atBy.lateFee || a.atBy.days !== b.atBy.days) return text('rentClose.changedFigures');
+  if (a.lenderHolder !== b.lenderHolder || a.borrowerHolder !== b.borrowerHolder || dateSooner(a.graceEnd, b.graceEnd) || dateSooner(a.maturity, b.maturity)) return text('rentClose.changedHolders');
+  if (b.late.by < a.late.by || b.atBy.lateFee > a.atBy.lateFee || b.atBy.days > a.atBy.days) return text('rentClose.changedFigures');
   if (a.verdict.state !== b.verdict.state || a.verdict.refusals[0]?.code !== b.verdict.refusals[0]?.code) return text('rentClose.changedVerdict');
   return null;
 }

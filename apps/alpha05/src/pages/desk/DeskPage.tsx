@@ -22,6 +22,7 @@ import { BOOK_POLL_MS, indexReason } from '../../shared/offers/OfferBook';
 import { worldKey } from '../../shared/reads/identityKey';
 import { assetName, tokenAmount, useTokenMeta, type TokenMetaMap } from '../../shared/reads/tokens';
 import { useWorldRail } from '../../shared/reads/world/WorldRailContext';
+import { IndexNote, NoneFound } from '../../shared/ui/IndexNote';
 import { formatBps } from '../../shared/ui/format';
 import { useNow } from '../../shared/ui/useNow';
 import { DeskActivity } from './DeskActivity';
@@ -147,6 +148,7 @@ export function DeskPage() {
           <section className="home-section" aria-labelledby="desk-markets-title" data-testid="desk-markets">
             <h2 id="desk-markets-title">{text('desk.marketsTitle')}</h2>
             <p className="tier-b">{format('desk.marketsLead', { chain: chain.name })}</p>
+            <IndexNote chainId={chain.chainId} />
             {marketsFailed && (
               <>
                 <p className="tier-a" data-testid="desk-markets-failed">
@@ -170,7 +172,7 @@ export function DeskPage() {
                 {markets.data.unread > 0 && <p className="tier-a">{format('desk.marketsUnread', { count: String(markets.data.unread) })}</p>}
                 {list.length === 0 && !marketsFailed && markets.data.unread === 0 && (
                   <p className="tier-b home-empty" data-testid="desk-markets-none">
-                    {format('desk.marketsNone', { chain: chain.name })}
+                    <NoneFound chainId={chain.chainId}>{format('desk.marketsNone', { chain: chain.name })}</NoneFound>
                   </p>
                 )}
                 {list.length > 0 && (
@@ -302,6 +304,7 @@ function LadderView({
   copy: CopyAccess;
 }) {
   const { text, format } = copy;
+  const largest = [...l.asks, ...l.bids].reduce((max, s) => (s.open > max ? s.open : max), 1n);
   const onLadder = [...l.asks, ...l.bids].reduce((n, s) => n + s.offers.length, 0);
   const counted = listed ? listed.lenderOffers + listed.borrowerOffers : null;
   const left = LEFT_OUT.filter(([k]) => l.leftOut[k] > 0).map(([k, key]) => format(key, { count: String(l.leftOut[k]) }));
@@ -328,8 +331,8 @@ function LadderView({
         </p>
       )}
       <div className="ladder-sides">
-        <LadderSide side="ask" steps={l.asks} market={market} meta={meta} viewer={viewer} copy={copy} />
-        <LadderSide side="bid" steps={l.bids} market={market} meta={meta} viewer={viewer} copy={copy} />
+        <LadderSide side="ask" steps={l.asks} largest={largest} market={market} meta={meta} viewer={viewer} copy={copy} />
+        <LadderSide side="bid" steps={l.bids} largest={largest} market={market} meta={meta} viewer={viewer} copy={copy} />
       </div>
     </>
   );
@@ -338,6 +341,7 @@ function LadderView({
 function LadderSide({
   side,
   steps,
+  largest,
   market,
   meta,
   viewer,
@@ -345,12 +349,15 @@ function LadderSide({
 }: {
   side: 'ask' | 'bid';
   steps: DeskStep[];
+  /** The most open at any one rate, on either side: a full bar. */
+  largest: bigint;
   market: MarketTerms;
   meta: TokenMetaMap | null;
   viewer: Hex | null;
   copy: CopyAccess;
 }) {
   const { text, format } = copy;
+  const { chainId } = useWorldRail();
   const ask = side === 'ask';
   const id = `desk-${side}s-title`;
   const amount = (v: bigint) => tokenAmount(v, market.lending, meta, format);
@@ -358,7 +365,9 @@ function LadderSide({
     <section aria-labelledby={id} data-testid={`desk-${side}s`}>
       <h3 id={id}>{text(ask ? 'desk.asksTitle' : 'desk.bidsTitle')}</h3>
       {steps.length === 0 ? (
-        <p className="tier-b">{text(ask ? 'desk.noAsks' : 'desk.noBids')}</p>
+        <p className="tier-b">
+          <NoneFound chainId={chainId}>{text(ask ? 'desk.noAsks' : 'desk.noBids')}</NoneFound>
+        </p>
       ) : (
         <ol className="rows ladder-steps">
           {steps.map((s) => (
@@ -373,6 +382,9 @@ function LadderSide({
               <p className="row-head">{format('desk.stepRate', { rate: formatBps(s.rateBps) })}</p>
               <p className="tier-b">{format('desk.stepCount', { count: String(s.offers.length) })}</p>
               <p className="tier-b">{format('desk.stepOpen', { amount: amount(s.open) })}</p>
+              <div className="ladder-bar" aria-hidden="true">
+                <span style={{ width: `${Number((s.open * 10_000n) / largest) / 100}%` }} />
+              </div>
               <ul className="ladder-offers">
                 {s.offers.map((o) => {
                   const oid = o.id.toString();

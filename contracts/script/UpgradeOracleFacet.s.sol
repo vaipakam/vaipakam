@@ -11,6 +11,7 @@ import {PriceGuardCrossing} from "./lib/PriceGuardCrossing.sol";
 import {Deployments} from "./lib/Deployments.sol";
 import {Signers, Signer} from "./lib/Signers.sol";
 import {StorageLayoutRecord} from "./lib/StorageLayoutRecord.sol";
+import {InPlaceChange} from "./lib/InPlaceChange.sol";
 import {FacetSelectors} from "./lib/FacetSelectors.sol";
 import {ArtifactDeploy} from "./lib/ArtifactDeploy.sol";
 
@@ -45,6 +46,8 @@ import {ArtifactDeploy} from "./lib/ArtifactDeploy.sol";
  */
 contract UpgradeOracleFacet is Script {
     function run() external {
+        // A live network takes new code only by a fresh deploy; see InPlaceChange.
+        InPlaceChange.requireLocal("UpgradeOracleFacet");
         Signer memory deployerSigner = Signers.role("DEPLOYER");
         Signer memory adminSigner = Signers.role("ADMIN");
         address admin = adminSigner.addr;

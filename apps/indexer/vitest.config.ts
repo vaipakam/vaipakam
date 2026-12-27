@@ -8,5 +8,7 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['test/**/*.test.ts'],
+    // Test databases refuse what the hosted SQLite refuses.
+    setupFiles: ['../../packages/lib/test-setup/hostedSqliteLimits.ts'],
   },
 });

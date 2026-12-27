@@ -68,6 +68,7 @@ import {
   type SignedBasketLeg,
 } from './basketAccept';
 import { creatorVaultAddress } from './offerPostProof';
+import { runStepCheck } from './approvalFlow';
 import { assertFiguresReadThroughWallet, type ReadGeneration } from '../chainOnly/walletReads';
 
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000' as Address;
@@ -581,6 +582,7 @@ export function useBasketAcceptSigning() {
       // accept does. The vault may not exist yet: the accept creates it at
       // the predicted address before the vault checks the signature.
       const vault = await creatorVaultAddress(publicClient, diamond, address);
+      await runStepCheck(flow);
       assertFiguresReadThroughWallet(walletClient, flow);
       const signature = (await walletClient.signTypedData({
         account: address,

@@ -146,6 +146,7 @@ export function lenderPostReceipt(r: PostReview, meta: TokenMetaMap | null, copy
     ...(r.lendingClass === 'illiquid' ? [text('lendAccept.loseIlliquidLending')] : []),
     ...(r.collateralClass === 'illiquid' ? [text('lendAccept.loseIlliquidCollateral')] : []),
     ...(!illiquid ? [text('lendAccept.loseLiquidation')] : []),
+    ...(r.draft.pair.leg.kind === 'erc20' ? [text('request.classAtOpening')] : []),
     text('lendAccept.loseLocked'),
     text(parsed.fullTerm ? (parsed.allowsPartialRepay ? 'lendAccept.loseFullTermPartial' : 'lendAccept.loseFullTerm') : 'lendAccept.loseProRata'),
     text('lendAccept.loseShare'),

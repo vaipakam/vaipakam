@@ -14,6 +14,7 @@ import type { PublicClient } from 'viem';
 import { ASSET_ERC20, OFFER_TYPE_LENDER } from '../positions/model';
 import { ZERO_ADDRESS, type StoredOffer } from './acceptTerms';
 import type { BookKind } from './book';
+import { readOfferHolder } from './parties';
 import { readLinkedLoanId, readOffer, readOfferRouteDead, readOfferState, type OfferState } from './reads';
 
 type Hex = `0x${string}`;
@@ -33,6 +34,9 @@ export type OfferDetail =
        *  the route it is bound to is dead (it can never complete, and anyone
        *  may cancel it); null for every other offer, or when unread. */
       routeDead: boolean | null;
+      /** #3744 — the wallet the offer belongs to (`readOfferHolder`); null when
+       *  it is not open or was not read. */
+      owner: Hex | null;
       block: bigint;
     };
 
@@ -49,7 +53,8 @@ export async function readOfferDetail(client: PublicClient, diamond: Hex, id: bi
   const [state, linkedLoanId] = await Promise.all([readOfferState(client, diamond, id, at), readLinkedLoanId(client, diamond, id, at)]);
   const purpose = purposeOf(offer, linkedLoanId);
   const routeDead = state === 'open' && purpose !== 'plain' ? await readOfferRouteDead(client, diamond, id, at) : null;
-  return { kind: 'offer', id, offer, state, purpose, linkedLoanId, routeDead, block };
+  const owner = state === 'open' ? await readOfferHolder(client, diamond, offer, block) : null;
+  return { kind: 'offer', id, offer, state, purpose, linkedLoanId, routeDead, owner, block };
 }
 
 /** #4245 — what the offer's page states about its route: `dead` (it can
@@ -74,6 +79,9 @@ export type DetailAction =
   /** A renter's request to rent an NFT: an owner takes it here. */
   | { kind: 'take-request' }
   | { kind: 'cancel' }
+  /** The viewer posted it and another wallet holds its token now: only that
+   *  wallet may cancel it. */
+  | { kind: 'moved' }
   | { kind: 'clean-up' }
   /** #4245 — an open offer whose route is dead: it can never complete, and
    *  anyone may cancel it (what it holds goes back to its holder). */
@@ -86,11 +94,14 @@ export type DetailAction =
 
 export function detailAction(d: Extract<OfferDetail, { kind: 'offer' }>, viewer: Hex | null): DetailAction {
   const o = d.offer;
-  const mine = viewer !== null && o.creator.toLowerCase() === viewer.toLowerCase();
+  const same = (a: Hex) => viewer !== null && a.toLowerCase() === viewer.toLowerCase();
   if (d.state === 'expired') return viewer === null ? { kind: 'connect' } : { kind: 'clean-up' };
   if (d.state !== 'open') return { kind: 'none' };
-  if (mine) return { kind: 'cancel' };
+  // The right to cancel follows the offer's token. An owner that was not
+  // read falls back to the creator; the cancel's own check decides.
+  if (same(d.owner ?? o.creator)) return { kind: 'cancel' };
   if (d.routeDead === true) return viewer === null ? { kind: 'connect' } : { kind: 'clear-dead' };
+  if (same(o.creator)) return { kind: 'moved' };
   if (d.purpose === 'offset') return { kind: 'elsewhere', why: 'offset' };
   if (o.assetType !== ASSET_ERC20) {
     if (viewer === null) return { kind: 'connect' };

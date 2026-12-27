@@ -1,0 +1,146 @@
+// Actual account components with deterministic snapshots. No wallet or network.
+import { build } from 'vite'
+import { chromium } from 'playwright'
+import assert from 'node:assert/strict'
+import { mkdir } from 'node:fs/promises'
+import { resolve } from 'node:path'
+const entry = resolve('protection-review.jsx')
+const result = await build({
+  configFile: false,
+  logLevel: 'error',
+  build: { write: false, target: 'es2022', rolldownOptions: { input: entry, output: { codeSplitting: false } } },
+  plugins: [
+    {
+      name: 'protection-review',
+      resolveId(id) {
+        if (id === entry) return id
+      },
+      load(id) {
+        if (id === entry)
+          return `
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import {Settings} from './src/Security.tsx'
+import {Dialog} from './src/ui.tsx'
+import './src/style.css'
+import './src/accessibility.css'
+import './src/controls.css'
+const root=createRoot(document.getElementById('root'))
+const address=n=>'0x'+String(n).repeat(40)
+window.show=(theme,state)=>{
+ document.getElementById('root').className='app '+theme
+ const owner=address(1),backup=address(2),none=address(0),now=1800000000n
+ const locked=state==='locked'
+ const s={owner,account:['backup','claim'].includes(state)?backup:owner,vault:address(3),now,
+ core:[state!=='setup',locked,259200,owner,false],bounds:[172800n,432000n],
+ pending:[172800,state==='shorter'||state==='mixed'?now:0n,locked?now:0n,state==='mixed'?now+60n:state==='off'?now:0n,locked?now-172800n:0n],
+ backup:[['setup','backup','pending'].includes(state)?none:backup,state==='pending'?backup:none,now+345600n,false,0n],
+ claim:state==='claim'?[true,2592000,0,0n,backup,now-2592000n,now,now+86400n,0n]:[false,0,0,0n,none,0n,0n,0n,0n],
+ roles:[true,false,172800,0n,none,[address(5)],[address(7)]],cosign:true,cosignOffAt:0n,alerts:'Recovery claim alerts · coverage unknown.',
+ movable:state==='unknown'?undefined:[[10n**18n,0n,0n,0n],backup,false]}
+ root.render(<Dialog key={theme+state+innerWidth} title="Account controls" close={()=>{}}><div className="automation"><div className="vaultControls"><Settings s={s} review={task=>{window.review=task.label}}/></div></div></Dialog>)
+}`
+      },
+    },
+  ],
+})
+const directory = process.env.ALPHA06_CAPTURE_DIR
+if (directory) await mkdir(directory, { recursive: true })
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH })
+try {
+  const page = await browser.newPage()
+  const errors = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await page.route('**/*', (r) =>
+    r.request().resourceType() === 'document'
+      ? r.fulfill({ contentType: 'text/html', body: '<!doctype html><div id="root"></div>' })
+      : r.abort(),
+  )
+  await page.goto('https://alpha06.test')
+  for (const item of result.output) if (item.fileName.endsWith('.css')) await page.addStyleTag({ content: item.source })
+  await page.addScriptTag({ type: 'module', content: result.output.find((item) => item.isEntry).code })
+  await page.waitForFunction(() => !!window.show)
+  page.setDefaultTimeout(4000)
+  for (const width of [390, 1366])
+    for (const theme of ['dark', 'light']) {
+      await page.setViewportSize({ width, height: 844 })
+      for (const state of [
+        'setup',
+        'backup',
+        'pending',
+        'locked',
+        'claim',
+        'unknown',
+        'delay',
+        'claims',
+        'roles',
+        'shorter',
+        'mixed',
+        'off',
+      ]) {
+        await page.evaluate(
+          async (args) => {
+            window.show(...args)
+            await new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)))
+          },
+          [theme, state],
+        )
+        assert.deepEqual(errors, [])
+        const panel = page.locator('dialog[open]')
+        await panel.waitFor()
+        const button = (name) => panel.getByRole('button', { name })
+        if (state === 'roles') {
+          await panel.getByText('Signers and destinations').click()
+          await panel.getByText('Additional signers · 1').waitFor()
+        }
+        if (state === 'setup') {
+          await panel.getByText('Set up a recovery address').click()
+          assert.ok(await button('Verify and review').isDisabled())
+        }
+        if (state === 'backup') await button('Sign backup proof').waitFor()
+        if (state === 'pending') assert.equal(await panel.getByText('Permanent recovery', { exact: true }).count(), 0)
+        if (['locked', 'shorter', 'mixed', 'off'].includes(state)) {
+          await button('Review applying ready changes').click()
+          const message = await page.evaluate(() => window.review)
+          if (state === 'mixed' || state === 'off') {
+            assert.match(message, /Queued payouts can prevent switch-off/)
+            assert.match(message, /If switch-off applies, it removes signers/)
+          } else assert.doesNotMatch(message, /switch.off|removes signers/i)
+          if (state === 'locked') assert.match(message, /Unlock from/)
+          if (state === 'shorter' || state === 'mixed') assert.match(message, /Shorter delay to 2 days/)
+        }
+        if (state === 'unknown' || state === 'claim') {
+          await panel.getByText('Permanent recovery', { exact: true }).click()
+          if (state === 'unknown') assert.equal(await button('Review recovery').count(), 0)
+          else {
+            assert.ok(await button('Review recovery').isDisabled())
+            await panel.getByLabel('Type RECOVER').fill('RECOVER')
+            await button('Review recovery').click()
+            assert.match(await page.evaluate(() => window.review), /mWETH 1/)
+          }
+        }
+        if (state === 'delay' || state === 'claims') {
+          await panel
+            .locator('summary')
+            .filter({ hasText: state === 'delay' ? 'Withdrawal delay' : 'Lost-wallet recovery' })
+            .click()
+          const input = panel.getByLabel(state === 'delay' ? 'Delay in days' : 'Wait in days')
+          const review = button(state === 'delay' ? 'Review delay' : 'Review enabling claims')
+          await input.fill(state === 'delay' ? '6' : '29')
+          assert.ok(await review.isDisabled())
+          await input.fill(state === 'delay' ? '4' : '30')
+          assert.ok(await review.isEnabled())
+        }
+        const section = panel.locator('details[open] .vaultSection')
+        if (await section.count()) {
+          assert.equal(await section.evaluate((el) => getComputedStyle(el).display), 'grid')
+          await section.evaluate((el) => el.closest('details').scrollIntoView({ block: 'start' }))
+        }
+        assert.ok(await panel.evaluate((e) => e.scrollWidth <= e.clientWidth + 1), state)
+        if (directory) await page.screenshot({ path: resolve(directory, [state, width, theme].join('-') + '.png') })
+      }
+    }
+  console.log('48 protection screen checks passed')
+} finally {
+  await browser.close()
+}

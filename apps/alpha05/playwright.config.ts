@@ -48,6 +48,9 @@ export const APP_E2E_ENV: Record<string, string> = {
   VITE_INDEXER_ORIGIN: STUB_ORIGIN,
   VITE_AGENT_ORIGIN: STUB_ORIGIN,
   VITE_WALLETCONNECT_PROJECT_ID: '',
+  // The stub answers routes the services do not serve yet, so the sections
+  // that rest on them are shown here (src/shared/capability/serviceGaps.ts).
+  VITE_SERVICE_GAPS_ANSWERED: '1',
 };
 
 export default defineConfig({

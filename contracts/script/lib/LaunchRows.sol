@@ -23,8 +23,15 @@ interface ILaunchRowsDiamond {
     function getInternalMatchConfigBundle()
         external
         view
-        returns (bool enabled, uint256 externalLiquidationPriorityWindowBps, uint256 internalMatchIncentivePerLegBps);
+        returns (
+            bool enabled,
+            uint256 externalLiquidationPriorityWindowBps,
+            uint256 internalMatchIncentivePerLegBps,
+            bool internalMatchIncentiveSet
+        );
     function basketRoutesCarried() external view returns (uint256 routes);
+    function basketsEnabled() external view returns (bool);
+    function graceSaleEnabled() external view returns (bool);
 }
 
 /// @dev The vault code reads of the vault rows: the beacon's current
@@ -37,6 +44,8 @@ interface ILaunchRowsVaultCode {
     function COLLATERAL_TERMS_RULE() external view returns (uint8);
     // forge-lint: disable-next-line(mixed-case-function)
     function RENEWAL_TERMS_RULE() external view returns (uint8);
+    // forge-lint: disable-next-line(mixed-case-function)
+    function LIEN_INCREASE_RULE() external view returns (uint8);
 }
 
 /// @dev The protocol registry's pointer read.
@@ -77,12 +86,17 @@ library LaunchRows {
     /// @dev The vault code's renewal terms rule that applies the owner's
     ///      signed renewal terms to every renewal (#3379 B3 part 2c-3b).
     uint8 private constant RENEWAL_TERMS_BOUND = 1;
+    string internal constant VAULT_LIEN_INCREASES = "vault-lien-increases";
+    /// @dev The vault code's lien increase rule: every increase authorized
+    ///      and covered by free balance, auction holds recorded (#3379 B3).
+    uint8 private constant LIEN_INCREASES_AUTHORIZED = 1;
     string internal constant BASKET_LOANS_COMPLETE = "basket-loans-complete";
     /// @dev What an open basket loan needs for the row, one bit each, in
     ///      the order {_basketRouteName} names them. The Diamond's
     ///      `basketRoutesCarried()` sets a route's bit once that route works
     ///      on a basket (#4537, BasketCollateralDesign section 3.9).
     uint256 private constant BASKET_ROUTES = 9;
+    string internal constant GRACE_SALES = "grace-sales";
 
     /// @dev `getRewardRole()`'s Unconfigured value (Canonical 0, Mirror 1,
     ///      Unconfigured 2, Detached 3).
@@ -101,7 +115,8 @@ library LaunchRows {
     function known(string memory id) internal pure returns (bool) {
         return _eq(id, PLATFORM_TOKEN_AND_TRANSPORT) || _eq(id, RATE_REFERENCE)
             || _eq(id, FLASH_LENDING) || _eq(id, INTERNAL_MATCH) || _eq(id, VAULT_SIGNED_COLLATERAL)
-            || _eq(id, VAULT_SIGNED_RENEWALS) || _eq(id, BASKET_LOANS_COMPLETE);
+            || _eq(id, VAULT_SIGNED_RENEWALS) || _eq(id, BASKET_LOANS_COMPLETE)
+            || _eq(id, GRACE_SALES) || _eq(id, VAULT_LIEN_INCREASES);
     }
 
     /// @notice Whether `id` has an on-chain read today. Only a provable row
@@ -122,12 +137,16 @@ library LaunchRows {
         }
         if (_eq(id, INTERNAL_MATCH)) {
             return _switch(
-                diamond, abi.encodeCall(ILaunchRowsDiamond.getInternalMatchConfigBundle, ()), 96, "internal match switch"
+                diamond, abi.encodeCall(ILaunchRowsDiamond.getInternalMatchConfigBundle, ()), 128, "internal match switch"
             );
         }
         if (_eq(id, VAULT_SIGNED_COLLATERAL)) return _vaultSignedCollateral(diamond);
         if (_eq(id, VAULT_SIGNED_RENEWALS)) return _vaultSignedRenewals(diamond);
+        if (_eq(id, VAULT_LIEN_INCREASES)) return _vaultLienIncreases(diamond);
         if (_eq(id, BASKET_LOANS_COMPLETE)) return _basketLoansComplete(diamond);
+        if (_eq(id, GRACE_SALES)) {
+            return _switch(diamond, abi.encodeCall(ILaunchRowsDiamond.graceSaleEnabled, ()), 32, "grace sale switch");
+        }
         return (Observed.Unknown, "no such launch list row");
     }
 
@@ -213,6 +232,14 @@ library LaunchRows {
         );
     }
 
+    /// @dev Every lien increase is authorized and covered: rule 1 or more
+    ///      ({_vaultRule}).
+    function _vaultLienIncreases(address diamond) private view returns (Observed, string memory) {
+        return _vaultRule(
+            diamond, ILaunchRowsVaultCode.LIEN_INCREASE_RULE.selector, LIEN_INCREASES_AUTHORIZED, "lien increase"
+        );
+    }
+
     /// @dev The vault beacon's current implementation, its ledger code and
     ///      the `name` rule that code states: `onFrom` or more is on, below
     ///      it off. Ledger code that states no such rule does not apply it,
@@ -245,7 +272,24 @@ library LaunchRows {
     ///      Diamond that does not route the getter (its fallback's
     ///      `FunctionDoesNotExist()`) states none, so it reads off too. Any
     ///      other revert, or an answer that is not one word, is unknown.
+    ///
+    ///      The basket switch may be on only once every step is carried, so
+    ///      off is read only with the switch off. The switch on with a step
+    ///      missing is a half state: unknown, which agrees with no
+    ///      expectation on any network. A switch that cannot be read is
+    ///      unknown too, whatever the steps say.
     function _basketLoansComplete(address diamond) private view returns (Observed, string memory) {
+        (Observed routes, string memory what) = _basketRoutes(diamond);
+        if (routes == Observed.Unknown) return (routes, what);
+        (Observed on, string memory switch_) =
+            _switch(diamond, abi.encodeCall(ILaunchRowsDiamond.basketsEnabled, ()), 32, "basket switch");
+        what = string.concat(switch_, "; ", what);
+        if (on == Observed.Unknown || (on == Observed.On && routes == Observed.Off)) return (Observed.Unknown, what);
+        return (routes, what);
+    }
+
+    /// @dev Which steps {_basketLoansComplete} finds carried.
+    function _basketRoutes(address diamond) private view returns (Observed, string memory) {
         (bool ok, bytes memory ret) =
             diamond.staticcall{gas: PROBE_GAS}(abi.encodeCall(ILaunchRowsDiamond.basketRoutesCarried, ()));
         if (!ok) {

@@ -12,7 +12,7 @@ import { assetAmount } from '../positions/assetAmount';
 import { positionTokenText, type ReadNetwork } from '../positions/positionTokenText';
 import { formatUtc } from '../ui/format';
 import { allowanceFigure, approvalRowText, lateConfirmationLines } from './approvalCap';
-import { STATUS_FALLBACK_PENDING } from '../eligibility/repay';
+import { orderHold, STATUS_FALLBACK_PENDING } from '../eligibility/repay';
 import { repayAllPrompts, repayAllPutBackPrompts, type RepayAllReview } from './repayAll';
 
 export function repayAllReceipt(r: RepayAllReview, meta: TokenMetaMap | null, copy: Pick<CopyAccess, 'text' | 'format'>, on: ReadNetwork): Receipt {
@@ -67,6 +67,7 @@ export function repayAllReceipt(r: RepayAllReview, meta: TokenMetaMap | null, co
     ...lateConfirmationLines({ capped: r.capped, time: by, totalNow: r.totalNow, totalBy: r.totalBy }, copy),
     ...(r.approvalSteps > 0 ? [format('repay.losePutBack', { amount: allowanceFigure(r.allowance, asset, meta, copy) })] : []),
     ...r.parts.filter((p) => p.loan.status === STATUS_FALLBACK_PENDING).map((p) => format('repayAll.cure', { id: p.loanId.toString() })),
+    ...r.parts.filter((p) => orderHold(p) === 'taken-down').map((p) => format('repayAll.orderTakenDown', { id: p.loanId.toString() })),
     ...r.parts.flatMap((p) =>
       p.refinance === null ? [format('repayAll.refinanceUnread', { id: p.loanId.toString() })] : p.refinance.live ? [format('repay.refinanceStays', { id: p.refinance.offerId.toString() })] : [],
     ),

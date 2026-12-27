@@ -5,11 +5,12 @@
  * Each origin's own `GET /health/ingest` answer is judged by the one rule the
  * freshness stamp applies ({@link freshnessOf}): an origin is a candidate only
  * when its answer PROVES it describes this build's protocol contract on the
- * chain (fresh or stale, never unknown or unavailable). Among the candidates
- * one that answered its latest check beats one whose latest check failed
- * (a failed re-read keeps its last answer, aged, which must not hold the rail
- * on an origin that has gone quiet); then the highest scanned block, then
- * the list order. An
+ * chain (never unknown or unavailable, nor rebuilding rows it cannot
+ * attribute). Among the candidates one that answered its latest check beats
+ * one whose latest check failed (a failed re-read keeps its last answer,
+ * aged, which must not hold the rail on an origin that has gone quiet); then
+ * one that is not rebuilding its records beats one that is (#3733: its lists
+ * are partial); then the highest scanned block, then the list order. An
  * origin that cannot prove its deployment is refused by name, with its
  * reason, never read from.
  *
@@ -49,20 +50,27 @@ export type OriginPassReason =
   | { kind: 'level'; lastBlock: number }
   /** Proved by an earlier answer, but its latest check failed while another
    *  proved origin answered. */
-  | { kind: 'silent'; lastBlock: number };
+  | { kind: 'silent'; lastBlock: number }
+  /** Rebuilding this chain's records (#3733), so its lists may be partial. */
+  | { kind: 'rebuilding' };
 
 export function chooseOrigin(answers: readonly OriginHealth[], chainId: number, diamond: string): OriginChoice | null {
   if (answers.length === 0) return null;
   const judged = answers.map((a) => ({ origin: a.origin, freshness: freshnessOf({ health: a.health, error: a.error, chainId, diamond, elapsedSec: a.elapsedSec }) }));
-  type Proved = Extract<Freshness, { lastBlock: number }>;
-  const proved = (f: Freshness): f is Proved => f.kind === 'fresh' || f.kind === 'stale';
-  // Rank: answered its latest check, then the highest block; the list order
-  // breaks a tie (the first candidate seen keeps its place).
+  type Proved = Exclude<Freshness, { kind: 'unavailable' | 'unknown' }>;
+  const proved = (f: Freshness): f is Proved => (f.kind === 'rebuilding' ? f.proved : f.kind !== 'unavailable' && f.kind !== 'unknown');
+  // -1: a rebuild that has no scan position yet ranks below every block.
+  const blockOf = (f: Proved): number => (f.kind === 'rebuilding' ? (f.position?.lastBlock ?? -1) : f.lastBlock);
+  // Rank: answered its latest check, then not rebuilding, then the highest
+  // block; the list order breaks a tie (the first candidate seen keeps its
+  // place).
   const better = (a: Proved, b: Proved): boolean => {
     const aLive = a.refreshError === null;
     const bLive = b.refreshError === null;
     if (aLive !== bLive) return aLive;
-    return a.lastBlock > b.lastBlock;
+    const aWhole = a.kind !== 'rebuilding';
+    if (aWhole !== (b.kind !== 'rebuilding')) return aWhole;
+    return blockOf(a) > blockOf(b);
   };
   let best = -1;
   judged.forEach((j, i) => {
@@ -78,9 +86,10 @@ export function chooseOrigin(answers: readonly OriginHealth[], chainId: number, 
     .map(({ j, i }) => {
       const f = j.freshness;
       let reason: OriginPassReason;
-      if (!proved(f)) reason = { kind: 'unproven', reason: f.reason };
+      if (f.kind === 'rebuilding') reason = { kind: 'rebuilding' };
+      else if (f.kind === 'unavailable' || f.kind === 'unknown') reason = { kind: 'unproven', reason: f.reason };
       else if (proved(chosenF) && f.refreshError !== null && chosenF.refreshError === null) reason = { kind: 'silent', lastBlock: f.lastBlock };
-      else if (proved(chosenF) && f.lastBlock === chosenF.lastBlock) reason = { kind: 'level', lastBlock: f.lastBlock };
+      else if (proved(chosenF) && f.lastBlock === blockOf(chosenF)) reason = { kind: 'level', lastBlock: f.lastBlock };
       else reason = { kind: 'behind', lastBlock: f.lastBlock };
       return { index: i, origin: j.origin, reason };
     });

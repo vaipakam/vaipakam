@@ -18,7 +18,7 @@ const solc = process.argv[2];
 if (!solc) throw new Error('usage: regen.mjs <path-to-solc>');
 const version = execFileSync(solc, ['--version']).toString().match(/Version: (\S+)/)?.[1];
 for (const tree of ['before', 'edited', 'moved']) {
-  const files = readdirSync(join(HERE, tree, 'src')).sort().map((f) => `src/${f}`);
+  const files = readdirSync(join(HERE, tree, 'src'), { recursive: true }).filter((f) => f.endsWith('.sol')).sort().map((f) => `src/${f}`);
   const input = {
     language: 'Solidity',
     sources: Object.fromEntries(files.map((f) => [f, { content: readFileSync(join(HERE, tree, f), 'utf8') }])),

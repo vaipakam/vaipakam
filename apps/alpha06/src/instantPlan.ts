@@ -1,8 +1,9 @@
 import { compareRoutes, type Preference } from './routing.ts'
 import { assets, fees, type Pair, type Quote } from './model.ts'
 import type { Address } from 'viem'
+import { signedBound, type Stamp } from './openingStamp.ts'
 
-export type Terms = { pair: Pair; amount: bigint; collateral: bigint; days: number; apr: number; preference?: Preference; orders?: Quote[] }
+export type Terms = { pair: Pair; amount: bigint; collateral: bigint; days: number; apr: number; preference?: Preference; orders?: Quote[]; stamp?: Stamp }
 export type Source = { owner: Address; slot: number; offerId?: bigint }
 export type Fill = { amount: bigint; collateral: bigint; rateBps: bigint; loanId: bigint; sourceIndex: bigint }
 export type Preview = readonly [Fill[], unknown[], bigint, bigint, bigint]
@@ -33,6 +34,7 @@ export function instantArgs(t: Terms, s: Source | Source[], validUntil: bigint, 
       validUntil,
       riskAndTermsConsent: true,
       rateFarFromAverageAcknowledged: ack,
+      ...signedBound({ lend: false, pair: t.pair }, t.stamp),
       borrowingId: 0n,
     },
     (Array.isArray(s) ? s : [s]).map((x) => ({

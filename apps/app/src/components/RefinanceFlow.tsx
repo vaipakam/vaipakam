@@ -58,9 +58,10 @@ import { useActiveChain } from '../chain/useActiveChain';
 import { DIAMOND_ABI_VIEM, useDiamondWrite, useTermsBlockNonExitWrites } from '../contracts/diamond';
 import { creatorVaultAddress, signOfferPostProof } from '../contracts/offerPostProof';
 import { ensureAllowance } from '../contracts/erc20';
-import { type ApprovalFlow, endApprovals, withApprovals } from '../contracts/approvalFlow';
+import { type ApprovalFlow, endApprovals, endStepCheck, withApprovals } from '../contracts/approvalFlow';
 import { TxNotSettledError } from '../contracts/ownReceipt';
-import { assertErc20BalanceLive, isAssetIlliquidLive } from '../contracts/preflights';
+import { checkOpeningStep } from '../contracts/openingChecks';
+import { assertPositionNftHeldLive, isAssetIlliquidLive } from '../contracts/preflights';
 import { makerBindsStamp } from '../contracts/openingStamp';
 import { useOpeningStampReview } from '../contracts/useOpeningStampReview';
 import { OpeningStampList } from './OpeningStampList';
@@ -453,6 +454,27 @@ export function RefinanceFlow({
       // #4431 rule C — the opening rule before the first prompt of the
       // step (the guardrail write, the approval), not only at the send.
       await checkOpening('createOffer', [plan.payload, 0n]);
+      // What the contract refuses a request for, read live now and before
+      // every later prompt of the step. Posting the request needs no
+      // balance, but a wallet that can't cover the INTEREST portion today
+      // hears it here, not via a failed accept later. (The new loan's net
+      // principal pays the old lender inside the accept, #3042, so only the
+      // top-up is checked, with the LIVE fee config at TODAY's payoff; the
+      // pending card's balance watch tracks it as any late fee accrues.)
+      await checkOpeningStep(flow, {
+        publicClient,
+        diamondAddress: walletChain.diamondAddress,
+        wallet: address,
+        assets: [liveLoan.principalAsset, liveLoan.collateralAsset],
+        pulls: [{ token: liveLoan.principalAsset, amount: plan.topUp, symbol: sym }],
+        also: () =>
+          assertPositionNftHeldLive({
+            publicClient,
+            diamondAddress: walletChain.diamondAddress,
+            tokenId: row.borrowerTokenId,
+            expectedOwner: address,
+          }),
+      });
       // Guardrails at the reviewed rate ceiling and end-date window,
       // written only when the existing caps don't already cover them.
       if (plan.caps) {
@@ -463,19 +485,6 @@ export function RefinanceFlow({
           plan.caps.maxNewExpiry,
         ]);
       }
-      // The authorisation itself needs no balance, but a wallet that can't
-      // even cover the INTEREST portion today should hear it now, not
-      // via a failed accept later. (The new loan's net principal pays
-      // the old lender inside the accept, #3042, so only the top-up is
-      // checked — with the LIVE fee config, at TODAY's payoff; the pending card's
-      // balance watch tracks the figure as any late fee accrues.)
-      await assertErc20BalanceLive({
-        publicClient,
-        token: liveLoan.principalAsset,
-        owner: address,
-        amount: plan.topUp,
-        symbol: sym,
-      });
       // #1961 — refuse BEFORE the allowance, not after. This flow lives
       // on `/positions/:loanId`, which the Terms gate exempts so a held
       // user can repay; its Diamond write is NOT an exit, so
@@ -550,6 +559,8 @@ export function RefinanceFlow({
           createOfferTx = hash;
         },
       });
+      // The request is posted; its payoff permit completes it.
+      endStepCheck(flow);
       const created = parseEventLogs({
         abi: DIAMOND_ABI_VIEM,
         logs: receipt.logs,

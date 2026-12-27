@@ -43,6 +43,14 @@ __lenv_baseline="$(declare -p $(compgen -v) 2>/dev/null)"
 #   <CHAIN>_RPC_URL  — for --check mode RPC reads. Calldata mode
 #                       needs no RPC; --unpause-calldata also needs
 #                       none.
+#
+# Settings, per chain, from the reviewed file of its networks
+# (deployments/<testnets|mainnets>.settings.env, #5225), or from the
+# environment, which wins:
+#   PAUSER_ADDRESS          — shown beside each chain's pause calldata.
+#   POST_HANDOVER, UNPAUSE_TIMELOCK_DELAY, UNPAUSE_TIMELOCK_SALT
+#                           — read by --unpause-calldata, which stops when it
+#                             can read neither place. Pause never stops on it.
 
 set -euo pipefail
 
@@ -50,6 +58,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CONTRACTS_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 # shellcheck source=lib/load-env.sh
 source "$SCRIPT_DIR/lib/load-env.sh"
+# shellcheck source=lib/deploy-env.sh
+source "$SCRIPT_DIR/lib/deploy-env.sh"
 
 
 # ── Args ──────────────────────────────────────────────────────────────
@@ -153,8 +163,8 @@ if [ "$__env_load_failed" = "1" ]; then
       if [ -n "${POST_HANDOVER:-}" ]; then
         echo "Warning: .env was not loaded; using POST_HANDOVER from the environment." >&2
       else
-        echo "Error: .env could not be loaded, and --unpause-calldata depends on" >&2
-        echo "       POST_HANDOVER to choose between direct and timelock calls." >&2
+        echo "Error: .env could not be loaded. It may hold a POST_HANDOVER from before" >&2
+        echo "       the settings file, which chooses between direct and timelock calls." >&2
         echo "       Fix .env, or set POST_HANDOVER explicitly in the environment." >&2
         exit 1
       fi ;;
@@ -183,6 +193,31 @@ chain_rpc_var() {
     polygon-amoy)    echo "POLYGON_AMOY_RPC_URL" ;;
     *)               echo "" ;;
   esac
+}
+
+# The set of networks a chain's settings file belongs to; empty for a local
+# chain, which has none.
+chain_network_set() {
+  case "$1" in
+    ethereum | base | arbitrum | optimism | polygon | polygon-zkevm | bnb) echo mainnet ;;
+    *sepolia | *-testnet | *-amoy) echo testnet ;;
+  esac
+}
+
+# chain_setting <slug> <NAME>: one setting for one chain. The environment wins,
+# then the committed settings file of the chain's networks. Returns 1 when that
+# file is missing or refused, so the caller decides what an unknown value means:
+# a chain can never pass as "not handed over" because a file was not read.
+chain_setting() {
+  if [ -n "${!2:-}" ]; then printf '%s' "${!2}"; return 0; fi
+  local set file
+  set="$(chain_network_set "$1")"
+  [ -n "$set" ] || return 0
+  file="$(deploy_settings_file "$set")"
+  [ -f "$file" ] || { echo "$file not found" >&2; return 1; }
+  # In a process of its own: two sets of networks can be read in one run without
+  # one's values standing in for the other's.
+  ( load_env_file "$file" || exit 1; printf '%s' "${!2:-}" )
 }
 
 # ── Resolve chain list ────────────────────────────────────────────────
@@ -280,7 +315,6 @@ BANNER
     echo
     echo "Run ID:        $RUN_ID"
     echo "Started at:    $(date '+%Y-%m-%d %H:%M:%S %Z')"
-    echo "Pauser Safe:   ${PAUSER_ADDRESS:-(not in .env — confirm against runbook)}"
     echo "Selector:      pause()  =  $PAUSE_SELECTOR"
     echo
 
@@ -291,6 +325,8 @@ BANNER
         continue
       fi
       echo "── $slug ───────────────────────────────────────────────────"
+      pauser="$(chain_setting "$slug" PAUSER_ADDRESS)" || pauser=""
+      echo "  Pauser Safe: ${pauser:-(PAUSER_ADDRESS not set — confirm against the runbook)}"
       while IFS=: read -r key addr; do
         printf "  %-22s to=%s data=%s\n" "$key" "$addr" "$PAUSE_SELECTOR"
       done < <(list_pause_targets "$slug")
@@ -411,7 +447,7 @@ BANNER
     # the restart delay (getMinDelay, 48h). Confirm with
     # `cast call <timelock> "requiredDelay(bytes32,address[],uint256[],bytes[])(uint256)"`.
     # Override with UNPAUSE_TIMELOCK_DELAY (e.g. 172800 after an urgent approval).
-    TL_DELAY="${UNPAUSE_TIMELOCK_DELAY:-604800}"
+    # Read per chain below: the two sets of networks have their own settings.
     # Salt MUST be run-unique: OZ TimelockController keeps executed ops
     # registered as Done and scheduleBatch() rejects any id that already exists,
     # so a zero (constant) salt would let only the FIRST incident's unpause be
@@ -421,10 +457,9 @@ BANNER
     # op id is distinct too. RUN_NONCE is stamped once so schedule + execute of a
     # given chain share the same salt.
     RUN_NONCE="$(date +%s)"
-    TL_SALT_OVERRIDE="${UNPAUSE_TIMELOCK_SALT:-}"
     echo
     echo "Selector:      unpause()  =  $UNPAUSE_SELECTOR"
-    echo "Timelock delay:$TL_DELAY s (override UNPAUSE_TIMELOCK_DELAY; must be >= the timelock's requiredDelay for the batch:"
+    echo "Timelock delay: stated per chain (default 604800 s; override UNPAUSE_TIMELOCK_DELAY; must be >= the timelock's requiredDelay for the batch:"
     echo "               the standard delay, or getMinDelay once the Pauser Safe has approved the batch id as urgent)"
     echo "Salt nonce:    $RUN_NONCE (per-chain salt = keccak(vaipakam-unpause-<slug>-$RUN_NONCE); override UNPAUSE_TIMELOCK_SALT)"
     echo "Handover:      set POST_HANDOVER=1 for chains where the timelock already owns unpause"
@@ -437,6 +472,23 @@ BANNER
         continue
       fi
       echo "── $slug ───────────────────────────────────────────────────"
+      # Read before anything is printed as valid for this chain.
+      if ! post_handover="$(chain_setting "$slug" POST_HANDOVER)" \
+        || ! TL_DELAY="$(chain_setting "$slug" UNPAUSE_TIMELOCK_DELAY)" \
+        || ! TL_SALT_OVERRIDE="$(chain_setting "$slug" UNPAUSE_TIMELOCK_SALT)"; then
+        if [ -z "${POST_HANDOVER:-}" ]; then
+          echo "Error: the settings of $slug could not be read, and POST_HANDOVER there" >&2
+          echo "       chooses between direct and timelock calls. Fix the settings file," >&2
+          echo "       or set POST_HANDOVER explicitly in the environment." >&2
+          exit 1
+        fi
+        echo "Warning: the settings of $slug were not read; using the environment." >&2
+        post_handover="$POST_HANDOVER"
+        TL_DELAY="${UNPAUSE_TIMELOCK_DELAY:-}"
+        TL_SALT_OVERRIDE="${UNPAUSE_TIMELOCK_SALT:-}"
+      fi
+      env_assert_bool post_handover || exit 1
+      TL_DELAY="${TL_DELAY:-604800}"
       # (1) PRE-handover: direct owner call on each contract.
       echo "  [pre-handover] admin/Pauser EOA -> unpause() direct:"
       addrs=()
@@ -465,7 +517,7 @@ BANNER
         #     direct unpause() calls above ARE the valid path, so a missing cast
         #     is non-fatal; just note the timelock block couldn't be emitted
         #     (#857 round-8 P3).
-        if [ "${POST_HANDOVER:-0}" = "1" ]; then
+        if [ "${post_handover:-0}" = "1" ]; then
           echo "  [post-handover] ERROR: POST_HANDOVER=1 but 'cast' is unavailable — cannot emit" >&2
           echo "  the timelock scheduleBatch/executeBatch calldata this chain requires (the direct" >&2
           echo "  calls above don't work once the timelock owns unpause). Install foundry (cast)" >&2

@@ -90,10 +90,9 @@
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { CONTRACTS_DIR, REPO_ROOT, FACETS_FILE, keccak256 } from './storage-layout-guard.mjs';
-import { BUILD_OUT_DIR, loadOneJobBuild } from './check-measured-delivery.mjs';
+import { BUILD_OUT_DIR, buildAstArtifacts, loadOneJobBuild } from './check-measured-delivery.mjs';
 import { indexNodes } from './check-permissionless-steps.mjs';
 
 export const RAISERS_FILE = join(REPO_ROOT, 'packages', 'contracts', 'src', 'errorRaisers.json');
@@ -656,15 +655,6 @@ export function raisersFrom(units, manifest, byId = indexNodes(units)) {
   return { raisers: out, declarations, entries, missing, unknownErrors: [...unknownErrors].sort() };
 }
 
-function buildArtifacts() {
-  const args = ['build', '--force', '--ast', '--out', BUILD_OUT_DIR, '--cache-path', join(CONTRACTS_DIR, 'cache-measured-delivery')];
-  console.log(`error-raisers: building src/ (FOUNDRY_PROFILE=quick forge ${args.map((a) => relative(CONTRACTS_DIR, a) || a).join(' ')})`);
-  const r = spawnSync('forge', args, { cwd: CONTRACTS_DIR, env: { ...process.env, FOUNDRY_PROFILE: 'quick' }, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
-  if (r.error) return `could not run forge: ${r.error.message}`;
-  if (r.status !== 0) return `forge build failed (exit ${r.status ?? r.signal}):\n${`${r.stdout ?? ''}${r.stderr ?? ''}`.trim().split('\n').slice(-30).join('\n')}`;
-  return undefined;
-}
-
 /** Read the AST build and derive the map. Returns `{ok, result?, problems}`. */
 export function deriveFromBuild(outDir = BUILD_OUT_DIR) {
   const { units, problems: buildProblems } = loadOneJobBuild(outDir);
@@ -719,7 +709,7 @@ export function main(argv = process.argv.slice(2)) {
     }
   }
   if (build) {
-    const err = buildArtifacts();
+    const err = buildAstArtifacts('error-raisers');
     if (err) {
       console.error(`  ✗ ${err}`);
       return 1;

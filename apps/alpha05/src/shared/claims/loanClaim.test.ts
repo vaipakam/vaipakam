@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { claimVerdict, type ClaimInputs } from '../eligibility/claim';
-import { claimCall, claimLanes, extraLiened, mayCarryBasketRecord, sideClaimableStatus, sideOpen, sideReadStatus, sideShown, slicesFromLegs, slicesOnly, slicesUnread, type SideClaim } from './loanClaim';
+import { claimCall, claimLanes, extraLiened, mayCarryBasketRecord, sideClaimableStatus, sideOpen, sideReadStatus, sideShown, slicesOnly, slicesUnread, type SideClaim } from './loanClaim';
 
 const A = '0x00000000000000000000000000000000000000aa' as const;
 const B = '0x00000000000000000000000000000000000000bb' as const;
@@ -75,7 +75,7 @@ describe('sideOpen and claimLanes', () => {
 
 describe('claimVerdict', () => {
   const claim: SideClaim = { ...empty, asset: A, amount: 9n };
-  const base: ClaimInputs = { side: 'lender', status: 1, loanAssetType: 0, paused: false, holder: ME, claim };
+  const base: ClaimInputs = { side: 'lender', status: 1, loanAssetType: 0, paused: false, holder: ME, manager: ME, claim };
   const code = (i: Partial<ClaimInputs>) => claimVerdict({ ...base, ...i }, ME, copy, 1).refusals[0]?.code ?? 'open';
   it('is open for the holder of a side with something to pay', () => {
     expect(code({})).toBe('open');
@@ -89,16 +89,29 @@ describe('claimVerdict', () => {
   it('refuses a claimed or empty side before the holder, and another wallet', () => {
     expect(code({ claim: { ...claim, claimed: true }, holder: null })).toBe('AlreadyClaimed');
     expect(code({ side: 'borrower', claim: empty, holder: null })).toBe('NothingToClaim');
-    expect(code({ holder: B })).toBe('NotNFTOwner');
+    expect(code({ holder: B, manager: B })).toBe('NotNFTOwner');
     expect(code({ claim: empty })).toBe('NothingToClaim');
   });
-  it('refuses a wallet the sanctions screen flags, after the pause, and never on an outage alone', () => {
+  it('is open for the wallet that replaced the holder’s, and refuses the replaced wallet by name', () => {
+    // ME manages B: ME collects what B holds, a basket share kept from an
+    // earlier claim included.
+    expect(code({ holder: B, manager: ME })).toBe('open');
+    const kept: SideClaim = { ...empty, asset: A, claimed: true, basket: { slicesRecorded: true, slices: [{ asset: A, amount: 5n }], heldRest: [] } };
+    expect(code({ holder: B, manager: ME, status: 3, claim: kept })).toBe('open');
+    // ME was replaced by B and still holds the token: B collects, not ME.
+    const replaced = claimVerdict({ ...base, manager: B }, ME, copy, 1).refusals[0];
+    expect([replaced?.code, replaced?.reason]).toEqual(['NotNFTOwner', 'loanClaim.replaced']);
+    expect(claimVerdict({ ...base, manager: null }, ME, copy, 1).state).toBe('unknown');
+  });
+  it('refuses a wallet the protocol bars, after the pause, and never on an outage alone', () => {
     expect(code({ frozen: 'flagged' })).toBe('SanctionedAddress');
     expect(code({ frozen: 'flagged', paused: true })).toBe('EnforcedPause');
     expect(code({ frozen: 'flagged', status: 0 })).toBe('SanctionedAddress');
-    // The caller screen is fail-open in an outage: the dry run decides a
-    // party recorded on the loan.
-    expect(code({ frozen: 'outage' })).toBe('open');
+    // `outage` is a wallet flagged before while the screen cannot be read:
+    // the caller screen refuses it as a flagged one.
+    expect(code({ frozen: 'outage' })).toBe('SanctionedAddress');
+    // A wallet never flagged reads null in an outage, and claims.
+    expect(code({ frozen: null })).toBe('open');
     expect(code({ frozen: 'unknown' })).toBe('open');
   });
   it('withholds the action while an input is unread', () => {
@@ -118,12 +131,6 @@ describe('a basket closed in kind (#4537 C4)', () => {
     for (const status of [1, 2, 5]) expect(mayCarryBasketRecord('borrower', { status, assetType: 0 })).toBe(true);
     for (const status of [0, 3, 4]) expect(mayCarryBasketRecord('borrower', { status, assetType: 0 })).toBe(false);
     expect(mayCarryBasketRecord('borrower', { status: 1, assetType: 1 })).toBe(false);
-  });
-
-  it('works out each lender share as the leg less the rest held, by leg position', () => {
-    expect(slicesFromLegs([{ asset: A, amount: 10n }, { asset: B, amount: 4n }], [{ asset: A, amount: 3n }, { asset: B, amount: 4n }])).toEqual([{ asset: A, amount: 7n }]);
-    // A rest read at another position or token is not taken off.
-    expect(slicesFromLegs([{ asset: A, amount: 10n }], [{ asset: B, amount: 3n }])).toEqual([{ asset: A, amount: 10n }]);
   });
 
   it('reads the lender basket record only on an ERC-20 loan that defaulted or settled', () => {
@@ -154,14 +161,14 @@ describe('a basket closed in kind (#4537 C4)', () => {
     const held = { ...empty, basket: { slicesRecorded: false, slices: [], heldRest: [{ asset: B, amount: 2n }] } };
     expect(sideOpen('borrower', held, 0)).toBe(true);
     expect(claimLanes('borrower', held, erc20Loan).map((l) => [l.kind, l.asset, l.amount])).toEqual([['basketRest', B, 2n]]);
-    const v = claimVerdict({ side: 'borrower', status: 2, loanAssetType: 0, paused: false, holder: ME, claim: held }, ME, copy, 0);
+    const v = claimVerdict({ side: 'borrower', status: 2, loanAssetType: 0, paused: false, holder: ME, manager: ME, claim: held }, ME, copy, 0);
     expect(v.state).toBe('open');
   });
 
   it('opens the retry on a settled loan, and refuses a settled lender with nothing recorded', () => {
-    const open = claimVerdict({ side: 'lender', status: 3, loanAssetType: 0, paused: false, holder: ME, claim: retry }, ME, copy, 0);
+    const open = claimVerdict({ side: 'lender', status: 3, loanAssetType: 0, paused: false, holder: ME, manager: ME, claim: retry }, ME, copy, 0);
     expect(open.state).toBe('open');
-    const shut = claimVerdict({ side: 'lender', status: 3, loanAssetType: 0, paused: false, holder: ME, claim: { ...retry, basket: null } }, ME, copy, 0);
+    const shut = claimVerdict({ side: 'lender', status: 3, loanAssetType: 0, paused: false, holder: ME, manager: ME, claim: { ...retry, basket: null } }, ME, copy, 0);
     expect(shut.state).not.toBe('open');
   });
 });

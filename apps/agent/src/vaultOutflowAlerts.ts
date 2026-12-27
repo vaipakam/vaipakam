@@ -39,11 +39,20 @@
  * stored, so a block at or below it holds every movement of its
  * transactions, and a transaction is never alerted from part of its rows.
  *
+ * WHILE THE INDEXER REPLAYS. A chain reorganisation makes the indexer clear
+ * the network's rows and read the chain again from the start. Until that ends
+ * the stored rows are partial, so the pass waits
+ * (`@vaipakam/lib/indexReplay`). The rebuild also marks this pass's position
+ * to be found again ({@link RESTART}), since the block it stood on may have
+ * been replaced: once the replay is over the pass takes up at the first
+ * movement still inside the age bound. So a movement that waited out the
+ * replay is told, and one told shortly before it may be told once more.
+ *
  * WHAT IT DOES NOT DO. It reads only rows the Diamond emitted
  * (`vault_emitter IS NULL`). It never alerts a movement older than
- * {@link OUTFLOW_MAX_AGE_SECONDS}: a cursor first set, or reset with a new
+ * {@link OUTFLOW_MAX_AGE_SECONDS}: a cursor first set, or cleared with a new
  * Diamond, starts at the newest row, and a row the indexer stores late (a
- * rebuild, a catch-up after an outage) is stale news, not an alert. And it
+ * catch-up after an outage) is stale news, not an alert. And it
  * never lists a movement that did not leave the vault (`leftTheVault`):
  * `OwnRelease`, and a payout to the same vault, which only frees a balance
  * already there.
@@ -65,6 +74,7 @@ import {
   type OutflowItem,
 } from '@vaipakam/lib/telegramAlerts/message';
 import { chunkD1InList } from '@vaipakam/lib/d1Binds';
+import { INDEX_SETTLED_SQL, readReplayState } from '@vaipakam/lib/indexReplay';
 import type { ProtectionReader } from './alertChannelChange';
 import { take, type AlertBudget } from './ownerAlertBudget';
 import type { KeeperChannelResult } from './keeperRoutes';
@@ -83,6 +93,8 @@ export const OUTFLOW_ALERTS_PER_TICK = 5;
  *  reads), the chat lookup, the locale, the Telegram send, the Push settings
  *  and the Push send. A token's label is charged by the labeler itself. */
 export const OUTFLOW_OPEN_COST = 4;
+/** Finding the start again after a rebuild: one query. */
+export const OUTFLOW_RESTART_COST = 1;
 export const OUTFLOW_LONG_TX_COST = 3;
 export const OUTFLOW_SETTINGS_COST = 1;
 export const OUTFLOW_OWNER_COST = 7;
@@ -133,6 +145,10 @@ interface Cursor {
   block: number;
   log: number;
 }
+
+/** The position a rebuild leaves (the indexer's `reorgRebuildDecisions.json`):
+ *  no position, find where to start again. */
+const RESTART: Cursor = { block: -1, log: -1 };
 
 /** What is already done in the transaction the pass is holding (a Telegram
  *  send there must be retried, or the tick's owner bound cut it): the owners
@@ -266,13 +282,15 @@ export async function wantsOutflowAlert(
 export async function runVaultOutflowPass(d: OutflowPassDeps): Promise<OutflowPassResult> {
   const result: OutflowPassResult = { sent: 0, skipped: 0, cursor: null, heldForRetry: false };
   if (!take(d.budget, OUTFLOW_OPEN_COST)) return result;
-  const ingested = await ingestedThrough(d.db, d.chainId);
+  const index = await readReplayState(d.db, d.chainId);
+  const ingested = index.cursorBlock;
   if (ingested === null) return result; // the indexer has finished no block here yet
   const stored = await readCursor(d.db, d.chainId);
-  const cursor = stored?.at ?? null;
+  let cursor = stored?.at ?? null;
   if (!cursor) {
     // First run (or the first after a new Diamond cleared the cursor): start
-    // at the newest row, so nothing already stored is announced.
+    // at the newest row, so nothing already stored is announced. Taken even
+    // while the indexer replays: what it stores after this is read later.
     const newest = await d.db
       .prepare(
         `SELECT block_number, log_index FROM activity_events
@@ -282,9 +300,17 @@ export async function runVaultOutflowPass(d: OutflowPassDeps): Promise<OutflowPa
       .bind(d.chainId, ingested)
       .first<{ block_number: number; log_index: number }>();
     const start = newest ? { block: newest.block_number, log: newest.log_index } : { block: 0, log: -1 };
-    await writeCursor(d.db, d.chainId, start, null, d.now);
+    await startCursor(d.db, d.chainId, start, d.now);
     result.cursor = start;
     return result;
+  }
+  // Partial rows prove nothing, and an unknown state is not a settled one.
+  if (index.replaying !== false) return result;
+  if (cursor.block === RESTART.block) {
+    if (!take(d.budget, OUTFLOW_RESTART_COST)) return result;
+    cursor = await restartCursor(d, ingested);
+    await writeCursor(d.db, d.chainId, cursor, null, d.now);
+    result.cursor = cursor;
   }
 
   const { results: fetched } = await d.db
@@ -544,14 +570,18 @@ async function settingsOf(db: D1Database, chainId: number, owners: readonly stri
   return out;
 }
 
-/** The last block the indexer has finished storing on a chain (its `diamond`
- *  scan cursor), or null when it has finished none. */
-async function ingestedThrough(db: D1Database, chainId: number): Promise<number | null> {
-  const row = await db
-    .prepare(`SELECT last_block FROM indexer_cursor WHERE chain_id = ? AND kind = 'diamond'`)
-    .bind(chainId)
-    .first<{ last_block: number }>();
-  return row && Number.isSafeInteger(Number(row.last_block)) ? Number(row.last_block) : null;
+/** Where to start again after a rebuild: at the last movement too old to be
+ *  alerted, so the next one read is the first the age bound still allows. */
+async function restartCursor(d: OutflowPassDeps, ingested: number): Promise<Cursor> {
+  const last = await d.db
+    .prepare(
+      `SELECT block_number, log_index FROM activity_events
+        WHERE chain_id = ? AND ${KINDS_SQL} AND block_number <= ? AND block_at < ?
+        ORDER BY block_number DESC, log_index DESC LIMIT 1`,
+    )
+    .bind(d.chainId, ingested, d.now - OUTFLOW_MAX_AGE_SECONDS)
+    .first<{ block_number: number; log_index: number }>();
+  return last ? { block: last.block_number, log: last.log_index } : { block: 0, log: -1 };
 }
 
 async function readCursor(db: D1Database, chainId: number): Promise<{ at: Cursor; held: Held | null } | null> {
@@ -576,16 +606,29 @@ function heldOf(tx: string | null, json: string | null): Held | null {
   }
 }
 
+/** The first position on a network. Another run's, written first, stands. */
+async function startCursor(db: D1Database, chainId: number, c: Cursor, now: number): Promise<void> {
+  await db
+    .prepare(
+      `INSERT INTO vault_outflow_alert_cursor (chain_id, block_number, log_index, held_tx, held_done, updated_at)
+       VALUES (?, ?, ?, NULL, NULL, ?) ON CONFLICT (chain_id) DO NOTHING`,
+    )
+    .bind(chainId, c.block, c.log, now)
+    .run();
+}
+
+/** Move the position. Writes nothing once a rebuild has been claimed since
+ *  the pass read the state: its restart mark must stand. */
 async function writeCursor(db: D1Database, chainId: number, c: Cursor, held: Held | null, now: number): Promise<void> {
   const tx = held?.tx ?? null;
   const json = held ? JSON.stringify({ telegram: held.telegram, push: held.push, seen: held.seen, tried: held.tried }) : null;
   await db
     .prepare(
-      `INSERT INTO vault_outflow_alert_cursor (chain_id, block_number, log_index, held_tx, held_done, updated_at) VALUES (?, ?, ?, ?, ?, ?)
-       ON CONFLICT (chain_id) DO UPDATE SET block_number = excluded.block_number, log_index = excluded.log_index,
-         held_tx = excluded.held_tx, held_done = excluded.held_done, updated_at = excluded.updated_at`,
+      `UPDATE vault_outflow_alert_cursor
+          SET block_number = ?, log_index = ?, held_tx = ?, held_done = ?, updated_at = ?
+        WHERE chain_id = ? AND ${INDEX_SETTLED_SQL}`,
     )
-    .bind(chainId, c.block, c.log, tx, json, now)
+    .bind(c.block, c.log, tx, json, now, chainId, chainId)
     .run();
 }
 

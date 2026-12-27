@@ -158,9 +158,9 @@ export function CloseRental({ loanId, chain, own, meta, onClose }: CloseRentalPr
     review,
     read: (before) => readCloseReview(own, diamond, before.loanId, before.identity, copy, keepOf(before)),
     sameSubject: (a, b) => a.loanId === b.loanId,
-    changed: (before, next) => closeChangedBetween(before, next, copy) !== null,
+    changed: (before, next) => closeChangedBetween(before, next, copy),
     setReview,
-    onChanged: () => undefined,
+    tx,
   });
 
   const reviewOpened = useRef(false);

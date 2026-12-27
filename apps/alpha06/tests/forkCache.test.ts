@@ -151,3 +151,25 @@ test('recent caches stay isolated even at identical heights and hashes', async (
   await assert.rejects(open(false, 97), /Unsupported/)
   await assert.rejects(open(true, 1), /Unsupported/)
 })
+
+test('Anvil hash selectors reuse only the verified fork across versions', async (t) => {
+  const { open, state } = harness(t)
+  const hash = { blockHash: fixture.hash }
+  const storage = (ref: unknown) => ({ ...request(), method: 'eth_getStorageAt', params: [address, '0x0', ref] })
+  let cache = await open()
+  await cache.relay(request())
+  state.result = '0x' + 'ab'.repeat(32)
+  await cache.relay(storage(hash))
+  await cache.verify()
+  cache.close()
+
+  cache = await open()
+  state.error = true
+  assert.equal((await cache.relay(storage(fixture.number))).result, state.result)
+  assert.equal((await cache.relay({ ...request(), params: [address, hash] })).result, '0xab')
+  for (const ref of [{ blockHash: state.result }, { ...hash, requireCanonical: true }, { ...hash, blockNumber: fixture.number }]) {
+    assert.ok((await cache.relay(storage(ref))).error)
+  }
+  assert.equal(cache.stats.hits, 2)
+  cache.close()
+})

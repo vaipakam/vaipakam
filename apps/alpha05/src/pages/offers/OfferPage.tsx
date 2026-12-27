@@ -190,7 +190,8 @@ function OfferBody({
   // #3659: the creator may change an open loan offer or request in place
   // (a refinance request's rate only); a sale or offset listing is fixed.
   const routeVerdict = detailRouteVerdict(d);
-  const editable = mine && d.state === 'open' && d.routeDead !== true && (d.purpose === 'plain' || d.purpose === 'refinance') && erc20;
+  const owns = action.kind === 'cancel';
+  const editable = mine && owns && d.state === 'open' && d.routeDead !== true && (d.purpose === 'plain' || d.purpose === 'refinance') && erc20;
   const edit = useEditOfferHeld(d.id);
   const erc20Collateral = o.collateralAssetType === ASSET_ERC20;
   const unknown = text('receipt.unknown');
@@ -299,6 +300,11 @@ function OfferBody({
                 {text('vault.openCurrent')}
               </a>
             )}
+          </p>
+        )}
+        {action.kind === 'moved' && (
+          <p className="tier-a" data-testid="offer-moved">
+            {text('offers.createdNotHeld')}
           </p>
         )}
         {(editable || edit.held) && walletChain && own && <EditAction id={d.id} chain={walletChain} own={own} meta={meta} />}

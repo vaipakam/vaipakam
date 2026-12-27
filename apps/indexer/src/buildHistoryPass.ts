@@ -80,7 +80,9 @@ export async function runBuildHistoryPass(
     try {
       const res = await doFetch(`${origin}/build.json`, {
         cache: 'no-store',
-        redirect: 'error',
+        // Workers' fetch refuses 'error'. An unfollowed redirect is not `ok`,
+        // so it counts as no build file below.
+        redirect: 'manual',
         signal: AbortSignal.timeout(BUILD_FILE_TIMEOUT_MS),
       });
       const build = res.ok ? parseBuildFile(await res.text()) : null;

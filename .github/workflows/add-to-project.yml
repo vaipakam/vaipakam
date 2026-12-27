@@ -11,7 +11,7 @@ name: Add new issues to @vaipakam-labs project
 # lives under the `vaipakam` user account — same login, but the
 # default GITHUB_TOKEN can't cross the repo→user-project boundary)
 # requires a PAT with `project` scope, stored as the
-# `ADD_TO_PROJECT_PAT` repository secret.
+# secret `ADD_TO_PROJECT_PAT` of the `main-only` environment.
 
 on:
   issues:
@@ -39,7 +39,7 @@ jobs:
     environment: main-only
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/add-to-project@244f685bbc3b7adfa8466e08b698b5577571133e # v1.0.2
+      - uses: actions/add-to-project@f2c1f1fa649a891be84948ea89b5dfba1526ef05 # v2.0.1
         with:
           project-url: https://github.com/users/vaipakam/projects/1
           github-token: ${{ secrets.ADD_TO_PROJECT_PAT }}

@@ -29,12 +29,13 @@ __lenv_baseline="$(declare -p $(compgen -v) 2>/dev/null)"
 #       deploy day, and the operator has eyeballed the .env one more
 #       time.
 #       A FRESH deploy (--fresh, or the first on a chain with no Diamond
-#       recorded) also needs `--plan <file>`: the plan file a green
-#       rehearsal ran (script/rehearse.sh) of this commit, these .env
-#       inputs and this chain set, forked under 24 hours ago (#3896).
-#       In an emergency `--without-rehearsal "<reason>"` passes instead,
-#       and the reason is written into the phase marker, the chain's
-#       history record and deployment_source.json.
+#       recorded) also needs `--plan <file> --signed <deploy tag>`: the
+#       plan and the result GitHub signed for a rehearsal of this commit,
+#       this build, these inputs and this chain set, forked under 24 hours
+#       ago (#3896, #5225), with the message the admin's hardware wallet
+#       signed. `node script/signed-result.mjs fetch <tag>` brings it here.
+#       There is no override: an urgent fix of a live network goes through
+#       the Timelock.
 #
 #   bash contracts/script/deploy-mainnet.sh <chain-slug> --phase ccip-wire
 #       Runs ConfigureCcip.s.sol — wires CCIP chain selectors, remote
@@ -88,9 +89,9 @@ __lenv_baseline="$(declare -p $(compgen -v) 2>/dev/null)"
 #       each, scheduled and executed through the governance Safe, before
 #       the transfer takes effect; the script prints the acceptance
 #       targets. A Safe calling acceptOwnership() directly reverts: it
-#       is not the pending owner.) KEEPER / WATCHER / NOTIF_BILLER go
-#       to the bot keys in KEEPER_ADDRESS / WATCHER_ADDRESS /
-#       NOTIF_BILLER_ADDRESS (#669; zero leaves one unheld). Then ADMIN
+#       is not the pending owner.) KEEPER / WATCHER go to the
+#       bot keys in KEEPER_ADDRESS / WATCHER_ADDRESS (#669; zero leaves
+#       one unheld); NOTIF_BILLER stays unheld, nothing bills. Then ADMIN
 #       renounces every role it held and ends with none.
 #
 #   bash contracts/script/deploy-mainnet.sh <chain-slug> --phase handover-gate
@@ -215,6 +216,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CONTRACTS_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 # shellcheck source=lib/load-env.sh
 source "$SCRIPT_DIR/lib/load-env.sh"
+# shellcheck source=lib/deploy-env.sh
+source "$SCRIPT_DIR/lib/deploy-env.sh"
 # shellcheck source=lib/sentinel-reads.sh
 source "$SCRIPT_DIR/lib/sentinel-reads.sh"
 # shellcheck source=lib/reward-funding.sh
@@ -375,17 +378,17 @@ fi
 # A rehearsal (#3891) is decided before the load, so the loader can leave
 # every key variable out of this shell.
 rehearsal_prescan "$@"
-if [ -f "$CONTRACTS_DIR/.env" ]; then
-  # shellcheck disable=SC2046 # zero or one option, never with spaces
-  load_env_file "$CONTRACTS_DIR/.env" $(rehearsal_env_load_flags)
-else
-  echo "Error: $CONTRACTS_DIR/.env not found." >&2
-  exit 1
-fi
+# The settings come from the committed file, the secrets from `.env`
+# (lib/deploy-env.sh). Only a rehearsal may do without a `.env`.
+SETTINGS_FILE="$(deploy_settings_file mainnet)"
+__env_optional=()
+[ "$REHEARSE" = 1 ] && __env_optional=(--secrets-optional)
+# shellcheck disable=SC2046 # zero or one option, never with spaces
+load_deploy_env "${__env_optional[@]+"${__env_optional[@]}"}" "$SETTINGS_FILE" "$CONTRACTS_DIR/.env" $(rehearsal_env_load_flags) || exit 1
 # #3896 — the input digest the rehearsal gate compares, worked out here,
 # before this script derives or exports anything, which is the point at which
 # the rehearsal driver works out its own.
-rehearsal_gate_capture_inputs "$CONTRACTS_DIR/.env"
+rehearsal_gate_capture_inputs "$SETTINGS_FILE"
 
 CHAIN_SLUG="$1"; shift
 
@@ -407,15 +410,17 @@ while [ $# -gt 0 ]; do
     --confirm-i-have-multisig-ready) CONFIRM_MULTISIG=1 ;;
     --fresh)                         FRESH=1 ;;
     # #3896 — the rehearsal gate on a fresh deploy: the plan the rehearsal
-    # ran, or the emergency override with its reason.
+    # ran.
     --plan)
       shift
       REHEARSAL_GATE_PLAN="${1:-}"
       ;;
-    --without-rehearsal)
+    # #5225: the result GitHub signed for this deploy tag, in place of a
+    # verdict made on this machine.
+    --signed)
       shift
-      REHEARSAL_GATE_OVERRIDE_SET=1
-      REHEARSAL_GATE_OVERRIDE_REASON="${1:-}"
+      REHEARSAL_GATE_SIGNED="${1:-}"
+      [ -n "$REHEARSAL_GATE_SIGNED" ] || { echo "Error: --signed needs a deploy tag" >&2; exit 1; }
       ;;
     # #3891 — a deploy rehearsal on a local fork of the mainnet chain. Set
     # already by rehearsal_prescan; entered (or refused) once the RPC is known.
@@ -564,7 +569,7 @@ for _ccip_var in CCIP_ROUTER CCIP_RMN_PROXY \
   if [ -n "${!_ccip_slug_var:-}" ]; then
     export "$_ccip_var"="${!_ccip_slug_var}"
   elif [ -n "${!_ccip_var:-}" ]; then
-    echo "Error: $_ccip_slug_var is not set in .env, but a bare $_ccip_var is —" >&2
+    echo "Error: $_ccip_slug_var is not set in the settings file, but a bare $_ccip_var is —" >&2
     echo "       that would wire the WRONG chain's CCIP address into the" >&2
     echo "       $CHAIN_SLUG deploy. Set $_ccip_slug_var explicitly." >&2
     exit 1
@@ -677,6 +682,17 @@ _assert_review_findings_closed() {
   echo "  ✓ Review findings closed"
 }
 
+_assert_second_round_complete() {
+  # Every declaration of this checkout's HEAD read again, fresh and in full,
+  # after the refactor (#5016). Needs the full history and tags. Prints counts
+  # and the names still to read only.
+  if ! node "$REPO_ROOT/contracts/script/second-round.mjs" gate; then
+    echo "FAIL: the second round is not complete (#5016); no mainnet broadcast." >&2
+    exit 1
+  fi
+  echo "  ✓ Second round complete"
+}
+
 # The critical gate every broadcasting phase runs first.
 _preflight_gate() {
   _assert_rpc_chain
@@ -688,6 +704,7 @@ _preflight_gate() {
     _assert_mainnet_hw_signer
   fi
   _assert_review_findings_closed
+  _assert_second_round_complete
 }
 
 # ── Phase: preflight ──────────────────────────────────────────────────
@@ -733,7 +750,7 @@ phase_preflight() {
   fi
   fi
   if [ ${#MISSING[@]} -ne 0 ]; then
-    echo "FAIL: required env vars missing in .env:"
+    echo "FAIL: required values missing (settings in deployments/mainnets.settings.env, secrets in .env):"
     for v in "${MISSING[@]}"; do echo "    - $v"; done
     exit 1
   fi
@@ -860,11 +877,16 @@ EOF
   # #3896 — the rehearsal gate, once per chain, before anything this phase
   # sends: a fresh deploy (--fresh, or no Diamond recorded yet) needs a green
   # rehearsal of this commit, these inputs and this plan, forked less than
-  # 24 hours ago, or --without-rehearsal "<reason>". A rehearsal run itself is
-  # what produces the verdict, so it skips this.
+  # 24 hours ago, signed by GitHub and approved by the admin (--signed). A
+  # rehearsal run itself is what produces the verdict, so it skips this.
   if [ "$FRESH" = "1" ] || ! jq -e '.diamond // empty' "$DEPLOY_DIR/addresses.json" >/dev/null 2>&1; then
     rehearsal_gate_check mainnet "$CHAIN_SLUG" || exit 1
   fi
+
+  # The build comes before the phase's first script: every `forge script` here
+  # runs with --no-compile, so what is sent is what the gate just compared.
+  echo "[1] build"
+  rehearsal_gate_build || exit 1
 
   # #857 — VPFI-token config validation: ONE pre-broadcast gate. The single
   # source of truth for the fresh-mint / force-rotate / carry-forward decision
@@ -1056,18 +1078,6 @@ EOF
   # archive just recreated (#3896).
   rehearsal_gate_record "$MARKERS_DIR" "$HISTORY_DIR"
 
-  echo "[1] forge build (--skip test — see #636)"
-  # `--skip test` is load-bearing (#636, mirrored from predeploy-check.sh).
-  # A deploy needs `src/` + the deploy/config `script/`s compiled; every
-  # `forge script` below compiles that same sparse closure. A bare
-  # `forge build` instead folds ALL of `test/` into one non-sparse viaIR
-  # unit — the whole-unit form this codebase has outgrown (the 2026-10-17
-  # Base Sepolia deploy sat 57 min in a 19 GB solc that swapped, then
-  # aborted). The test closure a deploy relies on is compiled where it is
-  # exercised: the deploy-sanity suite inside predeploy-check.sh.
-  forge build --skip test
-
-  echo
   echo "[1b] Pre-deploy sanity check"
   # Deploy-sanity forge suite (facet sizes + selector coverage) + deploy
   # shell-script lint + committed-ABI sync. `--full` additionally runs
@@ -1077,12 +1087,12 @@ EOF
   # the first step; running it again per chain would repeat a gate whose
   # verdict is a property of the tree, not of the chain. The full check is
   # the exception to the once-per-tree reuse (#3896): its live-fork suites
-  # read chains and deployment records outside the tree, so a real mainnet
-  # run always runs it.
+  # read chains and deployment records outside the tree. Only the run GitHub
+  # made for this commit and signed (--signed, #5225) stands in for it.
   if [ "$REHEARSE" = 1 ]; then
     echo "  · rehearsal: the driver ran the pre-deploy check for this tree"
   else
-    predeploy_check_once --full
+    predeploy_check_once --full ${REHEARSAL_GATE_SIGNED:+--signed "$REHEARSAL_GATE_SIGNED"}
   fi
 
   # Arbitrum L2-block override (#853 Codex P2): forge sim can't emulate
@@ -1396,12 +1406,12 @@ phase_ccip_wire() {
     return 0
   fi
   # The lane list is per chain (lib/ccip-lanes.sh, #2548): prefer
-  # CCIP_LANE_CHAIN_IDS_<SLUG> from .env, refuse when it disagrees with a
+  # CCIP_LANE_CHAIN_IDS_<SLUG> from the settings, refuse when it disagrees with a
   # bare CCIP_LANE_CHAIN_IDS given for this run.
   resolve_ccip_lane_chain_ids "$CCIP_SLUG" || exit 1
   if [ -z "${CCIP_LANE_CHAIN_IDS:-}" ]; then
     cat >&2 <<EOF
-Refusing --phase ccip-wire: neither CCIP_LANE_CHAIN_IDS_${CCIP_SLUG} (in .env)
+Refusing --phase ccip-wire: neither CCIP_LANE_CHAIN_IDS_${CCIP_SLUG} (in the settings file)
 nor CCIP_LANE_CHAIN_IDS (for this run) is set.
 
 ConfigureCcip.s.sol wires a CCIP TokenPool lane to every REMOTE chain
@@ -1414,7 +1424,7 @@ the OTHER chains' EVM chain ids, e.g.:
 Every listed chain must already have had its \`contracts\` phase land —
 ConfigureCcip reads each chain's deployments/<slug>/addresses.json to
 resolve lane + channel peers. It also needs CCIP_TOKEN_ADMIN_REGISTRY
-and CCIP_REGISTRY_MODULE_OWNER_CUSTOM (resolved per-slug from .env).
+and CCIP_REGISTRY_MODULE_OWNER_CUSTOM (resolved per-slug from the settings file).
 
 Mainnet gate (CLAUDE.md "Cross-Chain Security Policy"): the per-lane
 rate limits this phase sets, and the CCT TokenAdminRegistry admin, are
@@ -1434,7 +1444,7 @@ EOF
   # containment path). Single global address (the incident guardian / Pauser Safe).
   if [ -z "${CCIP_GUARDIAN:-}" ] || [ "${CCIP_GUARDIAN:-}" = "0x0000000000000000000000000000000000000000" ]; then
     cat >&2 <<EOF
-Refusing --phase ccip-wire: CCIP_GUARDIAN unset (or zero) in .env.
+Refusing --phase ccip-wire: CCIP_GUARDIAN unset (or zero) in the settings file.
 
 ConfigureCcip wires the incident guardian onto every GuardianPausable
 cross-chain contract. Left unset they get NO guardian, and after handover
@@ -1769,21 +1779,23 @@ EOF
   echo "deploy-mainnet.sh — handover  ($CHAIN_SLUG)"
   echo "═══════════════════════════════════════════════════════════════"
 
-  # #944 — the three bot roles move to their own keys in this same
-  # ceremony and the admin key renounces every role. Each holder must be
+  # #944 — the bot roles move to their own keys in this same ceremony
+  # and the admin key renounces every role. The notification-billing role
+  # stays unheld: nothing bills, and Handover.s.sol refuses a holder
+  # (HandoverPlan.NOTIFICATIONS_BILLED). Each other holder must be
   # SET (the zero address leaves that role unheld on purpose), so a
   # forgotten variable stops here rather than as a mid-script revert.
   local unset_bots=()
-  for v in KEEPER_ADDRESS WATCHER_ADDRESS NOTIF_BILLER_ADDRESS; do
+  for v in KEEPER_ADDRESS WATCHER_ADDRESS; do
     [ -n "${!v:-}" ] || unset_bots+=("$v")
   done
   if [ ${#unset_bots[@]} -gt 0 ]; then
     cat >&2 <<EOF
 Refusing --phase handover: bot-role holder(s) unset: ${unset_bots[*]}
 
-Handover gives KEEPER_ROLE, WATCHER_ROLE and NOTIF_BILLER_ROLE to their
-bot keys and the admin key renounces every role. Set each variable to
-its bot EOA (KEEPER_ADDRESS is the keeper's signer, the same EOA as
+Handover gives KEEPER_ROLE and WATCHER_ROLE to their bot keys, leaves
+NOTIF_BILLER_ROLE unheld, and the admin key renounces every role. Set
+each variable to its bot EOA (KEEPER_ADDRESS is the keeper's signer, the same EOA as
 KEEPER_BOT_OWNER), or to 0x0000000000000000000000000000000000000000 to
 leave that role unheld until a Timelock proposal grants it.
 EOF
@@ -1955,10 +1967,7 @@ phase_abi_sync() {
   # of the package, and publishes nothing outside it.
   if [ "$REHEARSE" = 1 ]; then
     local pkg="$RECORDS_ROOT/.bundle/contracts-pkg"
-    rm -rf "$pkg"
-    mkdir -p "$pkg"
-    cp -R "$REPO_ROOT/packages/contracts/src" "$REPO_ROOT/packages/contracts/scripts" \
-      "$REPO_ROOT/packages/contracts/package.json" "$pkg/"
+    rehearsal_copy_contracts_pkg "$REPO_ROOT/packages/contracts" "$pkg" || return 1
     CONTRACTS_PKG_DIR="$pkg" bash "$SCRIPT_DIR/exportFrontendAbis.sh"
     CONTRACTS_PKG_DIR="$pkg" bash "$SCRIPT_DIR/exportFrontendDeployments.sh"
     echo "  · rehearsal: bundle built at ${pkg#"$CONTRACTS_DIR/"}; the keeper-bot and tenderly exports are skipped"

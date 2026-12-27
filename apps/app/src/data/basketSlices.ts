@@ -25,6 +25,7 @@ import { decodeEventLog, type Log, type PublicClient } from 'viem';
 import { DIAMOND_ABI_VIEM } from '../contracts/diamond';
 import { useActiveChain } from '../chain/useActiveChain';
 import { isFunctionDoesNotExistRevert } from '@vaipakam/lib/contractRevert';
+import { basketSlicesFromRest, pairBasketRest } from '@vaipakam/lib/basketRest';
 
 /** One leg's lender slice still recorded. */
 export interface WaitingSlice {
@@ -38,24 +39,6 @@ export type SlicesRead =
   | { recorded: false }
   | { recorded: true; legs: WaitingSlice[] | null }
   | 'unconfirmed';
-
-/** Each leg's slice: the leg record less the rest held for the borrower's
- *  side, matched by leg position (both reads are in leg order). Null when the
- *  two do not name the same legs: the slices cannot be told then. Pure. */
-export function slicesFromLegs(
-  legs: readonly { asset: `0x${string}`; amount: bigint }[],
-  rest: readonly { asset: `0x${string}`; amount: bigint }[],
-): WaitingSlice[] | null {
-  if (rest.length !== legs.length) return null;
-  const out: WaitingSlice[] = [];
-  for (const [i, leg] of legs.entries()) {
-    const held = rest[i];
-    if (held.asset.toLowerCase() !== leg.asset.toLowerCase()) return null;
-    const amount = leg.amount > held.amount ? leg.amount - held.amount : 0n;
-    if (amount > 0n) out.push({ asset: leg.asset, amount });
-  }
-  return out;
-}
 
 export async function readBasketSlices(
   publicClient: Pick<PublicClient, 'readContract' | 'getBlockNumber'>,
@@ -94,7 +77,7 @@ export async function readBasketSlices(
       args: [BigInt(loanId)],
       blockNumber,
     } as never)) as readonly [readonly `0x${string}`[], readonly bigint[]];
-    return { recorded: true, legs: slicesFromLegs(legs, assets.map((asset, i) => ({ asset, amount: amounts[i] }))) };
+    return { recorded: true, legs: basketSlicesFromRest(legs, pairBasketRest(assets, amounts)) };
   } catch {
     // Any failure, a refusal included: the record already said slices remain.
     return { recorded: true, legs: null };
