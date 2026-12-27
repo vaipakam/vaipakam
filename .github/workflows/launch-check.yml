@@ -69,6 +69,7 @@ jobs:
     outputs:
       slugs: ${{ steps.plan.outputs.slugs }}
       verdict: ${{ steps.plan.outcome }}
+      judged: ${{ steps.plan.outputs.judged }}
       problems: ${{ steps.plan.outputs.problems }}
       keys: ${{ steps.plan.outputs.keys }}
     steps:
@@ -94,6 +95,7 @@ jobs:
     with:
       probe-result: ${{ needs.chains.result }}
       verdict: ${{ needs.chains.outputs.verdict }}
+      judged: ${{ needs.chains.outputs.judged }}
       problems: ${{ needs.chains.outputs.problems }}
       keys: ${{ needs.chains.outputs.keys }}
       assignee: vaipakam
