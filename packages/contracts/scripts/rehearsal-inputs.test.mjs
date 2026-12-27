@@ -62,6 +62,14 @@ test('a name built at run time fails unless its file is listed', () => {
   assert.equal(checkReads(new Map([['script/Y.s.sol', ast]]), listed).length, 0);
 });
 
+test('a name handed to a reading library is a read by the caller', () => {
+  const via = (lib, member, arg) => ({ nodeType: 'FunctionCall', expression: { nodeType: 'MemberAccess', memberName: member, expression: { nodeType: 'Identifier', name: lib } }, arguments: [arg] });
+  for (const [lib, member] of [['EnvNumbers', 'u32'], ['EnvNumbers', 'u64Or'], ['EnvFlag', 'isOn']]) {
+    assert.deepEqual([...envReadsIn(via(lib, member, lit('SOME_NEW_KNOB'))).literals], ['SOME_NEW_KNOB'], `${lib}.${member}`);
+  }
+  assert.equal(envReadsIn(via('Other', 'isOn', lit('SOME_NEW_KNOB'))).literals.size, 0);
+});
+
 test('env file names are read without values', () => {
   assert.deepEqual(envFileNames('# c\nA=1\nexport B=2\n  C = 3\nnot a line\n'), ['A', 'B', 'C']);
 });
