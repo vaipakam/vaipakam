@@ -81,6 +81,7 @@ jobs:
     timeout-minutes: 20
     outputs:
       verdict: ${{ steps.check.outcome }}
+      judged: ${{ steps.check.outputs.judged }}
       problems: ${{ steps.check.outputs.problems }}
       keys: ${{ steps.check.outputs.keys }}
       written: ${{ steps.written.outputs.status }}
@@ -199,6 +200,7 @@ jobs:
       # the differences.
       probe-result: ${{ needs.probe.result == 'success' && needs.publish.result != 'success' && 'failure' || needs.probe.result }}
       verdict: ${{ needs.probe.outputs.verdict }}
+      judged: ${{ needs.probe.outputs.judged }}
       problems: ${{ needs.probe.outputs.problems }}
       keys: ${{ needs.publish.result == 'success' && needs.probe.outputs.keys || '' }}
       assignee: vaipakam

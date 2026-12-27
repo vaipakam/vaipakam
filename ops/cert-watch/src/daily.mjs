@@ -321,7 +321,11 @@ export function openState(text, key) {
 
 /** Problems and keys for the alert job, in the shape the other probes write. */
 function writeOutputs(problems) {
-  if (!process.env.GITHUB_OUTPUT || !problems.length) return;
+  if (!process.env.GITHUB_OUTPUT) return;
+  // Anything a run could not do is one of its problems, so a run that reaches
+  // here has answered for the whole watch.
+  appendFileSync(process.env.GITHUB_OUTPUT, 'judged=all\n');
+  if (!problems.length) return;
   const delimiter = `EOF_${randomUUID()}`;
   const lines = problems.map((p) => p.text.replace(/[\r\n]+/g, ' ').slice(0, 500));
   const keys = [...new Set(problems.map((p) => p.key))].sort().join(',');

@@ -324,6 +324,8 @@ if (process.argv[2] === '--selftest') {
     console.log(`::error title=Launch check::${slug}: the check printed no usable verdict; state unknown`);
     process.exit(2);
   }
+  // For the alert job: a usable verdict covers every row of the list.
+  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, 'judged=all\n');
   // The network line goes to the run's summary every day: in Closing it is
   // the daily count of open loans and offers and the earliest Closed day.
   console.log(`${slug}: network ${r.network}`);

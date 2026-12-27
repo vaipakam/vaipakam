@@ -104,6 +104,9 @@ async function main(): Promise<void> {
   for (const s of current) console.log(s.line);
 
   const found = problems(current, previous);
+  // For the alert job: every chain is answered each run, and one that could
+  // not be checked keeps its earlier findings and says so.
+  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, 'judged=all\n');
   if (found.length === 0) return;
   for (const p of found) console.log(`::error title=Chain checker::${p.text.replace(/[\r\n]+/g, ' ')}`);
   if (process.env.GITHUB_OUTPUT) {

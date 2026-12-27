@@ -349,6 +349,15 @@ function summarise({ dryRun, bucket, ledger, written, unwritten, deferred, notes
 const MAX_ALERT_LINES = 40;
 
 /**
+ * How much this run judged, for the alert job. A dry run counts what it did
+ * not write as recorded, so it reports and judges nothing: the job must neither
+ * open, close nor comment the health alert on it.
+ */
+export function judgedScope({ dryRun }) {
+  return dryRun ? 'none' : 'all';
+}
+
+/**
  * The verdict, in the shape `alert-issue.yml` reads. Each problem is one line,
  * and the heredoc delimiter is random, so no text can end the value early and
  * write a second output.
@@ -369,8 +378,10 @@ function writeVerdict(live) {
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const log = (line) => process.stdout.write(`${line}\n`);
-  runWatcher({ dryRun: process.argv.includes('--dry-run'), log })
+  const dryRun = process.argv.includes('--dry-run');
+  runWatcher({ dryRun, log })
     .then(({ live, summary }) => {
+      if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `judged=${judgedScope({ dryRun })}\n`);
       log(summary);
       if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${summary}\n`);
       if (live.length > 0) writeVerdict(live);

@@ -51,6 +51,7 @@ jobs:
     timeout-minutes: 60
     outputs:
       verdict: ${{ steps.check.outcome }}
+      judged: ${{ steps.check.outputs.judged }}
       problems: ${{ steps.check.outputs.problems }}
       keys: ${{ steps.check.outputs.keys }}
     env:
@@ -96,6 +97,7 @@ jobs:
     with:
       probe-result: ${{ needs.probe.result }}
       verdict: ${{ needs.probe.outputs.verdict }}
+      judged: ${{ needs.probe.outputs.judged }}
       problems: ${{ needs.probe.outputs.problems }}
       keys: ${{ needs.probe.outputs.keys }}
       assignee: vaipakam
