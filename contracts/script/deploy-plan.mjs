@@ -609,7 +609,9 @@ export function notRepeatable(text) {
   let flat = text;
   for (let was = ''; was !== flat;) [was, flat] = [flat, flat.replace(/\$\(\([^()]*\)\)|\$\([^()]*\)|'[^']*'/g, 'x')];
   const parts = flat.split(/;|&&|\|\|?|\n/).map((x) => x.trim()).filter(Boolean);
-  const other = parts.slice(0, -1).find((x) => !/^([A-Za-z_]\w*=("[^"]*"|\S*)\s*)+$/.test(x) && !/^sleep \d+$/.test(x) && x !== 'set -eo pipefail');
+  // A quoted value and a bare one start differently, so a text has one reading.
+  const values = /^[A-Za-z_]\w*=("[^"]*"|[^\s"]\S*|)(\s+[A-Za-z_]\w*=("[^"]*"|[^\s"]\S*|))*$/;
+  const other = parts.slice(0, -1).find((x) => !values.test(x) && !/^sleep \d+$/.test(x) && x !== 'set -eo pipefail');
   if (other) return `it does something else before or after its send: ${other}`;
   return /\bvk_cast_send\b|--broadcast\b/.test(parts.at(-1)) ? null : 'its send is not the last thing it does';
 }

@@ -222,6 +222,8 @@ test('a hand step that sends holds that one send, last, with only values and pau
   const S = `vk_cast_send ADMIN "$D" 'f(uint256)' $((T + 1)) --rpc-url "$R"`;
   for (const ok of [S, `D=$(jq -r .d "f"); T=$(cast call "$D" 'g()(uint256)' | cut -d' ' -f1); sleep 6; ${S}`, 'A=1 B=2 forge script x --broadcast --slow', 'test a = b; cp a b', `P=$(( $(cast call "$D" 'g()') - 1 )); ${S}`]) assert.equal(notRepeatable(ok), null, ok);
   for (const [bad, why] of [[`${S}; ${S}`, /more than once/], [`test "$(cast call "$D" 'g()')" = 1; ${S}`, /something else/], [`jq -er .x f && ${S}`, /something else/], [`cp a b; ${S}`, /something else/], [`${S}; T=1`, /something else|not the last/]]) assert.match(notRepeatable(bad) ?? '', why, bad);
+  // Read once: a pattern with several readings of these would not come back.
+  for (const long of ['A='.repeat(5000), 'A="a b=" '.repeat(5000)]) assert.match(notRepeatable(`${long}!x y; ${S}`), /something else/);
   const d = real();
   d.manual = [{ after: 'configure', chains: 'all', run: `test 1 = 1; ${S}`, what: 'x' }];
   assert.throws(() => plan(d), /has to bear being run again/);
