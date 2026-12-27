@@ -216,6 +216,16 @@ test('a network whose turn comes after a stop is told since when the deploy has 
   assert.equal(calls[0].env.DEPLOY_SENDING_SINCE, String(began));
 });
 
+test('a line is on the disk before it may send, and one that cannot be is not run', async () => {
+  const state = temp();
+  const w = world();
+  const seen = [];
+  w.settle = (dir) => { seen.push([readFileSync(join(dir, 'progress.jsonl'), 'utf8').trim().split('\n').length, w.ran.length]); if (seen.length === 2) throw new Error('disk'); };
+  assert.equal((await go(state, w)).code, 1);
+  assert.deepEqual(seen, [[1, 0], [3, 1]]);
+  assert.deepEqual(w.ran, [3]);
+});
+
 test('a wait sends nothing, so it goes on without an answer', async () => {
   const state = temp();
   assert.equal((await go(state, world({ 7: 'waiting' }))).code, 1);

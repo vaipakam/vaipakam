@@ -3,11 +3,11 @@
 // module against a real node and a real, killed forge:
 // contracts/script/lib/broadcast-ledger.test.sh.
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { after, before, finishJournal, journalProblems, readForgeArgs, sameTransaction, signers } from '../../../contracts/script/broadcast-ledger.mjs';
+import { after, before, finishJournal, journalProblems, readForgeArgs, sameTransaction, settleDisk, signers } from '../../../contracts/script/broadcast-ledger.mjs';
 
 const A = `0x${'a1'.repeat(20)}`;
 const B = `0x${'b2'.repeat(20)}`;
@@ -161,12 +161,15 @@ test('a call over its whole life: begun, run again when nothing was sent, done, 
   writeFileSync(join(records, 'addresses.json'), 'before');
   const journalDir = join(dir, 'journals', 'X.s.sol', '84532');
   const lines = [];
+  const settled = [];
   const ask = (fresh = true) => {
     if (fresh) rmSync(join(dir, 'ledger', 'seen.json'), { force: true });
-    return before({ dir: join(dir, 'ledger'), records, broadcastRoot: join(dir, 'journals'), forgeArgs: ['script', 'X.s.sol', '--rpc-url', URL_WITH_KEY, '--broadcast'], env: ENV, log: (m) => lines.push(m), fetchImpl: chain.fetch, exec: execKeys, wait: async () => {} });
+    return before({ dir: join(dir, 'ledger'), records, broadcastRoot: join(dir, 'journals'), forgeArgs: ['script', 'X.s.sol', '--rpc-url', URL_WITH_KEY, '--broadcast'], env: ENV, log: (m) => lines.push(m), fetchImpl: chain.fetch, exec: execKeys, wait: async () => {}, settle: (d) => settled.push(readdirSync(d).filter((f) => f.startsWith('X-') && f.endsWith('.json')).map((f) => JSON.parse(readFileSync(join(d, f), 'utf8')).state).join()) });
   };
   const first = await ask();
   assert.equal(first.answer, 'run');
+  // On the disk only once the entry is written, and before the word to run is given.
+  assert.deepEqual(settled, ['begun']);
   writeFileSync(join(records, 'addresses.json'), 'half');
   const again = await ask();
   assert.deepEqual(again, first);
@@ -198,4 +201,9 @@ test('a call over its whole life: begun, run again when nothing was sent, done, 
   await assert.rejects(ask(false), /cannot be read/);
   assert.ok(existsSync(join(dir, 'ledger', `${second.key}.json`)));
   assert.ok(!lines.join('\n').includes('SECRETKEY'));
+});
+
+test('a disk that cannot be settled stops the call before forge is told to run', () => {
+  settleDisk(tmpdir());
+  assert.throws(() => settleDisk(join(tmpdir(), 'no-such-folder-here'), (cmd, args) => { throw new Error([cmd, ...args].join(' ')); }), /^Error: sync -f /);
 });

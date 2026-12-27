@@ -43,7 +43,7 @@ import { appendFileSync, closeSync, createWriteStream, existsSync, fsyncSync, mk
 import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { unfinishedCalls, writeDurable } from './broadcast-ledger.mjs';
+import { settleDisk, unfinishedCalls, writeDurable } from './broadcast-ledger.mjs';
 import { buildDigest, buildFiles } from './build-output.mjs';
 import { CHAINS, CONTRACTS_DIR, REPO_ROOT } from './deploy-plan.mjs';
 import { compareLive } from './live-code.mjs';
@@ -211,6 +211,7 @@ export function liveWorld({ tag, planFile, env = process.env, run = runLogged, w
   return {
     mask,
     read,
+    settle: settleDisk,
     /** `<address> <hash of its code, or none>` per line, for the addresses in `list` (live-code.mjs). */
     codeHashes: (chain, list, ctx) => textOf(`while read -r a; do
   c=$(cast code "$a" --rpc-url ${url(chain)})
@@ -300,6 +301,9 @@ export async function runLine(line, { state, progress, world, chains = [], say =
   progress.write({ line: line.n, event: 'start', what });
   let code;
   try {
+    // Live only: that the line began, and the folders it is written in, outlast
+    // a power cut before the line may send anything.
+    world.settle?.(state);
     code = line.kind === 'manual' ? 'manual' : await world[line.kind](line, { dir, log, chains, sendingSince, say: (m) => say(`   ${m}`) });
   } catch (e) {
     say(`   ${world.mask(e.message)}`);

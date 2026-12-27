@@ -50,7 +50,7 @@
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { closeSync, cpSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync, writeSync } from 'node:fs';
-import { basename, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const sha256 = (v) => createHash('sha256').update(v).digest('hex');
@@ -59,7 +59,18 @@ const num = (hex) => (hex === undefined || hex === null ? 0 : Number(BigInt(hex)
 const readJson = (file) => JSON.parse(readFileSync(file, 'utf8'));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/** Written whole or not at all, and on the disk when this returns. */
+/**
+ * Everything written so far to the file system that holds `path` is on the
+ * disk when this returns: the files, the names they were given and the folders
+ * made for them. Asked before anything is sent (here at the start of a call,
+ * in run-deploy.mjs at the start of a line), so a power cut after a
+ * transaction left cannot take back the note that it was about to.
+ */
+export function settleDisk(path, exec = execFileSync) {
+  exec('sync', ['-f', path], { stdio: ['ignore', 'ignore', 'inherit'] });
+}
+
+/** Written whole or not at all, and on the disk under its name when this returns. */
 export function writeDurable(file, text) {
   const fd = openSync(`${file}.new`, 'w', 0o600);
   try {
@@ -69,6 +80,12 @@ export function writeDurable(file, text) {
     closeSync(fd);
   }
   renameSync(`${file}.new`, file);
+  const folder = openSync(dirname(file), 'r');
+  try {
+    fsyncSync(folder);
+  } finally {
+    closeSync(folder);
+  }
 }
 
 /** The script's file name and the arguments without the RPC address. */
@@ -277,7 +294,7 @@ export function unfinishedCalls(dir) {
     .map((e) => e.script);
 }
 
-export async function before({ dir, records, broadcastRoot, cacheRoot = '', forgeArgs, env, log, fetchImpl = fetch, exec = execFileSync, wait = sleep }) {
+export async function before({ dir, records, broadcastRoot, cacheRoot = '', forgeArgs, env, log, fetchImpl = fetch, exec = execFileSync, wait = sleep, settle = settleDisk }) {
   const { rpc: url, script, rest } = readForgeArgs(forgeArgs);
   mkdirSync(dir, { recursive: true });
   const digest = sha256(JSON.stringify(rest)).slice(0, 24);
@@ -297,6 +314,9 @@ export async function before({ dir, records, broadcastRoot, cacheRoot = '', forg
     for (const a of signing.keys()) nonces[a] = await countAt(rpc, a, 'latest');
     if (records && existsSync(records)) copyRecords(records, join(dir, `${key}.records`));
     writeDurable(file, `${JSON.stringify({ state: 'begun', script, chainId: num(await rpc('eth_chainId')), block: num(await rpc('eth_blockNumber')), nonces, journals: journals(broadcastRoot, script) })}\n`);
+    // The folders above it and the copied records too, before forge may send.
+    // A rehearsal's copy of a network is gone after a power cut anyway.
+    if (env.REHEARSE !== '1') settle(dir);
     return { answer: 'run', key };
   };
   if (!existsSync(file)) return begin();
