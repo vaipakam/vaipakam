@@ -109,11 +109,13 @@ describe('which loans are looked at closer', () => {
       4: [yes, lost, opens(now - 10n)],
       5: [yes, yes, opens(now + DAY)],
       6: [yes, yes, lost],
+      // Past its close: the contract would refuse it, and by closing time it would go first.
+      7: [yes, yes, { status: 'success', result: [now - DAY, now - 10n] }],
     };
     const multicall = vi.fn(async ({ contracts }: { contracts: { functionName: string; args: [bigint] }[] }) =>
       contracts.map((c) => answers[String(c.args[0])][['getAutoExtendBorrowerCaps', 'getAutoExtendLenderCaps', 'getAutoExtendWindow'].indexOf(c.functionName)]),
     );
-    const sorted = await sortLoans({ multicall } as unknown as PublicClient, DIAMOND, [1n, 2n, 3n, 4n, 5n, 6n], Number.POSITIVE_INFINITY, 'test');
+    const sorted = await sortLoans({ multicall } as unknown as PublicClient, DIAMOND, [1n, 2n, 3n, 4n, 5n, 6n, 7n], Number.POSITIVE_INFINITY, 'test');
     expect([...sorted]).toEqual([
       [1n, { closesAt: now - 10n + DAY }],
       [2n, 'skip'],
@@ -122,6 +124,7 @@ describe('which loans are looked at closer', () => {
       [5n, 'skip'],
       // The window did not answer: the attempt asks it again and says why.
       [6n, { closesAt: null }],
+      [7n, 'skip'],
     ]);
     expect(multicall).toHaveBeenCalledTimes(1);
   });

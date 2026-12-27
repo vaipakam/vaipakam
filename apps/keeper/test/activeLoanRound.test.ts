@@ -8,7 +8,9 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { decodeFunctionData, encodeFunctionResult, type Abi, type Hex } from 'viem';
 import { MetricsFacetABI } from '@vaipakam/contracts/abis';
-import { ROUND_MS, SCAN_WINDOW, emptyLoanWindow, readActiveWindow, resetLoanRounds, sharedActiveWindow } from '../src/activeLoanWindow';
+import { ROUND_MS, SCAN_WINDOW, emptyLoanWindow, readActiveWindow, resetLoanRounds, sharedActiveWindow, windowFor } from '../src/activeLoanWindow';
+import * as graceSale from '../src/graceSale';
+import * as prepayAutoList from '../src/prepayAutoList';
 import { PastRunDeadline } from '../src/batchRead';
 import { IDENTITY_MS, parseProviderList, readClient, resetProviderHealth } from '../src/providers';
 
@@ -77,6 +79,26 @@ describe('the shared active-loan list', () => {
     expect(n.asked.filter((q) => q === 'head')).toHaveLength(1);
     // Two pages for the first window, one for the second.
     expect(n.asked.filter((q) => q.startsWith('getActiveLoansPaginated'))).toHaveLength(3);
+  });
+
+  it('a wider window goes round a long list in fewer visits, and shares its pages with the narrow ones', async () => {
+    const n = network(SCAN_WINDOW * 6);
+    const wide = windowFor(300);
+    expect(wide).toBe(SCAN_WINDOW * 5);
+    const [a, b, narrow] = await Promise.all([
+      sharedActiveWindow(n.client(), DIAMOND, 0, NO_CUTOFF, wide),
+      sharedActiveWindow(n.client(), DIAMOND, 1, NO_CUTOFF, wide),
+      sharedActiveWindow(n.client(), DIAMOND, 1, NO_CUTOFF),
+    ]);
+    expect(a.window).toMatchObject({ index: 0, count: 2 });
+    expect([...a.ids, ...b.ids]).toEqual(Array.from({ length: SCAN_WINDOW * 6 }, (_, i) => BigInt(i) + 1n));
+    expect(narrow.ids).toEqual(a.ids.slice(SCAN_WINDOW, SCAN_WINDOW * 2));
+    // Twelve pages in all; the narrow window asked for none of its own.
+    expect(n.asked.filter((q) => q.startsWith('getActiveLoansPaginated'))).toHaveLength(12);
+  });
+
+  it('the grace-period passes get round the list as fast as a window a minute', () => {
+    for (const p of [graceSale, prepayAutoList]) expect(p.LOANS_PER_RUN / p.PASS_CADENCE_SEC).toBe(SCAN_WINDOW / 60);
   });
 
   it('gives each pass its own copy of the ids', async () => {

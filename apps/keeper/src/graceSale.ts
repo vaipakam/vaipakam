@@ -77,7 +77,7 @@ import type { PassTick } from './passSchedule';
 import { deadlineClient, PastRunDeadline, settledChunkedRead } from './batchRead';
 import { boundedCall } from './passReader';
 import { shortErr } from './callErrors';
-import { emptyLoanWindow, sharedActiveWindow, type ScanWindow } from './activeLoanWindow';
+import { emptyLoanWindow, sharedActiveWindow, windowFor, type ScanWindow } from './activeLoanWindow';
 import { pickBatch } from './rotate';
 import { priorStageCutoffMs, readCutoffMs } from './runWindow';
 import { StepSender } from './stepSender';
@@ -91,6 +91,9 @@ export const ABI = [
 
 /** The pass's cadence, in seconds; the scheduler reads it from here. */
 export const PASS_CADENCE_SEC = 5 * 60;
+/** Open loans looked at per chain per run: a loan's grace may be a few hours,
+ *  so the slower cadence must not slow the way round a long list. */
+export const LOANS_PER_RUN = windowFor(PASS_CADENCE_SEC);
 /** Loans sent to the contract per chain per run: simulated, and sent when the
  *  simulation succeeds. */
 export const MAX_ATTEMPTS_PER_RUN = 20;
@@ -419,7 +422,7 @@ export async function graceSaleOnce(chainId: number, diamond: Address, deps: Gra
     if (!enabled) return { ...report, skipped: 'grace-period sales are switched off on this chain, so no order can be posted' };
 
     // 2. One window, and the time of its block.
-    const scan = await sharedActiveWindow(deps.readClient, diamond, deps.visit, scanCutoff);
+    const scan = await sharedActiveWindow(deps.readClient, diamond, deps.visit, scanCutoff, LOANS_PER_RUN);
     report.window = scan.window;
     if (scan.ids.length === 0) return report;
     const at = { blockNumber: scan.blockNumber, round: scan.window.round };

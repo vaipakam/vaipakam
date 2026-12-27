@@ -6,9 +6,12 @@
  * Pinned because swap-and-pop on the active list can skip a loan
  * mid-pagination when a scan spans blocks — the liquidator's reason for
  * pinning, and the same here. Bounded because the run's subrequest
- * allowance is shared: a window costs at most `1 + 1 + ⌈SCAN_WINDOW ÷
+ * allowance is shared: a window costs at most `1 + 1 + ⌈window ÷
  * SCAN_PAGE⌉` requests however large the book, and a larger book is walked
- * a window per visit.
+ * a window per visit. How soon a loan is looked at again is the number of
+ * windows times the pass's cadence, so a pass that runs less often because
+ * nothing in it is urgent, but must still see every loan within hours, takes a
+ * wider window ({@link windowFor}).
  *
  * Two ways to read it. {@link sharedActiveWindow} is one list for every pass
  * of a round: the first pass to ask reads the head, the count and the pages,
@@ -35,6 +38,12 @@ const SCAN_PAGE = 200n;
 /** Active-list ids one run scans: two pages, so a window costs at most four
  *  requests (block, count, pages) before the pass's own per-loan reads. */
 export const SCAN_WINDOW = 400;
+
+/** The window of a pass that must get round the book as fast at `cadenceSec`
+ *  as it would with one {@link SCAN_WINDOW} every minute. */
+export function windowFor(cadenceSec: number): number {
+  return SCAN_WINDOW * Math.max(1, Math.ceil(cadenceSec / 60));
+}
 
 /** Where a scan looked: window `index` of `count` over `total` active loans,
  *  on this window's `round`-th visit. */
@@ -86,7 +95,7 @@ async function readWindow(
   const blockNumber = await client.getBlockNumber({ cacheTime: 0 });
   const total = await readCount(client, diamond, blockNumber);
   const at = windowAt(total, visit);
-  const ids = await readPages(client, diamond, blockNumber, at);
+  const ids = await readPages(pageReader(client, diamond, blockNumber), at);
   noteWindow(diamond, ids, at, blockNumber);
   return { ids, blockNumber, window: at.window };
 }
@@ -98,11 +107,11 @@ interface WindowAt {
   to: bigint;
 }
 
-function windowAt(total: bigint, visit: number): WindowAt {
-  const count = Math.max(1, Math.ceil(Number(total) / SCAN_WINDOW));
+function windowAt(total: bigint, visit: number, size: number = SCAN_WINDOW): WindowAt {
+  const count = Math.max(1, Math.ceil(Number(total) / size));
   const index = visit % count;
-  const from = BigInt(index * SCAN_WINDOW);
-  const to = from + BigInt(SCAN_WINDOW) < total ? from + BigInt(SCAN_WINDOW) : total;
+  const from = BigInt(index * size);
+  const to = from + BigInt(size) < total ? from + BigInt(size) : total;
   return { window: { index, count, total: Number(total), round: Math.floor(visit / count) }, from, to };
 }
 
@@ -115,19 +124,25 @@ async function readCount(client: PublicClient, diamond: Address, blockNumber: bi
   })) as bigint;
 }
 
-async function readPages(client: PublicClient, diamond: Address, blockNumber: bigint, { from, to }: WindowAt): Promise<bigint[]> {
-  const ids: bigint[] = [];
-  for (let cursor = from; cursor < to; cursor += SCAN_PAGE) {
-    const limit = cursor + SCAN_PAGE > to ? to - cursor : SCAN_PAGE;
-    // eslint-disable-next-line no-await-in-loop
-    const page = (await client.readContract({
+/** One page of the list: `cursor` is a multiple of SCAN_PAGE. */
+type ReadPage = (cursor: bigint, limit: bigint) => Promise<readonly bigint[]>;
+
+function pageReader(client: PublicClient, diamond: Address, blockNumber: bigint): ReadPage {
+  return async (cursor, limit) =>
+    (await client.readContract({
       address: diamond,
       abi: METRICS_ABI,
       functionName: 'getActiveLoansPaginated',
       args: [cursor, limit],
       blockNumber,
     })) as bigint[];
-    ids.push(...page);
+}
+
+async function readPages(read: ReadPage, { from, to }: WindowAt): Promise<bigint[]> {
+  const ids: bigint[] = [];
+  for (let cursor = from; cursor < to; cursor += SCAN_PAGE) {
+    // eslint-disable-next-line no-await-in-loop
+    ids.push(...(await read(cursor, cursor + SCAN_PAGE > to ? to - cursor : SCAN_PAGE)));
   }
   return ids;
 }
@@ -153,7 +168,7 @@ class LoanRound {
   readonly openedAt = Date.now();
   #head?: Promise<{ number: bigint; time: bigint }>;
   #total?: Promise<bigint>;
-  readonly #pages = new Map<number, Promise<readonly bigint[]>>();
+  readonly #pages = new Map<bigint, Promise<readonly bigint[]>>();
 
   constructor(
     private readonly client: PublicClient,
@@ -171,13 +186,15 @@ class LoanRound {
     return (this.#total ??= this.head().then((h) => readCount(this.client, this.diamond, h.number)));
   }
 
-  pages(at: WindowAt): Promise<readonly bigint[]> {
-    let pages = this.#pages.get(at.window.index);
-    if (!pages) {
-      pages = this.head().then((h) => readPages(this.client, this.diamond, h.number, at));
-      this.#pages.set(at.window.index, pages);
-    }
-    return pages;
+  /** The ids of a window. Kept by page, so passes with windows of different
+   *  sizes still share what their windows have in common. */
+  async pages(at: WindowAt): Promise<bigint[]> {
+    const read = pageReader(this.client, this.diamond, (await this.head()).number);
+    return readPages((cursor, limit) => {
+      let page = this.#pages.get(cursor);
+      if (!page) this.#pages.set(cursor, (page = read(cursor, limit)));
+      return page;
+    }, at);
   }
 }
 
@@ -214,18 +231,20 @@ async function inRound<T>(client: PublicClient, diamond: Address, read: (round: 
 }
 
 /** {@link readActiveWindow} from the round's shared list, with its block's
- *  time. For passes whose sends judge the loan again at the head. */
+ *  time. For passes whose sends judge the loan again at the head. `size` is
+ *  the pass's window: a multiple of SCAN_WINDOW ({@link windowFor}). */
 export function sharedActiveWindow(
   client: PublicClient,
   diamond: Address,
   visit: number,
   cutoff: number,
+  size: number = SCAN_WINDOW,
 ): Promise<{ ids: bigint[]; blockNumber: bigint; blockTime: bigint; window: ScanWindow }> {
   return boundedCall(cutoff, 'the active-loan window', () =>
     inRound(client, diamond, async (round) => {
       const head = await round.head();
-      const at = windowAt(await round.total(), visit);
-      const ids = [...(await round.pages(at))];
+      const at = windowAt(await round.total(), visit, size);
+      const ids = await round.pages(at);
       noteWindow(diamond, ids, at, head.number);
       return { ids, blockNumber: head.number, blockTime: head.time, window: at.window };
     }),

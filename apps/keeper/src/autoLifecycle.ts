@@ -345,7 +345,7 @@ const CONSENT_CHUNK = 33;
 
 /**
  * Which of `loans` an extension may be due for now: `skip` when either side
- * has no consent standing or the loan's window has not opened, `unread` when a
+ * has no consent standing or the loan's window is not open now, `unread` when a
  * consent did not answer, and for the rest when the window closes, null when
  * the window itself did not answer. Most loans carry no consent, and
  * most that do are far from their due date, so this is asked of many loans at
@@ -379,7 +379,7 @@ export async function sortLoans(
       const w = res[3 * i + 2];
       if (w?.status !== 'success') return [id, { closesAt: null }];
       const [opensAt, closesAt] = w.result as readonly [bigint, bigint];
-      return [id, now < opensAt ? 'skip' : { closesAt }];
+      return [id, contractWindowVerdict(opensAt, closesAt, now) === null ? { closesAt } : 'skip'];
     }),
   );
 }
