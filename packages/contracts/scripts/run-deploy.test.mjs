@@ -271,7 +271,7 @@ function fakeLive(answer = () => '', options = {}) {
   const run = async (cmd, args, o) => {
     calls.push({ args, env: o.env });
     const text = args.at(-1);
-    const file = /> '([^']*read\.out)'$/.exec(text)?.[1];
+    const file = o.env.READ_TO;
     if (!file) return 0;
     const a = answer(text);
     if (a === null) return 1;
@@ -282,6 +282,19 @@ function fakeLive(answer = () => '', options = {}) {
   return { calls, w: liveWorld({ tag: 'deploy/testnets-a', planFile: '/p/plan.txt', env, run, wait: async () => {}, ...options }) };
 }
 const ctx = () => ({ dir: temp(), log: 'unused', chains: ['base-sepolia'], say: () => {} });
+
+test('a path is never part of a shell line, whatever it is called', async () => {
+  const dir = join(temp(), "it's a $(touch x) folder");
+  mkdirSync(dir);
+  writeFileSync(join(dir, 'list'), '0xa\n0xb\n');
+  const run = async (cmd, args, o) => {
+    const text = `cast() { if [ "$1$2" = code0xa ]; then echo 0x; else echo 0xAB; fi; }\n${args.at(-1).replace(/^source .*\n/, '')}`;
+    execFileSync('bash', ['-c', text], { env: { PATH: process.env.PATH, READ_TO: o.env.READ_TO, READ_LIST: o.env.READ_LIST } });
+    return 0;
+  };
+  const w = liveWorld({ tag: 'deploy/testnets-a', planFile: '/p/plan.txt', env: {}, run });
+  assert.equal(await w.codeHashes('base-sepolia', join(dir, 'list'), { dir }), `0xa none\n0xb ${createHash('sha256').update('0xab').digest('hex')}\n`);
+});
 
 test('a live contracts phase carries the signed plan, and no rehearsal variable is passed on', async () => {
   const { calls, w } = fakeLive();

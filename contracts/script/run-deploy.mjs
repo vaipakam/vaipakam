@@ -164,8 +164,9 @@ export function runLogged(cmd, args, { cwd, env, log, mask }) {
     const out = log ? createWriteStream(log, { flags: 'a', mode: 0o600 }) : null;
     // Its own group: archive-manifest.mjs proves a stopped deploy dead by its
     // group, which must not be this program's.
-    // The command is bash with the arguments of a plan line GitHub signed and
-    // the owner approved, never a line put together for a shell to split.
+    // bash with the plan's own lines (GitHub signed the plan, the owner
+    // approved it) or this program's fixed reads. No path or setting is
+    // written into a shell line: the reads take theirs as variables.
     // lgtm[js/shell-command-injection-from-environment, js/indirect-command-line-injection]
     // codeql[js/shell-command-injection-from-environment, js/indirect-command-line-injection]
     const child = spawn(cmd, args, { cwd, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -200,14 +201,14 @@ export function liveWorld({ tag, planFile, env = process.env, run = runLogged, w
   const clean = Object.fromEntries(PASSED.filter((n) => env[n]).map((n) => [n, env[n]]));
   const secretsFile = env.CREDENTIALS_DIRECTORY ? join(env.CREDENTIALS_DIRECTORY, 'deploy-secrets') : join(CONTRACTS_DIR, '.env');
   const mask = masker(existsSync(secretsFile) ? fileValues(secretsFile) : []);
-  const bash = (text, ctx) => run('bash', [join(SCRIPT_DIR, 'with-env.sh'), '--network', 'testnet', `source script/lib/rehearsal.sh && set -eo pipefail\n${text}`], { cwd: CONTRACTS_DIR, env: { ...clean, DEPLOY_LEDGER_DIR: ctx.dir }, log: ctx.log, mask });
+  const bash = (text, ctx, vars = {}) => run('bash', [join(SCRIPT_DIR, 'with-env.sh'), '--network', 'testnet', `source script/lib/rehearsal.sh && set -eo pipefail\n${text}`], { cwd: CONTRACTS_DIR, env: { ...clean, ...vars, DEPLOY_LEDGER_DIR: ctx.dir }, log: ctx.log, mask });
   const url = (chain) => `"$${CHAINS[chain].prefix}_RPC_URL"`;
   const diamond = (chain) => `$(jq -er .diamond deployments/${chain}/addresses.json)`;
   /** What a read prints, through its own file so the log stays whole; null when it failed. */
-  const textOf = async (text, ctx) => {
+  const textOf = async (text, ctx, vars = {}) => {
     const file = resolve(ctx.dir, 'read.out');
     rmSync(file, { force: true });
-    const code = await bash(`{ ${text}\n} > '${file}'`, ctx);
+    const code = await bash(`{ ${text}\n} > "$READ_TO"`, ctx, { ...vars, READ_TO: file });
     return code === 0 && existsSync(file) ? readFileSync(file, 'utf8') : null;
   };
   const read = async (text, ctx) => (await textOf(text, ctx))?.trim().split('\n').pop() ?? null;
@@ -221,7 +222,7 @@ export function liveWorld({ tag, planFile, env = process.env, run = runLogged, w
     codeHashes: (chain, list, ctx) => textOf(`while read -r a; do
   c=$(cast code "$a" --rpc-url ${url(chain)})
   if [ "$c" = 0x ]; then echo "$a none"; else echo "$a $(printf '%s' "$c" | tr A-F a-f | sha256sum | cut -c1-64)"; fi
-done < '${resolve(list)}'`, ctx),
+done < "$READ_LIST"`, ctx, { READ_LIST: resolve(list) }),
     async step({ words }, ctx) {
       const [, chain, phase, ...rest] = words;
       // It changes no network: it rewrites packages/contracts for the apps,
