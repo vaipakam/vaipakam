@@ -105,7 +105,7 @@ contract DeployE2EFixture is DeployDiamond, DeployTestnetMocks {
         Launch launcher = new Launch();
         launcher.launch(
             diamond,
-            launcher.declaredFromEnv(diamond),
+            launcher.declaredFromEnv(),
             Deployments.readTimelockOptional(),
             vm.addr(adminKey),
             adminKey
