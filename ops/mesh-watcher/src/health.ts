@@ -66,7 +66,7 @@ const PRECONDITIONS: readonly {
   {
     name: 'mesh-covered',
     holds: (i) => i.coverageGaps === 0,
-    why: (i) => `${i.coverageGaps} chain(s) not observed this tick`,
+    why: (i) => `${i.coverageGaps} reading(s) missing this tick`,
   },
   {
     name: 'state-intact',

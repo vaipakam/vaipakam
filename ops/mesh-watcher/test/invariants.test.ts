@@ -379,6 +379,7 @@ function observation(o: Overrides = {}): MeshObservation {
     // `checkHardInvariants` reads neither field and checks every chain in
     // `books`, so these fixtures may carry two chains' books at once.
     observedChainId: MIRROR,
+    membershipCurrent: true,
     rotation: [CANONICAL, MIRROR],
   };
 }
@@ -2680,6 +2681,7 @@ describe('bucket coverage on a STALE snapshot — a same-chain check', () => {
       allLocals: new Map([[MIRROR, stale]]),
       gaps: [],
       observedChainId: MIRROR,
+      membershipCurrent: true,
       rotation: [CANONICAL, MIRROR],
     };
   }
@@ -2710,6 +2712,7 @@ describe('bucket coverage on a STALE snapshot — a same-chain check', () => {
         canonicalChainId: CANONICAL,
         expectedChainIds: [CANONICAL, MIRROR],
         observedChainId: MIRROR,
+        membershipCurrent: true,
         rotation: [CANONICAL, MIRROR],
         books: [canonicalBooks(), mirrorBooks()],
         freshLocals: new Map(),
@@ -2745,6 +2748,7 @@ describe('recovery-reservation backing (#1434 P2-w2, §4.1)', () => {
       canonicalChainId: CANONICAL,
       expectedChainIds: [CANONICAL, MIRROR],
       observedChainId: MIRROR,
+      membershipCurrent: true,
       rotation: [CANONICAL, MIRROR],
       books: [canonicalBooks(), mirrorBooks()],
       freshLocals: new Map(),

@@ -11,7 +11,7 @@
 
 import { isAuthorized } from './auth';
 import { statusFor } from './health';
-import { resolveEnv, type Env } from './env';
+import { parseChainId, resolveEnv, type Env } from './env';
 import { runTick } from './runner';
 
 export default {
@@ -82,10 +82,14 @@ export default {
       // rotation is on now. One chain per request — reading the whole mesh
       // in one invocation is exactly what did not fit (see `rotation.ts`),
       // so verifying a deploy means one request per chain.
-      const chainParam = url.searchParams.get('chain');
-      if (chainParam !== null && !/^[1-9][0-9]*$/.test(chainParam)) {
+      // Nothing, or exactly one chain: a mistyped or doubled parameter must
+      // not quietly observe the rotation's chain instead.
+      const params = [...url.searchParams];
+      const chainId =
+        params.length === 1 && params[0]![0] === 'chain' ? parseChainId(params[0]![1]) : null;
+      if (params.length > 0 && chainId === null) {
         return Response.json(
-          { error: 'chain must be a positive EVM chain id, e.g. ?chain=84532' },
+          { error: 'use POST /run, or POST /run?chain=<id> with one positive EVM chain id, e.g. ?chain=84532' },
           { status: 400 },
         );
       }
@@ -98,8 +102,8 @@ export default {
         // Read the windowed state, never advance it: those windows are
         // denominated in CRON observations.
         persistState: false,
-        ...(chainParam !== null
-          ? { scope: { kind: 'chain' as const, chainId: Number(chainParam) } }
+        ...(chainId !== null
+          ? { scope: { kind: 'chain' as const, chainId } }
           : {}),
       });
       // Derived from health, never restated — see `health.ts`.

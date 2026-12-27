@@ -74,14 +74,40 @@ export function packAlerts(
   return batches;
 }
 
+/**
+ * Which parts of the alert state failed this tick, each with why, or `null`.
+ */
+export interface StorageRecord {
+  /** Repeat suppression: checking it, or recording what was sent. */
+  dedupe: string | null;
+  /** The windowed runs, and clearing what no longer fires. */
+  streaks: string | null;
+  /** The event-alert scan positions. */
+  cursors: string | null;
+}
+
+/**
+ * The one record of what happened this tick. Health, the storage notice and
+ * the summary are all read from it.
+ */
 export interface DeliveryReport {
+  /** Findings delivered to the channel this tick. */
   sent: number;
-  failures: number;
-  /** `true`/`false` once delivery was actually exercised; `null` if not. */
+  /**
+   * Everything handed to the channel — findings, the probe and the storage
+   * notice — and how each went. A finding counts as one, however many share
+   * a message.
+   */
+  attempted: number;
+  accepted: number;
+  rejected: number;
+  /** The probe's own result, `null` when none was sent. */
+  probe: boolean | null;
+  /** See {@link verdictOf}. */
   verified: boolean | null;
-  /** Any storage read or write failed — windowed detectors are unreliable. */
+  storage: StorageRecord;
+  /** Any part of {@link StorageRecord} failed. */
   stateDegraded: boolean;
-  degradedDetail: string[];
   /**
    * Keys of the findings that reached the operator: sent this tick, or
    * suppressed because the same alert was already sent inside the repeat
@@ -90,6 +116,15 @@ export interface DeliveryReport {
    * scan advances its position only past these (`eventAlerts.ts`).
    */
   delivered: Set<string>;
+}
+
+/**
+ * Whether delivery worked: `null` only when nothing was tried, `false` when
+ * anything was rejected, whatever a later message says.
+ */
+export function verdictOf(attempted: number, rejected: number): boolean | null {
+  if (rejected > 0) return false;
+  return attempted > 0 ? true : null;
 }
 
 export interface DeliveryRequest {
@@ -102,6 +137,8 @@ export interface DeliveryRequest {
   dedupAvailable: boolean;
   /** Writes to persist, DESCRIBED not prepared — see `store.ts`. */
   writes: readonly StoreOp[];
+  /** Event-scan positions, which follow what was delivered. */
+  cursorWrites?: (delivered: ReadonlySet<string>) => readonly StoreOp[];
   /** Manual-verification probe text, or `null` on scheduled ticks. */
   probeText: string | null;
   format: (finding: Finding) => string;
@@ -112,13 +149,26 @@ export async function deliverFindings(
 ): Promise<DeliveryReport> {
   const report: DeliveryReport = {
     sent: 0,
-    failures: 0,
+    attempted: 0,
+    accepted: 0,
+    rejected: 0,
+    probe: null,
     verified: null,
+    storage: {
+      dedupe: req.dedupAvailable ? null : 'the alert state could not be read, so no repeat was checked',
+      streaks: req.dedupAvailable ? null : 'the stored runs could not be read',
+      cursors: null,
+    },
     stateDegraded: !req.dedupAvailable,
-    degradedDetail: req.dedupAvailable
-      ? []
-      : ['streak state could not be read'],
     delivered: new Set<string>(),
+  };
+
+  const save = async (part: keyof StorageRecord, ops: readonly StoreOp[]) => {
+    const committed = await req.store.commit(ops);
+    if (!committed.ok) {
+      report.storage[part] = describeFailure(committed.failure);
+      report.stateDegraded = true;
+    }
   };
 
   if (!req.telegram) {
@@ -132,13 +182,19 @@ export async function deliverFindings(
     // detectors keep accumulating: an unconfigured pager must not also
     // cost the runs their evidence, or restoring it would be followed by
     // another full window of silence (#1443 r8).
-    const committed = await req.store.commit(req.writes);
-    if (!committed.ok) {
-      report.stateDegraded = true;
-      report.degradedDetail.push(describeFailure(committed.failure));
-    }
+    await save('streaks', req.writes);
+    await save('cursors', req.cursorWrites?.(report.delivered) ?? []);
     return report;
   }
+  const telegram = req.telegram;
+  const send = async (text: string, silent: boolean, count: number): Promise<boolean> => {
+    const ok = await sendOpsMessage(telegram, text, silent);
+    report.attempted += count;
+    if (ok) report.accepted += count;
+    else report.rejected += count;
+    report.verified = verdictOf(report.attempted, report.rejected);
+    return ok;
+  };
 
   const candidates: DueAlert[] = req.findings.map((f) => ({
     key: f.key,
@@ -148,18 +204,18 @@ export async function deliverFindings(
 
   // Rule 2 — dedup is best-effort. The store cannot throw, so there is
   // no path by which this decision escapes the boundary.
-  let send = candidates;
+  let dueList = candidates;
   if (req.dedupAvailable && candidates.length > 0) {
     const picked = await req.store.selectDue(candidates, req.repeatSeconds, req.now);
     if (picked.ok) {
-      send = picked.value;
+      dueList = picked.value;
       // Not due = sent before with this fingerprint inside the window.
-      const due = new Set(send.map((c) => c.key));
+      const due = new Set(dueList.map((c) => c.key));
       for (const c of candidates) if (!due.has(c.key)) report.delivered.add(c.key);
     } else {
+      report.storage.dedupe = describeFailure(picked.failure);
       report.stateDegraded = true;
-      report.degradedDetail.push(describeFailure(picked.failure));
-      send = candidates;
+      dueList = candidates;
     }
   }
 
@@ -169,14 +225,13 @@ export async function deliverFindings(
   // reads and the probe. Counts stay per FINDING: `sent` and `failures` say
   // how many findings were delivered or lost, not how many messages.
   const byKey = new Map(req.findings.map((f) => [f.key, f]));
-  const due = send
+  const due = dueList
     .map((s) => byKey.get(s.key))
     .filter((f): f is Finding => f !== undefined);
   const confirmed: StoreOp[] = [];
   for (const batch of packAlerts(due, req.format, TELEGRAM_MAX_CHARS)) {
-    const ok = await sendOpsMessage(req.telegram, batch.text, batch.silent);
+    const ok = await send(batch.text, batch.silent, batch.findings.length);
     if (!ok) {
-      report.failures += batch.findings.length;
       // Rule 4, in miniature: the send failed, so this is the ONLY
       // surviving copy of the operands. A transient critical that clears
       // before the retry would otherwise lose its figures entirely.
@@ -199,35 +254,36 @@ export async function deliverFindings(
     }
   }
 
-  if (req.probeText) {
-    report.verified = await sendOpsMessage(req.telegram, req.probeText);
-    if (!report.verified) report.failures += 1;
-  } else if (report.sent > 0) {
-    report.verified = report.failures === 0;
-  }
+  if (req.probeText) report.probe = await send(req.probeText, false, 1);
 
   // Rule 3 — recording is best-effort, and construction happens inside
-  // the store's own guard (`store.ts`), not here.
-  const committed = await req.store.commit([...req.writes, ...confirmed]);
-  if (!committed.ok) {
-    report.stateDegraded = true;
-    report.degradedDetail.push(describeFailure(committed.failure));
-  }
+  // the store's own guard (`store.ts`), not here. The runs are written
+  // first: clearing what stopped firing must not remove what was just sent.
+  await save('streaks', req.writes);
+  await save('dedupe', confirmed);
+  await save('cursors', req.cursorWrites?.(report.delivered) ?? []);
 
-  // Rule 4 — announce the degradation. A frozen streak table means both
-  // windowed detectors sit below their thresholds indefinitely while
-  // everything else looks fine, so this must reach the operator rather
-  // than living only in Worker logs.
+  // Rule 4 — announce the degradation, naming only the parts that failed. A
+  // frozen streak table means both windowed detectors sit below their
+  // thresholds indefinitely while everything else looks fine, so this must
+  // reach the operator rather than living only in Worker logs.
   if (report.stateDegraded) {
-    const ok = await sendOpsMessage(
-      req.telegram,
+    const { dedupe, streaks, cursors } = report.storage;
+    const parts = [
+      streaks &&
+        `Windowed runs: ${streaks}. The windowed advisories (stuck-settlement, report-lag) cannot accumulate until this clears.`,
+      dedupe && `Repeat suppression: ${dedupe}. Expect duplicates.`,
+      cursors && `Event-alert position: ${cursors}. The same events will be read again.`,
+    ].filter(Boolean);
+    await send(
       `🔴 CRITICAL — VPFI recycling mesh\n` +
         `Alert state storage is degraded\n` +
         `chain: n/a\n\n` +
-        `${report.degradedDetail.join('; ')}\n\n` +
-        `Ledger findings in this tick were still delivered — they are computed from chain reads and do not depend on storage. What IS affected: repeat-suppression may be bypassed (expect duplicates), and the windowed advisories (stuck-settlement, report-lag) cannot accumulate, so they will not fire until this clears.`,
+        `${parts.join('\n')}\n\n` +
+        `Ledger findings are computed from chain reads and do not depend on storage.`,
+      false,
+      1,
     );
-    if (!ok) report.failures += 1;
   }
 
   return report;

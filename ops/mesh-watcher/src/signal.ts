@@ -28,6 +28,8 @@
 export interface StreakState {
   marker: string;
   streak: number;
+  /** The scheduled time that last advanced this run. */
+  lastSlot?: number;
 }
 
 /** What one tick learned about a signal. */
@@ -60,13 +62,18 @@ export interface SignalOutcome {
  * @param counts  Whether this observation may advance the run. `false`
  *                for manual invocations, which read the state but do not
  *                own the cadence it is denominated in.
+ * @param slot    The scheduled time of this observation. One that is not
+ *                newer than the run's last counts for nothing: the same
+ *                firing can be delivered twice.
  */
 export function stepSignal(
   prev: StreakState | null,
   obs: Observation,
   window: number,
   counts: boolean,
+  slot?: number,
 ): SignalOutcome {
+  if (slot !== undefined && prev?.lastSlot !== undefined && prev.lastSlot >= slot) counts = false;
   if (obs.state === 'unknown') {
     // Neither advance nor erase. Both sides of these comparisons are
     // monotonic, so the next real observation can decide correctly; an
