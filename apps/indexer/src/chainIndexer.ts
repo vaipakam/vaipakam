@@ -7729,23 +7729,35 @@ export async function processLoanLogs(
       // BasketLegSold and BasketSaleSettled (kind PeriodicSettlement).
       log.eventName === 'BasketPeriodicInterestSettled'
     ) {
-      // T-034 PR2 — advance the mirrored `last_period_settled_at` to
-      // match the on-chain advance. The on-chain advance is exactly
-      // one cadence interval per event; we mirror that by walking
-      // `last_period_settled_at` forward by `intervalDays(cadence) ×
-      // 1 day`. Doing the increment in SQL keeps it cheap and avoids a
-      // round-trip read of the full loan struct.
+      // T-034 PR2 — `last_period_settled_at` holds the contract's own stored
+      // figure and nothing else. The event's `periodEndAt` is the ANNOUNCED
+      // date of the period's end, which counts paused time in; every reader of
+      // this column adds that time itself. So the figure is read from the loan
+      // at the event's block (its end, so several periods closed in one block
+      // land on the last one), and a failed read stops the scan before the
+      // cursor moves. The block guard is the one of the branch above: a replay
+      // never writes an older read over a newer row.
       const loanId = Number(a.loanId as bigint);
-      // periodEndAt is the BOUNDARY that just closed — the new
-      // `last_period_settled_at` lands exactly there. Both PR2
-      // settle events carry it as the second arg (`periodEndAt`),
-      // matching the inline-fold event's shape.
-      const periodEndAt = Number(a.periodEndAt as bigint);
+      const detail = (await client.readContract({
+        address: diamond,
+        abi: DIAMOND_LOAN_DETAILS_ABI,
+        functionName: 'getLoanDetails',
+        args: [BigInt(loanId)],
+        blockNumber: log.blockNumber,
+      })) as { lastPeriodicInterestSettledAt: bigint };
       const periodAdvanced = await env.DB.prepare(
         `UPDATE loans SET last_period_settled_at = ?, updated_at = ?, ${LAST_EVENT_SET}
-         WHERE chain_id = ? AND loan_id = ?`,
+         WHERE chain_id = ? AND loan_id = ?
+           AND (last_event_block IS NULL OR last_event_block <= ?)`,
       )
-        .bind(periodEndAt, now, ...lastEventBinds(eventPosition(log)), chainId, loanId)
+        .bind(
+          Number(detail.lastPeriodicInterestSettledAt),
+          now,
+          ...lastEventBinds(readPosition(log.blockNumber)),
+          chainId,
+          loanId,
+          Number(log.blockNumber),
+        )
         .run();
       // PeriodicInterestSettled / AutoLiquidated do NOT flip terminal
       // status — the loan stays active across periodic checkpoints.
