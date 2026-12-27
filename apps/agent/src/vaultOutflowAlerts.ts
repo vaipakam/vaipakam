@@ -77,7 +77,7 @@ import {
   type OutflowItem,
 } from '@vaipakam/lib/telegramAlerts/message';
 import { chunkD1InList } from '@vaipakam/lib/d1Binds';
-import { freshSince, INDEX_SETTLED_SQL, readReplayState, readReplayTimes } from '@vaipakam/lib/indexReplay';
+import { freshSince, INDEX_SETTLED_SQL, readReplayState, readReplayTimes, WAITING_ALERT_MAX_AGE_SECONDS } from '@vaipakam/lib/indexReplay';
 import type { ProtectionReader } from './alertChannelChange';
 import { take, type AlertBudget } from './ownerAlertBudget';
 import type { KeeperChannelResult } from './keeperRoutes';
@@ -106,7 +106,7 @@ export const OUTFLOW_OWNER_COST = 7;
 const OWNERS_PER_LOOKUP = 90;
 /** A movement older than this is not alerted (six hours), the time an index
  *  replay kept the pass waiting not counted. */
-export const OUTFLOW_MAX_AGE_SECONDS = 6 * 60 * 60;
+export const OUTFLOW_MAX_AGE_SECONDS = WAITING_ALERT_MAX_AGE_SECONDS;
 /** And one older than this never is, however long the replay took (three days). */
 export const OUTFLOW_MAX_AGE_AFTER_REPLAY_SECONDS = 3 * 24 * 60 * 60;
 

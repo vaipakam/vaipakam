@@ -6,12 +6,15 @@
 --      replay_started_at: unix seconds when the replay under way, or the
 --        latest one, was claimed. A second claim during a replay keeps the
 --        first time: to a reader it is one replay.
+--      replay_waits_since: since when the vault alerts have been waiting: the
+--        start of this replay, or of the one before it when that ended so
+--        shortly ago that its waiting alerts may not all have gone out.
 --      replay_ended_at: when the scan caught up; NULL while under way.
 --      replay_notice: what operations were told of this replay. 0 nothing
 --        yet, 1 that it began, 2 that it has run for more than an hour, 3
 --        that it ended.
---    The vault outflow alerts wait while a replay runs. They need both times
---    to leave that wait out of a movement's age, so a long replay does not
+--    The vault outflow alerts wait while a replay runs. They need the last two
+--    times to leave that wait out of a movement's age, so a long replay does not
 --    make them drop what happened during it.
 --
 -- 2. `period_reminder_sent`: the period end an interest reminder was last
@@ -23,6 +26,7 @@
 --
 -- Additive: nullable columns, one with a default, and a new table.
 ALTER TABLE indexer_deployment ADD COLUMN replay_started_at INTEGER;
+ALTER TABLE indexer_deployment ADD COLUMN replay_waits_since INTEGER;
 ALTER TABLE indexer_deployment ADD COLUMN replay_ended_at INTEGER;
 ALTER TABLE indexer_deployment ADD COLUMN replay_notice INTEGER NOT NULL DEFAULT 0;
 

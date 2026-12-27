@@ -15,6 +15,7 @@
  * know, and name no user.
  */
 import { REPLAY_REBUILD } from '@vaipakam/lib/indexReplay';
+import { OUTFLOW_MAX_AGE_AFTER_REPLAY_SECONDS, OUTFLOW_MAX_AGE_SECONDS } from './vaultOutflowAlerts';
 import { take, type AlertBudget } from './ownerAlertBudget';
 
 /** A replay running longer than this is told a second time (one hour). */
@@ -31,6 +32,9 @@ interface ReplayRow {
   chain_id: number;
   reason: string | null;
   started_at: number;
+  /** Since when the vault alerts wait: earlier than `started_at` when an
+   *  earlier replay ended shortly before. */
+  waits_since: number;
   ended_at: number | null;
   notice: number;
 }
@@ -54,7 +58,10 @@ const utc = (at: number) => `${new Date(at * 1000).toISOString().slice(0, 16).re
 
 function textOf(r: ReplayRow, notice: number, network: string): string {
   if (notice === NOTICE.ended) {
-    return `The index of ${network} is complete again. It was read again from the start between ${utc(r.started_at)} and ${utc(r.ended_at!)}. Vault alerts that waited go out now.`;
+    // A wait longer than the alerts' ceiling allows for: say what is not told.
+    const cut = r.ended_at! - r.waits_since > OUTFLOW_MAX_AGE_AFTER_REPLAY_SECONDS - OUTFLOW_MAX_AGE_SECONDS;
+    const untold = cut ? ` Movements before ${utc(r.ended_at! - OUTFLOW_MAX_AGE_AFTER_REPLAY_SECONDS)} are not told.` : '';
+    return `The index of ${network} is complete again. It was read again from the start between ${utc(r.started_at)} and ${utc(r.ended_at!)}. Vault alerts that waited go out now.${untold}`;
   }
   const why = r.reason === REPLAY_REBUILD ? 'the chain replaced a block that was already indexed' : 'a new deployment was adopted';
   const head =
@@ -69,7 +76,8 @@ export async function tellOpsOfReplays(d: ReplayNoticeDeps): Promise<number> {
   if (!take(d.budget, REPLAY_NOTICE_OPEN_COST)) return 0;
   const { results } = await d.db
     .prepare(
-      `SELECT chain_id, replay_reason AS reason, replay_started_at AS started_at, replay_ended_at AS ended_at, replay_notice AS notice
+      `SELECT chain_id, replay_reason AS reason, replay_started_at AS started_at,
+              COALESCE(replay_waits_since, replay_started_at) AS waits_since, replay_ended_at AS ended_at, replay_notice AS notice
          FROM indexer_deployment
         WHERE replay_started_at IS NOT NULL AND replay_notice < ?
         ORDER BY chain_id`,

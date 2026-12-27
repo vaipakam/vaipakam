@@ -58,6 +58,15 @@ describe('tellOpsOfReplays', () => {
     await run(T0 + 9_700);
     expect(said).toHaveLength(3);
     expect(said[2]).toContain('complete again');
+    expect(said[2]).not.toContain('not told');
+  });
+
+  it('says what is not told when the wait was longer than the alerts reach back', async () => {
+    const { db, said, run } = setup();
+    const ended = T0 + 4 * 86_400;
+    db.prepare(`UPDATE indexer_deployment SET replay_reason = NULL, replay_ended_at = ?`).run(ended);
+    await run(ended + 60);
+    expect(said[0]).toContain(`Movements before ${new Date((ended - 3 * 86_400) * 1000).toISOString().slice(0, 16).replace('T', ' ')} UTC are not told.`);
   });
 
   it('says nothing about a network whose replay was never timed', async () => {

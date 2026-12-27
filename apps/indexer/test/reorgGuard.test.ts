@@ -442,8 +442,16 @@ describe('a rebuild keeps what no replay restores', () => {
     await caughtUp(3_000);
     await caughtUp(4_000); // later settled passes leave the end alone
     expect(times()).toEqual({ s: 1_000, e: 3_000, n: 1 });
+    // Claimed again soon after: a new replay, but what waited waits since the first.
+    const waits = () => (h.db.prepare('SELECT replay_waits_since AS w FROM indexer_deployment WHERE chain_id = ?').get(BASE) as { w: number }).w;
     await claim(9_000);
     expect(times()).toEqual({ s: 9_000, e: null, n: 0 });
+    expect(waits()).toBe(1_000);
+    await adopt();
+    await caughtUp(10_000);
+    // Long after the last one: nothing is waiting any more.
+    await claim(10_000 + 6 * 3600 + 1);
+    expect(waits()).toBe(10_000 + 6 * 3600 + 1);
   });
 
   it('keeps the unfinished work and marks the outflow alerts to restart', async () => {

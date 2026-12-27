@@ -227,7 +227,7 @@ describe('runVaultOutflowPass', () => {
     settings(db, OWNER, 1);
     setCursor(db, -1, -1);
     const claimed = NOW - 20 * 3600;
-    db.prepare(`UPDATE indexer_deployment SET replay_started_at = ?, replay_ended_at = ?`).run(claimed, NOW - 60);
+    db.prepare(`UPDATE indexer_deployment SET replay_waits_since = ?, replay_ended_at = ?`).run(claimed, NOW - 60);
     addRow(db, 10, 0, 1, move(), claimed - OUTFLOW_MAX_AGE_SECONDS - 120); // already old before the replay
     addRow(db, 11, 0, 2, move(), claimed - 600);
     addRow(db, 12, 0, 3, move(), claimed + 3600);
@@ -242,7 +242,7 @@ describe('runVaultOutflowPass', () => {
     const { d1, db } = sqliteD1();
     settings(db, OWNER, 1);
     setCursor(db, -1, -1);
-    db.prepare(`UPDATE indexer_deployment SET replay_started_at = ?, replay_ended_at = ?`).run(NOW - 30 * 86_400, NOW - 60);
+    db.prepare(`UPDATE indexer_deployment SET replay_waits_since = ?, replay_ended_at = ?`).run(NOW - 30 * 86_400, NOW - 60);
     addRow(db, 10, 0, 1, move(), NOW - OUTFLOW_MAX_AGE_AFTER_REPLAY_SECONDS - 1);
     addRow(db, 11, 0, 2, move(), NOW - OUTFLOW_MAX_AGE_AFTER_REPLAY_SECONDS + 60);
     const { deps, sent } = outflowDeps(d1);

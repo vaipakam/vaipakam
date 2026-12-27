@@ -105,8 +105,8 @@
   //                          migration 0073.)
   //   - `loans`             (cross-Worker READ AND WRITE of the indexer's
   //                          loan rows: the periodic-pre-notify scan reads
-  //                          them, then stamps `period_pre_notified_at` back
-  //                          via UPDATE at `periodicPreNotify.ts:181-182`,
+  //                          them, records a reminder it sent in
+  //                          `period_reminder_sent` (migration 0175)
   //                          and marks each loan it examines in the
   //                          `prenotify_examined_lap` / `_checkpoint` columns
   //                          (#2230, migration 0073).

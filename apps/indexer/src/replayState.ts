@@ -51,20 +51,28 @@
  * alert passes ask the same question of the same record. This module is the
  * write side.
  */
-import { REPLAY_CAUGHT_UP_BLOCKS, SCAN_CURSOR_KIND } from '@vaipakam/lib/indexReplay';
+import { REPLAY_CAUGHT_UP_BLOCKS, REPLAY_WAIT_CARRIES_SECONDS, SCAN_CURSOR_KIND } from '@vaipakam/lib/indexReplay';
 import { redactedError } from '@vaipakam/lib/errorDescription';
 
 /**
  * The assignments a claim makes beside `replay_reason` (migration 0175): when
- * the replay began, that it has not ended, and that nobody was told of it.
- * Binds one value, the time. A claim that lands while a replay is under way
- * changes none of them: to a reader the two are one replay, and a movement
- * that waited through the first has waited since then.
+ * the replay began, since when the alerts wait, that it has not ended, and
+ * that nobody was told of it. Binds {@link replayBeginsBinds}. A claim that
+ * lands while a replay is under way changes none of them: to a reader the two
+ * are one replay. A claim soon after one ended is a new replay, but alerts of
+ * the first may still be waiting (they go out a few owners at a time), so the
+ * wait goes on from where it began.
  */
 const REPLAY_UNDER_WAY_SQL = 'replay_reason IS NOT NULL AND replay_started_at IS NOT NULL';
 export const REPLAY_BEGINS_SQL = `replay_started_at = CASE WHEN ${REPLAY_UNDER_WAY_SQL} THEN replay_started_at ELSE ? END,
+              replay_waits_since = CASE WHEN ${REPLAY_UNDER_WAY_SQL} OR replay_ended_at >= ? THEN COALESCE(replay_waits_since, ?) ELSE ? END,
               replay_ended_at = NULL,
               replay_notice = CASE WHEN ${REPLAY_UNDER_WAY_SQL} THEN replay_notice ELSE 0 END`;
+
+/** What {@link REPLAY_BEGINS_SQL} binds, in its order. */
+export function replayBeginsBinds(nowSec: number): number[] {
+  return [nowSec, nowSec - REPLAY_WAIT_CARRIES_SECONDS, nowSec, nowSec];
+}
 
 /** The write side: one statement. */
 export interface ReplayWriteDb {

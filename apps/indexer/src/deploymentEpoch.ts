@@ -63,7 +63,7 @@
  * from a retired Diamond would SUPPRESS the first alert on a fresh loan that
  * reuses the id. Restore treatment and epoch treatment are different axes.
  */
-import { REPLAY_BEGINS_SQL } from './replayState';
+import { REPLAY_BEGINS_SQL, replayBeginsBinds } from './replayState';
 import { REPLAY_DEPLOYMENT, REPLAY_REBUILD, RESET_DIAMOND_CHANGE, RESET_REBUILD } from '@vaipakam/lib/indexReplay';
 import keep from './diamondEpochKeep.json';
 import rebuildDecisions from './reorgRebuildDecisions.json';
@@ -400,7 +400,7 @@ export async function requestChainRebuild(
       `UPDATE indexer_deployment SET reset_pending = ?, replay_reason = ?, ${REPLAY_BEGINS_SQL}
         WHERE chain_id = ? AND lower(diamond) = lower(?) AND reset_pending = 0`,
     )
-    .bind(RESET_REBUILD, REPLAY_REBUILD, args.nowSec ?? Math.floor(Date.now() / 1000), args.chainId, args.diamond)
+    .bind(RESET_REBUILD, REPLAY_REBUILD, ...replayBeginsBinds(args.nowSec ?? Math.floor(Date.now() / 1000)), args.chainId, args.diamond)
     .run();
   return (r.meta?.changes ?? 0) === 1;
 }
@@ -423,11 +423,11 @@ export async function adoptDeployment(
   if (current === null) {
     const inserted = await db
       .prepare(
-        `INSERT INTO indexer_deployment (chain_id, diamond, deploy_block, adopted_at, reset_pending, adopted_blind, replay_reason, replay_started_at)
-         VALUES (?, ?, ?, ?, 0, 1, ?, ?)
+        `INSERT INTO indexer_deployment (chain_id, diamond, deploy_block, adopted_at, reset_pending, adopted_blind, replay_reason, replay_started_at, replay_waits_since)
+         VALUES (?, ?, ?, ?, 0, 1, ?, ?, ?)
          ON CONFLICT(chain_id) DO NOTHING`,
       )
-      .bind(chainId, diamond, deployBlock, nowSec, REPLAY_DEPLOYMENT, nowSec)
+      .bind(chainId, diamond, deployBlock, nowSec, REPLAY_DEPLOYMENT, nowSec, nowSec)
       .run();
     if ((inserted.meta?.changes ?? 0) === 1) return { outcome: 'first' };
     // Two isolates read an empty table; only one insert lands. The loser is
@@ -473,7 +473,7 @@ export async function adoptDeployment(
               replay_reason = ?, ${REPLAY_BEGINS_SQL}
         WHERE chain_id = ? AND lower(diamond) = lower(?)`,
     )
-    .bind(diamond, deployBlock, nowSec, REPLAY_DEPLOYMENT, nowSec, chainId, current.diamond)
+    .bind(diamond, deployBlock, nowSec, REPLAY_DEPLOYMENT, ...replayBeginsBinds(nowSec), chainId, current.diamond)
     .run();
   if ((claimed.meta?.changes ?? 0) === 0) {
     // The record moved under us. If a sibling pass of THIS bundle won, its
