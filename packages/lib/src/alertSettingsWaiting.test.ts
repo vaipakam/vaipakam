@@ -30,10 +30,11 @@ describe('levelsInForce', () => {
 });
 
 describe('readSettingsInForce', () => {
-  const held = { warn_hf: 1.8, alert_hf: 1.4, critical_hf: 1.1, notify_maturity_approaching: true, notify_vault_outflow: null };
+  const held = { warn_hf: 1.8, alert_hf: 1.4, critical_hf: 1.1, notify_maturity_approaching: true, notify_vault_outflow: null, push_channel: 'subscribed' };
   it('reads what the service holds, and nothing it did not say', () => {
-    expect(readSettingsInForce(held)).toEqual({ bands: { warnHf: 1.8, alertHf: 1.4, criticalHf: 1.1 }, dueDateReminders: true, vaultOutflowAlerts: 'default' });
-    for (const bad of [undefined, null, 'x', { ...held, warn_hf: '1.8' }, { ...held, notify_maturity_approaching: 1 }, { ...held, notify_vault_outflow: undefined }]) {
+    expect(readSettingsInForce(held)).toEqual({ bands: { warnHf: 1.8, alertHf: 1.4, criticalHf: 1.1 }, dueDateReminders: true, vaultOutflowAlerts: 'default', push: true });
+    expect(readSettingsInForce({ ...held, push_channel: null })?.push).toBe(false);
+    for (const bad of [undefined, null, 'x', { ...held, warn_hf: '1.8' }, { ...held, notify_maturity_approaching: 1 }, { ...held, notify_vault_outflow: undefined }, { ...held, push_channel: undefined }]) {
       expect(readSettingsInForce(bad)).toBeNull();
     }
   });

@@ -322,7 +322,7 @@ describe('saveAlertPrefs and a refused Push opt-in (#2251)', () => {
         push: 'not-requested',
         saved: [],
         waiting: null,
-        in_force: { warn_hf: 1.8, alert_hf: 1.4, critical_hf: 1.1, push_channel: null, notify_maturity_approaching: false, notify_vault_outflow: null },
+        in_force: { warn_hf: 1.8, alert_hf: 1.4, critical_hf: 1.1, push_channel: 'subscribed', notify_maturity_approaching: false, notify_vault_outflow: null },
       },
     });
     // A fresh browser: its own settings are only the defaults.
@@ -330,11 +330,11 @@ describe('saveAlertPrefs and a refused Push opt-in (#2251)', () => {
     expect(bodies[0]).toMatchObject({ keep_waiting: true });
     for (const f of ['warn_hf', 'notify_maturity_approaching', 'push_channel']) expect(bodies[0]).not.toHaveProperty(f);
     expect(wallet.signed[0]).toContain('cancel them all');
-    expect(prefsInForce(DEFAULT_PREFS, out.inForce!)).toMatchObject({ warnHf: 1.8, alertHf: 1.4, criticalHf: 1.1, risky: true, repayDue: false });
+    expect(prefsInForce(DEFAULT_PREFS, out.inForce!)).toMatchObject({ warnHf: 1.8, alertHf: 1.4, criticalHf: 1.1, risky: true, repayDue: false, pushEnabled: true });
   });
 
   it('shows levels at the floor as the risky-loan switch off', () => {
-    const held = { bands: FLOOR_BANDS, dueDateReminders: true, vaultOutflowAlerts: 'default' as const };
+    const held = { bands: FLOOR_BANDS, dueDateReminders: true, vaultOutflowAlerts: 'default' as const, push: false };
     expect(prefsInForce(DEFAULT_PREFS, held)).toMatchObject({ risky: false, warnHf: DEFAULT_PREFS.warnHf });
   });
 

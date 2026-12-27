@@ -50,6 +50,7 @@ export interface SettingsInForce {
   bands: HealthLevels;
   dueDateReminders: boolean;
   vaultOutflowAlerts: 'on' | 'off' | 'default';
+  push: boolean;
 }
 
 /** The `in_force` field of that answer. Null unless every setting reads, so
@@ -62,11 +63,13 @@ export function readSettingsInForce(raw: unknown): SettingsInForce | null {
   if (!levels.every((v) => typeof v === 'number' && Number.isFinite(v))) return null;
   if (typeof r.notify_maturity_approaching !== 'boolean') return null;
   if (outflow !== null && typeof outflow !== 'boolean') return null;
+  if (r.push_channel !== null && typeof r.push_channel !== 'string') return null;
   const [warnHf, alertHf, criticalHf] = levels as [number, number, number];
   return {
     bands: { warnHf, alertHf, criticalHf },
     dueDateReminders: r.notify_maturity_approaching,
     vaultOutflowAlerts: outflow === null ? 'default' : outflow ? 'on' : 'off',
+    push: r.push_channel !== null,
   };
 }
 

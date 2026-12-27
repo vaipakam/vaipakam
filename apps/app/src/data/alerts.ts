@@ -444,9 +444,9 @@ export interface AlertSaveResult {
 /** The settings to show once the service has said what it holds. Levels at
  *  the floor are the "risky loan" switch off, as this app saves it. */
 export function prefsInForce(before: AlertPrefs, inForce: SettingsInForce): AlertPrefs {
-  const { bands, dueDateReminders } = inForce;
+  const { bands, dueDateReminders, push } = inForce;
   const off = bands.warnHf <= FLOOR_BANDS.warnHf;
-  return { ...before, ...(off ? {} : bands), risky: !off, repayDue: dueDateReminders };
+  return { ...before, ...(off ? {} : bands), risky: !off, repayDue: dueDateReminders, pushEnabled: push };
 }
 
 /** The settings to show after a save: what was asked, with each part that

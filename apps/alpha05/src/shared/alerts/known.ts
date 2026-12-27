@@ -39,7 +39,7 @@ export interface KnownAlerts {
   /** What the last save's answer said still waits on this protected account.
    *  The parts it names keep the choice in force until then. */
   waiting?: WaitingSettings | null;
-  /** Push was switched on from here; `kept` when the service could not send
+  /** Push is on: switched on from here, or the service said so; `kept` when the service could not send
    *  push at that moment and kept an opt-in it already held. */
   push?: { at: number; outcome: 'stored' | 'kept' };
 }
@@ -194,12 +194,13 @@ export function recordAnswer(chainId: number, wallet: Hex, action: AlertAction, 
     writeKnown(chainId, wallet, { held: { at, pending: [...before.filter((p) => p.chainId !== chainId), ...here] } });
   } else if (answer.action === 'save' && answer.inForce) {
     // The service said what it holds: that is the record now.
-    const { bands, dueDateReminders, vaultOutflowAlerts } = answer.inForce;
+    const { bands, dueDateReminders, vaultOutflowAlerts, push } = answer.inForce;
     writeKnown(chainId, wallet, {
       waiting: answer.waiting,
       bands: { ...bands, at },
       dueDate: { on: dueDateReminders, at },
       outflow: { choice: vaultOutflowAlerts, at },
+      push: push ? { at, outcome: 'stored' } : undefined,
     });
   } else if (typeof action !== 'string') {
     const { bands, dueDateReminders, pushAlerts, vaultOutflowAlerts } = action.save;
