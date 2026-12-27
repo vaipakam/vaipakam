@@ -23,6 +23,7 @@ import {
   type AnchorBlockReader,
 } from '../src/reorgGuard';
 import { adoptDeployment, requestChainRebuild } from '../src/deploymentEpoch';
+import { chainHeadStatement } from '../src/replayState';
 import type { ChainConfig, Env } from '../src/env';
 
 const MIGRATIONS_DIR = new URL('../migrations/', import.meta.url);
@@ -411,6 +412,40 @@ const unfinishedWork = (h: ReturnType<typeof chainDb>) => {
 };
 
 describe('a rebuild keeps what no replay restores', () => {
+  it('keeps which interest reminder was already sent', async () => {
+    const h = chainDb();
+    h.db.prepare('INSERT INTO period_reminder_sent (chain_id, loan_id, checkpoint, sent_at) VALUES (?, 7, 100, 1)').run(BASE);
+    await requestChainRebuild(h.d1, { chainId: BASE, diamond: bundle!.diamond });
+    await adoptDeployment(h.d1, { chainId: BASE, diamond: bundle!.diamond, deployBlock: bundle!.deployBlock });
+    expect((h.db.prepare('SELECT checkpoint FROM period_reminder_sent WHERE chain_id = ?').get(BASE) as { checkpoint: number }).checkpoint).toBe(100);
+  });
+
+  it('records when the replay began, once for a claim during it, and when it ended', async () => {
+    const h = chainDb();
+    const times = () =>
+      h.db.prepare('SELECT replay_started_at AS s, replay_ended_at AS e, replay_notice AS n FROM indexer_deployment WHERE chain_id = ?').get(BASE);
+    const claim = (nowSec: number) => requestChainRebuild(h.d1, { chainId: BASE, diamond: bundle!.diamond, nowSec });
+    const adopt = () => adoptDeployment(h.d1, { chainId: BASE, diamond: bundle!.diamond, deployBlock: bundle!.deployBlock });
+    const caughtUp = (nowSec: number) => {
+      h.db.prepare(`INSERT OR REPLACE INTO indexer_cursor (chain_id, kind, last_block, updated_at) VALUES (?, 'diamond', 5000, 0)`).run(BASE);
+      return chainHeadStatement(h.d1, { chainId: BASE, safeHead: 5000n, nowSec }).run();
+    };
+    h.db.prepare('UPDATE indexer_deployment SET replay_reason = NULL WHERE chain_id = ?').run(BASE);
+    await claim(1_000);
+    await adopt();
+    h.db.prepare('UPDATE indexer_deployment SET replay_notice = 1 WHERE chain_id = ?').run(BASE);
+    expect(await claim(2_000)).toBe(true);
+    expect(times()).toEqual({ s: 1_000, e: null, n: 1 });
+    await caughtUp(2_500); // a reset is still pending: not over
+    expect(times()).toEqual({ s: 1_000, e: null, n: 1 });
+    await adopt();
+    await caughtUp(3_000);
+    await caughtUp(4_000); // later settled passes leave the end alone
+    expect(times()).toEqual({ s: 1_000, e: 3_000, n: 1 });
+    await claim(9_000);
+    expect(times()).toEqual({ s: 9_000, e: null, n: 0 });
+  });
+
   it('keeps the unfinished work and marks the outflow alerts to restart', async () => {
     const h = chainDb();
     seedUnfinishedWork(h);

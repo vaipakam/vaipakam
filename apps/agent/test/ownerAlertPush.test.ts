@@ -32,7 +32,7 @@ function fakeDb(optedIn: boolean, locale: string | null = null) {
 }
 
 const alerts: AddressedAlert[] = [
-  { kind: 'outflow', txHash: `0x${'ab'.repeat(32)}`, items: [{ what: '1.5 USDC', to: OTHER, route: 'wallet', className: 'Owner', ref: 0 }], more: 0 },
+  { kind: 'outflow', txHash: `0x${'ab'.repeat(32)}`, at: 1_800_000_000, items: [{ what: '1.5 USDC', to: OTHER, route: 'wallet', className: 'Owner', ref: 0 }], more: 0 },
   { kind: 'delegation', delegate: OTHER, previous: null },
   { kind: 'vaultCode', notice: 'proposed', change: 'current', version: 3, next: 3, runs: 2, pinned: 0, pinPending: false, pinDelay: 0, effectiveAt: 1_800_000_000 },
 ].map((alert) => parseAddressedAlert({ chainId: 84532, wallet: WALLET, alert })!);

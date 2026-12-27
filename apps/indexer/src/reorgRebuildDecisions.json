@@ -162,6 +162,10 @@
       "do": "keep",
       "reason": "pre-grace warning dedupe for the same Diamond's loans; clearing it would send every warning again"
     },
+    "period_reminder_sent": {
+      "do": "keep",
+      "reason": "which period end an interest reminder was already sent for; no replay knows it, and clearing it would send every reminder again"
+    },
     "prenotify_pass": {
       "do": "clear",
       "reason": "the number of the reminder pass; the examined marks it counts are on the loan rows, which are read again, and with no record the lane begins a new pass"

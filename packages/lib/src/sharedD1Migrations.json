@@ -148,5 +148,6 @@
   "0177_grace_schedules.sql",
   "0178_keeper_step_interval.sql",
   "0179_asset_pause_events.sql",
-  "0181_reward_loop_projection_version.sql"
+  "0181_reward_loop_projection_version.sql",
+  "0182_replay_times_and_reminder_sent.sql"
 ]

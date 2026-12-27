@@ -428,6 +428,7 @@ describe('owner alerts (#3434)', () => {
     wallet: WALLET,
     alert: {
       kind: 'outflow',
+      at: 1_800_000_000,
       txHash: TX,
       items: [{ what: '1.5 USDC', to: OTHER, route: 'wallet', className: 'Owner', ref: 0, ...item }],
       more: 0,
@@ -750,6 +751,7 @@ describe('content rules over every alert (#4889)', () => {
     { kind: 'termsAnnounced', version: 5, effectiveAt: AT, offers: true, autoLend: true, instructions: true, plans: true },
     {
       kind: 'outflow',
+      at: 1_800_000_000,
       txHash: `0x${'ab'.repeat(32)}`,
       items: [
         { what: '1.5 USDC', to: OTHER, route: 'wallet', className: 'Owner', ref: 0 },

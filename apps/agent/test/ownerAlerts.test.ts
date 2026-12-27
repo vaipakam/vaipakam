@@ -7,6 +7,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it } from 'vitest';
 import { renderTelegramAlert, type AddressedAlert } from '@vaipakam/lib/telegramAlerts/message';
 import {
+  OUTFLOW_MAX_AGE_AFTER_REPLAY_SECONDS,
   OUTFLOW_MAX_AGE_SECONDS,
   OUTFLOW_OPEN_COST,
   OUTFLOW_OWNER_COST,
@@ -36,6 +37,7 @@ const MIGRATIONS = [
   '0002_user_locale.sql',
   '0004_offer_indexer.sql',
   '0005_loans_and_activity.sql',
+  '0007_periodic_interest.sql',
   '0027_notify_maturity_opt_in.sql',
   '0034_test_alert_cooldown.sql',
   '0063_indexer_deployment.sql',
@@ -43,6 +45,7 @@ const MIGRATIONS = [
   '0145_user_vaults_and_vault_events.sql',
   '0148_owner_outflow_and_delegation_alerts.sql',
   '0170_indexer_replay_state.sql',
+  '0175_replay_times_and_reminder_sent.sql',
 ];
 
 function sqliteD1() {
@@ -217,6 +220,34 @@ describe('runVaultOutflowPass', () => {
     expect(cursorOf(db)).toEqual({ b: 11, l: 0 });
     await runVaultOutflowPass(deps);
     expect(sent).toHaveLength(1);
+  });
+
+  it('tells what happened just before and during a replay longer than the age bound, with its time', async () => {
+    const { d1, db } = sqliteD1();
+    settings(db, OWNER, 1);
+    setCursor(db, -1, -1);
+    const claimed = NOW - 20 * 3600;
+    db.prepare(`UPDATE indexer_deployment SET replay_started_at = ?, replay_ended_at = ?`).run(claimed, NOW - 60);
+    addRow(db, 10, 0, 1, move(), claimed - OUTFLOW_MAX_AGE_SECONDS - 120); // already old before the replay
+    addRow(db, 11, 0, 2, move(), claimed - 600);
+    addRow(db, 12, 0, 3, move(), claimed + 3600);
+    const { deps, sent } = outflowDeps(d1);
+    await runVaultOutflowPass(deps);
+    expect(sent.map((m) => (m.alert as { txHash: string }).txHash)).toEqual([tx(2), tx(3)]);
+    expect(sent[0]!.alert).toMatchObject({ at: claimed - 600 });
+    expect(cursorOf(db)).toEqual({ b: 12, l: 0 });
+  });
+
+  it('never goes back further than the ceiling, however long the replay took', async () => {
+    const { d1, db } = sqliteD1();
+    settings(db, OWNER, 1);
+    setCursor(db, -1, -1);
+    db.prepare(`UPDATE indexer_deployment SET replay_started_at = ?, replay_ended_at = ?`).run(NOW - 30 * 86_400, NOW - 60);
+    addRow(db, 10, 0, 1, move(), NOW - OUTFLOW_MAX_AGE_AFTER_REPLAY_SECONDS - 1);
+    addRow(db, 11, 0, 2, move(), NOW - OUTFLOW_MAX_AGE_AFTER_REPLAY_SECONDS + 60);
+    const { deps, sent } = outflowDeps(d1);
+    await runVaultOutflowPass(deps);
+    expect(sent.map((m) => (m.alert as { txHash: string }).txHash)).toEqual([tx(2)]);
   });
 
   it('takes up again after a rebuild even with nothing recent to tell', async () => {

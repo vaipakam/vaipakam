@@ -173,3 +173,35 @@ export async function readReplayState(db: ReplayReadDb, chainId: number): Promis
  */
 export const INDEX_SETTLED_SQL = `EXISTS (SELECT 1 FROM indexer_deployment d
   WHERE d.chain_id = ? AND d.reset_pending = 0 AND d.replay_reason IS NULL)`;
+
+/** When a network's latest replay began and ended (unix seconds, migration
+ *  0175). `endedAt` is null while it is under way. */
+export interface ReplayTimes {
+  startedAt: number;
+  endedAt: number | null;
+}
+
+/** One network's {@link ReplayTimes}, or null when no replay was timed. */
+export async function readReplayTimes(db: ReplayReadDb, chainId: number): Promise<ReplayTimes | null> {
+  const { results } = await db
+    .prepare('SELECT replay_started_at AS startedAt, replay_ended_at AS endedAt FROM indexer_deployment WHERE chain_id = ?')
+    .bind(chainId)
+    .all<{ startedAt: number | null; endedAt: number | null }>();
+  const r = results?.[0];
+  return r && r.startedAt !== null ? { startedAt: r.startedAt, endedAt: r.endedAt } : null;
+}
+
+/**
+ * The oldest block time a pass that waits through replays still acts on, when
+ * it acts on nothing older than `maxAge` seconds. The time a replay took is not
+ * counted as age: for `maxAge` after one ends, the bound reaches back by as
+ * much as the replay lasted, so what happened just before or during it is
+ * treated as it would have been without the wait. `ceiling` bounds the whole,
+ * so a very long replay never brings back old news.
+ */
+export function freshSince(now: number, maxAge: number, ceiling: number, replay: ReplayTimes | null): number {
+  const bound = now - maxAge;
+  if (replay === null || replay.endedAt === null) return bound;
+  if (now - replay.endedAt > maxAge) return bound;
+  return Math.max(now - ceiling, bound - Math.max(0, replay.endedAt - replay.startedAt));
+}
