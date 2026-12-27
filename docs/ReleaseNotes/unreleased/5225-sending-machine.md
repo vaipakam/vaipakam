@@ -11,3 +11,5 @@ It also refuses to begin when one of the deploy wallets has sent anything since 
 At the end the code of every contract on every network is compared with the code that was rehearsed.
 
 > Caveat: a hand step that sends a single transaction has no such memory. There a person has to look at the network before answering.
+
+The programs a deploy calls no longer force their own exit. With the newer Node that GitHub's machines carry, a forced exit sometimes froze for good, which stopped one of our own checks and could have held a deploy.

@@ -285,4 +285,8 @@ export function main(argv = process.argv.slice(2), now = Math.floor(Date.now() /
   return 0;
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) process.exit(main());
+// The exit code is set, never forced with process.exit(): Node 24 can freeze
+// for good in process.exit() while its compiler still works in the background
+// (seen here about once in ten test runs), which would hold a deploy. Every
+// program a deploy or a rehearsal calls ends this way.
+if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) process.exitCode = main();

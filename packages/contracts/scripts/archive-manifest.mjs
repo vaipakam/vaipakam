@@ -750,9 +750,9 @@ function main(argv) {
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   try {
-    process.exit(main(process.argv.slice(2)));
+    process.exitCode = main(process.argv.slice(2));
   } catch (err) {
     process.stderr.write(`ERROR: ${err.message}\n`);
-    process.exit(1);
+    process.exitCode = 1;
   }
 }

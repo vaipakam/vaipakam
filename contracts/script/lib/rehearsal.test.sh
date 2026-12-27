@@ -70,6 +70,9 @@ ADMIN_PRIVATE_KEY=0xabc out=$(ADMIN_PRIVATE_KEY=0xabc vk_cast_send ADMIN 0xdiamo
 expect_true "real run: cast send signs with the role's key" '[[ "$out" == "cast send --private-key 0xabc 0xdiamond f()" ]]'
 out=$(ADMIN_PRIVATE_KEY=0xabc ADMIN_ADDRESS=0x2222222222222222222222222222222222222222 vk_cast_send ADMIN 0xd "f()" 2>&1)
 expect_true "real run: a key for another address is refused" '[[ "$out" == *"is not the address of ADMIN_PRIVATE_KEY"* && "$out" != *0xabc* ]]'
+out=$(cast() { [ "$1" = send ] || { command cast "$@"; return; }; echo receipt; echo "error sending request for url (https://node.example/v2/KEY)" >&2; return 3; }
+  ADMIN_PRIVATE_KEY=0xabc vk_cast_send ADMIN 0xd "f()" 2>"$WORK/send.err"; echo "rc $?")
+expect_true "real run: a failed send keeps its result and never shows the node's address" '[ "$out" = "$(printf "receipt\nrc 3")" ] && [ "$(cat "$WORK/send.err")" = "error sending request for url (<url>)" ]'
 STUB_MARKER_CODE=$REHEARSAL_MARKER_CODE
 export STUB_MARKER_CODE
 expect_false "real run: a marker node is refused" "rehearsal_refuse_marker_node http://127.0.0.1:8545 2>/dev/null"

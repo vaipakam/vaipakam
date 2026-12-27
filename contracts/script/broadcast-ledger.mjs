@@ -135,6 +135,10 @@ export function rpcReader(url, doFetch = fetch) {
   return async (method, params = []) => {
     let answer;
     try {
+      // lgtm[js/file-data-in-outbound-network-request]
+      // codeql[js/file-data-in-outbound-network-request]
+      // Asking the deploy's own node about the sender and the transactions the
+      // ledger recorded is this call's purpose; none of it is secret.
       const res = await doFetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: (id += 1), method, params }) });
       answer = await res.json();
     } catch {

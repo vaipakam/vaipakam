@@ -276,7 +276,10 @@ vk_cast_send() {
     elif [ "$REHEARSE" = 1 ]; then
       cast send --unlocked --from "$addr" "$@"
     else
-      cast send --private-key "${!key_var}" "$@"
+      # cast's words can hold the node's address, whose path is its key.
+      set -o pipefail
+      { cast send --private-key "${!key_var}" "$@" 2>&1 >&3 3>&- \
+          | sed -E "s#(https?|wss?)://[^[:space:]\"')]+#<url>#g" >&2; } 3>&1
     fi
   )
 }

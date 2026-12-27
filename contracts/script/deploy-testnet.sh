@@ -1158,8 +1158,10 @@ EOF
   # what produces the verdict, so it skips this.
   if [ "$FRESH" = "1" ] || ! jq -e '.diamond // empty' "$DEPLOY_DIR/addresses.json" >/dev/null 2>&1; then
     # The age of the rehearsal is asked until the deploy begins to send, on any
-    # of its networks (run-deploy.mjs says since when).
-    rehearsal_gate_check testnet "$CHAIN_SLUG" "${DEPLOY_SENDING_SINCE:-$begun_at}" || exit 1
+    # of its networks (run-deploy.mjs says since when; nobody else may).
+    local sending_since=""
+    [ -z "${DEPLOY_LEDGER_DIR:-}" ] || sending_since="${DEPLOY_SENDING_SINCE:-}"
+    rehearsal_gate_check testnet "$CHAIN_SLUG" "${sending_since:-$begun_at}" || exit 1
   fi
 
   # The build comes before the phase's first script: every `forge script` here

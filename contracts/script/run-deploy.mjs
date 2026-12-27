@@ -39,7 +39,7 @@
  */
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { appendFileSync, closeSync, createWriteStream, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { appendFileSync, closeSync, createWriteStream, existsSync, fsyncSync, ftruncateSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
@@ -111,11 +111,12 @@ export class Progress {
 
   write(what) {
     const event = { ...what, at: new Date().toISOString() };
-    // An entry a power cut left half written is taken off, not built upon.
-    const text = existsSync(this.file) ? readFileSync(this.file, 'utf8') : '';
-    if (text && !text.endsWith('\n')) writeDurable(this.file, text.slice(0, text.lastIndexOf('\n') + 1));
-    const fd = openSync(this.file, 'a', 0o600);
+    const fd = openSync(this.file, 'a+', 0o600);
     try {
+      // An entry a power cut left half written is taken off, not built upon.
+      const text = readFileSync(fd);
+      const whole = text.lastIndexOf(0x0a) + 1;
+      if (whole !== text.length) ftruncateSync(fd, whole);
       appendFileSync(fd, `${JSON.stringify(event)}\n`);
       fsyncSync(fd);
     } finally {
@@ -163,6 +164,10 @@ export function runLogged(cmd, args, { cwd, env, log, mask }) {
     const out = log ? createWriteStream(log, { flags: 'a', mode: 0o600 }) : null;
     // Its own group: archive-manifest.mjs proves a stopped deploy dead by its
     // group, which must not be this program's.
+    // The command is bash with the arguments of a plan line GitHub signed and
+    // the owner approved, never a line put together for a shell to split.
+    // lgtm[js/shell-command-injection-from-environment, js/indirect-command-line-injection]
+    // codeql[js/shell-command-injection-from-environment, js/indirect-command-line-injection]
     const child = spawn(cmd, args, { cwd, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
     const stop = (signal) => { try { process.kill(-child.pid, signal); } catch { /* already gone */ } };
     const onSignal = () => stop('SIGTERM');

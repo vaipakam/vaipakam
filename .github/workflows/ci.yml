@@ -2046,7 +2046,7 @@ jobs:
   load-env:
     name: .env data loader (unconditional)
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
 
     steps:
       - name: Checkout
@@ -2054,6 +2054,12 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 1
+
+      # The version the deploy's own workflow and every other job here use.
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
 
       - name: .env is read as data, in both modes
         run: bash contracts/script/lib/load-env.test.sh
