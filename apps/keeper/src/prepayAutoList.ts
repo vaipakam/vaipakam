@@ -11,7 +11,7 @@
 // keeper nobody makes the call, the grace window passes unsold, and the lender
 // takes the NFT in kind at default even when a buyer at the floor existed.
 //
-// Per chain, per run (every minute):
+// Per chain, per run (every five minutes):
 //
 //   1. The listing gate: prepay listings enabled and a buffer configured on
 //      this chain, read from the chain. Otherwise nothing can be posted, and
@@ -42,12 +42,11 @@
 // gas, moves no value to the keeper, and never chooses a price: the ask is
 // the contract's floor at the block the call lands in.
 //
-// Why every minute (and not a staggered slot): the shortest grace in the
-// deploy settings is six hours (loans under seven days, #4423; the compiled
-// default and the setter's floor are one hour), and every minute of it
-// without a floor listing is a minute a buyer at the floor cannot take the
-// NFT. A slot every fifteen minutes or hour would leave a short grace
-// unlisted for a large part of its window.
+// Why every five minutes: the shortest grace in the deploy settings is six
+// hours (loans under seven days, #4423; the compiled default and the setter's
+// floor are one hour), and while a loan has no floor listing a buyer at the
+// floor cannot take the NFT. Five minutes is a small part of either; a slot
+// every hour would leave a short grace unlisted for much of its window.
 //
 // What it does not do: cancel a stale listing after grace
 // (`cancelExpiredPrepayListing` is an open owner question on #2984), or
@@ -64,7 +63,7 @@ import type { PassTick } from './passSchedule';
 import { deadlineClient, PastRunDeadline, settledChunkedRead } from './batchRead';
 import { boundedCall } from './passReader';
 import { shortErr } from './callErrors';
-import { readActiveWindow, type ScanWindow } from './activeLoanWindow';
+import { emptyLoanWindow, sharedActiveWindow, windowFor, type ScanWindow } from './activeLoanWindow';
 import { pickBatch } from './rotate';
 import { priorStageCutoffMs, readCutoffMs } from './runWindow';
 import { StepSender } from './stepSender';
@@ -78,10 +77,13 @@ export const ABI = [
 ] as Abi;
 
 /** The pass's cadence, in seconds; the scheduler reads it from here. */
-export const PASS_CADENCE_SEC = 60;
+export const PASS_CADENCE_SEC = 5 * 60;
+/** Open loans looked at per chain per run: a loan's grace may be a few hours,
+ *  so the slower cadence must not slow the way round a long list. */
+export const LOANS_PER_RUN = windowFor(PASS_CADENCE_SEC);
 /** Loans sent to the contract per chain per run: simulated, and sent when the
  *  simulation succeeds. Each costs one simulation, and a send when it lands. */
-export const MAX_ATTEMPTS_PER_RUN = 6;
+export const MAX_ATTEMPTS_PER_RUN = 30;
 /** Sends per chain per run. */
 export const MAX_SENDS_PER_RUN = MAX_ATTEMPTS_PER_RUN;
 export const RECEIPT_TIMEOUT_MS = 30_000;
@@ -283,6 +285,10 @@ export async function autoListOnce(chainId: number, diamond: Address, deps: Auto
     }
     if (served !== chainId) return { ...report, skipped: `the RPC configured for chain ${chainId} serves chain ${served}` };
 
+    // 0. No open loan: nothing below can apply.
+    const empty = await emptyLoanWindow(deps.readClient, diamond, deps.visit, scanCutoff);
+    if (empty !== null) return { ...report, window: empty };
+
     // 1. The listing gate.
     let enabled: boolean;
     let bufferBps: bigint;
@@ -296,11 +302,11 @@ export async function autoListOnce(chainId: number, diamond: Address, deps: Auto
     if (bufferBps === 0n) return { ...report, skipped: 'the prepay-listing buffer is not configured on this chain, so the contract has no floor to list at' };
 
     // 2–3. One window, and which of it is in grace at that block.
-    const scan = await readActiveWindow(deps.readClient, diamond, deps.visit, scanCutoff);
+    const scan = await sharedActiveWindow(deps.readClient, diamond, deps.visit, scanCutoff, LOANS_PER_RUN);
     report.window = scan.window;
     if (scan.ids.length === 0) return report;
     const at = { blockNumber: scan.blockNumber, round: scan.window.round };
-    const now = (await scanCall("the window block's time", () => deps.client.getBlock({ blockNumber: scan.blockNumber }))).timestamp;
+    const now = scan.blockTime;
     const deadlines = await many('getLoanDeadlines', scan.ids, 'deadlines', at, deadlinesCutoff);
     const inGrace: bigint[] = [];
     let deadlinesUnread = 0;
@@ -363,7 +369,7 @@ export async function autoListOnce(chainId: number, diamond: Address, deps: Auto
 
 /** Why the call cannot apply to an in-grace loan, from its own record; null
  *  when it can. These mirror the contract's first preconditions only so the
- *  pass does not spend a simulation a minute on a loan they rule out for its
+ *  pass does not spend a simulation a run on a loan they rule out for its
  *  whole grace; the contract still decides every loan that passes them. */
 export function notApplicable(loan: LoanDetails, optedOut: boolean): string | null {
   if (Number(loan.status) !== LOAN_ACTIVE) return 'no longer active';

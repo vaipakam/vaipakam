@@ -1,0 +1,90 @@
+/**
+ * Previews read several to a request, for a walk that takes its candidates one
+ * at a time.
+ *
+ * The matcher's walks look at one pair after another and most pairs do not
+ * clear, so one request per pair was the keeper's largest use of its
+ * providers. Here the walk still takes, judges and sends in the same order;
+ * only the reading changes: the first pair that needs a preview brings those
+ * of the next pairs with it.
+ *
+ * Three rules keep the answers as good as single reads:
+ *
+ *   1. A preview speaks for the book at the moment it was read. Whatever may
+ *      have changed the book (a send, landed or not) must
+ *      {@link PreviewAhead.forget} what was read ahead, so the next pair is
+ *      read again; and an answer older than {@link PREVIEW_MAX_AGE_MS} is not
+ *      used either, for others change the book too.
+ *   2. A pair taken earlier than the walk needed it was chosen under earlier
+ *      rules, so {@link PreviewAhead.take} asks `live` again before handing it out.
+ *   3. A pair the batch did not answer (the whole request refused, or that one
+ *      call out of gas) is `undefined`, never a refusal: the caller reads it
+ *      alone, so batching cannot hide a pair.
+ */
+
+/** Previews per request. A preview that clears reads prices and costs far more
+ *  than one refused early, and a node bounds the gas of one call. */
+export const PREVIEWS_PER_REQUEST = 25;
+
+/** The longest a preview read ahead may wait for its turn. */
+export const PREVIEW_MAX_AGE_MS = 10_000;
+
+export class PreviewAhead<T, R> {
+  /** Items taken from the source ahead of the walk, in the walk's order. */
+  private readonly ahead: T[] = [];
+  private readonly answers = new Map<T, R | undefined>();
+  private readAt = 0;
+
+  constructor(
+    private readonly source: Iterator<T>,
+    private readonly live: (item: T) => boolean,
+    /** One request for `items`; `undefined` where it gave no answer. Absent:
+     *  nothing is read ahead. */
+    private readonly readMany?: (items: readonly T[]) => Promise<readonly (R | undefined)[]>,
+    private readonly perRequest: number = PREVIEWS_PER_REQUEST,
+    private readonly now: () => number = Date.now,
+  ) {}
+
+  /** The walk's next live item, or undefined at its end. */
+  take(): T | undefined {
+    for (;;) {
+      const item = this.ahead.length > 0 ? this.ahead.shift() : this.pull();
+      if (item === undefined || this.live(item)) return item;
+      this.answers.delete(item);
+    }
+  }
+
+  /** `item`'s preview, read with those of up to `max - 1` items after it, or
+   *  undefined when it must be read alone. */
+  async preview(item: T, max: number): Promise<R | undefined> {
+    if (this.now() - this.readAt > PREVIEW_MAX_AGE_MS) this.answers.clear();
+    if (!this.answers.has(item)) {
+      if (!this.readMany) return undefined;
+      const size = Math.min(this.perRequest, max);
+      while (this.ahead.length < size - 1) {
+        const next = this.pull();
+        if (next === undefined) break;
+        this.ahead.push(next);
+      }
+      const items = [item, ...this.ahead.slice(0, Math.max(0, size - 1))];
+      // One item is read the ordinary way.
+      if (items.length === 1) return undefined;
+      this.readAt = this.now();
+      const read = await this.readMany(items);
+      items.forEach((it, i) => this.answers.set(it, read[i]));
+    }
+    const answer = this.answers.get(item);
+    this.answers.delete(item);
+    return answer;
+  }
+
+  /** The book may have changed: nothing read so far is used. */
+  forget(): void {
+    this.answers.clear();
+  }
+
+  private pull(): T | undefined {
+    const n = this.source.next();
+    return n.done ? undefined : n.value;
+  }
+}

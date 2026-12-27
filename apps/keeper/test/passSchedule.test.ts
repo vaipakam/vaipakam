@@ -116,7 +116,6 @@ describe('the stagger reduces real dispatched work', () => {
     ).map((p) => p.name);
     expect(alwaysOn.sort()).toEqual(
       [
-        'autoLifecycle', // bounded drain, no urgency ordering
         'commitmentReport', // resumes a persisted frontier
         'crossCheckReading', // a silent source's wait opens a run after it is announced, and close-outs on the asset wait for it; no staggered minute is free (#4009)
         'exitRunner', // due ahead of a liquidation; no staggered minute is free (#3752)
@@ -125,10 +124,7 @@ describe('the stagger reduces real dispatched work', () => {
         'liquidityConfidence', // demotes with no window
         'matcher', // user-visible latency
         'sanctionsFreshness', // paced hourly per chain inside; no staggered minute is free (#4319)
-        'prepayAutoList', // a one-hour grace window, every minute of it unlisted is lost
-        'graceSale', // the order runs to the grace end; every minute before it is posted is lost (#3334)
         'protectedAccount', // due the second a delay ends; no staggered minute is free
-        'rateReferenceUpdate', // no staggered minute is free; writes each series at its own interval (#3337)
         'sequencerRecord', // its closing record ends a loan's outage protection, and a lag extends it by that much; no staggered minute is free (#4003)
         'remitAck', // first-receipt discovery is unbounded by the re-send backoff
         'standingInstructions', // a top-up answers a falling health factor; no staggered minute is free (#3681)
@@ -161,28 +157,50 @@ describe('the stagger reduces real dispatched work', () => {
     }
     // Expressed against the table rather than as a magic number, so a
     // future cadence change cannot quietly loosen the bound: every
-    // always-on pass, plus AT MOST one staggered pass, plus the
-    // daily-window pass during its ten minutes.
+    // always-on pass, plus AT MOST three staggered ones (two of the
+    // five-minute group and one slower), plus the daily-window pass
+    // during its ten minutes.
     const alwaysOn = KEEPER_PASSES.filter(
       (p) => p.cadenceMinutes <= 1 && p.dailyWindow !== true,
     ).length;
     expect(
       worst,
       `busiest tick was ${worstAt} with ${worst} passes (${alwaysOn} always-on)`,
-    ).toBeLessThanOrEqual(alwaysOn + 2);
+    ).toBeLessThanOrEqual(alwaysOn + 4);
+    // Taking four passes off the every-minute set moved the peak down, not up.
+    expect(worst).toBeLessThanOrEqual(18);
   });
 
-  it('no two staggered passes share a minute', () => {
+  it('no two passes slower than five minutes share a minute', () => {
     const staggered = KEEPER_PASSES.filter(
-      (p) => p.cadenceMinutes > 1 && p.dailyWindow !== true,
+      (p) => p.cadenceMinutes > 5 && p.dailyWindow !== true,
     );
     for (let m = 0; m < 60; m += 1) {
       const due = staggered.filter((p) => cadenceSkipReason(p, tick(6, m)) === null);
       expect(
         due.map((p) => p.name),
-        `minute :${String(m).padStart(2, '0')} has more than one staggered pass`,
+        `minute :${String(m).padStart(2, '0')} has more than one slow pass`,
       ).toHaveLength(due.length > 0 ? 1 : 0);
     }
+  });
+
+  it('keeps the read groups: what may be slower, and what may not be', () => {
+    const cadence = Object.fromEntries(KEEPER_PASSES.map((p) => [p.name, p.cadenceMinutes]));
+    for (const name of ['autoLifecycle', 'prepayAutoList', 'graceSale', 'rateReferenceUpdate', 'graceDefault', 'rewardBudgetRemit']) {
+      expect(cadence[name], name).toBe(5);
+    }
+    // Missed interest is alerted when a loan has waited 30 minutes for a try.
+    expect(cadence.periodicSettle).toBeLessThan(30);
+    // One price record an hour: a slower pass has a single try at it.
+    expect(cadence.priceCheckpoint).toBeLessThanOrEqual(30);
+    for (const name of ['preGraceWatcher', 'rewardDayClose', 'rewardCloseOut', 'rewardZeroedDay', 'rewardDeliveryConflict']) {
+      expect(cadence[name], name).toBe(30);
+    }
+  });
+
+  it('runs the two grace-period passes in one minute, so they share one reading of the loans', () => {
+    const at = (name: string) => KEEPER_PASSES.find((p) => p.name === name)!;
+    expect(at('prepayAutoList').offsetMinutes).toBe(at('graceSale').offsetMinutes);
   });
 
   it('never skips the three latency-sensitive passes', () => {

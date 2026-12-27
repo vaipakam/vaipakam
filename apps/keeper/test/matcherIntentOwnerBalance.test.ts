@@ -115,14 +115,15 @@ describe('runIntentFillPass — two slots of one owner share one balance', () =>
     const c = fakeCtx(150n);
     await run(c, [borrower(1n, 10n, 100n), borrower(2n, 10n, 100n)]);
     expect(c.fills).toEqual([100n, 50n]);
-    expect(c.previews).toEqual([100n, 50n]);
+    // What was read ahead of the first fill is not used after it.
+    expect(c.previews.at(-1)).toBe(50n);
   });
 
   it('plans no second fill when nothing the borrower would take is left', async () => {
     const c = fakeCtx(150n);
     await run(c, [borrower(1n, 10n, 100n), borrower(2n, 60n, 100n)]);
     expect(c.fills).toEqual([100n]);
-    expect(c.previews).toEqual([100n]);
+    expect(c.previews.every((fill) => fill === 100n), 'nothing is asked for after the fill').toBe(true);
   });
 
   it('counts a fill still in flight as drawn, though the next preview shows the balance whole', async () => {

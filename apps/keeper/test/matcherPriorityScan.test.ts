@@ -88,7 +88,14 @@ function fakeCtx(opts: {
       return { transactionHash: hash, status: 'success', logs: opts.creditLog?.[o] ? [priorityFillLog(o)] : [] };
     }),
   };
-  Object.assign(client, { multicall: multicallFromReads(client.readContract) });
+  const requests = { previews: 0 };
+  const batch = multicallFromReads(client.readContract);
+  Object.assign(client, {
+    multicall: (req: { contracts: readonly { functionName: string }[]; multicallAddress?: string }) => {
+      if (req.contracts[0]?.functionName === 'previewIntent') requests.previews += 1;
+      return batch(req);
+    },
+  });
   const wallet = {
     account: { address: SOLVER, type: 'local' },
     chain: undefined,
@@ -97,7 +104,7 @@ function fakeCtx(opts: {
       return `0x${'ab'.repeat(32)}`;
     }),
   };
-  return { ctx: { client, wallet, diamond: DIAMOND, chainId: 84532 } as never, calls };
+  return { ctx: { client, wallet, diamond: DIAMOND, chainId: 84532 } as never, calls, requests };
 }
 
 const PRIORITY_FILL_EVENT = {
@@ -153,7 +160,9 @@ describe('runIntentFillPass — a capacity refusal does not end the pass (#2564)
     const submits = await run(f, 2);
     expect(f.calls.fills, 'only the credit-backed intent fills').toEqual([c]);
     expect(submits).toBe(1);
-    expect(f.calls.previews.filter((o) => o === b), 'an intent no credit unlocks is never previewed').toEqual([]);
+    // b was read with a, in one request; after a's refusal it is not asked for again.
+    expect(f.calls.previews.filter((o) => o === b).length).toBeLessThanOrEqual(2);
+    expect(f.calls.previews.at(-1), 'an intent no credit unlocks is not previewed after the refusal').toBe(c);
     expect(f.calls.priority).toEqual([b, c]);
   });
 
@@ -187,7 +196,7 @@ describe('runIntentFillPass — a capacity refusal does not end the pass (#2564)
     const f = fakeCtx({ intents: [a, b], preview: { [a]: CAPACITY }, getter: false });
     expect(await run(f, 2)).toBe(0);
     expect(f.calls.fills).toEqual([]);
-    expect(f.calls.previews).toEqual([a]);
+    expect(f.requests.previews, 'one request, and none after the refusal').toBe(1);
   });
 });
 

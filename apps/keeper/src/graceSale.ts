@@ -12,7 +12,7 @@
 // a market attempt, and the default sells or moves the collateral at the end
 // instead.
 //
-// Per chain, per run (every minute):
+// Per chain, per run (every five minutes):
 //
 //   1. The switch: grace-period sales enabled on this chain, and the one
 //      extension every such order must carry (`graceSaleExtension`), both
@@ -23,7 +23,7 @@
 //   3. Which of them the call can apply to, from the loan's own record: still
 //      active, an ERC-20 loan on ERC-20 collateral, and its terms allow a
 //      sale before default. These mirror the contract's first checks only so
-//      the pass does not ask about NFT loans every minute.
+//      the pass does not ask about NFT loans every run.
 //   4. For those, at the same block, the contract's own window
 //      (`graceSaleWindow`: due date, grace end, the order's one deadline,
 //      the holder's opt-out) and whether an order is already live
@@ -77,7 +77,7 @@ import type { PassTick } from './passSchedule';
 import { deadlineClient, PastRunDeadline, settledChunkedRead } from './batchRead';
 import { boundedCall } from './passReader';
 import { shortErr } from './callErrors';
-import { readActiveWindow, type ScanWindow } from './activeLoanWindow';
+import { emptyLoanWindow, sharedActiveWindow, windowFor, type ScanWindow } from './activeLoanWindow';
 import { pickBatch } from './rotate';
 import { priorStageCutoffMs, readCutoffMs } from './runWindow';
 import { StepSender } from './stepSender';
@@ -90,10 +90,13 @@ export const ABI = [
 ] as Abi;
 
 /** The pass's cadence, in seconds; the scheduler reads it from here. */
-export const PASS_CADENCE_SEC = 60;
+export const PASS_CADENCE_SEC = 5 * 60;
+/** Open loans looked at per chain per run: a loan's grace may be a few hours,
+ *  so the slower cadence must not slow the way round a long list. */
+export const LOANS_PER_RUN = windowFor(PASS_CADENCE_SEC);
 /** Loans sent to the contract per chain per run: simulated, and sent when the
  *  simulation succeeds. */
-export const MAX_ATTEMPTS_PER_RUN = 4;
+export const MAX_ATTEMPTS_PER_RUN = 20;
 /** Sends per chain per run. */
 export const MAX_SENDS_PER_RUN = MAX_ATTEMPTS_PER_RUN;
 export const RECEIPT_TIMEOUT_MS = 30_000;
@@ -315,7 +318,7 @@ interface LoanDetails {
 
 /** Why the call cannot apply to a loan, from its own record; null when it
  *  can. These mirror the contract's first checks only so the pass does not
- *  spend reads every minute on loans they rule out for good; the contract
+ *  spend reads every run on loans they rule out for good; the contract
  *  still decides every loan that passes them. */
 export function notApplicable(loan: LoanDetails): string | null {
   if (Number(loan.status) !== LOAN_ACTIVE) return 'no longer active';
@@ -403,6 +406,10 @@ export async function graceSaleOnce(chainId: number, diamond: Address, deps: Gra
     }
     if (served !== chainId) return { ...report, skipped: `the RPC configured for chain ${chainId} serves chain ${served}` };
 
+    // 0. No open loan: nothing below can apply.
+    const empty = await emptyLoanWindow(deps.readClient, diamond, deps.visit, scanCutoff);
+    if (empty !== null) return { ...report, window: empty };
+
     // 1. The switch and the extension.
     let enabled: boolean;
     let extension: Hex;
@@ -415,11 +422,11 @@ export async function graceSaleOnce(chainId: number, diamond: Address, deps: Gra
     if (!enabled) return { ...report, skipped: 'grace-period sales are switched off on this chain, so no order can be posted' };
 
     // 2. One window, and the time of its block.
-    const scan = await readActiveWindow(deps.readClient, diamond, deps.visit, scanCutoff);
+    const scan = await sharedActiveWindow(deps.readClient, diamond, deps.visit, scanCutoff, LOANS_PER_RUN);
     report.window = scan.window;
     if (scan.ids.length === 0) return report;
     const at = { blockNumber: scan.blockNumber, round: scan.window.round };
-    const now = (await scanCall("the window block's time", () => deps.client.getBlock({ blockNumber: scan.blockNumber }))).timestamp;
+    const now = scan.blockTime;
 
     // 3. Which loans the call can apply to by their record.
     const details = await many('getLoanDetails', scan.ids, 'details', at, detailsCutoff);

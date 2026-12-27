@@ -94,7 +94,7 @@ export {
   type GraceLoan,
 } from './closeOut';
 import { pickBatch } from './rotate';
-import { readActiveWindow, scanCutoffs, type ScanCutoffs, type ScanWindow } from './activeLoanWindow';
+import { sharedActiveWindow, scanCutoffs, type ScanCutoffs, type ScanWindow } from './activeLoanWindow';
 import { readClient } from './providers';
 
 const DEFAULTED_ABI: Abi = DefaultedFacetABI as Abi;
@@ -302,7 +302,7 @@ export async function findDefaultable(
   visit: number,
   cutoffs: ScanCutoffs,
 ): Promise<{ defaultable: bigint[]; unread: bigint[]; window: ScanWindow }> {
-  const { ids, blockNumber, window } = await readActiveWindow(client, diamond, visit, cutoffs.window);
+  const { ids, blockNumber, window } = await sharedActiveWindow(client, diamond, visit, cutoffs.window);
   // No serial retry: it would cost one subrequest per id, up to SCAN_WINDOW
   // of them, and break the scan's bound. A chunk not read is reported as
   // eligibility-unread and is read again on a later visit, which starts at a

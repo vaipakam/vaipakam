@@ -41,7 +41,7 @@
 // "message me before a payment comes due" opt-out applies, as it does to the
 // pre-grace warning. No amount is named.
 //
-// Runs inside the pre-grace watcher's run (every 15 minutes), after its pause
+// Runs inside the pre-grace watcher's run (every 30 minutes), after its pause
 // check: while the protocol is paused every date is still moving, so nothing
 // is sent. Armed by AUTOMATION_NOTICE_ENABLED; read-only, it sends no
 // transaction. Ships disarmed.

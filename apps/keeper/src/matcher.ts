@@ -70,6 +70,7 @@ import type { PassTick } from './passSchedule';
 import { UnreadThisRun, batchedRead, settledChunkedRead, settledRead } from './batchRead';
 import { pagedWalk, rotate, walkStart } from './rotate';
 import { fairPairs, pairSpaceFrom, type FairUnit } from './fairPairs';
+import { PreviewAhead } from './previewAhead';
 import {
   DEFAULT_MIN_TERMS_AGE_SEC,
   FreshLaneTracker,
@@ -1040,6 +1041,22 @@ async function previewMatch(
   }
 }
 
+/** {@link previewMatch} for several pairs in one request, read by `deadlineMs`;
+ *  undefined where the request gave no answer ({@link PreviewAhead}). */
+export async function previewMatches(
+  ctx: Pick<KeeperContext, 'client' | 'diamond' | 'wallet' | 'chainId'>,
+  pairs: readonly (readonly [{ id: bigint }, { id: bigint }])[],
+  deadlineMs: number,
+): Promise<(MatchPreview | undefined)[]> {
+  const read = await settledRead(
+    ctx.client,
+    pairs.map(([L, B]) => previewMatchRequest(ctx, L.id, B.id)),
+    `matcher chain=${ctx.chainId} previewMatch`,
+    deadlineMs,
+  );
+  return read.map((r) => (r.status === 'success' ? toMatchPreview(r.result as Record<string, unknown>) : undefined));
+}
+
 /** The longest a match's receipt wait may run (#176). */
 const MATCH_RECEIPT_TIMEOUT_MS = 30_000;
 
@@ -1320,6 +1337,20 @@ async function walkRegistry<T>(
   return out;
 }
 
+/** A `previewIntent` result struct as the pass reads it. */
+function toIntentPreview(raw: Record<string, unknown>): IntentPreview {
+  return {
+    ok: Boolean(raw['ok']),
+    intentError: Number(raw['intentError']),
+    matchError: Number(raw['matchError']),
+    riskBlock: Number(raw['riskBlock']),
+    matchAmount: BigInt(raw['matchAmount'] as bigint | number),
+    matchRateBps: BigInt(raw['matchRateBps'] as bigint | number),
+    reqCollateral: BigInt(raw['reqCollateral'] as bigint | number),
+    lendingBalance: BigInt(raw['lendingBalance'] as bigint | number),
+  };
+}
+
 async function previewIntent(
   ctx: KeeperContext,
   solver: Address,
@@ -1331,16 +1362,7 @@ async function previewIntent(
     const raw = (await ctx.client.readContract(
       previewIntentRequest(ctx.diamond, solver, intent, borrowerId, fillAmount) as never,
     )) as Record<string, unknown>;
-    return {
-      ok: Boolean(raw['ok']),
-      intentError: Number(raw['intentError']),
-      matchError: Number(raw['matchError']),
-      riskBlock: Number(raw['riskBlock']),
-      matchAmount: BigInt(raw['matchAmount'] as bigint | number),
-      matchRateBps: BigInt(raw['matchRateBps'] as bigint | number),
-      reqCollateral: BigInt(raw['reqCollateral'] as bigint | number),
-      lendingBalance: BigInt(raw['lendingBalance'] as bigint | number),
-    };
+    return toIntentPreview(raw);
   } catch {
     return null;
   }
@@ -1679,21 +1701,41 @@ export async function runIntentFillPass(
   const balanceLeft = new Map<string, bigint>();
   const sizeFor = (i: LenderIntentSummary, o: OfferLite) =>
     sizeIntentFill(i, o, balanceLeft.get(ownerBalanceKey(i)));
-  for (const [intent, b] of fairPairs(intentFillUnits(rotate(intents, Math.floor(Date.now() / 60_000)), borrowers, run, balanceLeft), {
-    deadA: (i) => deadIntents.has(i),
+  const passOver = (i: LenderIntentSummary, o: OfferLite) =>
     // Cheap client-side pre-filters (they cut previewIntent eth_calls): the
     // borrowers left in flight this run, a borrower the intent cannot serve,
     // and one with no fill the intent can size. All three cost no preview, so
     // they are passed over inside the walk rather than handed out.
-    skip: (i, o) =>
-      uncertainBorrowers.has(o.id.toString()) ||
-      notCurrent.has(i.owner) ||
-      notCurrent.has(o.creator) ||
-      !borrowerFitsIntent(i, o) ||
-      sizeFor(i, o) === null,
-    stop: overBudget,
-    maxLive: MAX_PREVIEW_CALLS_PER_TICK,
-  })) {
+    uncertainBorrowers.has(o.id.toString()) ||
+    notCurrent.has(i.owner) ||
+    notCurrent.has(o.creator) ||
+    !borrowerFitsIntent(i, o) ||
+    sizeFor(i, o) === null;
+  // The pairs' previews, several to a request, each with the fill it was asked
+  // for: a pair whose size has moved since is read again.
+  const walk = new PreviewAhead<readonly [LenderIntentSummary, OfferLite], { fill: bigint; preview: IntentPreview }>(
+    fairPairs(intentFillUnits(rotate(intents, Math.floor(Date.now() / 60_000)), borrowers, run, balanceLeft), {
+      deadA: (i) => deadIntents.has(i),
+      skip: passOver,
+      stop: overBudget,
+      maxLive: MAX_PREVIEW_CALLS_PER_TICK,
+    }),
+    ([i, o]) => !deadIntents.has(i) && !passOver(i, o),
+    async (pairs) => {
+      const fills = pairs.map(([i, o]) => sizeFor(i, o) ?? 0n);
+      const read = await settledRead(
+        ctx.client,
+        pairs.map(([i, o], n) => previewIntentRequest(ctx.diamond, solver, i, o.id, fills[n])),
+        `matcher chain=${ctx.chainId} previewIntent`,
+        passEndMs,
+      );
+      return read.map((r, n) =>
+        r.status === 'success' ? { fill: fills[n], preview: toIntentPreview(r.result as Record<string, unknown>) } : undefined,
+      );
+    },
+  );
+  for (let pair = walk.take(); pair !== undefined; pair = walk.take()) {
+    const [intent, b] = pair;
     if (
       previews >= MAX_PREVIEW_CALLS_PER_TICK ||
       budget.left === 0 ||
@@ -1721,8 +1763,11 @@ export async function runIntentFillPass(
     let fillAmount = sizeFor(intent, b);
     if (fillAmount === null) continue;
 
+    // While the capacity is spent the walk goes on for single intents only.
+    const read = capacitySpent ? undefined : await walk.preview(pair, MAX_PREVIEW_CALLS_PER_TICK - previews);
     previews += 1;
-    let preview = await previewIntent(ctx, solver, intent, b.id, fillAmount);
+    let preview =
+      read?.fill === fillAmount ? read.preview : await previewIntent(ctx, solver, intent, b.id, fillAmount);
     if (!preview) continue;
     // Codex #748 r4/r5/r6 — a non-AON oversized fill that fails ONLY on the
     // borrower's collateral (intent LTV stricter than the offer was sized
@@ -1838,6 +1883,7 @@ export async function runIntentFillPass(
 
     budget.charge();
     const outcome = await submitIntentFill(ctx, intent, b.id, fillAmount, preview);
+    walk.forget();
     if (outcome !== null) {
       intentFills += 1;
       // Counted from the MINED record (#2564 r1): `IntentPriorityFill` is
@@ -2422,6 +2468,12 @@ export interface MatchWalkIO {
     deadlineMs: number,
     queued?: readonly MatchPair[],
   ): Promise<MatchPreview | null>;
+  /** Several pairs' previews in one request, undefined where it gave no
+   *  answer. Absent: every pair is read alone. */
+  previewMany?(
+    pairs: readonly (readonly [OfferLite, OfferLite])[],
+    deadlineMs: number,
+  ): Promise<readonly (MatchPreview | undefined)[]>;
   /** Submits the match; its receipt wait ends at `deadlineMs`. Not used with
    *  a bundle. */
   submit(L: OfferLite, B: OfferLite, p: MatchPreview, deadlineMs: number): Promise<MatchSendOutcome>;
@@ -2551,6 +2603,17 @@ export async function runMatchWalks(args: MatchWalkArgs): Promise<MatchWalkResul
   let inLane = false;
   let laneLanded = 0;
   let bundles = 0;
+  /** The running walk's pairs, read ahead several to a request. */
+  let ahead: PreviewAhead<readonly [OfferLite, OfferLite], MatchPreview> | null = null;
+  const readAhead = (
+    pairs: Iterator<readonly [OfferLite, OfferLite]>,
+    live: (L: OfferLite, B: OfferLite) => boolean,
+    deadlineMs: number,
+  ) => {
+    const many = io.previewMany;
+    ahead = new PreviewAhead(pairs, ([L, B]) => live(L, B), many ? (items) => many(items, Math.min(deadlineMs, queueEnd)) : undefined);
+    return ahead;
+  };
 
   /** Neither walk previews, queues or retries a pair with such a side: the
    *  lender is done for the run, or the borrower is in flight. */
@@ -2569,6 +2632,7 @@ export async function runMatchWalks(args: MatchWalkArgs): Promise<MatchWalkResul
     if (!bundle || queue.length === 0) return;
     const items = queue.splice(0, queue.length);
     bundles += 1;
+    ahead?.forget();
     const outcomes = await bundle.send(
       items.map((q) => ({ lenderId: q.L.id, borrowerId: q.B.id })),
       deadlineMs,
@@ -2602,16 +2666,21 @@ export async function runMatchWalks(args: MatchWalkArgs): Promise<MatchWalkResul
    *  put aside) and whether the pass must stop. `maxPreviews` is the walk's
    *  own cap on `previews`, which a second preview of the pair respects. */
   const tryPair = async (
-    L: OfferLite,
-    B: OfferLite,
+    pair: readonly [OfferLite, OfferLite],
     deadlineMs: number,
     maxPreviews: number,
   ): Promise<{ code: number | null; stop: boolean }> => {
+    const [L, B] = pair;
+    // What was read ahead describes the book without the queued pairs, so it
+    // serves only while nothing is queued.
+    const read = queue.length === 0 ? await ahead?.preview(pair, maxPreviews - previews) : undefined;
     previews += 1;
     tried.add(pairKey(L, B));
-    const p = bundle
-      ? await io.preview(L, B, Math.min(deadlineMs, queueEnd), queuedPairs())
-      : await io.preview(L, B, deadlineMs);
+    const p =
+      read ??
+      (bundle
+        ? await io.preview(L, B, Math.min(deadlineMs, queueEnd), queuedPairs())
+        : await io.preview(L, B, deadlineMs));
     if (p && p.errorCode === MATCH_ERR_CAPACITY_EXHAUSTED) {
       log("match pass: this keeper's fill capacity is spent; waiting for it to refill");
       capacitySpent = true;
@@ -2670,7 +2739,7 @@ export async function runMatchWalks(args: MatchWalkArgs): Promise<MatchWalkResul
           tried.delete(pairKey(L, B));
           return { code: null, stop: false };
         }
-        return tryPair(L, B, deadlineMs, maxPreviews);
+        return tryPair(pair, deadlineMs, maxPreviews);
       }
       budget.charge();
       queue.push({ L, B, p, lane: inLane });
@@ -2683,6 +2752,7 @@ export async function runMatchWalks(args: MatchWalkArgs): Promise<MatchWalkResul
     }
     budget.charge();
     const sent = await io.submit(L, B, p, deadlineMs);
+    ahead?.forget();
     if (sent === 'landed') {
       submits += 1;
       if (inLane) laneLanded += 1;
@@ -2718,16 +2788,23 @@ export async function runMatchWalks(args: MatchWalkArgs): Promise<MatchWalkResul
   if (fresh.size > 0 && lane.previews > 0 && lane.submits > 0) {
     const isFresh = (o: OfferLite) => fresh.has(o.id.toString());
     const fb = freshBuckets(lenders, borrowers, fresh);
-    for (const [L, B] of fairPairs(offerMatchUnits(fb.lenders, fb.borrowers, run), {
-      deadA: (l) => doneLenders.has(l),
-      skip: (l, b) =>
-        (!isFresh(l) && !isFresh(b)) || passedOver(l, b) || !termsFit(l, b) || refusedOnTerms(l, b),
-      stop: laneStop,
-      maxLive: lane.previews,
-    })) {
+    const skip = (l: OfferLite, b: OfferLite) =>
+      (!isFresh(l) && !isFresh(b)) || passedOver(l, b) || !termsFit(l, b) || refusedOnTerms(l, b);
+    const walk = readAhead(
+      fairPairs(offerMatchUnits(fb.lenders, fb.borrowers, run), {
+        deadA: (l) => doneLenders.has(l),
+        skip,
+        stop: laneStop,
+        maxLive: lane.previews,
+      }),
+      (l, b) => !skip(l, b),
+      laneEnd,
+    );
+    for (let pair = walk.take(); pair !== undefined; pair = walk.take()) {
+      const [L, B] = pair;
       if (previews >= lane.previews || budget.used - budgetAtStart >= lane.submits || budget.left === 0) break;
       if (laneStop()) break;
-      const r = await tryPair(L, B, laneEnd, lane.previews);
+      const r = await tryPair(pair, laneEnd, lane.previews);
       if (r.code !== null && r.code !== MATCH_ERR_TERMS_TOO_FRESH && !gateRefused) {
         if (isFresh(L)) args.onEntered(L);
         if (isFresh(B)) args.onEntered(B);
@@ -2744,20 +2821,26 @@ export async function runMatchWalks(args: MatchWalkArgs): Promise<MatchWalkResul
   // offers cannot use up the preview budget before anyone else's are looked
   // at. A borrower left in flight is passed over by every lender.
   if (!capacitySpent && !gateRefused) {
-    for (const [L, B] of fairPairs(offerMatchUnits(lenders, borrowers, run), {
-      deadA: (l) => doneLenders.has(l),
-      skip: (l, b) =>
-        passedOver(l, b) || !termsFit(l, b) || tried.has(pairKey(l, b)) || refusedOnTerms(l, b),
-      stop,
-      maxLive: MAX_PREVIEW_CALLS_PER_TICK,
-    })) {
+    const skip = (l: OfferLite, b: OfferLite) =>
+      passedOver(l, b) || !termsFit(l, b) || tried.has(pairKey(l, b)) || refusedOnTerms(l, b);
+    const walk = readAhead(
+      fairPairs(offerMatchUnits(lenders, borrowers, run), {
+        deadA: (l) => doneLenders.has(l),
+        skip,
+        stop,
+        maxLive: MAX_PREVIEW_CALLS_PER_TICK,
+      }),
+      (l, b) => !skip(l, b),
+      args.passEndMs,
+    );
+    for (let pair = walk.take(); pair !== undefined; pair = walk.take()) {
       if (previews >= MAX_PREVIEW_CALLS_PER_TICK) break;
       // The queue holds slots its bundle may give back: settle it before
       // deciding that the run has no send left.
       if (budget.left === 0) await flush(args.passEndMs);
       if (budget.left === 0) break;
       if (stop()) break;
-      const r = await tryPair(L, B, args.passEndMs, MAX_PREVIEW_CALLS_PER_TICK);
+      const r = await tryPair(pair, args.passEndMs, MAX_PREVIEW_CALLS_PER_TICK);
       if (r.stop) break;
     }
   }
@@ -2794,6 +2877,7 @@ function matchWalkChainIO(ctx: KeeperContext, bundleCfg: MatchBundleConfig | nul
         deadlineMs,
         null,
       ),
+    previewMany: (pairs, deadlineMs) => previewMatches(ctx, pairs, deadlineMs),
     submit: (L, B, p, deadlineMs) => submitMatch(ctx, L.id, B.id, p, deadlineMs),
     termsSide: (L, B, deadlineMs) => beforeDeadline(termsSideOf(ctx.client, ctx.diamond, L.creator, B.creator), deadlineMs, null),
     bundle:

@@ -74,7 +74,7 @@ import { classify, shortErr } from './callErrors';
 import { readCutoffMs, priorStageCutoffMs, runIndex } from './runWindow';
 import { walkFrom } from './rotate';
 import { StepSender } from './stepSender';
-import { readActiveWindow, scanCutoffs, type ScanWindow } from './activeLoanWindow';
+import { sharedActiveWindow, scanCutoffs, type ScanWindow } from './activeLoanWindow';
 import { AlertDelivery, delivered, worthRetrying, type DeliveryOutcome } from './alertDelivery';
 import { listThresholdsForChain, type UserThresholds } from './db';
 import { positionHolderCalls, positionHolderFrom, positionNftForDiamond, type PositionNftSurface } from './positionNft';
@@ -189,7 +189,7 @@ export interface FallbackEndDeps {
   finishArmed: boolean;
   noticesArmed: boolean;
   /** One window of the active list, read at one block by `cutoff`. */
-  window: (cutoff: number) => Promise<{ ids: bigint[]; blockNumber: bigint; window: ScanWindow }>;
+  window: (cutoff: number) => Promise<{ ids: bigint[]; blockNumber: bigint; blockTime: bigint; window: ScanWindow }>;
   /** The chain's position-NFT surface (the holders' reads). */
   positions: () => PositionNftSurface;
   store: NoticeStore;
@@ -255,7 +255,7 @@ export async function runFallbackEnd(env: Env, tick: PassTick): Promise<void> {
           visit,
           finishArmed,
           noticesArmed: true,
-          window: (cutoff) => readActiveWindow(plain, diamond, visit, cutoff),
+          window: (cutoff) => sharedActiveWindow(plain, diamond, visit, cutoff),
           positions: () => positionNftForDiamond(diamond),
           store: d1NoticeStore(env.KEEPER_DB),
           notify: notifierFor(env, chain, alerts),
@@ -415,8 +415,7 @@ export async function fallbackEndOnce(chainId: number, diamond: Address, deps: F
   let blockTime: number;
   try {
     scan = await deps.window(cutoffs.window);
-    const block = await boundedCall(cutoffs.window, 'the window block', () => deps.client.getBlock({ blockNumber: scan.blockNumber }));
-    blockTime = Number(block.timestamp);
+    blockTime = Number(scan.blockTime);
   } catch (err) {
     return {
       ...report,

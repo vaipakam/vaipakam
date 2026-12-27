@@ -87,6 +87,7 @@ import { requireLeaseForBroadcast, signGuarded } from './signingGuard';
 import { noteSend } from './decisionRecord';
 import { broadcastPublic, chooseNonce, FLOOR_TTL_MS, forgetPublicSend, lateBaseline, lateHandovers, recentPublicNonces, reofferPublic, resetPublicSends } from './publicSends';
 import { sendSessionOf } from './providers';
+import { countedFetch } from './requestCounts';
 import { EarlierSendHandedOver, isDefinitiveRejection, SendDeferred, SendPastDeadline, SubmissionRouteUnread } from './sendErrors';
 import {
   armedNonceReservations,
@@ -568,7 +569,7 @@ async function broadcastSignedOnce(
     const lapsed = await leaseLapsedBefore(chainId, failures, release);
     if (lapsed) throw lapsed;
     try {
-      const hash = await sendPrivately(wallet, endpoint, serialized);
+      const hash = await sendPrivately(wallet, chainId, endpoint, serialized);
       if (fallback && address && nonce !== undefined && reservedAtMs !== undefined) {
         await recordAccepted({ chainId, address, nonce, hash, serialized, atMs: now(), reservedAtMs });
       }
@@ -655,12 +656,12 @@ async function leaseLapsedBefore(
  *  pass's own fetch when it has one, so a capped pass counts it like any other
  *  request (Codex #3275 r1). Bounded by {@link PRIVATE_ENDPOINT_ANSWER_TIMEOUT_MS}.
  *  Returns the transaction's own hash, the one the signed bytes determine. */
-async function sendPrivately(wallet: WalletClient, endpoint: PrivateEndpoint, serialized: Hex): Promise<Hex> {
+async function sendPrivately(wallet: WalletClient, chainId: number, endpoint: PrivateEndpoint, serialized: Hex): Promise<Hex> {
   const fetchFn = walletFetch.get(wallet);
   let client = fetchFn ? undefined : privateClients.get(endpoint.url);
   if (!client) {
     client = createPublicClient({
-      transport: http(endpoint.url, { retryCount: 0, timeout: PRIVATE_ENDPOINT_ANSWER_TIMEOUT_MS, ...(fetchFn ? { fetchFn } : {}) }),
+      transport: http(endpoint.url, { retryCount: 0, timeout: PRIVATE_ENDPOINT_ANSWER_TIMEOUT_MS, fetchFn: countedFetch(chainId, 'private-send', fetchFn) }),
     });
     if (!fetchFn) privateClients.set(endpoint.url, client);
   }

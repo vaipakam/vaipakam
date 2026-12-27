@@ -54,6 +54,7 @@ import { sendChecked } from './attempt';
 import { buildKeeperContext, passIsArmed } from './keeper';
 import { deadlineClient, failedOnOwnCall, PastRunDeadline, settleBy, settledChunkedRead, settledRead } from './batchRead';
 import { priorStageCutoffMs, readCutoffMs, runIndex } from './runWindow';
+import { IdleRest } from './idleRest';
 import { walkFrom } from './rotate';
 import type { PassTick } from './passSchedule';
 import {
@@ -139,6 +140,10 @@ interface RemitReservationView {
   dayIds: readonly bigint[];
 }
 
+/** A network rests while its ledger holds no reservation waiting for a receipt
+ *  and no late delivery is open, and one that is not canonical rests too. */
+export const ackRest = new IdleRest();
+
 export async function runRemitAck(env: Env, tick: PassTick): Promise<void> {
   if (!passIsArmed(env, 'remitAck', 'REWARD_REMIT_ACK_ENABLED')) return;
   // The run's deadline (#2497 re-cut review): every read through this run's
@@ -153,7 +158,7 @@ export async function runRemitAck(env: Env, tick: PassTick): Promise<void> {
   await Promise.all(
     getChainConfigs(env).map(async (chain) => {
       try {
-        await ackFromBaseLedger(env, chain, deadline, run);
+        await ackRest.run(tick, chain, () => ackFromBaseLedger(env, chain, deadline, run));
       } catch (err) {
         console.error(`[keeper] remitAck chain=${chain.id} failed:`, redactedError(err));
       }
@@ -161,7 +166,9 @@ export async function runRemitAck(env: Env, tick: PassTick): Promise<void> {
   );
 }
 
-async function ackFromBaseLedger(env: Env, chain: ChainConfig, deadline: number, run: number): Promise<void> {
+/** One network's receipts. True when the ledger is caught up and no late
+ *  delivery is open. */
+async function ackFromBaseLedger(env: Env, chain: ChainConfig, deadline: number, run: number): Promise<boolean> {
   const publicClient = deadlineClient(readClient(chain.providers), deadline);
   const diamond = chain.diamond as Address;
 
@@ -187,7 +194,7 @@ async function ackFromBaseLedger(env: Env, chain: ChainConfig, deadline: number,
   }), 'getRewardReporterConfig')) as readonly [Address, number, number, boolean, bigint];
   const baseChainId = Number(cfg[1]);
   const isCanonical = cfg[3];
-  if (!isCanonical) return;
+  if (!isCanonical) return true;
 
   // One client per destination chain, bound to the RUN deadline: the plans
   // read through it only until their read cutoff (`settledRead`), and the
@@ -206,7 +213,8 @@ async function ackFromBaseLedger(env: Env, chain: ChainConfig, deadline: number,
   // path is slow, aborts or fails, the late acknowledgements and their alerts
   // still run. A released reservation may still see its delivery land late,
   // so it runs in the caught-up state too (#1461).
-  const late = planLateDeliveriesContained(env, publicClient as never, baseChainId, diamond, mirrorConfigs, mirrorClients, readCutoff, run);
+  const lateLook = planLateDeliveriesContained(env, publicClient as never, baseChainId, diamond, mirrorConfigs, mirrorClients, readCutoff, run);
+  const late = lateLook.then((l) => l.plan);
   // ONE PIPELINE PER PATH, the two side by side (Codex #2607 r3–r6). Each
   // path is read and classified, then its alerts post concurrently with its
   // acknowledgement sends, so no slow ops channel, slow send or slow mirror
@@ -217,8 +225,9 @@ async function ackFromBaseLedger(env: Env, chain: ChainConfig, deadline: number,
   // reservation stays reserved on Base until acked — so the late sends get only
   // the slots the Pending acks were not handed, never the other way round
   // (`AckBudget`).
-  const { pending, cleared } = await pendingPath(env, publicClient, baseChainId, diamond, mirrorConfigs, mirrorClients, settled, scanCutoff, readCutoff, run);
+  const { pending, cleared, caughtUp } = await pendingPath(env, publicClient, baseChainId, diamond, mirrorConfigs, mirrorClients, settled, scanCutoff, readCutoff, run);
   await Promise.all([cleared, alertAndSend(env, baseChainId, diamond, pending, late, mirrorClients, ackBudget, deadline, run)]);
+  return caughtUp && (await lateLook).noneOpen;
 }
 
 /**
@@ -238,7 +247,7 @@ async function pendingPath(
   scanCutoff: number,
   readCutoff: number,
   run: number,
-): Promise<{ pending: Promise<AckPlan | undefined>; cleared: Promise<void> }> {
+): Promise<{ pending: Promise<AckPlan | undefined>; cleared: Promise<void>; caughtUp: boolean }> {
   const none = { pending: Promise.resolve(undefined), cleared: Promise.resolve() };
   try {
     const nonce = (await settled(publicClient.readContract({
@@ -246,21 +255,22 @@ async function pendingPath(
       abi: REMIT_ABI,
       functionName: 'getRemitReservationNonce',
     }), 'getRemitReservationNonce')) as bigint;
-    if (nonce === 0n) return none;
+    if (nonce === 0n) return { ...none, caughtUp: true };
     const { frontier, scanCursor } = await getRemitAckScanState(env.KEEPER_DB, baseChainId, diamond);
     if (BigInt(frontier) > nonce) {
       // Caught up — the steady state.
-      return { pending: none.pending, cleared: clearSettledPendingAlerts(env, baseChainId, diamond, frontier, new Set()) };
+      return { pending: none.pending, cleared: clearSettledPendingAlerts(env, baseChainId, diamond, frontier, new Set()), caughtUp: true };
     }
     const w = await scanPendingWindow(env, publicClient, baseChainId, diamond, frontier, scanCursor, nonce, scanCutoff);
     await putRemitAckScanState(env.KEEPER_DB, baseChainId, diamond, w.contiguousTerminal, w.to);
     return {
       pending: planPendingContained(env, publicClient as never, baseChainId, diamond, w.pendingIds, w.reservations, mirrorConfigs, mirrorClients, readCutoff, run),
       cleared: clearSettledPendingAlerts(env, baseChainId, diamond, w.contiguousTerminal, w.terminalInWindow),
+      caughtUp: false,
     };
   } catch (err) {
     console.error(`[keeper] remitAck ledger scan failed this tick (late deliveries continue): ${redactedError(err, { stack: false })}`);
-    return none;
+    return { ...none, caughtUp: false };
   }
 }
 
@@ -999,12 +1009,18 @@ async function planPendingContained(...args: Parameters<typeof planPending>): Pr
   }
 }
 
-async function planLateDeliveriesContained(...args: Parameters<typeof planLateDeliveries>): Promise<AckPlan | undefined> {
+/** What the late path found: its plan, and whether no late delivery is open. */
+interface LateLook {
+  plan: AckPlan | undefined;
+  noneOpen: boolean;
+}
+
+async function planLateDeliveriesContained(...args: Parameters<typeof planLateDeliveries>): Promise<LateLook> {
   try {
     return await planLateDeliveries(...args);
   } catch (err) {
     console.error(`[keeper] remitAck late deliveries failed this tick (pending acks continue): ${redactedError(err, { stack: false })}`);
-    return undefined;
+    return { plan: undefined, noneOpen: false };
   }
 }
 
@@ -1017,16 +1033,16 @@ async function planLateDeliveries(
   mirrorClients: Map<number, PublicClient>,
   deadline: number,
   run: number,
-): Promise<AckPlan | undefined> {
+): Promise<LateLook> {
   // DISCOVER new releases into the open-work queue, then WORK a bounded slice
   // of what is open (#2497 r8, `workQueue.ts`): a release leaves only when the
   // chain shows it finished, and one that never does pins no read.
-  await discoverWork<{ remitId: number }>(env, baseChainId, diamond, LATE_KIND, deploymentFloor(baseChainId), async (from, through, limit) => {
+  const { caughtUp } = await discoverWork<{ remitId: number }>(env, baseChainId, diamond, LATE_KIND, deploymentFloor(baseChainId), async (from, through, limit) => {
     const page = await discoverReleasedRemits(env.DB, baseChainId, from, through, limit);
     return { items: page.rows.map((r) => ({ item: String(r.remitId), block: r.block, payload: { remitId: r.remitId } })), next: page.next };
   });
   const open = await listOpenWork<{ remitId: number }>(env.KEEPER_DB, baseChainId, diamond, LATE_KIND, LATE_OPEN_SLICE);
-  if (open.length === 0) return undefined;
+  if (open.length === 0) return { plan: undefined, noneOpen: caughtUp };
   const ids = open.map((o) => o.payload.remitId);
   // The release ledger feeds the gate read, which feeds the receipt reads,
   // which feed the route reads: each stage leaves the next its reserve (Codex
@@ -1105,7 +1121,7 @@ async function planLateDeliveries(
   // and the healthy mirrors' missing receipts are still classified.
   const { receipts, unreadable } = await readReceipts(candidates, mirrorClients, diamond, receiptCutoff, run);
   const undelivered = await classifyUndelivered(publicClient, 'late', baseChainId, diamond, candidates, receipts, unreadable, deadline, run);
-  return { late: true, candidates, receipts, attempts, undelivered };
+  return { plan: { late: true, candidates, receipts, attempts, undelivered }, noneOpen: false };
 }
 
 /** What a released candidate still waits on, as Base shows it (#2561 r2): the

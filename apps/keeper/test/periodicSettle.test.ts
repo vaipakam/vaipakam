@@ -287,7 +287,7 @@ describe('findSettleable', () => {
   it('keeps only cadence loans the contract says may be settled now, all at one pinned block', async () => {
     const seen: (bigint | undefined)[] = [];
     const client = {
-      getBlockNumber: async () => 555n,
+      getBlock: async () => ({ number: 555n, timestamp: 0n }),
       readContract: async (args: { functionName: string; blockNumber?: bigint }) => {
         seen.push(args.blockNumber);
         if (args.functionName === 'getActiveLoansCount') return 4n;
@@ -317,7 +317,7 @@ describe('findSettleable', () => {
   it('stops before the previews while periodic interest is switched off', async () => {
     let aggregates = 0;
     const client = {
-      getBlockNumber: async () => 1n,
+      getBlock: async () => ({ number: 1n, timestamp: 0n }),
       readContract: async (args: { functionName: string }) => {
         if (args.functionName === 'getActiveLoansCount') return 2n;
         if (args.functionName === 'getActiveLoansPaginated') return [1n, 2n];
@@ -336,7 +336,7 @@ describe('findSettleable', () => {
   it('stops the scan when the periodic-interest switch is not read by its cutoff (#3069)', async () => {
     let aggregates = 0;
     const client = {
-      getBlockNumber: async () => 1n,
+      getBlock: async () => ({ number: 1n, timestamp: 0n }),
       readContract: (args: { functionName: string }) => {
         if (args.functionName === 'getActiveLoansCount') return Promise.resolve(2n);
         if (args.functionName === 'getActiveLoansPaginated') return Promise.resolve([1n, 2n]);
