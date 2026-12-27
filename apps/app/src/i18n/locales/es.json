@@ -3680,7 +3680,6 @@
       "title": "Recompensas por interacción",
       "blurb": "Recompensas VPFI de tu actividad de préstamo y crédito. Se vuelven reclamables después de que un préstamo cierra y el día de recompensa finaliza.",
       "empty": "Aún no hay recompensas. Las recompensas aparecen después de actividad de prestar o pedir prestado.",
-      "waiting": "Tus recompensas se están finalizando — un día de recompensa cierra en todas las cadenas antes de que pueda reclamarse. Vuelve pronto.",
       "claim": "Reclamar recompensas",
       "readyToClaim": "{{amount}} VPFI listos para reclamar.",
       "windowPart": "Esta reclamación lee las entradas de recompensa {{from}} a {{to}} de {{total}}; reclamaciones posteriores pueden pagar más.",
@@ -4957,7 +4956,6 @@
       "off": "Desactivado.",
       "earlierHolder": "Los límites que fijó un titular anterior de tu posición no se aplican a ti. Fija los tuyos para activarla.",
       "otherOff": "No vigentes. O no ha fijado límites, o los fijó un titular anterior de esa posición.",
-      "bandOverlap": "Los límites de ambas partes dejan una tasa de {{min}} a {{max}}, con un nuevo fin no posterior a {{end}}. Quien envía una extensión elige la tasa y el plazo exactos dentro de ellos. El protocolo comprueba el resto al enviarla: el nuevo fin debe ser posterior al fin actual del préstamo, y el préstamo debe conservar al menos el período de gracia que tiene ahora. Así que un plazo que estos límites permiten aún puede ser rechazado.",
       "bandNoOverlap": "Ambas partes tienen límites vigentes, pero ninguna tasa encaja con los dos, así que no puede ejecutarse ninguna extensión. La tasa mínima del prestamista está por encima de la máxima del prestatario.",
       "bandMissing": "No se ejecuta ninguna extensión hasta que ambas partes tengan límites vigentes.",
       "bandEndTooEarly": "Las tasas se solapan, pero ningún nuevo fin que ambas partes acepten puede alcanzarse ya: un nuevo fin debe caer después del fin actual del préstamo, {{end}}, y al menos un día después de enviar la extensión. Así que no puede ejecutarse ninguna extensión. Una de las partes debe fijar una fecha de fin máxima posterior.",
@@ -5011,7 +5009,6 @@
         "fees": "Sin comisión del protocolo por fijar límites. El protocolo toma su parte habitual del interés que te paga cada extensión.",
         "whenThisEnds": "Cuando los desactives, la posición del prestamista pase a otra persona o el préstamo termine."
       },
-      "extendAnyone": "Los límites de ambas partes permiten una extensión, así que cualquiera puede enviarla dentro de la ventana, a una tasa dentro de ambos límites. No hace falta permiso de keeper.",
       "extendHolderOnly": "Los límites de ambas partes permiten una extensión, pero la extensión automática del protocolo está desactivada: solo el titular de la posición prestataria puede enviarla, directamente en el contrato.",
       "extendAccountHeld": "Los límites de ambas partes permiten una extensión, pero esta cuenta está bloqueada o reemplazada, así que nadie más puede enviarla: solo el administrador de la cuenta puede hacerlo, directamente en el contrato.",
       "extendAccountUnknown": "Los límites de ambas partes permiten una extensión. Si alguien más puede enviarla depende de la protección de esta cuenta, que no se pudo leer ahora. El administrador de la cuenta siempre puede enviarla directamente en el contrato.",

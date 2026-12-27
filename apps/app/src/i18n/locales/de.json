@@ -3680,7 +3680,6 @@
       "title": "Interaktionsbelohnungen",
       "blurb": "VPFI-Rewards aus Ihrer Verleih- und Leihaktivität. Sie werden beanspruchbar, sobald ein Kredit schließt und der Reward-Tag finalisiert ist.",
       "empty": "Noch keine Rewards. Rewards erscheinen nach Kreditvergabe- oder Leih-Aktivität.",
-      "waiting": "Ihre Rewards werden gerade finalisiert — ein Reward-Tag schließt über alle Chains hinweg ab, bevor er beansprucht werden kann. Schauen Sie bald wieder vorbei.",
       "claim": "Belohnungen beanspruchen",
       "readyToClaim": "{{amount}} VPFI bereit zum Beanspruchen.",
       "windowPart": "Diese Anforderung liest die Belohnungseinträge {{from}} bis {{to}} von {{total}}; spätere Anforderungen können mehr auszahlen.",
@@ -4957,7 +4956,6 @@
       "off": "Aus.",
       "earlierHolder": "Grenzen, die ein früherer Inhaber Ihrer Position gesetzt hat, gelten nicht für Sie. Setzen Sie Ihre eigenen, um sie einzuschalten.",
       "otherOff": "Nicht in Kraft. Entweder wurden keine Grenzen gesetzt, oder ein früherer Inhaber dieser Position hat sie gesetzt.",
-      "bandOverlap": "Die Grenzen beider Seiten lassen einen Zinssatz von {{min}} bis {{max}} zu, mit einem neuen Ende spätestens am {{end}}. Wer eine Verlängerung sendet, wählt den genauen Zinssatz und die Laufzeit innerhalb dieser Grenzen. Den Rest prüft das Protokoll beim Senden: Das neue Ende muss nach dem aktuellen Ende des Kredits liegen, und der Kredit muss mindestens die Kulanzfrist behalten, die er jetzt hat. Eine Laufzeit, die diese Grenzen zulassen, kann also trotzdem abgelehnt werden.",
       "bandNoOverlap": "Beide Seiten haben Grenzen in Kraft, aber kein Zinssatz passt zu beiden, daher kann keine Verlängerung laufen. Der niedrigste Zinssatz des Kreditgebers liegt über dem höchsten des Kreditnehmers.",
       "bandMissing": "Keine Verlängerung läuft, bis beide Seiten Grenzen in Kraft haben.",
       "bandEndTooEarly": "Die Zinssätze überschneiden sich, aber kein neues Ende, das beide Seiten akzeptieren, ist noch erreichbar: Ein neues Ende muss nach dem aktuellen Ende des Kredits, {{end}}, und mindestens einen Tag nach dem Senden der Verlängerung liegen. Daher kann keine Verlängerung stattfinden. Eine Seite muss ein späteres spätestes Enddatum festlegen.",
@@ -5011,7 +5009,6 @@
         "fees": "Keine Protokollgebühr für das Festlegen von Grenzen. Das Protokoll nimmt seinen üblichen Anteil an den Zinsen, die Ihnen jede Verlängerung zahlt.",
         "whenThisEnds": "Wenn Sie sie ausschalten, die Kreditgeberposition an jemand anderen übergeht oder der Kredit endet."
       },
-      "extendAnyone": "Die Grenzen beider Seiten erlauben eine Verlängerung, daher darf sie jeder im Zeitfenster senden, zu einem Zinssatz innerhalb beider Grenzen. Eine Keeper-Berechtigung ist nicht nötig.",
       "extendHolderOnly": "Die Grenzen beider Seiten erlauben eine Verlängerung, aber die automatische Verlängerung des Protokolls ist ausgeschaltet: Nur der Inhaber der Kreditnehmerposition kann sie senden, direkt über den Vertrag.",
       "extendAccountHeld": "Die Grenzen beider Seiten erlauben eine Verlängerung, aber dieses Konto ist gesperrt oder ersetzt, daher darf niemand sonst sie senden: Nur der Verwalter des Kontos kann das, direkt über den Vertrag.",
       "extendAccountUnknown": "Die Grenzen beider Seiten erlauben eine Verlängerung. Ob jemand anderes sie senden darf, hängt vom Schutz dieses Kontos ab, der gerade nicht gelesen werden konnte. Der Verwalter des Kontos kann sie jederzeit direkt über den Vertrag senden.",

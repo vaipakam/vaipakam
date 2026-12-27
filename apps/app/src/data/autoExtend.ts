@@ -18,7 +18,7 @@
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { usePublicClient } from 'wagmi';
-import { parseEventLogs, type Address, type Log, type PublicClient } from 'viem';
+import { decodeErrorResult, parseEventLogs, zeroAddress, type Address, type Hex, type Log, type PublicClient } from 'viem';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
 import { borrowingTarget, borrowingUnchanged } from '@vaipakam/lib/borrowingTarget';
 import { copy } from '../content/copy';
@@ -63,12 +63,43 @@ export interface AutoExtendState {
   borrowerPending: PendingExtendCaps | null;
   /** The extension window; null when the loan is not active. */
   window: { opensAt: number; closesAt: number } | null;
+  /** The loan's asset under a per-asset pause, which refuses every extension
+   *  while it stands and moves neither end of the window; null when neither
+   *  asset is paused (or the loan is not active). */
+  pausedAsset: Address | null;
+  /** What the protocol answers for an extension sent now by the connected
+   *  wallet (`own`) and by anyone else (`others`): the platform switch and
+   *  the borrower account's lock stop only the second when the first is the
+   *  borrower-position holder. */
+  own: ExtensionPlan;
+  others: ExtensionPlan;
   /** The loan's current end (its effective maturity, a pause included) at
    *  the read block; null when the loan is not active. An extension's new
    *  end must fall after it. */
   currentEnd: number | null;
   /** The timestamp of the block these were read at. */
   now: number;
+}
+
+/** An extension sent now, by the protocol's own rule (`previewExtension`):
+ *  the rate and whole-day term it would set, or the error it would refuse
+ *  with. `unread` is neither: the answer could not be read. */
+export type ExtensionPlan =
+  | { kind: 'accepted'; rateBps: number; days: number }
+  | { kind: 'refused'; error: string }
+  | { kind: 'unread' };
+
+/** A sender who is no party to any loan: what an automated run is told. */
+const ANYONE_ELSE: Address = '0x0000000000000000000000000000000000000001';
+
+/** The plan from `previewExtension`'s answer. Pure. */
+export function extensionPlan([rateBps, days, refusal]: readonly [number, bigint, Hex]): ExtensionPlan {
+  if (refusal === '0x') return { kind: 'accepted', rateBps: Number(rateBps), days: Number(days) };
+  try {
+    return { kind: 'refused', error: decodeErrorResult({ abi: DIAMOND_ABI_VIEM, data: refusal }).errorName };
+  } catch {
+    return { kind: 'refused', error: '' };
+  }
 }
 
 /** A queued raise of a borrowing's extension limits (`getBorrowing`'s
@@ -248,8 +279,8 @@ function caps(raw: unknown): ExtendCaps {
   };
 }
 
-/** The loan's auto-extend posture, read at one block. */
-export async function readAutoExtendState(ctx: Ctx, loanId: number): Promise<AutoExtendState> {
+/** The loan's auto-extend posture as `wallet` meets it, read at one block. */
+export async function readAutoExtendState(ctx: Ctx, loanId: number, wallet?: Address): Promise<AutoExtendState> {
   const { client, diamond } = ctx;
   const block = await client.getBlock({ blockTag: 'latest' });
   const read = (functionName: string, args: readonly unknown[] = []) =>
@@ -261,15 +292,21 @@ export async function readAutoExtendState(ctx: Ctx, loanId: number): Promise<Aut
       blockNumber: block.number,
     });
   const id = BigInt(loanId);
-  const [paused, switchOn, keepersPaused, borrower, lender, window, live, borrowerPending] = await Promise.all([
+  // The view reports a refusal in its answer; a failed call is no answer.
+  const plan = (caller: Address): Promise<ExtensionPlan> =>
+    (read('previewExtension', [id, caller]) as Promise<readonly [number, bigint, Hex]>).then(extensionPlan, () => ({
+      kind: 'unread',
+    }));
+  const others = plan(ANYONE_ELSE);
+  const [paused, switchOn, keepersPaused, borrower, lender, window, live, borrowerPending, own] = await Promise.all([
     read('paused') as Promise<boolean>,
     read('getAutoExtendEnabled') as Promise<boolean>,
     read('keepersPaused') as Promise<boolean>,
     read('getAutoExtendBorrowerCaps', [id]),
     read('getAutoExtendLenderCaps', [id]),
     // The window exists only for an active loan; the view refuses the rest.
-    (read('getAutoExtendWindow', [id]) as Promise<readonly [bigint, bigint]>).then(
-      ([o, c]) => ({ opensAt: Number(o), closesAt: Number(c) }),
+    (read('getAutoExtendWindow', [id]) as Promise<readonly [bigint, bigint, Address]>).then(
+      ([o, c, pausedAsset]) => ({ opensAt: Number(o), closesAt: Number(c), pausedAsset }),
       (err: unknown) => {
         if (isRevert(err)) return null;
         throw err;
@@ -289,6 +326,7 @@ export async function readAutoExtendState(ctx: Ctx, loanId: number): Promise<Aut
       if (at === 0 || at <= Number(block.timestamp)) return null;
       return { caps: caps(v.extendCapsPending), at };
     }),
+    wallet ? plan(wallet) : others,
   ]);
   return {
     paused,
@@ -297,7 +335,10 @@ export async function readAutoExtendState(ctx: Ctx, loanId: number): Promise<Aut
     borrower: caps(borrower),
     lender: caps(lender),
     borrowerPending,
-    window,
+    window: window && { opensAt: window.opensAt, closesAt: window.closesAt },
+    pausedAsset: window && window.pausedAsset !== zeroAddress ? window.pausedAsset : null,
+    own,
+    others: await others,
     currentEnd: window ? Number(loanEndTimeOf(live)) : null,
     now: Number(block.timestamp),
   };
@@ -366,16 +407,16 @@ export function useExtensionFeeQuote(loanId: number, newEnd: number | null) {
 /** The loan's auto-extend posture. Polled while mounted: governance flips
  *  the switch and the other side sets its limits with no action here. */
 export function useAutoExtendState(loanId: number, enabled: boolean) {
-  const { readChain } = useActiveChain();
+  const { readChain, address } = useActiveChain();
   const client = usePublicClient({ chainId: readChain.chainId });
   // A failed refresh is an unknown, not the last answer (`freshData`): a
   // cached "both sides consent" could outlive a side turning it off.
   const q = useQuery({
-    queryKey: ['autoExtend', readChain.chainId, loanId],
+    queryKey: ['autoExtend', readChain.chainId, loanId, address?.toLowerCase()],
     enabled: enabled && Boolean(client),
     refetchInterval: signalAware(REFRESH_MS),
     queryFn: () =>
-      readAutoExtendState({ client: client as PublicClient, diamond: readChain.diamondAddress as Address }, loanId),
+      readAutoExtendState({ client: client as PublicClient, diamond: readChain.diamondAddress as Address }, loanId, address),
   });
   return { ...q, data: freshData(q) };
 }

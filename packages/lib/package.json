@@ -304,6 +304,10 @@
       "types": "./src/routeBuilder.ts",
       "default": "./src/routeBuilder.ts"
     },
+    "./rewardClaimPreview": {
+      "types": "./src/rewardClaimPreview.ts",
+      "default": "./src/rewardClaimPreview.ts"
+    },
     "./tierStanding": {
       "types": "./src/tierStanding.ts",
       "default": "./src/tierStanding.ts"

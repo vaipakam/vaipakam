@@ -3680,7 +3680,6 @@
       "title": "Récompenses d'interaction",
       "blurb": "Récompenses VPFI issues de votre activité de prêt et d'emprunt. Elles deviennent retirables après la clôture d'un prêt et la finalisation du jour de récompense.",
       "empty": "Aucune récompense pour l'instant. Les récompenses apparaissent après une activité de prêt ou d'emprunt.",
-      "waiting": "Vos récompenses sont en cours de finalisation — un jour de récompense se clôture sur toutes les chaînes avant de pouvoir être retiré. Revenez bientôt.",
       "claim": "Retirer les récompenses",
       "readyToClaim": "{{amount}} VPFI prêts à réclamer.",
       "windowPart": "Cette réclamation lit les entrées de récompense {{from}} à {{to}} sur {{total}} ; des réclamations ultérieures peuvent payer davantage.",
@@ -4957,7 +4956,6 @@
       "off": "Désactivé.",
       "earlierHolder": "Les limites fixées par un précédent détenteur de votre position ne s’appliquent pas à vous. Fixez les vôtres pour l’activer.",
       "otherOff": "Non en vigueur. Soit aucune limite n’a été fixée, soit un précédent détenteur de cette position les a fixées.",
-      "bandOverlap": "Les limites des deux parties laissent un taux de {{min}} à {{max}}, avec une nouvelle échéance au plus tard le {{end}}. Celui qui envoie une prolongation choisit le taux et la durée exacts dans ces limites. Le protocole vérifie le reste à l’envoi : la nouvelle échéance doit tomber après l’échéance actuelle du prêt, et le prêt doit garder au moins le délai de grâce qu’il a aujourd’hui. Une durée que ces limites autorisent peut donc encore être refusée.",
       "bandNoOverlap": "Les deux parties ont des limites en vigueur, mais aucun taux ne convient aux deux, donc aucune prolongation ne peut s’exécuter. Le taux minimum du prêteur dépasse le taux maximum de l’emprunteur.",
       "bandMissing": "Aucune prolongation ne s’exécute tant que les deux parties n’ont pas de limites en vigueur.",
       "bandEndTooEarly": "Les taux se recoupent, mais aucune nouvelle échéance acceptée par les deux parties ne peut plus être atteinte : une nouvelle échéance doit tomber après l’échéance actuelle du prêt, {{end}}, et au moins un jour après l’envoi de la prolongation. Aucune prolongation ne peut donc avoir lieu. Une partie doit fixer une date d’échéance maximale plus tardive.",
@@ -5011,7 +5009,6 @@
         "fees": "Aucuns frais de protocole pour fixer des limites. Le protocole prend sa part habituelle des intérêts que vous verse chaque prolongation.",
         "whenThisEnds": "Quand vous les désactivez, que la position prêteur passe à quelqu’un d’autre ou que le prêt prend fin."
       },
-      "extendAnyone": "Les limites des deux côtés permettent une prolongation : n’importe qui peut donc l’envoyer pendant la fenêtre, à un taux compris dans les deux limites. Aucune autorisation de keeper n’est nécessaire.",
       "extendHolderOnly": "Les limites des deux côtés permettent une prolongation, mais la prolongation automatique du protocole est désactivée : seul le détenteur de la position emprunteur peut l’envoyer, directement sur le contrat.",
       "extendAccountHeld": "Les limites des deux parties permettent une prolongation, mais ce compte est verrouillé ou remplacé, donc personne d’autre ne peut l’envoyer : seul le gestionnaire du compte le peut, directement sur le contrat.",
       "extendAccountUnknown": "Les limites des deux parties permettent une prolongation. Savoir si quelqu’un d’autre peut l’envoyer dépend de la protection de ce compte, qui n’a pas pu être lue pour le moment. Le gestionnaire du compte peut toujours l’envoyer directement sur le contrat.",

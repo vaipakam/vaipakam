@@ -6570,6 +6570,46 @@ const copySource = {
     ),
     blockers:
       'An extension is also refused while a refinance request for this loan is open, or while a swap-to-repay order holds its collateral.',
+    pausedPrincipal: tmpl(
+      'The borrowed asset is paused, so no extension can run while it is. If the pause ends by {{closes}}, the loan can still be extended.',
+      ['closes'],
+    ),
+    pausedCollateral: tmpl(
+      'The collateral asset is paused, so no extension can run while it is. If the pause ends by {{closes}}, the loan can still be extended.',
+      ['closes'],
+    ),
+    pausedAsset: tmpl(
+      'One of the loan’s assets is paused, so no extension can run while it is. If the pause ends by {{closes}}, the loan can still be extended.',
+      ['closes'],
+    ),
+    // The protocol's own answer for an extension sent now.
+    plan: tmpl('An extension sent now would set the rate to {{rate}} and the term to {{days}} days, ending {{end}}.', ['rate', 'days', 'end']),
+    planOwn: tmpl('Sent by you now, an extension would set the rate to {{rate}} and the term to {{days}} days, ending {{end}}.', ['rate', 'days', 'end']),
+    planOthers: tmpl('Sent by anyone else now, it would set the rate to {{rate}} and the term to {{days}} days, ending {{end}}.', ['rate', 'days', 'end']),
+    planRefused: tmpl('An extension sent now would be refused: {{reason}}', ['reason']),
+    planOwnRefused: tmpl('Sent by you now, an extension would be refused: {{reason}}', ['reason']),
+    planOthersRefused: tmpl('Sent by anyone else now, it would be refused: {{reason}}', ['reason']),
+    planUnread: 'We couldn’t read what an extension sent now would do.',
+    refusedUnnamed: 'the protocol gave a reason this app has no words for.',
+    refusals: {
+      AutoExtendWindowNotOpen: 'the extension window has not opened yet.',
+      ExtensionGraceExpired: 'the extension window has closed.',
+      AssetPaused: 'one of the loan’s assets is paused.',
+      AutoExtendDisabled: 'the protocol’s automatic extension is switched off.',
+      BothSideAutoExtendRequired: 'both sides need limits in force, and the borrower’s account must not be locked or replaced.',
+      AutoExtendRateOutOfBand: 'no rate fits both sides’ limits.',
+      AutoExtendExpiryExceedsCap: 'the latest date both sides allow leaves no full day.',
+      ExtensionMustExtend: 'the new end would not be after the loan’s current end.',
+      ExtensionShortensGrace: 'the loan would lose some of the grace period it has now.',
+      AutoExtendDurationOutOfRange: 'the term is longer than new loans may have.',
+      TermsNotAccepted: 'one side has not accepted the current Terms.',
+      RefinanceRequestOpen: 'a refinance request for this loan is open.',
+      IntentPending: 'a swap-to-repay order holds the loan’s collateral.',
+      AdvanceLocksPosition: 'an advance is open on the lender’s position.',
+      NetworkClosing: 'this network is closing, so no new term can start on it.',
+      SanctionedAddress: 'one of the accounts can’t start a new term now.',
+      SanctionsOracleUnavailable: 'the check every account passes before a new term could not be read just now.',
+    },
     borrowerLimits: 'Borrower’s limits',
     lenderLimits: 'Lender’s limits',
     yours: tmpl('{{label}} (yours)', ['label']),
@@ -6579,7 +6619,7 @@ const copySource = {
     earlierHolder: 'Limits an earlier holder of your position set do not apply to you. Set your own to turn it on.',
     otherOff: 'Not in force. Either they have not set limits, or an earlier holder of that position set them.',
     bandOverlap: tmpl(
-      'Both sides’ limits leave a rate from {{min}} to {{max}}, with a new end no later than {{end}}. Whoever sends an extension chooses the exact rate and term within them. The protocol checks the rest when it is sent: the new end must be after the loan’s current end, and the loan must keep at least the grace period it has now. So a term these limits allow can still be refused.',
+      'Both sides’ limits leave a rate from {{min}} to {{max}}, with a new end no later than {{end}}. Nobody chooses the exact terms: the rate stays the loan’s own where it fits both sides’ limits, otherwise it is the middle of that range, and the term is the borrower’s own, cut to the latest date both sides allow. The new end must be after the loan’s current end, and the loan must keep at least the grace period it has now, so an extension these limits allow can still be refused.',
       ['min', 'max', 'end'],
     ),
     bandNoOverlap:
@@ -6680,7 +6720,7 @@ const copySource = {
         'When you turn them off, the lender position passes to someone else, or the loan ends.',
     },
     extendAnyone:
-      'Both sides’ limits allow an extension, so anyone may send it in the window, at a rate inside both limits. No keeper permission is needed.',
+      'Both sides’ limits allow an extension, so anyone may send it in the window, at the rate and term the protocol sets. No keeper permission is needed.',
     extendHolderOnly:
       'Both sides’ limits allow an extension, but the protocol’s automatic extension is switched off: only the borrower-position holder can send it, directly on the contract.',
     extendAccountHeld:
@@ -9316,8 +9356,16 @@ const copySource = {
     blurb:
       'VPFI rewards from your lending and borrowing activity. They become claimable after a loan closes and the reward day finalizes.',
     empty: 'No rewards yet. Rewards appear after lending or borrowing activity.',
-    waiting:
-      'Your rewards are being finalized — a reward day closes across all chains before it can be claimed. Check back soon.',
+    // A claim waits for a named reward day: its figures from every network, or
+    // the VPFI that pays it.
+    waitingFigures: tmpl(
+      'Your claim waits for reward day {{day}}: that day’s figures from every network are not final yet. Nothing is needed from you.',
+      ['day'],
+    ),
+    waitingFunding: tmpl(
+      'Your claim waits for reward day {{day}}: the VPFI for that day has not fully arrived on this network yet. Nothing is needed from you.',
+      ['day'],
+    ),
     claim: 'Claim rewards',
     readyToClaim: tmpl('{{amount}} VPFI ready to claim.', ['amount']),
     // #1787 — a claim reads one part (window) of a large wallet's reward
@@ -9336,12 +9384,21 @@ const copySource = {
       ['size', 'from', 'to', 'total'],
     ),
     claimMoveOn: 'Move on to the next part',
+    // A claim that covers every entry, pays nothing and still runs.
+    runsUnpaid:
+      'A claim made now pays nothing. It only brings your reward record up to date, and it still costs a network fee.',
+    runsUnpaidDays: tmpl(
+      'A claim made now pays nothing for reward days {{from}} to {{to}}. It only moves your claim past those days, and it still costs a network fee.',
+      ['from', 'to'],
+    ),
+    claimUnpaid: 'Move my claim on',
     // #2489 r2 — a held balance set aside for this wallet, claimable on its own
     // (never through the combined claim alone, which can fail for unrelated
     // reasons). Says nothing about why it was set aside.
     heldReady: tmpl('{{amount}} VPFI of your rewards was set aside for you and is ready to claim.', ['amount']),
     heldNote: 'You can claim it on its own, even when your other rewards can’t be claimed right now.',
     claimHeld: 'Claim set-aside rewards',
+    heldUnread: 'We couldn’t check whether any rewards are set aside for you.',
     // #2489 r7 — the same balance while the wallet is flagged (the button is
     // disabled and the claim would revert), or while the screen has not
     // answered: say it is set aside, never that it is ready. The flagged

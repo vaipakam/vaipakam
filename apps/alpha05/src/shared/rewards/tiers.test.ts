@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ContractFunctionZeroDataError, parseEther, type PublicClient } from 'viem';
-import { discountedFee, discountPercent, explanationOf, percentOf, readTierCard, tierRows, tierState, type TierExplanation } from './tiers';
+import { discountedFee, discountPercent, percentOf, readTierCard, tierRows, tierState } from './tiers';
 
 const diamond = '0x00000000000000000000000000000000000000d1' as const;
 const account = '0x00000000000000000000000000000000000000a1' as const;

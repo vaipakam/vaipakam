@@ -66,7 +66,7 @@ vi.mock('./sanctions', async (real) => ({
 }));
 vi.mock('./rewards', async (real) => ({
   ...(await real<object>()),
-  useInteractionRewards: () => ({ data: { pending: 1n, waiting: false }, isPending: false, isError: false }),
+  useInteractionRewards: () => ({ data: { pending: 1n, answer: { kind: 'exact', amount: 1n, fromDay: 1n, toDay: 1n, atBlock: 1n } }, isPending: false, isError: false }),
 }));
 vi.mock('./vpfi', async (real) => ({
   ...(await real<object>()),
