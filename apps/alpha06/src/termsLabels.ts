@@ -1,5 +1,30 @@
 // Display only, in the locale order used by language.ts.
 export const termsLabels = {
+  'View transaction': ['Ver transacción', 'Voir la transaction', 'Transaktion ansehen', 'பரிவர்த்தனையைக் காண்', 'लेनदेन देखें', '查看交易', '取引を見る', '거래 보기', 'عرض المعاملة'],
+  'Terms accepted for': ['Términos aceptados para','Conditions acceptées pour','Bedingungen akzeptiert für','விதிமுறைகளை ஏற்ற பணப்பை','शर्तें स्वीकार की गईं ·','已接受条款的钱包','規約に同意したウォレット','약관에 동의한 지갑','تم قبول الشروط للمحفظة'],
+  'Waiting for your access transaction.': ['Esperando la transacción de acceso.','En attente de la transaction d’accès.','Warten auf die Zugangstransaktion.','அணுகல் பரிவர்த்தனைக்காகக் காத்திருக்கிறது.','ऐक्सेस लेनदेन की प्रतीक्षा है।','正在等待访问授权交易。','アクセス取引を待っています。','접근 거래를 기다리는 중입니다.','بانتظار معاملة الوصول.'],
+  'Check your wallet’s Activity on this network. An earlier pending request can hold up the queue. Do not sign again while either request is pending.': [
+    'Revisa la actividad de tu billetera en esta red. Una solicitud anterior puede bloquear la cola. No vuelvas a firmar mientras alguna siga pendiente.',
+    'Vérifiez l’activité du portefeuille sur ce réseau. Une demande antérieure peut bloquer la file. Ne signez pas à nouveau tant qu’une demande est en attente.',
+    'Prüfe die Wallet-Aktivität auf diesem Netzwerk. Eine frühere Anfrage kann die Warteschlange blockieren. Signiere nicht erneut, solange eine Anfrage aussteht.',
+    'இந்த நெட்வொர்க்கில் பணப்பையின் செயல்பாடுகளைச் சரிபார்க்கவும். முந்தைய கோரிக்கை வரிசையைத் தடுக்கலாம். ஏதேனும் ஒரு கோரிக்கை நிலுவையில் இருந்தாலும் மீண்டும் கையொப்பமிட வேண்டாம்.',
+    'इस नेटवर्क पर वॉलेट की गतिविधि देखें। पिछला अनुरोध कतार रोक सकता है। कोई भी अनुरोध लंबित हो तो फिर हस्ताक्षर न करें।',
+    '请查看钱包在此网络上的活动。之前的待处理请求可能阻塞队列。只要有请求仍在等待，请勿再次签名。',
+    'このネットワークのウォレットの履歴を確認してください。先の申請で処理が止まる場合があります。どちらかが保留中なら再署名しないでください。',
+    '이 네트워크에서 지갑 활동을 확인하세요. 이전 요청이 대기열을 막을 수 있습니다. 하나라도 대기 중이면 다시 서명하지 마세요.',
+    'تحقق من نشاط محفظتك على هذه الشبكة. قد يعيق طلب سابق قائمة الانتظار. لا توقّع مجددًا إذا كان أحد الطلبين معلقًا.',
+  ],
+  'Your wallet returned an ID. It may not appear in the explorer until the network receives it.': [
+    'Tu billetera devolvió un ID. Puede que no aparezca en el explorador hasta que la red lo reciba.',
+    'Votre portefeuille a fourni un identifiant. Il peut rester invisible dans l’explorateur jusqu’à sa réception par le réseau.',
+    'Deine Wallet meldet eine ID. Der Explorer zeigt sie möglicherweise erst nach Eingang im Netzwerk an.',
+    'பணப்பை ஒரு அடையாளத்தை வழங்கியது. நெட்வொர்க் பெறும் வரை அது பிளாக் எக்ஸ்ப்ளோரரில் தெரியாமல் இருக்கலாம்.',
+    'वॉलेट ने एक आईडी दी है। नेटवर्क पर मिलने तक यह एक्सप्लोरर में नहीं दिख सकती।',
+    '钱包已返回一个 ID。网络收到前，区块浏览器可能查不到。',
+    'ウォレットが ID を返しました。ネットワークが受け取るまで、エクスプローラーに表示されない場合があります。',
+    '지갑이 ID를 반환했습니다. 네트워크가 수신하기 전에는 탐색기에 표시되지 않을 수 있습니다.',
+    'أعادت المحفظة معرّفًا. قد لا يظهر في المستكشف حتى تستلمه الشبكة.',
+  ],
   'Remove saved reference': ['Eliminar referencia guardada','Supprimer la référence enregistrée','Gespeicherten Verweis entfernen','சேமித்த குறிப்பை அகற்று','सहेजा हुआ संदर्भ हटाएँ','移除已保存的记录','保存した参照を削除','저장된 참조 삭제','إزالة المرجع المحفوظ'],
   'The network cannot find this transaction. Check your wallet first. Removing this reference does not cancel it. Signing again may cost gas twice.': [
     'La red no encuentra esta transacción. Revisa primero tu billetera. Borrar la referencia no cancela la transacción. Si vuelves a firmar, podrías pagar gas dos veces.',

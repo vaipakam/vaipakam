@@ -70,3 +70,16 @@ test('only one extra wallet entry with matching network confirmation can offer w
   for (const value of [-1, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1, 1.5])
     assert.equal(queueState([value, value+1], [value,value]), 'unknown')
 })
+
+test('a wallet ID must stay readable on mobile and distinct from confirmed acceptance in every locale', () => {
+  const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8')
+  const id = css.match(/\.termsSubmitted > bdi\s*\{([^}]*)\}/)?.[1] ?? ''
+  assert.match(id, /overflow-wrap:\s*anywhere/)
+  const waiting = termsLabels['Your wallet returned an ID. It may not appear in the explorer until the network receives it.']
+  const help = termsLabels['Check your wallet’s Activity on this network. An earlier pending request can hold up the queue. Do not sign again while either request is pending.']
+  const accepted = termsLabels['Terms accepted for']
+  assert.equal(waiting.length, 9)
+  for (let i = 0; i < waiting.length; i++) {
+    assert.equal(new Set([waiting[i], help[i], accepted[i], termsLabels['Waiting for confirmation…'][i]]).size, 4)
+  }
+})
