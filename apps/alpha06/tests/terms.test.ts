@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { delegateOf, supportedTerms, termsHash } from '../src/terms.ts'
+import { delegateOf, supportedTerms, termsHash, termsProblem } from '../src/terms.ts'
 test('only sign the published version and fingerprint together', () => {
   assert.ok(supportedTerms(1, termsHash))
   assert.ok(!supportedTerms(2, termsHash))
@@ -11,4 +11,29 @@ test('distinguish delegated accounts from ordinary and contract wallets', () => 
   assert.equal(delegateOf('0xef0100' + address), '0x' + address)
   for (const code of ['0x', '0xef0100', '0xef0100' + address + '00', '0x600000' + address])
     assert.equal(delegateOf(code), undefined)
+})
+
+test('explain failed terms steps without disclosing wallet errors', () => {
+  assert.match(termsProblem({ cause: { code: 4001 } }, 'wallet'), /declined/)
+  assert.match(termsProblem({ code: -32002 }, 'wallet'), /pending request/)
+  assert.match(
+    termsProblem(Error('Wait for pending wallet transactions before changing access.'), 'check'),
+    /pending wallet/,
+  )
+  assert.match(termsProblem(Error('Wallet or terms changed.'), 'check'), /Review again/)
+  assert.match(termsProblem({ name: 'InsufficientFundsError' }, 'wallet'), /gas tokens/)
+  assert.match(termsProblem(Error('private'), 'check'), /simulate/)
+  assert.match(termsProblem({ code: 4001 }, 'receipt'), /receipt/)
+  assert.doesNotMatch(termsProblem(Error('private'), 'wallet'), /private/)
+})
+
+import { termsLabels } from '../src/termsLabels.ts'
+test('wallet risk and retry labels cover nine locales with the gas details intact', () => {
+  for (const [english, row] of Object.entries(termsLabels)) {
+    assert.equal(row.length, 9)
+    for (const text of row) {
+      assert.ok(text.trim())
+      assert.deepEqual(text.match(/{\w+}/g)?.sort(), english.match(/{\w+}/g)?.sort())
+    }
+  }
 })
