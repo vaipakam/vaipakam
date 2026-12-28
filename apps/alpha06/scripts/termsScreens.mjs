@@ -55,6 +55,7 @@ try {
                   if (window.readFailure) throw Error('Offline')
                   return null
                 }
+                if (method === 'eth_blockNumber') return '0x123'
                 if (method === 'eth_getBlockByNumber')
                   return { number: '0x123', timestamp: '0x6789', transactions: [] }
                 if (method === 'eth_getCode') return '0xef0100' + (window.changed ? 'b' : 'a').repeat(40)
@@ -72,6 +73,7 @@ try {
                 if (method === 'eth_sendTransaction') {
                   window.lastTx = params[0]
                   window.count++
+                  if (window.hold) return '0x' + 'd'.repeat(64)
                   throw Object.assign(Error('rejected'), { code: 4001 })
                 }
                 throw Error('Unavailable')
@@ -189,6 +191,22 @@ try {
           await d.locator('bdi').filter({ hasText: /bbbb/ }).waitFor()
           assert(!(await boxes.first().isChecked()) && !(await boxes.last().isChecked()))
           assert.equal(await page.evaluate(() => window.count), 1)
+          // Returning an ID does not establish broadcast. Never keep pre-signing
+          // advice or a retry action on screen while waiting for confirmation.
+          await page.evaluate(() => { window.hold = true; window.queue = true })
+          await boxes.first().check()
+          await boxes.last().check()
+          await send.click()
+          await extra.check()
+          await send.click()
+          const waiting = d.locator('.termsSubmitted')
+          await waiting.waitFor()
+          assert.equal(await d.locator('.queueRetry, .termsQueue, input, button.primary').count(), 0)
+          assert.equal(await waiting.locator('bdi[dir=ltr]').innerText(),'0x'+'d'.repeat(64))
+          assert.ok((await waiting.locator('a').getAttribute('href')).endsWith('/tx/0x'+'d'.repeat(64)))
+          assert.ok(await d.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+          assert.equal(await page.evaluate(()=>window.count),2)
+          if (out) await page.screenshot({ path: out + '/waiting-' + lang + '-' + width + '-' + theme + '.png' })
           console.log(lang, width, theme, 'ok')
         } catch (e) {
           console.log((await page.locator('body').innerText()).slice(-480))

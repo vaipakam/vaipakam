@@ -1,3 +1,4 @@
+import { useTransactionText } from './transactionContext.ts'
 import { queueState } from './termsQueue.ts'
 import { useDisplayText } from './displayContext.ts'
 import { network } from './chains.ts'
@@ -23,6 +24,7 @@ export function Welcome({
   disconnect?: () => void
 }) {
   const t = useDisplayText()
+  const txText = useTransactionText()
   const selectedProvider = useWalletProvider()
   const retained = useRef<Extract<WalletTerms, { kind: 'required' }> | undefined>(undefined)
   const [state, set] = useState<WalletTerms>()
@@ -120,13 +122,28 @@ export function Welcome({
   const hash = state?.kind === 'pending' ? state.hash : receipt
   const link = hash && (
     <a href={explorer + '/tx/' + hash} target="_blank" rel="noreferrer">
-      View transaction <ExternalLink />
+      {txText('View transaction')} <ExternalLink />
     </a>
   )
+  const queueHelp = t('Check your wallet’s Activity on this network. An earlier pending request can hold up the queue. Do not sign again while either request is pending.')
+  if (busy && receipt && opened && state?.kind === 'required') {
+    return (
+      <Dialog key="submitted" title={t('Risks and terms')}>
+        <div className="welcome termsSubmitted">
+          <div className="row"><ShieldCheck /> {network.name} · <bdi>{short(account)}</bdi></div>
+          <h3 role="status">{t('Waiting for confirmation…')}</h3>
+          <p>{queueHelp}</p>
+          <small>{t('Your wallet returned an ID. It may not appear in the explorer until the network receives it.')}</small>
+          <bdi dir="ltr">{receipt}</bdi>
+          {link}
+        </div>
+      </Dialog>
+    )
+  }
   if (state?.kind === 'current')
     return hash ? (
       <div className="between access ready" role="status">
-        Terms accepted for {short(account)}. {link}
+        {t('Terms accepted for')} <bdi>{short(account)}</bdi>. {link}
       </div>
     ) : null
   if (!state && !failure) return <small role="status">{t('Checking wallet terms…')}</small>
@@ -137,7 +154,7 @@ export function Welcome({
           {failure
             ? t('Could not verify wallet terms.')
             : state?.kind === 'pending'
-              ? 'Waiting for your access transaction.'
+              ? t('Waiting for your access transaction.')
               : state?.kind === 'unsupported'
                 ? 'This app cannot verify the current terms. Signing is unavailable.'
                 : 'Review the risks and terms before opening a loan or posting an order.'}
@@ -145,6 +162,7 @@ export function Welcome({
         </span>
         {!failure && state?.kind === 'pending' && state.missing && (
           <div className="missingTerms">
+            <p>{queueHelp}</p>
             <p>{t('The network cannot find this transaction. Check your wallet first. Removing this reference does not cancel it. Signing again may cost gas twice.')}</p>
             <button disabled={busy || !selectedProvider || state.provider !== selectedProvider} onClick={async () => {
               if (busy || !selectedProvider || state.provider !== selectedProvider) return
