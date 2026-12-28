@@ -709,3 +709,7 @@ This candidate is **rejected**. The preceding completed mUSDC price and both com
 In `npm run test:fresh`, check both roles in both themes at phone and desktop widths. Only confirmed acceptance with an explorer receipt shows the dismissible notice. Keep the account and punctuation together. Verify the receipt hash, a gap above Check recent orders and no overflow. Keyboard focus must preserve the receipt beyond 12 seconds. With focus and pointer away, verify the notice disappears. Closing it must send no additional transaction. Pending acceptance and failures retain their own controls.
 
 In `npm run test:recovery`, hover over the network comparison and token risk controls in both themes and at both widths. The highlight follows the inside radius of the panel. Open and close each disclosure with Enter and check that the focus outline stays visible.
+
+## Account controls review
+
+Run `npm run test:protection` with ALPHA06_CAPTURE_DIR to inspect the access review at both widths in both themes. Verify the full vault address, access change, delay, enforcement status, risks and cost. Confirm that tapping the consent text enables confirmation and Back clears consent. The Anvil marketAccess scenario checks Strict mode before and after the wallet transaction.

@@ -44,7 +44,7 @@ export function MarketAccess({ account, review }: { account: Address; review: (t
   function choose(change: Change) {
     if (!s || s.pending) return
     review({
-      label: describe(s, change),
+      ...describe(s, change),
       warning: 'I understand how this changes access on ' + network.name + '. Funds can be lost.',
       run: (report) => changeSettings(s, change, report),
     })
