@@ -1,4 +1,4 @@
-## Thread — The address plan describes the live test networks again (PR #PRNUM)
+## Thread — The address plan describes the live test networks again (PR #5272)
 
 The first complete deploy rehearsal on GitHub passed and its result is signed. It needed new planned addresses for the six contracts that sit at one address on every test network. With the rehearsal done, the plan goes back to the addresses the live test networks use, so the daily launch check compares them with the right plan again.
 
