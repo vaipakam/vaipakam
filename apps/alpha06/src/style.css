@@ -1810,6 +1810,12 @@ dialog .switch {
   scroll-margin-top: 96px;
 }
 
+button.claimAction {
+  white-space: normal;
+  line-height: 1.45;
+  min-height: 44px;
+  height: auto;
+}
 .claimPermission {
   padding: 12px 16px;
   border: 1px solid var(--line);

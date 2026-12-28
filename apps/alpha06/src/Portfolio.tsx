@@ -853,11 +853,11 @@ function Manage({
                 )}
                 {a('repaidClaim')}
               </p>
-              <button disabled={busy} onClick={() => run('confirm')}>
+              <button className="claimAction" disabled={busy} onClick={() => run('confirm')}>
                 {a('claim')}
               </button>
               {combine && (
-                <button disabled={busy} onClick={combine}>
+                <button className="claimAction" disabled={busy} onClick={combine}>
                   {a('otherOptions')}
                 </button>
               )}
