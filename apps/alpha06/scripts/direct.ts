@@ -37,7 +37,7 @@ type Session = { account: Address; provider: EIP1193Provider; pair: Pair }
 export type Visit = (
   stage: string,
   session: Session,
-  fixture?: { orders?: Quote[]; id?: number; other?: Address; proof?: string; onPosted?: () => Promise<void> },
+  fixture?: { ruleSlot?: number; orders?: Quote[]; id?: number; other?: Address; proof?: string; onPosted?: () => Promise<void> },
 ) => Promise<void>
 export async function direct(accounts: Address[], connect: (account: Address) => Promise<Session>, visit: Visit) {
   const [a, b, user] = accounts

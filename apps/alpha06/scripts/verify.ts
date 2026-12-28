@@ -142,13 +142,13 @@ export async function verified(browser: Visit, ...args: Parameters<Visit>) {
       break
     }
     case 'rules':
-      assert.ok((await permission(k, 7)).consent.fills)
+      assert.ok((await permission(k, fixture!.ruleSlot!)).consent.fills)
       break
     case 'returns':
     case 'createRule': {
       const { rules } = await automatic({ ...k, coin: 'mUSDC' })
       const rule = rules.find(
-        (r) => isAddressEqual(r.collateralAsset, assets.WETH) && (stage === 'createRule' || r.slot === 7),
+        (r) => isAddressEqual(r.collateralAsset, assets.WETH) && (stage === 'createRule' || r.slot === fixture?.ruleSlot),
       )
       assert.ok(rule)
       if (stage === 'returns') assert.ok(rule.again)

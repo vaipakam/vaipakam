@@ -11,7 +11,7 @@ export async function visit(
   bundle,
   stage,
   { account, provider, pair },
-  { orders = [], id, other, proof, onPosted, width: viewport, theme, captureRole, fixtureTokens, fixtureDiamond=deployments[84532].diamond } = {},
+  { orders = [], id, other, ruleSlot, proof, onPosted, width: viewport, theme, captureRole, fixtureTokens, fixtureDiamond=deployments[84532].diamond } = {},
 ) {
   const request = (method, params = []) => provider.request({ method, params })
   const block = await request('eth_getBlockByNumber', ['latest', false])
@@ -1404,7 +1404,7 @@ export async function visit(
       async rules() {
         await click('Lend', ticket)
         await click('Recheck rules', ticket)
-        await ticket.getByText(/WETH · Rule 8/).click()
+        await ticket.getByText(new RegExp('(?:^|[^a-zA-Z])WETH · Rule ' + (ruleSlot + 1) + '\\b')).click()
         await click('Instant lending settings')
         await click('Enable instant fills')
         await see(/Instant fills enabled. Earliest access/)
@@ -1412,7 +1412,7 @@ export async function visit(
       },
       async returns() {
         await click('Lend', ticket)
-        const rule = ticket.locator('details.match').filter({ hasText: /WETH · Rule 8/ })
+        const rule = ticket.locator('details.match').filter({ hasText: new RegExp('(?:^|[^a-zA-Z])WETH · Rule ' + (ruleSlot + 1) + '\\b') })
         await rule.locator('summary').click()
         await rule.getByRole('button', { name: /Reinvest returns|Stop reinvesting/i }).click()
         await click('Check availability')
