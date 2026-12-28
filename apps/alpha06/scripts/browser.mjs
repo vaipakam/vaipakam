@@ -1699,13 +1699,39 @@ export async function visit(
         assert.ok(await page.evaluate(()=>document.cookie.includes('vaipakam_lang=ar')))
         await page.locator('.locale summary').click()
         await page.locator('.locale button[lang=en]').click()
+        await page.waitForFunction(() => document.documentElement.lang === 'en' && document.dir === 'ltr')
         await close()
         await page.locator('.choice[href="#/markets/rent"]').click()
         await page.locator('a[href="#/markets/rent/new"]').click()
-        await page.getByLabel('Token ID').fill('-1')
-        assert.equal(await btn('Connect to check market access').count(),0)
-        await page.getByLabel('Token ID').fill('0')
-        await see('Connect to check market access')
+        const rental = page.locator('.rentEditor')
+        const token = rental.getByRole('textbox', { name: 'Token ID', exact: true })
+        const access = btn('Connect to check market access', rental)
+        try {
+          await token.fill('-1')
+          assert.equal(await token.inputValue(), '-1')
+          assert.equal(await rental.locator('.access').count(), 0)
+          await token.clear()
+          await token.pressSequentially('0')
+          assert.equal(await token.inputValue(), '0')
+          await access.waitFor({ timeout: 15000 })
+          assert.ok(await access.isEnabled())
+          assert.equal(requests, 0)
+          assert.equal(walletWrites, 0)
+        } catch (cause) {
+          // Only log known form states. Never dump the page, wallet data or URLs.
+          console.error('Disconnected rental check', {
+            editor: await rental.count(),
+            zero: await token.inputValue({ timeout: 500 }).catch(() => null) === '0',
+            riskPanel: await rental.locator('.tokenCheck').count(),
+            accessButtons: await rental.locator('button.access').count(),
+            expectedLabel: await access.count(),
+            walletRequested: requests > 0,
+            pageErrors: errors.length,
+          })
+          if (process.env.ALPHA06_SCREENSHOTS)
+            await rental.screenshot({path:process.env.ALPHA06_SCREENSHOTS+'/welcome-rental.png',timeout:2000}).catch(() => {})
+          throw cause
+        }
         await page.locator('header nav a[href="#/markets"]').click()
         await page.locator('a[href="#/markets/nft"]').click()
         await page.getByRole('heading',{name:/NFT collateral/}).first().waitFor()
