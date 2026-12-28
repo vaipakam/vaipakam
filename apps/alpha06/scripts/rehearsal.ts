@@ -1,3 +1,6 @@
+import deployments from '@vaipakam/contracts/deployments.json'
+import claimFunctions from '@vaipakam/contracts/abis/ClaimFacet.json'
+import { toHex, parseEventLogs, isAddressEqual } from 'viem'
 import { verifyForkStages } from './forkStages.ts'
 import { candidateChecks, verifyFixture } from './candidateChecks.ts'
 import { estimate, move } from '../src/funds.ts'
@@ -400,6 +403,74 @@ export async function run(url: string, browser: Visit | undefined, height: strin
   const rolled = await automatic({ ...(await connect(lender)), coin: 'mUSDC' })
   assert.ok(rolled.available >= rules.available + t.amount)
   console.log('Reinvestment verified')
+  // Local switch-on branch. Roll back before testing the manual path.
+  const claimBranch = await call('evm_snapshot')
+  try {
+    const claimAbi = [...claimFunctions, ...parseAbi(['error ClaimRunNotAllowed(uint256 loanId,bool borrowerSide)'])]
+    const admin = deployments[84532].admin as Address
+    await call('anvil_setBalance', [admin, toHex(parseEther('5'))])
+    const operator = await connect(admin)
+    const configure = sender(admin, operator.provider, () => {})
+    const configureClaim = (enabled: boolean) => configure('setClaimRunEnabled', [enabled], diamond, claimAbi as Abi)
+    const consent = (allowed: boolean) => send('setClaimRunConsent', [loan.loanId, true, allowed], diamond, claimAbi as Abi)
+    const run = () => sender(lender, lenderSession.provider, () => {})('runClaim', [loan.loanId, true], diamond, claimAbi as Abi)
+    const credit = () => c.readContract({
+      address: diamond, abi: parseAbi(['function withdrawableNow(address,uint8,address,uint256) view returns (uint256)']),
+      functionName: 'withdrawableNow', args: [borrower, 0, assets.WETH, 0n],
+    })
+    const enabled = () => c.readContract({
+      address: diamond, abi: claimFunctions as Abi, functionName: 'claimRunEnabled',
+    })
+    const permission = async (active: boolean) => {
+      const [owner, inForce] = await c.readContract({
+        address: diamond, abi: claimFunctions as Abi, functionName: 'getClaimRunConsent', args: [loan.loanId, true],
+      }) as [Address, boolean]
+      assert.equal(inForce, active)
+      if (active) assert.ok(isAddressEqual(owner, borrower))
+    }
+    const initial = await credit()
+    assert.equal(await enabled(), false)
+    await configureClaim(true)
+    await permission(false)
+    await consent(true)
+    await permission(true)
+    await configureClaim(false)
+    await permission(true)
+    await assert.rejects(run(), /ClaimRunNotAllowed/)
+    await consent(false)
+    await configureClaim(true)
+    await permission(false)
+    await assert.rejects(run(), /ClaimRunNotAllowed/)
+    assert.equal(await credit(), initial)
+    await consent(true)
+    const hash = await run()
+    const receipt = await c.getTransactionReceipt({ hash })
+    const logs = receipt.logs.filter(log => isAddressEqual(log.address, diamond))
+    const events = parseAbi([
+      'event ClaimRunFor(uint256 indexed loanId,bool indexed borrowerSide,address indexed holder,address runner)',
+      'event BorrowerFundsClaimed(uint256 indexed loanId,address indexed claimant,address asset,uint256 amount,bool newBothClaimed)',
+    ])
+    const runs = parseEventLogs({ abi: events, logs, eventName: 'ClaimRunFor' })
+    const claims = parseEventLogs({ abi: events, logs, eventName: 'BorrowerFundsClaimed' })
+    assert.equal(runs.length, 1)
+    assert.equal(claims.length, 1)
+    const runEvent = runs[0].args
+    assert.equal(runEvent.loanId, loan.loanId)
+    assert.ok(runEvent.borrowerSide && isAddressEqual(runEvent.holder, borrower) && isAddressEqual(runEvent.runner, lender))
+    const payout = claims[0].args
+    assert.equal(payout.loanId, loan.loanId)
+    assert.ok(isAddressEqual(payout.claimant, borrower) && isAddressEqual(payout.asset, assets.WETH))
+    assert.equal(payout.amount, t.collateral)
+    assert.equal(await credit(), initial + payout.amount)
+    assert.equal(await weth(), original)
+    await permission(false)
+    await assert.rejects(previewClaims([row], 'wallet'), /Position changed|Position sold|Claim changed|ERC721NonexistentToken/)
+    await assert.rejects(run(), /ClaimRunNotAllowed/)
+    assert.equal(await credit(), initial + payout.amount)
+    console.log('Claim switch, revocation, one vault credit and replay refusal verified')
+  } finally {
+    await restore(claimBranch)
+  }
   await visit('claim', b, { id: position.id })
   const claims = await previewClaims([row], 'wallet')
   console.log(await submitClaims(claims, console.log))

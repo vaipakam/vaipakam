@@ -1,3 +1,8 @@
+import { SIGNED_OFFER_FIELDS, signedTakerStage } from '@vaipakam/lib/signedOfferWire'
+import { zeroAddress, zeroHash } from 'viem'
+import { original as retiredDeployment } from '../src/privateDeployment.ts'
+import signed from '@vaipakam/contracts/abis/SignedOfferFacet.json'
+import { recipientSnapshot } from '../src/offerRecipients.ts'
 import {advancePage,discover} from '../src/buyers.ts'
 import {automatic,sendAuto,previewAuto} from '../src/automatic.ts'
 import deployments from '@vaipakam/contracts/deployments.json'
@@ -87,6 +92,58 @@ export async function direct(accounts: Address[], connect: (account: Address) =>
     const one=await privateLoan.decode(saved,borrower.provider)
     await assert.rejects(privateLoan.check(one.offer,user,limited(borrower.provider),one.signature),/Ready balance/)
     await assert.rejects(privateLoan.check(one.offer,b,lenders[1].provider,one.signature),/wallet named/)
+    const retired = btoa(JSON.stringify({ ...one, deployment: retiredDeployment }))
+    await assert.rejects(privateLoan.decode(retired, borrower.provider), /earlier deployment|Unsupported offer deployment/)
+    assert.equal(SIGNED_OFFER_FIELDS.length, 55)
+    assert.deepEqual(privateLoan.typed(one.offer).types.SignedOffer, SIGNED_OFFER_FIELDS)
+    // Compare the actual contract with the shared seven access schedules.
+    // Vary signed timestamps around a pinned block, never the machine clock.
+    const named = user.toLowerCase() as Address
+    const listed = b
+    const selection = recipientSnapshot(a, [named, listed, toHex(0x1000, { size: 20 })], named)
+    const root = selection.root
+    const { client } = clients(lp, a)
+    const at = start.timestamp
+    const schedules = [
+      [zeroAddress, zeroHash, 0n, 0n],
+      [named, zeroHash, 0n, 0n],
+      [zeroAddress, root, 0n, 0n],
+      [named, zeroHash, 0n, at],
+      [zeroAddress, root, 0n, at],
+      [named, root, at, 0n],
+      [named, root, at, at + 60n],
+    ] as const
+    let checks = 0
+    for (const [allowedTaker, takerRoot, list, everyone] of schedules) {
+      const boundaries = [list, everyone].filter(t => t > 0n)
+      for (const boundary of boundaries.length ? boundaries : [at]) {
+        for (const delta of boundaries.length ? [-1n, 0n, 1n] : [0n]) {
+          const offset = at - boundary - delta
+          const listOpenAt = list ? list + offset : 0n
+          const openToAllAt = everyone ? everyone + offset : 0n
+          const rule = { allowedTaker, takerRoot, listOpenAt, openToAllAt }
+          const wire = { allowedTaker, takerRoot, listOpenAt: String(listOpenAt), openToAllAt: String(openToAllAt) }
+          for (const taker of [named, listed, accounts[3]]) {
+            const verdict = await client.readContract({
+              address: diamond, abi: signed as Abi, functionName: 'signedTakerVerdict',
+              args: [rule, taker, selection.proofFor(taker) ?? []], blockNumber: start.number,
+            })
+            const expected = signedTakerStage(wire, taker, at, taker === listed && takerRoot === root)
+            assert.equal(verdict === 0, expected === null)
+            checks++
+          }
+        }
+      }
+    }
+    assert.equal(checks, 54)
+    const forListed = selection.proofFor(listed)!
+    const listOnly = { allowedTaker: zeroAddress, takerRoot: root, listOpenAt: 0n, openToAllAt: 0n }
+    const wrongProof = await client.readContract({
+      address: diamond, abi: signed as Abi, functionName: 'signedTakerVerdict',
+      args: [listOnly, toHex(0x1000, { size: 20 }), forListed], blockNumber: start.number,
+    })
+    assert.notEqual(wrongProof, 0)
+    console.log('All seven signed offer schedules verified at 54 wallet and time boundaries')
     const beforeCancel = await privateLoan.details(one.offer,a,lp)
     assert.equal(beforeCancel.remaining,amount)
     assert.equal(beforeCancel.ready,amount)
