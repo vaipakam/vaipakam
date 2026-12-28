@@ -2724,6 +2724,27 @@ button.topicInfo:hover,.guideGrid a:focus-visible{color:var(--green)}
  .accountView .portfolioTabs a {font-size:12px}
 }
 
+/* Keep wallet controls on the same inset as their receipt rows. */
+.walletActivity .activityHeading,
+.walletActivity .activityHeading > div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.walletActivity .activityHeading strong { font-size: 16px }
+.walletActivity .activityHeading .chainTag { font-size: 13px }
+.walletActivity .listQuery { padding-inline: var(--inset) }
+.accountView .walletActivity .returns,
+.walletActivity .reserveHint { margin-inline: var(--inset) }
+.walletActivity .returns .between { flex-wrap: wrap; gap: 8px }
+.walletActivity .reserveHint { color: var(--muted); font-size: 13px }
+@media (max-width: 560px) {
+  .walletActivity .activityHeading { flex-direction: column; align-items: start }
+  .walletActivity .inboxToolbar { padding-top: 8px }
+  .walletActivity .listQuery button { width: 100% }
+  .walletActivity .alertRow > div > span { text-wrap: balance }
+}
+
 /* Context help keeps the underlying figures readable. */
 dialog.guidePanel::backdrop {
   background: transparent;

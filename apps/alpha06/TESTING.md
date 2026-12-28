@@ -564,6 +564,8 @@ Run `npm run test:markets` and `npm run test:date-sources`. Disconnect the publi
 
 Use `npm run test:recovery` after building. Capture a single unavailable network with `RECOVERY_OUTPUT` set. On mobile and desktop its retry belongs in the same row below the market controls. Other networks keep their results and receive no extra requests. The offline welcome journey also exercises the current network's separate refresh path. A failed refresh with an older snapshot must keep the freshness notice.
 
+For My activity, the same test refreshes an empty Base Sepolia history into a Terms receipt. At 320, 390 and 1366 pixels in both themes, the help button stays beside Wallet activity and the controls align with the receipt icon. Open reinvestment history by keyboard, filter to an empty reserve history and clear the filter to recover the receipt. These are simulated index responses.
+
 ### Display controls and position explanations
 Run `npm test` for the control dictionary across all display languages. After `npm run build`, run `npm run test:keyboard` with `ALPHA06_CAPTURE_DIR` set to a temporary folder. Verify the home status inset, open market sort picker in supporting browsers, Escape without selection changes and stable sort values through language changes. For a borrowing position check both themes at phone and desktop widths. Expand collateral release and verify that help stays beside the explanation, the exact token limit wraps, and the payment source and review control remain reachable.
 
