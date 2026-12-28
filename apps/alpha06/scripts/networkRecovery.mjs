@@ -119,6 +119,7 @@ try {
       }
       console.log(route,theme,'2 widths passed')
     }
+    let populated = false
     const reads = {}
     await page.route('https://indexer.vaipakam.com/activity**', route => {
       const query = new URL(route.request().url()).searchParams
@@ -127,7 +128,10 @@ try {
       const headers = { 'access-control-allow-origin': origin }
       reads[chainId] = (reads[chainId] || 0) + 1
       if (chainId === 84532 && reads[chainId] === 1) return route.fulfill({status:503, headers})
-      return route.fulfill({headers,json:{chainId,wallet,events:[],walletComplete:true,nextBefore:null}})
+      const events = populated && chainId === 84532
+        ? [{chainId, kind:'TermsAccepted', logIndex:0, blockAt:1798459354, txHash:'0x'+'a'.repeat(64)}]
+        : []
+      return route.fulfill({headers,json:{chainId,wallet,events,walletComplete:true,nextBefore:null}})
     })
     await page.goto(origin+'/?network=84532&fixture=activity#/home')
     await page.locator('header button.primary').click()
@@ -144,6 +148,34 @@ try {
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1))
       await page.getByText('No supported events found in this range.', {exact:true}).first().evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}))
       if (output) await page.screenshot({path:join(output,'activity-'+theme+'-'+width+'.png')})
+    }
+    populated = true
+    const panel = page.locator('.inbox').filter({has:page.locator('.inboxToolbar .chainTag', {hasText:'Base Sepolia'})})
+    await panel.getByRole('button',{name:'Refresh'}).click()
+    const receipt = panel.getByText('Terms accepted',{exact:true})
+    await receipt.waitFor()
+    for (const width of [1366,390,320]) {
+      await page.setViewportSize({width,height:1100})
+      await panel.evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}))
+      if (output) await panel.screenshot({path:join(output,'wallet-'+theme+'-'+width+'.png')})
+      const box = selector => panel.locator(selector).boundingBox()
+      const title = await box('.inboxToolbar strong')
+      const help = await box('.topicInfo')
+      const row = await box('.alertRow > svg')
+      assert.ok(Math.abs(title.y + title.height/2 - help.y - help.height/2) < 2, 'Help beside title')
+      for (const selector of ['.listQuery input','.returns']) {
+        assert.ok(Math.abs((await box(selector)).x - row.x) < 2, selector+' aligns with receipt')
+      }
+      await panel.locator('summary').press('Enter')
+      await panel.getByText('No confirmed returns in the loaded records.').waitFor()
+      await panel.getByRole('button',{name:'Reserve history'}).click()
+      await receipt.waitFor({state:'hidden'})
+      assert.ok(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+      await panel.evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}))
+      if (output) await panel.screenshot({path:join(output,'filtered-'+theme+'-'+width+'.png')})
+      await panel.getByRole('button',{name:'Clear filters'}).click()
+      await receipt.waitFor()
+      await panel.locator('summary').press('Enter')
     }
     await page.close()
   }

@@ -100,9 +100,12 @@ export function MyActivity({ account, chain }: { account: string; chain: Network
     <>
 
       {chain === networkId && <Recovery key={account} account={account} />}
-      <section className="panel portfolioPanel inbox">
+      <section className="panel portfolioPanel inbox walletActivity">
         <div className="inboxToolbar">
-          <strong>Wallet activity <Badge id={chain}/><Help topic="settings/activity"/></strong>
+          <div className="activityHeading">
+            <div><strong>Wallet activity</strong><Help topic="settings/activity"/></div>
+            <Badge id={chain}/>
+          </div>
           <button
             disabled={state === 'loading'}
             onClick={() => {
@@ -114,7 +117,7 @@ export function MyActivity({ account, chain }: { account: string; chain: Network
           </button>
         </div>
         <div className="listQuery">
-          <input type="search" aria-label={'Filter activity on ' + network.name} placeholder="Search loaded activity by event, number or hash" value={query} onChange={e=>search(e.target.value)}/>
+          <input type="search" aria-label={'Filter activity on ' + network.name} placeholder="Search loaded activity" title="Search loaded activity by event, number or hash" value={query} onChange={e=>search(e.target.value)}/>
           <button aria-pressed={reserves} onClick={() => filter(!reserves)}>Reserve history</button>
         </div>
         <details className="returns">
@@ -129,7 +132,7 @@ export function MyActivity({ account, chain }: { account: string; chain: Network
         </details>
 
         {reserves && (
-          <p>
+          <p className="reserveHint">
             Reserve movements in loaded receipts. Load older activity for earlier additions, releases and automatic
             actions.
           </p>
