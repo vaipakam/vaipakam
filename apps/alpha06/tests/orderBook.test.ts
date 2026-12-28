@@ -100,10 +100,14 @@ test('large books keep the inside levels visible when expanding either side',()=
 })
 
 test('the APR preview follows the posted bounds at basis point precision', () => {
-  for (const lend of [true, false]) for (const rate of [1, 525, 9999, 10000]) {
-    const trade = { ...base, lend, rate, limit: true }
-    const bounds = orderBounds(trade)
-    const endpoints = postedRange(trade).split('–').map(s => BigInt(s.replace('%', '').replace('.', '') + (s.includes('.') ? '' : '00')))
-    assert.deepEqual(endpoints, [bounds.interestRateBps, bounds.interestRateBpsMax])
+  for (const [rate, label] of [[1, '0.01%'], [525, '5.25%'], [9999, '99.99%'], [10000, '100.00%']] as const) {
+    for (const lend of [true, false]) {
+      const trade = { ...base, lend, rate, limit: true }
+      const bounds = orderBounds(trade)
+      assert.equal(bounds.interestRateBps, lend ? BigInt(rate) : 0n)
+      assert.equal(bounds.interestRateBpsMax, lend ? 10000n : BigInt(rate))
+      const ceiling = rate === 10000 ? '100%' : label
+      assert.equal(postedRange(trade), lend ? label + '–100%' : '0%–' + ceiling)
+    }
   }
 })
