@@ -495,7 +495,7 @@ Check all vault authorization and extension refusals in English and nine transla
 
 ### Funding by term
 
-Run npm run test:markets and npm run test:date-sources after building. Check the seven-day comparison at 390 and 1366 pixels, light and dark. Verify that Edit date returns focus without clearing the amount and that the help topic opens without a wallet. The same order must count once per term. Own, expired and cross-network rows are excluded. A stale or mismatched read cannot certify a lender's permission. A direct take still uses the posted term. Posted amounts can change before a fill.
+Run npm run test:markets and npm run test:date-sources after building. Check the seven-day comparison at 390 and 1366 pixels, light and dark. Verify that Choose date opens the UTC calendar even without orders. Select a day and reopen it with Edit date. Verify that Escape returns focus without clearing the amount and that the help topic opens without a wallet. The same order must count once per term. Own, expired and cross-network rows are excluded. A stale or mismatched read cannot certify a lender's permission. A direct take still uses the posted term. Posted amounts can change before a fill.
 
 ### Release evidence
 
@@ -703,3 +703,9 @@ Seed a saved Terms hash that neither receipt nor transaction lookup can find. Ve
 Use Foundry 1.10.1, Chromium and the same read-only Base Sepolia archive setup as the pinned test. Run `npm run test:fork-candidate`. It builds Alpha06, checks finality and identity for block 77639678 (`0x9052c428be85f740f728b587bda14dc8a1698736933f2b401dfcb0d37f1443dc`) and starts a disposable Anvil fork. The archive relay permits reads only. The candidate must pass the contract, token, wallet, Terms, hourly price and lender checks before any local transaction. Browser runs require all 39 named stages after rollback. Both entry and final restoration must match the archive height and hash.
 
 This candidate is **rejected**. The preceding completed mUSDC price and both completed WETH prices were absent. The archived lender lacked the required balance, slot layout and first rule horizon. Do not seed live accounts or substitute a local deployment result. The release fixture stays at 73702120 until a suitable replacement passes and the workflow owners align both the summary and verification artifact. A candidate run never grants release clearance.
+
+### Confirmed Terms on the pair page
+
+In `npm run test:fresh`, check both roles in both themes at phone and desktop widths. Only confirmed acceptance with an explorer receipt shows the dismissible notice. Keep the account and punctuation together. Verify the receipt hash, a gap above Check recent orders and no overflow. Keyboard focus must preserve the receipt beyond 12 seconds. With focus and pointer away, verify the notice disappears. Closing it must send no additional transaction. Pending acceptance and failures retain their own controls.
+
+In `npm run test:recovery`, hover over the network comparison and token risk controls in both themes and at both widths. The highlight follows the inside radius of the panel. Open and close each disclosure with Enter and check that the focus outline stays visible.

@@ -1,5 +1,6 @@
 // Display only, in the locale order used by language.ts.
 export const termsLabels = {
+  'Dismiss confirmation': ['Cerrar confirmación', 'Fermer la confirmation', 'Bestätigung schließen', 'உறுதிப்படுத்தலை மூடு', 'पुष्टि बंद करें', '关闭确认提示', '確認を閉じる', '확인 메시지 닫기', 'إغلاق التأكيد'],
   'View transaction': ['Ver transacción', 'Voir la transaction', 'Transaktion ansehen', 'பரிவர்த்தனையைக் காண்', 'लेनदेन देखें', '查看交易', '取引を見る', '거래 보기', 'عرض المعاملة'],
   'Terms accepted for': ['Términos aceptados para','Conditions acceptées pour','Bedingungen akzeptiert für','விதிமுறைகளை ஏற்ற பணப்பை','शर्तें स्वीकार की गईं ·','已接受条款的钱包','規約に同意したウォレット','약관에 동의한 지갑','تم قبول الشروط للمحفظة'],
   'Waiting for your access transaction.': ['Esperando la transacción de acceso.','En attente de la transaction d’accès.','Warten auf die Zugangstransaktion.','அணுகல் பரிவர்த்தனைக்காகக் காத்திருக்கிறது.','ऐक्सेस लेनदेन की प्रतीक्षा है।','正在等待访问授权交易。','アクセス取引を待っています。','접근 거래를 기다리는 중입니다.','بانتظار معاملة الوصول.'],

@@ -236,7 +236,10 @@ try {
       await choose(10)
       assert.deepEqual(await panel.locator('dd').allTextContents(), ['20', '0', 'Unavailable'])
       await panel.getByRole('button', { name: 'Edit date' }).click()
-      assert.ok(await ticket.locator('.dateTrigger').evaluate((el) => el === document.activeElement))
+      await calendar.waitFor()
+      await p.keyboard.press('Escape')
+      await calendar.waitFor({state:'hidden'})
+      assert.ok(await panel.locator('.chooseTermDate').evaluate(el => el === document.activeElement))
       assert.deepEqual(await inputs.evaluateAll((nodes) => nodes.map((el) => el.value)), [
         '15',
         '0.01',

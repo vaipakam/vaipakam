@@ -71,7 +71,8 @@ export async function visit(
       const u = new URL(route.request().url())
       if (stage === 'freshTerms' && u.href === 'https://rpc.vaipakam.com/rpc/84532') {
         const {id, method, params} = route.request().postDataJSON()
-        assert.ok(['eth_chainId','eth_getTransactionCount'].includes(method))
+        // The market page also probes token data. Only serve the Terms count comparison.
+        if (!['eth_chainId','eth_getTransactionCount'].includes(method)) return route.abort()
         if (method === 'eth_getTransactionCount') assert.equal(params[0].toLowerCase(),account.toLowerCase())
         return route.fulfill({headers:{'Access-Control-Allow-Origin':origin},
           json:{id,jsonrpc:'2.0',result:await request(method, params)}})
@@ -570,7 +571,30 @@ export async function visit(
         await sign.click()
         await page.getByText(/Terms accepted for/).first().waitFor({timeout:15000})
         assert.equal(tx.length,1)
+        const banner = page.locator('.termsSuccess')
+        const receipt = banner.getByRole('link', {name:'View transaction'})
+        await receipt.focus()
+        assert.ok((await receipt.getAttribute('href')).endsWith('/tx/' + tx[0]))
+        const check = page.locator('.orderCheck button')
+        await check.waitFor()
+        assert.ok(await check.evaluate(button => {
+          const previous = button.parentElement.previousElementSibling
+          return button.getBoundingClientRect().top - previous.getBoundingClientRect().bottom >= 12
+        }))
+        await page.evaluate(()=>window.scrollTo({top:0, behavior:'instant'}))
         await captureFresh('-confirmed')
+        assert.ok(await banner.evaluate(el => el.scrollWidth <= el.clientWidth + 1))
+        if (viewport === 390 && theme === 'dark') {
+          await page.mouse.move(0,0)
+          await page.waitForTimeout(12500)
+          assert.ok(await receipt.isVisible(), 'Keyboard focus preserves receipt access')
+          await check.focus()
+          await banner.waitFor({state:'detached',timeout:16000})
+        } else {
+          await banner.getByRole('button', {name:'Dismiss confirmation'}).click()
+          await banner.waitFor({state:'detached'})
+        }
+        assert.equal(tx.length,1)
       },
       async freshSlotSale(){
         await click('Manage lending',loanRow())
@@ -1647,7 +1671,7 @@ export async function visit(
           '/#/' +
           (stage === 'welcome'
             ? 'markets'
-            : ['freshInstant','freshBorrow','freshLend','post', 'request', 'createRule', 'atomic', 'rules', 'instant', 'mixed', 'returns'].includes(stage)
+            : ['freshTerms','freshInstant','freshBorrow','freshLend','post', 'request', 'createRule', 'atomic', 'rules', 'instant', 'mixed', 'returns'].includes(stage)
               ? market
               : 'portfolio'),
       )
