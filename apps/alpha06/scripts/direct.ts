@@ -501,6 +501,9 @@ export async function exerciseLifecycle(borrower:Session,seller:Session,buyer:Se
       const send=sender(buyer.account,buyer.provider,()=>{},false,undefined,slotAbi)
       await send('setBuyingSlot',[assets.mUSDC,assets[pair.pledge],0,true])
       await provider.request({method:'anvil_mine',params:['0x30','0xa']} as never)
+      const admission=parseAbi(['function requireSellToSlotAdmissible(uint256,address,address,uint8) view returns(uint256)'])
+      await clients(seller.provider,seller.account).client.readContract({address:diamond,abi:admission,
+        functionName:'requireSellToSlotAdmissible',args:[BigInt(id),seller.account,buyer.account,0]})
       const q=await discover(sellerLoan)
       assert.ok(q.quotes.some(item=>item.source.kind===2&&item.source.ref.toLowerCase()===buyer.account.toLowerCase()),'Missing buying slot')
       await fresh?.('freshSlotSale',seller,{id,onPosted:async()=>{

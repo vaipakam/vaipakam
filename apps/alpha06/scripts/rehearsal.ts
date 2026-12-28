@@ -52,7 +52,7 @@ export async function run(url: string, browser: Visit | undefined, height: strin
     throw Error('Expected a fresh local Base Sepolia fork')
   console.log('Anvil fork ready')
   const archivedLender = '0xE87319e4F4Cd0A0bD6FF2c087D038AC90d6023Cb',
-    borrower = '0xbb8919589B6F261D10D49b991Ac04bE4cd70476C'
+    archivedBorrower = '0xbb8919589B6F261D10D49b991Ac04bE4cd70476C'
   const pair = pairs.find((p) => p.id === 'mUSDC-WETH')!
   const t = { pair, amount: parseEther('100'), collateral: parseEther('0.08'), days: 3, apr: 600 }
   const accounts = (await call('eth_accounts')) as Address[]
@@ -72,23 +72,19 @@ export async function run(url: string, browser: Visit | undefined, height: strin
     } as EIP1193Provider
     return { account, provider, pair }
   }
-  if (evaluate) await candidateChecks(c, archivedLender, borrower)
+  if (evaluate) await candidateChecks(c, archivedLender, archivedBorrower)
   // Impersonation cannot sign the vault typed data. Use a fresh local Anvil signer.
   const lender = evaluate ? accounts[3] : archivedLender
+  // Archived vault funds would change both the collateral split and withdrawal delta.
+  const borrower = accounts[2]
   const before = await call('evm_snapshot')
   const safeBranch = await call('evm_snapshot')
   await exerciseSafe(call, accounts[0])
   assert.ok(await call('evm_revert', [safeBranch]))
   // Keep interest accrual and activation independent of archive response latency.
   await call('anvil_setBlockTimestampInterval', [10])
-  if (evaluate) {
+  async function priceHistory() {
     const { provider } = await connect(lender)
-    const terms = await walletTerms(lender, provider)
-    assert.equal(terms.kind, 'required')
-    await signTerms(terms, console.log)
-    assert.equal((await walletTerms(lender, provider)).kind, 'current')
-    const access = await marketAccess(pair, lender, provider)
-    if (access.access.setup) await enableAccess(access, console.log)
     const send = sender(lender, provider, console.log)
     const start = (await c.getBlock()).timestamp / 3600n
     for (const step of [1n, 2n, 3n]) {
@@ -97,19 +93,6 @@ export async function run(url: string, browser: Visit | undefined, height: strin
       if (step < 3n) await send('checkpointHourlyPrices', [[assets.mUSDC, assets.WETH]], diamond,
         parseAbi(['function checkpointHourlyPrices(address[])']))
     }
-    const key = { account: lender, provider, coin: 'mUSDC' } as const
-    const original = (await automatic(key)).available
-    await send('mint', [lender, t.amount], assets.mUSDC, parseAbi(['function mint(address,uint256)']))
-    const add = { kind: 'Add funds' as const, amount: t.amount }
-    for (let i = 0; i < 2; i++) {
-      const balance = await automatic(key)
-      const preview = await previewAuto(balance, add)
-      await sendAuto(balance, add, preview, console.log)
-      if (!preview.token) break
-    }
-    assert.equal((await automatic(key)).available, original + t.amount)
-    await verifyFixture(c, lender)
-    console.log('Built on disposable fork: two completed mUSDC/WETH hours and 100 mUSDC added to lending balance')
   }
   // Browser transactions run on a branch and never become fixtures for later tests.
   const completed: string[] = []
@@ -205,8 +188,33 @@ export async function run(url: string, browser: Visit | undefined, height: strin
   await items(await connect(accounts[0]),await connect(accounts[2]),visit)
   await restore(assetBranch)
   const fresh = await call('evm_snapshot')
+  if (evaluate) await priceHistory()
   await direct(accounts, connect, visit)
   await restore(fresh)
+  if (evaluate) {
+    const { provider } = await connect(lender)
+    const terms = await walletTerms(lender, provider)
+    assert.equal(terms.kind, 'required')
+    await signTerms(terms, console.log)
+    assert.equal((await walletTerms(lender, provider)).kind, 'current')
+    const access = await marketAccess(pair, lender, provider)
+    if (access.access.setup) await enableAccess(access, console.log)
+    await priceHistory()
+    const send = sender(lender, provider, console.log)
+    const key = { account: lender, provider, coin: 'mUSDC' } as const
+    const original = (await automatic(key)).available
+    await send('mint', [lender, t.amount], assets.mUSDC, parseAbi(['function mint(address,uint256)']))
+    const add = { kind: 'Add funds' as const, amount: t.amount }
+    for (let i = 0; i < 2; i++) {
+      const balance = await automatic(key)
+      const preview = await previewAuto(balance, add)
+      await sendAuto(balance, add, preview, console.log)
+      if (!preview.token) break
+    }
+    assert.equal((await automatic(key)).available, original + t.amount)
+    await verifyFixture(c, lender)
+    console.log('Built on disposable fork: two completed mUSDC/WETH hours and 100 mUSDC added to lending balance')
+  }
 
   const weth = () =>
     c.readContract({ address: assets.WETH, abi: erc20Abi, functionName: 'balanceOf', args: [borrower] })
@@ -244,6 +252,11 @@ export async function run(url: string, browser: Visit | undefined, height: strin
   await changePermission(l, p, console.log)
   await call('evm_mine')
   const b = await connect(borrower)
+  const borrowerTerms = await walletTerms(borrower, b.provider)
+  assert.equal(borrowerTerms.kind, 'required')
+  await signTerms(borrowerTerms, console.log)
+  const borrowerAccess = await marketAccess(pair, borrower, b.provider)
+  if (borrowerAccess.access.setup) await enableAccess(borrowerAccess, console.log)
   const hash = await call('eth_sendTransaction', [
     {
       from: borrower,
@@ -313,7 +326,7 @@ export async function run(url: string, browser: Visit | undefined, height: strin
   assert.equal(route.apr, 525)
   assert.equal(route.sources.length, 2)
   assert.equal(route.sources[1].slot, ruleSlot)
-  await visit('mixed', taker, { orders: [offer] })
+  await visit('mixed', taker, { ruleSlot, orders: [offer] })
   const opened = await executeInstant(route, route.unusual, console.log)
   assert.equal(opened.loans.length, 2)
   const changes = changedRows(confirmations(taker.account) ?? [], Date.now())
@@ -328,7 +341,7 @@ export async function run(url: string, browser: Visit | undefined, height: strin
   const q = await quoteInstant(b, t)
   console.log('Preview', q.rate, q.wallet, q.vault, q.unusual)
   if (q.rate !== 550 || q.wallet !== t.collateral || q.source.slot !== ruleSlot) throw Error('Quote mismatch')
-  await visit('instant', b)
+  await visit('instant', b, { ruleSlot })
   const loan = await executeInstant(q, q.unusual, console.log)
   if (loan.amount !== t.amount || loan.collateral !== t.collateral || loan.rateBps !== 550n)
     throw Error('Receipt mismatch')

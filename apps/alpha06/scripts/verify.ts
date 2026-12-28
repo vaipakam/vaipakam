@@ -194,7 +194,8 @@ export async function verified(browser: Visit, ...args: Parameters<Visit>) {
       const token = (s: typeof after) => s.tokens.find((t) => t.coin === coin)!
       const delta = token(after).wallet - token(initial!).wallet
       if (stage === 'claim') {
-        assert.equal(delta, units('0.08'))
+        assert.equal(delta, 0n)
+        assert.equal(token(after).free, token(initial!).free + units('0.08'))
         assert.ok(!(await portfolio()).loans.some((l) => l.id === position.id && l.borrower))
       } else if (stage === 'reserves') {
         assert.equal(delta, -units('10'))
