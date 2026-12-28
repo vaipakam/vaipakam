@@ -220,3 +220,18 @@ test('a protected save reports all pending changes, including earlier ones, sepa
   assert.equal(preferenceResult(503,{error:'protection-unknown'}),'protection')
   assert.equal(preferenceResult(500,{error:'protection-unknown'}),'unknown')
 })
+
+import { preferenceLabels } from '../src/preferenceLabels.ts'
+
+test('all alert editor labels and receipt fragments have a translation in each supported language', () => {
+  for (const [en, row] of Object.entries(preferenceLabels)) {
+    assert.equal(row.en, en)
+    assert.equal(Object.keys(row).length, 10)
+    for (const label of Object.values(row)) assert.ok(label.trim())
+  }
+  for (const key of ['es','fr','de','ta','hi','zh','ja','ko','ar'] as const) {
+    const {Warning,Alert,Critical,On,Off,Default} = preferenceLabels
+    assert.equal(new Set([Warning[key], Alert[key], Critical[key]]).size, 3)
+    assert.equal(new Set([On[key],Off[key],Default[key]]).size, 3)
+  }
+})

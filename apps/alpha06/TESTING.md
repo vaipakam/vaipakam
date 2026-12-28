@@ -76,6 +76,10 @@ To extend the suite, add a named visit in the fork rehearsal when its prerequisi
 
 ## Alert save outcomes
 
+### Alert preference languages
+Run `npm run test:channels` with an optional `ALPHA06_CHANNEL_SHOTS` directory. In each language, verify warning, alert and critical values in the review and immediate receipt. The intercepted request must keep identical English signing fields and exact values. Verify disabled outflows, refusals, mixed immediate and waiting changes, and missing start times. No live alert is sent.
+
+
 - Run `npm run test:access` and `npm run test:channels` with an existing directory in `ALPHA06_CHANNEL_SHOTS`. Check the protection delay notice before signing. A mixed save lists pending parts (including prior requests) separately from applied parts. Verify UTC time or an unknown start, a partially changed set of health levels, and the unchanged immediate-save path. A 503 protection-unknown response must retain the draft and confirm nothing changed. A malformed waiting list must never show a completed save.
 
 The signed settings route distinguishes a named refusal from an unanswered request. Previously Alpha06 labeled nearly every failure unconfirmed. The same signature can be recorded as used before the settings write, so a repeat cannot confirm the original result. Only an explicit success clears the form. Unknown errors, conflicting responses and lost acknowledgments keep the draft. The server's free-form reason is never displayed.
