@@ -554,6 +554,10 @@ Use the full workspace install, Node 24, Foundry and an isolated temporary direc
 4. Run `npm run --silent dashboard > /tmp/alpha06-networks.html` separately for live read-only checks. These reads use network quota. Unknown results or missing deployment routes leave the affected journeys unverified. After deployment confirmation and authorization, record each network's transaction and indexed block, keeper action and receipt, service acceptance and independent notification receipt separately. Local results alone cannot certify a deployment.
 
 ### Network read failures
+
+#### Read-only recovery
+Run `npm run test:markets` and `npm run test:date-sources`. Disconnect the public endpoint. Check a complete testnet proxy snapshot from chain check to amount bounds at one block. A wrong chain, unavailable protocol value or denied wallet read must not switch signing providers. The first wallet activity page retries a temporary failure once after a fresh ingest check. Cancel during the wait, and verify replay, cursor pages and rate limits do not automatically retry.
+
 Use `npm run test:recovery` after building. Capture a single unavailable network with `RECOVERY_OUTPUT` set. On mobile and desktop its retry belongs in the same row below the market controls. Other networks keep their results and receive no extra requests. The offline welcome journey also exercises the current network's separate refresh path. A failed refresh with an older snapshot must keep the freshness notice.
 
 ### Display controls and position explanations
@@ -657,6 +661,3 @@ Run `node --experimental-strip-types --test tests/rehearsal.test.ts` and `npm ru
 
 ### Delegated wallet Terms
 Run `npm run test:access` and after building run `npm run test:terms-screens` with optional LOCALE_OUTPUT. With a delegated test wallet, verify that declining the wallet request shows a reason and retains both checks only after re-reading the same provider, account, delegation and supported Terms. Change delegation before retrying and verify both checks clear without submission. Verify pending, rejected and receipt states, scrolling and both themes on small screens. No automatic retry of a wallet request.
-
-### Read-only recovery
-Run `npm run test:markets` and `npm run test:date-sources`. Disconnect the public endpoint. Check a complete testnet proxy snapshot from chain check to amount bounds at one block. A wrong chain, unavailable protocol value or denied wallet read must not switch signing providers. The first wallet activity page retries a temporary failure once after a fresh ingest check. Cancel during the wait, and verify replay, cursor pages and rate limits do not automatically retry.
