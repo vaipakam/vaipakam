@@ -20,12 +20,29 @@ export function transportFailure(error: unknown) {
   return false
 }
 
+export class IndexUnavailable extends Error {
+  readonly status: number
+  constructor(status: number) {
+    super('Index status unavailable.')
+    this.status = status
+  }
+}
+
+export async function activityBody(response: Response) {
+  if (!response.ok) throw new IndexUnavailable(response.status)
+  return response.json()
+}
+
 export async function firstActivityPage(read: () => Promise<Response>, signal: AbortSignal) {
   try {
-    const response = await read()
-    if (!unavailable(response.status)) return response
+    return await activityBody(await read())
   } catch (error) {
-    if (!(error instanceof TypeError || (error instanceof Error && error.name === 'TimeoutError'))) throw error
+    if (!(
+      error instanceof TypeError ||
+      (error instanceof Error && error.name === 'TimeoutError') ||
+      (error instanceof IndexUnavailable && unavailable(error.status))
+    ))
+      throw error
   }
   signal.throwIfAborted()
   // Outlive the shared five-second ingest check and validate deployment agreement again.
@@ -41,5 +58,5 @@ export async function firstActivityPage(read: () => Promise<Response>, signal: A
     signal.addEventListener('abort', cancel, { once: true })
   })
   signal.throwIfAborted()
-  return read()
+  return activityBody(await read())
 }

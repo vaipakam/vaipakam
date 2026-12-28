@@ -155,7 +155,7 @@ test('sort and watchlist persist separately from ten network-specific recent pai
   }
 })
 
-import { proxyFor, transportFailure, firstActivityPage } from '../src/readRecovery.ts'
+import { proxyFor, transportFailure, firstActivityPage, IndexUnavailable } from '../src/readRecovery.ts'
 
 test('public risk fallback stays on testnets and only retries transport failures', () => {
   for (const chain of [84532,421614,97]) assert.equal(proxyFor(chain), 'https://rpc.vaipakam.com/rpc/'+chain)
@@ -173,12 +173,24 @@ test('retry first activity read just once, with cancellation and explicit refusa
   const c=new AbortController()
   const read=async()=>{calls++;return new Response(null,{status:503})}
   const result=firstActivityPage(read,c.signal)
-  await Promise.resolve()
+  for(let i=0;i<6;i++) await Promise.resolve()
   t.mock.timers.tick(5100)
-  assert.equal((await result).status,503)
+  await assert.rejects(result,IndexUnavailable)
   assert.equal(calls,2)
   await assert.rejects(firstActivityPage(async()=>{throw Error('Index catching up')},c.signal),/catching up/)
-  assert.equal((await firstActivityPage(async()=>new Response(null,{status:429}),c.signal)).status,429)
+  await assert.rejects(firstActivityPage(async()=>new Response(null,{status:429}),c.signal),{status:429})
+  for (const error of [new IndexUnavailable(502), new TypeError('connection lost')]) {
+    let tries = 0
+    const retried = firstActivityPage(async()=>{
+      if (tries++) return Response.json({events:[]})
+      if (error instanceof IndexUnavailable) throw error
+      return {ok:true, json: async()=>{throw error}} as unknown as Response
+    }, c.signal)
+    for(let i=0;i<6;i++) await Promise.resolve()
+    t.mock.timers.tick(5100)
+    assert.deepEqual(await retried, {events:[]})
+    assert.equal(tries,2)
+  }
   const aborted=firstActivityPage(read,c.signal)
   await Promise.resolve()
   c.abort()

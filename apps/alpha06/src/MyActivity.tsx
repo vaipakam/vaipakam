@@ -1,4 +1,4 @@
-import { firstActivityPage } from './readRecovery.ts'
+import { firstActivityPage, activityBody } from './readRecovery.ts'
 import { Recovery } from './Recovery.tsx'
 import { indexed } from './indexAgreement.ts'
 import { Help } from './help/Guide.tsx'
@@ -43,9 +43,9 @@ export function MyActivity({ account, chain }: { account: string; chain: Network
       })
       const initial = first
       first = false
-      const response = initial ? await firstActivityPage(read, controller.signal) : await read()
-      if (!response.ok) throw Error()
-      const page: WalletPage = await response.json()
+      const page: WalletPage = initial
+        ? await firstActivityPage(read, controller.signal)
+        : await activityBody(await read())
       const rows = personalEvents(page, account, chain)
       if (controller.signal.aborted) return
       set((old) => (cursor ? [...old, ...rows] : rows))

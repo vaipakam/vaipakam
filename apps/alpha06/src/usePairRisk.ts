@@ -13,7 +13,11 @@ const browse = createPublicClient({
   transport: http(network.rpcUrls.default.http[0], { retryCount: 0, timeout: 6000 }),
 })
 type Client = Pick<typeof browse, 'getBlock' | 'getChainId' | 'readContract'>
-async function snapshot(client: Client, pair: Pair) {
+async function snapshot(client: Client, pair: Pair, retryTransport = false) {
+  function optional(error: unknown) {
+    if (retryTransport && transportFailure(error)) throw error
+    return undefined
+  }
   if (!selected || pair.collectible || (await client.getChainId()) !== network.id) throw Error()
   const { number: blockNumber, timestamp } = await client.getBlock({ blockTag: 'latest' })
   const read = <T>(functionName: string, ...args: unknown[]) =>
@@ -32,8 +36,8 @@ async function snapshot(client: Client, pair: Pair) {
     read<[bigint, number]>('newLoanInitLtvCapBps', pledge),
     read<[number, number]>('getOpeningStamp', pledge),
     read<[bigint, boolean, bigint]>('initRiskBounds', coin, pledge, 0n, 0n),
-    read<[boolean, bigint]>('getMinOfferAmount', coin).catch(() => undefined),
-    Promise.all([price(coin), price(pledge)]).catch(() => undefined),
+    read<[boolean, bigint]>('getMinOfferAmount', coin).catch(optional),
+    Promise.all([price(coin), price(pledge)]).catch(optional),
   ])
   if (max === (1n << 256n) - 1n) throw Error()
   const range = openingRange(
@@ -63,7 +67,7 @@ export function usePairRisk(pair: Pair, account?: Address) {
     set(undefined)
     async function publicSnapshot() {
       try {
-        return await snapshot(browse, pair)
+        return await snapshot(browse, pair, true)
       } catch (error) {
         const url = proxyFor(network.id)
         if (!live || !url || !transportFailure(error)) throw error
