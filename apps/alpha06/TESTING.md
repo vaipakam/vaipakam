@@ -653,6 +653,10 @@ Run `npm run test:startup` to walk the production import graph from the storage 
 
 Permanent recovery uses the literal confirmation word RECOVER in every language. In the protection browser matrix, verify the irreversible lock, cancelled payouts and pending changes, and continuing debts in both the form and review. Verify exact vault, owner, destination and token amounts, including Arabic direction. A missing amount snapshot must prevent review. Later releases use the existing recovery address.
 
+### Recovery setup and backup roles
+
+Set ALPHA06_CAPTURE_DIR to an empty screenshot folder and run `npm run test:protection` with Chromium. The deterministic role snapshots cover the owner, backup signer, pending address, signer list, withdrawal delay, claims, recovery window and permanent recovery in ten languages at both widths and themes. Verify the 30-minute proof expiry, original account, invalid address, separate waiting periods, unknown alert coverage, left-to-right proof and address fields, and unchanged RECOVER confirmation. These simulated snapshots do not authorize or submit real wallet changes.
+
 ### Recovery clock and permissions
 Run `npm run test:protection`. Verify the backup address, permission and waiting period separately. For the active claimant the execution window includes both endpoints, as in LibVaultProtectionStorage.claimOpen. One second later execution is unavailable. Inspect the three UTC timestamps in every language, theme and viewport. A preview cannot guarantee block inclusion.
 
@@ -686,7 +690,3 @@ Run the access tests and built Terms screens across all locales and both themes.
 The fresh Anvil rehearsal intercepts the secondary read against the same local node. Only the injected wallet pending read is advanced by one. For both roles and all four viewport/theme combinations verify a single acceptance, a successful receipt, current Terms and rollback. Normal access setup keeps its nonce checks.
 
 Seed a saved Terms hash that neither receipt nor transaction lookup can find. Verify current Terms clear it, and unsigned Terms require explicit reference removal and a new review. Removing does not send or cancel anything. Reject removal on a transport failure, a different saved hash or a non-Terms access action. Keep the wallet activity and gas warning visible.
-
-### Recovery setup and backup roles
-
-Set ALPHA06_CAPTURE_DIR to an empty screenshot folder and run `npm run test:protection` with Chromium. The deterministic role snapshots cover the owner, backup signer, pending address, signer list, withdrawal delay, claims, recovery window and permanent recovery in ten languages at both widths and themes. Verify the 30-minute proof expiry, original account, invalid address, separate waiting periods, unknown alert coverage, left-to-right proof and address fields, and unchanged RECOVER confirmation. These simulated snapshots do not authorize or submit real wallet changes.
