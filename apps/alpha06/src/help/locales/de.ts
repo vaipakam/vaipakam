@@ -290,7 +290,7 @@ export default {
     "settings/risk-tiers": [
       "Risikostufen und strenger Modus",
       "Zugangsregeln bestimmen zulässige Bedingungen und Paare.",
-      "Marktzugang zeigt betroffene Werte, Umfang und Wartezeit. Zustimmung pro Paar ist separat. Die Erlaubnis sagt nichts über den Wert aus.",
+      "Marktzugang zeigt betroffene Werte, Umfang und Wartezeit. Zustimmung pro Paar ist separat. Die Erlaubnis sagt nichts über den Wert aus. Wenn die Einstellungen fehlen, prüfe Wallet und Netzwerk und aktualisiere den Zugriff.",
     ],
     "settings/withdrawals": [
       "Auszahlungsregeln",

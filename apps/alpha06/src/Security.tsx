@@ -30,6 +30,7 @@ export function ProtectionCenter({
   refresh: () => void
 }) {
   const t = useDisplayText()
+  const language = useContext(DisplayLanguage)
   const [access, manage] = useState(start === 'access')
   const [open, show] = useState(!!start)
   return (
@@ -42,6 +43,7 @@ export function ProtectionCenter({
       {open && (
         <Workflow
           key={account}
+          showRefresh={!access}
           title={t('Account controls')}
           close={() => {
             manage(false)
@@ -52,12 +54,12 @@ export function ProtectionCenter({
           {(review) =>
             access ? (
               <>
-                <button onClick={() => manage(false)}>← Account controls</button>
+                <button onClick={() => manage(false)}><span aria-hidden>{language === 'ar' ? '→' : '←'}</span> {t('Account controls')}</button>
                 <MarketAccess account={account} review={review} />
               </>
             ) : (
               <>
-                <button onClick={() => manage(true)}>Market access</button>
+                <button onClick={() => manage(true)}>{t('Market access')}</button>
                 <Center key={account} account={account} review={review} />
               </>
             )

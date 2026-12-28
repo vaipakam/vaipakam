@@ -290,7 +290,7 @@ export default {
     "settings/risk-tiers": [
       "Niveaux de risque et mode strict",
       "Les accès déterminent les conditions et paires admises.",
-      "Dans les réglages, Accès au marché indique actifs, portée et délais. Le consentement par paire est distinct. Une permission n’indique aucune valeur.",
+      "Dans les réglages, Accès au marché indique actifs, portée et délais. Le consentement par paire est distinct. Une permission n’indique aucune valeur. Si les paramètres sont indisponibles, vérifiez le portefeuille et le réseau, puis actualisez l’accès.",
     ],
     "settings/withdrawals": [
       "Contrôles des retraits",

@@ -26,10 +26,12 @@ import { stamp } from './rules.ts'
 import { ReviewDialog } from './ReviewDialog.tsx'
 export function Workflow({
   title,
+  showRefresh = true,
   close,
   children,
 }: {
   title: string
+  showRefresh?: boolean
   close: () => void
   children: (review: (t: Task) => void) => ReactNode
 }) {
@@ -109,7 +111,7 @@ export function Workflow({
               status('')
               link(undefined)
             })}
-            <button onClick={() => reload((n) => n + 1)}>{r('Refresh details')}</button>
+            {showRefresh && <button onClick={() => reload((n) => n + 1)}>{r('Refresh details')}</button>}
           </div>
         )}
       </div>

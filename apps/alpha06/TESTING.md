@@ -717,3 +717,7 @@ Run `npm run test:protection` with ALPHA06_CAPTURE_DIR to inspect the access rev
 ### Rental access during welcome (#5259)
 
 Run `npm run test:layout` with optional LAYOUT_OUTPUT after building. Without a wallet extension, the rental editor must hide the access button for -1 and show it for token ID 0 while screening is pending and after a failed report. Check both themes at phone and desktop widths. Limited coverage must remain visible. The fork welcome scenario also returns from Arabic to English and enters 0 from the keyboard without prompting the wallet. A failure logs only form states and counts. Set ALPHA06_SCREENSHOTS to a private directory to capture the disconnected form.
+
+### Market access connection and retry
+
+Run `npm run test:protection` with ALPHA06_CAPTURE_DIR. In each language check the network, return button and one access refresh control. Without a provider the user should see the reconnection instruction and refresh must be disabled. With a mismatched network, retry by keyboard. Verify that only network and account reads occur, no level can be changed, and returning to Account controls restores its normal refresh. The pinned marketAccess journey checks the connected Strict mode review and resulting change separately.
