@@ -121,10 +121,9 @@ try {
             await page.waitForFunction(key=>!localStorage.getItem(key),key)
             assert.equal(await page.evaluate(()=>window.count),0)
             await page.reload()
-            if (!await d.isVisible() && await page.locator('header button.primary').isVisible()) {
-              await page.locator('header button.primary').click()
-              await page.getByText(/^Browser Wallet/).click()
-            }
+            // This injected wallet is restored on reload. Do not race auto-connect
+            // by trying to open the picker behind the Terms dialog.
+            await d.waitFor()
           } else {
             await forget.click()
             await d.waitFor()

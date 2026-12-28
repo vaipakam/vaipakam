@@ -681,10 +681,10 @@ For Terms on Base Sepolia, compare the recognized MetaMask runtime and an unknow
 
 ### Wallet and network counts during Terms acceptance
 
+For Terms requests with a wallet ID and no receipt, verify that both themes show the network, account, full ID and correct explorer target. Do not present the old count comparison or signing controls while awaiting confirmation. A wallet-returned ID alone does not confirm broadcast.
+
 Run the access tests and built Terms screens across all locales and both themes. Use the isolated browser provider. For 2 confirmed and 3 including pending, verify no request on the first click, on a timer or during recheck. Compare against a chain-verified Vaipakam RPC. Pending activity on both sources, changed confirmed counts, a larger discrepancy, missing data or a wrong network must keep wallet numbering unavailable. With a 2/2 comparison and explicit acknowledgement, verify the Terms request omits the nonce, a wallet decline can be retried, and a changed delegate clears consent. Check disconnect and the account explorer link. Never use an actual user account.
 
 The fresh Anvil rehearsal intercepts the secondary read against the same local node. Only the injected wallet pending read is advanced by one. For both roles and all four viewport/theme combinations verify a single acceptance, a successful receipt, current Terms and rollback. Normal access setup keeps its nonce checks.
 
 Seed a saved Terms hash that neither receipt nor transaction lookup can find. Verify current Terms clear it, and unsigned Terms require explicit reference removal and a new review. Removing does not send or cancel anything. Reject removal on a transport failure, a different saved hash or a non-Terms access action. Keep the wallet activity and gas warning visible.
-
-For Terms requests with a wallet ID and no receipt, verify that both themes show the network, account, full ID and correct explorer target. Do not present the old count comparison or signing controls while awaiting confirmation. A wallet-returned ID alone does not confirm broadcast.
