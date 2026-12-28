@@ -265,7 +265,7 @@ export default {
     "portfolio/claims": [
       "Posiciones y cobros",
       "El NFT identifica al titular de cada lado. Cobrar libera lo asignado a su bóveda.",
-      "Portafolio muestra préstamos, activos y destinos. Después se revisa cada retiro por separado. Un retiro pendiente o rechazado no anula el cobro. Pagos pendientes muestra los plazos.",
+      "Portafolio muestra préstamos, activos y destinos. Después se revisa cada retiro por separado. Un retiro pendiente o rechazado no anula el cobro. Pagos pendientes muestra los plazos. Cada parte autoriza el cobro automático por separado. El permiso por sí solo no confirma un intento ni un pago.",
     ],
     "automation/reserves": [
       "Reservas y pagos automáticos",

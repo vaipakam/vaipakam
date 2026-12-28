@@ -100,9 +100,23 @@ test('closing payment plus held principal are counted once only for the matching
 })
 
 import { claimReason } from '../src/claimStatus.ts'
+import { advancedText } from '../src/advancedText.ts'
 test('automatic claims distinguish missing code, off, absent consent and unknown reads', () => {
-  assert.match(claimReason(false), /unavailable/)
-  assert.match(claimReason(true,false), /switched off/)
-  assert.match(claimReason(true,true,false), /No active/)
-  assert.match(claimReason(), /could not be verified/)
+  assert.equal(claimReason(false), 'claimUnavailable')
+  assert.equal(claimReason(true, false), 'claimDisabled')
+  assert.equal(claimReason(true, true, ['0xab', false], '0xab'), 'claimInactive')
+  assert.equal(claimReason(), 'claimUnverified')
+  assert.equal(claimReason(true, true), 'claimUnverified')
+})
+test('only matching in-force consent shows permission, without implying settlement', () => {
+  const active = claimReason(true, true, ['0xAB', true], '0xab')
+  assert.equal(active, 'claimAuthorized')
+  assert.match(advancedText('en')(active), /Check for a completed claim before signing/)
+  assert.equal(claimReason(true, true, ['0xab', true], '0xcd'), 'claimUnverified')
+  assert.equal(claimReason(true, true, ['0xab', true]), 'claimUnverified')
+  for (const language of ['es','fr','de','zh','ta','hi','ja','ko','ar'] as const) {
+    for (const key of [active,'claimUnavailable','claimDisabled','claimInactive','claimUnverified'] as const) {
+      assert.notEqual(advancedText(language)(key), advancedText('en')(key))
+    }
+  }
 })

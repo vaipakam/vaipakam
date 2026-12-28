@@ -1810,6 +1810,21 @@ dialog .switch {
   scroll-margin-top: 96px;
 }
 
+.claimPermission {
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.claimPermission strong {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.claimPermission small {
+  display: block;
+  color: var(--muted);
+  line-height: 1.5;
+}
 .claimRow {
   display: flex;
   gap: 12px;

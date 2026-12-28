@@ -265,7 +265,7 @@ export default {
     "portfolio/claims": [
       "Positionen und Ansprüche",
       "Das NFT kennzeichnet den jeweiligen Inhaber. Der Abruf schreibt seinem Tresor zugewiesene Mittel gut.",
-      "Das Portfolio zeigt Kredite, Token und Ziele. Auszahlungen werden danach einzeln geprüft. Wartende oder abgelehnte Auszahlungen ändern die Gutschrift nicht. Offene Zahlungen zeigen Freigabezeiten.",
+      "Das Portfolio zeigt Kredite, Token und Ziele. Auszahlungen werden danach einzeln geprüft. Wartende oder abgelehnte Auszahlungen ändern die Gutschrift nicht. Offene Zahlungen zeigen Freigabezeiten. Beide Seiten erlauben den automatischen Abruf getrennt. Die Erlaubnis allein bestätigt weder einen Versuch noch eine Zahlung.",
     ],
     "automation/reserves": [
       "Reserven und Zahlungen",
