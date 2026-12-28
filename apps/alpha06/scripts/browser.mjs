@@ -47,7 +47,7 @@ export async function visit(
     const ticket = page.locator('aside.ticket')
     async function captureTerms() {
       const folder = process.env.ALPHA06_SCREENSHOTS
-      if (!folder) return
+      if (!folder && stage !== 'datedRule') return
       const original = page.viewportSize()
       const initial = !!(await page.locator('.app.light').count())
       for (const light of [!initial, initial]) {
@@ -57,7 +57,13 @@ export async function visit(
           await ticket.locator('.dateTrigger').evaluate(el => el.scrollIntoView({block:'center'}))
           await width()
           assert.equal(!!(await page.locator('.app.light').count()),light)
-          await page.screenshot({path:folder+'/'+stage+'-terms-'+size+'-'+(light?'light':'dark')+'.png'})
+          if (stage === 'datedRule') {
+            const column = page.locator('.desk > .besideAuto')
+            const box = await column.boundingBox()
+            assert.equal(await column.evaluate(el => getComputedStyle(el).position), size === 390 ? 'static' : 'sticky')
+            if (size === 1366) assert.ok(box && box.y < 900 && box.y + box.height > 0)
+          }
+          if (folder) await page.screenshot({path:folder+'/'+stage+'-terms-'+size+'-'+(light?'light':'dark')+'.png'})
         }
         await page.setViewportSize(original)
       }

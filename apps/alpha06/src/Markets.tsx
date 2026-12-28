@@ -17,7 +17,7 @@ import { useWalletProvider } from './walletContext.ts'
 import type { PickRate } from './orderBook.ts'
 import { confirmations, subscribe } from './confirmations.ts'
 import { mergeMarket } from './marketChanges.ts'
-import { useEffect, useSyncExternalStore, useState } from 'react'
+import { useEffect, useRef, useSyncExternalStore, useState } from 'react'
 import {
   ArrowDownUp,
   ArrowLeft,
@@ -492,6 +492,20 @@ export function Market({
   const [date, setDate] = useState('')
   const [budget, setBudget] = useState<MarketIntent>({ apr: 0, amount: 0n, mode: 'find' })
   const [lend, setLend] = useState(initialLend)
+  const marketColumn = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const column = marketColumn.current
+    if (!column || budget.mode !== 'auto' || typeof ResizeObserver === 'undefined') return
+    // Let tall books scroll to their last row before pinning beside the longer rule form.
+    const observer = new ResizeObserver(() => {
+      column.style.setProperty('--market-height', column.offsetHeight + 'px')
+    })
+    observer.observe(column)
+    return () => {
+      observer.disconnect()
+      column.style.removeProperty('--market-height')
+    }
+  }, [budget.mode])
   // Re-evaluate the UTC term even if the market feed is idle.
   const [, refreshTerm] = useState(0)
   useEffect(() => {
@@ -554,7 +568,7 @@ export function Market({
         {text('View order book')} ↓
       </button>
       <div className="desk">
-        <div>
+        <div ref={marketColumn} className={budget.mode === 'auto' ? 'besideAuto' : undefined}>
           <div className="tabs marketTabs">
             {['Order book', 'Rates', 'Orders', 'Loan history', 'Risk'].map((t) => (
               <button aria-pressed={tab === t} key={t} onClick={() => choose(t)}>

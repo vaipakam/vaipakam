@@ -747,3 +747,5 @@ See [Due date](docs/DueDate.md). Run the pinned browser release rehearsal with A
 In datedRule, pick a date three days away. Reject a four-day override. Clear it, review, change a risk report and verify that a new preview is required. Read back three days, end of the chosen UTC date, and reinvestment off. In createRule, explicitly select No end date, reject 366 days and confirm a three-day rule with a zero deadline. Verify existing date shortcuts reuse the selected lending token's UTC date slots. Revert each isolated browser branch.
 
 The controlled date comparison also verifies the one-time cutoff at both widths and in both themes. Local receipts cannot establish production matching or repayment timing.
+
+While editing a dated rule on desktop, keep the market column visible alongside the date. Long books scroll normally to their last row. On mobile the book remains in document flow below the form.

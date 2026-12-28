@@ -562,6 +562,12 @@ h1 .identity {
 .desk > div {
   min-width: 0;
 }
+@media (min-width: 851px) {
+  .desk > .besideAuto {
+    position: sticky;
+    top: min(1rem, calc(100dvh - var(--market-height) - 1rem));
+  }
+}
 .pad,
 .panel .note,
 .ticket,
