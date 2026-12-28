@@ -3,12 +3,44 @@ import { useDisplayText } from './displayContext.ts'
 import { network } from './chains.ts'
 import { useWalletProvider } from './walletContext.ts'
 import { createContext, useState, useEffect, useRef } from 'react'
-import { ShieldCheck, ExternalLink } from 'lucide-react'
+import { ShieldCheck, ExternalLink, X } from 'lucide-react'
 import type { Address, Hex } from 'viem'
 import { Dialog } from './ui.tsx'
 import { short } from './model.ts'
 import { delegateOf, termsProblem } from './terms.ts'
 import { forgetMissingTerms, walletTerms, signTerms, explorer, type WalletTerms } from './protocol.ts'
+
+function AcceptedTerms({ account, hash }: { account: Address; hash: Hex }) {
+  const t = useDisplayText()
+  const [dismissed, dismiss] = useState(false)
+  const [hover, setHover] = useState(false)
+  const [focus, setFocus] = useState(false)
+  useEffect(() => {
+    if (dismissed || hover || focus) return
+    let timeout: number | undefined
+    function schedule() {
+      window.clearTimeout(timeout)
+      if (!document.hidden) timeout = window.setTimeout(() => dismiss(true), 12000)
+    }
+    schedule()
+    document.addEventListener('visibilitychange', schedule)
+    return () => {
+      document.removeEventListener('visibilitychange', schedule)
+      window.clearTimeout(timeout)
+    }
+  }, [dismissed, hover, focus])
+  if (dismissed) return null
+  return (
+    <div className="access ready termsSuccess" onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}
+      onFocus={() => setFocus(true)} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setFocus(false) }}>
+      <span role="status">{t('Terms accepted for')} <bdi dir="ltr">{short(account)}</bdi>.</span>
+      <a href={explorer + '/tx/' + hash} target="_blank" rel="noreferrer">
+        {t('View transaction')} <ExternalLink aria-hidden />
+      </a>
+      <button type="button" aria-label={t('Dismiss confirmation')} onClick={() => dismiss(true)}><X aria-hidden /></button>
+    </div>
+  )
+}
 
 export const TermsContext = createContext<{ open: () => void; revision: number }>({ open: () => {}, revision: 0 })
 export function Welcome({
@@ -139,11 +171,7 @@ export function Welcome({
     )
   }
   if (state?.kind === 'current')
-    return hash ? (
-      <div className="between access ready" role="status">
-        {t('Terms accepted for')} <bdi>{short(account)}</bdi>. {link}
-      </div>
-    ) : null
+    return hash ? <AcceptedTerms key={hash} account={account} hash={hash}/> : null
   if (!state && !failure) return <small role="status">{t('Checking wallet terms…')}</small>
   if (failure || state?.kind !== 'required' || !opened) {
     return (

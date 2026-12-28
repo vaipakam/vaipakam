@@ -371,7 +371,8 @@ p {
   color: var(--ink);
 }
 .panel {
-  border-radius: 16px;
+  --panel-radius: 16px;
+  border-radius: var(--panel-radius);
   background: var(--panel);
   border: 1px solid var(--line);
   min-width: 0;
@@ -2819,8 +2820,9 @@ dialog.guidePanel { box-shadow: 0 10px 40px #0004, 0 2px 8px #0002 }
 .pairDetails details[open], .pairDetails details:only-child { grid-column: 1/-1 }
 .pairDetails details[open] { padding: 0 16px 16px }
 .pairDetails details[open] summary { margin-inline: -16px }
-.pairDetails summary { display: flex; align-items: center; padding: 14px 16px; border-radius: inherit; gap: 6px }
-.pairDetails summary:hover { background: var(--wash) }
+.pairDetails summary { display: flex; align-items: center; padding: 14px 16px; border-radius: calc(var(--panel-radius) - 1px); gap: 6px }
+.pairDetails details[open] > summary { border-bottom-left-radius: 0; border-bottom-right-radius: 0 }
+.pairDetails summary:is(:hover,:focus-visible) { background: var(--wash) }
 .pairDetails summary::after {
   content: '';
   flex: none;
@@ -2832,7 +2834,42 @@ dialog.guidePanel { box-shadow: 0 10px 40px #0004, 0 2px 8px #0002 }
   margin-inline-start: auto;
 }
 .pairDetails [open] summary::after { transform: rotate(225deg) }
-.orderCheck { padding: 0 4px 12px; gap: 10px }
+.orderCheck { padding: 16px 4px 12px; gap: 10px }
+.orderCheck small { flex: 1 1 20rem }
+@media (max-width: 560px) {
+  .orderCheck button { width: 100% }
+}
+.access.termsSuccess {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 0 12px;
+  margin-bottom: 16px;
+  padding-block: 6px;
+  padding-inline: 16px 8px;
+}
+.termsSuccess bdi { white-space: nowrap }
+.access.termsSuccess > a, .access.termsSuccess > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  margin: 0;
+  color: inherit;
+}
+.access.termsSuccess > button {
+  justify-content: center;
+  width: 44px;
+  padding: 0;
+  background: transparent;
+  border: none;
+}
+.access.termsSuccess > button:hover { background: var(--input) }
+@media (max-width: 640px) {
+  .access.termsSuccess { grid-template-columns: minmax(0, 1fr) auto }
+  .termsSuccess > button { grid-area: 1 / 2 }
+  .termsSuccess > a { justify-self: start }
+}
 .featuredMarkets { overflow: hidden }
 .featuredMarkets .feature {
   display: grid;

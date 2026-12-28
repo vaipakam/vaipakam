@@ -1,3 +1,4 @@
+import { Calendar } from './EndDate.tsx'
 import { useTransactionText } from './transactionContext.ts'
 import { DisplayLanguage } from './displayContext.ts'
 import { ruleText } from './ruleCopy.ts'
@@ -39,6 +40,7 @@ function useTerms() {
 }
 
 export function DateSources(props: Props) {
+  const [calendar, showCalendar] = useState(false)
   const {language, m, duration, tx} = useTerms()
   const { date, pair, viewer, account, lend, bookDays: days, intent } = props
   const { offers, now, exact, flexible, fits, unchecked, stamp } = props.snapshot
@@ -69,11 +71,23 @@ export function DateSources(props: Props) {
         </strong>
         <button
           type="button"
-          onClick={() => document.querySelector<HTMLButtonElement>('.ticket .dateTrigger')?.focus()}
+          className="chooseTermDate"
+          aria-haspopup="dialog"
+          onClick={() => showCalendar(true)}
         >
           {days ? m('edit') : ruleText(language)('Choose date')}
         </button>
       </div>
+      {calendar && <Calendar
+        topic={topic}
+        date={date}
+        close={() => showCalendar(false)}
+        setDate={day => {
+          props.setDate(day)
+          // Depth remounts for a new term. Focus its replacement trigger.
+          requestAnimationFrame(() => document.querySelector<HTMLButtonElement>('#date-sources .chooseTermDate')?.focus({ preventScroll: true }))
+        }}
+      />}
       <small>
         {m(lend ? 'trequests' : 'toffers')} · <bdi>{pair.coin}</bdi> · {m('today')}
       </small>

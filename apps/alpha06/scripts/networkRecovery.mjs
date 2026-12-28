@@ -177,6 +177,39 @@ try {
       await receipt.waitFor()
       await panel.locator('summary').press('Enter')
     }
+    await page.evaluate(()=>{ location.hash='#/markets/mUSDC-mWETH' })
+    const pair = page.locator('.pairDetails')
+    for (const width of [390,1366]) {
+      await page.setViewportSize({width,height:900})
+      for (const name of ['comparison','tokenCheck']) {
+        const summary = pair.locator('.'+name+' > summary')
+        await summary.hover()
+        if (output) await pair.screenshot({path:join(output,name+'-'+theme+'-'+width+'.png')})
+        assert.ok(await summary.evaluate(el => {
+          const outer = getComputedStyle(el.parentElement)
+          const inner = getComputedStyle(el)
+          return parseFloat(inner.borderTopLeftRadius) === parseFloat(outer.borderTopLeftRadius) - parseFloat(outer.borderLeftWidth)
+        }), name+' follows the inside of the panel border')
+        await summary.press('Enter')
+        await pair.locator('.'+name+'[open]').waitFor()
+        await summary.press('Enter')
+        await pair.locator('.'+name+'[open]').waitFor({state:'detached'})
+      }
+      const choose = page.locator('#date-sources .chooseTermDate')
+      const calendar = page.locator('dialog[open]:has(.monthDays)')
+      await choose.press('Enter')
+      await calendar.waitFor()
+      if (output) await page.screenshot({path:join(output,'calendar-'+theme+'-'+width+'.png')})
+      const available = calendar.locator('.monthDays button:enabled').first()
+      const date = await available.getAttribute('aria-label')
+      await available.click()
+      await calendar.waitFor({state:'hidden'})
+      await page.waitForFunction(()=>document.activeElement?.matches('.chooseTermDate'))
+      await choose.click()
+      assert.equal(await calendar.locator('[aria-pressed=true]').getAttribute('aria-label'),date)
+      await page.keyboard.press('Escape')
+      await calendar.waitFor({state:'hidden'})
+    }
     await page.close()
   }
 } finally {

@@ -75,7 +75,7 @@ export function EndDate({
   )
 }
 
-function Calendar({ date, setDate, close, topic }: DateChoice & { topic: Topic; close: () => void }) {
+export function Calendar({ date, setDate, close, topic }: DateChoice & { topic: Topic; close: () => void }) {
   const locale=useContext(DisplayLanguage)
   const l=ruleText(locale)
   const now = Date.now()
