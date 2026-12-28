@@ -8,6 +8,11 @@ export const fixture = {
   number: '0x4649ae8',
   hash: '0x6cb02c7aa7eafcdcf502bd8b3e0ef8d5a30faaa6e7726b1747fa7a1fc896c1a0',
 }
+// Evaluation only. The workflow still records the release fixture above.
+export const candidate = {
+  number: '0x4a0affe',
+  hash: '0x9052c428be85f740f728b587bda14dc8a1698736933f2b401dfcb0d37f1443dc',
+}
 const ttl = 6 * 60 * 60 * 1000
 const readOnly =
   /^eth_(chainId|blockNumber|get(BlockByNumber|BlockByHash|StorageAt|Balance|TransactionCount|Code|Proof|TransactionByHash|TransactionReceipt))$/
@@ -46,11 +51,13 @@ function validateHeader(block) {
 export async function forkCache({
   read,
   recent = false,
+  evaluate = false,
   chain = 84532,
   now = Date.now,
   root = process.env.ALPHA06_FORK_CACHE_DIR || join(homedir(), '.cache', 'vaipakam', 'alpha06'),
 }) {
   if (![84532, 421614, 97].includes(chain) || (!recent && chain !== 84532)) throw Error('Unsupported fork network')
+  if (evaluate && recent) throw Error('Candidate and recent modes are separate')
   const stats = { hits: 0, upstream: 0 }
   const call = async (method, params = []) => {
     stats.upstream++
@@ -77,8 +84,11 @@ export async function forkCache({
     const matches = (block, ref) => block.number === ref.number && block.hash === ref.hash
     let block
     if (!recent) {
-      block = await header(fixture.number)
-      if (!matches(block, fixture)) throw Error('Regression block identity changed')
+      const pin = evaluate ? candidate : fixture
+      if (evaluate && BigInt((await header('finalized')).number) < BigInt(pin.number))
+        throw Error('Candidate not finalized')
+      block = await header(pin.number)
+      if (!matches(block, pin)) throw Error('Regression block identity changed')
     } else {
       const previous = db.prepare('SELECT height AS number,hash,selected FROM recent WHERE id=1').get()
       if (previous && start >= previous.selected && start - previous.selected < ttl && quantity.test(previous.number)) {

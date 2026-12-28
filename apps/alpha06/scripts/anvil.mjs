@@ -20,12 +20,15 @@ const chain = Number(args[0]?.split('=')[1] ?? 84532)
 const rpc = process.env[sources[chain]]
 for (const name of Object.values(sources)) delete process.env[name]
 if (!rpc) throw Error('Set ' + sources[chain] + ' to an archive endpoint')
+const evaluate = process.argv.includes('--candidate')
 const recent = process.argv.includes('--recent')
 if (process.argv.includes('--visuals') && (!recent || chain === 84532))
   throw Error('Visual matrix requires a recent fork of chain 97 or 421614')
+if (evaluate && !process.argv.includes('--browser')) throw Error('Candidate requires browser coverage')
 if (recent && process.argv.includes('--browser')) throw Error('Browser fixtures require the pinned regression block')
 const cache = await forkCache({
   recent,
+  evaluate,
   chain,
   async read(request) {
     try {
@@ -41,7 +44,7 @@ const cache = await forkCache({
     throw Error('Archive request failed. Check quota and historical access.')
   },
 })
-console.log(recent ? 'Recent finalized fork' : 'Regression fork', Number(cache.block.number), cache.block.hash)
+console.log(evaluate ? 'Candidate only, not release evidence' : recent ? 'Recent finalized fork' : 'Regression fork', Number(cache.block.number), cache.block.hash)
 const token = '/' + randomUUID()
 const relay = createServer(async (req, res) => {
   try {
@@ -111,6 +114,7 @@ try {
     await smoke(url, cache.block, chain)
     if (process.argv.includes('--visuals')) await (await import('./visuals.mjs')).visuals(url, chain, cache.block)
   } else {
+    if (evaluate) await smoke(url, cache.block, chain)
     const out = await build({
       configFile: false,
       logLevel: 'error',
@@ -141,7 +145,13 @@ try {
         await cp('dist', bundle, { recursive: true })
         visit = (await import('./browser.mjs')).visit.bind(null, bundle)
       }
-      await run(url, visit)
+      try {
+        await run(url, visit, cache.block.number, cache.block.hash, evaluate)
+      } catch (error) {
+        // Preserve only verified, immutable archive reads even for a rejected candidate.
+        if (evaluate) await cache.verify()
+        throw error
+      }
     } finally {
       globalThis.fetch = archiveFetch
     }

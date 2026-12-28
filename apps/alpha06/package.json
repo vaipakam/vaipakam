@@ -26,6 +26,7 @@
     "test:cache": "node --experimental-strip-types --test tests/forkCache.test.ts",
     "test:readiness": "node --experimental-strip-types scripts/readiness.mjs",
     "test:recent": "node scripts/anvil.mjs --recent",
+    "test:fork-candidate": "npm run build && node scripts/anvil.mjs --candidate --browser",
     "test:anvil": "node scripts/anvil.mjs",
     "test:startup": "node scripts/startup.mjs",
     "test:browser": "npm run build && npm run test:startup && npm run test:recovery && node scripts/anvil.mjs --browser",

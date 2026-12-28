@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
-import { forkCache, fixture } from '../scripts/forkCache.mjs'
+import { forkCache, fixture, candidate } from '../scripts/forkCache.mjs'
 
 const hour = 3600000
 const address = '0x' + '12'.repeat(20)
@@ -26,10 +26,11 @@ function harness(t: TestContext) {
     finalized: 0,
     age: 0,
   }
-  const open = (recent = false, chain = 84532) =>
+  const open = (recent = false, chain = 84532, evaluate = false) =>
     forkCache({
       chain,
       recent,
+      evaluate,
       root,
       now: () => state.time,
       read: async ({ method, params, id }) => {
@@ -172,4 +173,28 @@ test('Anvil hash selectors reuse only the verified fork across versions', async 
   }
   assert.equal(cache.stats.hits, 2)
   cache.close()
+})
+
+test('candidate cannot override the release fixture or recent mode', async t => {
+  const { state, open } = harness(t)
+  await assert.rejects(open(true, 84532, true), /separate/)
+  await assert.rejects(open(false, 97, true), /Unsupported/)
+  await assert.rejects(open(false, 84532, true), /not finalized/)
+  state.head = { ...candidate, hash: fixture.hash }
+  await assert.rejects(open(false, 84532, true), /identity/)
+  state.head = { ...candidate }
+  await assert.rejects(open(), /identity/)
+  const cache = await open(false, 84532, true)
+  assert.equal(cache.block.hash, candidate.hash)
+  state.head = { ...fixture }
+  await assert.rejects(cache.verify(), /block changed/)
+  cache.close()
+})
+
+import { requiredForkStages, verifyForkStages } from '../scripts/forkStages.ts'
+test('browser regression needs both roles, settlement and all other stages exactly once', () => {
+  verifyForkStages(requiredForkStages)
+  for (const stage of requiredForkStages)
+    assert.throws(() => verifyForkStages(requiredForkStages.filter(s => s !== stage)), /Incomplete/)
+  assert.throws(() => verifyForkStages([...requiredForkStages, 'claim']), /repeated/)
 })
