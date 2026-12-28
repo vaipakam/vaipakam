@@ -674,6 +674,9 @@ export async function visit(
         await dialog.getByText("Principal outstanding").waitFor()
         await captureFresh("-overview")
         await click('Payment options',dialog)
+        await dialog.getByText(/New holder. Vault repayment wait ends/).evaluate(el=>el.scrollIntoView({block:'center'}))
+        await width()
+        await captureFresh('-holder-wait')
         await click('Review full repayment',dialog)
         await dialog.getByText(/After repayment the borrower position holder/).waitFor()
         await captureFresh('-payoff')
@@ -698,6 +701,9 @@ export async function visit(
         await dialog.getByText(/Estimated health after payment · [0-9]/).waitFor()
         await click('Approve and confirm',dialog)
         await see(/Confirmed\. Wallet debit/)
+        await dialog.getByText(/Remaining token approval/).evaluate(el=>el.scrollIntoView({block:'center'}))
+        await width()
+        await captureFresh('-unused-approval')
         assert.equal(tx.length,2)
       },
       async freshInstant() {
