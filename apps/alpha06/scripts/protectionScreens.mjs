@@ -22,6 +22,8 @@ import React from 'react'
 import {createRoot} from 'react-dom/client'
 import {DisplayLanguage} from './src/displayContext.ts'
 import {Settings} from './src/Security.tsx'
+import {vaultFact} from './src/vaultFacts.ts'
+window.fact=vaultFact
 import {Dialog} from './src/ui.tsx'
 import './src/style.css'
 import './src/accessibility.css'
@@ -157,10 +159,28 @@ try {
       assert.ok(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
       await claim.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}))
       if (directory) await page.screenshot({path:resolve(directory,['window',lang,width,theme].join('-')+'.png')})
+      const title = await page.evaluate(lang => window.fact(lang, 'Permanent recovery'), lang)
+      const section = panel.locator('details').filter({has: page.getByText(title,{exact:true})})
+      await section.locator('summary').click()
+      const input = section.getByLabel(/RECOVER/)
+      const submit = section.getByRole('button')
+      await input.fill('recover')
+      assert.ok(await submit.isDisabled())
+      await input.fill('RECOVER')
+      assert.ok(await submit.isEnabled())
+      assert.ok(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+      await section.locator('.vaultNotice').evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}))
+      if (directory) await page.screenshot({path:resolve(directory,['permanent',lang,width,theme].join('-')+'.png')})
+      await submit.click()
+      const review = await page.evaluate(()=>window.review)
+      for (const digit of ['1','2','3']) assert.ok(review.includes('0x'+digit.repeat(40)))
+      assert.match(review,/mWETH 1/)
+      assert.ok(review.includes(await section.locator('.vaultNotice').innerText()))
+      if(lang!=='en') assert.doesNotMatch(review,/permanently locks|Destination wallet|Zero or unreadable/)
     }
   }
   assert.deepEqual(errors, [])
-  console.log('48 protection checks and 40 localized recovery windows passed')
+  console.log('48 protection checks and 40 localized recovery windows and 40 permanent recovery forms passed')
 } finally {
   await browser.close()
 }

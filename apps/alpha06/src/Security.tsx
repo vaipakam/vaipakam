@@ -694,6 +694,8 @@ function ClaimForm({ s, review }: FormProps) {
 }
 
 function RecoveryForm({ s, review }: FormProps) {
+  const language = useContext(DisplayLanguage)
+  const fact = (key: Parameters<typeof vaultFact>[1]) => vaultFact(language, key)
   const [confirm, type] = useState('')
   const [active, , , recovered] = s.backup
   const amounts =
@@ -705,47 +707,40 @@ function RecoveryForm({ s, review }: FormProps) {
       : undefined
   return (
     <details>
-      <summary>{recovered ? 'Move remaining funds' : 'Permanent recovery'}</summary>
+      <summary>{fact(recovered ? 'Move remaining funds' : 'Permanent recovery')}</summary>
       <div className="vaultSection">
         <p>
-          Destination wallet
+          {fact("Destination wallet")}
           <br />
           <bdi>{active}</bdi>
         </p>
         {!amounts ? (
-          <p role="alert">Recovery amounts unavailable. Recovery cannot be reviewed.</p>
+          <p role="alert">{fact("Recovery amounts unavailable. Recovery cannot be reviewed.")}</p>
         ) : (
           <>
             <dl className="vaultFacts">
               {names.map((n, i) => (
                 <div key={n}>
                   <dt>{n}</dt>
-                  <dd>{amounts[i] ? exact(amounts[i]) : 'Zero or unreadable'}</dd>
+                  <dd>{amounts[i] ? exact(amounts[i]) : fact('Zero or unreadable')}</dd>
                 </div>
               ))}
             </dl>
-            <p>
-              These are current estimates for the listed assets. Queued payouts may become available. Pledged assets
-              stay committed. Execution amounts can change.
-            </p>
-            <p className="vaultNotice">
-              {recovered
-                ? 'Later releases go to the same address.'
-                : 'Recovery permanently locks the account and cancels queued payouts. This cannot be undone, even if nothing moves.'}
-            </p>
+            <p>{fact("Amounts are estimates. Queued payouts may become available. Pledged assets stay committed. Final amounts can change.")}</p>
+            <p className="vaultNotice">{fact(recovered ? "Later releases go to the same address." : "Recovery permanently locks this account and cancels queued payouts and pending changes. This cannot be undone, even if nothing moves. Outstanding loans still need attention.")}</p>
             {recovered && !amounts.some(Boolean) ? (
-              <p>No amount confirmed for transfer.</p>
+              <p>{fact("No amount confirmed for transfer.")}</p>
             ) : (
               <>
                 <label>
-                  Type RECOVER to continue
+                  {fact("Type RECOVER to continue")}
                   <input className="input" autoComplete="off" value={confirm} onChange={(e) => type(e.target.value)} />
                 </label>
                 <button
                   disabled={confirm !== 'RECOVER'}
-                  onClick={() => review(recoverTask(s, !protectionView(s).owner))}
+                  onClick={() => review(recoverTask(s, !protectionView(s).owner, language))}
                 >
-                  Review recovery
+                  {fact("Review recovery")}
                 </button>
               </>
             )}

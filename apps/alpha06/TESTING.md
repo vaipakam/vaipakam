@@ -674,3 +674,5 @@ Run `npm run test:access` and after building run `npm run test:terms-screens` wi
 
 ### Cancellation and repayment feedback
 Run `npm run test:portfolio`. Simulate cancellation at a pinned block. Only a named cooldown from that simulation can show a timer. A zero countdown still needs rechecking. Test a previously filled order without a delay. On a newly held loan, check the vault wait and the account lock separately. Neither hint applies to adding collateral. Repay from the wallet and compare remaining approval with the ERC-20 allowance after mining. A refused allowance read must not show zero. No automatic reset or withdrawal.
+
+Permanent recovery uses the literal confirmation word RECOVER in every language. In the protection browser matrix, verify the irreversible lock, cancelled payouts and pending changes, and continuing debts in both the form and review. Verify exact vault, owner, destination and token amounts, including Arabic direction. A missing amount snapshot must prevent review. Later releases use the existing recovery address.

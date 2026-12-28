@@ -1,3 +1,5 @@
+import { vaultFact } from './vaultFacts.ts'
+import type { Language } from './language.ts'
 import { indexed } from './indexAgreement.ts'
 import { networkId, network } from './chains.ts'
 import { indexer } from './network.ts'
@@ -120,15 +122,15 @@ export function setting(
   name: string,
   args: unknown[] = [],
   proof?: { key: Address; expiry: bigint; sig: Hex },
+  language?: Language,
 ): Task {
   return {
     label:
       label +
       (name === 'setRecoveryClaim' || name === 'requestRecoveryClaim' ? ' ' + s.alerts : '') +
-      ' Account ' +
-      s.owner +
+      (language ? ' · ' + vaultFact(language, 'Original wallet') + ' · ' + isolate(s.owner) : ' Account ' + s.owner) +
       '.' +
-      (s.claim[5] && s.account === s.owner ? ' An owner action can cancel the open recovery claim.' : ''),
+      (s.claim[5] && s.account === s.owner ? ' ' + vaultFact(language ?? 'en', 'An owner action can cancel the open recovery claim.') : ''),
     run: async (report) => {
       const next = await security(s.owner, s.account, s.provider)
       if (
@@ -150,24 +152,29 @@ export function setting(
     },
   }
 }
-export function recoverTask(s: Security, asBackup: boolean) {
+// Isolate exact account and amount strings from the surrounding RTL review.
+const isolate = (value: string) => '\u2066' + value + '\u2069'
+
+export function recoverTask(s: Security, asBackup: boolean, language: Language) {
+  const fact = (key: Parameters<typeof vaultFact>[1]) => vaultFact(language, key)
   const name = s.backup[3] ? 'sweepRecovered' : asBackup ? 'runRecoveryClaim' : 'clawback'
   return setting(
     s,
-    'Snapshot · ' +
-      names
-        .map((name, i) => name + ' ' + (s.movable?.[0][i] ? exact(s.movable[0][i]) : 'zero or unreadable'))
-        .join(' · ') +
-      '. Transfer available amounts of these assets at execution from vault ' +
-      s.vault +
-      ' to ' +
-      s.backup[0] +
-      '. ' +
-      (s.backup[3]
-        ? ''
-        : 'This permanently locks the account, cancels queued payouts and pending changes, and marks it recovered. Outstanding loans still need attention.'),
+    [
+      fact('Network snapshot'),
+      ...names.map((name, i) => {
+        const amount = s.movable?.[0][i]
+        return amount ? isolate(name + ' ' + exact(amount)) : isolate(name) + ' ' + fact('Zero or unreadable')
+      }),
+      fact('Transfer available amounts at execution.'),
+      fact('Vault'), isolate(s.vault),
+      fact('Destination wallet'), isolate(s.backup[0]),
+      fact(s.backup[3] ? "Later releases go to the same address." : "Recovery permanently locks this account and cancels queued payouts and pending changes. This cannot be undone, even if nothing moves. Outstanding loans still need attention."),
+    ].join(' · '),
     name,
     [inventory],
+    undefined,
+    language,
   )
 }
 export async function proofData(s: Security, backup: Address, expiry: bigint) {

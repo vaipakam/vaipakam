@@ -77,3 +77,12 @@ test('lock, recovery and application are distinct from scheduled changes', () =>
   assert.equal(protectionView(s).canRecover, true)
   assert.equal(protectionView(s).canStart, false)
 })
+
+test('localized recovery keeps the literal confirmation and distinguishes later transfers', async () => {
+  const { vaultFact } = await import('../src/vaultFacts.ts')
+  for (const lang of ['en', 'es', 'fr', 'de', 'ta', 'hi', 'zh', 'ja', 'ko', 'ar'] as const) {
+    assert.equal(vaultFact(lang, 'Type RECOVER to continue').match(/RECOVER/g)?.length, 1)
+    assert.notEqual(vaultFact(lang, 'Move remaining funds'), vaultFact(lang, 'Permanent recovery'))
+    assert.notEqual(vaultFact(lang, 'Zero or unreadable'), '0')
+  }
+})
