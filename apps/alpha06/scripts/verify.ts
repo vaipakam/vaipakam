@@ -142,13 +142,13 @@ export async function verified(browser: Visit, ...args: Parameters<Visit>) {
       break
     }
     case 'rules':
-      assert.ok((await permission(k, 7)).consent.fills)
+      assert.ok((await permission(k, fixture!.ruleSlot!)).consent.fills)
       break
     case 'returns':
     case 'createRule': {
       const { rules } = await automatic({ ...k, coin: 'mUSDC' })
       const rule = rules.find(
-        (r) => isAddressEqual(r.collateralAsset, assets.WETH) && (stage === 'createRule' || r.slot === 7),
+        (r) => isAddressEqual(r.collateralAsset, assets.WETH) && (stage === 'createRule' || r.slot === fixture?.ruleSlot),
       )
       assert.ok(rule)
       if (stage === 'returns') assert.ok(rule.again)
@@ -194,7 +194,8 @@ export async function verified(browser: Visit, ...args: Parameters<Visit>) {
       const token = (s: typeof after) => s.tokens.find((t) => t.coin === coin)!
       const delta = token(after).wallet - token(initial!).wallet
       if (stage === 'claim') {
-        assert.equal(delta, units('0.08'))
+        assert.equal(delta, 0n)
+        assert.equal(token(after).free, token(initial!).free + units('0.08'))
         assert.ok(!(await portfolio()).loans.some((l) => l.id === position.id && l.borrower))
       } else if (stage === 'reserves') {
         assert.equal(delta, -units('10'))

@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
-import { fixture, candidate } from '../scripts/forkCache.mjs'
+import { fixture } from '../scripts/forkCache.mjs'
 import { runRelease } from '../scripts/releaseChecks.mjs'
 
 const args = ['--browser']
@@ -34,6 +34,7 @@ test('incomplete, candidate and mismatched runs cannot issue evidence', async t 
   const ok = () => {}
   for (const flags of [[], [...args, '--candidate'], [...args, '--recent']])
     await assert.rejects(runRelease(flags, path, ok, () => fixture), /pinned browser/)
+  const candidate = { number: "0x1234", hash: "0x" + "aa".repeat(32) }
   for (const block of [undefined, candidate, {...fixture, hash:candidate.hash}, {...fixture, number:candidate.number}])
     await assert.rejects(runRelease(args, path, ok, () => block), /release fork/)
   for (const failed of ['test', 'test:browser-prep', 'fork', 'test:layout', 'test:wallet-modes']) {

@@ -5,14 +5,11 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 
 export const fixture = {
-  number: '0x4649ae8',
-  hash: '0x6cb02c7aa7eafcdcf502bd8b3e0ef8d5a30faaa6e7726b1747fa7a1fc896c1a0',
-}
-// Evaluation only. The workflow still records the release fixture above.
-export const candidate = {
   number: '0x4a0affe',
   hash: '0x9052c428be85f740f728b587bda14dc8a1698736933f2b401dfcb0d37f1443dc',
 }
+// Evaluation stays separate from release evidence, even when the two pins coincide.
+export const candidate = fixture
 const ttl = 6 * 60 * 60 * 1000
 const readOnly =
   /^eth_(chainId|blockNumber|get(BlockByNumber|BlockByHash|StorageAt|Balance|TransactionCount|Code|Proof|TransactionByHash|TransactionReceipt))$/
@@ -85,8 +82,8 @@ export async function forkCache({
     let block
     if (!recent) {
       const pin = evaluate ? candidate : fixture
-      if (evaluate && BigInt((await header('finalized')).number) < BigInt(pin.number))
-        throw Error('Candidate not finalized')
+      if (BigInt((await header('finalized')).number) < BigInt(pin.number))
+        throw Error('Fork not finalized')
       block = await header(pin.number)
       if (!matches(block, pin)) throw Error('Regression block identity changed')
     } else {

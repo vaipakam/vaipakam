@@ -11,7 +11,7 @@ export async function visit(
   bundle,
   stage,
   { account, provider, pair },
-  { orders = [], id, other, proof, onPosted, width: viewport, theme, captureRole, fixtureTokens, fixtureDiamond=deployments[84532].diamond } = {},
+  { orders = [], id, other, ruleSlot, proof, onPosted, width: viewport, theme, captureRole, fixtureTokens, fixtureDiamond=deployments[84532].diamond } = {},
 ) {
   const request = (method, params = []) => provider.request({ method, params })
   const block = await request('eth_getBlockByNumber', ['latest', false])
@@ -99,9 +99,9 @@ export async function visit(
       if (u.origin !== origin) return route.abort()
       if (u.pathname === '/api/token-check') {
         const rows = stage === 'welcome' ? {
-          '0x757e1bc32f82fbd172a7acc800dc0f6a2a4f7b14': { status: 'blocked', reasons: ['Selling may be blocked'], warnings: [] },
+          [deployments[84532].testnetMocks.liquidToken2.toLowerCase()]: { status: 'blocked', reasons: ['Selling may be blocked'], warnings: [] },
         } : stage === 'createRule' ? {
-          '0x757e1bc32f82fbd172a7acc800dc0f6a2a4f7b14': {
+          [deployments[84532].testnetMocks.liquidToken2.toLowerCase()]: {
             status: 'checked', reasons: [], warnings: [reportTime === now ? 'Code may change' : 'Transfers can be paused'],
           },
         } : {}
@@ -111,8 +111,8 @@ export async function visit(
         if (offline) return route.fulfill({ status: 503 })
         const assets = {
           chainId: 84532,
-          lendingAsset: fixtureTokens?.liquidToken2 ?? '0x757e1Bc32f82fBd172a7ACC800dC0f6A2a4f7B14',
-          collateralAsset: fixtureTokens?.mWeth ?? '0x4200000000000000000000000000000000000006',
+          lendingAsset: fixtureTokens?.liquidToken2 ?? deployments[84532].testnetMocks.liquidToken2,
+          collateralAsset: fixtureTokens?.mWeth ?? deployments[84532].weth,
           assetType: 0,
           collateralAssetType: 0,
         }
@@ -1092,7 +1092,11 @@ export async function visit(
         await fill('100', '0.08')
         await ticket.locator('.draftRisk').getByText(/Opening cap/).waitFor({timeout:20000})
         await click('Due on', ticket)
-        await ticket.getByText(/min left/).waitFor()
+        const midnight = new Date(now)
+        midnight.setUTCHours(24, 0, 0, 0)
+        const windowEnd = ticket.locator('.fundingWindow time')
+        await windowEnd.waitFor()
+        assert.equal(await windowEnd.getAttribute('datetime'), midnight.toISOString())
         await width()
         await ticket.getByText(/Funding today only/).waitFor()
         refuseAgeRead = true
@@ -1126,8 +1130,6 @@ export async function visit(
         assert.ok(recoveredReads > 0, 'Recheck did not fetch the funding window')
         if(!await confirm.isVisible()) console.error('Review refusal',await review.getByRole('alert').allTextContents())
         assert.ok(await confirm.isVisible(), 'Request still refused after read-only recheck')
-        const midnight = new Date(now)
-        midnight.setUTCHours(24, 0, 0, 0)
         const cutoff = midnight.toISOString().slice(0, 16).replace('T', ' ') + ' UTC'
         assert.ok(await review.getByText('Funding must arrive before ' + cutoff).isVisible())
         await agree('Confirm order')
@@ -1304,6 +1306,7 @@ export async function visit(
         await width()
         await click('Turn on Strict mode', dialog)
         await dialog.locator('.accessReview').getByText('Turn on Strict mode immediately.', { exact: true }).waitFor()
+        await captureManagement('strict-review')
         assert.ok(await btn('Confirm in wallet', dialog).isDisabled())
         await width()
         await click('Back', dialog)
@@ -1328,7 +1331,7 @@ export async function visit(
         await page.getByText('Find unused loan reserves').click()
         await page.getByLabel('Borrowing number').fill('999999')
         await click('View reserves')
-        await see(/Could not verify this position/)
+        await see(/Position verification failed. Check borrowing number, owner and connection./)
         await close()
         await link('portfolio')
         const row = loanRow()
@@ -1349,7 +1352,7 @@ export async function visit(
         await click('Confirm in wallet')
         await see(/Transaction confirmed/)
         await click('Reserves', dialog)
-        await see(/Even with your full wallet balance/, dialog)
+        await see(/Remaining gap after full wallet balance/, dialog)
         assert.ok(await btn('Use available wallet balance', dialog).isDisabled())
         assert.ok(await btn('Review funding', dialog).isDisabled())
         await width()
@@ -1404,7 +1407,7 @@ export async function visit(
       async rules() {
         await click('Lend', ticket)
         await click('Recheck rules', ticket)
-        await ticket.getByText(/WETH · Rule 8/).click()
+        await ticket.getByText(new RegExp('(?:^|[^a-zA-Z])WETH · Rule ' + (ruleSlot + 1) + '\\b')).click()
         await click('Instant lending settings')
         await click('Enable instant fills')
         await see(/Instant fills enabled. Earliest access/)
@@ -1412,7 +1415,7 @@ export async function visit(
       },
       async returns() {
         await click('Lend', ticket)
-        const rule = ticket.locator('details.match').filter({ hasText: /WETH · Rule 8/ })
+        const rule = ticket.locator('details.match').filter({ hasText: new RegExp('(?:^|[^a-zA-Z])WETH · Rule ' + (ruleSlot + 1) + '\\b') })
         await rule.locator('summary').click()
         await rule.getByRole('button', { name: /Reinvest returns|Stop reinvesting/i }).click()
         await click('Check availability')
@@ -1583,8 +1586,8 @@ export async function visit(
         await ticket.getByText('Routing · Cost and loan count').click()
         await click('Check instant rate')
         await see(/Weighted APR 5.25%/, dialog)
-        await see(/Auto-lend · Rule 8/, dialog)
-        await see(/Pro-rata order #/, dialog)
+        await see(new RegExp('Auto-lend · Rule ' + (ruleSlot + 1) + '\\b'), dialog)
+        await see(new RegExp('Pro-rata · Order #' + orders[0].id + '\\b'), dialog)
         await width()
         await agree('Borrow now')
         await see(/Loans #.*opened/)
@@ -1634,7 +1637,7 @@ export async function visit(
         await fill('100', '0.08')
         await click('Check instant rate')
         await see('5.50%', dialog)
-        await see(/Auto-lend · Rule 8/, dialog)
+        await see(new RegExp('Auto-lend · Rule ' + (ruleSlot + 1) + '\\b'), dialog)
         await width()
         await agree('Borrow now')
         await see(/Loan #\d+ opened at/)

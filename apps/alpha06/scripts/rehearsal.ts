@@ -1,5 +1,5 @@
 import { verifyForkStages } from './forkStages.ts'
-import { candidateChecks } from './candidateChecks.ts'
+import { candidateChecks, verifyFixture } from './candidateChecks.ts'
 import { estimate, move } from '../src/funds.ts'
 import {checkAccess} from './access.ts'
 import {items} from './items.ts'
@@ -35,7 +35,7 @@ import {
   sender,
 } from '../src/protocol.ts'
 import { availability, permission, changePermission, quoteInstant, executeInstant } from '../src/instant.ts'
-export async function run(url: string, browser: Visit | undefined, height: string, hashAtFork: string, evaluate: boolean) {
+export async function run(url: string, browser: Visit | undefined, height: string, hashAtFork: string) {
   // A cold gas estimate can require hundreds of sequential archive reads.
   // Keep a finite deadline on the local fork without retrying submissions.
   const c = createPublicClient({ chain: baseSepolia, transport: http(url, { retryCount: 0, timeout: 600000 }) })
@@ -51,8 +51,8 @@ export async function run(url: string, browser: Visit | undefined, height: strin
   )
     throw Error('Expected a fresh local Base Sepolia fork')
   console.log('Anvil fork ready')
-  const lender = '0xE87319e4F4Cd0A0bD6FF2c087D038AC90d6023Cb',
-    borrower = '0xbb8919589B6F261D10D49b991Ac04bE4cd70476C'
+  const archivedLender = '0xE87319e4F4Cd0A0bD6FF2c087D038AC90d6023Cb',
+    archivedBorrower = '0xbb8919589B6F261D10D49b991Ac04bE4cd70476C'
   const pair = pairs.find((p) => p.id === 'mUSDC-WETH')!
   const t = { pair, amount: parseEther('100'), collateral: parseEther('0.08'), days: 3, apr: 600 }
   const accounts = (await call('eth_accounts')) as Address[]
@@ -72,13 +72,28 @@ export async function run(url: string, browser: Visit | undefined, height: strin
     } as EIP1193Provider
     return { account, provider, pair }
   }
-  if (evaluate) await candidateChecks(c, lender, borrower)
+  await candidateChecks(c, archivedLender, archivedBorrower)
+  // Impersonation cannot sign the vault typed data. Use a fresh local Anvil signer.
+  const lender = accounts[3]
+  // Archived vault funds would change both the collateral split and withdrawal delta.
+  const borrower = accounts[2]
   const before = await call('evm_snapshot')
   const safeBranch = await call('evm_snapshot')
   await exerciseSafe(call, accounts[0])
   assert.ok(await call('evm_revert', [safeBranch]))
   // Keep interest accrual and activation independent of archive response latency.
   await call('anvil_setBlockTimestampInterval', [10])
+  async function priceHistory() {
+    const { provider } = await connect(lender)
+    const send = sender(lender, provider, console.log)
+    const start = (await c.getBlock()).timestamp / 3600n
+    for (const step of [1n, 2n, 3n]) {
+      await call('evm_setNextBlockTimestamp', [Number((start + step) * 3600n)])
+      await call('evm_mine')
+      if (step < 3n) await send('checkpointHourlyPrices', [[assets.mUSDC, assets.WETH]], diamond,
+        parseAbi(['function checkpointHourlyPrices(address[])']))
+    }
+  }
   // Browser transactions run on a branch and never become fixtures for later tests.
   const completed: string[] = []
   const visit: Visit = async (stage, session, fixture) => {
@@ -173,8 +188,33 @@ export async function run(url: string, browser: Visit | undefined, height: strin
   await items(await connect(accounts[0]),await connect(accounts[2]),visit)
   await restore(assetBranch)
   const fresh = await call('evm_snapshot')
+  await priceHistory()
   await direct(accounts, connect, visit)
   await restore(fresh)
+  {
+    const { provider } = await connect(lender)
+    const terms = await walletTerms(lender, provider)
+    assert.equal(terms.kind, 'required')
+    await signTerms(terms, console.log)
+    assert.equal((await walletTerms(lender, provider)).kind, 'current')
+    const access = await marketAccess(pair, lender, provider)
+    if (access.access.setup) await enableAccess(access, console.log)
+    await priceHistory()
+    const send = sender(lender, provider, console.log)
+    const key = { account: lender, provider, coin: 'mUSDC' } as const
+    const original = (await automatic(key)).available
+    await send('mint', [lender, t.amount], assets.mUSDC, parseAbi(['function mint(address,uint256)']))
+    const add = { kind: 'Add funds' as const, amount: t.amount }
+    for (let i = 0; i < 2; i++) {
+      const balance = await automatic(key)
+      const preview = await previewAuto(balance, add)
+      await sendAuto(balance, add, preview, console.log)
+      if (!preview.token) break
+    }
+    assert.equal((await automatic(key)).available, original + t.amount)
+    await verifyFixture(c, lender)
+    console.log('Built on disposable fork: two completed mUSDC/WETH hours and 100 mUSDC added to lending balance')
+  }
 
   const weth = () =>
     c.readContract({ address: assets.WETH, abi: erc20Abi, functionName: 'balanceOf', args: [borrower] })
@@ -193,18 +233,30 @@ export async function run(url: string, browser: Visit | undefined, height: strin
       ltv: 4500,
       days: 3,
       rate: 550,
-      until: d.rules[0].lendUntil,
+      until: d.timestamp + 10n * 86400n,
     },
   }
   const review = await previewAuto(d, action)
   console.log(await sendAuto(d, action, review, console.log))
-  const p = await permission(l, 7)
+  const wethRule = (r: typeof d.rules[number]) => r.collateralAsset.toLowerCase() === assets.WETH.toLowerCase()
+  const created = (await automatic({ ...l, coin: 'mUSDC' })).rules.filter(r =>
+    wethRule(r) && !d.rules.some(prev => wethRule(prev) && prev.slot === r.slot))
+  assert.equal(created.length, 1)
+  assert.equal(created[0].lendUntil, action.plan.until)
+  const ruleSlot = created[0].slot
+  console.log('Created WETH rule in slot', ruleSlot, 'until', String(action.plan.until))
+  const p = await permission(l, ruleSlot)
   if (p.consent.fills || p.reason) throw Error('Unexpected lender setup')
   console.log('Initial eligibility and opt-in verified')
-  await visit('rules', l)
+  await visit('rules', l, { ruleSlot })
   await changePermission(l, p, console.log)
   await call('evm_mine')
   const b = await connect(borrower)
+  const borrowerTerms = await walletTerms(borrower, b.provider)
+  assert.equal(borrowerTerms.kind, 'required')
+  await signTerms(borrowerTerms, console.log)
+  const borrowerAccess = await marketAccess(pair, borrower, b.provider)
+  if (borrowerAccess.access.setup) await enableAccess(borrowerAccess, console.log)
   const hash = await call('eth_sendTransaction', [
     {
       from: borrower,
@@ -273,8 +325,8 @@ export async function run(url: string, browser: Visit | undefined, height: strin
   })
   assert.equal(route.apr, 525)
   assert.equal(route.sources.length, 2)
-  assert.equal(route.sources[1].slot, 7)
-  await visit('mixed', taker, { orders: [offer] })
+  assert.equal(route.sources[1].slot, ruleSlot)
+  await visit('mixed', taker, { ruleSlot, orders: [offer] })
   const opened = await executeInstant(route, route.unusual, console.log)
   assert.equal(opened.loans.length, 2)
   const changes = changedRows(confirmations(taker.account) ?? [], Date.now())
@@ -288,21 +340,21 @@ export async function run(url: string, browser: Visit | undefined, height: strin
   await restore(mixed)
   const q = await quoteInstant(b, t)
   console.log('Preview', q.rate, q.wallet, q.vault, q.unusual)
-  if (q.rate !== 550 || q.wallet !== t.collateral || q.source.slot !== 7) throw Error('Quote mismatch')
-  await visit('instant', b)
+  if (q.rate !== 550 || q.wallet !== t.collateral || q.source.slot !== ruleSlot) throw Error('Quote mismatch')
+  await visit('instant', b, { ruleSlot })
   const loan = await executeInstant(q, q.unusual, console.log)
   if (loan.amount !== t.amount || loan.collateral !== t.collateral || loan.rateBps !== 550n)
     throw Error('Receipt mismatch')
   console.log('Confirmed loan', loan.loanId)
   const lenderSession = await connect(lender)
   const rules = await automatic({ ...lenderSession, coin: 'mUSDC' })
-  if (rules.rules.find((r) => r.slot === 7)?.livePrincipal !== t.amount) throw Error('Lender exposure mismatch')
-  await changePermission(lenderSession, await permission(lenderSession, 7), console.log)
-  if ((await permission(lenderSession, 7)).consent.fills) throw Error('Revocation failed')
-  await visit('returns', lenderSession)
-  const reinvest = { kind: 'Reinvest' as const, rule: rules.rules.find((r) => r.slot === 7)! }
+  if (rules.rules.find((r) => wethRule(r) && r.slot === ruleSlot)?.livePrincipal !== t.amount) throw Error('Lender exposure mismatch')
+  await changePermission(lenderSession, await permission(lenderSession, ruleSlot), console.log)
+  if ((await permission(lenderSession, ruleSlot)).consent.fills) throw Error('Revocation failed')
+  await visit('returns', lenderSession, { ruleSlot })
+  const reinvest = { kind: 'Reinvest' as const, rule: rules.rules.find((r) => wethRule(r) && r.slot === ruleSlot)! }
   await sendAuto(rules, reinvest, await previewAuto(rules, reinvest), console.log)
-  assert.ok((await automatic({ ...lenderSession, coin: 'mUSDC' })).rules.find((r) => r.slot === 7)?.again)
+  assert.ok((await automatic({ ...lenderSession, coin: 'mUSDC' })).rules.find((r) => wethRule(r) && r.slot === ruleSlot)?.again)
   const send = sender(borrower, b.provider, console.log)
   const mint = parseAbi(['function mint(address,uint256)'])
   await send('mint', [borrower, parseEther('101')], assets.mUSDC, mint)
@@ -336,7 +388,7 @@ export async function run(url: string, browser: Visit | undefined, height: strin
     return rows.find((r) => r.loanId === loan.loanId)
   }
   const ready = await candidate()
-  assert.ok(ready && !ready.open && ready.slot === 7 && ready.owner.toLowerCase() === lender.toLowerCase())
+  assert.ok(ready && !ready.open && ready.slot === ruleSlot && ready.owner.toLowerCase() === lender.toLowerCase())
   const keeper = b
   await sender(keeper.account, keeper.provider, console.log)(
     'rollIntentLoan',

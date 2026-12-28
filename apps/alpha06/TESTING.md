@@ -29,7 +29,7 @@ For every regression, add the smallest failing example under tests, then fix it.
 |---|---|---|
 | `npm run test:cache` | Simulated clock and archive | Offline cache policy, invalidation and isolation |
 | `npm run test:recent` | Base Sepolia finalized block, refreshed on the first run at or after six hours | Read-only local smoke check of protocol and token code and token decimals |
-| `npm run test:anvil` | Base Sepolia block 73702120 | Pinned transaction scenarios |
+| `npm run test:anvil` | Base Sepolia block 77639678 | Pinned transaction scenarios |
 | `npm run test:release` | Same pinned block | Full release workflow including Playwright |
 
 The recent check is on demand. No background polling runs. The six hours start when the runner selects a finalized block. A changed block hash or a backwards clock causes a new selection. If the endpoint cannot provide a recent finalized block, investigate the provider instead of substituting latest state. Historical browser scenarios depend on specific positions and balances and stay pinned. When deliberately changing that fixture, review the height and hash together with the rehearsal assertions and release workflow.
@@ -40,7 +40,7 @@ By default the private cache is under `~/.cache/vaipakam/alpha06`. On restricted
 
 ## Deterministic contract rehearsal
 
-Install Foundry Anvil on PATH (tested with 1.10.1). Supply BASE_SEPOLIA_RPC_URL through the process environment using a provider with historical state at block 73702120. Run `npm run test:anvil`. A cold run may take several minutes and consume archive RPC quota. This is an opt-in integration test. It needs no wallet keys, live keeper or indexer.
+Install Foundry Anvil on PATH (tested with 1.10.1). Supply BASE_SEPOLIA_RPC_URL through the process environment using a provider with historical state at block 77639678. Run `npm run test:anvil`. A cold run may take several minutes and consume archive RPC quota. This is an opt-in integration test. It needs no wallet keys, live keeper or indexer.
 
 The runner starts a loopback-only Anvil. Allow up to ten minutes per local RPC call on a cold fork. Individual upstream reads retain their 30-second deadline. Three temporary accounts sign the direct trading and recovery flows. The instant scenario uses two historical wallets and a mock feed owner impersonated locally. The archive relay only forwards chain reads. The application runs without its live indexer. Never send the impersonation calls to a shared node.
 
@@ -700,9 +700,9 @@ Seed a saved Terms hash that neither receipt nor transaction lookup can find. Ve
 
 ### Wave 9 fork evaluation (#5259)
 
-Use Foundry 1.10.1, Chromium and the same read-only Base Sepolia archive setup as the pinned test. Run `npm run test:fork-candidate`. It builds Alpha06, checks finality and identity for block 77639678 (`0x9052c428be85f740f728b587bda14dc8a1698736933f2b401dfcb0d37f1443dc`) and starts a disposable Anvil fork. The archive relay permits reads only. The candidate must pass the contract, token, wallet, Terms, hourly price and lender checks before any local transaction. Browser runs require all 39 named stages after rollback. Both entry and final restoration must match the archive height and hash.
+Use Foundry 1.10.1, Chromium and the same read-only Base Sepolia archive setup as the pinned test. Run `npm run test:fork-candidate`. It builds Alpha06, checks finality and identity for block 77639678 (`0x9052c428be85f740f728b587bda14dc8a1698736933f2b401dfcb0d37f1443dc`) and starts a disposable Anvil fork. The archive relay permits reads only. The archive must pass deployment, token, wallet, Terms and pair eligibility checks. Only on the disposable fork, use the protocol to checkpoint prices for two completed hours before each relevant scenario. Use separate local lender and borrower signers to isolate vault balances and sign typed approvals, accept Terms, mint test funds, deposit and verify 100 mUSDC. Identify the newly created rule by asset and slot and check its exact horizon. These are local test conditions. They do not establish live funding or historical price availability.
 
-This candidate is **rejected**. The preceding completed mUSDC price and both completed WETH prices were absent. The archived lender lacked the required balance, slot layout and first rule horizon. Do not seed live accounts or substitute a local deployment result. The release fixture stays at 73702120 until a suitable replacement passes and the workflow owners align both the summary and verification artifact. A candidate run never grants release clearance.
+The browser rehearsal requires all 39 named stages, verified receipts, state checks and rollback to the archived height and hash. Evaluation mode cannot produce release evidence. Only the complete pinned release run can write the optional verification file.
 
 ### Confirmed Terms on the pair page
 

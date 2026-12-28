@@ -116,7 +116,7 @@ test('mutable tags, malformed values and failures never persist, mixed write bat
   const { open, state } = harness(t)
   const cache = await open()
   await assert.rejects(cache.relay([request(), { method: 'eth_sendTransaction' }]), /read-only/)
-  assert.equal(cache.stats.upstream, 2)
+  assert.equal(cache.stats.upstream, 3)
   state.error = true
   await cache.relay(request())
   state.error = false
@@ -175,20 +175,25 @@ test('Anvil hash selectors reuse only the verified fork across versions', async 
   cache.close()
 })
 
-test('candidate cannot override the release fixture or recent mode', async t => {
+test('pinned and evaluation runs enforce finality and identity through restoration', async t => {
   const { state, open } = harness(t)
   await assert.rejects(open(true, 84532, true), /separate/)
   await assert.rejects(open(false, 97, true), /Unsupported/)
-  await assert.rejects(open(false, 84532, true), /not finalized/)
-  state.head = { ...candidate, hash: fixture.hash }
-  await assert.rejects(open(false, 84532, true), /identity/)
-  state.head = { ...candidate }
-  await assert.rejects(open(), /identity/)
-  const cache = await open(false, 84532, true)
-  assert.equal(cache.block.hash, candidate.hash)
-  state.head = { ...fixture }
-  await assert.rejects(cache.verify(), /block changed/)
-  cache.close()
+  for (const evaluate of [false, true]) {
+    const pin = evaluate ? candidate : fixture
+    const start = () => open(false, 84532, evaluate)
+    state.head = { ...pin, number: '0x1' }
+    await assert.rejects(start(), /not finalized/)
+    const mismatch = { ...pin, hash: '0x' + 'ab'.repeat(32) }
+    state.head = mismatch
+    await assert.rejects(start(), /identity/)
+    state.head = { ...pin }
+    const cache = await start()
+    assert.equal(cache.block.hash, pin.hash)
+    state.head = mismatch
+    await assert.rejects(cache.verify(), /block changed/)
+    cache.close()
+  }
 })
 
 import { requiredForkStages, verifyForkStages } from '../scripts/forkStages.ts'
