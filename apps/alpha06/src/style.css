@@ -1352,7 +1352,8 @@ summary svg {
   font-weight: 600;
 }
 .welcome ul {
-  padding: 14px 16px 14px 32px;
+  padding: 14px 16px;
+  padding-inline-start: 32px;
   background: var(--input);
   border-radius: 12px;
   font-size: 13px;
@@ -3206,3 +3207,13 @@ html[dir="rtl"] .flowArrow {
 .alertPreferences .alertDelay ul { margin:0; padding-inline-start:20px }
 .alertPreferences .alertDelay li::marker { color:var(--accent) }
 .alertPreferences .alertDelay small { border-top:1px solid var(--line); padding-block-start:8px }
+
+.welcome .termsStatus {
+  color: inherit;
+  background: var(--panel);
+  padding: .75rem;
+  border-inline-start: 3px solid currentColor;
+  scroll-margin-block: 1rem;
+}
+.welcome .risk { margin-block-end: 1rem; }
+.welcome .risk a { display: block; direction: ltr; overflow-wrap: anywhere; margin-block: .4rem; }

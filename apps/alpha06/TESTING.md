@@ -654,3 +654,6 @@ Run the Wave 9, market and worker tests and the built browser recovery test. A m
 ## Local fixture clock
 
 Run `node --experimental-strip-types --test tests/rehearsal.test.ts` and `npm run test:fresh` with the CI Foundry version. The 1,024 setup blocks must advance height with no time difference between the first and last new block. Reject a short batch or the one-second-per-block default before deploying. The small confirmation batches explicitly use one-second intervals. Keep the intentional advances for maturity and grace. Repeat the shared setup with `test:rentals` and `test:collateral`.
+
+### Delegated wallet Terms
+Run `npm run test:access` and after building run `npm run test:terms-screens` with optional LOCALE_OUTPUT. With a delegated test wallet, verify that declining the wallet request shows a reason and retains both checks only after re-reading the same provider, account, delegation and supported Terms. Change delegation before retrying and verify both checks clear without submission. Verify pending, rejected and receipt states, scrolling and both themes on small screens. No automatic retry of a wallet request.
