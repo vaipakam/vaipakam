@@ -155,7 +155,7 @@ export default {
     "settings/activity": [
       "Aktivitätsdaten",
       "Marktaktivität zeigt neue Kredite. Eigene Aktivität trennt Transaktionen je Netzwerk, offene Aktionen und frühere Änderungen.",
-      "Die Suche umfasst geladene Einträge. Der Tab speichert bis zu 12 Kennungen je Wallet und Bereitstellung. Die Belegprüfung sendet nichts und kann dem Index voraus sein. Leeren storniert weder Vorgang noch Freigabe. Eine Transaktion kann mehrere Ereignisse enthalten.",
+      "Die Suche umfasst geladene Einträge. Der Tab speichert bis zu 12 Kennungen je Wallet und Bereitstellung. Die Belegprüfung sendet nichts und kann dem Index voraus sein. Leeren storniert weder Vorgang noch Freigabe. Eine Transaktion kann mehrere Ereignisse enthalten. Der Abruf gibt reserviertes Guthaben im Tresor frei. Eine geänderte Erlaubnis oder der Eintrag zur ausführenden Person erhöht das Guthaben nicht. Nach einer Wallet-Wiederherstellung kann der Verlauf unvollständig sein.",
     ],
     "settings/changes": [
       "Kontoänderungen",

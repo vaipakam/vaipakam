@@ -129,7 +129,15 @@ try {
       reads[chainId] = (reads[chainId] || 0) + 1
       if (chainId === 84532 && reads[chainId] === 1) return route.fulfill({status:503, headers})
       const events = populated && chainId === 84532
-        ? [{chainId, kind:'TermsAccepted', logIndex:0, blockAt:1798459354, txHash:'0x'+'a'.repeat(64)}]
+        ? [
+          {chainId,kind:'TermsAccepted',logIndex:0,blockAt:1798459354,txHash:'0x'+'a'.repeat(64)},
+          {chainId,kind:'ClaimRunFor',loanId:7,blockNumber:200,logIndex:6,blockAt:1798459344,txHash:'0x'+'b'.repeat(64),
+            args:{loanId:'7',holder:wallet,runner:'0x'+'2'.repeat(40),borrowerSide:false}},
+          {chainId,kind:'LenderFundsClaimed',loanId:7,blockNumber:200,logIndex:4,blockAt:1798459344,txHash:'0x'+'b'.repeat(64),
+            args:{loanId:'7',claimant:'0x'+'3'.repeat(40)}},
+          {chainId,kind:'ClaimRunConsentSet',loanId:7,blockNumber:150,logIndex:1,blockAt:1798459300,txHash:'0x'+'c'.repeat(64),
+            args:{loanId:'7',holder:wallet,by:wallet,borrowerSide:false,allowed:true}},
+        ]
         : []
       return route.fulfill({headers,json:{chainId,wallet,events,walletComplete:true,nextBefore:null}})
     })
@@ -154,11 +162,20 @@ try {
     await panel.getByRole('button',{name:'Refresh'}).click()
     const receipt = panel.getByText('Terms accepted',{exact:true})
     await receipt.waitFor()
+    await panel.getByText('Automatic claim permission granted',{exact:true}).waitFor()
+    assert.equal(await panel.getByText('Funds released in the vault',{exact:true}).count(),1)
+    assert.equal(await panel.locator('.alertRow').count(),3)
     for (const width of [1366,390,320]) {
       await page.setViewportSize({width,height:1100})
       await panel.evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}))
       if (output) await panel.screenshot({path:join(output,'wallet-'+theme+'-'+width+'.png')})
-      const box = selector => panel.locator(selector).boundingBox()
+      const details = panel.locator('.txDetails summary')
+      await details.press('Enter')
+      await panel.getByText(/Automatic claim recorded/).waitFor()
+      assert.ok(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+      if (output) await panel.screenshot({path:join(output,'wallet-events-'+theme+'-'+width+'.png')})
+      await details.press('Enter')
+      const box = selector => panel.locator(selector).first().boundingBox()
       const title = await box('.inboxToolbar strong')
       const help = await box('.topicInfo')
       const row = await box('.alertRow > svg')
@@ -166,7 +183,7 @@ try {
       for (const selector of ['.listQuery input','.returns']) {
         assert.ok(Math.abs((await box(selector)).x - row.x) < 2, selector+' aligns with receipt')
       }
-      await panel.locator('summary').press('Enter')
+      await panel.locator('.returns summary').press('Enter')
       await panel.getByText('No confirmed returns in the loaded records.').waitFor()
       await panel.getByRole('button',{name:'Reserve history'}).click()
       await receipt.waitFor({state:'hidden'})
@@ -175,7 +192,7 @@ try {
       if (output) await panel.screenshot({path:join(output,'filtered-'+theme+'-'+width+'.png')})
       await panel.getByRole('button',{name:'Clear filters'}).click()
       await receipt.waitFor()
-      await panel.locator('summary').press('Enter')
+      await panel.locator('.returns summary').press('Enter')
     }
     await page.evaluate(()=>{ location.hash='#/markets/mUSDC-mWETH' })
     const pair = page.locator('.pairDetails')

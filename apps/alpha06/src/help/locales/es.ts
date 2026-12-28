@@ -155,7 +155,7 @@ export default {
     "settings/activity": [
       "Registros de actividad",
       "La actividad del mercado muestra préstamos. La personal agrupa transacciones por red y separa acciones pendientes de cambios anteriores.",
-      "Se filtran los registros cargados. Esta pestaña conserva hasta 12 identificadores por billetera y despliegue. Consultar el recibo puede anticiparse al índice sin reenviar nada. Borrar la lista no cancela operaciones ni permisos. Una transacción puede tener varios eventos.",
+      "Se filtran los registros cargados. Esta pestaña conserva hasta 12 identificadores por billetera y despliegue. Consultar el recibo puede anticiparse al índice sin reenviar nada. Borrar la lista no cancela operaciones ni permisos. Una transacción puede tener varios eventos. El cobro libera fondos reservados en la bóveda. Un cambio de permiso o el registro de quién ejecutó el cobro no añade fondos. Tras recuperar la billetera, el historial puede estar incompleto.",
     ],
     "settings/changes": [
       "Cambios de cuenta",

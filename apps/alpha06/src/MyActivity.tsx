@@ -4,7 +4,8 @@ import { indexed } from './indexAgreement.ts'
 import { Help } from './help/Guide.tsx'
 import {chains, networkId, type Network} from './chains.ts'
 import { indexer } from './network.ts'
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { DisplayLanguage } from './displayContext.ts'
+import { useContext, useEffect, useState, useSyncExternalStore } from 'react'
 import { subscribe, confirmations, receiptRevision, unindexed } from './confirmations.ts'
 import { ArrowUpRight, History, CircleCheck } from 'lucide-react'
 import { reinvestments, transactions, personalEvents, type WalletPage } from './activity.ts'
@@ -82,7 +83,8 @@ export function MyActivity({ account, chain }: { account: string; chain: Network
   const [reserves, filter] = useState(false)
   const returns = reinvestments(entries, account, chain)
   const matching = (value:string) => value.toLowerCase().includes(query.trim().toLowerCase())
-  const rows = transactions(entries).filter(row=>matching([row.hash, ...row.events.flatMap(e=>[e.title,e.subject])].join(" "))).filter(
+  const language = useContext(DisplayLanguage)
+  const rows = transactions(entries, language).filter(row=>matching([row.hash, ...row.events.flatMap(e=>[e.title,e.subject])].join(" "))).filter(
     (row) =>
       !reserves ||
       row.events.some((e) =>

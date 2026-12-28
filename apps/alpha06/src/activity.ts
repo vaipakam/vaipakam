@@ -1,3 +1,6 @@
+import { advancedText } from './advancedText.ts'
+import type { Language } from './language.ts'
+import { isAddress, zeroAddress } from 'viem'
 import { exact, names } from './model.ts'
 import {networkId, tokens} from './chains.ts'
 const titles: Record<string, string> = {
@@ -77,9 +80,12 @@ type Event = {
   loanId: number | null
   offerId: number | null
   blockAt: number
+  blockNumber?: number
   logIndex: number
   txHash: string
-  args?: { instruction?: number | string; lender?: string; owner?: string; lendingAsset?: string; amount?: string; rolledAmount?: string }
+  args?: {
+    borrowerSide?: boolean; allowed?: boolean; holder?: string; by?: string; runner?: string; loanId?: string
+    instruction?: number | string; lender?: string; owner?: string; lendingAsset?: string; amount?: string; rolledAmount?: string }
 }
 export type WalletPage = {
   chainId: number
@@ -87,6 +93,9 @@ export type WalletPage = {
   events: Event[]
   walletComplete: boolean
   nextBefore: string | null
+}
+function validWallet(value: unknown) {
+  return typeof value === 'string' && isAddress(value, { strict: false }) && value.toLowerCase() !== zeroAddress
 }
 export function personalEvents(page: WalletPage, account: string, chain = networkId) {
   if (
@@ -111,10 +120,23 @@ export function personalEvents(page: WalletPage, account: string, chain = networ
         (kind === 1 ? 'Automatic top-up' : kind === 2 || kind === 3 ? 'Automatic payment' : 'Automatic action') +
         (event.kind === 'StandingInstructionSkipped' ? ' skipped' : ' failed')
     }
+    if (event.kind === 'ClaimRunFor' || event.kind === 'ClaimRunConsentSet') {
+      const args = event.args
+      const actor = event.kind === 'ClaimRunFor' ? args?.runner : args?.by
+      if (typeof args?.borrowerSide !== 'boolean' || !validWallet(args.holder) || !validWallet(actor) ||
+          !Number.isSafeInteger(event.loanId) || !event.loanId || event.loanId < 1 ||
+          args.loanId !== String(event.loanId) || !Number.isSafeInteger(event.blockNumber) ||
+          !event.blockNumber || event.blockNumber < 1 || event.logIndex < 0 ||
+          (event.kind === 'ClaimRunConsentSet' && typeof args.allowed !== 'boolean')) return []
+      title = event.kind
+    }
     if (!title) return []
     const subject = event.loanId ? 'Loan #' + event.loanId : event.offerId ? 'Order #' + event.offerId : 'Wallet'
     return [
       {
+        chain: event.chainId,
+        block: event.blockNumber,
+        index: event.logIndex,
         kind: event.kind,
         loan: event.loanId,
         args: event.args,
@@ -130,18 +152,41 @@ export function personalEvents(page: WalletPage, account: string, chain = networ
 
 // A single transaction can open a loan, fill an order and settle an old loan.
 // Group after joining cursor pages because a page boundary can split the receipt.
-export function transactions(entries: ReturnType<typeof personalEvents>) {
+export function transactions(entries: ReturnType<typeof personalEvents>, language: Language = 'en') {
+  const t = advancedText(language)
   type Entry = (typeof entries)[number]
   const groups = new Map<string, Entry[]>()
   const seen = new Set<string>()
   for (const entry of entries) {
-    if (seen.has(entry.key)) continue
-    seen.add(entry.key)
-    const rows = groups.get(entry.hash)
+    const receipt = entry.chain + '-' + entry.hash.toLowerCase()
+    const identity = receipt + '-' + entry.index
+    if (seen.has(identity)) continue
+    seen.add(identity)
+    const rows = groups.get(receipt)
     if (rows) rows.push(entry)
-    else groups.set(entry.hash, [entry])
+    else groups.set(receipt, [entry])
   }
-  return [...groups.values()].map((events) => {
+  return [...groups.values()].map((logs) => {
+    // The holder and the claimant can differ after account recovery. A run
+    // only describes the earlier release on that loan and side in this receipt.
+    const events = logs.map(event => {
+      const consent = event.kind === 'ClaimRunConsentSet'
+      if (!consent && event.kind !== 'ClaimRunFor') return event
+      const borrower = event.args!.borrowerSide!
+      const subject = t('loan') + ' #' + event.loan + ' · ' + t(borrower ? 'borrower' : 'lender')
+      const title = consent ? t(event.args!.allowed ? 'grantHistory' : 'revokeHistory') : t('runHistory')
+      return { ...event, title, subject }
+    })
+    for (const run of events) {
+      if (run.kind !== 'ClaimRunFor') continue
+      const side = run.args!.borrowerSide ? 'BorrowerFundsClaimed' : 'LenderFundsClaimed'
+      const matches = events.filter(e => e.block === run.block && e.index < run.index && e.loan === run.loan &&
+        e.kind === side && (e.args?.loanId === undefined || e.args.loanId === String(run.loan)))
+      if (matches.length === 1) {
+        const claim = matches[0]
+        events[events.indexOf(claim)] = { ...claim, title: t('releaseHistory'), subject: run.subject }
+      }
+    }
     const primary = events.reduce((best, event) => (priority(event.kind) < priority(best.kind) ? event : best))
     return { ...primary, events }
   })
