@@ -31,7 +31,7 @@ import vaultPay from '@vaipakam/contracts/abis/VaultRepayFacet.json'
 import collateralAdd from '@vaipakam/contracts/abis/AddCollateralFacet.json'
 import ready from '@vaipakam/contracts/abis/ReadyBalanceFacet.json'
 import { paymentStep, loanCall, type Purpose, type Source } from './loanTools.ts'
-import { termsHash, supportedTerms } from './terms.ts'
+import { termsHash, supportedTerms, delegateOf, knownDelegate, metaMaskDelegate } from './terms.ts'
 import { offerPostCommitment, offerStake, type CreateOfferParamsLike } from '@vaipakam/lib/offerPostCommitment'
 import { acceptTypedData, type AcceptTermsLike } from '@vaipakam/lib/acceptCommitment'
 import { signCommitment, vaultAddress } from './vaultCommitment.ts'
@@ -1552,7 +1552,7 @@ function sendSetup(r: Access, pair: Pair, send: ReturnType<typeof sender>) {
   throw Error('No pending access action.')
 }
 
-export async function walletTerms(account: Address, provider: EIP1193Provider) {
+export async function walletTerms(account: Address, provider: EIP1193Provider, checkQueue = false) {
   const { client, guard } = clients(provider, account)
   await guard()
   const { number: blockNumber } = await client.getBlock({ blockTag: 'latest' })
@@ -1567,14 +1567,23 @@ export async function walletTerms(account: Address, provider: EIP1193Provider) {
   const [version, hash] = (await read('getCurrentTos')) as [number, Hex]
   if (!supportedTerms(version, hash)) return { kind: 'unsupported' } as const
   const code = (await client.getCode({ address: account, blockNumber })) ?? '0x'
+  const delegate = delegateOf(code)
+  const runtime = networkId === 84532 && delegate?.toLowerCase() === metaMaskDelegate
+    ? await client.getCode({address: metaMaskDelegate, blockNumber}).catch(() => undefined)
+    : undefined
+  const recognized = knownDelegate(networkId, delegate, runtime && keccak256(runtime))
+  const counts = checkQueue ? await Promise.all([
+    client.getTransactionCount({address: account, blockTag:'latest'}),
+    client.getTransactionCount({address: account, blockTag:'pending'}),
+  ]) : undefined
   await guard()
-  return { kind: 'required', account, provider, code } as const
+  return { kind: 'required', account, provider, code, recognized, counts } as const
 }
 export type WalletTerms = Awaited<ReturnType<typeof walletTerms>>
 export async function signTerms(snapshot: Extract<WalletTerms, { kind: 'required' }>, progress: Progress) {
   const { account, provider, code } = snapshot
   const next = await walletTerms(account, provider)
-  if (next.kind !== 'required' || code !== next.code) throw Error('Wallet or terms changed.')
+  if (next.kind !== 'required' || code !== next.code || (snapshot.recognized && !next.recognized)) throw Error('Wallet or terms changed.')
   return sender(account, provider, progress, true)('acceptTerms', [1, termsHash])
 }
 

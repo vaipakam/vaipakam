@@ -37,3 +37,13 @@ test('wallet risk and retry labels cover nine locales with the gas details intac
     }
   }
 })
+
+import { knownDelegate, metaMaskDelegate } from '../src/terms.ts'
+test('a delegate label requires the exact testnet, address and runtime fingerprint', () => {
+  const hash = '0x83805f9ac7395294043b10c3b7c1839b7e4582a3e693028c36df84978b09d4e2'
+  assert.ok(knownDelegate(84532, metaMaskDelegate, hash))
+  assert.ok(!knownDelegate(84532, metaMaskDelegate))
+  assert.ok(!knownDelegate(84532, metaMaskDelegate, '0x'))
+  assert.ok(!knownDelegate(84532, '0x'+'0'.repeat(40), hash))
+  assert.ok(!knownDelegate(1, metaMaskDelegate, hash))
+})
