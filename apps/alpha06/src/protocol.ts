@@ -1,3 +1,4 @@
+import { networkCounts, queueState, type Counts } from './termsQueue.ts'
 import { cancelWait } from './positionFeedback.ts'
 import type { NftHolding } from './nftUnits.ts'
 import {checkWindow, maxOfferDurationDays} from './datedOrder.ts'
@@ -676,7 +677,7 @@ export function sender(
   account: Address,
   provider: EIP1193Provider,
   progress: Progress,
-  setup = false,
+  setup: boolean | { walletQueue: Counts } = false,
   onReceipt?: (logs: TransactionReceipt['logs']) => void,
   contractAbi: Abi = abi,
 ) {
@@ -699,8 +700,16 @@ export function sender(
         client.getTransactionCount({ address: account, blockTag: 'latest' }),
         client.getTransactionCount({ address: account, blockTag: 'pending' }),
       ])
-      if (latest !== pending) throw Error('Wait for pending wallet transactions before changing access.')
-      nonce = pending
+      if (typeof setup === 'object') {
+        if (functionName !== 'acceptTerms' || address !== diamond || targetAbi || contractAbi !== abi ||
+            args[0] !== 1 || args[1] !== termsHash) throw Error('Wallet or terms changed.')
+        if (latest !== setup.walletQueue[0] || pending !== setup.walletQueue[1])
+          throw Error('Wait for pending wallet transactions before changing access.')
+        // Only the wallet can allocate a nonce when its local queue differs.
+      } else {
+        if (latest !== pending) throw Error('Wait for pending wallet transactions before changing access.')
+        nonce = pending
+      }
       await guard()
       if (pendingAccess(account)) throw Error('An access transaction is pending.')
     }
@@ -718,8 +727,8 @@ export function sender(
         ' in your wallet',
     )
     const hash = await wallet.writeContract(nonce === undefined ? request : { ...request, nonce })
+    if (setup) saveAccess(account, nonce === undefined ? { hash } : { hash, nonce })
     submitted(submissionNetwork, diamond, account, address, hash)
-    if (nonce !== undefined) saveAccess(account, { hash, nonce })
     progress('Waiting for confirmation', hash)
     const result = await client.waitForTransactionReceipt({
       hash,
@@ -1572,19 +1581,47 @@ export async function walletTerms(account: Address, provider: EIP1193Provider, c
     ? await client.getCode({address: metaMaskDelegate, blockNumber}).catch(() => undefined)
     : undefined
   const recognized = knownDelegate(networkId, delegate, runtime && keccak256(runtime))
-  const counts = checkQueue ? await Promise.all([
+  const counts: Counts | undefined = checkQueue ? await Promise.all([
     client.getTransactionCount({address: account, blockTag:'latest'}),
     client.getTransactionCount({address: account, blockTag:'pending'}),
   ]) : undefined
+  const comparison = counts && counts[0] !== counts[1] ? await networkCounts(networkId, account) : undefined
   await guard()
-  return { kind: 'required', account, provider, code, recognized, counts } as const
+  return { kind: 'required', account, provider, code, recognized, counts, comparison } as const
 }
 export type WalletTerms = Awaited<ReturnType<typeof walletTerms>>
-export async function signTerms(snapshot: Extract<WalletTerms, { kind: 'required' }>, progress: Progress) {
-  const { account, provider, code } = snapshot
-  const next = await walletTerms(account, provider)
-  if (next.kind !== 'required' || code !== next.code || (snapshot.recognized && !next.recognized)) throw Error('Wallet or terms changed.')
-  return sender(account, provider, progress, true)('acceptTerms', [1, termsHash])
+const signingTerms = new Set<string>()
+export async function signTerms(
+  snapshot: Extract<WalletTerms, { kind: 'required' }>,
+  progress: Progress,
+  walletQueue = false,
+) {
+  const { account, provider, code, counts, comparison } = snapshot
+  const key = accessKey(account)
+  const run = async () => {
+    if (signingTerms.has(key)) throw Error('An access transaction is pending.')
+    signingTerms.add(key)
+    try {
+      if (walletQueue) {
+        if (!counts || queueState(counts, comparison) !== 'walletOnly' ||
+            queueState(counts, await networkCounts(networkId, account)) !== 'walletOnly')
+          throw Error('Wait for pending wallet transactions before changing access.')
+      }
+      const next = await walletTerms(account, provider)
+      if (next.kind !== 'required' || code !== next.code || snapshot.recognized !== next.recognized)
+        throw Error('Wallet or terms changed.')
+      const setup = walletQueue && counts ? { walletQueue: counts } : true
+      return await sender(account, provider, progress, setup)('acceptTerms', [1, termsHash])
+    } finally {
+      signingTerms.delete(key)
+    }
+  }
+  if (typeof navigator !== 'undefined' && navigator.locks)
+    return navigator.locks.request(key, { ifAvailable: true }, lock => {
+      if (!lock) throw Error('An access transaction is pending.')
+      return run()
+    })
+  return run()
 }
 
 async function ownFunds(

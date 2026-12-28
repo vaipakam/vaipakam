@@ -56,3 +56,17 @@ test('a verified delegation name has its own line before the risk explanation', 
   assert.match(label, /margin-block-end:\s*\.?[1-9]/)
   assert.match(label, /overflow-wrap:\s*anywhere/)
 })
+
+import { queueState } from '../src/termsQueue.ts'
+
+test('only one extra wallet entry with matching network confirmation can offer wallet numbering', () => {
+  assert.equal(queueState([2,3],[2,2]), 'walletOnly')
+  assert.equal(queueState([2,3],[2,3]), 'pending')
+  assert.equal(queueState([2,3]), 'unknown')
+  for (const counts of [[2,2],[2,1],[2,4],[1,2],[3,4]] as const)
+    assert.equal(queueState(counts,[2,2]), 'disagree')
+  for (const counts of [[2,1],[3,3],[1,1],[1,2]] as const)
+    assert.equal(queueState([2,3], counts), 'disagree')
+  for (const value of [-1, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1, 1.5])
+    assert.equal(queueState([value, value+1], [value,value]), 'unknown')
+})

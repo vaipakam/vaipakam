@@ -18,8 +18,16 @@ try {
         })
         page.setDefaultTimeout(6300)
         await page.routeWebSocket('**/*', (ws) => ws.close())
+        let rpc = 'walletOnly'
         await page.route('**/*', (r) => {
           const u = new URL(r.request().url())
+          if (u.href === 'https://rpc.vaipakam.com/rpc/84532') {
+            const {id,method,params} = r.request().postDataJSON()
+            assert.ok(['eth_chainId','eth_getTransactionCount'].includes(method))
+            const result = method === 'eth_chainId' ? (rpc === 'wrong' ? '0x61' : '0x14a34')
+              : rpc === 'pending' && params[1] === 'pending' ? '0x3' : '0x2'
+            return r.fulfill({headers:{'Access-Control-Allow-Origin':'https://alpha06.test'},json:{jsonrpc:'2.0',id,result}})
+          }
           if (u.pathname === '/api/market') return r.fulfill({ json: { offers: [], loans: [] } })
           if (
             u.origin !== 'https://alpha06.test' ||
@@ -57,6 +65,7 @@ try {
                   return '0x'
                 }
                 if (method === 'eth_sendTransaction') {
+                  window.lastTx = params[0]
                   window.count++
                   throw Object.assign(Error('rejected'), { code: 4001 })
                 }
@@ -71,7 +80,7 @@ try {
           await page.locator('header button.primary').click()
           await page.getByText(/^Browser Wallet/).click()
           const d = page.locator('dialog:has(.welcome)'),
-            boxes = d.locator('input[type=checkbox]'),
+            boxes = d.locator('.welcome > label input, .risk input'),
             send = d.locator('button.primary')
           await boxes.first().check()
           await boxes.last().check()
@@ -80,11 +89,41 @@ try {
           assert.equal(await page.evaluate(() => window.count), 0)
           assert.ok((await boxes.first().isChecked()) && (await boxes.last().isChecked()))
           if (out) await page.screenshot({ path: out + '/queue-' + lang + '-' + width + '-' + theme + '.png' })
+          const extra = d.locator('.termsQueue input')
+          await extra.waitFor()
+          assert.ok(await send.isDisabled())
+          await extra.check()
+          assert.ok(await send.isEnabled())
+          if (out) await page.screenshot({ path: out+'/choice-'+lang+'-'+width+'-'+theme+'.png' })
+          assert.ok(await d.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+          // A changed network observation during the final preflight must stop the request.
+          rpc = 'pending'
+          await send.click()
+          await extra.waitFor({state:'detached'})
+          assert.equal(await page.evaluate(()=>window.count),0)
+          assert.equal(await d.locator('.termsQueue bdi').last().innerText(),'3'.padStart(5,'2 / '))
+          rpc = 'wrong'
+          await d.locator('.queueRetry').click()
+          await d.locator('.termsQueue bdi').filter({hasText:'—'}).waitFor()
+          assert.equal(await extra.count(),0)
+          rpc = 'walletOnly'
+          await d.locator('.queueRetry').click()
+          await extra.check()
+          await send.click()
+          await page.waitForFunction(()=>window.count===1)
+          const tx = await page.evaluate(()=>window.lastTx)
+          assert.equal(tx.nonce,undefined)
+          assert.equal(tx.from.toLowerCase(),'0x'+'1'.repeat(40))
+          assert.ok(tx.data.endsWith('c532127269b264af1f4c6549739a7c5687e7f8a8a56f2c8aff30a8f3242e405a'))
+          await d.locator('button.primary:not(.queueRetry):enabled').waitFor()
+          await send.click()
+          await extra.waitFor()
           await page.evaluate(() => {
+            window.count = 0
             window.queue = false
           })
           await d.locator('.queueRetry').click()
-          await d.locator('button.primary:not(.queueRetry)').waitFor()
+          await d.locator('.queueRetry').waitFor({state:'detached'})
           assert.equal(await page.evaluate(() => window.count), 0)
           await send.click()
           await page.waitForFunction(() => window.count === 1)

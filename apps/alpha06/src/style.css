@@ -3219,3 +3219,10 @@ html[dir="rtl"] .flowArrow {
 .welcome .risk { margin-block-end: 1rem; }
 .welcome .risk a { display: block; direction: ltr; overflow-wrap: anywhere; margin-block: .4rem; }
 .welcome .risk > small { display: block; margin-block-end: .65rem; overflow-wrap: anywhere; }
+
+.termsQueue { display: grid; gap: .45rem; margin-block: .75rem; }
+.termsQueue > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem; }
+.termsQueue > p { margin: 0; }
+.termsQueue bdi { direction: ltr; font-variant-numeric: tabular-nums; }
+.queueActions { display: flex; gap: .5rem; flex-wrap: wrap; }
+.queueActions button { flex: 1 1 8rem; min-width: 0; overflow-wrap: anywhere; }

@@ -74,6 +74,7 @@ try {
     diamond,
     () => stampFixtureConfidence(url, diamond, tokens),
     async (stage, session, fixture) => {
+      if (stage === 'freshTerms') owners.set(session.account, fixture.id === 0 ? 'lender' : 'borrower')
       if (stage === 'rentalListing' || stage === 'rentalOwner' || stage === 'supplyRental')
         owners.set(session.account, 'owner')
       if (stage === 'rentalRequest' || stage === 'renter' || stage === 'takeRental')
