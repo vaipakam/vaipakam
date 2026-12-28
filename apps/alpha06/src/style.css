@@ -2758,6 +2758,15 @@ button.topicInfo:hover,.guideGrid a:focus-visible{color:var(--green)}
 .walletActivity .listQuery { padding-inline: var(--inset) }
 .accountView .walletActivity .returns,
 .walletActivity .reserveHint { margin-inline: var(--inset) }
+.walletActivity summary { border-radius: 7px }
+.walletActivity .txDetails > summary { cursor: pointer; padding-block: 6px }
+.walletActivity .txDetails[open] > span {
+  display: block;
+  padding: 4px 10px;
+  border-inline-start: 2px solid var(--line);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
 .walletActivity .returns .between { flex-wrap: wrap; gap: 8px }
 .walletActivity .reserveHint { color: var(--muted); font-size: 13px }
 @media (max-width: 560px) {

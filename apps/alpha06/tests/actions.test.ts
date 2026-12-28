@@ -259,3 +259,36 @@ test('a refreshed wallet-only Terms receipt keeps one timestamp and explorer has
   assert.equal(rows[0].at, event.blockAt)
   assert.throws(() => personalEvents({...page, events:[{...event, txHash:'0x'}]}, page.wallet))
 })
+
+test('claim runs explain only an earlier release for the same loan, side and block across pages', () => {
+  const wallet = '0x' + '1'.repeat(40)
+  const runner = '0x' + '2'.repeat(40)
+  const event = {
+    chainId: 84532, loanId: 7, offerId: null, blockAt: 35, blockNumber: 200, logIndex: 6,
+    txHash: '0x' + 'a'.repeat(64), kind: 'ClaimRunFor',
+    args: { holder: wallet, runner, borrowerSide: false, loanId: '7' },
+  }
+  const page = (events: WalletPage['events']) => personalEvents({
+    chainId: 84532, wallet, events, walletComplete: true, nextBefore: null,
+  }, wallet)
+  const claim = { ...event, kind: 'LenderFundsClaimed', logIndex: 4, args: { loanId: '7' } }
+  const run = page([event])
+  assert.equal(transactions(run)[0].title, 'Automatic claim recorded')
+  const rows = transactions([...run, ...run, ...page([claim])])
+  assert.equal(rows.length, 1)
+  assert.equal(rows[0].events.length, 2)
+  assert.equal(rows[0].title, 'Funds released in the vault')
+  assert.equal(rows[0].subject, 'Loan #7 · Lender')
+  assert.equal(transactions(run)[0].title, 'Automatic claim recorded')
+  for (const override of [{loanId: 8}, {blockNumber: 201}, {logIndex: 7}, {kind: 'BorrowerFundsClaimed'},
+    {txHash: '0x' + 'b'.repeat(64)}, {args: {loanId: '8'}}]) {
+    const other = transactions([...run, ...page([{...claim, ...override}])])
+    assert.ok(other.every(row => row.events.every(e => e.title !== 'Funds released in the vault')))
+  }
+  const grant = { ...event, kind: 'ClaimRunConsentSet', args: { by: runner, holder: wallet, borrowerSide: true, allowed: true, loanId: '7' } }
+  assert.equal(transactions(page([grant]))[0].title, 'Automatic claim permission granted')
+  const revoke = { ...grant, args: {...grant.args, allowed: false} }
+  assert.equal(transactions(page([revoke]))[0].title, 'Automatic claim permission revoked')
+  assert.equal(transactions(page([revoke]), 'es')[0].subject, 'Préstamo #7 · Prestatario')
+  assert.deepEqual(page([{...grant, args: event.args}, {...event, args: {...event.args, runner: 'bad'}}]), [])
+})

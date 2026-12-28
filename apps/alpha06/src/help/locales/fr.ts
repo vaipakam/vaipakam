@@ -155,7 +155,7 @@ export default {
     "settings/activity": [
       "Registres d’activité",
       "Le marché affiche les prêts récents. L’activité personnelle distingue transactions par réseau, actions ouvertes et changements passés.",
-      "La recherche porte sur les lignes chargées. Cet onglet garde jusqu’à 12 identifiants par portefeuille et déploiement. Consulter le reçu ne renvoie rien et peut précéder l’indexation. Effacer la liste n’annule ni opération ni autorisation. Une transaction peut produire plusieurs événements.",
+      "La recherche porte sur les lignes chargées. Cet onglet garde jusqu’à 12 identifiants par portefeuille et déploiement. Consulter le reçu ne renvoie rien et peut précéder l’indexation. Effacer la liste n’annule ni opération ni autorisation. Une transaction peut produire plusieurs événements. La réception libère des fonds réservés dans le coffre. Un changement d’autorisation ou la mention de l’exécutant n’ajoute aucun fonds. L’historique peut être incomplet après la récupération du portefeuille.",
     ],
     "settings/changes": [
       "Modifications du compte",

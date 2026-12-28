@@ -653,6 +653,10 @@ After building, run `npm run test:reflow`. Chromium checks a 1280 × 1024 window
 
 Run `npm run test:startup` to walk the production import graph from the storage check and the main app. The transaction, advanced and repayment catalogues must still be present and reachable through the relevant screens, with none required just to open the app. The byte counts describe the JavaScript graph, excluding CSS and requests specific to a page or wallet. The release browser suite runs this check. The guide test verifies that all three timing labels match the transaction controls in every language. After building, use `npm run test:guide` and the fresh Anvil scenarios to exercise both help and transaction views.
 
+## Claim records in wallet activity
+
+Run the action tests and the network recovery browser fixtures. Check borrower and lender roles, conflicting loan IDs, mismatched blocks, earlier and later logs, and duplicate cursor pages. One receipt can contain several events. A permission record is historical. A release describes funds already in the vault. A run alone must not imply any amount or a second deposit. Check both themes at 320, 390 and 1366 pixels. The manager and holder may see different records after wallet recovery. Use the receipt to verify details.
+
 ## Vault protection
 
 Permanent recovery uses the literal confirmation word RECOVER in every language. In the protection browser matrix, verify the irreversible lock, cancelled payouts and pending changes, and continuing debts in both the form and review. Verify exact vault, owner, destination and token amounts, including Arabic direction. A missing amount snapshot must prevent review. Later releases use the existing recovery address.
