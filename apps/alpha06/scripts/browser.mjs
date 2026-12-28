@@ -99,9 +99,9 @@ export async function visit(
       if (u.origin !== origin) return route.abort()
       if (u.pathname === '/api/token-check') {
         const rows = stage === 'welcome' ? {
-          '0x757e1bc32f82fbd172a7acc800dc0f6a2a4f7b14': { status: 'blocked', reasons: ['Selling may be blocked'], warnings: [] },
+          [deployments[84532].testnetMocks.liquidToken2.toLowerCase()]: { status: 'blocked', reasons: ['Selling may be blocked'], warnings: [] },
         } : stage === 'createRule' ? {
-          '0x757e1bc32f82fbd172a7acc800dc0f6a2a4f7b14': {
+          [deployments[84532].testnetMocks.liquidToken2.toLowerCase()]: {
             status: 'checked', reasons: [], warnings: [reportTime === now ? 'Code may change' : 'Transfers can be paused'],
           },
         } : {}
@@ -111,8 +111,8 @@ export async function visit(
         if (offline) return route.fulfill({ status: 503 })
         const assets = {
           chainId: 84532,
-          lendingAsset: fixtureTokens?.liquidToken2 ?? '0x757e1Bc32f82fBd172a7ACC800dC0f6A2a4f7B14',
-          collateralAsset: fixtureTokens?.mWeth ?? '0x4200000000000000000000000000000000000006',
+          lendingAsset: fixtureTokens?.liquidToken2 ?? deployments[84532].testnetMocks.liquidToken2,
+          collateralAsset: fixtureTokens?.mWeth ?? deployments[84532].weth,
           assetType: 0,
           collateralAssetType: 0,
         }

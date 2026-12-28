@@ -51,7 +51,7 @@ export async function run(url: string, browser: Visit | undefined, height: strin
   )
     throw Error('Expected a fresh local Base Sepolia fork')
   console.log('Anvil fork ready')
-  const lender = '0xE87319e4F4Cd0A0bD6FF2c087D038AC90d6023Cb',
+  const archivedLender = '0xE87319e4F4Cd0A0bD6FF2c087D038AC90d6023Cb',
     borrower = '0xbb8919589B6F261D10D49b991Ac04bE4cd70476C'
   const pair = pairs.find((p) => p.id === 'mUSDC-WETH')!
   const t = { pair, amount: parseEther('100'), collateral: parseEther('0.08'), days: 3, apr: 600 }
@@ -72,7 +72,9 @@ export async function run(url: string, browser: Visit | undefined, height: strin
     } as EIP1193Provider
     return { account, provider, pair }
   }
-  if (evaluate) await candidateChecks(c, lender, borrower)
+  if (evaluate) await candidateChecks(c, archivedLender, borrower)
+  // Impersonation cannot sign the vault typed data. Use a fresh local Anvil signer.
+  const lender = evaluate ? accounts[3] : archivedLender
   const before = await call('evm_snapshot')
   const safeBranch = await call('evm_snapshot')
   await exerciseSafe(call, accounts[0])
@@ -81,6 +83,12 @@ export async function run(url: string, browser: Visit | undefined, height: strin
   await call('anvil_setBlockTimestampInterval', [10])
   if (evaluate) {
     const { provider } = await connect(lender)
+    const terms = await walletTerms(lender, provider)
+    assert.equal(terms.kind, 'required')
+    await signTerms(terms, console.log)
+    assert.equal((await walletTerms(lender, provider)).kind, 'current')
+    const access = await marketAccess(pair, lender, provider)
+    if (access.access.setup) await enableAccess(access, console.log)
     const send = sender(lender, provider, console.log)
     const start = (await c.getBlock()).timestamp / 3600n
     for (const step of [1n, 2n, 3n]) {
@@ -89,7 +97,7 @@ export async function run(url: string, browser: Visit | undefined, height: strin
       if (step < 3n) await send('checkpointHourlyPrices', [[assets.mUSDC, assets.WETH]], diamond,
         parseAbi(['function checkpointHourlyPrices(address[])']))
     }
-    const key = { account: lender, provider, coin: 'mUSDC' as const }
+    const key = { account: lender, provider, coin: 'mUSDC' } as const
     const original = (await automatic(key)).available
     await send('mint', [lender, t.amount], assets.mUSDC, parseAbi(['function mint(address,uint256)']))
     const add = { kind: 'Add funds' as const, amount: t.amount }
