@@ -114,7 +114,7 @@ try {
     await smoke(url, cache.block, chain)
     if (process.argv.includes('--visuals')) await (await import('./visuals.mjs')).visuals(url, chain, cache.block)
   } else {
-    if (evaluate) await smoke(url, cache.block, chain)
+    await smoke(url, cache.block, chain)
     const out = await build({
       configFile: false,
       logLevel: 'error',
@@ -146,7 +146,7 @@ try {
         visit = (await import('./browser.mjs')).visit.bind(null, bundle)
       }
       try {
-        await run(url, visit, cache.block.number, cache.block.hash, evaluate)
+        await run(url, visit, cache.block.number, cache.block.hash)
       } catch (error) {
         // Preserve only verified, immutable archive reads even for a rejected candidate.
         if (evaluate) await cache.verify()

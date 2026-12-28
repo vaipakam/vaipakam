@@ -35,7 +35,7 @@ import {
   sender,
 } from '../src/protocol.ts'
 import { availability, permission, changePermission, quoteInstant, executeInstant } from '../src/instant.ts'
-export async function run(url: string, browser: Visit | undefined, height: string, hashAtFork: string, evaluate: boolean) {
+export async function run(url: string, browser: Visit | undefined, height: string, hashAtFork: string) {
   // A cold gas estimate can require hundreds of sequential archive reads.
   // Keep a finite deadline on the local fork without retrying submissions.
   const c = createPublicClient({ chain: baseSepolia, transport: http(url, { retryCount: 0, timeout: 600000 }) })
@@ -72,9 +72,9 @@ export async function run(url: string, browser: Visit | undefined, height: strin
     } as EIP1193Provider
     return { account, provider, pair }
   }
-  if (evaluate) await candidateChecks(c, archivedLender, archivedBorrower)
+  await candidateChecks(c, archivedLender, archivedBorrower)
   // Impersonation cannot sign the vault typed data. Use a fresh local Anvil signer.
-  const lender = evaluate ? accounts[3] : archivedLender
+  const lender = accounts[3]
   // Archived vault funds would change both the collateral split and withdrawal delta.
   const borrower = accounts[2]
   const before = await call('evm_snapshot')
@@ -188,10 +188,10 @@ export async function run(url: string, browser: Visit | undefined, height: strin
   await items(await connect(accounts[0]),await connect(accounts[2]),visit)
   await restore(assetBranch)
   const fresh = await call('evm_snapshot')
-  if (evaluate) await priceHistory()
+  await priceHistory()
   await direct(accounts, connect, visit)
   await restore(fresh)
-  if (evaluate) {
+  {
     const { provider } = await connect(lender)
     const terms = await walletTerms(lender, provider)
     assert.equal(terms.kind, 'required')
