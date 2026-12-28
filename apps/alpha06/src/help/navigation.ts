@@ -1,3 +1,4 @@
+import { preferenceLabels } from '../preferenceLabels.ts'
 import { guideCopy } from './catalogue.ts'
 import { marketText } from './marketText.ts'
 import { translate, type Language } from '../language.ts'
@@ -39,6 +40,13 @@ export function article(id: Topic, language: Language) {
   const t = marketText(language)
   const local = (title: string, brief: string, detail: string) => ({ title, brief, detail, language })
   switch (id) {
+    case 'settings/channels': {
+      const translated = guideCopy(language)?.articles[id]
+      const [title, brief, detail] = translated ?? topics[id]
+      const lang = translated ? language : 'en'
+      const caution = preferenceLabels['Anyone who sees your personal phrase or optional marker in a private chat can copy them. Neither proves who sent the message.'][lang]
+      return { title, brief, detail: detail + '\n' + caution, language: lang }
+    }
     case 'borrowing/timing': return local(t('timing'), '', t('worked'))
     case 'markets/request-terms': return local(t('requests'), t('demand'), t('compare')+' '+t('matched'))
     case 'markets/date-sources': return local(t('funding'), t('supply'), language === 'en'

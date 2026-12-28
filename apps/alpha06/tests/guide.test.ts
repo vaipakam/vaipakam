@@ -1,3 +1,4 @@
+import { preferenceLabels } from '../src/preferenceLabels.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFileSync, readdirSync } from 'node:fs'
@@ -105,6 +106,8 @@ test('all guide articles and definitions are locally searchable, including Engli
     assert.ok(results('pay back',language).includes('borrowing/repayment'))
     assert.deepEqual(terms('missing-abc',language),[])
     assert.ok(article('settings/channels', language).detail.includes('@VaipakamBot'))
+    assert.ok(article('settings/channels', language).detail.includes(
+      preferenceLabels['Anyone who sees your personal phrase or optional marker in a private chat can copy them. Neither proves who sent the message.'][language]))
   }
 })
 
