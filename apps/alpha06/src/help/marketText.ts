@@ -2,6 +2,30 @@ import type { Language } from '../language.ts'
 
 // Display strings only. Amounts, signed fields and dates stay outside the catalogue.
 export const marketLabels = {
+  lenderRisk: {
+    en: "With prices available, adjust LTV below. Higher LTV means less collateral for the same loan.",
+    es: "Con precios disponibles, ajusta el LTV abajo. A mayor LTV, menos garantía para el mismo préstamo.",
+    fr: "Si les prix sont disponibles, ajustez le LTV ci-dessous. Plus il est élevé, moins le même prêt est garanti.",
+    de: "Bei verfügbaren Preisen lässt sich der LTV unten anpassen. Ein höherer LTV bedeutet weniger Sicherheit für denselben Kredit.",
+    ta: "விலைகள் கிடைத்தால் கீழே LTV-ஐ மாற்றலாம். LTV அதிகரித்தால் அதே கடனுக்கான பிணை குறையும்.",
+    hi: "कीमतें उपलब्ध होने पर नीचे LTV बदलें। अधिक LTV का मतलब उसी ऋण के लिए कम गिरवी है।",
+    zh: "有报价时可在下方调整 LTV。贷款额相同时，LTV 越高，抵押品越少。",
+    ja: "価格を取得できる場合は下で LTV を調整できます。同じ融資額でも LTV が高いほど担保は少なくなります。",
+    ko: "가격이 있으면 아래에서 LTV를 조정할 수 있습니다. 같은 대출액에서 LTV가 높을수록 담보가 적습니다.",
+    ar: "عند توفر الأسعار يمكنك تعديل نسبة القرض إلى الضمان أدناه. ارتفاع النسبة يعني ضمانًا أقل للقرض نفسه.",
+  },
+  midpoint: {
+    en: "For standard posted orders, a 5% minimum and an 8% maximum match at 6.5% APR if other terms fit. The midpoint rounds down to a whole basis point.",
+    es: "En órdenes estándar, un mínimo del 5 % y un máximo del 8 % se cruzan al 6,5 % anual si las demás condiciones coinciden. El punto medio se redondea hacia abajo al punto básico entero.",
+    fr: "Pour deux ordres standard compatibles, un minimum de 5 % et un maximum de 8 % donnent un taux annuel de 6,5 %. La moyenne est arrondie au point de base inférieur.",
+    de: "Bei passenden Standardaufträgen ergeben 5 % Mindestzins und 8 % Höchstzins jährlich 6,5 %. Der Mittelwert wird auf ganze Basispunkte abgerundet.",
+    ta: "மற்ற நிபந்தனைகள் பொருந்தினால் சாதாரண ஆணைகளில் குறைந்தபட்சம் 5%, அதிகபட்சம் 8% எனில் ஆண்டு வட்டி 6.5%. சராசரி முழு அடிப்படைப் புள்ளிக்குக் கீழ்நோக்கி வட்டமிடப்படும்.",
+    hi: "सामान्य ऑर्डर में बाकी शर्तें मिलने पर 5% न्यूनतम और 8% अधिकतम से सालाना दर 6.5% बनती है। औसत को नीचे के पूर्ण आधार अंक तक घटाया जाता है।",
+    zh: "普通挂单的其他条件相符时，最低年利率 5% 和最高年利率 8% 将按 6.5% 撮合。中间值向下取整至整基点。",
+    ja: "通常の注文で他の条件が合えば、下限 5% と上限 8% は年率 6.5% で成立します。中間値は 1 ベーシスポイント未満を切り捨てます。",
+    ko: "일반 주문의 다른 조건이 맞으면 최저 5%와 최고 8%는 연 6.5%로 체결됩니다. 중간값에서 1bp 미만은 버립니다.",
+    ar: "في الأوامر العادية المتوافقة، يعطي حد أدنى 5% وحد أقصى 8% معدلًا سنويًا قدره 6.5%. يُقرّب المتوسط نزولًا إلى نقطة أساس كاملة.",
+  },
   onceWindow: {
     en: "One-time offers close at midnight UTC. Shorter requests can match. Auto-lend can keep matching across days.",
     es: "Las ofertas únicas cierran a medianoche UTC. Admiten plazos más cortos. El préstamo automático puede seguir buscando durante varios días.",

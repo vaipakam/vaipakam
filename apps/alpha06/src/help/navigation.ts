@@ -40,11 +40,12 @@ export function article(id: Topic, language: Language) {
   const t = marketText(language)
   const local = (title: string, brief: string, detail: string) => ({ title, brief, detail, language })
   switch (id) {
+    case 'markets/interest':
     case 'settings/channels': {
       const translated = guideCopy(language)?.articles[id]
       const [title, brief, detail] = translated ?? topics[id]
       const lang = translated ? language : 'en'
-      const caution = preferenceLabels['Anyone who sees your personal phrase or optional marker in a private chat can copy them. Neither proves who sent the message.'][lang]
+      const caution = id === 'markets/interest' ? marketText(lang)('midpoint') : preferenceLabels['Anyone who sees your personal phrase or optional marker in a private chat can copy them. Neither proves who sent the message.'][lang]
       return { title, brief, detail: detail + '\n' + caution, language: lang }
     }
     case 'borrowing/timing': return local(t('timing'), '', t('worked'))

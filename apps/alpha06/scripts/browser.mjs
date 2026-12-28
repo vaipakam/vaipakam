@@ -47,6 +47,11 @@ export async function visit(
     const ticket = page.locator('aside.ticket')
     async function captureTerms() {
       const folder = process.env.ALPHA06_SCREENSHOTS
+      const posting = stage === 'post' || stage === 'request'
+      if (posting) {
+        const preview = await ticket.locator('.postedRate').innerText()
+        assert.ok(preview.includes(stage === 'post' ? '5.00%–100%' : '0%–6.00%'))
+      }
       if (!folder && stage !== 'datedRule') return
       const original = page.viewportSize()
       const initial = !!(await page.locator('.app.light').count())
@@ -64,6 +69,10 @@ export async function visit(
             if (size === 1366) assert.ok(box && box.y < 900 && box.y + box.height > 0)
           }
           if (folder) await page.screenshot({path:folder+'/'+stage+'-terms-'+size+'-'+(light?'light':'dark')+'.png'})
+          if (folder && posting) {
+            await ticket.locator('.postedRate').evaluate(el => el.scrollIntoView({block:'center'}))
+            await page.screenshot({path:folder+'/'+stage+'-rate-'+size+'-'+(light?'light':'dark')+'.png'})
+          }
         }
         await page.setViewportSize(original)
       }

@@ -7,6 +7,18 @@ export function suggestedFill(amount: bigint, floor: bigint) {
   const quarter = (amount + 3n) / 4n
   return floor > quarter ? floor : quarter
 }
+type RateLimit = Pick<Trade, 'rate' | 'lend' | 'limit'>
+function rateBounds(t: RateLimit) {
+  return {
+    interestRateBps: t.limit && !t.lend ? 0n : BigInt(t.rate),
+    interestRateBpsMax: t.limit && t.lend ? 10000n : BigInt(t.rate),
+  }
+}
+export function postedRange(t: RateLimit) {
+  const { interestRateBps: low, interestRateBpsMax: high } = rateBounds(t)
+  const endpoint = (bps: bigint) => (Number(bps) / 100).toFixed(2) + '%'
+  return (low === 0n ? '0%' : endpoint(low)) + '–' + (high === 10000n ? '100%' : endpoint(high))
+}
 // Keep legacy and refinancing orders exact unless the ticket explicitly opts in.
 export function orderBounds(t: Trade) {
   const minimum = t.minimum ?? t.amount
@@ -25,8 +37,7 @@ export function orderBounds(t: Trade) {
     amount: minimum,
     amountMax: t.amount,
     fillMode: minimum < t.amount ? 0 : 1,
-    interestRateBps: t.limit && !t.lend ? 0n : BigInt(t.rate),
-    interestRateBpsMax: t.limit && t.lend ? 10000n : BigInt(t.rate),
+    ...rateBounds(t),
   }
 }
 export function ladder(rows: Quote[], floors: Floor[], giving: boolean, step: number) {

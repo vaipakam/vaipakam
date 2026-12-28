@@ -753,3 +753,8 @@ While editing a dated rule on desktop, keep the market column visible alongside 
 ### Notification privacy and availability
 
 Run the channel browser test with ALPHA06_CHANNEL_SHOTS. Open and close Coverage and privacy by keyboard in all ten languages and both themes. Verify localized copy wraps on phone and desktop, the phrase warning is also searchable in the Telegram guide, preferences remain unchanged and no signature is requested by the disclosure. Exercise the unavailable and retry states before saving. Use only intercepted service calls.
+
+For posted token orders, compare the APR shown before review with the encoded bounds.
+The two-wallet rehearsal checks 5%–100% for the lender and 0%–6% for the borrower.
+Capture both at 390 and 1366 pixels in each theme. Check the interest guide for
+midpoint rounding and verify that the lender keeps control of collateral.

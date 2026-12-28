@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { suggestedFill, orderBounds, ladder, directGap, displayLevels } from '../src/orderBook.ts'
+import { postedRange, suggestedFill, orderBounds, ladder, directGap, displayLevels } from '../src/orderBook.ts'
 import type { Trade } from '../src/protocol.ts'
 import type { Quote } from '../src/model.ts'
 const base = { amount: 120n, collateral: 11n, rate: 525, lend: false } as Trade
@@ -96,5 +96,14 @@ test('large books keep the inside levels visible when expanding either side',()=
     assert.equal(bottom[0].low,149)
     assert.equal(top[0].cumulative,BigInt(top.length)*10n)
     assert.equal(bottom.at(-1)?.cumulative,BigInt(bottom.length)*10n)
+  }
+})
+
+test('the APR preview follows the posted bounds at basis point precision', () => {
+  for (const lend of [true, false]) for (const rate of [1, 525, 9999, 10000]) {
+    const trade = { ...base, lend, rate, limit: true }
+    const bounds = orderBounds(trade)
+    const endpoints = postedRange(trade).split('–').map(s => BigInt(s.replace('%', '').replace('.', '') + (s.includes('.') ? '' : '00')))
+    assert.deepEqual(endpoints, [bounds.interestRateBps, bounds.interestRateBpsMax])
   }
 })
