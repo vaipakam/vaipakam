@@ -1092,7 +1092,11 @@ export async function visit(
         await fill('100', '0.08')
         await ticket.locator('.draftRisk').getByText(/Opening cap/).waitFor({timeout:20000})
         await click('Due on', ticket)
-        await ticket.getByText(/min left/).waitFor()
+        const midnight = new Date(now)
+        midnight.setUTCHours(24, 0, 0, 0)
+        const windowEnd = ticket.locator('.fundingWindow time')
+        await windowEnd.waitFor()
+        assert.equal(await windowEnd.getAttribute('datetime'), midnight.toISOString())
         await width()
         await ticket.getByText(/Funding today only/).waitFor()
         refuseAgeRead = true
@@ -1126,8 +1130,6 @@ export async function visit(
         assert.ok(recoveredReads > 0, 'Recheck did not fetch the funding window')
         if(!await confirm.isVisible()) console.error('Review refusal',await review.getByRole('alert').allTextContents())
         assert.ok(await confirm.isVisible(), 'Request still refused after read-only recheck')
-        const midnight = new Date(now)
-        midnight.setUTCHours(24, 0, 0, 0)
         const cutoff = midnight.toISOString().slice(0, 16).replace('T', ' ') + ' UTC'
         assert.ok(await review.getByText('Funding must arrive before ' + cutoff).isVisible())
         await agree('Confirm order')
