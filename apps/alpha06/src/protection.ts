@@ -32,17 +32,14 @@ async function alertCoverage() {
   const scan = result?.ok
     ? observation(await result.json().catch(() => undefined), diamond, 'owner alerts', Math.floor(Date.now() / 1000))
     : undefined
-  return (
-    '' +
-    network.name +
-    ' recovery claim alerts · ' +
-    (!scan
-      ? 'coverage unknown.'
-      : scan.scanned
-        ? 'recent alert scan. Subscription and delivery are unverified.'
-        : 'owner alerts off.') +
-    ' Alpha06 browser alerts do not cover claims. An open claim can be canceled before execution.'
-  )
+  const coverage = !scan ? 'Coverage unknown.' : scan.scanned
+    ? 'Recent alert scan. Subscription and delivery are unverified.'
+    : 'Owner alerts off.'
+  return {
+    coverage,
+    alerts: network.name + ' recovery claim alerts · ' + coverage[0].toLowerCase() + coverage.slice(1) +
+      ' Alpha06 browser alerts do not cover claims. An open claim can be canceled before execution.',
+  } as const
 }
 export async function security(owner: Address, account: Address, provider: EIP1193Provider) {
   const { client, guard } = clients(provider, account)
@@ -88,7 +85,7 @@ export async function security(owner: Address, account: Address, provider: EIP11
     typeof v === 'bigint' ? String(v) : v,
   )
   return {
-    alerts: await alertCoverage(),
+    ...await alertCoverage(),
     owner,
     account,
     provider,

@@ -67,7 +67,14 @@ export function ProtectionCenter({
     </>
   )
 }
+function useVaultText() {
+  const language = useContext(DisplayLanguage)
+  return (key: Parameters<typeof vaultFact>[1]) => vaultFact(language, key).replace('{network}', network.name)
+}
+
 function Center({ account, review }: { account: Address; review: Review }) {
+  const text = useVaultText()
+  const t = useDisplayText()
   const [mode, toggle] = useState(false),
     [other, set] = useState(''),
     [owner, select] = useState<Address>(account)
@@ -75,7 +82,7 @@ function Center({ account, review }: { account: Address; review: Review }) {
     <>
       <div className="vaultControls">
         <small>
-          {network.name} · Connected wallet
+          {network.name} · {t('Connected wallet')}
           <br />
           <bdi>{account}</bdi>
         </small>
@@ -87,17 +94,17 @@ function Center({ account, review }: { account: Address; review: Review }) {
               select(account)
             }}
           >
-            My account
+            {text('My account')}
           </button>
           <button aria-pressed={mode} onClick={() => toggle(true)}>
-            I’m a backup
+            {text('I’m a backup')}
           </button>
         </div>
         {mode && (
           <>
-            <p>Enter the wallet that created the vault. Checking the account does not sign a proof or move funds.</p>
+            <p>{text('Enter the wallet that created the vault. Checking the account does not sign a proof or move funds.')}</p>
             <label>
-              Original account address
+              {text('Original account address')}
               <input
                 className="input"
                 dir="ltr"
@@ -113,7 +120,7 @@ function Center({ account, review }: { account: Address; review: Review }) {
               disabled={!isAddress(other) || other === zeroAddress || other.toLowerCase() === account.toLowerCase()}
               onClick={() => select(other as Address)}
             >
-              Check original account
+              {text('Check original account')}
             </button>
           </>
         )}
@@ -123,6 +130,7 @@ function Center({ account, review }: { account: Address; review: Review }) {
   )
 }
 function RecordView({ account, owner, review }: { account: Address; owner: Address; review: Review }) {
+  const text = useVaultText()
   const selectedProvider = useWalletProvider()
   const [s, set] = useState<Security | null>(),
     [error, fail] = useState(false)
@@ -142,22 +150,21 @@ function RecordView({ account, owner, review }: { account: Address; owner: Addre
   if (error)
     return (
       <p role="alert">
-        Cannot verify this account. Check {network.name} and the original wallet. Replaced accounts require separate
-        management.
+        {text('Cannot verify this account. Check {network} and the original wallet. Replaced accounts require separate management.')}
       </p>
     )
-  if (s === undefined) return <p>Checking vault…</p>
+  if (s === undefined) return <p>{text('Checking vault…')}</p>
   if (!s)
     return owner === account ? (
       <section className="vaultCard">
         <h3>
-          Set up your vault <Help topic="settings/withdrawals" />
+          {text('Set up your vault')} <Help topic="settings/withdrawals" />
         </h3>
-        <p>This wallet has no vault on {network.name}. Creating one does not add funds or enable protection.</p>
-        <button onClick={() => review(createVault(account, selectedProvider!))}>Review creating a vault first</button>
+        <p>{text('This wallet has no vault on {network}. Creating one does not add funds or enable protection.')}</p>
+        <button onClick={() => review(createVault(account, selectedProvider!))}>{text('Review creating a vault first')}</button>
       </section>
     ) : (
-      <p>This account has no vault yet.</p>
+      <p>{text('This account has no vault yet.')}</p>
     )
   return <Settings s={s} review={review} />
 }
@@ -241,7 +248,7 @@ export function Settings({ s, review }: { s: Security; review: Review }) {
           <p>{fact('The transaction must be included in time. Network conditions can prevent execution.')}</p>
           {manage && (
             <button onClick={() => edit('Cancel this recovery claim.', 'cancelRecoveryClaim')}>
-              Review canceling claim
+              {fact('Review canceling claim')}
             </button>
           )}
         </section>
@@ -250,15 +257,15 @@ export function Settings({ s, review }: { s: Security; review: Review }) {
         <section className="vaultCard">
           <h3>
             <LockKeyhole size={18} />
-            {locked ? 'Unlock' : 'Emergency lock'}
+            {fact(locked ? 'Unlock' : 'Emergency lock')}
           </h3>
           {locked ? (
-            <p>Unlocking takes {delay / day} days after the request and needs a separate transaction.</p>
+            <p>{fact('Unlocking takes {delay} after the request and needs a separate transaction.').replace('{delay}', days(delay))}</p>
           ) : (
-            <p>{lockEffect}</p>
+            <p>{fact(lockEffect)}</p>
           )}
           {!locked ? (
-            <button onClick={() => edit(lockEffect, 'lock')}>Review emergency lock</button>
+            <button onClick={() => edit(lockEffect, 'lock')}>{fact('Review emergency lock')}</button>
           ) : (
             !s.pending[2] && (
               <button
@@ -269,7 +276,7 @@ export function Settings({ s, review }: { s: Security; review: Review }) {
                   )
                 }
               >
-                Review unlock
+                {fact('Review unlock')}
               </button>
             )
           )}
@@ -279,47 +286,48 @@ export function Settings({ s, review }: { s: Security; review: Review }) {
         <section className="vaultCard">
           <h3>
             <Clock3 size={18} />
-            Pending changes
+            {fact('Pending changes')}
             <Help topic="settings/changes" />
           </h3>
           {changing && (
             <div className="vaultRow">
-              <strong>New recovery address</strong>
+              <strong>{fact('New recovery address')}</strong>
               <bdi>{next}</bdi>
               <p>
-                Scheduled to take effect automatically at {stamp(at)}. This address cannot receive recovery funds yet.
+                {fact('Scheduled to take effect automatically at {time}. This address cannot receive recovery funds yet.').replace('{time}', stamp(at))}
               </p>
               {manage && (
                 <button
                   onClick={() => edit('Cancel the pending recovery address ' + next + '.', 'cancelRecoveryAddress')}
                 >
-                  Review canceling backup change
+                  {fact('Review canceling backup change')}
                 </button>
               )}
             </div>
           )}
           {!!pendingAt && (
             <p>
-              Claim wait of {pendingWait / day} days scheduled to take effect automatically at {stamp(pendingAt)}.
+              {fact('Claim wait of {delay} scheduled to take effect automatically at {time}.').replace('{delay}', days(pendingWait)).replace('{time}', stamp(pendingAt))}
             </p>
           )}
           {changes.map(({ id, label, at, due }) => (
             <div key={id} className="vaultRow">
               <strong>
-                {label}
-                {id === 2 ? ' · ' + s.pending[0] / day + ' days' : ''}
+                {fact(label)}
+                {id === 2 ? ' · ' + days(s.pending[0]) : ''}
               </strong>
               <span>
-                {due ? 'Time reached' : 'Earliest application'} · {stamp(at)}
+                {fact(due ? 'Time reached' : 'Earliest application')} · <bdi>{stamp(at)}</bdi>
               </span>
               {manage && (
                 <button onClick={() => edit('Cancel pending change · ' + label + '.', 'cancelSetting', [id])}>
-                  Review cancellation · {label}
+                  {fact('Review cancellation')} · {fact(label)}
                 </button>
               )}
             </div>
           ))}
-          {changes.length > 0 && <p>These requests need another transaction. {application}</p>}
+          {changes.length > 0 && <p>{fact('These requests need another transaction. All requests eligible at execution apply together.')}
+            {switchOffPending && ' ' + fact('Queued payouts can prevent switch-off.') + ' ' + fact(switchOffEffect)}</p>}
           {manage && view.canApply && (
             <button
               onClick={() =>
@@ -328,7 +336,7 @@ export function Settings({ s, review }: { s: Security; review: Review }) {
                     changes
                       .map(
                         (c) =>
-                          c.label + (c.id === 2 ? ' to ' + s.pending[0] / day + ' days' : '') + ' from ' + stamp(c.at),
+                          c.label + (c.id === 2 ? ' to ' + days(s.pending[0]) : '') + ' from ' + stamp(c.at),
                       )
                       .join(' · ') +
                     '. ' +
@@ -337,7 +345,7 @@ export function Settings({ s, review }: { s: Security; review: Review }) {
                 )
               }
             >
-              Review applying ready changes
+              {fact('Review applying ready changes')}
             </button>
           )}
         </section>
@@ -345,9 +353,9 @@ export function Settings({ s, review }: { s: Security; review: Review }) {
       {view.canProve && <Proof s={s} />}
       {!owner && !backup && !view.canProve && (
         <p>
-          {view.pendingBackup
+          {fact(view.pendingBackup
             ? 'This wallet is the pending recovery address.'
-            : 'This wallet is not the active recovery address.'}
+            : 'This wallet is not the active recovery address.')}
         </p>
       )}
       {enabled && (
@@ -412,7 +420,7 @@ export function Settings({ s, review }: { s: Security; review: Review }) {
                 )
               }
             >
-              Review starting recovery
+              {fact('Review starting recovery')}
             </button>
           )}
         </section>
@@ -424,6 +432,7 @@ export function Settings({ s, review }: { s: Security; review: Review }) {
 
 type FormProps = { s: Security; review: Review }
 function AddressForm({ s, review }: FormProps) {
+  const text = useVaultText()
   const [backup, address] = useState('')
   const [code, enter] = useState('')
   const [error, fail] = useState(false)
@@ -434,22 +443,20 @@ function AddressForm({ s, review }: FormProps) {
     ![s.owner, s.vault, s.backup[0]].some((a) => isAddressEqual(a, backup))
   return (
     <details>
-      <summary>{s.backup[0] !== zeroAddress ? 'Change recovery address' : 'Set up a recovery address'}</summary>
+      <summary>{text(s.backup[0] !== zeroAddress ? 'Change recovery address' : 'Set up a recovery address')}</summary>
       <div className="vaultSection">
         <p>
-          The recovery address can receive funds during permanent recovery. Adding it does not enable lost-wallet
-          claims.
+          {text('The recovery address can receive funds during permanent recovery. Adding it does not enable lost-wallet claims.')}
         </p>
         <ol>
-          <li>In the separate wallet, open Account controls on {network.name} and choose “I’m a backup”.</li>
-          <li>Enter the original wallet address and sign the backup proof.</li>
+          <li>{text('In the separate wallet, open Account controls on {network} and choose “I’m a backup”.')}</li>
+          <li>{text('Enter the original wallet address and sign the backup proof.')}</li>
           <li>
-            Back in the original wallet, enter the backup address and proof. The proof expires 30 minutes after its
-            network snapshot.
+            {text('Back in the original wallet, enter the backup address and proof. The proof expires 30 minutes after its network snapshot.')}
           </li>
         </ol>
         <label>
-          Backup wallet address
+          {text('Backup wallet address')}
           <input
             className="input"
             autoComplete="off"
@@ -462,11 +469,12 @@ function AddressForm({ s, review }: FormProps) {
             }}
           />
         </label>
-        {backup && !valid && <p role="alert">A different, valid wallet address is required.</p>}
+        {backup && !valid && <p role="alert">{text('A different, valid wallet address is required.')}</p>}
         <label>
-          Signed proof
+          {text('Signed proof')}
           <textarea
             className="input"
+            dir="ltr"
             autoComplete="off"
             spellCheck={false}
             disabled={busy}
@@ -477,8 +485,8 @@ function AddressForm({ s, review }: FormProps) {
             }}
           />
         </label>
-        <small>Only the signed proof belongs here. Never enter a private key or seed phrase.</small>
-        {error && <p role="alert">Check the backup address, signature and expiration.</p>}
+        <small>{text('Only the signed proof belongs here. Never enter a private key or seed phrase.')}</small>
+        {error && <p role="alert">{text('Check the backup address, signature and expiration.')}</p>}
         <button
           disabled={!valid || !code || busy}
           onClick={async () => {
@@ -492,7 +500,7 @@ function AddressForm({ s, review }: FormProps) {
             }
           }}
         >
-          Verify and review
+          {text('Verify and review')}
         </button>
       </div>
     </details>
@@ -500,6 +508,7 @@ function AddressForm({ s, review }: FormProps) {
 }
 
 function Proof({ s }: { s: Security }) {
+  const text = useVaultText()
   const [signed, output] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, fail] = useState(false)
@@ -507,13 +516,12 @@ function Proof({ s }: { s: Security }) {
     <section className="vaultCard">
       <h3>
         <KeyRound size={18} />
-        Backup proof
+        {text('Backup proof')}
       </h3>
       <p>
-        This signature lets the original wallet above name this wallet as its recovery address on {network.name}. It
-        moves no funds and does not enable claims.
+        {text('This signature lets the original wallet above name this wallet as its recovery address on {network}. It moves no funds and does not enable claims.')}
       </p>
-      <small>Proof expires · {stamp(s.now + 1800n)}</small>
+      <small>{text('Proof expires')} · <bdi>{stamp(s.now + 1800n)}</bdi></small>
       {!signed ? (
         <button
           disabled={busy}
@@ -529,26 +537,29 @@ function Proof({ s }: { s: Security }) {
             }
           }}
         >
-          Sign backup proof
+          {text('Sign backup proof')}
         </button>
       ) : (
         <>
-          <p>Copy this proof to the original wallet before it expires. Share it only with that wallet.</p>
+          <p>{text('Copy this proof to the original wallet before it expires. Share it only with that wallet.')}</p>
           <textarea
             className="input"
-            aria-label="Backup proof"
+            dir="ltr"
+            aria-label={text('Backup proof')}
             readOnly
             value={signed}
             onFocus={(e) => e.target.select()}
           />
         </>
       )}
-      {error && <p role="alert">Could not sign. Check the wallet and network.</p>}
+      {error && <p role="alert">{text('Could not sign. Check the wallet and network.')}</p>}
     </section>
   )
 }
 
 function DelayForm({ s, review }: FormProps) {
+  const text = useVaultText()
+  const language = useContext(DisplayLanguage)
   const [enabled, , current] = s.core
   const [days, setDays] = useState(enabled ? String(current / day) : '')
   const seconds = delaySeconds(days, s.bounds)
@@ -560,24 +571,23 @@ function DelayForm({ s, review }: FormProps) {
       : 'This takes effect immediately.'
   return (
     <details>
-      <summary>Withdrawal delay · {enabled ? current / day + ' days' : 'Off'}</summary>
+      <summary>{vaultFact(language, 'Withdrawal delay')} · {enabled ? new Intl.NumberFormat(language, {style:'unit', unit:'day', unitDisplay:'long', maximumFractionDigits:6}).format(current / day) : vaultFact(language, 'Off')}</summary>
       <div className="vaultSection">
         <p>
-          Withdrawals to your wallet wait for release. Immediate commitments use the Ready balance. Payments owed to
-          others are still due.
+          {text('Withdrawals to your wallet wait for release. Immediate commitments use the Ready balance. Payments owed to others are still due.')}
         </p>
         <label className="input">
-          Delay in days
+          {text('Delay in days')}
           <input inputMode="numeric" value={days} onChange={(e) => setDays(e.target.value)} />
         </label>
         <small>
-          Whole days · {min}–{max} on {network.name}
+          {text('Whole days')} · <bdi>{min}–{max}</bdi> · {network.name}
         </small>
-        {days && !seconds && <p role="alert">Enter a whole number within the network limits.</p>}
+        {days && !seconds && <p role="alert">{text('Enter a whole number within the network limits.')}</p>}
         {seconds && seconds !== current && (
           <p>
-            {effect}
-            {!!s.pending[1] && ' This replaces the pending delay change.'}
+            {text(effect)}
+            {!!s.pending[1] && ' ' + text('This replaces the pending delay change.')}
           </p>
         )}
         <button
@@ -598,13 +608,13 @@ function DelayForm({ s, review }: FormProps) {
             )
           }
         >
-          Review {enabled ? 'delay' : 'enabling a withdrawal delay'}
+          {text(enabled ? 'Review delay' : 'Review enabling a withdrawal delay')}
         </button>
         {enabled && !s.pending[3] && (
           <>
             <p>
-              Switch-off waits the current delay and needs a separate transaction. Queued payouts can delay it.{' '}
-              {switchOffEffect}
+              {text('Switch-off waits the current delay and needs a separate transaction. Queued payouts can delay it.')}{' '}
+              {text(switchOffEffect)}
             </p>
             <button
               onClick={() =>
@@ -620,7 +630,7 @@ function DelayForm({ s, review }: FormProps) {
                 )
               }
             >
-              Review disabling the withdrawal delay
+              {text('Review disabling the withdrawal delay')}
             </button>
           </>
         )}
@@ -630,28 +640,30 @@ function DelayForm({ s, review }: FormProps) {
 }
 
 function ClaimForm({ s, review }: FormProps) {
+  const text = useVaultText()
   const [wait, setWait] = useState('')
   const seconds = delaySeconds(wait, [30n * 86400n, 365n * 86400n])
   return (
     <details>
-      <summary>Lost-wallet recovery</summary>
+      <summary>{text('Lost-wallet recovery')}</summary>
       <div className="vaultSection">
         <p>
-          The active backup can request permanent recovery only with this permission. The owner can cancel an open
-          request before execution.
+          {text('The active backup can request permanent recovery only with this permission. The owner can cancel an open request before execution.')}
         </p>
-        <p className="vaultNotice">{s.alerts}</p>
+        <p className="vaultNotice">
+          <bdi>{network.name}</bdi> · {text('Recovery claim alerts')} · {text(s.coverage)}{' '}
+          {text('Alpha06 browser alerts do not cover claims. An open claim can be canceled before execution.')}
+        </p>
         {protectionView(s).canEnableClaims ? (
           <>
             <p>
-              Permission starts after the current withdrawal delay. The claim wait starts separately when the backup
-              requests recovery.
+              {text('Permission starts after the current withdrawal delay. The claim wait starts separately when the backup requests recovery.')}
             </p>
             <label className="input">
-              Wait in days
+              {text('Wait in days')}
               <input inputMode="numeric" value={wait} onChange={(e) => setWait(e.target.value)} />
             </label>
-            <small>Whole days · 30–365</small>
+            <small>{text('Whole days')} · <bdi>30–365</bdi></small>
             <button
               disabled={!seconds}
               onClick={() =>
@@ -667,7 +679,7 @@ function ClaimForm({ s, review }: FormProps) {
                 )
               }
             >
-              Review enabling claims
+              {text('Review enabling claims')}
             </button>
           </>
         ) : s.claim[0] || !!s.claim[3] ? (
@@ -683,10 +695,10 @@ function ClaimForm({ s, review }: FormProps) {
               )
             }
           >
-            Review switching off claims
+            {text('Review switching off claims')}
           </button>
         ) : (
-          <p>Enabling claims requires an unlocked account and an active or pending recovery address.</p>
+          <p>{text('Enabling claims requires an unlocked account and an active or pending recovery address.')}</p>
         )}
       </div>
     </details>
