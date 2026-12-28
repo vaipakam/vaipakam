@@ -20,7 +20,7 @@ export function protectionView(
   const changing = next !== zeroAddress
   const backup = has && isAddressEqual(active, s.account)
   const pendingBackup = changing && isAddressEqual(next, s.account)
-  const open = !!requested && s.now < until
+  const open = !!requested && s.now <= until
   const canStart = backup && enabled && !recovered && allowed && !changing && !requested && pause <= s.now
   const inWindow = open && s.now >= from && isAddressEqual(s.account, claimant)
   const canRecover = enabled && has && !changing && (owner || (backup && (recovered || inWindow)))
@@ -44,5 +44,5 @@ export function protectionView(
     canApply: changes.some((row) => row.due),
     canProve: !owner && !backup && !changing && !recovered && !locked,
     canEnableClaims: enabled && !locked && !recovered && (has || changing) && !allowed && !s.claim[3],
-  }
+  } as const
 }
