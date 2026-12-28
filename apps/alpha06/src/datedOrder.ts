@@ -29,10 +29,12 @@ export function currentOrders(rows: Quote[], now = Date.now()/1000): Quote[] {
   })
 }
 
-export function dueWindow(date: string) {
+export function dueWindow(date: string, early?: number) {
   const end = Date.parse(date + 'T23:59:59Z') / 1000
   if (!Number.isSafeInteger(end) || end <= 86400 || utcStamp(end).slice(0,10) !== date) return
-  return { dueBy:end, expiry:end-86400 }
+  const expiry = early ?? end - 86400
+  if (!Number.isSafeInteger(expiry) || expiry <= 0 || expiry > end - 86400) return
+  return { dueBy:end, expiry }
 }
 
 export function checkWindow(dueBy:number, expiry:number, days:number, now:bigint, age=0n) {

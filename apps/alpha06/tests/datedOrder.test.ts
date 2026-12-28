@@ -47,3 +47,17 @@ test('the network term limit follows the named output even when another uint is 
   assert.equal(maxOfferDurationDays([ {...bundle, outputs:[{name:'otherLimit',type:'uint256'}]} ], [999n]), undefined)
   assert.equal(maxOfferDurationDays(config, values.map(String)), undefined)
 })
+
+test('shortening funding preserves the repayment deadline and never rolls overnight', () => {
+  const date = '2026-12-30'
+  const midnight = Date.parse('2026-12-24T00:00:00Z') / 1000
+  const standard = dueWindow(date)!
+  const early = dueWindow(date, midnight)!
+  assert.equal(standard.expiry, standard.dueBy - 86400)
+  assert.deepEqual(early, {dueBy: standard.dueBy, expiry: midnight})
+  assert.equal(dueWindow(date, standard.expiry + 1), undefined)
+  assert.equal(dueWindow(date, 0), undefined)
+  checkWindow(early.dueBy, early.expiry, 7, BigInt(midnight - 60))
+  assert.throws(() => checkWindow(early.dueBy, early.expiry, 7, BigInt(midnight - 60), 60n))
+  assert.throws(() => checkWindow(early.dueBy, early.expiry, 6, BigInt(midnight)))
+})

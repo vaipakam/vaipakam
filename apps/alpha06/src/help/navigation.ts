@@ -32,7 +32,7 @@ export function terms(query: string, language: Language = 'en') {
 export function timingRows(language: Language) {
   const t = marketText(language)
   const label = (name: keyof typeof timingLabels) => language === 'en' ? name : timingLabels[name][language]
-  return [[label('Due by'), t('by')], [label('Due on'), t('on')], [label('Fixed term'), t('fixed')]]
+  return [[label('Due date'), t('by')], [label('Funding closes'), t('on')]]
 }
 
 export function article(id: Topic, language: Language) {

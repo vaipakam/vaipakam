@@ -180,17 +180,6 @@ export const transactionText: Record<string, Record<Exclude<Language, 'en'>, str
     ko: "지금 체결 시 상환 시각",
     ar: "موعد السداد إذا تم التنفيذ الآن",
   },
-  "Funding closes": {
-    es: "Fin de la financiación",
-    fr: "Fin du financement",
-    de: "Finanzierungsende",
-    ta: "நிதி வழங்கும் காலம் முடியும் நேரம்",
-    hi: "वित्तपोषण का अंतिम समय",
-    zh: "融资截止时间",
-    ja: "資金提供の締切",
-    ko: "자금 제공 마감",
-    ar: "انتهاء التمويل",
-  },
   ...timingLabels,
   "The transaction uses an existing permission. A separate vault signature authorizes these terms.": {
     es: "La transacción usa un permiso existente. Otra firma de la bóveda autoriza estas condiciones.",

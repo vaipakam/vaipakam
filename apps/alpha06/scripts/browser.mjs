@@ -45,6 +45,23 @@ export async function visit(
         .first()
         .click()
     const ticket = page.locator('aside.ticket')
+    async function captureTerms() {
+      const folder = process.env.ALPHA06_SCREENSHOTS
+      if (!folder) return
+      const original = page.viewportSize()
+      const initial = !!(await page.locator('.app.light').count())
+      for (const light of [!initial, initial]) {
+        await switchTheme()
+        for (const size of [1366, 390]) {
+          await page.setViewportSize({width:size, height:900})
+          await ticket.locator('.dateTrigger').evaluate(el => el.scrollIntoView({block:'center'}))
+          await width()
+          assert.equal(!!(await page.locator('.app.light').count()),light)
+          await page.screenshot({path:folder+'/'+stage+'-terms-'+size+'-'+(light?'light':'dark')+'.png'})
+        }
+        await page.setViewportSize(original)
+      }
+    }
     async function captureManagement(name){
       for(const w of [1280,375]){
         await page.setViewportSize({width:w,height:w===375?835:970})
@@ -429,7 +446,7 @@ export async function visit(
       await ticket.locator('.draftRisk').getByText(/Opening cap/).waitFor()
       await fill('100','0.08','5')
       if (!lend) {
-        await btn('Due by',ticket).evaluate(el=>el.scrollIntoView({block:'center'}))
+        await ticket.locator('.timingChoice').evaluate(el=>el.scrollIntoView({block:'center'}))
         await captureFresh('-form')
       }
       const writesBeforeComparison = walletWrites
@@ -1091,7 +1108,8 @@ export async function visit(
         await click('Set rate', ticket)
         await fill('100', '0.08')
         await ticket.locator('.draftRisk').getByText(/Opening cap/).waitFor({timeout:20000})
-        await click('Due on', ticket)
+        await captureTerms()
+        await ticket.locator('.dueWindow input').check()
         const midnight = new Date(now)
         midnight.setUTCHours(24, 0, 0, 0)
         const windowEnd = ticket.locator('.fundingWindow time')
@@ -1130,8 +1148,8 @@ export async function visit(
         assert.ok(recoveredReads > 0, 'Recheck did not fetch the funding window')
         if(!await confirm.isVisible()) console.error('Review refusal',await review.getByRole('alert').allTextContents())
         assert.ok(await confirm.isVisible(), 'Request still refused after read-only recheck')
-        const cutoff = midnight.toISOString().slice(0, 16).replace('T', ' ') + ' UTC'
-        assert.ok(await review.getByText('Funding must arrive before ' + cutoff).isVisible())
+        const cutoff = midnight.toISOString().slice(0, 19).replace('T', ' ') + ' UTC'
+        assert.ok(await review.getByText(cutoff, { exact: true }).isVisible())
         await agree('Confirm order')
         await see(/Order posted\./)
         await close()
@@ -1143,14 +1161,8 @@ export async function visit(
         await request('evm_setNextBlockTimestamp', [Math.floor(now / 1000) + 86400])
         await request('evm_mine')
         await click('Refresh portfolio')
-        await click('Renew remaining request')
-        await see(/New draft from expired request/, ticket)
-        const draft = ticket.getByPlaceholder('0.00')
-        assert.equal(await draft.first().inputValue(), '100')
-        assert.equal(await draft.nth(1).inputValue(), '')
-        assert.ok(await btn('Review request', ticket).isDisabled())
-        await link('portfolio')
-        await link('portfolio/orders')
+        await see(/Cancellation only/)
+        assert.equal(await btn('Renew remaining request').count(), 0)
         await click('Cancel order')
         await see(/five-minute cancellation delay/)
         // Only the runner can advance Anvil. The page has no mining methods.
@@ -1488,6 +1500,7 @@ export async function visit(
         await click('Lend', ticket)
         await click('One-time', ticket)
         await fill('100', '0.08', '5')
+        await captureTerms()
         await click('Review offer')
         reject = 'eth_sendTransaction'
         await agree('Confirm order')

@@ -108,14 +108,14 @@ test('all guide articles and definitions are locally searchable, including Engli
   }
 })
 
-test('date modes have distinct searchable explanations in every display language', async () => {
+test('repayment and funding have distinct searchable explanations in every display language', async () => {
   for (const language of languages) {
     await loadGuide(language)
     for (const label of Object.values(marketLabels)) assert.ok(label[language].trim())
     const rows = timingRows(language)
-    assert.deepEqual(rows.map(([name]) => name), ['Due by','Due on','Fixed term'].map(name => transactionLabel(language,name)))
-    assert.equal(new Set(rows.map(([name]) => name)).size, 3)
-    assert.equal(new Set(rows.map(([,detail]) => detail)).size, 3)
+    assert.deepEqual(rows.map(([name]) => name), ['Due date','Funding closes'].map(name => transactionLabel(language,name)))
+    assert.equal(new Set(rows.map(([name]) => name)).size, 2)
+    assert.equal(new Set(rows.map(([,detail]) => detail)).size, 2)
     for (const [name] of rows) assert.ok(results(name,language).includes('borrowing/timing'))
     for (const id of ['markets/ltv','markets/search-term','markets/date-sources','markets/request-terms','lending/loan-term','borrowing/timing'] as const) {
       const topic = article(id,language)
@@ -125,8 +125,8 @@ test('date modes have distinct searchable explanations in every display language
     assert.notEqual(article('markets/request-terms',language).brief, article('markets/date-sources',language).brief)
     assert.equal(article('portfolio/vault',language).language,language)
   }
-  assert.match(article('borrowing/timing','en').detail,/3 June fill gets 5 days/)
-  assert.match(article('borrowing/timing','en').detail,/10 June/)
+  assert.match(article('borrowing/timing','en').detail,/3 June gives five/)
+  assert.match(article('borrowing/timing','en').detail,/1 June gives seven days/)
   assert.deepEqual(results('not-a-real-topic','ar'),[])
 })
 
