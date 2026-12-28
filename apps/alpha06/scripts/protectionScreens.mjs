@@ -21,7 +21,12 @@ const result = await build({
 import React from 'react'
 import {createRoot} from 'react-dom/client'
 import {DisplayLanguage} from './src/displayContext.ts'
-import {Settings} from './src/Security.tsx'
+import {Settings,ProtectionCenter} from './src/Security.tsx'
+import {WalletContext} from './src/walletContext.ts'
+import {translate} from './src/language.ts'
+import {repaymentText} from './src/repaymentCopy.ts'
+window.refreshText=lang=>repaymentText(lang)('Refresh details')
+window.translate=translate
 import {Workflow} from './src/Advanced.tsx'
 import {describe} from './src/marketSettings.ts'
 import {vaultFact} from './src/vaultFacts.ts'
@@ -37,6 +42,19 @@ window.show=(theme,state,lang='en')=>{
  document.documentElement.dir=lang==='ar'?'rtl':'ltr'
  document.getElementById('root').className='app '+theme
  const owner=address(1),backup=address(2),none=address(0),now=1800000000n
+ if(state==='missingWallet' || state==='wrongNetwork') {
+   window.calls=[]
+   const provider={request:async ({method})=>{
+     window.calls.push(method)
+     if(method==='eth_accounts')return [owner]
+     if(method==='eth_chainId')return '0x61'
+     throw Error('Unexpected request')
+   }}
+   root.render(<DisplayLanguage.Provider value={lang}><WalletContext.Provider value={state==='missingWallet'?undefined:provider}>
+     <ProtectionCenter key={theme+state+innerWidth+lang} start="access" account={owner} refresh={()=>{}}/>
+   </WalletContext.Provider></DisplayLanguage.Provider>)
+   return
+ }
  if(state==='access') {
    const access={account:owner,chosen:0,effective:0,version:0n,delay:600n,gate:false}
    window.writes=0
@@ -181,6 +199,36 @@ try {
   for (const lang of ['en','es','fr','de','ta','hi','zh','ja','ko','ar']) {
     for (const width of [390,1366]) for (const theme of ['light','dark']) {
       await page.setViewportSize({ width, height:844 })
+      for (const state of ['missingWallet','wrongNetwork']) {
+        const [title,back,refresh] = await page.evaluate(([theme,state,lang])=>{
+          window.show(theme,state,lang)
+          return [window.translate(lang,'Market access'),window.translate(lang,'Account controls'),window.fact(lang,'Refresh access')]
+        },[theme,state,lang])
+        const panel = page.locator('dialog[open]')
+        const status = panel.locator('.accessPanel [role=status]')
+        await status.waitFor()
+        await panel.locator('.accessPanel h3').filter({hasText:title}).waitFor()
+        const retry = panel.getByRole('button',{name:refresh,exact:true})
+        const general = panel.getByRole('button',{name:await page.evaluate(lang=>window.refreshText(lang),lang),exact:true})
+        assert.equal(await general.count(),0)
+        if (state==='missingWallet') {
+          assert.ok(await retry.isDisabled())
+          assert.match(await status.innerText(), /Base Sepolia/)
+          assert.deepEqual(await page.evaluate(()=>window.calls), [])
+        } else {
+          const refused = await page.evaluate(lang=>window.fact(lang,'Could not verify your tier, waiting period or Strict mode. Refresh before changing access.'),lang)
+          await status.filter({hasText:refused}).waitFor()
+          await retry.press('Enter')
+          await page.waitForFunction(()=>window.calls.filter(x=>x==='eth_accounts').length>=2)
+          await status.filter({hasText:refused}).waitFor()
+          assert.ok(await page.evaluate(()=>window.calls.every(x=>['eth_chainId','eth_accounts'].includes(x))))
+        }
+        assert.ok(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+        if(directory) await page.screenshot({path:resolve(directory,[state,lang,width,theme].join('-')+'.png')})
+        await panel.getByRole('button',{name:back,exact:true}).press('Enter')
+        await panel.getByRole('button',{name:title,exact:true}).waitFor()
+        await general.waitFor()
+      }
       for (const [state, key] of [
         ['setup','Set up a recovery address'], ['backup','Sign backup proof'], ['roles','Signers and destinations'],
         ['delay','Withdrawal delay'], ['claims','Lost-wallet recovery'], ['pending','New recovery address'],
@@ -243,7 +291,7 @@ try {
     }
   }
   assert.deepEqual(errors, [])
-  console.log('48 protection checks, 240 setup and role cases and 40 localized recovery windows and 40 permanent recovery forms passed')
+  console.log('80 access connection cases, 48 protection checks, 240 setup and role cases and 40 localized recovery windows and 40 permanent recovery forms passed')
 } finally {
   await browser.close()
 }

@@ -101,3 +101,27 @@ test('backup setup retains network, expiry, timing and the separate recovery per
     assert.notEqual(fact('Coverage unknown.'), fact('Owner alerts off.'))
   }
 })
+
+test('market access distinguishes a missing connection, a pending read and a refusal in every language', async () => {
+  const { vaultFact } = await import('../src/vaultFacts.ts')
+  const { languages, translate } = await import('../src/language.ts')
+  for (const lang of languages) {
+    const connect = vaultFact(lang, 'Reconnect your wallet on {network} to check market access.')
+    assert.equal(connect.split('{network}').length, 2, lang)
+    const labels = [
+      translate(lang, 'Market access'),
+      translate(lang, 'Account controls'),
+      connect,
+      vaultFact(lang, 'Checking access…'),
+      vaultFact(lang, 'Could not verify your tier, waiting period or Strict mode. Refresh before changing access.'),
+      vaultFact(lang, 'Refresh access'),
+    ]
+    assert.equal(new Set(labels).size, labels.length, lang)
+    assert.ok(labels.every(label => label.trim()), lang)
+    if (lang !== 'en') {
+      assert.notEqual(labels[0], 'Market access', lang)
+      assert.notEqual(labels[1], 'Account controls', lang)
+      assert.notEqual(labels[5], 'Refresh access', lang)
+    }
+  }
+})

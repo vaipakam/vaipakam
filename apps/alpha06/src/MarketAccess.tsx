@@ -1,5 +1,7 @@
 import { Help } from './help/Guide.tsx'
-import { useEffect, useState } from 'react'
+import { DisplayLanguage, useDisplayText } from './displayContext.ts'
+import { vaultFact } from './vaultFacts.ts'
+import { useContext, useEffect, useState } from 'react'
 import type { Address } from 'viem'
 import { network } from './chains.ts'
 import { useWalletProvider } from './walletContext.ts'
@@ -20,6 +22,8 @@ import {
 
 export function MarketAccess({ account, review }: { account: Address; review: (task: Task) => void }) {
   const provider = useWalletProvider()
+  const language = useContext(DisplayLanguage)
+  const t = useDisplayText()
   const [revision, reload] = useState(0)
   const [result, save] = useState<Settings | null>()
   useEffect(() => {
@@ -52,14 +56,16 @@ export function MarketAccess({ account, review }: { account: Address; review: (t
   return (
     <section className="automation accessPanel">
       <div className="between">
-        <h3>Market access · {network.name}<Help topic="settings/risk-tiers"/></h3>
-        <button onClick={refresh}>Refresh access</button>
+        <h3>{t('Market access')} · <bdi>{network.name}</bdi><Help topic="settings/risk-tiers"/></h3>
+        <button disabled={!provider} onClick={refresh}>{vaultFact(language, 'Refresh access')}</button>
       </div>
       {!s ? (
         <p role="status">
-          {result === null
-            ? 'Could not verify your tier, waiting period or Strict mode. Refresh before changing access.'
-            : 'Checking access…'}
+          {!provider
+            ? vaultFact(language, 'Reconnect your wallet on {network} to check market access.').replace('{network}', network.name)
+            : result === null
+              ? vaultFact(language, 'Could not verify your tier, waiting period or Strict mode. Refresh before changing access.')
+              : vaultFact(language, 'Checking access…')}
         </p>
       ) : (
         <>

@@ -290,7 +290,7 @@ export default {
     "settings/risk-tiers": [
       "Niveles de riesgo y modo estricto",
       "El acceso determina qué condiciones y pares admite la cuenta.",
-      "En Ajustes, Acceso al mercado muestra activos, alcance y demoras. Cada par tiene consentimiento aparte. El permiso no indica valor.",
+      "En Ajustes, Acceso al mercado muestra activos, alcance y demoras. Cada par tiene consentimiento aparte. El permiso no indica valor. Si los ajustes no están disponibles, comprueba la billetera y la red y actualiza el acceso.",
     ],
     "settings/withdrawals": [
       "Controles de retiro",
