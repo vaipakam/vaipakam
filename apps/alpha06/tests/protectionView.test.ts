@@ -86,3 +86,18 @@ test('localized recovery keeps the literal confirmation and distinguishes later 
     assert.notEqual(vaultFact(lang, 'Zero or unreadable'), '0')
   }
 })
+
+test('backup setup retains network, expiry, timing and the separate recovery permissions', async () => {
+  const { vaultFact } = await import('../src/vaultFacts.ts')
+  for (const lang of ['en','es','fr','de','ta','hi','zh','ja','ko','ar'] as const) {
+    const fact = (key: Parameters<typeof vaultFact>[1]) => vaultFact(lang, key)
+    const steps = fact('In the separate wallet, open Account controls on {network} and choose “I’m a backup”.')
+    assert.ok(steps.includes(fact('I’m a backup')))
+    assert.equal(steps.split('{network}').length, 2)
+    assert.match(fact('Back in the original wallet, enter the backup address and proof. The proof expires 30 minutes after its network snapshot.'), /30/)
+    const wait = fact('Claim wait of {delay} scheduled to take effect automatically at {time}.')
+    for (const token of ['{delay}', '{time}']) assert.equal(wait.split(token).length, 2)
+    assert.notEqual(fact('Review enabling claims'), fact('Review switching off claims'))
+    assert.notEqual(fact('Coverage unknown.'), fact('Owner alerts off.'))
+  }
+})

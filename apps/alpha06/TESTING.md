@@ -653,6 +653,10 @@ Run `npm run test:startup` to walk the production import graph from the storage 
 
 Permanent recovery uses the literal confirmation word RECOVER in every language. In the protection browser matrix, verify the irreversible lock, cancelled payouts and pending changes, and continuing debts in both the form and review. Verify exact vault, owner, destination and token amounts, including Arabic direction. A missing amount snapshot must prevent review. Later releases use the existing recovery address.
 
+### Recovery setup and backup roles
+
+Set ALPHA06_CAPTURE_DIR to an empty screenshot folder and run `npm run test:protection` with Chromium. The deterministic role snapshots cover the owner, backup signer, pending address, signer list, withdrawal delay, claims, recovery window and permanent recovery in ten languages at both widths and themes. Verify the 30-minute proof expiry, original account, invalid address, separate waiting periods, unknown alert coverage, left-to-right proof and address fields, and unchanged RECOVER confirmation. These simulated snapshots do not authorize or submit real wallet changes.
+
 ### Recovery clock and permissions
 Run `npm run test:protection`. Verify the backup address, permission and waiting period separately. For the active claimant the execution window includes both endpoints, as in LibVaultProtectionStorage.claimOpen. One second later execution is unavailable. Inspect the three UTC timestamps in every language, theme and viewport. A preview cannot guarantee block inclusion.
 

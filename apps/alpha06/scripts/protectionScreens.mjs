@@ -41,7 +41,7 @@ window.show=(theme,state,lang='en')=>{
  pending:[172800,state==='shorter'||state==='mixed'?now:0n,locked?now:0n,state==='mixed'?now+60n:state==='off'?now:0n,locked?now-172800n:0n],
  backup:[['setup','backup','pending'].includes(state)?none:backup,state==='pending'?backup:none,now+345600n,false,0n],
  claim:state==='claim'?[true,2592000,0,0n,backup,now-2592000n,now,now+86400n,0n]:[false,0,0,0n,none,0n,0n,0n,0n],
- roles:[true,false,172800,0n,none,[address(5)],[address(7)]],cosign:true,cosignOffAt:0n,alerts:'Recovery claim alerts · coverage unknown.',
+ roles:[true,false,172800,0n,none,[address(5)],[address(7)]],coverage:'Coverage unknown.',cosign:true,cosignOffAt:0n,alerts:'Recovery claim alerts · coverage unknown.',
  movable:state==='unknown'?undefined:[[10n**18n,0n,0n,0n],backup,false]}
  root.render(<DisplayLanguage.Provider value={lang}><Dialog key={theme+state+innerWidth+lang} title="Account controls" close={()=>{}}><div className="automation"><div className="vaultControls"><Settings s={s} review={task=>{window.review=task.label}}/></div></div></Dialog></DisplayLanguage.Provider>)
 }`
@@ -148,6 +148,36 @@ try {
   for (const lang of ['en','es','fr','de','ta','hi','zh','ja','ko','ar']) {
     for (const width of [390,1366]) for (const theme of ['light','dark']) {
       await page.setViewportSize({ width, height:844 })
+      for (const [state, key] of [
+        ['setup','Set up a recovery address'], ['backup','Sign backup proof'], ['roles','Signers and destinations'],
+        ['delay','Withdrawal delay'], ['claims','Lost-wallet recovery'], ['pending','New recovery address'],
+      ]) {
+        const title = await page.evaluate(([theme,lang,state,key])=>{
+          window.show(theme,state,lang)
+          return window.fact(lang,key)
+        },[theme,lang,state,key])
+        const panel = page.locator('dialog[open]')
+        const target = panel.locator(state==='backup'?'button':state==='pending'?'strong':'summary').filter({hasText:title})
+        await target.waitFor()
+        if (state !== 'backup' && state !== 'pending') await target.click()
+        if (state === 'setup') {
+          const form = panel.locator('details[open]')
+          await form.locator('input').fill('0x'+'1'.repeat(40))
+          await form.locator('[role=alert]').waitFor()
+          assert.ok(await form.locator('button').isDisabled())
+          assert.equal(await form.locator('textarea').getAttribute('dir'),'ltr')
+        }
+        if (state === 'delay' || state === 'claims') {
+          const form = panel.locator('details[open]')
+          await form.locator('input').fill(state==='delay'?'1':'29')
+          assert.ok(await form.locator('button').first().isDisabled())
+          await form.locator('input').fill(state==='delay'?'4':'30')
+          assert.ok(await form.locator('button').first().isEnabled())
+        }
+        assert.ok(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1),[state,lang,width,theme].join('-'))
+        await target.evaluate(el=>el.scrollIntoView({block:'start',behavior:'instant'}))
+        if (directory) await page.screenshot({path:resolve(directory,[state,lang,width,theme].join('-')+'.png')})
+      }
       await page.evaluate(([theme,lang]) => window.show(theme, 'claim',lang),[theme,lang])
       const panel = page.locator('dialog[open]')
       const claim = panel.locator('.vaultCard[role=alert]')
@@ -180,7 +210,7 @@ try {
     }
   }
   assert.deepEqual(errors, [])
-  console.log('48 protection checks and 40 localized recovery windows and 40 permanent recovery forms passed')
+  console.log('48 protection checks, 240 setup and role cases and 40 localized recovery windows and 40 permanent recovery forms passed')
 } finally {
   await browser.close()
 }

@@ -24,11 +24,11 @@ export function protectionView(
   const canStart = backup && enabled && !recovered && allowed && !changing && !requested && pause <= s.now
   const inWindow = open && s.now >= from && isAddressEqual(s.account, claimant)
   const canRecover = enabled && has && !changing && (owner || (backup && (recovered || inWindow)))
-  const changes = [
+  const changes = ([
     { id: 2, label: 'Shorter delay', at: s.pending[1] },
     { id: 4, label: 'Unlock', at: s.pending[2] },
     { id: 3, label: 'Switch off protection', at: s.pending[3] },
-  ]
+  ] as const)
     .filter((row) => row.at > 0n)
     .map((row) => ({ ...row, due: row.at <= s.now }))
   return {
