@@ -241,7 +241,7 @@ export function ReviewDialog({
                 pct(rate) + ' · ' + days + ' ' + txText('days'),
               ],
               ...(deadline && expiry ? [
-                ['Due by',utcStamp(deadline)],
+                [take ? 'Due by' : 'Due date',utcStamp(deadline)],
                 ['Funding closes',utcStamp(expiry)],
                 ['Due if filled at review time',utcStamp(Number(data.time)+days*86400)],
                 ['Term changes or funding ends',utcStamp(Math.min(expiry,Number(fillTerm(deadline,Number(data.time)).changesAt)))],
@@ -261,7 +261,7 @@ export function ReviewDialog({
               <div key={k}>
                 <dt>{txText(k)}
                   {k === 'Loan-to-value / opening limit' && <Help topic="borrowing/loan-to-value" />}
-                  {(k === 'Due by' || k === 'Scheduled due date (UTC)' || k === 'Due if funded today (UTC)') &&
+                  {(k === 'Due date' || k === 'Due by' || k === 'Scheduled due date (UTC)' || k === 'Due if funded today (UTC)') &&
                     <Help topic={lend && trade.limit ? 'lending/loan-term' : 'borrowing/timing'} />}
                   {k === 'Interest at maturity' && <Help topic="markets/interest" />}
                 </dt>

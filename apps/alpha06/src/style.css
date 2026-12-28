@@ -3141,19 +3141,8 @@ html[dir="rtl"] .flowArrow {
 /* Market timing stays legible before a date is selected and in narrow tickets. */
 .timingChoice { margin-block: .45rem .85rem; }
 .timingChoice strong { font-size: .93rem; }
-.ticket .timingChoice .switch { display: flex; flex-wrap: wrap; gap: .2rem; }
-.ticket .timingChoice .switch button {
-  min-width: 0;
-  min-height: 44px;
-  white-space: normal;
-  overflow-wrap:anywhere;
-  line-height: 1.35;
-  padding-inline: .3rem;
-}
-.ticket .timingChoice:where(:lang(ta),:lang(fr),:lang(es),:lang(hi),:lang(de),:lang(ar)) .switch {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-}
+.ticket .dueWindow .check { display:flex; align-items:center; gap:.6rem; min-height:44px; margin:.25rem 0 0; cursor:pointer; }
+.ticket .dueWindow .check input { width:1.15rem; height:1.15rem; flex:none; accent-color:var(--green); }
 .ticket .timingChoice small { display:block; line-height:1.5; margin: .6rem 0; }
 .ticket .rateLimit label { display:inline; }
 .ticket .rateLimit .input { margin-top:0; }

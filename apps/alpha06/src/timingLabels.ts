@@ -2,27 +2,27 @@ import type { Language } from './language.ts'
 
 // Shared by the lightweight help panel and the full transaction catalogue.
 export const timingLabels = {
-  "Fixed term": {
-    es: "Plazo fijo",
-    fr: "Durée fixe",
-    de: "Feste Laufzeit",
-    ta: "நிலையான காலம்",
-    hi: "निश्चित अवधि",
-    zh: "固定期限",
-    ja: "固定期間",
-    ko: "고정 기간",
-    ar: "مدة ثابتة",
-  },
-  "Due on": {
-    es: "Vence el",
-    fr: "Échéance le",
-    de: "Fällig am",
-    ta: "செலுத்த வேண்டிய நாள்",
-    hi: "नियत तारीख",
-    zh: "还款日",
-    ja: "返済日",
+  "Due date": {
+    es: "Fecha de vencimiento",
+    fr: "Date d’échéance",
+    de: "Fälligkeitsdatum",
+    ta: "திருப்பிச் செலுத்த வேண்டிய தேதி",
+    hi: "भुगतान की तारीख",
+    zh: "还款日期",
+    ja: "返済期日",
     ko: "상환일",
     ar: "تاريخ الاستحقاق",
+  },
+  "Funding closes": {
+    es: "Fin de la financiación",
+    fr: "Fin du financement",
+    de: "Finanzierungsende",
+    ta: "நிதி வழங்கும் காலம் முடியும் நேரம்",
+    hi: "वित्तपोषण का अंतिम समय",
+    zh: "融资截止时间",
+    ja: "資金提供の締切",
+    ko: "자금 제공 마감",
+    ar: "انتهاء التمويل",
   },
   "Due by": {
     es: "Vence a más tardar el",

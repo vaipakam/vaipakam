@@ -203,6 +203,7 @@ export async function direct(accounts: Address[], connect: (account: Address) =>
         blockTag: 'latest',
       })) as Offer
       assert.equal(posted.expiresAt, (now / 86400n + 1n) * 86400n)
+      assert.equal(posted.dueBy, (now / 86400n + 4n) * 86400n - 1n)
       assert.equal(Number(posted.durationDays), 3)
     },
   })

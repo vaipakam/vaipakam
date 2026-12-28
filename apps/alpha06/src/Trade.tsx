@@ -11,7 +11,7 @@ import { Help } from './help/Guide.tsx'
 import {network} from './chains.ts'
 import type { Renewal } from './planning.ts'
 import { ruleText } from './ruleCopy.ts'
-import { schedule, usable, durationLabel, localCutoff, timeRemaining } from './calendar.ts'
+import { durationLabel, localCutoff } from './calendar.ts'
 import { InstantBorrow } from './Instant.tsx'
 import { Allocation } from './Allocation.tsx'
 import { allocate, type Preference } from './routing.ts'
@@ -70,7 +70,6 @@ export function Ticket({initialPost, compareTerm, snapshot,
   const msg = matchText(language)
   const rule = ruleText(language)
   const t = useDisplayText()
-  const timingId = useId()
   const aprId = useId()
   const access = useAccess(pair, account)
   const [preference, prefer] = useState<Preference>('balanced')
@@ -100,21 +99,19 @@ export function Ticket({initialPost, compareTerm, snapshot,
     automate(false)
     rate(String(picked.rate / 100))
   }, [picked])
-  const [termMode, setTermMode] = useState(draft ? 'Due on' : 'Due by')
-  const [before, cutoff] = useState('')
-  const dated = termMode !== 'Fixed term' && !find && !lend
-  const by = dated && termMode === 'Due by'
-  const deadline = by ? dueWindow(date) : undefined
+  const dated = !find && !lend
+  const [early, setEarly] = useState<number>()
+  useEffect(() => setEarly(undefined), [date, dated])
+  const deadline = dated ? dueWindow(date, early) : undefined
   const [, tick] = useState(0)
   useEffect(() => {
     if (!dated) return
     const timer = setInterval(() => tick((n) => n + 1), 1000)
     return () => clearInterval(timer)
   }, [dated])
-  const windowEnd = dated && !by ? schedule(date, d, before) : undefined
   const now = Date.now() / 1000
-  const openWindow = by ? deadline && deadline.expiry > now
-    : windowEnd && usable(windowEnd, d, BigInt(Math.floor(now)), 0n)
+  const midnight = (Math.floor(now / 86400) + 1) * 86400
+  const openWindow = deadline && deadline.expiry > now
   const ok =
     (!dated || openWindow) &&
     validMinimum &&
@@ -249,7 +246,6 @@ export function Ticket({initialPost, compareTerm, snapshot,
                   rate: r,
                   days: d,
                   limit: true,
-                  schedule: windowEnd,
                   deadline,
                   minimum: partial ? minimum : undefined,
                 })
@@ -258,14 +254,7 @@ export function Ticket({initialPost, compareTerm, snapshot,
             {!lend && !find && (
               <div className="timingChoice">
                 <strong>{m('timing')}<Help topic="borrowing/timing" /></strong>
-                <div className="switch" role="group" aria-label={m('timing')} aria-describedby={timingId}>
-                {['Due by','Due on','Fixed term'].map(label=>
-                  <button key={label} type="button" aria-pressed={termMode===label}
-                    onClick={()=>setTermMode(label)}>{txText(label)}</button>)}
-                </div>
-                <small id={timingId} aria-live="polite">
-                  {m(by ? 'by' : dated ? 'on' : 'fixed')}
-                </small>
+                <small>{m('by')}</small>
               </div>
             )}
             {!lend && valid && find && !list.length && orders.length > 0 && (
@@ -298,10 +287,36 @@ export function Ticket({initialPost, compareTerm, snapshot,
                     ? m('due')
                     : m('until')
                   : dated
-                    ? txText(termMode)
+                    ? txText('Due date')
                     : m(lend ? 'maxTerm' : 'target')
               }
             />
+            {dated && date && (
+              <div className="dueWindow">
+                {deadline && openWindow && d > 0 ? (
+                  <div className="fundingWindow">
+                    <dl>
+                      <dt>{txText('Funding closes')}</dt>
+                      <dd><time dir="ltr" dateTime={new Date(deadline.expiry * 1000).toISOString()}>
+                        {utcStamp(deadline.expiry)}
+                      </time></dd>
+                      <dt>{m('localTime')}</dt>
+                      <dd>{localCutoff(language, BigInt(deadline.expiry))}</dd>
+                    </dl>
+                    <small>{txText('Term now')} {durationLabel(language, d)}
+                      {deadline.expiry > midnight && ' · ' + txText('After midnight UTC') + ' ' + durationLabel(language, d - 1)}
+                    </small>
+                  </div>
+                ) : <small role="alert">{early ? m('invalidCutoff') : txText('Choose a date with at least one whole day left.')}</small>}
+                {(early !== undefined || (deadline && deadline.expiry > midnight)) && (
+                  <label className="check">
+                    <input type="checkbox" checked={early !== undefined}
+                      onChange={event => setEarly(event.target.checked ? midnight : undefined)} />
+                    <span>{txText('Funding today only')} (UTC)</span>
+                  </label>
+                )}
+              </div>
+            )}
             {Number.isInteger(d) && <button type="button" className="compareTerm" onClick={compareTerm}>
               <span>{m(lend ? 'compareRequests' : 'compareFunding')}{d > 0 && ' · '+(language === 'en' ? d+'d' : durationLabel(language, d))} <ArrowRight aria-hidden /></span>
               {d > 0 && snapshot.stamp && <small>{compactBalance(snapshot.total)} {pair.coin} · {m('termOnly')}</small>}
@@ -466,44 +481,7 @@ export function Ticket({initialPost, compareTerm, snapshot,
               </>
             ) : (
               <>
-                {by ? (
-                  <div className="dueWindow">
-                    {deadline && openWindow && d > 0 ? <small>
-                      {txText('Funding closes')} <bdi dir="ltr">{utcStamp(deadline.expiry)}</bdi> · {txText('Term now')} {durationLabel(language, d)}
-                      {d > 1 && ' · ' + txText('After midnight UTC') + ' ' + durationLabel(language, d - 1)}
-                    </small> : <small role="status">{txText('Choose a date with at least one whole day left.')}</small>}
-                  </div>
-                ) : dated ? (
-                  <div className="dueWindow">
-                    <label>
-                      {m('earlier')}
-                      <span className="input">
-                        <input type="time" value={before} onChange={(e) => cutoff(e.target.value)} />
-                      </span>
-                    </label>
-                    {openWindow && windowEnd ? (
-                      <div className="fundingWindow">
-                        <dl>
-                          <dt>{txText('Funding closes')}</dt>
-                          <dd>
-                            <time dir="ltr" dateTime={new Date(Number(windowEnd.cutoff) * 1000).toISOString()}>
-                              {utcStamp(Number(windowEnd.cutoff))}
-                            </time>
-                          </dd>
-                          <dt>{m('localTime')}</dt>
-                          <dd>{localCutoff(language, windowEnd.cutoff)}</dd>
-                          <dt>{m('left')}</dt>
-                          <dd>≈ {timeRemaining(language, Number(windowEnd.cutoff) - now)}</dd>
-                        </dl>
-                        <small><bdi dir="ltr">{date}</bdi> · {m('atFunding')}</small>
-                      </div>
-                    ) : date ? (
-                      <small role="alert">{m('invalidCutoff')}</small>
-                    ) : (
-                      <small role="status">{rule('Choose a date in the next 365 days.')}</small>
-                    )}
-                  </div>
-                ) : (
+                {!dated && (
                   <p>
                     {d > 0 && d <= 365
                       ? <>{m('fromFunding')} · {durationLabel(language, d)}. {m('later')}</>
@@ -574,7 +552,7 @@ export function Ticket({initialPost, compareTerm, snapshot,
                     </small>
                   )}
                   <small>
-                    {txText(by ? 'Funding ends one day before the deadline' : dated ? 'Funding today only' : 'Open for 7 days')} · {txText('Partial repayments')} · {txText('Interest for time used')}
+                    {!dated && txText('Open for 7 days') + ' · '}{txText('Partial repayments')} · {txText('Interest for time used')}
                   </small>
                 </div>
                 <button className="primary" disabled={!!account && (!access.ready || !ok)}>

@@ -64,7 +64,7 @@ Each browser journey starts in a fresh Chromium profile on a snapshot of the sam
 | Browser journey | Checks |
 |---|---|
 | welcome | Retry a failed feed, search, watch a market, switch theme, open mobile help, defer and accept terms, select Browser Wallet through ConnectKit, clear the account menu when the wallet disconnects, reconnect, then verify a silent refresh of the selected account with the same wallet authorization, wrong-network recovery and a disconnected reload. |
-| post, request | Reject an approval and retry a one-time offer. Check wallet refresh. Wait for market access. Fail the funding-window read and verify that confirmation stays unavailable and no transaction is sent. Recheck against the fork, verify the exact next UTC midnight in review, post a Due on request and verify the exclusive UTC cutoff and term on chain and cancel after the delay. |
+| post, request | Reject an approval and retry a one-time offer. Check wallet refresh. Wait for market access. Fail the funding-window read and verify that confirmation stays unavailable and no transaction is sent. Recheck against the fork, verify the exact next UTC midnight in review, post a Due date request with Funding today only and verify the exclusive UTC cutoff and term on chain and cancel after the delay. |
 | atomic | Filter orders, open market tabs, refresh wallet orders, compare separate review with a 5.25% combined route and verify both loan IDs. |
 | createRule, rules, instant, returns | Reject 366 days, create a continuous rule, enable instant lending, reject a low APR cap on mobile, borrow at 5.5% and enable reinvestment. |
 | positions, lender | Check approvals, recovery setup screen, invalid reserve lookup, conversion and refinance screens, collateral protection, lender renewal, alerts and local confirmations with the indexer offline. |
@@ -157,7 +157,7 @@ Reserve scenarios exercise empty, partial, full and disabled protection in rules
 - Test the reserve history filter with a multi-event receipt and load another page. Verify that a settled lender sees the estimated amount before reviewing a claim.
 - The browser rehearsal checks the cutoff and the individual claim estimate, including the destination control. The release workflow publishes a verification record only after a successful main-branch rehearsal. Confirm its commit against the proposed deployment. A test-site build alone does not qualify for promotion.
 
-On a disposable fork advance past the funding cutoff and open Renew remaining request. Verify only the unfilled amount carries over and the new order is disabled. Verify the shared reserve shortfall prefill moves no tokens. A 10% price illustration must omit unavailable or sentinel health readings.
+On a disposable fork advance past the cutoff. Verify dated requests remain cancellation-only. For legacy expired fixed requests check that renewal starts a disabled draft with only the unfilled amount. Verify the shared reserve shortfall prefill moves no tokens. A 10% price illustration must omit unavailable or sentinel health readings.
 Change the batch selection after remembering Withdraw. Verify that the destination and checkbox match a freshly opened batch. Without storage, changing positions resets to the vault and clears collateral inputs.
 
 ### Order recovery and settlement
@@ -513,7 +513,7 @@ Run `npm run test:advanced-languages` for the private editor, expiry picker and 
 
 Run npm run test:markets for deadline validation, remaining whole days on an unchanged snapshot, expiry and unknown data. Portfolio uses one ownership block for open and expired requests. A dated or unverified request cannot seed a replacement.
 
-In a fresh Anvil deployment, post a Due by request through the browser. Confirm the cutoff, exact approved amount and positive liquidation line. At the last permitted second before expiry a fill still needs a whole day. An expiry inside the waiting period blocks review. Due on retains its same-day window and Fixed term retains its original day count.
+In a fresh Anvil deployment, post a Due by request through the browser. Confirm the cutoff, exact approved amount and positive liquidation line. At the last permitted second before expiry a fill still needs a whole day. An expiry inside the waiting period blocks review. Funding today only shortens the cutoff while retaining the same deadline. Existing fixed orders retain their original day count.
 
 ### Public Due by orders
 
@@ -582,7 +582,7 @@ Run the keyboard suite on the production build with both color schemes. A focuse
 
 ### Fixed-rate market discovery
 
-Run `npm run test:markets`, `npm run build` and `npm run test:date-sources`. Set `ALPHA06_CAPTURE_DIR` for screenshots. The clock-controlled market uses an indexed fixture on both sides at 390 and 1366 pixels in light and dark. Compare the time-based postings at 6, 7 and 10 days. Verify the ticket and the book agree, unknown Auto-lend is separate, full-term consent stays unchecked, and changes preserve draft fields and keyboard focus. Switch between Due by, Due on, Fixed term, direct search and one-time lending. At midnight a dated request moves while a fixed request retains its duration. Test range and full-size counts separately, including missing minima, APR boundaries, self orders, duplicates and unrelated networks.
+Run `npm run test:markets`, `npm run build` and `npm run test:date-sources`. Set `ALPHA06_CAPTURE_DIR` for screenshots. The clock-controlled market uses an indexed fixture on both sides at 390 and 1366 pixels in light and dark. Compare the time-based postings at 6, 7 and 10 days. Verify the ticket and the book agree, unknown Auto-lend is separate, full-term consent stays unchecked, and changes preserve draft fields and keyboard focus. Check Due date with and without Funding today only, direct search and one-time lending. At midnight a dated request moves while a fixed request retains its duration. Test range and full-size counts separately, including missing minima, APR boundaries, self orders, duplicates and unrelated networks.
 
 In the fresh local Anvil run, the comparison uses a controlled feed with a locally created offer. Verify neither role requests a wallet write during comparison and that the date field receives focus on return. Actual post, accept and confirmation checks remain separate from discovery. These local checks say nothing about live service readiness.
 
@@ -590,13 +590,13 @@ For a single posted term check the adjacent day on either side, within 1–365 d
 
 ### Market timing and help
 
-- The guide tests cover the three distinct timing modes, topic links, translated search, and the English fallback. Borrower and lender comparisons use separate explanations. The order list filters exact durations, while Find matches uses a minimum or maximum.
+- The guide tests cover the separate due date and funding cutoff, topic links, translated search, and the English fallback. Borrower and lender comparisons use separate explanations. The order list filters exact durations, while Find matches uses a minimum or maximum.
 - Run `ALPHA06_ALL_LANGUAGES=1 ALPHA06_CAPTURE_DIR=/tmp/market-help npm run test:date-sources` after creating the capture directory and building. The controlled index covers English and nine translations in light and dark at 390 and 1366 pixels. Check focus return, the nested calendar, consecutive timing changes, stable guide links, right-to-left text, unknown estimates and UTC rollover. The default run covers English and Arabic.
 - Fresh Anvil checks the lender and borrower help before review and asserts that reading the guide preserves the amount and date without requesting wallet writes. The controlled index and local deployment cannot confirm live availability.
 
 ### Localized cutoff and partial fills
 
-Run `npm run build` and `ALPHA06_ALL_LANGUAGES=1 npm run test:date-sources` with Chromium. Set `ALPHA06_CAPTURE_DIR` to keep screenshots. The market fixture uses a fixed UTC clock. Test touch at 390 px in Asia/Kolkata and mouse at 1366 px in UTC, each with both themes. Select Due on and a date. Midnight is the default funding cutoff. At noon UTC, a custom noon cutoff is invalid and 19:00 UTC is valid. The latter is already the next local day in Kolkata. Verify the UTC date stays fixed, the form preserves the amount across help and mode changes, and unknown partial fills have no premature full-fill description. Check the Orders term menu opens on supporting Chromium versions and keeps the selected filter. These cases use intercepted reads and simulated input, separate from on-chain tests.
+Run `npm run build` and `ALPHA06_ALL_LANGUAGES=1 npm run test:date-sources` with Chromium. Set `ALPHA06_CAPTURE_DIR` to keep screenshots. The market fixture uses a fixed UTC clock. Test touch at 390 px in Asia/Kolkata and mouse at 1366 px in UTC, each with both themes. Select a due date. Verify funding ends one day earlier at 23:59:59 UTC. Toggle Funding today only and check the next UTC midnight in both time zones. Verify the form preserves the amount across help and cutoff changes, and unknown partial fills have no premature full-fill description. Check the Orders term menu opens on supporting Chromium versions and keeps the selected filter. These cases use intercepted reads and simulated input, separate from on-chain tests.
 
 `npm test` covers inclusive and exclusive timing boundaries, unit formatting and the distinct localized explanations for full fills, partial fills and invalid minimums. The fresh Anvil rehearsal exercises the form with a connected lender and borrower. It cannot establish current testnet availability.
 
