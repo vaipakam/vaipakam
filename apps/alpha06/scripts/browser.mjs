@@ -52,7 +52,15 @@ export async function visit(
         const preview = await ticket.locator('.postedRate').innerText()
         assert.ok(preview.includes(stage === 'post' ? '5.00%–100%' : '0%–6.00%'))
       }
-      if (!folder && stage !== 'datedRule') return
+      if (!posting && stage !== 'datedRule') return
+      const column = page.locator('.desk > .besideTicket')
+      async function checkBook(size) {
+        assert.equal(await column.evaluate(el => getComputedStyle(el).position), size === 390 ? 'static' : 'sticky')
+        if (size === 1366) {
+          const box = await column.boundingBox()
+          assert.ok(box && box.y < 900 && box.y + box.height > 0)
+        }
+      }
       const original = page.viewportSize()
       const initial = !!(await page.locator('.app.light').count())
       for (const light of [!initial, initial]) {
@@ -62,16 +70,12 @@ export async function visit(
           await ticket.locator('.dateTrigger').evaluate(el => el.scrollIntoView({block:'center'}))
           await width()
           assert.equal(!!(await page.locator('.app.light').count()),light)
-          if (stage === 'datedRule') {
-            const column = page.locator('.desk > .besideAuto')
-            const box = await column.boundingBox()
-            assert.equal(await column.evaluate(el => getComputedStyle(el).position), size === 390 ? 'static' : 'sticky')
-            if (size === 1366) assert.ok(box && box.y < 900 && box.y + box.height > 0)
-          }
+          await checkBook(size)
           if (folder) await page.screenshot({path:folder+'/'+stage+'-terms-'+size+'-'+(light?'light':'dark')+'.png'})
-          if (folder && posting) {
+          if (posting) {
             await ticket.locator('.postedRate').evaluate(el => el.scrollIntoView({block:'center'}))
-            await page.screenshot({path:folder+'/'+stage+'-rate-'+size+'-'+(light?'light':'dark')+'.png'})
+            await checkBook(size)
+            if (folder) await page.screenshot({path:folder+'/'+stage+'-rate-'+size+'-'+(light?'light':'dark')+'.png'})
           }
         }
         await page.setViewportSize(original)

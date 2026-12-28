@@ -758,3 +758,6 @@ For posted token orders, compare the APR shown before review with the encoded bo
 The two-wallet rehearsal checks 5%–100% for the lender and 0%–6% for the borrower.
 Capture both at 390 and 1366 pixels in each theme. Check the interest guide for
 midpoint rounding and verify that the lender keeps control of collateral.
+
+When scrolling to the APR on either posted order, keep the order book visible
+beside it on desktop. At mobile widths it must remain in normal document flow.

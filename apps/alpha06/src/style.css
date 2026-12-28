@@ -563,7 +563,7 @@ h1 .identity {
   min-width: 0;
 }
 @media (min-width: 851px) {
-  .desk > .besideAuto {
+  .desk > .besideTicket {
     position: sticky;
     top: min(1rem, calc(100dvh - var(--market-height) - 1rem));
   }

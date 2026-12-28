@@ -492,11 +492,12 @@ export function Market({
   const [date, setDate] = useState('')
   const [budget, setBudget] = useState<MarketIntent>({ apr: 0, amount: 0n, mode: 'find' })
   const [lend, setLend] = useState(initialLend)
+  const keepBookVisible = budget.mode !== 'find'
   const marketColumn = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const column = marketColumn.current
-    if (!column || budget.mode !== 'auto' || typeof ResizeObserver === 'undefined') return
-    // Let tall books scroll to their last row before pinning beside the longer rule form.
+    if (!column || !keepBookVisible || typeof ResizeObserver === 'undefined') return
+    // Let tall books scroll to their last row before pinning beside the longer order or rule form.
     const observer = new ResizeObserver(() => {
       column.style.setProperty('--market-height', column.offsetHeight + 'px')
     })
@@ -505,7 +506,7 @@ export function Market({
       observer.disconnect()
       column.style.removeProperty('--market-height')
     }
-  }, [budget.mode])
+  }, [keepBookVisible])
   // Re-evaluate the UTC term even if the market feed is idle.
   const [, refreshTerm] = useState(0)
   useEffect(() => {
@@ -568,7 +569,7 @@ export function Market({
         {text('View order book')} ↓
       </button>
       <div className="desk">
-        <div ref={marketColumn} className={budget.mode === 'auto' ? 'besideAuto' : undefined}>
+        <div ref={marketColumn} className={keepBookVisible ? 'besideTicket' : undefined}>
           <div className="tabs marketTabs">
             {['Order book', 'Rates', 'Orders', 'Loan history', 'Risk'].map((t) => (
               <button aria-pressed={tab === t} key={t} onClick={() => choose(t)}>
