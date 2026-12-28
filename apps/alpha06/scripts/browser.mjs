@@ -1149,7 +1149,7 @@ export async function visit(
         if(!await confirm.isVisible()) console.error('Review refusal',await review.getByRole('alert').allTextContents())
         assert.ok(await confirm.isVisible(), 'Request still refused after read-only recheck')
         const cutoff = midnight.toISOString().slice(0, 19).replace('T', ' ') + ' UTC'
-        assert.ok(await review.getByText(cutoff, { exact: true }).isVisible())
+        assert.equal(await review.locator('dt', {hasText: /^Funding closes$/}).locator('..').locator('dd').innerText(), cutoff)
         await agree('Confirm order')
         await see(/Order posted\./)
         await close()
@@ -1161,6 +1161,7 @@ export async function visit(
         await request('evm_setNextBlockTimestamp', [Math.floor(now / 1000) + 86400])
         await request('evm_mine')
         await click('Refresh portfolio')
+        await see(/Expired · Cancellation releases funds/)
         await see(/Cancellation only/)
         assert.equal(await btn('Renew remaining request').count(), 0)
         await click('Cancel order')
