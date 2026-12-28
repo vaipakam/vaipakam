@@ -14,7 +14,7 @@ import { assets, pairs } from '../src/model.ts'
 import * as privateLoan from '../src/privateOffer.ts'
 import { snapshot, submit } from '../src/automationData.ts'
 import {
-  diamond, post, cancelOrder, inspectCancellation,
+  diamond, post, cancelOrder, inspectCancellation, reviewCancellation, remainingApproval,
   inspect,
   pay,
   prepare,
@@ -121,6 +121,8 @@ export async function run(url: string, deployed: Address, refresh: () => Promise
     await execute(initial,console.log,false,initial.band.outside)
     const held=(await inventory(borrower,bp)).orders.find(o=>o.dueBy===dueBy)
     assert.ok(held && held.term==='dated' && !held.expired)
+    const cooldown = await reviewCancellation(held, borrower, bp)
+    assert.ok(cooldown.until && cooldown.until > cooldown.at && cooldown.until - cooldown.at <= 300n)
     const active=async()=> (await recentOffers(lender,lp,pair,[])).snapshot.orders.get(held.id)!
     const early=await active()
     assert.equal(early.days,4)
@@ -155,6 +157,7 @@ export async function run(url: string, deployed: Address, refresh: () => Promise
     await call('evm_mine')
     const expired=(await inventory(borrower,bp)).orders.find(o=>o.id===held.id)
     assert.ok(expired?.expired && expired.term==='dated')
+    assert.equal((await reviewCancellation(expired,borrower,bp)).until, undefined)
     await cancelOrder(expired,borrower,bp,console.log,await inspectCancellation(expired,borrower,bp))
     assert.ok(!(await inventory(borrower,bp)).orders.some(o=>o.id===held.id))
     console.log('Verified due-by rollover, refusal and expired cancellation')
@@ -355,7 +358,10 @@ export async function run(url: string, deployed: Address, refresh: () => Promise
     assets.mUSDC,
     parseAbi(['function mint(address,uint256)']),
   )
-  await pay(await inspect(loan), console.log, () => {})
+  const quotePayment = await inspect(loan)
+  const paidHash = await pay(quotePayment, console.log, () => {})
+  const leftover = await remainingApproval(quotePayment, paidHash)
+  assert.ok(leftover > 0n && leftover < quotePayment.cap)
   const pending = async () => (await inventory(lender, lp)).loans.find((l) => l.id === loan.id && !l.borrower)
   const row = await pending()
   assert.ok(row?.pending && row.credits?.length === 1)

@@ -661,3 +661,6 @@ Run `node --experimental-strip-types --test tests/rehearsal.test.ts` and `npm ru
 
 ### Delegated wallet Terms
 Run `npm run test:access` and after building run `npm run test:terms-screens` with optional LOCALE_OUTPUT. With a delegated test wallet, verify that declining the wallet request shows a reason and retains both checks only after re-reading the same provider, account, delegation and supported Terms. Change delegation before retrying and verify both checks clear without submission. Verify pending, rejected and receipt states, scrolling and both themes on small screens. No automatic retry of a wallet request.
+
+### Cancellation and repayment feedback
+Run `npm run test:portfolio`. Simulate cancellation at a pinned block. Only a named cooldown from that simulation can show a timer. A zero countdown still needs rechecking. Test a previously filled order without a delay. On a newly held loan, check the vault wait and the account lock separately. Neither hint applies to adding collateral. Repay from the wallet and compare remaining approval with the ERC-20 allowance after mining. A refused allowance read must not show zero. No automatic reset or withdrawal.
