@@ -154,3 +154,35 @@ test('contact search preserves storage order and removal checks the reviewed nic
   assert.equal(remove(saved).contacts.length,1)
   assert.throws(()=>remove(contact(saved,'Changed',owner.address)),/another tab/)
 })
+
+import { readFileSync } from 'node:fs'
+import { toHex } from 'viem'
+import { recipientSnapshot } from '../src/offerRecipients.ts'
+
+test('recipient roots and individual proofs match the published OpenZeppelin fixtures', () => {
+  const { trees } = JSON.parse(readFileSync(new URL('../../../contracts/test/fixtures/taker-list-trees.json', import.meta.url), 'utf8'))
+  assert.deepEqual(trees.map((t: { count: number }) => t.count), [1, 2, 3, 256])
+  for (const { count, root, members } of trees) {
+    const wallets = Array.from({ length: count }, (_, i) => toHex(0x1000 + i, { size: 20 }))
+    const snapshot = recipientSnapshot(owner.address, wallets)
+    assert.equal(snapshot.root, root)
+    assert.equal(recipientSnapshot(owner.address, [...wallets].reverse()).root, root)
+    for (const { wallet, proof } of members) assert.deepEqual(snapshot.proofFor(wallet), proof)
+    assert.equal(snapshot.proofFor(owner.address), undefined)
+  }
+})
+test('a reviewed selection stays independent of directory edits and excludes the named recipient', () => {
+  const first = other.address
+  const listed = toHex(0x1000, { size: 20 })
+  const selected = [first, listed]
+  const frozen = recipientSnapshot(owner.address, selected, first.toLowerCase())
+  selected.pop()
+  assert.deepEqual(frozen.reviewedWallets(), [listed])
+  assert.deepEqual(JSON.parse(JSON.stringify(frozen)), { root: frozen.root })
+  assert.equal(frozen.proofFor(first), undefined)
+  assert.deepEqual(frozen.proofFor(listed), [])
+  for (const bad of [[], [first], [owner.address], [zeroAddress], ['invalid'], [listed, listed],
+    Array.from({length:257}, (_, i) => toHex(1 + i, {size:20}))]) {
+    assert.throws(() => recipientSnapshot(owner.address, bad, first))
+  }
+})

@@ -673,6 +673,14 @@ The source-based Anvil rehearsal locks a disposable lender vault, verifies the r
 
 Run the Wave 9, market and worker tests and the built browser recovery test. A matching address and a completed reset still require an explicit negative replay flag per network. Test a replaying, unknown or missing status and a replay starting during pagination. Neither partial pages nor unknown amounts should populate the market cache. In Markets the other two networks must remain visible and a new complete read must succeed after recovery. Live indexer readiness does not establish keeper availability.
 
+## Private access and automatic claim rollout evidence
+
+In the private offer screen tests check the English expiry options from “1 hour” to “168 hours” and preserve their numeric values in all languages. Run the contacts suite against the shared OpenZeppelin fixtures for 1, 2, 3 and 256 addresses. Check named-wallet exclusion, invalid selections and directory edits after review. A missing proof and the empty proof of a single member have different meanings.
+
+On the pinned Anvil fork, compare the 55 fields in the named offer against the shared wire definition. Reject the retired domain. Compare all seven schedules against signedTakerVerdict using a named wallet, a listed wallet and an outsider. Vary the schedule around one pinned timestamp, checking one second before, at and after each transition. Reject a proof copied from another listed wallet. This exercises eligibility only. Keep signing for lists and staged publication off until competing fills, full settlement, publication privacy, withdrawal and a separate testnet timeline are verified.
+
+After repayment and reinvestment, isolate the claim switch in a disposable snapshot. Verify side consent, disabled execution, revocation while off, reactivation without consent, a single run by another wallet and a refused replay. Match the earlier claim event to the run by loan, side and transaction. Verify one increase in withdrawable funds and unchanged token balances in the vault and wallet. Restore the snapshot and run manual claim and withdrawal. These scenarios are local and cannot establish public keeper operation.
+
 ## Local fixture clock
 
 Run `node --experimental-strip-types --test tests/rehearsal.test.ts` and `npm run test:fresh` with the CI Foundry version. The 1,024 setup blocks must advance height with no time difference between the first and last new block. Reject a short batch or the one-second-per-block default before deploying. The small confirmation batches explicitly use one-second intervals. Keep the intentional advances for maturity and grace. Repeat the shared setup with `test:rentals` and `test:collateral`.

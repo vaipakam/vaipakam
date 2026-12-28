@@ -1,5 +1,5 @@
 // Local presentation rules only. Never infer listing or consent from eligibility.
-// The publication API and widened access ABI have not been deployed.
+// Keep publication off until fork, privacy and live timeline checks pass.
 export const publicationEnabled = false
 export type Publication = 'private' | 'scheduled' | 'listed' | 'withdrawn'
 export function publicationPlan(publicAt: bigint | undefined, optIn = true) {
@@ -33,7 +33,7 @@ export function progressAt(total: bigint, consumed: bigint, closed: boolean, rea
   return { remaining, ready, gap }
 }
 
-// UI copy for the future contract and listing service. Keep the plan separate
+// UI copy for staged access and listing. Keep the plan separate
 // from any authorization: a change of offer or release invalidates consent.
 export function publicationReview(publicAt: bigint | undefined, optIn = true) {
   const plan = publicationPlan(publicAt, optIn)

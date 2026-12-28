@@ -670,7 +670,7 @@ export default function Private({
                   <select value={hours} onChange={(e) => expire(Number(e.target.value))}>
                     {[1, 24, 72, 168].map((h) => (
                       <option value={h} key={h}>
-                        {locale==='en'?h+' hours':new Intl.NumberFormat(locale,{style:'unit',unit:'hour',unitDisplay:'long'}).format(h)}
+                        {new Intl.NumberFormat(locale,{style:'unit',unit:'hour',unitDisplay:'long'}).format(h)}
                       </option>
                     ))}
                   </select>
