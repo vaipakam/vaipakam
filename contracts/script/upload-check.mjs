@@ -21,7 +21,8 @@
  * the way to a file: URL-encoded, JSON-escaped, base64 at each of its three
  * alignments (plain and URL-safe alphabet), and hex. Of a URL, the parts that
  * carry the provider key (path segments, query values, user info) are searched
- * for alone too, because an error message may print only those.
+ * for alone too, because an error message may print only those. A part that is
+ * only a network's name is not one of them.
  *
  * What it cannot read it refuses: a symbolic link, an archive or compressed
  * file it has no reader for, a secret too short to search for. It never prints
@@ -41,6 +42,13 @@ const SECRET_NAME = /(RPC|RPC_URLS?|KEY|KEY_ID|TOKEN|SECRET|PASSWORD|MNEMONIC)$/
 const MIN_LENGTH = 12;
 /** A part of a URL shorter than this is a word such as `mainnet`, not a key. */
 const MIN_URL_PART = 16;
+/**
+ * Providers put the network's name in the address (`…/arbitrum-sepolia/<key>`),
+ * and that name is in many public files. A part made of these words alone is a
+ * name whatever its length; any other word in it keeps it a key.
+ */
+const NETWORK_WORDS = new Set('arbitrum base bnb bsc chain eth ethereum amoy goerli mainnet nova one op optimism polygon rpc sepolia smart testnet'.split(' '));
+const isNetworkName = (part) => part.split(/[-_]/).every((w) => NETWORK_WORDS.has(w));
 
 /** A key pinned to zero for a rehearsal is no secret, and is in every file. */
 const isZero = (v) => /^(0x)?0*$/.test(v);
@@ -87,7 +95,7 @@ function pieces(value) {
     const parts = [...url.pathname.split('/'), ...[...url.searchParams.values()], url.username, url.password];
     // A provider key may also be the first label of the host name.
     parts.push(...url.hostname.split('.'));
-    for (const p of parts) if (p.length >= MIN_URL_PART && !out.has(p)) out.set(p, 'the key part of its URL');
+    for (const p of parts) if (p.length >= MIN_URL_PART && !isNetworkName(p) && !out.has(p)) out.set(p, 'the key part of its URL');
   }
   return out;
 }

@@ -1985,9 +1985,8 @@ phase_abi_sync() {
   # of the package, and publishes nothing outside it.
   if [ "$REHEARSE" = 1 ]; then
     local pkg="$RECORDS_ROOT/.bundle/contracts-pkg"
-    rehearsal_copy_contracts_pkg "$REPO_ROOT/packages/contracts" "$pkg" || return 1
-    CONTRACTS_PKG_DIR="$pkg" bash "$SCRIPT_DIR/exportFrontendAbis.sh"
-    CONTRACTS_PKG_DIR="$pkg" bash "$SCRIPT_DIR/exportFrontendDeployments.sh"
+    rehearsal_build_bundle "$REPO_ROOT/packages/contracts" "$pkg" \
+      "$SCRIPT_DIR/exportFrontendAbis.sh" "$SCRIPT_DIR/exportFrontendDeployments.sh" || return 1
     echo "  · rehearsal: bundle built at ${pkg#"$CONTRACTS_DIR/"}; the keeper-bot and tenderly exports are skipped"
     mark_phase_done "abi-sync"
     return 0

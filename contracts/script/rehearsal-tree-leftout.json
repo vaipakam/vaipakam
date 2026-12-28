@@ -12,6 +12,14 @@
     {
       "path": "contracts/out-storage-layout",
       "reason": "The storage-layout guard's own compile output, which its build step rewrites by design; the guard checks it against the sources itself."
+    },
+    {
+      "path": "contracts/out-measured-delivery",
+      "reason": "The compiler's syntax trees that the checks read, not code a deploy uses. The ABI export rebuilds them in full (`--force`) by design, and every reader checks them against the sources itself."
+    },
+    {
+      "path": "contracts/cache-measured-delivery",
+      "reason": "The compile index of that same build, rewritten with it and read by nothing else."
     }
   ]
 }

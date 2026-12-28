@@ -161,10 +161,18 @@ expect_true "every folder of the package is copied" '[ -f "$COPY/errors/meanings
 expect_true "the package copy starts clean" '[ ! -e "$COPY/src/old.json" ]'
 rehearsal_copy_contracts_pkg "$P" "$COPY"
 expect_true "a second copy leaves the package's own dependencies in place" '[ -f "$P/node_modules/dep/index.mjs" ]'
+# The whole step: every export gets the copy, and no link is left in a folder
+# that other machines are handed, after a failed export either.
+echo 'node "$CONTRACTS_PKG_DIR/scripts/a.mjs" > "$CONTRACTS_PKG_DIR/src/made"' > "$WORK/export-ok.sh"
+echo 'exit 7' > "$WORK/export-bad.sh"
+expect_true "the bundle step runs its exports on the copy" 'rehearsal_build_bundle "$P" "$COPY" "$WORK/export-ok.sh" && [ "$(cat "$COPY/src/made")" = 1 ]'
+expect_true "the bundle step leaves no link behind" '[ -z "$(find "$COPY" -type l)" ] && [ -f "$P/node_modules/dep/index.mjs" ]'
+expect_false "a failed export fails the bundle step, and what follows it does not run" 'rehearsal_build_bundle "$P" "$COPY" "$WORK/export-bad.sh" "$WORK/export-ok.sh"'
+expect_true "nor does a failed one leave a link" '[ -z "$(find "$COPY" -type l)" ] && [ ! -e "$COPY/src/made" ]'
 rm -rf "$P/node_modules"
 expect_false "a package without installed dependencies is refused" 'rehearsal_copy_contracts_pkg "$P" "$COPY" 2>/dev/null'
 for s in deploy-testnet.sh deploy-mainnet.sh; do
-  expect_true "$s copies the package through the one helper" 'grep -q "rehearsal_copy_contracts_pkg \"" "$SCRIPT_DIR/$s"'
+  expect_true "$s builds the bundle through the one helper" 'grep -q "rehearsal_build_bundle \"" "$SCRIPT_DIR/$s" && ! grep -q "rehearsal_copy_contracts_pkg" "$SCRIPT_DIR/$s"'
 done
 
 # The deployments export on a rehearsal's own records, exactly as the driver

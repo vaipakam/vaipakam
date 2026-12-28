@@ -35,6 +35,16 @@ test('clean files pass, and look-alikes are not hits', () => {
   assert.deepEqual(check({ 'a.log': 'rpc ${BASE_SEPOLIA_RPC_URL}\n', 'b.json': '{"host":"base-sepolia.example-rpc.test"}' }), []);
 });
 
+test("a network's name in the address is not its key; a key beside it, or in place of it, is", () => {
+  const at = (part) => [['ARB_SEPOLIA_RPC_URL', `https://lb.example.test/${part}`]];
+  const said = (part, text) => checkPaths([folder({ 'a.mjs': text })], at(part)).problems.length;
+  const url = 'https://arbitrum-sepolia.gateway.example.test';
+  assert.equal(said(`arbitrum-sepolia/${TOKEN}`, url), 0);
+  assert.equal(said(`arbitrum-sepolia/${TOKEN}`, `${url} ${TOKEN}`), 1);
+  assert.equal(said(`arbitrum-sepolia/${TOKEN}`, at(`arbitrum-sepolia/${TOKEN}`)[0][1]), 1);
+  assert.equal(said('arbitrum-sepolia-k3y', 'project arbitrum-sepolia-k3y'), 1);
+});
+
 for (const [form, text] of [
   ['as written', `error: ${URL_} timed out`],
   ['only the key part', `401 for project ${TOKEN}`],
