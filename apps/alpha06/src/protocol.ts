@@ -1,3 +1,4 @@
+import { cancelWait } from './positionFeedback.ts'
 import type { NftHolding } from './nftUnits.ts'
 import {checkWindow, maxOfferDurationDays} from './datedOrder.ts'
 import { submitted } from './receiptRecovery.ts'
@@ -197,6 +198,7 @@ export function pairId({ pair }: { pair: Pair }) {
   return [assets[pair.coin], 0, 0n, assets[pair.pledge], 0, 0n, zeroAddress]
 }
 export type Offer = {
+  createdAt: bigint
   termsSetAt?: bigint
   refinanceCarryOver: boolean
   fillMode: number
@@ -968,11 +970,31 @@ export function resetAllowance(
 }
 // The paginated OfferView omits the refinance target. Read the full order
 // only when reviewing a cancellation, then verify it again before sending.
+export async function reviewCancellation(q: HeldOffer, account: Address, provider: EIP1193Provider) {
+  const { client, guard } = clients(provider, account)
+  await guard()
+  const {number: blockNumber, timestamp: at} = await client.getBlock({blockTag:'latest'})
+  const o = await cancellationOrder(q, account, provider, blockNumber)
+  let until: bigint | undefined
+  try {
+    await client.simulateContract({account,address:diamond,abi,functionName:'cancelOffer',args:[BigInt(q.id)],blockNumber})
+  } catch (error) {
+    until = cancelWait(error, o.createdAt, at)
+    if (!until) throw error
+  }
+  await guard()
+  return {refinance: o.refinanceTargetLoanId, at, until}
+}
+
 export async function inspectCancellation(q: HeldOffer, account: Address, provider: EIP1193Provider) {
+  return (await cancellationOrder(q, account, provider)).refinanceTargetLoanId
+}
+
+async function cancellationOrder(q: HeldOffer, account: Address, provider: EIP1193Provider, block?: bigint) {
   const { client, guard } = clients(provider, account)
   await guard()
   const id = BigInt(q.id)
-  const blockNumber = await client.getBlockNumber()
+  const blockNumber = block ?? await client.getBlockNumber()
   const o = (await client.readContract({
     address: diamond,
     abi,
@@ -998,7 +1020,7 @@ export async function inspectCancellation(q: HeldOffer, account: Address, provid
     o.offerType !== (q.lender ? 0 : 1)
   )
     throw Error('Order changed. Refresh the listing first.')
-  return o.refinanceTargetLoanId
+  return o
 }
 export async function cancelOrder(
   q: HeldOffer,
@@ -1010,6 +1032,19 @@ export async function cancelOrder(
   if (reviewed === undefined || (await inspectCancellation(q, account, provider)) !== reviewed)
     throw Error('Review the updated order.')
   return sender(account, provider, progress)('cancelOffer', [BigInt(q.id)])
+}
+
+export async function remainingApproval(payment: Payment, hash: Hex) {
+  const {account,provider} = payment.p
+  const {client,guard,latest} = clients(provider,account)
+  await guard()
+  const receipt = await client.getTransactionReceipt({hash})
+  const block = await latest(receipt.blockNumber)
+  const amount = await client.readContract({
+    address:payment.token, abi:erc20Abi, functionName:'allowance', args:[account,diamond], blockNumber:block.number,
+  })
+  await guard()
+  return amount
 }
 
 export async function allowances(account: Address, provider: EIP1193Provider) {
