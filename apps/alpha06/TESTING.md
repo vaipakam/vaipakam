@@ -76,6 +76,10 @@ To extend the suite, add a named visit in the fork rehearsal when its prerequisi
 
 ## Alert save outcomes
 
+### Alert preference languages
+Run `npm run test:channels` with an optional `ALPHA06_CHANNEL_SHOTS` directory. In each language, verify warning, alert and critical values in the review and immediate receipt. The intercepted request must keep identical English signing fields and exact values. Verify disabled outflows, refusals, mixed immediate and waiting changes, and missing start times. No live alert is sent.
+
+
 - Run `npm run test:access` and `npm run test:channels` with an existing directory in `ALPHA06_CHANNEL_SHOTS`. Check the protection delay notice before signing. A mixed save lists pending parts (including prior requests) separately from applied parts. Verify UTC time or an unknown start, a partially changed set of health levels, and the unchanged immediate-save path. A 503 protection-unknown response must retain the draft and confirm nothing changed. A malformed waiting list must never show a completed save.
 
 The signed settings route distinguishes a named refusal from an unanswered request. Previously Alpha06 labeled nearly every failure unconfirmed. The same signature can be recorded as used before the settings write, so a repeat cannot confirm the original result. Only an explicit success clears the form. Unknown errors, conflicting responses and lost acknowledgments keep the draft. The server's free-form reason is never displayed.
@@ -657,6 +661,3 @@ Run `node --experimental-strip-types --test tests/rehearsal.test.ts` and `npm ru
 
 ### Delegated wallet Terms
 Run `npm run test:access` and after building run `npm run test:terms-screens` with optional LOCALE_OUTPUT. With a delegated test wallet, verify that declining the wallet request shows a reason and retains both checks only after re-reading the same provider, account, delegation and supported Terms. Change delegation before retrying and verify both checks clear without submission. Verify pending, rejected and receipt states, scrolling and both themes on small screens. No automatic retry of a wallet request.
-
-### Alert preference languages
-Run `npm run test:channels` with an optional `ALPHA06_CHANNEL_SHOTS` directory. In each language, verify warning, alert and critical values in the review and immediate receipt. The intercepted request must keep identical English signing fields and exact values. Verify disabled outflows, refusals, mixed immediate and waiting changes, and missing start times. No live alert is sent.
