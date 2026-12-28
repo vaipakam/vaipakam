@@ -1,4 +1,3 @@
-import { useTransactionText } from './transactionContext.ts'
 import { queueState } from './termsQueue.ts'
 import { useDisplayText } from './displayContext.ts'
 import { network } from './chains.ts'
@@ -24,7 +23,6 @@ export function Welcome({
   disconnect?: () => void
 }) {
   const t = useDisplayText()
-  const txText = useTransactionText()
   const selectedProvider = useWalletProvider()
   const retained = useRef<Extract<WalletTerms, { kind: 'required' }> | undefined>(undefined)
   const [state, set] = useState<WalletTerms>()
@@ -122,7 +120,7 @@ export function Welcome({
   const hash = state?.kind === 'pending' ? state.hash : receipt
   const link = hash && (
     <a href={explorer + '/tx/' + hash} target="_blank" rel="noreferrer">
-      {txText('View transaction')} <ExternalLink />
+      {t('View transaction')} <ExternalLink />
     </a>
   )
   const queueHelp = t('Check your wallet’s Activity on this network. An earlier pending request can hold up the queue. Do not sign again while either request is pending.')
