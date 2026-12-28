@@ -22,6 +22,8 @@ import React from 'react'
 import {createRoot} from 'react-dom/client'
 import {DisplayLanguage} from './src/displayContext.ts'
 import {Settings} from './src/Security.tsx'
+import {Workflow} from './src/Advanced.tsx'
+import {describe} from './src/marketSettings.ts'
 import {vaultFact} from './src/vaultFacts.ts'
 window.fact=vaultFact
 import {Dialog} from './src/ui.tsx'
@@ -35,6 +37,16 @@ window.show=(theme,state,lang='en')=>{
  document.documentElement.dir=lang==='ar'?'rtl':'ltr'
  document.getElementById('root').className='app '+theme
  const owner=address(1),backup=address(2),none=address(0),now=1800000000n
+ if(state==='access') {
+   const access={account:owner,chosen:0,effective:0,version:0n,delay:600n,gate:false}
+   window.writes=0
+   root.render(<Workflow key={theme+innerWidth} title="Account controls" close={()=>{}}>{review=>
+     <button onClick={()=>review({...describe(access,{level:2}),
+       warning:'I understand how this changes access on Base Sepolia. Funds can be lost.',
+       run:async()=>{window.writes++}})}>Review tier</button>
+   }</Workflow>)
+   return
+ }
  const locked=state==='locked'
  const s={owner,account:['backup','claim'].includes(state)?backup:owner,vault:address(3),now,
  core:[state!=='setup',locked,259200,owner,false],bounds:[172800n,432000n],
@@ -69,6 +81,27 @@ try {
   for (const width of [390, 1366])
     for (const theme of ['dark', 'light']) {
       await page.setViewportSize({ width, height: 844 })
+      await page.evaluate(theme => window.show(theme,'access'), theme)
+      const openTier = page.getByText('Review tier')
+      await openTier.click()
+      const review = page.locator('.accessReview')
+      await review.getByText(/Restricted to Custom assets after 10 min/).waitFor()
+      await review.getByText(/Risk terms version 0/).waitFor()
+      await review.getByText(/Enforcement is off/).waitFor()
+      const confirm = page.getByRole('button',{name:'Confirm in wallet'})
+      const ack = page.getByRole('checkbox')
+      assert.ok(await confirm.isDisabled())
+      await page.locator('.reviewConsent span').click()
+      assert.ok(await ack.isChecked() && await confirm.isEnabled())
+      assert.ok(await review.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+      const box = await ack.boundingBox()
+      const text = await page.locator('.reviewConsent span').boundingBox()
+      assert.ok(box.x+box.width < text.x && Math.abs(box.y-text.y)<5)
+      if(directory) await page.screenshot({path:resolve(directory,'access-'+width+'-'+theme+'.png')})
+      await page.getByRole('button',{name:'Back',exact:true}).click()
+      await openTier.click()
+      assert.ok(!(await ack.isChecked()) && await confirm.isDisabled())
+      assert.equal(await page.evaluate(()=>window.writes),0)
       for (const state of [
         'setup',
         'backup',

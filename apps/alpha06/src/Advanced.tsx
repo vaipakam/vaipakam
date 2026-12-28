@@ -78,10 +78,20 @@ export function Workflow({
         {task ? (
           <>
             <h3>{a('review')} · {network.name}</h3>
-            <p>{task.label}</p>
+            {task.accessReview ? (
+              <section className="accessReview">
+                <div className="reviewAccount">Vault <bdi dir="ltr">{task.accessReview.account}</bdi></div>
+                <strong>{task.accessReview.change}</strong>
+                {task.accessReview.enforcement && <p className="enforcementNote">{task.accessReview.enforcement}</p>}
+                <p>{task.accessReview.risk}</p>
+                {task.accessReview.terms && <p>{task.accessReview.terms}</p>}
+                <p className="reviewCost">{task.accessReview.cost}</p>
+              </section>
+            ) : <p>{task.label}</p>}
             {task.warning && (
-              <label>
-                <input type="checkbox" checked={ack} onChange={(e) => accept(e.target.checked)} /> {task.warning}
+              <label className="reviewConsent">
+                <input type="checkbox" checked={ack} onChange={(e) => accept(e.target.checked)} />
+                <span>{task.warning}</span>
               </label>
             )}
             <button className="primary" disabled={busy || (!!task.warning && !ack)} onClick={confirm}>

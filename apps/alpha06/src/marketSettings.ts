@@ -65,51 +65,42 @@ export type Permission = Awaited<ReturnType<typeof permission>>
 export type Change = { level: number } | { strict: boolean } | { revoke: Permission }
 export function describe(s: Settings, change: Change) {
   if (s.pending) throw Error('Pending change')
-  const intro = 'Vault ' + s.account + '. ' + (s.gate ? '' : 'Enforcement is off. Saved settings can apply later. ')
-  const end = ' This costs gas and places no order. Existing loans and their risks remain.'
+  function summary(change: string, risk: string, terms?: string) {
+    const account = s.account
+    const enforcement = s.gate ? undefined : 'Enforcement is off. Saved settings can apply later.'
+    const cost = 'This costs gas and places no order. Existing loans and their risks remain.'
+    return {
+      label: ['Vault ' + account + '.', enforcement, change, risk, terms, cost].filter(Boolean).join(' '),
+      accessReview: { account, enforcement, change, risk, terms, cost },
+    }
+  }
   if ('level' in change) {
     const level = change.level
     const action = tierAction(s, level)
     if (action === 'Current' || action === 'Pending') throw Error('No change')
-    return (
-      intro +
-      'Change access across all markets on this network from ' +
-      levels[s.effective][0] +
-      ' to ' +
-      levels[level][0] +
-      ' ' +
-      waitLabel(level > s.effective ? s.delay : 0n) +
-      '. ' +
-      levels[level][1] +
-      ' This replaces any pending tier. Risk terms version ' +
-      s.version +
-      '.' +
-      end
+    return summary(
+      'Change access across all markets on this network from ' + levels[s.effective][0] +
+        ' to ' + levels[level][0] + ' ' + waitLabel(level > s.effective ? s.delay : 0n) + '.',
+      levels[level][1],
+      'This replaces any pending tier. Risk terms version ' + s.version + '.',
     )
   }
   if ('strict' in change) {
     if (change.strict === s.strict) throw Error('No change')
-    return (
-      intro +
-      (change.strict
-        ? 'Turn on Strict mode immediately. Broad liquid pairs will require individual acknowledgement before trading.'
-        : 'Turn off Strict mode. Extra acknowledgement for liquid pairs stops ' +
-          waitLabel(s.delay) +
-          '. This expands access.') +
-      end
-    )
+    return change.strict
+      ? summary('Turn on Strict mode immediately.', 'Broad liquid pairs will require individual acknowledgement before trading.')
+      : summary('Turn off Strict mode.', 'Extra acknowledgement for liquid pairs stops ' +
+        waitLabel(s.delay) + '. This expands access.')
   }
   const { pair, pending, active } = change.revoke
   if (!pending && !active) throw Error('No consent')
   const nft = pair.collectible
-  return (
-    intro +
+  return summary(
     'Revoke consent immediately for ' +
-    (nft
-      ? (nft.rent ? 'Rental with ' : 'Collateral for ') + pair.coin + ' · ' + nft.contract + ' #' + nft.token
-      : pair.coin + ' / ' + pair.pledge) +
-    '. New fills can be blocked. This does not cancel orders.' +
-    end
+      (nft
+        ? (nft.rent ? 'Rental with ' : 'Collateral for ') + pair.coin + ' · ' + nft.contract + ' #' + nft.token
+        : pair.coin + ' / ' + pair.pledge) + '.',
+    'New fills can be blocked. This does not cancel orders.',
   )
 }
 export async function changeSettings(s: Settings, change: Change, progress: Progress) {

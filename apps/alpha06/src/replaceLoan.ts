@@ -52,7 +52,12 @@ const abi = [
 ] as Abi
 type Options = { enabled: boolean; maxRateBps: number; maxNewExpiry: bigint }
 type Call = { name: string; args: unknown[] }
-export type Task = { warning?: string; label: string; run: (report: Progress) => Promise<unknown> }
+export type Task = {
+  warning?: string
+  label: string
+  accessReview?: ReturnType<typeof import('./marketSettings.ts').describe>['accessReview']
+  run: (report: Progress) => Promise<unknown>
+}
 export async function findRequest(id: bigint, account: Address, provider: EIP1193Provider): Promise<Trade> {
   const { client, guard } = clients(provider, account)
   await guard()

@@ -3291,3 +3291,52 @@ html[dir="rtl"] .flowArrow {
 .termsSubmitted { display: grid; gap: 14px; }
 .termsSubmitted > :is(h3, p) { margin: 0; }
 .termsSubmitted > bdi { padding: 12px; border-radius: 10px; background: var(--tint); overflow-wrap: anywhere; font: .85rem/1.6 monospace; }
+
+.automation .accessReview {
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  gap: 12px;
+  padding: 16px;
+  background: var(--input);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  line-height: 1.55;
+}
+.accessReview .reviewAccount {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.accessReview bdi {
+  font: 12px/1.6 ui-monospace, monospace;
+  color: var(--ink);
+  user-select: all;
+}
+.automation .accessReview .enforcementNote {
+  border-inline-start: 3px solid var(--green);
+  padding-inline-start: 12px;
+  color: var(--ink);
+}
+.accessReview .reviewCost {
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.automation .reviewConsent {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-height: 44px;
+  padding: 8px 2px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+.reviewConsent input[type=checkbox] {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 1px 0 0;
+  accent-color: var(--green);
+}
