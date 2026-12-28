@@ -651,6 +651,8 @@ Run `npm run test:startup` to walk the production import graph from the storage 
 
 ## Vault protection
 
+Permanent recovery uses the literal confirmation word RECOVER in every language. In the protection browser matrix, verify the irreversible lock, cancelled payouts and pending changes, and continuing debts in both the form and review. Verify exact vault, owner, destination and token amounts, including Arabic direction. A missing amount snapshot must prevent review. Later releases use the existing recovery address.
+
 ### Recovery clock and permissions
 Run `npm run test:protection`. Verify the backup address, permission and waiting period separately. For the active claimant the execution window includes both endpoints, as in LibVaultProtectionStorage.claimOpen. One second later execution is unavailable. Inspect the three UTC timestamps in every language, theme and viewport. A preview cannot guarantee block inclusion.
 
