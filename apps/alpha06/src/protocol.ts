@@ -11,7 +11,7 @@ import {networkId,network} from './chains.ts'
 import { sameMembers } from './borrowings.ts'
 import { cushion, type Rules } from './rules.ts'
 import { usable, type Schedule } from './calendar.ts'
-import { encodeFunctionData } from 'viem'
+import { encodeFunctionData, TransactionNotFoundError, TransactionReceiptNotFoundError } from 'viem'
 import valuation from '@vaipakam/contracts/abis/NumeraireValueFacet.json'
 import riskPreview from '@vaipakam/contracts/abis/RiskPreviewFacet.json'
 import { projectedCap, type Concentration, permittedOpening, routeBlocker, termsTooFresh, type Acceptance } from './routing.ts'
@@ -727,7 +727,11 @@ export function sender(
         ' in your wallet',
     )
     const hash = await wallet.writeContract(nonce === undefined ? request : { ...request, nonce })
-    if (setup) saveAccess(account, nonce === undefined ? { hash } : { hash, nonce })
+    if (setup) {
+      const terms = functionName === 'acceptTerms' && address === diamond && !targetAbi &&
+        contractAbi === abi && args[0] === 1 && args[1] === termsHash
+      saveAccess(account, terms ? { hash, nonce, terms: true } : { hash, nonce })
+    }
     submitted(submissionNetwork, diamond, account, address, hash)
     progress('Waiting for confirmation', hash)
     const result = await client.waitForTransactionReceipt({
@@ -1387,6 +1391,7 @@ type Access = Pick<Review, 'setup' | 'stop' | 'risk'> & {
   need?: number
   held?: number
   version?: bigint
+  missingTerms?: true
   pending?: Hex
   unlock?: bigint
 }
@@ -1396,7 +1401,7 @@ type Access = Pick<Review, 'setup' | 'stop' | 'risk'> & {
 function accessKey(account: Address) {
   return ['access', chain.id, diamond, account.toLowerCase()].join(':')
 }
-type PendingAccess = { hash: Hex; nonce?: number }
+type PendingAccess = { hash: Hex; nonce?: number; terms?: true }
 const accessMemory = new Map<string, PendingAccess>()
 function pendingAccess(account: Address): PendingAccess | undefined {
   const key = accessKey(account)
@@ -1422,6 +1427,11 @@ function saveAccess(account: Address, value?: PendingAccess) {
     else accessMemory.delete(key)
   }
 }
+function clearTermsReference(account: Address, hash: Hex) {
+  const saved = pendingAccess(account)
+  if (saved?.terms === true && saved.hash === hash) saveAccess(account)
+}
+
 export async function checkPending(
   account: Address,
   provider: EIP1193Provider,
@@ -1437,11 +1447,28 @@ export async function checkPending(
   }
   try {
     await guard()
-    const receipt = await client.getTransactionReceipt({ hash }).catch(() => undefined)
+    if (pending.terms === true) {
+      const current = await client.readContract({ address: diamond, abi, functionName: 'isTermsCurrent', args: [account], blockNumber })
+      await guard()
+      if (current === true) {
+        clearTermsReference(account, hash)
+        return pendingAccess(account) ? stop : undefined
+      }
+      if (current !== false) return stop
+    }
+    let noReceipt = false
+    const receipt = await client.getTransactionReceipt({ hash }).catch(error => {
+      noReceipt = error instanceof TransactionReceiptNotFoundError
+      return undefined
+    })
     if (!receipt) {
       // Only a mined transaction using this sender nonce can displace the original.
       // Prefer the actual transaction nonce if a wallet changed it.
-      const tx = await client.getTransaction({ hash }).catch(() => undefined)
+      let noTransaction = false
+      const tx = await client.getTransaction({ hash }).catch(error => {
+        noTransaction = error instanceof TransactionNotFoundError
+        return undefined
+      })
       if (tx) {
         if (tx.from.toLowerCase() !== account.toLowerCase()) return stop
         await guard()
@@ -1450,8 +1477,11 @@ export async function checkPending(
           if (pendingAccess(account)?.hash === hash) saveAccess(account, pending)
         }
       }
-      if (pending.nonce === undefined) return stop
-      if ((await client.getTransactionCount({ address: account, blockNumber })) <= pending.nonce) return stop
+      if (pending.nonce === undefined || (await client.getTransactionCount({ address: account, blockNumber })) <= pending.nonce) {
+        if (pending.terms !== true || !noReceipt || !noTransaction) return stop
+        await guard()
+        return { ...stop, missingTerms: true }
+      }
     } else if (receipt.blockNumber > blockNumber) return stop
     await guard()
     if (pendingAccess(account)?.hash !== hash) return stop
@@ -1569,10 +1599,14 @@ export async function walletTerms(account: Address, provider: EIP1193Provider, c
     client.readContract({ address: diamond, abi, functionName, args, blockNumber })
   const current = await read('isTermsCurrent', [account])
   await guard()
-  if (current === true) return { kind: 'current' } as const
+  if (current === true) {
+    const saved = pendingAccess(account)
+    if (saved?.terms === true) clearTermsReference(account, saved.hash)
+    return { kind: 'current' } as const
+  }
   if (current !== false) throw Error('Unable to verify acceptance.')
   const pending = await checkPending(account, provider, blockNumber)
-  if (pending?.pending) return { kind: 'pending', hash: pending.pending } as const
+  if (pending?.pending) return { kind: 'pending', hash: pending.pending, missing: pending.missingTerms, provider } as const
   const [version, hash] = (await read('getCurrentTos')) as [number, Hex]
   if (!supportedTerms(version, hash)) return { kind: 'unsupported' } as const
   const code = (await client.getCode({ address: account, blockNumber })) ?? '0x'
@@ -1590,6 +1624,13 @@ export async function walletTerms(account: Address, provider: EIP1193Provider, c
   return { kind: 'required', account, provider, code, recognized, counts, comparison } as const
 }
 export type WalletTerms = Awaited<ReturnType<typeof walletTerms>>
+// Removing a local reference never cancels or resubmits a transaction.
+export async function forgetMissingTerms(account: Address, provider: EIP1193Provider, hash: Hex) {
+  const next = await walletTerms(account, provider)
+  if (next.kind === 'pending' && next.missing && next.hash === hash)
+    clearTermsReference(account, hash)
+}
+
 const signingTerms = new Set<string>()
 export async function signTerms(
   snapshot: Extract<WalletTerms, { kind: 'required' }>,

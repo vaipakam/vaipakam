@@ -1,5 +1,17 @@
 // Display only, in the locale order used by language.ts.
 export const termsLabels = {
+  'Remove saved reference': ['Eliminar referencia guardada','Supprimer la référence enregistrée','Gespeicherten Verweis entfernen','சேமித்த குறிப்பை அகற்று','सहेजा हुआ संदर्भ हटाएँ','移除已保存的记录','保存した参照を削除','저장된 참조 삭제','إزالة المرجع المحفوظ'],
+  'The network cannot find this transaction. Check your wallet first. Removing this reference does not cancel it. Signing again may cost gas twice.': [
+    'La red no encuentra esta transacción. Revisa primero tu billetera. Borrar la referencia no cancela la transacción. Si vuelves a firmar, podrías pagar gas dos veces.',
+    'Le réseau ne trouve pas cette transaction. Vérifiez votre portefeuille. Supprimer la référence ne l’annule pas. Signer à nouveau peut entraîner deux paiements de frais.',
+    'Das Netzwerk findet diese Transaktion nicht. Prüfe zuerst deine Wallet. Das Entfernen des Verweises storniert die Transaktion nicht. Erneutes Signieren kann doppelte Gebühren verursachen.',
+    'நெட்வொர்க்கில் இந்தப் பரிவர்த்தனை கிடைக்கவில்லை. முதலில் பணப்பையைச் சரிபார்க்கவும். குறிப்பை அகற்றினால் பரிவர்த்தனை ரத்தாகாது. மீண்டும் கையொப்பமிட்டால் இருமுறை கட்டணம் செலுத்த நேரிடலாம்.',
+    'नेटवर्क पर यह लेनदेन नहीं मिला। पहले वॉलेट जाँचें। संदर्भ हटाने से लेनदेन रद्द नहीं होता। फिर हस्ताक्षर करने पर दो बार गैस शुल्क लग सकता है।',
+    '网络找不到此交易。请先检查钱包。移除记录不会取消交易。再次签名可能会支付两次网络费用。',
+    'ネットワーク上にこの取引が見つかりません。まずウォレットを確認してください。参照を削除しても取引は取り消されません。再度署名するとガス代が二重にかかる場合があります。',
+    '네트워크에서 거래를 찾지 못했습니다. 먼저 지갑을 확인하세요. 참조를 삭제해도 거래는 취소되지 않습니다. 다시 서명하면 수수료가 두 번 발생할 수 있습니다.',
+    'لم تجد الشبكة هذه المعاملة. تحقق من محفظتك أولاً. إزالة المرجع لا تلغي المعاملة. قد تدفع رسوم الشبكة مرتين إذا وقّعت مجددًا.',
+  ],
   'Last checked': ['Última consulta','Dernière vérification','Zuletzt geprüft','கடைசிச் சரிபார்ப்பு','पिछली जाँच','上次检查','最終確認','마지막 확인','آخر تحقق'],
   'To reconnect, disconnect here and select Connect wallet again.': [
     'Para volver a conectarte, desconecta aquí y selecciona Conectar billetera.',

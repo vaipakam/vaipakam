@@ -8,7 +8,7 @@ import type { Address, Hex } from 'viem'
 import { Dialog } from './ui.tsx'
 import { short } from './model.ts'
 import { delegateOf, termsProblem } from './terms.ts'
-import { walletTerms, signTerms, explorer, type WalletTerms } from './protocol.ts'
+import { forgetMissingTerms, walletTerms, signTerms, explorer, type WalletTerms } from './protocol.ts'
 
 export const TermsContext = createContext<{ open: () => void; revision: number }>({ open: () => {}, revision: 0 })
 export function Welcome({
@@ -141,8 +141,27 @@ export function Welcome({
               : state?.kind === 'unsupported'
                 ? 'This app cannot verify the current terms. Signing is unavailable.'
                 : 'Review the risks and terms before opening a loan or posting an order.'}
-          {link}
+          {' '}{link}
         </span>
+        {!failure && state?.kind === 'pending' && state.missing && (
+          <div className="missingTerms">
+            <p>{t('The network cannot find this transaction. Check your wallet first. Removing this reference does not cancel it. Signing again may cost gas twice.')}</p>
+            <button disabled={busy || !selectedProvider || state.provider !== selectedProvider} onClick={async () => {
+              if (busy || !selectedProvider || state.provider !== selectedProvider) return
+              wait(true)
+              try {
+                await forgetMissingTerms(account, selectedProvider, state.hash)
+                track(undefined)
+                say('')
+                retry(x => x + 1)
+              } catch {
+                fail(true)
+              } finally {
+                wait(false)
+              }
+            }}>{t('Remove saved reference')}</button>
+          </div>
+        )}
         <button onClick={() => retry((x) => x + 1)}>
           {!failure && state?.kind === 'required' ? t('Review risks and terms') : t('Check again')}
         </button>

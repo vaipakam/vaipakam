@@ -1,3 +1,4 @@
+import deployments from '@vaipakam/contracts/deployments.json' with {type:'json'}
 import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
 import { mkdirSync } from 'node:fs'
@@ -50,6 +51,10 @@ try {
               async request({ method, params }) {
                 if (['eth_accounts', 'eth_requestAccounts'].includes(method)) return [address]
                 if (method === 'eth_chainId') return '0x14a34'
+                if (method === 'eth_getTransactionReceipt' || method === 'eth_getTransactionByHash') {
+                  if (window.readFailure) throw Error('Offline')
+                  return null
+                }
                 if (method === 'eth_getBlockByNumber')
                   return { number: '0x123', timestamp: '0x6789', transactions: [] }
                 if (method === 'eth_getCode') return '0xef0100' + (window.changed ? 'b' : 'a').repeat(40)
@@ -57,7 +62,7 @@ try {
                   return params[1] === 'pending' && window.queue ? '0x3' : '0x2'
                 if (method === 'eth_call') {
                   const selector = params[0].data.slice(0, 10)
-                  if (selector === '0xd5cc1f3f') return '0x' + '0'.repeat(64)
+                  if (selector === '0xd5cc1f3f') return '0x' + '0'.repeat(63) + (window.current ? '1' : '0')
                   if (selector === '0xfa4a326d')
                     return (
                       '0x' + '0'.repeat(63) + '1c532127269b264af1f4c6549739a7c5687e7f8a8a56f2c8aff30a8f3242e405a'
@@ -77,11 +82,53 @@ try {
         )
         try {
           await page.goto('https://alpha06.test/?network=84532#/home')
+          const key = 'access:84532:' + deployments[84532].diamond + ':0x' + '1'.repeat(40)
+          await page.evaluate(key => {
+            localStorage.setItem(key,JSON.stringify({hash:'0x'+'c'.repeat(64),terms:true}))
+          },key)
           await page.locator('header button.primary').click()
           await page.getByText(/^Browser Wallet/).click()
           const d = page.locator('dialog:has(.welcome)'),
             boxes = d.locator('.welcome > label input, .risk input'),
             send = d.locator('button.primary')
+          const forget = page.locator('.missingTerms button')
+          await forget.waitFor()
+          if (out) await page.screenshot({path:out+'/missing-'+lang+'-'+width+'-'+theme+'.png'})
+          assert.equal(await page.evaluate(()=>window.count),0)
+          if (lang === 'en') {
+            // A failed read or another access action must never be removable here.
+            await page.evaluate(key=>{
+              if (window.innerWidth === 390) window.readFailure = true
+              else localStorage.setItem(key, JSON.stringify({hash:'0x'+'c'.repeat(64)}))
+            },key)
+            await forget.click()
+            await forget.waitFor({state:'detached'})
+            await page.locator('.termsNotice a').waitFor()
+            assert.ok(await page.evaluate(key=>!!localStorage.getItem(key),key))
+            await page.evaluate(key=>{
+              window.readFailure = false
+              localStorage.setItem(key, JSON.stringify({hash:'0x'+'c'.repeat(64),terms:true}))
+            },key)
+            await page.locator('.termsNotice > button').click()
+            await forget.waitFor()
+          }
+          if (theme === 'dark') {
+            // A different hash mined the same acceptance. Clear only the Terms reference.
+            await page.evaluate(()=>{window.current=true})
+            await page.locator('.termsNotice > button').click()
+            await page.waitForFunction(key=>!localStorage.getItem(key),key)
+            assert.equal(await page.evaluate(()=>window.count),0)
+            await page.reload()
+            if (!await d.isVisible() && await page.locator('header button.primary').isVisible()) {
+              await page.locator('header button.primary').click()
+              await page.getByText(/^Browser Wallet/).click()
+            }
+          } else {
+            await forget.click()
+            await d.waitFor()
+            assert.equal(await page.evaluate(key=>localStorage.getItem(key),key),null)
+            assert.equal(await page.evaluate(()=>window.count),0)
+          }
           await boxes.first().check()
           await boxes.last().check()
           await send.click()

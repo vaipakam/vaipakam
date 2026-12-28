@@ -3226,3 +3226,7 @@ html[dir="rtl"] .flowArrow {
 .termsQueue bdi { direction: ltr; font-variant-numeric: tabular-nums; }
 .queueActions { display: flex; gap: .5rem; flex-wrap: wrap; }
 .queueActions button { flex: 1 1 8rem; min-width: 0; overflow-wrap: anywhere; }
+.termsNotice:has(.missingTerms) { display: grid; grid-template-columns: minmax(0, 1fr); }
+.missingTerms { display: grid; gap: 10px; }
+.missingTerms p { line-height: 1.55; color: var(--muted); }
+.missingTerms button { justify-self: start; white-space: normal; }
