@@ -33,6 +33,7 @@ try {
             localStorage.theme = theme
             localStorage.setItem('alpha06.language', lang)
             const address = '0x' + '1'.repeat(40)
+            window.queue = true
             window.count = 0
             window.changed = false
             window.ethereum = {
@@ -44,7 +45,8 @@ try {
                 if (method === 'eth_getBlockByNumber')
                   return { number: '0x123', timestamp: '0x6789', transactions: [] }
                 if (method === 'eth_getCode') return '0xef0100' + (window.changed ? 'b' : 'a').repeat(40)
-                if (method === 'eth_getTransactionCount') return '0x2'
+                if (method === 'eth_getTransactionCount')
+                  return params[1] === 'pending' && window.queue ? '0x3' : '0x2'
                 if (method === 'eth_call') {
                   const selector = params[0].data.slice(0, 10)
                   if (selector === '0xd5cc1f3f') return '0x' + '0'.repeat(64)
@@ -73,6 +75,17 @@ try {
             send = d.locator('button.primary')
           await boxes.first().check()
           await boxes.last().check()
+          await send.click()
+          await d.locator('.queueRetry').waitFor()
+          assert.equal(await page.evaluate(() => window.count), 0)
+          assert.ok((await boxes.first().isChecked()) && (await boxes.last().isChecked()))
+          if (out) await page.screenshot({ path: out + '/queue-' + lang + '-' + width + '-' + theme + '.png' })
+          await page.evaluate(() => {
+            window.queue = false
+          })
+          await d.locator('.queueRetry').click()
+          await d.locator('button.primary:not(.queueRetry)').waitFor()
+          assert.equal(await page.evaluate(() => window.count), 0)
           await send.click()
           await page.waitForFunction(() => window.count === 1)
           await d.locator('.welcome [role=status]').waitFor()

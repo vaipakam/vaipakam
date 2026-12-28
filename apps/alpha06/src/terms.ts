@@ -28,3 +28,14 @@ export function termsProblem(error: unknown, stage: 'check' | 'wallet' | 'receip
     ? 'Could not verify the wallet or simulate acceptance. Check your network and retry.'
     : 'No receipt yet. Check wallet activity before retrying.'
 }
+
+// MetaMask delegation-framework/documents/Deployments.md, checked on Base Sepolia.
+// Informational attribution only. Never use the label to grant trust or skip consent.
+export const metaMaskDelegate = '0x63c0c19a282a1b52b07dd5a65b58948a07dae32b'
+export function knownDelegate(chain: number, address?: string, runtimeHash?: string) {
+  return (
+    chain === 84532 &&
+    address?.toLowerCase() === metaMaskDelegate &&
+    runtimeHash === '0x83805f9ac7395294043b10c3b7c1839b7e4582a3e693028c36df84978b09d4e2'
+  )
+}

@@ -30,6 +30,8 @@ export function Welcome({
   const [aware, ack] = useState(false)
   const [busy, wait] = useState(false)
   const [status, say] = useState('')
+  const autoChecked = useRef(false)
+  const [queue, checkQueue] = useState(false)
   const [receipt, track] = useState<Hex>()
   useEffect(() => {
     let live = true
@@ -39,17 +41,25 @@ export function Welcome({
     async function check() {
       try {
         if (!selectedProvider) throw Error()
-        const next = await walletTerms(account, selectedProvider)
+        const next = await walletTerms(account, selectedProvider, queue)
         if (!live) return
         if (
           !previous ||
           next.kind !== 'required' ||
           previous.account !== next.account ||
           previous.provider !== next.provider ||
-          previous.code !== next.code
+          previous.code !== next.code ||
+          previous.recognized !== next.recognized
         ) {
           accept(false)
           ack(false)
+        }
+        if (next.kind === 'required' && next.counts) {
+          say(
+            next.counts[0] === next.counts[1]
+              ? 'Counts match now. You can request acceptance again.'
+              : 'Wallet transaction counts differ. No request was sent. Check your wallet activity and network, then check again.',
+          )
         }
         fail(false)
         set(next)
@@ -72,10 +82,24 @@ export function Welcome({
       live = false
       clearTimeout(timer)
     }
-  }, [account, request, attempt, updated, selectedProvider])
+  }, [account, request, attempt, updated, selectedProvider, queue])
+  const blocked = state?.kind === 'required' && state.counts && state.counts[0] !== state.counts[1]
+  function recheck() {
+    if (state?.kind === 'required') retained.current = state
+    retry((x) => x + 1)
+  }
+  useEffect(() => {
+    if (autoChecked.current || !blocked || !opened || busy || failure || state?.kind !== 'required') return
+    const timer = window.setTimeout(() => {
+      autoChecked.current = true
+      retained.current = state
+      retry((x) => x + 1)
+    }, 15000)
+    return () => window.clearTimeout(timer)
+  }, [blocked, opened, busy, failure, state])
   const notice = useRef<HTMLParagraphElement>(null)
   useEffect(() => {
-    if (status && !busy) notice.current?.scrollIntoView({ block: 'nearest' })
+    if (status && !busy) notice.current?.scrollIntoView({ block: 'center', behavior: 'instant' })
   }, [status, busy, state])
   const hash = state?.kind === 'pending' ? state.hash : receipt
   const link = hash && (
@@ -112,7 +136,7 @@ export function Welcome({
   const delegate = delegateOf(state.code)
   const ok = agree && (!delegate || aware)
   async function confirm() {
-    if (busy || !ok || state?.kind !== 'required') return
+    if (busy || blocked || !ok || state?.kind !== 'required') return
     let requested = false
     let submitted = false
     wait(true)
@@ -134,6 +158,8 @@ export function Welcome({
         (!requested || problem === 'Request declined in your wallet.')
       )
         retained.current = state
+      autoChecked.current = false
+      checkQueue(problem === 'Wait for pending wallet transactions to finish.')
       say(problem)
     } finally {
       wait(false)
@@ -174,6 +200,11 @@ export function Welcome({
             <a href={explorer + '/address/' + delegate} target="_blank" rel="noreferrer">
               <bdi>{delegate}</bdi>
             </a>
+            {state.recognized && (
+              <small>
+                {t('Contract code matches')} · <bdi>MetaMask EIP-7702 Stateless DeleGator</bdi>
+              </small>
+            )}
             {t('Its code can act for you. If you don’t recognize it, stop and check your wallet.')}
             <label className="check">
               <input type="checkbox" checked={aware} disabled={busy} onChange={(e) => ack(e.target.checked)} />
@@ -200,11 +231,22 @@ export function Welcome({
             {t(status)}
           </p>
         )}
+        {blocked && state.counts && (
+          <small>
+            {t('Confirmed count')} · {state.counts[0]} / {t('Including pending')} · {state.counts[1]}
+          </small>
+        )}
         {link}
       </div>
-      <button className="primary" disabled={busy || !ok} onClick={confirm}>
-        {busy ? t('Confirming…') : t('Sign and accept in wallet')}
-      </button>
+      {blocked ? (
+        <button className="primary queueRetry" onClick={recheck}>
+          {t('Check again')}
+        </button>
+      ) : (
+        <button className="primary" disabled={busy || !ok} onClick={confirm}>
+          {busy ? t('Confirming…') : t('Sign and accept in wallet')}
+        </button>
+      )}
       <button disabled={busy} onClick={dismiss}>
         {t('Browse for now')}
       </button>
