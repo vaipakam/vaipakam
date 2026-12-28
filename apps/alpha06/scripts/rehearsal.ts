@@ -1,3 +1,5 @@
+import { verifyForkStages } from './forkStages.ts'
+import { candidateChecks } from './candidateChecks.ts'
 import { estimate, move } from '../src/funds.ts'
 import {checkAccess} from './access.ts'
 import {items} from './items.ts'
@@ -33,7 +35,7 @@ import {
   sender,
 } from '../src/protocol.ts'
 import { availability, permission, changePermission, quoteInstant, executeInstant } from '../src/instant.ts'
-export async function run(url: string, browser?: Visit) {
+export async function run(url: string, browser: Visit | undefined, height: string, hashAtFork: string, evaluate: boolean) {
   // A cold gas estimate can require hundreds of sequential archive reads.
   // Keep a finite deadline on the local fork without retrying submissions.
   const c = createPublicClient({ chain: baseSepolia, transport: http(url, { retryCount: 0, timeout: 600000 }) })
@@ -44,7 +46,8 @@ export async function run(url: string, browser?: Visit) {
       .toLowerCase()
       .includes('anvil') ||
     (await c.getChainId()) !== 84532 ||
-    (await c.getBlockNumber()) !== 73702120n
+    (await c.getBlockNumber()) !== BigInt(height) ||
+    (await c.getBlock({ blockTag: 'latest' })).hash !== hashAtFork
   )
     throw Error('Expected a fresh local Base Sepolia fork')
   console.log('Anvil fork ready')
@@ -69,6 +72,7 @@ export async function run(url: string, browser?: Visit) {
     } as EIP1193Provider
     return { account, provider, pair }
   }
+  if (evaluate) await candidateChecks(c, lender, borrower)
   const before = await call('evm_snapshot')
   const safeBranch = await call('evm_snapshot')
   await exerciseSafe(call, accounts[0])
@@ -76,6 +80,7 @@ export async function run(url: string, browser?: Visit) {
   // Keep interest accrual and activation independent of archive response latency.
   await call('anvil_setBlockTimestampInterval', [10])
   // Browser transactions run on a branch and never become fixtures for later tests.
+  const completed: string[] = []
   const visit: Visit = async (stage, session, fixture) => {
     if (!browser) return
     const saved = await call('evm_snapshot')
@@ -84,6 +89,7 @@ export async function run(url: string, browser?: Visit) {
     } finally {
       assert.ok(await call('evm_revert', [saved]))
     }
+    completed.push(stage)
   }
   // A wallet remembers confirmed block heights even across local snapshot restores.
   async function restore(height: unknown) {
@@ -351,7 +357,9 @@ export async function run(url: string, browser?: Visit) {
   if ((await weth()) !== t.collateral + original) throw Error('Check collateral release')
   console.log('Partial repayment, payoff, claim and withdrawal verified')
   if (!(await call('evm_revert', [before]))) throw Error('Snapshot restore failed')
-  if ((await weth()) !== original || (await call('eth_blockNumber')) !== '0x' + (73702120).toString(16))
+  if ((await weth()) !== original || (await call('eth_blockNumber')) !== height ||
+      (await c.getBlock({ blockTag: 'latest' })).hash !== hashAtFork)
     throw Error('Fork not restored')
+  if (browser) verifyForkStages(completed)
   console.log('Fork restored')
 }

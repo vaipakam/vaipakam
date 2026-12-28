@@ -38,7 +38,7 @@ By default the private cache is under `~/.cache/vaipakam/alpha06`. On restricted
 
 ## Deterministic contract rehearsal
 
-Install Foundry Anvil on PATH (tested with 1.7.1). Supply BASE_SEPOLIA_RPC_URL through the process environment using a provider with historical state at block 73702120. Run `npm run test:anvil`. A cold run may take several minutes and consume archive RPC quota. This is an opt-in integration test. It needs no wallet keys, live keeper or indexer.
+Install Foundry Anvil on PATH (tested with 1.10.1). Supply BASE_SEPOLIA_RPC_URL through the process environment using a provider with historical state at block 73702120. Run `npm run test:anvil`. A cold run may take several minutes and consume archive RPC quota. This is an opt-in integration test. It needs no wallet keys, live keeper or indexer.
 
 The runner starts a loopback-only Anvil. Allow up to ten minutes per local RPC call on a cold fork. Individual upstream reads retain their 30-second deadline. Three temporary accounts sign the direct trading and recovery flows. The instant scenario uses two historical wallets and a mock feed owner impersonated locally. The archive relay only forwards chain reads. The application runs without its live indexer. Never send the impersonation calls to a shared node.
 
@@ -686,3 +686,10 @@ Run the access tests and built Terms screens across all locales and both themes.
 The fresh Anvil rehearsal intercepts the secondary read against the same local node. Only the injected wallet pending read is advanced by one. For both roles and all four viewport/theme combinations verify a single acceptance, a successful receipt, current Terms and rollback. Normal access setup keeps its nonce checks.
 
 Seed a saved Terms hash that neither receipt nor transaction lookup can find. Verify current Terms clear it, and unsigned Terms require explicit reference removal and a new review. Removing does not send or cancel anything. Reject removal on a transport failure, a different saved hash or a non-Terms access action. Keep the wallet activity and gas warning visible.
+
+
+### Wave 9 fork evaluation (#5259)
+
+Use Foundry 1.10.1, Chromium and the same read-only Base Sepolia archive setup as the pinned test. Run `npm run test:fork-candidate`. It builds Alpha06, checks finality and identity for block 77639678 (`0x9052c428be85f740f728b587bda14dc8a1698736933f2b401dfcb0d37f1443dc`) and starts a disposable Anvil fork. The archive relay permits reads only. The candidate must pass the contract, token, wallet, Terms, hourly price and lender checks before any local transaction. Browser runs require all 39 named stages after rollback. Both entry and final restoration must match the archive height and hash.
+
+This candidate is **rejected**. The preceding completed mUSDC price and both completed WETH prices were absent. The archived lender lacked the required balance, slot layout and first rule horizon. Do not seed live accounts or substitute a local deployment result. The release fixture stays at 73702120 until a suitable replacement passes and the workflow owners align both the summary and verification artifact. A candidate run never grants release clearance.
