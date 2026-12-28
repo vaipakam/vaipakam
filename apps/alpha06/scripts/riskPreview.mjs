@@ -30,7 +30,8 @@ export async function checkRisk({ page, ticket, coin, now, capture, activate, la
   const retry = ticket.locator('.riskRetry')
   await retry.waitFor()
   if (language !== 'en') assert.doesNotMatch(await retry.innerText(), /unavailable|Retry/)
-  const url = baseSepolia.rpcUrls.default.http[0]
+  // The public route is offline in this fixture. Verify recovery on the testnet proxy.
+  const url = language === 'en' ? 'https://rpc.vaipakam.com/rpc/84532' : baseSepolia.rpcUrls.default.http[0]
   const rpc = async route => {
     const request = route.request().postDataJSON()
     let result

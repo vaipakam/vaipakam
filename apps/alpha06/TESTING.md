@@ -657,3 +657,6 @@ Run `node --experimental-strip-types --test tests/rehearsal.test.ts` and `npm ru
 
 ### Delegated wallet Terms
 Run `npm run test:access` and after building run `npm run test:terms-screens` with optional LOCALE_OUTPUT. With a delegated test wallet, verify that declining the wallet request shows a reason and retains both checks only after re-reading the same provider, account, delegation and supported Terms. Change delegation before retrying and verify both checks clear without submission. Verify pending, rejected and receipt states, scrolling and both themes on small screens. No automatic retry of a wallet request.
+
+### Read-only recovery
+Run `npm run test:markets` and `npm run test:date-sources`. Disconnect the public endpoint. Check a complete testnet proxy snapshot from chain check to amount bounds at one block. A wrong chain, unavailable protocol value or denied wallet read must not switch signing providers. The first wallet activity page retries a temporary failure once after a fresh ingest check. Cancel during the wait, and verify replay, cursor pages and rate limits do not automatically retry.

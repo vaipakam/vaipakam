@@ -154,3 +154,35 @@ test('sort and watchlist persist separately from ten network-specific recent pai
     })
   }
 })
+
+import { proxyFor, transportFailure, firstActivityPage } from '../src/readRecovery.ts'
+
+test('public risk fallback stays on testnets and only retries transport failures', () => {
+  for (const chain of [84532,421614,97]) assert.equal(proxyFor(chain), 'https://rpc.vaipakam.com/rpc/'+chain)
+  for (const chain of [1,8453,42161,56,31337]) assert.equal(proxyFor(chain), undefined)
+  const failed = Object.assign(Error(), {name:'HttpRequestError',status:503})
+  assert.ok(transportFailure(Error('read', { cause:failed })))
+  assert.equal(transportFailure(Object.assign(failed,{status:403})),false)
+  assert.equal(transportFailure(Error('wrong chain')),false)
+  assert.equal(transportFailure(Object.assign(Error(),{name:'ContractFunctionRevertedError'})),false)
+})
+
+test('retry first activity read just once, with cancellation and explicit refusals preserved', async t => {
+  t.mock.timers.enable({apis:['setTimeout']})
+  let calls=0
+  const c=new AbortController()
+  const read=async()=>{calls++;return new Response(null,{status:503})}
+  const result=firstActivityPage(read,c.signal)
+  await Promise.resolve()
+  t.mock.timers.tick(5100)
+  assert.equal((await result).status,503)
+  assert.equal(calls,2)
+  await assert.rejects(firstActivityPage(async()=>{throw Error('Index catching up')},c.signal),/catching up/)
+  assert.equal((await firstActivityPage(async()=>new Response(null,{status:429}),c.signal)).status,429)
+  const aborted=firstActivityPage(read,c.signal)
+  await Promise.resolve()
+  c.abort()
+  await assert.rejects(aborted,{name:'AbortError'})
+  t.mock.timers.tick(6000)
+  assert.equal(calls,3)
+})

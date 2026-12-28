@@ -1,3 +1,4 @@
+import { proxyFor, transportFailure } from './readRecovery.ts'
 import { useEffect, useState } from 'react'
 import { createPublicClient, http, erc20Abi, type Address } from 'viem'
 import { network, selected } from './chains.ts'
@@ -60,6 +61,19 @@ export function usePairRisk(pair: Pair, account?: Address) {
   useEffect(() => {
     let live = true
     set(undefined)
+    async function publicSnapshot() {
+      try {
+        return await snapshot(browse, pair)
+      } catch (error) {
+        const url = proxyFor(network.id)
+        if (!live || !url || !transportFailure(error)) throw error
+        // Start from the chain check again. Never splice two snapshots or switch the signing client.
+        return snapshot(createPublicClient({
+          chain: network,
+          transport: http(url, { retryCount: 0, timeout: 6000, fetchOptions: { credentials: 'omit', redirect: 'error' } }),
+        }), pair)
+      }
+    }
     async function run() {
       if (account && provider) {
         if (
@@ -68,14 +82,14 @@ export function usePairRisk(pair: Pair, account?: Address) {
             () => true,
           )
         )
-          return snapshot(browse, pair)
+          return publicSnapshot()
         const s = clients(provider, account)
         await s.guard()
         const result = await snapshot(s.client, pair)
         await s.guard()
         return result
       }
-      return snapshot(browse, pair)
+      return publicSnapshot()
     }
     void run().then(
       (x) => {

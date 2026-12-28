@@ -13,6 +13,16 @@ const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PAT
 try {
   for (const theme of ['dark', 'light']) {
     const page = await browser.newPage({ serviceWorkers: 'block', colorScheme: theme, locale: 'en-US' })
+    await page.addInitScript(() => {
+      window.ethereum = {
+        on() {}, removeListener() {},
+        async request({method}) {
+          if (method === 'eth_accounts' || method === 'eth_requestAccounts') return ['0x1111111111111111111111111111111111111111']
+          if (method === 'eth_chainId') return '0x14a34'
+          throw Error('Offline fixture')
+        },
+      }
+    })
     page.setDefaultTimeout(8000)
     let replay=false
     let offline=false
@@ -108,6 +118,32 @@ try {
         }
       }
       console.log(route,theme,'2 widths passed')
+    }
+    const reads = {}
+    await page.route('https://indexer.vaipakam.com/activity**', route => {
+      const query = new URL(route.request().url()).searchParams
+      const chainId = Number(query.get('chainId'))
+      const wallet = query.get('wallet')
+      const headers = { 'access-control-allow-origin': origin }
+      reads[chainId] = (reads[chainId] || 0) + 1
+      if (chainId === 84532 && reads[chainId] === 1) return route.fulfill({status:503, headers})
+      return route.fulfill({headers,json:{chainId,wallet,events:[],walletComplete:true,nextBefore:null}})
+    })
+    await page.goto(origin+'/?network=84532&fixture=activity#/home')
+    await page.locator('header button.primary').click()
+    assert.ok(await page.evaluate(() => !!window.ethereum))
+    await page.getByText(/^Browser Wallet/).click()
+    await page.locator('header button.primary').filter({hasText:/0x/}).waitFor()
+    await page.evaluate(()=>{location.hash='#/activity/mine'})
+    await page.getByText('No supported events found in this range.',{exact:true}).first().waitFor({timeout:12000})
+    await page.waitForFunction(()=>!document.body.innerText.includes('Checking activity…'),null,{timeout:12000})
+    assert.equal(reads[84532],2)
+    assert.equal(await page.getByText(/Could not load activity/).count(),0)
+    for (const width of [390,1366]) {
+      await page.setViewportSize({width,height:844})
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1))
+      await page.getByText('No supported events found in this range.', {exact:true}).first().evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}))
+      if (output) await page.screenshot({path:join(output,'activity-'+theme+'-'+width+'.png')})
     }
     await page.close()
   }
