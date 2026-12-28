@@ -153,7 +153,7 @@ export async function manage(p: Holding) {
   const stage = dates
     ? phase(at, dates[2], dates[3], window?.[0])
     : ['', 'Repaid', 'Defaulted', 'Settled', 'Fallback pending', 'Closed by matching'][loan.status]
-  const [checks, defaultable, bounds, record] = await Promise.all([
+  const [checks, defaultable, bounds, holderBlocker, record] = await Promise.all([
     active && window && at <= window[1]
       ? extensionChecks(optional, id, account, at, loan.principalAsset, async () =>
           borrower
@@ -169,6 +169,7 @@ export async function manage(p: Holding) {
       : undefined,
     stage === 'Grace ended' ? optional<boolean>('isLoanDefaultable', id) : undefined,
     listing ? optional<[boolean, bigint, bigint, bigint, bigint]>('getSaleListingBounds', id) : undefined,
+    borrower && (active || fallback) ? optional<readonly [number, bigint]>('holderStepBlocker', id, account) : undefined,
     active && !borrower ? optional<Worth>('positionWorth', token) : undefined,
   ])
   await guard()
@@ -178,6 +179,7 @@ export async function manage(p: Holding) {
     token,
     loan,
     at,
+    holderBlocker,
     block,
     dates,
     hf,

@@ -1,3 +1,4 @@
+import {holderWait, secondsLeft} from './positionFeedback.ts'
 import { useAdvancedText, useTransactionText } from './transactionContext.ts'
 import { useNftLoanText } from './nftLoanCopy.ts'
 import { NftRows } from './NftRows.tsx'
@@ -53,7 +54,8 @@ import {
   resetAllowance,
   explorer,
   cancelOrder,
-  inspectCancellation,
+  reviewCancellation,
+  remainingApproval,
   type Payment,
   type Holding,
   type Progress,
@@ -553,22 +555,47 @@ function Manage({
       live = false
     }
   }, [position])
+  const [approval, setApproval] = useState<bigint | null>()
+  useEffect(() => {
+    if (!done || !hash || !r || !r.p.borrower || r.source !== 'Wallet' || r.l.status === 1) return
+    let live = true
+    remainingApproval(r,hash).then(amount => { if (live) setApproval(amount) })
+      .catch(() => { if (live) setApproval(null) })
+    return () => { live = false }
+  }, [done, r, hash])
   const [refinance, reviewTarget] = useState<bigint>()
+  const [until, setUntil] = useState<bigint>()
+  const [seconds, tick] = useState(0)
   useEffect(() => {
     if (!('open' in target)) return
     let live = true
     reviewTarget(undefined)
-    inspectCancellation(target, account, selectedProvider!)
-      .then((id) => {
-        if (live) reviewTarget(id)
+    setUntil(undefined)
+    let timer: number | undefined
+    reviewCancellation(target, account, selectedProvider!)
+      .then(({refinance: id, at, until}) => {
+        if (!live) return
+        status('')
+        if (!until) return reviewTarget(id)
+        setUntil(until)
+        const start = performance.now()
+        const update = () => {
+          const left = secondsLeft(until, at, performance.now() - start)
+          tick(left)
+          if (!left) window.clearInterval(timer)
+        }
+        timer = window.setInterval(update,1000)
+        update()
       })
       .catch(() => {
         if (live) status('Could not verify order. Refresh and try again.')
       })
     return () => {
       live = false
+      window.clearInterval(timer)
     }
-  }, [target, account, selectedProvider])
+  }, [target, account, selectedProvider, revision])
+  const vaultWait = state && holderWait(state.holderBlocker, state.at)
   const available = funds?.token === token && funds.source === source ? funds.amount : undefined
   const progress: Progress = (s, h) => {
     status(s)
@@ -644,6 +671,11 @@ function Manage({
                 '. Check any remaining Permit2 approval separately.'
               : ''}
           </p>
+          {until && <section className="draftRisk">
+            <span>{t('Cancellation wait ends')} · {localTime(until, language)}</span>
+            <strong>{seconds > 0 ? <bdi>{Math.floor(seconds/60)}:{String(seconds%60).padStart(2,'0')}</bdi> : null}</strong>
+          </section>}
+          {refinance === undefined && (until || msg) && <button disabled={busy} onClick={()=>{status('');refresh(n=>n+1)}}>{t('Check again')}</button>}
           <button disabled={busy || refinance === undefined} onClick={() => run('confirm')}>
             Confirm cancellation
           </button>
@@ -713,6 +745,9 @@ function Manage({
                           </button>
                         ))}
                       </div>
+                      {purpose !== 'Add collateral' && state && vaultWait && <p className="risk">
+                        {t(vaultWait)}{state.holderBlocker?.[0] === 2 && state.holderBlocker[1] > state.at && <> · {localTime(state.holderBlocker[1], language)}</>}
+                      </p>}
                       {source === 'Vault' && (
                         <p>
                           {a('vaultSpend')}
@@ -904,6 +939,7 @@ function Manage({
                   ) : (
                     <p>
                       {a('upTo',{amount:exact(r.cap)+' '+token})}
+                      {r.cap > r.due && <small> {t('The approval includes a margin for interest. Unused approval may remain after payment.')}</small>}
                     </p>
                   )}
                   {source === 'Wallet' && r.allowance > 0n ? (
@@ -931,6 +967,11 @@ function Manage({
         </>
       )}
       {msg && <p role="status">{txText(msg)}</p>}
+      {done && r && approval === null && <p>{t('Could not verify the remaining approval.')}</p>}
+      {done && r && approval != null && approval > 0n && <section className="draftRisk">
+        <strong>{t('Remaining token approval')} · <bdi>{exact(approval)} {token}</bdi></strong>
+        <small>{t('Resetting removes permission to spend this token. It requires a separate wallet transaction.')}</small>
+      </section>}
       {done &&
         r?.l.status === 1 &&
         credits.map((item) => (
@@ -962,7 +1003,7 @@ function Manage({
           {txText('View transaction')}
         </a>
       )}
-      {r?.source === 'Wallet' && r.p.borrower && (r.l.status === 0 || r.l.status === 4) && !busy && (
+      {(!done || approval === null || (approval !== undefined && approval > 0n)) && r?.source === 'Wallet' && r.p.borrower && (r.l.status === 0 || r.l.status === 4) && !busy && (
         <button onClick={() => run('reset')}>Reset {token} allowance to zero</button>
       )}
     </Dialog>
