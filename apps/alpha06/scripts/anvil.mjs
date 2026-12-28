@@ -168,3 +168,8 @@ try {
   console.log('Historical cache hits', cache.stats.hits, '· Archive requests', cache.stats.upstream)
   await rm(tmp, { recursive: true, force: true })
 }
+
+// Module evaluation reaches this point only after rollback, archive verification and cleanup.
+export const verifiedFork = !evaluate && !recent && chain === 84532 && process.argv.includes('--browser')
+  ? { number: cache.block.number, hash: cache.block.hash }
+  : undefined
