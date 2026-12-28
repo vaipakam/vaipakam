@@ -509,15 +509,15 @@ function Manage({
       status(error instanceof Error && error.constructor===Error && error.message.length<155 && !error.message.includes('http')?error.message:'Action unavailable or cancelled. Check the position and any submitted transaction before retrying.')
     }finally{pending(false)}
   }
-  const [automatic, explain] = useState('')
+  const [automatic, explain] = useState<{ position: Holding; key: Awaited<ReturnType<typeof claimStatus>> }>()
   useEffect(() => {
     let live = true
-    explain('')
+    explain(undefined)
     if (position?.pending && position.status === 1) {
-      void claimStatus(position).then(text => { if (live) explain(text) })
+      void claimStatus(position).then(key => { if (live) explain({ position, key }) })
     }
     return () => { live = false }
-  }, [position])
+  }, [position, revision])
   const [funds, loaded] = useState<{ token: string; source: Source; amount: bigint }>()
   useEffect(() => {
     let live = true
@@ -833,7 +833,10 @@ function Manage({
               </fieldset>}
           </>) : r.l.status === 1 ? (
             <>
-              {position.pending && <p role="status"><strong>{a('claimReady')}</strong> · {automatic || a('claimChecking')}</p>}
+              {position.pending && <div className="claimPermission">
+                <strong>{a('claimReady')} <Help topic="portfolio/claims" /></strong>
+                <small role="status">{a(automatic?.position === position ? automatic.key : 'claimChecking')}</small>
+              </div>}
               <p>
                 {position.credits?.length ? (
                   <strong>
@@ -850,11 +853,11 @@ function Manage({
                 )}
                 {a('repaidClaim')}
               </p>
-              <button disabled={busy} onClick={() => run('confirm')}>
+              <button className="claimAction" disabled={busy} onClick={() => run('confirm')}>
                 {a('claim')}
               </button>
               {combine && (
-                <button disabled={busy} onClick={combine}>
+                <button className="claimAction" disabled={busy} onClick={combine}>
                   {a('otherOptions')}
                 </button>
               )}

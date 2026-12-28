@@ -721,3 +721,9 @@ Run `npm run test:layout` with optional LAYOUT_OUTPUT after building. Without a 
 ### Market access connection and retry
 
 Run `npm run test:protection` with ALPHA06_CAPTURE_DIR. In each language check the network, return button and one access refresh control. Without a provider the user should see the reconnection instruction and refresh must be disabled. With a mismatched network, retry by keyboard. Verify that only network and account reads occur, no level can be changed, and returning to Account controls restores its normal refresh. The pinned marketAccess journey checks the connected Strict mode review and resulting change separately.
+
+### Automatic claim permission in Portfolio
+
+Run the claim plan tests and the release browser claim journey. Check both themes at 375 and 1280 pixels. Open the contextual help with Enter and dismiss with Escape. Viewing permission must send no transaction. With automation unavailable, review and confirm a manual claim to the vault and stop at the separate withdrawal review. A matching active holder can see permission only. Missing reads or a conflicting active holder must leave permission unverified. Check that all languages distinguish these states. A local run cannot establish keeper delivery.
+
+Run `node --experimental-strip-types scripts/repaymentScreens.mjs` with optional `LOCALE_OUTPUT` for the offline matrix. The five automatic permission states include both borrower and lender examples. Check the localized status, keyboard help and both buttons at 375 and 1280 pixels. Long labels must wrap without clipping, including Tamil withdrawal options. These fixtures supply read results and cannot verify a live permission.

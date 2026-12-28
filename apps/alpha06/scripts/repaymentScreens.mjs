@@ -2,6 +2,7 @@
 import {build} from 'vite'
 import {chromium} from 'playwright'
 import assert from 'node:assert/strict'
+import {advancedText} from '../src/advancedText.ts'
 import {automationText} from '../src/automationCopy.ts'
 import {mkdir} from 'node:fs/promises'
 import {resolve} from 'node:path'
@@ -17,6 +18,9 @@ const result=await build({
     name:'read-only-forms',
     resolveId(id){if(id===entry)return id},
     transform(code,id){
+      if(id.endsWith('/src/Portfolio.tsx'))return code
+        .replace('inspect(position, 0n)','Promise.resolve({l:{status:1}})')
+        .replace('claimStatus(position)','Promise.resolve(window.claimKey)')+'\nexport {Manage}'
       if(id.endsWith('/src/Automation.tsx'))return code+'\nexport {Reserves,Protection,Renewal}'
       if(id.endsWith('/src/Advanced.tsx'))return code+'\nexport {Sale,Refinance}'
       if(id.endsWith('/src/Instant.tsx'))return code.replace('availability(access)','Promise.resolve(undefined)')
@@ -25,6 +29,7 @@ const result=await build({
     load(id){
       if(id!==entry)return
       return `
+import {Manage} from './src/Portfolio.tsx'
 import {Protection,Reserves,Renewal} from './src/Automation.tsx'
 import {RenewalChecks} from './src/RenewalChecks.tsx'
 import {createRoot} from 'react-dom/client'
@@ -58,6 +63,16 @@ window.show=(lang,theme,scenario)=>{
   document.documentElement.lang=lang
   document.documentElement.dir=lang==='ar'?'rtl':'ltr'
   document.querySelector('#root').className='app '+theme
+  if(scenario.startsWith('claim')){
+    window.claimKey=scenario
+    const borrower=scenario!=='claimAuthorized'
+    const credits=[borrower?{amount:8n*unit/100n,coin:'mWETH'}:{amount:100n*unit,coin:'mUSDC'}]
+    const target={account,pair,status:1,id:42,borrower,pending:true,credits}
+    root.render(<DisplayLanguage.Provider value={lang}>
+      <Manage key={lang+theme+scenario} close={()=>{}} account={account} combine={()=>{}} target={target}/>
+    </DisplayLanguage.Provider>)
+    return
+  }
   if(scenario==='instant'){
     root.render(<DisplayLanguage.Provider value={lang}><div className="automation panel pad" key={lang+theme}>
       <InstantBorrow access={{pair,account}} terms={{pair,days:30,apr:500,amount:unit,collateral:unit}} ready={true}/>
@@ -92,6 +107,26 @@ try{
   await page.waitForFunction(()=>!!window.show)
   for(const lang of languages){
     const r=repaymentText(lang)
+    for(const width of [375,1280])for(const theme of ['dark','light']){
+      await page.setViewportSize({width,height:width===375?835:970})
+      for(const state of ['claimDisabled','claimAuthorized','claimUnverified','claimInactive','claimUnavailable']){
+        const key=[state,lang,width,theme].join('-')
+        await page.evaluate(args=>window.show(...args),[lang,theme,state])
+        const dialog=page.locator('dialog[open]')
+        const panel=dialog.locator('.claimPermission')
+        await panel.getByText(advancedText(lang)(state),{exact:true}).waitFor({timeout:5000})
+        if(state==='claimDisabled'){
+          await panel.locator('.topicInfo').press('Enter')
+          await page.locator('dialog.guidePanel[open]').waitFor()
+          await page.keyboard.press('Escape')
+          await page.locator('dialog.guidePanel[open]').waitFor({state:'hidden'})
+        }
+        assert.deepEqual(errors,[],key)
+        assert.equal(await dialog.locator('.claimAction').count(),2,key)
+        assert.ok(await dialog.evaluate(d=>[d,...d.querySelectorAll('.claimAction')].every(el=>el.scrollWidth<=el.clientWidth+1)),key)
+        if(directory)await page.screenshot({path:resolve(directory,key+'.png')})
+      }
+    }
     for(const width of [390,1366])for(const theme of ['dark','light']){
       await page.setViewportSize({width,height:844})
       for(const scenario of ['permit','limits','convert','instant']){

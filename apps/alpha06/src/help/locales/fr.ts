@@ -265,7 +265,7 @@ export default {
     "portfolio/claims": [
       "Positions et droits",
       "Le NFT désigne le titulaire de chaque côté. Réclamer libère les fonds attribués dans son coffre.",
-      "Le portefeuille de positions précise prêts, actifs et destinations. Après confirmation, chaque retrait est examiné séparément. Attente ou refus n’annule pas le crédit. Les paiements en attente indiquent les dates.",
+      "Le portefeuille de positions précise prêts, actifs et destinations. Après confirmation, chaque retrait est examiné séparément. Attente ou refus n’annule pas le crédit. Les paiements en attente indiquent les dates. Chaque partie autorise séparément la réception automatique. Cette autorisation seule ne confirme ni tentative ni paiement.",
     ],
     "automation/reserves": [
       "Réserves et paiements automatiques",
