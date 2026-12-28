@@ -5,8 +5,9 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { compare, readLeftOut, snapshot, treeDigest, validateLeftOut } from '../../../contracts/script/rehearsal-tree.mjs';
+import { BUILD_CACHE_DIR, BUILD_OUT_DIR } from '../../../contracts/script/check-measured-delivery.mjs';
 
 function tree() {
   const root = mkdtempSync(join(tmpdir(), 'rehearsal-tree-'));
@@ -89,6 +90,13 @@ test('test 6: the left-out list refuses deploy state and compiled output', () =>
 
 test('the committed left-out list is valid', () => {
   assert.deepEqual(validateLeftOut(readLeftOut()), []);
+});
+
+// The ABI export of a rehearsal builds here, also in a checkout that never did.
+test('the folders the ABI export builds into are left out, wherever they are', () => {
+  const root = new URL('../../..', import.meta.url).pathname;
+  const paths = readLeftOut(root).map((e) => e.path);
+  for (const dir of [BUILD_OUT_DIR, BUILD_CACHE_DIR]) assert.ok(paths.includes(relative(root, dir)), relative(root, dir));
 });
 
 test('the tree digest is stable and names the commit', () => {

@@ -308,6 +308,22 @@ rehearsal_copy_contracts_pkg() {
   ln -s "$from/node_modules" "$to/node_modules" || return 1
 }
 
+# rehearsal_build_bundle PACKAGE_DIR COPY_DIR EXPORT... — the abi-sync step of a
+# rehearsal: copy the package, run each export script on the copy, and take the
+# link to the installed dependencies away again, whether the exports passed or
+# not. What stays is data. A run's folder is handed on to other machines, and
+# they take plain files only (upload-check.mjs, plain-archive.mjs).
+rehearsal_build_bundle() {
+  local from="$1" to="$2" export rc=0
+  shift 2
+  rehearsal_copy_contracts_pkg "$from" "$to" || return 1
+  for export in "$@"; do
+    CONTRACTS_PKG_DIR="$to" bash "$export" || { rc=1; break; }
+  done
+  rm -f "$to/node_modules" || return 1
+  return "$rc"
+}
+
 # forge — shadows the binary for the deploy scripts that source this file. In
 # a rehearsal, a broadcasting `forge script` gets forge's unlocked sending with
 # the deployer as the default sender; the script's own Signers calls choose
