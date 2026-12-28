@@ -245,3 +245,17 @@ test('only known zero asset balances can be hidden', () => {
   for (const key of ['free', 'wallet', 'reserved']) assert.ok(!knownZero({ ...empty, [key]: 1n }, []))
   assert.ok(!knownZero(empty, [{ coin: empty.coin, amount: 1n }]))
 })
+
+test('a refreshed wallet-only Terms receipt keeps one timestamp and explorer hash', () => {
+  const event = {kind:'TermsAccepted', logIndex:0, chainId:84532, blockAt:1798459354,
+    txHash:'0x'+'a'.repeat(64), loanId:null, offerId:null}
+  const page: WalletPage = {wallet:'0xabc', chainId:84532, walletComplete:true, events:[event], nextBefore:null}
+  const entries = personalEvents(page, page.wallet)
+  const rows = transactions([...entries, ...entries])
+  assert.equal(rows.length, 1)
+  assert.equal(rows[0].subject, 'Wallet')
+  assert.equal(rows[0].title, 'Terms accepted')
+  assert.equal(rows[0].hash, event.txHash)
+  assert.equal(rows[0].at, event.blockAt)
+  assert.throws(() => personalEvents({...page, events:[{...event, txHash:'0x'}]}, page.wallet))
+})
