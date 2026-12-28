@@ -117,7 +117,7 @@ export async function visit(
       if (u.pathname === '/api/token-check') {
         const rows = stage === 'welcome' ? {
           [deployments[84532].testnetMocks.liquidToken2.toLowerCase()]: { status: 'blocked', reasons: ['Selling may be blocked'], warnings: [] },
-        } : stage === 'createRule' ? {
+        } : ['createRule','datedRule'].includes(stage) ? {
           [deployments[84532].testnetMocks.liquidToken2.toLowerCase()]: {
             status: 'checked', reasons: [], warnings: [reportTime === now ? 'Code may change' : 'Transfers can be paused'],
           },
@@ -258,7 +258,7 @@ export async function visit(
         },
       }
     })
-    const fill = async (amount, collateral, apr = '6') => {
+    const selectDate = async () => {
       const iso = (n) => new Date(now + n * 86400000).toISOString().slice(0, 10)
       await ticket.locator('.dateTrigger').click()
       await dialog.locator('.monthDays').waitFor()
@@ -266,6 +266,9 @@ export async function visit(
       if (!(await btn(iso(3), dialog).count())) await click('Next month', dialog)
       await click(iso(3), dialog)
       await dialog.waitFor({ state: 'hidden' })
+    }
+    const fill = async (amount, collateral, apr = '6') => {
+      await selectDate()
       const boxes = ticket.getByPlaceholder('0.00')
       for (const [i, value] of [amount, collateral, apr].entries()) await boxes.nth(i).fill(value)
     }
@@ -1172,13 +1175,37 @@ export async function visit(
         await see(/Confirmed\./, dialog)
         assert.equal(tx.length, 3)
       },
+      async datedRule() {
+        await scenarios.createRule()
+      },
       async createRule() {
         await click('Lend', ticket)
-        await click('No end date')
-        const days = ticket.getByPlaceholder('1–365')
-        await days.fill('366')
-        await see(/Choose 1–365 whole days/)
-        await days.fill('3')
+        const options = ticket.locator('.ruleOptions')
+        await options.waitFor()
+        assert.equal(await options.evaluate(el => el.open), false)
+        await selectDate()
+        const window = ticket.locator('.ruleWindow')
+        await window.waitFor()
+        const date = new Date(now + 3 * 86400000).toISOString().slice(0,10)
+        const last = new Date(now + 2 * 86400000).toISOString().slice(0,10)
+        assert.ok((await window.innerText()).includes(last+' 23:59:59 UTC'))
+        if (stage === 'datedRule') {
+          await options.locator('summary').click()
+          const shorter = ticket.getByPlaceholder('Use full window')
+          await shorter.fill('4')
+          assert.ok(await btn('Review rule', ticket).isDisabled())
+          await shorter.fill('')
+          await options.locator('summary').click()
+          await captureTerms()
+          assert.ok((await ticket.locator('.dateTrigger').getAttribute('aria-label')).includes(date))
+        } else {
+          await options.locator('summary').click()
+          await options.getByRole('checkbox').check()
+          const days = ticket.getByPlaceholder('1–365')
+          await days.fill('366')
+          await see(/Choose 1–365 whole days/)
+          await days.fill('3')
+        }
         await ticket.getByLabel('Maximum lent at once', { exact: true }).fill('100')
         await ticket.getByLabel('Minimum per loan', { exact: true }).fill('100')
         await ticket.getByLabel('Minimum APR (%)', { exact: true }).fill('5.5')
@@ -1503,6 +1530,8 @@ export async function visit(
         await fill('100', '0.08', '5')
         await captureTerms()
         await click('Review offer')
+        await dialog.getByText('Funding closes', {exact:true}).waitFor()
+        assert.ok((await dialog.innerText()).includes(new Date(now+3*86400000).toISOString().slice(0,10)+' UTC'))
         reject = 'eth_sendTransaction'
         await agree('Confirm order')
         await see(/Check receipts before retrying/)
@@ -1708,7 +1737,7 @@ export async function visit(
           '/#/' +
           (stage === 'welcome'
             ? 'markets'
-            : ['freshTerms','freshInstant','freshBorrow','freshLend','post', 'request', 'createRule', 'atomic', 'rules', 'instant', 'mixed', 'returns'].includes(stage)
+            : ['freshTerms','freshInstant','freshBorrow','freshLend','post', 'request', 'createRule', 'datedRule', 'atomic', 'rules', 'instant', 'mixed', 'returns'].includes(stage)
               ? market
               : 'portfolio'),
       )

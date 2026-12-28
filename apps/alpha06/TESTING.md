@@ -739,3 +739,11 @@ Run `npm run test:protection` with ALPHA06_CAPTURE_DIR. In each language check t
 Run the claim plan tests and the release browser claim journey. Check both themes at 375 and 1280 pixels. Open the contextual help with Enter and dismiss with Escape. Viewing permission must send no transaction. With automation unavailable, review and confirm a manual claim to the vault and stop at the separate withdrawal review. A matching active holder can see permission only. Missing reads or a conflicting active holder must leave permission unverified. Check that all languages distinguish these states. A local run cannot establish keeper delivery.
 
 Run `node --experimental-strip-types scripts/repaymentScreens.mjs` with optional `LOCALE_OUTPUT` for the offline matrix. The five automatic permission states include both borrower and lender examples. Check the localized status, keyboard help and both buttons at 375 and 1280 pixels. Long labels must wrap without clipping, including Tamil withdrawal options. These fixtures supply read results and cannot verify a live permission.
+
+### Lender due dates
+
+See [Due date](docs/DueDate.md). Run the pinned browser release rehearsal with ALPHA06_SCREENSHOTS set. Check 1366 and 390 in both themes. For One-time, verify the last possible full-term maturity at the exclusive funding cutoff. Refuse an expired or too-short window. Confirm that the offer carries duration, zero borrower deadline and next UTC midnight expiry. The original allowance rejection must remain retryable.
+
+In datedRule, pick a date three days away. Reject a four-day override. Clear it, review, change a risk report and verify that a new preview is required. Read back three days, end of the chosen UTC date, and reinvestment off. In createRule, explicitly select No end date, reject 366 days and confirm a three-day rule with a zero deadline. Verify existing date shortcuts reuse the selected lending token's UTC date slots. Revert each isolated browser branch.
+
+The controlled date comparison also verifies the one-time cutoff at both widths and in both themes. Local receipts cannot establish production matching or repayment timing.

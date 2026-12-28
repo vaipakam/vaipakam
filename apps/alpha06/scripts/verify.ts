@@ -145,10 +145,11 @@ export async function verified(browser: Visit, ...args: Parameters<Visit>) {
       assert.ok((await permission(k, fixture!.ruleSlot!)).consent.fills)
       break
     case 'returns':
+    case 'datedRule':
     case 'createRule': {
       const { rules } = await automatic({ ...k, coin: 'mUSDC' })
       const rule = rules.find(
-        (r) => isAddressEqual(r.collateralAsset, assets.WETH) && (stage === 'createRule' || r.slot === fixture?.ruleSlot),
+        (r) => isAddressEqual(r.collateralAsset, assets.WETH) && (stage !== 'returns' || r.slot === fixture?.ruleSlot),
       )
       assert.ok(rule)
       if (stage === 'returns') assert.ok(rule.again)
@@ -157,7 +158,8 @@ export async function verified(browser: Visit, ...args: Parameters<Visit>) {
         assert.equal(rule.minFillAmount, units('100'))
         assert.equal(Number(rule.minRateBps), 550)
         assert.equal(Number(rule.maxDurationDays), 3)
-        assert.equal(rule.lendUntil, 0n)
+        assert.equal(rule.lendUntil, stage === 'datedRule' ? (start.timestamp / 86400n + 4n) * 86400n - 1n : 0n)
+        if (stage === 'datedRule') assert.equal(rule.again, false)
         assert.ok(rule.acceptsProRata)
       }
       break
@@ -182,6 +184,9 @@ export async function verified(browser: Visit, ...args: Parameters<Visit>) {
       })) as Offer
       assert.equal(Number(offer.interestRateBps), 500)
       assert.equal(Number(offer.durationDays), 3)
+      assert.equal(offer.dueBy, 0n)
+      assert.equal(offer.expiresAt, (start.timestamp / 86400n + 1n) * 86400n)
+      assert.equal(offer.expiresAt - 1n + offer.durationDays * 86400n, (start.timestamp / 86400n + 4n) * 86400n - 1n)
       assert.equal(offer.collateralAmount, units('0.08'))
       break
     }

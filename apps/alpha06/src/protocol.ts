@@ -237,7 +237,7 @@ export async function prepare(trade: Trade, account: Address, provider: EIP1193P
   const read = <T>(functionName: string, ...args: unknown[]) =>
     client.readContract({ address: diamond, abi, functionName, args, blockNumber: block.number }) as Promise<T>
   const { pair, lend, amount, collateral, take, rate, days } = trade
-  if (trade.deadline || take?.dueBy) {
+  if (trade.deadline || trade.schedule || take?.dueBy) {
     const eligibility = await read<number>('openingSanctionsStatus',account).catch(()=>undefined)
     if (eligibility !== 0) throw Error(eligibility === 1
       ? 'This wallet cannot open a position.' : 'Opening eligibility unavailable on this network.')
@@ -253,7 +253,7 @@ export async function prepare(trade: Trade, account: Address, provider: EIP1193P
   }
   if (trade.schedule) {
     if (
-      lend ||
+      trade.route || pair.collectible || trade.deadline ||
       take ||
       trade.refinance ||
       !trade.limit ||
@@ -515,6 +515,9 @@ export async function prepare(trade: Trade, account: Address, provider: EIP1193P
 }
 export function post(trade: Trade, time: bigint, acknowledge = false, stamp?: Stamp) {
   const { pair, lend, days } = trade
+  if (trade.schedule && (trade.take || trade.refinance || trade.route || pair.collectible ||
+    !trade.limit || !usable(trade.schedule, days, time, 0n)))
+    throw Error('Funding window closed or too short. Review the repayment date.')
   if (trade.deadline) {
     if (lend || trade.take || trade.refinance || trade.schedule || !trade.limit || pair.collectible || trade.route)
       throw Error('Due by is available only for public token borrow requests.')

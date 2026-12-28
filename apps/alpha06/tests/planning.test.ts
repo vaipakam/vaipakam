@@ -290,3 +290,17 @@ test('direct differences and ranking explanations are available in every display
     assert.notEqual(msg('noFees'),msg('noRoute'))
   }
 })
+
+test('one Auto-lend date can serve later shorter requests without adding another date slot', () => {
+  const date = '2027-01-05'
+  const first = lendingWindow(false, date, '', Date.parse('2027-01-01T12:00Z'))!
+  const later = lendingWindow(false, date, '', Date.parse('2027-01-04T23:59:59Z'))!
+  assert.equal(first.days, 4)
+  assert.equal(later.days, 1)
+  assert.equal(first.until, later.until)
+  const rules = [{lendUntil:first.until}, {lendUntil:first.until - 5n}]
+  const room = ruleCapacity(rules, first.until - 86400n, [8n,1n], later.until)
+  assert.deepEqual(room.dates,[date])
+  assert.equal(room.blocked, false)
+  assert.equal(lendingWindow(false, date, '', Date.parse('2027-01-05T00:00Z')), undefined)
+})

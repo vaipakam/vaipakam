@@ -3190,6 +3190,13 @@ html[dir="rtl"] .flowArrow {
 .fundingWindow dt { color: var(--muted); }
 .fundingWindow dd { margin: 0; text-align: end; font-variant-numeric: tabular-nums; }
 .fundingWindow time { display: inline-block; }
+.ticket .dueWindow > small { display:block; margin-block:.65rem; line-height:1.5; }
+.ruleWindow, .ruleOptions { margin-block:.85rem; }
+.ruleWindow small { color:var(--muted); }
+.ruleOptions { border:1px solid var(--line); border-radius:.8rem; padding-inline:.9rem; }
+.ruleOptions > summary { cursor:pointer; padding-block:.8rem; overflow-wrap:anywhere; font-size:.9rem; }
+.ruleOptions .check { display:flex; align-items:center; gap:.6rem; min-height:44px; }
+.ruleOptions .check input { flex:none; width:1.15rem; height:1.15rem; accent-color:var(--green); }
 .ticket .summary { gap: .5rem; flex-wrap: wrap; overflow-wrap: anywhere; }
 .ticket .summary bdi { margin-inline-start: auto; }
 .ticket .fillChoice .check small { margin-inline-start: 1.45rem; }
