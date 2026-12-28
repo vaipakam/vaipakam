@@ -69,6 +69,13 @@ export async function visit(
     await page.routeWebSocket('**/*', (ws) => ws.close())
     await page.route('**/*', async (route) => {
       const u = new URL(route.request().url())
+      if (stage === 'freshTerms' && u.href === 'https://rpc.vaipakam.com/rpc/84532') {
+        const {id, method, params} = route.request().postDataJSON()
+        assert.ok(['eth_chainId','eth_getTransactionCount'].includes(method))
+        if (method === 'eth_getTransactionCount') assert.equal(params[0].toLowerCase(),account.toLowerCase())
+        return route.fulfill({headers:{'Access-Control-Allow-Origin':origin},
+          json:{id,jsonrpc:'2.0',result:await request(method, params)}})
+      }
       if(u.href==='https://indexer.vaipakam.com/health/ingest') return route.fulfill({
         headers:{'Access-Control-Allow-Origin':origin},
         json:{chains:[{chainId:84532,replay: {replaying: false}, deployment:{diamond:fixtureDiamond,resetPending:false}}]},
@@ -196,7 +203,14 @@ export async function visit(
       if (stage==='rentalRequest' && method==='eth_call' && params[0].data?.startsWith('0x01ffc9a7acf6e2fb')) {
         throw Error('Collection support unavailable for this review')
       }
+      if (stage === 'freshTerms' && method === 'eth_sendTransaction') {
+        assert.equal(params[0].nonce, undefined)
+        assert.equal(params[0].to.toLowerCase(),fixtureDiamond.toLowerCase())
+        assert.equal(params[0].data.slice(0,10),toFunctionSelector('acceptTerms(uint32,bytes32)'))
+      }
       const result = await request(method, params)
+      if (stage === 'freshTerms' && method === 'eth_getTransactionCount' && params[1] === 'pending' && !tx.length)
+        return '0x' + (BigInt(result) + 1n).toString(16)
       if (windowRead && refusedReads) recoveredReads++
       if (method === 'eth_sendTransaction') tx.push(result)
       return result
@@ -543,6 +557,21 @@ export async function visit(
       }
     }
     const scenarios = {
+      async freshTerms() {
+        const sign = btn('Sign and accept in wallet',dialog)
+        await dialog.getByRole('checkbox').last().check()
+        await sign.click()
+        const acknowledgement = dialog.locator('.termsQueue input')
+        await acknowledgement.waitFor({timeout:10000})
+        assert.equal(tx.length,0)
+        assert.ok(await sign.isDisabled())
+        await acknowledgement.check()
+        await captureFresh('-review')
+        await sign.click()
+        await page.getByText(/Terms accepted for/).first().waitFor({timeout:15000})
+        assert.equal(tx.length,1)
+        await captureFresh('-confirmed')
+      },
       async freshSlotSale(){
         await click('Manage lending',loanRow())
         await click('Sale options',dialog)

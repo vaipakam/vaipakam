@@ -68,7 +68,12 @@ export async function run(url: string, deployed: Address, refresh: () => Promise
     wallets.push(provider)
     const terms = await walletTerms(account, provider)
     assert.equal(terms.kind, 'required')
+    if (i < 2) {
+      await visit('freshTerms', {account, provider, pair}, {id:i})
+      assert.equal((await walletTerms(account,provider)).kind, 'required', 'browser snapshot rollback')
+    }
     await signTerms(terms, console.log)
+    assert.equal((await walletTerms(account,provider)).kind, 'current')
     for (let n = 0; n < 8; n++) {
       const step = await marketAccess(pair, account, provider)
       if (step.access.unlock) {

@@ -457,7 +457,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
             {note}
           </p>
         )}
-        {account && <Welcome key={'welcome-' + account} account={account} request={request} updated={updated} />}
+        {account && <Welcome disconnect={safe ? undefined : () => disconnect()} key={'welcome-' + account} account={account} request={request} updated={updated} />}
         {showCurrent && error && !directory && !marketLog && (
           <p role="alert">
             {network.name} · {t('Market data could not refresh. The index may be catching up with this deployment.')} {feed ? t('Showing an older snapshot. Verify orders before signing.') : ''}{' '}

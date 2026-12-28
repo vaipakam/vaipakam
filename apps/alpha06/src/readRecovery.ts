@@ -1,4 +1,4 @@
-// This fallback is solely for unauthenticated public pair snapshots on these testnets.
+// Public reads on supported testnets only. Never use this transport to sign or submit.
 export function proxyFor(id: number) {
   if (id === 84532 || id === 421614 || id === 97) return 'https://rpc.vaipakam.com/rpc/' + id
 }
