@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs"
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { delegateOf, supportedTerms, termsHash, termsProblem } from '../src/terms.ts'
@@ -46,4 +47,12 @@ test('a delegate label requires the exact testnet, address and runtime fingerpri
   assert.ok(!knownDelegate(84532, metaMaskDelegate, '0x'))
   assert.ok(!knownDelegate(84532, '0x'+'0'.repeat(40), hash))
   assert.ok(!knownDelegate(1, metaMaskDelegate, hash))
+})
+
+test('a verified delegation name has its own line before the risk explanation', () => {
+  const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8')
+  const label = css.match(/\.welcome \.risk > small\s*\{([^}]*)\}/)?.[1] ?? ''
+  assert.match(label, /display:\s*block/)
+  assert.match(label, /margin-block-end:\s*\.?[1-9]/)
+  assert.match(label, /overflow-wrap:\s*anywhere/)
 })

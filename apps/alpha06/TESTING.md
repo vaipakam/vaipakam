@@ -674,3 +674,5 @@ Run `npm run test:access` and after building run `npm run test:terms-screens` wi
 
 ### Cancellation and repayment feedback
 Run `npm run test:portfolio`. Simulate cancellation at a pinned block. Only a named cooldown from that simulation can show a timer. A zero countdown still needs rechecking. Test a previously filled order without a delay. On a newly held loan, check the vault wait and the account lock separately. Neither hint applies to adding collateral. Repay from the wallet and compare remaining approval with the ERC-20 allowance after mining. A refused allowance read must not show zero. No automatic reset or withdrawal.
+
+For Terms on Base Sepolia, compare the recognized MetaMask runtime and an unknown delegate at 390 and 1366 pixels in both themes. Check that the name wraps separately above the warning, the full address remains readable, and no contract name appears for an unknown runtime. Repeat after a count mismatch with both checkboxes selected. Use a simulated wallet and never send a transaction for this check.
