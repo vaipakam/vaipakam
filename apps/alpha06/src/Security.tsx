@@ -1,6 +1,8 @@
 import './protection.css'
 import { protectionView, day, delaySeconds } from './protectionView.ts'
-import { useDisplayText } from './displayContext.ts'
+import { vaultFact } from './vaultFacts.ts'
+import { useContext } from 'react'
+import { DisplayLanguage, useDisplayText } from './displayContext.ts'
 import { Help } from './help/Guide.tsx'
 import { MarketAccess } from './MarketAccess.tsx'
 import { network } from './chains.ts'
@@ -160,6 +162,11 @@ function RecordView({ account, owner, review }: { account: Address; owner: Addre
   return <Settings s={s} review={review} />
 }
 export function Settings({ s, review }: { s: Security; review: Review }) {
+  const language = useContext(DisplayLanguage)
+  const fact = (key: Parameters<typeof vaultFact>[1]) => vaultFact(language, key)
+  const days = (seconds: number) => new Intl.NumberFormat(language, {
+    style: 'unit', unit: 'day', unitDisplay: 'long', maximumFractionDigits: 6,
+  }).format(seconds / day)
   const view = protectionView(s)
   const [enabled, locked, delay] = s.core
   const [active, next, at, recovered, recoveredAt] = s.backup
@@ -177,59 +184,61 @@ export function Settings({ s, review }: { s: Security; review: Review }) {
         <div className="vaultLine">
           <h3>
             <ShieldCheck size={20} />
-            {owner ? 'My vault' : 'Original account'}
+            {fact(owner ? 'My vault' : 'Original account')}
             <Help topic="settings/withdrawals" />
           </h3>
           <span className="vaultState" data-inactive={!enabled || locked ? '' : undefined}>
-            {view.state}
+            {fact(view.state)}
           </span>
         </div>
         <dl className="vaultFacts">
           {!owner && (
             <div>
-              <dt>Original wallet</dt>
+              <dt>{fact('Original wallet')}</dt>
               <dd>
                 <bdi>{s.owner}</bdi>
               </dd>
             </div>
           )}
           <div>
-            <dt>Vault</dt>
+            <dt>{fact('Vault')}</dt>
             <dd>
               <bdi>{s.vault}</bdi>
             </dd>
           </div>
           <div>
-            <dt>Active recovery address</dt>
-            <dd>{has ? <bdi>{active}</bdi> : 'None'}</dd>
+            <dt>{fact('Active recovery address')}</dt>
+            <dd>{has ? <bdi>{active}</bdi> : fact('None')}</dd>
           </div>
           {enabled && !recovered && (
             <div className="vaultLine">
-              <dt>Withdrawal delay</dt>
-              <dd>{delay / day} days</dd>
+              <dt>{fact('Withdrawal delay')}</dt>
+              <dd>{days(delay)}</dd>
             </div>
           )}
           {!recovered && (
             <div>
-              <dt>Lost-wallet claims</dt>
-              <dd>{enabled && allowed ? seconds / day + ' days after request' : 'Off'}</dd>
+              <dt>{fact('Lost-wallet claims')}</dt>
+              <dd>{enabled && allowed ? fact('Wait after request') + ' · ' + days(seconds) : fact('Off')}</dd>
             </div>
           )}
         </dl>
-        {locked && !recovered && <p>Locked since {stamp(s.pending[4])}. Debts continue to accrue.</p>}
+        {locked && !recovered && <p>{fact('Locked since')} <bdi>{stamp(s.pending[4])}</bdi>. {fact('Debts continue to accrue.')}</p>}
         {recovered && (
-          <p>Permanently locked since {stamp(recoveredAt)}. Later releases can move to the recovery address.</p>
+          <p>{fact('Permanently locked since')} <bdi>{stamp(recoveredAt)}</bdi>. {fact('Later releases can move to the recovery address.')}</p>
         )}
-        <small>Network snapshot · {stamp(s.now)}</small>
+        <small>{fact('Network snapshot')} · <bdi>{stamp(s.now)}</bdi></small>
       </section>
       {!!requested && (
         <section className="vaultCard" role="alert">
-          <h3>Recovery requested</h3>
+          <h3>{fact('Recovery requested')}</h3>
           <bdi>{claimant}</bdi>
-          <p>
-            Requested {stamp(requested)}. Execution window opens {stamp(runnable)} and ends before {stamp(lapses)}.
-            Network conditions can prevent execution.
-          </p>
+          <dl className="vaultFacts">
+            <div><dt>{fact('Requested')}</dt><dd><bdi>{stamp(requested)}</bdi></dd></div>
+            <div><dt>{fact('Execution opens')}</dt><dd><bdi>{stamp(runnable)}</bdi></dd></div>
+            <div><dt>{fact('Last eligible timestamp (inclusive)')}</dt><dd><bdi>{stamp(lapses)}</bdi></dd></div>
+          </dl>
+          <p>{fact('The transaction must be included in time. Network conditions can prevent execution.')}</p>
           {manage && (
             <button onClick={() => edit('Cancel this recovery claim.', 'cancelRecoveryClaim')}>
               Review canceling claim
@@ -343,34 +352,33 @@ export function Settings({ s, review }: { s: Security; review: Review }) {
       )}
       {enabled && (
         <details>
-          <summary>Signers and destinations</summary>
+          <summary>{fact('Signers and destinations')}</summary>
           <div className="vaultSection">
             <p>
-              Additional payout signature setting · {s.cosign ? 'On' : 'Off'}. Individual destinations can have other
-              requirements.
+              {fact('Additional payout signature setting')} · {fact(s.cosign ? 'On' : 'Off')}. {fact('Individual destinations can have other requirements.')}
             </p>
-            {!!s.cosignOffAt && <p>Switch-off requested · earliest application {stamp(s.cosignOffAt)}</p>}
+            {!!s.cosignOffAt && <p>{fact('Switch-off requested · earliest application')} {stamp(s.cosignOffAt)}</p>}
             {s.roles ? (
               <>
                 {locked && s.roles[4] !== zeroAddress && (
                   <p>
-                    Locked by <bdi>{s.roles[4]}</bdi>
+                    {fact('Locked by')} <bdi>{s.roles[4]}</bdi>
                   </p>
                 )}
-                <strong>Additional signers · {s.roles[5].length}</strong>
-                <p>Signers can lock the account and trigger permanent recovery to the active recovery address.</p>
+                <strong>{fact('Additional signers')} · {s.roles[5].length}</strong>
+                <p>{fact('Signers can lock the account and trigger permanent recovery to the active recovery address.')}</p>
                 {s.roles[5].map((a) => (
                   <bdi key={a}>{a}</bdi>
                 ))}
-                <strong>Listed payout destinations · {s.roles[6].length}</strong>
+                <strong>{fact('Listed payout destinations')} · {s.roles[6].length}</strong>
                 {s.roles[6].map((a) => (
                   <bdi key={a}>{a}</bdi>
                 ))}
               </>
             ) : (
-              <p>Signer and destination lists unavailable.</p>
+              <p>{fact('Signer and destination lists unavailable.')}</p>
             )}
-            <small>These lists are read-only here.</small>
+            <small>{fact('These lists are read-only here.')}</small>
           </div>
         </details>
       )}
@@ -379,19 +387,19 @@ export function Settings({ s, review }: { s: Security; review: Review }) {
       {manage && enabled && <ClaimForm s={s} review={review} />}
       {backup && !recovered && (
         <section className="vaultCard">
-          <h3>Backup permissions</h3>
+          <h3>{fact('Backup permissions')}</h3>
           <p>
             {!enabled
-              ? 'Withdrawal protection is off.'
+              ? fact('Withdrawal protection is off.')
               : !allowed
-                ? 'Lost-wallet claims are off.'
+                ? fact('Lost-wallet claims are off.')
                 : changing
-                  ? 'A pending address change blocks a claim.'
+                  ? fact('A pending address change blocks a claim.')
                   : requested
-                    ? 'An open claim prevents another request.'
+                    ? fact('An open claim prevents another request.')
                     : pause > s.now
-                      ? 'New requests paused until ' + stamp(pause)
-                      : 'A request starts the wait. The owner can cancel before execution.'}
+                      ? fact('New requests paused until') + ' ' + stamp(pause)
+                      : fact('A request starts the wait. The owner can cancel before execution.')}
           </p>
           {view.canStart && (
             <button

@@ -20,6 +20,7 @@ const result = await build({
           return `
 import React from 'react'
 import {createRoot} from 'react-dom/client'
+import {DisplayLanguage} from './src/displayContext.ts'
 import {Settings} from './src/Security.tsx'
 import {Dialog} from './src/ui.tsx'
 import './src/style.css'
@@ -27,7 +28,9 @@ import './src/accessibility.css'
 import './src/controls.css'
 const root=createRoot(document.getElementById('root'))
 const address=n=>'0x'+String(n).repeat(40)
-window.show=(theme,state)=>{
+window.show=(theme,state,lang='en')=>{
+ document.documentElement.lang=lang
+ document.documentElement.dir=lang==='ar'?'rtl':'ltr'
  document.getElementById('root').className='app '+theme
  const owner=address(1),backup=address(2),none=address(0),now=1800000000n
  const locked=state==='locked'
@@ -38,7 +41,7 @@ window.show=(theme,state)=>{
  claim:state==='claim'?[true,2592000,0,0n,backup,now-2592000n,now,now+86400n,0n]:[false,0,0,0n,none,0n,0n,0n,0n],
  roles:[true,false,172800,0n,none,[address(5)],[address(7)]],cosign:true,cosignOffAt:0n,alerts:'Recovery claim alerts · coverage unknown.',
  movable:state==='unknown'?undefined:[[10n**18n,0n,0n,0n],backup,false]}
- root.render(<Dialog key={theme+state+innerWidth} title="Account controls" close={()=>{}}><div className="automation"><div className="vaultControls"><Settings s={s} review={task=>{window.review=task.label}}/></div></div></Dialog>)
+ root.render(<DisplayLanguage.Provider value={lang}><Dialog key={theme+state+innerWidth+lang} title="Account controls" close={()=>{}}><div className="automation"><div className="vaultControls"><Settings s={s} review={task=>{window.review=task.label}}/></div></div></Dialog></DisplayLanguage.Provider>)
 }`
       },
     },
@@ -140,7 +143,24 @@ try {
         if (directory) await page.screenshot({ path: resolve(directory, [state, width, theme].join('-') + '.png') })
       }
     }
-  console.log('48 protection screen checks passed')
+  for (const lang of ['en','es','fr','de','ta','hi','zh','ja','ko','ar']) {
+    for (const width of [390,1366]) for (const theme of ['light','dark']) {
+      await page.setViewportSize({ width, height:844 })
+      await page.evaluate(([theme,lang]) => window.show(theme, 'claim',lang),[theme,lang])
+      const panel = page.locator('dialog[open]')
+      const claim = panel.locator('.vaultCard[role=alert]')
+      await claim.waitFor()
+      await page.waitForFunction(lang=>document.documentElement.lang===lang,lang)
+      assert.equal(await claim.locator('dd bdi').count(),3)
+      assert.ok((await claim.locator('dd').allTextContents()).every(x=>x.endsWith(' UTC')))
+      if (lang !== 'en') assert.doesNotMatch(await claim.innerText(), /Execution opens|Recovery requested/)
+      assert.ok(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+      await claim.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}))
+      if (directory) await page.screenshot({path:resolve(directory,['window',lang,width,theme].join('-')+'.png')})
+    }
+  }
+  assert.deepEqual(errors, [])
+  console.log('48 protection checks and 40 localized recovery windows passed')
 } finally {
   await browser.close()
 }

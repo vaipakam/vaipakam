@@ -50,6 +50,8 @@ test('active backup needs separate consent and waits for the pause and execution
   assert.equal(protectionView(s).canRecover, false)
   s.account = backup
   s.now = 303n
+  assert.equal(protectionView(s).canRecover, true)
+  s.now = 304n
   assert.equal(protectionView(s).canRecover, false)
 })
 test('lock, recovery and application are distinct from scheduled changes', () => {

@@ -651,7 +651,11 @@ Run `npm run test:startup` to walk the production import graph from the storage 
 
 ## Vault protection
 
-Run `npm run test:protection` with optional ALPHA06_CAPTURE_DIR for desktop and mobile screenshots in both themes. Verify no backup proof when a change is pending, no claim before the wait or at lapse, no recovery review on missing balances, and no submission on invalid day counts. Compare active and pending addresses, UTC times and the separate lost-wallet permission. Check the permanent recovery destination and current token amounts before confirmation. Changing wallet must discard previous inputs.
+### Recovery clock and permissions
+Run `npm run test:protection`. Verify the backup address, permission and waiting period separately. For the active claimant the execution window includes both endpoints, as in LibVaultProtectionStorage.claimOpen. One second later execution is unavailable. Inspect the three UTC timestamps in every language, theme and viewport. A preview cannot guarantee block inclusion.
+
+
+Run `npm run test:protection` with optional ALPHA06_CAPTURE_DIR for desktop and mobile screenshots in both themes. Verify no backup proof when a change is pending, no claim before the wait or after the final eligible second, no recovery review on missing balances, and no submission on invalid day counts. Compare active and pending addresses, UTC times and the separate lost-wallet permission. Check the permanent recovery destination and current token amounts before confirmation. Changing wallet must discard previous inputs.
 
 The source-based Anvil rehearsal locks a disposable lender vault, verifies the refused payout leaves its claim intact, requests unlock and applies it at the recorded block time. The fork journey covers original and backup wallet proof exchange, delay and queued withdrawal. Keep fork, local and live service results separate.
 
