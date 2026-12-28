@@ -1,3 +1,4 @@
+import { firstActivityPage, activityBody } from './readRecovery.ts'
 import { Recovery } from './Recovery.tsx'
 import { indexed } from './indexAgreement.ts'
 import { Help } from './help/Guide.tsx'
@@ -27,6 +28,7 @@ export function MyActivity({ account, chain }: { account: string; chain: Network
     const controller = new AbortController()
     let timer: number | undefined
     let busy = false
+    let first = !cursor
     const load = async () => {
       const url = new URL(indexer + '/activity')
       url.search = new URLSearchParams({
@@ -35,12 +37,15 @@ export function MyActivity({ account, chain }: { account: string; chain: Network
         limit: '200',
         ...(cursor ? { before: cursor } : {}),
       }).toString()
-      const response = await indexed(chain, url, {
+      const read = () => indexed(chain, url, {
         signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
         cache: 'no-store',
       })
-      if (!response.ok) throw Error()
-      const page: WalletPage = await response.json()
+      const initial = first
+      first = false
+      const page: WalletPage = initial
+        ? await firstActivityPage(read, controller.signal)
+        : await activityBody(await read())
       const rows = personalEvents(page, account, chain)
       if (controller.signal.aborted) return
       set((old) => (cursor ? [...old, ...rows] : rows))

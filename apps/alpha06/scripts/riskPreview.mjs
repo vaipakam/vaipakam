@@ -30,19 +30,30 @@ export async function checkRisk({ page, ticket, coin, now, capture, activate, la
   const retry = ticket.locator('.riskRetry')
   await retry.waitFor()
   if (language !== 'en') assert.doesNotMatch(await retry.innerText(), /unavailable|Retry/)
-  const url = baseSepolia.rpcUrls.default.http[0]
+  // The public route is offline in this fixture. Verify recovery on the testnet proxy.
+  const url = language === 'en' ? 'https://rpc.vaipakam.com/rpc/84532' : baseSepolia.rpcUrls.default.http[0]
+  const publicUrl = baseSepolia.rpcUrls.default.http[0]
+  const partial = language === 'en' && page.viewportSize().width === 390
+  let lostPrice = false
   const rpc = async route => {
     const request = route.request().postDataJSON()
+    if (partial && route.request().url().startsWith(publicUrl) && request.method === 'eth_call'
+        && request.params[0].data === '0x313ce567') {
+      lostPrice = true
+      return route.abort()
+    }
     let result
     try { result = reply(request, coin, now) } catch { return route.abort() }
     if (result === undefined) return route.abort()
     await route.fulfill({ json: { id: request.id, jsonrpc: '2.0', result } })
   }
+  if (partial) await page.route(publicUrl, rpc)
   await page.route(url, rpc)
   try {
     await activate(retry)
     const panel = ticket.locator('.draftRisk')
     await panel.waitFor()
+    if (partial) assert.ok(lostPrice)
     const inputs = ticket.locator('input[inputmode=decimal]')
     await inputs.nth(1).fill('0.01')
     const range = panel.locator('.riskRange')
@@ -84,6 +95,7 @@ export async function checkRisk({ page, ticket, coin, now, capture, activate, la
     assert.equal(await inputs.nth(1).inputValue(),'0.015')
     await inputs.nth(1).fill('')
   } finally {
+    if (partial) await page.unroute(publicUrl, rpc)
     await page.unroute(url, rpc)
   }
 }

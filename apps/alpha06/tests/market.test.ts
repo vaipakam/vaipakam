@@ -154,3 +154,47 @@ test('sort and watchlist persist separately from ten network-specific recent pai
     })
   }
 })
+
+import { proxyFor, transportFailure, firstActivityPage, IndexUnavailable } from '../src/readRecovery.ts'
+
+test('public risk fallback stays on testnets and only retries transport failures', () => {
+  for (const chain of [84532,421614,97]) assert.equal(proxyFor(chain), 'https://rpc.vaipakam.com/rpc/'+chain)
+  for (const chain of [1,8453,42161,56,31337]) assert.equal(proxyFor(chain), undefined)
+  const failed = Object.assign(Error(), {name:'HttpRequestError',status:503})
+  assert.ok(transportFailure(Error('read', { cause:failed })))
+  assert.equal(transportFailure(Object.assign(failed,{status:403})),false)
+  assert.equal(transportFailure(Error('wrong chain')),false)
+  assert.equal(transportFailure(Object.assign(Error(),{name:'ContractFunctionRevertedError'})),false)
+})
+
+test('retry first activity read just once, with cancellation and explicit refusals preserved', async t => {
+  t.mock.timers.enable({apis:['setTimeout']})
+  let calls=0
+  const c=new AbortController()
+  const read=async()=>{calls++;return new Response(null,{status:503})}
+  const result=firstActivityPage(read,c.signal)
+  for(let i=0;i<6;i++) await Promise.resolve()
+  t.mock.timers.tick(5100)
+  await assert.rejects(result,IndexUnavailable)
+  assert.equal(calls,2)
+  await assert.rejects(firstActivityPage(async()=>{throw Error('Index catching up')},c.signal),/catching up/)
+  await assert.rejects(firstActivityPage(async()=>new Response(null,{status:429}),c.signal),{status:429})
+  for (const error of [new IndexUnavailable(502), new TypeError('connection lost')]) {
+    let tries = 0
+    const retried = firstActivityPage(async()=>{
+      if (tries++) return Response.json({events:[]})
+      if (error instanceof IndexUnavailable) throw error
+      return {ok:true, json: async()=>{throw error}} as unknown as Response
+    }, c.signal)
+    for(let i=0;i<6;i++) await Promise.resolve()
+    t.mock.timers.tick(5100)
+    assert.deepEqual(await retried, {events:[]})
+    assert.equal(tries,2)
+  }
+  const aborted=firstActivityPage(read,c.signal)
+  await Promise.resolve()
+  c.abort()
+  await assert.rejects(aborted,{name:'AbortError'})
+  t.mock.timers.tick(6000)
+  assert.equal(calls,3)
+})

@@ -1,3 +1,4 @@
+import { IndexUnavailable } from './readRecovery.ts'
 import deployments from '@vaipakam/contracts/deployments.json' with { type: 'json' }
 import type { Network } from './chains.ts'
 import { indexer } from './network.ts'
@@ -27,7 +28,7 @@ export async function indexed(id: Network, input: string | URL, init?: RequestIn
       cache: 'no-store',
       signal: AbortSignal.timeout(4000),
     }).then((r) => {
-      if (!r.ok) throw Error('Index status unavailable.')
+      if (!r.ok) throw new IndexUnavailable(r.status)
       return r.json()
     })
   }
