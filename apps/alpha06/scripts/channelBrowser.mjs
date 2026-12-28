@@ -254,6 +254,16 @@ try {
       await picker.locator('summary').click()
       await picker.locator('button[lang="'+locale+'"]').click()
       await page.locator('html[lang="'+locale+'"]').waitFor({state:'attached'})
+      const privacy = card.locator('.channelPrivacy')
+      await privacy.locator('summary').press('Enter')
+      assert.equal(await privacy.locator('p:visible').count(),2)
+      if (locale !== 'en') assert.doesNotMatch(await privacy.innerText(), /Coverage and privacy|personal phrase|payment reminders/i)
+      assert.ok(await privacy.evaluate(el => el.scrollWidth <= el.clientWidth + 1))
+      if (process.env.ALPHA06_CHANNEL_SHOTS) {
+        await privacy.evaluate(el=>el.scrollIntoView({block:'center'}))
+        await page.screenshot({path:join(process.env.ALPHA06_CHANNEL_SHOTS, 'privacy-'+locale+'-'+width+(light?'-light':'-dark')+'.png')})
+      }
+      await privacy.locator('summary').press('Enter')
       if (locale === 'en') break
       assert.doesNotMatch(await editor.innerText(), /Alert preferences|Health-factor levels|Keep unchanged|Vault outflows|Review changes/)
       assert.equal(await editor.locator('select').last().inputValue(),'default')

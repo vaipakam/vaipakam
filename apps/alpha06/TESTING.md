@@ -749,3 +749,15 @@ In datedRule, pick a date three days away. Reject a four-day override. Clear it,
 The controlled date comparison also verifies the one-time cutoff at both widths and in both themes. Local receipts cannot establish production matching or repayment timing.
 
 While editing a dated rule on desktop, keep the market column visible alongside the date. Long books scroll normally to their last row. On mobile the book remains in document flow below the form.
+
+### Notification privacy and availability
+
+Run the channel browser test with ALPHA06_CHANNEL_SHOTS. Open and close Coverage and privacy by keyboard in all ten languages and both themes. Verify localized copy wraps on phone and desktop, the phrase warning is also searchable in the Telegram guide, preferences remain unchanged and no signature is requested by the disclosure. Exercise the unavailable and retry states before saving. Use only intercepted service calls.
+
+For posted token orders, compare the APR shown before review with the encoded bounds.
+The two-wallet rehearsal checks 5%–100% for the lender and 0%–6% for the borrower.
+Capture both at 390 and 1366 pixels in each theme. Check the interest guide for
+midpoint rounding and verify that the lender keeps control of collateral.
+
+When scrolling to the APR on either posted order, keep the order book visible
+beside it on desktop. At mobile widths it must remain in normal document flow.

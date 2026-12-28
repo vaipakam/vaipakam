@@ -1,4 +1,4 @@
-import { useTransactionText } from './transactionContext.ts'
+import { useAdvancedText, useTransactionText } from './transactionContext.ts'
 import type { MarketIntent, TermSnapshot } from './termComparison.ts'
 import { matchText, differenceLabels, preferenceNotes } from './matchText.ts'
 import { Lender } from './LoanParts.tsx'
@@ -15,7 +15,7 @@ import { durationLabel, localCutoff, schedule, usable } from './calendar.ts'
 import { InstantBorrow } from './Instant.tsx'
 import { Allocation } from './Allocation.tsx'
 import { allocate, type Preference } from './routing.ts'
-import { suggestedFill, type PickRate } from './orderBook.ts'
+import { postedRange, suggestedFill, type PickRate } from './orderBook.ts'
 import { Slider } from './Slider.tsx'
 import { PairAccess, useAccess } from './PairAccess.tsx'
 import { useContext, useId, useState, useEffect, useLayoutEffect } from 'react'
@@ -65,6 +65,7 @@ export function Ticket({initialPost, compareTerm, snapshot,
 }) {
   const txText = useTransactionText()
   const language = useContext(DisplayLanguage)
+  const advanced = useAdvancedText()
   const m = marketText(language)
   const msg = matchText(language)
   const rule = ruleText(language)
@@ -389,6 +390,7 @@ export function Ticket({initialPost, compareTerm, snapshot,
                 max={access.data.pledge}
               />
             )}
+            {lend && !find && !pair.collectible && <small>{m('lenderRisk')}</small>}
             {!pair.collectible && <DraftRisk key={[account,pair.id,lend,find].join(":")} account={account} pair={pair} lend={lend} a={a} c={c} find={find} setLoan={amount} setPledge={lock}/>}
             <div className="rateLimit">
               <label htmlFor={aprId}>{lend ? m('minRate') : txText('Maximum APR')}</label><Help topic="markets/interest" />
@@ -397,6 +399,11 @@ export function Ticket({initialPost, compareTerm, snapshot,
                 %
               </span>
             </div>
+            {!find && Number.isSafeInteger(r) && r > 0 && r <= 10000 && (
+              <small className="postedRate">
+                {advanced('range', { range: '\u2066' + postedRange({ rate: r, lend, limit: true }) + '\u2069' })}
+              </small>
+            )}
             <Slider label={m('rate')} value={apr} set={rate} max={10000n} unit="%" />
             {find ? (
               <>

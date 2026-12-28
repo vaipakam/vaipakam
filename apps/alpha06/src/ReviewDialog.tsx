@@ -12,7 +12,7 @@ import { useWalletProvider } from './walletContext.ts'
 import { marketText } from './help/marketText.ts'
 import { DisplayLanguage } from './displayContext.ts'
 import { displayTime } from './calendar.ts'
-import { orderBounds } from './orderBook.ts'
+import { orderBounds, postedRange } from './orderBook.ts'
 import { UnlockTime } from './UnlockTime.tsx'
 import { useContext } from 'react'
 import { TermsContext } from './Welcome.tsx'
@@ -217,7 +217,7 @@ export function ReviewDialog({
         <>
           {trade.limit && (
             <p>
-              {a('range', {range: lend ? pct(rate) + '–100%' : '0%–' + pct(rate)})}{' '}
+              {a('range', {range: '\u2066' + postedRange(trade) + '\u2069'})}{' '}
               {lend && a('shorter')}{' '}{a('assume')}
             </p>
           )}

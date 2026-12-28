@@ -1,5 +1,6 @@
-import { useDisplayText } from './displayContext.ts'
-import { useEffect, useState } from 'react'
+import { preferenceLabels } from './preferenceLabels.ts'
+import { DisplayLanguage, useDisplayText } from './displayContext.ts'
+import { useContext, useEffect, useState } from 'react'
 import type { Address, EIP1193Provider } from 'viem'
 import {
   alertPhraseProblem,
@@ -120,6 +121,8 @@ function DisableLocal({ wallet }: { wallet: string }) {
 }
 
 export function ChannelSettings({ account }: { account?: string }) {
+  const language = useContext(DisplayLanguage)
+  const label = (key: keyof typeof preferenceLabels) => preferenceLabels[key][language]
   const t = useDisplayText()
   const provider = useWalletProvider()
   const [check, set] = useState<{ wallet: string; provider: EIP1193Provider; ok: boolean; availability?: Availability }>()
@@ -141,33 +144,27 @@ export function ChannelSettings({ account }: { account?: string }) {
         {t('Notification settings')}
         <Help topic="settings/channels" />
       </strong>
-      <small>{network.name} · Wallet actions and account changes stay visible in Alerts.</small>
+      <small>{network.name} · {label('Wallet actions and account changes stay visible in Alerts.')}</small>
       {allowed && result?.ok && account && provider ? (
         <Controls availability={result.availability ?? 'absent'} key={account} wallet={account as Address} provider={provider} />
       ) : (
         <>
           <small role="status">
-            {!allowed ? 'Notification setup is off for this site or network.'
-              : !account || !provider ? 'Notification settings require a connected wallet.'
-              : !result ? 'Checking the alert service…'
-              : 'Setup unavailable. The alert service check failed.'}
-            {' '}Existing subscriptions are unchanged.
+            {!allowed ? label('Notification setup is off for this site or network.')
+              : !account || !provider ? label('Notification settings require a connected wallet.')
+              : !result ? label('Checking the alert service…')
+              : label('Setup unavailable. The alert service check failed.')}
+            {' '}{label('Existing subscriptions are unchanged.')}
           </small>
           {allowed && result && !result.ok && account && provider &&
-            <button type="button" onClick={() => {set(undefined); retry(n => n + 1)}}>Retry service check</button>}
+            <button type="button" onClick={() => {set(undefined); retry(n => n + 1)}}>{label('Retry service check')}</button>}
           {account && <DisableLocal wallet={account} />}
         </>
       )}
-      <details>
-        <summary>Coverage and privacy</summary>
-        <p>
-          Telegram covers payment reminders, health warnings and some account changes even while this tab is closed. The
-          service associates a chat with a wallet and network.
-        </p>
-        <p>
-          A personal phrase, and an optional marker beside it, are visible in private chats. Anyone who sees them can
-          copy them. They do not prove who sent the message.
-        </p>
+      <details className="channelPrivacy">
+        <summary>{label('Coverage and privacy')}</summary>
+        <p>{label('Telegram can send payment reminders, health warnings and some account changes with this tab closed. The service links your chat to a wallet and network.')}</p>
+        <p>{label('Anyone who sees your personal phrase or optional marker in a private chat can copy them. Neither proves who sent the message.')}</p>
       </details>
     </div>
   )
