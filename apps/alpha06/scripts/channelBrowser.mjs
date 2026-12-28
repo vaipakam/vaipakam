@@ -35,7 +35,7 @@ try {
     const signer = privateKeyToAccount(generatePrivateKey())
     const errors = [],
       paths = []
-    let saves = 0, changeChain = false, wrongChain = false
+    let localized = false, saves = 0, changeChain = false, wrongChain = false
     let message = '',
       ready = false,
       linkAttempt = 0
@@ -68,7 +68,14 @@ try {
           assert.equal(req.method(), 'PUT')
           const {wallet, chain_id, issuedAt, signature, requestKey, ...changes} = data
           assert.match(message, /Vaipakam — Save alert settings/)
-          if (++saves <= 5) {
+          if (typeof localized === 'string') {
+            assert.deepEqual(changes, { notify_maturity_approaching:false, notify_vault_outflow:true })
+            if (localized === 'unconfirmed') return route.fulfill({headers,status:502,body:'not JSON'})
+            if (localized === 'refused') return route.fulfill({headers,status:503,json:{error:'protection-unknown'}})
+            return route.fulfill({headers,json:{ok:true,saved:['vault-outflow'],
+              waiting:{fields:['due-date-reminders','push'],effective_at:localized === 'mixed' ? 1900000000 : null}}})
+          }
+          if (!localized && ++saves <= 5) {
             assert.deepEqual(changes, { notify_maturity_approaching: false })
             assert.match(message, /Due-date payment reminders: off/)
             assert.match(message, /Health-factor alerts: unchanged/)
@@ -241,6 +248,55 @@ try {
       if (!process.env.ALPHA06_CHANNEL_SHOTS) return
       await editor.evaluate(e => e.scrollIntoView({block:'start'}))
       await page.screenshot({path: join(process.env.ALPHA06_CHANNEL_SHOTS, name + '-' + width + (light ? '-light' : '-dark') + '.png')})
+    }
+    for (const locale of ['es','fr','de','ta','hi','zh','ja','ko','ar','en']) {
+      const picker = page.locator('.preferences .locale')
+      await picker.locator('summary').click()
+      await picker.locator('button[lang="'+locale+'"]').click()
+      await page.locator('html[lang="'+locale+'"]').waitFor({state:'attached'})
+      if (locale === 'en') break
+      assert.doesNotMatch(await editor.innerText(), /Alert preferences|Health-factor levels|Keep unchanged|Vault outflows|Review changes/)
+      assert.equal(await editor.locator('select').last().inputValue(),'default')
+      const tops = await editor.locator('input').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().top))
+      assert.ok(Math.max(...tops) - Math.min(...tops) < 1, locale)
+      await capture('editor-'+locale)
+      await editor.locator('button.primary').click()
+      const summary = await editor.locator('fieldset p').innerText()
+      assert.match(summary, /2.*1\.5.*1\.1/s)
+      assert.doesNotMatch(await editor.innerText(), /Sign and save|Warning|Critical|One wallet signature/)
+      await capture('review-'+locale)
+      localized = true
+      await editor.locator('button.primary').click()
+      await page.waitForFunction(() => document.activeElement?.matches('.alertPreferences [role=status]'))
+      const receipt = editor.locator('[role=status]')
+      assert.ok((await receipt.innerText()).includes(summary))
+      assert.doesNotMatch(await receipt.innerText(), /Saved on|not sending yet/)
+      await receipt.evaluate(el=>el.scrollIntoView({block:'center'}))
+      if (process.env.ALPHA06_CHANNEL_SHOTS)
+        await page.screenshot({path:join(process.env.ALPHA06_CHANNEL_SHOTS, 'saved-'+locale+'-'+width+(light?'-light':'-dark')+'.png')})
+      if (process.env.ALPHA06_CHANNEL_SHOTS) {
+        for (const outcome of ['unconfirmed','refused','mixed','pending']) {
+          localized = outcome
+          if (!await editor.locator('select').count()) {
+            await editor.locator('button.primary').locator('..').locator('button').first().click()
+          }
+          await editor.locator('select').first().selectOption('off')
+          await editor.locator('select').last().selectOption('on')
+          await editor.locator('button.primary').click()
+          await editor.locator('button.primary').click()
+          await page.waitForFunction(() => document.activeElement?.matches('.alertPreferences [role=status]'))
+          const result = await receipt.innerText()
+          assert.ok(result.trim().length > 0)
+          assert.doesNotMatch(result, /Save unconfirmed|Account protection could|Pending changes|Applied now/)
+          assert.equal(await receipt.locator('li').count(), ['mixed','pending'].includes(outcome) ? 2 : 0)
+          assert.ok(await editor.evaluate(e=>e.scrollWidth <= e.clientWidth + 1))
+          await receipt.evaluate(el=>el.scrollIntoView({block:'center'}))
+          await page.screenshot({path:join(process.env.ALPHA06_CHANNEL_SHOTS, outcome+'-'+locale+'-'+width+(light?'-light':'-dark')+'.png')})
+        }
+      }
+      localized = false
+      for (const [i,value] of ['2','1.5','1.1'].entries()) await editor.locator('input').nth(i).fill(value)
+      await editor.locator('select').last().selectOption('default')
     }
     await capture('editor')
     await review.click()

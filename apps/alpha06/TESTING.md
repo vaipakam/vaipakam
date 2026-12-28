@@ -657,3 +657,6 @@ Run `node --experimental-strip-types --test tests/rehearsal.test.ts` and `npm ru
 
 ### Delegated wallet Terms
 Run `npm run test:access` and after building run `npm run test:terms-screens` with optional LOCALE_OUTPUT. With a delegated test wallet, verify that declining the wallet request shows a reason and retains both checks only after re-reading the same provider, account, delegation and supported Terms. Change delegation before retrying and verify both checks clear without submission. Verify pending, rejected and receipt states, scrolling and both themes on small screens. No automatic retry of a wallet request.
+
+### Alert preference languages
+Run `npm run test:channels` with an optional `ALPHA06_CHANNEL_SHOTS` directory. In each language, verify warning, alert and critical values in the review and immediate receipt. The intercepted request must keep identical English signing fields and exact values. Verify disabled outflows, refusals, mixed immediate and waiting changes, and missing start times. No live alert is sent.
