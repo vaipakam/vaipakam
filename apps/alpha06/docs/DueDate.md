@@ -11,3 +11,13 @@ A June 8 deadline allows a June 1 fill for seven whole days or a June 3 fill for
 - Preserve existing fixed orders, matching, NFT and refinancing flows. Expired fixed requests can seed a new draft. Expiry stops funding. Cancellation in Portfolio releases remaining collateral.
 
 No change to smart contracts or canonical specifications.
+
+## Lending against one date
+
+Use the same UTC due date in the market and in Auto-lend. It caps agreed maturity at origination. Grace periods, defaults, pauses and extensions can delay actual repayment. The date never promises cash availability.
+
+- For Auto-lend, use the full window by default. One shared lending balance can serve eligible shorter requests across funding days. LibIntentTerms.fitsLendUntil checks each start plus its term against 23:59:59 UTC. Show the last possible one-day start, existing UTC dates for this token, and the exposure and per-fill limits. Keep optional shorter terms and continuous lending behind an explicit choice. Never enable reinvestment by switching views.
+- For a one-time offer, LibDueBy excludes lenders. Use the whole days to the date as the maximum term and expire at the next UTC midnight, exclusively. LibOfferMatch allows shorter compatible borrower terms. Direct acceptance keeps the entire posted term. Seven days of availability with this full term could overshoot the selected date. Keep the date when switching to Auto-lend, with independent amounts, permissions and review.
+- Search keeps its term filter. Existing offers, private orders and existing rules retain their original semantics. No permission, rule or balance changes on date selection. Show the cutoff and date again at review. Reject a stale or too-short window before signing.
+
+Reusing a date reduces demand for distinct date slots. It does not combine unrelated accounts, assets, networks or risks. Preserve the neutral presentation required by PLT-020.

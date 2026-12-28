@@ -1,7 +1,7 @@
 // Only count browser visits after the receipt/state check and snapshot rollback.
 export const requiredForkStages = [
   'nftLend', 'rentalRequest', 'nftRequest', 'rentalListing', 'pledger', 'nftLender', 'renter', 'rentalOwner',
-  'welcome', 'privateOffer', 'post', 'createRule', 'request', 'atomic', 'sell', 'grace', 'elapsed', 'overdue',
+  'welcome', 'privateOffer', 'post', 'createRule', 'datedRule', 'request', 'atomic', 'sell', 'grace', 'elapsed', 'overdue',
   'lender', 'groupPayment', 'reserves', 'limits', 'marketAccess', 'positions', 'backup', 'recovery', 'refinance',
   'vault', 'release', 'instruction', 'listing', 'rules', 'mixed', 'instant', 'returns', 'shortfall', 'repay',
   'payoff', 'claim',

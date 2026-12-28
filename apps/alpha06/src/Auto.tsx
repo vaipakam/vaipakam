@@ -17,6 +17,9 @@ import type { Address, Hex } from 'viem'
 import { displayedRules, previewAuto, sendAuto, type Data, type Action, type Rule } from './automatic.ts'
 import { exact, names, pairs, parse, pct, symbol, type SymbolName } from './model.ts'
 import { GateNotice, Dialog, Token } from './ui.tsx'
+import { marketText } from './help/marketText.ts'
+import { utcStamp } from './datedOrder.ts'
+import { durationLabel } from './calendar.ts'
 import { EndDate, type DateChoice } from './EndDate.tsx'
 import { PairAccess, useAccess } from './PairAccess.tsx'
 import { lendingWindow, termDays, ruleCapacity } from './planning.ts'
@@ -294,6 +297,7 @@ function NewRule({ data, choose, market }: { market?: MarketChoice; data: Data; 
   const l=ruleText(locale)
   const a=useAdvancedText()
   const tx=useTransactionText()
+  const m=marketText(locale)
   const options = pairs.filter((p) => p.coin === data.coin)
   const [pair, set] = useState(market?.pair ?? options[0]),
     [fields, update] = useState(['', '', '', '45']),
@@ -337,36 +341,30 @@ function NewRule({ data, choose, market }: { market?: MarketChoice; data: Data; 
       )}
       {!market && expanded && <PairAccess key={pair.id} state={local} account={data.account} />}
       {full && <p role="alert">{l('All eight rules are in use for this pair. Manage your existing rules below.')}</p>}
-      <div className="switch section">
-        {[false, true].map((on) => (
-          <button
-            key={String(on)}
-            aria-pressed={continuous === on}
-            onClick={() => {
-              if (on === continuous) return
-              repeat(on)
-              shorten('')
-              if (on) (market?.setDate ?? change)('')
-            }}
-          >
-            {on ? a('noEnd') : l('End by date')}
-          </button>
-        ))}
-      </div>
-      {continuous ? (
-        <p>
-          {l('Keep matching until you stop the rule. Eligible returns can be lent again automatically. You can take back only unlent funds.')}
-        </p>
-      ) : (
-        <EndDate label={l('Latest agreed maturity')} date={until} setDate={market?.setDate ?? change} />
+      {!continuous && (
+        <>
+          <EndDate label={tx('Due date')} date={until} setDate={market?.setDate ?? change} />
+          {term && (
+            <div className="fundingWindow ruleWindow">
+              <dl>
+                <dt>{m('loan')}</dt>
+                <dd>{durationLabel(locale, term.days)}</dd>
+                <dt>{m('lastStart')}</dt>
+                <dd><bdi dir="ltr">{utcStamp(Number(term.until) - 86400)}</bdi></dd>
+              </dl>
+              <small>{m('ruleWindow')}</small>
+            </div>
+          )}
+        </>
       )}
       {room.full ? (
         <p role="alert">{l('Rule limit reached')} · {data.coin}</p>
-      ) : room.datesFull && !continuous ? (
+      ) : room.dates.length > 0 && !continuous ? (
         <div className="section">
           <p role="status">
-            {data.coin} · {l('End date limit across pairs')} · {String(data.slotLimits?.[1])}.{' '}
-            {l('Choose an existing UTC date or use No end date if you want ongoing lending.')}
+            {data.coin} · {m('sharedDates')}
+            {room.datesFull && <> · {l('End date limit across pairs')} · {String(data.slotLimits?.[1])}.{' '}
+              {l('Choose an existing UTC date or use No end date if you want ongoing lending.')}</>}
           </p>
           <div className="networks">
             {room.dates.map((date) => (
@@ -377,27 +375,40 @@ function NewRule({ data, choose, market }: { market?: MarketChoice; data: Data; 
           </div>
         </div>
       ) : null}
-      <label>
-        {continuous ? l('Longest loan (days)') : l('Optional shorter limit (days)')}
-        <span className="input">
-          <input
-            inputMode="numeric"
-            placeholder={continuous ? '1–365' : l('Use full window')}
-            value={shorter}
-            onChange={(e) => shorten(e.target.value)}
-          />
-        </span>
-      </label>
-      <Slider
-        label={l('Loan length')}
-        unit="days"
-        max={BigInt(continuous ? 365 : termDays(until, Number(data.timestamp) * 1000) || 0)}
-        value={shorter}
-        set={shorten}
-      />
-      {shorter && !term && (
-        <p role="alert">{continuous ? l('Choose 1–365 whole days.') : l('Use whole days within the selected window.')}</p>
-      )}
+      <details className="ruleOptions">
+        <summary>{m('options')} · {continuous ? a('noEnd') : l('End by date')}</summary>
+        <label className="check">
+          <input type="checkbox" checked={continuous} onChange={event => {
+            repeat(event.target.checked)
+            shorten('')
+          }} />
+          <span>{a('noEnd')}</span>
+        </label>
+        <label>
+          {continuous ? l('Longest loan (days)') : l('Optional shorter limit (days)')}
+          <span className="input">
+            <input
+              inputMode="numeric"
+              placeholder={continuous ? '1–365' : l('Use full window')}
+              value={shorter}
+              onChange={(e) => shorten(e.target.value)}
+            />
+          </span>
+        </label>
+        <Slider
+          label={l('Loan length')}
+          unit="days"
+          max={BigInt(continuous ? 365 : termDays(until, Number(data.timestamp) * 1000) || 0)}
+          value={shorter}
+          set={shorten}
+        />
+        {shorter && !term && (
+          <p role="alert">{continuous ? l('Choose 1–365 whole days.') : l('Use whole days within the selected window.')}</p>
+        )}
+      </details>
+      {continuous && <p className="notice">
+        {l('Keep matching until you stop the rule. Eligible returns can be lent again automatically. You can take back only unlent funds.')}
+      </p>}
       <p>
         {data.stops[assets[pair.pledge].toLowerCase()] ??
           (limit

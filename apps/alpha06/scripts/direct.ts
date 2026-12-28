@@ -177,7 +177,10 @@ export async function direct(accounts: Address[], connect: (account: Address) =>
       }
     }
     if (index === 0) await visit('post', { pair, account, provider })
-    if (index === 0) await visit('createRule', { pair, account, provider })
+    if (index === 0) {
+      await visit('createRule', { pair, account, provider })
+      await visit('datedRule', { pair, account, provider })
+    }
     const { review } = await prepare(
       { pair, lend: true, amount, collateral, rate: 500 + index * 50, days: 3 },
       account,

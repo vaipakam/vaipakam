@@ -53,3 +53,12 @@ test('date summary uses localized units and keeps the UTC cutoff separate from i
   assert.ok(!usable(selected, 7, selected.cutoff, 0n))
   assert.notEqual(localCutoff('en', selected.cutoff), localCutoff('ja', selected.cutoff))
 })
+
+test('a lender cutoff caps direct and shorter loans across UTC year end', () => {
+  const offer = schedule('2027-01-02', 3)!
+  const last = BigInt(Date.parse('2027-01-02T23:59:59Z') / 1000)
+  assert.equal(offer.cutoff - 1n + 3n * day, last)
+  assert.ok(offer.cutoff - 1n + day < last)
+  assert.ok(!usable(offer, 3, offer.cutoff - 30n, 30n))
+  assert.ok(!usable(offer, 3, offer.cutoff, 0n))
+})

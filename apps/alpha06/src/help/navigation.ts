@@ -52,7 +52,11 @@ export function article(id: Topic, language: Language) {
       ].join(' '))
     case 'markets/terms': return local(t('fills'), t('splitBrief'), t('splitDetail'))
     case 'markets/search-term': return local(t('search'), t('filter'), t('filterDetail'))
-    case 'lending/loan-term': return local(t('loan'), t('demand'), t('fixed')+' '+t('direct'))
+    case 'lending/loan-term': return local(t('loan'), t('demand'), t('onceWindow')+' '+t('direct'))
+    case 'lending/auto-lend': {
+      const [title,brief,detail] = guideCopy(language)?.articles[id] ?? topics[id]
+      return {title,brief,detail:t('ruleWindow')+' '+detail,language:guideCopy(language)?.articles[id] ? language : 'en' as const}
+    }
     default: {
       const translated = guideCopy(language)?.articles[id]
       if (translated) return local(...translated)

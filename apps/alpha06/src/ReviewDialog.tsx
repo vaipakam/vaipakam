@@ -9,6 +9,8 @@ import { FundFlow } from './FundFlow.tsx'
 import { Help } from './help/Guide.tsx'
 import {network} from './chains.ts'
 import { useWalletProvider } from './walletContext.ts'
+import { marketText } from './help/marketText.ts'
+import { DisplayLanguage } from './displayContext.ts'
 import { displayTime } from './calendar.ts'
 import { orderBounds } from './orderBook.ts'
 import { UnlockTime } from './UnlockTime.tsx'
@@ -56,6 +58,7 @@ export function ReviewDialog({
   const a = useAdvancedText()
   const txText = useTransactionText()
   const selectedProvider = useWalletProvider()
+  const m = marketText(useContext(DisplayLanguage))
   const terms = useContext(TermsContext)
   const [data, set] = useState<Review>(),
     [message, status] = useState('Checking on ' + network.name + '…'),
@@ -245,6 +248,9 @@ export function ReviewDialog({
                 ['Funding closes',utcStamp(expiry)],
                 ['Due if filled at review time',utcStamp(Number(data.time)+days*86400)],
                 ['Term changes or funding ends',utcStamp(Math.min(expiry,Number(fillTerm(deadline,Number(data.time)).changesAt)))],
+              ] : trade.schedule && lend ? [
+                ['Due date', trade.schedule.due + ' UTC'],
+                ['Funding closes', utcStamp(Number(trade.schedule.cutoff))],
               ] : [[trade.schedule ? 'Scheduled due date (UTC)' : 'Due if funded today (UTC)',
                 trade.schedule?.due ?? utcDate(Number(data.time)*1000,days)]]),
               ['Borrower opening fee', approx(fee) + ' ' + pair.coin],
@@ -326,6 +332,8 @@ export function ReviewDialog({
                   ' ' + txText('A network pause or an agreed extension can move repayment later.')
                 : take
                 ? txText('Signing binds these terms for up to ten minutes.')
+                : lend && trade.schedule
+                  ? m('onceReview') + ' ' + txText('A network pause or an agreed extension can move repayment later.')
                 : trade.schedule
                   ? a('scheduled', { cutoff: displayTime(trade.schedule.cutoff), due: trade.schedule.due })
                   : txText('This order locks funds now. It expires after seven days. Cancel an unfilled order in Portfolio to recover funds, even after expiry. The term starts at funding. A later fill can move the due date past your target.')}{' '}

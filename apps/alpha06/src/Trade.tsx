@@ -1,4 +1,4 @@
-import { useAdvancedText, useTransactionText } from './transactionContext.ts'
+import { useTransactionText } from './transactionContext.ts'
 import type { MarketIntent, TermSnapshot } from './termComparison.ts'
 import { matchText, differenceLabels, preferenceNotes } from './matchText.ts'
 import { Lender } from './LoanParts.tsx'
@@ -11,7 +11,7 @@ import { Help } from './help/Guide.tsx'
 import {network} from './chains.ts'
 import type { Renewal } from './planning.ts'
 import { ruleText } from './ruleCopy.ts'
-import { durationLabel, localCutoff } from './calendar.ts'
+import { durationLabel, localCutoff, schedule, usable } from './calendar.ts'
 import { InstantBorrow } from './Instant.tsx'
 import { Allocation } from './Allocation.tsx'
 import { allocate, type Preference } from './routing.ts'
@@ -64,7 +64,6 @@ export function Ticket({initialPost, compareTerm, snapshot,
   review: (trade: Trade) => void
 }) {
   const txText = useTransactionText()
-  const advanced = useAdvancedText()
   const language = useContext(DisplayLanguage)
   const m = marketText(language)
   const msg = matchText(language)
@@ -100,20 +99,23 @@ export function Ticket({initialPost, compareTerm, snapshot,
     rate(String(picked.rate / 100))
   }, [picked])
   const dated = !find && !lend
+  const once = !find && lend && !auto
+  const offer = once ? schedule(date, d) : undefined
   const [early, setEarly] = useState<number>()
   useEffect(() => setEarly(undefined), [date, dated])
   const deadline = dated ? dueWindow(date, early) : undefined
   const [, tick] = useState(0)
   useEffect(() => {
-    if (!dated) return
+    if (!dated && !once) return
     const timer = setInterval(() => tick((n) => n + 1), 1000)
     return () => clearInterval(timer)
-  }, [dated])
+  }, [dated, once])
   const now = Date.now() / 1000
   const midnight = (Math.floor(now / 86400) + 1) * 86400
   const openWindow = deadline && deadline.expiry > now
   const ok =
     (!dated || openWindow) &&
+    (!once || !!offer && usable(offer, d, BigInt(Math.floor(now)), 0n)) &&
     validMinimum &&
     a >= floor &&
     a > 0n &&
@@ -247,6 +249,7 @@ export function Ticket({initialPost, compareTerm, snapshot,
                   days: d,
                   limit: true,
                   deadline,
+                  schedule: offer,
                   minimum: partial ? minimum : undefined,
                 })
             }}
@@ -286,11 +289,27 @@ export function Ticket({initialPost, compareTerm, snapshot,
                   ? lend
                     ? m('due')
                     : m('until')
-                  : dated
-                    ? txText('Due date')
-                    : m(lend ? 'maxTerm' : 'target')
+                  : txText('Due date')
               }
             />
+            {once && (
+              <div className="dueWindow">
+                {offer && (
+                  <div className="fundingWindow">
+                    <dl>
+                      <dt>{txText('Funding closes')}</dt>
+                      <dd><time dir="ltr" dateTime={new Date(Number(offer.cutoff) * 1000).toISOString()}>
+                        {utcStamp(Number(offer.cutoff))}
+                      </time></dd>
+                      <dt>{m('localTime')}</dt>
+                      <dd>{localCutoff(language, offer.cutoff)}</dd>
+                    </dl>
+                    <small>{m('loan')} · {durationLabel(language, d)}</small>
+                  </div>
+                )}
+                <small>{m('onceWindow')}</small>
+              </div>
+            )}
             {dated && date && (
               <div className="dueWindow">
                 {deadline && openWindow && d > 0 ? (
@@ -481,14 +500,6 @@ export function Ticket({initialPost, compareTerm, snapshot,
               </>
             ) : (
               <>
-                {!dated && (
-                  <p>
-                    {d > 0 && d <= 365
-                      ? <>{m('fromFunding')} · {durationLabel(language, d)}. {m('later')}</>
-                      : rule('Choose a date in the next 365 days.')}{' '}
-                    {lend && advanced('shorter')}
-                  </p>
-                )}
                 <div className="summary between">
                   <span>{m('interestLimit')}</span>
                   <bdi dir="ltr"><b>{ok ? approx((a * BigInt(r * d)) / 3650000n) + ' ' + pair.coin : '—'}</b></bdi>
@@ -552,7 +563,7 @@ export function Ticket({initialPost, compareTerm, snapshot,
                     </small>
                   )}
                   <small>
-                    {!dated && txText('Open for 7 days') + ' · '}{txText('Partial repayments')} · {txText('Interest for time used')}
+                    {txText('Partial repayments')} · {txText('Interest for time used')}
                   </small>
                 </div>
                 <button className="primary" disabled={!!account && (!access.ready || !ok)}>
