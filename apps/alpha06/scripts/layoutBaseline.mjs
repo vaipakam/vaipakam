@@ -52,6 +52,40 @@ try {
       }
       console.log(route,theme,'8 widths passed')
     }
+    // A disconnected visitor can enter ID zero even when the token report stalls or fails.
+    for (const width of [390, 1366]) {
+      await page.setViewportSize({width, height:844})
+      await page.goto(origin+'/?network=84532#/markets/rent/new')
+      const editor = page.locator('.rentEditor')
+      const token = editor.getByRole('textbox', { name:'Token ID', exact:true })
+      const access = editor.getByRole('button', { name:'Connect to check market access', exact:true })
+      await token.fill('-1')
+      assert.equal(await editor.locator('.access').count(), 0)
+      const pattern = '**/api/token-check?*'
+      const held = Promise.withResolvers()
+      const intercept = route => { held.resolve(route) }
+      await page.route(pattern, intercept)
+      try {
+        await token.fill('0')
+        const pending = editor.locator('.tokenCheck summary')
+        await pending.filter({hasText:'Checking'}).waitFor()
+        await access.waitFor()
+        assert.ok(await access.isEnabled())
+        const request = await Promise.race([held.promise, new Promise(resolve => setTimeout(() => resolve(null), 5000).unref())])
+        assert.ok(request, 'Token report was not requested')
+        await request.abort()
+        await pending.filter({hasText:'Limited coverage'}).waitFor()
+        assert.equal(await token.inputValue(), '0')
+        assert.ok(await access.isVisible() && await access.isEnabled())
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth+1))
+        if (output) await page.screenshot({path:join(output,'rental-'+theme+'-'+width+'.png'),fullPage:true})
+        await token.fill('-1')
+        await access.waitFor({state:'detached'})
+        assert.deepEqual(errors, [])
+      } finally {
+        await page.unroute(pattern, intercept)
+      }
+    }
     await page.close()
   }
 } finally {

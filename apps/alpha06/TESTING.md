@@ -713,3 +713,7 @@ In `npm run test:recovery`, hover over the network comparison and token risk con
 ## Account controls review
 
 Run `npm run test:protection` with ALPHA06_CAPTURE_DIR to inspect the access review at both widths in both themes. Verify the full vault address, access change, delay, enforcement status, risks and cost. Confirm that tapping the consent text enables confirmation and Back clears consent. The Anvil marketAccess scenario checks Strict mode before and after the wallet transaction.
+
+### Rental access during welcome (#5259)
+
+Run `npm run test:layout` with optional LAYOUT_OUTPUT after building. Without a wallet extension, the rental editor must hide the access button for -1 and show it for token ID 0 while screening is pending and after a failed report. Check both themes at phone and desktop widths. Limited coverage must remain visible. The fork welcome scenario also returns from Arabic to English and enters 0 from the keyboard without prompting the wallet. A failure logs only form states and counts. Set ALPHA06_SCREENSHOTS to a private directory to capture the disconnected form.
