@@ -60,6 +60,7 @@ try{
       await editor.getByText(t('Review private offer'),{exact:true}).waitFor({timeout:4000})
       const expiry=editor.locator('select').last()
       assert.deepEqual(await expiry.locator('option').evaluateAll(nodes=>nodes.map(n=>n.value)),['1','24','72','168'],key)
+      if(lang==='en')assert.deepEqual(await expiry.locator('option').allTextContents(),['1 hour','24 hours','72 hours','168 hours'],key)
       await expiry.selectOption('72')
       await editor.getByText(t('Review private offer'),{exact:true}).click()
       await editor.getByRole('status').filter({hasText:t('Enter positive amounts, APR up to 100% with at most two decimals and a term of 1–365 days.')}).waitFor({timeout:3000})

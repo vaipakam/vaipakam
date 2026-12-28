@@ -414,7 +414,14 @@ export async function run(url: string, browser: Visit | undefined, height: strin
     const configureClaim = (enabled: boolean) => configure('setClaimRunEnabled', [enabled], diamond, claimAbi as Abi)
     const consent = (allowed: boolean) => send('setClaimRunConsent', [loan.loanId, true, allowed], diamond, claimAbi as Abi)
     const run = () => sender(lender, lenderSession.provider, () => {})('runClaim', [loan.loanId, true], diamond, claimAbi as Abi)
-    const credit = () => c.readContract({
+    const vault = await c.readContract({
+      address: diamond, abi: parseAbi(['function getUserVaultAddress(address) view returns (address)']),
+      functionName: 'getUserVaultAddress', args: [borrower],
+    })
+    const vaultBalance = () => c.readContract({
+      address: assets.WETH, abi: erc20Abi, functionName: 'balanceOf', args: [vault],
+    })
+    const withdrawable = () => c.readContract({
       address: diamond, abi: parseAbi(['function withdrawableNow(address,uint8,address,uint256) view returns (uint256)']),
       functionName: 'withdrawableNow', args: [borrower, 0, assets.WETH, 0n],
     })
@@ -428,7 +435,9 @@ export async function run(url: string, browser: Visit | undefined, height: strin
       assert.equal(inForce, active)
       if (active) assert.ok(isAddressEqual(owner, borrower))
     }
-    const initial = await credit()
+    const initial = await withdrawable()
+    const held = await vaultBalance()
+    assert.ok(held >= initial + t.collateral)
     assert.equal(await enabled(), false)
     await configureClaim(true)
     await permission(false)
@@ -441,7 +450,7 @@ export async function run(url: string, browser: Visit | undefined, height: strin
     await configureClaim(true)
     await permission(false)
     await assert.rejects(run(), /ClaimRunNotAllowed/)
-    assert.equal(await credit(), initial)
+    assert.equal(await withdrawable(), initial)
     await consent(true)
     const hash = await run()
     const receipt = await c.getTransactionReceipt({ hash })
@@ -454,6 +463,7 @@ export async function run(url: string, browser: Visit | undefined, height: strin
     const claims = parseEventLogs({ abi: events, logs, eventName: 'BorrowerFundsClaimed' })
     assert.equal(runs.length, 1)
     assert.equal(claims.length, 1)
+    assert.ok(claims[0].logIndex < runs[0].logIndex)
     const runEvent = runs[0].args
     assert.equal(runEvent.loanId, loan.loanId)
     assert.ok(runEvent.borrowerSide && isAddressEqual(runEvent.holder, borrower) && isAddressEqual(runEvent.runner, lender))
@@ -461,13 +471,15 @@ export async function run(url: string, browser: Visit | undefined, height: strin
     assert.equal(payout.loanId, loan.loanId)
     assert.ok(isAddressEqual(payout.claimant, borrower) && isAddressEqual(payout.asset, assets.WETH))
     assert.equal(payout.amount, t.collateral)
-    assert.equal(await credit(), initial + payout.amount)
+    assert.equal(await vaultBalance(), held)
+    assert.equal(await withdrawable(), initial + payout.amount)
     assert.equal(await weth(), original)
     await permission(false)
     await assert.rejects(previewClaims([row], 'wallet'), /Position changed|Position sold|Claim changed|ERC721NonexistentToken/)
     await assert.rejects(run(), /ClaimRunNotAllowed/)
-    assert.equal(await credit(), initial + payout.amount)
-    console.log('Claim switch, revocation, one vault credit and replay refusal verified')
+    assert.equal(await vaultBalance(), held)
+    assert.equal(await withdrawable(), initial + payout.amount)
+    console.log('Claim switch, revocation, one release in the vault and replay refusal verified')
   } finally {
     await restore(claimBranch)
   }
