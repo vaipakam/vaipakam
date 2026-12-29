@@ -34,7 +34,7 @@ test('a rebuilding index is stated on the market list, never read as fresh', asy
     // 1 — the default statement: not replaying, caught up.
     await setIngest(null);
     await page.goto('/offers', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByRole('heading', { name: copy.offers.title })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('heading', { name: copy.offers.title, exact: true })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByTestId('market-freshness-note')).toHaveCount(0);
 
     // 2 — the indexer says it is rebuilding after a deployment.
