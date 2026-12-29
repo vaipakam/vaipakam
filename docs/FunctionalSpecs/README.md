@@ -118,6 +118,14 @@ That gate is what keeps bugs out of the oracle.
   rewards, protection, and user settings. Its scope remains separate from
   the current app until parity and an explicit cutover.
 
+- [Alpha06ConnectedApp.md](Alpha06ConnectedApp.md) — testnet markets,
+  financing and portfolio journeys, with network-specific availability.
+- [BasketLoans.md](BasketLoans.md) — multi-asset backing, loan servicing
+  and activation requirements.
+- [RateAuctions.md](RateAuctions.md) — funded bids, uniform-rate clearing
+  and settlement.
+- [AlertsAndAccountPreferences.md](AlertsAndAccountPreferences.md) —
+  notification availability, protected settings, loan watches and goals.
 - [KeeperOperations.md](KeeperOperations.md) — operational duties, independent
   activation, transaction outcomes, reward automation, and deployment adoption.
   The owner's October 27 direction places execution on a separate always-on
@@ -562,3 +570,32 @@ is now available and closes the preceding consolidation's source gap.
 Canonical statements remain authoritative for their covered rules. Tooling
 changes for CI, translations, release-note assembly and ABI organization
 belong to the release notes and operating documents.
+
+## December 15–28, 2026 release-note consolidation
+
+[Alpha06](Alpha06ConnectedApp.md), [Basket loans](BasketLoans.md),
+[Rate auctions](RateAuctions.md) and
+[Alerts and account preferences](AlertsAndAccountPreferences.md) have
+dedicated functional specs. Existing domain specs own the common rules
+used by those features. [Canonical statements](../CanonicalSpec/README.md)
+govern the domains they cover. Launch switches, deployment capability and
+confirmed runtime activity are reported separately.
+
+| Reference | Functional homes |
+| --- | --- |
+| [December 15](../ReleaseNotes/ReleaseNotes-2026-12-15.md) | Previous consolidation baseline |
+| [December 16](../ReleaseNotes/ReleaseNotes-2026-12-16.md) | Wallet delegation, unknown vault and claim values, testnet readiness |
+| [December 18](../ReleaseNotes/ReleaseNotes-2026-12-18.md) | Alpha06 launch and scope |
+| [December 19](../ReleaseNotes/ReleaseNotes-2026-12-19.md) | Alpha06 order book, claims, instant lending and combined borrowing |
+| [December 20](../ReleaseNotes/ReleaseNotes-2026-12-20.md) | Chain-only Alpha02, contacts, batch repayment, scans and grouped reminders |
+| [December 21](../ReleaseNotes/ReleaseNotes-2026-12-21.md) | Keeper failover, database outage mode, fees, service scope and testnet fill limits |
+| [December 22](../ReleaseNotes/ReleaseNotes-2026-12-22.md) | Basket loans, rate auctions, vault commitments, loan clocks, signed offers, sanctions and confidence |
+| [December 23](../ReleaseNotes/ReleaseNotes-2026-12-23.md) | Alpha06 financing and servicing, protected payouts, top-ups and launch switches |
+| [December 24](../ReleaseNotes/ReleaseNotes-2026-12-24.md) | Vault repayment, moving value between loans, notices, readback and diagnostics |
+| [December 25](../ReleaseNotes/ReleaseNotes-2026-12-25.md) | Loan watches, wallet goals, Telegram linking, billing off and wave 9 |
+| [December 26](../ReleaseNotes/ReleaseNotes-2026-12-26.md) | Confirmed receipts, partial periods, index recovery, launch and signed rehearsal |
+| [December 27](../ReleaseNotes/ReleaseNotes-2026-12-27.md) | Protected alert settings, payout evidence, monitoring and signed deployment |
+| [December 28](../ReleaseNotes/ReleaseNotes-2026-12-28.md) | Complete rehearsal and the live testnet address plan |
+
+December 17 has no dated release note on main at this cutoff. Build, test
+and deployment implementation details remain in the release notes.

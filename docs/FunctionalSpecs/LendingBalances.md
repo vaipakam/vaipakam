@@ -203,3 +203,40 @@ withholds the sum. Outside-venue holding remains unavailable at this cutoff.
 A balance known to have no draws receives nothing while it waits. Consent and
 fees are reviewed with no prefilled price or acceptance. The receipt records
 what changed and an unread setting is shown as unknown.
+
+## Term flexibility, access, and same-transaction fills
+
+A lender can offer the full term or allow a match at a shorter borrower
+term. Direct acceptance uses the lender's full term. A native due-by
+request derives its term from whole days remaining at fill. It requires
+at least one full day remaining. Its offer end must be set no later than
+one day before the repayment date. The request carries either a fixed term
+or a date. Editing keeps the date and uses the live whole-day term. When
+less than a day remains, the holder can cancel the request. NFT, refinance
+and obligation handover offers do not support due-by.
+Preview, book, matcher and acceptance use the same cutoff. Show the live
+term and review again if it changes. An unread deadline cannot be counted
+as a known tenor.
+
+Named takers may take from the first stage. Where a list stage follows,
+list members become eligible at its signed time. A public stage widens
+access again at its signed time, strictly after the list stage if present
+and before the effective end. A named wallet stays eligible as access
+widens. A reserved order needs the maker's separate signed publication
+consent to enter the shared book. Public discovery and waiting time begin
+at the later of the signed public stage and publication. An order that
+never becomes public contributes no public waiting time. List membership is proven at the take against the signed
+list fingerprint. An unlisted any-wallet link may be forwarded. Review
+must reject a tampered, expired or wrong-deployment link. Matching checks
+the current holder of the opposing offer, subject to the separate
+refinance-creator rule. Withdrawn signed orders stay withdrawn after
+service restore. Count currently eligible offers separately from orders
+that are only known to exist.
+
+Slot-backed and instant fills may open the loan in one transaction
+without persisting a lender offer or minting its offer token. The usual
+funding, authority and opening checks remain, and the loan records the
+source of the fill. Keeper batches are bounded and distinguish eligibility,
+send and confirmation. At the current testnet settings an instant request
+can fill at most one lender part on Base or BNB testnet and three on
+Arbitrum Sepolia. Show a fresh network limit before confirmation.

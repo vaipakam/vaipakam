@@ -24,8 +24,9 @@ evidence that the migration has completed.
   database writes. A dedicated operational database does not turn
   those records into keeper-owned data. A keeper inbox notice must still reach
   the user's shared inbox.
-- The keeper requires both its operational store and the shared data it uses
-  to be available. Missing access or required database changes hold the run
+- In ordinary operation the keeper requires both its operational store and
+  the shared data it uses to be available. The separate chain-only mode
+  follows the limits below. Missing access or required database changes hold the run
   and produce an operator-visible reason. The VM does not silently create,
   copy, or migrate state during a tick.
 - Moving state must preserve completed-work and prior-attempt records. A
@@ -388,10 +389,10 @@ evidence that the migration has completed.
   at one fresh block, and simulates the exact settlement. A changed size or
   failed simulation holds the send. A price change before inclusion can
   still cause a revert and cost gas; a preview is not a completion guarantee.
-- An in-place extension is considered only inside the protocol's window:
-  from three days before effective maturity, never during the first day of
-  the term, through the effective grace end. Its new maturity plus grace
-  cannot precede the current grace end. An unreadable window holds the loan.
+- An in-place extension is considered only inside the protocol's
+  [term-scaled window](BorrowingOperations.md#risk-reduction-grace-sales-and-repayment-windows).
+  Its new maturity plus grace cannot precede the current grace end.
+  An unreadable window holds the loan.
 - An extension is sent only when it is funded: the borrower-position
   holder's reserve for the loan plus their other free balance of the
   principal asset must cover what the extension would charge now. A loan
@@ -1979,8 +1980,8 @@ records the full continuation; a built pass is not an armed pass.
   readers can publish observations. Record before launch and while paused,
   disclose omissions and alert when confidence evidence ages out. Route
   checks run each minute and can support a downward hold. The slower
-  schedule in the December 14 disclosure falls short of the canonical
-  reading requirement. Separate disarmed upkeep passes notify and count
+  schedule in the December 14 disclosure was superseded by the December 22
+  confidence cadence. Separate disarmed upkeep passes notify and count
   short pledged records.
 - The auto-pause watcher has its own isolated key, lease and private state.
   A verified unapproved code change or persistent accounting shortfall can
@@ -1995,3 +1996,55 @@ records the full continuation; a built pass is not an armed pass.
   intervals, whichever is longer. Missing, stale or inconsistent evidence
   is unknown. Only a current keeper report can establish off. Both the
   writer and indexer read must be deployed to establish activity.
+
+## Failover, degraded operation, and confirmed decisions
+
+One machine decides work for a network. Multiple sending wallets can
+run separate transactions under that decision and each keeps its own
+nonce order. A standby checks readiness and the active machine's health
+before takeover. Cross-watchers report outages independently. The recorded
+machine failover drills apply to the testnets; mainnet activation requires
+its own readiness evidence.
+
+Ordinary operation requires both the dedicated Cloudflare database and
+the shared service reads it uses. An optional chain-only mode ships off.
+It can run individually enabled chain-backed safety passes such as
+liquidation, default, periodic servicing, exits, matching, extension,
+fallback and reference or sequencer maintenance within approved time and
+spend limits. A denied database access is a refusal. Loss of the shared
+database alone keeps the normal lease and nonce controls. Loss of the
+keeper database requires waiting a full lease interval and holding any
+network with a pending takeover or an unresolved private send. A sale
+that requires unavailable private send evidence waits. An unread spend
+record stops sending. Keep the spend counters through a restart and
+upload the local send journal before normal work resumes.
+
+Read each decision against the right network and a coherent block. A
+provider failure allows a fresh coherent read on a capable alternate.
+Use the same signed transaction for any permitted rebroadcast. A lagging
+provider cannot advance a scan or claim recovery. Report the coverage and
+age of observations without exposing service credentials. Public pass
+posture identifies the network and current keeper deployment. Fleet
+activity and a confirmed transaction are separate facts.
+
+Fee quotes use the deployment's wrapped gas token and the applicable cost
+components, including rollup data fees. An unread cost cannot authorize
+a spend. Keeper-paid messages have a ceiling. Exchange-rate observations
+run hourly. Work selection rotates through waiting items within pass
+budgets, including due protection changes and partial payouts. A live
+Auto-lend readiness run verifies a fill, partial re-commitment, a full
+repayment roll and another fill funded by that roll.
+
+For confidence observations, cover operator-declared launch assets first,
+then both sides of active loans, then assets named only by open offers or
+eligible Auto-lend slots, including basket slots. A slot counts while its
+owner's lending balance can fund the smallest fill. Rotate up to twelve
+assets per network in that last group. A turn spans twice the time to
+earn the first confidence step, 48 hours by default. Report how many are
+waiting. Send privately wherever a public pending transaction would reveal
+the reading. The declared BNB
+testnet exception permits public sends and identifies them. Elsewhere
+a required private route that is unavailable stops the send. Report runs
+of hours without a verdict, the reason and the expected confidence lapse
+when that alert pass is armed. A refused or undecided hour cannot renew
+confidence. Observe within each network's approved activation posture.

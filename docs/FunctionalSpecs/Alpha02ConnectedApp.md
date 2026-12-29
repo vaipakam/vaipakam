@@ -5665,3 +5665,20 @@ and authority changes do not by themselves establish app feature parity.
   or signature. Position identifiers are full, with network short labels only
   when valid. Protection explains that the position lock is separate from the
   withdrawal wait; the emergency lock also locks positions.
+
+## Chain-only copy
+
+The chain-only Alpha02 build is designed for distribution by content
+address. The reproducible build records that address. It requires its own
+origin before opening wallet access or browser storage. It serves its own
+assets and connects through browser wallets. It reads through the selected
+network's wallet provider first and names the public endpoint used as a
+fallback. It uses chain reads for the supported journeys. Platform index,
+agent, token-check and alert services are outside this surface. Tell users
+what the provider can see and which history and sharing features are absent.
+
+The copy carries the Terms and checks the published version and document
+fingerprint against the chain. A missing or mismatched edition stops a new
+commitment that requires the Terms. Safety actions follow their own Terms
+rules. A stopped flow tells the owner which token, item or collection
+approvals may remain and how to remove them.

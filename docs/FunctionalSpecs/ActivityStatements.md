@@ -186,3 +186,11 @@ parked value from delivered value. Release of a parked payment is traced to
 its original purpose and reports the amount actually delivered, without
 counting the original booking twice. Seller and advance allocations remain
 distinct. Same-loan advances keep separate current and historical balances.
+
+## Partial periods and confirmed movements
+
+State which part of a requested period was read. Totals over an incomplete
+period are partial and identify the missing scope. For a confirmed vault
+movement show the destination when the receipt establishes it. A sale or
+listing receipt states an amount only when the transaction evidence
+measures it. Otherwise show the unread result and its explorer reference.

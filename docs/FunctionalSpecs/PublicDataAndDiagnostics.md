@@ -418,3 +418,59 @@ Additional sources: [November 23](../ReleaseNotes/ReleaseNotes-2026-11-23.md),
   HTTPS app origin where configured. The token number allocation is
   network-prefixed on supported fresh deployments, with legacy numbering
   on unsupported test networks. A familiar picture does not verify a token.
+
+## Read coverage, rebuilding, and service evidence
+
+A result reports the block or coverage its facts come from. Separate safe
+or final evidence, partial observations and unknowns. Testnet scans are
+scheduled each minute on Base Sepolia, Arbitrum Sepolia and BNB testnet,
+with five-minute fallback scans on mainnet. Show rebuilding until a
+current safe range has been read through a healthy provider. Historical
+market figures wait for their backfill. Retry gaps in ownership, rental
+and vault-protection evidence. Unread ownership cannot establish that a
+position closed or never existed. A separate chain checker reviews loans
+including basket parts and known pairs and distinguishes a discrepancy
+from a failed read.
+
+A diagnostics request uses one-use signed authorization where required.
+Clean every recorded free-text field and return only supported request
+references and measured evidence. Legal holds require a configured
+authorized operator; an absent operator list refuses the action. Report
+the verified minimum active-loan count and any unknown coverage. Request
+traces stay off. Monitoring states the coverage of each check, repeats
+blindness notices on prolonged gaps and requires a complete judging
+run before closing an incident. Scheduled checks and machine cross-watch
+also observe one another.
+
+The same archive admission rules apply at backup and restore. A service
+update starts with a verified current backup. A reread explicitly reports
+which network records are rebuilt and which independent user data is
+retained. Restore preserves recorded signed-offer withdrawals. Operator
+reports distinguish complete, partial and unread restoration evidence.
+
+## Live deployment readiness
+
+Live networks take fresh deployments. Forks are the place for simulated
+mutations. The settings under review state every relevant switch or the
+owner decision that supplies it. Rehearsal covers the complete deployment
+with the same build and inputs, carries its verified checkpoints across
+machines, and exports the addresses and readback a real run would
+produce. A separate sender can resume only from an authorized signed
+plan after owner approval. Preparation and verification need no live
+sender authority. A rehearsal pass is evidence for the reviewed inputs,
+build and settings. The current address plan describes the live testnet
+deployments.
+
+Launch review names the exact commit and reviewed settings and covers
+every listed network. Missing records and unread checks remain visible.
+Check independently reviewed wrapped ETH, the priced network gas token,
+vault proxy identity and code, custody roles, exact lanes and launch
+switches against the deployment. Mainnet readiness also requires the
+applicable vault renewal and lien authority, basket coverage, and the
+approved launch posture for urgent operations, grace sales and
+notification billing. New testnet deployments start with grace sales,
+basket loans, rate auctions and claim by anyone off. The December 25
+wave reported all 343 intended setting checks on the three testnets.
+The December 28 signed rehearsal ran against copies of the testnets. The
+restored live address plan is for checks and refuses a new rehearsal or
+deploy until fresh addresses are planned.
