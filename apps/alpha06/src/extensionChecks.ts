@@ -34,7 +34,7 @@ export function extensionReason(code?: string) {
 }
 
 type Read = <T>(name: string, ...args: unknown[]) => Promise<T | undefined>
-type Funding = [Address, bigint, bigint, bigint, bigint]
+type Funding = [Address, bigint, bigint, bigint, bigint, bigint]
 
 export async function extensionChecks(
   read: Read,

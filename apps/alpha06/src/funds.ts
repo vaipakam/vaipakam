@@ -6,6 +6,7 @@ import { erc20Abi, parseAbi, isAddressEqual, type Abi, type Address, type EIP119
 import depository from '@vaipakam/contracts/abis/VaultDepositoryFacet.json'
 import payouts from '@vaipakam/contracts/abis/VaultPayoutFacet.json'
 import { clients, diamond, type Progress } from './protocol.ts'
+import { delivery } from './delivery.ts'
 import { assets, names, symbol, matchesPreview, type SymbolName } from './model.ts'
 
 const abi = [
@@ -83,24 +84,26 @@ async function check({ account, provider, coin, amount, id }: Funds) {
     })) as Row
     if (!own(row, account) || !isAddressEqual(row.asset, asset) || row.amount !== amount) throw Error('Payout changed')
   }
-  const { request, result } = await client.simulateContract({
+  const simulate = (least:bigint) => client.simulateContract({
     address: diamond,
     abi,
     account,
     blockNumber,
     functionName: release ? 'releasePayout' : 'withdrawFromVault',
-    args: release ? [id] : [account, 0, asset, 0n, amount, account],
+    args: release ? [id] : [account, 0, asset, 0n, amount, account, least],
   })
+  const {simulation:{request,result},least} = release ? {simulation:await simulate(amount),least:amount} : await delivery(asset,amount,simulate)
+  if (!release && least !== amount && result !== 0n) throw Error('Payout route changed.')
   await guard()
   if (typeof result !== 'bigint' || (release && (result <= 0n || result > amount))) throw Error('Unavailable')
-  return { client, wallet, request, expected: release ? result : result === 0n ? amount : 0n }
+  return { client, wallet, request, expected: release ? result : result === 0n ? least : 0n }
 }
 export async function estimate(f: Funds) {
   return (await check(f)).expected
 }
 export async function move(f: Funds, expected: bigint, progress: Progress) {
   const next = await check(f)
-  if (!matchesPreview(f.id, f.amount, expected, next.expected)) throw Error('Preview changed')
+  if (f.id === undefined ? expected !== next.expected : !matchesPreview(f.id, f.amount, expected, next.expected)) throw Error('Preview changed')
   progress('Confirm in your wallet')
   const hash = await next.wallet.writeContract(next.request)
   submitted(submissionNetwork, diamond, f.account, diamond, hash)

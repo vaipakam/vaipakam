@@ -448,8 +448,10 @@ function Protection({ s, review, fund }: Props & { fund: () => void }) {
       )}
       {v && (
         <p>
-          {tr('Ready now')} · {v.paymentsNow.length} {tr('Payments')} · {v.topUpsNow.length} {tr('Collateral top-ups')}. {tr('Skipped')} ·{' '}
-          {v.paymentSkipsNow.length + v.topUpSkipsNow.length}.{!!v.accountSkipNow && ' '+tr('Account restricted.')}
+          {tr('Payments')} · {tr('Ready now')} {v.paymentsNow.length} · {tr('Skipped')} {v.paymentSkipsNow.length}
+          {!!s.group?.instructions.topUpTriggerHf && <><br/>{tr('Collateral top-ups')} · {v.topUpsNow && v.topUpSkipsNow
+            ? tr('Ready now')+' '+v.topUpsNow.length+' · '+tr('Skipped')+' '+v.topUpSkipsNow.length : tr('Unavailable')}</>}
+          {!!v.accountSkipNow && <><br/>{tr('Account restricted.')}</>}
         </p>
       )}
       {issue && <p role="alert">{tr(issue)}</p>}
@@ -677,7 +679,7 @@ function KeeperScans({ borrower, state }: { borrower: boolean; state: State }) {
             </div>
           )
         })}
-      {borrower && state.reserve && !!state.group?.instructions.topUpTriggerHf && (
+      {borrower && state.reserve?.topUpsNow && state.reserve.topUpSkipsNow && !!state.group?.instructions.topUpTriggerHf && (
         <p role="status">{tr(protectionAdvice(
           observation(result, diamond, 'topUp', Math.floor(Date.now() / 1000)),
           state.reserve.topUpsNow.length,

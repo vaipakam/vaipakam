@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { encodeFunctionData, decodeEventLog, encodeErrorResult, hashTypedData, recoverTypedDataAddress, keccak256, stringToHex, type Abi } from 'viem'
 import fs from 'node:fs'
 import { createRequire } from 'node:module'
-import cases from './fixtures/wave9.json' with {type:'json'}
+import cases from './fixtures/wave10.json' with {type:'json'}
 import vault from '@vaipakam/contracts/abis/VaultCommitments.json' with {type:'json'}
 import { signedBound } from '../src/openingStamp.ts'
 const req = createRequire(import.meta.url)
@@ -94,7 +94,7 @@ import {readStamp} from '../src/openingStamp.ts'
 test('no ERC-20 borrower signature with zero, fractional or invalid liquidation terms',async()=>{
  const borrower={lend:false,pair:{}}
  for(const [line,discount] of [[0,0],[0,300],[1.2,0],[-1,1],[10001,0],[8000,10001],[8000,-1],[8000,NaN]]) {
-   await assert.rejects(readStamp(async()=>[line,discount],'0x00'),/Liquidation terms/)
+   await assert.rejects(readStamp(async()=>[line,discount],'0x00','0x01'),/Liquidation terms/)
    assert.throws(()=>signedBound(borrower,{line,discount}),/Liquidation terms/)
  }
  assert.equal(signedBound(borrower,{line:1,discount:0}).minLiquidationLtvBps,1)

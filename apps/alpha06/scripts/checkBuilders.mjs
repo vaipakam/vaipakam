@@ -3,7 +3,7 @@ import { hashTypedData } from 'viem'
 import { offerPostCommitment, offerStake, signatureProofTypedData } from '@vaipakam/lib/offerPostCommitment'
 import { acceptTypedData } from '@vaipakam/lib/acceptCommitment'
 import { reserveCommitment, lendingBalanceCommitment, NO_RENEWAL } from '@vaipakam/lib/vaultFundingCommitment'
-import vectors from '../tests/fixtures/wave9.json' with { type: 'json' }
+import vectors from '../tests/fixtures/wave10.json' with { type: 'json' }
 
 // Reconstruct the typed data from actual call arguments, independently of
 // the message included with each example. Keep the same check on regenerated data.

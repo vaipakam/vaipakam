@@ -103,7 +103,8 @@ export async function items(a: Actor, b: Actor, visit: Visit, rentalsOnly = fals
     const run = async ({ account, provider }: Actor, id?: bigint) => {
       const read = () => checkItem(id ? { ...order, stored721: raw } : order, account, provider, id)
       let review = await read()
-      if (!review.approved) {
+      for (let step=0; step<2 && !review.approved; step++) {
+        if (!review.paysCash && review.vault) assert.notEqual(review.vault,diamond)
         await submitItem(review, console.log, Boolean(review.band?.outside))
         review = await read()
       }

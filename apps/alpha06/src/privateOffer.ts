@@ -1,3 +1,5 @@
+import { acceptanceReason } from './routing.ts'
+import { NO_PRICE_LIMIT } from '@vaipakam/lib/signedOfferWire'
 import { networkId } from './chains.ts'
 import deployments from '@vaipakam/contracts/deployments.json'
 import { deployment, linkState, obsolete } from './privateDeployment.ts'
@@ -18,9 +20,9 @@ import {
 } from 'viem'
 import { address } from './contacts.ts'
 import ready from '@vaipakam/contracts/abis/ReadyBalanceFacet.json'
-import { exact, assets, pairs } from './model.ts'
+import { feeRate, exact, assets, pairs } from './model.ts'
 import {
-  clients,
+  clients, vaultVersion,
   diamond,
   post,
   prepare,
@@ -50,6 +52,7 @@ export type Invite = {
   nonce: string
   share: number
   fee: number
+  settingsVersion: string
   ack: boolean
 }
 type Link = { offer: Invite; signature: Hex }
@@ -75,7 +78,14 @@ export function tradeFor(o: Invite, lend: boolean): Trade {
   return { pair, lend, rate: o.rate, days: o.days, amount: BigInt(o.amount), collateral: BigInt(o.pledge) }
 }
 export function typed(o: Invite) {
+  if (typeof o.settingsVersion !== 'string' || !/^(0|[1-9]\d{0,19})$/.test(o.settingsVersion) || BigInt(o.settingsVersion) >= 2n**64n)
+    throw Error('Signed offer version unavailable.')
   const values: Record<string, unknown> = {
+    ...NO_PRICE_LIMIT,
+    settingsVersion: BigInt(o.settingsVersion),
+    // Private offers are restricted to priced, liquid ERC-20 pairs.
+    lendingAssetIlliquid: false,
+    collateralAssetIlliquid: false,
     ...post(tradeFor(o, true), 0n, o.ack),
     expiresAt: BigInt(o.expiry),
     deadline: BigInt(o.expiry),
@@ -122,14 +132,13 @@ export async function decode(raw: string, p: EIP1193Provider): Promise<Link> {
   return { offer, signature }
 }
 function caps(r: Review) {
-  const [base, n, y] = r.fee,
-    d = BigInt(r.trade.days)
-  const [num, den] = d <= n ? [base * d, n] : [base * 365n + y * (d - n), 365n]
+  const [num, den] = feeRate(r.trade.days, r.fee)
   return { share: Number(r.share), fee: Number((num + den - 1n) / den) }
 }
 export async function draft(t: Trade, maker: Address, taker: Address, p: EIP1193Provider, hours: number) {
   const { review: r } = await prepare(t, maker, p, true)
   const o: Invite = {
+    settingsVersion: String(await vaultVersion(clients(p, maker).client, maker)),
     maker: address(maker),
     taker: address(taker),
     pair: t.pair.id,
@@ -202,6 +211,8 @@ export async function check(o: Invite, account: Address, p: EIP1193Provider, sig
   if (r.time >= BigInt(o.expiry) || caps(r).share > o.share || caps(r).fee > o.fee || (!o.ack && r.band.outside))
     throw Error('Expiry, rates or fees changed. Request new terms.')
   const { client } = clients(p, account)
+  if (lend && await vaultVersion(client, account) !== BigInt(o.settingsVersion))
+    throw Error('Vault settings changed. Review the private offer again.')
   const available = (await client.readContract({
     address: diamond,
     abi: ready as Abi,
@@ -227,7 +238,7 @@ export async function check(o: Invite, account: Address, p: EIP1193Provider, sig
     })) as { orderHash: Hex; makerFreeHolding: bigint; stakeRequired: bigint; accept: { errorCode: number } }
     if (result.makerFreeHolding < result.stakeRequired) throw Error('The lender needs more free funds in their vault.')
     if (result.orderHash !== key || result.accept.errorCode !== 0)
-      throw Error('The protocol refused this offer. Check access, collateral and both wallets before retrying.')
+      throw Error(acceptanceReason(result.accept.errorCode) ?? 'The protocol refused this offer. Check access, collateral and both wallets before retrying.')
   }
   return { o, r, key, signature }
 }

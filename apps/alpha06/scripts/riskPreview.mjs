@@ -18,7 +18,7 @@ function reply({ method, params }, coin, now) {
   const result = {
     decimals: 18,
     getOpeningStamp: [8000, 500],
-    newLoanInitLtvCapBps: [7000n, 1, 1, false],
+    newLoanFigures: [7000, 8000, 10n ** 18n, 1, 1, 1, 0, false],
     getMinOfferAmount: [true, 10n ** 18n],
     initRiskBounds: [0n, true, 1000n * 10n ** 18n],
     getAssetPrice: [String(args?.[0]).toLowerCase() === coin.toLowerCase() ? 1n : 2000n, 0],

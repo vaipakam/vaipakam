@@ -28,8 +28,9 @@ export function signedBound(party: Party, stamp?: Stamp) {
 export async function readStamp(
   read: (functionName: string, ...args: unknown[]) => Promise<unknown>,
   collateral: Address,
+  lending: Address,
 ): Promise<Stamp> {
-  const [line, discount] = (await read('getOpeningStamp', collateral)) as [number, number]
+  const [line, discount] = (await read('getOpeningStamp', collateral, lending)) as [number, number]
   return checked({ line, discount })
 }
 const pct = (bps: number) => (bps / 100).toFixed(2) + '%'

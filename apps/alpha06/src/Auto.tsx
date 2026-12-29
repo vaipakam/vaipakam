@@ -495,6 +495,7 @@ function Confirm({ data, action, close }: { data: Data; action: Action; close: (
     'Stop rule': a('stop'), Reinvest: a('again'), 'Stop reinvesting': a('stopAgain'),
   }[action.kind]
   const txText = useTransactionText()
+  const [acceptShort,confirmShort] = useState(false)
   const [preview, set] = useState<Awaited<ReturnType<typeof previewAuto>>>(),
     [message, status] = useState(''),
     [busy, wait] = useState(false),
@@ -510,6 +511,7 @@ function Confirm({ data, action, close }: { data: Data; action: Action; close: (
     let sent = false
     try {
       if (!preview) {
+        confirmShort(false)
         set(await previewAuto(data, action))
         status('')
       } else
@@ -585,6 +587,11 @@ function Confirm({ data, action, close }: { data: Data; action: Action; close: (
               {a('shareNow',{rate:pct(Number(preview.fee))})}
             </p>
           )}
+          {preview?.payable !== undefined && <p>{txText('Payable now')} · {exact(preview.payable)} {data.coin}</p>}
+          {preview?.minimum !== undefined && <label className="check risk">
+            <input type="checkbox" checked={acceptShort} disabled={busy} onChange={e=>confirmShort(e.target.checked)}/>
+            {txText('This token deducts a transfer fee. I accept this minimum')} · {exact(preview.minimum)} {data.coin}
+          </label>}
           {preview?.route && <p className="destination">{l('Expected route')} · {preview.route}</p>}
           {action.kind === 'Add funds' && <p>{l('Adding funds requires a vault signature. Token approval alone does not add funds.')} {l('Each rule’s Reinvest setting controls whether returned funds can be lent again. Adding funds does not change that setting.')}</p>}
           {preview && action.kind === 'Add funds' && (
@@ -615,7 +622,7 @@ function Confirm({ data, action, close }: { data: Data; action: Action; close: (
           )}
           <button
             className="primary"
-            disabled={busy || (!!preview && (!agree || (!!preview.warning && !ack) || (!!p?.continuous && !recycle)))}
+            disabled={busy || (!!preview && ((preview.minimum !== undefined && !acceptShort) || !agree || (!!preview.warning && !ack) || (!!p?.continuous && !recycle)))}
             onClick={run}
           >
             {!preview

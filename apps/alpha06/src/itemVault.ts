@@ -52,5 +52,5 @@ export async function withdrawItem(review: ItemBalance, progress: Progress, id?:
     return send('releasePayout', [id])
   }
   if (free <= 0n || fresh.free !== free) throw Error()
-  return send('withdrawFromVault', [account, kind, asset, token, free, account])
+  return send('withdrawFromVault', [account, kind, asset, token, free, account, free])
 }

@@ -451,7 +451,7 @@ export async function run(url: string, deployed: Address, refresh: () => Promise
     await call('evm_mine')
     const due = await security(lender, lender, lp)
     assert.ok(due && protectionView(due).canApply)
-    await setting(due, 'Apply', 'finalizeSettings').run(console.log)
+    await setting(due, 'Apply', 'applyChange', [4, '0x'+'0'.repeat(40)]).run(console.log)
     const applied = await security(lender, lender, lp)
     assert.ok(applied && !applied.core[1] && applied.core[0] && !applied.pending[2])
     console.log('Verified delayed unlock and application')

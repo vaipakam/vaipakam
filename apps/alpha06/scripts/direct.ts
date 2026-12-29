@@ -558,9 +558,9 @@ export async function exerciseLifecycle(borrower:Session,seller:Session,buyer:Se
     const free=async()=>(await balances(seller.account,seller.provider)).tokens.find(t=>t.coin==='mUSDC')!.free
     const initial=await free()
     await isolated(async()=>{
-      const slotAbi=parseAbi(['function setBuyingSlot(address,address,uint8,bool)','function sellToSlot(uint256,address,uint8,uint256,uint64) returns(uint256)'])
+      const slotAbi=parseAbi(['function setBuyingSlot(address,address,uint8,bool,uint64)','function sellToSlot(uint256,address,uint8,uint256,uint64) returns(uint256)'])
       const send=sender(buyer.account,buyer.provider,()=>{},false,undefined,slotAbi)
-      await send('setBuyingSlot',[assets.mUSDC,assets[pair.pledge],0,true])
+      await send('setBuyingSlot',[assets.mUSDC,assets[pair.pledge],0,true,(await clients(buyer.provider,buyer.account).latest()).timestamp+3600n])
       await provider.request({method:'anvil_mine',params:['0x30','0xa']} as never)
       const admission=parseAbi(['function requireSellToSlotAdmissible(uint256,address,address,uint8) view returns(uint256)'])
       await clients(seller.provider,seller.account).client.readContract({address:diamond,abi:admission,

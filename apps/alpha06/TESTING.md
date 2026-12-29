@@ -419,7 +419,7 @@ Run `npm run test:portfolio` for source count, duplicate sources, timing limits 
 Run these commands from Alpha06 with the repository's pinned package manager and the same Foundry release as the protocol fixture (1.8.6). Install the workspace with the frozen lockfile first.
 
 - `node scripts/contractAudit.mjs 58e372f92` inventories protocol names in source and scripts and compares input signatures, outputs, tuple field names, indexed event fields and mutability. Supply the prior release revision when comparing a new release. This is a literal scan. Review dynamically assembled names and typed messages separately.
-- `npm run test:wave9` checks the provisional signing, encoding, event, refusal and date cases from 4dc64b1fa. Reconcile the data in tests/fixtures/wave9.json with the final handover. The second stage reconstructs typed messages from call arguments with the shared workspace builders. This file contains public development examples only. Never submit its signatures.
+- `npm run test:wave9` retains the CI command name and compares the Wave 10 call and event examples against the shared ABI and signing builders.
 - `npm run test:fresh` builds a disposable chain from source, publishes the known terms hash locally, enables local lending switches and connects two disposable wallets. The browser uses a temporary build with a local deployment alias. It checks lending and borrowing reviews, liquidation disclosures and order receipts at desktop and phone widths in both themes, including instant borrowing after two local hourly checkpoints. The transaction checks cover acceptance, both positions, a reserve, private cancellation and fill, lending balance funding, instant borrowing, source references and resulting slot exposure. Screenshots go to ALPHA06_CAPTURE_DIR (default /tmp). Use a TMPDIR outside any Git or Foundry project. The fixture uses mWETH since its WETH runtime differs from the pinned public deployment.
 - After switching the disposable Anvil chain from 31337 to 84532, use local dispatch for each fixture account. Verify the sender and active chain before submitting a transaction, refuse a mismatched request chain and retain wallet signatures for typed data.
 - `npm test` and `npm run build` cover the broader suite and both TypeScript projects. The older fixed-block fork remains historical. Its deployed contracts cannot consume Wave 9 messages. Re-pin the fork and re-run release checks after fresh deployment.
@@ -771,3 +771,18 @@ new market or in Auto-lend. Check that a rule choice edits only its ceiling.
 Exercise missing prices and the minimum amount in the controlled browser suite.
 The indexed comparison counts posted counterparties once by term/model, size
 and APR. Missing limits stay unchecked. These counts cannot confirm execution.
+
+## Wave 10 integration
+
+Target the Wave 10 integration branch until the protocol team clears the new deployment. Keep the existing site on its matching contract generation. Never use a real wallet or a Wave 9 fork as evidence for a Wave 10 write.
+
+| Journey | Expected result | Refusal or boundary |
+| --- | --- | --- |
+| Compare a loan and an Auto-lend rule | Use both assets for opening figures and stamp, then cap the fee before rounding | Unknown quote prevents a new commitment. A missing refinance nonce status cannot authorize a wallet debit |
+| Accept an order or share a private offer | Bind the vault settings version in the signature, then verify the opening events | Old private links lack the version. A changed version requires another review |
+| Move tokens from a vault or lending balance | Simulate full delivery. Show a separate minimum only after an exact token and amount match | Reject zero, unrelated or changed delivery quotes. A queued or held withdrawal is not a wallet credit |
+| Post or accept an NFT order | Verify the recorded vault and code before sending the exact token and quantity, then review the order separately | A missing vault requires its own creation step. Refuse an unverified destination or protected transfer without an order-bound proof |
+| Apply a protection change | Show both bounds. Apply one eligible change with its own review and refresh | Before readiness and after lapse no apply action is available. An unanswered recovery balance stays unknown |
+| Check reserve and settlement | Ask the close-out preview at the review block and keep refused plans unavailable | Never describe a failed swap retry as an automatic in-kind claim |
+
+Run `npm test`, `npm run test:wave9` (the existing CI entry point now consumes the Wave 10 fixtures), `npm run test:protection`, and `npm run build`. Use the local source harness for `test:fresh`, `test:rentals` and `test:collateral` with disposable wallets. Verify the release fork separately after deployment clearance.

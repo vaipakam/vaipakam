@@ -97,6 +97,7 @@
   border-top: 1px solid var(--line);
   padding-top: 12px;
 }
+.app .vaultControls .vaultRow span bdi { display: inline-block; max-width: 100%; }
 .app .vaultControls .vaultRow span {
   color: var(--blue);
   font-size: 0.875rem;

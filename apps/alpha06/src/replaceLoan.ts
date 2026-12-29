@@ -216,7 +216,7 @@ export async function createRequest(
   // loan. Its vault holds it. Any other holder would have to pledge again.
   if (transferred(d)) throw Error('Transferred position')
   const consent = await warning(d, rate, days)
-  const limits = await readStamp(d.read, d.s.tokens[1])
+  const limits = await readStamp(d.read, d.s.tokens[1], d.s.tokens[0])
   const t = { pair: d.p.pair, lend: false, amount: d.old.principal, collateral: d.old.collateralAmount, days, rate }
   const hf = await openingHealth(d.read,d.s.tokens[0],t.amount,d.s.tokens[1],t.collateral,limits.line)
   return {
@@ -229,7 +229,7 @@ export async function createRequest(
         throw Error('Token risks changed. Review again.')
       const recheck = async () => {
         const next = await details(d.p)
-        const live = await readStamp(next.read, d.s.tokens[1])
+        const live = await readStamp(next.read, d.s.tokens[1], d.s.tokens[0])
         if (
           next.key !== d.key ||
           next.now > d.now + 300n ||

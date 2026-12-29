@@ -10,7 +10,7 @@ export function delaySeconds(input: string, bounds: Security['bounds']) {
 }
 
 export function protectionView(
-  s: Pick<Security, 'owner' | 'account' | 'core' | 'claim' | 'backup' | 'pending' | 'now' | 'movable'>,
+  s: Pick<Security, 'owner' | 'account' | 'core' | 'claim' | 'backup' | 'pending' | 'now' | 'movable' | 'dates'>,
 ) {
   const [enabled, locked] = s.core
   const [active, next, , recovered] = s.backup
@@ -27,10 +27,14 @@ export function protectionView(
   const changes = ([
     { id: 2, label: 'Shorter delay', at: s.pending[1] },
     { id: 4, label: 'Unlock', at: s.pending[2] },
+    { id: 9, label: 'Recovery claim wait', at: s.claim[3] },
     { id: 3, label: 'Switch off protection', at: s.pending[3] },
   ] as const)
     .filter((row) => row.at > 0n)
-    .map((row) => ({ ...row, due: row.at <= s.now }))
+    .map((row) => {
+      const [start, until] = s.dates.get(row.id) ?? [0n,0n]
+      return { ...row, until, due: start === row.at && start <= s.now && s.now <= until }
+    })
   return {
     owner,
     has,

@@ -1,3 +1,6 @@
+import { nftSendData } from '@vaipakam/lib/offerPostCommitment'
+import factory from '@vaipakam/contracts/abis/VaultFactoryFacet.json'
+import vaultAbi from '@vaipakam/contracts/abis/VaipakamVaultImplementation.json'
 import { borrowerPayout, nftUnits } from './nftLoan.ts'
 import defaults from '@vaipakam/contracts/abis/DefaultedFacet.json'
 import { phase } from './positionRules.ts'
@@ -9,7 +12,7 @@ import deployments from '@vaipakam/contracts/deployments.json' with { type: 'jso
 import { networkId } from './chains.ts'
 import { assets, type Pair } from './model.ts'
 import {
-  clients,
+  clients, vaultVersion,
   diamond,
   marketAccess,
   post,
@@ -110,6 +113,8 @@ export async function checkItem(order: Listing, account: Address, provider: EIP1
   const share = await read<bigint>('getTreasuryFeeBps')
   const total = nft.rent ? (order.amount * BigInt(order.days) * (10000n + buffer)) / 10000n : order.amount
   let approved = false
+  let vault: Address | undefined
+  let version: bigint | undefined
   let offer: Offer | undefined
   if (row) {
     for (const key of [
@@ -161,27 +166,28 @@ export async function checkItem(order: Listing, account: Address, provider: EIP1
       throw Error('Insufficient mUSDC for this order.')
     approved = (await client.readContract({ ...token, functionName: 'allowance', args: [account, diamond] })) >= total
   } else {
-    const args = { address: nft.contract, blockNumber: block.number }
-    if (nft.standard === 1) {
-      const owner = await client.readContract({ ...args, abi: erc721Abi, functionName: 'ownerOf', args: [nft.token] })
-      if (owner.toLowerCase() !== account.toLowerCase()) throw Error('This wallet does not own the NFT.')
-      approved =
-        (
-          await client.readContract({ ...args, abi: erc721Abi, functionName: 'getApproved', args: [nft.token] })
-        ).toLowerCase() === diamond.toLowerCase()
-    } else if (
-      (await client.readContract({ ...args, abi: erc1155Abi, functionName: 'balanceOf', args: [account, nft.token] })) <
-      order.quantity
-    )
-      throw Error('Not enough units in this wallet.')
-    approved =
-      approved ||
-      (await client.readContract({
-        ...args,
-        abi: erc721Abi,
-        functionName: 'isApprovedForAll',
-        args: [account, diamond],
-      }))
+    const blockNumber = block.number
+    const recorded = await client.readContract({
+      address:diamond, abi:factory as Abi, functionName:'getUserVaultAddress', args:[account], blockNumber,
+    }) as Address
+    if (recorded !== zeroAddress) {
+      const code = await client.getCode({address:recorded,blockNumber})
+      if (!code || code === '0x') throw Error('The vault has no code. Do not send the NFT.')
+      const core = await client.readContract({address:recorded,abi:vaultAbi as Abi, functionName:'protectionCore', blockNumber}) as [boolean,boolean,number,Address,boolean]
+      if (core[3].toLowerCase() !== account.toLowerCase() || core[4] || core[1]) throw Error('Check your vault ownership and lock.')
+      if (core[0]) throw Error('This protected vault requires a transfer bound to the NFT order. This route is unavailable.')
+      vault = recorded
+      version = await vaultVersion(client,account,blockNumber)
+      approved = await read<bigint>('withdrawableNow',account,nft.standard,nft.contract,nft.token) >= order.quantity
+    }
+    if (!approved) {
+      const args = {address:nft.contract, blockNumber}
+      if (nft.standard === 1) {
+        const owner = await client.readContract({...args,abi:erc721Abi,functionName:'ownerOf',args:[nft.token]})
+        if (owner.toLowerCase() !== account.toLowerCase()) throw Error('This wallet does not own the NFT.')
+      } else if (await client.readContract({...args,abi:erc1155Abi,functionName:'balanceOf',args:[account,nft.token]}) < order.quantity)
+        throw Error('Not enough units in this wallet.')
+    }
   }
   await guard()
   return {
@@ -196,7 +202,7 @@ export async function checkItem(order: Listing, account: Address, provider: EIP1
     share,
     buffer,
     total,
-    approved,
+    approved, vault, version,
     paysCash,
     tokenWarning,
     block: block.number,
@@ -216,6 +222,7 @@ export async function submitItem(review: ItemReview, progress: Progress, acknowl
       fresh.band?.termAverage1e18 !== review.band?.termAverage1e18 ||
       fresh.time > time + 300n ||
       fresh.time < time ||
+      fresh.vault !== review.vault || fresh.version !== review.version ||
       fresh.approved !== approved ||
       fresh.total !== review.total ||
       fresh.share !== review.share ||
@@ -230,8 +237,13 @@ export async function submitItem(review: ItemReview, progress: Progress, acknowl
   const send = sender(account, provider, progress)
   if (!approved) {
     if (review.paysCash) return send('approve', [diamond, review.total], assets.mUSDC)
-    if (nft.standard === 2) return send('setApprovalForAll', [diamond, true], nft.contract, erc1155Abi)
-    return send('approve', [diamond, nft.token], nft.contract, erc721Abi)
+    if (!review.vault) return send('getOrCreateUserVault',[account],diamond,factory as Abi)
+    if (review.version === undefined) throw Error('Vault settings unavailable.')
+    const data = nftSendData(null,review.version)
+    const args = [account,review.vault,nft.token]
+    return nft.standard === 2
+      ? send('safeTransferFrom',[...args,order.quantity,data],nft.contract,erc1155Abi)
+      : send('safeTransferFrom',[...args,data],nft.contract,erc721Abi)
   }
   if (!offer)
     return postOffer(

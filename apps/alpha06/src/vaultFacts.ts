@@ -1,5 +1,10 @@
 import type { Language } from './language.ts'
 const facts = {
+  "Unknown": {"en": "Unknown", "es": "Desconocido", "fr": "Inconnu", "de": "Unbekannt", "ta": "தெரியவில்லை", "hi": "अज्ञात", "zh": "未知", "ja": "不明", "ko": "알 수 없음", "ar": "غير معروف"},
+  "Apply by": {"en": "Apply by", "es": "Aplicar antes de", "fr": "Appliquer avant le", "de": "Anwenden bis", "ta": "செயல்படுத்த வேண்டிய கடைசி நேரம்", "hi": "इस समय तक लागू करें", "zh": "应用截止时间", "ja": "適用期限", "ko": "적용 기한", "ar": "آخر موعد للتطبيق"},
+  "Review and apply": {"en": "Review and apply", "es": "Revisar y aplicar", "fr": "Vérifier et appliquer", "de": "Prüfen und anwenden", "ta": "சரிபார்த்துச் செயல்படுத்து", "hi": "जाँचें और लागू करें", "zh": "检查并应用", "ja": "確認して適用", "ko": "검토 후 적용", "ar": "مراجعة وتطبيق"},
+  "Recovery claim wait": {"en": "Recovery claim wait", "es": "Espera de recuperación", "fr": "Délai de récupération", "de": "Wartezeit für Wiederherstellung", "ta": "மீட்பு கோரிக்கை காத்திருப்பு", "hi": "रिकवरी अनुरोध की प्रतीक्षा", "zh": "恢复申请等待期", "ja": "復旧申請の待機期間", "ko": "복구 요청 대기 시간", "ar": "مهلة طلب الاسترداد"},
+
   "Refresh access": {
     en: "Refresh access",
     es: "Actualizar acceso",

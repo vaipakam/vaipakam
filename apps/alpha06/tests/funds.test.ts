@@ -65,12 +65,12 @@ test('take-back requires matching transfer or queue evidence', () => {
     {
       address: diamond,
       topics: encodeEventTopics({ abi: takeEvents, eventName: 'PayoutQueued', args: { account, id: 7n, asset } }),
-      data: encodeAbiParameters(parseAbiParameters('uint8,uint256,uint256,address,uint256'), [
+      data: encodeAbiParameters(parseAbiParameters('uint8,uint256,uint256,address,uint256,uint256,uint256'), [
         0,
         0n,
         f.amount,
         account,
-        123456n,
+        123456n, 150000n, f.amount,
       ]),
     },
   ] as TransactionReceipt['logs']
@@ -109,12 +109,12 @@ test('withdrawal receipt only uses the release time of the matching queue event'
   const queue = {
     address: diamond,
     topics: encodeEventTopics({ abi: takeEvents, eventName: 'PayoutQueued', args: { account, id: 17n, asset } }),
-    data: encodeAbiParameters(parseAbiParameters('uint8,uint256,uint256,address,uint256'), [
+    data: encodeAbiParameters(parseAbiParameters('uint8,uint256,uint256,address,uint256,uint256,uint256'), [
       0,
       0n,
       f.amount,
       account,
-      1797613260n,
+      1797613260n, 1797813260n, f.amount,
     ]),
   }
   assert.match(

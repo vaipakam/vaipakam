@@ -433,7 +433,7 @@ export async function quoteInstant(
   if (s.stop) throw Error(s.stop)
   if (terms.pair.id !== k.pair.id) throw Error('Market changed.')
   // Every request below carries the liquidation limits this quote shows.
-  const stamp = await readStamp(s.read, s.pledge)
+  const stamp = await readStamp(s.read, s.pledge, s.loan)
   const t = { ...terms, stamp }
   const access = await checkAccess(k)
   const until = prior?.until ?? s.block.timestamp + 300n
