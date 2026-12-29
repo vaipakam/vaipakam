@@ -804,3 +804,5 @@ Use the independent protocol fixture from vaipakam-messages at bb24840aa26ed416f
 Cancel a never-filled private offer. The amount consumed must remain zero while the ended order is unavailable for filling. A failed fallback retry must leave the split and the balance unchanged. Exercise NFT wallet sends in place of blanket NFT approvals in each browser direction.
 
 Home quick start • Pick a loan and collateral pair, choose a UTC date and enter limits. With both wallets on local Anvil, open and close the post controls, inspect the matching row, then open its ordinary loan review with zero writes. Exercise both viewports in both themes. Check amount, deadline, own order, expired, APR, collateral and ten-row limits in routing tests.
+
+On Home, verify the heading help focus outline clears the quick form after Escape and the NFT rentals shortcut opens its market.

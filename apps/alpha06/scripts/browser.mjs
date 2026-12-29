@@ -1846,7 +1846,7 @@ export async function visit(
         await page.locator('.locale button[lang=en]').click()
         await page.waitForFunction(() => document.documentElement.lang === 'en' && document.dir === 'ltr')
         await close()
-        await page.locator('.choice[href="#/markets/rent"]').click()
+        await page.locator('.quickFoot a[href="#/markets/rent"]').click()
         await page.locator('a[href="#/markets/rent/new"]').click()
         const rental = page.locator('.rentEditor')
         const token = rental.getByRole('textbox', { name: 'Token ID', exact: true })

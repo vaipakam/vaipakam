@@ -40,7 +40,7 @@ try{
   assert.ok(await help.evaluate(el=>{
     const css=getComputedStyle(el)
     const edge=el.getBoundingClientRect().bottom+parseFloat(css.outlineWidth)+parseFloat(css.outlineOffset)
-    return document.activeElement===el && css.outlineStyle!=='none' && edge<document.querySelector('.choices').getBoundingClientRect().top
+    return document.activeElement===el && css.outlineStyle!=='none' && edge<document.querySelector('.quick').getBoundingClientRect().top
   }),'help focus ring clears the first home card after closing help')
   const settings=page.getByRole('button',{name:'Settings',exact:true})
   await settings.focus()
