@@ -1225,6 +1225,14 @@ jobs:
       # solc pass (AST output, different artifact settings) over the
       # active profile's source glob, so it never read those warmed
       # `out/` artifacts — the doc step below is self-contained.
+      - name: Let the pinned forge read `layout()` calls
+        # The parser of the pinned forge does not read a call to a function
+        # named `layout`. Renamed in this job's checkout only, for the docs;
+        # the sources and every other job are unchanged. Goes with the pin (#2011).
+        run: |
+          grep -rlE '\blayout\(\)' src --include='*.sol' \
+            | xargs -r sed -i -E 's/\blayout\(\)/layout_()/g'
+
       - name: Forge doc --build
         # Builds an mdbook tree under `contracts/docs/book` from the
         # per-function NatSpec comments in `contracts/src/`. Output is
