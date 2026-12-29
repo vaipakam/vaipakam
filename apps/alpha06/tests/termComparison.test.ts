@@ -219,3 +219,26 @@ test('explain one mismatch per order and keep incomplete orders separate', () =>
     assert.equal(stats.whole, 1)
   }
 })
+
+test('smaller orders count once within size mismatches in either direction', () => {
+  const now = Date.UTC(2026, 11, 23)
+  for (const lend of [true, false]) {
+    const row = { ...base, owner: '0x' + 'b'.repeat(40), lender: !lend, minimumFill: 1n, open: 9n }
+    const orders = [
+      row, row, { ...row, id: 2, open: 10n }, { ...row, id: 3, open: 4n },
+      { ...row, id: 4, rate: lend ? 509 : 511 }, { ...row, id: 5, minimumFill: undefined },
+      { ...row, id: 6, pro: false }, { ...row, id: 7, owner },
+      { ...row, id: 8, open: 21n, minimumFill: 21n },
+    ]
+    const inspect = (minimum: bigint) => termSnapshot(orders, base.pair, now, owner, lend, 7,
+      { amount: 20n, minimum, rate: 510 }, now)
+    const initial = inspect(10n)
+    assert.equal(initial.fits, 1)
+    assert.equal(initial.excluded.sizeMismatch, 5)
+    assert.equal(initial.smaller, 2)
+    assert.equal(initial.largestSmaller, 9n)
+    assert.equal(inspect(9n).largestSmaller, 4n)
+    assert.equal(inspect(4n).smaller, 0)
+    assert.equal(inspect(4n).fits, 3)
+  }
+})

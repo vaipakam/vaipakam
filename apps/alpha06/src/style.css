@@ -3388,3 +3388,13 @@ html[dir="rtl"] .flowArrow {
 .matchBreakdown summary { border-radius:.35rem }
 .matchBreakdown dd { font-weight:600 }
 .matchBreakdown dl > :last-child { color:var(--green) }
+.matchBreakdown .smallerOrders {
+  display:grid;
+  gap:.25rem;
+  border-block-start:1px solid var(--line);
+  padding-block:.65rem;
+  font-size:.9rem;
+  line-height:1.5;
+  font-variant-numeric:tabular-nums;
+}
+.smallerOrders bdi { font-weight:600 }

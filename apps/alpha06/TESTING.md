@@ -804,3 +804,17 @@ Use the independent protocol fixture from vaipakam-messages at bb24840aa26ed416f
 Cancel a never-filled private offer. The amount consumed must remain zero while the ended order is unavailable for filling. A failed fallback retry must leave the split and the balance unchanged. Exercise NFT wallet sends in place of blanket NFT approvals in each browser direction.
 
 On the follow-up branch for #5324, compare every acceptance code against the contract enum. Check the temporary terms delay at 20, the six specific refusals at 50–55 and the unknown code at 56. Release only with matching deployments.
+
+### Minimum fill visibility
+
+In a posting ticket expand the amount and APR summary with Enter. Check the
+smaller subset against the same pair, timestamp and opposite orders. With
+a full amount of 28 and qualifying sizes 10 and 20, expect two smaller
+orders and a largest balance of 20. Change the amount to 10. Both disappear
+from that subset without changing APR. Confirm that missing minimum data,
+self orders, duplicates and rates outside the limit never inflate the subset.
+Check lender and borrower directions, a one-unit minimum change and the
+smallest sufficient pledge near the opening health cap in npm test.
+Run scripts/dateSources.mjs after building for keyboard, touch, RTL, enlarged
+text and both themes. Check both wallet roles in the local Anvil posting
+journeys. No live indexing, keeper execution or language sign-off is implied.

@@ -56,6 +56,8 @@ export function timeBased(rows: Quote[], days: number, draft?: TermDraft) {
     flexible = 0n,
     fits = 0,
     whole = 0,
+    smaller = 0,
+    largestSmaller = 0n,
     unchecked = 0
   const excluded = { termMismatch: 0, sizeMismatch: 0, rateMismatch: 0 }
   for (const o of rows) {
@@ -66,11 +68,19 @@ export function timeBased(rows: Quote[], days: number, draft?: TermDraft) {
     if (o.days === days) exact += o.open
     else flexible += o.open
     if (!draft) continue
+    const known = Number.isSafeInteger(o.rate) && o.rate >= 0 && o.rate <= 10000 &&
+      o.minimumFill !== undefined && o.minimumFill > 0n && o.minimumFill <= o.open
+    const rateFits = o.lender ? o.rate <= draft.rate : o.rate >= draft.rate
     if (o.open < draft.minimum) {
+      // A subset of size mismatches, never an additional source of funding.
+      if (known && rateFits) {
+        smaller++
+        if (o.open > largestSmaller) largestSmaller = o.open
+      }
       excluded.sizeMismatch++
       continue
     }
-    if (!Number.isSafeInteger(o.rate) || o.rate < 0 || o.rate > 10000 || !o.minimumFill) {
+    if (!known || o.minimumFill === undefined) {
       unchecked++
       continue
     }
@@ -78,12 +88,12 @@ export function timeBased(rows: Quote[], days: number, draft?: TermDraft) {
       excluded.sizeMismatch++
       continue
     }
-    if (o.lender ? o.rate <= draft.rate : o.rate >= draft.rate) {
+    if (rateFits) {
       fits++
       if (o.open >= draft.amount) whole++
     } else excluded.rateMismatch++
   }
-  return { exact, flexible, total: exact + flexible, fits, whole, unchecked, excluded }
+  return { exact, flexible, total: exact + flexible, fits, whole, smaller, largestSmaller, unchecked, excluded }
 }
 
 // Chronological examples only. Keep the selection and the nearest posted
