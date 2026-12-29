@@ -68,7 +68,7 @@ export {
   routeMissingAnswers,
   routePosture,
   SWAP_ADAPTER_SUCCEEDED_TOPIC,
-  SWAP_ALL_ADAPTERS_FAILED_TOPIC,
+  LIQUIDATION_FALLBACK_TOPIC,
   venuesNotHeard,
   type ClassifiedSlot,
   type CloseOutRoster,

@@ -11,7 +11,7 @@ import {
   FORCED_SALE_FALLBACK_DEFERRED_TOPIC,
   INTERNAL_MATCH_EXECUTED_TOPIC,
   SWAP_ADAPTER_SUCCEEDED_TOPIC,
-  SWAP_ALL_ADAPTERS_FAILED_TOPIC,
+  LIQUIDATION_FALLBACK_TOPIC,
 } from '@vaipakam/lib/routeBuilder';
 import { maybeAutonomousLiquidate, resetKeeperDedupe } from '../src/keeper';
 import { LoanSkips } from '../src/loanSkips';
@@ -84,7 +84,7 @@ async function liquidate(scene: Scene, hf = 9n * 10n ** 17n) {
       const topic = {
         sale: SWAP_ADAPTER_SUCCEEDED_TOPIC,
         deferred: FORCED_SALE_FALLBACK_DEFERRED_TOPIC,
-        fallback: SWAP_ALL_ADAPTERS_FAILED_TOPIC,
+        fallback: LIQUIDATION_FALLBACK_TOPIC,
         match: INTERNAL_MATCH_EXECUTED_TOPIC,
       }[scene.end];
       return { results: [{ status: 'success', logs: [{ address: DIAMOND, topics: [topic, LOAN_TOPIC], data: '0x' }] }] };

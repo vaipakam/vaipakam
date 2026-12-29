@@ -153,7 +153,7 @@ const CLOSE_ONLY = [
   },
   {
     id: 'closedOut',
-    claim: 'the close-out ran the sale: its receipt carries LoanDefaulted + SwapAdapterSucceeded (cleared) or LoanFallbackPending + SwapAllAdaptersFailed (fell back) for this loan; any other result after a positive preview is a race, UNDETERMINED',
+    claim: 'the close-out ran the sale: its receipt carries LoanDefaulted + SwapAdapterSucceeded (cleared) or LoanFallbackPending + LiquidationFallback (fell back) for this loan; any other result after a positive preview is a race, UNDETERMINED',
     checks: {
       receipt: "the close-out's own receipt events, for this loan",
     },
@@ -660,8 +660,10 @@ async function previewSale(tx) {
     const ours = (name) =>
       parseEventLogs({ abi: DIAMOND_ABI, eventName: name, logs: r.logs.filter((l) => l.address.toLowerCase() === DIAMOND.toLowerCase()) })
         .some((l) => l.args.loanId === LOAN_ID);
+    // A failed sale is undone with its own events, so the fallback's event is
+    // what shows it.
+    if (ours('LiquidationFallback')) return 'fallback';
     if (ours('SwapAdapterSucceeded')) return 'sale';
-    if (ours('SwapAllAdaptersFailed')) return 'fallback';
     return 'other';
   } catch {
     return 'unknown';
@@ -879,18 +881,18 @@ async function judgeOutcome(hash) {
   const defaulted = ours('LoanDefaulted');
   const fallback = ours('LoanFallbackPending');
   const sold = ours('SwapAdapterSucceeded');
-  const allFailed = ours('SwapAllAdaptersFailed');
+  const inKind = ours('LiquidationFallback');
   // A SALE is proven by the swap events, never by LoanDefaulted alone
   // (#2481 r2): cleared = LoanDefaulted + SwapAdapterSucceeded; fell back =
-  // LoanFallbackPending + SwapAllAdaptersFailed (the card discloses both).
+  // LoanFallbackPending + LiquidationFallback (the card discloses both).
   if (defaulted && sold && !fallback) {
     check('closedOut', 'receipt', 'the close-out ran the sale', true, `LoanDefaulted + SwapAdapterSucceeded (the sale cleared) — ${hash}, block ${receipt.blockNumber}`);
-  } else if (fallback && allFailed && !defaulted) {
-    check('closedOut', 'receipt', 'the close-out ran the sale', true, `LoanFallbackPending + SwapAllAdaptersFailed (no venue met the minimum at inclusion; collateral held for the lender) — ${hash}, block ${receipt.blockNumber}`);
+  } else if (fallback && inKind && !defaulted) {
+    check('closedOut', 'receipt', 'the close-out ran the sale', true, `LoanFallbackPending + LiquidationFallback (no venue met the minimum at inclusion; collateral held for the lender) — ${hash}, block ${receipt.blockNumber}`);
   } else {
     const what = matched
       ? 'an internal match settled it first (the race the card warns of)'
-      : `events: LoanDefaulted ${defaulted}, LoanFallbackPending ${fallback}, SwapAdapterSucceeded ${sold}, SwapAllAdaptersFailed ${allFailed} — a different branch than the sale it previewed as`;
+      : `events: LoanDefaulted ${defaulted}, LoanFallbackPending ${fallback}, SwapAdapterSucceeded ${sold}, LiquidationFallback ${inKind} — a different branch than the sale it previewed as`;
     unsettled('closedOut', 'receipt', `${what} — ${hash}, block ${receipt.blockNumber}; state moved after the preview, so this is not judged a defect`);
   }
 }

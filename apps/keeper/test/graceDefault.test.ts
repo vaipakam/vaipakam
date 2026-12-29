@@ -26,7 +26,7 @@ import {
   LOAN_DEFAULTED_TOPIC,
   SWAP_ADAPTER_SUCCEEDED_TOPIC,
   FORCED_SALE_FALLBACK_DEFERRED_TOPIC,
-  SWAP_ALL_ADAPTERS_FAILED_TOPIC,
+  LIQUIDATION_FALLBACK_TOPIC,
 } from '@vaipakam/lib/routeBuilder';
 import {
   attemptCloseOut,
@@ -225,7 +225,7 @@ function harness(scene: Scene) {
         scene.ending === 'sale'
           ? [SWAP_ADAPTER_SUCCEEDED_TOPIC]
           : scene.ending === 'fallback'
-            ? [SWAP_ALL_ADAPTERS_FAILED_TOPIC]
+            ? [LIQUIDATION_FALLBACK_TOPIC]
             : scene.ending === 'deferred'
               ? [FORCED_SALE_FALLBACK_DEFERRED_TOPIC]
               : [];

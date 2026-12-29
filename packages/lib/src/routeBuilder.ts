@@ -627,15 +627,18 @@ export async function buildCloseOutRoute(deps: {
  *    `LibSwap.SwapAdapterSucceeded` for this loan: a route met the
  *    protocol's minimum. Affirmative evidence, not the absence of a
  *    failure.
- *  - `'fallback'` — it ran and emitted `LibSwap.SwapAllAdaptersFailed` for
- *    this loan. Every route was refused, and the close-out would succeed
- *    into the full-collateral fallback instead of a sale.
+ *  - `'fallback'` — it ran and emitted `LiquidationFallback` for this loan.
+ *    Every route was refused, or the token refused to leave the vault, and
+ *    the close-out would succeed into the full-collateral fallback instead of
+ *    a sale. The protocol undoes the failed sale before it enters the
+ *    fallback, and the attempts' own events with it, so the fallback's event
+ *    is the sign of it. It decides the ending whatever else was emitted.
  *  - `'deferred'` — it ran and emitted `ForcedSaleFallbackDeferred` for this
  *    loan. Every route failed, but the fallback is not open yet, so the
  *    protocol undid the sale and only recorded the failure: nothing moves and
  *    the loan stays open. Ten minutes after the first one, another failure
- *    opens the fallback. The attempts' own events are undone with the sale,
- *    so this event is the only sign of it.
+ *    opens the fallback. Here too the attempts' own events are undone with
+ *    the sale, so this event is the only sign of it.
  *  - `'other'` — it ran and emitted none of these. The loan no longer takes the
  *    sale branch at all: its collateral was re-classified illiquid, its LTV
  *    crossed the collapse threshold, or an opposing position matched it,
@@ -686,10 +689,9 @@ export const SWAP_ADAPTER_SUCCEEDED_TOPIC = toEventSelector(
   'SwapAdapterSucceeded(uint256,uint256,address,uint256)',
 );
 
-/** `LibSwap.SwapAllAdaptersFailed(uint256 indexed loanId)`. */
-export const SWAP_ALL_ADAPTERS_FAILED_TOPIC = toEventSelector(
-  'SwapAllAdaptersFailed(uint256)',
-);
+/** `FallbackCustodyFacet.LiquidationFallback(uint256 indexed loanId)`: the
+ *  loan entered the fallback, from a default or from a liquidation. */
+export const LIQUIDATION_FALLBACK_TOPIC = toEventSelector('LiquidationFallback(uint256)');
 
 /** `ForcedSaleFacet.ForcedSaleFallbackDeferred(uint256 indexed loanId, uint8
  *  indexed kind, uint256 failedSales, uint256 fallbackOpensAt, address indexed
@@ -828,10 +830,10 @@ export async function previewCloseOutDetail(
   );
   const deferredLog = eventOf(FORCED_SALE_FALLBACK_DEFERRED_TOPIC);
   const deferral = deferredLog ? decodeDeferral(deferredLog.data) : undefined;
-  const preview: CloseOutPreview = emitted(SWAP_ADAPTER_SUCCEEDED_TOPIC)
-    ? 'sale'
-    : emitted(SWAP_ALL_ADAPTERS_FAILED_TOPIC)
-      ? 'fallback'
+  const preview: CloseOutPreview = emitted(LIQUIDATION_FALLBACK_TOPIC)
+    ? 'fallback'
+    : emitted(SWAP_ADAPTER_SUCCEEDED_TOPIC)
+      ? 'sale'
       : deferredLog
         ? 'deferred'
         : 'other';

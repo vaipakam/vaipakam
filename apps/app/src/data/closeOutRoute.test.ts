@@ -19,7 +19,7 @@ import {
   type QuoteProxyReadiness,
   SWAP_ADAPTER_SUCCEEDED_TOPIC,
   FORCED_SALE_FALLBACK_DEFERRED_TOPIC,
-  SWAP_ALL_ADAPTERS_FAILED_TOPIC,
+  LIQUIDATION_FALLBACK_TOPIC,
 } from './closeOutRoute';
 import {
   INTERNAL_MATCH_EXECUTED_TOPIC,
@@ -449,12 +449,12 @@ describe('saleSendBlock: what the app sends of what the shared rule judged', () 
   });
 
   it('sends a sale of this loan', async () => {
-    expect(await judge(ran([SWAP_ALL_ADAPTERS_FAILED_TOPIC, 22], [SWAP_ADAPTER_SUCCEEDED_TOPIC, 21]))).toBeNull();
+    expect(await judge(ran([LIQUIDATION_FALLBACK_TOPIC, 22], [SWAP_ADAPTER_SUCCEEDED_TOPIC, 21]))).toBeNull();
   });
 
   it('never sends a settlement in kind or a recorded failure, also where the rule would allow it', async () => {
     for (const opensAt of [NOW, null, NOW + 9_999n]) {
-      expect(await judge(ran([SWAP_ALL_ADAPTERS_FAILED_TOPIC, 21]), opensAt)).toBe('settles-in-kind');
+      expect(await judge(ran([LIQUIDATION_FALLBACK_TOPIC, 21]), opensAt)).toBe('settles-in-kind');
       expect(await judge(ran([FORCED_SALE_FALLBACK_DEFERRED_TOPIC, 21]), opensAt)).toBe('only-recorded');
     }
   });

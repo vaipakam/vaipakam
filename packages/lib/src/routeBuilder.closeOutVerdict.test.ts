@@ -1,14 +1,16 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { encodeAbiParameters, toFunctionSelector, type Address, type Hex } from 'viem';
+import { encodeAbiParameters, toEventSelector, toFunctionSelector, type Abi, type Address, type Hex } from 'viem';
 import {
   FORCED_SALE_FALLBACK_DEFERRED_TOPIC,
   INTERNAL_MATCH_EXECUTED_TOPIC,
   judgeCloseOut,
   LOAN_DEFAULTED_TOPIC,
+  previewCloseOutDetail,
   settlementGate,
   settlementStaysClosed,
   SWAP_ADAPTER_SUCCEEDED_TOPIC,
-  SWAP_ALL_ADAPTERS_FAILED_TOPIC,
+  LIQUIDATION_FALLBACK_TOPIC,
   venuesNotHeard,
   type CloseOutJudgement,
   type JudgeCloseOutDeps,
@@ -44,7 +46,7 @@ function run(scene: Scene): Promise<CloseOutJudgement & { asked: string[] }> {
   const asked: string[] = [];
   const topic = {
     sale: SWAP_ADAPTER_SUCCEEDED_TOPIC,
-    fallback: SWAP_ALL_ADAPTERS_FAILED_TOPIC,
+    fallback: LIQUIDATION_FALLBACK_TOPIC,
     deferred: FORCED_SALE_FALLBACK_DEFERRED_TOPIC,
   }[scene.ending as 'sale'];
   const log = (t: Hex, second: Hex, data: Hex = '0x') => ({ address: DIAMOND, topics: [t, second], data });
@@ -256,5 +258,52 @@ describe('judgeCloseOut: a trial that was not read, for a caller that may send i
       act: 'wait',
       lacks: 'venues',
     });
+  });
+});
+
+describe('a sale that fails and ends in the fallback', () => {
+  const topicOf = (loan: bigint) => `0x${loan.toString(16).padStart(64, '0')}` as Hex;
+  const preview = (step: 'triggerDefault' | 'triggerLiquidation', logs: { address: Address; topics: Hex[] }[]) =>
+    previewCloseOutDetail({
+      client: { simulateCalls: async () => ({ results: [{ status: 'success', logs: logs.map((l) => ({ ...l, data: '0x' })) }] }) } as never,
+      diamond: DIAMOND,
+      account: DIAMOND,
+      loanId: LOAN,
+      step,
+      sellAmount: 10n,
+      calls: [{ adapterIdx: 0n, data: '0x01' }],
+    });
+  const entered = { address: DIAMOND, topics: [LIQUIDATION_FALLBACK_TOPIC, LOAN_TOPIC] };
+
+  it("is told by the fallback's own event alone, for a default and for a liquidation", async () => {
+    // The attempts' events are undone with the sale, so none is in the logs.
+    for (const step of ['triggerDefault', 'triggerLiquidation'] as const) {
+      expect(await preview(step, [entered])).toMatchObject({ preview: 'fallback', defaulted: false });
+    }
+  });
+
+  it('counts for this loan and from the Diamond only', async () => {
+    expect((await preview('triggerDefault', [{ ...entered, topics: [LIQUIDATION_FALLBACK_TOPIC, topicOf(22n)] }])).preview).toBe('other');
+    expect((await preview('triggerDefault', [{ ...entered, address: '0x00000000000000000000000000000000000000d2' }])).preview).toBe('other');
+  });
+
+  it('decides the ending whatever else the call emitted', async () => {
+    const sold = { address: DIAMOND, topics: [SWAP_ADAPTER_SUCCEEDED_TOPIC, LOAN_TOPIC] };
+    expect((await preview('triggerDefault', [sold, entered])).preview).toBe('fallback');
+    expect((await preview('triggerDefault', [sold])).preview).toBe('sale');
+  });
+
+  it('reads events the contracts declare', () => {
+    const abi = JSON.parse(readFileSync(new URL('../../contracts/src/diamondAbi.json', import.meta.url), 'utf8')) as Abi;
+    const declared = abi.filter((e) => e.type === 'event').map((e) => toEventSelector(e));
+    for (const topic of [
+      LIQUIDATION_FALLBACK_TOPIC,
+      SWAP_ADAPTER_SUCCEEDED_TOPIC,
+      FORCED_SALE_FALLBACK_DEFERRED_TOPIC,
+      LOAN_DEFAULTED_TOPIC,
+      INTERNAL_MATCH_EXECUTED_TOPIC,
+    ]) {
+      expect(declared).toContain(topic);
+    }
   });
 });
