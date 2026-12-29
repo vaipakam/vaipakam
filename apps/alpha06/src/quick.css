@@ -70,7 +70,7 @@
   .quickRow button {
     width: 100%;
   }
-  &PLACEHOLDER {
+  .quick > .quickHead {
     flex-direction: column-reverse;
     align-items: stretch;
   }
