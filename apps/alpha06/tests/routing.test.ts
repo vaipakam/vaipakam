@@ -187,3 +187,41 @@ test('Home ranks only eligible counterparties, by APR, at most ten', () => {
   assert.equal(busyPairs([pairs[1],pairs[0]],orders,100)[0].count,12)
   assert.equal(busyPairs(pairs,orders,200)[0].count,0)
 })
+
+import { amountFilter, initialLimits } from '../src/orderLimits.ts'
+import { parse } from '../src/model.ts'
+test('direct amounts use exact inclusive asset units, never the remaining order budget', () => {
+  const row = {...offer(1,30),direct:parse('100'),open:parse('200')}
+  const base = {...initialLimits(),coin:pairs[0].coin,low:'100',high:'100'}
+  const fits = amountFilter(base).accepts
+  assert.ok(fits(row))
+  assert.ok(!fits({...row,direct:row.direct+1n}))
+  assert.ok(!fits({...row,direct:row.direct-1n}))
+  assert.ok(!fits({...row,filled:true}))
+  assert.ok(!fits({...row,pair:pairs.find(p=>p.coin!==base.coin)!.id}))
+  assert.ok(amountFilter(initialLimits()).accepts({...row,filled:true}))
+  for (const low of ['101','0','1e2','-2','0.0000000000000000001']) {
+    const result = amountFilter({...base,low})
+    assert.equal(result.error,'range')
+    assert.ok(!result.accepts(row))
+  }
+  assert.ok(amountFilter({...base,high:''}).accepts(row))
+  assert.ok(amountFilter({...base,low:''}).accepts(row))
+})
+test('Home opens a lender ceiling or borrower exact range with matching constraints', () => {
+  const home = {pair:pairs[0], lend:false, amount:'100', security:'1', apr:'5', date:'2027-01-31',complete:true}
+  const now = Date.parse('2027-01-01')
+  const base = initialLimits(home)
+  const row = {...offer(1,30), expiry:now/1000+10,direct:parse('100'),open:parse('120')}
+  const fits = amountFilter(base, 'alice', now).accepts
+  assert.ok(fits(row))
+  assert.ok(!fits({...row,rate:501}))
+  assert.ok(!fits({...row,days:29}))
+  assert.ok(!fits({...row,owner:'alice'}))
+  assert.ok(!fits({...row,collateral:parse('2')}))
+  assert.ok(!fits({...row,direct:parse('99')}))
+  assert.equal(amountFilter(base,'alice',Date.parse(home.date)).error,'date')
+  const lender = initialLimits({...home,lend:true})
+  assert.equal(lender.low,'')
+  assert.ok(amountFilter(lender,'alice',now).accepts({...row,lender:false,direct:parse('99')}))
+})

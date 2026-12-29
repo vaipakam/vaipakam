@@ -96,7 +96,7 @@ export default {
     "markets/orders": [
       "Órdenes abiertas",
       "Cada ejecución crea un préstamo por el importe, tasa y plazo acordados. Con fecha límite cuentan los días enteros restantes y puede vencer antes.",
-      "Filtra por red y par para ver condiciones y saldo. En Portafolio se puede cancelar el resto, incluso en solicitudes vencidas, sin cambiar préstamos existentes.",
+      "Elige el activo para filtrar el importe directo. Con un importe se excluyen las órdenes que solo se pueden emparejar. Filtra por red y par para ver condiciones y saldo. En Portafolio se puede cancelar el resto, incluso en solicitudes vencidas, sin cambiar préstamos existentes.",
     ],
     "markets/risks": [
       "Riesgos y comprobaciones de tokens",

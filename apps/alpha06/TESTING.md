@@ -806,3 +806,8 @@ Cancel a never-filled private offer. The amount consumed must remain zero while 
 Home quick start • Pick a loan and collateral pair, choose a UTC date and enter limits. With both wallets on local Anvil, open and close the post controls, inspect the matching row, then open its ordinary loan review with zero writes. Exercise both viewports in both themes. Check amount, deadline, own order, expired, APR, collateral and ten-row limits in routing tests.
 
 On Home, verify the heading help focus outline clears the quick form after Escape and the NFT rentals shortcut opens its market.
+
+### Home to Orders amount filters
+Use both fresh Home roles with the same local contract fixture. At 1366 and 390 pixels in both themes, activate Advanced filters with Enter. Verify the selected network, counterparty side, pair and direct amount. Borrow starts with equal endpoints and Lend with an upper bound. An inverted range must show a warning and no results. Correct it, return to Home and open review without sending. Check that the address bar contains no entered amounts or wallet information. Run the routing tests for exact token units, unequal assets, match-only rows, stale dates and offer constraints. Starting in Orders, choose a loan asset before setting either endpoint. Changing assets must clear both bounds. Clearing all filters restores the full list.
+
+Check lender rounding near the LTV cap with unequal feed scales. The computed pledge must cover both the target LTV and required health. Removing one base unit must violate at least one bound.

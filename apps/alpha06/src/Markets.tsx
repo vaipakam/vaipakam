@@ -1,5 +1,8 @@
 import { termSnapshot, type MarketIntent } from './termComparison.ts'
-import { useDisplayText } from './displayContext.ts'
+import { useContext } from 'react'
+import { amountFilter, initialLimits, type HomeSearch } from './orderLimits.ts'
+import { limitText } from './limitText.ts'
+import { DisplayLanguage, useDisplayText } from './displayContext.ts'
 import {useOrderClock} from './useOrderClock.ts'
 import {currentOrders, utcStamp} from './datedOrder.ts'
 import './marketFilters.css'
@@ -289,15 +292,21 @@ function Chart({ loans }: { loans: Loan[] }) {
   )
 }
 
-export function Book({ rows, account, review }: { rows: Quote[]; account?: string; review: (t: Trade) => void }) {
+export function Book({ rows, account, review, home, market }: { home?: HomeSearch; market?: Pair; rows: Quote[]; account?: string; review: (t: Trade) => void }) {
   const t = useDisplayText()
+  const lang = useContext(DisplayLanguage)
+  const words = limitText[lang]
+  const [limits, setLimits] = useState(() => initialLimits(home, market))
+  const { low, high, coin, home: scope } = limits
+  const { accepts, error } = amountFilter(limits, account)
   const [q, set] = useState(''),
-    [side, choose] = useState('All'),
+    [side, choose] = useState(home ? home.lend ? 'Borrowers' : 'Lenders' : 'All'),
     [term, days] = useState(''),
     [sort, order] = useState('APR by side')
   const list = rows
     .filter(
       (o) =>
+        accepts(o) &&
         (!term || o.days === Number(term)) &&
         (side === 'All' || o.lender === (side === 'Lenders')) &&
         (o.pair + ' #' + o.id + ' ' + o.owner).toLowerCase().includes(q.trim().toLowerCase()),
@@ -313,8 +322,8 @@ export function Book({ rows, account, review }: { rows: Quote[]; account?: strin
   return (
     <>
       <div className="row controls">
-        <SearchBox q={q} set={set} placeholder="Pair, #ID or address" />
-        <select value={side} aria-label={t('Order side')} onChange={(e) => choose(e.target.value)}>
+        <SearchBox q={q} set={set} placeholder={words[8]} />
+        <select disabled={!!scope} value={side} aria-label={t('Order side')} onChange={(e) => choose(e.target.value)}>
           {['All', 'Lenders', 'Borrowers'].map((x) => (
             <option key={x} value={x}>{t(x)}</option>
           ))}
@@ -336,11 +345,39 @@ export function Book({ rows, account, review }: { rows: Quote[]; account?: strin
           ))}
         </select>
       </div>
-      {!list.length ? (
+      <div className="orderLimits">
+        {scope && <div className="limitsContext">
+          <bdi>{scope.pair.coin} / {scope.pair.pledge}</bdi>
+          {scope.complete && <>
+            <bdi>APR {scope.lend ? '≥' : '≤'} {scope.apr}%</bdi>
+            <bdi>{scope.lend ? '≤' : '≥'} {scope.date} UTC</bdi>
+            {!scope.lend && <bdi>{t('Collateral')} ≤ {scope.security} {scope.pair.pledge}</bdi>}
+          </>}
+          <a href="#/home">{t('Home')}</a>
+        </div>}
+        <div className="limitInputs">
+          <label>{words[1]}
+            <select value={coin} disabled={!!scope || !!market}
+              onChange={e=>setLimits({...initialLimits(),coin:e.target.value})}>
+              <option value="">{t('All')}</option>
+              {names.map(name=><option key={name}>{name}</option>)}
+            </select>
+          </label>
+          {(['low','high'] as const).map((key,i)=><label key={key}>
+            {words[i+2]} <bdi>{coin}</bdi>
+            <input disabled={!coin} dir="ltr" inputMode="decimal" placeholder="0.00" value={limits[key]}
+              aria-describedby="orderBoundsHint" aria-invalid={error==='range'} onChange={e=>setLimits({...limits,[key]:e.target.value})}/>
+          </label>)}
+          <button onClick={()=>{ if (scope) { location.hash = '/orders'; return } setLimits(initialLimits(undefined,market)); choose('All'); days(''); set(''); order('APR by side') }}>{words[5]}</button>
+        </div>
+        {error ? <p role="alert" id="orderBoundsHint">{words[error==='range'?4:7]}</p>
+          : <small id="orderBoundsHint">{words[6]}</small>}
+      </div>
+      {error ? null : !list.length ? (
         <p className="empty">{t('No matching posted orders.')}</p>
       ) : (
         <Pages
-          key={[q, side, sort, term].join()}
+          key={JSON.stringify([q, side, sort, term, coin, low, high, !!scope])}
           rows={list}
           render={(slice) => (
             <div>
@@ -601,7 +638,7 @@ export function Market({
                 review={review}
               />
             ) : tab === 'Orders' ? (
-              <Book rows={orders} account={account} review={review} />
+              <Book key={pair.id} market={pair} rows={orders} account={account} review={review} />
             ) : tab === 'Loan history' ? (
               <History loans={loans} />
             ) : (
