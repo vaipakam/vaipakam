@@ -389,10 +389,10 @@ evidence that the migration has completed.
   at one fresh block, and simulates the exact settlement. A changed size or
   failed simulation holds the send. A price change before inclusion can
   still cause a revert and cost gas; a preview is not a completion guarantee.
-- An in-place extension is considered only inside the protocol's window:
-  from three days before effective maturity, never during the first day of
-  the term, through the effective grace end. Its new maturity plus grace
-  cannot precede the current grace end. An unreadable window holds the loan.
+- An in-place extension is considered only inside the protocol's
+  [term-scaled window](BorrowingOperations.md#risk-reduction-grace-sales-and-repayment-windows).
+  Its new maturity plus grace cannot precede the current grace end.
+  An unreadable window holds the loan.
 - An extension is sent only when it is funded: the borrower-position
   holder's reserve for the loan plus their other free balance of the
   principal asset must cover what the extension would charge now. A loan
@@ -2011,10 +2011,13 @@ the shared service reads it uses. An optional chain-only mode ships off.
 It can run individually enabled chain-backed safety passes such as
 liquidation, default, periodic servicing, exits, matching, extension,
 fallback and reference or sequencer maintenance within approved time and
-spend limits. A denied database access is a refusal. On an outage, a runner
-must respect the existing lease and pending-transaction uncertainty before
-sending. Work requiring private or shared state waits. Record local
-evidence and reconcile it before restarting normal database-backed work.
+spend limits. A denied database access is a refusal. Loss of the shared
+database alone keeps the normal lease and nonce controls. Loss of the
+keeper database requires waiting a full lease interval and holding any
+network with a pending takeover or an unresolved private send. A sale
+that requires unavailable private send evidence waits. An unread spend
+record stops sending. Keep the spend counters through a restart and
+upload the local send journal before normal work resumes.
 
 Read each decision against the right network and a coherent block. A
 provider failure allows a fresh coherent read on a capable alternate.
@@ -2032,9 +2035,14 @@ budgets, including due protection changes and partial payouts. A live
 Auto-lend readiness run verifies a fill, partial re-commitment, a full
 repayment roll and another fill funded by that roll.
 
-For confidence observations, cover launch assets, live-loan assets and
-then a bounded rotation of offer-only assets. Send privately wherever a
-public pending transaction would reveal the reading. The declared BNB
+For confidence observations, cover operator-declared launch assets first,
+then both sides of active loans, then assets named only by open offers or
+eligible Auto-lend slots, including basket slots. A slot counts while its
+owner's lending balance can fund the smallest fill. Rotate up to twelve
+assets per network in that last group. A turn spans twice the time to
+earn the first confidence step, 48 hours by default. Report how many are
+waiting. Send privately wherever a public pending transaction would reveal
+the reading. The declared BNB
 testnet exception permits public sends and identifies them. Elsewhere
 a required private route that is unavailable stops the send. Report runs
 of hours without a verdict, the reason and the expected confidence lapse

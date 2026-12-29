@@ -118,6 +118,14 @@ That gate is what keeps bugs out of the oracle.
   rewards, protection, and user settings. Its scope remains separate from
   the current app until parity and an explicit cutover.
 
+- [Alpha06ConnectedApp.md](Alpha06ConnectedApp.md) — testnet markets,
+  financing and portfolio journeys, with network-specific availability.
+- [BasketLoans.md](BasketLoans.md) — multi-asset backing, loan servicing
+  and activation requirements.
+- [RateAuctions.md](RateAuctions.md) — funded bids, uniform-rate clearing
+  and settlement.
+- [AlertsAndAccountPreferences.md](AlertsAndAccountPreferences.md) —
+  notification availability, protected settings, loan watches and goals.
 - [KeeperOperations.md](KeeperOperations.md) — operational duties, independent
   activation, transaction outcomes, reward automation, and deployment adoption.
   The owner's October 27 direction places execution on a separate always-on

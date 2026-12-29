@@ -24,11 +24,15 @@ current on service acknowledgement. Approved partner origins may manage their
 own preferences within their allowed scope. Platform-owned origins have
 access to the settings offered by the platform.
 
-With protected mode on, changes that reduce alerts wait through the protection
-delay, and changes that increase coverage take effect immediately. A mixed
-change separates those effects. Show the effective settings, pending changes
-and expected time. Report an unavailable service or refused change without
-pretending it was saved.
+With protected mode on and Telegram or Push linked, changes that reduce
+alerts wait through the account's protection delay. Increases take effect
+immediately. A mixed change separates those effects. The service tells
+the owner when the wait starts and when the change applies. The app
+shows the effective settings and scheduled change, and offers cancellation.
+When neither channel is linked, reductions take effect immediately.
+With protection off, changes take effect immediately and a linked chat
+is told once when alerts are lowered. An unread protection setting
+refuses the save. After the delay, read the outcome from the alert service.
 
 The service sends a pre-grace auto-refinance reminder once per borrowing when
 its earliest due part is within a day, for recipients whose settings were
@@ -40,15 +44,18 @@ records support retry without duplicate reminders.
 
 ## Loan watches and goals
 
-A wallet can privately watch a loan it does not hold. One wallet authorization
-sets up access to its deployment-scoped watch list. Defaults are ten watches
-and twenty changes per day. The service checks watches every ten minutes for
+A wallet can privately watch an active loan it does not hold. Watching,
+stopping and listing each require their own one-use wallet authorization
+for the deployment. An earlier change for a loan cannot undo a later one.
+Defaults are ten watches and twenty changes per day. The service checks watches every ten minutes for
 worsening risk, three-day and overdue milestones, and actual close. A loan in
-fallback is still open. Position holders keep their own alert settings and
-reminders.
+fallback is still open. A loan without readable health gets only the due
+and closure alerts. A watch needs a linked Telegram chat for delivery.
+Position holders keep their own alert settings and reminders.
 
-Goals are private, deployment-scoped planning records. Creating, editing or
-removing one moves no money. The defaults are twenty goals and fifty changes
+Goals are private, deployment-scoped planning records. A goal names one
+asset target and date for an owned lending slot or loans the wallet made.
+Creating, editing or removing one moves no money. The defaults are twenty goals and fifty changes
 per day. Authorization follows the selected network's rules for the wallet,
 including eligible smart wallets. Each goal change has its own one-use order.
 

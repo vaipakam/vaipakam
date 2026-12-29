@@ -209,8 +209,11 @@ what changed and an unread setting is shown as unknown.
 A lender can offer the full term or allow a match at a shorter borrower
 term. Direct acceptance uses the lender's full term. A native due-by
 request derives its term from whole days remaining at fill. It requires
-at least one full day remaining and does not carry a fixed term as well.
-NFT, refinance and obligation handover offers do not support due-by.
+at least one full day remaining. Its offer end must be set no later than
+one day before the repayment date. The request carries either a fixed term
+or a date. Editing keeps the date and uses the live whole-day term. When
+less than a day remains, the holder can cancel the request. NFT, refinance
+and obligation handover offers do not support due-by.
 Preview, book, matcher and acceptance use the same cutoff. Show the live
 term and review again if it changes. An unread deadline cannot be counted
 as a known tenor.
@@ -219,8 +222,10 @@ Named takers may take from the first stage. Where a list stage follows,
 list members become eligible at its signed time. A public stage widens
 access again at its signed time, strictly after the list stage if present
 and before the effective end. A named wallet stays eligible as access
-widens. Public discovery requires a valid public stage and waits until
-that stage starts. List membership is proven at the take against the signed
+widens. A reserved order needs the maker's separate signed publication
+consent to enter the shared book. Public discovery and waiting time begin
+at the later of the signed public stage and publication. An order that
+never becomes public contributes no public waiting time. List membership is proven at the take against the signed
 list fingerprint. An unlisted any-wallet link may be forwarded. Review
 must reject a tampered, expired or wrong-deployment link. Matching checks
 the current holder of the opposing offer, subject to the separate

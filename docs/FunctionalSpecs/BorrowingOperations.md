@@ -261,12 +261,15 @@ A fill routes measured proceeds into repayment in one transaction. Unsold
 collateral and any borrower surplus stay for the borrower in vault. A holder
 can cancel either order. Successful manual or standing repayment, periodic
 interest and top-up remove an order posted by anyone as part of the same
-transaction. A holder's own live order waits for cancellation before those
-actions. Both exit forms wait while either order is live. An expired unsold
+transaction. A holder's own order holds those actions until it is removed,
+including after expiry or a position move if the order is still recorded.
+Both exit forms wait while either order is live. An expired unsold
 order stops filling and ordinary default can proceed. Display the seller,
-size, price, end, named buyer and relay acknowledgement separately. Grace
-sales start off and the launch check expects them off on every network at
-this cutoff.
+size, price, end, named buyer and relay acknowledgement separately. The
+agent submits each live order for a supported network and records
+acknowledgement, refusal or expiry. Show relay availability and whether a
+retry is armed. The relay covers mainnets at this cutoff. Grace sales
+start off and the launch check expects them off on every network.
 
 For a forced sale, the floor uses the higher of the opening tier and the
 currently earned tier. Changing depth alone cannot refuse or reroute a
@@ -282,6 +285,7 @@ and recovery interval where applicable. An unread gap is bounded and
 reported. A failed grace-schedule read stays unknown. A confirmed deployment
 without a schedule can use its documented legacy rule. Extension's due
 window opens at the shorter of three days and half the current term.
-Standing repayment has its own lead capped at one-third of the term. Both
+Standing repayment uses the borrower's chosen lead, capped at one-third of
+the extension lead. Both
 use the effective grace end when eligible. Fee review excludes time after
 the due date where the relevant fee is due-date bounded.

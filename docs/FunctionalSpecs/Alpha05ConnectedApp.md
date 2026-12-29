@@ -1196,9 +1196,12 @@ journey explains what remains and how the user can remove it.
 
 A vault-funded payment is available to an eligible holder with enough
 eligible balance, including Ready funds where protection requires them.
-There is zero wallet allowance for this payment. The review names the
-possible vault debit, which can change before settlement, and refreshes it
-before confirmation. Show the current and projected health factor and
+The vault payment draws no wallet funds and needs no token approval. No
+allowance limits the amount taken at confirmation. The review names the
+possible vault debit, which can change before settlement, and refreshes
+it before confirming. Vault repayment waits for the holding delay and
+an unlocked account. Wallet repayment remains available. Adding
+collateral from eligible vault funds starts without that holding delay. Show the current and projected health factor and
 loan-to-value, the applicable cap and liquidation line beside their choices.
 Ordinary repayment is available on any day of the term subject to the
 loan's deadline and repayment rules.
