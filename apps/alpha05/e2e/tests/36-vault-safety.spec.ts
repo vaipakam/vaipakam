@@ -21,7 +21,7 @@ import { anvilRpc } from '../lib/anvil';
 import { scenario } from '../lib/chain';
 import { connectNotCurrent, expect, test } from '../lib/wallet';
 import { publishTermsNoneAccepted } from '../lib/terms';
-import { enableProtection, protectionMode } from '../lib/protection';
+import { enableProtection, protectionMode, vaultOf } from '../lib/protection';
 import { accountFor } from '../lib/wallets';
 
 type Hex = `0x${string}`;
@@ -266,5 +266,37 @@ test('a lock cancels the queued payout, and the unlock is asked, waits the delay
   expect((await protectionMode(sc, me)).locked).toBe(false);
   await finish.getByRole('button', { name: 'Close' }).click();
   await expect(card.getByTestId('vault-safety-state')).toHaveAttribute('data-state', 'on', { timeout: 60_000 });
+  await fitsWidth(page);
+});
+
+test('an account without protected mode can be locked, and asks for its unlock from the same card', async ({ launchWallet }) => {
+  test.setTimeout(240_000);
+  const sc = scenario({ lender: 'freshLender' });
+  const me = sc.address('lender');
+  await vaultOf(sc, me, true);
+  expect((await protectionMode(sc, me)).enabled).toBe(false);
+
+  const { page } = await launchWallet('freshLender');
+  await page.goto('/vault');
+  await connectNotCurrent(page);
+  const card = page.getByTestId('vault-safety');
+  await expect(card.getByTestId('vault-safety-state')).toHaveAttribute('data-state', 'off', { timeout: 60_000 });
+  await card.getByTestId('vault-safety-lock').click();
+  const flow = card.getByTestId('vault-safety-panel');
+  await expect(flow.locator('.receipt')).toContainText('Lock your account', { timeout: 60_000 });
+  await flow.getByRole('button', { name: 'Confirm in wallet' }).click();
+  const finish = flow.locator('[data-phase="measured"]');
+  await expect(finish).toHaveAttribute('data-verdict', 'done', { timeout: 120_000 });
+  const mode = await protectionMode(sc, me);
+  expect([mode.enabled, mode.locked]).toEqual([false, true]);
+  await finish.getByRole('button', { name: 'Close' }).click();
+
+  await expect(card.getByTestId('vault-safety-locked')).toBeVisible({ timeout: 60_000 });
+  await card.getByTestId('vault-safety-unlock').click();
+  await expect(flow.locator('.receipt')).toContainText('Ask to unlock your account', { timeout: 60_000 });
+  await flow.getByRole('button', { name: 'Confirm in wallet' }).click();
+  await expect(finish).toHaveAttribute('data-verdict', 'done', { timeout: 120_000 });
+  await finish.getByRole('button', { name: 'Close' }).click();
+  await expect(card.getByTestId('vault-safety-pending-unlock')).toContainText('Unlock: you can apply it from', { timeout: 60_000 });
   await fitsWidth(page);
 });

@@ -108,7 +108,7 @@ export function nftRoute(s: NftStake): NftRoute {
   // Said before any send: a locked or replaced account opens nothing, and a
   // token sent for it would only come to rest in the vault.
   if (s.protection?.retired) return blocked('retired');
-  if (s.protection?.enabled && s.protection.locked) return blocked('locked');
+  if (s.protection?.locked) return blocked('locked');
   if (!s.exists) return blocked('no-token');
   const vaultHas = s.inVault >= s.quantity;
   if (vaultHas && s.protection !== null && !s.protection.enabled) return { kind: 'in-vault' };

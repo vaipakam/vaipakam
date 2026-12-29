@@ -238,7 +238,7 @@ export function RentAccept({ offerId, chain, own, meta, terms, onClose }: RentAc
     sameSubject: (a, b) => a.offerId === b.offerId,
     changed: (before, next) => rentChangedBetween(before, next, copy) !== null,
     setReview,
-    onChanged: () => setConsentFor(null),
+    clearConsent: setConsentFor,
   });
 
   useEffect(() => {

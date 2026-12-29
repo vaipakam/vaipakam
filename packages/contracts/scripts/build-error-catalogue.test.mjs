@@ -143,3 +143,9 @@ test('the repayment entries the rule reads are entries the platform has', () => 
   );
   for (const e of [...WALLET_REPAY, ...OTHER_REPAY]) assert.ok(seen.has(e), e);
 });
+
+test('a message with a placeholder is refused: every screen shows it as it stands', () => {
+  const run = (text) => buildCatalogue({ errors: errs('E()'), meanings: meanings({ E: msg(text) }), raisers: { raisers: {} } });
+  assert.match(run('Add at least {moreDays} more days.').problems.join('\n'), /meaning E: a message holds no placeholder/);
+  assert.doesNotMatch(run('Add more days.').problems.join('\n'), /placeholder/);
+});

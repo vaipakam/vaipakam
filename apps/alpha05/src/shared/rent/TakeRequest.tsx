@@ -219,7 +219,7 @@ export function TakeRequest({ offerId, chain, own, meta, terms, onClose }: TakeR
     sameSubject: (a, b) => a.offerId === b.offerId,
     changed: (before, next) => takeChangedBetween(before, next, copy) !== null,
     setReview,
-    onChanged: () => setConsentFor(null),
+    clearConsent: setConsentFor,
   });
 
   useEffect(() => {

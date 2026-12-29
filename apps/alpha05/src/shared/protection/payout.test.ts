@@ -37,6 +37,8 @@ describe('payoutRoute', () => {
   it('queues a payout from the account’s own vault, and holds it while locked', () => {
     expect(payoutRoute(on, ME, ME)).toBe('queued');
     expect(payoutRoute({ ...on, locked: true }, ME, ME)).toBe('held');
+    // A lock holds without protected mode too.
+    expect(payoutRoute({ ...on, enabled: false, locked: true }, ME, ME)).toBe('held');
   });
   it('pays into the vault from anyone else’s vault', () => {
     expect(payoutRoute(on, ME, OTHER)).toBe('vault');

@@ -133,7 +133,7 @@ describe('pinRefusals', () => {
     expect(pinRefusals('pin', facts({ resolved: null }), 1000)).toEqual([{ key: 'vaultCode.unread' }]);
   });
   it('refuses a locked account, a cool-down and a change already made, but never a pause (VLT-232)', () => {
-    expect(pinRefusals('pin', facts({ posture: { enabled: true, locked: true, cooldownUntil: 0 } }), 1000)).toEqual([{ key: 'vaultCode.locked' }]);
+    for (const enabled of [true, false]) expect(pinRefusals('pin', facts({ posture: { enabled, locked: true, cooldownUntil: 0 } }), 1000)).toEqual([{ key: 'vaultCode.locked' }]);
     expect(pinRefusals('pin', facts({ posture: { enabled: true, locked: false, cooldownUntil: 5000 } }), 1000)).toEqual([{ key: 'vaultCode.cooldown', at: 5000 }]);
     expect(pinRefusals('pin', facts({ paused: true }), 1000)).toEqual([]);
     expect(pinRefusals('pin', facts({ paused: null }), 1000)).toEqual([]);

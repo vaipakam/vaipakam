@@ -6,7 +6,7 @@ import type { OwnStateClient } from '../../chain/ownRail';
 import type { SupportedChain } from '../../chain/chains';
 import { localToday } from '../../shared/autolend/autoLend';
 import { useCopy } from '../../shared/copy/useCopy';
-import { refusalFromError, StatedRefusal } from '../../shared/eligibility/refusal';
+import { refusalFromError, StatedRefusal, stoppedSend } from '../../shared/eligibility/refusal';
 import { WhyLink } from '../../shared/help/WhyLink';
 import { readCommitVault, type VaultProof } from '../../shared/post/vaultCommit';
 import { ReadState } from '../../shared/positions/PositionSections';
@@ -393,7 +393,7 @@ function RefillFlow({
       try {
         return await sendWrite(config, { ...call, chainId: chain.chainId, account } as never);
       } catch (e) {
-        return stop(format('basketTopUp.notSent', { reason: refusalFromError(e).reason }));
+        throw stoppedSend('RefillStopped', e, (reason) => format('basketTopUp.notSent', { reason }));
       }
     },
     measure: async (receipt) => (review ? measureRefill(review, receipt.logs, diamond, copy) : []),
@@ -420,9 +420,9 @@ function RefillFlow({
     review,
     read: (before) => readNow(before.choice, before.identity),
     sameSubject: (a, b) => a.loanId === b.loanId && JSON.stringify(a.choice, big) === JSON.stringify(b.choice, big),
-    changed: (before, next) => refillChanged(before, next, copy) !== null,
+    changed: (before, next) => refillChanged(before, next, copy),
     setReview,
-    onChanged: () => undefined,
+    tx,
   });
 
   const reviewOpened = useRef(false);

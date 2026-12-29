@@ -220,7 +220,8 @@ Dos comisiones, ambas pequeñas:
   prestado que se cuenta por día del plazo del préstamo, pagada por el
   prestatario en el origen: `{liveValue:loanInitiationFeeBps}`% durante los primeros
   `{liveValue:lifFirstPeriodDays}` días, por día, y luego `{liveValue:lifYearlyBps}`% al año,
-  por día, por cada día posterior. En el préstamo
+  por día, por cada día posterior, y nunca más del `{liveValue:lifYearlyLimitBps}`%
+  por cada año del plazo, por día. En el préstamo
   de 1.000 USDC a 30 días de arriba, eso es `{liveValue:exampleInitiationFee}` USDC.
 
 Ambas comisiones pueden tener un **descuento de hasta el

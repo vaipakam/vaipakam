@@ -202,7 +202,7 @@ fees는 두 가지이며, 둘 다 작습니다.
 - **Loan Initiation Fee** — loan 기간의 하루마다 계산되는 lending amount의
   비율이며, origination 시 borrower가 pay합니다. 처음 `{liveValue:lifFirstPeriodDays}`일 동안은
   `{liveValue:loanInitiationFeeBps}`%가 일 단위로, 그 뒤로는 하루마다 연 `{liveValue:lifYearlyBps}`%가
-  일 단위로 적용됩니다. 위의 30일
+  일 단위로 적용됩니다. 기간 1년마다 `{liveValue:lifYearlyLimitBps}`%(일 단위)를 넘지 않습니다. 위의 30일
   1,000 USDC loan에서는 `{liveValue:exampleInitiationFee}` USDC입니다.
 
 두 fee 모두 vault에 VPFI를 hold하면 **최대 `{liveValue:tier4DiscountBps}`%

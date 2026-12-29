@@ -104,6 +104,23 @@ describe('settingsNamedStep', () => {
     await expect(settingsNamedStep(deposit, at(4n))).rejects.toThrow(copy.errors.settingsLoosened);
   });
 
+  it('warns once when storage can be read but refuses the write', async () => {
+    window.localStorage.setItem(`vaipakam.settingsShown.v1.${at(5n).chainId}.${at(5n).account.toLowerCase()}`, '4');
+    const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('QuotaExceededError');
+    });
+    try {
+      await expect(settingsNamedStep(deposit, at(5n))).rejects.toThrow(copy.errors.settingsLoosened);
+      expect(names(await settingsNamedStep(deposit, at(5n)))).toEqual(['nameSettingsVersion', 'depositToVault']);
+    } finally {
+      full.mockRestore();
+    }
+    // Storage takes a write again: it answers from here on, another tab's too.
+    await expect(settingsNamedStep(deposit, at(6n))).rejects.toThrow(copy.errors.settingsLoosened);
+    window.localStorage.setItem(`vaipakam.settingsShown.v1.${at(7n).chainId}.${at(7n).account.toLowerCase()}`, '7');
+    expect(names(await settingsNamedStep(deposit, at(7n)))).toEqual(['nameSettingsVersion', 'depositToVault']);
+  });
+
   it('never holds added collateral back, and keeps the warning for the next addition', async () => {
     const where = at(3n);
     expect(names(await settingsNamedStep(topUp, where))).toEqual(['nameSettingsVersion', 'addCollateral']);

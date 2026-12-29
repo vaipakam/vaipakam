@@ -255,7 +255,7 @@ export function AutoLendSetup({ draft, chain, own, meta, terms, onEdit, onClose,
     sameSubject: (a, b) => a.draft === b.draft,
     changed: (before, next) => reviewKey(before) !== reviewKey(next),
     setReview,
-    onChanged: () => setConsentFor(null),
+    clearConsent: setConsentFor,
   });
 
   // Open the review for this draft when the panel opens on it.

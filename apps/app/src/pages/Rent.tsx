@@ -44,6 +44,7 @@ import {
 } from '../contracts/offerPostProof';
 import { ensureOwnVault, nftSendCounts, readNftWhere, sendNftToVault, useNftWhere } from '../contracts/nftSend';
 import { TxNotSettledError } from '../contracts/ownReceipt';
+import { failedListingNote } from '../data/failedListing';
 import { acceptLoanStep } from '../data/networkFeeConfirm';
 import { SimulationPreview } from '../components/SimulationPreview';
 import type { TxSimInput } from '../contracts/useTxSimulation';
@@ -456,6 +457,8 @@ function ListNftFlow() {
     const readWhere = () => readNftWhere(publicClient, walletChain.diamondAddress, address, nft);
     // What happened to the NFT, for the message when the post fails.
     const progressOfNft: { sent: 'no' | 'asked' | 'yes' } = { sent: 'no' };
+    // Whether the listing's own transaction went out.
+    let listingSent = false;
     try {
       // The receipt quoted the CACHED fee config and the duration was
       // validated against the cached cap — re-read live and force a
@@ -577,7 +580,11 @@ function ListNftFlow() {
         );
       }
       stepper.next('send');
-      const { hash } = await write(flow, 'createOffer', [payload, validUntil, proof]);
+      const { hash } = await write(flow, 'createOffer', [payload, validUntil, proof], {
+        onSubmitted: () => {
+          listingSent = true;
+        },
+      });
       setSent(null);
       setTxHash(hash);
       setStep('done');
@@ -590,13 +597,8 @@ function ListNftFlow() {
       // unknown.
       const unread =
         progressOfNft.sent === 'asked' && !(err instanceof TxNotSettledError) && (await nftMayHaveLeft(readWhere));
-      setError(
-        progressOfNft.sent === 'yes'
-          ? `${message} ${copy.rent.sentNotListed}`
-          : unread
-            ? `${message} ${copy.rent.sentUnknown}`
-            : message,
-      );
+      const note = failedListingNote({ err, nftSent: progressOfNft.sent === 'yes', nftUnread: unread, listingSent });
+      setError(note === null ? message : `${message} ${copy.rent[note]}`);
       // The NFT may be in the vault now: the plan and the checks follow it.
       void queryClient.invalidateQueries({ queryKey: ['nftWhere'] });
     } finally {

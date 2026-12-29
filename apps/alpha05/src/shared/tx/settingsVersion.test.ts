@@ -106,6 +106,18 @@ describe('before the wallet opens', () => {
     expect(() => requireShown(1, ACCOUNT, 9n)).toThrow();
   });
 
+  it('tells once where storage can be read but not written, and lets a later write take over', () => {
+    let stored = '3';
+    let full = true;
+    vi.stubGlobal('window', { localStorage: { getItem: () => stored, setItem: (_: string, v: string) => { if (full) throw new Error('full'); stored = v; } } });
+    expect(() => requireShown(3, OTHER, 5n)).toThrow();
+    expect(() => requireShown(3, OTHER, 5n)).not.toThrow();
+    full = false;
+    expect(() => requireShown(3, OTHER, 6n)).toThrow();
+    expect(stored).toBe('6');
+    expect(() => requireShown(3, OTHER, 6n)).not.toThrow();
+  });
+
   it('gives a signature the version only once it was shown, and never an unread one', async () => {
     const own = (v: bigint | Error) => ({ chainId: CHAIN, account: ACCOUNT, read: async (f: (c: never) => Promise<unknown>) => ({ value: await f(reader(v) as never) }) }) as never;
     await expect(shownSettingsVersion(own(6n), DIAMOND)).rejects.toMatchObject({ refusal: { code: SETTINGS_LOOSENED } });

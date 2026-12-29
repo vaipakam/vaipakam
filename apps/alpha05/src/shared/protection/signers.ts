@@ -276,9 +276,9 @@ export function signerBlockers(r: SignerReview, copy: Copy): string[] {
   const lapsed = pend !== null && now !== null && pendingState(pend, now) === 'expired';
   const active = f.signers?.find((s) => same(s.signer, r.signer)) ?? null;
   const removal = active === null ? null : removalState(active, now);
-  const pauseCloses = !(r.action === 'cancelAdd' || r.action === 'cancelRemove');
-  if (pauseCloses && f.paused === true) return [text('signer.paused')];
   const loosening = r.action === 'add' || r.action === 'remove' || r.action === 'cosignOff' || r.action === 'applyAdd' || r.action === 'applyRemove';
+  // A pause closes only what loosens the protection.
+  if (loosening && f.paused === true) return [text('signer.paused')];
   if (loosening && m !== null) {
     if (m.locked) return [text('signer.locked')];
     if (now !== null && now < m.cooldownUntil) return [format('safety.cooldown', { at: formatUtc(m.cooldownUntil) })];

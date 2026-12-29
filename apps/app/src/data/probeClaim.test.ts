@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ContractFunctionExecutionError,
   ContractFunctionRevertedError,
+  ContractFunctionZeroDataError,
   type PublicClient,
 } from 'viem';
 import { isMemoizableProbe, loanClaimRefetchInterval, OWED_RETRY_MS, probeClaim } from './claimables';
@@ -18,11 +19,19 @@ const DIAMOND = DEPLOYMENTS[84532]!.diamond as `0x${string}`; // a recorded Diam
 const USDC = '0x00000000000000000000000000000000000000c1';
 const ZERO = '0x0000000000000000000000000000000000000000';
 
+/** A Diamond without the view: the one refusal that says "nothing here". */
 const revert = () =>
   new ContractFunctionExecutionError(
-    new ContractFunctionRevertedError({ abi: [], functionName: 'x' }),
+    new ContractFunctionRevertedError({ abi: [], functionName: 'x', data: '0xa9ad62f8' }),
     { abi: [], functionName: 'x' },
   );
+
+/** Answers that say nothing about the claim: an empty one, and a revert the
+ *  views never give of their own. */
+const unsaid = [
+  () => new ContractFunctionExecutionError(new ContractFunctionZeroDataError({ functionName: 'x' }), { abi: [], functionName: 'x' }),
+  () => new ContractFunctionExecutionError(new ContractFunctionRevertedError({ abi: [], functionName: 'x' }), { abi: [], functionName: 'x' }),
+];
 
 type Reads = Record<string, unknown | (() => unknown)>;
 function client(reads: Reads): PublicClient {
@@ -680,5 +689,36 @@ describe('probeClaim — the lender basket slices (#4537 C4, Codex #4824 r6)', (
   it('names a waiting last payment beside a claim that brings it', async () => {
     const r = await probe({ getClaimable: [USDC, 9n, false, 0n, 0n, 0n, 0n, false], getParkedLenderLeg: { payer: ME } });
     expect(r.kind === 'claimable' && r.loan.claim).toMatchObject({ finalPaymentWaits: true, waitingOnly: false, amount: 9n });
+  });
+});
+
+describe('probeClaim — a failed read never says "nothing to claim"', () => {
+  const lender: Reads = { getClaimable: [USDC, 0n, false, 0n, 0n, 0n, 0n, false], getOwedAtDefault: [0n, 0n, 0n, 0n, false] };
+  const borrower: Reads = {
+    getClaimable: emptyClaimable,
+    getBorrowerSurplusClaim: [USDC, 0n, false],
+    getLoanCollateralLien: noLien,
+    getBasketRestHeld: [[], []],
+  };
+  const cases = [
+    ...['getClaimable', 'getClaimParts', 'getParkedHeldLeg', 'getParkedLenderLeg'].map(
+      (v) => [v, lender, { ...borrowerLoan, role: 'lender', status: 'defaulted' } as PositionLoan] as const,
+    ),
+    ...['getClaimable', 'getBorrowerSurplusClaim', 'getLoanCollateralLien', 'getBasketRestHeld'].map(
+      (v) => [v, borrower, { ...borrowerLoan, status: 'defaulted' } as PositionLoan] as const,
+    ),
+  ];
+
+  it.each(cases)('%s: an empty answer or an unnamed revert is unconfirmed, and is not kept', async (view, reads, loan) => {
+    for (const failure of unsaid) {
+      const r = await probeClaim(
+        client({ holderOf: ME, ...reads, [view]: () => { throw failure(); } }),
+        DIAMOND,
+        ME,
+        loan,
+      );
+      expect(r.kind).toBe('unconfirmed');
+      expect(isMemoizableProbe(r)).toBe(false);
+    }
   });
 });

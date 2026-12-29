@@ -101,6 +101,10 @@ describe('signerBlockers', () => {
     expect(first(review('applyAdd', { pending: [asked(NOW - DAY, true)], mode: { ...ON, retired: true } }))).toBe('safety.retired');
     expect(first(review('add', { paused: true }))).toBe('signer.paused');
     expect(first(review('cancelAdd', { paused: true, pending: [asked(NOW, false)] }))).toBeNull();
+    // Accepting, and asking for a co-sign on every release, loosen nothing.
+    expect(first(review('accept', { paused: true, pending: [asked(NOW, false)] }))).toBeNull();
+    expect(first(review('cosignOn', { paused: true }))).not.toBe('signer.paused');
+    expect(first(review('cosignOff', { paused: true }))).toBe('signer.paused');
   });
 
   it('makes a wallet a signer only after its wait, within the window, once it accepted', () => {

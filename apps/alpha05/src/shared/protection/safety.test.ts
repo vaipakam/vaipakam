@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { encodeAbiParameters, encodeEventTopics, type Abi, type Log } from 'viem';
 import { ProtectedAccountFacetABI, VaultFactoryFacetABI, VaultProtectionABI } from '@vaipakam/contracts/abis';
 import { DEPLOYMENTS } from '@vaipakam/contracts/deployments';
 import { directAuth, protectionCall, replacementCall } from '@vaipakam/lib/protectedAccountView';
-import { changeState, landedBeforeOutcome, measureSafety, pendingChanges, reviewSteps, safetyBlockers, safetyChanged, safetyLogs, safetySteps, sendSafetySteps, stepCall, toMode, type SafetyFacts, type SafetyMode, type SafetyReview } from './safety';
+import { changeState, landedBeforeOutcome, measureSafety, pendingChanges, reviewSteps, safetyBlockers, safetyChanged, safetyLogs, safetySteps, sendSafetySteps, stepCall, toMode, UNLOCK_WAIT_OFF, unlockWaitOf, type SafetyFacts, type SafetyMode, type SafetyReview } from './safety';
 import { safetyReceipt } from './safetyReceipt';
 import { positionNftForDiamond } from '../positions/positionNft';
 import { POSITION_HOLD_ABI } from './positionHold';
@@ -36,10 +38,12 @@ const OFF: SafetyMode = {
   requireCosign: false,
   retired: false,
   delaySeconds: 0,
+  unlockWait: 12 * 3600,
   pendingDelay: 0,
   pendingDelayAt: 0,
   pendingDisableAt: 0,
   pendingUnlockAt: 0,
+  pendingUnlockLapsesAt: 0,
   pendingCosignOffAt: 0,
   cooldownUntil: 0,
   lockedAt: 0,
@@ -48,8 +52,11 @@ const OFF: SafetyMode = {
 };
 /** The clock a blocker reads: the block time moves with the reader's. */
 const CLOCK = Math.floor(Date.now() / 1000);
-const ON: SafetyMode = { ...OFF, enabled: true, delaySeconds: 2 * DAY };
+const ON: SafetyMode = { ...OFF, enabled: true, delaySeconds: 2 * DAY, unlockWait: 2 * DAY };
 const LOCKED: SafetyMode = { ...ON, locked: true, lockedAt: NOW - DAY, lockedBy: ME };
+const OFF_LOCKED: SafetyMode = { ...LOCKED, enabled: false, delaySeconds: 0, unlockWait: DAY };
+/** An unlock that waits: when it can be applied, and for how long. */
+const unlockAsked = (at: number, window = 2 * DAY) => ({ pendingUnlockAt: at, pendingUnlockLapsesAt: at + window });
 
 function facts(p: Partial<SafetyFacts> = {}): SafetyFacts {
   return {
@@ -82,12 +89,25 @@ function eventLog(eventName: string, args: Record<string, unknown>, data: { type
 
 describe('pending and due changes', () => {
   it('lists every pending change, soonest first, each with the last moment it can be applied', () => {
-    const m = { ...LOCKED, pendingUnlockAt: NOW + 10, pendingDelayAt: NOW - 5, pendingDelay: 3 * DAY, pendingDisableAt: NOW + 99 };
+    const m = { ...LOCKED, ...unlockAsked(NOW + 10), pendingDelayAt: NOW - 5, pendingDelay: 3 * DAY, pendingDisableAt: NOW + 99 };
     expect(pendingChanges(m).map((p) => p.change)).toEqual(['lowerDelay', 'unlock', 'disable']);
     const unlock = pendingChanges(m)[1]!;
     expect(unlock).toEqual({ change: 'unlock', at: NOW + 10, lapsesAt: NOW + 10 + 2 * DAY });
     expect([NOW + 9, NOW + 10, unlock.lapsesAt, unlock.lapsesAt + 1].map((at) => changeState(unlock, at))).toEqual(['waiting', 'ready', 'ready', 'expired']);
     expect(pendingChanges(ON)).toEqual([]);
+  });
+});
+
+describe('unlockWaitOf', () => {
+  it('is the account’s delay, or without protected mode the withdrawal delay inside the vault’s bounds', () => {
+    const off = (delay: number | null) => unlockWaitOf({ enabled: false, delaySeconds: 0 }, delay);
+    expect(unlockWaitOf({ enabled: true, delaySeconds: 4 * DAY }, DAY)).toBe(4 * DAY);
+    expect([off(DAY), off(60), off(9 * DAY), off(null)]).toEqual([DAY, 12 * 3600, 3 * DAY, 3 * DAY]);
+  });
+  it('uses the vault’s own bounds', () => {
+    const source = readFileSync(join(__dirname, '../../../../../contracts/src/vault/VaultProtectionBase.sol'), 'utf8');
+    expect(source).toContain(`MIN_WITHDRAWAL_DELAY = ${UNLOCK_WAIT_OFF.min / 3600} hours`);
+    expect(source).toContain(`MAX_WITHDRAWAL_DELAY = ${UNLOCK_WAIT_OFF.max / 3600} hours`);
   });
 });
 
@@ -118,24 +138,47 @@ describe('safetyBlockers', () => {
     expect(safetyBlockers(review('lock', { mode: 'absent' }), copy)).toEqual(['safety.unavailable']);
     expect(safetyBlockers(review('lock', { mode: { ...ON, retired: true }, paused: true }), copy)).toEqual(['safety.retired']);
   });
-  it('turning on: the pause, the screen, already on, and a delay outside the bounds', () => {
+  it('turning on: the screen, already on, and a delay outside the bounds', () => {
     expect(safetyBlockers(review('enable'), copy)).toEqual([]);
-    expect(safetyBlockers(review('enable', { paused: true, frozen: 'flagged' }), copy)).toEqual(['safety.paused']);
     expect(safetyBlockers(review('enable', { frozen: 'flagged' }), copy)).toEqual(['safety.flagged']);
     expect(safetyBlockers(review('enable', { mode: ON }), copy)).toEqual(['safety.alreadyOn']);
     expect(safetyBlockers(review('enable', {}, { draft: { delaySeconds: DAY, protectNfts: false } }), copy)[0]).toMatch(/^safety.delayOutOfBounds/);
   });
-  it('a lock works during a pause, but not on an account without the mode or already locked', () => {
+  it('a pause closes only what loosens: every step that tightens stays open', () => {
+    const open = (action: SafetyReview['action'], mode: SafetyMode) => safetyBlockers(review(action, { mode, paused: true }), copy);
+    expect(open('enable', OFF)).toEqual([]);
+    expect(open('lockNfts', ON)).toEqual([]);
+    for (const mode of [ON, OFF]) expect(open('lock', mode)).toEqual([]);
+    for (const mode of [LOCKED, OFF_LOCKED]) expect(open('unlock', mode)).toEqual([]);
+    expect(safetyBlockers(review('apply', { mode: { ...ON, pendingDisableAt: CLOCK - DAY }, paused: true }, { change: 'disable' }), copy)).toEqual(['safety.paused']);
+  });
+  it('an account without protected mode is locked, asked to unlock and unlocked like any other', () => {
+    expect(safetyBlockers(review('lock', { mode: OFF }), copy)).toEqual([]);
+    expect(safetyBlockers(review('lock', { mode: OFF_LOCKED }), copy)).toEqual(['safety.alreadyLocked']);
+    expect(safetyBlockers(review('unlock', { mode: OFF_LOCKED }), copy)).toEqual([]);
+    expect(safetyBlockers(review('unlock', { mode: { ...OFF_LOCKED, ...unlockAsked(CLOCK + DAY, DAY) } }), copy)[0]).toMatch(/^safety.unlockPending/);
+    const apply = (at: number, paused = false) => safetyBlockers(review('apply', { mode: { ...OFF_LOCKED, ...unlockAsked(at, DAY) }, paused }, { change: 'unlock' }), copy);
+    expect(apply(CLOCK + DAY)[0]).toMatch(/^safety.notYet/);
+    // Its last date is the vault's, though the account has no delay of its own.
+    expect(apply(CLOCK - DAY / 2)).toEqual([]);
+    expect(apply(CLOCK - DAY / 2, true)).toEqual([]);
+    expect(apply(CLOCK - 2 * DAY)).toEqual(['safety.notWaiting']);
+  });
+  it('without a vault nothing can be locked, and the settings of protected mode stay closed without it', () => {
+    expect(safetyBlockers(review('lock', { mode: OFF, vault: null }), copy)).toEqual(['safety.noVault']);
+    expect(safetyBlockers(review('lockNfts', { mode: OFF }), copy)).toEqual(['safety.notOn']);
+    expect(safetyBlockers(review('apply', { mode: OFF }, { change: 'lowerDelay' }), copy)).toEqual(['safety.notOn']);
+  });
+  it('a lock works during a pause, but not on an account already locked', () => {
     expect(safetyBlockers(review('lock', { mode: ON, paused: true }), copy)).toEqual([]);
-    expect(safetyBlockers(review('lock', { mode: OFF }), copy)).toEqual(['safety.notOn']);
     expect(safetyBlockers(review('lock', { mode: LOCKED }), copy)).toEqual(['safety.alreadyLocked']);
   });
   it('an unlock request: locked, not already asked, outside a cool-down; open during a pause', () => {
     expect(safetyBlockers(review('unlock', { mode: LOCKED }), copy)).toEqual([]);
     expect(safetyBlockers(review('unlock', { mode: ON }), copy)).toEqual(['safety.notLocked']);
-    expect(safetyBlockers(review('unlock', { mode: { ...LOCKED, pendingUnlockAt: CLOCK + DAY } }), copy)[0]).toMatch(/^safety.unlockPending/);
+    expect(safetyBlockers(review('unlock', { mode: { ...LOCKED, ...unlockAsked(CLOCK + DAY) } }), copy)[0]).toMatch(/^safety.unlockPending/);
     // One that lapsed can be asked again.
-    expect(safetyBlockers(review('unlock', { mode: { ...LOCKED, pendingUnlockAt: CLOCK - 3 * DAY } }), copy)).toEqual([]);
+    expect(safetyBlockers(review('unlock', { mode: { ...LOCKED, ...unlockAsked(CLOCK - 3 * DAY) } }), copy)).toEqual([]);
     expect(safetyBlockers(review('unlock', { mode: { ...LOCKED, cooldownUntil: Math.floor(Date.now() / 1000) + DAY } }), copy)[0]).toMatch(/^safety.cooldown/);
     expect(safetyBlockers(review('unlock', { mode: LOCKED, paused: true }), copy)).toEqual([]);
   });
@@ -151,7 +194,7 @@ describe('safetyBlockers', () => {
     expect(apply('disable', { pendingDisableAt: CLOCK - DAY })).toEqual([]);
   });
   it('an unlock is applied while locked and during a pause; the other changes wait for the protocol to resume', () => {
-    const f = { mode: { ...LOCKED, pendingUnlockAt: CLOCK - DAY, pendingDelayAt: CLOCK - DAY }, paused: true, openRows: 2 };
+    const f = { mode: { ...LOCKED, ...unlockAsked(CLOCK - DAY), pendingDelayAt: CLOCK - DAY }, paused: true, openRows: 2 };
     expect(safetyBlockers(review('apply', f, { change: 'unlock' }), copy)).toEqual([]);
     expect(safetyBlockers(review('apply', f, { change: 'lowerDelay' }), copy)).toEqual(['safety.paused']);
   });
@@ -209,6 +252,8 @@ describe('measureSafety', () => {
     expect(measureSafety(review('unlock', { mode: LOCKED }), [asked], DIAMOND, copy)[0]?.status).toBe('done');
     const status = (change: SafetyReview['change'], logs: Log[]) => measureSafety(review('apply', { mode: LOCKED }, { change }), logs, DIAMOND, copy).map((l) => l.status);
     expect(status('unlock', [posture(ME, true, false)])).toEqual(['done']);
+    expect(status('unlock', [posture(ME, false, false)])).toEqual(['done']);
+    expect(status('unlock', [posture(ME, false, true)])).toEqual(['unknown']);
     expect(status('disable', [posture(ME, true, false)])).toEqual(['unknown']);
     expect(status('lowerDelay', [lowered])).toEqual(['done']);
     expect(status('lowerDelay', [cosignOff])).toEqual(['unknown']);
@@ -232,6 +277,12 @@ describe('safetyReceipt', () => {
     expect(r.rows.find((x) => x.label === 'safety.rowDrops')?.value).toEqual({ kind: 'text', text: 'safety.changeCount:{"count":"1"}' });
     expect(r.consequences).toEqual(expect.arrayContaining(['safety.lockServicing', 'safety.lockDrops', 'safety.lockReplacement']));
     expect(safetyReceipt(review('lock', { mode: null, openRows: null }), copy).consequences).toEqual(expect.arrayContaining(['safety.modeUnread', 'safety.rowsUnread']));
+  });
+  it('a lock and an unlock state the vault’s own wait, also where the account has no delay', () => {
+    const value = (action: 'lock' | 'unlock', mode: SafetyMode, label: string) => safetyReceipt(review(action, { mode }), copy).rows.find((x) => x.label === label)?.value;
+    expect(value('lock', { ...OFF, unlockWait: DAY }, 'safety.rowUnlockWaits')).toEqual({ kind: 'text', text: '24 h' });
+    expect(value('unlock', OFF_LOCKED, 'safety.rowUnlockFrom')).toEqual({ kind: 'text', text: 'safety.afterDelay:{"delay":"24 h"}' });
+    expect(value('unlock', LOCKED, 'safety.rowUnlockFrom')).toEqual({ kind: 'text', text: 'safety.afterDelay:{"delay":"2 days"}' });
   });
   it('an unlock says whether the position tokens free with it or keep their own lock', () => {
     const of = (nftLock: boolean | null) => safetyReceipt(review('unlock', { mode: { ...LOCKED, nftLock } }), copy).consequences;
@@ -279,10 +330,12 @@ describe('unlocking the position tokens', () => {
   it('takes its dates from the contract that will apply it', () => {
     const hold = { ownLock: true, delay: 3 * DAY, unlockAt: 100, unlockLapsesAt: 200, vault: 'free' as const };
     const atVault = { at: 500, lapsesAt: 700 };
-    expect(toMode({ enabled: true }, hold, atVault)).toMatchObject({ nftUnlockAt: 500, nftUnlockLapsesAt: 700, nftLockDelay: 3 * DAY });
-    expect(toMode({ enabled: false }, hold, atVault)).toMatchObject({ nftUnlockAt: 100, nftUnlockLapsesAt: 200 });
+    const none = { withdrawalDelay: DAY, unlockLapsesAt: 0 };
+    expect(toMode({ enabled: false, delaySeconds: 0 }, hold, atVault, { withdrawalDelay: DAY, unlockLapsesAt: 900 })).toMatchObject({ unlockWait: DAY, pendingUnlockLapsesAt: 900 });
+    expect(toMode({ enabled: true }, hold, atVault, none)).toMatchObject({ nftUnlockAt: 500, nftUnlockLapsesAt: 700, nftLockDelay: 3 * DAY });
+    expect(toMode({ enabled: false }, hold, atVault, none)).toMatchObject({ nftUnlockAt: 100, nftUnlockLapsesAt: 200 });
     // One asked at the token contract before the mode was turned on is not listed.
-    expect(toMode({ enabled: true }, hold, { at: 0, lapsesAt: 0 })).toMatchObject({ nftUnlockAt: 0, nftUnlockLapsesAt: 0 });
+    expect(toMode({ enabled: true }, hold, { at: 0, lapsesAt: 0 }, none)).toMatchObject({ nftUnlockAt: 0, nftUnlockLapsesAt: 0 });
   });
   it('is listed with its own last date, and only while the tokens carry their lock', () => {
     const waiting = { ...HELD, nftUnlockAt: NOW, nftUnlockLapsesAt: NOW + 7 * DAY };

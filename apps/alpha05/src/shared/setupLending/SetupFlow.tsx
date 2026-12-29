@@ -147,7 +147,7 @@ export function SetupFlow({ flowKey, draft, chain, own, meta, terms, onEdit, onC
     sameSubject: (a, b) => a.draft === b.draft,
     changed: (before, next) => setupReviewKey(before) !== setupReviewKey(next),
     setReview,
-    onChanged: () => setConsentFor(null),
+    clearConsent: setConsentFor,
   });
 
   const opened = useRef<SetupDraft | null>(null);

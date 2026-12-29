@@ -2281,6 +2281,8 @@ const copySource = {
       'This NFT is already in your vault, and vault protection is on: a protected account lists an NFT only as it is sent in from your wallet. Withdraw it first (that waits your protection delay), then list it from your wallet.',
     sentNotListed:
       'Your NFT did reach your own vault: it is free there and not listed. Post the listing again here, or withdraw it from the Vault page.',
+    listingUnknown:
+      'We couldn’t confirm whether your listing was posted: it was sent, but its result didn’t reach us. Check the transaction in your wallet and your offers before posting again. Until then your NFT stays in your own vault.',
     sentUnknown:
       'We couldn’t confirm whether your NFT reached your vault. Check the transaction in your wallet before trying again.',
     browseTitle: 'NFTs available to rent',

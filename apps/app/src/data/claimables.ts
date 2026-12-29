@@ -52,7 +52,8 @@ import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
 import { useActiveChain } from '../chain/useActiveChain';
 import { AssetType } from '../lib/types';
 import { fetchClaimCandidates, type IndexedLoanStatus } from './indexer';
-import { isRevert, readLoanRowLive } from './liveLoanRow';
+import { isFunctionDoesNotExistRevert } from '../contracts/preflights';
+import { readLoanRowLive } from './liveLoanRow';
 import { useMyLoans, type PositionLoan } from './hooks';
 import { isRailHealthy, signalAware } from '../chain/railHealth';
 import {
@@ -124,8 +125,8 @@ export async function readOwedAtDefault(
     if (BigInt(recordedAt) === 0n) return OWED_NONE;
     return { kind: 'recorded', principal, interest, lateFee, viaFallback };
   } catch (e) {
-    // A deployment without the view reverts: it keeps no record.
-    return isRevert(e) ? OWED_NONE : { kind: 'unreadable' };
+    // A deployment without the view keeps no record.
+    return isFunctionDoesNotExistRevert(e) ? OWED_NONE : { kind: 'unreadable' };
   }
 }
 
@@ -193,8 +194,8 @@ export async function readOwedAtInternalMatch(
       principalUnpaid,
     };
   } catch (e) {
-    // A deployment without the view reverts: it keeps no record.
-    return isRevert(e) ? MATCH_NONE : { kind: 'unreadable' };
+    // A deployment without the view keeps no record.
+    return isFunctionDoesNotExistRevert(e) ? MATCH_NONE : { kind: 'unreadable' };
   }
 }
 
@@ -279,8 +280,10 @@ export interface ClaimableLoan extends PositionLoan {
   claim: ClaimDetail;
 }
 
-/** The verdict of one claim probe. `unconfirmed` is a transport failure —
- *  "couldn't confirm", never a "not claimable". */
+/** The verdict of one claim probe. `unconfirmed` is a read that failed
+ *  (no answer, an empty one, or a refusal these views never give): "couldn't
+ *  confirm", never a "not claimable". Only a Diamond that has no such view
+ *  answers for a lane without being read. */
 export type ClaimProbe =
   | { kind: 'claimable'; loan: ClaimableLoan }
   | { kind: 'none' }
@@ -381,9 +384,9 @@ export async function probeClaim(
           surplus = { asset: sAsset, amount: sAmount };
         }
       } catch (e) {
-        // A deployment without the view reverts → no surplus lane there; a
-        // transport error is a real "couldn't confirm".
-        if (!isRevert(e)) return UNCONFIRMED;
+        // A deployment without the view → no surplus lane there. Any other
+        // failure is a real "couldn't confirm".
+        if (!isFunctionDoesNotExistRevert(e)) return UNCONFIRMED;
       }
     }
 
@@ -408,9 +411,9 @@ export async function probeClaim(
           extraCollateral = { asset: lien.asset, amount: lien.amount };
         }
       } catch (e) {
-        // A deployment without the view reverts → no such lane there; a
-        // transport error is a real "couldn't confirm".
-        if (!isRevert(e)) return UNCONFIRMED;
+        // A deployment without the view → no such lane there. Any other
+        // failure is a real "couldn't confirm".
+        if (!isFunctionDoesNotExistRevert(e)) return UNCONFIRMED;
       }
     }
 
@@ -419,8 +422,8 @@ export async function probeClaim(
     // borrower claim runs on (`borrowerClaimableStatus`, the contract's own
     // rule): a default or liquidation in kind holds it, and so does a
     // holder's exit or a swap-to-repay full close, which ends the loan Repaid
-    // (Codex #4824 r9). A refused read is no lane; a transport error is a
-    // real "couldn't confirm".
+    // (Codex #4824 r9). A Diamond without the read has no such lane;
+    // any other failure is a real "couldn't confirm".
     let heldRest: { asset: string; amount: bigint }[] = [];
     if (!isLender && loan.assetType === AssetType.ERC20 && borrowerClaimableStatus(loan.status)) {
       const read = await readBasketRestHeld(publicClient, diamond, loan.loanId);
@@ -559,8 +562,9 @@ export async function probeClaim(
           },
         })
       : NONE;
-  } catch (e) {
-    if (isRevert(e)) return NONE;
+  } catch {
+    // `getClaimable` answers for every loan id and refuses none, so a failed
+    // read, an empty answer included, says nothing about the claim.
     return UNCONFIRMED;
   }
 }
@@ -699,7 +703,9 @@ export function useMyClaimables() {
           if (offset >= WALK_CAP) return null;
         }
       } catch (e) {
-        if (!isRevert(e)) return null;
+        // Only a Diamond without the view falls back; any other failure is
+        // "couldn't confirm".
+        if (!isFunctionDoesNotExistRevert(e)) return null;
         try {
           const legacy = (await publicClient.readContract({
             address: diamond,
@@ -713,7 +719,7 @@ export function useMyClaimables() {
           if (legacy[0].length > Number(WALK_CAP)) return null;
           chainIds.push(...legacy[0]);
         } catch (e2) {
-          if (!isRevert(e2)) return null;
+          if (!isFunctionDoesNotExistRevert(e2)) return null;
           // Both views absent — an older deploy without the
           // enumeration. The indexer candidates stand alone (exactly
           // the pre-#988 behaviour) — unless the indexer is down too,
@@ -811,10 +817,10 @@ export function useMyClaimables() {
               );
               if (!base) return [];
               return roles.map((role) => ({ ...base, role }));
-            } catch (e) {
-              // Revert = no such loan (stale/forged id) — skip; a
-              // transport failure is "couldn't confirm".
-              if (!isRevert(e)) transportFailed = true;
+            } catch {
+              // An unknown id reads as an empty loan (skipped above), so a
+              // failed read is "couldn't confirm".
+              transportFailed = true;
               return [];
             }
           }),
@@ -852,10 +858,10 @@ export function useMyClaimables() {
               id,
             );
             liveStatusById.set(id, live?.status ?? null);
-          } catch (e) {
-            // Revert = no such loan (shouldn't happen for an indexed
-            // row) — treat as unknowable and keep the row excluded.
-            if (!isRevert(e)) transportFailed = true;
+          } catch {
+            // An unknown id reads as an empty loan, so a failed read is
+            // "couldn't confirm".
+            transportFailed = true;
             liveStatusById.set(id, null);
           }
         }),

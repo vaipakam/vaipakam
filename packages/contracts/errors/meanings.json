@@ -470,7 +470,7 @@
     },
     "TermsLeaveLoanLate": {
       "actor": "user",
-      "message": "The loan would still be late after this change. Add at least {moreDays} more days."
+      "message": "The loan would still be late after this change. Add more days: the new due date must be in the future."
     },
     "LoanChangeTermTooLong": {
       "actor": "user",
@@ -572,7 +572,7 @@
     },
     "EnforcedPause": {
       "actor": "user",
-      "message": "This step is closed by a pause, of the platform or of a token it moves. While only the platform is paused, repaying from your wallet and adding collateral stay open, and the paused time is added to loan deadlines. If your own sale or swap order on the loan is open, it blocks repaying until you cancel it after the pause."
+      "message": "This step is closed by a pause, of the platform or of a token it moves. While only the platform is paused, repaying from your wallet and adding collateral stay open, and the paused time is added to loan deadlines. Your own open sale or swap order on the loan does not block repaying during a platform pause: repaying in full takes it down, and so does repaying a part, paying interest or adding collateral, when you hold the borrower position or manage it for its holder."
     },
     "ERC20InsufficientAllowance": {
       "actor": "user",
@@ -3026,7 +3026,7 @@
     },
     "IntentPending": {
       "actor": "user",
-      "message": "An order on this loan, a grace-period sale or a swap to repay, is still open and blocks this step. If it is the borrower's own order, cancel it before repaying. The loan's dates keep running meanwhile. A swap order can be cancelled once its end time has passed, or at once if the borrower position changed hands after it was placed. No order can be cancelled while the platform is paused, but that time is added to the loan's dates."
+      "message": "An order on this loan, a grace-period sale or a swap to repay, is still open and blocks this step. If it is the borrower's own order, cancel it before repaying. The loan's dates keep running meanwhile. A swap order can be cancelled once its end time has passed, or at once if the borrower position changed hands after it was placed. No order can be cancelled while the platform is paused, but repaying in full then takes the order down by itself, and so does repaying a part, paying interest or adding collateral, when the borrower position's holder or its manager does it. Paused time is added to the loan's dates."
     },
     "AmountMutationUnsupportedForShape": {
       "actor": "user",

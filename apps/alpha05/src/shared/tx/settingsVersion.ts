@@ -128,18 +128,21 @@ export async function readSettingsVersion(c: SettingsReader, diamond: Hex, accou
 
 // ─── What this browser last told the user ─────────────────────────────────
 
-/** For a browser that refuses storage: lasts as long as the page. */
+/** What a browser that refuses to store was told: lasts as long as the page.
+ *  It answers before the storage, which then still holds an older version. */
 const remembered = new Map<string, bigint>();
 const storeKey = (chainId: number, account: string) => `alpha05.settingsShown.v1:${chainId}:${account.toLowerCase()}`;
 
 function lastShown(key: string): bigint {
+  const told = remembered.get(key);
+  if (told !== undefined) return told;
   try {
     const raw = window.localStorage.getItem(key);
     if (raw !== null) return /^\d{1,20}$/.test(raw) ? BigInt(raw) : 0n;
   } catch {
-    // Storage is off: the page's own memory answers.
+    // Storage is off, and this page has told nothing yet.
   }
-  return remembered.get(key) ?? 0n;
+  return 0n;
 }
 
 /** The refusal's code, for a caller that tells it from the others. */
@@ -151,11 +154,11 @@ export const SETTINGS_LOOSENED = 'SettingsLoosened';
 export function requireShown(chainId: number, account: Hex, version: bigint): void {
   const key = storeKey(chainId, account);
   if (version === 0n || lastShown(key) === version) return;
-  remembered.set(key, version);
   try {
     window.localStorage.setItem(key, version.toString());
+    remembered.delete(key);
   } catch {
-    // As above.
+    remembered.set(key, version);
   }
   throw stopped(SETTINGS_LOOSENED, copy.flow.settingsLoosened.text);
 }

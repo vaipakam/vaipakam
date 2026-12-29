@@ -236,7 +236,7 @@ export function BorrowNowFlow({ terms, chain, own, meta, termsState, onEdit, onR
     sameSubject: (a, b) => a.terms === b.terms,
     changed: (before, next) => borrowNowKey(before) !== borrowNowKey(next),
     setReview,
-    onChanged: () => setConsentFor(null),
+    clearConsent: setConsentFor,
   });
 
   // Open the review for these terms when the panel opens on them.

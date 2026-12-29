@@ -13,13 +13,14 @@
  *   `lockPositionNfts(account)` when NFT protection is chosen. The delay must
  *   sit inside the protocol's
  *   bounds.
- * - `lock`: the vault's `lock`, which applies the platform side in the same
+ * - `lock`: the vault's `lock`, with protected mode on or off, which applies the platform side in the same
  *   transaction: it cancels every queued payout (their assets stay in the
  *   vault), stops new payouts and new positions, and drops every pending
  *   change.
- * - `unlock`: the vault's `requestUnlock`. Refused during a new primary's
- *   cool-down, open while the protocol is paused. The account unlocks only
- *   after its delay, when the owner applies it (`apply`).
+ * - `unlock`: the vault's `requestUnlock`, also with protected mode off.
+ *   Refused during a new primary's cool-down, open while the protocol is
+ *   paused. The account unlocks only after its wait (`unlockWait`), when the
+ *   owner applies it (`apply`).
  * - `apply`: the owner puts ONE change that has waited in force, no later
  *   than its last date: the vault's `applyChange(kind, who)` for a lowered
  *   delay, the unlock or the switch-off (refused while a payout is queued),
@@ -43,13 +44,14 @@
  *
  * The pending setting times and the lock time are the vault's
  * `protectionPending()`, 0 for a change that lapsed; each can be applied
- * from its time until one delay later.
+ * from its time until one delay later. An unlock, which an account without
+ * protected mode asks for too, carries its own last date (`changeDates`).
  *
  * What a review stands on is read through the wallet's connection at one
  * block, then the protocol's own dry run of the very call is asked.
  */
 import { parseEventLogs, zeroAddress, type Abi, type Log, type PublicClient } from 'viem';
-import { AdminFacetABI, ProtectedAccountFacetABI, VaultFactoryFacetABI, VaultPayoutFacetABI } from '@vaipakam/contracts/abis';
+import { AdminFacetABI, OutflowLimitViewFacetABI, ProtectedAccountFacetABI, VaultFactoryFacetABI, VaultPayoutFacetABI } from '@vaipakam/contracts/abis';
 import { directAuth, protectionCall, replacementCall, VAULT_CHANGE, VAULT_PROTECT_EVENTS_ABI } from '@vaipakam/lib/protectedAccountView';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { CopyAccess } from '../copy/useCopy';
@@ -72,6 +74,7 @@ type Copy = Pick<CopyAccess, 'text' | 'format'>;
 export const PROTECTED = ProtectedAccountFacetABI as Abi;
 const PAYOUT = VaultPayoutFacetABI as Abi;
 const ADMIN = AdminFacetABI as Abi;
+const LIMITS = OutflowLimitViewFacetABI as Abi;
 const FACTORY = VaultFactoryFacetABI as Abi;
 
 export type SafetyAction = 'enable' | 'lock' | 'unlock' | 'apply' | 'recovery' | 'recoveryCancel' | 'lockNfts' | 'unlockNfts' | 'platform';
@@ -124,11 +127,18 @@ export interface SafetyMode {
   nftUnlockLapsesAt: number;
   requireCosign: boolean;
   retired: boolean;
+  /** The account's own delay; 0 while protected mode is off. */
   delaySeconds: number;
+  /** How long an unlock asked now waits, by the vault's own rule: the
+   *  account's delay, or the withdrawal delay while protected mode is off
+   *  (`unlockWaitOf`). It can then be applied for as long again. */
+  unlockWait: number;
   pendingDelay: number;
   pendingDelayAt: number;
   pendingDisableAt: number;
   pendingUnlockAt: number;
+  /** The last moment that unlock can be applied (0 = none). */
+  pendingUnlockLapsesAt: number;
   pendingCosignOffAt: number;
   cooldownUntil: number;
   lockedAt: number;
@@ -197,8 +207,9 @@ export const VAULT_PENDING_VIEWS = {
   replacementProposal: 'vaultPending',
   protectionRecoveryClaim: 'vaultPending',
   positionMoveState: 'vaultPending',
-  /** One change's own two dates, by kind. The views above list every kind but
-   *  the unlock of the position tokens, read from here with the mode. */
+  /** One change's own two dates, by kind: the unlock of the position tokens,
+   *  which the views above do not list, and the unlock's last date, both read
+   *  with the mode. */
   changeDates: 'mode',
 } as const;
 
@@ -234,14 +245,33 @@ export function nftUnlockRoute(m: Pick<SafetyMode, 'enabled'>): 'vault' | 'token
   return m.enabled ? 'vault' : 'token';
 }
 
-/** `atVault`: the two dates of an unlock of the tokens waiting at the vault
+/** The shortest and the longest wait the vault gives an unlock asked while
+ *  protected mode is off (`VaultProtectionBase.MIN_WITHDRAWAL_DELAY` and
+ *  `MAX_WITHDRAWAL_DELAY`). */
+export const UNLOCK_WAIT_OFF = { min: 12 * 3600, max: 72 * 3600 } as const;
+
+/** How long an unlock asked now waits, as the vault decides it
+ *  (`VaultProtection.requestUnlock`): the account's own delay, or without
+ *  protected mode the withdrawal delay in force, held between the vault's own
+ *  bounds; one the vault cannot read (null) counts as the longest. */
+export function unlockWaitOf(m: Pick<SafetyMode, 'enabled' | 'delaySeconds'>, withdrawalDelay: number | null): number {
+  if (m.enabled) return m.delaySeconds;
+  if (withdrawalDelay === null) return UNLOCK_WAIT_OFF.max;
+  return Math.min(Math.max(withdrawalDelay, UNLOCK_WAIT_OFF.min), UNLOCK_WAIT_OFF.max);
+}
+
+/** `unlock`: the wait an unlock asked now would have, and the last date of
+ *  one that waits (0 = none).
+ *
+ *  `atVault`: the two dates of an unlock of the tokens waiting at the vault
  *  (0 = none). A request the token contract still lists from before the
  *  mode was turned on is not one that can be applied, so it is not shown. */
-export function toMode(r: RawMode, hold: PositionHold | null, atVault: { at: number; lapsesAt: number }): SafetyMode {
+export function toMode(r: RawMode, hold: PositionHold | null, atVault: { at: number; lapsesAt: number }, account: { withdrawalDelay: number | null; unlockLapsesAt: number }): SafetyMode {
   const n = (v: unknown) => Number(v as number | bigint);
   const unlock = nftUnlockRoute({ enabled: r.enabled === true }) === 'vault' ? atVault : { at: hold?.unlockAt ?? 0, lapsesAt: hold?.unlockLapsesAt ?? 0 };
+  const enabled = r.enabled === true;
   return {
-    enabled: r.enabled === true,
+    enabled,
     locked: r.locked === true,
     nftLock: hold === null ? null : hold.ownLock,
     nftVault: hold === null ? null : hold.vault,
@@ -251,10 +281,12 @@ export function toMode(r: RawMode, hold: PositionHold | null, atVault: { at: num
     requireCosign: r.requireCosign === true,
     retired: r.retired === true,
     delaySeconds: n(r.delaySeconds),
+    unlockWait: unlockWaitOf({ enabled, delaySeconds: n(r.delaySeconds) }, account.withdrawalDelay),
     pendingDelay: n(r.pendingDelay),
     pendingDelayAt: n(r.pendingDelayAt),
     pendingDisableAt: n(r.pendingDisableAt),
     pendingUnlockAt: n(r.pendingUnlockAt),
+    pendingUnlockLapsesAt: account.unlockLapsesAt,
     pendingCosignOffAt: n(r.pendingCosignOffAt),
     cooldownUntil: n(r.cooldownUntil),
     lockedAt: n(r.lockedAt),
@@ -268,12 +300,22 @@ export function toMode(r: RawMode, hold: PositionHold | null, atVault: { at: num
  *  thrown, so the own rail tries the next one. */
 async function readMode(c: PublicClient, diamond: Hex, account: Hex, blockNumber: bigint): Promise<{ mode: SafetyMode | 'absent' | null; vault: Hex | null }> {
   try {
-    const [rec, hold] = await Promise.all([readProtectedRecord(c, diamond, account, blockNumber), readPositionHold(c, positionNftForDiamond(diamond).nft, account, blockNumber)]);
-    const dates =
-      rec.vault === null
-        ? ([0n, 0n] as const)
-        : ((await c.readContract({ address: rec.vault, abi: VAULT_READS, functionName: 'changeDates', args: [VAULT_CHANGE.positionUnlock, zeroAddress], blockNumber })) as readonly [bigint, bigint]);
-    return { mode: toMode(rec.record as unknown as RawMode, hold, { at: Number(dates[0]), lapsesAt: Number(dates[1]) }), vault: rec.vault };
+    const [rec, hold, limits] = await Promise.all([
+      readProtectedRecord(c, diamond, account, blockNumber),
+      readPositionHold(c, positionNftForDiamond(diamond).nft, account, blockNumber),
+      answerOrNull(c.readContract({ address: diamond, abi: LIMITS, functionName: 'outflowLimits', blockNumber }) as Promise<readonly [Hex, { delay: bigint }]>),
+    ]);
+    const vault = rec.vault;
+    const dates = async (kind: number): Promise<readonly [bigint, bigint]> =>
+      vault === null ? [0n, 0n] : ((await c.readContract({ address: vault, abi: VAULT_READS, functionName: 'changeDates', args: [kind, zeroAddress], blockNumber })) as readonly [bigint, bigint]);
+    const [tokens, unlock] = await Promise.all([dates(VAULT_CHANGE.positionUnlock), dates(VAULT_CHANGE.unlock)]);
+    const mode = toMode(
+      rec.record as unknown as RawMode,
+      hold,
+      { at: Number(tokens[0]), lapsesAt: Number(tokens[1]) },
+      { withdrawalDelay: limits === null ? null : Number(limits[1].delay), unlockLapsesAt: Number(unlock[1]) },
+    );
+    return { mode, vault };
   } catch (e) {
     if (!isContractAnswer(e)) throw e;
     return { mode: refusalFromError(e).code === 'FunctionDoesNotExist' ? 'absent' : null, vault: null };
@@ -340,13 +382,13 @@ export interface WaitingChange {
 }
 
 /** Every change waiting on the account, soonest first. A change can be
- *  applied for one delay, by the delay in force, after its wait ends; an
- *  unlock of the position tokens carries its own last date. */
+ *  applied for one delay, by the delay in force, after its wait ends; the
+ *  two unlocks carry their own last date. */
 export function pendingChanges(m: SafetyMode): WaitingChange[] {
   const all: { change: PendingChange; at: number; lapsesAt?: number }[] = [
     { change: 'lowerDelay', at: m.pendingDelayAt },
     { change: 'cosignOff', at: m.pendingCosignOffAt },
-    { change: 'unlock', at: m.pendingUnlockAt },
+    { change: 'unlock', at: m.pendingUnlockAt, lapsesAt: m.pendingUnlockLapsesAt },
     { change: 'disable', at: m.pendingDisableAt },
     { change: 'nftUnlock', at: m.nftLock === true ? m.nftUnlockAt : 0, lapsesAt: m.nftUnlockLapsesAt },
   ];
@@ -483,12 +525,15 @@ export async function readSafetyReview(
   return { ...base, dryRun: dry.kind === 'answered' ? null : dry.kind === 'reverted' ? refusalFromError(dry.error) : 'unread', readAt: Date.now() };
 }
 
-/** Whether a pause of the protocol closes this action. The token contract
- *  has no pause, so an unlock asked there stays open. */
+/** Whether a pause of the protocol closes this action. It closes only what
+ *  loosens the protection; what tightens it (switching it on, a lock of the
+ *  account or of its position tokens) stays open, and so do both steps of an
+ *  unlock and everything about the recovery address. The token contract has
+ *  no pause, so an unlock asked there stays open too. */
 export function closedByPause(r: Pick<SafetyReview, 'action' | 'change' | 'facts'>): boolean {
   const m = r.facts.mode;
   if (unlocksNfts(r) && m !== null && m !== 'absent' && nftUnlockRoute(m) === 'token') return false;
-  return !(r.action === 'platform' || r.action === 'lock' || r.action === 'unlock' || r.action === 'recovery' || r.action === 'recoveryCancel' || (r.action === 'apply' && r.change === 'unlock'));
+  return r.action === 'unlockNfts' || (r.action === 'apply' && r.change !== 'unlock');
 }
 
 /** What stops the action, in words (empty when nothing does), most
@@ -500,8 +545,6 @@ export function safetyBlockers(r: SafetyReview, copy: Copy): string[] {
   const m = f.mode;
   if (m === 'absent') return [text('safety.unavailable')];
   if (m !== null && m.retired) return [text('safety.retired')];
-  // Locking, and both steps of an unlock, stay open while the protocol is
-  // paused; so does everything about the recovery address.
   if (closedByPause(r) && f.paused === true) return [text('safety.paused')];
   if (r.action === 'recovery') {
     const p = r.proof;
@@ -528,6 +571,9 @@ export function safetyBlockers(r: SafetyReview, copy: Copy): string[] {
       if (m.nftLock === false) return [text('safety.nftsNoOwnLock')];
       // Locked, replaced or recovered: the account's own state decides.
       if (m.nftVault === 'holds') return [text('safety.nftsHeldByAccount')];
+    } else if (r.action === 'lock' || r.action === 'unlock' || r.change === 'unlock') {
+      // A vault is locked and unlocked with protected mode on or off.
+      if (f.vault === null) return [text('safety.noVault')];
     } else if (!m.enabled) return [text('safety.notOn')];
     if (r.action === 'unlockNfts') {
       const asked = pendingChanges(m).find((x) => x.change === 'nftUnlock');
@@ -691,7 +737,7 @@ export function measureSafety(r: SafetyReview, logs: readonly Log[], diamond: He
   const diamondApplied = new Set(find('SettingChangeApplied').map((e) => Number(e.args.kind as number | bigint)));
   const vaultApplied = new Set(findVault('ProtectionSettingApplied').map((e) => Number(e.args.action as number | bigint)));
   const disabled = findVault('ProtectionDisabled').length > 0 || applied.some((e) => e.args.enabled === false);
-  const unlocked = applied.some((e) => e.args.enabled === true && e.args.locked === false);
+  const unlocked = applied.some((e) => e.args.locked === false);
   const mode = r.facts.mode === null || r.facts.mode === 'absent' ? null : r.facts.mode;
   if (r.change === null) return [missing(text('safety.titleApply'), text('safety.notApplied'))];
   const landed =

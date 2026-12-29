@@ -172,6 +172,8 @@ export function buildCatalogue({ errors, meanings, raisers: raisersFile }) {
     }
     if (!ACTORS.has(meaning.actor)) problems.push(`meaning ${key}: actor must be one of ${[...ACTORS].join(', ')}`);
     if (typeof meaning.message !== 'string' || !meaning.message.trim()) problems.push(`meaning ${key}: message must be a non-empty string`);
+    // The message is shown as it stands: nothing fills a value in.
+    else if (/[{}]/.test(meaning.message)) problems.push(`meaning ${key}: a message holds no placeholder; say it without the value`);
     if (meaning.internal !== undefined && typeof meaning.internal !== 'boolean') problems.push(`meaning ${key}: internal must be true or false`);
     const extra = Object.keys(meaning).filter((k) => !['actor', 'message', 'internal'].includes(k));
     if (extra.length) problems.push(`meaning ${key}: unknown field(s) ${extra.join(', ')}`);

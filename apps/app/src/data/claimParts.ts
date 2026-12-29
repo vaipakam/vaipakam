@@ -13,7 +13,7 @@
  */
 import { decodeEventLog, type Log, type PublicClient } from 'viem';
 import { DIAMOND_ABI_VIEM } from '../contracts/diamond';
-import { isRevert } from './liveLoanRow';
+import { isFunctionDoesNotExistRevert } from '../contracts/preflights';
 
 /** `ClaimPart`, by its on-chain ordinal. */
 export const CLAIM_PART = {
@@ -38,13 +38,14 @@ export interface ClaimPartLeft {
 
 type Reader = Pick<PublicClient, 'readContract'>;
 
-/** One read of a view. A refusal answers `none` (nothing of the kind there);
- *  a transport failure is `unconfirmed`, never "nothing". */
+/** One read of a view. A Diamond without the view answers
+ *  `none` (it keeps nothing of the kind). These views never refuse a loan, so
+ *  any other failure, an empty answer included, is `unconfirmed`. */
 async function readOr<T>(read: () => Promise<unknown>, none: T): Promise<T | 'unconfirmed'> {
   try {
     return (await read()) as T;
   } catch (e) {
-    return isRevert(e) ? none : 'unconfirmed';
+    return isFunctionDoesNotExistRevert(e) ? none : 'unconfirmed';
   }
 }
 

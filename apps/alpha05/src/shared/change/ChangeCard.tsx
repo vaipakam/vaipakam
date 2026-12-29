@@ -4,7 +4,7 @@ import { useConfig } from 'wagmi';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { SupportedChain } from '../../chain/chains';
 import { useCopy, type CopyKey } from '../copy/useCopy';
-import { refusalFromError, StatedRefusal } from '../eligibility/refusal';
+import { refusalFromError, StatedRefusal, stoppedSend } from '../eligibility/refusal';
 import { WhyLink } from '../help/WhyLink';
 import { ReadState } from '../positions/PositionSections';
 import type { LoanDetails } from '../positions/loanView';
@@ -294,7 +294,7 @@ function ChangeFlow({ loanId, chain, own, meta, step, onChange, onClose }: { loa
       try {
         return await sendWrite(config, { address: diamond, ...call, chainId: chain.chainId, account } as never);
       } catch (e) {
-        return stopped(format('changeTerms.notSent', { reason: refusalFromError(e).reason }));
+        throw stoppedSend('ChangeTermsStopped', e, (reason) => format('changeTerms.notSent', { reason }));
       }
     },
     unwind: async () => null,
@@ -321,10 +321,11 @@ function ChangeFlow({ loanId, chain, own, meta, step, onChange, onClose }: { loa
     review,
     read: (before) => read(before.step, before.identity),
     sameSubject: (a, b) => a.loanId === b.loanId && keyOf(a.step) === keyOf(b.step),
-    changed: (before, next) => changeMoved(before, next, copy) !== null,
+    changed: (before, next) => changeMoved(before, next, copy),
     setReview,
+    tx,
     // A confirmation of a far rate was given on figures that have moved.
-    onChanged: () => setFar(null),
+    clearConsent: setFar,
   });
 
   const reviewOpened = useRef(false);

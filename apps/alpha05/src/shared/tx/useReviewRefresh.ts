@@ -9,8 +9,8 @@ import type { TrackedTx } from './useTrackedTx';
  * each block while it is on screen and nothing has been signed. A blocker
  * that clears lifts without reopening the panel; a change to the figures
  * replaces the review and takes back what the reader had said to the old
- * ones: the consent, where the step has one (`onChanged`), and otherwise the
- * next press of Confirm, which then only says the change was seen (`tx`).
+ * ones: the consent, where the step needs one (`clearConsent`), and otherwise
+ * the next press of Confirm, which then only says the change was seen (`tx`).
  *
  * One rule for every flow (taking an offer, posting a request), so that a
  * late answer can never land on the wrong review. A refresh's answer is
@@ -43,7 +43,12 @@ export function sameReview<R extends { identity?: string }>(o: { sameSubject: (a
   return a.identity === b.identity && o.sameSubject(a, b);
 }
 
-/** One of the two is required: a changed review always takes something back. */
+/** Takes back a consent: the state setter that holds it, called with null. */
+type ClearConsent = (none: null) => void;
+
+/** One of the two is required: a changed review always takes something back.
+ *  A step that can go on without a consent names its tracker, also when it
+ *  asks for one in some cases only. */
 export type ReviewRefresh<R extends { readAt: number; identity?: string }> = Refresh<R> &
   (
     | {
@@ -51,13 +56,13 @@ export type ReviewRefresh<R extends { readAt: number; identity?: string }> = Ref
          *  press of Confirm acknowledges it instead of going on. */
         tx: Pick<TrackedTx, 'key'>;
         changed: (before: R, next: R) => string | null;
-        onChanged?: () => void;
+        clearConsent?: ClearConsent;
       }
     | {
         tx?: undefined;
-        /** Called after a changed review replaced the stored one: it clears
-         *  the consent given against the old figures. */
-        onChanged: () => void;
+        /** The consent without which Confirm stays shut: given against the
+         *  old figures, it is cleared when a changed review replaces them. */
+        clearConsent: ClearConsent;
       }
   );
 
@@ -119,7 +124,7 @@ export function useReviewRefresh<R extends { readAt: number; identity?: string }
             return;
           }
           if (o.tx && typeof what === 'string') markMoved(store, o.tx.key, what);
-          o.onChanged?.();
+          o.clearConsent?.(null);
         },
         // A failed refresh leaves the last review standing; Confirm re-reads.
         () => undefined,

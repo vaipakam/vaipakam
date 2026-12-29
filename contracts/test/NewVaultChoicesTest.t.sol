@@ -126,7 +126,7 @@ contract NewVaultChoicesTest is OutflowLimitBase {
 
     // ─── The three choices, each once (VLT-751) ──────────────────────────
 
-    /// @custom:spec VLT-751 functional
+    // VLT-751
     function test_theFirstHigherThreshold_appliesAtOnce_once() public {
         assertTrue(_vf().isNewVault(own));
         _threshold(LibOutflowBounds.MAX_THRESHOLD);
@@ -314,7 +314,7 @@ contract NewVaultChoicesTest is OutflowLimitBase {
 
     /// A deposit prepared before a loosening applied is refused; naming the
     /// version shown lets it in; a stale or invented one does not.
-    /// @custom:spec VLT-752 functional
+    // VLT-752
     function test_aDeposit_namesTheVersion() public {
         _threshold(5_000e18);
         uint256 wallet = token.balanceOf(own);

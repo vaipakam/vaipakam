@@ -13,9 +13,9 @@
  * leg; this module reads it and nothing else, so the card never shows an
  * amount the chain does not hold for that side.
  *
- * A read the chain refuses (a Diamond without the read, or a loan that is not
- * a basket) is "nothing held"; a transport failure is `unconfirmed`, never
- * "nothing held".
+ * A Diamond without the read holds nothing, and a loan that is not a basket
+ * answers with empty lists. The read never refuses a loan, so any other
+ * failure, an empty answer included, is `unconfirmed`, never "nothing held".
  */
 import { pairBasketRest } from '@vaipakam/lib/basketRest';
 import { useQuery } from '@tanstack/react-query';
@@ -23,7 +23,7 @@ import { usePublicClient } from 'wagmi';
 import type { PublicClient } from 'viem';
 import { DIAMOND_ABI_VIEM } from '../contracts/diamond';
 import { useActiveChain } from '../chain/useActiveChain';
-import { isRevert } from './liveLoanRow';
+import { isFunctionDoesNotExistRevert } from '../contracts/preflights';
 
 /**
  * Whether the chain lets the borrower position holder run the borrower claim
@@ -74,7 +74,7 @@ export async function readBasketRestHeld(
     if (rest === null) return 'unconfirmed';
     return rest.filter((r) => r.amount > 0n);
   } catch (e) {
-    return isRevert(e) ? [] : 'unconfirmed';
+    return isFunctionDoesNotExistRevert(e) ? [] : 'unconfirmed';
   }
 }
 
