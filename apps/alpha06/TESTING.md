@@ -815,9 +815,16 @@ Check lender rounding near the LTV cap with unequal feed scales. The computed pl
 ## Disposable market preview
 
 Run `pnpm test:anvil-state` for the local-only build adapter and refusal on missing isolation points.
-Run `pnpm preview:anvil --check` with ports 8545 and 4317 free. This exercises both sides of the
+Run `pnpm preview:anvil --fresh --check` with ports 8545 and 4317 free. This exercises both sides of the
 order book, checks the ten Auto-lend rules against five shared balances, builds the app and
 checks the HTTP feed before stopping. With the preview running, a second launch must refuse
 the occupied port and leave the first market intact. Verify the Anvil label, the Connect wallet picker and the Orders list on desktop and mobile. Cancel the picker and check that no account connects. Reopen and select Anvil · Account 7.
 Public indexer, extension and keeper
 behaviour require separate testing.
+
+Run `pnpm preview:anvil` again. Confirm that compilation and seeding are skipped.
+Accept a lending offer in the local wallet and wait for the final save. Restart without
+flags to confirm 30 orders, then restart with `--resume` and check the accepted offer
+is gone and the original loan still exists via getLoanDetails. Refuse a session after
+changing the deployment. The cache tests cover corrupt files and preservation of a
+previous valid snapshot after a failed save.

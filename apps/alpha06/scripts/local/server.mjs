@@ -3,7 +3,7 @@ import { readFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { formatEther, parseAbi, getContractAddress, pad } from 'viem'
 import { randomBytes } from 'node:crypto'
-export async function serve({ address, targets, readBook, client, url }, site) {
+export async function serve({ address, targets, readBook, client, url }, site, checkpoint) {
   const auth = randomBytes(24).toString('hex')
   const enc = (x) => JSON.stringify(x, (k, v) => (typeof v === 'bigint' ? String(v) : v))
   const send = async (method, params = []) => client.request({ method, params })
@@ -70,6 +70,7 @@ export async function serve({ address, targets, readBook, client, url }, site) {
         const safe = { from: address, to: tx.to, data: tx.data }
         safe.gas = '0x' + ((BigInt(await send('eth_estimateGas', [safe])) * 12n) / 10n + 20000n).toString(16)
         response.result = await send(method, [safe])
+        await checkpoint()
         updated = 0
       } else if (local && method === 'eth_signTypedData_v4') {
         const typed = typeof params[1] === 'string' ? JSON.parse(params[1]) : params[1]

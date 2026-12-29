@@ -127,6 +127,31 @@ preview tab alone for local transactions. The small local feed covers the seeded
 pair and lending balances. It does not simulate a hosted indexer, keeper or history.
 Time advances during setup. The preview uses the local chain clock.
 
-Ctrl+C stops both services and discards the session. After editing or pulling updates
-run `pnpm preview:anvil` again for a fresh market. The regular `pnpm dev` continues
-to use public testnets. No kit, wallet extension or public RPC credentials are required.
+### Restart and resume
+
+Run these commands in `apps/alpha06` on the disposable branch. Stop the previous
+preview with Ctrl+C first. Every launch builds the website from the current checkout.
+
+| Command | Starting market |
+| --- | --- |
+| `pnpm preview:anvil` | Clean seeded snapshot. Automatically builds it on first use or when missing, incompatible or damaged. |
+| `pnpm preview:anvil --resume` | Last saved wallet transaction on a matching deployment. Stops with an explanation if unavailable. |
+| `pnpm preview:anvil --fresh` | Redeploy and seed a new baseline, even if the old one works. Existing sessions become incompatible. |
+
+The local wallet saves one session after each submitted Anvil transaction, including approvals.
+Wait for **Session saved** in the terminal before stopping. Opening the clean market preserves
+your previous session until you transact. A new transaction replaces that session.
+Direct RPC changes, browser preferences, drafts and unsubmitted actions are outside this guarantee.
+Use `--check` with any mode to verify startup and exit.
+
+The two files in `~/.cache/vaipakam/alpha06/` are private local test data. Keep them out of Git.
+They contain the current contract state, deployment addresses and chain clock. Old blocks,
+receipts and historical event queries are unavailable after a reload. Dates follow the saved
+chain time, so time away does not consume the remaining term. The local feed covers open
+orders and lending balances. An existing loan remains on the chain even if the hosted
+Portfolio index is unavailable.
+
+Changes to the contract sources, fixture scripts, compiler configuration, Foundry builds,
+workspace lockfile, terms or seed script invalidate the baseline. For a change to seeding
+logic in a shared frontend helper, use `--fresh`. Styling and layout changes reuse the cache.
+The regular `pnpm dev` continues to use public testnets.
