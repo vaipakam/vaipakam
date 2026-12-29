@@ -24,7 +24,7 @@ export default {
     "borrowing/repayment": ["Remboursement", "Paiement sur un prêt en cours."],
     "portfolio/claims": ["Droit à percevoir", "Somme libérable dans le coffre du titulaire."],
     "automation/reserves": ["Réserve", "Fonds affectés à un emprunt."],
-    "Vérifiez le numéro de demande. Le transfert exige ce prêt et la même garantie, avec le même identifiant et autant d’unités ERC-1155 au minimum. Lecture seule. private/lists": ["Liste de portefeuilles", "Adresses signées et noms suggérés pour choisir le destinataire."],
+    "private/lists": ["Liste de portefeuilles", "Adresses signées et noms suggérés pour choisir le destinataire."],
     "settings/channels": ["Alertes", "Avis facultatifs sur les événements pris en charge."],
   },
   articles: {
@@ -241,7 +241,7 @@ export default {
     "borrowing/repayment": [
       "Remboursement et refinancement",
       "Le paiement intégral clôt le prêt et permet au titulaire emprunteur de réclamer le reste de la garantie. Un paiement partiel conserve l’échéance.",
-      "La gestion indique source, montant et limite de libération. Après échéance, intérêts et pénalités sont regroupés. Conditions et automatismes ont leurs réglages. Le règlement groupé couvre les prêts listés. Refinancer rembourse par un nouveau prêt avec vérification distincte.",
+      "Vérifiez le numéro de demande. Le transfert exige ce prêt et la même garantie, avec le même identifiant et autant d’unités ERC-1155 au minimum. Lecture seule. La gestion indique source, montant et limite de libération. Après échéance, intérêts et pénalités sont regroupés. Conditions et automatismes ont leurs réglages. Le règlement groupé couvre les prêts listés. Refinancer rembourse par un nouveau prêt avec vérification distincte.",
     ],
     "nfts/renting": [
       "Location de NFT",

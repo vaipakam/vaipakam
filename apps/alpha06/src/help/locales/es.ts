@@ -24,7 +24,7 @@ export default {
     "borrowing/repayment": ["Pago", "Abono a una deuda pendiente."],
     "portfolio/claims": ["Cobro", "Liberación de fondos a la bóveda del titular."],
     "automation/reserves": ["Reserva", "Fondos apartados para una financiación."],
-    "Comprueba el número de solicitud. El traspaso exige el mismo préstamo y garantía suficiente, con el mismo ID y al menos las mismas unidades ERC-1155. Solo lectura. private/lists": ["Lista de billeteras", "Direcciones firmadas y alias sugeridos para elegir destinatario."],
+    "private/lists": ["Lista de billeteras", "Direcciones firmadas y alias sugeridos para elegir destinatario."],
     "settings/channels": ["Avisos", "Alertas opcionales de eventos admitidos."],
   },
   articles: {
@@ -241,7 +241,7 @@ export default {
     "borrowing/repayment": [
       "Pago y refinanciación",
       "El pago total cierra el préstamo y permite al titular prestatario reclamar la garantía restante. El parcial conserva el vencimiento.",
-      "La gestión muestra origen, importe y límites de liberación. Tras vencer se agrupan intereses y recargos. Las condiciones y automatizaciones se gestionan aparte. El pago conjunto incluye los préstamos indicados. Refinanciar liquida la deuda con otro préstamo y requiere revisión propia.",
+      "Comprueba el número de solicitud. El traspaso exige el mismo préstamo y garantía suficiente, con el mismo ID y al menos las mismas unidades ERC-1155. Solo lectura. La gestión muestra origen, importe y límites de liberación. Tras vencer se agrupan intereses y recargos. Las condiciones y automatizaciones se gestionan aparte. El pago conjunto incluye los préstamos indicados. Refinanciar liquida la deuda con otro préstamo y requiere revisión propia.",
     ],
     "nfts/renting": [
       "Alquiler de NFT",
