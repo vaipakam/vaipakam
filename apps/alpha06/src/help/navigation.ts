@@ -40,6 +40,11 @@ export function article(id: Topic, language: Language) {
   const t = marketText(language)
   const local = (title: string, brief: string, detail: string) => ({ title, brief, detail, language })
   switch (id) {
+    case 'nfts/collateral':
+    case 'nfts/renting': {
+      const [title, brief, detail] = guideCopy(language)?.articles[id] ?? topics[id]
+      return local(title, brief, detail + '\n' + t('protectedOrder'))
+    }
     case 'markets/interest':
     case 'settings/channels': {
       const translated = guideCopy(language)?.articles[id]

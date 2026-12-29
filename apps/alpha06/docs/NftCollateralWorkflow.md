@@ -30,3 +30,9 @@ A user reviewing a pledge needs the number of NFTs that can move. For ERC-721 th
 For ERC-1155, the order covers all the specified units. The current position may have a different quantity from the opening. In Portfolio, read details only for ERC-1155 positions on the visible page, using the inventory block. Read a single loan directly or combine multiple distinct loan IDs. Verify the position token, loan, status, collection, type and token ID. A failed or inconsistent detail leaves that quantity unavailable. Other positions and their controls remain accessible. Opening Manage always gets a fresh review.
 
 The collateral guide and order review explain signed fields in every supported language. These changes add no transaction method, permission or spender.
+
+### If the second wallet prompt is declined
+
+A protected transfer authorizes one exact order. Review within five minutes. Both steps share a 20-minute deadline shortened by any earlier offer expiry. The app requires at least five minutes left before requesting the transfer.
+
+After the transfer confirms, an explicit wallet rejection of the order lets the user review the same terms and confirm again on this page. The app checks the receipt, unused vault commitment, wallet, network, current terms, settings and pending transaction count again. It sends only the original order. Closing the page, leaving the review or waiting past expiry discards the retry. If a submission is uncertain, check wallet activity and the vault before taking further action. A confirmed transfer is never undone by leaving the page.

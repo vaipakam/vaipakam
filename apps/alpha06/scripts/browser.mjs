@@ -230,6 +230,10 @@ export async function visit(
       if (method === 'eth_sendTransaction' || method === 'eth_signTypedData_v4') {
         walletWrites++
         assert.equal((params[0].from ?? params[0]).toLowerCase(), account.toLowerCase())
+        if (stage === 'protectedTransfer' && walletWrites === 2) {
+          assert.equal(method, 'eth_sendTransaction')
+          return null
+        }
         if (reject === method) {
           reject = false
           return null
@@ -887,6 +891,31 @@ export async function visit(
       rentalRequest:()=>itemReview(true,true),
       nftLend:()=>itemReview(false,true),
       rentalListing:()=>itemReview(true),
+      async protectedTransfer() {
+        await page.evaluate(()=>location.hash='/markets/nft/new')
+        await page.getByLabel('Token ID').fill(String(id))
+        await page.getByLabel(/Loan amount/).fill('100')
+        await click('Review terms')
+        const send = btn('Send NFT and authorize this order')
+        await send.waitFor()
+        const box = page.getByLabel('I accept the terms and risks of this step.')
+        await box.check()
+        await send.evaluate(el=>el.scrollIntoView({block:'center'}))
+        await captureFresh('-transfer')
+        await send.click()
+        const again = btn('Confirm order again')
+        await again.waitFor()
+        assert.equal(tx.length, 1)
+        assert.ok(await again.isDisabled())
+        await box.check()
+        await again.evaluate(el=>el.scrollIntoView({block:'center'}))
+        await width()
+        await captureFresh('-retry')
+        await again.click()
+        await again.waitFor({state:'hidden'})
+        assert.equal(tx.length, 2)
+        assert.equal(walletWrites, 3)
+      },
       nftRequest:()=>itemReview(false),
       async privateOffer() {
         await link('portfolio/orders')

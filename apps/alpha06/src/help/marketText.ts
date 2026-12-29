@@ -2,6 +2,18 @@ import type { Language } from '../language.ts'
 
 // Display strings only. Amounts, signed fields and dates stay outside the catalogue.
 export const marketLabels = {
+  protectedOrder: {
+    en: "With protection on, the NFT transfer authorizes one order. If you decline the next prompt, keep this page open. You can confirm the same order again before the deadline without another transfer.",
+    es: "Con protección, la transferencia del NFT autoriza una orden. Si rechazas la siguiente solicitud, deja la página abierta. Puedes confirmar la misma orden antes del vencimiento sin otra transferencia.",
+    fr: "Avec la protection, le transfert du NFT autorise un ordre. Si vous refusez la demande suivante, gardez la page ouverte pour confirmer le même ordre avant l’échéance sans nouveau transfert.",
+    de: "Bei aktivem Schutz autorisiert der NFT-Transfer einen Auftrag. Wenn du die nächste Anfrage ablehnst, lass diese Seite offen. Du kannst denselben Auftrag vor Ablauf erneut ohne weiteren Transfer bestätigen.",
+    ta: "பாதுகாப்பு இயங்கும்போது NFT பரிமாற்றம் ஓர் ஆணையை அனுமதிக்கும். அடுத்த கோரிக்கையை மறுத்தால் இந்தப் பக்கத்தைத் திறந்து வைக்கவும். காலக்கெடுவுக்கு முன் மீண்டும் பரிமாற்றம் செய்யாமல் அதே ஆணையை உறுதிப்படுத்தலாம்.",
+    hi: "सुरक्षा चालू होने पर NFT ट्रांसफ़र एक ऑर्डर की अनुमति देता है। अगला अनुरोध अस्वीकार करने पर पेज खुला रखें। समय सीमा से पहले आप दोबारा ट्रांसफ़र किए बिना उसी ऑर्डर की पुष्टि कर सकते हैं।",
+    zh: "启用保护后，NFT 转账仅授权一笔订单。如果拒绝下一次请求，请保持此页面打开。截止前可再次确认同一订单，无需重新转账。",
+    ja: "保護が有効な場合、NFTの移動で1件の注文が承認されます。次の依頼を拒否してもページを開いたままにすると、期限までに再送せず同じ注文を確認できます。",
+    ko: "보호가 켜져 있으면 NFT 전송으로 주문 하나를 승인합니다. 다음 요청을 거절해도 페이지를 열어 두면 기한 내에 다시 전송하지 않고 같은 주문을 확인할 수 있습니다.",
+    ar: "مع تفعيل الحماية، يسمح نقل NFT بطلب واحد. إذا رفضت التأكيد التالي، أبقِ الصفحة مفتوحة. يمكنك تأكيد الطلب نفسه قبل انتهاء المهلة دون نقل آخر.",
+  },
   targets: {
     en: "Target LTV",
     es: "LTV objetivo",

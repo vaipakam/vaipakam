@@ -798,8 +798,10 @@ Use the independent protocol fixture from vaipakam-messages at bb24840aa26ed416f
 ### Follow-ups before mainnet
 
 - Verify the deployment record supplies a vault proxy init-code hash for each enabled network. Confirm a missing hash blocks mainnet sends.
-- Allow enough time for a protected NFT transfer and the subsequent order. Test a longer shared deadline and refuse to start the transfer when too little time remains. Current limit is five minutes from review.
-- Keep an unfinished bound order in memory while the page remains open. Retry only the order with identical terms, nonce and proof after confirming the transfer and checking for a pending or completed order. Invalidate on account, network, deployment, settings or expiry changes. Never resubmit the NFT transfer.
+
+### Protected NFT order continuity
+
+Run the local collateral journey with protection enabled. Reject the order after transfer and advance six minutes. Verify one NFT transfer, identical order bytes on retry and no further use after success. Exercise both a posted request and acceptance. Check that an ambiguous wallet error, an expired review or insufficient remaining time cannot authorize a new transfer through retry.
 
 Cancel a never-filled private offer. The amount consumed must remain zero while the ended order is unavailable for filling. A failed fallback retry must leave the split and the balance unchanged. Exercise NFT wallet sends in place of blanket NFT approvals in each browser direction.
 
