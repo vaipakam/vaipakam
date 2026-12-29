@@ -4,13 +4,7 @@ import { build } from 'vite'
 // the source no longer matches one of the isolation points.
 export function isolated() {
   const replacements = new Map([
-    [
-      'wallet.tsx',
-      [
-        ['createConfig({ chains', 'createConfig({ multiInjectedProviderDiscovery:false, chains'],
-        ['else show()', 'else choose({connector:config.connectors[0]})'],
-      ],
-    ],
+    ['wallet.tsx', [['createConfig({ chains', 'createConfig({ multiInjectedProviderDiscovery:false, chains']]],
     ['network.ts', [["'https://indexer.vaipakam.com'", 'location.origin']]],
     ['readRecovery.ts', [["'https://rpc.vaipakam.com/rpc/'", "location.origin+'/rpc/'"]]],
     [
@@ -36,7 +30,7 @@ export function isolated() {
  import {injected} from 'wagmi/connectors'
  import {chains} from './chains.ts'
  export const projectId='',framed=false
- export const options={appName:'Anvil',chains,ssr:false,transports:{84532:http(location.origin+'/rpc/84532')},connectors:[injected({target:()=>({id:'anvil',name:'Anvil wallet',provider:window.demo})})]}`
+ export const options={appName:'Anvil',chains,ssr:false,transports:{84532:http(location.origin+'/rpc/84532')},connectors:[injected({target:()=>({id:'anvil',name:'Anvil · Account 7',icon:location.origin+'/mark.svg',provider:window.demo})})]}`
       }
       if (!replacements.has(file)) return
       for (const [from, to] of replacements.get(file)) {

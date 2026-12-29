@@ -818,6 +818,6 @@ Run `pnpm test:anvil-state` for the local-only build adapter and refusal on miss
 Run `pnpm preview:anvil --check` with ports 8545 and 4317 free. This exercises both sides of the
 order book, checks the ten Auto-lend rules against five shared balances, builds the app and
 checks the HTTP feed before stopping. With the preview running, a second launch must refuse
-the occupied port and leave the first market intact. Verify the Anvil label, the disposable
-wallet and the Orders list on desktop and mobile. Public indexer, extension and keeper
+the occupied port and leave the first market intact. Verify the Anvil label, the Connect wallet picker and the Orders list on desktop and mobile. Cancel the picker and check that no account connects. Reopen and select Anvil · Account 7.
+Public indexer, extension and keeper
 behaviour require separate testing.

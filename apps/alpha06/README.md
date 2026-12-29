@@ -97,8 +97,14 @@ The market shows separate evidence for ERC-20 identity, transfer and resale rest
 
 ## Preview a populated market on your computer
 
+Keep this branch disposable. Bring the latest application commits into this branch only.
+Never merge the preview into the application branch. Compare the application source with
+`git diff origin/alpha06/order-amounts HEAD -- src public` from this directory.
+The local build adapts wallet discovery, network and market data for the disposable node.
+
 Use Linux, macOS or VS Code in WSL with Node 24, the repository pnpm version and Foundry
-1.10.1 (both forge and anvil). In a trusted checkout, run from the repository root.
+1.10.1 (both forge and anvil). If necessary, run `foundryup --install v1.10.1` first.
+Check `anvil --version` and `forge --version`. In a trusted checkout, run from the repository root.
 
 ```sh
 git submodule update --init --recursive
@@ -112,7 +118,7 @@ an existing node. The first build can take several minutes and Forge may need to
 Solidity 0.8.29. Wait for the verification message, then open http://127.0.0.1:4317/.
 Choose mUSDC / mWETH, open Orders for 15 lending offers and 15 borrowing requests, or
 follow Auto-lend rules for 10 rules funded by five lenders sharing 2,500 mock mUSDC in total.
-Connect wallet uses a disposable account with both assets. The app asks before signing.
+Choose **Connect wallet** and **Anvil · Account 7** for a disposable account with both assets. The app asks before signing.
 
 The fixture runs at http://127.0.0.1:8545, starts on 31337 and uses 84532 locally to
 exercise the Base Sepolia configuration. Keep the RPC private. Never forward either

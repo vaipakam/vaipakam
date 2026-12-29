@@ -37,7 +37,12 @@ for (const port of [8545, 4317])
   })
 for (const name of ['anvil', 'forge']) {
   const version = execFileSync(name, ['--version'], { encoding: 'utf8' })
-  if (!/\b1\.10\.1\b/.test(version)) throw Error('Use Foundry 1.10.1. Found ' + version.split('\n')[0])
+  if (!/\b1\.10\.1\b/.test(version))
+    throw Error(
+      'Found ' +
+        version.split('\n')[0] +
+        '. Select Foundry 1.10.1 for both anvil and forge. Run foundryup --install v1.10.1 and check both versions.',
+    )
 }
 const original = globalThis.fetch
 globalThis.fetch = (input, init) => {

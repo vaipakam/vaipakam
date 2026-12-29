@@ -10,7 +10,12 @@ test('only the preview adapter selects Anvil and the disposable connector', () =
     const local = plugin.transform(source, '/src/' + file)
     assert.doesNotMatch(source, /window\.demo|127\.0\.0\.1:8545/)
     assert.doesNotMatch(local, /https:\/\/(rpc|indexer)\.vaipakam\.com|window\.ethereum/)
-    if (file === 'wallet.tsx') assert.match(local, /multiInjectedProviderDiscovery:false/)
+    if (file === 'wallet.tsx') {
+      assert.match(local, /multiInjectedProviderDiscovery:false/)
+      assert.match(local, /else show\(\)/)
+      assert.doesNotMatch(local, /choose\(\{connector:config/)
+    }
+    if (file === 'walletOptions.ts') assert.match(local, /Anvil · Account 7/)
     if (file === 'walletOptions.ts') assert.match(local, /provider:window\.demo/)
     if (file === 'chains.ts') assert.match(local, /name:'Anvil'/)
   }
