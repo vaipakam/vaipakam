@@ -361,6 +361,8 @@ export async function run(url: string, deployed: Address, refresh: () => Promise
     await visit('freshFunding', { account: borrower, provider: bp, pair })
   } finally {
     assert.ok(await call('evm_revert', [beforeSecond]))
+    // Replace the reverted rule's block so the wallet's confirmed height stays reachable.
+    await call('evm_mine')
   }
   await changePermission(source, await permission(source, rule.slot), console.log)
   await priceHistory()
