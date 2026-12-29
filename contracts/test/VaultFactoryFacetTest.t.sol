@@ -14,6 +14,7 @@ import {VaultBeacon} from "../src/VaultBeacon.sol";
 import {VaipakamDiamond} from "../src/VaipakamDiamond.sol";
 import {IDiamondCut} from "@diamond-3/interfaces/IDiamondCut.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
+import {IERC4907} from "../src/interfaces/IERC4907.sol";
 import {VaipakamVaultImplementation} from "../src/VaipakamVaultImplementation.sol";
 import {VaultNftArrival} from "../src/vault/VaultNftArrival.sol";
 import {UUPSUpgradeable} from "@openzeppelin/contracts/proxy/utils/UUPSUpgradeable.sol";
@@ -45,6 +46,23 @@ import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {ArtifactDeploy} from "../script/lib/ArtifactDeploy.sol";
 import {LibTestCadenceAdmissionCut} from "./helpers/LibTestCadenceAdmissionCut.sol"; // #4475
+
+/// @dev A rentable collection as others deploy it: it answers to the published
+///      ERC-4907 id, written out here so that this test takes nothing from the
+///      repository's own interface.
+contract StandardRentalCollection {
+    mapping(uint256 => address) public user;
+    mapping(uint256 => uint64) public expiry;
+
+    function supportsInterface(bytes4 id) external pure returns (bool) {
+        return id == 0xad092b5c || id == 0x01ffc9a7;
+    }
+
+    function setUser(uint256 tokenId, address user_, uint64 expires) external {
+        user[tokenId] = user_;
+        expiry[tokenId] = expires;
+    }
+}
 
 /**
  * @title VaultFactoryFacetTest
@@ -796,6 +814,29 @@ contract VaultFactoryFacetTest is Test {
             VaultFactoryFacet(address(diamond)).vaultGetNFTUserExpires(user1, mockERC20, 1),
             expires
         );
+    }
+
+    /// @dev The interface is exactly the standard's: its id is the published
+    ///      one, the only one a collection outside this repository answers to.
+    function testRentalInterfaceIdIsTheStandards() public pure {
+        assertEq(type(IERC4907).interfaceId, bytes4(0xad092b5c));
+    }
+
+    /// @dev A collection that answers to the standard's published id, and to
+    ///      no other, is told of the renter at the start and of the end.
+    function testVaultTellsAStandardRentalCollectionItsRenter() public {
+        VaultFactoryFacet(address(diamond)).getOrCreateUserVault(user1);
+        StandardRentalCollection nft = new StandardRentalCollection();
+        uint64 expires = uint64(block.timestamp + 1 days);
+        _seedRental(1, user1, address(nft), 1, LibVaipakam.AssetType.ERC721, 1);
+        vm.prank(address(diamond));
+        VaultFactoryFacet(address(diamond)).vaultSetRentalUser(1, user2, expires);
+        assertEq(nft.user(1), user2, "the collection names the renter");
+        assertEq(nft.expiry(1), expires, "until the rental's end");
+
+        vm.prank(address(diamond));
+        VaultFactoryFacet(address(diamond)).vaultSetRentalUser(1, address(0), 0);
+        assertEq(nft.user(1), address(0), "and no renter after it");
     }
 
     /// @dev Tests vaultSetRentalUser failure when proxy call fails with empty returnData.
