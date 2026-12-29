@@ -227,6 +227,7 @@ import {
   saveRotation,
   withRotationSave,
 } from './workRotation';
+import { LOAN_FIGURE_COLUMNS, loanFigureBinds, loanFigureValues, loanFiguresSet } from './loanFigures';
 import { changesLiveLoanFigures, rereadLoanFigures, writeLiveLoanFigures } from './liveLoanFigures';
 import { recordBasketLegStamps, recordLegRead, refreshCollateralLegs, type CollateralLeg } from './collateralLegs';
 import { LAST_EVENT_SET, UNKNOWN_POSITION, eventPosition, lastEventBinds, readPosition, type PositionedLog, type RowPosition } from './lastEvent';
@@ -1388,11 +1389,18 @@ function graceScheduleOf(d: object): number | null {
  * `init_*` is deliberately absent: those are the executed terms at
  * origination, immutable history the candle endpoint reads, and the stub
  * heal only ever COALESCEs them into place when they are missing.
+ *
+ * The loan's figures among them go in by the one rule for figures
+ * (`loanFigures.ts`), as of the block the post-image was read at.
  */
-function mutableLoanColumnsFromDetail(detail: Record<string, unknown>): LoanMutableColumns {
+function mutableLoanColumnsFromDetail(
+  detail: Record<string, unknown>,
+  /** The settled block the post-image was read at. */
+  at: bigint,
+): LoanMutableColumns {
   const d = detail as {
     assetType: number; collateralAssetType: number;
-    principalAsset: string; collateralAsset: string;
+    principalAsset: string; collateralAsset: Address;
     durationDays: bigint; tokenId: bigint; collateralTokenId: bigint;
     lenderTokenId: bigint; borrowerTokenId: bigint;
     principal: bigint; collateralAmount: bigint;
@@ -1404,16 +1412,9 @@ function mutableLoanColumnsFromDetail(detail: Record<string, unknown>): LoanMuta
     ['asset_type', Number(d.assetType)],
     ['collateral_asset_type', Number(d.collateralAssetType)],
     ['lending_asset', d.principalAsset.toLowerCase()],
-    ['collateral_asset', d.collateralAsset.toLowerCase()],
-    ['duration_days', Number(d.durationDays)],
     ['token_id', d.tokenId.toString()],
-    ['collateral_token_id', d.collateralTokenId.toString()],
     ['lender_token_id', d.lenderTokenId.toString()],
     ['borrower_token_id', d.borrowerTokenId.toString()],
-    ['principal', d.principal.toString()],
-    ['collateral_amount', d.collateralAmount.toString()],
-    ['interest_rate_bps', Number(d.interestRateBps)],
-    ['start_time', Number(d.startTime)],
     ['allows_partial_repay', d.allowsPartialRepay ? 1 : 0],
     ['periodic_interest_cadence', Number(d.periodicInterestCadence ?? 0)],
     ['last_period_settled_at', Number(d.lastPeriodicInterestSettledAt ?? 0n)],
@@ -1421,8 +1422,8 @@ function mutableLoanColumnsFromDetail(detail: Record<string, unknown>): LoanMuta
   const graceSchedule = graceScheduleOf(d);
   if (graceSchedule !== null) pairs.push(['grace_schedule', graceSchedule]);
   return {
-    assignments: pairs.map(([c]) => `${c} = ?`),
-    values: pairs.map(([, v]) => v),
+    assignments: [...pairs.map(([c]) => `${c} = ?`), loanFiguresSet(...LOAN_FIGURE_COLUMNS)],
+    values: [...pairs.map(([, v]) => v), ...loanFigureBinds(at, ...loanFigureValues(d))],
   };
 }
 
@@ -3142,6 +3143,7 @@ async function runChainPass(
       blockTimestamps,
       client,
       diamond,
+      head,
     );
     // #2337 — the independent check on every loan-status announcement in
     // this block: records any move the status diagram does not allow, for
@@ -6120,7 +6122,7 @@ async function refreshStubLoans(
       // (#2190 r6). `init_*` stays COALESCE-only here: the executed terms
       // at origination are immutable history, filled in when missing and
       // never overwritten.
-      const mutable = mutableLoanColumnsFromDetail(detail as Record<string, unknown>);
+      const mutable = mutableLoanColumnsFromDetail(detail as Record<string, unknown>, atBlock);
       const updated = await env.DB.prepare(
         `UPDATE loans SET ${mutable.assignments.join(', ')},
                           init_principal = COALESCE(init_principal, ?),
@@ -6325,6 +6327,9 @@ export async function processLoanLogs(
   blockTimestamps: Map<bigint, number>,
   client: PublicClient,
   diamond: Address,
+  /** The settled block this pass works to: where a loan is read when the node
+   *  keeps no state for an event's own block. */
+  settled: bigint,
 ): Promise<{
   newLoans: number;
   statusUpdates: number;
@@ -6466,7 +6471,7 @@ export async function processLoanLogs(
     // The branches below add only what else the event means.
     if (
       changesLiveLoanFigures(log.eventName, a) &&
-      (await writeLiveLoanFigures(client, diamond, env, chainId, Number(a.loanId as bigint), log.blockNumber, now))
+      (await writeLiveLoanFigures(client, diamond, env, chainId, Number(a.loanId as bigint), log.blockNumber, settled, now))
     ) {
       // No status flip, so it must broadcast `loan.updated` itself.
       entitlementUpdates++;
@@ -6645,6 +6650,7 @@ export async function processLoanLogs(
           abi: DIAMOND_LOAN_DETAILS_ABI,
           functionName: 'getLoanDetails',
           args: [BigInt(loanId)],
+          blockNumber: settled,
         })) as LoanDetail;
       } catch (err) {
         console.error(
@@ -6685,8 +6691,8 @@ export async function processLoanLogs(
              start_block, start_at, updated_at, init_principal_unbacked,
              init_lender, init_borrower,
              last_event_block, last_event_tx_index, last_event_log_index,
-             grace_schedule)
-           VALUES (?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)`,
+             grace_schedule, figures_block)
+           VALUES (?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?)`,
         )
           .bind(
             chainId,
@@ -6716,7 +6722,7 @@ export async function processLoanLogs(
             borrowerOwner,
             // Immutable initiation-term snapshot. The principal comes from
             // the bare LoanInitiated itself, as on every other insert path
-            // (#2461 r3): this read-back is UNPINNED (chain head), so when
+            // (#2461 r3): this read-back is of the pass's settled block, so when
             // the indexer is catching up a partial repayment or a match may
             // already have reduced `loanDetail.principal`, and stamping that
             // would serve the remainder as what the loan started with. The
@@ -6730,14 +6736,14 @@ export async function processLoanLogs(
             blockAt,
             now,
             // #3879 — the opening EVENT's parties, not the read-back's: the
-            // read-back is unpinned, and a sale may already have moved a side.
+            // read-back is of a later block, and a sale may already have moved a
+            // side.
             lender,
             borrower,
-            // #3921 B2 — the figures come from that unpinned read-back, whose
-            // block cannot be named, so the row's provenance is unknown until
-            // an event or a pinned read next writes it.
-            ...lastEventBinds(UNKNOWN_POSITION),
+            // #3921 B2 — the row and its figures are as read at that block.
+            ...lastEventBinds(readPosition(settled)),
             graceScheduleOf(loanDetail),
+            Number(settled),
           );
         // #1130 — participation seed via the offer-projection resolution
         // above, written with the row by the pass that writes it, for the
@@ -7046,17 +7052,18 @@ export async function processLoanLogs(
       const loanId = Number(a.loanId as bigint);
       const changed = await env.DB.prepare(
         `UPDATE loans
-            SET interest_rate_bps = ?,
-                start_time = ?,
-                duration_days = ?,
+            SET ${loanFiguresSet('interest_rate_bps', 'start_time', 'duration_days')},
                 updated_at = ?,
                 ${LAST_EVENT_SET}
           WHERE chain_id = ? AND loan_id = ?`,
       )
         .bind(
-          Number(a.newRateBps as bigint),
-          Number(a.newStartTime as bigint),
-          Number(a.newDurationDays as bigint),
+          ...loanFigureBinds(
+            log.blockNumber,
+            Number(a.newRateBps as bigint),
+            Number(a.newStartTime as bigint),
+            Number(a.newDurationDays as bigint),
+          ),
           Math.floor(Date.now() / 1000),
           ...lastEventBinds(eventPosition(log)),
           chainId,
@@ -7089,15 +7096,15 @@ export async function processLoanLogs(
         // Pinned to the SAME block as the loan's figures, so the two never
         // contradict each other. #2808 — read from the contract's own listing
         // context rather than recomputed: the loan clock moves it.
-        const refreshed = await _resolveGraceEnd(client, diamond, loanId, log.blockNumber);
+        const refreshed = await _resolveGraceEnd(client, diamond, loanId, log.blockNumber, settled);
         await env.DB.prepare(
           `UPDATE prepay_listings
              SET grace_period_end = ?, updated_at = ?, ${LAST_EVENT_SET}
            WHERE chain_id = ? AND loan_id = ?`,
         )
           // #3921 B2 — the grace end is read at the event's block (its end),
-          // so the row names that read, not the event (or nothing, when the
-          // pinned read fell back to the head).
+          // so the row names that read, not the event (or nothing, when
+          // neither read answered).
           .bind(refreshed.graceEnd, now, ...lastEventBinds(refreshed.at), chainId, loanId)
           .run();
       }
@@ -7106,11 +7113,11 @@ export async function processLoanLogs(
       // instruction drawing the collateral reserve) — loan stays Active, but
       // `collateral_amount` grows. Both events carry `newCollateralAmount`.
       const collateralAdded = await env.DB.prepare(
-        `UPDATE loans SET collateral_amount = ?, updated_at = ?, ${LAST_EVENT_SET}
+        `UPDATE loans SET ${loanFiguresSet('collateral_amount')}, updated_at = ?, ${LAST_EVENT_SET}
          WHERE chain_id = ? AND loan_id = ?`,
       )
         .bind(
-          String(a.newCollateralAmount as bigint),
+          ...loanFigureBinds(log.blockNumber, String(a.newCollateralAmount as bigint)),
           Math.floor(Date.now() / 1000),
           ...lastEventBinds(eventPosition(log)),
           chainId,
@@ -7132,10 +7139,10 @@ export async function processLoanLogs(
       ];
       for (const [legLoanId, collateralAfter] of legs) {
         const moved = await env.DB.prepare(
-          `UPDATE loans SET collateral_amount = ?, updated_at = ?, ${LAST_EVENT_SET}
+          `UPDATE loans SET ${loanFiguresSet('collateral_amount')}, updated_at = ?, ${LAST_EVENT_SET}
            WHERE chain_id = ? AND loan_id = ?`,
         )
-          .bind(String(collateralAfter), at, ...moveBinds, chainId, Number(legLoanId))
+          .bind(...loanFigureBinds(log.blockNumber, String(collateralAfter)), at, ...moveBinds, chainId, Number(legLoanId))
           .run();
         if ((moved.meta?.changes ?? 0) > 0) entitlementUpdates++;
       }
@@ -7167,12 +7174,11 @@ export async function processLoanLogs(
       // asset and the amount that reached the vault, which are the loan's
       // collateral from now on.
       const swapped = await env.DB.prepare(
-        `UPDATE loans SET collateral_asset = ?, collateral_amount = ?, updated_at = ?, ${LAST_EVENT_SET}
+        `UPDATE loans SET ${loanFiguresSet('collateral_asset', 'collateral_amount')}, updated_at = ?, ${LAST_EVENT_SET}
          WHERE chain_id = ? AND loan_id = ?`,
       )
         .bind(
-          (a.newAsset as string).toLowerCase(),
-          String(a.newAmount as bigint),
+          ...loanFigureBinds(log.blockNumber, (a.newAsset as string).toLowerCase(), String(a.newAmount as bigint)),
           Math.floor(Date.now() / 1000),
           ...lastEventBinds(eventPosition(log)),
           chainId,
@@ -7220,8 +7226,7 @@ export async function processLoanLogs(
       const obligationMoved = await env.DB.prepare(
         `UPDATE loans
             SET borrower = ?, borrower_token_id = ?, borrower_current_owner = ?,
-                collateral_amount = ?, collateral_token_id = ?,
-                interest_rate_bps = ?, duration_days = ?, start_time = ?,
+                ${loanFiguresSet('collateral_amount', 'collateral_token_id', 'interest_rate_bps', 'duration_days', 'start_time')},
                 updated_at = ?,
                 ${LAST_EVENT_SET}
           WHERE chain_id = ? AND loan_id = ?`,
@@ -7230,11 +7235,14 @@ export async function processLoanLogs(
           String(a.newBorrower as string).toLowerCase(),
           String(a.newBorrowerTokenId as bigint),
           String(a.newBorrower as string).toLowerCase(),
-          term.collateralAmount.toString(),
-          term.collateralTokenId.toString(),
-          Number(term.interestRateBps),
-          Number(term.durationDays),
-          Number(term.startTime),
+          ...loanFigureBinds(
+            log.blockNumber,
+            term.collateralAmount.toString(),
+            term.collateralTokenId.toString(),
+            Number(term.interestRateBps),
+            Number(term.durationDays),
+            Number(term.startTime),
+          ),
           Math.floor(Date.now() / 1000),
           ...lastEventBinds(readPosition(log.blockNumber)),
           chainId,
@@ -7632,11 +7640,8 @@ export async function processLoanLogs(
       // (C3c, kind 7). Which kinds close and which reduce is read in one place,
       // `basketSettlementForm`; any other kind falls through to no loan change.
       //
-      // Block-order guard (Codex #4563): a replay of this event after the row
-      // has recorded a LATER block must not write this older read over the
-      // newer principal. The write applies only while the row's last event is
-      // at or before this block (or unknown); a re-scan of the same block
-      // writes the same read again.
+      // A replay of this event after the row has figures of a LATER block
+      // leaves them (`loanFigures.ts`); the same block writes the same again.
       const loanId = Number(a.loanId as bigint);
       const detail = (await client.readContract({
         address: diamond,
@@ -7647,21 +7652,17 @@ export async function processLoanLogs(
       })) as { principal: bigint; startTime: bigint };
       const reduced = await env.DB.prepare(
         `UPDATE loans
-           SET principal = ?,
-               start_time = ?,
+           SET ${loanFiguresSet('principal', 'start_time')},
                updated_at = ?,
                ${LAST_EVENT_SET}
-         WHERE chain_id = ? AND loan_id = ?
-           AND (last_event_block IS NULL OR last_event_block <= ?)`,
+         WHERE chain_id = ? AND loan_id = ?`,
       )
         .bind(
-          detail.principal.toString(),
-          Number(detail.startTime),
+          ...loanFigureBinds(log.blockNumber, detail.principal.toString(), Number(detail.startTime)),
           now,
           ...lastEventBinds(readPosition(log.blockNumber)),
           chainId,
           loanId,
-          Number(log.blockNumber),
         )
         .run();
       if ((reduced.meta?.changes ?? 0) > 0) entitlementUpdates++;
@@ -7856,11 +7857,10 @@ export async function processLoanLogs(
             // keeper's claim-time auto-dispatch can FULLY rescue a
             // `fallback_pending` loan straight to `internal_matched` with no
             // later claim event, so that row must be promotable here too.
-            `UPDATE loans SET principal = ?, collateral_amount = ?, status = ?, terminal_block = ?, terminal_at = ?, terminal_by_repair = 0, updated_at = ?, ${LAST_EVENT_SET} WHERE chain_id = ? AND loan_id = ? AND status IN ('active', 'fallback_pending')`,
+            `UPDATE loans SET ${loanFiguresSet('principal', 'collateral_amount')}, status = ?, terminal_block = ?, terminal_at = ?, terminal_by_repair = 0, updated_at = ?, ${LAST_EVENT_SET} WHERE chain_id = ? AND loan_id = ? AND status IN ('active', 'fallback_pending')`,
           )
             .bind(
-              absPrincipal.toString(),
-              absCollateral.toString(),
+              ...loanFigureBinds(log.blockNumber, absPrincipal.toString(), absCollateral.toString()),
               terminalStatus,
               Number(log.blockNumber),
               now,
@@ -7887,11 +7887,10 @@ export async function processLoanLogs(
           // `fallback_pending` loan. Refresh the absolute principal/collateral
           // and DON'T touch status.
           const numbersOnly = await env.DB.prepare(
-            `UPDATE loans SET principal = ?, collateral_amount = ?, updated_at = ?, ${LAST_EVENT_SET} WHERE chain_id = ? AND loan_id = ?`,
+            `UPDATE loans SET ${loanFiguresSet('principal', 'collateral_amount')}, updated_at = ?, ${LAST_EVENT_SET} WHERE chain_id = ? AND loan_id = ?`,
           )
             .bind(
-              absPrincipal.toString(),
-              absCollateral.toString(),
+              ...loanFigureBinds(log.blockNumber, absPrincipal.toString(), absCollateral.toString()),
               now,
               ...lastEventBinds(readPosition(log.blockNumber)),
               chainId,
@@ -7965,6 +7964,7 @@ export async function processLoanLogs(
         diamond,
         loanId,
         log.blockNumber, // #763 — pin to the PrepayListingPosted block
+        settled,
       );
       // Use the log's block timestamp (chain-time) for posted_at /
       // updated_at — backfills processed minutes later still
@@ -8109,6 +8109,7 @@ export async function processLoanLogs(
         diamond,
         loanId,
         log.blockNumber, // #763 — pin to the PrepayListingUpdated block
+        settled,
       );
       // T-086 step 14 — try the autonomous publish for the
       // rotated orderHash. Transient failure stays NULL (sweep
@@ -8859,46 +8860,36 @@ async function _resolveGraceEnd(
   client: PublicClient,
   diamond: Address,
   loanId: number,
-  /** #763 — pin the read to the triggering event's block so a
-   *  partial-failure re-scan (or a cron catch-up that runs an old block range
-   *  after later blocks were seen) reads the grace boundary as it stood AT
-   *  that event, not a post-`scanTo` `latest` that a later partial repay
-   *  or a pause could have moved. Omit (undefined) to read `latest` — viem treats an absent `blockNumber` as
-   *  the latest head. */
-  blockNumber?: bigint,
+  /** #763 — the triggering event's block, so a re-scan (or a catch-up that runs
+   *  an old range after later blocks were seen) reads the grace boundary as it
+   *  stood AT that event. */
+  block: bigint,
+  /** The settled block this pass works to, read where the node keeps no state
+   *  for `block`. */
+  settled: bigint,
 ): Promise<{ graceEnd: number; at: RowPosition }> {
-  try {
-    const ctx = (await client.readContract({
-      address: diamond,
-      abi: DIAMOND_ABI_VIEM,
-      functionName: 'getPrepayContext',
-      args: [BigInt(loanId), BigInt(Math.floor(Date.now() / 1000))],
-      blockNumber,
-    })) as { graceEnd: bigint };
-    // #3921 B2 — where the figure came from: the pinned block, or (the
-    // `latest` fallback) a block this read cannot name.
-    return {
-      graceEnd: Number(ctx.graceEnd),
-      at: blockNumber === undefined ? UNKNOWN_POSITION : readPosition(blockNumber),
-    };
-  } catch (err) {
-    // #763 (Codex #767 P2) — a block-pinned read can fail when the RPC can't
-    // serve HISTORICAL state for `blockNumber` on a catch-up (non-archive /
-    // transient). Do NOT persist the `0` sentinel for that — it'd advance the
-    // cursor with a permanently-wrong "unknown grace end". Fall back to a
-    // `latest` read (the pre-#763 behaviour: a possibly-slightly-stale but
-    // PRESENT boundary); only a total RPC failure reaches the `0` sentinel.
-    if (blockNumber !== undefined) {
-      console.warn(
-        `[chainIndexer] _resolveGraceEnd(${loanId}) block-pinned read failed; retrying at latest`,
-        redactedError(err),
-      );
-      return _resolveGraceEnd(client, diamond, loanId);
+  // #763 (Codex #767 P2) — a read of an older block can fail where the node
+  // keeps no state for it. Do NOT persist the `0` sentinel for that: it would
+  // advance the cursor with a permanently wrong "unknown grace end". The
+  // settled block is asked next; the network's newest block never is, since
+  // what it says can still be replaced.
+  for (const at of settled > block ? [block, settled] : [block]) {
+    try {
+      const ctx = (await client.readContract({
+        address: diamond,
+        abi: DIAMOND_ABI_VIEM,
+        functionName: 'getPrepayContext',
+        args: [BigInt(loanId), BigInt(Math.floor(Date.now() / 1000))],
+        blockNumber: at,
+      })) as { graceEnd: bigint };
+      // #3921 B2 — the row names the block the figure was read at.
+      return { graceEnd: Number(ctx.graceEnd), at: readPosition(at) };
+    } catch (err) {
+      console.error(`[chainIndexer] _resolveGraceEnd(${loanId}) failed at block ${at}`, redactedError(err));
     }
-    console.error(`[chainIndexer] _resolveGraceEnd(${loanId}) failed`, redactedError(err));
-    // Sentinel — the frontend treats 0 as "unknown grace end".
-    return { graceEnd: 0, at: UNKNOWN_POSITION };
   }
+  // Sentinel — the frontend treats 0 as "unknown grace end".
+  return { graceEnd: 0, at: UNKNOWN_POSITION };
 }
 
 /// @dev T-086 step 14 — best-effort autonomous OpenSea republish
