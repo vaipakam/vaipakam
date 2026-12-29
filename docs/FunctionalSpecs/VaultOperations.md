@@ -642,3 +642,46 @@ sweep refuses an unread configured screen as well as a flagged participant.
 Clawback, sweep and an escape paying a recovery address check the owner's
 own listing and screen the fixed recovery destination separately. An absent
 recovery address names when the pending one becomes effective, if any.
+
+## Commitments, receipts, and collection
+
+A new commitment is proven to the owner's vault. Depending on the journey,
+the owner signs one-use terms, acts directly in the same transaction, or
+authorizes the scoped transfer to that vault. Verify the asset, amount,
+commitment purpose and vault, including the acceptor's own vault on offer
+acceptance. Review lending balances and reserves against the intended loan
+or borrowing. Available money, separate liens, auction holds and funds
+eligible for withdrawal remain distinct. Vault admission checks the asset
+kind; a later change in classification alone cannot block its exit.
+
+Mainnet launch waits for vault-side enforcement of the owner's renewal
+terms and the rule for lien increases. A lien may grow up to free funds
+through owner authorization, a permitted draw or a proven move of already
+held funds. Auction holds have their own records. A stored renewal cap or
+reinvestment choice does not by itself establish its enforcement on a
+testnet.
+
+An offer's unused funding goes to the entitled current holder's vault.
+When direct release fails, the amount is held separately for collection.
+An unread holder is retried before recording the entitlement. Unrecognised
+arrivals are discovery evidence, with estimates separated from available
+money. A smart-contract wallet may prove its own authority to adopt an
+eligible arrival. NFT units held by the vault's own listing locker still
+count as listed units.
+
+Claim by anyone is a separate, default-off capability for repaid loans.
+The holder opts in by side and current ownership period. A transfer away
+and back invalidates the consent. Execution consumes it once, screens the
+caller and holder, and credits the holder's vault without a caller reward,
+swap or wallet redirect. Consent remains revocable while the capability
+is paused or switched off. The holder keeps the ordinary claim route.
+Collection and withdrawal have separate reviews and outcomes.
+
+Show each waiting payout's remaining amount, destination, earliest time,
+and current required and counted co-signatures. Only eligible current
+signers with a confirmed clean own-list read count. A permitted caller can
+finish a ready row. A disallowed destination is cleared without payment.
+A partial release records the actual amount and leaves the measured
+remainder. Queue servicing is available with protection on or off under
+its applicable rules. Offer protected escape only when the account and
+payout qualify.

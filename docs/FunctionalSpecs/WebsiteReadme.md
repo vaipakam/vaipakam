@@ -1522,3 +1522,11 @@ compiled defaults separately. Confidence copy describes earned on-chain
 tiers and downward holds. The website carries the approved position
 artwork by side and status, without individual token details. Marketplace
 and wallet images use the deployment's separate copies.
+
+## Current pause and service disclosures
+
+The FAQ distinguishes the functions a pause stops from the repayment,
+collection and other safety paths that retain their own rules. Availability
+describes the selected deployment. Launch and service status cite observed
+coverage and identify missing evidence. Website pages serve their own
+styles and published content.

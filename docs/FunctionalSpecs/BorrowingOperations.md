@@ -234,3 +234,54 @@ the cap for a current unreadable episode. An estimate that charges for all
 elapsed time must disclose it as an upper bound. Read launch grace from
 the network schedule: under seven days receives six hours where configured,
 and the compiled one-hour value applies only without that setting.
+
+## Risk reduction, grace sales, and repayment windows
+
+A borrower can add units of the fungible collateral a loan already holds,
+from the wallet or eligible vault funds, even when price or depth is unread.
+An NFT is ineligible for this top-up. A reported placeholder for unread
+health factor and loan-to-value means those values are unknown. Fallback
+returns to active only when both measured values meet the loan's limits.
+Automatic top-up still needs a price to size the payment. A cash part payment
+needs no price. A part payment funded by a collateral sale still checks the
+resulting health.
+
+An eligible lender term can authorize a grace-period sale of fungible
+collateral. The holder chooses the amount, price decline and end before grace
+ends, and may name a buyer. A holder's own order needs no price feed and must
+cover the debt and charges. After due and before grace ends, another wallet
+may post only when automatic sale for the loan is allowed and current
+default evidence supports it. Such an order ends one second before grace
+ends. It follows the amount the default would sell, or offers the whole
+collateral when default would deliver it in kind. Price evidence and
+forced-sale floors apply where required. Sequencer recovery time is reserved
+for the borrower and refuses permissionless posting and filling.
+
+A fill routes measured proceeds into repayment in one transaction. Unsold
+collateral and any borrower surplus stay for the borrower in vault. A holder
+can cancel either order. Successful manual or standing repayment, periodic
+interest and top-up remove an order posted by anyone as part of the same
+transaction. A holder's own live order waits for cancellation before those
+actions. Both exit forms wait while either order is live. An expired unsold
+order stops filling and ordinary default can proceed. Display the seller,
+size, price, end, named buyer and relay acknowledgement separately. Grace
+sales start off and the launch check expects them off on every network at
+this cutoff.
+
+For a forced sale, the floor uses the higher of the opening tier and the
+currently earned tier. Changing depth alone cannot refuse or reroute a
+default on a loan that was liquid at opening. The normal sale route still
+depends on usable prices, solvency and the established fallback rules. A
+borrower may bound the opening liquidation line and discount on an offer or
+acceptance. The opening check applies the same limits to matched, instant,
+basket, auction and swap-funded loans. An adverse stamp refuses the opening.
+Existing terms and a position handover keep the original stamp.
+
+Outage-aware due and grace times use the current network outage history
+and recovery interval where applicable. An unread gap is bounded and
+reported. A failed grace-schedule read stays unknown. A confirmed deployment
+without a schedule can use its documented legacy rule. Extension's due
+window opens at the shorter of three days and half the current term.
+Standing repayment has its own lead capped at one-third of the term. Both
+use the effective grace end when eligible. Fee review excludes time after
+the due date where the relevant fee is due-date bounded.

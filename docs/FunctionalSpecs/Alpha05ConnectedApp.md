@@ -1183,3 +1183,59 @@ configuration and app coverage remain separate from the intended rule.
   remove them and count unread stops conservatively as live. Five live
   grants and ten total entries bound replacement. A vault code choice
   stays available in a pause under lock, delay and preview rules.
+
+## Funding, repayment, and evidence in current reviews
+
+A wallet provider's smart-account delegation is recognized only for the
+verified provider and network. The named one-time confirmation for that
+wallet and network precedes signatures. Unknown delegation needs a
+stronger warning and explicit acknowledgement. Before each prompt, repeat
+the relevant opening checks and confirm that the reviewed intent still
+applies. Approvals serve the step that requested them, and a stopped
+journey explains what remains and how the user can remove it.
+
+A vault-funded payment is available to an eligible holder with enough
+eligible balance, including Ready funds where protection requires them.
+There is zero wallet allowance for this payment. The review names the
+possible vault debit, which can change before settlement, and refreshes it
+before confirmation. Show the current and projected health factor and
+loan-to-value, the applicable cap and liquidation line beside their choices.
+Ordinary repayment is available on any day of the term subject to the
+loan's deadline and repayment rules.
+
+Repay all pays the active parts of a borrowing in a single wallet-funded
+transaction for its owner. Review membership at one block and bound the
+payoff by the earliest effective grace end. Require a new review when
+membership or funding changes. Preserve the exact approval scope and
+report a stopped batch and any approval left behind.
+
+An eligible borrower can move value atomically between their own
+borrowings on the same network. Matching collateral adds it to the
+destination loan. With different assets the sale route applies proceeds
+toward repayment there. Review both loans' health and the amounts and
+minimums. A lower quote below the reviewed minimum needs a fresh review.
+Protected routing may require two steps for the same-asset journey.
+The sale route is unavailable when delayed protection would separate it.
+
+Unread pledged VPFI, held-back funds, or vault balances are unknown.
+Exclude unread claim legs and say which were excluded, even if an earlier
+read succeeded. A proved unsupported capability can be hidden; a refused
+or unread service is explained with its own retry. Show a position as
+closed only on confirmed chain evidence. Ready-to-collect lists merge
+confirmed pending and other possibly claimable holdings without duplicates.
+The runner line describes a network scan and its observed time, without
+claiming that the keeper checked a particular loan.
+
+## Private contacts and market browsing
+
+Contacts are nicknamed addresses kept on the device. Review removals,
+imports and changes to shared lists before applying them. A signed,
+versioned wallet list can be shared by link, QR or file; the owner chooses
+which addresses leave the device. An unread local book stays intact until
+the user explicitly starts a new one. The market can filter by asset and
+remember recent pairs. An unavailable network can be retried independently
+and is identified in comparisons. The guide groups help by user journey
+and retains the active search.
+
+See [Alerts and account preferences](AlertsAndAccountPreferences.md) for
+channel availability, protected settings, loan watches and goals.
