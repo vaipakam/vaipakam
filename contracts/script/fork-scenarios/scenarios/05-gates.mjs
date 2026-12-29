@@ -1,17 +1,18 @@
 /**
  * A5 — the three gates, and what each one does when it bites.
  *
- * Sanctions screening is ON for retail once an oracle is wired; KYC and
- * country-pair gating are industrial-fork knobs that stay dormant. The
+ * Sanctions screening is ON for retail once an oracle is wired; the retail
+ * build carries no identity-tier or country-pair surface at all. The
  * illiquid-asset path is neither a gate nor a refusal — it is a dual-consent
  * requirement, and the loan it produces reports NO health factor rather than
  * inventing one from a price it does not have.
  */
+import { toFunctionSelector } from 'viem';
 import { ADMIN, DIAMOND, ERC20, MOCKS, OWNER, POSTURE, VENUE_ROUTE, borrower, f18, lender, outsider, parseUnits, pub, rpc, tx } from '../lib/chain.mjs';
 import { ABIS, FORCED_SALE_KIND, approveDiamond, txValidUntil, simulateCreateOffer, acceptOffer, createOffer, forcedSaleQuote, mint, offerParams, read, loanGraceSeconds } from '../lib/flow.mjs';
 import { sendAs, warpDays } from '../lib/impersonate.mjs';
 import { simulate } from '../lib/errors.mjs';
-import { check, observe, expectRefusal, requireEnvelope } from '../lib/report.mjs';
+import { check, observe, expectRefusal } from '../lib/report.mjs';
 
 // A stub oracle whose runtime is "return 1 for any call" — every address
 // reads as sanctioned. Injected with the fork's setCode cheatcode because
@@ -21,25 +22,19 @@ const ALWAYS_TRUE_RUNTIME = '0x600160005260206000f3';
 const UNSET = '0x0000000000000000000000000000000000000000';
 
 export async function run() {
-  // The sanctions oracle's setter is gated on Diamond OWNERSHIP and KYC
-  // enforcement on ADMIN_ROLE, which a deployment may give to different
-  // addresses — each is sent through its own live holder.
-  // Capture the FORK's current posture for both gates (the deployment's own
-  // values are in POSTURE — the runner read them before normalizing), then
-  // start from the retail posture (no oracle, KYC dormant) whatever is set —
-  // the fixture's loan and the dormant-KYC row need it — exactly as A9 does
-  // for its switch. Both are put back to the captured values afterwards, even
-  // on an abort: the runner's snapshot revert also restores them, and this
-  // makes the file correct on its own.
+  // The sanctions oracle's setter is gated on Diamond OWNERSHIP and goes
+  // through the live owner. Capture the fork's current oracle (the
+  // deployment's own value is in POSTURE), then start from the retail
+  // posture (no oracle) whatever is set — the fixture's loan needs it —
+  // exactly as A9 does for its switch. It is put back afterwards, even on an
+  // abort: the runner's snapshot revert also restores it, and this makes the
+  // file correct on its own.
   const initialOracle = await read(ABIS.profile, 'getSanctionsOracle');
-  const initialKyc = await read(ABIS.admin, 'isKYCEnforcementEnabled');
   try {
-    if (initialKyc) await sendAs(ADMIN, { address: DIAMOND, abi: ABIS.admin, functionName: 'setKYCEnforcement', args: [false] });
     if (initialOracle !== UNSET) await sendAs(OWNER, { address: DIAMOND, abi: ABIS.profile, functionName: 'setSanctionsOracle', args: [UNSET] });
     await runGates();
   } finally {
     await sendAs(OWNER, { address: DIAMOND, abi: ABIS.profile, functionName: 'setSanctionsOracle', args: [initialOracle] });
-    await sendAs(ADMIN, { address: DIAMOND, abi: ABIS.admin, functionName: 'setKYCEnforcement', args: [initialKyc] });
   }
 }
 
@@ -47,12 +42,9 @@ async function runGates() {
   // ------------------------------------------------------------ sanctions
   // Configuration, not a protocol property: retail is meant to wire an
   // oracle once one exists on-chain, so the starting value is observed.
-  // Reported from POSTURE — the values the runner read before it normalized
-  // the fork — because by now the runner may already have disarmed KYC, and
-  // a live read here would report the fork's normalized value as the
-  // deployment's.
-  observe('A5.1', 'the deployment\'s own gate posture, read before the run normalizes it (oracle unset = the documented fail-open window)',
-    `getSanctionsOracle=${POSTURE.sanctionsOracle}${POSTURE.sanctionsOracle === UNSET ? ' (unset)' : ''} isKYCEnforcementEnabled=${POSTURE.kycEnforced}`);
+  // Reported from POSTURE — the value the runner read before the run.
+  observe('A5.1', 'the deployment\'s own sanctions posture (oracle unset = the documented fail-open window)',
+    `getSanctionsOracle=${POSTURE.sanctionsOracle}${POSTURE.sanctionsOracle === UNSET ? ' (unset)' : ''}`);
 
   // Open a loan BEFORE arming, so the Tier-2 close-out paths have something
   // to act on while the flag is live.
@@ -98,53 +90,25 @@ async function runGates() {
   check('A5.6', 'disarming the oracle restores permissionless access', restored.ok,
     restored.ok ? 'createOffer clean again' : restored.name);
 
-  // ------------------------------------------------------------------ KYC
-  // Retail invariant (never flipped on the retail deploy): with enforcement
-  // off — which run() ensured, whatever the deployment set — both checks
-  // short-circuit to true for an unverified wallet.
-  const kycVerified = await read(ABIS.profile, 'isKYCVerified', [borrower.address]);
-  const meetsBig = await read(ABIS.profile, 'meetsKYCRequirement', [borrower.address, parseUnits('50000', 18)]);
-  check('A5.7', 'KYC enforcement is dormant on retail — the checks short-circuit true', kycVerified === true && meetsBig === true,
-    `isKYCVerified=${kycVerified} meetsKYCRequirement($50k)=${meetsBig}`);
-
-  await sendAs(ADMIN, { address: DIAMOND, abi: ABIS.admin, functionName: 'setKYCEnforcement', args: [true] });
-  check('A5.8', 'flipping the industrial-fork knob makes an unverified wallet fail the checks',
-    (await read(ABIS.profile, 'isKYCVerified', [borrower.address])) === false);
-
-  // The gate is threshold-based and binds at ACCEPT, not at offer creation.
-  // The probe is a fixed $5,000-class offer, small enough for the
-  // collateral's exposure limit; whether an unverified wallet
-  // needs KYC for it is the protocol's OWN answer (`meetsKYCRequirement` at
-  // the probe's live numeraire value, thresholds and all), so the envelope is
-  // that answer — a deployment whose thresholds sit above the probe does not
-  // run it, rather than reporting its (correct) acceptance as a failure.
-  const bigParams = { amount: parseUnits('5000', 18), collateralAmount: parseUnits('6', 18) };
-  const [bigPrice, bigFeedDec] = await read(ABIS.oracle, 'getAssetPrice', [MOCKS.liquidToken2]);
-  const bigValue = (bigParams.amount * bigPrice) / 10n ** BigInt(bigFeedDec);
-  const bigNeedsKyc = (await read(ABIS.profile, 'meetsKYCRequirement', [borrower.address, bigValue])) === false;
-  const [tier0, tier1] = await read(ABIS.profile, 'getKYCThresholds');
-  requireEnvelope('KYC thresholds', bigNeedsKyc,
-    `the probe's ${f18(bigValue)} numeraire value needs no KYC for an unverified wallet (tier0=${f18(tier0)}, tier1=${f18(tier1)})`);
-  const bigCreate = await simulateCreateOffer(lender, await offerParams(bigParams));
-  await mint(lender, MOCKS.liquidToken2, '100000');
-  await approveDiamond(lender, MOCKS.liquidToken2);
-  await mint(borrower, MOCKS.liquidToken, '1000');
-  await approveDiamond(borrower, MOCKS.liquidToken);
-  const { offerId, offer } = await createOffer(lender, bigParams);
-  const blockedAccept = await acceptOffer(offerId, offer, borrower, lender);
-  // That the armed gate refuses the position-creating accept IS the knob's
-  // purpose, so it is asserted by name.
-  expectRefusal('A5.9', 'with KYC armed, accepting a $5,000 offer as an unverified wallet is refused', blockedAccept, 'KYCRequired');
-  // Where the gate does NOT bind is written up as a FINDING (§4.2), not an
-  // intended property — it lets a maker post an offer no taker may fill — so
-  // it is observed and never certified.
-  observe('A5.9b', 'with KYC armed, whether offer CREATION is gated too',
-    `createOffer($5k) -> ${bigCreate.ok ? 'allowed' : bigCreate.name}`);
-
-  await sendAs(ADMIN, { address: DIAMOND, abi: ABIS.admin, functionName: 'setKYCEnforcement', args: [false] });
-  const retailAccept = await acceptOffer(offerId, offer, borrower, lender);
-  check('A5.10', 'on the retail posture the same $5,000 accept goes through', retailAccept.ok,
-    retailAccept.ok ? `gas=${retailAccept.gas}` : retailAccept.reason);
+  // ------------------------------------------------- identity / country
+  // The retail build carries no identity-tier or country-pair
+  // surface. Every selector of it (the list LibRetiredSelectors holds, which
+  // the launch check also refuses) must be unrouted on the Diamond.
+  const retired = [
+    'setUserCountry(string)', 'getUserCountry(address)', 'updateKYCStatus(address,bool)', 'isKYCVerified(address)', 'setTradeAllowance(string,string,bool)',
+    'updateKYCTier(address,uint8)', 'getKYCTier(address)', 'meetsKYCRequirement(address,uint256)',
+    'updateKYCThresholds(uint256,uint256)', 'getKYCThresholds()', 'setKYCEnforcement(bool)',
+    'isKYCEnforcementEnabled()', 'KYC_ADMIN_ROLE()', 'defaultKycAdmission(uint256)',
+    'getCompatibleOffers(address,uint256,uint256)', 'calculateTransactionValueNumeraire(uint256,uint256)',
+    'basketTransactionValue(uint256,uint256)', 'getLiquidNumeraireValue(address,uint256)', 'getLiquidLoanValue(uint256)',
+  ];
+  const routed = [];
+  for (const sig of retired) {
+    const host = await read(ABIS.loupe, 'facetAddress', [toFunctionSelector(sig)]);
+    if (host !== UNSET) routed.push(sig);
+  }
+  check('A5.7', 'the retail build routes no identity-tier or country-pair selector', routed.length === 0,
+    routed.length === 0 ? `${retired.length} selectors unrouted` : `still routed: ${routed.join(', ')}`);
 
   // -------------------------------------------------------------- illiquid
   const illiquid = MOCKS.illiquidToken;

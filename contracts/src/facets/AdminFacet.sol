@@ -90,12 +90,6 @@ contract AdminFacet is DiamondAccessControl, IVaipakamErrors {
     /// @custom:event-category informational/config
     event AllowanceTargetSet(address indexed newAllowanceTargetSet);
 
-    /// @notice Emitted when the Phase 1 KYC pass-through flag is toggled.
-    /// @param enforced True => KYC checks enforce tiered thresholds; false =>
-    ///        pass-through (the Phase 1 launch default per README §16).
-    /// @custom:event-category informational/config
-    event KYCEnforcementSet(bool enforced);
-
     /// @notice Emitted when a swap adapter is appended to the liquidation
     ///         failover chain. Phase 7a.
     /// @param index   Slot the adapter occupies after the append (its
@@ -472,29 +466,6 @@ contract AdminFacet is DiamondAccessControl, IVaipakamErrors {
         return LibTreasury.currentOrZero();
     }
 
-    // ─── Phase 1 KYC Pass-Through ──────────────────────────────────────────
-    //
-    // README §16 requires that all KYC-related protocol checks pass through
-    // under an explicit Phase 1 flag or equivalent configuration path. The
-    // flag defaults to false (pass-through) so unconfigured deployments are
-    // spec-compliant; governance may flip it to true in a later phase to
-    // activate the retained tiered-KYC framework without a diamond cut.
-
-    /// @notice Enables or disables tiered KYC enforcement for
-    ///         ProfileFacet.meetsKYCRequirement and isKYCVerified.
-    /// @dev ADMIN_ROLE-only. Emits {KYCEnforcementSet}. When false (the
-    ///      Phase 1 default), both KYC view functions return true so no
-    ///      user flow is blocked. The underlying tier / threshold storage
-    ///      and {ProfileFacet.updateKYCTier} remain operational regardless.
-    /// @param enforced True to activate tiered enforcement, false to keep
-    ///        (or return to) Phase 1 pass-through.
-    // forge-lint: disable-next-line(mixed-case-function)
-    function setKYCEnforcement(bool enforced) external onlyRole(LibAccessControl.ADMIN_ROLE) {
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        s.kycEnforcementEnabled = enforced;
-        emit KYCEnforcementSet(enforced);
-    }
-
     /// ─── T-092 (#508) — auto-lifecycle admin kill switches ──────────
     /// Both default `false` on a fresh deploy (#3691 retired the auto-lend
     /// switch: Auto-lend is the funded standing intent). Setters live on
@@ -539,14 +510,6 @@ contract AdminFacet is DiamondAccessControl, IVaipakamErrors {
 
     function getAutoExtendEnabled() external view returns (bool) {
         return LibVaipakam.storageSlot().protocolCfg.cfgAutoExtendEnabled;
-    }
-
-    /// @notice Returns whether KYC enforcement is currently active.
-    /// @return enforced False under Phase 1 pass-through (default), true when
-    ///         governance has activated tiered enforcement.
-    // forge-lint: disable-next-line(mixed-case-function)
-    function isKYCEnforcementEnabled() external view returns (bool enforced) {
-        return LibVaipakam.storageSlot().kycEnforcementEnabled;
     }
 
     // ─── Pause Controls ─────────────────────────────────────────────────────

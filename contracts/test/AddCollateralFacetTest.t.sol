@@ -340,17 +340,6 @@ contract AddCollateralFacetTest is Test {
         mockOraclePrice(mockERC20, 1e8, 8);
         mockOraclePrice(mockCollateralERC20, 1e8, 8);
 
-        // Country / KYC
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).setTradeAllowance("US", "US", true);
-        vm.prank(lender);
-        ProfileFacet(address(diamond)).setUserCountry("US");
-        vm.prank(borrower);
-        ProfileFacet(address(diamond)).setUserCountry("US");
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(lender, LibVaipakam.KYCTier.Tier2);
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(borrower, LibVaipakam.KYCTier.Tier2);
 
         // Risk params and HF/LTV mocks
         vm.mockCall(address(diamond), abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector), abi.encode(2e18));

@@ -56,10 +56,7 @@ import {VaultFactoryFacet} from "./VaultFactoryFacet.sol";
  *        - `_fullTariffShouldRun` is called by `_acceptOffer`, not by this
  *          charge, so moving it would ADD a cross-facet hop to the hot path
  *          rather than remove one.
- *        - `_calculateTransactionValueNumeraire` is likewise consumed directly
- *          by `_acceptOffer`; its public wrapper stays beside it so the private
- *          helper has one home.
- *      Both are on the other side of the boundary from this facet's work, and
+ *      It is on the other side of the boundary from this facet's work, and
  *      moving code across a boundary it does not already sit on is how a split
  *      buys bytes at the cost of gas and a new failure mode.
  *

@@ -33,15 +33,18 @@ contract BasketComposeTestHost {
     }
 
     /// @dev Stage the accepting side, then ask the basket host for the
-    ///      fill's value: its first step composes the loan's legs.
-    function valueWithSide(uint256 offerId, LibVaipakam.BasketLeg[] calldata side) external returns (uint256) {
+    ///      fill's collateral assets, which composes the loan's legs.
+    function assetsWithSide(uint256 offerId, LibVaipakam.BasketLeg[] calldata side)
+        external
+        returns (address[] memory)
+    {
         LibBasketStage.stage(offerId, side);
-        return BasketLoanFacet(address(this)).basketTransactionValue(offerId, 1 ether);
+        return BasketLoanFacet(address(this)).basketLegAssets(offerId);
     }
 
-    /// @dev Ask the basket host for a fill's value with nothing staged.
-    function valueUnstaged(uint256 offerId) external view returns (uint256) {
-        return BasketLoanFacet(address(this)).basketTransactionValue(offerId, 1 ether);
+    /// @dev Ask the basket host for a fill's assets with nothing staged.
+    function assetsUnstaged(uint256 offerId) external view returns (address[] memory) {
+        return BasketLoanFacet(address(this)).basketLegAssets(offerId);
     }
 
     /// @dev Stage legs for `offerId` twice in one call.
@@ -70,8 +73,8 @@ contract BasketComposeTest is SetupTest {
         BasketComposeTestHost host = new BasketComposeTestHost();
         bytes4[] memory sel = new bytes4[](4);
         sel[0] = BasketComposeTestHost.seedBorrowerBasket.selector;
-        sel[1] = BasketComposeTestHost.valueWithSide.selector;
-        sel[2] = BasketComposeTestHost.valueUnstaged.selector;
+        sel[1] = BasketComposeTestHost.assetsWithSide.selector;
+        sel[2] = BasketComposeTestHost.assetsUnstaged.selector;
         sel[3] = BasketComposeTestHost.stageTwice.selector;
         IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](1);
         cuts[0] = IDiamondCut.FacetCut({
@@ -110,19 +113,21 @@ contract BasketComposeTest is SetupTest {
         vm.expectRevert(
             abi.encodeWithSelector(BasketLoanFacet.BasketLegBoundMisplaced.selector, mockCollateralERC20, uint16(300))
         );
-        BasketComposeTestHost(address(diamond)).valueWithSide(OFFER, _side(300));
+        BasketComposeTestHost(address(diamond)).assetsWithSide(OFFER, _side(300));
     }
 
-    /// @notice The same restatement without a bound composes and is valued.
+    /// @notice The same restatement without a bound composes, in the offer's leg order.
     function test_lenderRestatementWithoutLineBoundComposes() public {
-        uint256 value = BasketComposeTestHost(address(diamond)).valueWithSide(OFFER, _side(0));
-        assertGt(value, 0);
+        LibVaipakam.BasketLeg[] memory side = _side(0);
+        address[] memory assets = BasketComposeTestHost(address(diamond)).assetsWithSide(OFFER, side);
+        assertEq(assets.length, side.length);
+        for (uint256 i; i < side.length; ++i) assertEq(assets[i], side[i].asset);
     }
 
     /// @notice The basket host refuses a fill with no legs staged for it.
-    function test_basketValueWithNothingStagedRefused() public {
+    function test_basketFillWithNothingStagedRefused() public {
         vm.expectRevert(abi.encodeWithSelector(LibBasketStage.BasketStageMismatch.selector, OFFER));
-        BasketComposeTestHost(address(diamond)).valueUnstaged(OFFER);
+        BasketComposeTestHost(address(diamond)).assetsUnstaged(OFFER);
     }
 
     /// @notice One stage per fill: a second stage in the same call refuses.

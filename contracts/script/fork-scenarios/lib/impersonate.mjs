@@ -2,8 +2,7 @@
  * Fork-node impersonation and time control.
  *
  * Several behaviours only become observable from an address the harness does
- * not hold a key for — the Diamond admin (to arm the sanctions oracle or flip
- * KYC enforcement) and the testnet mocks' deployer (the faucet price feeds and
+ * not hold a key for — the Diamond admin (to arm the sanctions oracle) and the testnet mocks' deployer (the faucet price feeds and
  * the mock swap venue are deliberately owner-gated, precisely so a public
  * testnet's HF and liquidation demos cannot be repriced by a passer-by).
  * Impersonation is the fork's own cheatcode, available on both Anvil and

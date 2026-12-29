@@ -773,8 +773,6 @@ library LibVaipakam {
     uint256 constant PERIODIC_MIN_PRINCIPAL_FOR_FINER_CADENCE_FLOOR = 1_000 * 1e18;
     uint256 constant PERIODIC_MIN_PRINCIPAL_FOR_FINER_CADENCE_CEIL = 10_000_000 * 1e18;
 
-    uint256 constant KYC_TIER0_THRESHOLD_NUMERAIRE = 1_000 * 1e18; // Tier0 max
-    uint256 constant KYC_TIER1_THRESHOLD_NUMERAIRE = 10_000 * 1e18; // Tier1 max
     uint256 constant MAX_FEE_EVENTS_ITER = 10_000; // Max feeLedger entries scanned per window query in MetricsFacet
 
     // ─── T-044 — duration-tiered loan-default grace bounds ───────────────
@@ -1368,16 +1366,6 @@ library LibVaipakam {
     }
 
     /**
-     * @notice Enum for KYC tier levels.
-     * @dev Tier0 = no KYC, Tier1 = limited KYC, Tier2 = full KYC.
-     */
-    enum KYCTier {
-        Tier0,
-        Tier1,
-        Tier2
-    }
-
-    /**
      * @notice Admin-configurable protocol parameters (read through the
      *         `cfg*` helpers below; written by {ConfigFacet}).
      * @dev Stored-zero semantics: every field treats `0` as "not set" and
@@ -1665,7 +1653,7 @@ library LibVaipakam {
     ///         terms a permissioned solver materializes concrete offers within,
     ///         consuming the lender's existing per-user vault balance. The
     ///         lender-of-record stays the depositing user (`loan.lender` = the
-    ///         intent owner), so every downstream claim / VPFI / KYC / sanctions
+    ///         intent owner), so every downstream claim / VPFI / sanctions
     ///         site is unchanged — the vault is NOT the lender. See
     ///         docs/DesignsAndPlans/LenderIntentVaultV1Design.md §1.
     /// @dev    ERC-20-on-ERC-20 only (v1). Up to {MAX_INTENT_SLOTS} intents per
@@ -4205,12 +4193,8 @@ library LibVaipakam {
         // per offer-lifecycle edge.
         mapping(address => mapping(address => uint256[])) assetPairActiveOfferIds;
         mapping(address => mapping(address => mapping(uint256 => uint256))) assetPairActiveOfferIdsPos;
-        mapping(address => string) userCountry; // ISO code, e.g., "US"
-        mapping(address => bool) kycVerified;
-        mapping(bytes32 => mapping(bytes32 => bool)) allowedTrades; // hash(countryA) => hash(countryB) => true if A can trade with B
         mapping(uint256 => ClaimInfo) lenderClaims; // loanId => lender's claimable funds
         mapping(uint256 => ClaimInfo) borrowerClaims; // loanId => borrower's claimable funds
-        mapping(address => KYCTier) kycTier; // user => KYC tier level
         mapping(uint256 => uint256) heldForLender; // loanId => extra amount held for lender from preclose operations
         mapping(uint256 => uint256) offsetOfferToLoanId; // newOfferId => originalLoanId for offset tracking
         mapping(uint256 => uint256) saleOfferToLoanId; // saleOfferId => loanId for lender sale completion
@@ -4219,8 +4203,6 @@ library LibVaipakam {
         uint256 retiredCurrentVaultVersion; // #3204: retired; versions live in VaultBeacon
         uint256 retiredMandatoryVaultVersion; // #3204: retired with the below-mandatory rules (#3178)
         mapping(address => uint256) retiredVaultVersion; // #3204: retired; a vault's version is VaultBeacon.resolvedVersionOf
-        uint256 kycTier0ThresholdNumeraire; // Tier0 max (default 1_000 * 1e18)
-        uint256 kycTier1ThresholdNumeraire; // Tier1 max (default 10_000 * 1e18)
         mapping(address => bool) keeperAccessEnabled; // User-level master switch — quick "pause all keepers for me" (default: false)
         // Snapshot of liquid-collateral liquidations that fell back to the
         // claim-time settlement path (README §7). Written at fallback entry
@@ -4257,13 +4239,6 @@ library LibVaipakam {
         FeeEvent[] feeEventsLog;
         // RETIRED by #2419 with `feeEventsLog`; see `feeLedgerTotal`.
         uint256 cumulativeFeesNumeraire;
-        // README §16 Phase 1 KYC pass-through flag. When FALSE (the default
-        // at Phase 1 launch), every `meetsKYCRequirement` / `isKYCVerified`
-        // check returns true so KYC logic does not block any user flow. The
-        // tier / threshold / admin plumbing is preserved so governance may
-        // flip this to true in a later phase to activate real enforcement
-        // without a further diamond cut.
-        bool kycEnforcementEnabled;
         // Phase 1 tokenomics (docs/TokenomicsTechSpec.md): address of the
         // VPFIToken UUPS proxy that serves as the canonical on-chain handle
         // for the protocol's ERC20. Written by VPFITokenFacet.setVPFIToken
@@ -12291,17 +12266,6 @@ library LibVaipakam {
     //   `LoanFiguresFacet.setTierLiquidationLtvBps`.
 
 
-    /// @dev Bounds for {ProfileFacet.updateKYCThresholds}. The
-    ///      existing inline check enforces `tier0 < tier1`;
-    ///      these bounds prevent governance from setting absurdly
-    ///      low or high USD thresholds (denominated in 1e18).
-    ///      KYC is OFF on the retail deploy (per CLAUDE.md), so
-    ///      these bounds are belt-and-suspenders rather than
-    ///      load-bearing on retail; on the industrial fork they
-    ///      cap the tunable to a credible per-tier USD window.
-    uint256 internal constant KYC_THRESHOLD_NUMERAIRE_MIN_FLOOR = 100e18; // $100
-    uint256 internal constant KYC_THRESHOLD_NUMERAIRE_MAX_CEIL = 1_000_000e18; // $1M
-
     uint256 internal constant MAX_APPROVED_KEEPERS = 5;
     /// @dev #4325 — a user's keeper list may hold stopped addresses beyond
     ///      the live cap (a stop does not remove the user's own entry), but
@@ -12395,36 +12359,6 @@ library LibVaipakam {
         assembly {
             s.slot := position
         }
-    }
-
-    /// @dev Writes `user`'s ISO country code into shared storage. No
-    ///      validation of the string here — the calling facet (ProfileFacet)
-    ///      enforces length / normalization.
-    /// @param user    Address whose country code to set.
-    /// @param country ISO-3166 country code.
-    function setUserCountry(address user, string memory country) internal {
-        Storage storage s = storageSlot();
-        s.userCountry[user] = country;
-    }
-
-    /// @dev Returns the KYC Tier-0 threshold in NUMERAIRE-units (1e18-
-    ///      scaled). After Numeraire generalization (b1), `OracleFacet.getAssetPrice`
-    ///      returns numeraire-quoted prices directly, so comparison
-    ///      sites (`OfferFacet`, `RiskFacet`, `DefaultedFacet`) compute
-    ///      `valueNumeraire` and compare against this return value
-    ///      numeraire-vs-numeraire. The boundary conversion that lived
-    ///      here under Phase 2 is removed — the numeraire abstraction
-    ///      moved up to the oracle layer.
-    function getKycTier0Threshold() internal view returns (uint256 threshold) {
-        uint256 v = storageSlot().kycTier0ThresholdNumeraire;
-        return v == 0 ? KYC_TIER0_THRESHOLD_NUMERAIRE : v;
-    }
-
-    /// @dev Returns the KYC Tier-1 threshold in NUMERAIRE-units (1e18-
-    ///      scaled). Same shape as Tier-0 above. Numeraire generalization (b1).
-    function getKycTier1Threshold() internal view returns (uint256 threshold) {
-        uint256 v = storageSlot().kycTier1ThresholdNumeraire;
-        return v == 0 ? KYC_TIER1_THRESHOLD_NUMERAIRE : v;
     }
 
     /// @dev Returns the effective per-user daily interaction-reward cap
@@ -13414,88 +13348,6 @@ library LibVaipakam {
         // Clamp to the loan's ACTUAL pre-funded buffer (per-loan snapshot, not
         // the mutable global config), so the buffer always covers the fee.
         if (fee > loan.bufferAmount) fee = loan.bufferAmount;
-    }
-
-    /**
-     * @notice Sets trade allowance between two countries (owner-only).
-     * @dev Bidirectional by default (sets both A->B and B->A); for asymmetric, call twice.
-     *      Uses keccak256 for string hashing to save gas.
-     *      Callable via a facet (e.g., ProfileFacet) by Diamond owner.
-     * @param countryA ISO code for country A.
-     * @param countryB ISO code for country B.
-     * @param allowed True to allow trade, false to block.
-     */
-    function setTradeAllowance(
-        string memory countryA,
-        string memory countryB,
-        bool allowed
-    ) internal {
-        // Access control enforced by calling facet via onlyRole modifier
-        Storage storage s = storageSlot();
-        bytes32 hashA = keccak256(bytes(countryA));
-        bytes32 hashB = keccak256(bytes(countryB));
-        s.allowedTrades[hashA][hashB] = allowed;
-        s.allowedTrades[hashB][hashA] = allowed; // Bidirectional; remove if asymmetric needed
-    }
-
-    /**
-     * @notice Checks if two countries can trade.
-     * @dev PHASE 1 BEHAVIOR: country-pair restrictions are disabled at the
-     *      protocol level. This always returns `true` regardless of the
-     *      `allowedTrades` mapping, so any two users may transact
-     *      irrespective of the countries stored on their profiles. The
-     *      mapping and its setter {setTradeAllowance} are preserved so
-     *      governance can re-activate pair-based sanctions in Phase 2
-     *      without a storage migration — callers should treat the return
-     *      value as load-bearing even though it's a no-op today.
-     *      (silences unused-parameter warnings — `countryA` / `countryB`
-     *      are read in the Phase-2 branch below.)
-     * @param countryA ISO code for country A.
-     * @param countryB ISO code for country B.
-     * @return canTrade Always `true` in Phase 1.
-     */
-    function canTradeBetween(
-        string memory countryA,
-        string memory countryB
-    ) internal pure returns (bool canTrade) {
-        countryA;
-        countryB;
-        return true;
-    }
-
-    /**
-     * @notice Gated, default-DENY country-pair check. Returns `true` only
-     *         when governance has explicitly whitelisted the pair via
-     *         {setTradeAllowance}; an unset entry (and self-trade) is
-     *         denied.
-     * @dev    NOT used by the retail Vaipakam deploy. The retail flow goes
-     *         through {canTradeBetween} which is hardcoded to `true`.
-     *         This helper exists for two reasons:
-     *           1. The industrial-fork variant of the protocol switches
-     *              the gate on without a storage-layout migration; that
-     *              fork's facets call this function instead of the pure
-     *              one.
-     *           2. Test coverage: `CountryPairGatedTest` exercises the
-     *              storage-driven semantics (whitelist, symmetry, missing
-     *              pair => deny) so the gated branch stays truthful even
-     *              while it's dormant on retail.
-     *         Both helpers share the same `s.allowedTrades` storage —
-     *         {setTradeAllowance} writes are visible to both, so the
-     *         retail deploy can ship pre-populated whitelists for a
-     *         later cutover without rewriting the setter API.
-     * @param  countryA ISO-3166 alpha-2 / alpha-3 code (whatever the
-     *         operator standardised on; comparison is keccak-by-bytes).
-     * @param  countryB Same encoding as `countryA`.
-     * @return canTrade  `true` iff `s.allowedTrades[hashA][hashB]` is set.
-     */
-    function _canTradeBetweenStorageGated(
-        string memory countryA,
-        string memory countryB
-    ) internal view returns (bool canTrade) {
-        Storage storage s = storageSlot();
-        bytes32 hashA = keccak256(bytes(countryA));
-        bytes32 hashB = keccak256(bytes(countryB));
-        return s.allowedTrades[hashA][hashB];
     }
 
     /// @dev Set the v3-style AMM factory used by OracleFacet's liquidity

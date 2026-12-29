@@ -40,14 +40,6 @@ import {VaultFactoryFacet} from "./VaultFactoryFacet.sol";
  *      RepayFacet, buffer is swept at resolution time.
  *
  *      Compliance surface:
- *        - Country-pair check via {LibVaipakam.canTradeBetween} using
- *          ProfileFacet-stored user countries. **Phase 1**: `canTradeBetween`
- *          always returns true — country-pair sanctions are disabled at the
- *          protocol level; the call site is retained for zero-migration
- *          re-activation in Phase 2.
- *        - Tiered KYC (README §16) — transaction value in USD is computed
- *          from the liquid leg(s) and checked against
- *          {ProfileFacet.meetsKYCRequirement} for both counterparties.
  *        - Mandatory mutual consent on every create + accept —
  *          `creatorRiskAndTermsConsent` on the offer and
  *          `acceptorRiskAndTermsConsent` at accept time. The consent covers the

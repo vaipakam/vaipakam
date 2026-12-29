@@ -544,10 +544,6 @@
       "actor": "user",
       "message": "This loan's collateral is held in another vault, so this step can't use yours. You can add collateral from your wallet, but that does not repay the loan."
     },
-    "CountriesNotCompatible": {
-      "actor": "user",
-      "message": "Counterparty countries are not compatible (sanctions/compliance)."
-    },
     "CrossFacetCallFailed": {
       "actor": "nobody",
       "message": "A step inside the platform stopped without giving a reason, so the whole transaction was undone. Send its details to support."
@@ -754,10 +750,6 @@
       "actor": "user",
       "message": "The collateral range is invalid — the maximum must be at least the minimum."
     },
-    "InvalidCountry": {
-      "actor": "user",
-      "message": "Invalid country code."
-    },
     "InvalidLoan": {
       "actor": "user",
       "message": "Invalid loan — loan not found or not in expected state."
@@ -798,10 +790,6 @@
       "actor": "user",
       "message": "This lender offer cannot buy this loan. The loan must be one that can be sold. The offer must be unused, fixed in size, not set aside for something else, and match the loan's assets and collateral."
     },
-    "InvalidThresholds": {
-      "actor": "operator",
-      "message": "Invalid KYC thresholds (Tier0 must be below Tier1)."
-    },
     "InvalidTosParams": {
       "actor": "operator",
       "message": "The submitted Terms-of-Service version or content hash is invalid (governance-side configuration error)."
@@ -841,10 +829,6 @@
     "KeeperWhitelistFull": {
       "actor": "user",
       "message": "Keeper whitelist is full — remove an existing keeper before adding a new one."
-    },
-    "KYCRequired": {
-      "actor": "user",
-      "message": "An account in this step has not passed the identity check needed for this amount. It may be yours or the other party's. That account must complete the check first."
     },
     "LenderCannotRepayOwnLoan": {
       "actor": "user",
@@ -1211,10 +1195,6 @@
     "PeriodicInterestDisabled": {
       "actor": "user",
       "message": "New interest schedules, and settling the periods of existing ones, are switched off on this network. A borrower can still pay the interest due directly."
-    },
-    "PrincipalNotKYCd": {
-      "actor": "user",
-      "message": "This action requires identity verification (KYC) for this size on this deployment."
     },
     "PrincipalSanctioned": {
       "actor": "user",

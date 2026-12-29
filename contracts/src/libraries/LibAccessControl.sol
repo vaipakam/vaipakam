@@ -35,7 +35,6 @@ library LibAccessControl {
     ///      Granted to admin during DeployDiamond + renounced at
     ///      handover (matches PAUSER's lifecycle).
     bytes32 internal constant UNPAUSER_ROLE = keccak256("UNPAUSER_ROLE");
-    bytes32 internal constant KYC_ADMIN_ROLE = keccak256("KYC_ADMIN_ROLE");
     bytes32 internal constant RISK_ADMIN_ROLE = keccak256("RISK_ADMIN_ROLE");
     bytes32 internal constant VAULT_ADMIN_ROLE = keccak256("VAULT_ADMIN_ROLE");
     /// @dev Off-chain anomaly-watcher role (Phase 1 follow-up). Granted
@@ -111,18 +110,17 @@ library LibAccessControl {
     ///         deploy key holds any of them. Add a new role constant here as
     ///         well, or neither check will see it.
     function knownRoles() internal pure returns (bytes32[] memory r) {
-        r = new bytes32[](11);
+        r = new bytes32[](10);
         r[0] = DEFAULT_ADMIN_ROLE;
         r[1] = ADMIN_ROLE;
         r[2] = PAUSER_ROLE;
         r[3] = UNPAUSER_ROLE;
-        r[4] = KYC_ADMIN_ROLE;
-        r[5] = RISK_ADMIN_ROLE;
-        r[6] = VAULT_ADMIN_ROLE;
-        r[7] = WATCHER_ROLE;
-        r[8] = NOTIF_BILLER_ROLE;
-        r[9] = KEEPER_ROLE;
-        r[10] = EMERGENCY_REVOKER_ROLE;
+        r[4] = RISK_ADMIN_ROLE;
+        r[5] = VAULT_ADMIN_ROLE;
+        r[6] = WATCHER_ROLE;
+        r[7] = NOTIF_BILLER_ROLE;
+        r[8] = KEEPER_ROLE;
+        r[9] = EMERGENCY_REVOKER_ROLE;
     }
 
     struct RoleData {
@@ -266,7 +264,6 @@ library LibAccessControl {
         // is granted at init alongside PAUSER so the deploy handover
         // can rotate it to the Timelock without an extra step.
         grantRole(UNPAUSER_ROLE, owner);
-        grantRole(KYC_ADMIN_ROLE, owner);
         grantRole(RISK_ADMIN_ROLE, owner);
         grantRole(VAULT_ADMIN_ROLE, owner);
         // WATCHER_ROLE was previously declared but never granted at init —
@@ -303,7 +300,6 @@ library LibAccessControl {
         setRoleAdmin(ADMIN_ROLE, DEFAULT_ADMIN_ROLE);
         setRoleAdmin(PAUSER_ROLE, DEFAULT_ADMIN_ROLE);
         setRoleAdmin(UNPAUSER_ROLE, DEFAULT_ADMIN_ROLE);
-        setRoleAdmin(KYC_ADMIN_ROLE, DEFAULT_ADMIN_ROLE);
         setRoleAdmin(RISK_ADMIN_ROLE, DEFAULT_ADMIN_ROLE);
         setRoleAdmin(VAULT_ADMIN_ROLE, DEFAULT_ADMIN_ROLE);
         setRoleAdmin(WATCHER_ROLE, DEFAULT_ADMIN_ROLE);
@@ -332,17 +328,16 @@ library LibAccessControl {
      *      the role root (#934 / D1).
      */
     function grantableRoles() internal pure returns (bytes32[] memory) {
-        bytes32[] memory roles = new bytes32[](10);
+        bytes32[] memory roles = new bytes32[](9);
         roles[0] = DEFAULT_ADMIN_ROLE;
         roles[1] = ADMIN_ROLE;
         roles[2] = PAUSER_ROLE;
         roles[3] = UNPAUSER_ROLE;
-        roles[4] = KYC_ADMIN_ROLE;
-        roles[5] = RISK_ADMIN_ROLE;
-        roles[6] = VAULT_ADMIN_ROLE;
-        roles[7] = WATCHER_ROLE;
-        roles[8] = NOTIF_BILLER_ROLE;
-        roles[9] = KEEPER_ROLE;
+        roles[4] = RISK_ADMIN_ROLE;
+        roles[5] = VAULT_ADMIN_ROLE;
+        roles[6] = WATCHER_ROLE;
+        roles[7] = NOTIF_BILLER_ROLE;
+        roles[8] = KEEPER_ROLE;
         return roles;
     }
 }

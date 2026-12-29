@@ -436,8 +436,8 @@ export const INTENT_SIZE_DOWN_MAX_PROBES = 6;
  *  floor or the offer value floor (#3242), and
  *  `MatchError.AmountNoOverlap` (4, below the borrower's minimum amount, since
  *  `hi` overlapped). Every OTHER refusal is
- *  read as too big: the gates `hi` never reached (the risk gate, the accept
- *  gate's KYC tier, the solver's capacity) refuse larger fills, never only
+ *  read as too big: the gates `hi` never reached (the risk gate, the
+ *  solver's capacity) refuse larger fills, never only
  *  smaller ones. */
 const INTENT_ERR_LOW_END = new Set<number>([9, 14]);
 const MATCH_ERR_AMOUNT_NO_OVERLAP = 4;

@@ -2506,7 +2506,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     }
 
     function _getAccessControlSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](16);
+        s = new bytes4[](15);
         s[0] = AccessControlFacet.initializeAccessControl.selector;
         s[1] = AccessControlFacet.grantRole.selector;
         s[2] = AccessControlFacet.revokeRole.selector;
@@ -2516,151 +2516,138 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[6] = AccessControlFacet.DEFAULT_ADMIN_ROLE.selector;
         s[7] = AccessControlFacet.ADMIN_ROLE.selector;
         s[8] = AccessControlFacet.PAUSER_ROLE.selector;
-        s[9] = AccessControlFacet.KYC_ADMIN_ROLE.selector;
-        s[10] = AccessControlFacet.RISK_ADMIN_ROLE.selector;
-        s[11] = AccessControlFacet.VAULT_ADMIN_ROLE.selector;
+        s[9] = AccessControlFacet.RISK_ADMIN_ROLE.selector;
+        s[10] = AccessControlFacet.VAULT_ADMIN_ROLE.selector;
         // Hot-path role-revoke for incident response. Distinct from
         // the timelocked `revokeRole` so the EMERGENCY_REVOKER_ROLE
         // holder (the governance Safe, #934 / D1) can pull a compromised
         // key without waiting out the Timelock delay. It can only revoke,
         // never DEFAULT_ADMIN_ROLE and never from the Diamond owner.
-        s[12] = AccessControlFacet.emergencyRevokeRole.selector;
+        s[11] = AccessControlFacet.emergencyRevokeRole.selector;
         // Atomic role + ERC-173 ownership handover (Item 3 of the
         // 2026-05-06 rehearsal follow-ups). Replaces the legacy
         // 23-tx grant + transferOwnership + renounce sequence.
         // Gated by `onlyRole(DEFAULT_ADMIN_ROLE)`.
-        s[13] = AccessControlFacet.transferAdmin.selector;
-        s[14] = AccessControlFacet.EMERGENCY_REVOKER_ROLE.selector;
+        s[12] = AccessControlFacet.transferAdmin.selector;
+        s[13] = AccessControlFacet.EMERGENCY_REVOKER_ROLE.selector;
         // #945 — the role epoch a Timelock launch is bound to.
-        s[15] = AccessControlFacet.roleEpoch.selector;
+        s[14] = AccessControlFacet.roleEpoch.selector;
     }
 
     function _getAdminSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](56);
+        s = new bytes4[](54);
         s[0] = AdminFacet.getTreasury.selector;
         s[1] = AdminFacet.setZeroExProxy.selector;
         s[2] = AdminFacet.setallowanceTarget.selector;
         s[3] = AdminFacet.pause.selector;
         s[4] = AdminFacet.unpause.selector;
         s[5] = AdminFacet.paused.selector;
-        s[6] = AdminFacet.setKYCEnforcement.selector;
-        s[7] = AdminFacet.isKYCEnforcementEnabled.selector;
-        s[8] = AdminFacet.pauseAsset.selector;
-        s[9] = AdminFacet.unpauseAsset.selector;
-        s[10] = AdminFacet.isAssetPaused.selector;
-        s[11] = AdminFacet.addSwapAdapter.selector;
-        s[12] = AdminFacet.removeSwapAdapter.selector;
-        s[13] = AdminFacet.reorderSwapAdapters.selector;
-        s[14] = AdminFacet.getSwapAdapters.selector;
-        s[15] = AdminFacet.setPancakeswapV3Factory.selector;
-        s[16] = AdminFacet.getPancakeswapV3Factory.selector;
-        s[17] = AdminFacet.setSushiswapV3Factory.selector;
-        s[18] = AdminFacet.getSushiswapV3Factory.selector;
+        s[6] = AdminFacet.pauseAsset.selector;
+        s[7] = AdminFacet.unpauseAsset.selector;
+        s[8] = AdminFacet.isAssetPaused.selector;
+        s[9] = AdminFacet.addSwapAdapter.selector;
+        s[10] = AdminFacet.removeSwapAdapter.selector;
+        s[11] = AdminFacet.reorderSwapAdapters.selector;
+        s[12] = AdminFacet.getSwapAdapters.selector;
+        s[13] = AdminFacet.setPancakeswapV3Factory.selector;
+        s[14] = AdminFacet.getPancakeswapV3Factory.selector;
+        s[15] = AdminFacet.setSushiswapV3Factory.selector;
+        s[16] = AdminFacet.getSushiswapV3Factory.selector;
         // Auto-pause primitive (Phase 1 follow-up): WATCHER_ROLE-gated
         // entry that freezes the protocol for
         // `cfgAutoPauseDurationSeconds` while humans investigate. Plus
         // a `pausedUntil` view for the frontend countdown.
-        s[19] = AdminFacet.autoPause.selector;
-        s[20] = AdminFacet.pausedUntil.selector;
+        s[17] = AdminFacet.autoPause.selector;
+        s[18] = AdminFacet.pausedUntil.selector;
         // T-092 (#508) — auto-lifecycle admin kill switches.
-        s[21] = AdminFacet.setAutoRefinanceEnabled.selector;
-        s[22] = AdminFacet.setAutoExtendEnabled.selector;
+        s[19] = AdminFacet.setAutoRefinanceEnabled.selector;
+        s[20] = AdminFacet.setAutoExtendEnabled.selector;
         // Codex round-1 P2 — getters.
-        s[23] = AdminFacet.getAutoRefinanceEnabled.selector;
-        s[24] = AdminFacet.getAutoExtendEnabled.selector;
+        s[21] = AdminFacet.getAutoRefinanceEnabled.selector;
+        s[22] = AdminFacet.getAutoExtendEnabled.selector;
         // #633 — per-venue swap-adapter pause + feature kill-switches.
-        s[25] = AdminFacet.setSwapAdapterDisabled.selector;
-        s[26] = AdminFacet.isSwapAdapterDisabled.selector;
-        s[27] = AdminFacet.setAggregatorAdaptersPaused.selector;
-        s[28] = AdminFacet.setKeepersPaused.selector;
-        s[29] = AdminFacet.setPeerLtvReadsPaused.selector;
-        s[30] = AdminFacet.keepersPaused.selector;
-        s[31] = AdminFacet.unpauseIfPauseEpoch.selector;
+        s[23] = AdminFacet.setSwapAdapterDisabled.selector;
+        s[24] = AdminFacet.isSwapAdapterDisabled.selector;
+        s[25] = AdminFacet.setAggregatorAdaptersPaused.selector;
+        s[26] = AdminFacet.setKeepersPaused.selector;
+        s[27] = AdminFacet.setPeerLtvReadsPaused.selector;
+        s[28] = AdminFacet.keepersPaused.selector;
+        s[29] = AdminFacet.unpauseIfPauseEpoch.selector;
         // #945 — the gated first unpause (the launch).
-        s[32] = AdminFacet.launch.selector;
+        s[30] = AdminFacet.launch.selector;
         // #668 / #935 — the pause-interval log the loan clock reads.
-        s[33] = AdminFacet.pausedSecondsAt.selector;
-        s[34] = AdminFacet.getPauseIntervals.selector;
+        s[31] = AdminFacet.pausedSecondsAt.selector;
+        s[32] = AdminFacet.getPauseIntervals.selector;
         // #2744 — the cooldown between auto-pause windows.
-        s[35] = AdminFacet.autoPauseCooldownSeconds.selector;
-        s[36] = AdminFacet.autoPauseAvailableAt.selector;
-        s[37] = AdminFacet.setAutoPauseCooldownSeconds.selector;
+        s[33] = AdminFacet.autoPauseCooldownSeconds.selector;
+        s[34] = AdminFacet.autoPauseAvailableAt.selector;
+        s[35] = AdminFacet.setAutoPauseCooldownSeconds.selector;
         // #1637 — reads for the two kill switches.
-        s[38] = AdminFacet.aggregatorAdaptersPaused.selector;
-        s[39] = AdminFacet.peerLtvReadsPaused.selector;
+        s[36] = AdminFacet.aggregatorAdaptersPaused.selector;
+        s[37] = AdminFacet.peerLtvReadsPaused.selector;
         // #3173 — the bounded escape period.
-        s[40] = AdminFacet.setEscapeGraceSeconds.selector;
-        s[41] = AdminFacet.getEscapeGraceSeconds.selector;
+        s[38] = AdminFacet.setEscapeGraceSeconds.selector;
+        s[39] = AdminFacet.getEscapeGraceSeconds.selector;
         // #4325 — the per-address keeper stop.
-        s[42] = AdminFacet.stopKeeper.selector;
-        s[43] = AdminFacet.unstopKeeper.selector;
-        s[44] = AdminFacet.isKeeperStopped.selector;
+        s[40] = AdminFacet.stopKeeper.selector;
+        s[41] = AdminFacet.unstopKeeper.selector;
+        s[42] = AdminFacet.isKeeperStopped.selector;
         // The pause an unpause names, for the platform and for one asset.
-        s[45] = AdminFacet.pauseState.selector;
-        s[46] = AdminFacet.assetPauseState.selector;
-        s[47] = AdminFacet.unpauseAssetIfPauseCount.selector;
+        s[43] = AdminFacet.pauseState.selector;
+        s[44] = AdminFacet.assetPauseState.selector;
+        s[45] = AdminFacet.unpauseAssetIfPauseCount.selector;
         // #3978 — the per-asset pause's ground and notice.
-        s[48] = AdminFacet.attachAssetPauseNotice.selector;
-        s[49] = AdminFacet.getAssetPause.selector;
+        s[46] = AdminFacet.attachAssetPauseNotice.selector;
+        s[47] = AdminFacet.getAssetPause.selector;
         // #4498 — the watcher's timed pause of one asset.
-        s[50] = AdminFacet.autoPauseAsset.selector;
-        s[51] = AdminFacet.setAssetAutoPauseCeiling.selector;
-        s[52] = AdminFacet.assetAutoPauseLimits.selector;
+        s[48] = AdminFacet.autoPauseAsset.selector;
+        s[49] = AdminFacet.setAssetAutoPauseCeiling.selector;
+        s[50] = AdminFacet.assetAutoPauseLimits.selector;
         // #3824 rule 4 — the feature switches' restart and their stop reads.
-        s[53] = AdminFacet.restartFeature.selector;
-        s[54] = AdminFacet.featureStopState.selector;
-        s[55] = AdminFacet.swapVenuesOn.selector;
+        s[51] = AdminFacet.restartFeature.selector;
+        s[52] = AdminFacet.featureStopState.selector;
+        s[53] = AdminFacet.swapVenuesOn.selector;
     }
 
     function _getProfileSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](35);
-        s[0] = ProfileFacet.updateKYCStatus.selector;
-        s[1] = ProfileFacet.getUserCountry.selector;
-        s[2] = ProfileFacet.isKYCVerified.selector;
-        s[3] = ProfileFacet.setTradeAllowance.selector;
-        s[4] = ProfileFacet.setUserCountry.selector;
-        s[5] = ProfileFacet.updateKYCTier.selector;
-        s[6] = ProfileFacet.getKYCTier.selector;
-        s[7] = ProfileFacet.meetsKYCRequirement.selector;
-        s[8] = ProfileFacet.updateKYCThresholds.selector;
-        s[9] = ProfileFacet.getKYCThresholds.selector;
-        s[10] = ProfileFacet.setKeeperAccess.selector;
-        s[11] = ProfileFacet.getKeeperAccess.selector;
-        s[12] = ProfileFacet.approveKeeper.selector;
-        s[13] = ProfileFacet.revokeKeeper.selector;
-        s[14] = ProfileFacet.getApprovedKeepers.selector;
-        s[15] = ProfileFacet.setLoanKeeperEnabled.selector;
-        s[16] = ProfileFacet.isApprovedKeeper.selector;
+        s = new bytes4[](25);
+        s[0] = ProfileFacet.setKeeperAccess.selector;
+        s[1] = ProfileFacet.getKeeperAccess.selector;
+        s[2] = ProfileFacet.approveKeeper.selector;
+        s[3] = ProfileFacet.revokeKeeper.selector;
+        s[4] = ProfileFacet.getApprovedKeepers.selector;
+        s[5] = ProfileFacet.setLoanKeeperEnabled.selector;
+        s[6] = ProfileFacet.isApprovedKeeper.selector;
         // Phase 6 additions
-        s[17] = ProfileFacet.setOfferKeeperEnabled.selector;
-        s[18] = ProfileFacet.setKeeperActions.selector;
-        s[19] = ProfileFacet.getKeeperActions.selector;
-        s[20] = ProfileFacet.isLoanKeeperEnabled.selector;
-        s[21] = ProfileFacet.isOfferKeeperEnabled.selector;
+        s[7] = ProfileFacet.setOfferKeeperEnabled.selector;
+        s[8] = ProfileFacet.setKeeperActions.selector;
+        s[9] = ProfileFacet.getKeeperActions.selector;
+        s[10] = ProfileFacet.isLoanKeeperEnabled.selector;
+        s[11] = ProfileFacet.isOfferKeeperEnabled.selector;
         // Phase 4.3 sanctions-screen surface. The oracle is set per
         // chain (any `ISanctionsList`); when unset the on-chain
         // `isSanctionedAddress` returns false and offer-create /
         // offer-accept simply skip the screen.
-        s[22] = ProfileFacet.setSanctionsOracle.selector;
-        s[23] = ProfileFacet.getSanctionsOracle.selector;
-        s[24] = ProfileFacet.isSanctionedAddress.selector;
+        s[12] = ProfileFacet.setSanctionsOracle.selector;
+        s[13] = ProfileFacet.getSanctionsOracle.selector;
+        s[14] = ProfileFacet.isSanctionedAddress.selector;
         // #1123 — confirmed-flagged registry sync (permissionless) + read + the
         // self-only movement-gate host.
-        s[25] = ProfileFacet.refreshSanctionsFlag.selector;
-        s[26] = ProfileFacet.isSanctionsConfirmedFlagged.selector;
-        s[27] = ProfileFacet.enforcePositionMoveNotSanctioned.selector;
-        s[28] = ProfileFacet.enforcePositionSaleMove.selector;
+        s[15] = ProfileFacet.refreshSanctionsFlag.selector;
+        s[16] = ProfileFacet.isSanctionsConfirmedFlagged.selector;
+        s[17] = ProfileFacet.enforcePositionMoveNotSanctioned.selector;
+        s[18] = ProfileFacet.enforcePositionSaleMove.selector;
         // #1144 — registry-aware prepay-sale fill bar (read by CollateralListingExecutor).
-        s[29] = ProfileFacet.isRecipientBarred.selector;
+        s[19] = ProfileFacet.isRecipientBarred.selector;
         // #1347 — per-offer creator Full VPFI tariff opt-in.
-        s[30] = ProfileFacet.setOfferCreatorFullTariff.selector;
+        s[20] = ProfileFacet.setOfferCreatorFullTariff.selector;
         // #2984 — the three-way sanctions read (the keeper's sale-sync screen).
-        s[31] = ProfileFacet.sanctionsStatus.selector;
+        s[21] = ProfileFacet.sanctionsStatus.selector;
         // #3974 — the strict opening screen's marker (read by configure and launch).
-        s[32] = ProfileFacet.sanctionsOpeningScreenStrict.selector;
-        s[33] = ProfileFacet.latchOfferKeepersToLoan.selector;
+        s[22] = ProfileFacet.sanctionsOpeningScreenStrict.selector;
+        s[23] = ProfileFacet.latchOfferKeepersToLoan.selector;
         // The opening steps' own read: the whole screen (PLT-067).
-        s[34] = ProfileFacet.openingSanctionsStatus.selector;
+        s[24] = ProfileFacet.openingSanctionsStatus.selector;
     }
 
     function _getOracleSelectors() internal pure returns (bytes4[] memory s) {
@@ -2946,8 +2933,6 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[2] = OfferAcceptFacet.acceptOfferInternal.selector;
         // #980 — `previewAccept` moved to `OfferPreviewFacet`
         // (`_getOfferPreviewSelectors`) to free OfferAcceptFacet EIP-170 headroom.
-        // #627 — the public KYC-value view moved to `OfferAcceptTermsFacet`
-        // (`_getOfferAcceptTermsSelectors`) in #4734 for EIP-170 headroom.
         // #3851 stage 2 — the Diamond-only accept of a stored slice named by
         // id (SignedOfferFacet, CollectionOfferFacet), read once by the accept.
         s[3] = OfferAcceptFacet.acceptStoredInternal.selector;
@@ -2956,7 +2941,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // #1835 — `chargeBorrowerLifAndDeliver` moved to `OfferAcceptFeeFacet`
         // (`_getOfferAcceptFeeSelectors`) for EIP-170 headroom. It is still
         // routed, just to a different host; the selector itself is unchanged.
-        // `cancelOffer`, `getCompatibleOffers`, `getOffer`, and
+        // `cancelOffer`, `getOffer`, and
         // `getOfferDetails` live on `OfferCancelFacet` — see
         // `_getOfferCancelSelectors`.
     }
@@ -2968,7 +2953,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         pure
         returns (bytes4[] memory s)
     {
-        s = new bytes4[](5);
+        s = new bytes4[](4);
         // #662 — anti-phishing accept-term binding surface. `verifyAndBindAccept`
         // is the diamond-internal gated cross-facet hop every accept that binds
         // signed terms uses (the direct accepts, SignedOfferFacet and
@@ -2990,9 +2975,6 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // #4537 A3b — the basket acceptance's check (typed legs, same domain
         // and nonce space), self-called by BasketAcceptFacet.
         s[3] = OfferAcceptTermsFacet.verifyAndBindBasketAccept.selector;
-        // #627 / #4734 — the public KYC-value view (the aggregator adapter
-        // screens its real principal with it), moved off OfferAcceptFacet.
-        s[4] = OfferAcceptTermsFacet.calculateTransactionValueNumeraire.selector;
     }
 
     /// @dev #1835 — `OfferAcceptFeeFacet`, split out of OfferAcceptFacet for
@@ -3066,24 +3048,23 @@ contract DeployDiamond is Script, ArtifactRootBase {
     ///      separate facet — frontend and keeper-bot bindings
     ///      unaffected by the move.
     function _getOfferCancelSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](11);
-        s[10] = OfferCancelFacet.closeOfferInPause.selector;
+        s = new bytes4[](10);
+        s[9] = OfferCancelFacet.closeOfferInPause.selector;
         s[0] = OfferCancelFacet.cancelOffer.selector;
-        s[1] = OfferCancelFacet.getCompatibleOffers.selector;
-        s[2] = OfferCancelFacet.getOffer.selector;
-        s[3] = OfferCancelFacet.getOfferDetails.selector;
+        s[1] = OfferCancelFacet.getOffer.selector;
+        s[2] = OfferCancelFacet.getOfferDetails.selector;
         // #662/#725 — linked-loan getter for the AcceptTerms.linkedLoanId field.
-        s[4] = OfferCancelFacet.getOfferLinkedLoanId.selector;
+        s[3] = OfferCancelFacet.getOfferLinkedLoanId.selector;
         // #951 v2 — permissionless stale-sale-listing teardown.
-        s[5] = OfferCancelFacet.teardownStaleSaleListing.selector;
+        s[4] = OfferCancelFacet.teardownStaleSaleListing.selector;
         // #3336 — the dead-vehicle read the keeper's teardown sweep uses.
-        s[6] = OfferCancelFacet.isOfferRouteDead.selector;
+        s[5] = OfferCancelFacet.isOfferRouteDead.selector;
         // #3744 — an offer's escrow follows its position token: the refund
         // host every offer step self-calls, the holder's collection of what
         // a third-party step held for the token, and its read.
-        s[7] = OfferCancelFacet.refundOfferEscrow.selector;
-        s[8] = OfferCancelFacet.collectOfferRefund.selector;
-        s[9] = OfferCancelFacet.getOfferRefundHeld.selector;
+        s[6] = OfferCancelFacet.refundOfferEscrow.selector;
+        s[7] = OfferCancelFacet.collectOfferRefund.selector;
+        s[8] = OfferCancelFacet.getOfferRefundHeld.selector;
     }
 
     /// @dev OfferMutateFacet — #193 in-place modification surface
@@ -3145,12 +3126,11 @@ contract DeployDiamond is Script, ArtifactRootBase {
     ///      steps that bring a basket's legs in and open them on the loan,
     ///      and the public accept preview that runs the same leg rule.
     function _getBasketLoanSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](5);
+        s = new bytes4[](4);
         s[0] = BasketLoanFacet.takeBasketCollateralIn.selector;
         s[1] = BasketLoanFacet.openBasketCollateral.selector;
-        s[2] = BasketLoanFacet.basketTransactionValue.selector;
-        s[3] = BasketLoanFacet.basketLegAssets.selector;
-        s[4] = BasketLoanFacet.previewBasketAccept.selector;
+        s[2] = BasketLoanFacet.basketLegAssets.selector;
+        s[3] = BasketLoanFacet.previewBasketAccept.selector;
     }
 
     /// @dev Selectors for `BasketAcceptFacet` (#4537 A3b) — accepting a
@@ -4303,12 +4283,11 @@ contract DeployDiamond is Script, ArtifactRootBase {
     }
 
     function _getDefaultedSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](4);
+        s = new bytes4[](3);
         s[0] = DefaultedFacet.triggerDefault.selector;
         s[1] = DefaultedFacet.isLoanDefaultable.selector;
-        s[2] = DefaultedFacet.defaultKycAdmission.selector;
         // The one place a loan's record of failed sales ends.
-        s[3] = DefaultedFacet.endFailedSaleRecord.selector;
+        s[2] = DefaultedFacet.endFailedSaleRecord.selector;
     }
 
     function _getRiskSelectors() internal pure returns (bytes4[] memory s) {

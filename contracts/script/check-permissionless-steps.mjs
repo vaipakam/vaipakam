@@ -52,10 +52,8 @@
  * admits only allowed callers. What the condition compares the sender WITH is
  * not judged: a function only its signer, its holder, the messenger or the
  * Diamond itself may call is caller-gated alike, and none of them is a step
- * anyone may take. A KYC requirement (`SCREENS`) is a screen, not a gate: it
- * admits everyone while enforcement is off, which it is on the retail
- * deploy. Inline assembly is outside what the AST shows, and none gates a
- * caller in src/ today.
+ * anyone may take. Inline assembly is outside what the AST shows, and none
+ * gates a caller in src/ today.
  *
  * Every other state-changing function is OPEN: anyone may call it. Each open
  * function must have exactly one ledger row, keyed `Contract.name(types)`,
@@ -259,20 +257,9 @@ function mentionsSender(e, bound) {
   return hit;
 }
 
-/**
- * Compliance screens of the sender. Each admits every caller the deploy's
- * compliance switches admit (KYC enforcement is off on the retail deploy, so
- * it admits everyone), which makes it a screen, not a caller gate: a function
- * behind one is still a step anyone may take.
- */
-export const SCREENS = new Set(['meetsKYCRequirement', 'isKYCVerified']);
-
-const calledName = (e) => (e?.nodeType === 'FunctionCall' ? e.expression?.memberName ?? e.expression?.name : undefined);
-
 /** A check that holds only for some callers: a role or membership test of the sender. */
 function isSenderCheck(e, bound) {
   e = unwrap(e);
-  if (SCREENS.has(calledName(e))) return false;
   return ['FunctionCall', 'IndexAccess', 'MemberAccess'].includes(e?.nodeType) && !isSender(e, bound) && mentionsSender(e, bound);
 }
 

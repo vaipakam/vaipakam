@@ -100,8 +100,8 @@ cf-indexer, cf-agent, verify, pause-rehearsal`. There is **no `--resume`** in
   decision and the conflicting docs).
 - `PRIVATE_TX_RPCS` / private submission and the keeper signing-ceiling
   choices for mainnet chains (KeeperMachine.md §4).
-- KYC / country-pair: stay OFF everywhere (CLAUDE.md "Retail-deploy policy";
-  never call `setKYCEnforcement(true)`).
+- KYC / country-pair: not in the retail build (#3979); the launch check
+  refuses a Diamond that still routes any of that surface.
 
 ---
 
@@ -879,7 +879,7 @@ bash contracts/script/deploy-testnet.sh <slug> --phase handover --confirm-i-have
 ```
 
 `Handover.s.sol` (header and `HandoverPlan.sol`): DEFAULT_ADMIN_ROLE →
-Timelock; EMERGENCY_REVOKER_ROLE → governance Safe; ADMIN/KYC/ORACLE/RISK/
+Timelock; EMERGENCY_REVOKER_ROLE → governance Safe; ADMIN/ORACLE/RISK/
 VAULT/UNPAUSER → Timelock; PAUSER → Pauser Safe; ERC-173 → Timelock;
 KEEPER/WATCHER → `KEEPER_ADDRESS`/`WATCHER_ADDRESS` (zero = unheld); NOTIF_BILLER
 unheld; first leg of every owned contract's

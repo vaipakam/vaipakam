@@ -274,8 +274,6 @@ interface IVaipakamErrors {
     error InsufficientProceeds();
 
     // ─── Compliance ──────────────────────────────────────────────────────────
-    error KYCRequired();
-    error CountriesNotCompatible();
     error KeeperAccessRequired();
     /// @notice #1638 — the global keeper pause (`AdminFacet.setKeepersPaused`)
     ///         is on, so a `KEEPER_ROLE` entry point refuses. Raised by
@@ -1652,8 +1650,8 @@ interface IVaipakamErrors {
     ///         ORDERED LAST AMONG EVERY REFUSAL THAT MOVES NO VALUE, and that
     ///         is the invariant to preserve rather than the line number. It runs
     ///         after the sale branch's expiry / non-Active / maturity / solvency
-    ///         gates, after sanctions, asset-pause, country, risk-consent and
-    ///         KYC, and after the self-trade check — the next statement begins
+    ///         gates, after sanctions, asset-pause and risk-consent,
+    ///         and after the self-trade check — the next statement begins
     ///         moving funds. It is deliberately NOT in `_bindTermsToOffer` with
     ///         the other term checks, which runs before all of them.
     ///
