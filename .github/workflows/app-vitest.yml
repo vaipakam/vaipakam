@@ -42,6 +42,8 @@
 name: defi vitest
 
 on:
+  # Called by wave-checks.yml for a pull request into a wave branch.
+  workflow_call:
   pull_request:
     branches: [main]
   push:
