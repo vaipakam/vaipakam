@@ -2626,6 +2626,9 @@ contract SetupTest is Test {
     ///      as nothing claimable — (0, 0, 0) — exactly as the app reads it.
     ///      Not a view: the frame writes before it reverts, so no helper
     ///      built on it can be `view` either.
+    ///      Sent from `user`, as the app sends it: a claimant with no vault
+    ///      yet gets one from their own claim only, so a simulation somebody
+    ///      else sends for them is refused.
     function previewByExecution(address user) internal returns (uint256 amount, uint256 fromDay, uint256 toDay) {
         (, amount, fromDay, toDay) = previewByExecutionStatus(user, LibVaipakam.RewardDelivery.Default);
     }
@@ -2644,6 +2647,7 @@ contract SetupTest is Test {
         internal
         returns (bool completed, uint256 amount, uint256 fromDay, uint256 toDay)
     {
+        vm.prank(user);
         (bool ok, bytes memory ret) = address(diamond).call(
             abi.encodeWithSelector(RewardClaimFacet.simulateClaimInteractionRewards.selector, user, venue)
         );

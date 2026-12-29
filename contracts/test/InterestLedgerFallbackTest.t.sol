@@ -32,6 +32,10 @@ contract LedgerHarness {
         LibInterestLedger.reducePrincipal(s, s.loans[loanId], cleared, delivered);
     }
 
+    /// @dev The step that tells the vault its lien record's loan changed
+    ///      (CollateralLienFacet, on a Diamond). There is no vault here.
+    function followLoan(uint256) external {}
+
     function earned(uint256 loanId) external view returns (uint256) {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         return LibInterestLedger.holderEarnedNow(s, s.loans[loanId]);

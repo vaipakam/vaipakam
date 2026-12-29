@@ -152,8 +152,8 @@ contract GasSuiteGuardRig is Test {
     ///      secondaries once. WETH reads the ETH/USD anchor and checks it
     ///      against Pyth. The direct asset asks the registry for its feed and
     ///      its symbol. The pivot asset asks the registry under USD (refused)
-    ///      and then ETH, reads its ETH feed and the anchor, and checks the
-    ///      anchor against Pyth.
+    ///      and then ETH, reads its ETH feed and the anchor, checks the anchor
+    ///      against Pyth, and asks the symbol of the pair it found (ETH) only.
     function _expectPriceRead(uint256 asset) internal returns (uint256[7] memory k) {
         k[2] = 1;
         k[4] = 1;
@@ -173,10 +173,10 @@ contract GasSuiteGuardRig is Test {
             _expectFeed(pivotFeed);
             _expectFeed(ethUsdFeed);
             k[0] = 4;
-            k[1] = 4;
+            k[1] = 3;
             k[3] = 1;
             vm.expectCall(registry, abi.encodeWithSignature("getFeed(address,address)"), 2);
-            vm.expectCall(registry, abi.encodeWithSelector(IFeedRegistryPairBase.pairBase.selector), 2);
+            vm.expectCall(registry, abi.encodeWithSelector(IFeedRegistryPairBase.pairBase.selector), 1);
         }
         vm.expectCall(sequencer, abi.encodeWithSignature("latestRoundData()"), 1);
         vm.expectCall(pyth, abi.encodeWithSelector(IPyth.getPriceUnsafe.selector), uint64(k[3]));
