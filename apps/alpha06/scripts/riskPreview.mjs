@@ -121,7 +121,10 @@ export async function checkRisk({ page, ticket, coin, now, capture, activate, la
     await inputs.first().fill('28')
     assert.equal(await inputs.nth(1).inputValue(), '0.09')
     await activate(choice)
+    const previousChoice = await choice.elementHandle()
     await activate(panel.locator(':scope > button').last())
+    // Refresh clears the panel asynchronously. Wait for the new quote's controls.
+    await previousChoice.waitForElementState('hidden')
     await choice.waitFor()
     assert.equal(await choice.getAttribute('aria-pressed'), 'false')
     await activate(ticket.locator('.dateTrigger'))
