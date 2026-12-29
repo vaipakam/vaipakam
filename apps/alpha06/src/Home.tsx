@@ -4,10 +4,11 @@ import { Identity } from './ui.tsx'
 import { Help } from './help/Guide.tsx'
 import { limited } from './discovery.ts'
 import { network } from './chains.ts'
-import { ArrowUpRight, ArrowDownLeft, KeyRound, ArrowRight, Bell } from 'lucide-react'
+import { ArrowRight, Bell } from 'lucide-react'
 import { type Feed, pairs, pct } from './model.ts'
 
-export function Home({ feed, connected, t }: { t: (key: string) => string; feed?: Feed; connected: boolean }) {
+import { QuickStart } from "./QuickStart.tsx"
+export function Home({ feed, connected, t, ...actions }: React.ComponentProps<typeof QuickStart> & { t: (key: string) => string; feed?: Feed; connected: boolean }) {
   return (
     <>
       <div className="between">
@@ -19,24 +20,7 @@ export function Home({ feed, connected, t }: { t: (key: string) => string; feed?
         )}
       </div>
       <h1 className="homeHeading">{t('What would you like to do?')}<Help topic="start/overview"/></h1>
-      <section className="choices">
-        {(
-          [
-            ['Lend', 'Offer tokens at a fixed annual rate.', 'markets/lend', ArrowUpRight],
-            ['Borrow', 'Use collateral to borrow tokens.', 'markets/borrow', ArrowDownLeft],
-            ['Rent', 'Explore NFT usage rights.', 'markets/rent', KeyRound],
-          ] as const
-        ).map(([name, hint, path, Icon]) => (
-          <a className="panel choice" key={t(name)} href={'#/' + path}>
-            <Icon />
-            <div>
-              <h2>{t(name)}</h2>
-              <span>{t(hint)}</span>
-            </div>
-            <ArrowRight />
-          </a>
-        ))}
-      </section>
+      <QuickStart feed={feed} {...actions} />
       <div className="between section">
         <h2>{t('Explore markets')}<Help topic="markets/explore"/></h2>
         <a href="#/markets">{t('All markets')} →</a>

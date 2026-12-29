@@ -466,6 +466,38 @@ export async function visit(
     }
     const captureFresh = (suffix = '') =>
       page.screenshot({path: (process.env.ALPHA06_CAPTURE_DIR || '/tmp') + '/' + stage + (captureRole ? '-' + captureRole : '') + suffix + '-' + viewport + '-' + theme + '.png'})
+    const quickReview = async lend => {
+      await page.evaluate(()=>location.hash='/home')
+      const quick=page.locator('.quick')
+      await click(lend?'Lend':'Borrow',quick)
+      await quick.locator('select').selectOption('mUSDC-mWETH')
+      const fields = quick.getByPlaceholder('0.00')
+      await fields.nth(0).fill('100')
+      await fields.nth(1).fill(lend?'1':'10')
+      if(!lend) await fields.nth(2).fill('0.08')
+      await quick.locator('.dateTrigger').click()
+      const next=new Date(now+3*86400000).toISOString().slice(0,10)
+      if (!await btn(next,dialog).count()) await click('Next month',dialog)
+      await click(next,dialog)
+      const result=quick.locator('.quickRow').filter({hasText:'#'+orders[0].id})
+      await result.waitFor({timeout:15000})
+      await quick.evaluate(el=>el.scrollIntoView({block:'start'}))
+      await width()
+      await captureFresh('-form')
+      await result.evaluate(el=>el.scrollIntoView({block:'center'}))
+      await captureFresh('-matches')
+      await quick.locator('details summary').last().click()
+      if (lend) await quick.locator('.ltvChoices button').first().click()
+      await quick.locator('details button.primary:not([disabled])').waitFor({timeout:15000})
+      await quick.locator('details button.primary').evaluate(el=>el.scrollIntoView({block:'center'}))
+      await width()
+      await captureFresh('-new')
+      await quick.locator('details summary').last().click()
+      await result.locator('button').click()
+      await btn('Confirm loan',dialog).waitFor({timeout:20000})
+      await captureFresh('-review')
+      assert.equal(tx.length,0)
+    }
     const freshReview = async (lend) => {
       await ticket.getByText(/Market access ready|Protocol tier checks off/).first().waitFor()
       await click(lend?'Lend':'Borrow',ticket)
@@ -837,6 +869,8 @@ export async function visit(
         assert.equal(tx.length,2)
         await width()
       },
+      freshHomeLend:()=>quickReview(true),
+      freshHomeBorrow:()=>quickReview(false),
       async freshDated(){
         await link('orders')
         await page.getByPlaceholder('Pair, #ID or address').fill('#'+orders[0].id)

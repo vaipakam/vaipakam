@@ -176,7 +176,7 @@ export default {
     "start/overview": [
       "So funktioniert Vaipakam",
       "Jeder Kredit hat einen Kreditgeber, einen Kreditnehmer, einen festen Jahreszins und eine vereinbarte Laufzeit.",
-      "Auf der Startseite sind Kredite und Miete ohne Verbindung sichtbar. Jeder Markt gehört zu einem Netzwerk. Aktionen erfordern eine Wallet. Das Portfolio startet mit Positionen. Aufträge umfasst private Angebote und Umschuldung. Der Tresor zeigt Guthaben, Freigaben und Reserven. Automatische Vergabe zeigt Erträge. Verlauf und Netzwerke zeigen frühere Kredite und indexierte Positionen.",
+      "Start zeigt bis zu zehn direkte Treffer nach Jahreszins. Das Datum filtert Fälligkeiten und schließt frühere Zahlungen nicht aus. Märkte bietet kombinierte Kredite und automatische Vergabe. Auf der Startseite sind Kredite und Miete ohne Verbindung sichtbar. Jeder Markt gehört zu einem Netzwerk. Aktionen erfordern eine Wallet. Das Portfolio startet mit Positionen. Aufträge umfasst private Angebote und Umschuldung. Der Tresor zeigt Guthaben, Freigaben und Reserven. Automatische Vergabe zeigt Erträge. Verlauf und Netzwerke zeigen frühere Kredite und indexierte Positionen.",
     ],
     "start/wallet": [
       "Wallet und Netzwerk",

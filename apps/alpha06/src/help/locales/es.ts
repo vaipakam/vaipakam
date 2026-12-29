@@ -176,7 +176,7 @@ export default {
     "start/overview": [
       "Cómo funciona Vaipakam",
       "Cada préstamo tiene un prestamista, un prestatario, una tasa anual fija y un plazo acordado.",
-      "Inicio permite explorar préstamos y alquileres sin conectar. Cada mercado pertenece a una red. Las operaciones requieren billetera. Portafolio abre Posiciones. Órdenes incluye ofertas privadas y refinanciación. Bóveda muestra saldos, permisos y reservas. El préstamo automático muestra intereses. Historial y Redes reúnen registros anteriores y de otras redes.",
+      "Inicio muestra hasta diez órdenes directas por tasa anual. La fecha filtra vencimientos, no pagos anticipados. Mercados incluye préstamos combinados y automáticos. Inicio permite explorar préstamos y alquileres sin conectar. Cada mercado pertenece a una red. Las operaciones requieren billetera. Portafolio abre Posiciones. Órdenes incluye ofertas privadas y refinanciación. Bóveda muestra saldos, permisos y reservas. El préstamo automático muestra intereses. Historial y Redes reúnen registros anteriores y de otras redes.",
     ],
     "start/wallet": [
       "Billetera y red",

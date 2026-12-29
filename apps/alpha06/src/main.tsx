@@ -594,7 +594,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
           )
         ) : page === 'home' ? (
           <>
-            <Home t={t} connected={!!account} feed={content} />
+            <Home account={account} review={start} connect={connect} t={t} connected={!!account} feed={content} />
             <div className="section guideLinks">
               <a href="#/guide">{t('User guide')} →</a>
               <a href="#/insights">{t('Insights')} →</a>

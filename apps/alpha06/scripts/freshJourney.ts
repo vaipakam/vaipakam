@@ -107,6 +107,7 @@ export async function run(url: string, deployed: Address, refresh: () => Promise
   const take = [...offers.values()].find((o) => o?.owner.toLowerCase() === lender.toLowerCase())
   assert.ok(take)
   // Review the confirmed offer from the local chain before accepting it.
+  await visit('freshHomeBorrow', {account: borrower, provider: bp, pair}, {orders:[take]})
   await visit('freshBorrow', {account: borrower, provider: bp, pair}, {orders:[take]})
   // Cross a whole-day boundary on an isolated deployment, then restore
   // the ordinary fixed-term flow and its original balances and approvals.
@@ -137,6 +138,7 @@ export async function run(url: string, deployed: Address, refresh: () => Promise
     await assert.rejects(prepare({...t,days:4,take:early},lender,lp),/window or term changed/)
     const live=await active()
     assert.equal(live.days,3)
+    await visit('freshHomeLend',{account:lender,provider:lp,pair},{orders:[live]})
     await visit('freshDated',{account:lender,provider:lp,pair},{orders:[live]})
     // Roll over while the wallet prompt is open. Only the exact token approval
     // may have been sent. The old acceptance must never be submitted.
