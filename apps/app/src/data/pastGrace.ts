@@ -13,7 +13,7 @@
  *
  * What a `true` establishes is TIME eligibility only. `triggerDefault` can
  * still refuse for reasons this read does not see (a pause, a sequencer
- * outage, a KYC gate), so copy built on it says the close-out "may" be
+ * outage), so copy built on it says the close-out "may" be
  * possible and defers to the position page.
  */
 import { useSyncExternalStore } from 'react';

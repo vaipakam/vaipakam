@@ -126,7 +126,6 @@ describe('the drive mirrors the read plan and its mapping (#2133)', () => {
     defaultable: [true, false, 0n],
     sequencer: [true, false],
     paused: [true, false],
-    kyc: [[true, '0x'], [false, '0x5bfa8f2b'], 'nope'],
     priceCollateral: [[0, 2n * 10n ** 11n, 8], [1, 0n, 0], [2, 5n, 8], [0, 0n, 8], [9, 1n, 8], 'nope'],
     pricePrincipal: [[0n, 10n ** 8n, 8], [1n, 0n, 0], [2n, 7n, 8], [0, 1n]],
     decimalsCollateral: [18, 6, 37, 'x'],
@@ -185,7 +184,6 @@ const ALL_READ = {
   defaultable: true,
   sequencerHealthy: true,
   paused: false,
-  lenderKycAdmitted: true,
   collateralLeft: true,
   liquidAtOpening: true,
   pairPrice: 'priced',
@@ -198,7 +196,6 @@ describe('statesReachable', () => {
     expect([...statesReachable(ALL_READ)]).toEqual(['ready-needs-route']);
     expect([...statesReachable({ ...ALL_READ, paused: true })]).toEqual(['blocked-paused']);
     expect([...statesReachable({ ...ALL_READ, defaultable: false })]).toEqual(['not-yet']);
-    expect([...statesReachable({ ...ALL_READ, lenderKycAdmitted: false })]).toEqual(['blocked-kyc']);
     expect([...statesReachable({ ...ALL_READ, sequencerHealthy: false })]).toEqual(['blocked-sequencer']);
     expect([...statesReachable({ ...ALL_READ, liquidAtOpening: false, consentFromBoth: false })]).toEqual([
       'blocked-no-consent',
@@ -222,12 +219,8 @@ describe('statesReachable', () => {
     expect([...statesReachable({ paused: true, active: true })]).toEqual(['blocked-paused']);
     // A refused deadline decides before the sequencer and everything after it.
     expect(
-      [...statesReachable({ active: true, paused: false, lenderKycAdmitted: true, defaultable: false })],
+      [...statesReachable({ active: true, paused: false, defaultable: false })],
     ).toEqual(['not-yet']);
-    // The KYC gate decides before the repayment window (#2083).
-    expect([...statesReachable({ active: true, paused: false, lenderKycAdmitted: false })]).toEqual([
-      'blocked-kyc',
-    ]);
   });
 
   it('widens over an unread fact the rule does reach', () => {

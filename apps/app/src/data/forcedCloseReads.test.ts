@@ -75,8 +75,6 @@ function allGood(plan: readonly ForcedCloseReadEntry[]): MulticallSlot[] {
         return ok(true);
       case 'paused':
         return ok(false);
-      case 'kyc':
-        return ok([true, '0x']);
       case 'priceCollateral':
       case 'pricePrincipal':
         return ok(PRICED);
@@ -131,7 +129,6 @@ describe('forcedCloseReadPlan', () => {
     const byKey = Object.fromEntries(planWith(ASSET).map((e) => [e.key, e.contract]));
     expect(byKey.loan.args).toEqual([7n]);
     expect(byKey.defaultable.args).toEqual([7n]);
-    expect(byKey.kyc.args).toEqual([7n]);
     // As the default itself would read it.
     expect(byKey.ltv.functionName).toBe('previewAsCloseOut');
     expect(byKey.ltv.args).toEqual([[{ id: 7n, kind: 1 }]]);
@@ -234,7 +231,6 @@ describe('forcedCloseFacts', () => {
       defaultable: true,
       sequencerHealthy: true,
       paused: false,
-      lenderKycAdmitted: true,
       collateralLeft: true,
       liquidAtOpening: true,
       pairPrice: 'priced',
@@ -257,17 +253,6 @@ describe('forcedCloseFacts', () => {
     const refused = ok([rawCloseOutRefusal('calculateLTV', '0xdeadbeef')]);
     const slots = allGood(plan).map((s, i) => (plan[i].key === 'ltv' ? refused : s));
     expect(forcedCloseFacts(plan, slots).ltvCollapsed).toBeUndefined();
-  });
-
-  // #2083 — the contract's own verdict on its lender-KYC gate.
-  it('reads the KYC admission verdict, and an unread or odd one as unread', () => {
-    const plan = planWith(ASSET);
-    const at = (slot: MulticallSlot) =>
-      forcedCloseFacts(plan, allGood(plan).map((s, i) => (plan[i].key === 'kyc' ? slot : s)));
-    expect(at(ok([false, '0x5bfa8f2b'])).lenderKycAdmitted).toBe(false);
-    expect(at(fail).lenderKycAdmitted).toBeUndefined();
-    expect(at(ok('true')).lenderKycAdmitted).toBeUndefined();
-    expect(at(fail).defaultable).toBe(true);
   });
 
   it('needs BOTH halves of the LTV comparison', () => {

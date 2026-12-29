@@ -734,17 +734,6 @@ export function ForcedCloseCard({
       receipt: 'standard',
       saleIncentive: false,
     },
-    'blocked-kyc': {
-      body: copy.forcedClose.blockedKyc,
-      // Resolved BEFORE the repayment window, as the contract checks it,
-      // so the chain has not said the loan is overdue.
-      overdue: false,
-      actionBlock: false,
-      outcomeNote: null,
-      claimNote: null,
-      receipt: 'standard',
-      saleIncentive: false,
-    },
     unknown: {
       body: copy.forcedClose.unknown,
       overdue: false,
