@@ -1,4 +1,9 @@
 #!/usr/bin/env bash
+# FIRST statement, before ANY assignment: the declarations `load_env_file`
+# compares each `.env` name against (see lib/load-env.sh).
+# shellcheck disable=SC2046
+__lenv_baseline="$(declare -p $(compgen -v) 2>/dev/null)"
+#
 # close-network.sh — shut one network off from all the others.
 #
 # When a network (its nodes, its sequencer, or our contracts on it) can't be
@@ -52,8 +57,8 @@ done
 if [ "$MODE" = "check" ] && [ -f "$CONTRACTS_DIR/.env" ]; then
   # shellcheck source=lib/load-env.sh
   source "$SCRIPT_DIR/lib/load-env.sh"
-  # Not fatal: a network whose RPC is missing is reported as not read.
-  load_env_file "$CONTRACTS_DIR/.env" || echo "Warning: .env was not loaded." >&2
+  # This only reads, so the signing keys are left out. Not fatal: a network whose RPC is missing is reported as not read.
+  load_env_file "$CONTRACTS_DIR/.env" --drop-key-vars || echo "Warning: .env was not loaded." >&2
 fi
 
 close_network "$MODE" "$ATTACKED" "$CONTRACTS_DIR/deployments" "$SCRIPT_DIR/lib/Deployments.sol"

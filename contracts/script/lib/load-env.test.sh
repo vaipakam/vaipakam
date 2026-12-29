@@ -147,6 +147,55 @@ else
   echo "ok    the refused line's content stays off stderr"
 fi
 
+# Every script that loads a settings file takes the baseline as its first
+# statement; the loader refuses the file without it. A script that only warns
+# when the load fails would otherwise run on with no settings at all.
+CONTRACTS_REAL="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+loaders=0
+while IFS= read -r f; do
+  case "$f" in */load-env.sh | */deploy-env.sh | *.test.sh) continue ;; esac
+  loaders=$((loaders + 1))
+  first="$(grep -vE '^[[:space:]]*(#|$)' "$f" | sed -n 1p)"
+  case "$first" in
+    '__lenv_baseline="$(declare -p '*) ;;
+    *) fails=$((fails + 1)); echo "FAIL  ${f#"$CONTRACTS_REAL"/} loads a settings file but its first statement is not the baseline" ;;
+  esac
+done < <(grep -rlE '^[^#]*(load_env_file|load_deploy_env)[[:space:]]' "$CONTRACTS_REAL/script" --include='*.sh')
+if [ "$loaders" -lt 5 ]; then
+  fails=$((fails + 1)); echo "FAIL  only $loaders scripts found that load a settings file"
+else
+  echo "ok    $loaders scripts load a settings file, each checked for the baseline"
+fi
+
+# The two incident tools really get their node address from the file, and
+# never a signing key. A stub `cast` stands for the network.
+INC="$WORK/incident/contracts"
+mkdir -p "$INC/script/lib" "$INC/deployments/base-sepolia" "$INC/deployments/arb-sepolia" "$WORK/stub"
+cp "$CONTRACTS_REAL"/script/{close-network,stop-sale-venue}.sh "$INC/script/"
+cp "$CONTRACTS_REAL"/script/lib/{close-network,stop-sale-venue,load-env}.sh "$CONTRACTS_REAL/script/lib/Deployments.sol" "$INC/script/lib/"
+A=0x00000000000000000000000000000000000000aa
+printf '{"chainId":84532,"diamond":"%s","ccipMessenger":"%s"}\n' "$A" "$A" > "$INC/deployments/base-sepolia/addresses.json"
+printf '{"chainId":421614,"diamond":"%s","ccipMessenger":"%s"}\n' "$A" "$A" > "$INC/deployments/arb-sepolia/addresses.json"
+printf '%s\n' BASE_SEPOLIA_RPC_URL=http://from-file ARB_SEPOLIA_RPC_URL=http://from-file ADMIN_PRIVATE_KEY=0x1 > "$INC/.env"
+cat > "$WORK/stub/cast" <<'STUB'
+#!/usr/bin/env bash
+case "$*" in *http://from-file*) ;; *) exit 1 ;; esac
+[ -z "${ADMIN_PRIVATE_KEY:-}" ] || { echo key; exit 0; }
+case "$*" in *getSwapAdapters*) echo '[]' ;; *laneClosing*) printf 'true\n3\n' ;; *) exit 1 ;; esac
+STUB
+chmod +x "$WORK/stub/cast"
+incident() { # incident <what> <expected line> <script and arguments>
+  local what="$1" want="$2" out; shift 2
+  out="$(env -u BASE_SEPOLIA_RPC_URL -u ARB_SEPOLIA_RPC_URL -u ADMIN_PRIVATE_KEY PATH="$WORK/stub:$PATH" bash "$INC/script/$1" "${@:2}" 2>&1)" || true
+  if grep -qF "$want" <<<"$out" && ! grep -q 'was not loaded' <<<"$out"; then
+    echo "ok    $what"
+  else
+    fails=$((fails + 1)); echo "FAIL  $what"; printf '%s\n' "$out"
+  fi
+}
+incident 'close-network --check reads its node address from the file' 'arb-sepolia is shut off on every other network' close-network.sh arb-sepolia --check
+incident 'stop-sale-venue reads its node address from the file' 'none registered' stop-sale-venue.sh base-sepolia
+
 if [ "$fails" -gt 0 ]; then
   echo "$fails load-env case(s) failed." >&2
   exit 1

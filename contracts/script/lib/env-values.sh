@@ -5,8 +5,8 @@
 # is NUL-separated name/value pairs, only for names that are set. Used by
 # deploy-plan.mjs so the plan and the deploy share one env parser (#3891).
 # Exit 3: the loader could not be sourced; 4: the loader refused a file.
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 __lenv_baseline="$(declare -p $(compgen -v) 2>/dev/null)"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=load-env.sh
 source "$SCRIPT_DIR/lib/load-env.sh" || exit 3
 while [ $# -gt 0 ] && [ "$1" != -- ]; do
