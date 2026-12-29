@@ -455,7 +455,7 @@ export function AcceptOffer({ flowKey, source, chain, own, meta: offerMeta, term
     sameSubject: (a, b) => sourceKey(a.source) === sourceKey(b.source),
     changed: (before, next) => changedBetween(before, next, copy) !== null,
     setReview,
-    onChanged: () => setConsentFor(null),
+    clearConsent: setConsentFor,
   });
 
   // Open the review for this offer when the panel opens on it: a review

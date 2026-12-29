@@ -132,7 +132,8 @@ export type PayoutRoute = 'credit' | 'wallet' | 'queued' | 'limited' | 'held' | 
 
 export function payoutRoute(protection: Protection | null, account: Hex, source: Hex): PayoutRoute {
   if (protection === null) return 'unknown';
-  if (!protection.enabled) return 'wallet';
+  // A locked account is held whether or not protected mode is on.
+  if (!protection.enabled && !protection.locked) return 'wallet';
   if (source.toLowerCase() !== account.toLowerCase()) return 'vault';
   return protection.locked ? 'held' : 'queued';
 }

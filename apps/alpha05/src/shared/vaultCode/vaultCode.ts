@@ -341,7 +341,7 @@ export function pinRefusals(action: PinAction, f: VaultCodeFacts, now: number): 
   const out: PinRefusal[] = [];
   if (f.pendingPin !== null) out.push({ key: 'vaultCode.pendingWaits' });
   if (f.posture === null) out.push({ key: 'vaultCode.unread' });
-  else if (f.posture.enabled && f.posture.locked) out.push({ key: 'vaultCode.locked' });
+  else if (f.posture.locked) out.push({ key: 'vaultCode.locked' });
   else if (f.posture.enabled && now < f.posture.cooldownUntil) out.push({ key: 'vaultCode.cooldown', at: f.posture.cooldownUntil });
   if (!pinChoices({ ...f, pendingPin: null }, now).includes(action)) out.push({ key: 'vaultCode.nothingToChange' });
   return out;

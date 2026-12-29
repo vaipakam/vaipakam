@@ -415,9 +415,9 @@ function LegFlow({
     review,
     read: (before) => readLegReview(own, diamond, before.loanId, before.choice, before.identity),
     sameSubject: (a, b) => a.loanId === b.loanId && sameChoice(a.choice, b.choice),
-    changed: (before, next) => legChanged(before, next, copy) !== null,
+    changed: (before, next) => legChanged(before, next, copy),
     setReview,
-    onChanged: () => undefined,
+    tx,
   });
 
   const reviewOpened = useRef(false);

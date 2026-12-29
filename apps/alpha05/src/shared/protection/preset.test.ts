@@ -123,6 +123,9 @@ describe('stepsToward', () => {
   it('asks for an unlock before anything else on a locked account', () => {
     expect(stepsToward('strong', f({ locked: true, readyIdleSeconds: 7 * DAY }))).toEqual([{ kind: 'unlockFirst' }, { kind: 'inviteSigner', more: 1, waiting: 0 }]);
   });
+  it('switches protected mode on for a locked account without an unlock first', () => {
+    expect(stepsToward('basic', f({ enabled: false, locked: true }))).toEqual([{ kind: 'enable' }]);
+  });
   it('reads a replaced wallet as retired, never as off, and lists no step for it', () => {
     expect(presetMet(f({ retired: true }))).toEqual({ kind: 'retired' });
     expect(stepsToward('strong', f({ retired: true }))).toEqual([{ kind: 'retired' }]);

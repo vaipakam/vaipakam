@@ -332,9 +332,9 @@ export function PostOffer({ flowKey, draft, chain, own, meta, terms, onEdit, onC
     sameSubject: (a, b) => a.draft === b.draft,
     changed: (before, next) => changedBetween(before, next, copy) !== null,
     setReview,
-    onChanged: () => {
-      setConsentFor(null);
-      setFarFor(null);
+    clearConsent: (none) => {
+      setConsentFor(none);
+      setFarFor(none);
     },
   });
 

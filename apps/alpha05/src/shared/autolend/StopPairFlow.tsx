@@ -91,9 +91,9 @@ export function StopPairFlow({ pair, chain, own, meta, onClose }: StopPairFlowPr
     review,
     read: (before) => readStopPair(own, diamond, before.pair, before.identity),
     sameSubject: (a, b) => a.pair.lending === b.pair.lending && a.pair.collateral === b.pair.collateral,
-    changed: (before, next) => stopPairKey(before) !== stopPairKey(next),
+    changed: (before, next) => (stopPairKey(before) !== stopPairKey(next) ? text('autoLend.changed') : null),
     setReview,
-    onChanged: () => undefined,
+    tx,
   });
 
   const recheck = async (current: () => boolean): Promise<Recheck> => {

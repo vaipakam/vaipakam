@@ -41,7 +41,7 @@ describe('the one way an NFT can be set aside', () => {
     expect(nftRoute(resting({ protection: null }))).toEqual({ kind: 'blocked', why: 'mode-unread' });
   });
   it('is none on a locked or replaced account, before anything is sent', () => {
-    expect(nftRoute(stake({ protection: { ...ON, locked: true } }))).toEqual({ kind: 'blocked', why: 'locked' });
+    for (const mode of [ON, OPEN]) expect(nftRoute(stake({ protection: { ...mode, locked: true } }))).toEqual({ kind: 'blocked', why: 'locked' });
     expect(nftRoute(stake({ protection: { ...OPEN, retired: true } }))).toEqual({ kind: 'blocked', why: 'retired' });
   });
   it('is none when the token does not exist or no one place has enough', () => {

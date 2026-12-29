@@ -81,7 +81,7 @@ export function safetyReceipt(r: SafetyReview, copy: Copy): Receipt {
       value: pending === null ? unknown : { kind: 'text', text: format('safety.changeCount', { count: String(pending) }) },
       binding: true,
     });
-    rows.push({ label: text('safety.rowUnlockWaits'), value: m === null ? unknown : { kind: 'text', text: formatSpan(m.delaySeconds) }, binding: false });
+    rows.push({ label: text('safety.rowUnlockWaits'), value: m === null ? unknown : { kind: 'text', text: formatSpan(m.unlockWait) }, binding: false });
     consequences.push(
       text('safety.lockCancels'),
       text('safety.lockStops'),
@@ -123,7 +123,7 @@ export function safetyReceipt(r: SafetyReview, copy: Copy): Receipt {
   } else if (r.action === 'unlock') {
     rows.push({
       label: text('safety.rowUnlockFrom'),
-      value: m === null ? unknown : { kind: 'text', text: format('safety.afterDelay', { delay: formatSpan(m.delaySeconds) }) },
+      value: m === null ? unknown : { kind: 'text', text: format('safety.afterDelay', { delay: formatSpan(m.unlockWait) }) },
       binding: true,
     });
     consequences.push(
