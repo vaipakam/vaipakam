@@ -804,3 +804,13 @@ Use the independent protocol fixture from vaipakam-messages at bb24840aa26ed416f
 Cancel a never-filled private offer. The amount consumed must remain zero while the ended order is unavailable for filling. A failed fallback retry must leave the split and the balance unchanged. Exercise NFT wallet sends in place of blanket NFT approvals in each browser direction.
 
 On the follow-up branch for #5324, compare every acceptance code against the contract enum. Check the temporary terms delay at 20, the six specific refusals at 50–55 and the unknown code at 56. Release only with matching deployments.
+
+### Shared Auto-lend funds
+
+Run tests/channels.test.ts and the freshFunding stage of the Anvil rehearsal.
+Make two competing rules against 100 mUSDC. Expect one 100 balance and two
+individual 100 limits. Verify that the second wallet sees zero and no rule
+rows. Expand by keyboard, open help, return and refresh without a wallet
+transaction on desktop and mobile in both themes. Revert the extra rule before
+the instant borrowing journey. Missing, over-budget and sub-minimum positive
+figures must display as unknown. A protocol zero remains zero.

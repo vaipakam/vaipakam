@@ -4,7 +4,7 @@ const roles = {
   freshDated: ['lender'], freshLend: ['lender'], freshBorrow: ['borrower'], freshPosition: ['borrower'],
   freshLenderManage: ['lender'], freshRelease: ['borrower'], freshSlotSale: ['lender'],
   freshDeadlines: ['borrower','lender'], freshAfterGrace: ['borrower','lender'],
-  freshInstant: ['borrower'], freshClaim: ['lender'],
+  freshFunding: ['lender','borrower'], freshInstant: ['borrower'], freshClaim: ['lender'],
 }
 export const requiredCases = Object.entries(roles).flatMap(([stage, sides]) =>
   sides.flatMap(side => ['light','dark'].flatMap(theme =>

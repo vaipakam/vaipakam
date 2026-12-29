@@ -246,3 +246,17 @@ test('lender choices stay under the opening cap and cover rounding at tiny caps'
     assert.ok(choices.every((x, i) => x > (choices[i-1] ?? 0) && x < cap && Number.isInteger(x)))
   }
 })
+
+import { individualLimit } from '../src/sharedFunding.ts'
+
+test('Auto-lend rules share the deposit and retain individual protocol bounds', () => {
+  const first = { maxExposure: 120n, livePrincipal: 20n, minFillAmount: 10n, couldFill: 100n }
+  const second = { ...first, livePrincipal: 30n, couldFill: 90n }
+  assert.deepEqual([first, second].map(r => individualLimit(100n, r)), [100n, 90n])
+  assert.equal(individualLimit(99n, first), undefined)
+  assert.equal(individualLimit(100n, { ...second, couldFill: 91n }), undefined)
+  assert.equal(individualLimit(100n, { ...first, couldFill: 9n }), undefined)
+  assert.equal(individualLimit(100n, { ...first, couldFill: undefined }), undefined)
+  assert.equal(individualLimit(100n, { ...first, couldFill: 0n }), 0n)
+  assert.equal(individualLimit(0n, { ...first, couldFill: 0n }), 0n)
+})

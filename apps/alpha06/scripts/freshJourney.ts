@@ -347,6 +347,21 @@ export async function run(url: string, deployed: Address, refresh: () => Promise
   }
   await sendAuto(balance, action, await previewAuto(balance, action), console.log)
   const [rule] = (await automatic(key)).rules
+  // Two rules compete for a single deposit. Keep the existing instant
+  // execution scenario independent of the extra rule.
+  const beforeSecond = await call('evm_snapshot')
+  try {
+    const extra = { ...action, plan: { ...action.plan, rate: 650 } }
+    const current = await automatic(key)
+    await sendAuto(current, extra, await previewAuto(current, extra), console.log)
+    const shared = await automatic(key)
+    assert.equal(shared.available, amount)
+    assert.deepEqual(shared.rules.map(r => r.couldFill), [amount, amount])
+    await visit('freshFunding', { account: lender, provider: lp, pair })
+    await visit('freshFunding', { account: borrower, provider: bp, pair })
+  } finally {
+    assert.ok(await call('evm_revert', [beforeSecond]))
+  }
   await changePermission(source, await permission(source, rule.slot), console.log)
   await priceHistory()
   await visit('freshInstant', { account: borrower, provider: bp, pair })

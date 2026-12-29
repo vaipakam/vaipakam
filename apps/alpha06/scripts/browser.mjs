@@ -820,6 +820,38 @@ export async function visit(
         await captureFresh('-unused-approval')
         assert.equal(tx.length,2)
       },
+      async freshFunding() {
+        await ticket.getByText(/Market access ready|Protocol tier checks off/).first().waitFor()
+        await click('Lend', ticket)
+        const card = ticket.locator('.sharedFunding')
+        const owner = captureRole === 'lender'
+        const check = async (panel) => {
+          assert.equal(await panel.locator('.fundingAmount bdi').textContent(), owner ? '100 mUSDC' : '0 mUSDC')
+          await panel.locator('summary').press('Enter')
+          assert.deepEqual(await panel.locator('dd').allTextContents(), owner ? ['100 mUSDC','100 mUSDC'] : [])
+          await panel.evaluate(el=>el.scrollIntoView({block:'center'}))
+          assert.ok(await panel.evaluate(el=>el.scrollWidth <= el.clientWidth + 1))
+          await width()
+        }
+        await check(card)
+        await captureFresh()
+        await card.locator('.topicInfo').press('Enter')
+        await page.locator('.guidePanel[open]').waitFor()
+        await captureFresh('-help')
+        await page.keyboard.press('Escape')
+        await page.locator('.guidePanel[open]').waitFor({state:'hidden'})
+        const old = await card.locator('summary').elementHandle()
+        await click('Recheck rules', card)
+        await old.waitForElementState('hidden')
+        await check(card)
+        await page.evaluate(()=>{location.hash='#/portfolio/auto'})
+        const portfolio = page.locator('#auto')
+        await portfolio.locator('.assetOptions button').filter({hasText:'mUSDC'}).click()
+        await check(portfolio.locator('.sharedFunding'))
+        await captureFresh('-portfolio')
+        assert.equal(walletWrites, 0)
+        assert.equal(tx.length, 0)
+      },
       async freshInstant() {
         await ticket.getByText(/Market access ready|Protocol tier checks off/).first().waitFor()
         await click('Borrow', ticket)
@@ -1792,7 +1824,7 @@ export async function visit(
           '/#/' +
           (stage === 'welcome'
             ? 'markets'
-            : ['freshTerms','freshInstant','freshBorrow','freshLend','post', 'request', 'createRule', 'datedRule', 'atomic', 'rules', 'instant', 'mixed', 'returns'].includes(stage)
+            : ['freshTerms','freshFunding','freshInstant','freshBorrow','freshLend','post', 'request', 'createRule', 'datedRule', 'atomic', 'rules', 'instant', 'mixed', 'returns'].includes(stage)
               ? market
               : 'portfolio'),
       )
