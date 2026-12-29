@@ -1,7 +1,8 @@
-import { useContext, useState, useEffect } from 'react'
+import { useContext, useState, useEffect, useRef } from 'react'
 import type { Address } from 'viem'
 import { DisplayLanguage, useDisplayText } from './displayContext.ts'
 import { useTransactionText } from './transactionContext.ts'
+import { matchText } from './matchText.ts'
 import { marketText } from './help/marketText.ts'
 import { Help } from './help/Guide.tsx'
 import { Token } from './ui.tsx'
@@ -62,7 +63,7 @@ export function QuickStart(props: Props) {
         </select>
       </label>
       {pair && (
-        <SimpleOrder key={pair.id + String(lend) + props.account} {...props} pair={pair} lend={lend} time={time} />
+        <SimpleOrder key={pair.id + String(lend)} {...props} pair={pair} lend={lend} time={time} />
       )}
       <div className="quickFoot">
         <a href={'#/markets/' + (pair ? pair.id + (lend ? '/lend' : '/borrow') : lend ? 'lend' : 'borrow')}>
@@ -94,6 +95,15 @@ function SimpleOrder({
   const [apr, setApr] = useState(''),
     [target, setTarget] = useState<number>()
   const [allow, split] = useState(false)
+  // Keep the draft on first connection, reset wallet choices on disconnect or switch.
+  const previousAccount = useRef(account)
+  useEffect(() => {
+    if (previousAccount.current) {
+      split(false)
+      setTarget(undefined)
+    }
+    previousAccount.current = account
+  }, [account])
   const access = useAccess(pair, account)
   const { result: r, refresh } = usePairRisk(pair, account)
   const a = parse(amount),
@@ -232,7 +242,7 @@ function SimpleOrder({
             t('Waiting for market data')
           )}
         </small>
-        {!ready && <p>{w[12]}</p>}
+        {!ready && <p>{lend ? m('toLend') + ' · ' + m('minRate') + ' · ' + w[4] : w[12]}</p>}
         {ready && !!feed && !list.length && <p>{w[8]}</p>}
         {list.map((o) => (
           <div key={o.id} className="quickRow">
@@ -254,7 +264,7 @@ function SimpleOrder({
                 review({ pair, lend, amount: o.direct, collateral: o.collateral, days: o.days, rate: o.rate, take: o })
               }
             >
-              {t('Review')} #{o.id}
+              {matchText(lang)('review')} #{o.id}
             </button>
           </div>
         ))}
