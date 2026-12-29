@@ -1,3 +1,4 @@
+import { versionPrefix } from './vaultVersion.ts'
 import { submitted } from "./receiptRecovery.ts"
 import { networkId } from './chains.ts'
 import { erc721Abi, parseAbi, parseEventLogs, isAddressEqual, type Hex } from 'viem'
@@ -7,6 +8,7 @@ import { batchAbi, plan, totals, type Destination, type Credit } from './claimPl
 import { assets, exact } from './model.ts'
 import {
   clients,
+  vaultVersion,
   diamond,
   portfolioAbi,
   positionCredits,
@@ -59,6 +61,8 @@ export async function previewClaims(rows: Holding[], to: Destination) {
       }
     }),
   )
+  const version = typeof to === 'object' ? await vaultVersion(client, account, blockNumber) : 0n
+  calls.unshift(...versionPrefix(account, version).map(callData => ({ callData, allowFailure: false })))
   const simulate = (items: typeof calls) =>
     client.simulateContract({
       account,
@@ -71,7 +75,7 @@ export async function previewClaims(rows: Holding[], to: Destination) {
   const { request, result } = await simulate(calls)
   if (result.length !== calls.length || result.some((r) => !r.success)) throw Error('Incomplete preview')
   await guard()
-  return { request, credits, rows, to }
+  return { request, credits, rows, to, version }
 }
 export type Review = Awaited<ReturnType<typeof previewClaims>>
 export async function submitClaims(review: Review, progress: Progress, onCredit?: (funds: Credit[]) => void) {
@@ -80,6 +84,7 @@ export async function submitClaims(review: Review, progress: Progress, onCredit?
   const { client, wallet, guard } = clients(provider, account)
   progress('Rechecking all positions…')
   const next = await previewClaims(rows, to)
+  if (next.version !== review.version) throw Error('Vault settings changed. Review again.')
   await guard()
   progress('Confirm in your wallet')
   const hash = await wallet.writeContract(next.request)

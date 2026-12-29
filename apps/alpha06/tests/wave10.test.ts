@@ -52,7 +52,7 @@ test('six new preview refusals are distinct and unknown values stay unknown',()=
 })
 
 test('advances and instant routes name the owner once before any fill', () => {
-  for (const step of ['takeAdvance', 'borrowInstant', 'createLoanSaleOffer'])
+  for (const step of ['takeAdvance', 'borrowInstant', 'createLoanSaleOffer', 'addCollateralFromVault'])
     assert.ok(versionedSteps.has(step))
   assert.deepEqual(versionPrefix(user, 0n), [])
   const prefix = versionPrefix(user, 3n)
