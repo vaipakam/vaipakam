@@ -14,6 +14,11 @@ const passes = {
   topUp: 'standingInstructions',
   payments: 'standingInstructions',
   extend: 'autoLifecycle',
+  // The basket form of each collateral step (#4537), under its own switch.
+  'basket liquidation': 'liquidator',
+  'basket default': 'graceDefault',
+  'basket interest': 'periodicSettle',
+  'basket exit': 'exitRunner',
 } as const;
 
 /** An observation of one scan, never a promise about an individual loan.
@@ -26,6 +31,9 @@ export async function reportScan(
   observedAt: number,
   armed: boolean,
   reason: StepReason | null = null,
+  /** How often this step is scanned on this chain, in seconds, so a reader can
+   *  tell a late report from a slow one. Null reads as the reader's floor. */
+  intervalSec: number | null = null,
 ): Promise<void> {
   const pass = passes[step];
   try {
@@ -33,14 +41,14 @@ export async function reportScan(
     if (guard.binds[1] !== diamond.toLowerCase()) throw new Error('wrong epoch');
     const result = await db
       .prepare(
-        `INSERT INTO keeper_step_status (chain_id, pass, step, diamond, observed_at, armed, reason)
-       SELECT ?, ?, ?, ?, ?, ?, ? WHERE ${guard.where}
+        `INSERT INTO keeper_step_status (chain_id, pass, step, diamond, observed_at, armed, reason, interval_sec)
+       SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE ${guard.where}
        ON CONFLICT(chain_id, pass, step) DO UPDATE SET
          diamond = excluded.diamond, observed_at = excluded.observed_at, armed = excluded.armed,
-         reason = excluded.reason
+         reason = excluded.reason, interval_sec = excluded.interval_sec
        WHERE excluded.observed_at >= keeper_step_status.observed_at`,
       )
-      .bind(chainId, pass, step, diamond.toLowerCase(), observedAt, armed ? 1 : 0, reason, ...guard.binds)
+      .bind(chainId, pass, step, diamond.toLowerCase(), observedAt, armed ? 1 : 0, reason, intervalSec, ...guard.binds)
       .run();
     assertGuardedWriteLanded(result, `${step} scan`);
   } catch {

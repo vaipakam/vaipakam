@@ -12,8 +12,11 @@ import {LoanFacet} from "../src/facets/LoanFacet.sol";
 import {OracleFacet} from "../src/facets/OracleFacet.sol";
 import {NumeraireValueFacet} from "../src/facets/NumeraireValueFacet.sol";
 import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
+import {PartialWithdrawalFacet} from "../src/facets/PartialWithdrawalFacet.sol";
+import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {AdminFacet} from "../src/facets/AdminFacet.sol";
 import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
+import {LibTestStorageSlots} from "./helpers/LibTestStorageSlots.sol";
 
 /// @dev External wrapper so `vm.expectRevert` can catch the library's
 ///      internal reverts.
@@ -32,6 +35,32 @@ contract NumeraireValueHarness {
 
     function tokenDecimals(address t) external view returns (uint8) {
         return LibNumeraireValue.tokenDecimals(t);
+    }
+}
+
+/// @dev Reads the offer's loan-to-value bound with this contract standing in
+///      for the Diamond: its two valuation reads are passed on to it.
+contract LtvCapBoundHarness {
+    NumeraireValueFacet private immutable DIAMOND;
+
+    constructor(address diamond) {
+        DIAMOND = NumeraireValueFacet(diamond);
+    }
+
+    function getNumeraireValue(address asset, uint256 amount, bool roundUp) external view returns (uint256) {
+        return DIAMOND.getNumeraireValue(asset, amount, roundUp);
+    }
+
+    function getAmountForNumeraireValue(address asset, uint256 value, bool roundUp) external view returns (uint256) {
+        return DIAMOND.getAmountForNumeraireValue(asset, value, roundUp);
+    }
+
+    function minCollateralForLtvCap(uint256 amountMax, address principal, address collateral, uint256 capBps)
+        external
+        view
+        returns (uint256)
+    {
+        return LibRiskMath.minCollateralForLtvCap(amountMax, principal, collateral, capBps);
     }
 }
 
@@ -192,8 +221,15 @@ contract NumeraireValueRiskTest is SetupTest {
         mockOracleLiquidity(mockCollateralERC20, LibVaipakam.LiquidityStatus.Liquid);
         mockOraclePrice(mockCollateralERC20, 1e8, 8);
 
+        uint256 offerId = _postLenderOffer(1800 ether);
+        _signAndAcceptOffer(borrower, borrowerPk, offerId);
+        loanId = 1;
+    }
+
+    /// @dev A lender's offer of 1,000 against `collateral`, both at $1.
+    function _postLenderOffer(uint256 collateral) internal returns (uint256 offerId) {
         vm.prank(lender);
-        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
+        offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -202,7 +238,7 @@ contract NumeraireValueRiskTest is SetupTest {
                 amount: 1000 ether,
                 interestRateBps: 500,
                 collateralAsset: mockCollateralERC20,
-                collateralAmount: 1800 ether,
+                collateralAmount: collateral,
                 durationDays: 30,
                 assetType: LibVaipakam.AssetType.ERC20,
                 tokenId: 0,
@@ -217,7 +253,7 @@ contract NumeraireValueRiskTest is SetupTest {
                 allowsParallelSale: false,
                 amountMax: 1000 ether,
                 interestRateBpsMax: 500,
-                collateralAmountMax: 1800 ether,
+                collateralAmountMax: collateral,
                 periodicInterestCadence: LibVaipakam.PeriodicInterestCadence.None,
                 expiresAt: 0,
                 fillMode: LibVaipakam.FillMode.Partial,
@@ -232,8 +268,6 @@ contract NumeraireValueRiskTest is SetupTest {
             }),
             type(uint64).max
         );
-        _signAndAcceptOffer(borrower, borrowerPk, offerId);
-        loanId = 1;
     }
 
     function _setLegs(uint256 principal, uint256 collateral) internal {
@@ -244,26 +278,26 @@ contract NumeraireValueRiskTest is SetupTest {
     }
 
     /// @dev Near-unit legs keep their ratio at 1e18 precision: 1.6 / 1.9 is
-    ///      an LTV of 84.21%.
+    ///      an LTV of 84.2105...%, read as 84.22% (rounded up).
     function test_nearUnitLegsKeepTheirRatio() public {
         _setLegs(1.6 ether, 1.9 ether);
-        assertEq(RiskFacet(address(diamond)).calculateLTV(loanId), 8421);
+        assertEq(RiskFacet(address(diamond)).calculateLTV(loanId), 8422);
     }
 
     /// @dev A debt worth under one unit is valued as a debt: a nonzero LTV
     ///      and a finite HF.
     function test_subUnitDebtIsADebt() public {
         _setLegs(0.4 ether, 1800 ether);
-        assertEq(RiskFacet(address(diamond)).calculateLTV(loanId), 2); // 0.4 / 1800
+        assertEq(RiskFacet(address(diamond)).calculateLTV(loanId), 3); // 0.4 / 1800 is 2.22 bps
         assertLt(RiskFacet(address(diamond)).calculateHealthFactor(loanId), type(uint256).max);
     }
 
     /// @dev The token's own decimals scale the value: 0.5 of a 6-decimal
-    ///      principal against $1,800 is still an LTV of 2 bps.
+    ///      principal against $1,800 is an LTV of 2.78 bps, read as 3.
     function test_tokenDecimalsScaleTheValue() public {
         vm.mockCall(mockERC20, abi.encodeWithSignature("decimals()"), abi.encode(uint256(6)));
         _setLegs(500_000, 1800 ether);
-        assertEq(RiskFacet(address(diamond)).calculateLTV(loanId), 2);
+        assertEq(RiskFacet(address(diamond)).calculateLTV(loanId), 3);
         assertEq(
             NumeraireValueFacet(address(diamond)).getNumeraireValue(mockERC20, 500_000, true),
             0.5e18
@@ -312,12 +346,78 @@ contract NumeraireValueRiskTest is SetupTest {
         );
     }
 
-    /// @dev The one LTV rule: floored, full precision, so a debt value whose
+    /// @dev The one LTV rule: rounded up, full precision, so a debt value whose
     ///      plain product with BASIS_POINTS would overflow still yields its LTV.
     function test_ltvRule() public pure {
-        assertEq(LibRiskMath.ltvBps(1, 3), 3333, "floored");
+        assertEq(LibRiskMath.ltvBps(1, 3), 3334, "rounded up");
         // 1e74 x 1e4 alone would overflow.
         assertEq(LibRiskMath.ltvBps(1e74, 2e74), 5000, "large legs");
+    }
+
+    /// @dev Held against a cap in whole basis points, the figure is over the
+    ///      cap exactly when the unrounded ratio is (PRC-603).
+    function testFuzz_ltvRule_overTheCapExactly(uint128 debt, uint128 collateral, uint16 rawCap) public pure {
+        vm.assume(collateral != 0);
+        uint256 cap = bound(uint256(rawCap), 1, 20_000);
+        bool over = uint256(debt) * 10_000 > cap * uint256(collateral);
+        assertEq(LibRiskMath.ltvBps(debt, collateral) > cap, over);
+        // And at the boundary itself, whatever the fuzzer picks.
+        uint256 line = (uint256(debt) * 10_000 + cap - 1) / cap;
+        if (line > 1) {
+            assertLe(LibRiskMath.ltvBps(debt, line), cap, "the smallest value the cap admits");
+            assertGt(LibRiskMath.ltvBps(debt, line - 1), cap, "one unit less is over it");
+        }
+    }
+
+    /// @dev The bound the offers use and the gate agree to the unit: the
+    ///      smallest collateral passes the cap, one unit less does not.
+    function test_ltvCapBoundIsExactlyTheGate() public {
+        LtvCapBoundHarness bound_ = new LtvCapBoundHarness(address(diamond));
+        uint256 floor = bound_.minCollateralForLtvCap(1000 ether, mockERC20, mockCollateralERC20, 7300);
+        _setLegs(1000 ether, floor);
+        assertEq(RiskFacet(address(diamond)).calculateLTV(loanId), 7300, "at the cap");
+        _setLegs(1000 ether, floor - 1);
+        assertEq(RiskFacet(address(diamond)).calculateLTV(loanId), 7301, "one unit less is over it");
+    }
+
+    /// @dev A withdrawal may leave the loan exactly at its cap, not one unit
+    ///      of collateral below it.
+    function test_withdrawalStopsExactlyAtTheCap() public {
+        _capAt(5600);
+        uint256 atCap = uint256(1000 ether) * 10_000 / 5600 + 1; // 1785.71..., rounded up
+        uint256 leaves = 1800 ether - atCap;
+
+        vm.prank(borrower);
+        vm.expectRevert(IVaipakamErrors.LTVExceeded.selector);
+        PartialWithdrawalFacet(address(diamond)).partialWithdrawCollateral(loanId, leaves + 1);
+
+        vm.prank(borrower);
+        PartialWithdrawalFacet(address(diamond)).partialWithdrawCollateral(loanId, leaves);
+        assertEq(LoanFacet(address(diamond)).getLoanDetails(loanId).collateralAmount, atCap);
+    }
+
+    /// @dev Hold the open loan to `cap`, as its recorded opening cap.
+    function _capAt(uint16 cap) internal {
+        LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(loanId);
+        loan.initLtvCapBpsAtInit = cap;
+        TestMutatorFacet(address(diamond)).setLoan(loanId, loan);
+    }
+
+    /// @dev The opening gate, on an offer posted before the cap came down to
+    ///      its own ratio: at the cap it opens, one unit short it does not.
+    function test_openingAtTheCapAndOneUnitShort() public {
+        uint256 atCap = _postLenderOffer(2000 ether);
+        uint256 short_ = _postLenderOffer(2000 ether - 1);
+        RiskFacet(address(diamond)).updateRiskParams(mockCollateralERC20, 5000);
+
+        vm.expectRevert(IVaipakamErrors.LTVExceeded.selector);
+        this.acceptAsBorrower(short_);
+        this.acceptAsBorrower(atCap);
+    }
+
+    /// @dev External, so the refusal of the whole sign-and-accept is caught.
+    function acceptAsBorrower(uint256 offerId) external {
+        _signAndAcceptOffer(borrower, borrowerPk, offerId);
     }
 
     /// @dev A token whose `decimals()` cannot be read is refused by name.
@@ -327,21 +427,5 @@ contract NumeraireValueRiskTest is SetupTest {
             abi.encodeWithSelector(LibNumeraireValue.TokenDecimalsUnreadable.selector, mockCollateralERC20)
         );
         RiskFacet(address(diamond)).calculateLTV(loanId);
-    }
-
-    /// @dev A dust floor stored below the one-unit minimum can only have been
-    ///      written on the earlier whole-unit scale (the setter refuses one),
-    ///      so it reads as no floor, in the getter and the reader alike.
-    function test_oldScaleDustFloorReadsAsNoFloor() public {
-        bytes32 slot = bytes32(uint256(LibVaipakam.VANGKI_STORAGE_POSITION) + 268);
-        AdminFacet(address(diamond)).setPartialLiquidationSizing(0, 0, 5_000e18);
-        // Self-check: the slot written below IS the dust floor.
-        assertEq(uint256(vm.load(address(diamond), slot)), 5_000e18, "dust floor slot");
-        (,, uint256 floor) = AdminFacet(address(diamond)).getPartialLiquidationSizing();
-        assertEq(floor, 5_000e18);
-
-        vm.store(address(diamond), slot, bytes32(uint256(2_000))); // $2k, whole units
-        (,, floor) = AdminFacet(address(diamond)).getPartialLiquidationSizing();
-        assertEq(floor, 0, "an old-scale floor is no floor");
     }
 }

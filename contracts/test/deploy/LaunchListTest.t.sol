@@ -78,9 +78,9 @@ contract LaunchListStubDiamond {
         return (flashOn, 5, 30, 8);
     }
 
-    function getInternalMatchConfigBundle() external view returns (bool, uint256, uint256, bool) {
+    function getInternalMatchConfigBundle() external view returns (bool, uint256, bool) {
         require(!switchesUnrouted, "FunctionDoesNotExist");
-        return (matchOn, 200, 100, false);
+        return (matchOn, 100, false);
     }
 
     // forge-lint: disable-next-line(mixed-case-function)
@@ -127,6 +127,25 @@ contract LaunchListStubDiamond {
             }
         }
         return basketRoutes;
+    }
+
+    uint256 internal holdRule;
+    bytes internal holdRevert = abi.encodeWithSelector(FunctionDoesNotExist.selector);
+
+    /// @dev `revertWith` non-empty = the getter reverts with it.
+    function setHoldRule(uint256 rule, bytes calldata revertWith) external {
+        holdRule = rule;
+        holdRevert = revertWith;
+    }
+
+    function lastResortHoldRule() external view returns (uint256) {
+        bytes memory r = holdRevert;
+        if (r.length != 0) {
+            assembly ("memory-safe") {
+                revert(add(r, 0x20), mload(r))
+            }
+        }
+        return holdRule;
     }
 
     bool public basketsOn;
@@ -274,7 +293,7 @@ contract LaunchListTest is Test {
 
     function test_CommittedList_MainnetValues() public view {
         LaunchList.Row[] memory r = h.rows(list, MAINNET, true);
-        assertEq(r.length, 9);
+        assertEq(r.length, 10);
         _expectRow(r[0], LaunchRows.PLATFORM_TOKEN_AND_TRANSPORT, LaunchList.State.NotInstalled);
         _expectRow(r[1], LaunchRows.RATE_REFERENCE, LaunchList.State.NotInstalled);
         _expectRow(r[2], LaunchRows.FLASH_LENDING, LaunchList.State.On);
@@ -284,6 +303,7 @@ contract LaunchListTest is Test {
         _expectRow(r[6], LaunchRows.BASKET_LOANS_COMPLETE, LaunchList.State.On);
         _expectRow(r[7], LaunchRows.GRACE_SALES, LaunchList.State.Off);
         _expectRow(r[8], LaunchRows.VAULT_LIEN_INCREASES, LaunchList.State.On);
+        _expectRow(r[9], LaunchRows.LAST_RESORT_HOLD, LaunchList.State.On);
     }
 
     function test_CommittedList_TestnetValues() public view {
@@ -293,10 +313,11 @@ contract LaunchListTest is Test {
         _expectRow(r[2], LaunchRows.FLASH_LENDING, LaunchList.State.On);
         _expectRow(r[3], LaunchRows.INTERNAL_MATCH, LaunchList.State.Off);
         _expectRow(r[4], LaunchRows.VAULT_SIGNED_COLLATERAL, LaunchList.State.Off);
-        _expectRow(r[5], LaunchRows.VAULT_SIGNED_RENEWALS, LaunchList.State.Off);
-        _expectRow(r[6], LaunchRows.BASKET_LOANS_COMPLETE, LaunchList.State.Off);
+        _expectRow(r[5], LaunchRows.VAULT_SIGNED_RENEWALS, LaunchList.State.On);
+        _expectRow(r[6], LaunchRows.BASKET_LOANS_COMPLETE, LaunchList.State.On);
         _expectRow(r[7], LaunchRows.GRACE_SALES, LaunchList.State.Off);
         _expectRow(r[8], LaunchRows.VAULT_LIEN_INCREASES, LaunchList.State.Off);
+        _expectRow(r[9], LaunchRows.LAST_RESORT_HOLD, LaunchList.State.Off);
     }
 
     /// @dev Every row of the committed file has a rule this checkout reads.
@@ -509,9 +530,8 @@ contract LaunchListTest is Test {
         assertTrue(r[4].compared && r[4].agrees, "rule 1 expected on a test network");
     }
 
-    /// @notice #3379 B3 part 2c-3b — a main network is refused while the
-    ///         vault code does not apply the owner's renewal terms; a test
-    ///         network expects that and agrees.
+    /// @notice #3379 B3 part 2c-3b — every network is refused while the
+    ///         vault code does not apply the owner's renewal terms.
     function test_Compare_VaultSignedRenewals() public {
         vm.chainId(MAINNET);
         LaunchListCheck.Row[] memory r = h.compare(list, BOTH_DECLARED, address(diamond), true);
@@ -521,9 +541,11 @@ contract LaunchListTest is Test {
         r = h.compare(list, BOTH_DECLARED, address(diamond), true);
         assertTrue(r[5].compared && r[5].agrees, "bound renewals agree");
         vm.chainId(TESTNET);
+        r = h.compare(list, NONE_DECLARED, address(diamond), false);
+        assertTrue(r[5].compared && r[5].agrees, "bound renewals agree on a test network");
         vaultCode.setRenewalRule(0);
         r = h.compare(list, NONE_DECLARED, address(diamond), false);
-        assertTrue(r[5].compared && r[5].agrees, "expected off on a test network");
+        assertTrue(r[5].compared && !r[5].agrees, "refused on a test network");
         diamond.setVaultBeacon(address(0xBEEF));
         (LaunchRows.Observed o,) = h.read(LaunchRows.VAULT_SIGNED_RENEWALS, address(diamond));
         assertEq(uint8(o), uint8(LaunchRows.Observed.Unknown), "an unreadable beacon is unknown");
@@ -531,14 +553,14 @@ contract LaunchListTest is Test {
 
     /// @notice #4537 — a main network is refused until every step on an open
     ///         basket loan works, not repayment alone: each route's bit
-    ///         missing on its own still reads off. A test network expects off.
+    ///         missing on its own still reads off. A test network expects on too.
     function test_Compare_BasketLoansComplete() public {
         vm.chainId(MAINNET);
         LaunchListCheck.Row[] memory r = h.compare(list, BOTH_DECLARED, address(diamond), true);
         assertTrue(r[6].compared && !r[6].agrees, "no routes stated is refused");
         assertEq(h.publicLine(r[6]), "basket-loans-complete: expected on, observed off");
-        uint256 all = (1 << 9) - 1;
-        for (uint256 i; i < 9; ++i) {
+        uint256 all = (1 << 10) - 1;
+        for (uint256 i; i < 10; ++i) {
             diamond.setBasketRoutes(all ^ (1 << i), "");
             r = h.compare(list, BOTH_DECLARED, address(diamond), true);
             assertTrue(r[6].compared && !r[6].agrees, "one route missing is refused");
@@ -549,7 +571,7 @@ contract LaunchListTest is Test {
         vm.chainId(TESTNET);
         diamond.setBasketRoutes(0, "");
         r = h.compare(list, NONE_DECLARED, address(diamond), false);
-        assertTrue(r[6].compared && r[6].agrees, "expected off on a test network");
+        assertTrue(r[6].compared && !r[6].agrees, "expected on on a test network");
     }
 
     /// @notice The two settings getters are read as the facets answer them,
@@ -567,16 +589,16 @@ contract LaunchListTest is Test {
     ///         with the steps unstated, none, or any one missing, the row
     ///         differs on a test network and on a main network alike.
     function test_Compare_BasketSwitchNeedsEveryRoute() public {
-        uint256 all = (1 << 9) - 1;
+        uint256 all = (1 << 10) - 1;
         diamond.setBasketSwitch(true, false);
-        for (uint256 i; i < 11; ++i) {
-            if (i == 9) diamond.setBasketRoutes(0, "");
-            else if (i == 10) diamond.setBasketRoutes(0, abi.encodeWithSelector(LaunchListStubDiamond.FunctionDoesNotExist.selector));
+        for (uint256 i; i < 12; ++i) {
+            if (i == 10) diamond.setBasketRoutes(0, "");
+            else if (i == 11) diamond.setBasketRoutes(0, abi.encodeWithSelector(LaunchListStubDiamond.FunctionDoesNotExist.selector));
             else diamond.setBasketRoutes(all ^ (1 << i), "");
             vm.chainId(TESTNET);
             LaunchListCheck.Row[] memory r = h.compare(list, NONE_DECLARED, address(diamond), false);
             assertTrue(r[6].compared && !r[6].agrees, "refused on a test network");
-            assertEq(h.publicLine(r[6]), "basket-loans-complete: expected off, observed unknown");
+            assertEq(h.publicLine(r[6]), "basket-loans-complete: expected on, observed unknown");
             vm.chainId(MAINNET);
             r = h.compare(list, BOTH_DECLARED, address(diamond), true);
             assertTrue(r[6].compared && !r[6].agrees, "refused on a main network");
@@ -592,7 +614,7 @@ contract LaunchListTest is Test {
         diamond.setBasketSwitch(false, true);
         (LaunchRows.Observed o,) = h.read(LaunchRows.BASKET_LOANS_COMPLETE, address(diamond));
         assertEq(uint8(o), uint8(LaunchRows.Observed.Unknown), "no steps stated");
-        diamond.setBasketRoutes((1 << 9) - 1, "");
+        diamond.setBasketRoutes((1 << 10) - 1, "");
         (o,) = h.read(LaunchRows.BASKET_LOANS_COMPLETE, address(diamond));
         assertEq(uint8(o), uint8(LaunchRows.Observed.Unknown), "every step carried");
     }
@@ -611,6 +633,31 @@ contract LaunchListTest is Test {
         vaultCode.setIncreaseRule(0);
         r = h.compare(list, NONE_DECLARED, address(diamond), false);
         assertTrue(r[8].compared && r[8].agrees, "expected off on a test network");
+    }
+
+    /// @notice #3640 — a main network is refused until the last resort waits
+    ///         for an announced move to a new source (#3437); a test network
+    ///         expects off.
+    function test_Compare_LastResortHold() public {
+        vm.chainId(MAINNET);
+        LaunchListCheck.Row[] memory r = h.compare(list, BOTH_DECLARED, address(diamond), true);
+        assertTrue(r[9].compared && !r[9].agrees, "no rule stated is refused");
+        assertEq(h.publicLine(r[9]), "last-resort-hold: expected on, observed off");
+        diamond.setHoldRule(1, "");
+        r = h.compare(list, BOTH_DECLARED, address(diamond), true);
+        assertTrue(r[9].compared && r[9].agrees, "the rule stated agrees");
+        diamond.setHoldRule(0, "");
+        r = h.compare(list, BOTH_DECLARED, address(diamond), true);
+        assertTrue(r[9].compared && !r[9].agrees, "rule 0 is refused");
+        vm.chainId(TESTNET);
+        r = h.compare(list, NONE_DECLARED, address(diamond), false);
+        assertTrue(r[9].compared && r[9].agrees, "expected off on a test network");
+        diamond.setHoldRule(0, hex"deadbeef");
+        (LaunchRows.Observed o,) = h.read(LaunchRows.LAST_RESORT_HOLD, address(diamond));
+        assertEq(uint8(o), uint8(LaunchRows.Observed.Unknown), "another revert is unknown");
+        diamond.setHoldRule(256, "");
+        (o,) = h.read(LaunchRows.LAST_RESORT_HOLD, address(diamond));
+        assertEq(uint8(o), uint8(LaunchRows.Observed.Unknown), "a figure that is no rule is unknown");
     }
 
     /// @notice A network where grace sales are switched on is refused, a main
@@ -639,7 +686,7 @@ contract LaunchListTest is Test {
         assertEq(uint8(o), uint8(LaunchRows.Observed.Off), "repayment alone");
         assertEq(
             what,
-            "the basket switch is off; not carried on a basket loan: adding collateral by hand; partial withdrawal; preclose; the lender's direct sale; the lender's listed sale; payments from the reserve; the public reads;"
+            "the basket switch is off; not carried on a basket loan: adding collateral by hand; partial withdrawal; preclose; the lender's direct sale; the lender's listed sale; payments from the reserve; the public reads; a later asset's sale range, and a liquidation's form chosen before the sale;"
         );
         diamond.setBasketRoutes(0, hex"deadbeef");
         (o,) = h.read(LaunchRows.BASKET_LOANS_COMPLETE, address(diamond));

@@ -2,8 +2,8 @@
  * Queued governance changes (#3237, RB-GOVERNANCE-QUEUE): a public page,
  * reached from the footer with no wallet. Global setup deploys a governance
  * timelock and queues two changes in it, in one block (#3306,
- * `lib/governance.ts`): a batch of two calls with a 400-day wait, and one
- * call with an 800-day wait that runs only after the batch. The page must
+ * `lib/governance.ts`): a batch of two calls with a 20-day wait, and one
+ * call with a 30-day wait that runs only after the batch. The page must
  * prove each against the id the timelock stores and say, in plain words,
  * what it would do and when it can run, and must never call the dependent
  * change runnable while the batch has not run.
@@ -52,7 +52,7 @@ test('the footer reaches the governance page, which lists the queued batch and t
 
   await expect(page.getByTestId('governance-read-at')).toBeVisible({ timeout: 60_000 });
   await expect(page.getByTestId('governance-waits')).toHaveText(
-    'A change queued now waits at least 7 days. Each change below shows its own wait. Only lifting a pause, or an urgent fix the pause wallet approved by id, may wait 1 h instead.',
+    'A change queued now waits at least 7 days. Each change below shows its own wait. Only lifting the pause then in force, or an approved urgent fix, may wait 1 h instead.',
   );
   await expect(page.getByText('2 changes queued.')).toBeVisible();
   await expect(page.getByTestId('governance-empty')).toHaveCount(0);
@@ -68,11 +68,11 @@ test('the footer reaches the governance page, which lists the queued batch and t
   await expect(batch.getByText('2 calls, run together in this order.')).toBeVisible();
   const batchCalls = batch.getByTestId('governance-call');
   await expect(batchCalls).toHaveCount(2);
-  await expect(batchCalls.nth(0)).toContainText('Sets the minimum wait for every later governance change to 2 h.');
+  await expect(batchCalls.nth(0)).toContainText('Sets the short wait to 2 h.');
   await expect(batchCalls.nth(1)).toContainText('Pauses the protocol contract.');
   await expect(batch.getByTestId('governance-op-after')).toHaveCount(0);
   await expect(batch.getByTestId('governance-op-when')).toHaveText(
-    `Can run from ${await utc(page, g.queuedAt + BATCH_DELAY)}, in 400 days.`,
+    `Can run from ${await utc(page, g.queuedAt + BATCH_DELAY)}, in 20 days.`,
   );
 
   // The dependent change: one call, and it names the batch it waits on.
@@ -80,12 +80,12 @@ test('the footer reaches the governance page, which lists the queued batch and t
   await expect(dependent.getByText(`Operation id ${g.dependentId}`)).toBeVisible();
   const dependentCalls = dependent.getByTestId('governance-call');
   await expect(dependentCalls).toHaveCount(1);
-  await expect(dependentCalls.nth(0)).toContainText('Unpauses the protocol contract.');
+  await expect(dependentCalls.nth(0)).toContainText('Unpauses the protocol contract, whichever pause is in force when it runs.');
   await expect(dependent.getByTestId('governance-op-after')).toHaveText(
     `It runs only after operation ${g.batchId} has run, and that operation has not run yet.`,
   );
   await expect(dependent.getByTestId('governance-op-when')).toHaveText(
-    `Can run from ${await utc(page, g.queuedAt + DEPENDENT_DELAY)}, in 800 days.`,
+    `Can run from ${await utc(page, g.queuedAt + DEPENDENT_DELAY)}, in 30 days.`,
   );
   await noOverflow(page);
 

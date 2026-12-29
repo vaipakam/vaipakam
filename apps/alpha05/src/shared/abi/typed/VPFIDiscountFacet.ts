@@ -69,34 +69,6 @@ export default [
   },
   {
     "type": "function",
-    "name": "emitYieldFeeDiscountApplied",
-    "inputs": [
-      {
-        "name": "loanId",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "lender",
-        "type": "address",
-        "internalType": "address"
-      },
-      {
-        "name": "lendingAsset",
-        "type": "address",
-        "internalType": "address"
-      },
-      {
-        "name": "vpfiDeducted",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
     "name": "getEffectiveDiscount",
     "inputs": [
       {
@@ -249,53 +221,6 @@ export default [
   },
   {
     "type": "function",
-    "name": "getUserVpfiDiscountState",
-    "inputs": [
-      {
-        "name": "user",
-        "type": "address",
-        "internalType": "address"
-      }
-    ],
-    "outputs": [
-      {
-        "name": "discountBpsAtPreviousRollup",
-        "type": "uint16",
-        "internalType": "uint16"
-      },
-      {
-        "name": "lastRollupAt",
-        "type": "uint64",
-        "internalType": "uint64"
-      },
-      {
-        "name": "cumulativeDiscountBpsSeconds",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
-    "name": "getVPFIDiscountConfig",
-    "inputs": [],
-    "outputs": [
-      {
-        "name": "weiPerVpfi",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "ethPriceAsset",
-        "type": "address",
-        "internalType": "address"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
     "name": "getVPFIDiscountConsent",
     "inputs": [
       {
@@ -364,7 +289,7 @@ export default [
         "internalType": "address"
       },
       {
-        "name": "interestForQuote",
+        "name": "interest",
         "type": "uint256",
         "internalType": "uint256"
       },
@@ -382,11 +307,6 @@ export default [
       },
       {
         "name": "treasuryRemaining",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "vpfiDeducted",
         "type": "uint256",
         "internalType": "uint256"
       }
@@ -408,36 +328,20 @@ export default [
   },
   {
     "type": "function",
-    "name": "setVPFIDiscountETHPriceAsset",
-    "inputs": [
-      {
-        "name": "asset",
-        "type": "address",
-        "internalType": "address"
-      }
-    ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
-    "name": "setVPFIDiscountRate",
-    "inputs": [
-      {
-        "name": "weiPerVpfi",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
     "name": "withdrawVPFIFromVault",
     "inputs": [
       {
         "name": "amount",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "recipient",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "leastArrives",
         "type": "uint256",
         "internalType": "uint256"
       }

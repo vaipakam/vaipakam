@@ -65,7 +65,7 @@ test('each side collects its payout of a repaid loan: the lender from the loan p
     await expect(receipt).toContainText(/0\.05\d* WETH/);
     await expect(receipt).toContainText('Your vault, as your own funds, free to withdraw');
     await expect(receipt).toContainText('You can withdraw them from Vault.');
-    await expect(receipt).toContainText('Claiming closes your side and burns your position token.');
+    await expect(receipt).toContainText('Claiming closes your side. Your position token stays in your wallet as a receipt.');
     await expect(receipt).toContainText('If the protocol pauses before this confirms, it is refused and nothing moves.');
     await expect(receipt).toContainText('Wallet prompts: 1');
     // "Claim and withdraw": the review states the two steps.
@@ -105,7 +105,7 @@ test('each side collects its payout of a repaid loan: the lender from the loan p
     await expect(step.getByTestId('claim-withdraw-again-0')).toHaveCount(0);
 
     // Closing the card leaves nothing to collect for this wallet: its
-    // position token is burnt. (The withdrawal's own finish card, inside
+    // position token is retired. (The withdrawal's own finish card, inside
     // this one, has a Close of its own; the claim's is the card's last row.)
     await finish.locator(':scope > p.actions').getByRole('button', { name: 'Close' }).click();
     await expect(page.getByRole('region', { name: 'Your payout' })).toHaveCount(0, { timeout: 60_000 });

@@ -262,7 +262,7 @@ export function RefinanceFlow({
   });
   const stampLiquidityKnown = !stampBinds || (stampLiquidity.data !== undefined && !stampLiquidity.isError);
   const openingStamp = useOpeningStampReview(
-    stampLiquidityKnown ? { binds: stampBinds, collateralAsset: live.collateralAsset } : null,
+    stampLiquidityKnown ? { binds: stampBinds, collateralAsset: live.collateralAsset, lendingAsset: live.principalAsset } : null,
     stampLiquidity.data === true,
   );
   const stampReady = stampLiquidityKnown && openingStamp.known;

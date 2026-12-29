@@ -33,6 +33,9 @@
  *   - a meaning names no error the platform ships (a stale entry);
  *   - a meaning is malformed (actor outside the three, empty message);
  *   - `shownByName` names an error that has a meaning, or none that exists;
+ *   - an error can stop another way of repaying a loan but not a repayment
+ *     from the wallet, and `walletRepay` neither tags nor exempts it (an
+ *     internal error is skipped: it is shown as a fault of the platform);
  *   - a raiser's selector is not in the catalogue;
  *   - more platform errors have no meaning than `maxErrorsWithoutEntry`
  *     allows. The number may not rise until the refactor pass ends; when it
@@ -65,6 +68,20 @@ export const BUILTINS = [
 
 /** The key raisers use for a revert with no data (`revert()`, `require(c)`). */
 export const EMPTY_REVERT = '0x';
+
+/** The ways to repay a loan from the wallet. */
+export const WALLET_REPAY = ['RepayFacet.repayLoan', 'RepayFacet.repayPartial', 'RepayPeriodicFacet.payInterest'];
+/** Every other way a borrower repays a loan. */
+export const OTHER_REPAY = [
+  'VaultRepayFacet.repayLoanFromVault',
+  'VaultRepayFacet.repayPartialFromVault',
+  'VaultAssetRepayFacet.repayWithVaultAsset',
+  'SwapToRepayFacet.swapToRepayFull',
+  'SwapToRepayPartialFacet.swapToRepayPartial',
+  'SwapToRepayIntentFacet.commitSwapToRepayIntent',
+  'BasketHolderStepFacet.swapToRepayBasketFull',
+  'BasketHolderStepFacet.swapToRepayBasketPartial',
+];
 
 /** `Name(type,...)`, with tuples expanded as the selector hashes them. */
 export function abiType(p) {
@@ -184,6 +201,28 @@ export function buildCatalogue({ errors, meanings, raisers: raisersFile }) {
     else for (const s of sels) rows.get(s).shownByName = true;
   }
 
+  // Which errors are shown with "repaying from the wallet stays open".
+  const { tagged = [], exempt = {} } = meanings.walletRepay ?? {};
+  for (const name of tagged) {
+    const sels = byName.get(name);
+    if (!sels) problems.push(`walletRepay ${name}: no error the platform ships has this name`);
+    else for (const s of sels) rows.get(s).walletRepayOpen = true;
+    if (name in exempt) problems.push(`walletRepay ${name}: tagged and exempt at once`);
+  }
+  for (const [name, reason] of Object.entries(exempt)) {
+    if (!byName.has(name)) problems.push(`walletRepay ${name}: no error the platform ships has this name`);
+    if (typeof reason !== 'string' || !reason.trim()) problems.push(`walletRepay ${name}: say why it is exempt`);
+  }
+  for (const [selector, entries] of Object.entries(raisers)) {
+    const row = rows.get(selector);
+    if (!row || row.internal) continue;
+    const from = new Set(entries.map((e) => e.slice(0, e.indexOf('('))));
+    if (!OTHER_REPAY.some((e) => from.has(e)) || WALLET_REPAY.some((e) => from.has(e))) continue;
+    if (!row.walletRepayOpen && !(row.name in exempt)) {
+      problems.push(`${row.name} can stop another way of repaying a loan but not a repayment from the wallet: add it to walletRepay in errors/meanings.json, tagged or exempt with a reason`);
+    }
+  }
+
   for (const selector of Object.keys(raisers)) {
     if (selector !== EMPTY_REVERT && !rows.has(selector)) problems.push(`errorRaisers.json lists ${selector}, which no shipped interface declares (rebuild the raisers and the interfaces together)`);
   }
@@ -215,6 +254,7 @@ export function renderCatalogue(rows) {
     if (r.message) row.message = r.message;
     if (r.internal) row.internal = true;
     if (r.shownByName) row.shownByName = true;
+    if (r.walletRepayOpen) row.walletRepayOpen = true;
     return `    ${JSON.stringify(selector)}: ${JSON.stringify(row)}`;
   });
   const readme =

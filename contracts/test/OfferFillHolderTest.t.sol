@@ -27,12 +27,14 @@ import {VaultDepositoryFacet} from "../src/facets/VaultDepositoryFacet.sol";
 import {ReferralFacet} from "../src/facets/ReferralFacet.sol";
 import {AdminFacet} from "../src/facets/AdminFacet.sol";
 import {InteractionRewardsLensFacet} from "../src/facets/InteractionRewardsLensFacet.sol";
+import {MulticallFacet} from "../src/facets/MulticallFacet.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {MockSanctionsList} from "./mocks/MockSanctionsList.sol";
 import {LibAcceptTestSigner} from "./helpers/LibAcceptTestSigner.sol";
 import {LibTestTiming} from "./helpers/LibTestTiming.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
+import {LibTestRefuse} from "./helpers/RefusingReceiver.sol";
 import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /// @title  OfferFillHolderTest
@@ -121,7 +123,9 @@ contract OfferFillHolderTest is SetupTest {
         return OfferCancelFacet(address(diamond)).getOffer(id).positionTokenId;
     }
 
+    /// @dev Sold to a holder who has a vault, as a fill needs (VLT-034).
     function _soldTo(uint256 id, address to) internal {
+        VaultFactoryFacet(address(diamond)).getOrCreateUserVault(to);
         LibTestPositionNFT.move(address(diamond), _token(id), to);
     }
 
@@ -151,6 +155,56 @@ contract OfferFillHolderTest is SetupTest {
     function _signed(uint256 id) internal returns (LibAcceptTerms.AcceptTerms memory t, bytes memory sig) {
         t = LibAcceptTestSigner.buildTerms(address(diamond), lender, id, true, 0);
         sig = LibAcceptTestSigner.sign(address(diamond), t, lenderPk);
+    }
+
+    /// @dev As {_soldTo}, to a wallet that has nothing but the token.
+    function _movedOnly(uint256 id, address to) internal {
+        LibTestPositionNFT.move(address(diamond), _token(id), to);
+        assertEq(VaultFactoryFacet(address(diamond)).getUserVaultAddress(to), address(0), "no vault of its own");
+    }
+
+    // ─── A holder without a vault (VLT-034) ──────────────────────────────
+
+    /// @notice A fill never makes the payee's vault: it is refused by name,
+    ///         the preview says so first, and nothing moves. Anyone can make
+    ///         the vault, so a filler that wants the fill makes it first, in
+    ///         one transaction.
+    function test_vlt034_holderWithoutAVault_refusedByName_thenOneTransaction() public {
+        uint256 id = _borrowerOffer();
+        _movedOnly(id, buyer);
+        uint256 wallet0 = ERC20Mock(mockERC20).balanceOf(lender);
+
+        assertEq(_previewCode(id), uint8(OfferAcceptFacet.AcceptError.PayeeHasNoVault), "the preview names it");
+        _acceptExpecting(id, abi.encodeWithSelector(IVaipakamErrors.PayeeHasNoVault.selector, buyer));
+        assertEq(ERC20Mock(mockERC20).balanceOf(lender), wallet0, "nothing left the lender");
+        assertEq(VaultFactoryFacet(address(diamond)).getUserVaultAddress(buyer), address(0), "and no vault was made");
+
+        (LibAcceptTerms.AcceptTerms memory t, bytes memory sig) = _signed(id);
+        MulticallFacet.Call[] memory calls = new MulticallFacet.Call[](2);
+        calls[0].callData = abi.encodeCall(VaultFactoryFacet.getOrCreateUserVault, (buyer));
+        calls[1].callData = abi.encodeCall(OfferAcceptFacet.acceptOffer, (id, t, sig));
+        vm.prank(lender);
+        MulticallFacet(address(diamond)).multicall(calls);
+        assertGt(_free(buyer, mockERC20), 0, "paid into the vault made just before");
+    }
+
+    /// @notice The same for a match, whoever sends it.
+    function test_vlt034_match_holderWithoutAVault_refusedByName() public {
+        _enableMatching();
+        uint256 lo = _lenderOffer(PRINCIPAL);
+        uint256 bo = _borrowerOffer();
+        _movedOnly(bo, buyer);
+        assertEq(
+            uint8(MatchPreviewFacet(address(diamond)).previewMatch(lo, bo, address(this), address(this)).errorCode),
+            uint8(LibOfferMatch.MatchError.PayeeHasNoVault),
+            "the preview names it"
+        );
+        vm.expectRevert(abi.encodeWithSelector(IVaipakamErrors.PayeeHasNoVault.selector, buyer));
+        OfferMatchFacet(address(diamond)).matchOffers(lo, bo);
+
+        VaultFactoryFacet(address(diamond)).getOrCreateUserVault(buyer);
+        OfferMatchFacet(address(diamond)).matchOffers(lo, bo);
+        assertGt(_free(buyer, mockERC20), 0, "matched once the vault exists");
     }
 
     // ─── The holder takes the principal and the position ─────────────────
@@ -353,6 +407,19 @@ contract OfferFillHolderTest is SetupTest {
         assertEq(_lenderOwner(loan2), buyer, "second slice");
     }
 
+    /// @dev Each slice's token is minted to the offer token's holder without
+    ///      asking it: a holder that refuses ERC-721s holds every slice.
+    function test_match_inSlices_mintsToAHolderThatRefusesNfts() public {
+        _enableMatching();
+        uint256 lo = _lenderOffer(PRINCIPAL * 2);
+        _soldTo(lo, buyer);
+        LibTestRefuse.refuse(buyer);
+        uint256 bo1 = _borrowerOffer();
+        uint256 bo2 = _borrowerOfferBy(makeAddr("secondBorrower"));
+        assertEq(_lenderOwner(OfferMatchFacet(address(diamond)).matchOffers(lo, bo1)), buyer, "first slice");
+        assertEq(_lenderOwner(OfferMatchFacet(address(diamond)).matchOffers(lo, bo2)), buyer, "second slice");
+    }
+
     function test_match_flaggedLenderHolder_refuses() public {
         _enableMatching();
         uint256 lo = _lenderOffer(PRINCIPAL);
@@ -418,9 +485,55 @@ contract OfferFillHolderTest is SetupTest {
             uint8(MatchPreviewFacet(address(diamond)).previewMatch(lo, bo, address(this), address(this)).errorCode),
             uint8(LibOfferMatch.MatchError.SelfTrade)
         );
-        vm.expectRevert(abi.encodeWithSelector(OfferAcceptFacet.SelfTradeForbidden.selector, lender));
+        vm.expectRevert(abi.encodeWithSelector(OfferAcceptFacet.SelfTradeForbidden.selector, buyer));
         OfferMatchFacet(address(diamond)).matchOffers(lo, bo);
     }
+
+    /// The crossing nobody sees from one side alone: the wallet that holds
+    /// the lender offer posted the borrower offer, and has sold that one on.
+    function test_match_holderOfOneSideAgreedToTheOther_isSelfTrade() public {
+        _enableMatching();
+        address other = makeAddr("otherHolder");
+        uint256 lo = _lenderOffer(PRINCIPAL);
+        _soldTo(lo, buyer);
+        uint256 bo = _borrowerOfferBy(buyer);
+        _soldTo(bo, other);
+        _assertSelfTradeMatch(lo, bo, buyer);
+    }
+
+    /// The same crossing from the other side: the lender offer's maker holds
+    /// the borrower offer.
+    function test_match_creatorHoldsTheOtherSide_isSelfTrade() public {
+        _enableMatching();
+        uint256 lo = _lenderOffer(PRINCIPAL);
+        _soldTo(lo, buyer);
+        uint256 bo = _borrowerOffer();
+        _soldTo(bo, lender);
+        _assertSelfTradeMatch(lo, bo, lender);
+    }
+
+    function _assertSelfTradeMatch(uint256 lo, uint256 bo, address shared) private {
+        assertEq(
+            uint8(MatchPreviewFacet(address(diamond)).previewMatch(lo, bo, address(this), address(this)).errorCode),
+            uint8(LibOfferMatch.MatchError.SelfTrade),
+            "the preview answers the same"
+        );
+        vm.expectRevert(abi.encodeWithSelector(OfferAcceptFacet.SelfTradeForbidden.selector, shared));
+        OfferMatchFacet(address(diamond)).matchOffers(lo, bo);
+    }
+
+    /// Four different wallets is an ordinary match.
+    function test_match_fourWallets_isNotSelfTrade() public {
+        _enableMatching();
+        uint256 lo = _lenderOffer(PRINCIPAL);
+        _soldTo(lo, buyer);
+        uint256 bo = _borrowerOffer();
+        assertTrue(
+            MatchPreviewFacet(address(diamond)).previewMatch(lo, bo, address(this), address(this)).errorCode
+                != LibOfferMatch.MatchError.SelfTrade
+        );
+    }
+
     // ─── Codex round 1 on #3805: the holder in every place the fill reads ─
 
     /// @dev The borrower side's holder is the one recorded as having borrowed,
@@ -491,6 +604,19 @@ contract OfferFillHolderTest is SetupTest {
             uint8(OfferPreviewFacet(address(diamond)).previewAccept(id, buyer).errorCode),
             uint8(OfferAcceptFacet.AcceptError.SelfTrade)
         );
+    }
+
+    /// @dev Its first maker cannot take it back by accepting it either: that
+    ///      wallet agreed to the other side.
+    function test_makerAcceptingTheOfferItSold_isSelfTrade() public {
+        uint256 id = _lenderOffer(PRINCIPAL);
+        _soldTo(id, buyer);
+        assertEq(_previewCode(id), uint8(OfferAcceptFacet.AcceptError.SelfTrade), "the preview answers the same");
+        LibAcceptTerms.AcceptTerms memory t = LibAcceptTestSigner.buildTerms(address(diamond), lender, id, true, 0);
+        bytes memory sig = LibAcceptTestSigner.sign(address(diamond), t, lenderPk);
+        vm.prank(lender);
+        vm.expectRevert(abi.encodeWithSelector(OfferAcceptFacet.SelfTradeForbidden.selector, lender));
+        OfferAcceptFacet(address(diamond)).acceptOffer(id, t, sig);
     }
 
     // ─── Codex round 2 ───────────────────────────────────────────────────

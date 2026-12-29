@@ -72,53 +72,59 @@ export function positionRouteDeadCallFor(diamond: string, tokenId: bigint, reaso
  *  the order can no longer fill because the position moved after it was
  *  placed (`swapOrderDead`, #4245). Each null when the contract gave no
  *  answer; `swapOrderDead` is also null when no order is pending. A failed
- *  source throws, as every read on the own rail does. `orderByAnyone` says
- *  the pending order is one anyone may post in the grace period (#3334),
- *  which a repayment or added collateral takes down; null when no order is
+ *  source throws, as every read on the own rail does. `orderGivesWay` is the
+ *  protocol's answer for the step asked about: true when that step takes the
+ *  order down, false when the order refuses it, null when no order is
  *  pending or it was not read. */
 export interface BorrowerRoute {
   lock: number | null;
   swapOrderDead: boolean | null;
-  orderByAnyone: boolean | null;
+  orderGivesWay: boolean | null;
+}
+
+/** `LibLiveOrder.OrderEnd`, the steps this app asks about. */
+export const ORDER_STEP = { RepaidInFull: 1, RepaidInPart: 2, CollateralAdded: 4, CollateralWithdrawn: 10 } as const;
+
+/** The step a review is about, and whose step it is. */
+export interface OrderAsk {
+  loanId: bigint;
+  step: (typeof ORDER_STEP)[keyof typeof ORDER_STEP];
+  by: `0x${string}`;
 }
 
 export async function readBorrowerRoute(
   client: { readContract: (args: any) => Promise<unknown> },
   diamond: string,
   tokenId: bigint,
-  loanId: bigint,
+  ask: OrderAsk,
   blockNumber?: bigint,
 ): Promise<BorrowerRoute> {
   const raw = await answerOrNull(client.readContract({ ...positionRouteCallFor(diamond, tokenId), blockNumber }));
   const lock = raw === null ? null : Number(raw);
-  if (lock !== POSITION_ROUTE.SwapToRepayIntent) return { lock, swapOrderDead: null, orderByAnyone: null };
-  const [dead, orderByAnyone] = await Promise.all([
+  if (lock !== POSITION_ROUTE.SwapToRepayIntent) return { lock, swapOrderDead: null, orderGivesWay: null };
+  const [dead, orderGivesWay] = await Promise.all([
     answerOrNull(client.readContract({ ...positionRouteDeadCallFor(diamond, tokenId, lock), blockNumber }) as Promise<boolean>),
-    readOrderByAnyone(client, diamond, loanId, blockNumber),
+    readOrderGivesWay(client, diamond, ask, blockNumber),
   ]);
-  return { lock, swapOrderDead: dead, orderByAnyone };
+  return { lock, swapOrderDead: dead, orderGivesWay };
 }
 
-/** `GraceSaleQuoteFacet.getGraceSale`, written out so the page does not carry
+/** `GraceSaleFacet.orderStopsStep`, written out so the page does not carry
  *  that facet's whole ABI; a test holds it to the exported one. */
-export const GRACE_SALE_ABI = parseAbi([
-  'struct GraceSaleView { bool live; bool byAnyone; bytes32 orderHash; uint256 lot; uint64 startTime; uint64 endTime; uint256 startPrice; uint256 minPrice; uint256 floorNow; uint256 priceNow; uint256 guardedBound; uint8 route; uint8 sizing; address namedTaker; bool namedTakerRefused; }',
-  'function getGraceSale(uint256 loanId) view returns (GraceSaleView v)',
-]);
+export const ORDER_STOPS_ABI = parseAbi(['function orderStopsStep(uint256 loanId, uint8 step, address by) view returns (bool)']);
 
-/** Whether the loan's pending order was posted by anyone in its grace
- *  period, as opposed to by the holder; null when it could not be read. */
-export async function readOrderByAnyone(
-  client: { readContract: (args: any) => Promise<unknown> },
-  diamond: string,
-  loanId: bigint,
-  blockNumber?: bigint,
-): Promise<boolean | null> {
-  const v = (await answerOrNull(client.readContract({ address: diamond, abi: GRACE_SALE_ABI, functionName: 'getGraceSale', args: [loanId], blockNumber }))) as {
-    live: boolean;
-    byAnyone: boolean;
-  } | null;
-  return v === null ? null : v.live && v.byAnyone;
+/** Whether the loan's pending order comes down for this step (the one rule,
+ *  `LibLiveOrder`), or refuses it; null when it could not be read. */
+export async function readOrderGivesWay(client: { readContract: (args: any) => Promise<unknown> }, diamond: string, ask: OrderAsk, blockNumber?: bigint): Promise<boolean | null> {
+  const stops = await answerOrNull(client.readContract({ address: diamond, abi: ORDER_STOPS_ABI, functionName: 'orderStopsStep', args: [ask.loanId, ask.step, ask.by], blockNumber }));
+  return stops === null ? null : stops !== true;
+}
+
+/** {readOrderGivesWay} for the steps the loan page offers the holder. */
+export async function readOrderAnswers(client: { readContract: (args: any) => Promise<unknown> }, diamond: string, loanId: bigint, by: `0x${string}`, blockNumber?: bigint) {
+  const ask = (step: OrderAsk['step']) => readOrderGivesWay(client, diamond, { loanId, step, by }, blockNumber);
+  const [full, part, back] = await Promise.all([ask(ORDER_STEP.RepaidInFull), ask(ORDER_STEP.RepaidInPart), ask(ORDER_STEP.CollateralWithdrawn)]);
+  return { full, part, back };
 }
 
 /** #3721 — the address `tokenId` is approved for transfer to (`getApproved`

@@ -190,7 +190,7 @@ contract AuthorityHandler is Test {
         LibTestProtection.enable(diamond, a, DELAY);
         LibTestProtection.propose(diamond, a, a, nominee);
         vm.warp(block.timestamp + DELAY);
-        LibTestProtection.finalizeReplacement(diamond, a);
+        LibTestProtection.completeReplacement(diamond, a);
         (bool retired, address replacement) = core.retiredRecordOf(a);
         if (!retired) return;
         isRetired[a] = true;

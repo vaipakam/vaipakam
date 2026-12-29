@@ -20,6 +20,7 @@ const MINTER: Address = '0x00000000000000000000000000000000000000b2';
 const EXTERNAL: Address = '0x00000000000000000000000000000000000000c3';
 const ZERO: Address = '0x0000000000000000000000000000000000000000';
 const E18 = 10n ** 18n;
+const UNVALUED = { balances: 1n, fees: 2n, feesLast24h: 0n, feesLast7d: 0n };
 
 const ok = (result: unknown) => ({ status: 'success' as const, result });
 const fail = { status: 'failure' as const, error: new Error('reverted') };
@@ -61,12 +62,17 @@ describe('vpfiTokenOf', () => {
 
 describe('treasuryFeesOf / treasuryOf / numeraireFrom', () => {
   it('reads the four metrics in the view\'s order', () => {
-    expect(treasuryFeesOf(ok([5n, 4n, 3n, 2n]))).toEqual({ kind: 'read', held: 5n, total: 4n, last24h: 3n, last7d: 2n });
+    expect(treasuryFeesOf(ok([5n, 4n, 3n, 2n, UNVALUED]))).toEqual({
+      kind: 'read', held: 5n, total: 4n, last24h: 3n, last7d: 2n,
+      unvalued: { held: 1n, total: 2n, last24h: 0n, last7d: 0n },
+    });
   });
 
   it('a failed or malformed metrics read is unread, never zeros', () => {
     expect(treasuryFeesOf(fail)).toEqual({ kind: 'unread' });
     expect(treasuryFeesOf(ok([1n, 2n, 3n]))).toEqual({ kind: 'unread' });
+    // Without the counts, a figure could pass for whole when it is not.
+    expect(treasuryFeesOf(ok([5n, 4n, 3n, 2n]))).toEqual({ kind: 'unread' });
   });
 
   it('tells the Diamond-as-treasury, an external treasury, an unset one and a failed read apart', () => {
@@ -90,7 +96,7 @@ describe('readOnChainTransparency', () => {
   it('fixes the block FIRST and reads every view at it, in one aggregate', async () => {
     const readContract = vi.fn(async () => [
       { success: true, returnData: encode('getVPFISnapshot', [TOKEN, false, 9n, 0n, 0n, ZERO]) },
-      { success: true, returnData: encode('getTreasuryMetrics', [0n, 10n * E18, E18, 2n * E18]) },
+      { success: true, returnData: encode('getTreasuryMetrics', [0n, 10n * E18, E18, 2n * E18, UNVALUED]) },
       { success: true, returnData: encode('getTreasury', EXTERNAL) },
       { success: false, returnData: '0x' },
     ]);
@@ -111,7 +117,7 @@ describe('readOnChainTransparency', () => {
     expect(out.blockNumber).toBe(777n);
     expect(out.blockTimestamp).toBe(1_800_000_000);
     expect(out.vpfi).toEqual({ kind: 'mirror', token: getAddress(TOKEN), totalSupply: 9n });
-    expect(out.fees).toEqual({ kind: 'read', held: 0n, total: 10n * E18, last24h: E18, last7d: 2n * E18 });
+    expect(out.fees).toMatchObject({ kind: 'read', held: 0n, total: 10n * E18, last24h: E18, last7d: 2n * E18 });
     expect(out.treasury).toEqual({ kind: 'external', address: getAddress(EXTERNAL) });
     // The one view that failed is carried as unread, not as the default.
     expect(out.numeraire).toBeNull();

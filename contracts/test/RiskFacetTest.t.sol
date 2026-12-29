@@ -2,7 +2,12 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibTestFees} from "./helpers/LibTestFees.sol";
+import {LibTestFeeLevelsCut} from "./helpers/LibTestFeeLevelsCut.sol";
+import {LibFeeLevels} from "../src/libraries/LibFeeLevels.sol";
+import {FeeLevelsFacet} from "../src/facets/FeeLevelsFacet.sol";
 import {LibTestCollateralCut} from "./helpers/LibTestCollateralCut.sol";
+import {LibTestLiquidationFormCut} from "./helpers/LibTestLiquidationFormCut.sol";
 import {LibTestTermsCut} from "./helpers/LibTestTermsCut.sol";
 import {LibTestAcceptTermsCut} from "./helpers/LibTestAcceptTermsCut.sol";
 import {LibTestLoanOpenRecordCut} from "./helpers/LibTestLoanOpenRecordCut.sol"; // #3851
@@ -127,13 +132,13 @@ import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 import {ZeroExProxyMock} from "./mocks/ZeroExProxyMock.sol";
 import {MockZeroExLegacyAdapter} from "./mocks/MockZeroExLegacyAdapter.sol";
 import {MockRentableNFT721} from "./mocks/MockRentableNFT721.sol";
-import {MockVaultWithdraw, VaultOutflowStubFailure} from "./helpers/MockVaultWithdraw.sol";
+import {IVaultWithdrawTestSwitch, MockVaultWithdraw} from "./helpers/MockVaultWithdraw.sol";
 import {RefuseTreasury} from "./helpers/RefuseTreasury.sol";
 import {FeeOnTransferERC20Mock} from "./mocks/FeeOnTransferERC20Mock.sol";
 import {ArtifactDeploy} from "../script/lib/ArtifactDeploy.sol";
 import {VPFIDiscountAccumulatorFacet} from "../src/facets/VPFIDiscountAccumulatorFacet.sol";
 import {InteractionRewardsFacet} from "../src/facets/InteractionRewardsFacet.sol";
-import {liquidationQuote, forcedSaleQuote, forcedSalePlan} from "./helpers/ForcedSaleQuote.sol";
+import {claimSaleQuote, liquidationQuote, forcedSaleQuote, forcedSalePlan} from "./helpers/ForcedSaleQuote.sol";
 import {LibTestForcedSalePreview} from "./helpers/LibTestForcedSalePreview.sol";
 import {LibTestPriceGuard} from "./helpers/LibTestPriceGuard.sol";
 import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
@@ -169,6 +174,11 @@ contract RiskFacetTest is Test {
             address(diamond),
             abi.encodeWithSelector(OracleFacet.checkLiquidity.selector, asset),
             abi.encode(status)
+        );
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.liquidityAnswer.selector, asset),
+            abi.encode(status, address(0))
         );
         // Also mock the execution-routing variant used by RiskFacet /
         // DefaultedFacet (README §1 two-layer liquidity model).
@@ -303,7 +313,7 @@ contract RiskFacetTest is Test {
         helperTest = new HelperTest();
 
         // Deploy vault impl
-        vaultImpl = new VaipakamVaultImplementation(address(0), LibTestVaultEndpoints.none(), LibTestVaultEndpoints.codeSet());
+        vaultImpl = new VaipakamVaultImplementation(address(0), LibTestVaultEndpoints.treasuryOnly(), LibTestVaultEndpoints.codeSet());
 
         // Cut facets into diamond
         IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](34);
@@ -566,10 +576,12 @@ contract RiskFacetTest is Test {
             functionSelectors: helperTest.getVpfiDiscountAccumulatorFacetSelectors()
         });
         cuts = LibTestCollateralCut.withCollateralHosts(cuts); // #3685
+        cuts = LibTestLiquidationFormCut.withLiquidationForm(cuts);
         cuts = LibTestCadenceAdmissionCut.withCadenceHost(cuts); // #4475
         cuts = LibTestLoanOpenRecordCut.withLoanOpenRecordHost(LibTestAcceptTermsCut.withAcceptTermsHost(
             LibTestRateLinkCut.withRateLinkHost(LibTestTermsCut.withTermsHost(cuts))
         )); // #3734, #3635 A
+        cuts = LibTestFeeLevelsCut.withFeeLevels(cuts, helperTest.getFeeLevelsFacetSelectors());
         cuts = LibTestClaimViewCut.withClaimView(cuts); // the claim reads
         IDiamondCut(address(diamond)).diamondCut(LibTestProtectedCut.withProtected(cuts), address(0), "");
         LibTestSettlementLeg.install(address(diamond)); // #3669
@@ -667,19 +679,16 @@ contract RiskFacetTest is Test {
 
         // Note: calculateHealthFactor and calculateLTV are NOT globally mocked — real logic runs.
         // createAndAcceptOffer uses 1800 ether collateral → real HF = 1.53 >= MIN_HF(1.5). ✓
-        // Real LTV for 1000 principal / 1800 collateral at $1 = 5555 bps.
+        // Real LTV for 1000 principal / 1800 collateral at $1 = 5556 bps (rounded up).
 
         // Set loanInitMaxLtvBps in risk params (assume owner sets)
         // For mockERC20 collateral: loanInitMaxLtvBps 8000 (80%)
         vm.prank(owner);
         RiskFacet(address(diamond)).updateRiskParams(
             mockERC20,
-            8000,
-            300
-        );
+            8000);
         vm.prank(owner);
-        RiskFacet(address(diamond)).updateRiskParams(mockCollateralERC20, 8000, 300
-        );
+        RiskFacet(address(diamond)).updateRiskParams(mockCollateralERC20, 8000);
 
         // PR2 of internal-match work (2026-05-14) — per-tier
         // LIQUIDATION threshold replaces the retired per-asset
@@ -688,7 +697,7 @@ contract RiskFacetTest is Test {
         // 8500 / 10000 / 1000 * 1e18 = 1.53e18`). Pin every tier to
         // 8500 so each loan's snapshot lands on the legacy value
         // and the existing HF math stays valid. Uses the test
-        // mutator instead of `ConfigFacet.setTierLiquidationLtvBps`
+        // mutator instead of `LoanFiguresFacet.setTierLiquidationLtvBps`
         // because this test diamond doesn't cut `ConfigFacet`.
         TestMutatorFacet(address(diamond)).setTierLiquidationLtvBpsAllRaw(8500, 8500, 8500);
 
@@ -701,6 +710,11 @@ contract RiskFacetTest is Test {
                 mockERC20
             ),
             abi.encode(LibVaipakam.LiquidityStatus.Liquid)
+        );
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.liquidityAnswer.selector, mockERC20),
+            abi.encode(LibVaipakam.LiquidityStatus.Liquid, address(0))
         );
         vm.mockCall(
             address(diamond),
@@ -717,6 +731,11 @@ contract RiskFacetTest is Test {
                 mockCollateralERC20
             ),
             abi.encode(LibVaipakam.LiquidityStatus.Liquid)
+        );
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.liquidityAnswer.selector, mockCollateralERC20),
+            abi.encode(LibVaipakam.LiquidityStatus.Liquid, address(0))
         );
         vm.mockCall(
             address(diamond),
@@ -733,6 +752,11 @@ contract RiskFacetTest is Test {
                 mockIlliquidERC20
             ),
             abi.encode(LibVaipakam.LiquidityStatus.Illiquid)
+        );
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.liquidityAnswer.selector, mockIlliquidERC20),
+            abi.encode(LibVaipakam.LiquidityStatus.Illiquid, address(0))
         );
         vm.mockCall(
             address(diamond),
@@ -749,6 +773,11 @@ contract RiskFacetTest is Test {
                 mockNft721
             ),
             abi.encode(LibVaipakam.LiquidityStatus.Illiquid)
+        );
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.liquidityAnswer.selector, mockNft721),
+            abi.encode(LibVaipakam.LiquidityStatus.Illiquid, address(0))
         );
         vm.mockCall(
             address(diamond),
@@ -861,7 +890,7 @@ contract RiskFacetTest is Test {
     //     riskFacet = new RiskFacet(zeroExProxy);
 
     //     // Deploy vault impl
-    //     vaultImpl = new VaipakamVaultImplementation(address(0), LibTestVaultEndpoints.none(), LibTestVaultEndpoints.codeSet());
+    //     vaultImpl = new VaipakamVaultImplementation(address(0), LibTestVaultEndpoints.treasuryOnly(), LibTestVaultEndpoints.codeSet());
 
     //     // Cut facets
     //     IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](7);
@@ -1018,8 +1047,8 @@ contract RiskFacetTest is Test {
     function testUpdateAssetRiskParamsSuccess() public {
         vm.prank(owner);
         vm.expectEmit(true, true, false, true);
-        emit RiskFacet.RiskParamsUpdated(mockERC20, 7000, 250);
-        RiskFacet(address(diamond)).updateRiskParams(mockERC20, 7000, 250);
+        emit RiskFacet.RiskParamsUpdated(mockERC20, 7000);
+        RiskFacet(address(diamond)).updateRiskParams(mockERC20, 7000);
         // Note: LibVaipakam.storageSlot() accesses the test contract's storage, not the diamond's.
         // Verification is done via the emitted event (RiskParamsUpdated) above.
         // The parameters are applied when createAndAcceptOffer uses the updated risk params.
@@ -1030,7 +1059,7 @@ contract RiskFacetTest is Test {
     // in PR2 of the internal-match work (2026-05-14) — the per-asset
     // `liqThresholdBps` parameter on `updateRiskParams` no longer
     // exists. Per-tier liquidation-threshold validation lives on the
-    // new `ConfigFacet.setTierLiquidationLtvBps` setter; cross-tier
+    // new `LoanFiguresFacet.setTierLiquidationLtvBps` setter; cross-tier
     // monotonic coverage is added in PR3's tier-config tests.
 
     function testUpdateAssetRiskParamsRevertsNotOwner() public {
@@ -1044,18 +1073,16 @@ contract RiskFacetTest is Test {
         );
         RiskFacet(address(diamond)).updateRiskParams(
             mockERC20,
-            8000,
-            300
-        );
+            8000);
     }
 
     function testCalculateLTVSuccess() public {
         uint256 loanId = createAndAcceptOffer();
 
         // Real LTV: principal=1000 ether, collateral=1800 ether, price=$1, elapsed=0
-        // LTV = (1000e18 * 10000) / 1800e18 = 5555 bps (integer division)
+        // LTV = (1000e18 * 10000) / 1800e18 = 5556 bps (rounded up)
         uint256 ltv = RiskFacet(address(diamond)).calculateLTV(loanId);
-        assertEq(ltv, 5555);
+        assertEq(ltv, 5556);
     }
 
     function testCalculateLTVZeroCollateralValue() public {
@@ -1121,7 +1148,7 @@ contract RiskFacetTest is Test {
                 RiskFacet.calculateHealthFactor.selector,
                 loanId
             ),
-            abi.encode(HF_SCALE - 1)
+            abi.encode((HF_SCALE * 9) / 10)
         );
 
         // Mock collateral withdrawal (doesn't transfer tokens — we deal them directly below).
@@ -1260,7 +1287,7 @@ contract RiskFacetTest is Test {
         vm.mockCall(
             address(diamond),
             abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector, loanId),
-            abi.encode(HF_SCALE - 1)
+            abi.encode((HF_SCALE * 9) / 10)
         );
         MockVaultWithdraw.deliversAll(address(diamond));
         vm.mockCall(
@@ -1387,7 +1414,7 @@ contract RiskFacetTest is Test {
         vm.mockCall(
             address(diamond),
             abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector, loanId),
-            abi.encode(HF_SCALE - 1)
+            abi.encode((HF_SCALE * 9) / 10)
         );
         // The `vaultWithdrawERC20` mock is DELIBERATELY absent here (Codex #1957
         // r10 P2). Mocking it selector-wide returned success without consulting
@@ -1560,8 +1587,7 @@ contract RiskFacetTest is Test {
     ///         SPLIT liquidation recovers.
     ///
     /// @dev    This entry point had **no happy-path coverage anywhere in the
-    ///         tree** before this test — its only call sat inside an
-    ///         `expectRevert` in `InternalMatchPriorityWindow`. So this is the
+    ///         tree** before this test. So this is the
     ///         first end-to-end exercise of `triggerLiquidationSplit`'s
     ///         settlement, not merely of its discount.
     function test_1955_splitLiquidation_lenderFull_shiftsInterestFeeToLender()
@@ -1711,9 +1737,7 @@ contract RiskFacetTest is Test {
         // recovery `allocated == totalDue`, so the lender's vault delta must be
         // the gross debt less exactly the stamped fee bps of the accrued
         // interest. Verified exact against the live fixture.
-        uint256 feeBps = l0.treasuryFeeBpsAtInit == 0
-            ? uint256(100) // LEGACY_TREASURY_FEE_BPS, per `effectiveTreasuryFeeBps`
-            : uint256(l0.treasuryFeeBpsAtInit);
+        uint256 feeBps = l0.treasuryFeeBps;
         assertEq(
             baseLender,
             totalDue - ((totalDue - l0.principal) * feeBps) / 10_000,
@@ -1832,7 +1856,7 @@ contract RiskFacetTest is Test {
     /// @dev Tests isCollateralValueCollapsed returns false for healthy loan.
     function testIsCollateralValueCollapsedFalseForHealthyLoan() public {
         uint256 loanId = createAndAcceptOffer();
-        // HF = 1.53 > 1.0; LTV = 5555 < 11000 → not collapsed
+        // HF = 1.53 > 1.0; LTV = 5556 < 11000 → not collapsed
         bool collapsed = RiskFacet(address(diamond)).isCollateralValueCollapsed(
             loanId
         );
@@ -1861,9 +1885,7 @@ contract RiskFacetTest is Test {
         vm.expectRevert(IVaipakamErrors.InvalidAsset.selector);
         RiskFacet(address(diamond)).updateRiskParams(
             address(0),
-            8000,
-            300
-        );
+            8000);
     }
 
     /// @dev Tests triggerLiquidation reverts if loan is not Active.
@@ -1877,7 +1899,7 @@ contract RiskFacetTest is Test {
                 RiskFacet.calculateHealthFactor.selector,
                 loanId
             ),
-            abi.encode(HF_SCALE - 1)
+            abi.encode((HF_SCALE * 9) / 10)
         );
         MockVaultWithdraw.deliversAll(address(diamond));
         deal(mockERC20, address(diamond), 1800 ether);
@@ -1967,7 +1989,7 @@ contract RiskFacetTest is Test {
                 RiskFacet.calculateHealthFactor.selector,
                 loanId
             ),
-            abi.encode(HF_SCALE - 1)
+            abi.encode((HF_SCALE * 9) / 10)
         );
 
         uint256 sellQuote = liquidationQuote(address(diamond), loanId);
@@ -2043,7 +2065,7 @@ contract RiskFacetTest is Test {
                 RiskFacet.calculateHealthFactor.selector,
                 loanId
             ),
-            abi.encode(HF_SCALE - 1)
+            abi.encode((HF_SCALE * 9) / 10)
         );
 
         // Mock collateral withdrawal to succeed
@@ -2111,7 +2133,7 @@ contract RiskFacetTest is Test {
                 RiskFacet.calculateHealthFactor.selector,
                 loanId
             ),
-            abi.encode(HF_SCALE - 1)
+            abi.encode((HF_SCALE * 9) / 10)
         );
 
         // Mock collateral withdrawal to succeed
@@ -2140,9 +2162,11 @@ contract RiskFacetTest is Test {
         vm.clearMockedCalls();
     }
 
-    /// @dev Tests triggerLiquidation reverts CrossFacetCallFailed("Collateral withdraw failed").
-    function testTriggerLiquidationCollateralWithdrawFails() public {
+    /// @dev Collateral that cannot leave its vault is a failed sale: it is
+    ///      recorded and nothing else about the loan changes.
+    function testTriggerLiquidationCollateralWithdrawFails_isRecorded() public {
         uint256 loanId = createAndAcceptOffer();
+        LibVaipakam.Loan memory before = LoanFacet(address(diamond)).getLoanDetails(loanId);
 
         // Mock HF < 1e18
         vm.mockCall(
@@ -2151,20 +2175,37 @@ contract RiskFacetTest is Test {
                 RiskFacet.calculateHealthFactor.selector,
                 loanId
             ),
-            abi.encode(HF_SCALE - 1)
+            abi.encode((HF_SCALE * 9) / 10)
         );
 
-        // Mock collateral withdrawal to fail
+        // The collateral cannot leave the vault: a failed sale, recorded.
         MockVaultWithdraw.fails(address(diamond), VaultOutflowTypes.AssetKind.ERC20);
 
         uint256 sellQuote = liquidationQuote(address(diamond), loanId);
-        vm.expectRevert(abi.encodeWithSelector(VaultOutflowStubFailure.selector, uint8(0)));
+        vm.recordLogs();
         RiskFacet(address(diamond)).triggerLiquidation(
             loanId,
             sellQuote,
             defaultAdapterCalls()
         );
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        bool deferred;
+        for (uint256 i; i < logs.length; ++i) {
+            if (logs[i].topics[0] == ForcedSaleFacet.ForcedSaleFallbackDeferred.selector) deferred = true;
+        }
+        assertTrue(deferred, "the fallback waits");
+        assertEq(
+            uint8(LoanFacet(address(diamond)).getLoanDetails(loanId).status),
+            uint8(LibVaipakam.LoanStatus.Active),
+            "nothing closed"
+        );
         vm.clearMockedCalls();
+        LibVaipakam.Loan memory open = LoanFacet(address(diamond)).getLoanDetails(loanId);
+        assertEq(uint8(open.status), uint8(LibVaipakam.LoanStatus.Active), "one failed sale changes nothing else");
+        assertEq(open.collateralAmount, before.collateralAmount, "the collateral stays");
+        assertEq(open.principal, before.principal, "the debt stays");
+        (uint256 fails,,) = ForcedSalePreviewFacet(address(diamond)).getFallbackGate(loanId);
+        assertEq(fails, 1, "recorded");
     }
 
     /// @dev Tests triggerLiquidation reverts CrossFacetCallFailed("Get lender vault failed").
@@ -2178,7 +2219,7 @@ contract RiskFacetTest is Test {
                 RiskFacet.calculateHealthFactor.selector,
                 loanId
             ),
-            abi.encode(HF_SCALE - 1)
+            abi.encode((HF_SCALE * 9) / 10)
         );
 
         // Mock collateral withdrawal to succeed
@@ -2217,7 +2258,7 @@ contract RiskFacetTest is Test {
                 RiskFacet.calculateHealthFactor.selector,
                 loanId
             ),
-            abi.encode(HF_SCALE - 1)
+            abi.encode((HF_SCALE * 9) / 10)
         );
 
         // Mock collateral withdrawal to succeed
@@ -2256,7 +2297,7 @@ contract RiskFacetTest is Test {
                 RiskFacet.calculateHealthFactor.selector,
                 loanId
             ),
-            abi.encode(HF_SCALE - 1)
+            abi.encode((HF_SCALE * 9) / 10)
         );
 
         // Mock collateral withdrawal to succeed
@@ -2315,7 +2356,7 @@ contract RiskFacetTest is Test {
                 RiskFacet.calculateHealthFactor.selector,
                 loanId
             ),
-            abi.encode(HF_SCALE - 1)
+            abi.encode((HF_SCALE * 9) / 10)
         );
 
         // Mock collateral withdrawal to succeed
@@ -2390,8 +2431,7 @@ contract RiskFacetTest is Test {
                 LibVaipakam.BASIS_POINTS
             )
         );
-        RiskFacet(address(diamond)).updateRiskParams(mockERC20, 0, 300
-        );
+        RiskFacet(address(diamond)).updateRiskParams(mockERC20, 0);
     }
 
     /// @dev Test M: updateRiskParams reverts when loanInitMaxLtvBps > 10000.
@@ -2406,27 +2446,20 @@ contract RiskFacetTest is Test {
                 LibVaipakam.BASIS_POINTS
             )
         );
-        RiskFacet(address(diamond)).updateRiskParams(mockERC20, 10001, 300
+        RiskFacet(address(diamond)).updateRiskParams(mockERC20, 10001);
+    }
+
+    /// @dev Tests N and P: no collateral may carry a limit on the caller's
+    ///      reward above the most in force (300 bps by default), so no asset
+    ///      setting can pay a caller more than the platform's own most.
+    function testAssetRewardCapRefusedAboveTheMostInForce() public {
+        vm.prank(owner);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                FeeLevelsFacet.FeeOutOfRange.selector, LibFeeLevels.Fee.AssetRewardCap, 0, 301, 0, 300
+            )
         );
-    }
-
-    /// @dev Test N: updateRiskParams reverts when liqBonusBps exceeds the
-    ///      README §3 cap of 300 bps (3%). Any value above that — including
-    ///      the historical 500 bps default — must now be rejected.
-    function testUpdateRiskParamsRevertsLiqBonusExceedsBasis() public {
-        vm.prank(owner);
-        vm.expectRevert(IVaipakamErrors.UpdateNotAllowed.selector);
-        RiskFacet(address(diamond)).updateRiskParams(mockERC20, 8000, 301);
-    }
-
-    /// @dev Test P: the hard-coded 3% incentive cap (README §3) blocks any
-    ///      asset-level config that would pay the liquidator more than 3% of
-    ///      proceeds. The legacy "bonus > proceeds" scenario is therefore
-    ///      unreachable and is replaced by this cap-enforcement check.
-    function testUpdateRiskParamsRespectsIncentiveCap() public {
-        vm.prank(owner);
-        vm.expectRevert(IVaipakamErrors.UpdateNotAllowed.selector);
-        RiskFacet(address(diamond)).updateRiskParams(mockERC20, 8000, 301);
+        FeeLevelsFacet(address(diamond)).setAssetRewardCapBps(mockERC20, 301);
     }
 
     /// @dev Test Q: triggerLiquidation where afterBonus < totalDebt (undercollateralized).
@@ -2440,7 +2473,7 @@ contract RiskFacetTest is Test {
                 RiskFacet.calculateHealthFactor.selector,
                 loanId
             ),
-            abi.encode(HF_SCALE - 1)
+            abi.encode((HF_SCALE * 9) / 10)
         );
         MockVaultWithdraw.deliversAll(address(diamond));
 
@@ -2504,7 +2537,7 @@ contract RiskFacetTest is Test {
         vm.mockCall(
             address(diamond),
             abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector, loanId),
-            abi.encode(HF_SCALE - 1)
+            abi.encode((HF_SCALE * 9) / 10)
         );
         MockVaultWithdraw.deliversAll(address(diamond));
         uint256 sellQuote = liquidationQuote(address(diamond), loanId);
@@ -2528,7 +2561,7 @@ contract RiskFacetTest is Test {
         vm.mockCall(
             address(diamond),
             abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector, loanId),
-            abi.encode(HF_SCALE - 1)
+            abi.encode((HF_SCALE * 9) / 10)
         );
         MockVaultWithdraw.deliversAll(address(diamond));
         uint256 sellQuote = liquidationQuote(address(diamond), loanId);
@@ -2641,7 +2674,7 @@ contract RiskFacetTest is Test {
         vm.mockCall(
             address(diamond),
             abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector, loanId),
-            abi.encode(HF_SCALE - 1)
+            abi.encode((HF_SCALE * 9) / 10)
         );
         MockVaultWithdraw.deliversAll(address(diamond));
         vm.mockCall(
@@ -2662,7 +2695,7 @@ contract RiskFacetTest is Test {
         vm.mockCall(
             address(diamond),
             abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector, loanId),
-            abi.encode(HF_SCALE - 1)
+            abi.encode((HF_SCALE * 9) / 10)
         );
         MockVaultWithdraw.deliversAll(address(diamond));
         vm.mockCall(
@@ -2719,7 +2752,7 @@ contract RiskFacetTest is Test {
         vm.mockCall(
             address(diamond),
             abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector, loanId),
-            abi.encode(HF_SCALE - 1)
+            abi.encode((HF_SCALE * 9) / 10)
         );
         MockVaultWithdraw.deliversAll(address(diamond));
         vm.mockCall(
@@ -2816,7 +2849,7 @@ contract RiskFacetTest is Test {
                 RiskFacet.calculateHealthFactor.selector,
                 loanId
             ),
-            abi.encode(HF_SCALE - 1)
+            abi.encode((HF_SCALE * 9) / 10)
         );
         MockVaultWithdraw.deliversAll(address(diamond));
         vm.mockCall(
@@ -2904,9 +2937,7 @@ contract RiskFacetTest is Test {
         vm.prank(owner);
         RiskFacet(address(diamond)).updateRiskParams(
             collateralToken,
-            8000,
-            300
-        );
+            8000);
 
         vm.prank(lender);
         uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
@@ -2977,7 +3008,7 @@ contract RiskFacetTest is Test {
                 RiskFacet.calculateHealthFactor.selector,
                 loanId
             ),
-            abi.encode(HF_SCALE - 1)
+            abi.encode((HF_SCALE * 9) / 10)
         );
         MockVaultWithdraw.deliversAll(address(diamond));
         vm.mockCall(
@@ -3026,14 +3057,10 @@ contract RiskFacetTest is Test {
         vm.clearMockedCalls();
     }
 
-    function testTriggerLiquidationBonusZero() public {
-        // Update risk params with liqBonusBps=0
+    /// @dev The lowest limit a collateral can carry (0 means it has none).
+    function testTriggerLiquidationAtTheLowestAssetRewardCap() public {
         vm.prank(owner);
-        RiskFacet(address(diamond)).updateRiskParams(
-            mockERC20,
-            8000,
-            0
-        );
+        LibTestFees.setAssetRewardCapBps(address(diamond), mockCollateralERC20, 1);
 
         uint256 loanId = createAndAcceptOffer();
 
@@ -3044,7 +3071,7 @@ contract RiskFacetTest is Test {
                 RiskFacet.calculateHealthFactor.selector,
                 loanId
             ),
-            abi.encode(HF_SCALE - 1)
+            abi.encode((HF_SCALE * 9) / 10)
         );
 
         // Mock collateral withdrawal to succeed
@@ -3059,7 +3086,6 @@ contract RiskFacetTest is Test {
             abi.encode(true)
         );
 
-        // bonus = 0, so bonus transfer is skipped; proceeds all go to lender vault
         // ZeroExProxyMock rate is 11/10 → proceeds = sold * 11/10 (#2796: the
         // plan's amount, not the whole collateral)
         uint256 sellQuote = liquidationQuote(address(diamond), loanId);
@@ -3094,7 +3120,7 @@ contract RiskFacetTest is Test {
                 RiskFacet.calculateHealthFactor.selector,
                 loanId
             ),
-            abi.encode(HF_SCALE - 1)
+            abi.encode((HF_SCALE * 9) / 10)
         );
         MockVaultWithdraw.deliversAll(address(diamond));
         vm.mockCall(
@@ -3148,7 +3174,7 @@ contract RiskFacetTest is Test {
                 RiskFacet.calculateHealthFactor.selector,
                 loanId
             ),
-            abi.encode(HF_SCALE - 1)
+            abi.encode((HF_SCALE * 9) / 10)
         );
         MockVaultWithdraw.deliversAll(address(diamond));
         vm.mockCall(
@@ -3214,16 +3240,10 @@ contract RiskFacetTest is Test {
         vm.clearMockedCalls();
     }
 
-    /// @dev Phase 2 of AutonomousLtvAndOracleFallback.md — swap failed
-    ///      AND oracle quorum unavailable for the collateral leg. The
-    ///      pre-Phase-2 behaviour would have reverted the whole
-    ///      liquidation (`getAssetPrice` revert propagating through
-    ///      `LibFallback.collateralEquivalent`), pinning the loan in
-    ///      Active state. The Phase-2 path degenerates to "full
-    ///      collateral to lender, treasury + borrower zero" and emits
-    ///      {LiquidationFallbackOracleUnavailable} alongside the normal
-    ///      fallback events.
-    function testTriggerLiquidationSwapFails_OracleUnavailableFallback() public {
+    /// @dev #5020 — every sale route failed and the collateral's price is not
+    ///      vouched for (it reads zero): the in-kind split is refused, the
+    ///      loan stays open, and the liquidation can be sent again.
+    function testTriggerLiquidationSwapFails_unvouchedPriceRefuses() public {
         uint256 loanId = createAndAcceptOffer();
 
         vm.mockCall(
@@ -3232,7 +3252,7 @@ contract RiskFacetTest is Test {
                 RiskFacet.calculateHealthFactor.selector,
                 loanId
             ),
-            abi.encode(HF_SCALE - 1)
+            abi.encode((HF_SCALE * 9) / 10)
         );
         MockVaultWithdraw.deliversAll(address(diamond));
         vm.mockCall(
@@ -3250,88 +3270,20 @@ contract RiskFacetTest is Test {
             abi.encodeWithSelector(IZeroExProxy.swap.selector),
             "swap reverted"
         );
-        // Mock `getAssetPrice(collateralAsset)` to return zero price.
-        // `LibFallback.collateralEquivalent` short-circuits on
-        // `colPrice == 0` → returns 0 → `oracleAvailable = false`
-        // bubbles up. Equivalent semantics to "oracle quorum stale"
-        // but Forge's `vm.mockCallRevert` doesn't propagate cleanly
-        // through the `try this.getAssetPrice()` wrapper in
-        // `tryGetAssetPrice` on this toolchain version, while
-        // returning zero hits the same code path one layer in.
+        LibTestFallbackGate.open(address(diamond), loanId);
         vm.mockCall(
             LibTestPriceGuard.guardOf(address(diamond)),
-            abi.encodeWithSelector(
-                OracleFacet.getAssetPrice.selector,
-                mockCollateralERC20
-            ),
+            abi.encodeWithSelector(OracleFacet.getAssetPrice.selector, mockCollateralERC20),
             abi.encode(uint256(0), uint8(8))
         );
-
-        // Record the emitted logs and verify the new
-        // {LiquidationFallbackOracleUnavailable} signature appears.
-        // `vm.expectEmit` is strict-ordered (asserts the NEXT
-        // emission), which would catch the interleaved
-        // `LoanStatusUpdated` from the lifecycle transition before
-        // ever reaching our event. recordLogs + topic-0 search is
-        // robust to the intervening events.
-        vm.recordLogs();
-        LibTestFallbackGate.open(address(diamond), loanId);
         uint256 sellQuote = liquidationQuote(address(diamond), loanId);
-        RiskFacet(address(diamond)).triggerLiquidation(
-            loanId,
-            sellQuote,
-            defaultAdapterCalls()
-        );
-        Vm.Log[] memory logs = vm.getRecordedLogs();
-        bytes32 expectedTopic = keccak256(
-            "LiquidationFallbackOracleUnavailable(uint256)"
-        );
-        bool oracleEventSeen;
-        for (uint256 i = 0; i < logs.length; ++i) {
-            if (logs[i].topics.length > 0 && logs[i].topics[0] == expectedTopic) {
-                assertEq(
-                    uint256(logs[i].topics[1]),
-                    loanId,
-                    "LiquidationFallbackOracleUnavailable.loanId mismatch"
-                );
-                oracleEventSeen = true;
-                break;
-            }
-        }
-        assertTrue(
-            oracleEventSeen,
-            "LiquidationFallbackOracleUnavailable must fire on stale-oracle fallback"
-        );
-
-        // Loan transitions to FallbackPending despite the stale oracle —
-        // the new path lets the protocol settle instead of pinning the
-        // loan in Active.
-        LibVaipakam.Loan memory loan = LoanFacet(address(diamond))
-            .getLoanDetails(loanId);
+        vm.expectRevert(OracleFacet.OraclePriceDivergence.selector);
+        RiskFacet(address(diamond)).triggerLiquidation(loanId, sellQuote, defaultAdapterCalls());
         assertEq(
-            uint8(loan.status),
-            uint8(LibVaipakam.LoanStatus.FallbackPending),
-            "loan must transition to FallbackPending even with stale oracle"
+            uint8(LoanFacet(address(diamond)).getLoanDetails(loanId).status),
+            uint8(LibVaipakam.LoanStatus.Active),
+            "the loan stays open"
         );
-
-        // Lender absorbs the full 1800-ether collateral; borrower's
-        // share is zero (the fair-value split was impossible).
-        (address claimAsset, uint256 lenderAmt, ) = ClaimViewFacet(address(diamond))
-            .getClaimableAmount(loanId, true);
-        assertEq(claimAsset, mockCollateralERC20);
-        assertEq(
-            lenderAmt,
-            1800 ether,
-            "stale oracle => lender absorbs full collateral"
-        );
-        (, uint256 borrowerAmt, ) = ClaimViewFacet(address(diamond))
-            .getClaimableAmount(loanId, false);
-        assertEq(
-            borrowerAmt,
-            0,
-            "stale oracle => no fair-value surplus for borrower"
-        );
-
         vm.clearMockedCalls();
     }
 
@@ -3347,7 +3299,7 @@ contract RiskFacetTest is Test {
                 RiskFacet.calculateHealthFactor.selector,
                 loanId
             ),
-            abi.encode(HF_SCALE - 1)
+            abi.encode((HF_SCALE * 9) / 10)
         );
         // Mock collateral as illiquid on active network
         vm.mockCall(
@@ -3380,7 +3332,7 @@ contract RiskFacetTest is Test {
         vm.mockCall(
             address(diamond),
             abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector, loanId),
-            abi.encode(HF_SCALE - 1)
+            abi.encode((HF_SCALE * 9) / 10)
         );
         vm.mockCall(
             address(diamond),
@@ -3414,7 +3366,7 @@ contract RiskFacetTest is Test {
         vm.mockCall(
             address(diamond),
             abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector, loanId),
-            abi.encode(HF_SCALE - 1)
+            abi.encode((HF_SCALE * 9) / 10)
         );
         vm.mockCall(
             address(diamond),
@@ -3423,8 +3375,6 @@ contract RiskFacetTest is Test {
         );
         vm.expectRevert(IVaipakamErrors.NonLiquidAsset.selector);
         RiskFacet(address(diamond)).triggerLiquidation(loanId, 1, defaultAdapterCalls());
-        vm.expectRevert(IVaipakamErrors.NonLiquidAsset.selector);
-        RiskFacet(address(diamond)).triggerPartialLiquidation(loanId, 5_000, defaultAdapterCalls());
         LibSwap.SplitCall[] memory splits = new LibSwap.SplitCall[](0);
         vm.expectRevert(IVaipakamErrors.NonLiquidAsset.selector);
         RiskSplitLiquidationFacet(address(diamond)).triggerLiquidationSplit(loanId, splits);
@@ -3438,7 +3388,7 @@ contract RiskFacetTest is Test {
         vm.mockCall(
             address(diamond),
             abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector, loanId),
-            abi.encode(HF_SCALE - 1)
+            abi.encode((HF_SCALE * 9) / 10)
         );
         uint256 sellQuote = liquidationQuote(address(diamond), loanId);
         vm.mockCallRevert(
@@ -3462,7 +3412,7 @@ contract RiskFacetTest is Test {
                 RiskFacet.calculateHealthFactor.selector,
                 loanId
             ),
-            abi.encode(HF_SCALE - 1)
+            abi.encode((HF_SCALE * 9) / 10)
         );
         MockVaultWithdraw.deliversAll(address(diamond));
 
@@ -3508,7 +3458,7 @@ contract RiskFacetTest is Test {
                 RiskFacet.calculateHealthFactor.selector,
                 loanId
             ),
-            abi.encode(HF_SCALE - 1)
+            abi.encode((HF_SCALE * 9) / 10)
         );
         MockVaultWithdraw.deliversAll(address(diamond));
         vm.mockCall(
@@ -3562,7 +3512,7 @@ contract RiskFacetTest is Test {
                 RiskFacet.calculateHealthFactor.selector,
                 loanId
             ),
-            abi.encode(HF_SCALE - 1)
+            abi.encode((HF_SCALE * 9) / 10)
         );
         MockVaultWithdraw.deliversAll(address(diamond));
         vm.mockCall(
@@ -3612,7 +3562,7 @@ contract RiskFacetTest is Test {
                 RiskFacet.calculateHealthFactor.selector,
                 loanId
             ),
-            abi.encode(HF_SCALE - 1)
+            abi.encode((HF_SCALE * 9) / 10)
         );
         vm.mockCall(
             address(diamond),
@@ -3704,30 +3654,33 @@ contract RiskFacetTest is Test {
         uint256 lenderBefore = IERC20(mockERC20).balanceOf(lenderVault);
         uint256 lenderWalletBefore = IERC20(mockERC20).balanceOf(lender);
         uint256 lenderFreeBefore = VaultDepositoryFacet(address(diamond)).getDepositoryHolding(lender, mockERC20, 0);
+        uint256 quote = claimSaleQuote(address(diamond), loanId);
+        assertLt(quote, 1800 ether, "fixture-live: the need is less than the row");
         vm.prank(lender);
         // Phase 7a: auto-retry was removed from single-arg claimAsLender;
         // tests asserting retry success use the explicit overload that
         // takes a ranked AdapterCall[] try-list.
         ClaimFacet(address(diamond)).claimAsLenderWithRetry(
             loanId,
+            quote,
             defaultAdapterCalls()
         );
 
         assertEq(
             IERC20(mockERC20).balanceOf(lenderVault) - lenderBefore,
-            1030 ether,
-            "lender principal-asset proceeds, in the lender's vault"
+            1000 ether,
+            "what the loan owes, in the lender's vault"
         );
         assertEq(IERC20(mockERC20).balanceOf(lender), lenderWalletBefore, "the retry pays the vault, not the wallet");
         assertEq(
             VaultDepositoryFacet(address(diamond)).getDepositoryHolding(lender, mockERC20, 0) - lenderFreeBefore,
-            1030 ether,
+            1000 ether,
             "as the lender's free money"
         );
         assertEq(
             vaultCol0 - IERC20(mockCollateralERC20).balanceOf(borrowerVault),
-            1800 ether,
-            "the retry pulled exactly the custody row out of the borrower's vault"
+            quote,
+            "the sale took exactly the quoted part out of the borrower's vault"
         );
         (row, ) = FallbackCustodyFacet(address(diamond)).getFallbackCustody(loanId);
         assertEq(row, 0, "the custody row is spent");
@@ -3749,7 +3702,7 @@ contract RiskFacetTest is Test {
                 RiskFacet.calculateHealthFactor.selector,
                 loanId
             ),
-            abi.encode(HF_SCALE - 1)
+            abi.encode((HF_SCALE * 9) / 10)
         );
         vm.mockCall(
             address(diamond),
@@ -3784,7 +3737,7 @@ contract RiskFacetTest is Test {
             diamondCol0,
             "fixture-live: the entry left nothing in the Diamond"
         );
-        (, uint256 treasuryCol, , , , , ) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(loanId);
+        (, uint256 treasuryCol, , , , ) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(loanId);
         assertGt(treasuryCol, 0, "fixture-live: a treasury slice");
 
         // Retry also reverts.
@@ -3826,7 +3779,7 @@ contract RiskFacetTest is Test {
                 RiskFacet.calculateHealthFactor.selector,
                 loanId
             ),
-            abi.encode(HF_SCALE - 1)
+            abi.encode((HF_SCALE * 9) / 10)
         );
         MockVaultWithdraw.deliversAll(address(diamond));
 
@@ -3927,7 +3880,7 @@ contract RiskFacetTest is Test {
                 RiskFacet.calculateHealthFactor.selector,
                 loanId
             ),
-            abi.encode(HF_SCALE - 1)
+            abi.encode((HF_SCALE * 9) / 10)
         );
 
         // Mock collateral withdrawal
@@ -3960,1199 +3913,6 @@ contract RiskFacetTest is Test {
             uint8(loanAfter.status),
             uint8(LibVaipakam.LoanStatus.Defaulted)
         );
-        vm.clearMockedCalls();
-    }
-
-    // ─── Partial-liquidation validation gates (Piece B follow-up — item 2) ─────
-    //
-    // Coverage for `RiskFacet.triggerPartialLiquidation`'s parameter-gate
-    // surface. The post-mutation HF-restore happy path needs deeper
-    // fixture work (a real distressed loan whose HF crosses back over 1
-    // after the partial mutation, with the oracle math actually running);
-    // that lands in a follow-up. These tests verify every revert path
-    // BEFORE the swap so the keeper bot can rely on clean error semantics
-    // when it tunes its `fractionBps` heuristic.
-
-    /// @dev Loan must be in `LoanStatus.Active`. Non-existent loan id
-    ///      maps to a zero-init Loan struct (status = Active by enum 0)
-    ///      but `loan.id == 0` short-circuits via {InvalidLoan} on
-    ///      most facets. Here we exercise the more interesting
-    ///      "Active but actually Defaulted/Repaid" path by forcing the
-    ///      state via vm.store. Either way the function reverts cleanly.
-    function testPartialLiq_RevertsWhenLoanNotActive() public {
-        // Loan id 9999 is uninitialised → fallthrough state. The
-        // function reads `loan.status != Active` and reverts because
-        // the storage default for the enum is 0 (Active) but `id == 0`,
-        // which OTHER paths catch — here the same uninitialised slot
-        // means HF reads zero too, so the HealthFactorNotLow gate would
-        // fire if Active. We force a real Active loan into Defaulted to
-        // exercise the status check itself unambiguously.
-        uint256 loanId = createAndAcceptOffer();
-        // Set the loan to Defaulted via a triggerLiquidation execution.
-        vm.mockCall(
-            address(diamond),
-            abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector, loanId),
-            abi.encode(HF_SCALE - 1)
-        );
-        MockVaultWithdraw.deliversAll(address(diamond));
-        deal(mockERC20, address(diamond), 1800 ether);
-        deal(mockCollateralERC20, address(diamond), 1800 ether);
-        vm.mockCall(
-            address(diamond),
-            abi.encodeWithSelector(VaipakamNFTFacet.updateNFTStatus.selector),
-            abi.encode(true)
-        );
-        uint256 sellQuote = liquidationQuote(address(diamond), loanId);
-        RiskFacet(address(diamond)).triggerLiquidation(loanId, sellQuote, defaultAdapterCalls());
-        vm.clearMockedCalls();
-
-        // Loan is now Defaulted — partial should reject.
-        vm.expectRevert(RiskFacet.InvalidLoan.selector);
-        RiskFacet(address(diamond)).triggerPartialLiquidation(
-            loanId,
-            5_000,
-            defaultAdapterCalls()
-        );
-    }
-
-    /// @dev Partial requires HF < 1 — same gate as `triggerLiquidation`.
-    ///      A healthy loan (default HF = 1.53 from the fixture) must
-    ///      revert with {HealthFactorNotLow}.
-    function testPartialLiq_RevertsWhenHFAboveOne() public {
-        uint256 loanId = createAndAcceptOffer();
-
-        // Mock HF >= 1.0 — the loan is healthy, partial is not allowed.
-        vm.mockCall(
-            address(diamond),
-            abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector, loanId),
-            abi.encode(HF_SCALE)
-        );
-
-        vm.expectRevert(RiskFacet.HealthFactorNotLow.selector);
-        RiskFacet(address(diamond)).triggerPartialLiquidation(
-            loanId,
-            5_000,
-            defaultAdapterCalls()
-        );
-        vm.clearMockedCalls();
-    }
-
-    /// @dev After the grace period the loan is defaultable and the partial
-    ///      path is closed: the default route applies.
-    function testPartialLiq_RevertsAfterGrace() public {
-        uint256 loanId = createAndAcceptOffer();
-        LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(loanId);
-        uint256 graceEnd = uint256(loan.startTime) + loan.durationDays * 1 days
-            + LibVaipakam.gracePeriod(loan.durationDays);
-        vm.warp(graceEnd + 1);
-        vm.mockCall(
-            address(diamond),
-            abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector, loanId),
-            abi.encode(HF_SCALE - 1)
-        );
-        vm.expectRevert(abi.encodeWithSelector(RiskFacet.PartialAfterGrace.selector, graceEnd, block.timestamp));
-        RiskFacet(address(diamond)).triggerPartialLiquidation(loanId, 5_000, defaultAdapterCalls());
-        vm.clearMockedCalls();
-    }
-
-    // ─── Late fee on a partial liquidation inside grace ─────────────────────
-
-    struct PartialRun {
-        uint256 proceeds;
-        uint256 retired;
-        uint256 interest;
-        uint256 lateFee;
-        uint256 bonus;
-        uint256 hfAfter;
-        bool feeStated;
-    }
-
-    /// @dev The happy-path fixture (collateral at 0.65, HF ~0.994), a 50%
-    ///      slice at `at`, with the slice's split read back from the events
-    ///      and the liquidator's balance.
-    function _partialAt(uint256 loanId, uint256 at, uint256 price8) internal returns (PartialRun memory r) {
-        return _partialAt(loanId, at, price8, 5_000);
-    }
-
-    function _partialAt(uint256 loanId, uint256 at, uint256 price8, uint256 fractionBps)
-        internal
-        returns (PartialRun memory r)
-    {
-        vm.warp(at);
-        vm.mockCall(
-            LibTestPriceGuard.guardOf(address(diamond)),
-            abi.encodeWithSelector(OracleFacet.getAssetPrice.selector, mockCollateralERC20),
-            abi.encode(price8, 8)
-        );
-        MockVaultWithdraw.deliversAll(address(diamond));
-        deal(mockCollateralERC20, address(diamond), 1800 ether);
-        deal(mockERC20, address(diamond), 5_000 ether);
-        AdminFacet(address(diamond)).setPartialLiquidationSizing(0, 0, 2_000e18);
-        uint256 before = IERC20(mockERC20).balanceOf(address(this));
-        vm.recordLogs();
-        RiskFacet(address(diamond)).triggerPartialLiquidation(loanId, fractionBps, defaultAdapterCalls());
-        r.bonus = IERC20(mockERC20).balanceOf(address(this)) - before;
-        Vm.Log[] memory logs = vm.getRecordedLogs();
-        bytes32 partialTopic = keccak256(
-            "LoanPartiallyLiquidated(uint256,address,uint256,uint256,uint256,uint256,uint256,uint256)"
-        );
-        bytes32 feeTopic = keccak256("PartialRepayLateFee(uint256,uint256,uint256,uint256)");
-        for (uint256 i; i < logs.length; ++i) {
-            if (logs[i].topics.length == 0) continue;
-            if (logs[i].topics[0] == partialTopic) {
-                (,, r.proceeds, r.retired, r.interest, r.hfAfter) =
-                    abi.decode(logs[i].data, (uint256, uint256, uint256, uint256, uint256, uint256));
-            } else if (logs[i].topics[0] == feeTopic) {
-                uint256 retired;
-                (retired, r.lateFee,) = abi.decode(logs[i].data, (uint256, uint256, uint256));
-                assertEq(retired, r.retired, "the fee event names the principal retired");
-                r.feeStated = true;
-            }
-        }
-    }
-
-    function _maturityOf(uint256 loanId) internal view returns (uint256) {
-        LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(loanId);
-        return uint256(loan.startTime) + loan.durationDays * 1 days;
-    }
-
-    /// @dev Inside the term there is no late fee and nothing new is stated.
-    function testPartialLiq_InsideTerm_NoLateFee() public {
-        uint256 loanId = createAndAcceptOffer();
-        PartialRun memory r = _partialAt(loanId, _maturityOf(loanId) - 1, 0.65e8);
-        assertEq(r.lateFee, 0);
-        assertFalse(r.feeStated, "no late-fee event inside the term");
-        assertGt(r.retired, 0);
-    }
-
-    /// @dev Past the due date, inside grace: the slice pays interest, then the
-    ///      late fee on the principal it retires (the one rule), then that
-    ///      principal. The liquidator's bonus is on interest plus principal
-    ///      only, never on the fee, and nothing is short.
-    function testPartialLiq_AfterDueDate_PaysLateFee_BonusExcludesIt() public {
-        uint256 loanId = createAndAcceptOffer();
-        uint256 principalBefore = LoanFacet(address(diamond)).getLoanDetails(loanId).principal;
-        PartialRun memory r = _partialAt(loanId, _maturityOf(loanId) + 1 hours, 0.65e8);
-        assertTrue(r.feeStated, "the late fee is stated");
-        assertEq(r.lateFee, (r.retired * 100) / 10_000, "1% on the principal retired, first day");
-        assertEq(
-            LoanFacet(address(diamond)).getLoanDetails(loanId).principal,
-            principalBefore - r.retired,
-            "only principal retires the principal"
-        );
-        uint256 d = r.interest + r.retired;
-        // The bonus is a whole-bps rate on interest + principal retired.
-        uint256 b = (r.bonus * 10_000) / d;
-        if ((d * b) / 10_000 != r.bonus) b += 1;
-        assertEq((d * b) / 10_000, r.bonus, "bonus sized on interest + principal");
-        assertGt(b, 0, "fixture: a bonus is paid");
-        assertLt(r.bonus, ((d + r.lateFee) * b) / 10_000, "and never on the late fee");
-        // Never short: the proceeds cover all of it with the charges.
-        assertGe(r.proceeds, d + r.lateFee + r.bonus, "the slice covers interest, fee, principal and bonus");
-        assertGe(r.hfAfter, HF_SCALE, "HF restored with the fee");
-    }
-
-    /// @dev Late on the second day the rate steps to 1.5%; a recovery a short
-    ///      time after the due date pays only the first day's.
-    function testPartialLiq_AfterDueDate_SecondDayRate() public {
-        uint256 loanId = createAndAcceptOffer();
-        PartialRun memory r = _partialAt(loanId, _maturityOf(loanId) + 1 days + 1, 0.65e8);
-        assertEq(r.lateFee, (r.retired * 150) / 10_000, "1.5% on the second day");
-    }
-
-    /// @dev Two partials past the due date plus the rest charge no more late
-    ///      fee than one settlement of the whole principal on the same day:
-    ///      each part is the one rule on what it retires, rounded down, so
-    ///      the parts never sum above the whole and fall short of it by at
-    ///      most a unit per part.
-    function testPartialLiq_TwoPartialsAndTheRest_NoDoubleCharge() public {
-        uint256 loanId = createAndAcceptOffer();
-        uint256 principal0 = LoanFacet(address(diamond)).getLoanDetails(loanId).principal;
-        uint256 due = _maturityOf(loanId);
-        // 10% slices: the first at 0.65 (HF ~0.99 to ~1.1), the second after
-        // a further fall to 0.55 (HF ~0.94 to ~1.07).
-        PartialRun memory a = _partialAt(loanId, due + 1 hours, 0.65e8, 1_000);
-        PartialRun memory c = _partialAt(loanId, due + 2 hours, 0.55e8, 1_000);
-        assertGt(c.retired, 0, "a second partial ran");
-        uint256 rest = LoanFacet(address(diamond)).getLoanDetails(loanId).principal;
-        assertEq(a.retired + c.retired + rest, principal0, "the principal splits exactly");
-        uint256 total = a.lateFee + c.lateFee + (rest * 100) / 10_000;
-        uint256 whole = (principal0 * 100) / 10_000;
-        assertLe(total, whole, "never above one settlement of the whole");
-        assertGe(total + 2, whole, "short by at most a unit per part");
-    }
-
-    /// @dev fractionBps must be in (0, cap]. Zero rejects.
-    function testPartialLiq_RevertsOnZeroFraction() public {
-        uint256 loanId = createAndAcceptOffer();
-        vm.mockCall(
-            address(diamond),
-            abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector, loanId),
-            abi.encode(HF_SCALE - 1)
-        );
-
-        // cap defaults to 10_000 (no governance override in this fixture
-        // since ConfigFacet isn't cut into the test diamond — the
-        // accessor's zero-fallback path lands on the library default).
-        vm.expectRevert(
-            abi.encodeWithSelector(
-                RiskFacet.InvalidPartialFraction.selector,
-                uint256(0),
-                uint256(10_000)
-            )
-        );
-        RiskFacet(address(diamond)).triggerPartialLiquidation(
-            loanId,
-            0,
-            defaultAdapterCalls()
-        );
-        vm.clearMockedCalls();
-    }
-
-    /// @dev fractionBps > cap rejects. Default cap = 10_000, so 10_001
-    ///      trips it without needing a governance setter call.
-    function testPartialLiq_RevertsOnFractionAboveCap() public {
-        uint256 loanId = createAndAcceptOffer();
-        vm.mockCall(
-            address(diamond),
-            abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector, loanId),
-            abi.encode(HF_SCALE - 1)
-        );
-
-        vm.expectRevert(
-            abi.encodeWithSelector(
-                RiskFacet.InvalidPartialFraction.selector,
-                uint256(10_001),
-                uint256(10_000)
-            )
-        );
-        RiskFacet(address(diamond)).triggerPartialLiquidation(
-            loanId,
-            10_001,
-            defaultAdapterCalls()
-        );
-        vm.clearMockedCalls();
-    }
-
-    /// @dev The post-mutation HF gate fires when the mocked HF doesn't
-    ///      change (vm.mockCall returns the same value pre- and post-
-    ///      mutation). This is a positive test for {PartialMustImproveHF}
-    ///      — without it the function would silently leave the loan
-    ///      stuck-distressed.
-    function testPartialLiq_RevertsWhenHFDoesNotImprove() public {
-        uint256 loanId = createAndAcceptOffer();
-
-        // Mock HF < 1 for both reads — mock returns the same value
-        // each call, so hfAfter == hfBefore and {PartialMustImproveHF}
-        // fires after the swap mutation.
-        vm.mockCall(
-            address(diamond),
-            abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector, loanId),
-            abi.encode(HF_SCALE - 1)
-        );
-        // Mock the vault withdraw + NFT updates (cross-facet calls
-        // through the diamond proxy).
-        MockVaultWithdraw.deliversAll(address(diamond));
-        // Deal collateral so the swap actually runs.
-        deal(mockERC20, address(diamond), 1800 ether);
-        deal(mockCollateralERC20, address(diamond), 1800 ether);
-
-        // The swap succeeds (mocked ZeroExProxy returns proceeds), the
-        // function reaches the post-mutation HF check, and reverts.
-        vm.expectRevert(
-            abi.encodeWithSelector(
-                RiskFacet.PartialMustImproveHF.selector,
-                HF_SCALE - 1,
-                HF_SCALE - 1
-            )
-        );
-        RiskFacet(address(diamond)).triggerPartialLiquidation(
-            loanId,
-            5_000,
-            defaultAdapterCalls()
-        );
-        vm.clearMockedCalls();
-    }
-
-    // ─── Partial-liquidation happy path (real HF math) ─────────────────────────
-    //
-    // Coverage for the end-to-end mutation flow with the OracleFacet
-    // doing actual HF math (not vm.mockCall) — proves the function
-    // doesn't just gate cleanly but also performs the state mutation
-    // correctly and restores HF as designed.
-    //
-    // Setup pattern: re-mock the collateral asset's price below $1 to
-    // push HF into the [0.95, 1.0) band where a 50% partial restores it.
-    // The fixture's default $1 / $1 / 1800-collateral / 1000-principal
-    // / 8500-bps-liqThreshold makes HF = 1.53; dropping the collateral
-    // price to $0.65 yields HF ≈ 0.994.
-
-    /// @dev Recompute the mocked collateral price down to put the loan
-    ///      into a partial-liquidatable state, then exercise the full
-    ///      partial-liquidation flow and confirm the mutation.
-    function testPartialLiq_HappyPath_RestoresHFFromNarrowDistress() public {
-        _partialLiqHappyPath(false);
-    }
-
-    /// @dev #3396 treasury-legs ruling — the partial liquidation's handling
-    ///      fee and interest share, refused by the treasury, wait in the
-    ///      borrower's vault, and the partial liquidation completes.
-    function testPartialLiq_TreasuryShareParks() public {
-        uint256 loanId = _partialLiqHappyPath(true);
-        address b = LoanFacet(address(diamond)).getLoanDetails(loanId).borrower;
-        assertGt(RefuseTreasury.parked(address(diamond), b, mockERC20), 0, "the treasury shares parked");
-    }
-
-    function _partialLiqHappyPath(bool refuseTreasury) internal returns (uint256 loanId) {
-        loanId = createAndAcceptOffer();
-        LibVaipakam.Loan memory loanBefore = LoanFacet(address(diamond))
-            .getLoanDetails(loanId);
-        // Sanity: the fixture's collateral is the second mock token.
-        assertEq(loanBefore.collateralAsset, mockCollateralERC20);
-        assertEq(loanBefore.principalAsset, mockERC20);
-        assertEq(loanBefore.collateralAmount, 1800 ether);
-        assertEq(loanBefore.principal, 1000 ether);
-
-        // Drop collateral price to $0.65 → HF ≈ 0.994 (just below 1.0),
-        // within the keeper's [0.95, 1.0) partial band.
-        // HF formula: (1800 * 0.65 * 0.85) / 1000 = 994.5 / 1000 = 0.9945.
-        vm.mockCall(
-            LibTestPriceGuard.guardOf(address(diamond)),
-            abi.encodeWithSelector(
-                OracleFacet.getAssetPrice.selector,
-                mockCollateralERC20
-            ),
-            abi.encode(0.65e8, 8)
-        );
-
-        // Confirm HF < 1.0 with real math.
-        uint256 hfBefore = RiskFacet(address(diamond)).calculateHealthFactor(loanId);
-        assertLt(hfBefore, HF_SCALE, "fixture should put HF below 1");
-        assertGt(
-            hfBefore,
-            (HF_SCALE * 95) / 100,
-            "fixture should keep HF in keeper's [0.95, 1.0) band"
-        );
-
-        // Mock vault withdraw (cross-facet call we don't need to fully
-        // exercise here) — same pattern as the existing
-        // testTriggerLiquidationSuccess setup.
-        MockVaultWithdraw.deliversAll(address(diamond));
-        // Pre-fund the diamond with collateral (the swap source) — the
-        // ZeroExProxyMock at the registered 11/10 rate will return
-        // 990 principal-units for 900 collateral-units.
-        deal(mockCollateralERC20, address(diamond), 1800 ether);
-        deal(mockERC20, address(diamond), 5_000 ether);
-
-        // #395 — the generous test swap over-restores this tiny $1k fixture
-        // far past the 1.20 ceiling; opt into the pre-existing-dust waiver
-        // (floor $2k > the position's entry size) so this pre-#395 happy-path
-        // assertion still exercises.
-        AdminFacet(address(diamond)).setPartialLiquidationSizing(0, 0, 2_000e18);
-        if (refuseTreasury) RefuseTreasury.refuse(address(diamond));
-        // Execute the 50% partial liquidation.
-        RiskFacet(address(diamond)).triggerPartialLiquidation(
-            loanId,
-            5_000,
-            defaultAdapterCalls()
-        );
-
-        // ── State-mutation assertions ──────────────────────────────────────
-        LibVaipakam.Loan memory loanAfter = LoanFacet(address(diamond))
-            .getLoanDetails(loanId);
-
-        // Loan must remain Active — partial liquidation never closes the loan.
-        assertEq(
-            uint8(loanAfter.status),
-            uint8(LibVaipakam.LoanStatus.Active),
-            "loan must stay Active after partial"
-        );
-
-        // Collateral reduced by exactly the 50% slice (no rounding gap
-        // because 1800 is even).
-        assertEq(
-            loanAfter.collateralAmount,
-            loanBefore.collateralAmount - 900 ether,
-            "collateral must decrease by the swept slice"
-        );
-
-        // Principal strictly reduced AND not fully retired (else
-        // PartialFullyClosedUseFull would have reverted).
-        assertLt(
-            loanAfter.principal,
-            loanBefore.principal,
-            "principal must strictly decrease"
-        );
-        assertGt(
-            loanAfter.principal,
-            0,
-            "principal must remain non-zero (PartialFullyClosedUseFull guard)"
-        );
-
-        // ── HF assertions ───────────────────────────────────────────────────
-        uint256 hfAfter = RiskFacet(address(diamond)).calculateHealthFactor(loanId);
-        assertGe(
-            hfAfter,
-            HF_SCALE,
-            "post-mutation HF must restore to >= 1.0 (PartialMustRestoreHF gate)"
-        );
-        assertGt(
-            hfAfter,
-            hfBefore,
-            "HF must strictly improve (PartialMustImproveHF gate)"
-        );
-
-        vm.clearMockedCalls();
-    }
-
-    /// @dev #2440 (Codex r2) — a partial liquidation leaves the loan open and
-    ///      books its payout to the lender as received in full (the interest
-    ///      it settles, the principal it retires, the accrual restart), so a
-    ///      payout that reaches the lender short is refused by name. The full
-    ///      liquidation, which acts on what arrived, stays open. Only
-    ///      transfers out of the Diamond are charged, so the refusal names
-    ///      exactly the lender payout. Kills: the clamp that forgave an
-    ///      interest shortfall by retiring less principal (or none) while the
-    ///      accrual restarted as if the interest had been paid.
-    function testPartialLiq_LenderPayoutShort_Refused() public {
-        uint256 loanId = createAndAcceptOffer();
-        vm.mockCall(
-            LibTestPriceGuard.guardOf(address(diamond)),
-            abi.encodeWithSelector(OracleFacet.getAssetPrice.selector, mockCollateralERC20),
-            abi.encode(0.65e8, 8)
-        );
-        MockVaultWithdraw.deliversAll(address(diamond));
-        deal(mockCollateralERC20, address(diamond), 1800 ether);
-        deal(mockERC20, address(diamond), 5_000 ether);
-        AdminFacet(address(diamond)).setPartialLiquidationSizing(0, 0, 2_000e18);
-
-        // Learn the lender payout from an uncharged run, then rewind.
-        uint256 snap = vm.snapshotState();
-        RiskFacet(address(diamond)).triggerPartialLiquidation(loanId, 5_000, defaultAdapterCalls());
-        // #3629 — the payout is held for the position in the lender's vault.
-        uint256 payout = _heldForLender(loanId);
-        assertGt(payout, 0, "fixture: the partial pays the lender");
-        vm.revertToState(snap);
-
-        vm.etch(mockERC20, address(new FeeOnTransferERC20Mock("FoT", "FOT", 18)).code);
-        FeeOnTransferERC20Mock(mockERC20).setFeeBps(100);
-        FeeOnTransferERC20Mock(mockERC20).setChargedSender(address(diamond));
-        vm.expectRevert(
-            abi.encodeWithSelector(
-                IVaipakamErrors.TokenDeliveryShort.selector,
-                mockERC20,
-                payout,
-                payout - (payout * 100) / 10_000
-            )
-        );
-        RiskFacet(address(diamond)).triggerPartialLiquidation(loanId, 5_000, defaultAdapterCalls());
-        vm.clearMockedCalls();
-    }
-
-    /// @dev #641 — a partial leaves the loan's term tuple (`startTime` +
-    ///      `durationDays`) untouched, so its maturity is preserved exactly;
-    ///      only the dedicated interest clock re-stamps. Time-warped 10 days in
-    ///      so the interest re-stamp is observable.
-    function testPartialLiq_PreservesEndTimeAcrossPartial() public {
-        uint256 loanId = createAndAcceptOffer();
-        LibVaipakam.Loan memory loanBefore = LoanFacet(address(diamond))
-            .getLoanDetails(loanId);
-        uint256 endTimeBefore = uint256(loanBefore.startTime) +
-            loanBefore.durationDays *
-            1 days;
-
-        // Skip 10 days into the loan, then push HF below 1.
-        vm.warp(uint256(loanBefore.startTime) + 10 days);
-        vm.mockCall(
-            LibTestPriceGuard.guardOf(address(diamond)),
-            abi.encodeWithSelector(
-                OracleFacet.getAssetPrice.selector,
-                mockCollateralERC20
-            ),
-            abi.encode(0.65e8, 8)
-        );
-        MockVaultWithdraw.deliversAll(address(diamond));
-        deal(mockCollateralERC20, address(diamond), 1800 ether);
-        deal(mockERC20, address(diamond), 5_000 ether);
-
-        // #395 — tiny $1k fixture over-restores under the generous test swap;
-        // opt into the pre-existing-dust waiver so the end-time assertion runs.
-        AdminFacet(address(diamond)).setPartialLiquidationSizing(0, 0, 2_000e18);
-        RiskFacet(address(diamond)).triggerPartialLiquidation(
-            loanId,
-            5_000,
-            defaultAdapterCalls()
-        );
-
-        LibVaipakam.Loan memory loanAfter = LoanFacet(address(diamond))
-            .getLoanDetails(loanId);
-
-        // The interest clock restarts at now — interest accrues on the reduced
-        // principal from this moment forward.
-        assertEq(
-            uint256(loanAfter.interestAccrualStart),
-            block.timestamp,
-            "interest accrual must restart at now"
-        );
-
-        // The term tuple is untouched, so the maturity is preserved exactly.
-        assertEq(
-            uint256(loanAfter.startTime),
-            uint256(loanBefore.startTime),
-            "startTime (term) unchanged by a partial"
-        );
-        assertEq(loanAfter.durationDays, 30, "durationDays (term) unchanged by a partial");
-        uint256 endTimeAfter = uint256(loanAfter.startTime) +
-            loanAfter.durationDays *
-            1 days;
-        assertEq(
-            endTimeAfter,
-            endTimeBefore,
-            "endTime must be preserved exactly across partial"
-        );
-        // #3169 — no remaining-day counter: the residual's full-term minimum
-        // runs from the re-stamped clock to this preserved end, to the second
-        // (pinned in PerSecondInterestTest).
-        assertEq(uint256(loanAfter.interestAccrualStart), block.timestamp, "interest accrual restarts at now");
-
-        vm.clearMockedCalls();
-    }
-
-    /// @dev #2731 — opens the partial-liquidation fixture 10 days in, on a
-    ///      Monthly cadence, with `interestSettled` set to `settled`. Mocks the
-    ///      price into the partial band and funds the swap like the happy path.
-    function _partialOnCadence(uint256 settled) private returns (uint256 loanId) {
-        loanId = createAndAcceptOffer();
-        LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(loanId);
-        loan.periodicInterestCadence = LibVaipakam.PeriodicInterestCadence.Monthly;
-        loan.lastPeriodicInterestSettledAt = loan.startTime;
-        loan.interestSettled = settled;
-        TestMutatorFacet(address(diamond)).setLoan(loanId, loan);
-        vm.warp(uint256(loan.startTime) + 10 days);
-        vm.mockCall(
-            LibTestPriceGuard.guardOf(address(diamond)),
-            abi.encodeWithSelector(OracleFacet.getAssetPrice.selector, mockCollateralERC20),
-            abi.encode(0.65e8, 8)
-        );
-        MockVaultWithdraw.deliversAll(address(diamond));
-        deal(mockCollateralERC20, address(diamond), 1800 ether);
-        deal(mockERC20, address(diamond), 5_000 ether);
-        AdminFacet(address(diamond)).setPartialLiquidationSizing(0, 0, 2_000e18);
-    }
-
-    /// @dev #2731 — the 10-day accrual on the fixture's 1000 @ 5%.
-    function _tenDayInterest() private pure returns (uint256) {
-        uint256 principal = 1000 ether;
-        return (principal * 500 * 10 days) / (365 days * 10_000);
-    }
-
-    /// @dev #2731 / #3779 — the interest a partial liquidation pays the
-    ///      lender leaves nothing of the period short: the accrual restarts now
-    ///      through the one restart writer, so the period's shortfall reads
-    ///      only the restarted segment, and the next periodic settlement does
-    ///      not sell collateral for the slice's interest again. The period is
-    ///      not over, so the checkpoint stays. Kills: a partial liquidation
-    ///      that pays interest and leaves the old segment's accrual standing.
-    function testPartialLiq_CreditsInterestToCurrentPeriod() public {
-        uint256 loanId = _partialOnCadence(0);
-        LibVaipakam.Loan memory before_ = LoanFacet(address(diamond)).getLoanDetails(loanId);
-        RiskFacet(address(diamond)).triggerPartialLiquidation(loanId, 5_000, defaultAdapterCalls());
-        LibVaipakam.Loan memory after_ = LoanFacet(address(diamond)).getLoanDetails(loanId);
-        assertEq(after_.interestAccrualStart, block.timestamp, "the accrual restarts at the slice");
-        assertEq(
-            after_.lastPeriodicInterestSettledAt,
-            before_.lastPeriodicInterestSettledAt,
-            "the period is not over: the checkpoint stays"
-        );
-        assertEq(after_.interestSettled, 0, "nothing settled ahead of the accrual is left");
-        vm.clearMockedCalls();
-    }
-
-    /// @dev #2731 — periodic credit already forwarded beyond what has accrued
-    ///      is the borrower's, paid ahead. The partial liquidation charges no
-    ///      interest out of it and carries the excess forward against the
-    ///      restarted clock instead of zeroing it. Kills: `interestSettled = 0`
-    ///      after a partial, which forfeited interest the borrower had paid.
-    function testPartialLiq_CarriesSettledInterestAheadOfTheAccrual() public {
-        uint256 loanId = _partialOnCadence(50 ether);
-        RiskFacet(address(diamond)).triggerPartialLiquidation(loanId, 5_000, defaultAdapterCalls());
-        LibVaipakam.Loan memory after_ = LoanFacet(address(diamond)).getLoanDetails(loanId);
-        assertEq(
-            after_.interestSettled,
-            50 ether - _tenDayInterest(),
-            "the excess over the accrual carries forward"
-        );
-        vm.clearMockedCalls();
-    }
-
-    /// @dev #2731 — a slice whose repaid amount does not cover the segment's
-    ///      interest is refused by name: the accrual clock restarts at a
-    ///      partial, so the unpaid remainder would be forgiven at the lender's
-    ///      expense. Kills: the clamp that paid the interest only as far as the
-    ///      slice reached and restarted the clock anyway.
-    function testPartialLiq_RevertsWhenSliceDoesNotCoverInterest() public {
-        uint256 loanId = _partialOnCadence(0);
-        // 1 bps of 1800 collateral sells 0.18, about 0.2 of principal after
-        // the swap: far below the ~1.37 of interest ten days have accrued.
-        vm.expectPartialRevert(RiskFacet.PartialMustCoverInterest.selector);
-        RiskFacet(address(diamond)).triggerPartialLiquidation(loanId, 1, defaultAdapterCalls());
-        vm.clearMockedCalls();
-    }
-
-    /// @dev #641 regression — a partial at a SUB-DAY offset must preserve the
-    ///      loan's maturity EXACTLY. The old code reset `startTime = now` and
-    ///      floored `durationDays`, dropping the sub-day remainder and maturing
-    ///      a 10.5-days-in 30-day loan 12h EARLY. The fix re-stamps only the
-    ///      dedicated INTEREST clock (`interestAccrualStart`) and leaves
-    ///      the term tuple
-    ///      (`startTime` + `durationDays`) untouched, so the maturity is
-    ///      preserved to the second.
-    function testPartialLiq_SubDayRemainder_NeverShortensMaturity() public {
-        uint256 loanId = createAndAcceptOffer();
-        LibVaipakam.Loan memory loanBefore = LoanFacet(address(diamond))
-            .getLoanDetails(loanId);
-        uint256 endTimeBefore = uint256(loanBefore.startTime) +
-            loanBefore.durationDays *
-            1 days;
-
-        // 10 days + 12h into the loan → remaining = 19.5 days (a genuine
-        // sub-day remainder the whole-day term can't represent).
-        vm.warp(uint256(loanBefore.startTime) + 10 days + 12 hours);
-        vm.mockCall(
-            LibTestPriceGuard.guardOf(address(diamond)),
-            abi.encodeWithSelector(
-                OracleFacet.getAssetPrice.selector,
-                mockCollateralERC20
-            ),
-            abi.encode(0.65e8, 8)
-        );
-        MockVaultWithdraw.deliversAll(address(diamond));
-        deal(mockCollateralERC20, address(diamond), 1800 ether);
-        deal(mockERC20, address(diamond), 5_000 ether);
-        AdminFacet(address(diamond)).setPartialLiquidationSizing(0, 0, 2_000e18);
-        RiskFacet(address(diamond)).triggerPartialLiquidation(
-            loanId,
-            5_000,
-            defaultAdapterCalls()
-        );
-
-        LibVaipakam.Loan memory loanAfter = LoanFacet(address(diamond))
-            .getLoanDetails(loanId);
-        // The term tuple is untouched → maturity preserved EXACTLY (the old
-        // floor would have produced an earlier endTime).
-        assertEq(
-            uint256(loanAfter.startTime),
-            uint256(loanBefore.startTime),
-            "startTime (term) unchanged by a partial"
-        );
-        assertEq(loanAfter.durationDays, 30, "durationDays (term) unchanged by a partial");
-        uint256 endTimeAfter = uint256(loanAfter.startTime) +
-            loanAfter.durationDays *
-            1 days;
-        assertEq(endTimeAfter, endTimeBefore, "maturity preserved exactly across a sub-day partial");
-
-        // The INTEREST clock re-stamps: origin = now. #3169 — the residual's
-        // minimum is the full 19.5 days to maturity, not floor(19.5).
-        assertEq(
-            uint256(loanAfter.interestAccrualStart),
-            block.timestamp,
-            "interest accrual restarts at now"
-        );
-
-        vm.clearMockedCalls();
-    }
-
-    /// @dev #641 — repeated sub-day partials preserve maturity EXACTLY: each
-    ///      re-stamps only the interest clock and never touches the term tuple,
-    ///      so `endTime` holds at the original across any number of partials (no
-    ///      shortening, no drift). Mirrors `MultiPartialRegression`'s gentle 10%
-    ///      sweeps + price ladder, but warps to SUB-DAY offsets.
-    function testPartialLiq_RepeatedSubDayPartials_MaturityMonotonic() public {
-        uint256 loanId = createAndAcceptOffer();
-        LibVaipakam.Loan memory loan0 = LoanFacet(address(diamond))
-            .getLoanDetails(loanId);
-        uint256 endTimeOriginal = uint256(loan0.startTime) +
-            loan0.durationDays *
-            1 days;
-
-        MockVaultWithdraw.deliversAll(address(diamond));
-        deal(mockCollateralERC20, address(diamond), 1800 ether);
-        deal(mockERC20, address(diamond), 5_000 ether);
-
-        // Partial #1 — distress @ $0.65, 10% sweep, 5 days + 7h in (sub-day).
-        vm.warp(uint256(loan0.startTime) + 5 days + 7 hours);
-        vm.mockCall(
-            LibTestPriceGuard.guardOf(address(diamond)),
-            abi.encodeWithSelector(
-                OracleFacet.getAssetPrice.selector,
-                mockCollateralERC20
-            ),
-            abi.encode(0.65e8, 8)
-        );
-        RiskFacet(address(diamond)).triggerPartialLiquidation(
-            loanId,
-            1_000,
-            defaultAdapterCalls()
-        );
-        LibVaipakam.Loan memory loan1 = LoanFacet(address(diamond))
-            .getLoanDetails(loanId);
-        uint256 endTime1 = uint256(loan1.startTime) + loan1.durationDays * 1 days;
-        assertEq(endTime1, endTimeOriginal, "partial #1 preserves maturity exactly");
-
-        // Drop price to $0.55 so HF dips below 1 on the reduced position,
-        // then a further sub-day warp (10 days + 13h total elapsed).
-        vm.mockCall(
-            LibTestPriceGuard.guardOf(address(diamond)),
-            abi.encodeWithSelector(
-                OracleFacet.getAssetPrice.selector,
-                mockCollateralERC20
-            ),
-            abi.encode(0.55e8, 8)
-        );
-        vm.warp(uint256(loan0.startTime) + 10 days + 13 hours);
-        RiskFacet(address(diamond)).triggerPartialLiquidation(
-            loanId,
-            1_000,
-            defaultAdapterCalls()
-        );
-        LibVaipakam.Loan memory loan2 = LoanFacet(address(diamond))
-            .getLoanDetails(loanId);
-        uint256 endTime2 = uint256(loan2.startTime) + loan2.durationDays * 1 days;
-        // Exact across both partials — the term tuple is never touched, so there
-        // is no shortening AND no drift in either direction.
-        assertEq(endTime2, endTimeOriginal, "maturity preserved exactly across both partials");
-
-        vm.clearMockedCalls();
-    }
-
-    /// @dev #641 (Codex P1) — a partial liquidation must NOT collapse the grace
-    ///      window. Because the term tuple is left untouched, `durationDays`
-    ///      stays at its original value, so `gracePeriod(durationDays)` keeps
-    ///      the original bucket and the default deadline stays fixed at
-    ///      `originalMaturity + grace`. A 30-day loan sits in the `<90d ⇒ 3-day`
-    ///      bucket; the OLD code shrank `durationDays` to ~5 days (`<7d ⇒ 1-hour`
-    ///      bucket), so the borrower could be defaulted ~1h after maturity
-    ///      instead of the agreed 3 days. Probed via the `isLoanDefaultable` view.
-    function testPartialLiq_PreservesGraceWindowAcrossPartial() public {
-        uint256 loanId = createAndAcceptOffer();
-        LibVaipakam.Loan memory loan0 = LoanFacet(address(diamond))
-            .getLoanDetails(loanId);
-        assertEq(loan0.durationDays, 30, "fixture is a 30-day loan");
-        uint256 origEndTime = uint256(loan0.startTime) + loan0.durationDays * 1 days;
-
-        // Partial deep into the term (25d6h in) — the OLD code would have shrunk
-        // the live term to ~5 days (the sub-7-day / 1-hour grace tier).
-        vm.warp(uint256(loan0.startTime) + 25 days + 6 hours);
-        vm.mockCall(
-            LibTestPriceGuard.guardOf(address(diamond)),
-            abi.encodeWithSelector(
-                OracleFacet.getAssetPrice.selector,
-                mockCollateralERC20
-            ),
-            abi.encode(0.65e8, 8)
-        );
-        MockVaultWithdraw.deliversAll(address(diamond));
-        deal(mockCollateralERC20, address(diamond), 1800 ether);
-        deal(mockERC20, address(diamond), 5_000 ether);
-        AdminFacet(address(diamond)).setPartialLiquidationSizing(0, 0, 2_000e18);
-        RiskFacet(address(diamond)).triggerPartialLiquidation(
-            loanId,
-            5_000,
-            defaultAdapterCalls()
-        );
-
-        LibVaipakam.Loan memory loanAfter = LoanFacet(address(diamond))
-            .getLoanDetails(loanId);
-        // The term tuple is untouched: durationDays stays 30 → grace bucket
-        // unchanged. Only the interest clock restarted.
-        assertEq(loanAfter.durationDays, 30, "durationDays (term) unchanged - grace bucket unchanged");
-        assertEq(uint256(loanAfter.interestAccrualStart), block.timestamp, "interest clock restarted (grace doesn't key off it)");
-
-        // Maturity preserved exactly; default deadline = origMaturity + 3-day
-        // bucket, NOT the collapsed 1-hour bucket the OLD live-term would imply.
-        uint256 endTimeAfter = uint256(loanAfter.startTime) +
-            loanAfter.durationDays *
-            1 days;
-        assertEq(endTimeAfter, origEndTime, "maturity preserved exactly");
-        // Past the would-be-collapsed 1-hour bucket but well inside the 3-day
-        // grace: must NOT be defaultable (the bug would report defaultable).
-        vm.warp(origEndTime + 1 hours + 1);
-        assertFalse(
-            DefaultedFacet(address(diamond)).isLoanDefaultable(loanId),
-            "still in original 3-day grace window - not defaultable"
-        );
-        // Past the original 3-day grace: defaultable.
-        vm.warp(origEndTime + 3 days + 1);
-        assertTrue(
-            DefaultedFacet(address(diamond)).isLoanDefaultable(loanId),
-            "past original 3-day grace - now defaultable"
-        );
-
-        vm.clearMockedCalls();
-    }
-
-    /// @dev Confirm `LoanPartiallyLiquidated` fires with the correct payload
-    ///      — non-zero proceeds + principal-repaid + interest-repaid,
-    ///      hfAfter >= 1e18, fractionBps echoed back.
-    function testPartialLiq_EmitsLoanPartiallyLiquidatedEvent() public {
-        uint256 loanId = createAndAcceptOffer();
-
-        vm.mockCall(
-            LibTestPriceGuard.guardOf(address(diamond)),
-            abi.encodeWithSelector(
-                OracleFacet.getAssetPrice.selector,
-                mockCollateralERC20
-            ),
-            abi.encode(0.65e8, 8)
-        );
-        MockVaultWithdraw.deliversAll(address(diamond));
-        deal(mockCollateralERC20, address(diamond), 1800 ether);
-        deal(mockERC20, address(diamond), 5_000 ether);
-
-        // #395 — tiny $1k fixture over-restores under the generous test swap;
-        // opt into the pre-existing-dust waiver BEFORE the expectEmit so the
-        // sizing-setter event doesn't get matched in place of the loan event.
-        AdminFacet(address(diamond)).setPartialLiquidationSizing(0, 0, 2_000e18);
-
-        // Watch for the event topic + fractionBps + swappedCollateral —
-        // payload-level assertion is brittle to fee-formula changes so
-        // we keep it to the deterministic fields (loanId, liquidator,
-        // fractionBps, swappedCollateral) and let `checkData=false`
-        // skip the variable proceeds / interest / HF fields.
-        vm.expectEmit(true, true, false, false);
-        emit RiskFacet.LoanPartiallyLiquidated(
-            loanId,
-            address(this),
-            5_000,
-            900 ether,
-            /* proceeds       */ 0,
-            /* principalRepaid*/ 0,
-            /* interestRepaid */ 0,
-            /* hfAfter        */ 0
-        );
-
-        RiskFacet(address(diamond)).triggerPartialLiquidation(
-            loanId,
-            5_000,
-            defaultAdapterCalls()
-        );
-
-        vm.clearMockedCalls();
-    }
-
-    // ─── Partial-liquidation failure-branch coverage (real HF math) ────────────
-    //
-    // Positive coverage for the deeper revert paths — these need real
-    // HF math (not vm.mockCall) so the post-mutation gate actually
-    // checks the derived HF, not a sticky value. Pairs with the
-    // happy-path tests above.
-
-    /// @dev When the loan is deeply distressed (HF ≈ 0.69) AND the
-    ///      keeper passes a tiny fraction (1%), the partial swap
-    ///      strictly improves HF but doesn't lift it back to 1.0.
-    ///      Reverts {PartialMustRestoreHF} — keeper would retry with
-    ///      a larger fraction or fall back to full liquidation.
-    function testPartialLiq_RevertsWhenHFImprovesButStaysBelow1() public {
-        uint256 loanId = createAndAcceptOffer();
-
-        // Drop collateral price to $0.45 → HF ≈ 0.6885 (deeply distressed).
-        vm.mockCall(
-            LibTestPriceGuard.guardOf(address(diamond)),
-            abi.encodeWithSelector(
-                OracleFacet.getAssetPrice.selector,
-                mockCollateralERC20
-            ),
-            abi.encode(0.45e8, 8)
-        );
-        MockVaultWithdraw.deliversAll(address(diamond));
-        deal(mockCollateralERC20, address(diamond), 1800 ether);
-        deal(mockERC20, address(diamond), 5_000 ether);
-
-        // 1% partial — sweeps 18e collateral, gets ~19.8e proceeds, repays
-        // ~18.81e principal. Post-mutation HF moves from 0.6885 → ~0.6947
-        // (strictly improves, but stays below 1.0).
-        vm.expectRevert();
-        RiskFacet(address(diamond)).triggerPartialLiquidation(
-            loanId,
-            100,
-            defaultAdapterCalls()
-        );
-        vm.clearMockedCalls();
-    }
-
-    /// @dev When the loan is mildly distressed AND the keeper passes a
-    ///      large fraction (80%), proceeds are enough to retire the
-    ///      whole principal. Reverts {PartialFullyClosedUseFull} — that's
-    ///      a job for `triggerLiquidation` which closes the loan, returns
-    ///      surplus collateral to the borrower, and emits the terminal event.
-    function testPartialLiq_RevertsWhenPrincipalFullyRepaid() public {
-        uint256 loanId = createAndAcceptOffer();
-
-        // Drop collateral price to $0.65 → HF ≈ 0.994 (just below 1.0).
-        vm.mockCall(
-            LibTestPriceGuard.guardOf(address(diamond)),
-            abi.encodeWithSelector(
-                OracleFacet.getAssetPrice.selector,
-                mockCollateralERC20
-            ),
-            abi.encode(0.65e8, 8)
-        );
-        MockVaultWithdraw.deliversAll(address(diamond));
-        deal(mockCollateralERC20, address(diamond), 1800 ether);
-        deal(mockERC20, address(diamond), 5_000 ether);
-
-        // 80% partial: swap 1440e collateral → ~1584e proceeds via the
-        // fixture's 11/10 mock rate → after 3% bonus + 2% handling,
-        // afterFees ≈ 1504.8e > principal (1000e). PrincipalRepaid
-        // clamps to >= 1000, triggers PartialFullyClosedUseFull.
-        vm.expectRevert(RiskFacet.PartialFullyClosedUseFull.selector);
-        RiskFacet(address(diamond)).triggerPartialLiquidation(
-            loanId,
-            8_000,
-            defaultAdapterCalls()
-        );
-        vm.clearMockedCalls();
-    }
-
-    /// @dev Empty `AdapterCall[]` → `LibSwap.swapWithFailover` soft-fails
-    ///      (returns `(false, 0, MAX)`) → partial reverts {PartialSwapAllFailed}.
-    ///      Confirms there's no soft-fallback path on the partial route —
-    ///      a still-Active loan must never be left in a half-settled state.
-    function testPartialLiq_RevertsWhenAllAdaptersFail() public {
-        uint256 loanId = createAndAcceptOffer();
-
-        // Put HF below 1 so we pass the entry gate.
-        vm.mockCall(
-            LibTestPriceGuard.guardOf(address(diamond)),
-            abi.encodeWithSelector(
-                OracleFacet.getAssetPrice.selector,
-                mockCollateralERC20
-            ),
-            abi.encode(0.65e8, 8)
-        );
-        MockVaultWithdraw.deliversAll(address(diamond));
-        deal(mockCollateralERC20, address(diamond), 1800 ether);
-
-        // Empty adapter list → swapWithFailover attempts zero routes and now
-        // reverts `NoEnabledSwapRoute` (Codex #1087 r1 P1: unified no-route
-        // rejection across every failover caller), NOT a soft fallback into the
-        // claim-time settlement (which would corrupt the still-Active loan).
-        // `PartialSwapAllFailed` still fires when adapters ARE attempted but all
-        // revert.
-        LibSwap.AdapterCall[] memory empty = new LibSwap.AdapterCall[](0);
-        vm.expectRevert(
-            abi.encodeWithSelector(LibSwap.NoEnabledSwapRoute.selector, loanId)
-        );
-        RiskFacet(address(diamond)).triggerPartialLiquidation(loanId, 5_000, empty);
-        vm.clearMockedCalls();
-    }
-
-    /// @dev Two consecutive partials on the same loan. Time-warps
-    ///      between the two so endTime-preservation is non-trivial.
-    ///      Asserts monotonic decrease on collateral + principal and
-    ///      that the loan's original maturity is preserved across both
-    ///      mutations.
-    function testPartialLiq_MultiPartialRegression() public {
-        uint256 loanId = createAndAcceptOffer();
-        LibVaipakam.Loan memory loanInit = LoanFacet(address(diamond))
-            .getLoanDetails(loanId);
-        uint256 endTimeInit = uint256(loanInit.startTime) +
-            loanInit.durationDays *
-            1 days;
-
-        // ── First partial: distress @ $0.65, 10% sweep ─────────────────
-        vm.mockCall(
-            LibTestPriceGuard.guardOf(address(diamond)),
-            abi.encodeWithSelector(
-                OracleFacet.getAssetPrice.selector,
-                mockCollateralERC20
-            ),
-            abi.encode(0.65e8, 8)
-        );
-        MockVaultWithdraw.deliversAll(address(diamond));
-        deal(mockCollateralERC20, address(diamond), 1800 ether);
-        deal(mockERC20, address(diamond), 5_000 ether);
-
-        // Warp 5 days in, partial 10%.
-        vm.warp(uint256(loanInit.startTime) + 5 days);
-        RiskFacet(address(diamond)).triggerPartialLiquidation(
-            loanId,
-            1_000,
-            defaultAdapterCalls()
-        );
-        LibVaipakam.Loan memory loanAfter1 = LoanFacet(address(diamond))
-            .getLoanDetails(loanId);
-
-        // First-partial invariants.
-        assertEq(
-            uint8(loanAfter1.status),
-            uint8(LibVaipakam.LoanStatus.Active),
-            "loan stays Active after first partial"
-        );
-        assertLt(loanAfter1.collateralAmount, loanInit.collateralAmount);
-        assertLt(loanAfter1.principal, loanInit.principal);
-        // #641 — the interest clock restarts at now; the term tuple is unchanged.
-        assertEq(uint256(loanAfter1.interestAccrualStart), block.timestamp);
-        assertEq(uint256(loanAfter1.startTime), uint256(loanInit.startTime), "startTime (term) unchanged");
-        assertEq(
-            uint256(loanAfter1.startTime) + loanAfter1.durationDays * 1 days,
-            endTimeInit,
-            "endTime preserved across first partial"
-        );
-
-        // ── Drop price further so HF goes back below 1 ─────────────────
-        // After first partial: collateral ≈ 1620, principal ≈ 811.9.
-        // For HF < 1: P < principal / (collateral * liqThreshold)
-        //           = 811.9 / (1620 * 0.85) = $0.59.
-        vm.mockCall(
-            LibTestPriceGuard.guardOf(address(diamond)),
-            abi.encodeWithSelector(
-                OracleFacet.getAssetPrice.selector,
-                mockCollateralERC20
-            ),
-            abi.encode(0.55e8, 8)
-        );
-
-        // Warp another 5 days (10 days total elapsed of the 30-day loan).
-        vm.warp(uint256(loanInit.startTime) + 10 days);
-
-        // Second partial — another 10% of the now-smaller collateral.
-        RiskFacet(address(diamond)).triggerPartialLiquidation(
-            loanId,
-            1_000,
-            defaultAdapterCalls()
-        );
-        LibVaipakam.Loan memory loanAfter2 = LoanFacet(address(diamond))
-            .getLoanDetails(loanId);
-
-        // Monotonic decreases across both partials.
-        assertLt(
-            loanAfter2.collateralAmount,
-            loanAfter1.collateralAmount,
-            "collateral decreases across second partial"
-        );
-        assertLt(
-            loanAfter2.principal,
-            loanAfter1.principal,
-            "principal decreases across second partial"
-        );
-        // Loan still Active.
-        assertEq(
-            uint8(loanAfter2.status),
-            uint8(LibVaipakam.LoanStatus.Active),
-            "loan stays Active after second partial"
-        );
-        // endTime preserved across BOTH partials (term tuple untouched).
-        assertEq(
-            uint256(loanAfter2.startTime) + loanAfter2.durationDays * 1 days,
-            endTimeInit,
-            "endTime preserved across both partials"
-        );
-        // term unchanged (30); the interest clock restarted at the second partial.
-        assertEq(loanAfter2.durationDays, 30, "durationDays (term) unchanged across both partials");
-        assertEq(uint256(loanAfter2.interestAccrualStart), block.timestamp, "interest clock restarted at the second partial");
-
-        // HF restored above 1.0 after the second partial.
-        uint256 hfAfter2 = RiskFacet(address(diamond)).calculateHealthFactor(loanId);
-        assertGe(hfAfter2, HF_SCALE, "HF restored >= 1 after second partial");
-
-        vm.clearMockedCalls();
-    }
-
-    /// @dev l2 sequencer circuit-breaker gates the partial path the same
-    ///      way it gates the full triggerLiquidation. While the sequencer
-    ///      is unhealthy (down OR still inside its 1h recovery grace),
-    ///      Chainlink prices + AMM state can be stale → a swap could
-    ///      execute against mispriced state → block all HF-based paths.
-    function testPartialLiq_RevertsWhenSequencerUnhealthy() public {
-        uint256 loanId = createAndAcceptOffer();
-
-        // HF < 1 (so the HF gate would otherwise pass).
-        vm.mockCall(
-            address(diamond),
-            abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector, loanId),
-            abi.encode(HF_SCALE - 1)
-        );
-        // Mark sequencer unhealthy — the partial path's first check. Since
-        // #4003 the entries ask the recording read, which also records a
-        // recovery; it answers what the view would.
-        vm.mockCall(
-            address(diamond),
-            abi.encodeWithSelector(OracleFacet.sequencerHealthyRecording.selector),
-            abi.encode(false)
-        );
-
-        vm.expectRevert(RiskFacet.SequencerUnhealthy.selector);
-        RiskFacet(address(diamond)).triggerPartialLiquidation(
-            loanId,
-            5_000,
-            defaultAdapterCalls()
-        );
-        vm.clearMockedCalls();
-    }
-
-    /// @dev Non-liquid collateral blocks the partial path — same gate as
-    ///      the full triggerLiquidation. Without a tradable venue there's
-    ///      no swap path to run; the time-based default route in
-    ///      DefaultedFacet handles unswappable collateral via full-collateral
-    ///      transfer instead.
-    function testPartialLiq_RevertsOnNonLiquidCollateral() public {
-        // #4474: only a loan illiquid at opening keeps the live check.
-        uint256 loanId = createAndAcceptOffer();
-        {
-            LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(loanId);
-            l.collateralLiquidity = LibVaipakam.LiquidityStatus.Illiquid;
-            TestMutatorFacet(address(diamond)).setLoan(loanId, l);
-        }
-
-        vm.mockCall(
-            address(diamond),
-            abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector, loanId),
-            abi.encode(HF_SCALE - 1)
-        );
-        // Mark collateral as illiquid on the active network.
-        vm.mockCall(
-            address(diamond),
-            abi.encodeWithSelector(
-                OracleFacet.checkLiquidityOnActiveNetwork.selector,
-                mockCollateralERC20
-            ),
-            abi.encode(LibVaipakam.LiquidityStatus.Illiquid)
-        );
-
-        vm.expectRevert(IVaipakamErrors.NonLiquidAsset.selector);
-        RiskFacet(address(diamond)).triggerPartialLiquidation(
-            loanId,
-            5_000,
-            defaultAdapterCalls()
-        );
-        vm.clearMockedCalls();
-    }
-
-    /// @dev #4474 (PRC-514): a partial liquidation of a loan liquid at
-    ///      opening is not refused on a live depth read.
-    /// @custom:spec PRC-514 functional
-    function testPartialLiq_liquidAtOpeningIgnoresLiveDepth() public {
-        uint256 loanId = createAndAcceptOffer();
-        vm.mockCall(
-            address(diamond),
-            abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector, loanId),
-            abi.encode(HF_SCALE - 1)
-        );
-        vm.mockCall(
-            address(diamond),
-            abi.encodeWithSelector(OracleFacet.checkLiquidityOnActiveNetwork.selector, mockCollateralERC20),
-            abi.encode(LibVaipakam.LiquidityStatus.Illiquid)
-        );
-        vm.expectCall(
-            address(diamond),
-            abi.encodeWithSelector(OracleFacet.checkLiquidityOnActiveNetwork.selector, mockCollateralERC20),
-            0
-        );
-        try RiskFacet(address(diamond)).triggerPartialLiquidation(loanId, 5_000, defaultAdapterCalls()) {}
-        catch (bytes memory reason) {
-            assertTrue(bytes4(reason) != IVaipakamErrors.NonLiquidAsset.selector, "not refused on depth");
-        }
         vm.clearMockedCalls();
     }
 
@@ -5191,7 +3951,7 @@ contract RiskFacetTest is Test {
         vm.mockCall(
             address(diamond),
             abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector, loanId),
-            abi.encode(HF_SCALE - 1)
+            abi.encode((HF_SCALE * 9) / 10)
         );
         // Collateral stamped Tier 3 at the loan's start (deepest, smallest
         // discount). #910 — the route reads the stamp, never the live tier.
@@ -5240,7 +4000,7 @@ contract RiskFacetTest is Test {
     function testTriggerLiquidationDiscounted_RevertsWhenDisabled() public {
         uint256 loanId = createAndAcceptOffer();
         vm.expectRevert(RiskDiscountedLiquidationFacet.DiscountPathDisabled.selector);
-        RiskDiscountedLiquidationFacet(address(diamond)).triggerLiquidationDiscounted(loanId, "");
+        RiskDiscountedLiquidationFacet(address(diamond)).triggerLiquidationDiscounted(loanId, type(uint256).max, 0);
     }
 
 
@@ -5249,7 +4009,7 @@ contract RiskFacetTest is Test {
     function testTriggerLiquidationDiscounted_RevertsLoanNotActive() public {
         TestMutatorFacet(address(diamond)).setDiscountPathEnabledRaw(true);
         vm.expectRevert(RiskDiscountedLiquidationFacet.InvalidLoan.selector);
-        RiskDiscountedLiquidationFacet(address(diamond)).triggerLiquidationDiscounted(999_999, "");
+        RiskDiscountedLiquidationFacet(address(diamond)).triggerLiquidationDiscounted(999_999, type(uint256).max, 0);
     }
 
     /// @dev #816 / #3205 part 2 — the seized collateral reaches only the
@@ -5268,7 +4028,7 @@ contract RiskFacetTest is Test {
             abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, flaggedLiquidator)
         );
         vm.prank(flaggedLiquidator);
-        RiskDiscountedLiquidationFacet(address(diamond)).triggerLiquidationDiscounted(loanId, "");
+        RiskDiscountedLiquidationFacet(address(diamond)).triggerLiquidationDiscounted(loanId, type(uint256).max, 0);
     }
 
     /// @dev Sequencer down → reuse the atomic path's
@@ -5283,7 +4043,7 @@ contract RiskFacetTest is Test {
             abi.encode(false)
         );
         vm.expectRevert(RiskDiscountedLiquidationFacet.SequencerUnhealthy.selector);
-        RiskDiscountedLiquidationFacet(address(diamond)).triggerLiquidationDiscounted(loanId, "");
+        RiskDiscountedLiquidationFacet(address(diamond)).triggerLiquidationDiscounted(loanId, type(uint256).max, 0);
         vm.clearMockedCalls();
     }
 
@@ -5304,7 +4064,7 @@ contract RiskFacetTest is Test {
             abi.encode(uint256(15 * 1e17))
         );
         vm.expectRevert(RiskDiscountedLiquidationFacet.HealthFactorNotLow.selector);
-        RiskDiscountedLiquidationFacet(address(diamond)).triggerLiquidationDiscounted(loanId, "");
+        RiskDiscountedLiquidationFacet(address(diamond)).triggerLiquidationDiscounted(loanId, type(uint256).max, 0);
         vm.clearMockedCalls();
     }
 
@@ -5323,7 +4083,7 @@ contract RiskFacetTest is Test {
         vm.mockCall(
             address(diamond),
             abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector, loanId),
-            abi.encode(HF_SCALE - 1)
+            abi.encode((HF_SCALE * 9) / 10)
         );
         _stampLiqDiscount(loanId, 0);
         vm.mockCall(
@@ -5340,7 +4100,7 @@ contract RiskFacetTest is Test {
                 mockCollateralERC20
             )
         );
-        RiskDiscountedLiquidationFacet(address(diamond)).triggerLiquidationDiscounted(loanId, "");
+        RiskDiscountedLiquidationFacet(address(diamond)).triggerLiquidationDiscounted(loanId, type(uint256).max, 0);
         vm.clearMockedCalls();
     }
 
@@ -5362,7 +4122,7 @@ contract RiskFacetTest is Test {
             abi.encode(OracleFacet.PriceStatus.Unavailable, uint256(0), uint8(0))
         );
         // Fund + approve so the safeTransferFrom doesn't fail with
-        // allowance — `OracleStaleForDiscount` fires AFTER the pull.
+        // allowance (the figures are sized before the pull).
         deal(mockERC20, address(this), 2000 ether);
         IERC20(mockERC20).approve(address(diamond), 2000 ether);
 
@@ -5373,7 +4133,7 @@ contract RiskFacetTest is Test {
                 mockCollateralERC20
             )
         );
-        RiskDiscountedLiquidationFacet(address(diamond)).triggerLiquidationDiscounted(loanId, "");
+        RiskDiscountedLiquidationFacet(address(diamond)).triggerLiquidationDiscounted(loanId, type(uint256).max, 0);
         vm.clearMockedCalls();
     }
 
@@ -5396,7 +4156,62 @@ contract RiskFacetTest is Test {
         IERC20(mockERC20).approve(address(diamond), 2000 ether);
 
         vm.expectRevert(OracleFacet.OraclePriceDivergence.selector);
-        RiskDiscountedLiquidationFacet(address(diamond)).triggerLiquidationDiscounted(loanId, "");
+        RiskDiscountedLiquidationFacet(address(diamond)).triggerLiquidationDiscounted(loanId, type(uint256).max, 0);
+        vm.clearMockedCalls();
+    }
+
+    /// @dev The caller's two limits: a debt one unit above the most it pays, or
+    ///      collateral one unit below the least it takes, is refused before
+    ///      anything moves; the preview's own figures in the same block pass.
+    function test_triggerLiquidationDiscounted_holdsTheCallersLimits() public {
+        uint256 loanId = createAndAcceptOffer();
+        _mockDiscountPathHappy(loanId);
+        deal(mockERC20, address(this), 2000 ether);
+        IERC20(mockERC20).approve(address(diamond), 2000 ether);
+        LibDiscountedLiquidation.Preview memory p =
+            ForcedSalePreviewFacet(address(diamond)).previewDiscountedLiquidation(loanId);
+        assertEq(uint8(p.status), uint8(LibDiscountedLiquidation.Status.Ready), "ready");
+
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                RiskDiscountedLiquidationFacet.DiscountedDebtAboveLimit.selector, p.debt, p.debt - 1
+            )
+        );
+        RiskDiscountedLiquidationFacet(address(diamond)).triggerLiquidationDiscounted(loanId, p.debt - 1, p.seized);
+
+        // The collateral's price rises before inclusion: less of it pays.
+        uint256 snap = vm.snapshotState();
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.getAssetPriceStatus.selector, mockCollateralERC20),
+            abi.encode(OracleFacet.PriceStatus.Priced, uint256(2e8), uint8(8))
+        );
+        uint256 less = ForcedSalePreviewFacet(address(diamond)).previewDiscountedLiquidation(loanId).seized;
+        assertLt(less, p.seized, "fixture: the move shrinks the seizure");
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                RiskDiscountedLiquidationFacet.DiscountedCollateralBelowLimit.selector, less, p.seized
+            )
+        );
+        RiskDiscountedLiquidationFacet(address(diamond)).triggerLiquidationDiscounted(loanId, p.debt, p.seized);
+        assertEq(IERC20(mockERC20).balanceOf(address(this)), 2000 ether, "nothing moved");
+        vm.revertToState(snap);
+
+        // Back at the previewed price, one unit more than the seizure is refused
+        // and the exact figures pass.
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.getAssetPriceStatus.selector, mockCollateralERC20),
+            abi.encode(OracleFacet.PriceStatus.Priced, uint256(1e8), uint8(8))
+        );
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                RiskDiscountedLiquidationFacet.DiscountedCollateralBelowLimit.selector, p.seized, p.seized + 1
+            )
+        );
+        RiskDiscountedLiquidationFacet(address(diamond)).triggerLiquidationDiscounted(loanId, p.debt, p.seized + 1);
+        RiskDiscountedLiquidationFacet(address(diamond)).triggerLiquidationDiscounted(loanId, p.debt, p.seized);
+        assertEq(IERC20(mockERC20).balanceOf(address(this)), 2000 ether - p.debt, "exactly the previewed debt");
         vm.clearMockedCalls();
     }
 
@@ -5450,7 +4265,7 @@ contract RiskFacetTest is Test {
         if (stampFull) {
             _expectResolverKeyedOnHolder(loanId);
         }
-        RiskDiscountedLiquidationFacet(address(diamond)).triggerLiquidationDiscounted(loanId, "");
+        RiskDiscountedLiquidationFacet(address(diamond)).triggerLiquidationDiscounted(loanId, type(uint256).max, 0);
         toTreasury = IERC20(mockERC20).balanceOf(treasuryEoa) - before;
         lv = VaultFactoryFacet(address(diamond)).getUserVaultAddress(ln.lender);
         toLender = IERC20(mockERC20).balanceOf(lv) - lBefore;
@@ -5523,7 +4338,7 @@ contract RiskFacetTest is Test {
         // expectEmit would catch first. recordLogs + topic-0 search
         // is robust to interleaved events from cross-facet calls.
         vm.recordLogs();
-        RiskDiscountedLiquidationFacet(address(diamond)).triggerLiquidationDiscounted(loanId, "");
+        RiskDiscountedLiquidationFacet(address(diamond)).triggerLiquidationDiscounted(loanId, type(uint256).max, 0);
         Vm.Log[] memory logs = vm.getRecordedLogs();
         bytes32 expectedTopic = keccak256(
             "LiquidationDiscounted(uint256,address,address,uint8,uint16,uint256,uint256,uint256)"
@@ -5560,13 +4375,42 @@ contract RiskFacetTest is Test {
         deal(mockERC20, address(this), 4000 ether);
         IERC20(mockERC20).approve(address(diamond), 4000 ether);
         RefuseTreasury.refuse(address(diamond));
-        RiskDiscountedLiquidationFacet(address(diamond)).triggerLiquidationDiscounted(loanId, "");
+        RiskDiscountedLiquidationFacet(address(diamond)).triggerLiquidationDiscounted(loanId, type(uint256).max, 0);
         assertEq(
             uint8(LoanFacet(address(diamond)).getLoanDetails(loanId).status),
             uint8(LibVaipakam.LoanStatus.Defaulted),
             "the liquidation completed"
         );
         assertGt(RefuseTreasury.parked(address(diamond), address(this), mockERC20), 0, "parked with the liquidator");
+        vm.clearMockedCalls();
+    }
+
+    /// @notice A borrower-side holder whose vault the collateral token
+    ///         refuses stops no discounted liquidation: the collateral is
+    ///         delivered from the vault it stands in.
+    function testTriggerLiquidationDiscounted_RefusedHoldersVault() public {
+        uint256 loanId = createAndAcceptOffer();
+        LibVaipakam.Loan memory ln = LoanFacet(address(diamond)).getLoanDetails(loanId);
+        address holder = makeAddr("holderWithARefusedVault");
+        address vault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(holder);
+        vm.roll(block.number + 1);
+        LibTestPositionNFT.move(address(diamond), ln.borrowerTokenId, holder);
+        _mockDiscountPathHappy(loanId);
+        // The vaults really pay here: the refusal and the seizure are the test.
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(IVaultWithdrawTestSwitch.vaultWithdrawDeliversAll.selector),
+            abi.encode(false)
+        );
+        vm.mockCallRevert(ln.collateralAsset, abi.encodeWithSelector(IERC20.transfer.selector, vault), "refused");
+        deal(mockERC20, address(this), 2000 ether);
+        IERC20(mockERC20).approve(address(diamond), 2000 ether);
+        uint256 had = IERC20(ln.collateralAsset).balanceOf(address(this));
+        RiskDiscountedLiquidationFacet(address(diamond)).triggerLiquidationDiscounted(loanId, type(uint256).max, 0);
+        LibVaipakam.Loan memory closed = LoanFacet(address(diamond)).getLoanDetails(loanId);
+        assertEq(uint8(closed.status), uint8(LibVaipakam.LoanStatus.Defaulted), "the liquidation completed");
+        assertEq(closed.borrower, ln.borrower, "the side stayed where it was");
+        assertGt(IERC20(ln.collateralAsset).balanceOf(address(this)), had, "the liquidator was paid");
         vm.clearMockedCalls();
     }
 
@@ -5599,7 +4443,7 @@ contract RiskFacetTest is Test {
         emit RiskDiscountedLiquidationFacet.LiquidationDiscounted(
             loanId, address(this), address(this), p.tier, p.discountBps, p.debt, p.seized, p.surplus
         );
-        RiskDiscountedLiquidationFacet(address(diamond)).triggerLiquidationDiscounted(loanId, "");
+        RiskDiscountedLiquidationFacet(address(diamond)).triggerLiquidationDiscounted(loanId, type(uint256).max, 0);
         assertEq(before - IERC20(mockERC20).balanceOf(address(this)), p.debt, "pulled exactly the previewed debt");
         // The vault withdraw is mocked in this fixture, so the seizure and
         // surplus are read from the liquidation's own event above.
@@ -5659,6 +4503,26 @@ contract RiskFacetTest is Test {
             uint8(LibDiscountedLiquidation.Status.Unpriced),
             "unpriced"
         );
+        // The Health Factor cannot be read without that price: the view gives
+        // its own answer before it asks.
+        vm.mockCallRevert(
+            address(diamond),
+            abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector, loanId),
+            bytes("no price")
+        );
+        assertEq(
+            uint8(f.previewDiscountedLiquidation(loanId).status),
+            uint8(LibDiscountedLiquidation.Status.Unpriced),
+            "unpriced before the Health Factor"
+        );
+        // A distrusted price is not a missing one: the read reverts (#666).
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.getAssetPriceStatus.selector, mockCollateralERC20),
+            abi.encode(OracleFacet.PriceStatus.Divergent, uint256(0), uint8(0))
+        );
+        vm.expectRevert(bytes("no price"));
+        f.previewDiscountedLiquidation(loanId);
         vm.clearMockedCalls();
 
         // A pause is checked first, as the liquidation's own modifier does.
@@ -5690,6 +4554,12 @@ contract RiskFacetTest is Test {
             address(diamond),
             abi.encodeWithSelector(OracleFacet.getEffectiveLiquidityTier.selector, mockCollateralERC20),
             abi.encode(openingTier)
+        );
+        // The lent asset counts too; it is deep here, so the collateral decides.
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.getEffectiveLiquidityTier.selector, mockERC20),
+            abi.encode(uint8(3))
         );
         TestMutatorFacet(address(diamond)).setConfidenceTierRaw(mockCollateralERC20, keeperTier);
         vm.mockCall(
@@ -5763,7 +4633,7 @@ contract RiskFacetTest is Test {
         vm.mockCall(
             address(diamond),
             abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector, loanId),
-            abi.encode(HF_SCALE - 1)
+            abi.encode((HF_SCALE * 9) / 10)
         );
         // The live tier reads collapse to 1 in the liquidation's own block.
         vm.mockCall(
@@ -5805,391 +4675,7 @@ contract RiskFacetTest is Test {
         emit RiskDiscountedLiquidationFacet.LiquidationDiscounted(
             loanId, address(this), address(this), 3, stamped, p.debt, p.seized, p.surplus
         );
-        RiskDiscountedLiquidationFacet(address(diamond)).triggerLiquidationDiscounted(loanId, "");
+        RiskDiscountedLiquidationFacet(address(diamond)).triggerLiquidationDiscounted(loanId, type(uint256).max, 0);
         vm.clearMockedCalls();
-    }
-
-    // ─────────────────────────────────────────────────────────────────────
-    // #395 — graduated partial-liquidation sizing (Approach A)
-    // ─────────────────────────────────────────────────────────────────────
-
-    /// @dev Stage a liquidatable loan for the #395 sizing tests. Drops the
-    ///      collateral price (HF < 1), mocks the vault withdraw, funds the
-    ///      Diamond + swap mock, and sets a price-anchored 0.8 swap ratio so
-    ///      a partial restores HF by a controllable amount. Fixture:
-    ///      collateral 1800 @ `collPriceE8`, principal 1000 @ $1, liqThr 0.85.
-    function _setupPartialSizing(uint256 collPriceE8) private returns (uint256 loanId) {
-        loanId = createAndAcceptOffer();
-        vm.mockCall(
-            LibTestPriceGuard.guardOf(address(diamond)),
-            abi.encodeWithSelector(OracleFacet.getAssetPrice.selector, mockCollateralERC20),
-            abi.encode(collPriceE8, uint8(8))
-        );
-        MockVaultWithdraw.deliversAll(address(diamond));
-        deal(mockCollateralERC20, address(diamond), 1800 ether);
-        deal(mockERC20, address(diamond), 5_000 ether);
-        // 0.8 principal-per-collateral token ratio — above the $0.65/$0.60
-        // fair value, so the slice clears the slippage floor AND yields the
-        // surplus a partial needs to lift HF.
-        ZeroExProxyMock(address(mockZeroExProxy)).setRate(8, 10);
-    }
-
-    /// @notice #1383 — `triggerPartialLiquidation` must pay the CURRENT
-    ///         lender-position holder, not the stored `loan.lender`.
-    ///
-    /// @dev    Unlike every other recovery entry, this one deliberately writes
-    ///         NO `s.lenderClaims[loanId]` (claims are reserved for terminal
-    ///         events; the loan stays Active). So the payout recipient is the
-    ///         FINAL word — there is no `ownerOf`-gated claim behind it to
-    ///         correct a stale address, and paying `loan.lender` handed the
-    ///         previous lender the principal and interest outright.
-    ///
-    ///         **The consolidation must actually DECLINE for this to test
-    ///         anything.** `_eagerConsolidateBothSides` normally re-anchors
-    ///         `loan.lender` to the holder, and on that happy path the fix is
-    ///         invisible — old and new code both pay the holder. It is mocked to
-    ///         a no-op here, which isolates exactly the documented precondition
-    ///         ("skip-not-block leaves the stored field stale") without dragging
-    ///         in sanctions semantics: an earlier draft forced the skip with a
-    ///         FLAGGED holder, which also trips the freeze branch and parks the
-    ///         proceeds in the stored lender's vault — testing the opposite
-    ///         thing. The assertion that `loan.lender` is STILL stale after the
-    ///         call is what proves the fixture is live.
-    function test_1383_partialLiquidation_paysCurrentHolder_notStoredLender()
-        public
-    {
-        uint256 loanId = _setupPartialSizing(0.65e8);
-        AdminFacet(address(diamond)).setPartialLiquidationSizing(0, 0, 0);
-
-        LibVaipakam.Loan memory l0 = LoanFacet(address(diamond)).getLoanDetails(loanId);
-        address storedLender = l0.lender;
-        address newHolder = makeAddr("holder1383");
-
-        LibTestPositionNFT.waitOutCooldown(address(diamond), l0.lenderTokenId);
-        vm.prank(storedLender);
-        LibTestPositionNFT.core(address(diamond)).transferFrom(
-            storedLender, newHolder, l0.lenderTokenId
-        );
-
-        // Consolidation DECLINES — the skip-not-block case.
-        vm.mockCall(
-            address(diamond),
-            abi.encodeWithSelector(
-                ConsolidationFacet.eagerConsolidateBothSides.selector, loanId
-            ),
-            abi.encode()
-        );
-
-        // ── fixture is live ────────────────────────────────────────────────
-        assertEq(
-            LibTestPositionNFT.core(address(diamond)).ownerOf(l0.lenderTokenId),
-            newHolder,
-            "holder is the transferee"
-        );
-        assertTrue(storedLender != newHolder, "holder differs from stored lender");
-
-        address storedVault =
-            VaultFactoryFacet(address(diamond)).getUserVaultAddress(storedLender);
-        uint256 storedBefore =
-            storedVault == address(0) ? 0 : IERC20(mockERC20).balanceOf(storedVault);
-
-        RiskFacet(address(diamond)).triggerPartialLiquidation(
-            loanId, 2_000, defaultAdapterCalls()
-        );
-
-        // The consolidation really did decline — without this the test would
-        // pass on the consolidated path and prove nothing about the fix.
-        assertEq(
-            LoanFacet(address(diamond)).getLoanDetails(loanId).lender,
-            storedLender,
-            "consolidation declined, so `loan.lender` is STALE (fixture live)"
-        );
-
-        // ── the property ──────────────────────────────────────────────────
-        // #3629 — the share is held for the POSITION in the stored lender's
-        // vault (custody), and only the current holder can claim it; the
-        // stored lender cannot take it.
-        uint256 held = _heldForLender(loanId);
-        assertGt(held, 0, "the recovered lender share is held for the position");
-        assertEq(IERC20(mockERC20).balanceOf(newHolder), 0, "nothing reaches a wallet");
-
-        vm.prank(storedLender);
-        vm.expectRevert();
-        ClaimFacet(address(diamond)).claimHeldForLender(loanId);
-
-        // This suite stubs the vault outflow (nothing physically moves), so
-        // the claim is checked through its event and the cleared ledger.
-        vm.expectEmit(true, true, false, true, address(diamond));
-        emit ClaimFacet.HeldForLenderClaimed(loanId, newHolder, mockERC20, held);
-        vm.prank(newHolder);
-        ClaimFacet(address(diamond)).claimHeldForLender(loanId);
-        assertEq(_heldForLender(loanId), 0, "the current holder took the whole share");
-        storedBefore;
-
-        vm.clearMockedCalls();
-    }
-
-    /// @dev #1955 — run ONE partial liquidation on an existing loan, optionally
-    ///      stamping the lender `Full` first, and return what the treasury took
-    ///      and what the lender received. The lender's share lands in their
-    ///      WALLET: `holdLenderResidentOrPark`'s clean branch is a direct
-    ///      transfer (only the frozen branch vaults, and it vaults to the STORED
-    ///      lender deliberately).
-    function _partialAndMeasure(
-        uint256 loanId,
-        address treasuryEoa,
-        address lenderAddr,
-        bool stampFull
-    ) private returns (uint256 toTreasury, uint256 toLender) {
-        if (stampFull) {
-            LibVaipakam.Loan memory ln =
-                LoanFacet(address(diamond)).getLoanDetails(loanId);
-            TestMutatorFacet(address(diamond)).setFeeEntitlementRaw(
-                loanId,
-                LibVaipakam.FeeEntitlement({
-                    borrowerMode: LibVaipakam.FeeEntitlementMode.None,
-                    lenderMode: LibVaipakam.FeeEntitlementMode.Full,
-                    openDays: uint32(ln.durationDays),
-                    rewardHaircutBpsAtOpen: 0,
-                    borrowerTariffPaid: 0,
-                    lenderTariffPaid: 0,
-                    cStarOpen: 0,
-                    loanSideRewardCapOpen: 0,
-                    keptFeeOpen: 0, // raw fixture: the reward path reads the cached cap
-                    keptFeeNumeraire18: 0
-                })
-            );
-        }
-        uint256 tBefore = IERC20(mockERC20).balanceOf(treasuryEoa);
-        // #3629 — the lender share is held for the position (the holder
-        // claims it), so the lender side is measured as the held amount.
-        lenderAddr;
-        uint256 lBefore = _heldForLender(loanId);
-        if (stampFull) {
-            _expectResolverKeyedOnHolder(loanId);
-        }
-        RiskFacet(address(diamond)).triggerPartialLiquidation(
-            loanId, 2_000, defaultAdapterCalls()
-        );
-        toTreasury = IERC20(mockERC20).balanceOf(treasuryEoa) - tBefore;
-        toLender = _heldForLender(loanId) - lBefore;
-    }
-
-    /// @dev #3629 — what is held for the lender position of `loanId`.
-    function _heldForLender(uint256 loanId) private view returns (uint256 held) {
-        (, , , , , , held, ) = ClaimViewFacet(address(diamond)).getClaimable(loanId, true);
-    }
-
-    /// @notice #1955 — the Full stamp reaches the interest a PARTIAL liquidation
-    ///         recovers. This entry point does not end the loan, and its payout
-    ///         re-key is covered by the #1383 test above; the DISCOUNT on it was
-    ///         not, and it is the one recovery entry whose treasury cut is taken
-    ///         while the loan stays Active.
-    ///
-    /// @dev    Same value-conservation shape as the HF-liquidation test: the
-    ///         treasury transfer bundles the handling fee, which the discount
-    ///         never touches, so two replays of ONE loan isolate the discount
-    ///         without needing to know that fee (it cannot be zeroed — a 0 falls
-    ///         back to the default).
-    function test_1955_partialLiquidation_lenderFull_shiftsInterestFeeToLender()
-        public
-    {
-        address treasuryEoa = makeAddr("treasuryEoaFor1955");
-        LibTestVaultBeacon.setTreasury(address(diamond), treasuryEoa);
-
-        uint256 loanId = _setupPartialSizing(0.65e8);
-        AdminFacet(address(diamond)).setPartialLiquidationSizing(0, 0, 0);
-        address lenderAddr = LoanFacet(address(diamond)).getLoanDetails(loanId).lender;
-
-        // Interest must have ACCRUED or there is no yield fee to discount and
-        // both replays measure the handling fee alone — the trap the #1383 test
-        // fell into first. In-term, so the partial maturity gate still passes.
-        vm.warp(block.timestamp + 10 days);
-
-        // Codex #1957 r8 P2 — without this the loan-scoped `Full` stamp below is
-        // address-INDEPENDENT, so `ownerOf -> loan.lender` passes every assertion.
-        //
-        // Partial liquidation is the ONE recovery entry that pays the holder
-        // DIRECTLY: it writes no `lenderClaims` row, so there is no
-        // `ownerOf`-gated claim behind the deposit to correct a stale address,
-        // and `holdLenderResidentOrPark` resolves the resident itself
-        // (RiskFacet:1239-1257). The measured party therefore has to be the
-        // HOLDER — measuring `lenderAddr` here reported a zero lender delta
-        // against a real treasury reduction, which is the misrouted-principal
-        // bug that comment describes, seen from the test side.
-        address partialHolder = _divergeLenderHolder(loanId, "partialHolder1955");
-        assertTrue(partialHolder != lenderAddr, "holder diverged from stored lender");
-
-        uint256 snap = vm.snapshotState();
-        (uint256 baseTreasury, uint256 baseLender) =
-            _partialAndMeasure(loanId, treasuryEoa, partialHolder, false);
-        vm.revertToState(snap);
-        (uint256 fullTreasury, uint256 fullLender) =
-            _partialAndMeasure(loanId, treasuryEoa, partialHolder, true);
-
-        assertGt(baseTreasury, 0, "reference run paid a treasury cut");
-        assertLt(fullTreasury, baseTreasury, "Full stamp reduced the treasury cut");
-        assertEq(
-            baseTreasury - fullTreasury,
-            fullLender - baseLender,
-            "every wei the treasury gave up reached the lender"
-        );
-        vm.clearMockedCalls();
-    }
-
-    /// @dev HF_SCALE-relative ceiling the routine guard enforces (default 1.20).
-    function _ceiling() private pure returns (uint256) {
-        return (HF_SCALE * 12_000) / 10_000;
-    }
-
-    /// @notice A routine partial that lands HF inside the [1.0, ceiling] band
-    ///         is accepted. (collPrice $0.65 ⇒ HF_before ≈ 0.9945; 20% slice ⇒
-    ///         HF_after ≈ 1.09.) Dust neutralised so the pass is purely the
-    ///         in-band branch, not a dust waiver.
-    function testPartialSizing_WithinBand_Passes() public {
-        uint256 loanId = _setupPartialSizing(0.65e8);
-        AdminFacet(address(diamond)).setPartialLiquidationSizing(0, 0, 0);
-
-        RiskFacet(address(diamond)).triggerPartialLiquidation(loanId, 2_000, defaultAdapterCalls());
-
-        LibVaipakam.Loan memory la = LoanFacet(address(diamond)).getLoanDetails(loanId);
-        assertEq(uint8(la.status), uint8(LibVaipakam.LoanStatus.Active), "loan stays Active");
-        uint256 hfAfter = RiskFacet(address(diamond)).calculateHealthFactor(loanId);
-        assertGe(hfAfter, HF_SCALE, "HF restored");
-        assertLe(hfAfter, _ceiling(), "HF within the target band");
-        vm.clearMockedCalls();
-    }
-
-    /// @notice A routine partial that over-restores past the ceiling — while
-    ///         NOT deep-underwater and NOT leaving dust — is rejected, so the
-    ///         keeper can't over-liquidate. (HF_before ≈ 0.9945 > 0.95; 50%
-    ///         slice ⇒ HF_after ≈ 1.57 > 1.20; dust neutralised.)
-    function testPartialSizing_OverLiquidates_Reverts() public {
-        uint256 loanId = _setupPartialSizing(0.65e8);
-        AdminFacet(address(diamond)).setPartialLiquidationSizing(0, 0, 0);
-
-        // selector-only match — the error carries (hfAfter, ceiling) args.
-        vm.expectPartialRevert(RiskFacet.PartialOverLiquidates.selector);
-        RiskFacet(address(diamond)).triggerPartialLiquidation(loanId, 5_000, defaultAdapterCalls());
-        vm.clearMockedCalls();
-    }
-
-    /// @notice Deep-underwater (HF_before ≤ 0.95) waives the ceiling so the
-    ///         keeper can delever aggressively to restore solvency. (collPrice
-    ///         $0.60 ⇒ HF_before ≈ 0.918; 50% slice ⇒ HF_after ≈ 1.45 > 1.20,
-    ///         allowed.) Dust neutralised so deep-underwater is the only waiver.
-    function testPartialSizing_DeepUnderwater_AllowsOverCeiling() public {
-        uint256 loanId = _setupPartialSizing(0.60e8);
-        AdminFacet(address(diamond)).setPartialLiquidationSizing(0, 0, 0);
-
-        RiskFacet(address(diamond)).triggerPartialLiquidation(loanId, 5_000, defaultAdapterCalls());
-
-        LibVaipakam.Loan memory la = LoanFacet(address(diamond)).getLoanDetails(loanId);
-        assertEq(uint8(la.status), uint8(LibVaipakam.LoanStatus.Active), "loan stays Active");
-        uint256 hfAfter = RiskFacet(address(diamond)).calculateHealthFactor(loanId);
-        assertGt(hfAfter, _ceiling(), "HF exceeded ceiling yet was allowed (deep-underwater)");
-        vm.clearMockedCalls();
-    }
-
-    /// @notice A PRE-EXISTING dust position (entry debt/collateral below the
-    ///         floor) waives the ceiling so a genuinely-tiny loan isn't blocked
-    ///         from clearing. The waiver keys off PRE-partial size, not the
-    ///         post-mutation residual (Codex r1 P1 #2), so a keeper can't
-    ///         manufacture it. (collPrice $0.65 ⇒ HF_before ≈ 0.9945 — NOT
-    ///         deep-underwater; pre-debt $1,000 / pre-collateral $1,170, both
-    ///         below a $2,000 floor ⇒ allowed even though HF_after ≈ 1.57.)
-    function testPartialSizing_PreExistingDust_AllowsOverCeiling() public {
-        uint256 loanId = _setupPartialSizing(0.65e8);
-        // Floor above the $1k position so its ENTRY size is sub-floor.
-        AdminFacet(address(diamond)).setPartialLiquidationSizing(0, 0, 2_000e18);
-
-        RiskFacet(address(diamond)).triggerPartialLiquidation(loanId, 5_000, defaultAdapterCalls());
-
-        LibVaipakam.Loan memory la = LoanFacet(address(diamond)).getLoanDetails(loanId);
-        assertEq(uint8(la.status), uint8(LibVaipakam.LoanStatus.Active), "loan stays Active");
-        uint256 hfAfter = RiskFacet(address(diamond)).calculateHealthFactor(loanId);
-        assertGt(hfAfter, _ceiling(), "HF exceeded ceiling yet was allowed (pre-existing dust)");
-        vm.clearMockedCalls();
-    }
-
-    /// @notice Anti-gaming (Codex r1 P1 #2): a keeper CANNOT bypass the ceiling
-    ///         by oversizing a slice to manufacture a sub-dust *residual*. With
-    ///         a $1k floor and a $1k-debt position (entry size NOT below the
-    ///         floor), a 50% slice lands HF ≈ 1.57 > 1.20 and leaves ~$316
-    ///         residual — but because the PRE-partial position wasn't dust, the
-    ///         waiver does not fire and the call reverts.
-    function testPartialSizing_KeeperCreatedDust_DoesNotWaive() public {
-        uint256 loanId = _setupPartialSizing(0.65e8);
-        // $1k floor: residual ($316) is sub-dust but the $1k entry isn't.
-        AdminFacet(address(diamond)).setPartialLiquidationSizing(0, 0, 1_000e18);
-
-        vm.expectPartialRevert(RiskFacet.PartialOverLiquidates.selector);
-        RiskFacet(address(diamond)).triggerPartialLiquidation(loanId, 5_000, defaultAdapterCalls());
-        vm.clearMockedCalls();
-    }
-
-    /// @notice Codex r7 P2 — the deep-underwater waiver does NOT let a partial
-    ///         strand fresh dust. collPrice $0.60 ⇒ HF_before ≈ 0.918 (deep
-    ///         underwater, so the over-ceiling slice is waived); floor $500;
-    ///         non-dust $1k/$1,080 entry; a 70% slice (rate 0.70) over-restores
-    ///         to HF ≈ 1.70 BUT shrinks both residuals (~$162 debt / ~$324
-    ///         collateral) below $500 — so it reverts `PartialLeavesDust`
-    ///         rather than slipping through the deep-underwater waiver.
-    function testPartialSizing_DeepUnderwaterLeavesDust_Reverts() public {
-        uint256 loanId = _setupPartialSizing(0.60e8);
-        ZeroExProxyMock(address(mockZeroExProxy)).setRate(70, 100);
-        AdminFacet(address(diamond)).setPartialLiquidationSizing(0, 0, 500e18);
-
-        vm.expectPartialRevert(RiskFacet.PartialLeavesDust.selector);
-        RiskFacet(address(diamond)).triggerPartialLiquidation(loanId, 7_000, defaultAdapterCalls());
-        vm.clearMockedCalls();
-    }
-
-    /// @notice Dust-prevention (Codex r3 P2): a within-band partial that would
-    ///         leave a FRESH dust position out of a NON-dust loan reverts
-    ///         `PartialLeavesDust`, forcing the keeper to full liquidation
-    ///         rather than stranding an un-liquidatable scrap. Floor $500: the
-    ///         $1k / $1,170 entry is non-dust, but a 65% slice (rate 0.63) lands
-    ///         HF ≈ 1.16 (in band) while leaving residual debt ≈ $300 and
-    ///         collateral ≈ $409 — both below $500.
-    function testPartialSizing_LeavesFreshDust_Reverts() public {
-        uint256 loanId = _setupPartialSizing(0.65e8);
-        // rate 0.63 — modest realized slippage; the larger slice still lifts HF
-        // into the band while shrinking both residuals below the floor.
-        ZeroExProxyMock(address(mockZeroExProxy)).setRate(63, 100);
-        AdminFacet(address(diamond)).setPartialLiquidationSizing(0, 0, 500e18);
-
-        vm.expectPartialRevert(RiskFacet.PartialLeavesDust.selector);
-        RiskFacet(address(diamond)).triggerPartialLiquidation(loanId, 6_500, defaultAdapterCalls());
-        vm.clearMockedCalls();
-    }
-
-    /// @notice The sizing setter range-checks every parameter and is ADMIN-only.
-    function testSetPartialLiquidationSizing_BoundsAndAccess() public {
-        // ceiling below the HF 1.05 minimum
-        vm.expectRevert(AdminFacet.InvalidPartialLiqSizing.selector);
-        AdminFacet(address(diamond)).setPartialLiquidationSizing(10_000, 0, 0);
-        // deep-underwater above the HF 0.99 maximum
-        vm.expectRevert(AdminFacet.InvalidPartialLiqSizing.selector);
-        AdminFacet(address(diamond)).setPartialLiquidationSizing(0, 10_000, 0);
-        // dust floor above the $100k maximum (1e18-scaled, #2419)
-        vm.expectRevert(AdminFacet.InvalidPartialLiqSizing.selector);
-        AdminFacet(address(diamond)).setPartialLiquidationSizing(0, 0, 100_000e18 + 1);
-        // #2419 — a value on the retired whole-unit scale ($2k written as
-        // 2_000) is below the one-unit minimum and refused by name, rather
-        // than read as a floor of a fraction of a cent.
-        vm.expectRevert(AdminFacet.InvalidPartialLiqSizing.selector);
-        AdminFacet(address(diamond)).setPartialLiquidationSizing(0, 0, 2_000);
-        vm.expectRevert(AdminFacet.InvalidPartialLiqSizing.selector);
-        AdminFacet(address(diamond)).setPartialLiquidationSizing(0, 0, 1e18 - 1);
-        // both bounds are inclusive
-        AdminFacet(address(diamond)).setPartialLiquidationSizing(0, 0, 1e18);
-        AdminFacet(address(diamond)).setPartialLiquidationSizing(0, 0, 100_000e18);
-        // valid set — no revert
-        AdminFacet(address(diamond)).setPartialLiquidationSizing(11_000, 9_000, 5_000e18);
-        // non-admin rejected
-        vm.prank(borrower);
-        vm.expectRevert();
-        AdminFacet(address(diamond)).setPartialLiquidationSizing(0, 0, 0);
     }
 }

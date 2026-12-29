@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {NamedSettings} from "../lib/NamedSettings.sol";
 import {console} from "forge-std/console.sol";
 import {ProfileFacet} from "../../src/facets/ProfileFacet.sol";
 import {PositiveFlowsStaged} from "./PositiveFlowsStaged.sol";
@@ -28,10 +29,9 @@ import {MockSanctionsList} from "../../test/mocks/MockSanctionsList.sol";
  *         lender's offer; the second, once the deposit has been held the
  *         Diamond's minimum staking period plus a day
  *         (`getTwaConfig().minStakedDays`), opens the loan, closes it,
- *         withdraws free VPFI and puts the discount configuration back.
+ *         withdraws free VPFI and puts the consent back.
  *         Every setting a scenario changes is recorded to put back (PF-281's
- *         flagged source, and PF-250's discount rate, ETH reference asset
- *         and the borrower's consent), so `unwind()` restores what an
+ *         flagged source, and the borrower's consent in PF-250), so `unwind()` restores what an
  *         abandoned run left changed, and `finish()` refuses while any is.
  *         A mock VPFI registered on a Diamond that had no token stays
  *         registered: the setter refuses the zero address, and a later
@@ -51,10 +51,6 @@ contract PositiveFlowsVaultAndVpfi is PositiveFlowsStaged {
     /// @dev Settings to put back, recorded before the step that changes them.
     /// @dev PF-281's flagged source: put back means the oracle no longer flags it.
     string private constant STRAY_SOURCE_FLAG = "straySourceFlag";
-    /// @dev The discount rate before PF-250 (wei per VPFI; 0 = disabled).
-    string private constant VPFI_DISCOUNT_RATE = "vpfiDiscountRate";
-    /// @dev The discount's ETH reference asset before PF-250.
-    string private constant VPFI_ETH_REF_ASSET = "vpfiEthRefAsset";
     /// @dev The borrower, recorded only when it had not consented before
     ///      PF-250: put back means its consent is off again.
     string private constant VPFI_CONSENT = "vpfiConsent";
@@ -87,11 +83,11 @@ contract PositiveFlowsVaultAndVpfi is PositiveFlowsStaged {
         if (index == 3) {
             if (step == 0) return _vpfiDepositAndPost();
             // PF-250 is one sequence: the withdraw draws on the deposit, and
-            // the Diamond's VPFI configuration is restored only after both.
+            // the borrower's consent is restored only after both.
             vpfi = ERC20Mock(address(uint160(_kept(VPFI_MOCK))));
             _vpfiLoanUnderDiscount(_kept(OFFER));
             _withdrawVpfi();
-            return _restoreVpfiConfig();
+            return _restoreVpfiConsent();
         }
         revert("PositiveFlowsVaultAndVpfi: no scenario at index");
     }
@@ -101,14 +97,6 @@ contract PositiveFlowsVaultAndVpfi is PositiveFlowsStaged {
     function _stillToRestore(string memory name, uint256 value) internal view override returns (bool) {
         address a = address(uint160(value));
         if (_eq(name, STRAY_SOURCE_FLAG)) return ProfileFacet(diamond).isSanctionedAddress(a);
-        if (_eq(name, VPFI_DISCOUNT_RATE)) {
-            (uint256 rate,) = VPFIDiscountFacet(diamond).getVPFIDiscountConfig();
-            return rate != value;
-        }
-        if (_eq(name, VPFI_ETH_REF_ASSET)) {
-            (, address ref) = VPFIDiscountFacet(diamond).getVPFIDiscountConfig();
-            return ref != a;
-        }
         if (_eq(name, VPFI_CONSENT)) return VPFIDiscountFacet(diamond).getVPFIDiscountConsent(a);
         return super._stillToRestore(name, value);
     }
@@ -128,13 +116,6 @@ contract PositiveFlowsVaultAndVpfi is PositiveFlowsStaged {
             require(a == borrower, "PositiveFlowsVaultAndVpfi: consent recorded for an unknown wallet");
             vm.startBroadcast(borrowerKey);
             VPFIDiscountFacet(diamond).setVPFIDiscountConsent(false);
-            vm.stopBroadcast();
-            return;
-        }
-        if (_eq(name, VPFI_DISCOUNT_RATE) || _eq(name, VPFI_ETH_REF_ASSET)) {
-            Signers.start(adminSigner);
-            if (_eq(name, VPFI_DISCOUNT_RATE)) VPFIDiscountFacet(diamond).setVPFIDiscountRate(value);
-            else VPFIDiscountFacet(diamond).setVPFIDiscountETHPriceAsset(a);
             vm.stopBroadcast();
             return;
         }
@@ -178,8 +159,8 @@ contract PositiveFlowsVaultAndVpfi is PositiveFlowsStaged {
 
         uint256 walletBefore = usdc.balanceOf(borrower);
         vm.startBroadcast(borrowerKey);
-        depo.adoptUntracked(kind, address(usdc), 0, strayAmount, newBorrower, deadline, abi.encodePacked(r, s, v));
-        depo.withdrawFromVault(borrower, kind, address(usdc), 0, strayAmount, borrower);
+        depo.adoptUntracked(borrower, kind, address(usdc), 0, strayAmount, newBorrower, deadline, abi.encodePacked(r, s, v));
+        depo.withdrawFromVault(borrower, kind, address(usdc), 0, strayAmount, borrower, strayAmount);
         vm.stopBroadcast();
 
         require(usdc.balanceOf(borrower) == walletBefore + strayAmount, "PF-280: adopted amount not withdrawn to wallet");
@@ -223,7 +204,7 @@ contract PositiveFlowsVaultAndVpfi is PositiveFlowsStaged {
         (uint8 v, bytes32 r, bytes32 s) = vm.sign(userKey, digest);
 
         vm.startBroadcast(userKey);
-        depo.adoptUntracked(kind, address(usdc), 0, 25e6, strayer, deadline, abi.encodePacked(r, s, v));
+        depo.adoptUntracked(user, kind, address(usdc), 0, 25e6, strayer, deadline, abi.encodePacked(r, s, v));
         vm.stopBroadcast();
 
         require(
@@ -253,7 +234,7 @@ contract PositiveFlowsVaultAndVpfi is PositiveFlowsStaged {
     ///      unadopted USDC.
     function _disown() internal {
         vm.startBroadcast(newLenderKey);
-        VaultDepositoryFacet(diamond).disownUntracked(uint8(LibVaipakam.AssetType.ERC20), address(usdc), 0);
+        VaultDepositoryFacet(diamond).disownUntracked(newLender, uint8(LibVaipakam.AssetType.ERC20), address(usdc), 0);
         vm.stopBroadcast();
         console.log("disownUntracked(USDC) by newLender emitted (audit-trail only)");
     }
@@ -295,17 +276,13 @@ contract PositiveFlowsVaultAndVpfi is PositiveFlowsStaged {
     ///      mints into that one. Any other registered token is left alone and
     ///      the scenario is skipped, saying why.
     ///
-    ///      The discount rate, reference asset and the borrower's consent are
-    ///      recorded before they change and put back after the withdraw
-    ///      ({_restoreVpfiConfig}).
+    ///      The borrower's consent is recorded before it changes and put back
+    ///      after the withdraw ({_restoreVpfiConsent}).
     function _vpfiDepositAndPost() internal {
         address registered = VPFITokenFacet(diamond).getVPFIToken();
         if (registered != address(0) && registered.codehash != keccak256(type(ERC20Mock).runtimeCode)) {
             return _skip("the Diamond's VPFI token is not a mintable mock, and rotating it cannot be undone");
         }
-        (uint256 savedRate, address savedRef) = VPFIDiscountFacet(diamond).getVPFIDiscountConfig();
-        _toRestore(VPFI_DISCOUNT_RATE, savedRate);
-        _toRestore(VPFI_ETH_REF_ASSET, uint256(uint160(savedRef)));
         if (!VPFIDiscountFacet(diamond).getVPFIDiscountConsent(borrower)) {
             _toRestore(VPFI_CONSENT, uint256(uint160(borrower)));
         }
@@ -321,22 +298,17 @@ contract PositiveFlowsVaultAndVpfi is PositiveFlowsStaged {
 
         Signers.start(adminSigner);
         if (registered == address(0)) VPFITokenFacet(diamond).setVPFIToken(address(vpfi));
-        // The discount quote anchor: 0.001 ETH per VPFI, so with the mock
-        // WETH at $2000 the discount math values 1 VPFI at $2. It is the
-        // fee-discount conversion only; there is no protocol VPFI sale.
-        VPFIDiscountFacet(diamond).setVPFIDiscountRate(1e15);
-        // ETH-priced reference asset for the LIF→VPFI conversion.
-        // WETH on this chain has the Chainlink feed wired in setup.
-        VPFIDiscountFacet(diamond).setVPFIDiscountETHPriceAsset(address(weth));
         vm.stopBroadcast();
-        console.log("Diamond VPFI configured: token + discount anchor + ETH ref asset");
+        console.log("Diamond VPFI configured: token");
 
         // Step 3: borrower deposits 2,000 VPFI (Tier-2, 15% band) and
         // opts in. Use `depositVPFIToVault` (the Phase 5 chokepoint
         // that ticks `protocolTrackedVaultBalance` for VPFI).
         vm.startBroadcast(borrowerKey);
         vpfi.approve(diamond, 2_000e18);
-        VPFIDiscountFacet(diamond).depositVPFIToVault(2_000e18);
+        NamedSettings.send(
+            diamond, vm.addr(borrowerKey), abi.encodeCall(VPFIDiscountFacet.depositVPFIToVault, (2_000e18))
+        );
         VPFIDiscountFacet(diamond).setVPFIDiscountConsent(true);
         vm.stopBroadcast();
         console.log("Borrower deposited 2,000 VPFI + opted in to discount path");
@@ -382,17 +354,15 @@ contract PositiveFlowsVaultAndVpfi is PositiveFlowsStaged {
         );
     }
 
-    /// @dev Puts back the VPFI settings PF-250's first step recorded, each
+    /// @dev Puts back the borrower's consent PF-250's first step recorded,
     ///      only when the chain still shows it changed: the same rule as
-    ///      `unwind()`, so a restore never sends a no-op the setter refuses.
-    function _restoreVpfiConfig() internal {
-        string[3] memory names = [VPFI_DISCOUNT_RATE, VPFI_ETH_REF_ASSET, VPFI_CONSENT];
-        for (uint256 i = 0; i < names.length; i++) {
-            if (!_restoreRecorded(names[i])) continue;
-            uint256 value = _restoreValueOf(names[i]);
-            if (_stillToRestore(names[i], value)) _restore(names[i], value);
+    ///      `unwind()`, so a restore never sends a no-op.
+    function _restoreVpfiConsent() internal {
+        if (_restoreRecorded(VPFI_CONSENT)) {
+            uint256 value = _restoreValueOf(VPFI_CONSENT);
+            if (_stillToRestore(VPFI_CONSENT, value)) _restore(VPFI_CONSENT, value);
         }
-        console.log("VPFI config from before PF-250 restored.");
+        console.log("Borrower's discount consent from before PF-250 restored.");
     }
 
     // ─── PF-250: Withdraw VPFI (from vault) ───────────────────────
@@ -412,7 +382,7 @@ contract PositiveFlowsVaultAndVpfi is PositiveFlowsStaged {
         uint256 withdrawAmt = 1_000e18;
 
         vm.startBroadcast(borrowerKey);
-        VPFIDiscountFacet(diamond).withdrawVPFIFromVault(withdrawAmt);
+        VPFIDiscountFacet(diamond).withdrawVPFIFromVault(withdrawAmt, borrower, withdrawAmt);
         vm.stopBroadcast();
 
         uint256 walletAfter = vpfi.balanceOf(borrower);

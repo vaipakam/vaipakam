@@ -1,18 +1,15 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
-import {Ownable, Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step.sol";
 import {EnumerableSet} from "@openzeppelin/contracts/utils/structs/EnumerableSet.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {AggregatorV3Interface} from "@chainlink/contracts/src/v0.8/shared/interfaces/AggregatorV3Interface.sol";
-import {AggregatorV2V3Interface} from "@chainlink/contracts/src/v0.8/shared/interfaces/AggregatorV2V3Interface.sol";
 import {FeedRegistryInterface} from "@vaipakam-vendor/chainlink/FeedRegistryInterface.sol";
-import {IFeedRegistryPairBase} from "../interfaces/IFeedRegistryPairBase.sol";
 import {ITellor} from "../interfaces/ITellor.sol";
 import {IApi3ServerV1} from "../interfaces/IApi3ServerV1.sol";
 import {IDIAOracleV2} from "../interfaces/IDIAOracleV2.sol";
-import {IPyth} from "../interfaces/IPyth.sol";
 import {IPriceGuard} from "../interfaces/IPriceGuard.sol";
+import {IPriceGuardConfig} from "../interfaces/IPriceGuardConfig.sol";
 import {IVersionedFeedRegistry} from "../interfaces/IVersionedFeedRegistry.sol";
 import {IRateReader} from "../interfaces/IRateReader.sol";
 import {TestnetChains} from "../compliance/TestnetChains.sol";
@@ -22,16 +19,16 @@ import {LibSafeRead} from "./LibSafeRead.sol";
  * @title  PriceGuardState
  * @author Vaipakam Developer Team
  * @notice The storage, types and shared reads of the {PriceGuard} and of the
- *         {PriceGuardReader} that runs its pricing path (#3437). The guard
- *         answers every price read by running the reader's code over the
- *         guard's own storage (a delegate call made inside a static call), so
- *         the two must see one layout: both inherit this contract, and
- *         neither declares a state variable of its own.
- * @dev    The guard places `Ownable2Step` AFTER this contract in its bases, so
- *         the ownership slots follow every slot declared here and the reader,
- *         which has no owner, sees the same layout.
+ *         two {PriceGuardPart}s whose code it runs over that storage: the
+ *         {PriceGuardReader}, its pricing path (#3437), and the
+ *         {PriceGuardRules}, its checks of a change and of a silent source
+ *         (#3640). The three must see one layout: each inherits this
+ *         contract, and none declares a state variable of its own.
+ * @dev    The guard places `OwnerEpoch` AFTER this contract in its bases, so
+ *         the ownership slots follow every slot declared here and the two
+ *         others, which have no owner, see the same layout.
  */
-abstract contract PriceGuardState is IPriceGuard {
+abstract contract PriceGuardState is IPriceGuardConfig {
     using EnumerableSet for EnumerableSet.Bytes32Set;
 
     // ─── Constants ───────────────────────────────────────────────────────
@@ -99,6 +96,32 @@ abstract contract PriceGuardState is IPriceGuard {
     uint64 public constant CROSS_CHECK_WAIT_CAP_MIN = 30 minutes;
     uint64 public constant CROSS_CHECK_WAIT_CAP_MAX = 6 hours;
 
+    /// @notice How long a silence of a price source must have stood before
+    ///         the source counts as ended (#3640, PRM-140).
+    uint32 internal constant LAST_RESORT_WAIT_DEFAULT = 30 days;
+    uint32 internal constant LAST_RESORT_WAIT_MIN = 21 days;
+    uint32 internal constant LAST_RESORT_WAIT_MAX = 90 days;
+    /// @notice How long the last sale of such a loan's collateral runs
+    ///         (#3640, PRM-141).
+    uint32 internal constant LAST_SALE_LENGTH_DEFAULT = 72 hours;
+    uint32 internal constant LAST_SALE_LENGTH_MIN = 24 hours;
+    uint32 internal constant LAST_SALE_LENGTH_MAX = 7 days;
+    /// @notice How often that sale's price halves in its first third, down
+    ///         to four times the debt (#3640, PRM-142). Never more than once
+    ///         an hour, whatever the setting.
+    uint8 internal constant LAST_SALE_HALVINGS_DEFAULT = 10;
+    uint8 internal constant LAST_SALE_HALVINGS_MIN = 6;
+    uint8 internal constant LAST_SALE_HALVINGS_MAX = 12;
+    /// @notice How long the guard must have vouched for no price of an asset,
+    ///         whatever the reason, before the asset is treated as one whose
+    ///         source has ended (#3640, PRM-154).
+    uint32 internal constant LONG_WAIT_DEFAULT = 180 days;
+    uint32 internal constant LONG_WAIT_MIN = 120 days;
+    uint32 internal constant LONG_WAIT_MAX = 365 days;
+    /// @notice The longest gap between two sightings of a silent source that
+    ///         gives no time (#3640, PRM-143). Fixed.
+    uint64 internal constant SILENCE_SIGHTING_GAP = 24 hours;
+
     /// @notice The most stable-peg references the peg check walks. Each is
     ///         two reads inside a price read's fixed budget
     ///         ({PRICE_READ_GAS}), so the walk is kept short (#4003).
@@ -118,8 +141,11 @@ abstract contract PriceGuardState is IPriceGuard {
     uint64 public constant RATE_OBSERVATION_DEFAULT = 6 hours;
     uint64 public constant RATE_OBSERVATION_MIN = 1 hours;
     uint64 public constant RATE_OBSERVATION_MAX = 48 hours;
-    /// @notice How far past its stated heartbeat a rate feed may be read.
-    uint256 public constant RATE_FEED_GRACE = 1 hours;
+    /// @notice How far past its stated window a feed may be read (PRM-025):
+    ///         a tenth of the window, never less than the first figure nor
+    ///         more than the second ({_oldestAnswer}).
+    uint256 public constant FEED_MARGIN_MIN = 2 minutes;
+    uint256 public constant FEED_MARGIN_MAX = 1 hours;
     // ─── Read bounds (#4003) ────────────────────────────────────────────
     //
     // Every outside read is made by {LibSafeRead} with one of these bounds:
@@ -136,6 +162,14 @@ abstract contract PriceGuardState is IPriceGuard {
     uint256 public constant FEED_ROUND_GAS = 25_000;
     /// @notice A feed's `decimals`, read after its round (warm).
     uint256 public constant FEED_DECIMALS_GAS = 15_000;
+    /// @notice Gas a token's own `decimals` may use. Wide, because a token
+    ///         taken for one that can't state them counts as one without a
+    ///         price (#3640).
+    uint256 internal constant TOKEN_DECIMALS_GAS = 200_000;
+    /// @notice The most decimals a token may state: `LibNumeraireValue`'s
+    ///         limit. One that states more is valued nowhere, so it has no
+    ///         price that is of use.
+    uint256 internal constant TOKEN_DECIMALS_MAX = 36;
     /// @notice One read of the feed registry: a feed, a pair's base symbol,
     ///         its epoch.
     uint256 public constant REGISTRY_READ_GAS = 20_000;
@@ -232,27 +266,19 @@ abstract contract PriceGuardState is IPriceGuard {
         CrossCheckReadingMaxAge, // seconds a reading counts for (0: the default)
         CrossCheckNeedAfter, //     the general limit: seconds after which an answer needs a reading (0: the default)
         CrossCheckWaitCap, //       seconds of announced silence before a close-out may use the primary (0: the default)
-        CrossCheckEnabled //        subject = asset; value 1 unmutes its cross-check (muting is instant)
+        CrossCheckEnabled, //       subject = asset; value 1 unmutes its cross-check (muting is instant)
+        LastResortWait, //          seconds a silence must stand before a source counts as ended (0: the default). #3640
+        LastSaleLength, //          seconds the last sale runs (0: the default)
+        LastSaleHalvings, //        how often its price halves in its first third (0: the default)
+        LongWait //                 seconds without any price vouched for before an asset counts as ended (0: the default)
     }
 
     /// @notice What a record of the sequencer's state found (#4003).
     enum SequencerFinding {
         NoFeed, //       the network reports no sequencer state
         Up, //           the feed answers up
-        Down, //         the feed answers down, or a start it cannot have
-        Unreadable //    the feed did not answer in the agreed shape at its full bound
-    }
-
-    /// @notice The latest unreadable-sequencer episode (#4003): the feed it
-    ///         was read from, when a failed read of it was first recorded,
-    ///         and when a good read was first recorded after that (0 while
-    ///         the episode is open). It applies only while `feed` is the
-    ///         sequencer feed being read, so the guard owner's delayed change
-    ///         of the feed is what ends a lasting failure.
-    struct SequencerEpisode {
-        address feed;
-        uint64 failedAt;
-        uint64 recoveredAt;
+        Down, //         the feed answers down
+        Unreadable //    the feed did not answer in the agreed shape at its full bound, or gave a start it cannot have
     }
 
     /// @notice The secondary sources the quorum consults.
@@ -283,9 +309,18 @@ abstract contract PriceGuardState is IPriceGuard {
     }
 
     /// @dev A proposed value. `executableAt` 0 means nothing is pending.
+    ///      `askedIn` is the owner epoch it was proposed in ({OwnerEpoch}): a
+    ///      change ends when the guard's owner changes.
     struct Pending {
         bytes32 value;
         uint64 executableAt;
+        uint64 askedIn;
+    }
+
+    /// @dev A proposed removal of a secondary source, as {Pending}.
+    struct PendingRemoval {
+        uint64 executableAt;
+        uint64 askedIn;
     }
 
     enum SecondaryStatus {
@@ -308,6 +343,14 @@ abstract contract PriceGuardState is IPriceGuard {
         NoReading,
         Agree,
         Disagree
+    }
+
+    /// @dev A secondary source's reply to one question ({_secondaryReply}).
+    enum Reply {
+        Refused,
+        Malformed,
+        Nothing,
+        Reading
     }
 
     /// @notice How a secondary source takes part in the quorum (#3537).
@@ -366,6 +409,31 @@ abstract contract PriceGuardState is IPriceGuard {
         bytes32 value;
     }
 
+    /// @dev A record that a price source gives no answer, kept by the source,
+    ///      or that the guard vouches for no price of an asset, kept by the
+    ///      asset (#3640); see {IPriceSilence.SilenceRecord}. The three figures are
+    ///      the settings as they were when it was made. `seenAt` is the last
+    ///      look that found the source silent.
+    struct Silence {
+        uint64 recordedAt;
+        uint64 seenAt;
+        uint64 confirmedAt;
+        uint32 waitFor;
+        uint32 saleFor;
+        uint8 halvings;
+    }
+
+    /// @dev One change of a record: where it is kept, what is kept there, and
+    ///      the event that says so ({PriceGuardRules} decides, the guard
+    ///      writes).
+    struct SilenceNote {
+        bytes32 key;
+        Silence next;
+        address source;
+        bytes32 topic0;
+        bytes data;
+    }
+
     /// @dev A price version as a read is made at. `latest` reads the live
     ///      settings and the registry's live bindings, which is the newest
     ///      version without asking the registry for its epoch.
@@ -408,8 +476,9 @@ abstract contract PriceGuardState is IPriceGuard {
     /// @notice How each source takes part in the quorum (#3537). A stop, so
     ///         not versioned: it reaches every version at once.
     mapping(Source => SecondaryState) public secondaryState;
-    /// @notice When a proposed removal of the source may execute; 0 = none.
-    mapping(Source => uint64) public secondaryRemovalAt;
+    /// @dev The proposed removal of the source. Read
+    ///      through {PriceGuard.secondaryRemovalAt}.
+    mapping(Source => PendingRemoval) internal _secondaryRemoval;
     /// @dev Every stable-peg symbol ever registered (at most
     ///      {MAX_STABLE_REFS}); its feed at a version is the setting.
     EnumerableSet.Bytes32Set internal _stableRefSymbols;
@@ -437,9 +506,8 @@ abstract contract PriceGuardState is IPriceGuard {
     uint64 public delay;
     mapping(bytes32 id => Pending) internal _pending;
 
-    /// @notice The latest unreadable-sequencer episode; see {SequencerEpisode}.
-    SequencerEpisode public sequencerEpisode;
-    /// @notice How far one such episode may move an end of grace; see
+    /// @notice How far one unreadable-sequencer episode may move an end of
+    ///         grace (the episodes are kept by the outage record, #4455); see
     ///         {SEQUENCER_UNKNOWN_CAP_DEFAULT}.
     uint64 public sequencerUnknownCap;
 
@@ -460,18 +528,13 @@ abstract contract PriceGuardState is IPriceGuard {
     ///         could change an answer does. It is part of {answerStamp}.
     uint64 public answerWrites;
 
+    /// @dev The records of silent price sources (#3640), each kept by its
+    ///      source ({PriceGuardRules}).
+    mapping(bytes32 key => Silence) internal _silence;
+
     // ─── Events ──────────────────────────────────────────────────────────
 
     event ConfigSet(Kind indexed kind, bytes32 indexed subject, bytes32 value);
-    /// @notice A record of the sequencer's state found it not up: `finding`
-    ///         says whether the feed was unreadable or answered down, and
-    ///         `since` is when that began as far as is known (the episode's
-    ///         first recorded failure, or the feed's own start of the round).
-    event SequencerFault(address indexed feed, SequencerFinding finding, uint256 since);
-    /// @notice An unreadable-sequencer episode closed: a good read was
-    ///         recorded at `recoveredAt` after failures recorded from
-    ///         `failedAt`.
-    event SequencerReadRecovered(address indexed feed, uint256 failedAt, uint256 recoveredAt);
     /// @notice A price setting changed, so the config epoch rose (#3437).
     event EpochAdvanced(uint64 indexed epoch);
     event ChangeProposed(Kind indexed kind, bytes32 indexed subject, bytes32 value, uint256 executableAt);
@@ -516,6 +579,24 @@ abstract contract PriceGuardState is IPriceGuard {
     );
     /// @notice The divergence recorded since `since` is over (#4009).
     event CrossCheckDivergenceEnded(address indexed asset, uint64 since);
+
+    /// @notice A source of `asset`'s price was recorded as silent (#3640),
+    ///         with the settings the record keeps. The record stands for every
+    ///         asset and price version that names the source; `asset` is the
+    ///         one the caller named. In this event and the three below a
+    ///         `source` of zero means a record of the asset itself: the guard
+    ///         vouches for no price of it, whatever the reason.
+    event SilenceRecorded(
+        address indexed asset, address indexed source, uint32 waitFor, uint32 saleFor, uint8 halvings
+    );
+    /// @notice The recorded source was seen silent again.
+    event SilenceSeen(address indexed asset, address indexed source);
+    /// @notice The recorded source answers, so the record made at
+    ///         `recordedAt` is over.
+    event SilenceCleared(address indexed asset, address indexed source, uint64 recordedAt);
+    /// @notice The record made at `recordedAt` has stood for its whole wait
+    ///         and is confirmed.
+    event SilenceConfirmed(address indexed asset, address indexed source, uint64 recordedAt);
 
     // ─── Errors ──────────────────────────────────────────────────────────
 
@@ -568,7 +649,7 @@ abstract contract PriceGuardState is IPriceGuard {
         TESTNET = TestnetChains.isTestnet(block.chainid);
     }
 
-    /// @inheritdoc IPriceGuard
+    /// @inheritdoc IPriceGuardConfig
     /// @dev Reverts, like {priceVersion}, when the registry's epoch cannot be
     ///      read; a reader then keeps nothing and uses nothing kept.
     function answerStamp() external view returns (uint256 stamp) {
@@ -576,7 +657,7 @@ abstract contract PriceGuardState is IPriceGuard {
         stamp = (uint256(g) << 128) | (uint256(r) << 64) | uint256(answerWrites);
     }
 
-    /// @inheritdoc IPriceGuard
+    /// @inheritdoc IPriceGuardConfig
     function priceVersion() public view returns (uint64 guardEpoch, uint64 registryEpoch) {
         guardEpoch = epoch;
         address registry = feedRegistry();
@@ -594,37 +675,37 @@ abstract contract PriceGuardState is IPriceGuard {
         return uint64(e);
     }
 
-    /// @inheritdoc IPriceGuard
+    /// @inheritdoc IPriceGuardConfig
     function priceFloor() external view returns (uint64 guardEpoch, address registry, uint64 registryEpoch) {
         return (_floorGuardEpoch, _floorRegistry, _floorRegistryEpoch);
     }
 
-    /// @inheritdoc IPriceGuard
+    /// @inheritdoc IPriceGuardConfig
     function isRatePriced(address asset) external view returns (bool) {
         return _cfg[_id(Kind.RateBinding, _w(asset))] != bytes32(0);
     }
 
-    /// @inheritdoc IPriceGuard
+    /// @inheritdoc IPriceGuardConfig
     function feedRegistry() public view returns (address) {
         return _addr(_cfg[_id(Kind.FeedRegistry, 0)]);
     }
 
-    /// @inheritdoc IPriceGuard
+    /// @inheritdoc IPriceGuardConfig
     function weth() public view returns (address) {
         return _addr(_cfg[_id(Kind.Weth, 0)]);
     }
 
-    /// @inheritdoc IPriceGuard
+    /// @inheritdoc IPriceGuardConfig
     function assetDirectFeed(address asset) external view returns (address) {
         return _addr(_cfg[_id(Kind.AssetDirectFeed, _w(asset))]);
     }
 
-    /// @inheritdoc IPriceGuard
+    /// @inheritdoc IPriceGuardConfig
     function ethNumeraireFeed() external view returns (address) {
         return _addr(_cfg[_id(Kind.EthNumeraireFeed, 0)]);
     }
 
-    /// @inheritdoc IPriceGuard
+    /// @inheritdoc IPriceGuardConfig
     function sequencerFeed() public view returns (address) {
         return _addr(_cfg[_id(Kind.SequencerFeed, 0)]);
     }
@@ -647,16 +728,23 @@ abstract contract PriceGuardState is IPriceGuard {
     ///      registry epoch binds only versions on that same registry: a
     ///      version on a registry swapped in later is newer by construction.
     function _version(uint64 g, uint64 r) internal view returns (Ver memory v) {
-        if (g == 0 || g > epoch) revert UnknownPriceVersion(g, r);
-        address registry = _addr(_valueAt(_id(Kind.FeedRegistry, 0), g));
-        if (registry == address(0) ? r != 0 : (r == 0 || r > _registryEpoch(registry))) {
-            revert UnknownPriceVersion(g, r);
-        }
-        if (g < _floorGuardEpoch || (registry == _floorRegistry && r < _floorRegistryEpoch)) {
-            revert PriceVersionRetired(g, r);
-        }
+        address registry = _knownVersion(g, r);
+        if (registry != address(0) && r > _registryEpoch(registry)) revert IPriceGuard.UnknownPriceVersion(g, r);
         v.g = g;
         v.r = r;
+    }
+
+    /// @dev What the guard's own storage says of version (`g`, `r`), asked
+    ///      before the version's feed registry: refused when unknown or
+    ///      retired, so a registry that cannot be read never hides either.
+    ///      Returns that registry, whose own epoch is still to be compared.
+    function _knownVersion(uint64 g, uint64 r) internal view returns (address registry) {
+        if (g == 0 || g > epoch) revert IPriceGuard.UnknownPriceVersion(g, r);
+        registry = _addr(_valueAt(_id(Kind.FeedRegistry, 0), g));
+        if (registry == address(0) ? r != 0 : r == 0) revert IPriceGuard.UnknownPriceVersion(g, r);
+        if (g < _floorGuardEpoch || (registry == _floorRegistry && r < _floorRegistryEpoch)) {
+            revert IPriceGuard.PriceVersionRetired(g, r);
+        }
     }
 
     /// @dev The value a setting had at epoch `at`: the live value when it was
@@ -713,15 +801,15 @@ abstract contract PriceGuardState is IPriceGuard {
     function _requireRate(address token, RateBinding memory b) internal view returns (uint256 rate) {
         bool ok;
         (ok, rate) = _reportedRate(token, b);
-        if (!ok) revert StalePriceData();
+        if (!ok) revert IPriceGuard.StalePriceData();
     }
 
     /// @dev What the rate source reports, 1e18-scaled, never reverting except
     ///      for too little gas: a reader is called with a fixed budget by the
     ///      safe read, so a caller cannot starve it into "no rate" and still
     ///      afford its own work, and a reply of any other shape is no rate. A
-    ///      rate feed's answer must be no older than its heartbeat plus
-    ///      {RATE_FEED_GRACE}.
+    ///      rate feed's answer must be no older than its window and margin
+    ///      ({_oldestAnswer}).
     function _reportedRate(address token, RateBinding memory b) internal view returns (bool ok, uint256 rate) {
         if (b.sourceIsReader) {
             (ok, rate) = LibSafeRead.uintWord(
@@ -738,6 +826,27 @@ abstract contract PriceGuardState is IPriceGuard {
         ok = rate != 0 && rate <= type(uint128).max;
     }
 
+    /// @dev The registry's feed for (`base`, `quote`) at the read's version;
+    ///      zero when it has none. A lookup that fails is never "no source"
+    ///      (#4003): it reverts {PrimaryReadFailed}, a distrusted price. The
+    ///      registry is the chain's own VaipakamFeedRegistry (#2880), which
+    ///      answers Chainlink's `getFeed` shape on every chain; the newest
+    ///      version asks exactly that.
+    // slither-disable-next-line chainlink-feed-registry
+    function _registryFeed(address registry, address base, address quote, Ver memory v)
+        internal
+        view
+        returns (address feed)
+    {
+        if (quote == address(0)) return address(0);
+        bytes memory call = v.latest
+            ? abi.encodeCall(FeedRegistryInterface.getFeed, (base, quote))
+            : abi.encodeCall(IVersionedFeedRegistry.getFeedAt, (base, quote, v.r));
+        bool ok;
+        (ok, feed) = LibSafeRead.addressWord(registry, call, REGISTRY_READ_GAS);
+        if (!ok) revert PrimaryReadFailed(registry);
+    }
+
     /// @dev A feed's newest round, by the safe read.
     function _round(address feed) internal view returns (bool ok, LibSafeRead.Round memory r) {
         return LibSafeRead.round(feed, abi.encodeCall(AggregatorV3Interface.latestRoundData, ()), FEED_ROUND_GAS);
@@ -752,18 +861,25 @@ abstract contract PriceGuardState is IPriceGuard {
         dec = uint8(d);
     }
 
-    /// @dev Whether a round is one the guard may use at all: a positive
-    ///      answer, dated, not in the future, answered in its own round.
-    function _roundUsable(LibSafeRead.Round memory r) internal view returns (bool) {
-        return r.answer > 0 && r.updatedAt != 0 && r.updatedAt <= block.timestamp && r.roundId == r.answeredInRound;
+    /// @dev The oldest answer that still counts from a feed that publishes at
+    ///      least every `window` seconds: its window plus a margin of a tenth
+    ///      of it, held between {FEED_MARGIN_MIN} and {FEED_MARGIN_MAX}
+    ///      (PRC-153). The window is the feed's stated schedule; a measured
+    ///      delay never goes into it.
+    function _oldestAnswer(uint32 window) internal pure returns (uint256) {
+        uint256 margin = uint256(window) / 10;
+        if (margin < FEED_MARGIN_MIN) margin = FEED_MARGIN_MIN;
+        if (margin > FEED_MARGIN_MAX) margin = FEED_MARGIN_MAX;
+        return uint256(window) + margin;
     }
 
-    /// @dev A Chainlink answer no older than `heartbeat` plus
-    ///      {RATE_FEED_GRACE}, never reverting.
+    /// @dev A Chainlink answer no older than {_oldestAnswer} of `heartbeat`,
+    ///      never reverting. The one rule for a rate feed and for a
+    ///      rate-priced token's market feed.
     function _readWithin(address feed, uint32 heartbeat) internal view returns (bool ok, uint256 answer, uint8 dec) {
         (bool read, LibSafeRead.Round memory r) = _round(feed);
-        if (!read || !_roundUsable(r)) return (false, 0, 0);
-        if (block.timestamp - r.updatedAt > uint256(heartbeat) + RATE_FEED_GRACE) return (false, 0, 0);
+        if (!read || !LibSafeRead.usable(r)) return (false, 0, 0);
+        if (block.timestamp - r.updatedAt > _oldestAnswer(heartbeat)) return (false, 0, 0);
         (read, dec) = _feedDecimals(feed);
         if (!read || dec > 36) return (false, 0, 0);
         // safe: `answer` > 0 was checked above.
@@ -798,6 +914,29 @@ abstract contract PriceGuardState is IPriceGuard {
         }
         // DIA: `(uint128 value, uint128 timestamp)`.
         return (true, abi.encodeCall(IDIAOracleV2.getValue, (string(name))), DIA_READ_GAS, 64);
+    }
+
+    /// @dev What `src` replies to one secondary question ({_secondaryCall}),
+    ///      told apart once for the check made when a source is set and for
+    ///      every read: a reply that is refused or absent, one of another
+    ///      shape, TellorFlex's valid reply with nothing found (`(false, "",
+    ///      0)`, the three head words and a zero length), or a reading, in
+    ///      `ret`.
+    function _secondaryReply(Source source, address src, bytes memory data, uint256 cap, uint256 len)
+        internal
+        view
+        returns (Reply reply, bytes memory ret)
+    {
+        bool success;
+        uint256 size;
+        (success, size, ret) = LibSafeRead.readUpTo(src, data, cap, len);
+        if (!success) return (Reply.Refused, ret);
+        if (size == len) return (Reply.Reading, ret);
+        if (
+            source == Source.Tellor && size == TELLOR_EMPTY_LEN && uint256(LibSafeRead.word(ret, 0)) == 0
+                && uint256(LibSafeRead.word(ret, 1)) == 0x60 && uint256(LibSafeRead.word(ret, 3)) == 0
+        ) return (Reply.Nothing, ret);
+        return (Reply.Malformed, ret);
     }
 
     /// @dev The reading in a reply of the length {_secondaryCall} names:

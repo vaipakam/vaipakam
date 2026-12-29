@@ -23,9 +23,10 @@ import type { OwnStateClient } from '../../chain/ownRail';
 import type { CopyAccess } from '../copy/useCopy';
 import { closeRentalVerdict } from '../eligibility/closeRental';
 import type { Verdict } from '../eligibility/types';
-import { treasuryShareBps, type LoanDetails } from '../positions/loanView';
+import type { LoanDetails } from '../positions/loanView';
 import { dateSooner, readLoanFacts } from '../repay/repayReview';
 import { readPayoff, readPayoffAt, type Payoff } from '../repay/payoff';
+import { ORDER_STEP } from '../positions/positionNft';
 
 type Hex = `0x${string}`;
 
@@ -76,12 +77,12 @@ export interface CloseFigures {
   protocolShare: bigint;
 }
 
-export function figuresAt(l: RentTerms & Pick<LoanDetails, 'prepayAmount' | 'bufferAmount' | 'treasuryFeeBpsAtInit'>, at: bigint, lateFee: bigint): CloseFigures {
+export function figuresAt(l: RentTerms & Pick<LoanDetails, 'prepayAmount' | 'bufferAmount' | 'treasuryFeeBps'>, at: bigint, lateFee: bigint): CloseFigures {
   const days = rentDaysAt(l, at);
   const rent = l.principal * days;
   const total = rent + lateFee;
   const covered = rent <= l.prepayAmount && total <= l.prepayAmount + l.bufferAmount;
-  const protocolShare = (total * BigInt(treasuryShareBps(l).bps)) / 10_000n;
+  const protocolShare = (total * BigInt(l.treasuryFeeBps)) / 10_000n;
   return { days, rent, lateFee, refund: covered ? l.prepayAmount + l.bufferAmount - total : null, ownerShare: total - protocolShare, protocolShare };
 }
 
@@ -119,7 +120,7 @@ export async function readCloseReview(
   keepBy: { by: bigint; capped: boolean } | null = null,
 ): Promise<CloseReview> {
   const r = <T>(fn: (c: PublicClient) => Promise<T>) => own.read(fn).then((x) => x.value);
-  const facts = await r((c) => readLoanFacts(c, diamond, loanId));
+  const facts = await r((c) => readLoanFacts(c, diamond, loanId, { step: ORDER_STEP.RepaidInFull, by: own.account }));
   const { loan } = facts;
   const late = await r(async (c): Promise<Payoff> => {
     const fresh = await readPayoff(c, diamond, loanId, facts.graceEnd);
@@ -166,7 +167,7 @@ export const STATED_RENTAL_FIELDS = [
   'lastDeductTime',
   'useFullTermInterest',
   'durationDays',
-  'treasuryFeeBpsAtInit',
+  'treasuryFeeBps',
   'principalAsset',
   'tokenId',
   'quantity',

@@ -213,7 +213,7 @@ export function useTrackedTx(opts: TrackedTxOptions): TrackedTx {
       if (mined.kind !== 'mined') return;
       let legs: readonly LegOutcome[];
       if (innerFailed) {
-        legs = [{ status: 'not-done', label: text('flow.revertedLabel'), reason: text('flow.accountCallFailed') }];
+        legs = [{ status: 'not-done', label: text('flow.revertedLabel'), reason: text('flow.accountCallFailed'), proof: 'reverted' }];
         legs = [...(await readLandedBefore(ctx)), ...legs, ...(await cleanUpAfterNoEffect(ctx))];
       } else if (receipt.status === 'reverted') {
         // Reverted: one leg saying it changed nothing, whatever the chain
@@ -222,7 +222,7 @@ export function useTrackedTx(opts: TrackedTxOptions): TrackedTx {
         // replay on the state before its block. It explains; it never
         // changes the verdict.
         const cause = await readRevertCause(client as unknown as RevertReader, receipt);
-        legs = [{ status: 'not-done', label: text('flow.revertedLabel'), reason: `${text('flow.reverted')} ${revertSentence(cause, format)}` }];
+        legs = [{ status: 'not-done', label: text('flow.revertedLabel'), reason: `${text('flow.reverted')} ${revertSentence(cause, format)}`, proof: 'reverted' }];
         legs = [...(await readLandedBefore(ctx)), ...legs, ...(await cleanUpAfterNoEffect(ctx))];
       } else {
         try {

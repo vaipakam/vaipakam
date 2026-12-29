@@ -11,10 +11,11 @@
  * from the start time and the term (the protocol's loan clock credits paused
  * time; `getLoanDeadlines` is the one source).
  */
+import { readLiquidNow } from '../offers/assets';
+import { readPriceWait, type PriceWait } from './lastSale';
 import { type Abi, type PublicClient } from 'viem';
 import {
   AdminFacetABI,
-  ConfigFacetABI,
   DefaultedFacetABI,
   LoanClockFacetABI,
   LoanFacetABI,
@@ -24,25 +25,27 @@ import {
   PartialWithdrawalFacetABI,
   RefinanceFacetABI,
   RepayPeriodicFacetABI,
-  RiskFacetABI,
 } from '@vaipakam/contracts/abis';
-import { sideClaimableStatus, sideReadStatus, type SideClaim } from '../claims/loanClaim';
+import { sideClaimableStatus, type SideClaim } from '../claims/loanClaim';
 import { readSideClaim } from '../claims/loanClaimReview';
 import { isLiveStatus, LOAN_STATUS_ACTIVE, type Deadlines, type LoanSummary } from './model';
-import { LOCK_SWAP_INTENT } from '../eligibility/repay';
-import { positionRouteCallFor, readLiveHolderOrNull, readOrderByAnyone, readTokenApprovalOrNull } from './positionNft';
+import { LOCK_SWAP_INTENT, type RepayWindow } from '../eligibility/repay';
+import { readRepayWindow } from '../repay/window';
+import { positionRouteCallFor, readLiveHolderOrNull, readOrderAnswers, readTokenApprovalOrNull } from './positionNft';
+import type { Refusal } from '../eligibility/types';
+import { readTakeBackHold } from '../collateral/takeBackHold';
+import { POSITION_ROUTE } from '@vaipakam/lib/positionNft';
 import { answerOrNull } from '../reads/answer';
+import { NO_HEALTH, readLoanHealth, type LoanHealth } from '../reads/closeOut';
 
 type Hex = `0x${string}`;
 
 const LOAN = LoanFacetABI as Abi;
 const LOAN_CLOCK = LoanClockFacetABI as Abi;
-const RISK = RiskFacetABI as Abi;
 const METRICS = MetricsFacetABI as Abi;
 const DEFAULTED = DefaultedFacetABI as Abi;
 const PERIODIC = RepayPeriodicFacetABI as Abi;
 const NUMERAIRE = NumeraireConfigFacetABI as Abi;
-const CONFIG = ConfigFacetABI as Abi;
 const ADMIN = AdminFacetABI as Abi;
 const ORACLE = OracleFacetABI as Abi;
 const PARTIAL_WITHDRAWAL = PartialWithdrawalFacetABI as Abi;
@@ -50,29 +53,20 @@ const REFINANCE = RefinanceFacetABI as Abi;
 
 /** `LibVaipakam.LiquidityStatus.Illiquid`. */
 export const ILLIQUID = 1;
-/** `LibVaipakam.LiquidityStatus.Liquid`, as `checkLiquidity` answers now. */
-const LIQUID_NOW = 0;
 
 /** The stored loan record, as `getLoanDetails` returns it (the fields the
  *  page states). Rates and the liquidation threshold are the loan's own
  *  snapshots, fixed when it opened, never today's configuration. */
-/** The protocol's share of interest a loan opened without a recorded rate
- *  settles at: a stored 0 means no rate was recorded at origination (older
- *  loans), and settlement then charges this fixed legacy rate, never zero. */
-export const LEGACY_TREASURY_FEE_BPS = 100;
+/** Whether the loan's collateral is up for sale on the marketplace: a listing
+ *  posted on the loan, or one that came with the offer it opened from. */
+export const collateralListed = (borrowerLock: number | null): boolean =>
+  borrowerLock === POSITION_ROUTE.PrepayCollateralListing || borrowerLock === POSITION_ROUTE.OfferSaleListing;
 
-/** The share of interest settlement actually takes for this loan, and
- *  whether it came from the legacy fallback rather than the loan's record. */
-export function treasuryShareBps(l: Pick<LoanDetails, 'treasuryFeeBpsAtInit'>): { bps: number; legacy: boolean } {
-  return l.treasuryFeeBpsAtInit === 0 ? { bps: LEGACY_TREASURY_FEE_BPS, legacy: true } : { bps: l.treasuryFeeBpsAtInit, legacy: false };
-}
-
-/** The initiation fee rate the loan recorded when it opened, or `null`
- *  when none was recorded: a stored 0 marks a loan that opened before the
- *  rate was kept (the recorded rate is always the resolved, non-zero knob),
- *  never a fee-free loan. */
-export function recordedInitFeeBps(l: Pick<LoanDetails, 'loanInitiationFeeBpsAtInit'>): number | null {
-  return l.loanInitiationFeeBpsAtInit === 0 ? null : l.loanInitiationFeeBpsAtInit;
+/** The initiation fee's row. The loan keeps the rate it was charged in whole
+ *  basis points, rounded down, so a 0 is a fee below one basis point (a loan
+ *  of a day) or none at all. */
+export function initFeeKey(l: Pick<LoanDetails, 'loanInitiationFeeBpsAtInit'>): 'position.initFee' | 'position.initFeeTiny' {
+  return l.loanInitiationFeeBpsAtInit === 0 ? 'position.initFeeTiny' : 'position.initFee';
 }
 
 export interface LoanDetails extends LoanSummary {
@@ -95,7 +89,7 @@ export interface LoanDetails extends LoanSummary {
   /** The health-factor floor the loan was admitted under, 1e18-scaled; 0 when
    *  none was recorded. */
   minHealthFactorAtInit?: bigint;
-  treasuryFeeBpsAtInit: number;
+  treasuryFeeBps: number;
   loanInitiationFeeBpsAtInit: number;
   collateralQuantity: bigint;
   quantity: bigint;
@@ -127,11 +121,11 @@ export interface Holders {
 }
 
 /** The gate that refuses a default the timing already allows. */
-export type DefaultRefusal = 'paused' | 'sequencer' | 'admission';
+export type DefaultRefusal = 'paused' | 'sequencer' | 'admission' | 'price' | 'lastSale';
 
 /** The one default verdict (see `LoanView.defaultable`), from the gates in
  *  the order `triggerDefault` applies them after the timing. */
-export function defaultVerdict(g: { timing: boolean | null; paused: boolean | null; sequencerHealthy: boolean | null; admitted: boolean | null }): {
+export function defaultVerdict(g: { timing: boolean | null; paused: boolean | null; sequencerHealthy: boolean | null; admitted: boolean | null; price: PriceWait | 'unread' }): {
   defaultable: boolean | null;
   refusal: DefaultRefusal | null;
 } {
@@ -140,9 +134,15 @@ export function defaultVerdict(g: { timing: boolean | null; paused: boolean | nu
   if (g.paused === true) return { defaultable: false, refusal: 'paused' };
   if (g.sequencerHealthy === false) return { defaultable: false, refusal: 'sequencer' };
   if (g.admitted === false) return { defaultable: false, refusal: 'admission' };
-  if (g.paused === null || g.sequencerHealthy === null || g.admitted === null) return { defaultable: null, refusal: null };
+  if (g.price === 'price' || g.price === 'lastSale') return { defaultable: false, refusal: g.price };
+  if (g.paused === null || g.sequencerHealthy === null || g.admitted === null || g.price === 'unread') return { defaultable: null, refusal: null };
   return { defaultable: true, refusal: null };
 }
+
+/** Whether a loan's collateral is a basket: its assets are recorded one by
+ *  one, and the single collateral asset names none. A rental has no
+ *  collateral leg at all, which is another thing. */
+export const isBasketLoan = (l: Pick<LoanDetails, 'assetType' | 'collateralAsset'>): boolean => l.assetType === 0 && /^0x0{40}$/.test(l.collateralAsset);
 
 export interface LoanView {
   loan: LoanDetails;
@@ -175,20 +175,23 @@ export interface LoanView {
   /** In basis points; `null` when it could not be read (the protocol also
    *  refuses it for a loan with an illiquid leg). */
   ltvBps: bigint | null;
+  /** Whether those figures rest on the first price source alone, and until
+   *  when; `null` when unread. */
+  priceBasis: LoanHealth['priceBasis'];
   lien: CollateralLien | null;
   /** A loan opened to carry a lender's sale (no fee, no rental). */
   saleVehicle: boolean | null;
-  /** The internal-match priority band (`getInternalMatchConfigBundle`):
-   *  while matching is on, a liquidatable loan whose loan-to-value is from
-   *  its threshold up to the threshold plus `windowBps` is held for an
-   *  internal match and every outside liquidation route refuses. Live loans
-   *  only; `null` when unread. */
-  matchWindow: { enabled: boolean; windowBps: bigint } | null;
+  /** How many venues the network's sales of collateral can use now
+   *  (`swapVenuesOn`). With none on, no liquidation or default can sell this
+   *  loan's collateral until one is on again. Running ERC-20 loans only;
+   *  `null` when unread or not asked, never zero. */
+  saleVenuesOn: bigint | null;
   /** The borrower position's lock (`positionRoute`); null when unread. */
   borrowerLock: number | null;
-  /** Whether the pending order on the borrower position is one anyone posted
-   *  in the grace period; null when none is pending or it was not read. */
-  orderByAnyone: boolean | null;
+  /** Whether the pending order on the borrower position comes down when its
+   *  holder repays in full, pays a part or adds collateral, or takes
+   *  collateral back; each null when none is pending or it was not read. */
+  orderGivesWay: { full: boolean | null; part: boolean | null; back: boolean | null };
   /** The latest block's time, which the actions' rules compare dates with
    *  (never the device clock); null when unread. */
   chainNow: bigint | null;
@@ -215,7 +218,7 @@ export interface LoanView {
    *  unread or the loan has ended. */
   refinanceLive: boolean | null;
   /** For a running ERC-20 loan, whether the protocol prices its collateral
-   *  token now (`checkLiquidity`), which decides a withdrawal; null when
+   *  token now (`liquidityAnswer`), which decides a withdrawal; null when
    *  unread or not asked. Read live: the loan's recorded liquidity class is
    *  its class at opening. */
   collateralLiquidNow: boolean | null;
@@ -224,6 +227,8 @@ export interface LoanView {
    *  when nothing can be); it moves with prices. Null when unread or not
    *  asked. */
   maxWithdrawable: bigint | null;
+  /** Why that most is zero, when it is not the loan needing it all. */
+  takeBackHold: Refusal | null;
   /** For a running loan, what the protocol holds for the lender position
    *  out of payments the loan already made (`getClaimable(loanId, true)`'s
    *  `heldForLender`): reserved in the stored lender's vault until the
@@ -231,6 +236,9 @@ export interface LoanView {
    *  flagged by the sanctions screen (LN-53, RB-FROZEN). Null when unread
    *  or the loan is not running. */
   heldForLender: bigint | null;
+  /** Whether the protocol takes a repayment now, by its own answer; null
+   *  when unread or the loan is no running ERC-20 loan. */
+  repayWindow: RepayWindow | null;
 }
 
 /** One interest period, as the protocol previews its settlement. */
@@ -309,7 +317,6 @@ export async function readLoanView(client: PublicClient, diamond: Hex, loanId: b
   const scheduled = live && cadence !== 0;
   /** A running ERC-20 loan: one a top-up could apply to. */
   const liveErc20 = live && loan.assetType === 0;
-  const claimShape = { status: Number(loan.status), assetType: Number(loan.assetType) };
   const [
     lender,
     borrower,
@@ -320,11 +327,10 @@ export async function readLoanView(client: PublicClient, diamond: Hex, loanId: b
     admission,
     paused,
     sequencerHealthy,
-    healthFactor,
-    ltvBps,
+    health,
     lien,
     saleVehicle,
-    matchConfig,
+    saleVenues,
     borrowerLock,
     refinance,
     collateralLiquidity,
@@ -342,28 +348,28 @@ export async function readLoanView(client: PublicClient, diamond: Hex, loanId: b
     live ? answerOrNull(read<readonly [boolean, Hex]>(DEFAULTED, 'defaultKycAdmission', [loanId])) : null,
     answerOrNull(read<boolean>(ADMIN, 'paused')),
     live ? answerOrNull(read<boolean>(ORACLE, 'sequencerHealthy')) : null,
-    live ? answerOrNull(read<bigint>(RISK, 'calculateHealthFactor', [loanId])) : null,
-    live ? answerOrNull(read<bigint>(RISK, 'calculateLTV', [loanId])) : null,
+    // What a close-out would read: the figures the loan's health card states.
+    live ? readLoanHealth(client, diamond, loanId, block.number) : NO_HEALTH,
     answerOrNull(read<CollateralLien>(METRICS, 'getLoanCollateralLien', [loanId])),
     answerOrNull(read<boolean>(METRICS, 'isSaleVehicleLoan', [loanId])),
-    live ? answerOrNull(read<readonly [boolean, bigint, bigint, boolean]>(CONFIG, 'getInternalMatchConfigBundle')) : null,
+    liveErc20 ? answerOrNull(read<readonly [bigint, bigint]>(ADMIN, 'swapVenuesOn')) : null,
     live ? answerOrNull(readCall<number>(() => positionRouteCallFor(diamond, loan.borrowerTokenId)).then(Number)) : null,
     live ? answerOrNull(read<readonly [bigint, boolean]>(REFINANCE, 'getRefinanceRequest', [loanId])) : null,
-    liveErc20 ? answerOrNull(read<number>(ORACLE, 'checkLiquidity', [loan.collateralAsset]).then(Number)) : null,
+    liveErc20 ? answerOrNull(readLiquidNow(client, diamond, loan.collateralAsset as Hex, at)) : null,
     liveErc20 ? answerOrNull(read<bigint>(PARTIAL_WITHDRAWAL, 'calculateMaxWithdrawable', [loanId])) : null,
-    // #4537 C4 — read with the loan's state, so a basket close-out in kind
-    // is read with the claim (a settled loan may still record lender shares).
-    sideReadStatus('lender', Number(loan.status)) ? readSideClaim(client, diamond, loanId, 'lender', at, claimShape) : null,
-    sideClaimableStatus('borrower', Number(loan.status)) ? readSideClaim(client, diamond, loanId, 'borrower', at, claimShape) : null,
+    sideClaimableStatus('lender', Number(loan.status)) ? readSideClaim(client, diamond, loanId, 'lender', at, loan.lenderTokenId) : null,
+    sideClaimableStatus('borrower', Number(loan.status)) ? readSideClaim(client, diamond, loanId, 'borrower', at, loan.lenderTokenId) : null,
     loan.status === LOAN_STATUS_ACTIVE ? readSideClaim(client, diamond, loanId, 'lender', at) : null,
   ]);
 
   // #3721 — a live token's approval, at the same block; a token with no live
   // holder has nothing to approve.
-  const [lenderApproved, borrowerApproved, orderByAnyone] = await Promise.all([
+  const [lenderApproved, borrowerApproved, orderGivesWay, repayWindow, takeBackHold] = await Promise.all([
     lender === null ? null : readTokenApprovalOrNull(client, diamond, loan.lenderTokenId, block.number),
     borrower === null ? null : readTokenApprovalOrNull(client, diamond, loan.borrowerTokenId, block.number),
-    borrowerLock === LOCK_SWAP_INTENT ? readOrderByAnyone(client, diamond, loanId, block.number) : null,
+    borrowerLock === LOCK_SWAP_INTENT && borrower !== null ? readOrderAnswers(client, diamond, loanId, borrower, block.number) : { full: null, part: null, back: null },
+    liveErc20 ? readRepayWindow(client, diamond, loanId, block.number) : null,
+    maxWithdrawable === 0n && borrower !== null && !isBasketLoan(loan) ? readTakeBackHold(client, diamond, loanId, borrower, block.number) : null,
   ]);
 
   // A loan with a cadence answers to its checkpoint too: with the checkpoint
@@ -378,7 +384,13 @@ export async function readLoanView(client: PublicClient, diamond: Hex, loanId: b
     }
   }
 
-  const verdict = defaultVerdict({ timing: timingDefaultable, paused, sequencerHealthy, admitted: admission ? admission[0] : null });
+  // #3640 — a loan priced at opening is closed out only at a vouched price:
+  // whether one is missing, or the collateral is on its last sale, is asked
+  // of the default's own plan once the timing allows a default.
+  const basket = isBasketLoan(loan);
+  const priced = loan.assetType === 0 && (basket || (loan.principalLiquidity !== ILLIQUID && loan.collateralLiquidity !== ILLIQUID));
+  const price = timingDefaultable === true && priced ? await readPriceWait(client, diamond, loanId, basket, block.number) : null;
+  const verdict = defaultVerdict({ timing: timingDefaultable, paused, sequencerHealthy, admitted: admission ? admission[0] : null, price });
 
   const view: LoanView = {
     loan,
@@ -388,13 +400,12 @@ export async function readLoanView(client: PublicClient, diamond: Hex, loanId: b
     originalMaturity: dates ? dates[0] : null,
     defaultable: verdict.defaultable,
     defaultRefusal: verdict.refusal,
-    healthFactor,
-    ltvBps,
+    ...health,
     lien,
     saleVehicle,
-    matchWindow: matchConfig ? { enabled: matchConfig[0], windowBps: matchConfig[1] } : null,
+    saleVenuesOn: saleVenues ? saleVenues[0] : null,
     borrowerLock,
-    orderByAnyone,
+    orderGivesWay,
     chainNow: live ? block.timestamp : null,
     schedule: periodic
       ? {
@@ -411,10 +422,12 @@ export async function readLoanView(client: PublicClient, diamond: Hex, loanId: b
     periodicOn,
     paused,
     refinanceLive: refinance ? refinance[1] : null,
-    collateralLiquidNow: collateralLiquidity === null ? null : collateralLiquidity === LIQUID_NOW,
+    collateralLiquidNow: collateralLiquidity,
     maxWithdrawable,
+    takeBackHold,
     claims: { lender: lenderClaim, borrower: borrowerClaim },
     heldForLender: runningLenderRow ? runningLenderRow.heldForLender : null,
+    repayWindow,
   };
   return { view };
 }

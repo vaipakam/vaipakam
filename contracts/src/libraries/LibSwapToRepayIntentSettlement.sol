@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibLenderYieldFeeHost} from "./LibLenderYieldFeeHost.sol";
+import {LibVaultLienTypes} from "../vault/LibVaultLienTypes.sol";
 import {VaultOutflowTypes} from "../vault/VaultOutflowTypes.sol";
 import {LibVaultOutflow} from "./LibVaultOutflow.sol";
 import {LibVaipakam} from "./LibVaipakam.sol";
@@ -14,7 +16,6 @@ import {LibEncumbrance} from "./LibEncumbrance.sol";
 import {LibCloseoutFreeze} from "./LibCloseoutFreeze.sol";
 import {LibSettlement} from "./LibSettlement.sol";
 import {LibPrepayCleanup} from "./LibPrepayCleanup.sol";
-import {LibVPFIDiscount} from "./LibVPFIDiscount.sol";
 import {LibInteractionRewards} from "./LibInteractionRewards.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
@@ -25,7 +26,6 @@ import {SettlementLegFacet} from "../facets/SettlementLegFacet.sol";
 import {ConsolidationFacet} from "../facets/ConsolidationFacet.sol";
 import {VaultFactoryFacet} from "../facets/VaultFactoryFacet.sol";
 import {VaipakamVaultImplementation} from "../VaipakamVaultImplementation.sol";
-import {VPFIDiscountFacet} from "../facets/VPFIDiscountFacet.sol";
 import {LibPositionNFT} from "./LibPositionNFT.sol";
 import {LibProtectedAccount} from "./LibProtectedAccount.sol";
 import {GraceSaleFacet} from "../facets/GraceSaleFacet.sol";
@@ -196,10 +196,11 @@ library LibSwapToRepayIntentSettlement {
         // list in force now, failing closed, and a grace-period sale's window,
         // named taker and falling price hold.
         GraceSaleFacet(address(this)).requireIntentFillAllowed(loanId, taker, takingAmount);
-        LibEncumbrance.decrementCollateralLien(loanId, lot);
         // #3205 part 2 — the just-in-time allowance: exactly the lot, to the
         // pinned order protocol (a registry order taker), for this fill only.
-        // The post-hook closes it and books what the protocol took.
+        // It draws on the loan's collateral lien, which stands in full until
+        // the post-hook closes the allowance: the close lowers the lien and the
+        // vault's record by what the protocol took.
         LibVaultOutflow.grant(
             loan.borrower,
             LibVaultOutflow.ERC20,
@@ -208,6 +209,7 @@ library LibSwapToRepayIntentSettlement {
             lot,
             commit.lopAtCommit,
             VaultOutflowTypes.GrantClass.OrderTaker,
+            LibVaultLienTypes.COLLATERAL,
             loanId
         );
         {
@@ -375,38 +377,25 @@ library LibSwapToRepayIntentSettlement {
         // lender-side consolidation runs BELOW this split, so `loan.lender` is
         // not yet re-anchored here. The shift is treasury→lender, so
         // `requiredPrincipal` (checked above) and `surplusPrincipal` (below) are
-        // invariant under it. The host emits the analytics passthrough on the
-        // VPFI-payment path. Dark until `feeEntitlementEnabled`.
+        // invariant under it. The host states a lowered fee in
+        // its own event.
         if (plan.treasuryShare > 0) {
             address settlingLender =
                 LibPositionNFT.ownerOf(loan.lenderTokenId);
-            // #1383 — INLINED eligibility short-circuit (no cross-facet routing)
-            // so an ineligible/dark loan never calls the host.
-            if (LibVPFIDiscount.lenderYieldFeeEligible(loan, settlingLender)) {
-                bytes memory ret = LibFacet.crossFacetCallReturn(
-                    abi.encodeWithSelector(
-                        VPFIDiscountFacet.resolveLenderYieldFeeFor.selector,
-                        loanId,
-                        settlingLender,
-                        plan.interest + plan.lateFee,
-                        plan.treasuryShare
-                    ),
-                    bytes4(0)
-                );
-                (uint256 lenderExtra, uint256 newTreasury, ) =
-                    abi.decode(ret, (uint256, uint256, uint256));
-                if (lenderExtra > 0) {
-                    plan.lenderShare += lenderExtra;
-                    plan.lenderDue = plan.principal + plan.lenderShare;
-                    plan.treasuryShare = newTreasury;
-                }
+            (uint256 lenderExtra, uint256 newTreasury) = LibLenderYieldFeeHost.resolve(
+                loanId, settlingLender, plan.interest + plan.lateFee, plan.treasuryShare
+            );
+            if (lenderExtra > 0) {
+                plan.lenderShare += lenderExtra;
+                plan.lenderDue = plan.principal + plan.lenderShare;
+                plan.treasuryShare = newTreasury;
             }
         }
 
         // #2440 — measured, accrued as it arrived (TreasuryFeeFacet). #3396 —
         // a refused share waits in the stored borrower's vault (source 2).
         LibFacet.treasuryShareOrPark(
-            2, loan.borrower, loan.principalAsset, plan.treasuryShare, LibFeeFloor.interest(plan.interest + plan.lateFee, LibVaipakam.effectiveTreasuryFeeBps(loan)));
+            2, loan.borrower, loanId, loan.principalAsset, plan.treasuryShare, LibFeeFloor.interest(plan.interest + plan.lateFee, loan.treasuryFeeBps));
 
         // #658 PR-B — the intent fill is the LENDER-side close-out of this loan
         // (the borrower side was consolidated at COMMIT; its auction lot left
@@ -421,7 +410,7 @@ library LibSwapToRepayIntentSettlement {
         // directly. Cross-facet (Tier2 skip-not-block); no-op if not transferred.
         LibFacet.crossFacetCall(
             abi.encodeWithSelector(
-                ConsolidationFacet.eagerConsolidateToHolder.selector,
+                ConsolidationFacet.consolidateSideOrStay.selector,
                 loanId,
                 true
             ),
@@ -460,11 +449,7 @@ library LibSwapToRepayIntentSettlement {
         // loan.borrower's vault, on the `borrowerSurplusClaims` row, for the
         // borrower claim. No holder's wallet is paid (#954 had paid a clean one).
         uint256 surplusPrincipal = actualDelivered - requiredPrincipal;
-        address currentBorrowerHolder =
-            LibPositionNFT.ownerOf(loan.borrowerTokenId);
-        LibCloseoutFreeze.holdBorrowerSurplus(
-            s, loanId, loan, currentBorrowerHolder, surplusPrincipal
-        );
+        LibCloseoutFreeze.holdBorrowerShare(loanId, loan.principalAsset, surplusPrincipal, true);
 
         s.borrowerClaims[loanId] = LibVaipakam.ClaimInfo({
             asset: LibLoanCollateral.asset(loan),
@@ -479,7 +464,7 @@ library LibSwapToRepayIntentSettlement {
         // recorded centrally at the `Repaid` transition below (via
         // `EncumbranceMutateFacet.terminalize`), covering the residual collateral whether or
         // not a sanctioned principal surplus was present. The
-        // `holdBorrowerSurplus` self-register (above) and this central
+        // `holdBorrowerShare` self-register (above) and this central
         // register are idempotent + first-write-wins.
 
         LibFacet.crossFacetCall(

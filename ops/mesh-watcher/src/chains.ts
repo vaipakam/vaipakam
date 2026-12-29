@@ -32,6 +32,24 @@ interface DeploymentRow {
   sanctionsDelistingTimelock?: string;
   /** The governance timelock that owns the admin surface. */
   timelock?: string;
+  /** The contract every price is read through. */
+  priceGuard?: string;
+  /** The register of the price feeds in use. */
+  feedRegistry?: string;
+  /** The reference of market borrowing rates. */
+  rateReference?: string;
+  /** The messenger that carries messages between networks. */
+  ccipMessenger?: string;
+  /** The guard over the VPFI pool's limits, and its token lanes. */
+  vpfiPoolRateGovernor?: string;
+  /** The registry of the platform's own contracts. */
+  protocolRegistry?: string;
+  /** The settings of the withdrawal limit. */
+  outflowLimitConfig?: string;
+  /** Names the code every vault runs. */
+  vaultBeacon?: string;
+  /** The position tokens. */
+  positionNFT?: string;
 }
 
 const ROWS = deployments as unknown as Record<string, DeploymentRow>;
@@ -92,6 +110,8 @@ export interface CoverageGap {
     | 'own-ledger-repat'
     | 'own-ledger-reattribution'
     | 'own-ledger-backing'
+    // The count of sale venues that are on (`sale-venues`).
+    | 'own-sale-venues'
     // #3239 / #3237 — the event-alert scan of the sanctions list and the
     // timelocks (`eventAlerts.ts`). One gap per chain per tick at most.
     | 'event-logs';

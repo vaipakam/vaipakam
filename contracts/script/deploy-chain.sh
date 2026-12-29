@@ -846,7 +846,7 @@ fi
 # post-deploy answer.
 #
 # The expected count is NOT hardcoded — DeployDiamond records the
-# authoritative cuts.length into addresses.json (.facetCount, Issue
+# authoritative facet count into addresses.json (.facetCount, Issue
 # #69); the check below exact-matches the live loupe count against it.
 
 echo
@@ -857,10 +857,9 @@ if [ -z "$DIAMOND_ADDR" ]; then
   echo "      Either the script reverted silently or addresses.json wasn't written." >&2
   exit 1
 fi
-# DiamondCutFacet is selector-callable but NOT enumerated by the Loupe
-# (constructor writes the selector mapping directly without touching
-# facetAddresses[]), so the loupe count equals the number of cut
-# entries exactly. DeployDiamond records that authoritative count in
+# The Diamond's constructor installs DiamondCutFacet by an ordinary cut,
+# so the loupe lists it too: its count is the script's cut entries plus
+# one. DeployDiamond records that authoritative count in
 # addresses.json (.facetCount, Issue #69); read it and require an
 # EXACT match — a `>=` floor would green-light a stale or partially
 # migrated diamond that is MISSING a facet.
@@ -1044,28 +1043,23 @@ echo "     (ConfigureCcip.s.sol; see the follow-up note below)."
 # Deploys the ZeroExAggregatorAdapter + OneInchAggregatorAdapter and
 # registers both with the Diamond's swap-adapter chain via
 # `AdminFacet.addSwapAdapter`. Skipped (with a clear log line) when
-# `INITIAL_SETTLERS` env var is unset — it's optional for chains
-# where 0x doesn't yet have a Settler deployed (some testnets), and
-# the keeper-bot's quote orchestrator gracefully degrades to the
+# `DEPLOY_AGGREGATOR_ADAPTERS` is not 1 — 0x and 1inch serve mainnets
+# and few testnets, and the keeper-bot's quote orchestrator gracefully degrades to the
 # subset of adapters that DID register. See
-# `script/DeploySwapAdapters.s.sol` for the env-var contract and
-# the rotation flow.
+# `script/DeploySwapAdapters.s.sol` for its optional
+# address overrides.
 if [ "$CHAIN_ID" = "97" ]; then
   # #862: never register 0x/1inch on a known no-0x-backend chain (BNB testnet)
-  # even if a stale INITIAL_SETTLERS is left in the shared .env — they'd be
+  # even if DEPLOY_AGGREGATOR_ADAPTERS=1 is left in the shared .env — they'd be
   # useless AND would push the UniV3 adapter off index 0 (the keeper +
   # ConfigureOracle expect UniV3 at index 0 on no-0x chains). Liquidations route
   # via the [5cc] UniV3/PancakeSwap adapter only.
   echo
-  echo "[5cb] Skipping DeploySwapAdapters — no-0x chain $CHAIN_SLUG ($CHAIN_ID); ignoring INITIAL_SETTLERS. Liquidations route via the UniV3 adapter ([5cc])."
-elif [ "${INITIAL_SETTLERS:-}" = "" ]; then
+  echo "[5cb] Skipping DeploySwapAdapters — no-0x chain $CHAIN_SLUG ($CHAIN_ID); ignoring DEPLOY_AGGREGATOR_ADAPTERS. Liquidations route via the UniV3 adapter ([5cc])."
+elif [ "${DEPLOY_AGGREGATOR_ADAPTERS:-}" != "1" ]; then
   echo
-  echo "[5cb] Skipping DeploySwapAdapters — INITIAL_SETTLERS env var not set."
-  echo "      (Set INITIAL_SETTLERS=0xSettlerA,0xSettlerB,... to deploy."
-  echo "       Pull current Settler addresses by reading transaction.to from"
-  echo "       a fresh \`https://api.0x.org/swap/allowance-holder/quote\` call"
-  echo "       on this chain, or via the 0x deployer's ownerOf(...) on"
-  echo "       0x00000000000004533Fe15556B1E086BB1A72cEae.)"
+  echo "[5cb] Skipping DeploySwapAdapters — DEPLOY_AGGREGATOR_ADAPTERS is not 1."
+  echo "      (Set it to 1 on a chain that 0x and 1inch serve.)"
 elif [ -f "$MARKERS_DIR/swap-adapters.done" ] && [ "$RESUME" = "1" ]; then
   echo
   echo "[5cb] DeploySwapAdapters (skipped — marker exists)"
@@ -1560,7 +1554,7 @@ elif [ "$SKIP_KEEPER" = "0" ]; then
   # deletes every var NOT in `wrangler.jsonc` before applying the ones
   # that are, and what is not in that config is exactly the
   # dashboard-managed tuning the keeper reads (HF_SCALE, LIQ_CONFIDENCE_*,
-  # LIQ_TIER3_*, SPLIT_MIN_IMPROVEMENT_BPS, PARTIAL_LIQ_MIN_HF_BPS).
+  # LIQ_TIER3_*, SPLIT_MIN_IMPROVEMENT_BPS).
   # Losing them here is silent: the keeper is unscheduled, so nothing
   # runs to reveal it, and the re-enable deploy then faithfully
   # preserves the absence and arms liquidation on defaults.
@@ -1628,22 +1622,18 @@ echo "     token in [3b]/[4] but does NOT register it or wire oracles):"
 # Prefix SKIP_VPFI=0 explicitly: DiamondConfigSpell reads SKIP_VPFI from the
 # global env, so a stale SKIP_VPFI=1 left in the shared .env (from an earlier
 # --skip-vpfi run in the same shell) would otherwise silently skip
-# ConfigureVPFIToken/RewardReporter/VPFIBuy while the configure still reports
+# ConfigureVPFIToken/RewardReporter while the configure still reports
 # success — the same footgun the mainnet/testnet wrappers guard against by
 # forcing SKIP_VPFI=0. A --skip-vpfi deploy overrides this to =1 below. (#857 r9)
-echo "        SKIP_VPFI=0 CONFIGURE_VPFI_PEG=0 forge script script/DiamondConfigSpell.s.sol --rpc-url <rpc> --broadcast"
+echo "        SKIP_VPFI=0 forge script script/DiamondConfigSpell.s.sol --rpc-url <rpc> --broadcast"
 echo "     Runs ConfigureVPFIToken (sets s.vpfiToken + the canonical flag so"
 echo "     TreasuryFacet.mintVPFI and every token-aware guard work), plus"
 echo "     ConfigureOracle / RewardReporter / NFT URIs. WITHOUT this"
 echo "     the Diamond leaves s.vpfiToken unset and token paths stay disabled."
-echo "     #884: ConfigureVPFIBuy is NOT run — the launch posture leaves VPFI"
-echo "     unpriced. CONFIGURE_VPFI_PEG=0 is prefixed for the same reason"
-echo "     SKIP_VPFI=0 is: a stale =1 in the shared .env would otherwise price"
-echo "     VPFI here, and that changes the product rather than skipping a step."
 if [ "$SKIP_VPFI" = "1" ]; then
 echo "     NOTE: this was a --skip-vpfi deploy (no VPFI/cross-chain stack), so"
-echo "     prefix SKIP_VPFI=1 (instead of the =0 shown above) — all THREE VPFI children"
-echo "     (ConfigureVPFIToken + ConfigureRewardReporter + ConfigureVPFIBuy)"
+echo "     prefix SKIP_VPFI=1 (instead of the =0 shown above) — both VPFI children"
+echo "     (ConfigureVPFIToken + ConfigureRewardReporter)"
 echo "     then SKIP gracefully as a group (they otherwise fail loud on the"
 echo "     missing .vpfiToken/.rewardMessenger artifacts). ConfigureOracle +"
 echo "     NFT URIs still run."

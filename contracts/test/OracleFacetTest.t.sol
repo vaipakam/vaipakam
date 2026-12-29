@@ -10,6 +10,7 @@ import {OracleFacet} from "../src/facets/OracleFacet.sol";
 import {OracleAdminFacet} from "../src/facets/OracleAdminFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
+import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {AdminFacet} from "../src/facets/AdminFacet.sol";
 import {DiamondCutFacet} from "../src/facets/DiamondCutFacet.sol";
 import {AccessControlFacet} from "../src/facets/AccessControlFacet.sol";
@@ -182,8 +183,13 @@ contract OracleFacetTest is Test {
     ///      the resulting USD depth is `2 × liquidity × ethPrice × 1e6 /
     ///      (1e18 × 10**ethDec)` — see {testCheckLiquidityReturnsLiquidWhenAllConditionsMet}.
     function _mockLiquidPool(address asset, uint128 liquidity) internal {
-        address pool = _computePoolAddress(asset, mockWeth);
-        (address t0, address t1) = asset < mockWeth ? (asset, mockWeth) : (mockWeth, asset);
+        _mockLiquidPoolWith(asset, mockWeth, liquidity);
+    }
+
+    /// @dev {_mockLiquidPool} against any quote asset.
+    function _mockLiquidPoolWith(address asset, address quote, uint128 liquidity) internal {
+        address pool = _computePoolAddress(asset, quote);
+        (address t0, address t1) = asset < quote ? (asset, quote) : (quote, asset);
         vm.mockCall(
             mockFactory,
             abi.encodeWithSignature("getPool(address,address,uint24)", t0, t1, uint24(3000)),
@@ -200,19 +206,91 @@ contract OracleFacetTest is Test {
 
     // ─── checkLiquidity ───────────────────────────────────────────────────────
 
+    /// @dev A distrusted price is no answer: the opening read and the
+    ///      close-out read refuse, and the tolerant read names the asset whose
+    ///      price it was.
+    function _assertDistrusted(address asset, address named) internal {
+        OracleFacet o = OracleFacet(address(diamond));
+        (LibVaipakam.LiquidityStatus status, address distrusted) = o.liquidityAnswer(asset);
+        assertEq(uint8(status), uint8(LibVaipakam.LiquidityStatus.Illiquid));
+        assertEq(distrusted, named, "names the distrusted price");
+        vm.expectRevert();
+        o.checkLiquidity(asset);
+        vm.expectRevert();
+        o.checkLiquidityOnActiveNetwork(asset);
+    }
+
+    /// @dev A missing source is an answer: not liquid, and nothing distrusted.
+    function testLiquidityAnswerNamesNothingWhenNoSource() public {
+        _mockRegistryFeed(mockAsset, address(0));
+        (LibVaipakam.LiquidityStatus status, address distrusted) =
+            OracleFacet(address(diamond)).liquidityAnswer(mockAsset);
+        assertEq(uint8(status), uint8(LibVaipakam.LiquidityStatus.Illiquid));
+        assertEq(distrusted, address(0));
+    }
+
+    /// @dev The quote asset of the only route is distrusted: the failed
+    ///      search is no evidence that the asset is not liquid.
+    function testCheckLiquidityRefusesWhenOnlyRouteQuoteDistrusted() public {
+        _mockRegistryFeed(mockAsset, mockFeed);
+        _mockFeedFull(mockFeed, int256(2000e8), 8);
+        _mockLiquidPool(mockAsset, uint128(1e21));
+        vm.mockCallRevert(mockEthUsdFeed, abi.encodeWithSignature("latestRoundData()"), "feed broken");
+        _assertDistrusted(mockAsset, mockWeth);
+    }
+
+    /// @dev A route over a quote asset with a trusted price answers, whatever
+    ///      the ETH feed says: the distrusted route is not needed.
+    function testCheckLiquidityLiquidOverTrustedQuoteWhileEthDistrusted() public {
+        _mockRegistryFeed(mockAsset, mockFeed);
+        _mockFeedFull(mockFeed, int256(2000e8), 8);
+        _mockRegistryFeed(mockAsset2, mockFeed2);
+        _mockFeedFull(mockFeed2, int256(2000e8), 8);
+        _mockLiquidPool(mockAsset, uint128(1e21));
+        _mockLiquidPoolWith(mockAsset, mockAsset2, uint128(1e21));
+        _setQuotes(mockWeth, mockAsset2);
+        vm.mockCallRevert(mockEthUsdFeed, abi.encodeWithSignature("latestRoundData()"), "feed broken");
+        (LibVaipakam.LiquidityStatus status, address distrusted) =
+            OracleFacet(address(diamond)).liquidityAnswer(mockAsset);
+        assertEq(uint8(status), uint8(LibVaipakam.LiquidityStatus.Liquid));
+        assertEq(distrusted, address(0), "nothing distrusted is relied on");
+        assertEq(
+            uint8(OracleFacet(address(diamond)).checkLiquidity(mockAsset)),
+            uint8(LibVaipakam.LiquidityStatus.Liquid)
+        );
+    }
+
+    /// @dev Set the Diamond's quote assets through the settings facet, which
+    ///      this small Diamond does not route by default.
+    function _setQuotes(address a, address b) internal {
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](1);
+        bytes4[] memory sel = new bytes4[](1);
+        sel[0] = ConfigFacet.setPaaAssets.selector;
+        cuts[0] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(ConfigFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: sel
+        });
+        IDiamondCut(address(diamond)).diamondCut(cuts, address(0), "");
+        address[] memory quotes = new address[](2);
+        (quotes[0], quotes[1]) = (a, b);
+        ConfigFacet(address(diamond)).setPaaAssets(quotes);
+    }
+
     function testCheckLiquidityRevertsZeroAddress() public {
         vm.expectRevert(IVaipakamErrors.InvalidAsset.selector);
         OracleFacet(address(diamond)).checkLiquidity(address(0));
     }
 
-    function testCheckLiquidityReturnsIlliquidWhenRegistryReverts() public {
+    /// @dev A lookup that fails is a price that can't be used now, never "no
+    ///      source": the read refuses and names the asset.
+    function testCheckLiquidityRefusesWhenRegistryReverts() public {
         vm.mockCallRevert(
             mockRegistry,
             abi.encodeWithSignature("getFeed(address,address)", mockAsset, mockDenom),
             "FeedNotFound"
         );
-        LibVaipakam.LiquidityStatus status = OracleFacet(address(diamond)).checkLiquidity(mockAsset);
-        assertEq(uint8(status), uint8(LibVaipakam.LiquidityStatus.Illiquid));
+        _assertDistrusted(mockAsset, mockAsset);
     }
 
     function testCheckLiquidityReturnsIlliquidWhenFeedAddressZero() public {
@@ -221,7 +299,7 @@ contract OracleFacetTest is Test {
         assertEq(uint8(status), uint8(LibVaipakam.LiquidityStatus.Illiquid));
     }
 
-    function testCheckLiquidityReturnsIlliquidWhenStalePriceData() public {
+    function testCheckLiquidityRefusesOnStalePriceData() public {
         _mockRegistryFeed(mockAsset, mockFeed);
 
         // Past the 25h stable ceiling — even $1 must be rejected as stale.
@@ -234,11 +312,10 @@ contract OracleFacetTest is Test {
             abi.encode(roundId, int256(1e8), staleAt, staleAt, roundId)
         );
 
-        LibVaipakam.LiquidityStatus status = OracleFacet(address(diamond)).checkLiquidity(mockAsset);
-        assertEq(uint8(status), uint8(LibVaipakam.LiquidityStatus.Illiquid));
+        _assertDistrusted(mockAsset, mockAsset);
     }
 
-    function testCheckLiquidityReturnsIlliquidWhenNegativePrice() public {
+    function testCheckLiquidityRefusesOnNegativePrice() public {
         _mockRegistryFeed(mockAsset, mockFeed);
         uint80 roundId = 1;
         vm.mockCall(
@@ -246,18 +323,16 @@ contract OracleFacetTest is Test {
             abi.encodeWithSignature("latestRoundData()"),
             abi.encode(roundId, int256(-1), block.timestamp, block.timestamp, roundId)
         );
-        LibVaipakam.LiquidityStatus status = OracleFacet(address(diamond)).checkLiquidity(mockAsset);
-        assertEq(uint8(status), uint8(LibVaipakam.LiquidityStatus.Illiquid));
+        _assertDistrusted(mockAsset, mockAsset);
     }
 
-    function testCheckLiquidityReturnsIlliquidWhenLatestRoundDataReverts() public {
+    function testCheckLiquidityRefusesWhenLatestRoundDataReverts() public {
         _mockRegistryFeed(mockAsset, mockFeed);
         vm.mockCallRevert(mockFeed, abi.encodeWithSignature("latestRoundData()"), "feed broken");
-        LibVaipakam.LiquidityStatus status = OracleFacet(address(diamond)).checkLiquidity(mockAsset);
-        assertEq(uint8(status), uint8(LibVaipakam.LiquidityStatus.Illiquid));
+        _assertDistrusted(mockAsset, mockAsset);
     }
 
-    function testCheckLiquidityReturnsIlliquidWhenDecimalsReverts() public {
+    function testCheckLiquidityRefusesWhenDecimalsReverts() public {
         _mockRegistryFeed(mockAsset, mockFeed);
         uint80 roundId = 1;
         vm.mockCall(
@@ -266,8 +341,7 @@ contract OracleFacetTest is Test {
             abi.encode(roundId, int256(1e8), block.timestamp, block.timestamp, roundId)
         );
         vm.mockCallRevert(mockFeed, abi.encodeWithSignature("decimals()"), "no decimals");
-        LibVaipakam.LiquidityStatus status = OracleFacet(address(diamond)).checkLiquidity(mockAsset);
-        assertEq(uint8(status), uint8(LibVaipakam.LiquidityStatus.Illiquid));
+        _assertDistrusted(mockAsset, mockAsset);
     }
 
     function testCheckLiquidityReturnsIlliquidWhenPoolNotInitialized() public {
@@ -346,8 +420,8 @@ contract OracleFacetTest is Test {
         assertEq(uint8(status), uint8(LibVaipakam.LiquidityStatus.Liquid));
     }
 
-    /// @dev If the ETH/USD feed itself is stale, even WETH collapses to Illiquid.
-    function testCheckLiquidityIlliquidForWethWhenEthFeedStale() public {
+    /// @dev If the ETH/USD feed itself is stale, WETH's price is distrusted.
+    function testCheckLiquidityRefusesForWethWhenEthFeedStale() public {
         vm.warp(PriceGuard(LibTestPriceGuard.guardOf(address(diamond))).STABLE_STALENESS() + 10 hours);
         uint80 roundId = 1;
         uint256 staleAt = block.timestamp - (PriceGuard(LibTestPriceGuard.guardOf(address(diamond))).STABLE_STALENESS() + 1);
@@ -356,8 +430,7 @@ contract OracleFacetTest is Test {
             abi.encodeWithSignature("latestRoundData()"),
             abi.encode(roundId, int256(2000e8), staleAt, staleAt, roundId)
         );
-        LibVaipakam.LiquidityStatus status = OracleFacet(address(diamond)).checkLiquidity(mockWeth);
-        assertEq(uint8(status), uint8(LibVaipakam.LiquidityStatus.Illiquid));
+        _assertDistrusted(mockWeth, mockWeth);
     }
 
     // ─── calculateLTV ─────────────────────────────────────────────────────────
@@ -521,14 +594,14 @@ contract OracleFacetTest is Test {
         _mockFeedFull(mockFeed2, int256(2e8), 8);  // collateral: $2, 18 decimals
 
         uint256 ltv = OracleFacet(address(diamond)).calculateLTV(usd6, 1000e6, mockAsset2, 1800 ether);
-        assertEq(ltv, 2777);
+        assertEq(ltv, 2778);
 
         // And the other way round: 18-decimal borrowed, 6-decimal collateral.
         address coll6 = address(new ERC20Mock("COL6", "COL6", 6));
         _mockRegistryFeed(mockAsset, mockFeed);
         _mockRegistryFeed(coll6, mockFeed2);
         ltv = OracleFacet(address(diamond)).calculateLTV(mockAsset, 1000 ether, coll6, 1800e6);
-        assertEq(ltv, 2777);
+        assertEq(ltv, 2778);
     }
 
     function testCalculateLTVRevertsNoPriceFeedForBorrowed() public {
@@ -551,9 +624,9 @@ contract OracleFacetTest is Test {
         _mockFeedFull(mockFeed,  int256(1e8), 8);   // borrowed: $1
         _mockFeedFull(mockFeed2, int256(2e8), 8);   // collateral: $2
 
-        // LTV = (1000 * 1e18) / (1800 * 2) * 10000 = (1000 / 3600) * 10000 = 2777
+        // LTV = (1000 * 1e18) / (1800 * 2) * 10000 = (1000 / 3600) * 10000 = 2777.8, rounded up
         uint256 ltv = OracleFacet(address(diamond)).calculateLTV(mockAsset, 1000 ether, mockAsset2, 1800 ether);
-        assertEq(ltv, 2777);
+        assertEq(ltv, 2778);
     }
 
     function testCalculateLTVReverts_StalePriceData_Borrowed() public {
@@ -793,7 +866,7 @@ contract OracleFacetTest is Test {
 
     // ─── Additional branch coverage ───────────────────────────────────────────
 
-    function testCheckLiquidityReturnsIlliquidWhenRoundMismatch() public {
+    function testCheckLiquidityRefusesOnRoundMismatch() public {
         _mockRegistryFeed(mockAsset, mockFeed);
         uint80 roundId = 1;
         uint80 answeredInRound = 2;
@@ -802,11 +875,10 @@ contract OracleFacetTest is Test {
             abi.encodeWithSignature("latestRoundData()"),
             abi.encode(roundId, int256(1e8), block.timestamp, block.timestamp, answeredInRound)
         );
-        LibVaipakam.LiquidityStatus status = OracleFacet(address(diamond)).checkLiquidity(mockAsset);
-        assertEq(uint8(status), uint8(LibVaipakam.LiquidityStatus.Illiquid));
+        _assertDistrusted(mockAsset, mockAsset);
     }
 
-    function testCheckLiquidityReturnsIlliquidWhenUpdatedAtZero() public {
+    function testCheckLiquidityRefusesWhenUpdatedAtZero() public {
         _mockRegistryFeed(mockAsset, mockFeed);
         uint80 roundId = 1;
         vm.mockCall(
@@ -814,8 +886,7 @@ contract OracleFacetTest is Test {
             abi.encodeWithSignature("latestRoundData()"),
             abi.encode(roundId, int256(1e8), block.timestamp, uint256(0), roundId)
         );
-        LibVaipakam.LiquidityStatus status = OracleFacet(address(diamond)).checkLiquidity(mockAsset);
-        assertEq(uint8(status), uint8(LibVaipakam.LiquidityStatus.Illiquid));
+        _assertDistrusted(mockAsset, mockAsset);
     }
 
     function testCheckLiquidityInitializedPoolCovered() public {

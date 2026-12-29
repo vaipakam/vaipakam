@@ -108,7 +108,9 @@ contract PlatformFlaggedRefusalTest is SetupTest {
     }
 
     function _borrowerParams() internal view returns (LibVaipakam.CreateOfferParams memory) {
-        return _params(LibVaipakam.OfferType.Borrower, 1_000, 10_000, 1_500);
+        // The collateral is for the whole amount, so half of it goes with a
+        // match of half the amount.
+        return _params(LibVaipakam.OfferType.Borrower, 1_000, 10_000, 3_000);
     }
 
     function _post(address creator, LibVaipakam.CreateOfferParams memory p) internal returns (uint256 offerId) {

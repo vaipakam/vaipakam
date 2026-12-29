@@ -29,6 +29,7 @@ import {
   SIGNED_OFFER_FIELD_NAMES as SIGNED_OFFER_WIRE_FIELD_NAMES,
   NO_COLLECTION,
   NO_RATE_LINK,
+  NO_PRICE_LIMIT,
   NO_TAKER_LIST,
   placementProblem,
   signedTakerStage,
@@ -39,14 +40,14 @@ import { nowSeconds, offerTermNow, termAtFill } from '@vaipakam/lib/dueBy';
 import { signedOfferUnexpired } from '@vaipakam/lib/signedOfferEnd';
 import { signedOfferMessage, type SignedOfferMessage } from '@vaipakam/lib/signedOfferSet';
 
-/** The 46-field SignedOffer typed-data description — struct order EXACTLY
+/** The SignedOffer typed-data description — struct order EXACTLY
  *  as `LibSignedOffer.SignedOffer` declares it (enums ⇒ uint8, GTT ⇒
  *  uint64). The list is `@vaipakam/lib/signedOfferWire`'s, the same one the
  *  indexer's ingest gate derives its typehash from (#3327: one statement,
  *  where the app used to carry its own copy). */
 export const SIGNED_OFFER_TYPES = { SignedOffer: SIGNED_OFFER_FIELDS } as const;
 
-/** The 46 field names in canonical struct order — the POST body /
+/** The field names in canonical struct order — the POST body /
  *  `order_json` key order the indexer stores and replays. */
 export const SIGNED_OFFER_FIELD_NAMES: readonly string[] = SIGNED_OFFER_WIRE_FIELD_NAMES;
 
@@ -181,6 +182,15 @@ export interface MakerFeeCaps {
   maxLoanInitiationFeeBps: number;
 }
 
+/** What held when the maker signed, stated in the order: the settings
+ *  version of their own vault, and how the protocol treated each asset. A
+ *  fill is refused once either no longer holds. */
+export interface MakerStanding {
+  settingsVersion: bigint;
+  lendingAssetIlliquid: boolean;
+  collateralAssetIlliquid: boolean;
+}
+
 export const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
 
 /** #3327 — the fill authorisation for an order with no co-signer: the
@@ -206,6 +216,7 @@ export function wireFromCreatePayload(
   nonce: bigint,
   deadline: bigint,
   feeCaps: MakerFeeCaps,
+  standing: MakerStanding,
   makerFull?: MakerFullIntent,
 ): SignedOrderWire {
   return {
@@ -261,6 +272,11 @@ export function wireFromCreatePayload(
     dueBy: payload.dueBy.toString(),
     // #4810 — this app signs no list of takers and no staged opening.
     ...NO_TAKER_LIST,
+    // This app signs no price-move limit.
+    ...NO_PRICE_LIMIT,
+    settingsVersion: standing.settingsVersion.toString(),
+    lendingAssetIlliquid: standing.lendingAssetIlliquid,
+    collateralAssetIlliquid: standing.collateralAssetIlliquid,
   };
 }
 

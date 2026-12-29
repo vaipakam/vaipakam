@@ -71,99 +71,6 @@ message-verification policy है **3 required + 2 optional
 verifiers, threshold 1-of-2**। default single-verifier
 configuration deploy gate पर अस्वीकार कर दी जाती है।
 
-<a id="dashboard.fee-discount-consent"></a>
-
-### Fee-discount की सहमति
-
-Wallet-level opt-in flag, जो आपके VPFI holding को fee discount में
-बदल देता है। **Borrower के रूप में** discount, Loan Initiation Fee में
-ही सीधी कटौती है जो loan accept होते समय lending asset में ली जाती है;
-इसके लिए आपके vault से कुछ नहीं काटा जाता। **Lender के रूप में** yield
-discount settlement पर लागू होता है, और यदि VPFI का price reference
-कॉन्फ़िगर हो तो उसे आपके vault से VPFI में चुकाया जा सकता है, जिससे पूरी
-fee lending asset में आपके पास रह जाती है। Default: off. Off का मतलब है कि आप
-हर fee का 100% principal asset में चुकाते हैं; on का मतलब है
-कि time-weighted discount लागू होगा।
-
-Tier ladder:
-
-| Tier | Min vault VPFI                         | Discount                          |
-| ---- | --------------------------------------- | --------------------------------- |
-| 1    | ≥ `{liveValue:tier1Min}`                | `{liveValue:tier1DiscountBps}`%   |
-| 2    | ≥ `{liveValue:tier2Min}`                | `{liveValue:tier2DiscountBps}`%   |
-| 3    | ≥ `{liveValue:tier3Min}`                | `{liveValue:tier3DiscountBps}`%   |
-| 4    | > `{liveValue:tier4Min}`                | `{liveValue:tier4DiscountBps}`%   |
-
-Tier आपके VPFI deposit या withdraw करते ही **post-change** vault
-balance के against calculate होता है। जो rate असल में लगती है, वह
-settlement के समय आपके उसी क्षण के tier से तय होती है — हर loan की अपनी
-अवधि पर कोई अलग average नहीं लिया जाता। असली सुरक्षा tier में ही है: यह
-हाल की एक window — ज़्यादा से ज़्यादा 30 दिन, protocol की एक setting,
-और आपकी मौजूदा holding जिस दिन से शुरू हुई उसी से गिनी हुई, जिसमें हाल
-के दिनों का वज़न ज़्यादा है — के आपके दैनिक balance का time-weighted
-average है। फिर उस average को उस holding के शुरू होने के बाद से आप जिस
-सबसे नीचे के tier तक गिरे, वहीं तक घटा दिया जाता है; यह पीछे 30 दिन तक
-देखता है।
-
-**ये दो अलग-अलग look-back हैं, और दूसरा आमतौर पर लंबा होता है।**
-averaging window configurable है और 30 दिन से कम भी हो सकती है; सबसे
-नीचे के tier वाला look-back उससे बंधा नहीं — वह आपकी पूरी मौजूदा holding
-पर फैलता है, अधिकतम 30 दिन। इसलिए 14 दिन की averaging window के साथ भी,
-20 दिन पहले की गिरावट आपका tier नीचे रखती है, भले ही वह average से बाहर हो।
-
-जब तक आप **लगातार** शून्य से ऊपर का balance कम-से-कम तय दिनों तक hold
-नहीं करते, तब तक आपका tier शून्य ही रहता है; यह भी protocol की setting
-है। वह घड़ी तब शुरू होती है जब आपका balance शून्य से ऊपर जाता है, और
-तभी दोबारा शुरू होती है जब वह वापस शून्य हो जाए — पहले से मौजूद holding
-में जोड़ने से वह reset नहीं होती।
-
-इसीलिए withdraw आपके हर खुले loan पर तुरंत असर करता है — कोई grace
-window नहीं जहाँ आपका पुराना (ऊँचा) tier जारी रहे। इससे वह exploit
-pattern बंद होता है जहाँ कोई user loan खत्म होने से ठीक पहले VPFI top up
-करके पूरा-tier discount ले और कुछ seconds बाद withdraw कर ले। ध्यान
-दीजिए कि उसे कौन सा नियम बंद करता है: लंबे समय से hold करने वाले ने
-minimum period पहले ही पूरा कर लिया है, तो काम सबसे नीचे के tier वाला
-नियम करता है — जो एक average नहीं कर सकता, क्योंकि average को देर से
-किया गया top up ऊपर खींच सकता है, minimum को नहीं।
-
-उस ख़ास pattern के विरुद्ध मौजूदा नियम दोनों में मज़बूत है। यह **हर
-लिहाज़ से** ज़्यादा सख़्त नहीं है: चूँकि सबसे नीचे के tier वाला look-back
-अधिकतम 30 दिन पीछे जाता है, किसी लंबे loan के शुरुआती नीचे-tier महीने
-आख़िरकार गिनती से बाहर हो जाते हैं, जबकि पूरे loan पर लिया गया average
-उन्हें बनाए रखता। इस बदलाव ने थोड़े समय के top up के ख़िलाफ़ बचाव मज़बूत
-किया और याददाश्त छोटी कर दी।
-
-**यह lender के ब्याज शुल्क के बारे में है।** Borrower की initiation fee की दर
-loan accept होते समय एक बार पढ़ी जाती है; उसके बाद न withdraw से बदलती है, न
-top up से।
-
-discount lender के ब्याज शुल्क पर settlement के समय और borrower
-की Loan Initiation Fee पर लागू होता है — वहाँ यह **उस fee में
-सीधी कटौती** है जो आप lending asset में चुकाते हैं, और यह loan
-accept होते समय लागू होती है। वह fee चुकाने के लिए आपके vault से
-कोई VPFI नहीं लिया जाता, और बाद में claim करने के लिए कोई rebate
-नहीं होता।
-
-> **अगर आप Loan Initiation Fee के rebate का इंतज़ार कर रहे हैं,
-> तो यह पढ़ें।** पुराने model में पूरी fee पहले VPFI में ली जाती
-> थी, loan की पूरी अवधि तक custody में रखी जाती थी, और claim के
-> समय उसका एक हिस्सा लौटाया जाता था। **वह रास्ता हटा दिया गया
-> है।** उस रास्ते पर कभी कोई loan खोला ही नहीं गया, इसलिए किसी भी
-> loan की initiation fee के बदले कोई VPFI custody में नहीं है और
-> कोई rebate बकाया नहीं है — उसका इंतज़ार करना ऐसे पैसे का इंतज़ार
-> करना होगा जो आ ही नहीं सकता।
-
-> **Network gas अलग है।** ऊपर बताया गया discount Vaipakam की
-> **protocol fees** (ब्याज शुल्क `{liveValue:treasuryFeeBps}`%,
-> Loan Initiation Fee) पर
-> apply होता है। हर on-chain action के साथ लगने वाली **blockchain
-> network gas fee** (Base / Sepolia / Arbitrum आदि के validators
-> को offer create / accept / repay / claim / withdraw आदि के समय
-> pay की जाती है) protocol charge नहीं है। Vaipakam उसे कभी
-> receive नहीं करता; network करता है। उसको tier या rebate नहीं
-> लगाया जा सकता, और वह submission के समय की chain congestion पर
-> depend करती है, loan के size या आपके VPFI tier पर नहीं।
-
 <a id="dashboard.rewards-summary"></a>
 
 ### आपके VPFI Rewards
@@ -371,28 +278,6 @@ prepaid rental custody में debit करता है — अवधि × d
 के ज़रिए), ताकि renter के पास उपयोग-अधिकार हों लेकिन वह NFT
 transfer न कर सके।
 
-<a id="create-offer.collateral"></a>
-
-### Collateral
-
-offer पर collateral asset spec. liquidity की दो classes:
-
-- **Liquid** — एक registered Chainlink price feed है AND कम से
-  कम एक Uniswap V3 / PancakeSwap V3 / SushiSwap V3 pool है
-  जिसका current tick पर ≥ $1M depth है। LTV और HF math लागू
-  होती है; HF-आधारित liquidation collateral को 4-DEX failover
-  (0x → 1inch → Uniswap V3 → Balancer V2) से route करता है।
-- **Illiquid** — जो ऊपर वाली liquid criteria pass न करे।
-  on-chain $0 पर valued. कोई HF math नहीं। default पर पूरा
-  collateral lender को transfer हो जाता है। दोनों पक्षों को
-  offer creation / acceptance पर illiquid-collateral risk साफ़
-  तौर पर acknowledge करना होता है, तभी offer land हो सकता है।
-
-price oracle में primary Chainlink feed के ऊपर तीन स्वतंत्र
-sources (Tellor, API3, DIA) का secondary quorum है, जो soft
-2-of-N decision rule इस्तेमाल करता है। Pyth का मूल्यांकन किया
-गया था, लेकिन अपनाया नहीं गया।
-
 <a id="create-offer.collateral:lender"></a>
 
 #### यदि आप lender हैं
@@ -433,27 +318,6 @@ risk अलग ढंग से कैसे असर डालता है।
 ऐसी कोई admin key नहीं जो आ चुकी transaction को reverse कर दे।
 Pause levers सिर्फ़ cross-chain-facing contracts पर हैं,
 timelock-gated हैं, और assets move नहीं कर सकते।
-
-<a id="create-offer.risk-disclosures:lender"></a>
-
-#### यदि आप lender हैं
-
-- **Smart-contract जोखिम** — contract code runtime पर
-  immutable है; audited है, लेकिन formally verified नहीं।
-- **Oracle जोखिम** — Chainlink staleness या pool-depth
-  divergence HF-आधारित liquidation को उस बिंदु से आगे विलंबित
-  कर सकती है जहाँ collateral principal को cover करता है।
-  secondary quorum (Tellor + API3 + DIA, soft 2-of-N)
-  बड़े drift को पकड़ता है, लेकिन छोटा skew फिर भी recovery को
-  कम कर सकता है।
-- **Liquidation slippage** — 4-DEX failover जो सबसे अच्छा
-  execution मिल सके वहाँ route करता है, लेकिन कोई specific
-  price guarantee नहीं कर सकता। Recovery slippage और interest
-  पर `{liveValue:treasuryFeeBps}`% treasury cut के बाद net होती है।
-- **Illiquid-collateral defaults** — default time पर पूरा
-  collateral आपके पास transfer हो जाता है। यदि asset principal
-  plus accrued interest से कम value का है, तो आपके पास कोई
-  recourse नहीं।
 
 <a id="create-offer.risk-disclosures:borrower"></a>
 
@@ -719,88 +583,6 @@ classes, अलग-अलग protocol stages पर surface होती है�
 
 ## Claim Center
 
-<a id="claim-center.claims"></a>
-
-### Claimable Funds
-
-Claims design से pull-style हैं — terminal events funds को
-protocol custody में छोड़ते हैं और position NFT holder उन्हें
-move करने के लिए claim call करता है। दोनों तरह के claims एक
-ही wallet में एक साथ हो सकते हैं। नीचे की role-specific tabs
-हर case समझाती हैं।
-
-हर claim atomically holder के position NFT को burn कर देता है।
-NFT *ही* bearer instrument है — claim करने से पहले इसे
-transfer करना नए holder को collect करने का अधिकार दे देता है।
-
-<a id="claim-center.claims:lender"></a>
-
-#### यदि आप lender हैं
-
-Lender claim वापस देता है:
-
-- आपका principal, इस chain पर आपके wallet में वापस।
-- accrued interest, आपके loan के बनते समय तय हुआ treasury cut
-  घटाकर (मौजूदा दर पर बने loans के लिए
-  `{liveValue:treasuryFeeBps}`%)। consent on होने पर वह cut आपके
-  time-weighted VPFI fee-discount accumulator द्वारा कम होती है।
-
-loan जैसे ही terminal state (Settled, Defaulted, या Liquidated)
-तक पहुँचता है, claimable हो जाता है। Lender position NFT उसी
-transaction में burn होता है।
-
-<a id="claim-center.claims:borrower"></a>
-
-#### यदि आप borrower हैं
-
-Borrower claim इस आधार पर return करता है कि loan कैसे settle
-हुआ:
-
-- **पूरा repayment / preclose / refinance** — आपकी collateral
-  basket वापस। इसके साथ कोई Loan Initiation Fee rebate नहीं आता:
-  आपका discount acceptance के समय ही fee में से घटा दिया गया था।
-- **loan को settle करने वाली prepay sale** — collateral खरीदार को
-  जाता है, आपको वापस नहीं। आपको बिक्री मूल्य में से lender का हक,
-  treasury कटौती और listing पर लगे seller fees घटाकर मिलता है, जो
-  borrower position NFT रखने वाले को चुकाया जाता है।
-- **Swap-to-repay** — कर्ज़ चुकाने के लिए आपका collateral बेचा
-  जाता है, आपकी तय की हुई सीमा तक। सीमा उदारता से रखें तो कर्ज़ की
-  सख़्त ज़रूरत से ज़्यादा भी खर्च हो सकता है; जो खर्च नहीं होता वह
-  आपको वापस मिलता है। loan के अपने asset में बचा surplus आम तौर पर
-  claim की तरह इंतज़ार करने के बजाय सीधे borrower NFT धारक को
-  चुकाया जाता है — बशर्ते वह धारक sanctions freeze में न हो; उस
-  स्थिति में वह claim के रूप में रोक लिया जाता है।
-- **HF-liquidation या default** — फिर भी देख लें, surplus बचा
-  हो सकता है। Liquidator, lender और treasury को चुकाने भर का मूल्य ही लिया
-  जाता है, और बाकी आपके claim के रूप में दर्ज होता है। उसका रूप एक ही बात पर टिका है: collateral
-  बेचा गया या सौंपा गया। बेचा गया — यानी exchange के ज़रिए बाहर
-  भेजा गया — तो बचा हुआ आपको loan के principal asset में मिलता है।
-  सौंपा गया, तो जो बचता है वह collateral ही है, आपके vault में
-  encumbered। एक से ज़्यादा चीज़ें उसे सौंपती हैं, और इनमें से कोई भी इस पर निर्भर
-  नहीं कि loan किस तरह बंद हुआ: liquidator का छूट पर सीधे ले लेना, वह
-  close-out जो exchange भेजे जाने के बजाय अंदरूनी तौर पर किसी विपरीत
-  position से match हो जाता है, और वह बिक्री जो पूरी ही न हो सकी — वहाँ collateral मिलता है, बशर्ते lender claim करते समय कोई चलने वाला
-  quote न लाए — वह लाए तो भुगतान loan के asset में होता है;
-  ज़्यादातर claim में कोई quote होता ही नहीं। सामान्य liquidation और समय-आधारित
-  default, दोनों exchange तक पहुँचने से पहले वही अंदरूनी match
-  आज़माते हैं, इसलिए इन दोनों में से किसी का नतीजा हमेशा एक-सा नहीं
-  होता; यही वजह है कि रास्ता नहीं, claim पढ़ना चाहिए। छूट वाला
-  रास्ता ज़रूर तय है, पर उल्टी दिशा में: वह न बेचता है न match करता
-  है, इसलिए वह हमेशा collateral ही छोड़ता है। आंशिक liquidation तो बंद होना है ही नहीं —
-  loan खुला रहता है और कोई claim बनता ही नहीं। अनुमान लगाने के बजाय
-  claim देखें। Illiquid asset के default में आम तौर पर पूरी
-  basket चली जाती है और कुछ नहीं बचता — इस रास्ते पर यही नियम है, कोई दुर्भाग्यपूर्ण
-  नतीजा नहीं।
-
-Borrower position NFT तब burn होता है जब आप claim करते हैं, तब
-नहीं जब loan resolve होता है — इसलिए liquidation से बचा surplus
-बाद में भी लेने के लिए मौजूद रहता है। पर NFT का बचा रहना अपने आप में
-surplus का सबूत नहीं है: अगर liquidation ने कुछ छोड़ा ही नहीं, तो
-लेने को कुछ नहीं होता, claim करना अस्वीकार हो जाता है, और NFT फिर भी
-रह सकता है। NFT नहीं, claim पढ़ें।
-
----
-
 <a id="chapter.activity"></a>
 
 ## Activity
@@ -992,23 +774,6 @@ Illiquid collateral की on-chain USD value zero है; HF और LTV
 पर full collateral transfer है — दोनों पक्षों ने offer creation
 पर illiquid-risk acknowledgement के ज़रिए इसे स्वीकार किया था।
 
-<a id="loan-details.collateral-risk:lender"></a>
-
-#### यदि आप lender हैं
-
-इस loan को secure करने वाली collateral basket आपकी safety
-margin है। 1.0 से ऊपर HF का मतलब है कि position liquidation
-threshold के मुकाबले over-collateralised है। जैसे-जैसे HF 1.0
-की ओर drift करता है, आपकी protection कमज़ोर होती जाती है। HF
-1.0 से नीचे जाते ही कोई भी (आप समेत) liquidate call कर सकता
-है, और protocol collateral को आपके principal asset में बदलने
-के लिए 4-DEX failover route करता है। Recovery slippage के बाद
-net होती है।
-
-Illiquid collateral में default time पर पूरी basket आपके पास
-transfer हो जाती है — open market में उसकी वास्तविक value का
-risk आपके ऊपर है।
-
 <a id="loan-details.collateral-risk:borrower"></a>
 
 #### यदि आप borrower हैं
@@ -1052,47 +817,6 @@ actions:
 - **Trigger liquidation** — जब HF 1.0 से नीचे गिरता है।
 - **Mark defaulted** — जब grace period full repayment के बिना
   expire हो गया हो।
-
-<a id="loan-details.actions:lender"></a>
-
-#### यदि आप lender हैं
-
-- **Claim as lender** — सिर्फ़ terminal states में। Principal plus
-  interest लौटाता है, आपके loan के बनते समय तय हुआ treasury cut
-  घटाकर (मौजूदा दर पर बने loans के लिए
-  `{liveValue:treasuryFeeBps}`%; consent on होने पर time-weighted
-  VPFI interest-fee discount से और कम)। Lender
-  position NFT को burn करता है।
-- **Initiate early withdrawal** — चुनी गई asking price पर
-  lender position NFT को बिक्री के लिए list करता है। एक
-  ख़रीदार जो sale पूरी करता है आपका पक्ष ले लेता है; आप
-  proceeds पाते हैं। Sale fill होने से पहले cancellable।
-- वैकल्पिक रूप से उस keeper को delegate किया जा सकता है जिसके
-  पास relevant action permission हो — Keeper Settings देखें।
-
-<a id="loan-details.actions:borrower"></a>
-
-#### यदि आप borrower हैं
-
-- **Repay** — पूरा या partial. Partial repayment outstanding
-  कम करता है और HF ऊपर लाता है; full repayment terminal
-  settlement trigger करता है।
-- **Preclose direct** — अपने wallet से अभी outstanding amount
-  चुकाएँ और collateral release करें।
-- **Preclose offset** — protocol के swap router के ज़रिए
-  collateral का कुछ हिस्सा बेचें, proceeds से चुकाएँ, और बाक़ी
-  वापस लौटाएँ। दो-step: initiate, फिर complete।
-- **Refinance** — नई terms के लिए borrower offer पोस्ट करें;
-  एक बार lender accept कर ले, complete refinance loans को
-  atomic रूप से swap कर देता है, आपका collateral आपके vault
-  से कभी बाहर नहीं जाता।
-- **Claim as borrower** — सिर्फ़ terminal states में। पूरे repayment पर
-  collateral लौटाता है; default / liquidation पर भी surplus बच
-  सकता है, क्योंकि collateral में से उतना ही लिया जाता है जितना
-  कर्ज़ और उसे बंद करने की लागत माँगे — ऊपर का Claim Center भाग
-  देखें। Borrower position NFT को burn करता है।
-
----
 
 <a id="matching-opensea-offers-on-a-prepay-listing"></a>
 
@@ -1256,22 +980,6 @@ price पर step in कर सके।
 
 उदाहरण: वही 1000 USDC / 0.6 WETH लोन, लेकिन ETH गिरकर $1500 / WETH पर आ जाता है। कोलैटरल अब $900 है; कर्ज $1050 है। लेंडर को पूरा 0.6 WETH ($900 मूल्य का) प्राप्त होता है, ट्रेजरी 0, बॉरोअर 0।
 
-<a id="liquidation-mechanics.case-3"></a>
-
-### मामला 3 — Oracle कोरम अनुपलब्ध (UNAVAILABLE) है
-
-यह डार्क-कोरम रास्ता है। Chainlink का डेटा पुराना (stale) हो चुका है और 2-of-N सेकेंडरी कोरम भी सहमत नहीं हो पा रहा है (हर सेकेंडरी या तो ऑफ़लाइन है या प्राइमरी से असहमत है)। प्रोटोकॉल के पास लोन के किसी भी पक्ष के लिए कोई भरोसेमंद कीमत नहीं है, इसलिए वह निष्पक्ष बँटवारे की गणना नहीं कर सकता।
-
-क्या होता है:
-
-- लेंडर को जब्त किया गया **पूरा** कोलैटरल प्राप्त होता है, **भले ही उसकी गणना की गई कीमत कुछ भी हो** (क्योंकि कोई भी गणना भरोसेमंद नहीं है)।
-- ट्रेजरी को कुछ नहीं मिलता।
-- बॉरोअर को कुछ नहीं मिलता।
-
-भुगतान मामला 2 जैसा ही है, लेकिन यहाँ कारण मौलिक रूप से अलग है: प्रोटोकॉल यह तय नहीं कर रहा है कि "कोलैटरल की कीमत कर्ज से कम है" — बल्कि यह तय कर रहा है कि "मैं यहाँ किसी भी नंबर पर भरोसा नहीं कर सकता, इसलिए लेंडर को पूरी जब्त टोकरी मिलती है और वह खुले बाजार में उसकी जो भी कीमत हो, उसे झेलता है।"
-
-एक अलग ऑन-चेन इवेंट (`LiquidationFallbackOracleUnavailable`) उत्सर्जित किया जाता है ताकि ऑडिटर्स बाद के विश्लेषण में दोनों रास्तों के बीच अंतर कर सकें।
-
 <a id="liquidation-mechanics.case-4"></a>
 
 ### मामला 4 — किसी भी तरफ Illiquid एसेट होना
@@ -1285,44 +993,6 @@ price पर step in कर सके।
 - एसेट की कीमत देय राशि से काफी अधिक या कम हो सकती है। पुनर्विक्रय (resaleability) पर कोई वारंटी नहीं है।
 
 ऑफ़र बनाए जाने पर दोनों पक्षों ने इसके लिए सहमति दी थी — Risk Disclosures का इलिक्विड-एसेट क्लॉज ठीक इसी मामले को कवर करता है। आप इस शाखा तक तब तक नहीं पहुँच सकते जब तक कि दोनों पक्षों ने जानबूझकर इलिक्विड एसेट से जुड़ा लोन नहीं चुना हो।
-
-<a id="liquidation-mechanics.why-in-kind"></a>
-
-### इन-काइंड (in-kind) क्यों, हमेशा कैश क्यों नहीं?
-
-तीन कारण हैं कि प्रोटोकॉल हमेशा लेंडिंग एसेट में स्वैप करने के बजाय कोलैटरल एसेट इकाइयों में भुगतान करता है:
-
-- **Sequencer / DEX आउटेज**: जब प्रोटोकॉल सुरक्षित रूप से स्वैप निष्पादित नहीं कर सकता (slippage > 6%, कम लिक्विडिटी, DEX रिवर्ट, सीक्वेंसर डाउन), तो सबसे सुरक्षित कार्रवाई वह सीधे वितरित करना है जो उसके पास पहले से है — जब्त कोलैटरल। किसी भी कीमत पर स्वैप करने के लिए मजबूर करने से नुकसान हो सकता है।
-- **Black-swan स्थिति**: अस्थिर गिरावट में, ओरेकल-उपलब्ध रास्ता मिनटों के भीतर गायब हो सकता है। इन-काइंड फ़ॉलबैक को पहले से तैयार रखने से प्रोटोकॉल तब भी कार्यात्मक रहता है जब हर प्राइस सोर्स खराब हो।
-- **काउंटरपार्टी-पेयर रिकवरी**: क्लेम के समय लेंडर (या उनका कीपर बॉट) को पूरे 4-DEX फ़ेलओवर पर दूसरा मौका मिलता है। यदि तब तक स्थितियाँ सामान्य हो गई हैं, तो वे उसी रूटिंग इंफ्रास्ट्रक्चर के माध्यम से इन-काइंड कोलैटरल को लेंडिंग एसेट के लिए बेच सकते हैं।
-
-<a id="liquidation-mechanics.claim-time-retry"></a>
-
-### क्लेम-टाइम रिट्राय (Retry)
-
-`ClaimFacet.claimAsLenderWithRetry` लेंडर (या लेंडर के NFT की ओर से काम करने वाले कीपर) को स्वैप एडेप्टर कॉल (0x → 1inch → Uniswap V3 → Balancer V2) की एक रैंक वाली रिट्राय सूची प्रदान करने की अनुमति देता है जब लोन `FallbackPending` में होता है। लाइब्रेरी सूची को दोहराती है, पहली सफलता पर कमिट करती है, और लेंडर + बॉरोअर क्लेम को प्रिंसिपल-एसेट प्रोसीड्स में बदल देती है।
-
-पूरी तरह विफल होने पर रिकॉर्ड किया गया कोलैटरल बँटवारा बरकरार रहता है और लोन टर्मिनल रूप से Defaulted में बदल जाता है — जिस बिंदु पर लेंडर इन-काइंड कोलैटरल ले लेता है और उसे किसी भी बाहरी स्थान के माध्यम से बेचने के लिए स्वतंत्र होता है।
-
-<a id="liquidation-mechanics.internal-match-rescue"></a>
-
-### प्री-क्लेम इंटरनल-मैच रेस्क्यू (Rescue)
-
-किसी भी बाहरी स्वैप के चलने से पहले — HF-liquidation पर, समय-आधारित डिफ़ॉल्ट पर, और क्लेम के समय — प्रोटोकॉल पहले यह जाँचता है कि क्या कोई **विपरीत दिशा वाला लोन** (opposing-direction loan) मौजूद है जो बिना किसी DEX भागीदारी के इसे सेटल कर सके।
-
-यदि लोन A को USDC के लिए WETH बेचने की ज़रूरत है और लोन B को WETH के लिए USDC बेचने की ज़रूरत है, तो दोनों को सीधे मैच किया जा सकता है: A का कोलैटरल B के कर्ज को कवर करता है और इसके विपरीत, प्रोटोकॉल के ओरेकल मूल्य पर। कोई एग्रीगेटर नहीं, कोई स्लिपेज नहीं, कोई स्वैप शुल्क नहीं। बॉरोअर अपना बहुत अधिक कोलैटरल बचा पाता है; लेंडर को ओरेकल मूल्य पर भुगतान मिल जाता है।
-
-यह इंटरनल-मैच रास्ता स्वचालित रूप से चलता है:
-
-- **At HF-liquidation** — जब एक कीपर लिक्विडेट कॉल करता है और एक विपरीत काउंटरपार्टी मौजूद होती है, तो प्रोटोकॉल स्वैपिंग के बजाय आंतरिक रूप से सेटल करता है। कीपर अभी भी मैचर इंसेंटिव कमाता है।
-- **At time-based default** — डिफ़ॉल्ट स्वैप से पहले वही जाँच।
-- **At claim time** — जब एक लेंडर `FallbackPending` में फंसे लोन पर क्लेम करता है, तो प्रोटोकॉल फिर से विपरीत काउंटरपार्टी की जाँच करता है। यह एक वास्तविक दूसरा मौका है: मैच करने योग्य लोन्स का पूल लगातार बढ़ता है, इसलिए एक काउंटरपार्टी जो लिक्विडेशन की पहली विफलता के समय मौजूद नहीं थी, आपके क्लेम करने के समय तक मौजूद हो सकती है।
-
-एक लोन जो `FallbackPending` में इसलिए पहुँचा क्योंकि उसका लिक्विडेशन स्वैप क्षणिक रूप से विफल हो गया था (स्लिपेज में उछाल, DEX रिवर्ट, पुराना ओरेकल टिक), वह रेस्क्यू का प्रमुख उम्मीदवार है — अंतर्निहित कोलैटरल आमतौर पर अभी भी पूरी तरह से लिक्विड होता है, और एक विपरीत लोन इसे सफाई से साफ़ कर सकता है। प्रोटोकॉल को केवल यह आवश्यकता है कि ओरेकल अभी भी एसेट की कीमत बता सके; इसे DEX में गहराई (depth) की आवश्यकता नहीं है, क्योंकि इंटरनल मैच कभी भी DEX को नहीं छूता है।
-
-यदि कोई विपरीत काउंटरपार्टी मौजूद नहीं है, तो प्रोटोकॉल ऊपर वर्णित बाहरी-एग्रीगेटर मार्ग पर वापस चला जाता है। इंटरनल-मैच उपलब्ध होने पर एक बेहतर अनुकूलन (optimization) है, कभी भी अवरोधक (blocker) नहीं।
-
----
 
 <a id="chapter.allowances"></a>
 
@@ -1670,21 +1340,6 @@ lender उसे accept कर सकता है। आप acceptance से �
 यह page सिर्फ़ borrower के लिए है — preclose borrower अपने loan
 पर initiate करता है।
 
-<a id="preclose.overview"></a>
-
-### Preclose के बारे में
-
-borrower-driven early termination. दो रास्ते:
-
-- **Direct** — अपने wallet से outstanding amount (principal +
-  accrued interest) चुकाएँ और collateral release करें।
-- **Offset** — collateral का हिस्सा protocol के 4-DEX swap
-  failover के ज़रिए principal asset के लिए बेचने के लिए
-  offset initiate करें, proceeds से चुकाने के लिए offset
-  complete करें, और बाक़ी collateral आपको वापस।
-
-कोई flat early-close penalty नहीं।
-
 <a id="preclose.position-summary"></a>
 
 ### आपकी मौजूदा Position
@@ -1706,19 +1361,6 @@ consume हो चुकी है लेकिन final settle pending है)�
 - **Offset cancel करें** — abort; collateral locked रहता है,
   loan unchanged। इसका इस्तेमाल तब करें जब initiate और
   complete के बीच swap आपके ख़िलाफ़ चला गया हो।
-
-<a id="preclose.choose-path"></a>
-
-### एक रास्ता चुनें
-
-Direct path principal asset में wallet liquidity खर्च करता है।
-Offset path DEX swap के ज़रिए collateral खर्च करता है; तब
-preferred जब आपके पास principal asset हाथ में न हो या आप
-collateral position से भी बाहर निकलना चाहें। Offset slippage
-उसी 4-DEX failover द्वारा bound है जो liquidations के लिए
-इस्तेमाल होता है (0x → 1inch → Uniswap V3 → Balancer V2)।
-
----
 
 <a id="chapter.early-withdrawal-lender"></a>
 
@@ -1826,36 +1468,6 @@ permission हो; initiate step खुद user-only ही रहता है�
 यदि आप एक सार्वजनिक ऑन-चेन रिकॉर्ड चाहते हैं जो यह पुष्टि करे कि आपके वॉल्ट में कुछ टोकन बैलेंस आपका नहीं है, तो प्रोटोकॉल `disownUntracked(kind, asset, tokenId)` फ़ंक्शन प्रदान करता है। यह एक इवेंट (`UntrackedDisowned`) उत्सर्जित करता है और कुछ भी नहीं बदलता — टोकन पहले की तरह वॉल्ट में ही रहते हैं। यह अनुपालन विवादों (compliance disputes) में उपयोगी है यदि कोई CEX या रेगुलेटर पूछता है "क्या आपको ये फंड मिले?": आप ऑन-चेन इवेंट की ओर इशारा कर सकते हैं।
 
 डिसओन (disown) फ़ंक्शन अभी के लिए केवल सीधे कॉन्ट्रैक्ट कॉल के माध्यम से उपलब्ध है; Vaipakam फ्रंटएंड इसे बटन के रूप में नहीं दिखाता है। इसे कॉल करने के लिए ब्लॉक-एक्सप्लोरर "Write Contract" UI या कॉन्ट्रैक्ट-इंटरैक्शन टूल का उपयोग करें।
-
-<a id="chapter.how-vpfi-discounts-work"></a>
-
-## VPFI Discount कैसे काम करते हैं
-
-Canonical chain, Base, पर आपके vault में रखा VPFI आपको protocol की अपनी
-fees पर discount दिलाता है, उन सभी chains पर जहाँ platform चलता है। आप
-जितना ज़्यादा और जितने लंबे समय तक रखते हैं, आपका tier उतना ऊँचा और
-discount उतना बड़ा होता है। Tiers ऊपर दिए
-[Tier ladder](#dashboard.fee-discount-consent) में हैं; governance इन्हें
-बदल सकता है।
-
-Discount किस पर लगता है:
-
-- **Lender के रूप में**, उस ब्याज शुल्क पर जो protocol आपके कमाए ब्याज से
-  रखता है। यह हर बार ब्याज settle होने पर पढ़ा जाता है, जैसे repayment,
-  preclose या refinance पर, उस समय के आपके tier से, न कि loan शुरू होने
-  के समय के tier से।
-- **Borrower के रूप में**, loan शुरू होने पर लगने वाली Loan Initiation
-  Fee पर। यह accept के समय सिर्फ़ एक बार पढ़ा जाता है और उस loan के साथ
-  तय रहता है। यह तभी लागू होता है जब lending asset liquid हो; illiquid
-  loan पूरी fee देता है।
-
-Discount fee में से ही, loan के asset में घटा दिया जाता है, और इसके लिए
-आपके vault से कोई VPFI बाहर नहीं जाता। एकमात्र अपवाद उस deployment पर
-lender का discount है जिसने VPFI का price reference configure किया हो:
-वहाँ इसे आपके vault से VPFI में चुकाया जा सकता है। Launch पर ऐसा कोई
-configure नहीं है। यह chapter इसी holding discount के बारे में है। एक
-अलग paid fee mode, "Full", तब तक बंद रहता है जब तक कोई deployment उसे
-चालू न करे।
 
 <a id="vpfi-discounts.turning-on"></a>
 
@@ -1968,49 +1580,6 @@ chain को नई copy भेजता है, भले ही आपका t
 औसत बराबर आ गया — तो Base को आपके tier record के अगले update तक इसका पता
 नहीं चलता। Tier-refresh call से आप जब चाहें यह update कर सकते हैं; app
 इसे आपकी ओर से सिर्फ़ तब करता है जब आप discount बंद करते हैं।
-
-<a id="vpfi-discounts.operators"></a>
-
-### Operators के लिए
-
-Discount के cross-chain हिस्से को यह configuration चाहिए। यह उन लोगों के
-लिए यहाँ दिया गया है जो अपना deployment चलाते हैं।
-
-**Base पर:**
-
-- `VPFITokenFacet.setCanonicalVPFIChain(true)`। इसके बिना Base tier तय
-  करता है लेकिन उन्हें कहीं नहीं भेजता।
-- `VaipakamRewardMessenger` की ओर इशारा करता
-  `RewardReporterFacet.setRewardMessenger`, और messenger का
-  `setBroadcastDestinations` जिसमें बाकी सभी chains हों।
-- Fund किया हुआ broadcast budget:
-  `ProtocolBroadcastFacet.topUpBroadcastBudget()` (payable)। ख़ाली budget
-  कुछ नहीं रोकता। जिस delivery का ख़र्च वह न उठा सके, वह बकाया रहती है
-  और कारण के साथ `TierPushDeferred` emit करती है, और
-  `getTierPushStatus(user)` किसी user के लिए हर chain की स्थिति दिखाता
-  है। कम budget का मतलब है कि दूसरी chains पुराने tiers ज़्यादा देर तक
-  लागू करेंगी, इसलिए deferrals पर नज़र रखें और top up करें।
-
-**हर दूसरी chain पर:**
-
-- `RewardReporterFacet.setRewardMessenger(addr)`: वह अकेला sender जिसके
-  tier updates वह chain स्वीकार करती है।
-- `RewardReporterFacet.setBaseChainId(chainId)`: Base का EVM chain id
-  (mainnet पर 8453, Base Sepolia पर 84532), उसका CCIP chain selector
-  नहीं।
-- `ConfigFacet.setMirrorTierMaxAgeSec(seconds)`: copy कितनी देर तक गिनी
-  जाती है (default 60 दिन; 30 दिन से कम मान अस्वीकार होते हैं)। इसे घटाना
-  अगली read से लागू होता है।
-
-**Tier table बदलना:**
-
-- Base पर `setVpfiTierThresholds` और `setVpfiTierDiscountBps` table का
-  version आगे बढ़ाते हैं। दूसरी chain को नया version उस पहले tier update
-  से पता चलता है जिसमें वह हो, चाहे वह किसी भी user का हो। तब से पुरानी
-  table से बनी हर copy उस user का अपना update पहुँचने तक बिना discount
-  के मानी जाती है, और इनमें से हर update बढ़ा हुआ tier है, जिसे सिर्फ़ भुगतान करने वाला caller पहुँचाता है।
-- `setTwaMinStakedDays` version आगे बढ़ाए बिना न्यूनतम holding अवधि बदलता
-  है। यह अगली read से लागू होता है।
 
 <a id="chapter.next-app"></a>
 
@@ -2131,12 +1700,6 @@ prices पर numeraire में आँका जाता है: कर्ज
 
 जिस टेस्टनेट का deployment रिकॉर्ड टेस्ट एसेट प्रकाशित करता है, वहाँ Home उन्हें सूचीबद्ध करता है: टेस्ट प्राइस फ़ीड और पूल से जुड़े टेस्ट ERC-20 (लिक्विड), जानबूझकर दोनों के बिना छोड़े गए टोकन (इलिक्विड: उनमें बने लोन की कोई कीमत नहीं होती और डिफ़ॉल्ट वस्तु के रूप में निपटता है), और ERC-4907 रेंटल NFT। मिंट mock टोकन कॉन्ट्रैक्ट को कॉल करता है, Diamond को कभी नहीं: 1,000 पूरे टोकन, या एक नई रैंडम token id वाला एक NFT, जिसकी id वॉलेट खुलने से पहले अनमिंटेड जाँची जाती है। नतीजा बैलेंस या `ownerOf` दोबारा पढ़कर मापा जाता है, और टोकन मिंट के बाद `wallet_watchAsset` पेश किया जाता है। टेस्ट NFT को सिर्फ़ उसका मालिक या मंज़ूर ऑपरेटर ही बर्न कर सकता है।
 
-<a id="home-fee-discount"></a>
-
-### Home: फीस छूट
-
-`setVPFIDiscountConsent` इस चेन के Diamond पर हर वॉलेट का एक फ़्लैग सेट करता है। बंद होने पर होल्ड-टियर छूट 0 है। चालू होने पर, बॉरोअर की लोन इनिशिएशन फीस स्वीकार होते समय लेंडिंग एसेट में घटती है (VPFI प्राइसिंग रास्ता कभी बॉरोअर पाथ का हिस्सा नहीं होता), और लेंडर की ब्याज शुल्क पर हर सेटलमेंट के समय उस वक़्त लागू प्रभावी टियर से छूट मिलती है। भुगतान का तरीका `getVPFIDiscountConfig` से तय होता है: VPFI दर और उसका रेफ़रेंस एसेट दोनों सेट हों तो छूट वाली फीस लेंडर की वॉल्ट से VPFI में कटती है और लेंडर पूरा ब्याज रखता है; वरना ट्रेज़री फीस ही घट जाती है और कोई VPFI नहीं हिलता। अगर किसी सेटलमेंट पर यह कटौती नहीं हो पाती (कोई ताज़ा भाव नहीं, वॉल्ट में दर्ज मुक्त VPFI कम, या वह VPFI कोलैटरल के रूप में लॉक), तो उस सेटलमेंट की फीस पर कोई होल्ड-टियर छूट नहीं मिलती। कॉल `whenNotPaused` है, इसलिए ग्लोबल पॉज़ इसे दोनों दिशाओं में बंद कर देता है। चालू करना शर्तों से बंधा है, बंद करना नहीं, और दोनों में से कोई भी mirrors को टियर नहीं भेजता। बॉरोअर की छूट तभी लागू होती है जब स्वीकार होते समय लेंडिंग एसेट लिक्विड हो (इलिक्विड लोन पूरी LIF देता है), और हर छूट फीस के 50% तक सीमित है। #3562 से, किसी लोन पर लेंडर की hold-tier छूट कभी भी उस छूट से ज़्यादा नहीं होती जो होल्डर के लिए लेंडर पोज़िशन लेते समय दर्ज की गई थी (`lenderEntryDiscount`, जो हर बार लेंडर टोकन को होल्डर मिलने पर लिखी जाती है; एक सामान्य ट्रांसफ़र दर्ज आंकड़े और प्राप्तकर्ता के आंकड़े में से कम वाला रखता है)।
-
 <a id="home-rewards"></a>
 
 ### Home: रिवॉर्ड
@@ -2179,23 +1742,11 @@ Borrow ERC-20 कोलैटरल के बदले ERC-20 के लें�
 
 समीक्षा ऑफ़र, उसकी स्थिति, `previewAccept`, `getOfferLinkedLoanId`, `getCurrentRiskTermsHash`, दोनों श्रेणियाँ, `getEffectiveGraceSeconds(durationDays)`, `getLoanInitiationFee`, वॉलेट का वॉल्ट, बैलेंस और मंज़ूरी, `previewOfferAcceptBlock` और डिस्काउंट सहमति पढ़ती है, और वॉलेट खुलने से ठीक पहले फिर पढ़ती है। वॉलेट संग्रहीत ऑफ़र से बना EIP-712 `Accept` (डोमेन `Vaipakam Vault`, संस्करण 1) नए 128-बिट nonce और 30 मिनट की समय-सीमा के साथ साइन करता है; इलिक्विड स्वीकारोक्ति केवल उस पक्ष का नाम लेती है जिसे समीक्षा ने इलिक्विड दिखाया। मंज़ूरी कम हो तभी ठीक कोलैटरल जितनी मंज़ूरी आती है, फिर `acceptOffer` सिग्नेचर के साथ सिम्युलेट होकर भेजा जाता है। मंज़ूरी के बाद रुकने पर, अगर किसी और ने उसे नहीं बदला, तो ऐप उसे पिछले मूल्य पर लौटाता है। परिणाम इस ऑफ़र और वॉलेट के लिए `LoanInitiated` और रसीद के `Transfer` लॉग पढ़ता है। पहले वॉलेट संकेत से ठीक पहले अनुमति (allowance) फिर से पढ़ी जाती है, और रीसेट वही मान बहाल करता है; भेजी गई स्वीकृति जो revert हो जाए, या जिसे वॉलेट रद्द कर दे या बदल दे, उसे भी लेनदेन ट्रैकर से वही रीसेट मिलता है। समीक्षा `allowsPartialRepay`, `allowsPrepayListing`, `parallelSaleOrderHash` के साथ `allowsParallelSale`, `refinanceTargetLoanId` और जुड़ा हुआ ऋण बताती है, और देय राशि को बिना विराम वाला मामला बताती है, क्योंकि विराम के दौरान ब्याज बढ़ता रहता है जबकि नियत तारीख खिसकती है। हर अनुमोदन चरण को उसकी रसीद वाले ब्लॉक पर दोबारा पढ़ी गई अनुमति से आँका जाता है, रसीद की स्थिति से कभी नहीं। जो टोकन एक गैर-शून्य अनुमति को दूसरी गैर-शून्य अनुमति में बदलने से मना करता है (यह `approve` के ड्राई रन से पता चलता है), उसके लिए पहले शून्य का एक चरण होता है, जिसे समीक्षा एक अतिरिक्त प्रॉम्प्ट के रूप में गिनती है। वॉलेट खुलने से ठीक पहले शर्तों की स्वीकृति फिर से पढ़ी जाती है। दोनों बिक्री मार्ग संपार्श्विक को NFT के रूप में सूचीबद्ध करते हैं, इसलिए टोकन संपार्श्विक पर दी गई लिस्टिंग या बिक्री की अनुमति को ऐसी अनुमति बताया जाता है जिसका यह ऋण उपयोग नहीं कर सकता। समीक्षा प्रीव्यू के अमाउंट पर मूलधन और कोलैटरल का `getNumeraireValue` ऐसी पंक्तियों में जोड़ती है जो किसी बात से नहीं बाँधतीं।
 
-<a id="borrow-fee"></a>
-
-### Borrow: इनिशिएशन फ़ीस
-
-फ़ीस `previewAccept` का `lifEstimate` है: प्रिंसिपल का `getLoanInitiationFee` (offer की अवधि के लिए दर: पहली अवधि के अंत तक पहली अवधि की दर प्रतिदिन के हिसाब से, फिर उसके बाद के हर दिन के लिए वार्षिक दर प्रतिदिन के हिसाब से जोड़ी जाती है), उधार टोकन में, दी गई राशि से कटी हुई, सहमति चालू हो और उधार टोकन लिक्विड हो तो होल्ड-टियर डिस्काउंट से घटी हुई, टियर स्वीकृति के समय तय। यह पेज कभी Full टैरिफ़ नहीं चुनता। फ़ीस के लिए कोई VPFI न लिया जाता है न लौटाया जाता है। मैचर हिस्सा, फ़ीस का `getLifMatcherFeeBps`, केवल उस तीसरे पक्ष को जाता है जो मैच जमा करता है; सीधी स्वीकृति में प्रेषक उधारकर्ता है, जो लोन का एक पक्ष है, इसलिए वॉलेट को फ़ीस घटाकर प्रिंसिपल मिलता है।
-
 <a id="borrow-risks"></a>
 
 ### Borrow: जोखिम
 
 ग्रेस समाप्ति के बाद का लोन (नियत तारीख़ के बाद `getEffectiveGraceSeconds`, जिसे पॉज़ का समय आगे खिसकाता है; नेटवर्क ठप रहने के दौरान पड़ने वाला ग्रेस अंत ठप अवधि के अंत तक खिसकता है) कोई भी डिफ़ॉल्ट करवा सकता है: लिक्विड कोलैटरल लेंडर के लिए बेचा जाता है, इलिक्विड जैसा है वैसा ट्रांसफ़र होता है। हेल्थ फ़ैक्टर 1 से नीचे होने पर लिक्विड कोलैटरल लिक्विडेट भी हो सकता है। `useFullTermInterest` जल्दी चुकाने पर पूरी अवधि का ब्याज लेता है; ब्याज शेड्यूल छूटी अवधि को कोलैटरल की ज़बरन बिक्री से निपटाता है।
-
-<a id="borrow-request"></a>
-
-### Borrow: अपना अनुरोध पोस्ट करना
-
-अनुरोध उधारकर्ता के वॉलेट से भेजा गया `createOffer` है, `offerType` 1 के साथ, दोनों पक्ष ERC-20। यह `collateralAmount` को उधारकर्ता के वॉल्ट में ले जाता है, वॉल्ट न हो तो बनाता है, और `OfferCreated(offerId, creator, 1)` जारी करता है। लेंडर इसे `acceptOffer` से स्वीकार करता है: फ़ीस घटाकर मूलधन उधारकर्ता के वॉलेट में जाता है, और फ़ीस में भेजने वाले का हिस्सा उस लेंडर को जाता है जिसने इसे भेजा। `cancelOffer` निर्माता के लिए बनने के `MIN_OFFER_CANCEL_DELAY` (5 मिनट) बाद से खुला है, और अनुरोध समाप्त होने पर किसी के लिए भी; कोलैटरल हमेशा निर्माता को लौटता है। हर लिखे गए अमाउंट के नीचे फ़ॉर्म `getNumeraireSymbol` की इकाई में `getNumeraireValue(asset, amount, roundUp)` दिखाता है (मूलधन ऊपर, कोलैटरल नीचे राउंड), जो टाइपिंग रुकने पर पढ़ा जाता है; इलिक्विड एसेट शून्य मूल्य वाला, विवादित कीमत बिना मूल्य और विफल रीड अपठित दिखता है।
 
 <a id="borrow-request-terms"></a>
 
@@ -2208,12 +1759,6 @@ Basic एकल-मान अनुरोध पोस्ट करता है
 ### Borrow: अनुरोध की समीक्षा और पोस्ट करना
 
 समीक्षा वॉलेट से `createOffer` का सिमुलेशन करती है और दोनों वर्ग, `getEffectiveGraceSeconds(durationDays)`, `getLoanInitiationFee`, अधिकतम अवधि, वॉलेट का वॉल्ट, बैलेंस और अलाउंस, और दोनों पक्ष लिक्विड हों तो `calculateLTV` पढ़ती है; हर ब्लॉक और वॉलेट खुलने से ठीक पहले यह फिर पढ़ी जाती है। अलाउंस कम रहने तक सिमुलेशन केवल कोलैटरल खींचने तक पहुँचता है, इसलिए टोकन की खींचने की त्रुटि या बिना प्रोटोकॉल त्रुटि-नाम वाला revert पूरी करनी वाली मंज़ूरी के रूप में दिखता है, और नामित प्रोटोकॉल त्रुटि अस्वीकृति है। सटीक मंज़ूरी के बाद `createOffer` का फिर सिमुलेशन होता है और उसे भेजा जाता है; मंज़ूरी के बाद रुकने पर, अगर कुछ और न बदला हो, अलाउंस पिछले मान पर लौटाया जाता है। परिणाम इस वॉलेट के `OfferCreated` और वॉल्ट में कोलैटरल के `Transfer` से पढ़ा जाता है।
-
-<a id="borrow-nft-collateral"></a>
-
-### Borrow: NFT को कोलैटरल के रूप में
-
-कोलैटरल का स्टैंडर्ड `supportsInterface` से पढ़ा जाता है (ERC-721 `0x80ac58cd`, ERC-1155 `0xd9b67a26`); revert को दोनों में से कोई नहीं माना जाता, और विफल रीड पर कोई अनुरोध नहीं दिया जाता। ERC-721 अनुरोध `collateralAssetType` 1, `collateralTokenId` में लिखी गई आईडी, `collateralQuantity` 1 और `collateralAmount` = `collateralAmountMax` = 0 भेजता है; रिस्क पेयर उसी टोकन आईडी से बंधा है। समीक्षा एक ही ब्लॉक पर `ownerOf`, `getApproved` और `isApprovedForAll(wallet, Diamond)` पढ़ती है; किसी और के पास रखा टोकन, या revert करने वाला `ownerOf`, अनुरोध रोकता है। किसी भी मंज़ूरी के बिना ड्राई रन टोकन के `ERC721InsufficientApproval` पर रुकता है, जिसे देने वाली मंज़ूरी के रूप में दिखाया जाता है। मंज़ूरी `approve(Diamond, id)` है, जो तभी गिनी जाती है जब रसीद के ब्लॉक पर `getApproved` Diamond पढ़े; बाद में रुकने पर उसे पिछले पते पर तभी लौटाया जाता है जब वह अब भी Diamond पढ़े और वॉलेट के पास टोकन हो। ERC-721 के लिए `setApprovalForAll` कभी नहीं माँगा जाता। परिणाम `OfferCreated` और टोकन का अपना `Transfer` (चार topics) वॉलेट से वॉल्ट तक पढ़ता है। ERC-1155 अनुरोध `collateralAssetType` 2, टोकन id, लिखी गई मात्रा के रूप में `collateralQuantity` (1 से 2^128−1) और दोनों राशियाँ 0 भेजता है। समीक्षा एक ही ब्लॉक पर `balanceOf(wallet, id)` और `isApprovedForAll(wallet, Diamond)` पढ़ती है; मात्रा से कम बैलेंस अनुरोध रोक देता है, और मंज़ूरी के बिना ड्राई रन `ERC1155MissingApprovalForAll` पर रुकता है। एकमात्र मंज़ूरी `setApprovalForAll(Diamond, true)` है, जो अपनी रसीद के ब्लॉक पर वापस पढ़ी जाने पर गिनी जाती है, और अनुरोध के माइन होने या रुकने के बाद `setApprovalForAll(Diamond, false)` से वापस ली जाती है (मंज़ूरी के ब्लॉक से पहले कभी नहीं पढ़ते हुए), जब तक वॉलेट ने उसे पहले से न दिया हो। परिणाम वॉलेट से वॉल्ट तक टोकन के `TransferSingle`/`TransferBatch` को जोड़ता है। NFT माँगने वाले लेंडर ऑफ़र अब भी मौजूदा ऐप पर जाते हैं।
 
 <a id="borrow-request-range"></a>
 
@@ -2257,23 +1802,11 @@ Lend किसी ERC-20 के ERC-20 कोलैटरल वाले उध
 
 समीक्षा वही पढ़ती है जो Borrow की (ऑफ़र, उसकी स्थिति, `previewAccept`, `getOfferLinkedLoanId`, `getCurrentRiskTermsHash`, दोनों वर्ग, `getEffectiveGraceSeconds(durationDays)`, `getLoanInitiationFee`, वॉलेट का वॉल्ट, `previewOfferAcceptBlock` और फ़ीस-डिस्काउंट सहमति), साथ में `getTreasuryFeeBps`, और बैलेंस व अनुमति उधार दी गई संपत्ति पर मापती है, वह पक्ष जो ऋणदाता चुकाता है। उसमें कमी साइन रोकती है, वैसे ही ऋणदाता-पोज़िशन बिक्री वाहन भी। वॉलेट EIP-712 `Accept` (डोमेन `Vaipakam Vault`, संस्करण 1) साइन करता है, अनुमति कम होने पर ही ठीक मूलधन की अनुमति देता है (ऐसे टोकन के लिए पहले शून्य का चरण जो एक गैर-शून्य मान से दूसरे में बदलाव मना करता है), और `acceptOffer` सिम्युलेट करके भेजा जाता है; रुके हुए फ़्लो से बची अनुमति Borrow की तरह रीसेट होती है। परिणाम इस ऑफ़र के लिए `LoanInitiated` और वॉलेट से मूलधन का `Transfer` पढ़ता है।
 
-<a id="lend-fee"></a>
-
-### Lend: फ़ीस और प्रोटोकॉल का हिस्सा
-
-फ़ीस `previewAccept` का `lifEstimate` है, और यह उधारकर्ता की है: उधार दी गई संपत्ति में मूलधन का `getLoanInitiationFee` (offer की अवधि के लिए दर), उधारकर्ता को दी जाने वाली राशि से काटा गया, स्वीकृति पर उधारकर्ता के होल्ड-टियर डिस्काउंट से और, जब `creatorFull` सेट हो और शुल्क सफल हो, Full टैरिफ़ बोनस से घटाया गया। मैचर हिस्सा, फ़ीस का `getLifMatcherFeeBps`, केवल उस तीसरे पक्ष को मिलता है जो मैच जमा करता है; यहाँ प्रेषक ऋणदाता है, जो लोन का एक पक्ष है, इसलिए फ़ीस का कुछ भी वापस नहीं आता। ब्याज में प्रोटोकॉल का हिस्सा `getTreasuryFeeBps` है, हर लोन के लिए खुलते समय तय (`treasuryFeeBpsAtInit`); सहमति चालू होने पर ऋणदाता का होल्ड-टियर डिस्काउंट ब्याज निपटान के समय इसे घटाता है। समीक्षा आज की दर दिखाती है, और उस दर पर हिस्से को ऊपरी सीमा के रूप में।
-
 <a id="lend-risks"></a>
 
 ### Lend: जोखिम
 
 ग्रेस के अंत के बाद का लोन (`getEffectiveGraceSeconds` नियत तारीख के बाद, जिसे विराम का समय आगे खिसकाता है; नेटवर्क ठप रहने के दौरान पड़ने वाला ग्रेस अंत ठप अवधि के अंत तक खिसकता है) कोई भी डिफ़ॉल्ट कर सकता है: लिक्विड कोलैटरल ऋणदाता के लिए बेचा जाता है, इलिक्विड कोलैटरल जैसा है वैसा स्थानांतरित होता है। दोनों पक्ष लिक्विड हों तो हेल्थ फ़ैक्टर 1 से नीचे होते ही लोन लिक्विडेट हो सकता है, और बिक्री पहले ऋणदाता को चुकाती है। इलिक्विड पक्ष कीमत-आधारित लिक्विडेशन को रोकता है, और डिफ़ॉल्ट पर ऋणदाता को पूरा कोलैटरल मिलता है। `useFullTermInterest` जल्दी चुकाने पर ब्याज की न्यूनतम सीमा लगाता है; इसके बिना ब्याज प्रो-राटा है। आवधिक-ब्याज शेड्यूल छूटी हुई अवधि को कोलैटरल की ज़बरन बिक्री से ऋणदाता को चुकाता है। ऋणदाता का पोज़िशन NFT दावा रखता है: उसे स्थानांतरित करना लोन को स्थानांतरित करना है।
-
-<a id="lend-offer"></a>
-
-### Lend: अपना ऑफ़र पोस्ट करना
-
-लेंडिंग ऑफ़र `offerType` 0 वाला `createOffer` है, दोनों पक्ष ERC-20, जो ऋणदाता के वॉलेट से भेजा जाता है। यह उधार दी गई संपत्ति का `amountMax` ऋणदाता के वॉल्ट में खींचता है, वॉल्ट न हो तो बनाता है, और `OfferCreated(offerId, creator, 0)` जारी करता है। उधारकर्ता इसे `acceptOffer` से स्वीकार करता है: उसका कोलैटरल उसके वॉल्ट में खिंचता है, फ़ीस घटाकर मूलधन उसके वॉलेट में जाता है, और फ़ीस में भेजने वाले का हिस्सा भेजने वाले के रूप में उसे मिलता है। जब तक `getPartialFillEnabled` true है, `matchOffers` इसे किसी उधारकर्ता के अनुरोध से जोड़ भी सकता है; तब एकल-मूल्य वाला लेंडर ऑफ़र अपनी दर पर अपनी पूरी राशि उधार देता है, कम से कम अपने `collateralAmount` के बदले। `cancelOffer` निर्माण के `MIN_OFFER_CANCEL_DELAY` (5 मिनट) बाद से निर्माता के लिए, और ऑफ़र समाप्त होने के बाद किसी के भी लिए खुला है; राशि हमेशा निर्माता को लौटती है।
 
 <a id="lend-offer-terms"></a>
 
@@ -2317,12 +1850,6 @@ Ethereum, BNB Chain और Polygon (और BNB Testnet तथा Polygon Amoy) �
 
 समीक्षा वॉलेट से `createOffer` का सिमुलेशन करती है और दोनों वर्ग, `getEffectiveGraceSeconds(durationDays)`, `getLoanInitiationFee`, `getTreasuryFeeBps`, अधिकतम अवधि, वॉलेट का वॉल्ट, उधार दी गई संपत्ति (वह पक्ष जिसे ऋणदाता लॉक करता है) पर उसका बैलेंस और अलाउंस, और दोनों पक्ष लिक्विड हों तो `calculateLTV` पढ़ती है; हर ब्लॉक और वॉलेट खुलने से ठीक पहले यह फिर पढ़ी जाती है। अलाउंस कम रहने तक सिमुलेशन केवल राशि खींचने तक पहुँचता है, इसलिए टोकन की खींचने की त्रुटि, `VaultDepositFailed` (बिना डेटा revert हुए खिंचाव पर प्रोटोकॉल का आवरण, जैसा WETH कम अलाउंस पर करता है) या बिना प्रोटोकॉल त्रुटि-नाम वाला revert पूरी करनी वाली मंज़ूरी के रूप में दिखता है, वही नियम जो अनुरोध की समीक्षा में है; कोई भी दूसरी नामित प्रोटोकॉल त्रुटि अस्वीकृति है। सटीक मंज़ूरी के बाद `createOffer` का फिर सिमुलेशन होता है और उसे भेजा जाता है; मंज़ूरी के बाद रुकने पर, अगर कुछ और न बदला हो, अलाउंस पिछले मान पर लौटाया जाता है। परिणाम इस वॉलेट के `offerType` 0 वाले `OfferCreated` और वॉल्ट में राशि के `Transfer` से पढ़ा जाता है।
 
-<a id="lend-offer-fee"></a>
-
-### Lend: आपके ऑफ़र पर फ़ीस
-
-`createOffer` ऋणदाता से कुछ नहीं लेता। दिखाई गई फ़ीस उधारकर्ता की है: उधार दी गई संपत्ति में राशि का `getLoanInitiationFee` (offer की अवधि के लिए दर), उस दर पर जो `acceptOffer` चलने के समय लागू हो, तब उधारकर्ता के होल्ड-टियर डिस्काउंट से घटाई जाती है और उसकी डिलीवरी से काटी जाती है; दिखाया गया अंक आज की दर पर है। ब्याज में प्रोटोकॉल का हिस्सा `getTreasuryFeeBps` है, जो हर लोन के खुलने पर तय होता है (`treasuryFeeBpsAtInit`); सहमति चालू हो तो ब्याज निपटाते समय ऋणदाता का होल्ड-टियर डिस्काउंट उसे घटाता है। समीक्षा आज की दर और उस दर पर हिस्सा ऊपरी सीमा के रूप में दिखाती है; `getTreasuryFeeBps` पढ़ने में विफलता बताई जाती है, और न हिस्सा न वापसी राशि दिखाई जाती है।
-
 <a id="positions"></a>
 
 ### Positions: सूची कैसे पढ़ी जाती है
@@ -2332,18 +1859,6 @@ Positions एक साझा रीडर से वही इन्वें�
 पक्ष का चुनाव भुगतान, चालू और समाप्त पंक्तियों को रखे गए पक्ष से छांटता है। "कुछ नहीं" तभी कहा जाता है जब पोज़िशन और भुगतान दोनों की पूरी गिनती हुई हो और आख़िरी पढ़ाई सफल रही हो; अपनी सीमा पर रुकी गिनती अधूरी बताई जाती है। एक पंक्ति `/positions/<id>` खोलती है, जहाँ पात्रता निर्णय हर कार्रवाई तय करता है; सूची कोई ट्रांज़ैक्शन नहीं भेजती।
 
 पक्ष चुनने के बाद दो या अधिक चालू पंक्तियाँ होने पर सबसे पहले एक सारांश कार्ड आता है। हर पक्ष के लिए यह हर ERC-20 `principalAsset` के अनुसार `principal` जोड़ता है, कभी अलग-अलग टोकनों को मिलाकर नहीं (मूल्य की तुलना एक्सपोज़र पंक्ति का काम है), और NFT मूलधन वाली पंक्तियों को किराए के रूप में गिनता है। अगली तारीख उन्हीं चरणों में से सबसे पहली आने वाली तारीख है जिनका पंक्तियाँ उपयोग करती हैं: चल रही या जल्द देय परिपक्वता (चुकौती) या आने वाला आवधिक चेकपॉइंट (ब्याज); बराबरी होने पर कम लोन id चुनी जाती है। जिन लोन की ग्रेस अवधि खत्म हो चुकी है (परिपक्वता या किसी चेकपॉइंट पर), ग्रेस अवधि वाले लोन और FallbackPending लोन id के अनुसार सूचीबद्ध होते हैं, हर एक केवल एक बार अपने सबसे गंभीर चरण में; जिन लोन की समय-सीमाएँ पढ़ी नहीं जा सकीं, वे गिने जाते हैं। ब्याज शामिल नहीं है। कार्ड केवल सूची के अपने रीड का उपयोग करता है और अधूरी जाँच बताता है। NFT मूलधन वाली पंक्ति की परिपक्वता किराये का समापन (`rental-close`) है, कभी पुनर्भुगतान नहीं: किराया अपने पहले से चुकाए गए किराये पर बंद होता है, इसलिए सारांश उसे पंक्तियों की तरह ही नाम देता है।
-
-<a id="position"></a>
-
-### Position: एक लोन कैसे पढ़ा जाता है
-
-पेज `getLoanDetails(loanId)` और ऋणदाता व उधारकर्ता के पोज़िशन NFT का धारक पढ़ता है (deployment जिस PositionNFT कॉन्ट्रैक्ट को दर्ज करता है उस पर `ownerOf`); भूमिका वह टोकन है जो वॉलेट अभी रखता है। चालू लोन (Active या FallbackPending) के लिए यह `getLoanDeadlines` (विराम क्रेडिट से पहले मौजूदा अवधि की परिपक्वता, जिसे विस्तार या उधारकर्ता हस्तांतरण बदल देता है, विराम क्रेडिट, परिपक्वता, ग्रेस का अंत), कैडेंस होने पर `getPeriodicInterestEnabled` के साथ `previewPeriodicSettle`, `isLoanDefaultable` (+ `paused`, `sequencerHealthy`, `defaultKycAdmission`), `calculateHealthFactor` और `calculateLTV` पढ़ता है; हर लोन के लिए `getLoanCollateralLien` और `isSaleVehicleLoan`। हर पढ़ाई अलग है: विफल पढ़ाई अज्ञात दिखती है, शून्य कभी नहीं, और कोई तारीख `startTime` और `durationDays` से नहीं निकाली जाती।
-
-कीमत वाले लोन के लिए यह `getInternalMatchConfigBundle` भी पढ़ता है। आंतरिक मिलान चालू हो तो जिस लोन का लोन-टू-वैल्यू उसकी सीमा से सीमा प्लस `externalLiquidationPriorityWindowBps` तक है, वह आंतरिक मिलान के लिए रोका जाता है और हर बाहरी लिक्विडेशन रास्ता मना करता है (`InternalMatchOnlyBand`); पेज यह दायरा बताता है। 0 वाला `loanInitiationFeeBpsAtInit` (दर दर्ज होने से पहले खुला लोन) दर्ज नहीं के रूप में दिखता है, और 0 वाला `treasuryFeeBpsAtInit` सेटलमेंट की 1% पुरानी दर के रूप में। वस्तु के रूप में सौंपने की चेतावनी केवल ERC-20 लोन के लिए है: NFT किराये में कोई कोलैटरल नहीं होती, और उसका डिफ़ॉल्ट किरायेदार का उपयोग खत्म करता है, पहले चुकाया किराया ट्रेज़री का हिस्सा घटाकर ऋणदाता को देता है और बफ़र ट्रेज़री को भेजता है; पेज इसके बजाय यही बताता है।
-
-दरें लोन के स्नैपशॉट हैं: `treasuryFeeBpsAtInit`, `loanInitiationFeeBpsAtInit` (सेल वाहन पर कोई नहीं) और `liquidationLtvBpsAtInit`। जिस लोन का कोई पक्ष Illiquid हो (`principalLiquidity` या `collateralLiquidity`), उसकी कोई कीमत-आधारित रीडिंग नहीं होती: प्रोटोकॉल उसके लिए `calculateHealthFactor` और `calculateLTV` अस्वीकार करता है, और पेज अज्ञात के बजाय यही बताता है। `principal` वह है जो अभी बाकी है (आंशिक भुगतान इसे घटाता है), और `interestRateBps` व `collateralAmount` भी बदल सकते हैं, इसलिए शर्तें अभी जैसी हैं वैसी दिखाई जाती हैं; रिकॉर्ड में बिना मूलधन वाला समाप्त ऋण बताता है कि क्या किसी आंतरिक मिलान ने उसे कवर किया, वरना सिर्फ़ इतना कि कोई दर्ज नहीं है; NFT किराया अपना प्रतिदिन किराया (`principal`, `prepayAsset` में) और यह दिखाता है कि जल्दी लौटाने पर भी हर बचे दिन का शुल्क लगता है या नहीं (`useFullTermInterest`)। `getPeriodicInterestEnabled` false होने पर पेज बताता है कि किसी चेकपॉइंट पर कोलैटरल नहीं बेची जाती। चालू लोन पर `collateralLiquidity` Illiquid होने पर वस्तु-रूप चेतावनी जुड़ती है: डिफ़ॉल्ट बिना बिक्री के कोलैटरल ऋणदाता को सौंप देता है। इसका पहला ट्रांज़ैक्शन पूरा चुकाना है, नीचे देखें।
-
-किसी चल रहे ERC-20 लोन के लेंडर पक्ष के होल्डर के लिए, पेज `lenderHoldDiscountView(loanId, wallet)` पढ़ता है: दर्ज एंट्री (होल्डर, टियर, छूट, समय), वॉलेट का अभी का टियर और छूट, और `holdBps`, जो एंट्री में वॉलेट का नाम होने पर दोनों में से कम वाला और अन्यथा 0 होता है। जिस Diamond में यह view नहीं है वह `FunctionDoesNotExist` के साथ revert करता है, जिसे पेज अभी रिपोर्ट नहीं किया गया बताता है, कभी शून्य नहीं। उसी ब्लॉक पर यह `getVPFIDiscountConsent` (hold हिस्सा तभी गिना जाता है जब यह चालू हो), `getVPFIDiscountConfig` (छूट कैसे दी जाती है) और `getFeeEntitlement(loanId).lenderMode` (Full 50% की सीमा के भीतर 10 अंक जोड़ता है) पढ़ता है।
 
 <a id="interest-schedule"></a>
 
@@ -2361,24 +1876,6 @@ Positions एक साझा रीडर से वही इन्वें�
 
 फ़ॉर्म राशि को `calculateMaxWithdrawable` से जाँचता है, जो Active न होने वाले लोन या अतरल कोलैटरल के लिए शून्य है और ब्याज जुड़ने पर घटता है। कोई व्यू जुड़ी बिक्री सूची नहीं दिखाता, इसलिए समीक्षा निकासी का ड्राई रन चलाकर वह अस्वीकृति बताती है; भेजते समय यह फिर चलता है। अंतिम कार्ड बचा कोलैटरल और नए आँकड़े ट्रांज़ैक्शन के `PartialCollateralWithdrawn` लॉग से, और मिली राशि टोकन के वॉलेट को `Transfer` से पढ़ता है। सुरक्षित खाता मोड वाले कॉलर के लिए वॉल्ट का भुगतान गेट निकासी को भुगतान करने के बजाय खाते की देरी तक कतार में रखता है (`PayoutQueued`), इसलिए समीक्षा `getProtectedAccount` पढ़ती है और समापन कार्ड वह लॉग पढ़ता है।
 
-<a id="claim-everything"></a>
-
-### सब कुछ क्लेम करें: क्या जाँचा जाता है
-
-बैच `multicall(calls)` से होकर जाता है, जो हर कॉल को प्रोटोकॉल के भीतर ही `delegatecall` से चलाता है, इसलिए `msg.sender` आपका वॉलेट ही रहता है और हर कॉल अपने नियम खुद जाँचता है। यह अधिकतम 30 कॉल लेता है, और ऐप हर कॉल `allowFailure` के साथ भेजता है, ताकि अस्वीकृत कॉल अकेले वापस हो और बैच चलता रहे। कॉल हैं `claimAsLender` / `claimAsBorrower(loanId)`; `claimInteractionRewardsTo(Vault)`, जो रोके गए रिवॉर्ड को भी जारी करता है, या `claimHeldInteractionRewards(Vault)` जब रिवॉर्ड का पूर्वावलोकन पूरा न हो सके पर `getRewardSanctionsStatus` Deliver पढ़े; `getLenderIntentsByOwner` से हर इंटेंट के `availableCapital` के लिए `withdrawLenderIntentCapital(account, lendingAsset, collateralAsset, amount)`; VPFI के `freeHolding` के लिए `withdrawVPFIFromVault(amount)`; और `getPayrollStream` की हर उस स्ट्रीम के लिए `withdrawSalary(streamId)` जिसका लाभार्थी वॉलेट है, `getWithdrawableSalary` के अनुसार। FallbackPending ऋण पर ऋणदाता का क्लेम बाहर रखा जाता है, क्योंकि क्लेम के समय का मिलान तय करता है कि वह क्या देगा। समीक्षा बैच को परीक्षण के रूप में चलाती है और हर कॉल का `success` और रिवर्ट डेटा पढ़ती है, अस्वीकृत कॉल को उसकी डिकोड की गई त्रुटि के साथ बाहर रखती है, और भेजते समय फिर चलाती है। समापन कार्ड हर कॉल की अपनी घटना (`LenderFundsClaimed` / `BorrowerFundsClaimed`, `InteractionRewardsClaimed` with `RewardDeliveredToVault`, `LenderIntentCapitalWithdrawn`, `VPFIWithdrawnFromVault`, `SalaryWithdrawn`) पढ़ता है; जिस कॉल की कोई घटना नहीं, वह छोड़ दी गई। वॉलेट को टोकन ट्रांसफ़र, और सुरक्षित मोड के लिए `PayoutQueued` / `PayoutHeldInVault` / `PaymentCreditedToVault`, लिए गए कॉलों में हर टोकन के हिसाब से जोड़े जाते हैं। विराम (हर कॉल पर `whenNotPaused`) और चिह्नित वॉलेट हस्ताक्षर से पहले बैच रोक देते हैं।
-
-<a id="payout-queue"></a>
-
-### भुगतान कतार: क्या जाँचा जाता है
-
-सूची `getPendingPayoutIds(account)` है, हर पंक्ति के लिए `getPendingPayout(id)` और `requestCode(id)` के साथ; कोड को उसी साझा रेंडरर से छह base32 अक्षरों में दिखाया जाता है जिसका उपयोग अलर्ट करते हैं, और पंक्तियाँ ब्राउज़र की घड़ी नहीं, बल्कि नवीनतम ब्लॉक के टाइमस्टैम्प के सापेक्ष `releaseAt` के क्रम में होती हैं। `releasePayout(id)` बिना अनुमति के कोई भी चला सकता है और विराम के दौरान `isEscapeOpen()` होने तक अस्वीकार होता है। कतार की वह पंक्ति जिसका प्राप्तकर्ता न तो प्रबंधक है (खाता, या सेवानिवृत्त होने के बाद उसका नियंत्रक) और न ही `getAllowlist` में है, समय की जाँच से पहले ही भुगतान के बजाय रद्द हो जाती है; अन्यथा पंक्ति देय होनी चाहिए, खाता अनलॉक होना चाहिए (`ProtectedVaultLocked`) और जब तक `requireCosign` चालू है, सह-हस्ताक्षरित होनी चाहिए (`CosignRequired`), और प्राप्तकर्ता की फिर से जाँच होती है। `cancelPayout(id)` प्रबंधक या किसी हस्ताक्षरकर्ता का है (`NotManagerOrSigner`), विराम के दौरान भी काम करता है, और जमा बही में राशि जोड़ता है ताकि संपत्ति फिर से निकाली जा सके। `cosignPayout(id)` `getProtectedSigners` के किसी हस्ताक्षरकर्ता का है (`NotSigner`); ऐप इसे तभी देता है जब खाते को इसकी आवश्यकता हो और पंक्ति पर अभी सह-हस्ताक्षर न हुआ हो। हर कार्रवाई समीक्षा में ड्राई रन के रूप में और भेजते समय फिर से चलती है। समापन कार्ड उस id के लिए `PayoutReleased` (राशि और प्रोटोकॉल द्वारा मापा गया `delivered`), `PayoutCancelled` और `PayoutCosigned` पढ़ता है। क्या keeper का `protectedAccount` पास देय पंक्तियाँ जारी करता है, यह क्षमता सेवा का उत्तर है, जो डिफ़ॉल्ट रूप से अज्ञात है। लॉक कतार की हर पंक्ति रद्द कर देता है।
-
-<a id="seller-interest"></a>
-
-### बेची गई पोज़िशन का ब्याज: क्या जाँचा जाता है
-
-बिक्री विक्रेता के कमाए और न चुकाए गए ब्याज को एक दावे के रूप में दर्ज करती है: `getInterestLedger(loanId)` खुले दावों को सबसे पुराने से शुरू करके, हर एक की सकल राशि के साथ, सूचीबद्ध करता है। `claimAsSeller(loanId)` में `whenNotPaused` और प्रतिबंध जाँच है। खुले दावों वाले Repaid, Defaulted, Settled या InternalMatched ऋण पर यह पहले ऋणदाता की वसूली बाँटता है (`getSellersShareOfLenderClaim`), हर दावे को उसकी शुद्ध राशि तक चुकाता है (सकल में से ऋण का `treasuryFeeBpsAtInit` हिस्सा घटाकर, नीचे पूर्णांकित; जहाँ ऋण ने कोई दर्ज नहीं किया वहाँ पुराना 1%) और सभी को बंद करता है; FallbackPending ऋण नहीं बँटता। फिर यह मूलधन टोकन के लिए, और अलग होने पर ऋणदाता दावे के टोकन के लिए, `getSellerInterestHeld(loanId, seller, asset)` विक्रेता की अपनी वॉल्ट से उसके वॉलेट में निकालता है, और शून्य होने पर `NothingToClaimAsSeller` से मना करता है। ऐप ऋणों को इंडेक्स की उस गतिविधि से सूचीबद्ध करता है जो वॉलेट के नाम विक्रेता के रूप में दर्ज है (`SellerInterestClaimRecorded`, `SellerInterestPaid`, `SellerInterestClaimClosed`, `SellerInterestWithdrawn`); संख्या से खोज केवल चेन पढ़ती है। मूलधन टोकन में समीक्षा वॉलेट का हिस्सा बँटवारे से ठीक-ठीक निकालती है; दूसरे टोकन में बँटवारा मूल्य के आधार पर होता है और चलने के समय तय बताया जाता है। निकासी समीक्षा में ड्राई रन के रूप में और भेजते समय फिर चलती है। अंतिम कार्ड `SellerInterestClaimClosed` (चुकाया, जमा किया, पूरा चुकाया) और `SellerInterestWithdrawn` पढ़ता है, और जहाँ सुरक्षित मोड ने भुगतान कतार में रखा या रोका वहाँ `PayoutQueued` या `PayoutHeldInVault`।
-
 <a id="extension-reserves"></a>
 
 ### विस्तार रिज़र्व: क्या जाँचा जाता है
@@ -2391,47 +1888,11 @@ Positions एक साझा रीडर से वही इन्वें�
 
 वॉल्ट `VaultFactoryFacet.getUserVaultAddress(wallet)` है; `getOrCreateUserVault(wallet)` इसे बनाता है (टियर-1 प्रतिबंध जाँच, कोई पॉज़ गेट नहीं), और अंतिम कार्ड `UserVaultCreated` पढ़ता है। हर संपत्ति के लिए, एक ही ब्लॉक पर: वॉल्ट का अपना बैलेंस (ERC-20 `balanceOf`, ERC-721 `ownerOf`, ERC-1155 `balanceOf`), `getTrackedHolding`, `withdrawableNow` और `untrackedHolding`। "आपके वॉल्ट में" बैलेंस और ट्रैक की गई होल्डिंग में से छोटा है; "अभी निकालने के लिए मुक्त" वैसा ही `withdrawableNow` है जैसा लौटाया गया (जमा होल्डिंग, `freeHolding` से सीमित: ट्रैक की गई राशि घटा लियन घटा सुरक्षा-मोड अर्मार्क); "आपकी पोज़िशन द्वारा रोका गया" गिनी गई राशि घटा वह है। संपत्तियाँ `getDepositoryAssets(wallet, offset, limit)` से आती हैं, जिसे लौटाए गए कुल तक पेज-दर-पेज पढ़ा जाता है (उससे पहले खाली पेज अधूरा माना जाता है), हर सूचीबद्ध कॉन्ट्रैक्ट का मानक ERC-165 से पढ़ा जाता है, साथ में `getUserLoansPaginated(wallet)` के हर ऋण और हर उस ऋण के लेग (उधार दी गई संपत्ति, संपार्श्विक, किराये का अग्रिम शुल्क टोकन) जिसकी स्थिति वॉलेट के पास है, हर एक उसी ब्लॉक पर `getLoanDetails` से पढ़ा जाता है, और उसके द्वारा कभी बनाए गए हर ऑफ़र के लेग, `getUserOffersPaginated(wallet)` से, हर एक `getOffer` से पढ़ा गया (ऑफ़र की जमा राशि उसके पोज़िशन NFT के ट्रांसफ़र के बाद भी बनाने वाले के वॉल्ट में रहती है)। `getLenderIntentsByOwner(wallet)` के हर स्थायी ऑफ़र की उधार दी जाने वाली संपत्ति भी जोड़ी जाती है, रद्द ऑफ़र भी: किसी को फ़ंड करने से वह संपत्ति जमा रिकॉर्ड में दर्ज हुए बिना वॉल्ट में पहुँचती है। रिकॉर्ड NFT टोकन आईडी नहीं रखता, इसलिए जमा किया गया हर NFT संग्रह एक नोट में नामित होता है, और आँकड़ों के साथ केवल वही टोकन सूचीबद्ध होता है जिसका नाम कोई ऋण या ऑफ़र लेता है। डस्ट वह गिनी गई राशि है जो शून्य से अधिक और एक पूरे टोकन के 1e-11 से कम है।
 
-<a id="vault-deposit"></a>
-
-### अपने वॉल्ट में जमा करें
-
-जमा `VaultDepositoryFacet.depositToVault(kind, asset, tokenId, amount)` है: kind 0 ERC-20, 1 ERC-721, 2 ERC-1155; ERC-20 के लिए टोकन आईडी 0 और ERC-721 के लिए राशि 1 होती है। यह `whenNotPaused` है, कॉल करने वाले की जाँच (Tier-1) करता है और किसी प्रतिस्थापन द्वारा सेवानिवृत्त वॉलेट को अस्वीकार करता है (`requireManager`)। समीक्षा एक ही ब्लॉक पर `getUserVaultAddress`, `paused`, प्रतिबंध-जाँच की स्थिति, `getProtectedAccount(wallet)` तथा वॉलेट का बैलेंस और स्वीकृति पढ़ती है; न पढ़ा गया ठहराव, जाँच या सेवानिवृत्ति बताई जाती है और ड्राई रन तय करता है। स्वीकृति ERC-20 के लिए सटीक `approve` (दो चरण जब टोकन को पहले शून्य करना हो), ERC-721 के लिए `approve(diamond, tokenId)`, या ERC-1155 के लिए `setApprovalForAll(diamond, true)` है, जो जमा के बाद वापस ली जाती है जब तक वह पहले से न दी गई हो। ड्राई रन स्वीकृति के बाद चलता है; ERC-20 पूरी प्राप्ति की जाँच (`LibDelivery.pullExact`) के साथ खींचा जाता है, इसलिए ट्रांसफ़र-शुल्क वाला टोकन विफल होता है। अंतिम कार्ड `VaultDeposited(account, asset, kind, tokenId, amount)` और वॉल्ट में टोकन के अपने ट्रांसफ़र लॉग पढ़ता है। इस जमा के लिए कोई permit मार्ग नहीं है। `getProtectedAccount(wallet)` से समीक्षा `enabled`, `locked`, `delaySeconds` और `requireCosign` भी रखती है, और रसीद बताती है कि जमा फिर कैसे निकल सकता है: तुरंत, देरी के बाद (जहाँ ज़रूरी हो वहाँ द्वितीयक हस्ताक्षरकर्ता के साथ), या खाता लॉक रहने तक नहीं, जिसे `depositToVault` अस्वीकार नहीं करता। हस्ताक्षर से पहले की अंतिम जाँच `hasAcceptedCurrentTerms` फिर से पढ़ती है और अस्वीकृत संस्करण को रोकती है।
-
-<a id="vault-withdraw"></a>
-
-### अपने वॉल्ट से निकासी
-
-निकासी `VaultDepositoryFacet.withdrawFromVault(account, kind, asset, tokenId, amount, recipient)` है, जिसमें `account` और `recipient` दोनों जुड़ा हुआ वॉलेट हैं। इसकी सीमा `withdrawableNow(account, kind, asset, tokenId)` है (अन्यथा `AmountExceedsFree`), यह `requireManager(account)` जाँचती है, कॉल करने वाले (Tier-1) और प्राप्तकर्ता की स्क्रीनिंग करती है, और रुके होने पर अस्वीकार होती है, जब तक खाता सुरक्षित न हो और `isEscapeOpen` सही न हो। समीक्षा एक ब्लॉक पर `getUserVaultAddress`, `paused`, `isEscapeOpen`, प्रतिबंध स्थिति, `getProtectedAccount(wallet)` और `withdrawableNow` पढ़ती है, फिर कॉल का परीक्षण चलाती है। सुरक्षित मोड के बिना वॉल्ट मार्ग तुरंत वॉलेट को भुगतान करते हैं; उसके साथ `LibProtectedAccount.queuePayout` भुगतान को `delaySeconds` तक कतार में रखता है और `ProtectedVaultLocked`, `RecipientNotAllowlisted` तथा `TooManyPendingRows` को अस्वीकार करता है। जब `OutflowLimitFacet.wouldWait(account, kind, asset, amount)` कोई कारण देता है, तो दोनों मोड में पूरी राशि कतार में जाती है, `delaySeconds` और सीमा की प्रतीक्षा में से जो लंबी हो उतने समय के लिए। समापन कार्ड `VaultWithdrawRequested(account, asset, kind, tokenId, amount, recipient, queued)`, `PayoutQueued` और वॉल्ट से वॉलेट तक टोकन के अपने ट्रांसफ़र लॉग पढ़ता है। जिस संग्रह को जमा रिकॉर्ड टोकन आईडी के बिना जानता है, उसे टोकन आईडी लिखकर निकाला जाता है; फ़ॉर्म की सीमा उस टोकन का `withdrawableNow` है, जो हर ब्लॉक पर पढ़ा जाता है।
-
-<a id="vault-safety"></a>
-
-### खाते की सुरक्षा
-
-कार्ड एक ही ब्लॉक पर `getProtectedAccount(wallet)`, `getProtectedDelayBounds()`, `paused`, प्रतिबंध स्थिति और `getPendingPayoutIds(wallet)` पढ़ता है; `FunctionDoesNotExist` revert को उपलब्ध नहीं माना जाता है। चालू करना `enableProtectedMode(delaySeconds, protectNfts)` है: तुरंत लागू, विराम के दौरान या पहले से चालू होने पर अस्वीकार, देरी सीमाओं के भीतर (दो से पाँच दिन), और वॉल्ट न हो तो यह उसे बना देता है। अभी लॉक करें `lockVault(wallet)` है: विराम में भी खुला, यह हर रुकी पंक्ति रद्द करता है (`PayoutCancelled`), हर लंबित बदलाव हटाता है और प्रबंधक के प्रस्तावित प्रतिस्थापन को निरस्त करता है। अनलॉक का अनुरोध `requestUnlock(wallet)` है, विराम में या `cooldownUntil` से पहले अस्वीकार, और `pendingUnlockAt` को अभी जमा `delaySeconds` पर रखता है। देय बदलाव लागू करें `finalizeSettingChanges(wallet)` है, जो हर देय बदलाव एक साथ लागू करता है; बंद करना तब तक रुकता है जब तक कोई पंक्ति खुली न रहे (`PendingRowsExist`)। हर कार्रवाई समीक्षा पर और वॉलेट खुलने से पहले फिर से ड्राई-रन होती है, और अंतिम कार्ड Diamond के लॉग से `ProtectedModeEnabled`, `VaultLocked`, `PayoutCancelled`, `SettingChangeRequested` और `SettingChangeApplied` पढ़ता है।
-
-<a id="vault-escape"></a>
-
-### जब प्रोटोकॉल रुका हो
-
-सूचना एक ही ब्लॉक पर `paused`, `VaultPayoutFacet.isEscapeOpen`, `escapeOpensAt` (मैनुअल विराम की शुरुआत जमा वह आपात निकास अवधि जिसके साथ वह शुरू हुआ; कोई लागू न हो या Diamond कभी लॉन्च न हुआ हो तो शून्य) और `getProtectedAccount(wallet)` पढ़ती है, और ब्लॉक के समय के हिसाब से उलटी गिनती करती है। मार्ग बंद रहते विराम में `withdrawFromVault` `EnforcedPause` के साथ revert होता है और समीक्षा बताती है कि विराम इसे रोकता है। `isEscapeOpen` सही होते ही संरक्षित खाता `withdrawFromVault` ही इस्तेमाल करता है, जो लागू रिकवरी पते पर तुरंत भुगतान करता है और कोई न हो तो अस्वीकार करता है (`NoPayoutQueuedInPause`); किसी भी दूसरे वॉलेट की निकासी `escapeWithdraw(kind, asset, tokenId, amount)` बुलाती है, जो संरक्षित खाते को अस्वीकार करता है (`EscapeNotForProtected`), प्रतिबंधित प्राप्तकर्ता को अस्वीकार करता है, वॉलेट की अपनी जमा राशि और मुक्त आँकड़े से सीमित है, और बुलाने वाले को भुगतान करता है। लागू रिकवरी पता होने पर `escapeWithdraw` भी बुलाने वाले की जगह उसी पते पर भुगतान करता है। अंतिम कार्ड `EscapeWithdrawal(account, asset, tokenId, amount)` और वॉल्ट से वॉलेट तक टोकन का अपना ट्रांसफ़र पढ़ता है। अगर विराम, मार्ग या खुले मार्ग में मोड पढ़ा न जा सके, तो कोई निकासी नहीं भेजी जाती।
-
 <a id="protection-addresses"></a>
 
 ### सहेजे गए पते
 
 पता-पुस्तिका chain id और वॉलेट के अनुसार `localStorage` में रहती है, कभी ऑन-चेन नहीं। कोई वॉलेट तब जुड़ता है जब वह डोमेन `{name: 'Vaipakam Address Check', version: '1', chainId, verifyingContract: Diamond}` में `AddressControl{account, destination, purpose, nonce, issuedAt}` पर हस्ताक्षर करता है, 32-बाइट के यादृच्छिक nonce और सात दिन की अवधि के साथ। अनुरोध `/protection?prove=<code>` के रूप में जाता है। हस्ताक्षर पेज ऐसा नेटवर्क या Diamond अस्वीकार करता है जिसे यह ऐप नहीं परोसता, और समाप्त अनुरोध भी, और केवल तब हस्ताक्षर करता है जब जुड़ा हुआ खाता उसी चेन पर वही पता हो। चिपकाया गया उत्तर जुड़े वॉलेट के अपने पढ़ने वाले कनेक्शन से `verifyTypedData` द्वारा जाँचा जाता है, इसलिए स्मार्ट वॉलेट ERC-1271 से उत्तर देता है, और वह केवल तभी सहेजा जाता है जब वह उसी अनुरोध का उत्तर हो। पता बॉक्स पूरा पता दिखाता है, पहले और आखिरी अक्षर अलग करके, टूटा EIP-55 checksum अस्वीकार करता है, और बिना किसी छूट के हर वह पता अस्वीकार करता है जिसके पहले तीन और आखिरी तीन hex अंक वॉलेट द्वारा पहले से इस्तेमाल किसी पते (अपना पता, सहेजी और प्रतीक्षित प्रविष्टियाँ, सक्रिय और प्रतीक्षित गंतव्य, सुरक्षित हस्ताक्षरकर्ता, स्वीकृत keeper और नेटवर्क का keeper) से मिलते हों पर बाकी अलग हो। नए पते पर स्पष्ट टिक चाहिए, जिसे कोई भी संपादन हटा देता है।
-
-<a id="protection-destinations"></a>
-
-### भुगतान गंतव्य
-
-यह भाग एक ब्लॉक पर `getProtectedAccount`, `getAllowlist`, `getPendingAllowlistAdditions` (हर अनुरोध उसके `maturesAt` के साथ), `getProtectedSigners`, `paused` और `getPendingPayoutIds` से प्रति प्राप्तकर्ता कतारबद्ध भुगतान पढ़ता है। ब्लॉक के समय और उसके बाद बीते सेकंड के अनुसार, अनुरोध `maturesAt` से पहले प्रतीक्षा में, `maturesAt + delay` तक तैयार और उसके बाद समाप्त होता है। चार बदलाव `addAllowlisted`, `cancelAddAllowlisted`, `finalizeAddAllowlisted` और `removeAllowlisted` हैं, हर एक `(account, destination)` लेता है। समीक्षा एक ब्लॉक पर पढ़ी जाती है और वॉलेट से पहले वही अस्वीकार करती है जो facet अस्वीकार करेगा: विराम या लॉक (जोड़ने और सक्रिय करने के लिए), आपका अपना वॉलेट, पहले से सक्रिय या प्रतीक्षित पता, पहले से पाँच गंतव्य या पाँच अनुरोध, चिह्नित पता, अभी परिपक्व न हुआ या समाप्त अनुरोध। हर कॉल का पूर्वाभ्यास होता है, वॉलेट खुलने से ठीक पहले फिर जाँच होती है, और उसे उसके अपने `AllowlistAddRequested`, `AllowlistAddCancelled`, `AllowlistAdded` या `AllowlistRemoved` लॉग से मापा जाता है; हटाने पर उससे हुए `PayoutCancelled` लॉग भी गिने जाते हैं।
-
-<a id="protection-signers"></a>
-
-### द्वितीयक हस्ताक्षरकर्ता
-
-यह भाग एक ही ब्लॉक पर `getProtectedAccount` (`requireCosign` और `pendingCosignOffAt` सहित), हर हस्ताक्षरकर्ता के `removeAt` के लिए `getSignerChange` के साथ `getProtectedSigners`, `getPendingSignerAdditions` (हर अनुरोधित वॉलेट अपने `maturesAt` और `accepted` के साथ) और `paused` पढ़ता है। बदलाव हैं `addSigner`, `cancelAddSigner`, `finalizeAddSigner`, `requestRemoveSigner`, `cancelRemoveSigner` और `finalizeRemoveSigner`, हर एक `(account, signer)` लेता है; `acceptSignerRole(account)`, जिसे अनुरोधित वॉलेट स्वीकार लिंक (`/protection?signer=<account>&chain=<id>`) से भेजता है; और `setRequireCosign(account, on)`। समीक्षा वॉलेट से पहले वह सब मना करती है जो facet मना करेगा: विराम (रद्द करने को छोड़कर), लॉक या नए मुख्य वॉलेट का कूल-डाउन (अनुरोध, हटाने और सह-हस्ताक्षर बंद करने के लिए), आपका अपना वॉलेट, पहले से हस्ताक्षरकर्ता या पहले से अनुरोधित वॉलेट, रद्द न किया गया समाप्त अनुरोध, पहले से पाँच हस्ताक्षरकर्ता या पाँच अनुरोध, स्वीकार न करने वाला वॉलेट, अधूरी प्रतीक्षा या बीती हुई अवधि, और बिना हस्ताक्षरकर्ता के सह-हस्ताक्षर। हर कॉल का पूर्वाभ्यास होता है, वॉलेट खुलने से ठीक पहले फिर पूछा जाता है, और उसके अपने `SignerAddRequested`, `SignerAccepted`, `SignerAddCancelled`, `SignerAdded`, `SignerRemoveRequested`, `SignerRemoveCancelled`, `SignerRemoved`, `CosignRequirementSet` या `SettingChangeRequested` लॉग से मापा जाता है। प्रतीक्षारत अनुरोधित वॉलेट पता-जाँच की ज्ञात पतों की सूची में जुड़ते हैं।
 
 <a id="my-offers"></a>
 
@@ -2456,12 +1917,6 @@ Positions एक साझा रीडर से वही इन्वें�
 ### ऑफ़र बदलें
 
 `OfferMutateFacet.modifyOffer(offerId, {amount, amountMax, interestRateBps, interestRateBpsMax, collateralAmount, collateralAmountMax}, validUntil)`, जिसमें `validUntil` चेन की घड़ी से लिया जाता है (#3412)। फ़ैसेट केवल उन्हीं समूहों की जाँच करता है जो बदलते हैं: हर एक के लिए `LibOfferShape` नियम (धनात्मक निचली सीमा जो ऊपरी सीमा से ऊपर न हो, सब-या-कुछ-नहीं `fillMode` के लिए एक राशि, अधिकतम 10,000 bps की दर-ऊपरी सीमा, ऋणदाता के लिए एक गिरवी आँकड़ा), `amountFilled` या `collateralAmountFilled` से नीचे कुछ नहीं, राशि बदलने पर कैडेंस नियम और मूल्य की निचली सीमा, और राशि या गिरवी बदलने पर ऑफ़र की सीमाएँ। यह गैर-निर्माता, स्वीकार किया गया ऑफ़र, रुका हुआ एसेट या प्रोटोकॉल, प्रतिबंधित कॉलर, सेट `parallelSaleOrderHash`, उपयोग हो चुका या जुड़ा बिक्री वाहन और ऑफ़सेट वाहन अस्वीकार करता है; रीफ़ाइनेंस-चिह्नित ऑफ़र अपनी राशि और गिरवी रखता है। ऋणदाता का ERC-20 ऑफ़र `amountMax` का अंतर निपटाता है, और ERC-20 गिरवी वाला उधारकर्ता का ERC-20 अनुरोध `collateralAmountMax` का अंतर: बढ़ोतरी वॉलेट से `vaultDepositERC20` द्वारा Diamond को दी गई वॉलेट की मंज़ूरी के तहत खींची जाती है, कमी वॉल्ट से `OFFER_REFUND` कारण के साथ वॉल्ट आउटफ़्लो से निकलती है, जिसे संरक्षित मोड कतार में डालता या रोकता है। बदलाव `termsSetAt` फिर से मुहर लगाता है, इसलिए फ़िल `getMinTermsAgeSec` इंतज़ार करते हैं। समीक्षा एक ही ब्लॉक पर `getOffer`, `getOffersWithState`, `getOfferLinkedLoanId`, `paused()`, `getMinTermsAgeSec`, निर्माता का संरक्षित खाता और खींचने पर वॉलेट का बैलेंस और मंज़ूरी पढ़ती है; यह `modifyOffer` का ड्राई रन करती है, और जब खींची जाने वाली राशि मंज़ूरी से अधिक हो तो सटीक मंज़ूरी के बाद। समापन कार्ड `OfferModified` की तुलना समीक्षा से करता है और टोकन ट्रांसफ़र और भुगतान रिकॉर्ड मापता है। मैचिंग खंड का दर-अंतर पाठक की सीमा के प्रतिपक्ष वाली तरफ़ की सीमा को उसकी सबसे नज़दीकी सीमा से भरता है (#3659)।
-
-<a id="lend-auto"></a>
-
-### Auto-lend
-
-उधार दें पेज का विकल्प एक ही ब्लॉक पर वे स्विच पढ़ता है जो उधार लेने वाला पक्ष स्थायी ऋणदाताओं के लिए पढ़ता है (`paused()`, आंशिक भराव और ऋणदाता इंटेंट के स्विच, कीपर और एग्रीगेटर विराम) और `getLenderIntent(wallet, lending, collateral)`; प्रोटोकॉल रुका हो, कोई स्विच बंद हो, या जोड़ी पर कोई इंटेंट सक्रिय हो, तो Auto-lend विकल्प बंद रहता है। समीक्षा एक ब्लॉक पर `getLenderIntent`, `getMinIntentFillNumeraire` (`getAmountForNumeraireValue` से बदला गया, ऊपर की ओर पूर्णांकित), `getMinTermsAgeSec`, वही स्विच, वॉलेट का बैलेंस और अनुमति, और जोड़ी की जोखिम-पहुँच ज़रूरत पढ़ती है, फिर `MulticallFacet.multicall` (`setLenderIntent(lending, collateral, maxExposure, minRateBps, maxInitLtvBps, maxDurationDays, minFillAmount, false, lendUntil, acceptsProRata, true, validUntil)`, `fundLenderIntent(lending, collateral, amount)`) का ड्राई रन करती है। जब तक अनुमति राशि को कवर नहीं करती, `setLenderIntent` अकेले ड्राई रन होता है, और ठीक उतनी राशि की मंज़ूरी के बाद पूरा बैच फिर से। `maxExposure` डिफ़ॉल्ट रूप से जमा की गई राशि है और `minFillAmount` उसका दसवाँ हिस्सा, कम से कम नेटवर्क की न्यूनतम सीमा; `lendUntil` चुने गए स्थानीय दिन का अंत है और कम से कम `now + getMinTermsAgeSec + 1 day` होना चाहिए। जोखिम-पहुँच हर भराव पर जाँची जाती है, इसलिए समीक्षा वह कदम सेटअप से पहले देती है। अंतिम कार्ड रसीद से `LenderIntentSet` और `LenderIntentFunded` तथा वॉलेट के वॉल्ट में टोकन का ट्रांसफ़र पढ़ता है। पोज़िशन `getLenderIntentsByOwner` को पूँजी, चालू मूलधन और स्थिति के साथ दिखाता है: निष्क्रिय होने पर रुका हुआ, और जब एक दिन का ऋण `lendUntil` से पहले फिट न हो तब समाप्त। भराव कीपर के `matcher` पास या किसी भी अन्य भरने वाले से आते हैं; समीक्षा बताती है जब प्रोटोकॉल का अपना पास नहीं चल रहा (#3624)। फिर से लगाना `rollIntentLoan(loanId)` है, जिसे प्रोटोकॉल किसी कीपर से तभी स्वीकार करता है जब `getKeeperAccess` चालू हो और `getKeeperActions(wallet, keeper)` में `KEEPER_ACTION_AUTO_ROLL` हो; समीक्षा नेटवर्क के कीपर के लिए दोनों पढ़ती है, और उनके न होने या न पढ़े जा सकने पर बताती है कि चुकाया गया पैसा दावे के रूप में लौटता है। `rollIntentLoan` VPFI उधार एसेट को अस्वीकार करता है (`LenderIntentVpfiRollUnsupported`), इसलिए समीक्षा `getVPFIToken` पढ़ती है और कीपर सेटिंग्स चाहे जो हों, यह बताती है। फ़ंडिंग से बड़ा `minFillAmount` ड्राई रन से पहले अस्वीकार होता है, और डिफ़ॉल्ट फ़ंडिंग और `maxExposure` में से छोटे का दसवाँ हिस्सा है। समीक्षा `initRiskBounds(lending, collateral, minFill, 0)` पढ़ती है, लौटे फ़्लोर और सबसे छोटे लोन का मूल्य `getNumeraireValue` से निकालती है, और उस सीमा से ऊपर `maxInitLtvBps` को अस्वीकार करती है (या फ़्लोर `type(uint256).max` होने पर हर सेटअप को), क्योंकि हर फ़िल सेटअप की सीमा पर कोलैटरल रखता है और मैच फ़्लोर से नीचे वाले को अस्वीकार करता है; न पढ़ी गई सीमा बताई जाती है। Positions `lenderIntentLivePrincipal` को एक साथ अधिकतम सीमा में गिनी गई राशि कहता है: यह क्लेम या रोल पर मुक्त होती है, आंशिक पुनर्भुगतान पर नहीं। कीपर का रोल पास अपनी गैस सीमा (`ROLL_MIN_VALUE_TO_GAS`, 100) भी लागू करता है: वह केवल वही लोन रोल करता है जिसकी फिर से उधार दी जाने वाली राशि रोल की फ़ीस का कम से कम सौ गुना हो, दोनों का मूल्य `getNumeraireValue` से, और उस चेन पर कोई नहीं जिसकी फ़ीस वह आँक न सके; छोड़ा गया लोन मालिक के क्लेम का इंतज़ार करता है, और समीक्षा यह बताती है। Positions समीक्षा वाले ही फ़िल गेट (`paused()`, `partialFillEnabled`, `lenderIntentEnabled`, कीपर पॉज़) `getLenderIntentsByOwner` के ब्लॉक पर पढ़ता है और जब कोई उधार दे रहा हो और नेटवर्क अभी फ़िल न करे, या कोई गेट न पढ़ा जा सके, तो कार्ड के ऊपर स्थिति बताता है। हर कार्ड अपने intent को संभालता है। जोड़ना ठीक उसी राशि की मंज़ूरी के बाद `fundLenderIntent(lending, collateral, amount)` भेजता है, और intent रुका या समाप्त हो, या कोई एसेट या प्रोटोकॉल रुका हो, तो अस्वीकार होता है। वापस लेना `withdrawLenderIntentCapital(wallet, lending, collateral, amount)` भेजता है, जिसकी सीमा `getLenderIntentCapital` है; किसी एसेट का पॉज़ इसे खुला छोड़ता है और प्रोटोकॉल का पॉज़ इसे बंद करता है, और यह वॉल्ट के आउटफ़्लो नियम से भुगतान करता है, इसलिए सुरक्षित मोड भुगतान को कतार में रखता है या वॉल्ट में रोकता है। रोकना `cancelLenderIntent(lending, collateral)` भेजता है, जो प्रोटोकॉल रुका होने पर भी खुला है; उधार न दिया गया पैसा वापस लेने वाला रोकना दोनों कॉल को `multicall` में `allowFailure` false के साथ जोड़ता है। हर अंतिम कार्ड रसीद से `LenderIntentFunded`, `LenderIntentCapitalWithdrawn` और `LenderIntentCancelled` को टोकन के ट्रांसफ़र के साथ पढ़ता है। सीमाएँ बदलना उसी जोड़ी पर फिर से `setLenderIntent` भेजता है, और दर्ज `maxExposure`, `minFillAmount` और `requiresKeeperAuth` को तब तक रखता है जब तक वे टाइप न किए जाएँ; जोड़ा गया पैसा उसके बाद `fundLenderIntent` के रूप में एक ही `multicall` में जाता है। रुके हुए intent को फिर से शुरू करना वही कॉल है, जो उसे फिर से सक्रिय करता है। यह कॉल `termsSetAt` को रीसेट करती है, इसलिए `getMinTermsAgeSec` का इंतज़ार फिर से शुरू होता है, और प्राथमिकता रूटिंग की सहमति हटाती है, जिसे समीक्षा `getLenderIntentPriority` से पढ़ती है और न पढ़ पाने पर बताती है; खुले ऋण अपनी शर्तें रखते हैं। `getLenderIntentLivePrincipal` के बराबर या उससे कम `maxExposure` की अनुमति है और यह बताया जाता है: उन ऋणों में से पर्याप्त ख़त्म होने तक कोई नया ऋण नहीं बनता। कार्डों के ऊपर, Positions सूचीबद्ध intents पर हर उधार एसेट के लिए `getLenderIntentsByOwner` से `livePrincipal` और `availableCapital` जोड़ता है, कभी एसेटों के पार नहीं, और ऋणों में हिस्सा नीचे की ओर पूर्णांकित होता है; निष्क्रिय या समाप्त intent के पीछे की पूँजी अलग से ऐसे पैसे के रूप में बताई जाती है जो उधार नहीं दिया जाएगा, और अधूरी सूची कहती है कि आँकड़े केवल सूचीबद्ध intents के हैं (#3664)। `active` false और बिना आरक्षित पूंजी वाला intent `getLenderIntentsByOwner` से हट जाता है जबकि उसके ऋण चलते रहते हैं, और उन ऋणों की प्रति-स्वामी कोई ऑन-चेन सूची नहीं है, इसलिए आंकड़े हमेशा बताते हैं कि वे केवल सूचीबद्ध intents को कवर करते हैं और इस कमी को नाम देते हैं। बिक्री के बाद भी `livePrincipal` मूल intent पर बना रहता है (`releaseIntentExposure` इसे केवल क्लेम पर मुक्त करता है), इसलिए आंकड़े को intent की सीमाओं में गिना गया बताया जाता है, और कहा जाता है कि बेचा गया ऋण गिना जाता रहता है, भले ही वॉलेट अब उसका मालिक नहीं है।
 
 <a id="offers-price-guard"></a>
 
@@ -2493,41 +1948,17 @@ Vaipakam वॉलेट न बनाता है, न रखता है। 
 
 स्वीकार करने के चरण के ऊपर संकेत छह मुख्य जोखिम दिखाता है (#3661)। ऋण या किराया खोलने वाली हर समीक्षा में एक पंक्ति "अगर कुछ गलत हो" होती है, जो पक्ष और निपटान के अनुसार चुनी जाती है: दोनों पक्ष तरल पढ़े जाएँ तो बिक्री, कोई भी अतरल पढ़ा जाए तो वस्तु के रूप में, और पोस्ट किए गए ऑफ़र या अनुरोध या हस्ताक्षरित ऑर्डर के लिए ऐसी पंक्ति जो दोनों स्थितियों में सही रहे, क्योंकि प्रोटोकॉल भरने पर उनके पक्ष फिर से वर्गीकृत करता है। यह `/risks` से जुड़ती है, जो एक सार्वजनिक पृष्ठ है और फ़ुटर से भी जुड़ा है। संस्करण 2 से यह सूची शर्तों के पाठ का हिस्सा है, इसलिए उस संस्करण को स्वीकार करने से यह दर्ज हो जाती है।
 
-<a id="rent-review"></a>
-
-### किराया: NFT किराये पर लेना
-
-समीक्षा लिस्टिंग को `getOffer` (उसका `rentalBufferBpsAtCreate`) से, प्रोटोकॉल का फ़ैसला और दैनिक शुल्क `previewAccept` से पढ़ती है, और `getRiskConfig` केवल उस लिस्टिंग के लिए जिसने अपना बफ़र दर्ज नहीं किया। कुल `amount × durationDays` और वह हिस्सा है, प्रोटोकॉल की तरह नीचे की ओर पूर्णांकित, और ड्राई रन साबित करता है कि दोनों मेल खाते हैं। किराया `acceptOffer` है, हस्ताक्षरित `Accept` के साथ जो NFT को स्वीकार किया गया इलिक्विड पक्ष बताता है और कोई कोलैटरल पक्ष नहीं; उपयोग का अधिकार रसीद के ब्लॉक पर मालिक के वॉल्ट से `vaultGetNFTUserOf` से, या ERC-1155 के लिए `vaultGetNFTQuantity` से वापस पढ़ा जाता है।
-
 <a id="rent-risks"></a>
 
 ### किराया: जोखिम
 
 किराये का NFT कभी आपका नहीं होता, और उसे इस्तेमाल करने का आपका अधिकार किराये के साथ ख़त्म हो जाता है। किराया और बफ़र किराये के लिए आपके वॉल्ट में रहते हैं और उसके खुले रहते निकाले नहीं जा सकते। तय सभी दिन निपट जाने पर, जो कोई भी कर सकता है, किराया अपने आप बंद हो जाता है और आप अपना बफ़र क्लेम कर सकते हैं। तब तक उसे ख़ुद उसके पोज़िशन पेज से बंद करें। ग्रेस अवधि में बंद करने पर बफ़र से विलंब शुल्क लगता है; ग्रेस अवधि के बाद किराया डिफ़ॉल्ट हो जाता है, आपके वॉल्ट में बचा किराया मालिक को और बफ़र प्रोटोकॉल को जाता है, और आपको कुछ वापस नहीं मिलता। पूरी अवधि वाले किराये में जल्दी बंद करने पर भी पूरी अवधि देनी होती है।
 
-<a id="rent-list"></a>
-
-### किराया: अपना NFT किराये पर देना
-
-फ़ॉर्म कलेक्शन का मानक ERC-165 `supportsInterface` से और सबसे लंबी अवधि `getProtocolConfigBundle` से पढ़ता है। समीक्षा टोकन को `ownerOf`, `getApproved` और `isApprovedForAll` से (ERC-1155 के लिए `balanceOf`), भुगतान टोकन की श्रेणी `getAssetPriceStatus` और लिक्विडिटी जाँच से, बफ़र हिस्सा `getRiskConfig` से, ग्रेस अवधि `getEffectiveGraceSeconds` से और प्रोटोकॉल का हिस्सा `getTreasuryFeeBps` से पढ़ती है, फिर `createOffer` का ड्राई रन करती है: `assetType` 1 या 2, `amount` और `amountMax` दोनों दैनिक शुल्क, हर कोलैटरल और ब्याज फ़ील्ड शून्य और `prepayAsset` भुगतान टोकन। पोस्ट करना `rentalBufferBpsAtCreate` दर्ज करता है; परिणाम लेन-देन के `OfferCreated` लॉग और मालिक के वॉल्ट में NFT के अपने `Transfer` (या `TransferSingle`) लॉग से पढ़ा जाता है।
-
-<a id="rent-list-risks"></a>
-
-### किराया: किराये पर देने के जोखिम
-
-लिस्टिंग खुली रहने तक और किराये पर रहने तक NFT आपके वॉल्ट में रहता है, और लिस्टिंग या किराया ख़त्म होने तक आप उसे निकाल नहीं सकते। जब तक किसी ने उसे किराये पर नहीं लिया, आप पहले पाँच मिनट के बाद उसके पेज से लिस्टिंग रद्द कर सकते हैं। किराये पर जाने के बाद किराया ख़त्म होने तक NFT इस्तेमाल करने का अधिकार किरायेदार के पास रहता है, और आप उसे पहले वापस नहीं ले सकते। हर पूरा हुआ दिन निपटने पर किराया, प्रोटोकॉल का हिस्सा घटाकर, आपके वॉल्ट में आता है; कोई भी उसे निपटा सकता है। तय सभी दिन निपट जाने पर किराया अपने आप बंद हो जाता है, और किरायेदार बफ़र वापस क्लेम कर सकता है। उससे पहले किरायेदार उसे बंद कर सकता है, या ग्रेस अवधि के बाद कोई भी उसे डिफ़ॉल्ट के रूप में बंद कर सकता है। किरायेदार बंद करे, तो आप अभी तक न निपटा किराया और कोई विलंब शुल्क, प्रोटोकॉल का हिस्सा घटाकर, क्लेम कर सकते हैं, और बाकी बफ़र किरायेदार को लौटता है। डिफ़ॉल्ट पर आप बचा किराया, वह हिस्सा घटाकर, क्लेम कर सकते हैं, और बफ़र प्रोटोकॉल को जाता है। प्रोटोकॉल रुका हो तो दैनिक निपटान रुकता है और विलंब शुल्क व डिफ़ॉल्ट की तारीखें आगे खिसकती हैं, पर किरायेदार का इस्तेमाल कभी नहीं बढ़ता। समाप्त हुई लिस्टिंग बंद होने तक NFT को आपके वॉल्ट में रखती है।
-
 <a id="rent-request"></a>
 
 ### किराया: कोई NFT किराये पर माँगना
 
 फ़ॉर्म कलेक्शन का मानक ERC-165 `supportsInterface` से और सबसे लंबी अवधि `getProtocolConfigBundle` से पढ़ता है। समीक्षा टोकन का धारक `ownerOf` से पढ़ती है (ERC-1155 की कोई धारक सूची नहीं होती), भुगतान टोकन की श्रेणी `getAssetPriceStatus` और तरलता जाँच से, भुगतान टोकन में वॉलेट का `balanceOf` और `allowance`, बफ़र हिस्सा `getRiskConfig` से और ग्रेस अवधि `getEffectiveGraceSeconds` से, फिर `createOffer` का ड्राई रन करती है, जिसमें `offerType` 1, `assetType` 1 या 2, `amount` और `amountMax` दोनों दैनिक शुल्क, हर कोलैटरल और दर फ़ील्ड शून्य और `prepayAsset` भुगतान टोकन होता है। पोस्ट करना `rentalBufferBpsAtCreate` दर्ज करता है और दैनिक शुल्क गुणा अवधि और वह हिस्सा किरायेदार के वॉल्ट में खींचता है; नतीजा लेनदेन के `OfferCreated` लॉग और वॉल्ट में भुगतान टोकन के `Transfer` लॉग से पढ़ा जाता है।
-
-<a id="rent-take"></a>
-
-### किराया: किरायेदार का अनुरोध स्वीकार करना
-
-समीक्षा अनुरोध को `getOffer` से पढ़ती है (उसका `rentalBufferBpsAtCreate`), प्रोटोकॉल का फ़ैसला `previewAccept` से, दोनों पक्षों की जोखिम सेटिंग, ग्रेस अवधि `getEffectiveGraceSeconds` से, प्रोटोकॉल का हिस्सा `getTreasuryFeeBps` से, और `getRiskConfig` केवल उस अनुरोध के लिए जिसने बफ़र दर्ज नहीं किया। `previewAccept` यह नहीं जाँचता कि NFT किसके पास है, इसलिए ऐप इसे `ownerOf`, `getApproved` और `isApprovedForAll` से पढ़ता है (ERC-1155 के लिए `balanceOf` और `isApprovedForAll`)। स्वीकार करना हस्ताक्षरित `Accept` के साथ `acceptOffer` है: प्रोटोकॉल NFT को मालिक के वॉलेट से उसके वॉल्ट में ले जाता है और अवधि ख़त्म होने तक किरायेदार को उसका उपयोगकर्ता दर्ज करता है। नतीजा लेन-देन के लॉग से (इस अनुरोध से खुला किराया और मालिक के वॉल्ट में NFT का `Transfer` या `TransferSingle`) और रसीद के ब्लॉक पर `vaultGetNFTUserOf` से पढ़ा जाता है। हर पूरे हुए दिन का भुगतान `autoDeductDaily(loanId)` करता है, जिसे प्रोटोकॉल न रुका हो तो कोई भी कॉल कर सकता है; यह मालिक पोज़िशन NFT के धारक के वॉल्ट में जाता है, और बाकी बंद होने पर क्लेम होता है।
 
 <a id="rent-take-risks"></a>
 
@@ -2605,12 +2036,6 @@ Vaipakam वॉलेट न बनाता है, न रखता है। 
 
 प्रोटोकॉल किसी ऑफ़र या अनुरोध को तभी पूरा करता है जब उसकी शर्तें `getOffer` के `termsSetAt` के बाद `getMinTermsAgeSec()` सेकंड तक बनी रहें (डिफ़ॉल्ट 5 सेकंड, 1 से 60 सेकंड के बीच एक एडमिन सेटिंग; शर्तों का हर बदलाव इसे फिर से शुरू करता है)। जब तक यह समय पूरा नहीं होता, `previewAccept` `TermsTooFresh` बताता है। तब समीक्षा एक ही ब्लॉक पर `termsSetAt`, न्यूनतम आयु और ब्लॉक का समय पढ़ती है और बताती है कि शर्तों को कितनी देर बने रहना है और उस ब्लॉक पर कितना समय बाकी था; यह कोई सहमति या हस्ताक्षर चरण नहीं दिखाती। समीक्षा हर ब्लॉक पर चेन फिर से पढ़ती है, इसलिए इनकार अपने आप हट जाता है। अगर ये आँकड़े पढ़े नहीं जा सकते, या पढ़े गए ब्लॉक पर कुछ भी बाकी नहीं था, तो वह सामान्य इनकार रखती है, जो कहता है कि यह कुछ सेकंड में हट जाएगा।
 
-<a id="desk-tape"></a>
-
-### Rate desk: अपने ऑफ़र, सौदों की सूची और तय दरों का चार्ट
-
-आपके ऑफ़र सीढ़ी के वे ऑफ़र हैं जिनका निर्माता आपका वॉलेट है, हर एक अपने ऊपरी राशि के सामने `amountFilled` के साथ, जैसा इंडेक्स ने दर्ज किया। सौदों की सूची इंडेक्स का `/loans/recent` पढ़ती है, बाज़ार तक सीमित और `excludeSaleVehicles` के साथ, यानी 20 सबसे नए ऋण, और हर ऋण का खुलते समय का स्नैपशॉट दिखाती है: `initRateBps` और `initPrincipal`, कभी भी चालू `interestRateBps` या `principal` नहीं, जिन्हें आंशिक भुगतान और `LoanExtended` फिर से लिखते हैं। जिस राशि की लेजर पुष्टि नहीं करता, वह पुष्टि-रहित दिखती है। कोई ऋण किसी बाज़ार का तभी है जब इंडेक्स उसे वहाँ रखे (`marketDurationDays`, लेजर से पुष्ट तय अवधि); जोड़ी के बिना रखे गए ऋण गिने जाते हैं, उनकी अवधि का अनुमान कभी नहीं लगाया जाता, और बाज़ार तक सीमित न होने वाला उत्तर अस्वीकार किया जाता है। चार्ट `/loans/rate-candles` पढ़ता है: 7 दिनों पर 1 घंटे के चरण, 30 दिनों पर 4 घंटे के चरण, और 90 दिनों व पूरी अवधि पर दैनिक चरण। हर चरण में पहली, सबसे ऊँची, सबसे कम और आख़िरी तय दर, ऋणों की संख्या, और पुष्ट राशि वाले ऋणों पर जोड़ी गई उधार राशियाँ होती हैं, बाक़ी गिने जाते हैं। केवल ऋण वाले चरण लौटाए जाते हैं। रेखा केवल लगातार चरणों को जोड़ती है, इसलिए ख़ाली चरण अंतराल ही रहता है, और जब इंडेक्स ने केवल सबसे नए ऋण पढ़े हों तो चार्ट बताता है कि उसके सबसे पुराने चरण नहीं खींचे गए। डैश वाली संदर्भ रेखा सीढ़ी से निकाली गई मध्य दर है; कोई बदलाव का आँकड़ा नहीं दिखाया जाता।
-
 <a id="desk-history"></a>
 
 ### रेट डेस्क: चालू लोन और डेस्क इतिहास
@@ -2646,12 +2071,6 @@ Vaipakam वॉलेट न बनाता है, न रखता है। 
 ### प्रोटोकॉल कंसोल: कौन से स्विच पढ़े जाते हैं
 
 सेटिंग्स से पढ़े जाते हैं: `partialFillEnabled`, `lenderIntentEnabled` और `periodicInterestEnabled` (श्रेणी 1a), `autoExtendEnabled` और `autoRefinanceEnabled` (श्रेणी 1b), और `keepersPaused` (श्रेणी 4)। इस संस्करण में नाम दिया गया पर पढ़ा नहीं गया: पूर्ण शुल्क टैरिफ़, सॉल्वर क्षमता सीमा, आंतरिक-मिलान और छूट वाला परिसमापन, संपार्श्विक-बिक्री सूची, कीपर पुरस्कार, जोखिम-पहुँच गेट, शुल्क-छूट मूल्य स्रोत, पुरस्कार कस्टडी कटओवर और पुरस्कार क्लेम क्षितिज। मान प्रभावी गेटरों से आते हैं, इसलिए जहाँ गवर्नेंस ने कुछ सेट नहीं किया वहाँ डिफ़ॉल्ट लागू होता है; शून्य रेट मॉडल, पता, सिंबल या id ‘अनसेट’ लिखा जाता है, शून्य डस्ट फ़्लोर ‘बंद’, खाली ग्रेस शेड्यूल अंतर्निहित डिफ़ॉल्ट, और शून्य `autoPauseAvailableAt` ‘कभी नहीं’। जिस सेटिंग का बदलाव इंडेक्स नहीं सुन सकता, स्नैपशॉट से दिखाए जाने पर उस पर चिह्न होता है।
-
-<a id="recover-adopt"></a>
-
-### पुनःप्राप्ति: अपनाने की जाँच और हस्ताक्षर कैसे होते हैं
-
-आँकड़ा `untrackedHolding(user, asset, tokenId)` है (ERC-20 के लिए टोकन 0), जिसे एक ही ब्लॉक पर `vaultBannedSource`, वॉलेट की अपनी जाँच, उसके सुरक्षा मोड, `paused()`, `getSanctionsOracle()`, `adoptionAckTextHash()` और `adoptionNonce` के साथ पढ़ा जाता है। मानक वही है जो कॉन्ट्रैक्ट ERC-165 से बताता है। वॉलेट `Vaipakam Vault Adoption` डोमेन, संस्करण `1` पर EIP-712 टाइप्ड डेटा पर हस्ताक्षर करता है: `AdoptionAcknowledgment(user, asset, kind, tokenId, declaredSource, amount, nonce, deadline, ackTextHash)`, जहाँ `ackTextHash` घोषणा के सटीक बाइट्स का keccak-256 है; प्रोटोकॉल कोई दूसरा हैश बाँधे तो ऐप हस्ताक्षर नहीं माँगता। फिर `adoptUntracked` क्रम से जाँचता है: कॉलर की प्रतिबंध जाँच, कि किसी प्रतिस्थापन ने वॉलेट को सेवानिवृत्त नहीं किया, समय सीमा, कि हस्ताक्षर कॉलर का ही हो (इसलिए कॉन्ट्रैक्ट खाता अपना नहीं सकता), वॉल्ट, बिना गिने आँकड़े के मुकाबले राशि, और जाँच के मुकाबले घोषित स्रोत, जहाँ जाँच सेट न हो या जवाब न दे सके तो इनकार। चिह्नित स्रोत `VaultBannedFromAdoption` जारी करता है और बिना revert के `vaultBannedSource` सेट करता है; वरना `UntrackedAdopted` जमा दर्ज करता है। अंतिम कार्ड रसीद की इन्हीं घटनाओं से परिणाम पढ़ता है।
 
 <a id="recover-disown"></a>
 

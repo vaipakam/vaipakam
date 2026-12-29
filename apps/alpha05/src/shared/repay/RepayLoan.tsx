@@ -1,3 +1,4 @@
+import { type FlowScope, flowKey, useFlowScope } from '../tx/flowKey';
 import type { PaySource } from '@vaipakam/lib/vaultPay';
 import { useEffect, useRef, useState } from 'react';
 import type { Abi, Log } from 'viem';
@@ -15,7 +16,7 @@ import type { AnchoredReader } from '../tx/anchored';
 import { allowanceSteps } from '../tx/approval';
 import { allowanceMoved, approvalFlow } from '../tx/approvalFlow';
 import { cleanUpLeg } from '../tx/cleanUp';
-import type { LegOutcome } from '../tx/outcome';
+import { recordedOther, type LegOutcome } from '../tx/outcome';
 import { readLiveHolderOrNull } from '../positions/positionNft';
 import { askAfter, askThrough } from '../tx/simulate';
 import { useStoredValue, useTxNote } from '../tx/txStore';
@@ -44,8 +45,8 @@ const STATUS_REPAID = 1;
 /** The store key a loan's full repayment keeps its state under: one per
  *  loan, so a repayment in flight on one loan never shows on another, and
  *  a navigation that unmounts the panel never drops its review or hash. */
-export function repayKey(loanId: bigint): string {
-  return `position.repay.${loanId.toString()}`;
+export function repayKey(scope: FlowScope, loanId: bigint): string {
+  return flowKey('position.repay', scope, loanId);
 }
 
 interface RepayLoanProps {
@@ -85,7 +86,8 @@ export function RepayLoan({ loanId, chain, own, meta, onClose, namedHolder, show
   const diamond = chain.diamondAddress;
   const account = own.account;
   const identity = reviewIdentity(own);
-  const flowKey = repayKey(loanId);
+  const flowScope = useFlowScope();
+  const flowKey = repayKey(flowScope, loanId);
   const [review, setReview] = useStoredValue<RepayReview>(`${flowKey}:review`);
   const [loadError, setLoadError] = useState<string | null>(null);
   const setStep = useTxNote(flowKey);
@@ -215,11 +217,11 @@ export function RepayLoan({ loanId, chain, own, meta, onClose, namedHolder, show
     // The repayment's own log, not the status at the block: a claim by both
     // sides later in the same block settles the loan, after it was repaid.
     const status = repaidStatus(logs, diamond, loanId);
-    legs.push(status === STATUS_REPAID ? { status: 'done', label: repaidLabel } : { status: 'not-done', label: repaidLabel, reason: text('repay.notRepaid') });
+    legs.push(status === STATUS_REPAID ? { status: 'done', label: repaidLabel } : recordedOther(status, repaidLabel, text('repay.notRepaid')));
     if (r.source === 'vault') {
       legs.push(
         await repaidFromVaultLeg(
-          { logs, diamond, loanId, payer: account, repaid: status === STATUS_REPAID, low: r.payoff.now, high: r.payoff.atBy, by: r.payoff.by },
+          { logs, diamond, loanId, payer: account, low: r.payoff.now, high: r.payoff.atBy, by: r.payoff.by },
           at,
           { amount: (v) => tokenAmount(v, asset, meta, format), exact: (v) => exact(asset, v) },
           copy,
@@ -237,7 +239,7 @@ export function RepayLoan({ loanId, chain, own, meta, onClose, namedHolder, show
     if (paid >= r.payoff.now && paid <= r.payoff.atBy) legs.push({ status: 'done', label: paidLabel });
     else
       legs.push({
-        status: paid === 0n ? 'not-done' : 'unknown',
+        status: 'unknown',
         label: paidLabel,
         reason: format('repay.paidOther', { amount: exact(asset, paid), now: exact(asset, r.payoff.now), by: exact(asset, r.payoff.atBy) }),
       });
@@ -359,7 +361,7 @@ export function RepayLoan({ loanId, chain, own, meta, onClose, namedHolder, show
                 {b}
               </Notice>
             ))}
-            <GraceClock dates={{ maturity: review.maturity, graceEnd: review.graceEnd, chainNow: review.payoff.chainNow, chainReadAt: review.payoff.chainReadAt }} />
+            <GraceClock inFull dates={{ maturity: review.maturity, graceEnd: review.graceEnd, chainNow: review.payoff.chainNow, chainReadAt: review.payoff.chainReadAt }} />
             {review.source === 'wallet' && <WhyLink summaryKey="repay.payoffSummary" detailKey="repay.payoffWhy" />}
           </div>
         ),

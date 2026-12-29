@@ -23,7 +23,7 @@
 import { getAddress, isAddress } from 'viem';
 import { useSyncExternalStore } from 'react';
 import { looksAlike } from '../address/lookalike';
-import { deviceStore } from '../device/deviceStore';
+import { deviceStore, storedRows, type DeviceRecord, type ParsedRecord } from '../device/deviceStore';
 import { NICKNAME_MAX } from '@vaipakam/wallet-lists';
 
 type Hex = `0x${string}`;
@@ -65,30 +65,29 @@ function cleanAddress(x: unknown): Hex | null {
   return /^0x0{40}$/i.test(a) ? null : a;
 }
 
-/** A stored list read back, keeping only well-formed rows, one per
- *  address (the first kept). */
-export function parseContacts(raw: string | null): Contact[] {
-  if (raw === null) return [];
-  let rows: unknown;
-  try {
-    rows = JSON.parse(raw);
-  } catch {
-    return [];
-  }
-  if (!Array.isArray(rows)) return [];
+/** A stored list read back: the well-formed rows, one per address (the
+ *  first kept), with a malformed row, or one past the most kept, set aside
+ *  as stored. Null when the text is not a list. */
+export function parseContacts(raw: string): ParsedRecord<Contact[]> | null {
+  const rows = storedRows(raw);
+  if (rows === null) return null;
   const out: Contact[] = [];
+  const aside: unknown[] = [];
   const seen = new Set<string>();
-  for (const r of rows as Record<string, unknown>[]) {
-    if (r === null || typeof r !== 'object') continue;
+  for (const row of rows) {
+    const r = (row !== null && typeof row === 'object' ? row : {}) as Record<string, unknown>;
     const address = cleanAddress(r.address);
     const nickname = cleanNickname(r.nickname);
-    if (!address || !nickname || typeof r.savedAt !== 'number' || !Number.isFinite(r.savedAt)) continue;
+    if (!address || !nickname || typeof r.savedAt !== 'number' || !Number.isFinite(r.savedAt)) {
+      aside.push(row);
+      continue;
+    }
     if (seen.has(address.toLowerCase())) continue;
     seen.add(address.toLowerCase());
-    out.push({ address, nickname, savedAt: r.savedAt });
-    if (out.length >= CONTACTS_MAX) break;
+    if (out.length >= CONTACTS_MAX) aside.push(row);
+    else out.push({ address, nickname, savedAt: r.savedAt });
   }
-  return out;
+  return { value: out, aside };
 }
 
 /** Why a new contact cannot be saved. */
@@ -188,9 +187,10 @@ export function previewImport(text: string, list: readonly Contact[], own: Hex |
 // ── The store ──────────────────────────────────────────────────────────
 
 /** The one device-store rule (`deviceStore.ts`): every change starts from
- *  the stored list, the first listener after none reads it again, and a
- *  refused write is kept for this visit and stated. */
-const store = deviceStore<Contact[]>({ key: CONTACTS_KEY, parse: parseContacts, serialize: (l) => JSON.stringify(l), empty: [] });
+ *  the stored list, the first listener after none reads it again, a
+ *  refused write is kept for this visit and stated, and a list that cannot
+ *  be read is never written over. */
+const store = deviceStore<Contact[]>({ key: CONTACTS_KEY, parse: parseContacts, serialize: (l, aside) => JSON.stringify([...l, ...aside]), empty: [] });
 
 /** The list this tab shows. */
 export function readContacts(): Contact[] {
@@ -202,10 +202,21 @@ export function contactsStored(): boolean {
   return store.stored();
 }
 
-/** Save the checked contacts (from the form or an import). */
-export function addContacts(rows: readonly Omit<Contact, 'savedAt'>[], now = Date.now()): void {
-  if (rows.length === 0) return;
-  store.change((list) => {
+/** Whether the stored list can be read, and so changed, now. */
+export function contactsReadable(): boolean {
+  return store.readable();
+}
+
+/** Replace a list that cannot be read with an empty one. */
+export function startNewContacts(): void {
+  store.startNew();
+}
+
+/** Save the checked contacts (from the form or an import). False when
+ *  nothing was saved because the stored list cannot be read. */
+export function addContacts(rows: readonly Omit<Contact, 'savedAt'>[], now = Date.now()): boolean {
+  if (rows.length === 0) return true;
+  return store.change((list) => {
     const known = new Set(list.map((c) => c.address.toLowerCase()));
     const fresh = rows.filter((r) => !known.has(r.address.toLowerCase())).map((r) => ({ ...r, savedAt: now }));
     return [...list, ...fresh].slice(0, CONTACTS_MAX);
@@ -225,12 +236,18 @@ export function removeContact(address: Hex): void {
   store.change((list) => list.filter((c) => c.address.toLowerCase() !== address.toLowerCase()));
 }
 
+/** The list with whether it could be read and the rows set aside. */
+export function useContactsRecord(): DeviceRecord<Contact[]> {
+  return useSyncExternalStore(store.subscribe, store.record, () => EMPTY_RECORD);
+}
+
 /** Listen for changes (this tab's and other tabs'). */
 export function subscribeContacts(l: () => void): () => void {
   return store.subscribe(l);
 }
 
 const EMPTY: Contact[] = [];
+const EMPTY_RECORD: DeviceRecord<Contact[]> = { state: 'ok', value: EMPTY, aside: [] };
 
 /** The reader's contacts, kept current with this tab's and other tabs'
  *  changes. */

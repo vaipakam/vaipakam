@@ -70,12 +70,15 @@ contract VaultWithdrawTestHook {
         return true;
     }
 
-    /// @notice The compact Owner-class entry, stubbed by the same switches.
-    function vaultOutflowToOwner(address, uint8 kind, address, uint256, uint256 amount, uint8)
+    /// @notice The owner-side entry (the owner's wallet, or a listed address
+    ///         `to`), stubbed by the same switches.
+    function vaultOutflowToOwner(address, uint8 kind, address, uint256, uint256 amount, address to, uint256, uint8)
         external
         returns (uint256)
     {
-        if (_stubbed(VaultOutflowTypes.AssetKind(kind), VaultOutflowTypes.OutflowClass.Owner)) return amount;
+        VaultOutflowTypes.OutflowClass class_ =
+            to == address(0) ? VaultOutflowTypes.OutflowClass.Owner : VaultOutflowTypes.OutflowClass.OwnerAllowlisted;
+        if (_stubbed(VaultOutflowTypes.AssetKind(kind), class_)) return amount;
         (bool ok, bytes memory out) = REAL.delegatecall(msg.data);
         assembly ("memory-safe") {
             if iszero(ok) { revert(add(out, 0x20), mload(out)) }

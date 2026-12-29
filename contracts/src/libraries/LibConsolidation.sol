@@ -5,6 +5,8 @@ import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
 import {LibVaultOutflow} from "./LibVaultOutflow.sol";
 import {LibPositionNFT} from "./LibPositionNFT.sol";
 import {LibLoanCollateral} from "./LibLoanCollateral.sol";
+import {LibOfferListing} from "./LibOfferListing.sol";
+import {LibUserLoans} from "./LibUserLoans.sol";
 import {LibVaipakam} from "./LibVaipakam.sol";
 import {LibLenderSide} from "./LibLenderSide.sol";
 import {LibAdvance} from "./LibAdvance.sol";
@@ -12,6 +14,7 @@ import {LibEncumbrance} from "./LibEncumbrance.sol";
 import {LibInteractionRewards} from "./LibInteractionRewards.sol";
 import {LibMetricsHooks} from "./LibMetricsHooks.sol";
 import {LibFacet} from "./LibFacet.sol";
+import {LibReentrancyGuard} from "./LibReentrancyGuard.sol";
 import {LibVaultArrival} from "./LibVaultArrival.sol";
 import {VaultFactoryFacet} from "../facets/VaultFactoryFacet.sol";
 import {CollateralLienFacet} from "../facets/CollateralLienFacet.sol";
@@ -57,7 +60,7 @@ library LibConsolidation {
         Consolidated, // moved assets + re-anchored
         AlreadyConsolidated, // current == stored (common no-op)
         NoOp, // terminal loan (nothing live)
-        Skipped // excluded-live state, or Tier2 sanctioned holder
+        Skipped // excluded-live state, Tier2 sanctioned holder, or a holder without a vault on another's step
     }
 
     /// @notice Emitted on a real consolidation (assets moved + re-anchored).
@@ -100,6 +103,11 @@ library LibConsolidation {
         ) {
             return Result.NoOp;
         }
+        // A sale listing posted on the loan's offer whose position has moved
+        // sells nothing any more, so it is ended rather than left to hold the
+        // borrower side where it is. Every step that opens another listing
+        // over the collateral consolidates first, so it starts clean too.
+        if (!isLenderSide) LibOfferListing.endUnlessLiveAtHost(uint96(loan.offerId));
         if (isExcludedLive(s, loan, loanId, isLenderSide)) {
             return Result.Skipped;
         }
@@ -132,10 +140,13 @@ library LibConsolidation {
             return Result.AlreadyConsolidated;
         }
 
-        // 4. Destination vault.
-        address toProxy = VaultFactoryFacet(address(this)).getOrCreateUserVault(
-            current
-        );
+        // 4. Destination vault. A holder who has none yet and did not send this
+        //    step gets none made for them (VLT-034): the side stays with the
+        //    stored party until the holder's own step, which makes it.
+        if (s.userVaipakamVaults[current] == address(0) && !LibReentrancyGuard.isOwnStepOf(current)) {
+            return Result.Skipped;
+        }
+        address toProxy = LibFacet.vaultOf(current);
 
         // 5. Re-key the side-specific lien FIRST (before the move).
         LibEncumbrance.rekeyLienToHolder(loanId, current, isLenderSide);
@@ -164,7 +175,7 @@ library LibConsolidation {
         } else {
             loan.borrower = current;
         }
-        _appendUserLoanIfAbsent(s, current, loanId); // append-only, no duplicates
+        LibUserLoans.add(s, current, loanId); // append-only, no duplicates
         LibMetricsHooks.markUserSeen(s, current);
 
         // 8. Reassign the off-anchor accounting. The reward entry is RE-POINTED
@@ -258,32 +269,6 @@ library LibConsolidation {
             if (s.intentCommits[loanId].orderHash != bytes32(0)) return true;
         }
         return false;
-    }
-
-    /// @dev Append `loanId` to `user`'s loan index ONLY if not already present
-    ///      (Codex #655 Msl) — re-anchoring to a holder already indexed for the
-    ///      loan (e.g. a lender who acquired the borrower NFT, or a transfer
-    ///      back to a prior holder) must not double-count: the metrics /
-    ///      dashboard readers walk `userLoanIds` without de-duping.
-    function _appendUserLoanIfAbsent(
-        LibVaipakam.Storage storage s,
-        address user,
-        uint256 loanId
-    ) private {
-        // #1503 item 25 (Codex #1818 r2 P2) — keep the O(1) membership map in
-        // step with the array on BOTH outcomes, or a holder this scan indexed
-        // (map unset) who later departs and reacquires through a sale gets
-        // double-appended by the migration writer, whose dedup reads the map.
-        s.userLoanIndexed[user][loanId] = true;
-        uint256[] storage ids = s.userLoanIds[user];
-        uint256 n = ids.length;
-        for (uint256 i; i < n; ) {
-            if (ids[i] == loanId) return; // already indexed
-            unchecked {
-                ++i;
-            }
-        }
-        ids.push(loanId);
     }
 
     // ─── Asset moves ────────────────────────────────────────────────────────

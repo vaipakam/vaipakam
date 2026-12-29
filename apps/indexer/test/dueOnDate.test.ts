@@ -43,8 +43,8 @@ function seedLoan(
 function seedClock(h: SqliteD1, pauseLogJson: string | null = '[]') {
   h.db
     .prepare(
-      `INSERT INTO protocol_config (chain_id, bundle_json, grace_buckets_json, pause_intervals_json, source_block, updated_at)
-       VALUES (?, '[]', '[]', ?, 1, 0)`,
+      `INSERT INTO protocol_config (chain_id, bundle_json, pause_intervals_json, source_block, updated_at)
+       VALUES (?, '[]', ?, 1, 0)`,
     )
     .run(CHAIN, pauseLogJson);
 }

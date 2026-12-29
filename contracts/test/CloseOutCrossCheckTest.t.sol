@@ -13,7 +13,13 @@ import {RiskFacet} from "../src/facets/RiskFacet.sol";
 import {RiskDiscountedLiquidationFacet} from "../src/facets/RiskDiscountedLiquidationFacet.sol";
 import {RiskSplitLiquidationFacet} from "../src/facets/RiskSplitLiquidationFacet.sol";
 import {RiskMatchLiquidationFacet} from "../src/facets/RiskMatchLiquidationFacet.sol";
+import {BasketLiquidationFacet} from "../src/facets/BasketLiquidationFacet.sol";
 import {DefaultedFacet} from "../src/facets/DefaultedFacet.sol";
+import {BasketLiquidationFacet} from "../src/facets/BasketLiquidationFacet.sol";
+import {BasketExitFacet} from "../src/facets/BasketExitFacet.sol";
+import {ExitInstructionFacet} from "../src/facets/ExitInstructionFacet.sol";
+import {ForcedSalePreviewFacet} from "../src/facets/ForcedSalePreviewFacet.sol";
+import {StandingInstructionStepFacet} from "../src/facets/StandingInstructionStepFacet.sol";
 import {HelperTest} from "./HelperTest.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {ArtifactDeploy} from "../script/lib/ArtifactDeploy.sol";
@@ -91,14 +97,20 @@ contract CloseOutCrossCheckTest is Test {
         cuts[1] = _cut(ArtifactDeploy.deploy(type(AdminFacet).name), h.getAdminFacetSelectors());
         cuts[2] = _cut(ArtifactDeploy.deploy(type(AccessControlFacet).name), h.getAccessControlFacetSelectors());
         cuts[3] = _cut(ArtifactDeploy.deploy(type(OracleAdminFacet).name), h.getOracleAdminFacetSelectors());
-        bytes4[] memory entries = new bytes4[](7);
+        bytes4[] memory entries = new bytes4[](13);
         entries[0] = LibCloseOutRead.TRIGGER_LIQUIDATION;
-        entries[1] = LibCloseOutRead.TRIGGER_PARTIAL_LIQUIDATION;
-        entries[2] = LibCloseOutRead.TRIGGER_LIQUIDATION_DISCOUNTED;
-        entries[3] = LibCloseOutRead.TRIGGER_LIQUIDATION_SPLIT;
-        entries[4] = LibCloseOutRead.TRIGGER_INTERNAL_MATCH_LIQUIDATION;
-        entries[5] = LibCloseOutRead.TRIGGER_DEFAULT;
-        entries[6] = ORDINARY;
+        entries[1] = LibCloseOutRead.TRIGGER_LIQUIDATION_DISCOUNTED;
+        entries[2] = LibCloseOutRead.TRIGGER_LIQUIDATION_SPLIT;
+        entries[3] = LibCloseOutRead.TRIGGER_INTERNAL_MATCH_LIQUIDATION;
+        entries[4] = LibCloseOutRead.TRIGGER_DEFAULT;
+        entries[5] = ORDINARY;
+        entries[6] = LibCloseOutRead.TRIGGER_BASKET_LIQUIDATION;
+        entries[7] = LibCloseOutRead.TRIGGER_BASKET_DEFAULT;
+        entries[8] = LibCloseOutRead.RUN_EXIT;
+        entries[9] = LibCloseOutRead.RUN_REDUCE;
+        entries[10] = LibCloseOutRead.TOP_UP_LOAN;
+        entries[11] = LibCloseOutRead.RUN_BASKET_EXIT;
+        entries[12] = LibCloseOutRead.RUN_BASKET_REDUCE;
         cuts[4] = _cut(address(probe), entries);
         IDiamondCut(address(diamond)).diamondCut(cuts, address(0), "");
         AccessControlFacet(address(diamond)).initializeAccessControl();
@@ -182,11 +194,23 @@ contract CloseOutCrossCheckTest is Test {
     function test_AfterTheWait_EveryCloseOutEntryReadsThePrimary() public {
         _announceAndWait();
         _assertPriced(LibCloseOutRead.TRIGGER_LIQUIDATION, 0);
-        _assertPriced(LibCloseOutRead.TRIGGER_PARTIAL_LIQUIDATION, 0);
         _assertPriced(LibCloseOutRead.TRIGGER_LIQUIDATION_DISCOUNTED, 0);
         _assertPriced(LibCloseOutRead.TRIGGER_LIQUIDATION_SPLIT, 0);
         _assertPriced(LibCloseOutRead.TRIGGER_INTERNAL_MATCH_LIQUIDATION, 0);
         _assertPriced(LibCloseOutRead.TRIGGER_DEFAULT, 0);
+        _assertPriced(LibCloseOutRead.TRIGGER_BASKET_LIQUIDATION, 0);
+        _assertPriced(LibCloseOutRead.TRIGGER_BASKET_DEFAULT, 0);
+    }
+
+    /// @notice The borrower's own protection reads the same answer.
+    function test_AfterTheWait_EveryOwnProtectionEntryReadsThePrimary() public {
+        _assertRefusedNeeded(LibCloseOutRead.RUN_EXIT);
+        _announceAndWait();
+        _assertPriced(LibCloseOutRead.RUN_EXIT, 0);
+        _assertPriced(LibCloseOutRead.RUN_REDUCE, 0);
+        _assertPriced(LibCloseOutRead.TOP_UP_LOAN, 0);
+        _assertPriced(LibCloseOutRead.RUN_BASKET_EXIT, 0);
+        _assertPriced(LibCloseOutRead.RUN_BASKET_REDUCE, 0);
     }
 
     /// @custom:spec PRC-113 functional
@@ -195,6 +219,9 @@ contract CloseOutCrossCheckTest is Test {
         _assertPriced(LibCloseOutRead.TRIGGER_DEFAULT, 1);
         _assertPriced(LibCloseOutRead.TRIGGER_DEFAULT, 2);
         _assertPriced(LibCloseOutRead.TRIGGER_LIQUIDATION, 2);
+        _assertPriced(LibCloseOutRead.TRIGGER_BASKET_DEFAULT, 1);
+        _assertPriced(LibCloseOutRead.TRIGGER_BASKET_DEFAULT, 2);
+        _assertPriced(LibCloseOutRead.TRIGGER_BASKET_LIQUIDATION, 2);
     }
 
     /// @custom:spec PRC-113 extra
@@ -251,7 +278,6 @@ contract CloseOutCrossCheckTest is Test {
 
     function test_CloseOutEntrySelectors_AreTheFacetsOwn() public pure {
         assertEq(LibCloseOutRead.TRIGGER_LIQUIDATION, RiskFacet.triggerLiquidation.selector);
-        assertEq(LibCloseOutRead.TRIGGER_PARTIAL_LIQUIDATION, RiskFacet.triggerPartialLiquidation.selector);
         assertEq(
             LibCloseOutRead.TRIGGER_LIQUIDATION_DISCOUNTED,
             RiskDiscountedLiquidationFacet.triggerLiquidationDiscounted.selector
@@ -262,5 +288,13 @@ contract CloseOutCrossCheckTest is Test {
             RiskMatchLiquidationFacet.triggerInternalMatchLiquidation.selector
         );
         assertEq(LibCloseOutRead.TRIGGER_DEFAULT, DefaultedFacet.triggerDefault.selector);
+        assertEq(LibCloseOutRead.TRIGGER_BASKET_LIQUIDATION, BasketLiquidationFacet.triggerBasketLiquidation.selector);
+        assertEq(LibCloseOutRead.TRIGGER_BASKET_DEFAULT, BasketLiquidationFacet.triggerBasketDefault.selector);
+        assertEq(LibCloseOutRead.PREVIEW_AS_CLOSE_OUT, ForcedSalePreviewFacet.previewAsCloseOut.selector);
+        assertEq(LibCloseOutRead.RUN_EXIT, ExitInstructionFacet.runExit.selector);
+        assertEq(LibCloseOutRead.RUN_REDUCE, ExitInstructionFacet.runReduce.selector);
+        assertEq(LibCloseOutRead.TOP_UP_LOAN, StandingInstructionStepFacet.topUpLoan.selector);
+        assertEq(LibCloseOutRead.RUN_BASKET_EXIT, BasketExitFacet.runBasketExit.selector);
+        assertEq(LibCloseOutRead.RUN_BASKET_REDUCE, BasketExitFacet.runBasketReduce.selector);
     }
 }

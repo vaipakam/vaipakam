@@ -3,28 +3,19 @@
  *
  * WHY THIS TEST EXISTS, AND WHY IT ASSERTS WHAT IT DOES.
  *
- * `liquidator.ts` builds a chainless client (`readClient(chain.providers)`, with
- * no viem `chain`), which is how every client in this Worker is built. viem resolves Multicall3 from `chain.contracts.multicall3`,
- * so without an explicit `multicallAddress` the call throws
- * `client chain not configured. multicallAddress is required.` LOCALLY, before
- * issuing any request.
- *
- * The pass catches that and falls back to serial per-loan reads. So the failure
- * is invisible in every way an ordinary test would look for it: the pass
- * completes, returns normally, emits its `scan complete` marker with the right
- * loan count, and the only trace is a `console.error` that reads like a
- * transient RPC blip. In production it meant EVERY active loan cost its own
- * subrequest, against a 50-per-invocation ceiling — a prime suspect for #1896 —
- * and nothing in the logs said so.
+ * The passes build chainless clients (`readClient(chain.providers)`). viem
+ * resolves Multicall3 from the chain, so a `multicall` without an explicit
+ * `multicallAddress` throws LOCALLY, before any request, and a pass that falls
+ * back to serial reads then completes with the right output at one subrequest
+ * a loan: nothing in its result shows it. Health factors go in one
+ * `previewAsCloseOut` call instead (`closeOutRead.ts`), and the same holds
+ * there: only the traffic shows a pass that read loan by loan.
  *
  * A test that merely ran the pass and checked it succeeded would therefore
  * pass just as happily against the broken version. That is the whole point:
  * this asserts on the SHAPE OF THE TRAFFIC, not on the pass's outcome.
- *   - an `aggregate3` call reached the canonical Multicall3 address, and
- *   - no per-loan `calculateHealthFactor` call was made outside it.
- *
- * The second assertion is load-bearing: without it, a fix that batched SOME
- * chunks and silently fell back on others would still pass.
+ *   - the batched call was made, to the contract that answers it, and
+ *   - no per-loan read was made outside it.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -45,6 +36,7 @@ import {
   PositionNFTABI,
 } from '@vaipakam/contracts/abis';
 import { MULTICALL3_ADDRESS } from '../src/multicall3';
+import { answerAsks, asksIn, encodeAnswers, PREVIEW_AS_CLOSE_OUT_SELECTOR } from './helpers/closeOutAnswers';
 
 /** Multicall3.aggregate3 — what viem emits for `client.multicall`. */
 const AGGREGATE3 = {
@@ -79,7 +71,7 @@ const USER_LOANS_SELECTOR = toFunctionSelector(
   'function getUserActiveLoans(address) view returns (uint256[])',
 ).toLowerCase();
 
-/** `calculateHealthFactor(uint256)` — the per-loan read the fallback makes. */
+/** A per-loan read of a close-out figure made on its own: none is expected. */
 const CALC_HF_SELECTOR = toFunctionSelector(
   'function calculateHealthFactor(uint256) view returns (uint256)',
 ).toLowerCase();
@@ -100,7 +92,7 @@ const PAGE_SELECTOR = toFunctionSelector(
 /** How many active loans the fixture reports. One chunk's worth is enough. */
 const LOAN_COUNT = 5;
 
-type Seen = { to: string; selector: string; innerSelectors: string[] };
+type Seen = { to: string; selector: string; innerSelectors: string[]; asks: number };
 
 /**
  * Install a fetch stub that records the shape of every `eth_call`, answering
@@ -113,7 +105,7 @@ function recordCalls(opts: { rejectAggregate?: boolean } = {}): { seen: Seen[]; 
   globalThis.fetch = (async (_input: unknown, init?: { body?: string }) => {
     const body = JSON.parse(init?.body ?? '{}');
     const reqs = Array.isArray(body) ? body : [body];
-    const out = reqs.map((req: { method: string; params?: unknown[]; id?: unknown }) => {
+    const out = await Promise.all(reqs.map(async (req: { method: string; params?: unknown[]; id?: unknown }) => {
       const ok = (result: unknown) => ({ jsonrpc: '2.0', id: req.id ?? 1, result });
       if (req.method === 'eth_chainId') return ok('0x14a34');
       if (req.method === 'eth_blockNumber') return ok('0x1312d00');
@@ -172,7 +164,7 @@ function recordCalls(opts: { rejectAggregate?: boolean } = {}): { seen: Seen[]; 
       }
 
       if (selector === USER_LOANS_SELECTOR) {
-        seen.push({ to: (call.to ?? '').toLowerCase(), selector, innerSelectors: [] });
+        seen.push({ to: (call.to ?? '').toLowerCase(), selector, innerSelectors: [], asks: 0 });
         return ok(
           encodeFunctionResult({
             abi: [
@@ -193,11 +185,9 @@ function recordCalls(opts: { rejectAggregate?: boolean } = {}): { seen: Seen[]; 
       if (selector === AGGREGATE3_SELECTOR) {
         // Each inner callData is ABI-encoded at a dynamic offset; the
         // selectors are enough for this assertion, so scan for them rather
-        // than fully decoding the tuple array. BOTH shapes are scanned and
-        // kept in CALL ORDER, because the watcher batches two different reads
-        // and the response has to answer each in kind.
+        // than fully decoding the tuple array.
         const hits: { at: number; sel: string }[] = [];
-        for (const sel of [CALC_HF_SELECTOR, USER_LOANS_SELECTOR]) {
+        for (const sel of [USER_LOANS_SELECTOR]) {
           for (const m of data.matchAll(new RegExp(sel.slice(2), 'g'))) {
             hits.push({ at: m.index ?? 0, sel });
           }
@@ -205,7 +195,9 @@ function recordCalls(opts: { rejectAggregate?: boolean } = {}): { seen: Seen[]; 
         hits.sort((a, b) => a.at - b.at);
         innerSelectors.push(...hits.map((h) => h.sel));
       }
-      seen.push({ to: (call.to ?? '').toLowerCase(), selector, innerSelectors });
+      const asks = selector === PREVIEW_AS_CLOSE_OUT_SELECTOR ? asksIn(data as `0x${string}`) : [];
+      seen.push({ to: (call.to ?? '').toLowerCase(), selector, innerSelectors, asks: asks.length });
+      if (asks.length > 0) return ok(encodeAnswers(await answerAsks(asks, ({ functionName }) => (functionName === 'closeOutPriceBasis' ? [true, 0n] : 2n * 10n ** 18n))));
 
       if (selector === AGGREGATE3_SELECTOR && opts.rejectAggregate) {
         // A chain WITHOUT this Multicall3 deployment, or an RPC that refuses
@@ -230,32 +222,16 @@ function recordCalls(opts: { rejectAggregate?: boolean } = {}): { seen: Seen[]; 
           functionName: 'getUserActiveLoans',
           result: [1n, 2n],
         });
-        const hf = encodeFunctionResult({
-          abi: [
-            {
-              type: 'function',
-              name: 'calculateHealthFactor',
-              stateMutability: 'view',
-              inputs: [{ name: 'loanId', type: 'uint256' }],
-              outputs: [{ name: 'hf', type: 'uint256' }],
-            },
-          ],
-          functionName: 'calculateHealthFactor',
-          result: 2n * 10n ** 18n,
-        });
         return ok(
           encodeFunctionResult({
             abi: [AGGREGATE3],
             functionName: 'aggregate3',
-            result: innerSelectors.map((sel) => ({
-              success: true,
-              returnData: (sel === USER_LOANS_SELECTOR ? loanList : hf) as `0x${string}`,
-            })),
+            result: innerSelectors.map(() => ({ success: true, returnData: loanList as `0x${string}` })),
           }),
         );
       }
       return ok('0x');
-    });
+    }));
 
     return new Response(JSON.stringify(Array.isArray(body) ? out : out[0]), {
       status: 200,
@@ -326,74 +302,9 @@ describe('Multicall3 batching (#1946)', () => {
     expect(MULTICALL3_ADDRESS).toBe('0xcA11bde05977b3631167028862bE2a173976CA11');
   });
 
-  it('batches health-factor reads through aggregate3, with no serial fallback', async () => {
+  it('the liquidator reads every health factor in one call to the Diamond', async () => {
     const { seen, restore } = recordCalls();
-    const errors: string[] = [];
-    const spy = vi.spyOn(console, 'error').mockImplementation((...a: unknown[]) => {
-      errors.push(a.map(String).join(' '));
-    });
-
-    try {
-      const { liquidatePassForChain } = (await import('../src/liquidator')) as unknown as {
-        liquidatePassForChain?: unknown;
-      };
-      // The chunk helper is not exported; drive the public entry instead.
-      void liquidatePassForChain;
-
-      const { runLiquidator } = await import('../src/liquidator');
-      await runLiquidator({
-        DB: undefined as never,
-        KEEPER_ENABLED: 'true',
-        KEEPER_PRIVATE_KEY:
-          '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80',
-        RPC_BASE_SEPOLIA: 'https://mock-rpc.invalid/base-sepolia',
-      } as never, { scheduledTimeMs: undefined, deadlineMs: Date.now() + 60_000 });
-    } finally {
-      restore();
-      spy.mockRestore();
-    }
-
-    const batched = seen.filter((s) => s.selector === AGGREGATE3_SELECTOR);
-    const serialHf = seen.filter((s) => s.selector === CALC_HF_SELECTOR);
-
-    // 1. The batch path ran at all.
-    expect(batched.length).toBeGreaterThan(0);
-
-    // 2. It went to Multicall3, not the Diamond.
-    for (const b of batched) {
-      expect(b.to).toBe(MULTICALL3_ADDRESS.toLowerCase());
-    }
-
-    // 3. It actually carried the HF reads.
-    expect(batched.some((b) => b.innerSelectors.length > 0)).toBe(true);
-
-    // 4. NOTHING fell back to a serial per-loan read. Without this a fix that
-    //    batches some chunks and silently falls back on others still passes.
-    expect(serialHf).toHaveLength(0);
-
-    // 5. The specific local rejection that caused #1946 never occurred.
-    expect(errors.join('\n')).not.toMatch(/chain not configured|multicallAddress is required/i);
-  });
-
-  /**
-   * #1965 r2 — the serial fallback was UNREACHABLE for the case it was written
-   * for.
-   *
-   * With `allowFailure: true`, viem converts a REJECTED `aggregate3` into one
-   * failure result per contract rather than throwing. Its own source says so:
-   * "If an error occurred in a `readContract` invocation (ie. network error),
-   * then append the failure reason to each contract result"
-   * (`multicall.js:160-172`). So the `try/catch` around the batch never fires
-   * on an aggregate-level failure, and every loan in the chunk is marked
-   * unevaluated — no liquidation attempted, on a chain that simply lacks
-   * Multicall3.
-   */
-  it('falls back to serial reads when the aggregate call is REJECTED', async () => {
-    const { seen, restore } = recordCalls({ rejectAggregate: true });
-    const errors: string[] = [];
-    const spy = vi.spyOn(console, 'error').mockImplementation((...a: unknown[]) => {
-      errors.push(a.map(String).join(' '));
-    });
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
       const { runLiquidator } = await import('../src/liquidator');
       await runLiquidator({
@@ -408,24 +319,11 @@ describe('Multicall3 batching (#1946)', () => {
       spy.mockRestore();
     }
 
-    const batched = seen.filter((s) => s.selector === AGGREGATE3_SELECTOR);
-    const serialHf = seen.filter((s) => s.selector === CALC_HF_SELECTOR);
-
-    // The batch was attempted — this is a fallback, not a bypass.
-    expect(batched.length).toBeGreaterThan(0);
-
-    // THE ASSERTION THAT EARNS THIS TEST. Before the fix this was 0: the
-    // rejection arrived as per-contract failures, the catch never ran, and
-    // every loan silently counted as unevaluated.
-    expect(serialHf.length).toBe(LOAN_COUNT);
-
-    // Each retry went DIRECT to the Diamond, not back through Multicall3.
-    for (const c of serialHf) {
-      expect(c.to).not.toBe(MULTICALL3_ADDRESS.toLowerCase());
-    }
-
-    // And the operator can see why it degraded.
-    expect(errors.join('\n')).toMatch(/aggregate3 rejected/i);
+    const pages = seen.filter((s) => s.selector === PREVIEW_AS_CLOSE_OUT_SELECTOR);
+    expect(pages.map((p) => p.asks)).toEqual([LOAN_COUNT]);
+    expect(pages[0]!.to).not.toBe(MULTICALL3_ADDRESS.toLowerCase());
+    // No loan is read on its own, and none through the ordinary view.
+    expect(seen.filter((s) => s.selector === CALC_HF_SELECTOR)).toHaveLength(0);
   });
 });
 
@@ -466,7 +364,7 @@ describe('watcher batching (#1896)', () => {
     }
 
     // 3. NEITHER read shape appears as a standalone call. A serial
-    //    `getUserActiveLoans` here means the outer loop survived; a serial
+    //    `getUserActiveLoans` here means the outer loop survived; a
     //    `calculateHealthFactor` means the inner one did.
     expect(serialLists).toHaveLength(0);
     expect(serialHf).toHaveLength(0);
@@ -475,7 +373,9 @@ describe('watcher batching (#1896)', () => {
     //    batched rather than simply not made.
     const inner = batched.flatMap((b) => b.innerSelectors);
     expect(inner).toContain(USER_LOANS_SELECTOR);
-    expect(inner).toContain(CALC_HF_SELECTOR);
+    // The health factors of all 16 pairs, then the price basis of the two
+    // loans they name: one call each, however many warnings go out.
+    expect(seen.filter((s) => s.selector === PREVIEW_AS_CLOSE_OUT_SELECTOR).map((s) => s.asks)).toEqual([16, 2]);
 
     // 5. The whole chain costs a handful of requests, not one per loan. The
     //    point of the change is the subrequest ceiling, so bound it.
@@ -694,7 +594,7 @@ function recordPreGraceCalls(): { seen: Seen[]; restore: () => void } {
       const data = (call.data ?? '0x').toLowerCase();
       const selector = data.slice(0, 10);
       if (selector !== AGGREGATE3_SELECTOR) {
-        seen.push({ to: (call.to ?? '').toLowerCase(), selector, innerSelectors: [] });
+        seen.push({ to: (call.to ?? '').toLowerCase(), selector, innerSelectors: [], asks: 0 });
         return ok(pgAnswer(data));
       }
       const { args } = decodeFunctionData({

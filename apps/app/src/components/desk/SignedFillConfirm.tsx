@@ -52,6 +52,9 @@ import { OpeningStampList } from '../OpeningStampList';
 import { useOpeningStampReview } from '../../contracts/useOpeningStampReview';
 import { acceptorBindsStamp } from '../../contracts/openingStamp';
 import { reviewedTermsFromOrder } from '../../contracts/acceptReview';
+import { rateFieldsOf } from '../../contracts/fillRate';
+import { useFillRateReview } from '../../contracts/useFillRateReview';
+import { LinkedRateNote } from '../LinkedRateNote';
 import { useOfferTermView } from '../../lib/useOfferTermView';
 import { screenTargets, useTokenScreen } from '../../contracts/acceptTokenScreen';
 import { TokenScreenBanner } from '../TokenScreenBanner';
@@ -109,6 +112,7 @@ export function SignedFillConfirm({
         collateralAsset: o.collateralAsset,
       }),
       collateralAsset: o.collateralAsset,
+      lendingAsset: o.lendingAsset,
     },
     false,
   );
@@ -119,9 +123,14 @@ export function SignedFillConfirm({
   // read this one value, and the signer compares it with the chain's term.
   const termView = useOfferTermView(o);
   const termAsOf = termView?.asOf;
+  // The rate the loan would open at: the order's typed rate, or on a
+  // rate-linked order the live one, which the taker signs as their limit.
+  const rateFields = useMemo(() => rateFieldsOf(o), [o]);
+  const fillRate = useFillRateReview(rateFields, termView?.termDays);
+  const linkedRateBps = fillRate.linked ? fillRate.rateBps : undefined;
   const reviewed = useMemo(
-    () => reviewedTermsFromOrder(o, reviewedStamp, termAsOf),
-    [o, reviewedStamp, termAsOf],
+    () => reviewedTermsFromOrder(o, reviewedStamp, termAsOf, linkedRateBps),
+    [o, reviewedStamp, termAsOf, linkedRateBps],
   );
   const isLenderOrder = Number(o.offerType) === 0;
   // The taker's escrowed leg (see the header note). Role amount for a
@@ -133,9 +142,6 @@ export function SignedFillConfirm({
     ? BigInt(o.collateralAmount)
     : BigInt(o.amount);
   const headlineAmount = isLenderOrder ? BigInt(o.amountMax) : BigInt(o.amount);
-  const rateBps = isLenderOrder
-    ? Number(o.interestRateBps)
-    : Number(o.interestRateBpsMax);
 
   const lendingMeta = useTokenMeta(o.lendingAsset);
   const collateralMeta = useTokenMeta(o.collateralAsset);
@@ -338,7 +344,7 @@ export function SignedFillConfirm({
       // during that window another taker can fill the order, the maker
       // can cancel / batch-burn its nonce OR spend their vault's free
       // balance (nothing was escrowed at signing), and the time windows
-      // can lapse. Re-read all five (one Promise.all round-trip, same
+      // can lapse. Re-read all six (one Promise.all round-trip, same
       // call shapes as the pre-signature vet in
       // useSignedOfferAcceptTermsSigning and the funding preflight
       // above) so a consumed, lapsed, or defunded order fails BEFORE
@@ -349,6 +355,7 @@ export function SignedFillConfirm({
         { timestamp: chainNowPreWrite },
         filledPreWrite,
         nonceUsedPreWrite,
+        endedPreWrite,
         makerFreePreWrite,
       ] = await Promise.all([
         publicClient.getBlock({ blockTag: 'latest' }),
@@ -367,11 +374,17 @@ export function SignedFillConfirm({
         publicClient.readContract({
           address: walletChain.diamondAddress,
           abi: DIAMOND_ABI_VIEM,
+          functionName: 'isSignedOfferEnded',
+          args: [orderHash],
+        }) as Promise<boolean>,
+        publicClient.readContract({
+          address: walletChain.diamondAddress,
+          abi: DIAMOND_ABI_VIEM,
           functionName: 'freeHolding',
           args: [signed.signer as `0x${string}`, 0, stakeToken, 0n],
         }) as Promise<bigint>,
       ]);
-      if (filledPreWrite !== 0n || nonceUsedPreWrite) {
+      if (filledPreWrite !== 0n || nonceUsedPreWrite || endedPreWrite) {
         throw new Error(text.gone);
       }
       if (!signedOrderTimeWindowsOpen(o, chainNowPreWrite)) {
@@ -415,6 +428,9 @@ export function SignedFillConfirm({
       // segments are covered by root-prefix matching).
       void queryClient.invalidateQueries({ queryKey: ['deskHistory'] });
     } catch (err) {
+      // Read a rate-linked order's rate again, so the card shows what a retry
+      // would sign.
+      void queryClient.invalidateQueries({ queryKey: ['fillRate'] });
       setError(captureTxError(err));
     } finally {
       setBusy(false);
@@ -432,12 +448,17 @@ export function SignedFillConfirm({
       </p>
       <p style={{ margin: '4px 0', fontSize: '0.9rem' }}>
         {isLenderOrder ? copy.offers.lenderOffer : copy.offers.borrowerOffer} ·{' '}
-        <span title={`${rateBps} bps`}>
-          {text.rateLine(
-            formatBpsAsPercent(rateBps),
-            formatDurationDays(Number(reviewed.durationDays)),
-          )}
-        </span>{' '}
+        {fillRate.rateBps === undefined ? (
+          // A rate-linked order's typed rate is never shown as its rate.
+          <span>{formatDurationDays(Number(reviewed.durationDays))}</span>
+        ) : (
+          <span title={`${fillRate.rateBps} bps`}>
+            {text.rateLine(
+              formatBpsAsPercent(Number(fillRate.rateBps)),
+              formatDurationDays(Number(reviewed.durationDays)),
+            )}
+          </span>
+        )}{' '}
         ·{' '}
         {headlineDecimals !== undefined
           ? `${formatTokenAmountExact(headlineAmount, headlineDecimals)} ${lendingMeta.data?.symbol ?? ''}`
@@ -453,6 +474,7 @@ export function SignedFillConfirm({
           : '…'}
       </p>
 
+      <LinkedRateNote review={fillRate} />
       <LifecycleTermsList terms={reviewed} />
       <OpeningStampList review={openingStamp} />
 
@@ -540,6 +562,7 @@ export function SignedFillConfirm({
               !consent.given ||
               !tokenScreen.ok ||
               !openingStamp.known ||
+              fillRate.rateBps === undefined ||
               !onSupportedChain ||
               killed ||
               own ||

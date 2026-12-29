@@ -1,6 +1,112 @@
 [
   {
     "type": "function",
+    "name": "getAssetRewardCap",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "tuple",
+        "internalType": "struct FeeLevelsFacet.FeeLevelView",
+        "components": [
+          {
+            "name": "fee",
+            "type": "uint8",
+            "internalType": "enum LibFeeLevels.Fee"
+          },
+          {
+            "name": "inForce",
+            "type": "uint256[]",
+            "internalType": "uint256[]"
+          },
+          {
+            "name": "min",
+            "type": "uint256[]",
+            "internalType": "uint256[]"
+          },
+          {
+            "name": "max",
+            "type": "uint256[]",
+            "internalType": "uint256[]"
+          },
+          {
+            "name": "waiting",
+            "type": "uint256[]",
+            "internalType": "uint256[]"
+          },
+          {
+            "name": "effectiveAt",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "isSet",
+            "type": "bool",
+            "internalType": "bool"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "getFeeLevels",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "v",
+        "type": "tuple[]",
+        "internalType": "struct FeeLevelsFacet.FeeLevelView[]",
+        "components": [
+          {
+            "name": "fee",
+            "type": "uint8",
+            "internalType": "enum LibFeeLevels.Fee"
+          },
+          {
+            "name": "inForce",
+            "type": "uint256[]",
+            "internalType": "uint256[]"
+          },
+          {
+            "name": "min",
+            "type": "uint256[]",
+            "internalType": "uint256[]"
+          },
+          {
+            "name": "max",
+            "type": "uint256[]",
+            "internalType": "uint256[]"
+          },
+          {
+            "name": "waiting",
+            "type": "uint256[]",
+            "internalType": "uint256[]"
+          },
+          {
+            "name": "effectiveAt",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "isSet",
+            "type": "bool",
+            "internalType": "bool"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "getFeeSettings",
     "inputs": [],
     "outputs": [
@@ -21,6 +127,11 @@
           },
           {
             "name": "yearlyBps",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "yearlyLimitBps",
             "type": "uint256",
             "internalType": "uint256"
           },
@@ -76,6 +187,11 @@
           },
           {
             "name": "maxYearlyBps",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "maxYearlyLimitBps",
             "type": "uint256",
             "internalType": "uint256"
           },
@@ -145,6 +261,11 @@
         "internalType": "uint256"
       },
       {
+        "name": "yearlyLimitBps",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
         "name": "maxFirstPeriodBps",
         "type": "uint256",
         "internalType": "uint256"
@@ -161,6 +282,11 @@
       },
       {
         "name": "maxYearlyBps",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "maxYearlyLimitBps",
         "type": "uint256",
         "internalType": "uint256"
       }
@@ -181,6 +307,19 @@
         "name": "interestFloorBps",
         "type": "uint256",
         "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "isFeeRiseWaiting",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "bool",
+        "internalType": "bool"
       }
     ],
     "stateMutability": "view"
@@ -260,10 +399,116 @@
   },
   {
     "type": "function",
+    "name": "setAssetRewardCapBps",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "capBps",
+        "type": "uint16",
+        "internalType": "uint16"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "setCallerReward",
+    "inputs": [
+      {
+        "name": "baseBps",
+        "type": "uint16",
+        "internalType": "uint16"
+      },
+      {
+        "name": "mostBps",
+        "type": "uint16",
+        "internalType": "uint16"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "setFallbackSplit",
+    "inputs": [
+      {
+        "name": "lenderBonusBps",
+        "type": "uint16",
+        "internalType": "uint16"
+      },
+      {
+        "name": "treasuryBps",
+        "type": "uint16",
+        "internalType": "uint16"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "setFlashPlatformShareBps",
+    "inputs": [
+      {
+        "name": "shareBps",
+        "type": "uint16",
+        "internalType": "uint16"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "setInternalMatchFeeBps",
+    "inputs": [
+      {
+        "name": "feeBps",
+        "type": "uint16",
+        "internalType": "uint16"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "setInvitedReductionBps",
+    "inputs": [
+      {
+        "name": "reductionBps",
+        "type": "uint16",
+        "internalType": "uint16"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "setLifMatcherFeeBps",
     "inputs": [
       {
         "name": "newBps",
+        "type": "uint16",
+        "internalType": "uint16"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "setLiquidationHandlingFeeBps",
+    "inputs": [
+      {
+        "name": "handlingFeeBps",
         "type": "uint16",
         "internalType": "uint16"
       }
@@ -289,6 +534,37 @@
         "name": "yearlyBps",
         "type": "uint16",
         "internalType": "uint16"
+      },
+      {
+        "name": "yearlyLimitBps",
+        "type": "uint16",
+        "internalType": "uint16"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "setNotificationFee",
+    "inputs": [
+      {
+        "name": "newFeeVpfi1e18",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "setTreasuryFeeBps",
+    "inputs": [
+      {
+        "name": "treasuryFeeBps",
+        "type": "uint16",
+        "internalType": "uint16"
       }
     ],
     "outputs": [],
@@ -307,6 +583,24 @@
         "name": "interestFloorBps",
         "type": "uint16",
         "internalType": "uint16"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "setVpfiDiscountTable",
+    "inputs": [
+      {
+        "name": "discounts",
+        "type": "uint16[4]",
+        "internalType": "uint16[4]"
+      },
+      {
+        "name": "thresholds",
+        "type": "uint256[4]",
+        "internalType": "uint256[4]"
       }
     ],
     "outputs": [],

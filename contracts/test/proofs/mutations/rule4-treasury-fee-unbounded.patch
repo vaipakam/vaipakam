@@ -1,13 +1,13 @@
 # proof: FeeCeilingProof
 # check: check_settersKeepInvariant
-# breaks: setTreasuryFeeBps no longer refuses a treasury fee above the ceiling
---- a/contracts/src/facets/ConfigFacet.sol
-+++ b/contracts/src/facets/ConfigFacet.sol
-@@ -171,7 +171,6 @@ contract ConfigFacet is DiamondAccessControl {
-      *      settings, so each setting has one writer.
-      */
-     function setTreasuryFeeBps(uint16 treasuryFeeBps) external onlyRole(LibAccessControl.ADMIN_ROLE) {
--        if (treasuryFeeBps > MAX_FEE_BPS) revert InvalidFeeBps(treasuryFeeBps, MAX_FEE_BPS);
-         uint256 oldBps = LibVaipakam.cfgTreasuryFeeBps();
-         LibVaipakam.storageSlot().protocolCfg.treasuryFeeBps = treasuryFeeBps;
-         (, uint256 interestFloor) = LibFeeFloor.settings();
+# breaks: a fee setter no longer refuses a figure outside its coded range
+--- a/contracts/src/facets/FeeLevelsFacet.sol
++++ b/contracts/src/facets/FeeLevelsFacet.sol
+@@ -498,7 +498,6 @@ contract FeeLevelsFacet is DiamondAccessControl {
+     /// @dev The one way a fee's figure is set: inside its limits, then through
+     ///      the rule that decides whether it waits.
+     function _set(LibFeeLevels.Fee fee, uint256 next) private {
+-        _requireInRange(fee, next);
+         LibFeeLevels.write(fee, address(0), next);
+     }
+ 

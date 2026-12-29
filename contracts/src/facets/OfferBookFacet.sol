@@ -4,11 +4,15 @@ pragma solidity ^0.8.29;
 
 import {LibDueBy} from "../libraries/LibDueBy.sol";
 import {LibTerms} from "../libraries/LibTerms.sol";
+import {LibTiming} from "../libraries/LibTiming.sol";
+import {LibPausable} from "../libraries/LibPausable.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibAuth} from "../libraries/LibAuth.sol";
 import {LibMetricsHooks} from "../libraries/LibMetricsHooks.sol";
 import {LibRiskMath} from "../libraries/LibRiskMath.sol";
+import {LibLoanFigures} from "../libraries/LibLoanFigures.sol";
+import {LibInitRiskGate} from "../libraries/LibInitRiskGate.sol";
 import {LibOfferAdmission} from "../libraries/LibOfferAdmission.sol";
 import {LibOfferPriceGuard} from "../libraries/LibOfferPriceGuard.sol";
 import {LibRefinanceRequest} from "../libraries/LibRefinanceRequest.sol";
@@ -171,12 +175,40 @@ contract OfferBookFacet is IVaipakamErrors {
      *         fill), so a form can size it before the offer is posted.
      * @param lendingAsset The principal asset.
      * @return binds  False when the floor does not apply to this token (not
-     *                liquid, or no price now); any amount is admitted then.
+     *                liquid); any amount is admitted then. Refuses with
+     *                the price's own error while the price is distrusted.
      * @return amount The smallest admitted amount in base units, when
      *                `binds`; 0 otherwise.
      */
     function getMinOfferAmount(address lendingAsset) external view returns (bool binds, uint256 amount) {
         return LibOfferAdmission.minAdmittedAmount(lendingAsset);
+    }
+
+    /// @notice From when an open offer can be filled, by the one timing rule
+    ///         every fill asks ({LibTiming.offerReadyAt}): the short wait
+    ///         after its terms were set, and the hour after a pause for terms
+    ///         set before the pause ended. A request to refinance an open
+    ///         loan does not wait that hour.
+    /// @param  offerId The offer, a collection offer included.
+    /// @return readyAt Unix seconds from which it can be filled.
+    /// @return pauseRunning True while the platform is paused. Nothing fills
+    ///         then, and the hour that follows the pause is not in `readyAt`
+    ///         yet, because the pause's end is not known.
+    function getOfferReadyAt(uint256 offerId) external view returns (uint256 readyAt, bool pauseRunning) {
+        LibVaipakam.Offer storage o = LibVaipakam.storageSlot().offers[offerId];
+        return (LibTiming.offerReadyAt(o.termsSetAt, o.refinanceTargetLoanId), LibPausable.paused());
+    }
+
+    /// @notice {getOfferReadyAt} for an Auto-lend setting. A basket slot has
+    ///         the zero address as its collateral asset.
+    function getSlotReadyAt(address owner, address lendingAsset, address collateralAsset, uint8 slot)
+        external
+        view
+        returns (uint256 readyAt, bool pauseRunning)
+    {
+        LibVaipakam.LenderIntent memory intent =
+            LibVaipakam.intentAt(LibVaipakam.storageSlot(), owner, lendingAsset, collateralAsset, slot);
+        return (LibTiming.termsReadyAt(intent.termsSetAt), LibPausable.paused());
     }
 
     /**
@@ -193,6 +225,31 @@ contract OfferBookFacet is IVaipakamErrors {
      */
     function requireOfferHolder(uint256 offerId, address caller) external view {
         if (!LibAuth.offerHolderRule(LibVaipakam.storageSlot().offers[offerId], caller)) revert NotOfferHolder();
+    }
+
+    /// @dev The most a borrower offer without a stated ceiling could borrow on
+    ///      `collateral` now: the new-loan cap from its one host, held to the
+    ///      figure tier's cap in either regime, as this payload has always
+    ///      applied it. 0, unknown, for a pair the initiation gate does not
+    ///      price.
+    function _logicalAmountMax(LibVaipakam.Offer storage offer, address collateralAsset, uint256 collateral)
+        private
+        view
+        returns (uint256)
+    {
+        if (
+            offer.assetType != LibVaipakam.AssetType.ERC20
+                || LibLoanCollateral.assetType(offer) != LibVaipakam.AssetType.ERC20
+                || !LibInitRiskGate.applies(
+                    OracleFacet(address(this)).checkLiquidity(offer.lendingAsset),
+                    OracleFacet(address(this)).checkLiquidity(collateralAsset)
+                )
+        ) return 0;
+        LibLoanFigures.Figures memory f =
+            CollateralConcentrationFacet(address(this)).newLoanFigures(collateralAsset, offer.lendingAsset);
+        uint256 cap = LibVaipakam.effectiveTierMaxInitLtvBps(f.figureTier);
+        if (f.capBps < cap) cap = f.capBps;
+        return LibRiskMath.maxLendingForLtvCap(collateral, offer.lendingAsset, collateralAsset, cap);
     }
 
     /// @dev Emits `OfferCreatedDetails`. Moved verbatim from
@@ -227,21 +284,8 @@ contract OfferBookFacet is IVaipakamErrors {
         // mirrors what `previewMatch` sees. Lender offers always have
         // `amountMax > 0`, so the conditional is a no-op for them.
         if (!basket && offer.amountMax == 0 && offer.offerType == LibVaipakam.OfferType.Borrower) {
-            uint8 effTier = OracleFacet(address(this)).getEffectiveLiquidityTier(cAsset);
-            // #3685 — the new-loan cap from its one host (asset ceiling,
-            // tier cap in the tiered regime, concentration step), then the
-            // tier cap as this payload has always applied it.
-            (uint256 maxLtv,,,) = CollateralConcentrationFacet(address(this)).newLoanInitLtvCapBps(cAsset);
-            uint256 tierCap = uint256(LibVaipakam.effectiveTierMaxInitLtvBps(effTier));
-            uint256 cap = maxLtv < tierCap ? maxLtv : tierCap;
-            uint256 borrowerCollMax = offer.collateralAmountMax == 0
-                ? cAmount
-                : offer.collateralAmountMax;
-            f.amountMax = LibRiskMath.maxLendingForLtvCap(
-                borrowerCollMax,
-                offer.lendingAsset,
-                cAsset,
-                cap
+            f.amountMax = _logicalAmountMax(
+                offer, cAsset, offer.collateralAmountMax == 0 ? cAmount : offer.collateralAmountMax
             );
         } else {
             f.amountMax = offer.amountMax;

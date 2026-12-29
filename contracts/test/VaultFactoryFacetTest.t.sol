@@ -6,6 +6,7 @@ import {LibTestProtectedCut} from "./helpers/LibTestProtectedCut.sol";
 import {VaultOutflowTypes} from "../src/vault/VaultOutflowTypes.sol";
 import {LibTestVaultEndpoints} from "./helpers/LibTestVaultEndpoints.sol";
 import {VaultOutflowFacet} from "../src/facets/VaultOutflowFacet.sol";
+import {LibTestNftSend} from "./helpers/LibTestNftSend.sol";
 import {LibTestOutflow} from "./helpers/LibTestOutflow.sol";
 import {Test} from "forge-std/Test.sol";
 import {LibTestVaultBeacon} from "./helpers/LibTestVaultBeacon.sol";
@@ -14,7 +15,7 @@ import {VaipakamDiamond} from "../src/VaipakamDiamond.sol";
 import {IDiamondCut} from "@diamond-3/interfaces/IDiamondCut.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {VaipakamVaultImplementation} from "../src/VaipakamVaultImplementation.sol";
-import {VaultCommitments} from "../src/vault/VaultCommitments.sol";
+import {VaultNftArrival} from "../src/vault/VaultNftArrival.sol";
 import {UUPSUpgradeable} from "@openzeppelin/contracts/proxy/utils/UUPSUpgradeable.sol";
 import {Initializable} from "@openzeppelin/contracts-upgradeable/proxy/utils/Initializable.sol";
 import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
@@ -41,6 +42,7 @@ import {ERC1155Mock} from "./mocks/ERC1155Mock.sol";
 import {MockRentableNFT721} from "./mocks/MockRentableNFT721.sol";
 import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
+import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {ArtifactDeploy} from "../script/lib/ArtifactDeploy.sol";
 import {LibTestCadenceAdmissionCut} from "./helpers/LibTestCadenceAdmissionCut.sol"; // #4475
 
@@ -169,6 +171,8 @@ contract VaultFactoryFacetTest is Test {
         AccessControlFacet(address(diamond)).initializeAccessControl();
         AdminFacet(address(diamond)).unpause();
         vaultBeacon = LibTestVaultBeacon.install(address(diamond), address(this));
+        // An NFT an owner sends to its vault is booked by the depository.
+        LibTestVaultBeacon.installDepository(address(diamond));
 
         // Approvals
         vm.prank(user1);
@@ -284,20 +288,25 @@ contract VaultFactoryFacetTest is Test {
         }
     }
 
-    /// @notice #4267 condition — a creation a platform step makes for a
-    ///         payee keeps its earlier behaviour.
+    /// @notice VLT-034 — a platform step makes no vault for a payee: it is
+    ///         refused by name, in a pause too, and nothing is created. The
+    ///         public form still makes one for anybody.
     /// @custom:spec VLT-202 extra
-    function test_vlt202_aPayeeCreationKeepsItsEarlierBehaviour() public {
+    function test_vlt034_noPlatformStepCreatesAPayeesVault() public {
         VaultFactoryFacet f = VaultFactoryFacet(address(diamond));
-        // A platform step creating for someone other than its caller (here no
-        // step is in progress) is a payee's creation: until payee payouts are
-        // held instead (VLT-034), it is not refused, in or out of a pause, so
-        // no payment newly reverts (#4267).
+        bytes memory refusal = abi.encodeWithSelector(IVaipakamErrors.PayeeHasNoVault.selector, user2);
         vm.prank(address(diamond));
-        assertTrue(f.getOrCreateUserVault(user2) != address(0), "created for a payee");
+        vm.expectRevert(refusal);
+        f.getOrCreateUserVault(user2);
         AdminFacet(address(diamond)).pause();
         vm.prank(address(diamond));
-        assertTrue(f.getOrCreateUserVault(makeAddr("payeeInAPause")) != address(0), "created for a payee in a pause");
+        vm.expectRevert(refusal);
+        f.getOrCreateUserVault(user2);
+        assertEq(f.getUserVaultAddress(user2), address(0), "nothing made");
+        AdminFacet(address(diamond)).unpause();
+        address made = f.getOrCreateUserVault(user2);
+        vm.prank(address(diamond));
+        assertEq(f.getOrCreateUserVault(user2), made, "an existing vault is read by a platform step");
     }
 
     /// @notice VLT-202 — in a pause the public step creates nothing (an
@@ -351,16 +360,14 @@ contract VaultFactoryFacetTest is Test {
 
     // ─── vaultDepositERC721 / vaultWithdrawERC721 ───────────────────────────
 
-    function testVaultDepositAndWithdrawERC721() public {
+    function testOwnerSendAndWithdrawERC721() public {
         address vault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(user1);
 
-        // Deposit through the chokepoint so the tracked ledger records it:
-        // a plain transfer into the vault is not withdrawable until adopted.
-        vm.prank(user1);
-        IERC721(mockNft721).approve(address(diamond), 1);
-        vm.prank(address(diamond));
-        VaultFactoryFacet(address(diamond)).vaultDepositERC721(user1, user1, mockNft721, 1);
+        // The owner's own send is the one way an NFT comes in from a wallet,
+        // and it is booked: the token can be withdrawn.
+        LibTestNftSend.send(address(diamond), user1, LibVaipakam.AssetType.ERC721, mockNft721, 1, 1);
         assertEq(IERC721(mockNft721).ownerOf(1), vault);
+        assertEq(VaultFactoryFacet(address(diamond)).getTrackedHolding(user1, mockNft721, 1), 1);
 
         // Withdraw NFT back to user1 via diamond facet
         vm.prank(address(diamond));
@@ -669,50 +676,15 @@ contract VaultFactoryFacetTest is Test {
         assertEq(trackedAfter - trackedBefore, 25 ether);
     }
 
-    // ─── vaultDepositERC721 ─────────────────────────────────────────────────
-
-    function testVaultDepositERC721() public {
-        address vault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(user1);
-
-        // Transfer NFT to diamond, then approve proxy so proxy can call safeTransferFrom(diamond, proxy, id)
-        vm.prank(user1);
-        IERC721(mockNft721).transferFrom(user1, address(diamond), 2);
-        vm.prank(address(diamond));
-        IERC721(mockNft721).approve(vault, 2);
-
-        vm.prank(address(diamond));
-        VaultFactoryFacet(address(diamond)).vaultDepositERC721(user1, address(diamond), mockNft721, 2);
-        assertEq(IERC721(mockNft721).ownerOf(2), vault);
-    }
-
-    // ─── vaultDepositERC1155 / vaultWithdrawERC1155 ────────────────────────
-
-    function testVaultDepositERC1155() public {
-        address vault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(user1);
-        ERC1155Mock mock1155 = new ERC1155Mock();
-
-        // Force-mint tokens to diamond without triggering onERC1155Received hook.
-        // Proxy needs setApprovalForAll from diamond because depositERC1155 calls
-        // safeTransferFrom(diamond, proxy, ...) from the proxy's context.
-        mock1155.forceMint(address(diamond), 1, 100);
-        vm.prank(address(diamond));
-        mock1155.setApprovalForAll(vault, true);
-
-        vm.prank(address(diamond));
-        VaultFactoryFacet(address(diamond)).vaultDepositERC1155(user1, address(diamond), address(mock1155), 1, 50);
-        assertEq(mock1155.balanceOf(vault, 1), 50);
-    }
+    // ─── vaultWithdrawERC1155 ─────────────────────────────────────────────
 
     function testVaultWithdrawERC1155() public {
         address vault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(user1);
         ERC1155Mock mock1155 = new ERC1155Mock();
 
-        // Force-mint to the Diamond, then deposit through the chokepoint so
-        // the tracked ledger records the units (units that reach the vault
-        // outside the protocol are not withdrawable until adopted).
-        mock1155.forceMint(address(diamond), 1, 100);
-        vm.prank(address(diamond));
-        VaultFactoryFacet(address(diamond)).vaultDepositERC1155(user1, address(diamond), address(mock1155), 1, 100);
+        // The owner's own send books the units.
+        mock1155.forceMint(user1, 1, 100);
+        LibTestNftSend.send(address(diamond), user1, LibVaipakam.AssetType.ERC1155, address(mock1155), 1, 100);
 
         uint256 user2Before = mock1155.balanceOf(user2, 1);
         vm.prank(address(diamond));
@@ -746,15 +718,6 @@ contract VaultFactoryFacetTest is Test {
             )
         );
         LibTestOutflow.withdrawERC20(address(diamond), user1, mockERC20, user2, 9999 ether);
-    }
-
-    /// @dev Tests vaultDepositERC721 failure branch (ProxyCallFailed).
-    function testVaultDepositERC721RevertsWhenFails() public {
-        // Token 999 doesn't exist: the Diamond's own transfer reverts inside
-        // the token contract before any ledger write.
-        vm.prank(address(diamond));
-        vm.expectRevert(abi.encodeWithSignature("ERC721NonexistentToken(uint256)", uint256(999)));
-        VaultFactoryFacet(address(diamond)).vaultDepositERC721(user1, address(diamond), mockNft721, 999);
     }
 
     /// @dev Tests vaultWithdrawERC721 failure branch (ProxyCallFailed).
@@ -884,34 +847,13 @@ contract VaultFactoryFacetTest is Test {
         vm.clearMockedCalls();
     }
 
-    /// @dev Tests vaultDepositERC1155 failure branch (ProxyCallFailed "Deposit ERC1155 failed").
-    ///      The vault proxy doesn't hold or have approval for the ERC1155 tokens,
-    ///      so the depositERC1155 call fails → ProxyCallFailed revert.
-    function testVaultDepositERC1155RevertsWhenFails() public {
-        ERC1155Mock mock1155 = new ERC1155Mock();
-        // The Diamond holds no units → the token contract refuses the
-        // transfer before any ledger write.
-        vm.prank(address(diamond));
-        vm.expectRevert(
-            abi.encodeWithSignature(
-                "ERC1155InsufficientBalance(address,uint256,uint256,uint256)",
-                address(diamond),
-                uint256(0),
-                uint256(100),
-                uint256(1)
-            )
-        );
-        VaultFactoryFacet(address(diamond)).vaultDepositERC1155(user1, address(diamond), address(mock1155), 1, 100);
-    }
-
-
     // ─── Additional branch coverage ─────────────────────────────────────────
 
     /// @dev #905 — the implementation contract locks its own initializer at
     ///      construction, so nobody can name a Diamond of their choosing by initializing it,
     ///      whatever path deployed it.
     function testVaultImplementationCannotBeInitializedDirectly() public {
-        VaipakamVaultImplementation impl = new VaipakamVaultImplementation(address(0), LibTestVaultEndpoints.none(), LibTestVaultEndpoints.codeSet());
+        VaipakamVaultImplementation impl = new VaipakamVaultImplementation(address(0), LibTestVaultEndpoints.treasuryOnly(), LibTestVaultEndpoints.codeSet());
         vm.prank(user2);
         vm.expectRevert(Initializable.InvalidInitialization.selector);
         impl.initialize(user2, address(impl));
@@ -960,27 +902,6 @@ contract VaultFactoryFacetTest is Test {
         );
     }
 
-    /// @dev depositERC721 reverts when called by unauthorized address.
-    function testVaultImplDepositERC721RevertsUnauthorized() public {
-        address vault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(user1);
-
-        vm.prank(user2);
-        vm.expectRevert(VaipakamVaultImplementation.NotAuthorized.selector);
-        VaipakamVaultImplementation(vault).depositERC721(mockNft721, 1);
-    }
-
-
-    /// @dev depositERC1155 reverts when called by unauthorized address.
-    function testVaultImplDepositERC1155RevertsUnauthorized() public {
-        address vault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(user1);
-
-        vm.prank(user2);
-        vm.expectRevert(VaipakamVaultImplementation.NotAuthorized.selector);
-        VaipakamVaultImplementation(vault).depositERC1155(mockNft721, 1, 10);
-    }
-
-
-
     /// @dev setUser reverts when called by unauthorized address.
     function testVaultImplSetUserRevertsUnauthorized() public {
         address vault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(user1);
@@ -991,8 +912,8 @@ contract VaultFactoryFacetTest is Test {
     }
 
     /// @dev onERC1155BatchReceived returns correct selector (covers the batch receive hook).
-    ///      Receiver hooks now reject operators that aren't the Diamond / self;
-    ///      pass `operator = diamond` to exercise the success branch.
+    ///      The Diamond delivering its own units is accepted and left to the
+    ///      step of the platform that delivers them to book.
     function testVaultImplOnERC1155BatchReceived() public {
         address vault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(user1);
         uint256[] memory ids = new uint256[](2);
@@ -1002,47 +923,45 @@ contract VaultFactoryFacetTest is Test {
         amounts[0] = 10;
         amounts[1] = 20;
 
-        bytes4 result = VaultCommitments(vault).onERC1155BatchReceived(
-            address(diamond), address(0), ids, amounts, ""
+        bytes4 result = VaultNftArrival(vault).onERC1155BatchReceived(
+            address(diamond), address(diamond), ids, amounts, ""
         );
         assertEq(result, IERC1155Receiver.onERC1155BatchReceived.selector);
     }
 
     // ─── Receiver hook authorization ─────────────────────────────────────────
     //
-    // Direct user-initiated `safeTransferFrom` to the vault proxy must
-    // revert. Legitimate Diamond-mediated deposits set `operator == DIAMOND`
-    // (the facet code runs in the Diamond's context, so the NFT contract
-    // sees the Diamond as msg.sender of the transfer call). Anything else
-    // arrives without protocol accounting and would be unrecoverable, so
-    // we revert at the receiver hook itself.
+    // An NFT enters a vault only by a send its holder makes itself: the
+    // vault's owner (booked on arrival, `NftSendTest`), or a party of the
+    // platform delivering what is its own to deliver. A send made by anyone
+    // for another holder is refused, so the token stays where it was.
 
     function testOnERC721ReceivedRevertsForNonDiamondOperator() public {
         address vault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(user1);
-        vm.expectRevert(VaultCommitments.UnauthorizedNFTSender.selector);
-        VaultCommitments(vault).onERC721Received(user2, user1, 1, "");
+        vm.expectRevert(VaultNftArrival.UnauthorizedNFTSender.selector);
+        VaultNftArrival(vault).onERC721Received(user2, user1, 1, "");
     }
 
     function testOnERC721ReceivedAcceptsDiamondOperator() public {
         address vault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(user1);
-        bytes4 result = VaultCommitments(vault).onERC721Received(
-            address(diamond), user1, 1, ""
+        bytes4 result = VaultNftArrival(vault).onERC721Received(
+            address(diamond), address(diamond), 1, ""
         );
         assertEq(result, IERC721Receiver.onERC721Received.selector);
     }
 
     function testOnERC721ReceivedAcceptsSelfOperator() public {
         address vault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(user1);
-        bytes4 result = VaultCommitments(vault).onERC721Received(
-            vault, user1, 1, ""
+        bytes4 result = VaultNftArrival(vault).onERC721Received(
+            vault, vault, 1, ""
         );
         assertEq(result, IERC721Receiver.onERC721Received.selector);
     }
 
     function testOnERC1155ReceivedRevertsForNonDiamondOperator() public {
         address vault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(user1);
-        vm.expectRevert(VaultCommitments.UnauthorizedNFTSender.selector);
-        VaultCommitments(vault).onERC1155Received(user2, user1, 1, 5, "");
+        vm.expectRevert(VaultNftArrival.UnauthorizedNFTSender.selector);
+        VaultNftArrival(vault).onERC1155Received(user2, user1, 1, 5, "");
     }
 
     function testOnERC1155BatchReceivedRevertsForNonDiamondOperator() public {
@@ -1051,14 +970,13 @@ contract VaultFactoryFacetTest is Test {
         ids[0] = 1;
         uint256[] memory amounts = new uint256[](1);
         amounts[0] = 5;
-        vm.expectRevert(VaultCommitments.UnauthorizedNFTSender.selector);
-        VaultCommitments(vault).onERC1155BatchReceived(user2, user1, ids, amounts, "");
+        vm.expectRevert(VaultNftArrival.UnauthorizedNFTSender.selector);
+        VaultNftArrival(vault).onERC1155BatchReceived(user2, user1, ids, amounts, "");
     }
 
     /// @dev End-to-end: a third party calls `safeTransferFrom` directly on
     ///      the NFT contract, targeting the user's vault proxy. The transfer
-    ///      atomically reverts: the operator is neither the Diamond nor a
-    ///      genuine vault.
+    ///      atomically reverts: the sender is not the token's holder.
     function testDirectUserSafeTransferToVaultReverts() public {
         address vault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(user1);
         // user1 owns tokenId 1 from setUp (mint(user1, 1)); user2 holds an
@@ -1066,16 +984,18 @@ contract VaultFactoryFacetTest is Test {
         vm.prank(user1);
         IERC721(mockNft721).setApprovalForAll(user2, true);
         vm.prank(user2);
-        vm.expectRevert(VaultCommitments.UnauthorizedNFTSender.selector);
+        vm.expectRevert(VaultNftArrival.UnauthorizedNFTSender.selector);
         IERC721(mockNft721).safeTransferFrom(user1, vault, 1);
     }
 
-    /// @dev The owner's own send is refused like any other: the token enters
-    ///      through a deposit, which every ledger sees.
-    function testOwnerOwnSafeTransferToVaultReverts() public {
+    /// @dev A delivery the Diamond makes on a wallet's approval is refused:
+    ///      an approval never brings an NFT in, whoever holds it.
+    function testApprovedDiamondSendFromWalletReverts() public {
         address vault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(user1);
         vm.prank(user1);
-        vm.expectRevert(VaultCommitments.UnauthorizedNFTSender.selector);
+        IERC721(mockNft721).approve(address(diamond), 1);
+        vm.prank(address(diamond));
+        vm.expectRevert(VaultNftArrival.UnauthorizedNFTSender.selector);
         IERC721(mockNft721).safeTransferFrom(user1, vault, 1);
         assertEq(IERC721(mockNft721).ownerOf(1), user1);
     }
@@ -1096,7 +1016,7 @@ contract VaultFactoryFacetTest is Test {
     ///      Since _authorizeUpgrade is internal via onlyOwner, we test via upgradeToAndCall.
     function testVaultImplUpgradeRevertsNonOwner() public {
         address vault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(user1);
-        VaipakamVaultImplementation newImpl = new VaipakamVaultImplementation(address(0), LibTestVaultEndpoints.none(), LibTestVaultEndpoints.codeSet());
+        VaipakamVaultImplementation newImpl = new VaipakamVaultImplementation(address(0), LibTestVaultEndpoints.treasuryOnly(), LibTestVaultEndpoints.codeSet());
 
         vm.prank(user2);
         vm.expectRevert();

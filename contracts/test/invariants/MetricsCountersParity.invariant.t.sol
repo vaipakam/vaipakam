@@ -8,6 +8,7 @@ import {LibVaipakam} from "../../src/libraries/LibVaipakam.sol";
 import {LoanFacet} from "../../src/facets/LoanFacet.sol";
 import {OfferCancelFacet} from "../../src/facets/OfferCancelFacet.sol";
 import {MetricsFacet} from "../../src/facets/MetricsFacet.sol";
+import {CollateralConcentrationFacet} from "../../src/facets/CollateralConcentrationFacet.sol";
 import {TestMutatorFacet} from "../mocks/TestMutatorFacet.sol";
 
 /**
@@ -47,6 +48,9 @@ import {TestMutatorFacet} from "../mocks/TestMutatorFacet.sol";
  *          11. The `uniqueUserCount` ≥ count of actors in the bounded
  *              pool flagged `userSeen` (floor; onboarding may have
  *              bootstrapped extras).
+ *          12. The principal counted against each asset's lending limit
+ *              (PRC-663) is the sum of what every open priced loan in that
+ *              asset owes, after every step the handler takes.
  *
  *         Ground truth is computed via a full scan of `[1..nextLoanId)`
  *         and `[1..nextOfferId)` reading through {LoanFacet.getLoanDetails}
@@ -183,6 +187,34 @@ contract MetricsCountersParityInvariant is Test {
     }
 
     // ── Invariant 10: offer counter matches full-scan ground truth ──────
+
+    /// The lending limit's figure is a running total: a step that moved
+    /// principal without telling it would refuse loans, or admit them, for
+    /// ever after.
+    function invariant_LentPrincipalMatchesOpenPricedLoans() public view {
+        (uint256 nextLoanId,) = MetricsFacet(diamond).getGlobalCounts();
+        address[2] memory assets = [base.mockUsdc(), base.mockWeth()];
+        for (uint256 a; a < assets.length; ++a) {
+            uint256 owed;
+            for (uint256 i = 1; i <= nextLoanId; ++i) {
+                LibVaipakam.Loan memory loan = LoanFacet(diamond).getLoanDetails(i);
+                bool open = loan.status == LibVaipakam.LoanStatus.Active
+                    || loan.status == LibVaipakam.LoanStatus.FallbackPending;
+                if (loan.id == 0 || !open || loan.principalAsset != assets[a]) continue;
+                if (loan.assetType != LibVaipakam.AssetType.ERC20) continue;
+                if (
+                    loan.principalLiquidity != LibVaipakam.LiquidityStatus.Liquid
+                        || loan.collateralLiquidity != LibVaipakam.LiquidityStatus.Liquid
+                ) continue;
+                owed += loan.principal;
+            }
+            assertEq(
+                CollateralConcentrationFacet(diamond).getLending(assets[a]).owed,
+                owed,
+                "lent principal drift vs open priced loans"
+            );
+        }
+    }
 
     function invariant_OfferCounterMatchesFullScan() public view {
         TestMutatorFacet m = TestMutatorFacet(diamond);

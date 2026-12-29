@@ -1,0 +1,239 @@
+[
+  {
+    "type": "function",
+    "name": "getLoanFigureSettings",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "capLineMarginBps",
+        "type": "uint16",
+        "internalType": "uint16"
+      },
+      {
+        "name": "leastCapBps",
+        "type": "uint16",
+        "internalType": "uint16"
+      },
+      {
+        "name": "lendingLimitX100",
+        "type": "uint16",
+        "internalType": "uint16"
+      },
+      {
+        "name": "closingLineBps",
+        "type": "uint16",
+        "internalType": "uint16"
+      },
+      {
+        "name": "closingTargetBps",
+        "type": "uint16",
+        "internalType": "uint16"
+      },
+      {
+        "name": "verySmallDebt",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "getTierLiquidationLtvBps",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "tier1",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "tier2",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "tier3",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "getTierLtvParams",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "tier1CeilBps",
+        "type": "uint16",
+        "internalType": "uint16"
+      },
+      {
+        "name": "tier1HaircutBps",
+        "type": "uint16",
+        "internalType": "uint16"
+      },
+      {
+        "name": "tier2CeilBps",
+        "type": "uint16",
+        "internalType": "uint16"
+      },
+      {
+        "name": "tier2HaircutBps",
+        "type": "uint16",
+        "internalType": "uint16"
+      },
+      {
+        "name": "tier3CeilBps",
+        "type": "uint16",
+        "internalType": "uint16"
+      },
+      {
+        "name": "tier3HaircutBps",
+        "type": "uint16",
+        "internalType": "uint16"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "setCapLimits",
+    "inputs": [
+      {
+        "name": "capLineMarginBps",
+        "type": "uint16",
+        "internalType": "uint16"
+      },
+      {
+        "name": "leastCapBps",
+        "type": "uint16",
+        "internalType": "uint16"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "setClosingFigures",
+    "inputs": [
+      {
+        "name": "closingLineBps",
+        "type": "uint16",
+        "internalType": "uint16"
+      },
+      {
+        "name": "closingTargetBps",
+        "type": "uint16",
+        "internalType": "uint16"
+      },
+      {
+        "name": "verySmallDebt",
+        "type": "uint32",
+        "internalType": "uint32"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "setLendingLimit",
+    "inputs": [
+      {
+        "name": "limitX100",
+        "type": "uint16",
+        "internalType": "uint16"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "setTierLiquidationLtvBps",
+    "inputs": [
+      {
+        "name": "tier1",
+        "type": "uint16",
+        "internalType": "uint16"
+      },
+      {
+        "name": "tier2",
+        "type": "uint16",
+        "internalType": "uint16"
+      },
+      {
+        "name": "tier3",
+        "type": "uint16",
+        "internalType": "uint16"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "setTierLtvParams",
+    "inputs": [
+      {
+        "name": "tier1CeilBps",
+        "type": "uint16",
+        "internalType": "uint16"
+      },
+      {
+        "name": "tier1HaircutBps",
+        "type": "uint16",
+        "internalType": "uint16"
+      },
+      {
+        "name": "tier2CeilBps",
+        "type": "uint16",
+        "internalType": "uint16"
+      },
+      {
+        "name": "tier2HaircutBps",
+        "type": "uint16",
+        "internalType": "uint16"
+      },
+      {
+        "name": "tier3CeilBps",
+        "type": "uint16",
+        "internalType": "uint16"
+      },
+      {
+        "name": "tier3HaircutBps",
+        "type": "uint16",
+        "internalType": "uint16"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "setTierMaxInitLtvBps",
+    "inputs": [
+      {
+        "name": "tier1",
+        "type": "uint16",
+        "internalType": "uint16"
+      },
+      {
+        "name": "tier2",
+        "type": "uint16",
+        "internalType": "uint16"
+      },
+      {
+        "name": "tier3",
+        "type": "uint16",
+        "internalType": "uint16"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  }
+]

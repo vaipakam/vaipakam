@@ -30,24 +30,6 @@
   },
   {
     "type": "function",
-    "name": "distributeRetryProceeds",
-    "inputs": [
-      {
-        "name": "loanId",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "proceeds",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
     "name": "enterFallback",
     "inputs": [
       {
@@ -153,6 +135,11 @@
         "internalType": "uint256"
       },
       {
+        "name": "quoted",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
         "name": "retryCalls",
         "type": "tuple[]",
         "internalType": "struct LibSwap.AdapterCall[]",
@@ -168,20 +155,14 @@
             "internalType": "bytes"
           }
         ]
-      }
-    ],
-    "outputs": [
-      {
-        "name": "ok",
-        "type": "bool",
-        "internalType": "bool"
       },
       {
-        "name": "proceeds",
-        "type": "uint256",
-        "internalType": "uint256"
+        "name": "caller",
+        "type": "address",
+        "internalType": "address"
       }
     ],
+    "outputs": [],
     "stateMutability": "nonpayable"
   },
   {

@@ -159,6 +159,8 @@ describe('a close clears every side table', () => {
     ['BasketRepaySettled', { kind: 6 }],
     // #4537 C4 — the in-kind close-out of a basket loan.
     ['BasketInKindSplit', {}],
+    // #3640 — the last sale's purchase.
+    ['LastSaleBought', {}],
   ] as const) {
     it(`${eventName} clears the listing AND the intent`, async () => {
       const h = createSqliteD1(ALL_MIGRATIONS);

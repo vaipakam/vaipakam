@@ -7,7 +7,7 @@ import { useCopy } from '../copy/useCopy';
 import { refusalFromError, StatedRefusal } from '../eligibility/refusal';
 import { WhyLink } from '../help/WhyLink';
 import { tokenAmount, useTokenMeta, type TokenMetaMap } from '../reads/tokens';
-import type { LegOutcome } from '../tx/outcome';
+import { missing, type LegOutcome } from '../tx/outcome';
 import { sendWrite } from '../tx/send';
 import { askThrough } from '../tx/simulate';
 import { useStoredValue, useTxNote } from '../tx/txStore';
@@ -62,7 +62,7 @@ export function DisownAsset({ chain, own, subject, onClose }: { chain: Supported
     account,
     sources: own.sources,
     send: async () => {
-      const call = disownCall(subject);
+      const call = disownCall(account, subject);
       const dry = await askThrough(own, (c) => c.simulateContract({ address: diamond, ...call, account }));
       const stop = (reason: string): never => {
         throw new StatedRefusal({ code: 'DisownStopped', reason, reopensAt: null, remedy: null });
@@ -79,7 +79,7 @@ export function DisownAsset({ chain, own, subject, onClose }: { chain: Supported
   const measure = (logs: readonly Log[]): LegOutcome[] => {
     const label = format('recover.legDisowned', { what: subjectName(subject, meta, copy) });
     const observed = disownRecorded(logs, diamond, account, subject);
-    if (observed === null) return [{ status: 'not-done', label, reason: text('recover.legDisownNone') }];
+    if (observed === null) return [missing(label, text('recover.legDisownNone'))];
     return [{ status: 'done', label: format('recover.legDisownedAmount', { what: subjectName(subject, meta, copy), amount: amountText(observed) }) }];
   };
 

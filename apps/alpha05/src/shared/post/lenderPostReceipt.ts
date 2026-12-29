@@ -17,6 +17,7 @@
  * lender (10 more points of discount on the protocol's share of the loan's
  * interest, for its term), armed by its own transaction after posting.
  */
+import { shareRiseLines } from '../fees/waitingRises';
 import type { CopyAccess, CopyKey } from '../copy/useCopy';
 import type { Posture } from '../capability/types';
 import { figured, textValue, type Receipt, type ReceiptText } from '../receipt/types';
@@ -150,6 +151,7 @@ export function lenderPostReceipt(r: PostReview, meta: TokenMetaMap | null, copy
     text('lendAccept.loseLocked'),
     text(parsed.fullTerm ? (parsed.allowsPartialRepay ? 'lendAccept.loseFullTermPartial' : 'lendAccept.loseFullTerm') : 'lendAccept.loseProRata'),
     text('lendAccept.loseShare'),
+    ...shareRiseLines(r.rises, r.draft.expiresAt, copy),
     text('lendAccept.losePosition'),
     text('lendAccept.losePause'),
     text('lendOffer.loseBinding'),

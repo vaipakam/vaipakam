@@ -47,13 +47,14 @@ export function stampApplies(collateralClass: AssetClass): boolean {
   return collateralClass !== 'illiquid';
 }
 
-/** The stamp a loan on `collateral` would take if it opened now. */
-export async function readOpeningStamp(client: PublicClient, diamond: Hex, collateral: Hex): Promise<OpeningStamp> {
+/** The stamp a loan on this pair would take if it opened now. Both assets
+ *  count: the protocol takes the lower of the two. */
+export async function readOpeningStamp(client: PublicClient, diamond: Hex, lending: Hex, collateral: Hex): Promise<OpeningStamp> {
   const [line, discount] = (await client.readContract({
     address: diamond,
     abi: CONCENTRATION,
     functionName: 'getOpeningStamp',
-    args: [collateral],
+    args: [collateral, lending],
   })) as readonly [number, number];
   return { lineBps: Number(line), discountBps: Number(discount) };
 }
@@ -79,7 +80,7 @@ export interface StampBasis {
  *  the stamp as its bound, so a review never proceeds on a guess. */
 export async function readStampBasis(client: PublicClient, diamond: Hex, lending: Hex, collateral: Hex, classes?: readonly [AssetClass, AssetClass]): Promise<StampBasis> {
   const [lendingClass, collateralClass] = classes ?? (await Promise.all([readOpeningClass(client, diamond, lending), readOpeningClass(client, diamond, collateral)]));
-  const stamp = stampApplies(collateralClass) ? await readOpeningStamp(client, diamond, collateral) : null;
+  const stamp = stampApplies(collateralClass) ? await readOpeningStamp(client, diamond, lending, collateral) : null;
   return { lendingClass, collateralClass, stamp };
 }
 

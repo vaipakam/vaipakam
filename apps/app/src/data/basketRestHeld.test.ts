@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ContractFunctionRevertedError, ContractFunctionExecutionError, BaseError } from 'viem';
-import { readBasketRestHeld } from './basketRestHeld';
+import { readBasketRestHeld, readRestAfterClaim } from './basketRestHeld';
 
 const DIAMOND = '0x00000000000000000000000000000000000000d1' as const;
 const WETH = '0x00000000000000000000000000000000000000e1' as `0x${string}`;
@@ -39,5 +39,32 @@ describe('readBasketRestHeld (#4537 C4 round 2)', () => {
     );
     expect(await readBasketRestHeld(client(() => { throw revert; }), DIAMOND, 7)).toEqual([]);
     expect(await readBasketRestHeld(client(() => { throw new Error('fetch failed'); }), DIAMOND, 7)).toBe('unconfirmed');
+  });
+});
+
+describe('readRestAfterClaim (#4537)', () => {
+  it('reads what the claim left in the claim’s own block', async () => {
+    const blocks: unknown[] = [];
+    const at = (amounts: bigint[]) => ({
+      readContract: async (a: { blockNumber?: bigint }) => {
+        blocks.push(a.blockNumber);
+        return [[WETH, WBTC], amounts];
+      },
+    }) as never;
+    const held = [{ asset: WETH, amount: 5n }];
+    expect(await readRestAfterClaim(at([0n, 4n]), DIAMOND, 7, 99n, held)).toBe('kept');
+    expect(await readRestAfterClaim(at([0n, 0n]), DIAMOND, 7, 99n, held)).toBe('none');
+    expect(await readRestAfterClaim(at([0n, 0n]), DIAMOND, 7, 99n, undefined)).toBe('none');
+    expect(blocks).toEqual([99n, 99n, 99n]);
+  });
+
+  it('never calls a failed read finished', async () => {
+    const down = client(() => { throw new Error('header not found'); });
+    expect(await readRestAfterClaim(down, DIAMOND, 7, 99n, undefined)).toBe('unread');
+  });
+
+  it('asks nothing when the side held no rest before the claim', async () => {
+    const never = client(() => { throw new Error('must not be read'); });
+    expect(await readRestAfterClaim(never, DIAMOND, 7, 99n, [])).toBe('none');
   });
 });

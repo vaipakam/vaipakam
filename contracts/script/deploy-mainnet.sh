@@ -52,26 +52,21 @@ __lenv_baseline="$(declare -p $(compgen -v) 2>/dev/null)"
 #       Runs DeploySwapAdapters.s.sol — deploys the Phase 7a
 #       ZeroExAggregatorAdapter + OneInchAggregatorAdapter and
 #       registers both in the diamond's swap-adapter chain via
-#       AdminFacet.addSwapAdapter. Requires INITIAL_SETTLERS env
-#       var (comma-separated 0x Settler addresses). Pull current
-#       Settler set via the 0x deployer's ownerOf(...) at
-#       0x00000000000004533Fe15556B1E086BB1A72cEae or by reading
-#       transaction.to from a fresh /swap/allowance-holder/quote
-#       call on this chain. Mantle operators ALSO set
-#       ALLOWANCE_HOLDER_OVERRIDE — Mantle's AllowanceHolder
-#       lives at 0x0000000000005E88410CcDFaDe4a5EfaE4b49562
-#       instead of the Cancun-fork canonical 0x0000…2734.
+#       AdminFacet.addSwapAdapter. Runs on every mainnet.
+#       Each adapter has one fixed venue (0x's AllowanceHolder,
+#       1inch's router); nothing is kept up to date afterwards.
+#       Mantle operators set ALLOWANCE_HOLDER_OVERRIDE — Mantle's
+#       AllowanceHolder lives at
+#       0x0000000000005E88410CcDFaDe4a5EfaE4b49562 instead of the
+#       canonical 0x0000…2734. Then compare a live quote with the
+#       adapters: node contracts/script/check-aggregator-targets.mjs.
 #
 #   bash contracts/script/deploy-mainnet.sh <chain-slug> --phase configure
 #       Runs DiamondConfigSpell.s.sol — composes the Diamond-side
 #       configure scripts (ConfigureVPFIToken / ConfigureOracle /
 #       ConfigureRewardReporter / ConfigureNFTImageURIs) into a single
 #       operator-action that lands them sequentially.
-#       #884: ConfigureVPFIBuy is NOT among them. The launch posture is
-#       peg-UNSET — the lender discount is delivered by direct reduction —
-#       and pricing VPFI changes that product. Pass --configure-vpfi-peg
-#       to run it for THIS deploy only; a stale CONFIGURE_VPFI_PEG in the
-#       shared .env is forced off. Each child
+#       Each child
 #       broadcasts as ADMIN_PRIVATE_KEY; if any reverts, Foundry stops
 #       the script so the operator can't accidentally skip the failed
 #       subset. Run BEFORE --phase handover so the configs land while
@@ -324,13 +319,11 @@ Phases:
   ccip-wire       — CCIP lane / channel wiring via ConfigureCcip.s.sol.
                     Run after `contracts` has landed on every chain.
   swap-adapters   — Phase 7a aggregator adapters via
-                    DeploySwapAdapters.s.sol. Requires
-                    INITIAL_SETTLERS env var.
+                    DeploySwapAdapters.s.sol, plus the UniV3
+                    adapter when its router is set.
   configure       — DiamondConfigSpell: ConfigureVPFIToken +
                     ConfigureOracle + ConfigureRewardReporter +
                     ConfigureNFTImageURIs in one operator-action.
-                    ConfigureVPFIBuy is opt-in (--configure-vpfi-peg);
-                    the launch posture leaves VPFI unpriced (#884).
   handover        — Rotate roles + ownership to governance topology.
                     Requires --confirm-i-have-multisig-ready
   handover-gate   — Read-only live exit gate (HandoverGate.s.sol): the
@@ -394,7 +387,6 @@ CHAIN_SLUG="$1"; shift
 
 PHASE=""
 CONFIRM_MULTISIG=0
-CONFIGURE_VPFI_PEG_OPT=0
 CONFIRM_ORPHANS=0
 FRESH=0
 CONFIRM_PURGE_MAINNET=0
@@ -425,12 +417,6 @@ while [ $# -gt 0 ]; do
     # #3891 — a deploy rehearsal on a local fork of the mainnet chain. Set
     # already by rehearsal_prescan; entered (or refused) once the RPC is known.
     --rehearse)                      REHEARSE=1 ;;
-    # #884 — per-RUN opt-in to pricing VPFI. Deliberately a flag rather
-    # than an env var: the wrappers source a shared .env, so an exported
-    # CONFIGURE_VPFI_PEG=1 from another deploy would otherwise change this
-    # deploy's PRODUCT silently. The configure phase forces the env value
-    # off and reads only what this flag sets.
-    --configure-vpfi-peg)            CONFIGURE_VPFI_PEG_OPT=1 ;;
     # MAINNET-only second gate. --fresh on mainnet wipes the
     # canonical deploy from this chain's directory; this confirm
     # asserts the operator has reviewed the archived state and
@@ -643,7 +629,7 @@ _assert_rpc_chain() {
 }
 
 _assert_mainnet_hw_signer() {
-  # The Admin EOA holds ADMIN_ROLE / ORACLE_ADMIN_ROLE / etc. through
+  # The Admin EOA holds ADMIN_ROLE / RISK_ADMIN_ROLE / etc. through
   # the entire config window between `--phase contracts` and `--phase
   # handover` (hours-to-days). A hot .env key compromised in that window
   # = full protocol control to the attacker. Refuse to broadcast on
@@ -1478,36 +1464,12 @@ EOF
 
 phase_swap_adapters() {
   _preflight_gate
-  # Aggregator adapters (0x + 1inch via DeploySwapAdapters, need INITIAL_SETTLERS)
-  # and/or an on-chain DEX adapter (UniV3Adapter via DeployUniV3Adapter, needs
-  # <CHAIN>_UNISWAP_V3_ROUTER). Run whichever are configured; refuse only if
-  # NEITHER (the chain would have no liquidation route, and ConfigureOracle would
-  # then hard-fail). A no-0x chain uses only the UniV3 adapter (index 0).
+  # The aggregator adapters (0x + 1inch via DeploySwapAdapters) run on every
+  # mainnet: both venues serve every mainnet we target, and their adapters need
+  # no input. An on-chain DEX adapter (UniV3Adapter via DeployUniV3Adapter) is
+  # added when <CHAIN>_UNISWAP_V3_ROUTER is set.
   local _univ3_router_var="${CCIP_SLUG}_UNISWAP_V3_ROUTER"
   local _univ3_router="${!_univ3_router_var:-}"
-  if [ -z "${INITIAL_SETTLERS:-}" ] && [ -z "$_univ3_router" ]; then
-    cat >&2 <<EOF
-Refusing --phase swap-adapters: no swap adapter would be registered.
-
-Set at least one liquidation-route source:
-
-  • INITIAL_SETTLERS  — 0x + 1inch aggregator adapters (DeploySwapAdapters.s.sol).
-    The 0x adapter needs a seed Settler allowlist (rotates per 0x release); pull
-    current Settlers via the 0x deployer's ownerOf(...) at
-    0x00000000000004533Fe15556B1E086BB1A72cEae, or transaction.to from a fresh
-    https://api.0x.org/swap/allowance-holder/quote call.
-      Optional: ALLOWANCE_HOLDER_OVERRIDE (default 0x…2734; Mantle 0x…9562),
-                ONEINCH_ROUTER_OVERRIDE   (default 0x…2A65).
-
-  • ${_univ3_router_var}  — on-chain UniV3/PancakeSwap V3 adapter
-    (DeployUniV3Adapter.s.sol). Set it to the chain's UniV3-style SwapRouter;
-    REQUIRED on any chain with no 0x backend.
-
-  INITIAL_SETTLERS=0xSettlerA,... ${_univ3_router_var}=0xRouter \\
-    bash contracts/script/deploy-mainnet.sh $CHAIN_SLUG --phase swap-adapters
-EOF
-    exit 1
-  fi
 
   # NOTE: no whole-phase refuse — the two adapter families are guarded
   # INDEPENDENTLY below so the phase is safe to re-run (e.g. to add the UniV3
@@ -1518,26 +1480,19 @@ EOF
   echo "═══════════════════════════════════════════════════════════════"
   echo "deploy-mainnet.sh — swap-adapters  ($CHAIN_SLUG)"
   echo "═══════════════════════════════════════════════════════════════"
-  echo "  INITIAL_SETTLERS:           ${INITIAL_SETTLERS:-(unset — skipping 0x/1inch adapters)}"
+  echo "  0x + 1inch adapters:        always"
   echo "  ${_univ3_router_var}: ${_univ3_router:-(unset — skipping UniV3 adapter)}"
   echo
-  # Aggregators FIRST (stable indices 0x=0, 1inch=1); UniV3 appends (=2), or lands
-  # at index 0 on a no-aggregator chain — matching the keeper's per-chain map.
+  # Aggregators FIRST (stable indices 0x=0, 1inch=1); UniV3 appends (=2).
   # (No no-0x-backend chain exists on mainnet — every mainnet 0x covers — so
   # there's no aggregator-skip branch here, unlike deploy-testnet.sh's BNB
   # testnet case.)
-  if [ -n "${INITIAL_SETTLERS:-}" ]; then
-    # #862: only the AGGREGATOR-specific marker proves DeploySwapAdapters ran.
-    # (An earlier revision also honoured the old combined phase-swap-adapters.done
-    # marker, but that's ambiguous — it was written even when INITIAL_SETTLERS was
-    # empty and only UniV3 landed, so trusting it would skip 0x/1inch forever on a
-    # later rerun. Pre-live: no in-progress pre-split deploy exists to migrate.)
-    if [ -f "$MARKERS_DIR/swap-adapters-aggregators.done" ]; then
-      echo "  [aggregators] 0x/1inch already registered ($MARKERS_DIR/swap-adapters-aggregators.done) — skipping to avoid a duplicate pair."
-    else
-      forge script script/DeploySwapAdapters.s.sol --rpc-url "$RPC" --broadcast --slow
-      date +"%Y-%m-%dT%H:%M:%S%z" > "$MARKERS_DIR/swap-adapters-aggregators.done"
-    fi
+  # #862: only the AGGREGATOR-specific marker proves DeploySwapAdapters ran.
+  if [ -f "$MARKERS_DIR/swap-adapters-aggregators.done" ]; then
+    echo "  [aggregators] 0x/1inch already registered ($MARKERS_DIR/swap-adapters-aggregators.done) — skipping to avoid a duplicate pair."
+  else
+    forge script script/DeploySwapAdapters.s.sol --rpc-url "$RPC" --broadcast --slow
+    date +"%Y-%m-%dT%H:%M:%S%z" > "$MARKERS_DIR/swap-adapters-aggregators.done"
   fi
   if [ -n "$_univ3_router" ]; then
     forge script script/DeployUniV3Adapter.s.sol --rpc-url "$RPC" --broadcast --slow
@@ -1581,13 +1536,8 @@ EOF
   # .env needs no per-chain entry.
   export BASE_CHAIN_ID=8453
   # Deploy step 4: the reward settings below exist only with the platform
-  # token. A chain without it runs no rewards, so none of them is asked for,
-  # and pricing a token that is not there is refused outright.
+  # token. A chain without it runs no rewards, so none of them is asked for.
   echo "  platform token: $TOKEN_NOTE"
-  if [ "$SKIP_VPFI" = "1" ] && [ "$CONFIGURE_VPFI_PEG_OPT" = "1" ]; then
-    echo "FAIL: --configure-vpfi-peg prices the platform token, which $CHAIN_SLUG does not carry ($TOKEN_NOTE)." >&2
-    exit 1
-  fi
   # #3891, design ruling 2026-11-22 — the reward identities come from the
   # records inside ConfigureRewardReporter, which refuses on mainnet when
   # Base's record (on a mirror) or any expected mirror's record (on Base) is
@@ -1631,13 +1581,7 @@ EOF
   # for this chain (set at the top), never a value left in the shared .env:
   # a stale SKIP_VPFI=1 cannot skip the token's configure where the list
   # installs it, and a stale 0 cannot configure a token that is not there.
-  # #884 — force CONFIGURE_VPFI_PEG=0 for the same shared-.env reason
-  # SKIP_VPFI is forced above. The peg changes the PRODUCT (it moves the
-  # lender hold discount from direct reduction to VPFI-payment-authoritative),
-  # so a stale CONFIGURE_VPFI_PEG=1 left over from another deploy must never
-  # price VPFI on this one. Opting in is per-run and explicit, via
-  # --configure-vpfi-peg.
-  SKIP_VPFI="$SKIP_VPFI" CONFIGURE_VPFI_PEG="${CONFIGURE_VPFI_PEG_OPT:-0}" \
+  SKIP_VPFI="$SKIP_VPFI" \
     forge script script/DiamondConfigSpell.s.sol \
     --rpc-url "$RPC" --broadcast --slow
 
@@ -2147,7 +2091,7 @@ phase_cf_keeper() {
   # deletes every var NOT in `wrangler.jsonc` before applying the ones
   # that are, and what is not in that config is exactly the
   # dashboard-managed tuning the keeper reads (HF_SCALE, LIQ_CONFIDENCE_*,
-  # LIQ_TIER3_*, SPLIT_MIN_IMPROVEMENT_BPS, PARTIAL_LIQ_MIN_HF_BPS).
+  # LIQ_TIER3_*, SPLIT_MIN_IMPROVEMENT_BPS).
   # Losing them here is silent: the keeper is unscheduled, so nothing
   # runs to reveal it, and the re-enable deploy then faithfully
   # preserves the absence and arms liquidation on defaults.
@@ -2278,8 +2222,8 @@ phase_verify() {
   # second half silently drops due to a gas spike or RPC hiccup. Catch
   # it here on mainnet too, before any role-rotation ceremony locks
   # the deploy in.
-  # DiamondCutFacet is callable but not loupe-enumerated, so the loupe
-  # count equals the cut-entry count exactly. DeployDiamond records the
+  # The constructor installs DiamondCutFacet by an ordinary cut, so the
+  # loupe count is the cut entries plus one. DeployDiamond records the
   # authoritative count in addresses.json (.facetCount, Issue #69) —
   # read it and require an EXACT match; a `>=` floor would green-light
   # a stale / half-cut diamond that is MISSING a facet.

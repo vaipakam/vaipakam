@@ -36,6 +36,7 @@
     "CHAINS_JSON_PATH",
     "CONFIRM_TGE_FUNDING",
     "DEFAULT_ADMIN_ADDRESS",
+    "DEPLOY_AGGREGATOR_ADAPTERS",
     "DEPLOY_SKIP_ARTIFACTS",
     "DIAMOND_ADDRESS",
     "EMERGENCY_REVOKER_ADDRESS",
@@ -58,12 +59,12 @@
     "HANDOVER_GATE_LOG_CHUNK",
     "HANDOVER_ROLE_EPOCH",
     "HANDOVER_TIMELOCK_CALLS",
-    "INITIAL_SETTLERS",
     "INTERACTION_CAP_VPFI_PER_ETH",
     "INTERACTION_LAUNCH_TIMESTAMP",
     "KEEPER_BACKUP_OWNER",
     "KEEPER_BOT_OWNER",
     "KEEPER_READING_SEND",
+    "KEEPER_WAITING_PAYMENTS",
     "LAUNCH_CHECK_FEED_REGISTRY_FROM_BLOCK",
     "LAUNCH_LIST_FILE",
     "MIRROR_REWARD_DEPLOYMENTS",
@@ -154,9 +155,6 @@
     "VESTING_GRANT_VPFI",
     "VESTING_START",
     "VPFI_AMOUNT_EACH",
-    "VPFI_BUY_WEI_PER_VPFI",
-    "VPFI_DISCOUNT_ETH_PRICE_ASSET",
-    "VPFI_DISCOUNT_RATE",
     "VPFI_INITIAL_MINTER",
     "VPFI_OWNER",
     "VPFI_RECIPIENT_1",
@@ -222,13 +220,6 @@
         "*_*"
       ],
       "reason": "Chain-prefixed oracle settings (<CHAIN>_PAA_QUOTE_ASSETS and the like)."
-    },
-    {
-      "path": "script/ConfigureVPFIBuy.s.sol",
-      "patterns": [
-        "*"
-      ],
-      "reason": "Keys passed in by the caller, chain-prefixed or bare."
     },
     {
       "path": "script/lib/VpfiRegistration.sol",

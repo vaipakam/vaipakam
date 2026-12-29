@@ -77,6 +77,16 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   // represents a tx that also emitted the real LoanSettled.
   LoanSettlementBreakdown: { label: 'Loan settled', category: 'loan-close', priority: 10 },
   LoanDefaulted: { label: 'Loan defaulted', category: 'loan-default', priority: 90 },
+  // #3640 — the last sale. A purchase closes the loan as defaulted, and the
+  // sale is what happened, so it represents its transaction; the hand-over
+  // when nobody bought rides inside the default's row.
+  LastSaleStarted: { label: 'Last sale of a loan’s collateral started', category: 'loan-default', priority: 60 },
+  LastSaleBought: { label: 'Collateral bought at the last sale', category: 'loan-default', priority: 92 },
+  LastResortInKind: { label: 'Collateral handed over, unsold at the last sale', category: 'loan-default', priority: 15 },
+  // #4973 — a step its owner signed and another wallet sent: the repayment,
+  // top-up or claim it ran represents the transaction.
+  SafetyStepRun: { label: 'Signed step run', category: 'loan-modify', priority: 15 },
+  SafetyStepNonceCancelled: { label: 'Signed step withdrawn', category: 'loan-modify', priority: 40 },
   // #2374 — the protocol's record of what the loan owed at the default.
   // Book-keeping beside the default itself: it moves no funds, so it carries
   // no value leg (the figure is stated on the claim), and its LOW priority
@@ -98,7 +108,11 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
     category: 'loan-close',
     priority: 8,
   },
-  LoanExtended: { label: 'Loan extended', category: 'loan-modify', priority: 75 },
+  // #4192 — new terms on an open loan, by agreement or by an extension. An
+  // agreement that makes the change in its own transaction sits below it.
+  LoanTermsChanged: { label: 'Loan terms changed', category: 'loan-modify', priority: 75 },
+  LoanChangeAgreed: { label: 'New loan terms agreed by one side', category: 'loan-modify', priority: 60 },
+  LoanChangeWithdrawn: { label: 'Agreement to new loan terms taken back', category: 'loan-modify', priority: 60 },
   LoanRefinanced: { label: 'Loan refinanced', category: 'loan-modify', priority: 85 },
   // #3042 — the refinance's settlement statement (each leg of the old
   // loan's payoff); low priority so LoanRefinanced represents the tx.
@@ -127,15 +141,19 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   // on top and, where the fee is below the rate, why. A companion of the row
   // above, so it ranks low.
   InternalMatchLegSettled: { label: 'Internal match part settled', category: 'loan-close', priority: 9 },
-  // #2625 item 3 — the match found for a loan in liquidation, default or a
-  // fallback claim was skipped because a leg delivered short; the loan went
-  // on to its own close-out in the same transaction.
-  InternalMatchRefusedShortDelivery: { label: 'Internal match skipped', category: 'other', priority: 40 },
   // Prepay collateral-sale listings (the borrower's parallel-sale exit).
   PrepayListingPosted: { label: 'Collateral listed for sale', category: 'loan-modify', priority: 55 },
   PrepayListingMatched: { label: 'Collateral sale matched', category: 'loan-modify', priority: 78 },
   PrepayListingUpdated: { label: 'Collateral listing updated', category: 'loan-modify', priority: 50 },
   PrepayListingCanceled: { label: 'Collateral listing cancelled', category: 'loan-modify', priority: 45 },
+  BuyerPaymentReceived: { label: 'Collateral buyer paid', category: 'loan-close', priority: 70 },
+  LockPlatformSideWaiting: { label: 'Vault locked, queued payouts still to be cancelled', category: 'other', priority: 45 },
+  NftSaleBought: { label: 'NFT collateral bought', category: 'loan-close', priority: 80 },
+  NftSaleOrderNotPosted: { label: 'NFT sale runs without a marketplace order', category: 'loan-modify', priority: 30 },
+  NftSaleStarted: { label: 'NFT collateral sale started', category: 'loan-modify', priority: 60 },
+  ReadyIdlePeriodChangeCancelled: { label: 'Ready balance idle period change cancelled', category: 'other', priority: 40 },
+  ReleasedLotReturned: { label: 'NFT came back to the vault', category: 'other', priority: 50 },
+  SafetyPayoutStepRun: { label: 'Signed payout step run', category: 'other', priority: 15 },
   PrepayCollateralSaleSettled: { label: 'Collateral sale settled', category: 'loan-close', priority: 80 },
   // Swap-to-repay
   SwapToRepayExecuted: { label: 'Repaid via collateral swap', category: 'loan-repay', priority: 88 },
@@ -152,7 +170,7 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   // #3865 — emitted beside LiquidationFallback at entry: below it, so the
   // failed sale names the row.
   FallbackEndScheduled: { label: 'Settlement date set after a failed sale', category: 'loan-default', priority: 11 },
-  FallbackFinishedInKind: { label: 'Settled in kind on its settlement date', category: 'loan-default', priority: 90 },
+  FallbackFinishedInKind: { label: 'Settled in kind after a failed sale', category: 'loan-default', priority: 90 },
   // Periodic interest
   PeriodicInterestSettled: { label: 'Interest settled', category: 'loan-repay', priority: 50 },
   PeriodicInterestAutoLiquidated: { label: 'Auto-liquidated for interest', category: 'loan-default', priority: 85 },
@@ -202,7 +220,7 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   // the minimum span, so the sale can be submitted again first.
   ForcedSaleFallbackDeferred: { label: 'Collateral sale failed; it can be tried again', category: 'loan-default', priority: 40 },
   // #3649 — the added initiation fee an extension charges; rides the
-  // extension (LoanExtended, 75).
+  // change of terms (LoanTermsChanged, 75).
   ExtensionFeeCharged: { label: 'Initiation fee paid for the added term', category: 'loan-modify', priority: 15 },
   // #3328 — collection offers. A fill rides the loan's own opening
   // (LoanInitiated, 90), so the plain fill sits below it.
@@ -253,7 +271,6 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   InteractionRewardsClaimed: { label: 'Rewards claimed', category: 'other', priority: 60 },
   RewardDeliveredToVault: { label: 'Rewards delivered to your vault', category: 'other', priority: 55 },
   VPFIDepositedToVault: { label: 'VPFI added to vault', category: 'other', priority: 60 },
-  VPFIWithdrawnFromVault: { label: 'VPFI withdrawn from vault', category: 'other', priority: 60 },
   VaultVpfiDebited: { label: 'VPFI spent from vault', category: 'other', priority: 50 },
   // #3205 part 2 — every movement out of a vault, and a just-in-time
   // allowance settling (what a fill's spender took).
@@ -283,7 +300,7 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   AutoListOptedOut: { label: 'Automatic grace-period listing off', category: 'loan-modify', priority: 40 },
   AutoRefinanceCapsChanged: { label: 'Automatic refinance limits updated', category: 'loan-modify', priority: 40 },
   // #2814 — the borrower's earmarked top-up for an extension. The draw is
-  // the companion of `LoanExtended` in the same transaction, so it rides
+  // the companion of `LoanTermsChanged` in the same transaction, so it rides
   // inside that row (below the default of 20) and states where the charge
   // came from.
   // #3760 — lender cash-out: the advance and "Sell now". The booking from a
@@ -295,7 +312,6 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   AdvancePayoutDeferred: { label: 'Advance payout deferred', category: 'loan-modify', priority: 40 },
   AdvanceClosed: { label: 'Advance closed', category: 'loan-modify', priority: 30 },
   AdvanceShortfallRaised: { label: 'Advance shortfall grew', category: 'loan-modify', priority: 30 },
-  AdvanceEndWaitsForParked: { label: 'Advance waits for delayed payments', category: 'loan-modify', priority: 30 },
   AdvanceInKindSplit: { label: 'Collateral split with an advance', category: 'loan-default', priority: 30 },
   AdvanceSlotSet: { label: 'Advance consent updated', category: 'other', priority: 40 },
   BuyingSlotSet: { label: 'Loan-buying consent updated', category: 'other', priority: 40 },
@@ -310,6 +326,17 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   // recorded as their own rows.
   BorrowingReserveFunded: { label: 'Borrowing reserve funded', category: 'loan-modify', priority: 40 },
   BorrowingReserveWithdrawn: { label: 'Borrowing reserve withdrawn', category: 'loan-modify', priority: 40 },
+  BorrowingReserveFundedFromVault: { label: 'Borrowing reserve funded from vault', category: 'loan-modify', priority: 40 },
+  // #4534 — the shared top-up: the owner's setting and each move of spare
+  // collateral between their own loans (filed under the loan it left).
+  SharedTopUpSet: { label: 'Shared top-up set', category: 'loan-modify', priority: 40 },
+  SharedTopUpChangeQueued: { label: 'Shared top-up change scheduled', category: 'loan-modify', priority: 40 },
+  SharedTopUpCleared: { label: 'Shared top-up turned off', category: 'loan-modify', priority: 40 },
+  SharedTopUpMoved: { label: 'Collateral moved between your loans', category: 'collateral', priority: 30 },
+  ReserveRefillRuleSet: { label: 'Reserve refill rule set', category: 'loan-modify', priority: 40 },
+  ReserveRefillRun: { label: 'Reserve refilled from your vault', category: 'collateral', priority: 30 },
+  ReserveRefillSkipped: { label: 'Reserve refill did not run', category: 'collateral', priority: 50 },
+  RefillRuleEndedByPlatform: { label: 'Reserve refill rule ended by the platform', category: 'loan-modify', priority: 40 },
   BorrowingOpened: { label: 'Borrowing opened', category: 'loan-modify', priority: 40 },
   // #4132 — a rate auction: opened by the borrower, a lender's bid, each loan
   // its settle opens, and the owner's own money held for it or released.
@@ -346,7 +373,6 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   ExitInstructionRun: { label: 'Loan closed by exit instruction', category: 'loan-repay', priority: 90 },
   ExitReductionRun: { label: 'Loan reduced by exit instruction', category: 'loan-repay', priority: 75 },
   InterestPaymentBooked: { label: 'Interest payment booked', category: 'loan-repay', priority: 15 },
-  HolderWalletPaymentToVault: { label: 'Payment credited to vault', category: 'other', priority: 30 },
   // #3681 / #3682 / #3722 / #3246 — reserve legs, Auto-lend settings, fee
   // shares, invitations and recovery moves.
   RepaymentLegsFromReserve: { label: 'Repayment paid from loan reserve', category: 'loan-repay', priority: 15 },
@@ -370,7 +396,6 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   // Paid inside the borrower's claim, before its own event: below the claim
   // (92) so the claim represents the row; its value is still a leg of it.
   BorrowerSurplusClaimed: { label: 'Surplus claimed', category: 'loan-close', priority: 60 },
-  ClaimRetryExecuted: { label: 'Collateral sale retried', category: 'loan-close', priority: 70 },
   CollateralConsolidated: { label: 'Collateral consolidated', category: 'collateral', priority: 30 },
   FeeEntitlementRepriced: { label: 'Fee terms updated', category: 'loan-modify', priority: 8 },
   FeeEntitlementStamped: { label: 'Fee terms recorded', category: 'loan-open', priority: 8 },
@@ -379,9 +404,6 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   IntentPriorityFill: { label: 'Priority credit used for a fill', category: 'loan-open', priority: 30 },
   LiquidationDiscounted: { label: 'Liquidated at a discount', category: 'loan-default', priority: 89 },
   LiquidationFallback: { label: 'Collateral sale failed', category: 'loan-default', priority: 84 },
-  // Emitted beside LiquidationFallback when the split had no price: one
-  // above it, so the more specific outcome names the row.
-  LiquidationFallbackOracleUnavailable: { label: 'Collateral sale failed: no price available', category: 'loan-default', priority: 85 },
   LiquidationFallbackSplit: { label: 'Collateral split recorded', category: 'loan-default', priority: 12 },
   LoanCuredFromFallback: { label: 'Loan restored by adding collateral', category: 'collateral', priority: 85 },
   LoanFallbackPending: { label: 'Settlement pending after a failed sale', category: 'loan-default', priority: 87 },
@@ -398,13 +420,14 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   BasketLiquidated: { label: 'Basket loan liquidated', category: 'loan-default', priority: 90 },
   BasketDefaulted: { label: 'Basket loan defaulted', category: 'loan-default', priority: 90 },
   BasketReduced: { label: 'Basket loan reduced by a liquidation', category: 'loan-default', priority: 88 },
-  BasketReduceSettled: { label: 'Basket loan reduce settled', category: 'loan-default', priority: 87 },
   // #4537 C3b — the holder's own swap-to-repay on a basket loan (full or partial).
   BasketRepaySettled: { label: 'Basket loan repayment from a collateral sale', category: 'loan-repay', priority: 86 },
   // #4537 C3c — the exit instruction ran on a basket loan; its BasketRepaySettled row states the amounts.
   BasketExitRun: { label: 'Basket loan exit instruction ran', category: 'loan-repay', priority: 85 },
   BasketLegMoved: { label: 'Basket collateral moved to the borrowing’s holder', category: 'collateral', priority: 30 },
   // #4537 A4 — the standing top-up on a basket loan (reserve into one leg), and naming that leg.
+  BasketCollateralAdded: { label: 'Basket loan collateral added', category: 'collateral', priority: 75 },
+  BasketCollateralWithdrawn: { label: 'Basket loan collateral partly withdrawn', category: 'collateral', priority: 75 },
   BasketLegTopUpRun: { label: 'Basket loan leg topped up from reserve', category: 'collateral', priority: 30 },
   ReserveLegSet: { label: 'Reserve leg set for a basket borrowing', category: 'loan-modify', priority: 40 },
   // #4537 C4 — a basket closed out in kind after a leg found no sale route.
@@ -412,7 +435,6 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   // vault under the lien, owed to the lender's side until their claim. They
   // are never labelled the borrower's collateral.
   BasketInKindSplit: { label: 'Basket loan closed out in kind', category: 'loan-default', priority: 89 },
-  BasketLegUnsold: { label: 'Basket collateral asset could not be sold', category: 'loan-default', priority: 60 },
   BasketLegSplit: { label: 'Basket collateral asset split in kind', category: 'loan-default', priority: 60 },
   BasketTreasuryShareTaken: { label: 'Protocol share of a basket collateral asset taken', category: 'loan-default', priority: 40 },
   BasketSliceHandedOver: { label: "Basket collateral owed to the lender's side handed over", category: 'loan-close', priority: 70 },
@@ -445,8 +467,35 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   // zero amount, when the position NFT returns to the stored party). One
   // static label serves both, so it names the update, not a direction.
   TierExclusionUpdated: { label: 'VPFI discount-tier exclusion updated', category: 'other', priority: 12 },
-  VPFIYieldFeeDiscountApplied: { label: 'Interest fee discount applied (paid in VPFI)', category: 'loan-close', priority: 12 },
   VaultRentalUpdated: { label: 'Rental access updated', category: 'loan-modify', priority: 12 },
+  // How money was divided, held or moved on inside another step. Most ride in
+  // that step's transaction, so they rank below the event that names it; the
+  // ones a wallet can start by itself rank as their own row.
+  BorrowerShareHeldElsewhere: { label: "Borrower's share held in the lender's vault until it can be moved", category: 'loan-close', priority: 60 },
+  BorrowerShareReleased: { label: "Held borrower's share moved to the holder's vault", category: 'loan-close', priority: 70 },
+  ClaimPartKept: { label: 'Part of a claim left for later', category: 'loan-close', priority: 60 },
+  FailedSaleRecordEnded: { label: 'Record of failed sales ended', category: 'loan-modify', priority: 12 },
+  FinalRecoveryDivided: { label: 'Final recovery divided on the lender side', category: 'loan-close', priority: 15 },
+  InKindRateRecorded: { label: 'Rate for a settlement in collateral recorded', category: 'loan-default', priority: 10 },
+  LenderInterestFeeLowered: { label: "Interest fee lowered by the lender's discount", category: 'loan-close', priority: 12 },
+  LenderSalePaymentDivided: { label: 'Payment for a lender position divided', category: 'loan-modify', priority: 15 },
+  LoanFeesLoweredAtSale: { label: "Loan's fees lowered at the sale", category: 'loan-modify', priority: 15 },
+  PartSaleSettled: { label: 'Part sale of the collateral settled', category: 'loan-default', priority: 87 },
+  PositionSideStayed: { label: "A side's assets stayed in the recorded party's vault", category: 'loan-modify', priority: 14 },
+  SellerInterestParked: { label: "Seller's interest held until it can be moved", category: 'loan-modify', priority: 30 },
+  SellerInterestParkReleased: { label: "Held seller's interest moved to the seller's vault", category: 'loan-modify', priority: 60 },
+  SellerSlicePaid: { label: "Seller's part of the collateral set aside", category: 'loan-close', priority: 15 },
+  SwapAdapterSkipped: { label: 'Swap route passed over', category: 'other', priority: 6 },
+  SwapToRepayIntentEndedByStep: { label: 'Swap-to-repay order ended by another step', category: 'loan-repay', priority: 15 },
+  SwapToRepaySettled: { label: 'Repayment from a collateral sale divided', category: 'loan-repay', priority: 14 },
+  TreasuryFeeSplit: { label: 'Protocol fee divided', category: 'other', priority: 6 },
+  OfferClosedInPause: { label: 'Offer closed while the platform is paused', category: 'offer', priority: 45 },
+  OutflowEscapeUncounted: { label: 'Withdrawal paid outside the withdrawal limit', category: 'other', priority: 12 },
+  OutflowOwnAddition: { label: 'Withdrawal of a recent own addition', category: 'other', priority: 12 },
+  OutflowPastUnitRoom: { label: 'Withdrawal above what the platform limit had left', category: 'other', priority: 12 },
+  OutflowReleasedSourceEnded: { label: 'Held withdrawal released without a price', category: 'other', priority: 45 },
+  OwnLimitNoted: { label: 'Own withdrawal limit counted by the platform', category: 'other', priority: 12 },
+  RecoveryAssetUnread: { label: 'Asset left in the vault because it could not be read', category: 'other', priority: 30 },
   // #2703 — kinds the participants rule (@vaipakam/lib/activityParticipants)
   // admits to a wallet's page because the wallet is a party: its own
   // settings, intents, vault, perks and reward entries. Companions and
@@ -507,6 +556,12 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   SignerRemoveCancelled: { label: 'Recovery signer removal cancelled', category: 'other', priority: 40 },
   SignerRemoved: { label: 'Recovery signer removed', category: 'other', priority: 40 },
   VaultLocked: { label: 'Vault locked', category: 'other', priority: 70 },
+  // The account's own withdrawal limit and trusted addresses, by its vault.
+  OwnLimitTightened: { label: 'Own withdrawal limit tightened', category: 'other', priority: 40 },
+  OwnLimitLoosening: { label: 'Looser withdrawal limit asked for', category: 'other', priority: 40 },
+  OwnLimitCancelled: { label: 'Withdrawal limit change cancelled', category: 'other', priority: 40 },
+  TrustedAddressNamed: { label: 'Trusted address named', category: 'other', priority: 40 },
+  TrustedAddressRemoved: { label: 'Trusted address removed', category: 'other', priority: 40 },
   VaultUnlocked: { label: 'Vault unlocked', category: 'other', priority: 40 },
   ReplacementProposed: { label: 'Wallet replacement proposed', category: 'other', priority: 40 },
   ReplacementApproved: { label: 'Wallet replacement approved', category: 'other', priority: 40 },
@@ -557,7 +612,9 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   LenderIntentPrioritySet: { label: 'Priority routing setting updated', category: 'offer', priority: 30 },
   LendingBalanceAdded: { label: 'Added to Auto-lend balance', category: 'offer', priority: 50 },
   LendingBalanceSet: { label: 'Auto-lend balance updated', category: 'offer', priority: 50 },
-  LendingBalanceWithdrawn: { label: 'Withdrawn from Auto-lend balance', category: 'offer', priority: 50 },
+  // Above VaultWithdrawRequested and PayoutQueued, which the same step emits:
+  // this event names where the money came from and what became of it.
+  LendingBalanceWithdrawn: { label: 'Withdrawn from Auto-lend balance', category: 'offer', priority: 61 },
   SlotLedgerSet: { label: 'Amount an Auto-lend slot has lent updated', category: 'offer', priority: 50 },
   LendingBalanceWaitingSince: { label: 'Auto-lend balance waiting time updated', category: 'offer', priority: 50 },
   SlotFillWaitingSince: { label: 'Auto-lend slot lent, with how long its money waited', category: 'offer', priority: 50 },
@@ -650,21 +707,36 @@ export const STATUS_EDGE_LABELS: Record<string, ActivityLabel> = {
   InternalMatched: { label: 'Loan closed by internal matching', category: 'loan-close', priority: 72 },
 };
 
-/** Where a row's display label is translated: the per-kind catalog, the
- *  per-destination catalog for a status edge into an end state, or the
- *  catalog for a vault movement that did not leave the vault (or whose
- *  destination was not read). */
+/**
+ * #5003 — what a withdrawal of the Auto-lend balance did with the amount, where
+ * it was not paid at once: it waits as a queued payout, or it stayed in the
+ * account's own vault. Keyed by the LendingBalanceFacet.LendingWithdrawal
+ * member name. A payment (and an outcome this app has no name for) keeps the
+ * kind's own label, which says only that the amount left the balance.
+ */
+export const LENDING_WITHDRAWAL_LABELS: Record<string, ActivityLabel> = {
+  Queued: { label: 'Withdrawn from Auto-lend balance, payout queued', category: 'offer', priority: 61 },
+  KeptInVault: { label: 'Withdrawn from Auto-lend balance, kept in vault', category: 'offer', priority: 61 },
+};
+
+/** LendingBalanceFacet.LendingWithdrawal, by code. */
+const LENDING_WITHDRAWAL = ['Paid', 'Queued', 'KeptInVault'];
 export interface LabelSource {
-  catalog: 'labels' | 'statusEdgeLabels' | 'vaultMoveLabels';
+  catalog: 'labels' | 'statusEdgeLabels' | 'lendingWithdrawalLabels' | 'vaultMoveLabels';
   key: string;
+}
+
+/** An enum argument's code, stored as a number or a numeric string; else NaN. */
+function enumArg(ev: IndexedActivityEvent, name: string): number {
+  const raw = (ev.args as Record<string, unknown> | null | undefined)?.[name];
+  return typeof raw === 'number' ? raw : typeof raw === 'string' && /^\d+$/.test(raw) ? Number(raw) : NaN;
 }
 
 /** The end state a `LoanStatusChanged` moved the loan into, by member name,
  *  when it is one {@link STATUS_EDGE_LABELS} names; otherwise null. */
 function statusEdgeOf(ev: IndexedActivityEvent): string | null {
   if (ev.kind !== 'LoanStatusChanged') return null;
-  const raw = (ev.args as Record<string, unknown> | null | undefined)?.to;
-  const code = typeof raw === 'number' ? raw : typeof raw === 'string' && /^\d+$/.test(raw) ? Number(raw) : NaN;
+  const code = enumArg(ev, 'to');
   const name = Object.keys(LoanStatus).find((k) => LoanStatus[k as keyof typeof LoanStatus] === code);
   return name !== undefined && Object.hasOwn(STATUS_EDGE_LABELS, name) ? name : null;
 }
@@ -692,6 +764,15 @@ function labelOf(ev: IndexedActivityEvent): { meta: ActivityLabel | undefined; s
   const edge = statusEdgeOf(ev);
   if (edge !== null) {
     return { meta: STATUS_EDGE_LABELS[edge], source: { catalog: 'statusEdgeLabels', key: edge } };
+  }
+  if (ev.kind === 'LendingBalanceWithdrawn') {
+    const outcome = LENDING_WITHDRAWAL[enumArg(ev, 'outcome')];
+    if (outcome !== undefined && Object.hasOwn(LENDING_WITHDRAWAL_LABELS, outcome)) {
+      return {
+        meta: LENDING_WITHDRAWAL_LABELS[outcome],
+        source: { catalog: 'lendingWithdrawalLabels', key: outcome },
+      };
+    }
   }
   const move = vaultMoveOf(ev);
   if (move !== null) {
@@ -834,6 +915,8 @@ const VALUE_GROUP: Record<string, string> = {
   BorrowerFundsClaimed: 'borrower-claim',
   BorrowerSurplusClaimed: 'borrower-surplus',
   CollateralAdded: 'collateral-added',
+  BasketCollateralAdded: 'collateral-added',
+  BasketCollateralWithdrawn: 'collateral-withdrawn',
   CollateralSaleProceedsSplit: 'sale-proceeds',
 };
 
@@ -907,6 +990,30 @@ export function saleProceedsShares(
     };
     part(a.lender, a.lenderAmount, 'lender', true);
     part(a.borrower, a.borrowerAmount, 'borrower', true);
+  }
+  return out;
+}
+
+/** The other wallet's vault a basket collateral move went into or came from. */
+export interface OtherVault {
+  move: 'added' | 'withdrawn';
+  owner: string;
+}
+
+/**
+ * #4537 — a basket loan's collateral normally sits in its holder's own vault,
+ * and then the row needs no more words. When the events name another wallet's
+ * vault as the one that received the asset, or held it, the row says whose.
+ */
+export function otherVaults(row: Pick<ActivityRowView, 'related'>): OtherVault[] {
+  const out: OtherVault[] = [];
+  for (const ev of row.related) {
+    const move = ev.kind === 'BasketCollateralAdded' ? 'added' : ev.kind === 'BasketCollateralWithdrawn' ? 'withdrawn' : null;
+    if (move === null || typeof ev.args !== 'object' || ev.args === null) continue;
+    const { borrower, vaultOwner } = ev.args as Record<string, unknown>;
+    if (typeof borrower !== 'string' || typeof vaultOwner !== 'string') continue;
+    if (borrower.toLowerCase() === vaultOwner.toLowerCase()) continue;
+    if (!out.some((o) => o.move === move && o.owner === vaultOwner)) out.push({ move, owner: vaultOwner });
   }
   return out;
 }

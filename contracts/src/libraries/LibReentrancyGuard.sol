@@ -27,6 +27,9 @@ library LibReentrancyGuard {
     }
 
     error ReentrancyGuardReentrantCall();
+    /// @notice No party can be named for this step: none is running from its
+    ///         own entry, one was named already, or `party` is zero (#4973).
+    error ActorNotNameable(address party);
 
     /// @dev #3710 — transient slot holding the caller of the guarded action in
     ///      progress (its outer `msg.sender`), for the position-token wait:
@@ -52,9 +55,8 @@ library LibReentrancyGuard {
         // the caller's address rather than a second hashed slot, so every
         // guarded entry of every facet pays a few bytes, not a 32-byte slot
         // constant (several facets sit within bytes of EIP-170). No hashed
-        // slot in the Diamond can equal a 20-byte address. It is not cleared
-        // on exit: it is read only through {actor}, which exit clears, and
-        // the next guarded entry by the same caller rewrites it.
+        // slot in the Diamond can equal a 20-byte address. {_exit}
+        // clears both.
         assembly ("memory-safe") {
             tstore(slot, caller())
             tstore(caller(), calldataload(0))
@@ -71,6 +73,7 @@ library LibReentrancyGuard {
         bytes32 slot = ACTOR_SLOT;
         assembly ("memory-safe") {
             tstore(slot, 0)
+            tstore(caller(), 0)
         }
     }
 
@@ -80,6 +83,41 @@ library LibReentrancyGuard {
         bytes32 slot = ACTOR_SLOT;
         assembly ("memory-safe") {
             a := tload(slot)
+        }
+    }
+
+    /// @notice Whether the guarded step running now was sent by `user` itself:
+    ///         `user` is its {actor} and was not named by {actFor}, so a step
+    ///         someone else sent on `user`'s signature is not one.
+    function isOwnStepOf(address user) internal view returns (bool) {
+        if (user == address(0) || user != actor()) return false;
+        uint256 word;
+        assembly ("memory-safe") {
+            word := tload(user)
+        }
+        // {actFor} fills the low 28 bytes of the party's word with ones.
+        return word << 32 != type(uint256).max << 32;
+    }
+
+    /// @notice #4973 — name `party` as who the guarded step running now acts
+    ///         for. From here on {actor} is `party`, so every record of the
+    ///         step reads as if `party` had sent it itself.
+    /// @dev    Called by the guarded entry itself, once, after it has checked
+    ///         `party`'s authority for the step. The entry's selector goes
+    ///         over with it, so {entrySelector} keeps its answer. A second
+    ///         naming in one step is refused: the word kept for the actor is
+    ///         no longer the calldata word {_enter} wrote. The callers are a
+    ///         closed list (`check-holder-step-reasons.mjs`).
+    function actFor(address party) internal {
+        bytes32 slot = ACTOR_SLOT;
+        bool open;
+        assembly ("memory-safe") {
+            open := and(eq(tload(slot), caller()), eq(tload(caller()), calldataload(0)))
+        }
+        if (!open || party == address(0)) revert ActorNotNameable(party);
+        assembly ("memory-safe") {
+            tstore(party, or(calldataload(0), shr(32, not(0))))
+            tstore(slot, party)
         }
     }
 
@@ -113,17 +151,17 @@ abstract contract DiamondReentrancyGuard {
         LibReentrancyGuard._exit();
     }
 
-    /// @dev For a trusted contract's callback that arrives either on its own
-    ///      (a marketplace fill a buyer started) or nested inside one of the
-    ///      Diamond's own guarded actions (the Diamond started that fill).
-    ///      Takes the guard when nothing holds it, and otherwise runs inside
-    ///      the action that does, so the callback's vault moves are always
-    ///      inside a guarded action (#3432). The caller gate is the entry's
-    ///      own; this modifier admits nobody by itself.
-    modifier guardedCallback() {
-        bool took = !LibReentrancyGuard.entered();
-        if (took) LibReentrancyGuard._enter();
-        _;
-        if (took) LibReentrancyGuard._exit();
+    /// @dev For a step that only records a price or a depth and that anyone
+    ///      may call. While another guarded step runs it does nothing and
+    ///      returns: the figures of that moment may rest on one source alone
+    ///      or be moved by the step itself, so they must not become a record,
+    ///      and a revert would let the call undo the step around it. A
+    ///      function that answers a value answers its default then.
+    modifier onlyBetweenSteps() {
+        if (!LibReentrancyGuard.entered()) {
+            LibReentrancyGuard._enter();
+            _;
+            LibReentrancyGuard._exit();
+        }
     }
 }

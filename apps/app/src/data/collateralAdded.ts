@@ -2,8 +2,9 @@
  * #5015 — what a collateral top-up's own receipt says about the loan's health.
  *
  * Adding a loan's own collateral needs no price. `CollateralAdded` carries the
- * health factor and the loan-to-value after the addition, and carries both as
- * 0 when either could not be read: 0 means unknown there, never a figure.
+ * health factor and the loan-to-value after the addition, and `figuresRead`,
+ * which says whether they could be read (both or neither). A 0 that was read is
+ * a real 0, so a figure's value never says whether it is known.
  */
 import { parseEventLogs, type Address, type Log } from 'viem';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
@@ -19,7 +20,7 @@ export function healthKnownAfterTopUp(
     abi: DIAMOND_ABI_VIEM,
     eventName: 'CollateralAdded',
     logs: logs.filter((l) => l.address.toLowerCase() === diamond.toLowerCase()) as Log[],
-  }) as unknown as { args: { loanId: bigint; newHf: bigint; newLtv: bigint } }[];
+  }) as unknown as { args: { loanId: bigint; figuresRead: boolean } }[];
   const own = added.find((l) => l.args.loanId === loanId);
-  return own !== undefined && own.args.newHf !== 0n && own.args.newLtv !== 0n;
+  return own !== undefined && own.args.figuresRead;
 }

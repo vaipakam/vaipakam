@@ -27,7 +27,10 @@ import { accountFor } from '../lib/wallets';
 type Hex = `0x${string}`;
 
 const DAY = 24 * 60 * 60;
-const HOLDER_LOCK = parseAbi(['function isLocked(address holder) view returns (bool)']);
+const HOLDER_LOCK = parseAbi([
+  'function isLocked(address holder) view returns (bool)',
+  'function holdOf(address holder) view returns (bool held, bool ownLock, bool vaultHolds, bool vaultUnread)',
+]);
 
 async function fitsWidth(page: Page): Promise<void> {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
@@ -41,7 +44,7 @@ test.beforeEach(async () => {
 });
 
 test('a recovery address another wallet proves comes first; then protected mode is turned on in Basic mode with the shortest delay', async ({ launchWallet }) => {
-  test.setTimeout(300_000);
+  test.setTimeout(420_000);
   const sc = scenario({ lender: 'freshLender' });
   const me = sc.address('lender');
   const recovery = accountFor('visitor').address;
@@ -166,6 +169,28 @@ test('a recovery address another wallet proves comes first; then protected mode 
   await expect(card.getByTestId('vault-safety-nfts')).toHaveText('On', { timeout: 60_000 });
   await expect(card.getByTestId('vault-safety-lock-nfts')).toHaveCount(0);
   await fitsWidth(page);
+
+  // The tokens' own lock comes off the same way: asked, waited, applied.
+  await card.getByTestId('vault-safety-unlock-nfts').click();
+  await expect(nftFlow).toHaveAttribute('data-action', 'unlockNfts');
+  await expect(nftFlow.locator('.receipt')).toContainText('2 days after this is confirmed', { timeout: 60_000 });
+  await nftFlow.getByRole('button', { name: 'Confirm in wallet' }).click();
+  await expect(nftDone).toHaveAttribute('data-verdict', 'done', { timeout: 120_000 });
+  await expect(nftDone).toContainText('Unlock of your position tokens requested');
+  expect(await sc.pub.readContract({ address: core, abi: HOLDER_LOCK, functionName: 'isLocked', args: [me] })).toBe(true);
+  await nftDone.getByRole('button', { name: 'Close' }).click();
+  await expect(card.getByTestId('vault-safety-pending-nftUnlock')).toContainText('you can apply it from', { timeout: 60_000 });
+  await expect(card.getByTestId('vault-safety-unlock-nfts')).toHaveCount(0);
+  await anvilRpc('evm_increaseTime', [2 * DAY + 60]);
+  await anvilRpc('evm_mine');
+  await card.getByTestId('vault-safety-apply-nftUnlock').click({ timeout: 60_000 });
+  await nftFlow.getByRole('button', { name: 'Confirm in wallet' }).click();
+  await expect(nftDone).toHaveAttribute('data-verdict', 'done', { timeout: 120_000 });
+  await expect(nftDone).toContainText('Your position tokens are unlocked.');
+  expect(await sc.pub.readContract({ address: core, abi: HOLDER_LOCK, functionName: 'isLocked', args: [me] })).toBe(false);
+  await nftDone.getByRole('button', { name: 'Close' }).click();
+  await expect(card.getByTestId('vault-safety-nfts')).toHaveText('Off', { timeout: 60_000 });
+  await fitsWidth(page);
 });
 
 test('a lock cancels the queued payout, and the unlock is asked, waits the delay, then is applied', async ({ launchWallet }) => {
@@ -177,7 +202,7 @@ test('a lock cancels the queued payout, and the unlock is asked, waits the delay
   await sc.write('lender', WETH, TOKEN_ABI, 'approve', [sc.diamond, amount]);
   await sc.diamondWrite('lender', 'depositToVault', [0, WETH, 0n, amount]);
   await enableProtection(sc, 'lender', 2 * DAY);
-  await sc.diamondWrite('lender', 'withdrawFromVault', [me, 0, WETH, 0n, amount, me]);
+  await sc.diamondWrite('lender', 'withdrawFromVault', [me, 0, WETH, 0n, amount, me, amount]);
   expect(await sc.read<readonly bigint[]>('getPendingPayoutIds', [me])).toHaveLength(1);
 
   const { page, flags } = await launchWallet('freshLender');
@@ -205,6 +230,10 @@ test('a lock cancels the queued payout, and the unlock is asked, waits the delay
   expect(flags.sentTransactions).toBe(sent + 1);
   expect(await sc.read<readonly bigint[]>('getPendingPayoutIds', [me])).toHaveLength(0);
   expect((await protectionMode(sc, me)).locked).toBe(true);
+  // The locked account's vault holds the position tokens, though they carry
+  // no lock of their own.
+  const core = await sc.read<Hex>('positionNFT', []);
+  expect(await sc.pub.readContract({ address: core, abi: HOLDER_LOCK, functionName: 'holdOf', args: [me] })).toEqual([true, false, true, false]);
   await finish.getByRole('button', { name: 'Close' }).click();
 
   await expect(card.getByTestId('vault-safety-state')).toHaveAttribute('data-state', 'locked', { timeout: 60_000 });
@@ -215,23 +244,23 @@ test('a lock cancels the queued payout, and the unlock is asked, waits the delay
   await flow.getByRole('button', { name: 'Confirm in wallet' }).click();
   finish = flow.locator('[data-phase="measured"]');
   await expect(finish).toHaveAttribute('data-verdict', 'done', { timeout: 120_000 });
-  await expect(finish).toContainText('Unlock requested: it takes effect from');
+  await expect(finish).toContainText('Unlock requested: you can apply it from');
   expect(flags.sentTransactions).toBe(sent + 1);
   await finish.getByRole('button', { name: 'Close' }).click();
-  await expect(card.getByTestId('vault-safety-pending-unlock')).toContainText('Unlock: takes effect from', { timeout: 60_000 });
-  await expect(card.getByTestId('vault-safety-finalize')).toHaveCount(0);
+  await expect(card.getByTestId('vault-safety-pending-unlock')).toContainText('Unlock: you can apply it from', { timeout: 60_000 });
+  await expect(card.getByTestId('vault-safety-apply-unlock')).toHaveCount(0);
 
   await anvilRpc('evm_increaseTime', [2 * DAY + 60]);
   await anvilRpc('evm_mine');
-  await card.getByTestId('vault-safety-finalize').click({ timeout: 60_000 });
-  await expect(receipt).toContainText('Apply the changes that are due', { timeout: 60_000 });
-  await expect(receipt).toContainText('It applies every change that is due');
+  await card.getByTestId('vault-safety-apply-unlock').click({ timeout: 60_000 });
+  await expect(receipt).toContainText('Apply a change that has waited', { timeout: 60_000 });
+  await expect(receipt).toContainText('It applies this change only.');
   sent = flags.sentTransactions;
   await flow.getByRole('button', { name: 'Confirm in wallet' }).click();
   finish = flow.locator('[data-phase="measured"]');
   await expect(finish).toHaveAttribute('data-verdict', 'done', { timeout: 120_000 });
   await expect(finish).toContainText('Unlock');
-  // #3489 r12: one transaction, the vault's finalizer, which applies the
+  // #3489 r12: one transaction, the vault's applyChange, which applies the
   // unlock's platform side in the same transaction.
   expect(flags.sentTransactions).toBe(sent + 1);
   expect((await protectionMode(sc, me)).locked).toBe(false);

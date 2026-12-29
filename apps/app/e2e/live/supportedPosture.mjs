@@ -121,11 +121,15 @@ export const NOT_AFFECTING = Object.freeze({
   minHealthFactorAtInit: 'an HF gate parameter, not read for an illiquid refinance',
   initLtvCapBpsAtInit: 'an LTV gate parameter, not read for an illiquid refinance',
   loanInitiationFeeBpsAtInit: 'a fee stamp; the settlement amounts it feeds are NOT VERIFIED by this drive',
-  treasuryFeeBpsAtInit: 'a fee stamp; the settlement amounts it feeds are NOT VERIFIED by this drive',
+  treasuryFeeBps: 'a fee stamp; the settlement amounts it feeds are NOT VERIFIED by this drive',
   liqDiscountTierAtInit: 'a discounted-liquidation stamp (#910), stamped only for liquid collateral; not read by a refinance of an illiquid loan',
   liqDiscountBpsAtInit: 'a discounted-liquidation stamp (#910), stamped only for liquid collateral; not read by a refinance of an illiquid loan',
-  liquidationHandlingFeeBpsAtInit: 'a liquidation fee stamp; read only when the loan is liquidated, not by a refinance',
-  maxLiquidatorIncentiveBpsAtInit: 'a liquidation incentive stamp; read only when the loan is liquidated, not by a refinance',
+  liquidationHandlingFeeBps: 'a liquidation fee stamp; read only when the loan is liquidated, not by a refinance',
+  rewardMostBps: 'the most a caller of a forced sale is paid; read only when the loan is liquidated or defaulted, not by a refinance',
+  rewardBaseBps: 'the starting reward for calling a forced sale; read only when the loan is liquidated or defaulted, not by a refinance',
+  rewardAssetCapBps: 'the asset-level cap on a forced-sale reward; read only when the loan is liquidated or defaulted, not by a refinance',
+  matchFeeBpsPlusOne: 'the matcher share the loan was opened with; read when its opening fee is split, not by its refinance',
+  graceSchedule: 'which grace periods the loan was opened under; the drive reads the dates from the contract',
   // #3649 — the term the initiation fee has been paid for. Only an extension
   // reads it; a refinance opens a new loan, which pays its own fee.
   lifTermOrigin: 'the start the initiation fee\u2019s paid term counts from (#3649); read only by an extension, not by a refinance',

@@ -15,7 +15,7 @@ const createAbi = readComposedAbi('OfferCreateFacet', ABIS);
 const acceptAbi = readComposedAbi('OfferAcceptFacet', ABIS);
 const address = (n) => `0x${n.toString(16).padStart(40, '0')}`;
 const ctx = { now: 1_800_000_000, mocks: { liquidToken: address(1), liquidToken2: address(2) } };
-const party = { now: ctx.now, nonce: 1n, offerKey: `0x${'11'.repeat(32)}`, acceptor: address(3), creator: address(4) };
+const party = { now: ctx.now, nonce: 1n, offerKey: `0x${'11'.repeat(32)}`, acceptor: address(3), creator: address(4), settingsVersion: 3n };
 
 const encode = (fields, value) => encodeAbiParameters([{ type: 'tuple', components: fields }], [value]);
 const digest = (name, fields, message) => hashTypedData({
@@ -38,6 +38,7 @@ test('the acceptance carries the offer\'s due-by date, and its own bounds', () =
   const offer = offerValues(ctx, { dueBy: 1_800_500_000n, integrator: address(9), minLiquidationLtvBps: 7_000, maxLiqDiscountBps: 500 });
   const terms = acceptValues(party, offer);
   assert.equal(terms.dueBy, 1_800_500_000n);
+  assert.equal(terms.settingsVersion, 3n, "the acceptor's own vault settings version");
   assert.deepEqual([terms.integrator, terms.minLiquidationLtvBps, terms.maxLiqDiscountBps], [address(0), 0, 10_000]);
   assert.equal(acceptValues(party, offer, { maxLiqDiscountBps: 400 }).maxLiqDiscountBps, 400);
   const data = encodeFunctionData({ abi: acceptAbi, functionName: 'acceptOffer', args: [1n, terms, '0x'] });

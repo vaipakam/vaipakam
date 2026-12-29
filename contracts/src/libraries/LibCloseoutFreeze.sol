@@ -5,6 +5,8 @@ pragma solidity ^0.8.29;
 import {LibPositionNFT} from "./LibPositionNFT.sol";
 import {LibVaipakam} from "./LibVaipakam.sol";
 import {LibLenderSide} from "./LibLenderSide.sol";
+import {LibFacet} from "./LibFacet.sol";
+import {IClaimPartsHost} from "../interfaces/IClaimPartsHost.sol";
 import {LibVaultOutflow} from "./LibVaultOutflow.sol";
 import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
 import {LibSanctionedLock} from "./LibSanctionedLock.sol";
@@ -38,43 +40,6 @@ import {LibTierRecord} from "./LibTierRecord.sol";
  */
 library LibCloseoutFreeze {
     /**
-     * @notice Hold a full swap-to-repay's borrower principal SURPLUS for the
-     *         borrower position: into the stored `loan.borrower`'s vault, on
-     *         the loan's surplus claim row, reserved against the stored
-     *         borrower's spending, for `ClaimFacet.claimAsBorrower`.
-     * @dev    #3629 (owner decision 2026-11-15) — no loan step pays a
-     *         borrower's wallet; before it a clean holder was paid directly
-     *         and only a sanctions-frozen one was held. The deposit is the
-     *         sanctions-lock deposit (the holder may be a fresh transferee with
-     *         no vault, and a flagged stored borrower must not block the
-     *         close-out). Encumber-all (§2.1): reserved for every ERC-20.
-     *         #2342: a surplus owed to a transferred holder leaves the stored
-     *         borrower's fee tier through `LibTierExclusion`, derived from the
-     *         reservation.
-     */
-    function holdBorrowerSurplus(
-        LibVaipakam.Storage storage s,
-        uint256 loanId,
-        LibVaipakam.Loan storage loan,
-        address currentHolder,
-        uint256 surplus
-    ) internal {
-        if (surplus == 0) return;
-        // #2440 — every caller is a VOLUNTARY swap-to-repay (the full route and
-        // a filled intent), so the surplus is refused unless it all arrived:
-        // the row and the reservation below name `surplus`.
-        LibSanctionedLock.depositLockedInFull(
-            s, loan.borrower, loanId, loan.principalAsset, surplus
-        );
-        // The row writer records `currentHolder` as the fail-closed claimant
-        // when flagged, and does nothing for a clean holder.
-        addBorrowerSurplus(s, loanId, currentHolder, loan.principalAsset, surplus);
-        LibEncumbrance.encumberBorrowerProceeds(
-            loanId, loan.borrower, loan.principalAsset, surplus
-        );
-    }
-
-    /**
      * @notice Whether a loan in `status` is one the LENDER may claim on:
      *         Repaid, Defaulted, FallbackPending (the lender's claim runs the
      *         one-shot retry) or InternalMatched (#585).
@@ -88,6 +53,14 @@ library LibCloseoutFreeze {
             status == LibVaipakam.LoanStatus.Defaulted ||
             status == LibVaipakam.LoanStatus.FallbackPending ||
             status == LibVaipakam.LoanStatus.InternalMatched;
+    }
+
+    /// @notice Whether the lender claim of a loan in `status` can no longer
+    ///         change: a lender-claimable end other than FallbackPending (whose
+    ///         claim-time retry can still rewrite the row), or Settled.
+    function lenderClaimFinal(LibVaipakam.LoanStatus status) internal pure returns (bool) {
+        return status == LibVaipakam.LoanStatus.Settled
+            || (status != LibVaipakam.LoanStatus.FallbackPending && lenderClaimableStatus(status));
     }
 
     /**
@@ -130,9 +103,30 @@ library LibCloseoutFreeze {
     }
 
     /**
+     * @notice Whether the lender side of `loanId` is finished: every part of
+     *         its claim is out, or there was nothing for it to claim. After
+     *         the claim's row is paid, what an open loan held for the side, a
+     *         payment still parked with its payer, a rental's NFT and a
+     *         basket's slices each keep it open until they are.
+     * @dev    The counterpart of {borrowerSideOpen}, read by both claims
+     *         (which settle the loan on it) and by the retirement of
+     *         the lender position once the borrower's has closed.
+     */
+    function lenderSideDone(
+        LibVaipakam.Storage storage s,
+        uint256 loanId,
+        LibVaipakam.Loan storage loan
+    ) internal view returns (bool) {
+        if (s.parkedHeldCount[loanId] != 0 || basketSlicesOpen(s, loanId)) return false;
+        if (!s.lenderClaims[loanId].claimed) return !lenderSideOpen(s, loanId, loan);
+        return s.heldForLender[loanId] == 0
+            && (loan.assetType == LibVaipakam.AssetType.ERC20 || s.rentalAssetReturned[loanId]);
+    }
+
+    /**
      * @notice Whether `claimAsLender` would find something to pay on `loanId`
-     *         right now: a lender-claimable status, an unclaimed row, and an
-     *         open lender side.
+     *         right now: a lender-claimable status and a lender side that is
+     *         not finished ({lenderSideDone}).
      * @dev    #941 — what the dashboard's claimables view lists. It does not
      *         check who holds the lender position or any sanctions state; the
      *         claim call does.
@@ -142,9 +136,7 @@ library LibCloseoutFreeze {
         uint256 loanId
     ) internal view returns (bool) {
         LibVaipakam.Loan storage loan = s.loans[loanId];
-        return lenderClaimableStatus(loan.status) &&
-            !s.lenderClaims[loanId].claimed &&
-            lenderSideOpen(s, loanId, loan);
+        return lenderClaimableStatus(loan.status) && !lenderSideDone(s, loanId, loan);
     }
 
     /**
@@ -165,7 +157,8 @@ library LibCloseoutFreeze {
     /**
      * @notice Whether the borrower side of `loanId` still has something to
      *         claim: an unclaimed collateral row that names an amount or an
-     *         NFT, an unclaimed surplus row with an amount, or a basket
+     *         NFT, an unclaimed surplus row with an amount, money that waits
+     *         for it in another vault, or a basket
      *         borrower rest held at an in-kind close-out. (A third lane,
      *         the borrower LIF rebate, was removed with the peg-custody path
      *         in #1980.)
@@ -185,6 +178,7 @@ library LibCloseoutFreeze {
         if (collateralLaneOpen(s.borrowerClaims[loanId])) return true;
         LibVaipakam.ClaimInfo storage surplus = s.borrowerSurplusClaims[loanId];
         if (!surplus.claimed && surplus.amount > 0) return true;
+        if (s.borrowerSharesElsewhere[loanId].length != 0) return true;
         return basketRestHeldOpen(s, loanId);
     }
 
@@ -290,40 +284,48 @@ library LibCloseoutFreeze {
     }
 
     /**
-     * @notice #2795 / #2796 — hold a borrower's extra from a forced sale in
-     *         the stored borrower's vault for the claim. The tokens are on the
-     *         Diamond. #3629 — the only route for a borrower's extra: no loan
-     *         step pays it to a wallet. Callers:
-     *         - an OPEN loan (the periodic-interest forced sale), claimable
-     *           while the loan is open (`ClaimFacet.claimHeldForBorrower`) or
-     *           with the borrower claim at loan end;
-     *         - a TERMINAL sale (Health-Factor liquidation, time-based default,
-     *           the collateral sale's settlement in `PrepayListingFacet`),
-     *           where the extra waits for `ClaimFacet.claimAsBorrower`.
-     * @dev    Credited into the STORED borrower's vault (it always exists),
-     *         added to the surplus row (whose writer records a flagged holder
-     *         as the fail-closed claimant), and reserved against the stored
-     *         borrower's spend paths. While the loan stays open the row follows
-     *         the borrower position:
-     *         consolidation moves it with the collateral
-     *         ({LibConsolidation}), and an obligation handover pays it to the
-     *         exiting holder (`PrecloseFacet.transferObligationViaOffer`).
-     *         A forced flow acts on what arrived, so the row and the
-     *         reservation name what the vault received.
-     * @return credited What the stored borrower's vault received.
+     * @notice The money held for `loanId`'s borrower position and not yet
+     *         paid, wherever it waits: the row in the stored borrower's vault
+     *         and what waits in another vault.
      */
-    function holdBorrowerExtra(
-        LibVaipakam.Storage storage s,
-        uint256 loanId,
-        LibVaipakam.Loan storage loan,
-        address holder,
-        address asset,
-        uint256 amount
-    ) internal returns (uint256 credited) {
-        credited = LibSanctionedLock.depositLocked(s, loan.borrower, loanId, asset, amount);
-        if (credited == 0) return 0;
-        addBorrowerSurplus(s, loanId, holder, asset, credited);
-        LibEncumbrance.encumberBorrowerProceeds(loanId, loan.borrower, asset, credited);
+    function borrowerHeld(LibVaipakam.Storage storage s, uint256 loanId)
+        internal
+        view
+        returns (address asset, uint256 amount)
+    {
+        LibVaipakam.ClaimInfo storage row = s.borrowerSurplusClaims[loanId];
+        if (!row.claimed && row.amount != 0) (asset, amount) = (row.asset, row.amount);
+        LibVaipakam.HeldShare[] storage rows = s.borrowerSharesElsewhere[loanId];
+        for (uint256 i; i < rows.length; ++i) {
+            asset = rows[i].asset;
+            amount += rows[i].amount;
+        }
+    }
+
+    /**
+     * @notice Hold `amount` of `asset`, which the Diamond holds, for
+     *         `loanId`'s borrower position: what a sale, a collateral
+     *         repayment or a fallback's retried sale leaves over what it had
+     *         to cover. No loan step pays a borrower's wallet (#3629), so this
+     *         is the one route for it. It waits in the stored borrower's
+     *         vault, or in the stored lender's when the token refuses that one
+     *         (`ClaimPartsFacet`), for `ClaimFacet.claimHeldForBorrower` while
+     *         the loan is open and `ClaimFacet.claimAsBorrower` after.
+     * @param exact Refuse a delivery that lands short: a step its caller chose
+     *              to make. A forced one acts on what arrived.
+     * @return credited What the holding vault received.
+     */
+    function holdBorrowerShare(uint256 loanId, address asset, uint256 amount, bool exact)
+        internal
+        returns (uint256 credited)
+    {
+        if (amount == 0) return 0;
+        return abi.decode(
+            LibFacet.crossFacetCallReturn(
+                abi.encodeCall(IClaimPartsHost.holdBorrowerShare, (loanId, asset, amount, exact)), bytes4(0)
+            ),
+            (uint256)
+        );
     }
 
     /// @notice #3629 — a payment on an open loan was held for the lender
@@ -357,52 +359,6 @@ library LibCloseoutFreeze {
         address asset,
         uint256 amount
     );
-
-    /**
-     * @notice #2795 — pay the borrower extra held on an OPEN loan to the
-     *         exiting borrower-position holder when the obligation is handed
-     *         over (`PrecloseFacet.transferObligationViaOffer`). The extra came
-     *         from that holder's collateral, so it leaves with them, like the
-     *         collateral itself; the replacement borrower never sees it.
-     * @dev    Runs while `loan.borrower` is still the stored exiting borrower,
-     *         whose vault holds the extra. Clears the reservation first so the
-     *         withdraw guard sees the tokens as free, zeroes the row (the loan
-     *         stays open, so the row is NOT marked claimed: a later surplus on
-     *         this loan adds to it as usual), and pays through the move-out
-     *         exemption. A row held because the holder was flagged carries the
-     *         fail-closed claimant marker; that party must read clean under
-     *         the fail-closed screen first, exactly as at the claim. No-op when
-     *         nothing is held.
-     * @return paid What `to` received.
-     */
-    function payHeldBorrowerExtra(
-        LibVaipakam.Storage storage s,
-        uint256 loanId,
-        LibVaipakam.Loan storage loan,
-        address to
-    ) internal returns (uint256 paid) {
-        LibVaipakam.ClaimInfo storage row = s.borrowerSurplusClaims[loanId];
-        uint256 amount = row.amount;
-        if (amount == 0) return 0;
-        assert(!row.claimed);
-        address frozen = LibSanctionedLock.frozenClaimant(s, loanId, false);
-        if (frozen != address(0)) {
-            LibVaipakam.assertNotSanctionedFailClosed(frozen);
-            LibSanctionedLock.clearConfirmedFlag(s, frozen);
-            LibSanctionedLock.clearFrozenClaimant(s, loanId, false);
-        }
-        address asset = row.asset;
-        LibEncumbrance.releaseBorrowerProceeds(loanId, loan.borrower);
-        row.amount = 0;
-        // #3205 part 2 — to the exiting borrower-position holder's VAULT (the
-        // holder of the borrower token now, before the handover re-keys it).
-        LibSanctionedLock.beginMoveOut(s, loan.borrower);
-        paid = LibVaultOutflow.toPositionHolder(
-            loan.borrower, LibVaultOutflow.ERC20, asset, 0, amount, loanId, loan.borrowerTokenId, OutflowReason.COLLATERAL_RELEASE
-        );
-        LibSanctionedLock.endMoveOut(s);
-        emit BorrowerHeldExtraPaid(loanId, to, asset, paid);
-    }
 
     // ─── #3629 — every open-loan lender payment is held for the position ───
     //

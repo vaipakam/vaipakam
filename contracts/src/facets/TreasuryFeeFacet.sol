@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibOutflowLimiter} from "../libraries/LibOutflowLimiter.sol";
 import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
 import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
 import {LibTreasury} from "../libraries/LibTreasury.sol";
@@ -53,13 +54,12 @@ import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
  *      here leaves each caller one self-call, the same shape as
  *      {SwapAttemptFacet} (#2472) and {OfferAcceptFeeFacet} (#1835).
  *
- *      WHO CALLS IT: `LibFacet.transferFromPayerToTreasury` (RepayFacet,
- *      PrecloseFacet, RefinanceFacet, EarlyWithdrawalFacet),
- *      `LibFacet.vaultFeeToTreasury` (RepayFacet, RepayPeriodicFacet,
- *      PrecloseFacet, DefaultedFacet, OfferAcceptFeeFacet) and
- *      `LibFacet.transferToTreasury` (every facet that settles proceeds the
- *      Diamond holds: the liquidation, default, claim, swap-to-repay, prepay,
- *      early-withdrawal and auto-lifecycle facets, and the VPFI fee paths).
+ *      WHO CALLS IT: `TreasuryParkFacet`, for every treasury share a
+ *      settlement or an extension owes (`LibFacet.treasuryShareOrPark`), and
+ *      `LibFacet.vaultFeeToTreasury` for the two fees that are never parked
+ *      (OfferAcceptFeeFacet's opening fee, FlashLoanFacet's platform part).
+ *      Each entry takes the loan the fee is taken on (0 where there is none),
+ *      and hands it to the vault movement and the split's event.
  *      A Diamond that routes any of them must route this facet too, or every
  *      fee they charge reverts `FunctionDoesNotExist` at the self-call (a hard
  *      revert, never a silently skipped fee).
@@ -85,7 +85,7 @@ import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
  */
 contract TreasuryFeeFacet is ITreasuryFeeHost, IVaipakamErrors {
     /// @inheritdoc ITreasuryFeeHost
-    function collectFeeFromPayer(address payer, address asset, uint256 amount, FeeBasis calldata basis)
+    function collectFeeFromPayer(address payer, address asset, uint256 amount, uint256 loanId, FeeBasis calldata basis)
         external
     {
         if (msg.sender != address(this)) revert UnauthorizedCrossFacetCall();
@@ -93,11 +93,11 @@ contract TreasuryFeeFacet is ITreasuryFeeHost, IVaipakamErrors {
         address treasury = LibTreasury.current();
         LibDelivery.pullExact(asset, payer, treasury, amount);
         LibFacet.recordTreasuryAccrual(asset, amount, treasury);
-        _split(asset, amount, basis);
+        _split(loanId, asset, amount, basis);
     }
 
     /// @inheritdoc ITreasuryFeeHost
-    function collectFeeFromVault(address user, address asset, uint256 amount, FeeBasis calldata basis)
+    function collectFeeFromVault(address user, address asset, uint256 amount, uint256 loanId, FeeBasis calldata basis)
         external
         returns (uint256 accrued)
     {
@@ -106,13 +106,13 @@ contract TreasuryFeeFacet is ITreasuryFeeHost, IVaipakamErrors {
         // #3205 part 2 / #3569 — the treasury class: the vault pays the
         // treasury its own code names, and the accrual is recorded there.
         address treasury;
-        (accrued, treasury) = LibVaultOutflow.toTreasury(user, asset, amount, 0, OutflowReason.FEE);
+        (accrued, treasury) = LibVaultOutflow.toTreasury(user, asset, amount, loanId, OutflowReason.FEE);
         LibFacet.recordTreasuryAccrual(asset, accrued, treasury);
-        _split(asset, accrued, basis);
+        _split(loanId, asset, accrued, basis);
     }
 
     /// @inheritdoc ITreasuryFeeHost
-    function collectFeeFromDiamond(address asset, uint256 amount, FeeBasis calldata basis)
+    function collectFeeFromDiamond(address asset, uint256 amount, uint256 loanId, FeeBasis calldata basis)
         external
         returns (uint256 accrued)
     {
@@ -120,9 +120,26 @@ contract TreasuryFeeFacet is ITreasuryFeeHost, IVaipakamErrors {
         if (amount == 0) return 0;
         address treasury = LibTreasury.current();
         // The Diamond as its own treasury already holds the share (#2623).
-        accrued = treasury == address(this) ? amount : LibDelivery.pushMeasured(asset, treasury, amount);
+        if (treasury == address(this)) {
+            accrued = amount;
+        } else {
+            accrued = LibDelivery.pushMeasured(asset, treasury, amount);
+            LibOutflowLimiter.hookPlatformOutflow(asset, amount);
+        }
         LibFacet.recordTreasuryAccrual(asset, accrued, treasury);
-        _split(asset, accrued, basis);
+        _split(loanId, asset, accrued, basis);
+    }
+
+    /**
+     * @notice The Diamond pays `amount` of its own holding of `token` to `to`:
+     *         a caller's bonus, or the treasury's claim. The one host of
+     *         `LibDelivery.pushOut`. What leaves the platform is counted in
+     *         the room all vaults share (VLT-720); a protected wallet is
+     *         credited in its vault instead, and its later withdrawal counts.
+     */
+    function pushFromDiamond(address token, address to, uint256 amount) external {
+        if (msg.sender != address(this)) revert UnauthorizedCrossFacetCall();
+        if (LibDelivery.pushOutHosted(token, to, amount)) LibOutflowLimiter.hookPlatformOutflow(token, amount);
     }
 
     /// @notice The reserve's part of the fees collected in `asset` that the
@@ -134,10 +151,10 @@ contract TreasuryFeeFacet is ITreasuryFeeHost, IVaipakamErrors {
     /// @dev Split what arrived of a reserve-feeding fee ({LibFeeFloor}), count
     ///      the reserve's part the treasury now holds, and state both parts.
     ///      A fee the treasury keeps whole is not split.
-    function _split(address asset, uint256 arrived, FeeBasis calldata basis) private {
+    function _split(uint256 loanId, address asset, uint256 arrived, FeeBasis calldata basis) private {
         if (basis.kind == FeeKind.Other || arrived == 0) return;
         (uint256 treasuryPart, uint256 reservePart) = LibFeeFloor.split(basis, arrived);
         if (reservePart > 0) LibVaipakam.storageSlot().reservePartHeldByTreasury[asset] += reservePart;
-        emit TreasuryFeeSplit(asset, basis.kind, treasuryPart, reservePart);
+        emit TreasuryFeeSplit(loanId, asset, basis.kind, treasuryPart, reservePart);
     }
 }

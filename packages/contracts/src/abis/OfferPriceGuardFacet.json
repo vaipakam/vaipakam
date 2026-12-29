@@ -139,7 +139,7 @@
           {
             "name": "cadence",
             "type": "tuple",
-            "internalType": "struct LibCadenceAdmission.Terms",
+            "internalType": "struct LibCarried.CadenceTerms",
             "components": [
               {
                 "name": "lendingAsset",
@@ -147,9 +147,19 @@
                 "internalType": "address"
               },
               {
-                "name": "amount",
-                "type": "uint256",
-                "internalType": "uint256"
+                "name": "assetType",
+                "type": "uint8",
+                "internalType": "enum LibVaipakam.AssetType"
+              },
+              {
+                "name": "collateralAsset",
+                "type": "address",
+                "internalType": "address"
+              },
+              {
+                "name": "collateralAssetType",
+                "type": "uint8",
+                "internalType": "enum LibVaipakam.AssetType"
               },
               {
                 "name": "durationDays",
@@ -162,31 +172,11 @@
                 "internalType": "enum LibVaipakam.PeriodicInterestCadence"
               },
               {
-                "name": "assetType",
-                "type": "uint8",
-                "internalType": "enum LibVaipakam.AssetType"
-              },
-              {
-                "name": "collateralAssetType",
-                "type": "uint8",
-                "internalType": "enum LibVaipakam.AssetType"
-              },
-              {
-                "name": "principalLiquidity",
-                "type": "uint8",
-                "internalType": "enum LibVaipakam.LiquidityStatus"
-              },
-              {
-                "name": "collateralLiquidity",
-                "type": "uint8",
-                "internalType": "enum LibVaipakam.LiquidityStatus"
+                "name": "principal",
+                "type": "uint256",
+                "internalType": "uint256"
               }
             ]
-          },
-          {
-            "name": "collateralAsset",
-            "type": "address",
-            "internalType": "address"
           },
           {
             "name": "collateralAmount",
@@ -207,15 +197,30 @@
             "name": "maxLiqDiscountBps",
             "type": "uint16",
             "internalType": "uint16"
+          },
+          {
+            "name": "prepayAsset",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "lendingAgreed",
+            "type": "uint8",
+            "internalType": "enum LibVaipakam.LiquidityStatus"
+          },
+          {
+            "name": "collateralAgreed",
+            "type": "uint8",
+            "internalType": "enum LibVaipakam.LiquidityStatus"
           }
         ]
       }
     ],
     "outputs": [
       {
-        "name": "r",
+        "name": "",
         "type": "uint8",
-        "internalType": "enum OfferPriceGuardFacet.OriginationRefusal"
+        "internalType": "enum OfferAcceptFacet.AcceptError"
       }
     ],
     "stateMutability": "view"
@@ -355,5 +360,49 @@
     ],
     "outputs": [],
     "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "signedPriceLimitStanding",
+    "inputs": [
+      {
+        "name": "lendingAsset",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "collateralAsset",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "maxMoveBps",
+        "type": "uint16",
+        "internalType": "uint16"
+      },
+      {
+        "name": "refCollateralPrice1e18",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "refPrincipalPrice1e18",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "st",
+        "type": "uint8",
+        "internalType": "enum LibOfferPriceGuard.Status"
+      },
+      {
+        "name": "moveBps",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
   }
 ]

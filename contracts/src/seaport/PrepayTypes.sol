@@ -196,6 +196,8 @@ struct OfferContext {
     address principalAsset;
     uint8 mode;
     address borrowerVault;
+    // The offer's creator, whose vault holds the lot. Never the seller at the
+    // fill: the Diamond names that wallet (`requireOfferListingLive`).
     address borrowerWallet;
     // T-086 Round-8 (#358) Step 7 — collateral content pinned at
     // `postParallelSaleListing` time. The §19.6 parallel-sale lock in

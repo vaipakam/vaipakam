@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {NamedSettings} from "../lib/NamedSettings.sol";
 import {console} from "forge-std/console.sol";
 import {PositiveFlowsStaged} from "./PositiveFlowsStaged.sol";
 import {LibVaipakam} from "../../src/libraries/LibVaipakam.sol";
@@ -165,7 +166,9 @@ contract PositiveFlowsBasicLifecycle is PositiveFlowsStaged {
         uint256 collateralBefore = LoanFacet(diamond).getLoanDetails(loanId).collateralAmount;
         vm.startBroadcast(borrowerKey);
         weth.approve(diamond, 0.5e18);
-        AddCollateralFacet(diamond).addCollateral(loanId, 0.5e18);
+        NamedSettings.send(
+            diamond, vm.addr(borrowerKey), abi.encodeCall(AddCollateralFacet.addCollateral, (loanId, 0.5e18))
+        );
         vm.stopBroadcast();
         require(
             LoanFacet(diamond).getLoanDetails(loanId).collateralAmount == collateralBefore + 0.5e18,

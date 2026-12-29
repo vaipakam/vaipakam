@@ -37,6 +37,7 @@
  *                   no collateral, or a sale vehicle (its collateral is
  *                   the running loan's, not the row's).
  */
+import { LIQUIDITY_ANSWER, liquidNow } from '@vaipakam/lib/liquidityAnswer';
 import type { AggregateRead } from '../contracts/aggregate';
 import { AssetType } from '../lib/types';
 import type { IndexedOffer } from './indexer';
@@ -81,12 +82,19 @@ export function ltvLegs(
   };
 }
 
-function valueOf(amount: bigint, p: Extract<AssetPricing, { kind: 'priced' }>): bigint {
-  return (
-    (amount * p.price * 10n ** 18n) /
-    10n ** BigInt(p.feedDecimals) /
-    10n ** BigInt(p.tokenDecimals)
-  );
+/** The protocol's rounding: a debt's value and the ratio go up, a
+ *  collateral's value goes down, so a loan is never stated safer than the
+ *  chain reads it. */
+const divUp = (a: bigint, b: bigint): bigint => (a + b - 1n) / b;
+
+function valueOf(
+  amount: bigint,
+  p: Extract<AssetPricing, { kind: 'priced' }>,
+  debt: boolean,
+): bigint {
+  const top = amount * p.price * 10n ** 18n;
+  const scale = 10n ** BigInt(p.feedDecimals + p.tokenDecimals);
+  return debt ? divUp(top, scale) : top / scale;
 }
 
 /**
@@ -131,11 +139,11 @@ export function offerLtv(
   // The amount the card's title shows: a lend offer's full size, a borrow
   // request's requested amount.
   const borrowed = isLender ? amountMax : amount;
-  const borrowedValue = valueOf(borrowed, lend);
-  const collateralValue = valueOf(BigInt(offer.collateralAmount), coll);
+  const borrowedValue = valueOf(borrowed, lend, true);
+  const collateralValue = valueOf(BigInt(offer.collateralAmount), coll, false);
   // Either side rounding to nothing would print a fictional 0% (or divide
   // by zero) — say the size is too small to work out instead.
-  if (borrowedValue === 0n || collateralValue === 0n) return { kind: 'tooSmall' };
+  if (valueOf(borrowed, lend, false) === 0n || collateralValue === 0n) return { kind: 'tooSmall' };
   // A fill of another size can carry another ratio when the lend offer is
   // a range or already part-taken (the matcher scales and rounds down the
   // collateral), and for EVERY borrow request — whatever its collateral
@@ -149,7 +157,7 @@ export function offerLtv(
     !isLender || amountMax > amount || BigInt(offer.amountFilled || '0') > 0n;
   return {
     kind: 'value',
-    bps: (borrowedValue * 10_000n) / collateralValue,
+    bps: divUp(borrowedValue * 10_000n, collateralValue),
     ranged,
     ...(isLender ? {} : { atFloor: true }),
   };
@@ -165,7 +173,7 @@ export function pricingPlan(
   return assets.map((asset) => ({
     asset,
     contracts: [
-      { address: diamond, abi: abis.diamond, functionName: 'checkLiquidity', args: [asset] },
+      { address: diamond, abi: abis.diamond, functionName: LIQUIDITY_ANSWER, args: [asset] },
       { address: diamond, abi: abis.diamond, functionName: 'getAssetPrice', args: [asset] },
       { address: asset as `0x${string}`, abi: abis.erc20, functionName: 'decimals' },
     ],
@@ -176,11 +184,10 @@ type Slot = { status: 'success'; result: unknown } | { status: 'failure'; error?
 
 /** Map the multicall slots back to per-asset facts. A failed liquidity
  *  read is `failed`, never `illiquid`: an unanswered question is not a
- *  "no". Liquidity status 0 is the protocol's LIQUID. */
+ *  "no". Nor is an answer resting on a price that cannot be used now. */
 export function pricingFacts(
   plan: readonly { asset: string }[],
   slots: readonly Slot[],
-  liquidStatus: number,
 ): Map<string, AssetPricing> {
   const out = new Map<string, AssetPricing>();
   plan.forEach(({ asset }, i) => {
@@ -189,8 +196,9 @@ export function pricingFacts(
       out.set(asset, { kind: 'failed' });
       return;
     }
-    if (Number(liq.result) !== liquidStatus) {
-      out.set(asset, { kind: 'illiquid' });
+    const liquid = liquidNow(liq.result);
+    if (liquid !== true) {
+      out.set(asset, { kind: liquid === null ? 'failed' : 'illiquid' });
       return;
     }
     if (!price || price.status !== 'success' || !dec || dec.status !== 'success') {

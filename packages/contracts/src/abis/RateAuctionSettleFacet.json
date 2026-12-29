@@ -43,6 +43,30 @@
   },
   {
     "type": "function",
+    "name": "previewAuctionLoan",
+    "inputs": [
+      {
+        "name": "auctionId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "bidder",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "blockers",
+        "type": "bytes[]",
+        "internalType": "bytes[]"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "releaseAuctionBid",
     "inputs": [
       {
@@ -81,13 +105,49 @@
   },
   {
     "type": "function",
-    "name": "requireAuctionParty",
+    "name": "requireAuctionBidder",
     "inputs": [
       {
-        "name": "party",
+        "name": "auctionId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "bidder",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "requireAuctionOpener",
+    "inputs": [
+      {
+        "name": "borrower",
         "type": "address",
         "internalType": "address"
       },
+      {
+        "name": "lendingAsset",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "collateralAsset",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "requireAuctionPairLiquid",
+    "inputs": [
       {
         "name": "lendingAsset",
         "type": "address",
@@ -162,9 +222,9 @@
         "internalType": "uint256"
       },
       {
-        "name": "count",
-        "type": "uint256",
-        "internalType": "uint256"
+        "name": "bidIds",
+        "type": "uint256[]",
+        "internalType": "uint256[]"
       }
     ],
     "outputs": [

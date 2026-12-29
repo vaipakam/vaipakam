@@ -1,3 +1,4 @@
+import { type FlowScope, flowKey, useFlowScope } from '../tx/flowKey';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { formatUnits } from 'viem';
 import { useConfig } from 'wagmi';
@@ -48,8 +49,8 @@ type Hex = `0x${string}`;
 
 /** The store key one offer's change keeps its state under, so the offer
  *  page and the why-match panel share it. */
-export function editOfferKey(id: bigint): string {
-  return `offers.edit.${id.toString()}`;
+export function editOfferKey(scope: FlowScope, id: bigint): string {
+  return flowKey('offers.edit', scope, id);
 }
 
 /** The form's typed figures. A missing field starts from the offer. */
@@ -65,7 +66,8 @@ export interface EditInput {
 /** Whether an offer's change is open or in flight, and how to open it,
  *  optionally with figures already typed (the why-match panel's link). */
 export function useEditOfferHeld(id: bigint): { held: boolean; open: (prefill?: EditInput) => void; close: () => void } {
-  const key = editOfferKey(id);
+  const flowScope = useFlowScope();
+  const key = editOfferKey(flowScope, id);
   const entry = useTxEntry(key);
   const [open, setOpen] = useStoredValue<boolean>(`${key}:open`);
   const [, setInput] = useStoredValue<EditInput>(`${key}:input`);
@@ -102,7 +104,8 @@ interface EditOfferProps {
  * The outcome is measured from the transaction's own logs.
  */
 export function EditOffer(props: EditOfferProps) {
-  const key = editOfferKey(props.id);
+  const flowScope = useFlowScope();
+  const key = editOfferKey(flowScope, props.id);
   const entry = useTxEntry(key);
   const [terms, setTerms] = useStoredValue<EditTerms>(`${key}:terms`);
   if (terms === null && !holdsFlow(entry.phase)) return <EditForm {...props} onChosen={setTerms} />;
@@ -123,7 +126,8 @@ const unitsText = (v: bigint, decimals: number) => formatUnits(v, decimals);
 function EditForm({ id, chain, meta, onClose, onChosen }: EditOfferProps & { onChosen: (t: EditTerms) => void }) {
   const copy = useCopy();
   const { text, format } = copy;
-  const key = editOfferKey(id);
+  const flowScope = useFlowScope();
+  const key = editOfferKey(flowScope, id);
   const diamond = chain.diamondAddress as Hex;
   const [input, setInput] = useStoredValue<EditInput>(`${key}:input`);
   const [asked, setAsked] = useState(false);
@@ -291,7 +295,8 @@ function EditFlow({ id, chain, own, meta, terms, onChangeTerms, onClose }: EditO
   const diamond = chain.diamondAddress as Hex;
   const account = own.account;
   const identity = reviewIdentity(own);
-  const flowKey = editOfferKey(id);
+  const flowScope = useFlowScope();
+  const flowKey = editOfferKey(flowScope, id);
   const [review, setReview] = useStoredValue<EditReview>(`${flowKey}:review`);
   const [, setInput] = useStoredValue<EditInput>(`${flowKey}:input`);
   const [loadError, setLoadError] = useState<string | null>(null);

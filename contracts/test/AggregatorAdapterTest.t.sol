@@ -37,7 +37,11 @@ import {LibOfferMatchExecute} from "../src/libraries/LibOfferMatchExecute.sol";
 import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
 import {ArtifactDeploy} from "../script/lib/ArtifactDeploy.sol";
+import {LibTestOutflowLimit} from "./helpers/LibTestOutflowLimit.sol";
+import {VaultPayoutFacet} from "../src/facets/VaultPayoutFacet.sol";
+import {LibPausable} from "../src/libraries/LibPausable.sol";
 import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
+import {IERC721Errors} from "@openzeppelin/contracts/interfaces/draft-IERC6093.sol";
 
 /**
  * @title  AggregatorAdapterTest
@@ -247,6 +251,23 @@ contract AggregatorAdapterTest is SetupTest {
 
     // ─── #4325 keeper stop list ───────────────────────────────────────────────
 
+    /// @notice Equal deposits in one block, each sent with the same gas, all
+    ///         arrive: every commitment the adapter makes for its vault is its
+    ///         own.
+    function test_equalDepositsInOneBlock_allArrive() public {
+        uint256 one = 10 ether;
+        ERC20Mock(mockERC20).mint(aggregator, 6 * one);
+        vm.startPrank(aggregator);
+        IERC20(mockERC20).approve(address(adapter), 6 * one);
+        // From the second deposit on every slot is warm and written, so the
+        // same gas goes in and the same gas is left at the commitment.
+        for (uint256 i; i < 6; ++i) {
+            adapter.deposit{gas: 10_000_000}(one, aggregator);
+        }
+        vm.stopPrank();
+        assertEq(adapter.idleAssets(), 6 * one, "all six arrived");
+    }
+
     function test_4325_stoppedKeeperCannotDriveTheAdapter() public {
         _deposit(1_000 ether);
         uint256 cp = _postBorrower(100 ether);
@@ -291,6 +312,30 @@ contract AggregatorAdapterTest is SetupTest {
         vm.prank(aggregator);
         vm.expectRevert(AggregatorAdapterImplementation.ZeroAddress.selector);
         adapter.setKeeper(address(0));
+    }
+
+    /// @dev Set-up asks the same rule as a later change of keeper, and a
+    ///      refused set-up leaves nothing registered.
+    function test_4325_aStoppedAddressCannotBeTheFirstKeeper() public {
+        vm.prank(owner);
+        AdminFacet(address(diamond)).stopKeeper(keeper);
+        address p = makeAddr("newAggregator");
+        AggregatorAdapterFactoryFacet factory = AggregatorAdapterFactoryFacet(address(diamond));
+        vm.prank(owner);
+        vm.expectRevert(abi.encodeWithSelector(AggregatorAdapterImplementation.KeeperStopped.selector, keeper));
+        factory.createAggregatorAdapter(
+            p, mockERC20, mockCollateralERC20, HAIRCUT_BPS, keeper, "T", "T",
+            MAX_EXPOSURE, MIN_RATE, MAX_LTV, MAX_DUR, MIN_FILL
+        );
+        vm.prank(owner);
+        vm.expectRevert(AggregatorAdapterImplementation.ZeroAddress.selector);
+        factory.createAggregatorAdapter(
+            p, mockERC20, mockCollateralERC20, HAIRCUT_BPS, address(0), "T", "T",
+            MAX_EXPOSURE, MIN_RATE, MAX_LTV, MAX_DUR, MIN_FILL
+        );
+        vm.prank(owner);
+        AdminFacet(address(diamond)).unstopKeeper(keeper);
+        assertTrue(_create(p) != address(0), "allowed again, it is set up");
     }
 
     // ─── 1. Provisioning ───────────────────────────────────────────────────────
@@ -450,6 +495,72 @@ contract AggregatorAdapterTest is SetupTest {
         assertEq(_idle(), 0, "idle drained");
     }
 
+    /// @notice #5003 — the platform's withdrawal limit binds the adapter as it
+    ///         binds any lender: the vault face offers only what is paid at
+    ///         once, a larger exit is queued by {requestWithdrawal} with NAV
+    ///         and shares unchanged, and once released it is withdrawable.
+    function test_withdraw_pastTheLimit_isRequestedThenWithdrawn() public {
+        _deposit(DEPOSIT);
+        LibTestOutflowLimit.set(address(diamond), 300e18, 1_000_000e18, 1_000_000e18);
+        uint256 nav = adapter.totalAssets();
+        uint256 shares = adapter.balanceOf(aggregator);
+        assertEq(adapter.maxWithdraw(aggregator), 300 ether, "only what is paid at once");
+        assertLe(adapter.convertToAssets(adapter.maxRedeem(aggregator)), 300 ether, "the same in shares");
+        vm.prank(aggregator);
+        vm.expectRevert();
+        adapter.withdraw(DEPOSIT, aggregator, aggregator);
+
+        vm.prank(keeper);
+        vm.expectRevert(AggregatorAdapterImplementation.NotAuthorizedPrincipal.selector);
+        adapter.requestWithdrawal(DEPOSIT);
+        vm.prank(aggregator);
+        uint256 id = adapter.requestWithdrawal(DEPOSIT);
+        assertGt(id, 0, "queued");
+        assertEq(_idle(), 0, "no longer lent from");
+        assertEq(adapter.totalAssets(), nav, "NAV counts it while it waits");
+        assertEq(adapter.balanceOf(aggregator), shares, "no share burned");
+        assertEq(adapter.maxWithdraw(aggregator), 0, "nothing payable yet");
+
+        vm.warp(vm.getBlockTimestamp() + 24 hours);
+        VaultPayoutFacet(address(diamond)).releasePayout(id);
+        assertEq(adapter.totalAssets(), nav, "NAV counts it once it is here");
+        assertEq(adapter.maxWithdraw(aggregator), DEPOSIT, "withdrawable");
+        uint256 walletBefore = ERC20(mockERC20).balanceOf(aggregator);
+        vm.prank(aggregator);
+        adapter.withdraw(DEPOSIT, aggregator, aggregator);
+        assertEq(ERC20(mockERC20).balanceOf(aggregator), walletBefore + DEPOSIT, "paid to the principal");
+        assertEq(adapter.totalSupply(), 0, "shares burned");
+    }
+
+    /// @notice #5003 — what is already on the adapter pays first, and only the
+    ///         rest is drawn from the lending balance.
+    function test_withdraw_paysFromTheAdapterFirst() public {
+        _deposit(DEPOSIT);
+        LibTestOutflowLimit.set(address(diamond), 1_000_000e18, 1_000_000e18, 1_000_000e18);
+        vm.prank(aggregator);
+        assertEq(adapter.requestWithdrawal(200 ether), 0, "under the limit it arrives at once");
+        assertEq(ERC20(mockERC20).balanceOf(address(adapter)), 200 ether, "on the adapter");
+        vm.prank(aggregator);
+        adapter.withdraw(500 ether, aggregator, aggregator);
+        assertEq(ERC20(mockERC20).balanceOf(address(adapter)), 0, "used first");
+        assertEq(_idle(), 500 ether, "300 came from the lending balance");
+    }
+
+    /// @notice #5003 — once the escape opens in a long pause, the principal
+    ///         withdraws the whole idle balance, limit or not.
+    function test_withdraw_duringPause_onceTheEscapeOpens() public {
+        _deposit(DEPOSIT);
+        LibTestOutflowLimit.set(address(diamond), 300e18, 1_000_000e18, 1_000_000e18);
+        vm.prank(owner);
+        AdminFacet(address(diamond)).pause();
+        assertEq(adapter.maxWithdraw(aggregator), 0, "not before it opens");
+        vm.warp(vm.getBlockTimestamp() + LibPausable.ESCAPE_GRACE_DEFAULT);
+        assertEq(adapter.maxWithdraw(aggregator), DEPOSIT, "all of it");
+        vm.prank(aggregator);
+        adapter.withdraw(DEPOSIT, aggregator, aggregator);
+        assertEq(adapter.totalSupply(), 0, "withdrawn");
+    }
+
     // ─── 7. Principal wind-down ─────────────────────────────────────────────────
 
     function test_windDownIntent_principalOnly() public {
@@ -508,14 +619,14 @@ contract AggregatorAdapterTest is SetupTest {
         RepayFacet(address(diamond)).repayLoan(loanId);
         // Recover via claimAndCompound (keeper) instead of rollLoan.
         vm.prank(keeper);
-        adapter.claimAndCompound(loanId, new LibSwap.AdapterCall[](0));
+        adapter.claimAndCompound(loanId, 0, new LibSwap.AdapterCall[](0));
         assertGt(_idle(), DEPOSIT, "recovered proceeds compounded into idle");
         // Unauthorized caller is rejected.
         vm.prank(makeAddr("rando"));
         vm.expectRevert(
             AggregatorAdapterImplementation.NotKeeperOrPrincipal.selector
         );
-        adapter.claimAndCompound(loanId, new LibSwap.AdapterCall[](0));
+        adapter.claimAndCompound(loanId, 0, new LibSwap.AdapterCall[](0));
     }
 
     /// @dev #626 round-4 P2 — `initialize` is gated to the Diamond deploy path;
@@ -644,9 +755,9 @@ contract AggregatorAdapterTest is SetupTest {
         assertEq(adapter.maxRedeem(aggregator), 0, "maxRedeem zeroed");
     }
 
-    /// @dev #626 round-6 P2 — a global Diamond pause freezes
-    ///      `withdrawLendingBalance` (`whenNotPaused`), so the withdraw max
-    ///      methods must advertise 0 while paused (they did still report idle).
+    /// @dev #626 round-6 P2 — until its escape opens, a global Diamond pause
+    ///      refuses `withdrawLendingBalance`, so the withdraw max methods must
+    ///      advertise 0 while paused (they did still report idle).
     function test_globalPause_zerosWithdrawCapacity() public {
         _deposit(DEPOSIT);
         assertEq(adapter.maxWithdraw(aggregator), DEPOSIT, "withdrawable before");
@@ -658,17 +769,14 @@ contract AggregatorAdapterTest is SetupTest {
     }
 
     /// @dev #626 round-8 P2 — the adapter is ERC20-on-ERC20 and has no NFT sweep,
-    ///      so it must reject any safe-transferred ERC721 (only its own Diamond
-    ///      lender-position mint is accepted). A foreign NFT would otherwise be
-    ///      permanently stuck.
-    function test_onERC721Received_rejectsForeignNft() public {
+    ///      so a safe transfer of any ERC721 to it is refused: it answers no
+    ///      receiver question. Its own lender positions are minted to it.
+    function test_safeTransferOfAForeignNft_isRefused() public {
         ERC4907Mock nft = new ERC4907Mock("Foreign", "FRGN");
         address holder = makeAddr("nftHolder");
         nft.mint(holder, 1);
         vm.prank(holder);
-        vm.expectRevert(
-            AggregatorAdapterImplementation.UnexpectedNFT.selector
-        );
+        vm.expectRevert(abi.encodeWithSelector(IERC721Errors.ERC721InvalidReceiver.selector, address(adapter)));
         nft.safeTransferFrom(holder, address(adapter), 1);
     }
 
@@ -943,7 +1051,7 @@ contract AggregatorAdapterTest is SetupTest {
         LegalFacet(address(diamond)).publishTos(1, TOS1);
         uint256 rawBefore = IERC20(mockERC20).balanceOf(address(adapter));
         vm.prank(keeper);
-        adapter.claimAndCompound(loanId, new LibSwap.AdapterCall[](0));
+        adapter.claimAndCompound(loanId, 0, new LibSwap.AdapterCall[](0));
         assertGt(IERC20(mockERC20).balanceOf(address(adapter)), rawBefore, "proceeds held in the adapter, sweepable");
     }
 
@@ -1001,7 +1109,7 @@ contract AggregatorAdapterTest is SetupTest {
         vm.prank(aggregator);
         adapter.windDownIntent(); // the re-fund is skipped from here on
         vm.prank(keeper);
-        adapter.claimAndCompound(loanId, new LibSwap.AdapterCall[](0));
+        adapter.claimAndCompound(loanId, 0, new LibSwap.AdapterCall[](0));
         uint256 raw = IERC20(mockERC20).balanceOf(address(adapter));
         assertGt(raw, 500 ether, "the proceeds stayed on the adapter");
         assertEq(adapter.totalAssets(), navRepaid, "and are still counted");

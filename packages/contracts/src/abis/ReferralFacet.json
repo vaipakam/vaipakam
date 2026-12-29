@@ -218,10 +218,10 @@
   },
   {
     "type": "function",
-    "name": "setReferralPeriodDays",
+    "name": "setInviterShareBps",
     "inputs": [
       {
-        "name": "periodDays",
+        "name": "shareBps",
         "type": "uint16",
         "internalType": "uint16"
       }
@@ -231,15 +231,10 @@
   },
   {
     "type": "function",
-    "name": "setReferralRates",
+    "name": "setReferralPeriodDays",
     "inputs": [
       {
-        "name": "cutBps",
-        "type": "uint16",
-        "internalType": "uint16"
-      },
-      {
-        "name": "shareBps",
+        "name": "periodDays",
         "type": "uint16",
         "internalType": "uint16"
       }

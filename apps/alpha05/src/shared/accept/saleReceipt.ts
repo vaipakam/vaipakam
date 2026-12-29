@@ -7,15 +7,38 @@
  */
 import type { CopyAccess, CopyKey } from '../copy/useCopy';
 import type { Receipt, ReceiptRow } from '../receipt/types';
+import { equivalentText } from '../reads/numeraireValue';
 import { exactTokenAmount, tokenAmount, type TokenMetaMap } from '../reads/tokens';
 import { formatBps, formatScaled, formatUtc } from '../ui/format';
 import { needsApproval, promptCount, valueRows, ZERO, type AcceptReview } from './acceptReview';
 import { lenderTermConsequences, lenderTermRows } from './lenderReceipt';
-import { saleInterestToDue, saleTopUp, type SaleFacts } from './saleFacts';
+import { saleInterestToDue, saleTopUp, type SaleCollateral, type SaleFacts } from './saleFacts';
 import { loanRiskKey, settlementOf } from '../risk/keyRisks';
 import { whatIfSection, type PriceRisk } from '../whatIf/whatIf';
 
 type Hex = `0x${string}`;
+
+/** What the loan holds and what it is worth now: the listing's own value rows
+ *  for one asset, and each asset with its own value for a basket (whose
+ *  offer names no single collateral to value). A basket's amounts and
+ *  opening limits are what the buyer signs, so those rows bind. */
+function collateralRows(c: SaleCollateral, r: AcceptReview, meta: TokenMetaMap | null, copy: Pick<CopyAccess, 'text' | 'format'>): ReceiptRow[] {
+  const values = valueRows(r, meta, copy);
+  if (c.kind === 'single') return [{ label: copy.text('saleTake.rowCollateral'), value: { kind: 'amount', asset: c.asset, amount: c.amount }, binding: false }, ...values];
+  const legs = c.legs.flatMap((l, i): ReceiptRow[] => {
+    const at = { n: String(i + 1), total: String(c.legs.length) };
+    return [
+      { label: copy.format('saleTake.rowCollateralLeast', at), value: { kind: 'amount', asset: l.asset, amount: l.amount }, binding: true },
+      { label: copy.format('saleTake.rowOpeningLimit', at), value: { kind: 'text', text: copy.format('saleTake.openingLimit', { limit: formatBps(BigInt(l.openingCapBps)) }) }, binding: true },
+      {
+        label: copy.format('saleTake.rowCollateralValueOf', at),
+        value: l.value === null ? { kind: 'unknown', why: copy.text('numeraire.rowUnread') } : { kind: 'text', text: equivalentText({ kind: 'value', value: l.value }, r.values.unit, l.asset, copy) },
+        binding: false,
+      },
+    ];
+  });
+  return [...legs, ...values.slice(0, 1)];
+}
 
 export function saleReceipt(r: AcceptReview, sale: SaleFacts, meta: TokenMetaMap | null, copy: Pick<CopyAccess, 'text' | 'format'>, now: number): Receipt {
   const { text, format } = copy;
@@ -26,11 +49,13 @@ export function saleReceipt(r: AcceptReview, sale: SaleFacts, meta: TokenMetaMap
   const amount = (asset: Hex, value: bigint) => ({ kind: 'amount' as const, asset, amount: value });
   const line = (label: CopyKey, value: string, binding: boolean): ReceiptRow => ({ label: text(label), value: { kind: 'text', text: value }, binding });
   const top = saleTopUp(sale, o.interestRateBps, now);
+  const basket = sale.collateral.kind === 'basket';
   // What the running loan pays the lender side from now to its due date,
-  // and the treasury's share of it at the loan's own snapshot rate (a fee
-  // discount tier can lower it when interest is paid).
+  // and the most the treasury's share of it can be: at the rate a sale
+  // leaves on the loan, or the higher one an announced rise could leave if
+  // the purchase lands after it (a fee discount can lower either).
   const interestToDue = saleInterestToDue(sale, now);
-  const shareToDue = (interestToDue * sale.treasuryFeeBps) / 10_000n;
+  const shareToDue = (interestToDue * sale.mostTreasuryFeeBps) / 10_000n;
   // The running loan's own risk: its loan-to-value now against the
   // liquidation ratio it was opened with, not a new loan's.
   const price: PriceRisk =
@@ -38,7 +63,9 @@ export function saleReceipt(r: AcceptReview, sale: SaleFacts, meta: TokenMetaMap
       ? { kind: 'illiquid' }
       : sale.risk !== null && sale.liquidationLtvBps !== null
         ? { kind: 'ratio', ltvBps: sale.risk.ltvBps, liqLtvBps: sale.liquidationLtvBps }
-        : { kind: 'unread' };
+        : sale.risk !== null && basket
+          ? { kind: 'ratio', ltvBps: sale.risk.ltvBps, liqLtvBps: basketLiquidationLtv(sale.risk) }
+          : { kind: 'unread' };
 
   const rows: ReceiptRow[] = [
     { label: text('saleTake.rowPay'), value: amount(lending, pay), binding: true, movesOut: true },
@@ -52,7 +79,11 @@ export function saleReceipt(r: AcceptReview, sale: SaleFacts, meta: TokenMetaMap
     line('saleTake.rowInterestToDue', exactTokenAmount(interestToDue, lending, meta, format), false),
     line(
       'saleTake.rowShare',
-      format('saleTake.shareValue', { rate: formatBps(sale.treasuryFeeBps), amount: exactTokenAmount(shareToDue, lending, meta, format) }),
+      format(sale.mostTreasuryFeeBps > sale.treasuryFeeBps ? 'saleTake.shareRise' : 'saleTake.shareValue', {
+        rate: formatBps(sale.treasuryFeeBps),
+        most: formatBps(sale.mostTreasuryFeeBps),
+        amount: exactTokenAmount(shareToDue, lending, meta, format),
+      }),
       false,
     ),
     {
@@ -75,6 +106,7 @@ export function saleReceipt(r: AcceptReview, sale: SaleFacts, meta: TokenMetaMap
       format('saleTake.sellerEarnedValue', { amount: exactTokenAmount(sale.sellerEarnedNow, lending, meta, format) }),
       false,
     ),
+    ...(sale.sellerPaidAtSale > 0n ? [{ label: text('saleTake.rowSellerPaid'), value: amount(lending, sale.sellerPaidAtSale), binding: false }] : []),
     line('saleTake.rowHeld', format('saleTake.heldValue', { amount: exactTokenAmount(sale.heldNow, lending, meta, format) }), false),
     ...(sale.advance !== null ? [{ label: text('saleTake.rowAdvance'), value: amount(lending, sale.advance.owed), binding: false }] : []),
     line('saleTake.rowBorrower', sale.borrowerHolder, false),
@@ -83,8 +115,7 @@ export function saleReceipt(r: AcceptReview, sale: SaleFacts, meta: TokenMetaMap
     ...(sale.borrower.toLowerCase() !== sale.borrowerHolder.toLowerCase() ? [line('saleTake.rowBorrowerRecorded', sale.borrower, false)] : []),
     { label: text('saleTake.rowOwed'), value: sale.owedNow === null ? unknown : amount(lending, sale.owedNow), binding: false },
     { label: text('saleTake.rowPrincipal'), value: amount(lending, sale.principal), binding: false },
-    { label: text('saleTake.rowCollateral'), value: amount(sale.collateralAsset, sale.collateralAmount), binding: false },
-    ...valueRows(r, meta, copy),
+    ...collateralRows(sale.collateral, r, meta, copy),
     {
       label: text('saleTake.rowRisk'),
       value:
@@ -98,7 +129,7 @@ export function saleReceipt(r: AcceptReview, sale: SaleFacts, meta: TokenMetaMap
     line('saleTake.rowTerm', format('saleTake.termValue', { days: sale.durationDays.toString() }), true),
     // The listing carries the running loan's own lifecycle terms, and the
     // signature binds each of them.
-    ...lenderTermRows(o, copy),
+    ...lenderTermRows(r, copy),
     line('accept.rowVault', r.vault === ZERO ? text('accept.vaultNew') : r.vault, false),
     {
       label: text('accept.rowApproval'),
@@ -115,9 +146,10 @@ export function saleReceipt(r: AcceptReview, sale: SaleFacts, meta: TokenMetaMap
 
   const consequences = [
     text('saleTake.loseAsItStands'),
+    ...(basket ? [text('saleTake.loseBasketBound'), text('saleTake.loseBasketSold')] : []),
     ...(sale.sellerClaimsAhead > 0n ? [text('saleTake.loseAhead')] : []),
     text('saleTake.loseSellerEarned'),
-    ...(sale.heldNow > 0n ? [text('saleTake.loseHeldParked')] : []),
+    ...(sale.sellerPaidAtSale > 0n ? [text('saleTake.loseSellerPaid')] : []),
     ...(sale.advance !== null ? [text('saleTake.loseAdvance')] : []),
     ...(top.kind === 'none' ? [] : [text('saleTake.loseTopUp')]),
     text('lendAccept.loseDefault'),
@@ -156,6 +188,15 @@ export function saleReceipt(r: AcceptReview, sale: SaleFacts, meta: TokenMetaMap
     prompts: promptCount(r),
     readAt: r.readAt,
   };
+}
+
+/** The loan-to-value at which a basket loan can be liquidated now. Its record
+ *  has no single line: the health factor is what the assets cover, each at
+ *  its own line, over the debt, and the loan-to-value is the debt over their
+ *  whole value, so the two multiplied are the line the basket has as a
+ *  whole. It holds while the assets' prices move together. */
+export function basketLiquidationLtv(risk: { ltvBps: bigint; healthFactor: bigint }): bigint {
+  return (risk.ltvBps * risk.healthFactor) / 10n ** 18n;
 }
 
 /** The early-repayment illustration for a buyer: measured from now, not

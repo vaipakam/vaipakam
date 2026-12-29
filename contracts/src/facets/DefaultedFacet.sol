@@ -7,17 +7,13 @@ import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLenderSide} from "../libraries/LibLenderSide.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
-import {LibConsolidation} from "../libraries/LibConsolidation.sol";
+import {ConsolidationFacet} from "./ConsolidationFacet.sol";
 import {SwapToRepayIntentFacet} from "./SwapToRepayIntentFacet.sol";
 import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
-import {LibEntitlement} from "../libraries/LibEntitlement.sol";
-import {LibLenderYieldFeeHost} from "../libraries/LibLenderYieldFeeHost.sol";
-import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
+import {LibRentSplit} from "../libraries/LibRentSplit.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
 import {EncumbranceMutateFacet} from "./EncumbranceMutateFacet.sol";
 import {CollateralLienFacet} from "./CollateralLienFacet.sol";
-import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
-import {LibSanctionedLock} from "../libraries/LibSanctionedLock.sol";
 import {LibInteractionRewards} from "../libraries/LibInteractionRewards.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 import {DiamondPausable} from "../libraries/LibPausable.sol";
@@ -25,16 +21,18 @@ import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {OracleFacet} from "./OracleFacet.sol";
 import {VaipakamNFTFacet} from "./VaipakamNFTFacet.sol";
 import {VaultFactoryFacet} from "./VaultFactoryFacet.sol";
-import {ProfileFacet} from "./ProfileFacet.sol";
 import {RiskFacet} from "./RiskFacet.sol";
-import {RiskMatchLiquidationFacet} from "./RiskMatchLiquidationFacet.sol";
 import {FallbackCustodyFacet} from "./FallbackCustodyFacet.sol";
 import {SettlementLegFacet} from "./SettlementLegFacet.sol";
 import {ForcedSaleFacet} from "./ForcedSaleFacet.sol";
 import {LibCompliance} from "../libraries/LibCompliance.sol";
 import {LibSwap} from "../libraries/LibSwap.sol";
 import {LibPrepayCleanup} from "../libraries/LibPrepayCleanup.sol";
+import {LibFallbackGate} from "../libraries/LibFallbackGate.sol";
+import {LibPriceRead} from "../libraries/LibPriceRead.sol";
+import {IBasketHealth} from "../interfaces/IBasketHealth.sol";
 import {LibDefaultRoute} from "../libraries/LibDefaultRoute.sol";
+import {LastSaleFacet} from "./LastSaleFacet.sol";
 
 /**
  * @title DefaultedFacet
@@ -45,7 +43,7 @@ import {LibDefaultRoute} from "../libraries/LibDefaultRoute.sol";
  *      Separated from HF-based liquidation ({RiskFacet.triggerLiquidation}).
  *
  *      {triggerDefault} is permissionless — any caller may invoke it once the
- *      loan is past `endTime + gracePeriod(durationDays)`. Asset-handling
+ *      loan is past its grace end (`LibLoanClock.graceEnd`). Asset-handling
  *      branches:
  *        - **Liquid ERC-20 collateral**: the one forced-sale rule on
  *          {ForcedSaleFacet} (#2796) sells only the collateral the debt
@@ -77,6 +75,19 @@ import {LibDefaultRoute} from "../libraries/LibDefaultRoute.sol";
  *      every swap-failure default reverts `FunctionDoesNotExist`.
  */
 contract DefaultedFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamErrors {
+    /// @notice A loan's record of failed sales ended, because the loan is well
+    ///         again: a later failed sale starts a new record.
+    /// @param loanId The loan.
+    /// @param failedSales How many failed sales the record held.
+    /// @param healthFactor The health factor read, 1e18 = 1.
+    /// @custom:event-category informational
+    event FailedSaleRecordEnded(uint256 indexed loanId, uint256 failedSales, uint256 healthFactor);
+
+    /// @notice A Diamond-internal entry was called from outside the Diamond.
+    /// @dev    Same name and signature as {FallbackCustodyFacet}'s, so the
+    ///         selector is shared.
+    error OnlyDiamondInternal();
+
 
     /// @notice Emitted when a time-based default's swap-path fallback fires
     ///         and the loan transitions `Active → FallbackPending`. Distinct
@@ -154,22 +165,6 @@ contract DefaultedFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamErr
     /// @custom:event-category informational/liquidation
     event LiquidationFallback(uint256 indexed loanId);
 
-    /// @notice Emitted when the time-based default fallback ran without
-    ///         an oracle-quorum price — neither leg of the collateral /
-    ///         principal pair had a fresh Phase-7b 2-of-N reading
-    ///         available. The fallback degenerates to "full collateral
-    ///         to lender claim, treasury + borrower zero". Mirrors the
-    ///         same-named event on {RiskFacet}; downstream indexers can
-    ///         distinguish "oracle worked, lender claim exceeded
-    ///         collateral" from "oracle quorum stale" via this signal.
-    /// @dev    Phase 2 of AutonomousLtvAndOracleFallback.md design — the
-    ///         pre-Phase-2 behaviour reverted the whole default action
-    ///         when oracle was stale; the new path lets a stale oracle
-    ///         pair settle the loan (lender absorbs) rather than pinning
-    ///         it in Active state.
-    /// @custom:event-category informational/liquidation
-    event LiquidationFallbackOracleUnavailable(uint256 indexed loanId);
-
     /// @notice Emitted alongside {LiquidationFallback} with the README §7
     ///         three-way split.
     /// @dev    Informational — the lender / treasury / borrower allocation
@@ -238,11 +233,11 @@ contract DefaultedFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamErr
         s; // suppress unused-storage warning; the library reads it.
         LibPrepayCleanup.clearActiveListing(loan, loanId);
 
-        // Tiered KYC check on the lender, by the one rule
+        // Tiered KYC check on the lender position's holder, by the one rule
         // {defaultKycAdmission} also reports (#2083).
-        if (!_lenderKycAdmitted(loan)) revert KYCRequired();
+        if (!LibCompliance.mayDefault(loan)) revert KYCRequired();
 
-        if (block.timestamp <= LibLoanClock.graceEnd(loan)) revert NotDefaultedYet();
+        if (!LibLoanClock.pastGrace(loan)) revert NotDefaultedYet();
 
         // l2 circuit breaker: block the default trigger entirely while the
         // sequencer is down or in its 1h recovery grace window. Chainlink
@@ -265,31 +260,19 @@ contract DefaultedFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamErr
         // #659 r2) and AFTER the lender-KYC gate above (Codex #659 r3: an
         // un-KYC'd transferee must NOT brick a permissionless default — the KYC
         // gate evaluates the original `loan.lender`, and receipt is gated later
-        // at claim), but BEFORE the internal-match dispatch + every settlement
+        // at claim), but BEFORE every settlement
         // branch below, which all pay/return to the consolidated anchors.
-        LibConsolidation.consolidateToHolder(loanId, false, LibConsolidation.Ctx.Tier2CloseOut);
-        LibConsolidation.consolidateToHolder(loanId, true, LibConsolidation.Ctx.Tier2CloseOut);
-
-        // EC-003 Phase 3 — internal-match auto-dispatch. Before falling
-        // through to the external-aggregator swap path below, check
-        // whether an opposing-direction internal-match candidate exists.
-        // If yes, settle at oracle price (no DEX slippage), pay the 1%
-        // matcher bonus to `msg.sender`, and return. Time-based defaults
-        // are the same as HF-based: any caller who triggers default
-        // when an internal match exists is the de-facto matcher and
-        // earns the same incentive.
-        if (RiskMatchLiquidationFacet(address(this)).attemptInternalMatchAutoDispatch(loanId, msg.sender)) {
-            return;
-        }
+        // A side whose token refuses the move stays where it is.
+        LibFacet.crossFacetCall(
+            abi.encodeCall(ConsolidationFacet.eagerConsolidateBothSides, (loanId)), bytes4(0)
+        );
 
         // #569 §4.4 / #2796 — the collateral lien is released only on the
-        // routes that move the WHOLE collateral (the unpriced fallback, the
-        // in-kind transfer, an NFT rental), each just before its move. The
+        // routes that move the WHOLE collateral (the in-kind transfer, an NFT
+        // rental), each just before its move. The
         // liquid sale route keeps it live: the forced-sale host lowers it by
         // exactly what it sells, so the collateral the sale leaves stays
-        // protected in the borrower's vault until their claim. An internal
-        // match above owned its own lien adjustment (Codex #571 P1: an early
-        // release would strand a partial match's residual unprotected).
+        // protected in the borrower's vault until their claim.
 
         // Terminal NFT status for this default — README §7: "Loan Defaulted" or
         // "Loan Liquidated". Each branch below sets the appropriate label.
@@ -302,16 +285,11 @@ contract DefaultedFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamErr
             // `ForcedSaleFacet.previewForcedSale` reads too, so the published
             // sale plan exists exactly when this default sells. In short:
             //  - #2419: what the loan WAS at origination decides first. Only a
-            //    loan liquid on both legs at origination can sell, and its
-            //    PAIR must be priced (the sale floor values both legs). When a
-            //    leg has no usable price the default skips the LTV read and
-            //    the swap and enters the fallback directly, exactly as a
-            //    failed swap would: a sale with no oracle floor is not
-            //    attempted, the default still completes (lender first), and
-            //    the fallback's unpriced split gives the lender the
-            //    collateral while the loan stays curable. A DISTRUSTED price
-            //    reverts the whole default instead (#666: refuse and retry
-            //    once the feeds agree).
+            //    loan liquid on both legs at origination can sell, and it
+            //    closes out only at a price the guard vouches for (PRC-018):
+            //    where either asset has none, the rule refuses the whole
+            //    default by name, nothing moves, and it can be sent again
+            //    once the price reads.
             //  - #1192 (Pass-2 C1): a priced pair sells (#4474: no live depth
             //    read changes the route), and moves in kind only on a genuine
             //    LTV>110% value collapse, never on plain HF<1, so an
@@ -320,31 +298,6 @@ contract DefaultedFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamErr
             //  - A loan illiquid at origination moves in kind when both parties
             //    consented, and is refused otherwise.
             LibDefaultRoute.Route route = LibDefaultRoute.erc20Route(loan);
-
-            if (route == LibDefaultRoute.Route.UnpricedFallback) {
-                // #2419 — see the route note above: no price, no sale. The
-                // whole collateral goes to the Diamond (#821: move-out exempt,
-                // so a borrower flagged after init never bricks the default;
-                // #2440: the loan's collateral becomes what arrived) and the
-                // loan enters the fallback exactly as a failed swap would.
-                _releaseLienAtDefault(loanId);
-                LibLoanCollateral.set(loan, LibSanctionedLock.pullToDiamond(
-                    s,
-                    loan.borrower,
-                    LibLoanCollateral.asset(loan),
-                    LibLoanCollateral.amount(loan),
-                    loanId,
-                    OutflowReason.LIQUIDATION
-                ));
-                _enterFallback(loanId);
-                emit LoanFallbackPending(
-                    loanId,
-                    loan.lender,
-                    loan.riskAndTermsConsentFromBoth,
-                    loan.status
-                );
-                return;
-            }
 
             if (route == LibDefaultRoute.Route.Sale) {
                 // Time-based default with liquid collateral: sell without an
@@ -368,9 +321,10 @@ contract DefaultedFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamErr
                 // #1005 (S9) — an empty or all-disabled try-list reverts
                 // `NoEnabledSwapRoute` inside the host, so a permissionless
                 // caller can't push an eligible loan into the fallback with
-                // zero DEX attempts. When every route fails the host returns
-                // with the whole collateral on the Diamond and the loan
-                // enters the fallback.
+                // zero DEX attempts. When every route fails, or the token
+                // refuses to leave the vault, the sale is undone and the loan
+                // enters the fallback with the whole collateral still in the
+                // borrower's vault under its lien.
                 (bool sold, bool deferred) = _sellToNeed(loanId, sellAmount, adapterCalls);
                 if (!sold) {
                     // #3538 — every route failed but the fallback is not
@@ -391,7 +345,15 @@ contract DefaultedFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamErr
                 }
                 // Liquid-collateral DEX liquidation succeeded → "Loan Liquidated".
                 terminalStatus = LibVaipakam.LoanPositionStatus.LoanLiquidated;
-            } else if (route == LibDefaultRoute.Route.InKind) {
+            } else if (route == LibDefaultRoute.Route.InKind || route == LibDefaultRoute.Route.LastResort) {
+                // #3640 — an ended price source: recorded before the claim is
+                // written, so the lender's side shares the collateral without
+                // a rate.
+                if (route == LibDefaultRoute.Route.LastResort) {
+                    LibFacet.crossFacetCall(
+                        abi.encodeCall(LastSaleFacet.recordLastResortInKind, (loanId)), bytes4(0)
+                    );
+                }
                 // Illiquid or value collapsed: the whole collateral moves from
                 // the borrower's vault to the stored lender's vault, so
                 // ClaimFacet.claimAsLender withdraws from the lender's vault
@@ -457,30 +419,8 @@ contract DefaultedFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamErr
             // NFT stays in vault — returned to lender via ClaimFacet.claimAsLender
             // (NFT-gated: lender must own the Vaipakam position NFT to claim).
 
-            // Lender's prepay share: rental fees minus treasury fee
-            (uint256 treasuryFee, uint256 prepayToLender) = LibEntitlement.splitTreasury(
-                loan,
-                loan.prepayAmount
-            );
-            // #1383 — the rental prepay leg of the SAME entry point. A rental
-            // can never carry the paid Full stamp (the tariff rides an ERC-20
-            // origination's LIF and a rental pays none), so `d_tariff` is always
-            // zero here — but the consent-gated HOLD discount is independent of
-            // Full and does apply, exactly as it does on the landed
-            // preclose-rental legs. Unlike the ERC-20 leg above, `prepayToLender`
-            // is returned by `splitTreasury` rather than derived as a residual,
-            // so BOTH terms have to be folded in.
-            {
-                (uint256 rentLenderExtra, uint256 rentNewTreasury) =
-                    LibLenderYieldFeeHost.resolve(
-                        loanId,
-                        LibPositionNFT.ownerOf(loan.lenderTokenId),
-                        loan.prepayAmount,
-                        treasuryFee
-                    );
-                prepayToLender += rentLenderExtra;
-                treasuryFee = rentNewTreasury;
-            }
+            // The prepaid rent, less the treasury's fee on it.
+            (uint256 treasuryFee, uint256 prepayToLender) = LibRentSplit.split(loan, loan.prepayAmount);
 
             // The three payments leave the renter's vault straight to where
             // they are owed, each waiting there under a lien when the token
@@ -520,13 +460,11 @@ contract DefaultedFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamErr
             );
             // The treasury's fee on the rent, then the forfeited buffer, each
             // through the one treasury leg (#2440 accrued as it arrives,
-            // #3669 parked when refused), under the move-out exemption (#821).
-            LibSanctionedLock.beginMoveOut(s, loan.borrower);
-            LibFacet.treasuryShareOrPark(1, loan.borrower, loan.prepayAsset, treasuryFee);
+            // #3669 parked when refused), open to a listed renter (#821).
+            LibFacet.treasuryShareOrPark(1, loan.borrower, loanId, loan.prepayAsset, treasuryFee);
             LibFacet.treasuryShareOrPark(
-                1, loan.borrower, loan.prepayAsset, loan.bufferAmount < there ? loan.bufferAmount : there
+                1, loan.borrower, loanId, loan.prepayAsset, loan.bufferAmount < there ? loan.bufferAmount : there
             );
-            LibSanctionedLock.endMoveOut(s);
             // #998 S10 (#1006 / #1132) — both holders' fail-closed markers are
             // recorded centrally at the `Defaulted` transition (terminalizeFromAny).
 
@@ -604,7 +542,7 @@ contract DefaultedFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamErr
         LibVaipakam.Loan storage loan = s.loans[loanId];
         if (loan.status != LibVaipakam.LoanStatus.Active) return false;
 
-        return block.timestamp > LibLoanClock.graceEnd(loan);
+        return LibLoanClock.pastGrace(loan);
     }
 
     /**
@@ -622,25 +560,36 @@ contract DefaultedFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamErr
     function defaultKycAdmission(
         uint256 loanId
     ) external view returns (bool admitted, bytes memory refusal) {
-        admitted = _lenderKycAdmitted(LibVaipakam.storageSlot().loans[loanId]);
+        admitted = LibCompliance.mayDefault(LibVaipakam.storageSlot().loans[loanId]);
         if (!admitted) refusal = abi.encodeWithSelector(KYCRequired.selector);
     }
 
-    /// @dev The lender-KYC rule a time-based default applies (#2083, owner
-    ///      decision 2026-10-28: kept for a deployment that turns KYC on). The
-    ///      loan's value is the one KYC rule for a live loan
-    ///      ({LibCompliance.loanValueNumeraire}, #3044): an ERC-20 loan's
-    ///      liquid principal plus its liquid collateral as it stands now, an
-    ///      NFT rental's prepaid rent. Each leg is valued by the one shared
-    ///      rule (#2419, rounded down), so an illiquid leg is worth 0, and a
-    ///      loan worth 0 always passes. Otherwise the loan's LENDER (not the
-    ///      caller) must meet the tier for that value
-    ///      ({ProfileFacet.meetsKYCRequirement}, which admits everyone while
-    ///      enforcement is off).
-    function _lenderKycAdmitted(LibVaipakam.Loan storage loan) private view returns (bool) {
-        uint256 valueNumeraire = LibCompliance.loanValueNumeraire(address(this), loan);
-        return valueNumeraire == 0
-            || ProfileFacet(address(this)).meetsKYCRequirement(loan.lender, valueNumeraire);
+    /// @notice Ends `loanId`'s record of failed sales when the loan is well
+    ///         again: its health factor reads 1 or more and it is not past its
+    ///         grace period. Does nothing otherwise, also when its price
+    ///         cannot be read now.
+    /// @dev    The one place the record ends
+    ///         (`LibFallbackGate.endIfRecovered`), asked after more collateral
+    ///         joined the loan or a partial liquidation lowered its debt.
+    ///         A read that runs short of gas reverts by name (#3504), so it is
+    ///         never taken for a missing price. Moves nothing.
+    /// @param loanId The loan.
+    function endFailedSaleRecord(uint256 loanId) external {
+        if (msg.sender != address(this)) revert OnlyDiamondInternal();
+        LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
+        if (LibLoanClock.pastGrace(loan)) return;
+        (bool ok, bytes memory ret) = LibPriceRead.trySelfRead(
+            LibLoanCollateral.isBasket(loan)
+                ? abi.encodeCall(IBasketHealth.basketHealthFactor, (loanId))
+                : abi.encodeCall(RiskFacet.calculateHealthFactor, (loanId))
+        );
+        if (!ok || ret.length < 32) return;
+        // The health factor is the first word of both answers.
+        uint256 hf = abi.decode(ret, (uint256));
+        if (hf < LibVaipakam.HF_SCALE) return;
+        uint256 fails = LibVaipakam.storageSlot().fallbackGate[loanId].fails;
+        LibFallbackGate.clear(loanId);
+        emit FailedSaleRecordEnded(loanId, fails, hf);
     }
 
     /// @dev #1566 S2a: the swap failed, so enter FallbackPending through the
@@ -667,8 +616,8 @@ contract DefaultedFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamErr
     ///      frame keeps the outcome decode off `triggerDefault`'s stack, which
     ///      sits near solc's ceiling.
     /// @return sold     False when every route failed. With `deferred`
-    ///                  false the whole collateral is on the Diamond with the
-    ///                  lien released, for the fallback entry.
+    ///                  false the fallback is open and the whole collateral
+    ///                  is still in the borrower's vault under its lien.
     /// @return deferred True when every route failed but the fallback is not
     ///                  open yet (#3538): nothing moved.
     function _sellToNeed(
@@ -683,6 +632,7 @@ contract DefaultedFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamErr
                     (
                         loanId,
                         ForcedSaleFacet.ForcedSaleKind.TimeBasedDefault,
+                        0,
                         sellAmount,
                         adapterCalls,
                         new LibSwap.SplitCall[](0),

@@ -9,7 +9,6 @@ import {LibBasketHolderStep} from "../libraries/LibBasketHolderStep.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {LibPriceRead} from "../libraries/LibPriceRead.sol";
 import {LibPairCalm} from "../libraries/LibPairCalm.sol";
-import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 import {LibHolderStepGuard} from "../libraries/LibHolderStepGuard.sol";
 import {LibStandingInstructions} from "../libraries/LibStandingInstructions.sol";
 import {LibBorrowing} from "../libraries/LibBorrowing.sol";
@@ -45,6 +44,8 @@ contract BasketExitPlanFacet {
     ///                  a reduce).
     /// @param refusal   With no skip: why a reduce cannot run, ABI-encoded,
     ///                  or empty.
+    /// @param onePriceSource The figures rest on the primary price alone, the
+    ///                  cross-check source's announced silence being open.
     struct RunPlan {
         uint8 skip;
         uint8 calm;
@@ -52,6 +53,7 @@ contract BasketExitPlanFacet {
         uint256 hf;
         uint256 need;
         bytes refusal;
+        bool onePriceSource;
     }
 
     /// @notice What an exit run on a basket loan would do now.
@@ -73,6 +75,7 @@ contract BasketExitPlanFacet {
     /// @param refusal      Why the run would revert now, ABI-encoded, or empty
     ///                     (a leg that would lower health, an unreachable
     ///                     target, the legs unable to raise the need).
+    /// @param onePriceSource As in {RunPlan}.
     struct BasketExitPreview {
         bool set;
         bool due;
@@ -88,6 +91,7 @@ contract BasketExitPlanFacet {
         uint256 need;
         LibBasketSale.Plan plan;
         bytes refusal;
+        bool onePriceSource;
     }
 
     /// @dev `RunPlan.calm` before any leg was read.
@@ -157,6 +161,7 @@ contract BasketExitPlanFacet {
         v.toleranceBps = p.tolerance;
         v.need = p.need;
         v.refusal = p.refusal;
+        v.onePriceSource = p.onePriceSource;
         if (p.skip != 0 || p.refusal.length != 0) return v;
         v.plan = LibBasketSale.planHolder(loan, v.need, p.tolerance);
         if (!v.plan.covered) {
@@ -183,10 +188,10 @@ contract BasketExitPlanFacet {
         p.calm = CALM_NOT_READ;
         uint256 cap = LibVaipakam.cfgMaxSwapToRepaySlippageBps();
         p.tolerance = st.toleranceBps > cap ? uint16(cap) : st.toleranceBps;
-        p.skip = LibStandingInstructions.commonSkip(LibVaipakam.storageSlot(), loanId, loan, holder, false);
-        if (p.skip == 0 && LibProtectedAccount.positionExit(holder) == LibProtectedAccount.PositionExit.Held) {
-            p.skip = LibStandingInstructions.SKIP_ACCOUNT_LOCKED;
-        }
+        p.skip = LibStandingInstructions.commonSkip(
+            LibVaipakam.storageSlot(), loanId, loan, holder, LibStandingInstructions.INSTRUCTION_EXIT,
+            LibStandingInstructions.exitStep(st.form)
+        );
         if (p.skip == 0) {
             (uint8 code,) = LibHolderStepGuard.blockerViaHost(loanId, loan.borrower);
             if (code == LibHolderStepGuard.LOCKED) p.skip = LibStandingInstructions.SKIP_ACCOUNT_LOCKED;
@@ -214,6 +219,13 @@ contract BasketExitPlanFacet {
             if (c > worst) worst = c;
         }
         p.calm = worst;
+        // The single-asset exit's rule: prices on one source wait unless the
+        // holder switched the wait off, whatever the hourly records say.
+        (ok, p.onePriceSource) = LibStandingInstructions.onePriceSource(loanId);
+        if (p.skip == 0) {
+            if (!ok) p.skip = LibStandingInstructions.SKIP_PRICE_UNAVAILABLE;
+            else if (p.onePriceSource && !st.actInFastMarket) p.skip = LibStandingInstructions.SKIP_ONE_PRICE_SOURCE;
+        }
         if (p.skip == 0 && !st.actInFastMarket) {
             if (worst == uint8(LibPairCalm.Calm.Moving)) p.skip = LibStandingInstructions.SKIP_NOT_CALM;
             else if (worst == uint8(LibPairCalm.Calm.NoCheckpoint)) {

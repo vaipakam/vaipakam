@@ -16,6 +16,7 @@ import {LibAcceptTerms} from "../src/libraries/LibAcceptTerms.sol";
 import {LibCollateralStamp} from "../src/libraries/LibCollateralStamp.sol";
 import {LibOfferMatch} from "../src/libraries/LibOfferMatch.sol";
 import {LibAcceptTestSigner} from "./helpers/LibAcceptTestSigner.sol";
+import {LibTestAccessLevel} from "./helpers/LibTestAccessLevel.sol";
 import {LibTestTiming} from "./helpers/LibTestTiming.sol";
 import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
@@ -41,18 +42,25 @@ contract OpeningStampBoundTest is SetupTest {
         mockOraclePrice(mockCollateralERC20, 100e8, 8);
         vm.prank(owner);
         ConfigFacet(address(diamond)).setPartialFillEnabled(true);
-        // The collateral has an effective tier at opening, so the
-        // discounted route is open to its loans (PRC-535, PRC-615).
-        vm.mockCall(
-            address(diamond),
-            abi.encodeWithSelector(OracleFacet.getEffectiveLiquidityTier.selector, mockCollateralERC20),
-            abi.encode(uint8(3))
-        );
+        // Both assets have a tier at opening, so the loan has one and the
+        // discounted route is open to it (PRC-535, PRC-615).
+        _setTier(mockCollateralERC20);
+        _setTier(mockERC20);
         // A discount the stamp can record: effective close-out tier 3.
         _setDepth(3);
     }
 
     // ── helpers ─────────────────────────────────────────────────────────
+
+    /// @dev Put `asset` in the highest tier, by its depth and its price record.
+    function _setTier(address asset) private {
+        LibTestAccessLevel.mockForTier(address(diamond), asset, 3);
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.getEffectiveLiquidityTier.selector, asset),
+            abi.encode(uint8(3))
+        );
+    }
 
     /// @dev Set the collateral's effective close-out tier (its close-out
     ///      depth tier under its confidence tier, #4083), so the stamp
@@ -66,7 +74,7 @@ contract OpeningStampBoundTest is SetupTest {
     }
 
     function _preview() internal view returns (uint16 line, uint16 discount) {
-        return CollateralConcentrationFacet(address(diamond)).getOpeningStamp(mockCollateralERC20);
+        return CollateralConcentrationFacet(address(diamond)).getOpeningStamp(mockCollateralERC20, mockERC20);
     }
 
     function _params(LibVaipakam.OfferType kind, uint16 minLine, uint16 maxDiscount)

@@ -70,7 +70,7 @@ Three deploy scripts after the 2026-05-10 modernization sweep
 | Testnet rehearsal-grade (mirrors mainnet ceremony) | `bash contracts/script/deploy-testnet.sh <chain-slug> --phase <phase>` | Same tiered phase model as mainnet; lifted dirty-tree refusal; adds `--phase pause-rehearsal` (sub-5-min N-chain simultaneous-pause drill). Use this for the actual testnet rehearsal cycle, NOT deploy-chain.sh. |
 | Cross-chain CCIP wiring | `bash contracts/script/deploy-{testnet,mainnet}.sh <chain-slug> --phase ccip-wire` | Run on each chain ONCE after EVERY chain's `contracts` phase has landed (that phase deploys the CCIP stack via `DeployCrosschain.s.sol`). Runs `ConfigureCcip.s.sol`, which reads every chain's `deployments/<slug>/addresses.json` and registers chain selectors, remote messengers, channel peers, the per-lane VPFI TokenPool rate limits (through the bounds-checked `VpfiPoolRateGovernor`), and the `TokenAdminRegistry` CCT registration. Idempotent. (The LayerZero-era `deploy-peers.sh` script and the Buy lane are gone — T-068 / #687-A.) |
 | Mainnet | `bash contracts/script/deploy-mainnet.sh <chain-slug> --phase <phase>` | Tiered. Each phase is a deliberate operator action. Refuses `--phase pause-rehearsal` (testnet-only drill). Refuses testnet slugs. |
-| Production incident lever | `bash contracts/script/pause-all-chains.sh [--check\|--unpause-calldata]` | Standalone (not a deploy phase). Walks every chain's `deployments/<slug>/addresses.json`, prints `pause()` calldata for the operator to fan out across N Pauser-Safe UIs in parallel. 5-minute budget tracked via the run sentinel; `--check` reads `paused()` post-fact and reports elapsed vs budget. |
+| Production incident lever | `bash contracts/script/pause-all-chains.sh [--check\|--unpause-calldata]` | Standalone (not a deploy phase). Walks every chain's `deployments/<slug>/addresses.json`, prints `pause()` calldata for the operator to fan out across N Pauser-Safe UIs in parallel. `--unpause-calldata` prints the inverse; after handover (`POST_HANDOVER=1`) it is the Timelock operation, naming the pause in force on each contract, read over that chain's RPC, and it fails if one can't be read. 5-minute budget tracked via the run sentinel; `--check` reads `paused()` post-fact and reports elapsed vs budget. |
 
 ### Mainnet / testnet phases (deploy-{mainnet,testnet}.sh)
 
@@ -79,11 +79,11 @@ Three deploy scripts after the 2026-05-10 modernization sweep
 | `preflight` | — | Read-only. RPC chainId, deployer balance, env-var presence, WETH-pull validation on bnb/polygon. Always run first. |
 | `contracts` | `--confirm-i-have-multisig-ready` | Deploys Diamond + Timelock + LaunchGate + VPFI lane + Reward OApp. The LaunchGate (`DeployLaunchGate.s.sol`, #945) is a stateless, ownerless contract at a deterministic CREATE2 address; the Timelock launch batch calls it to re-check readiness when it executes, and a re-run is a no-op. Step `[1b]` runs `predeploy-check.sh` right after the `forge build` — the deploy-sanity forge suite (`test/deploy/*`: facet EIP-170 sizes + selector coverage + selector-collision check), deploy shell-script lint, and committed-ABI sync — and aborts before any broadcast if it fails (the mainnet script runs the full regression too, via `--full`). On testnets a verdict a passing check already recorded for this exact tree and forge version is reused instead of running it again (#3896), so the check runs once per tree, not once per chain; the mainnet `--full` check always runs. Auto-steps: master-flag flip (testnet only). (There is no per-adapter `setRateLimits` step any more — the buy adapter is removed, #687-A; per-lane CCIP rate limits live on the VPFI TokenPool and are set through the bounds-checked `VpfiPoolRateGovernor` in the `ccip-wire` phase.) Refuses to re-run if `addresses.json` already has a `diamond` key — pass `--fresh` (testnet) or `--fresh --confirm-purging-prior-mainnet-deploy` (mainnet) to archive prior state under `.archive/<ISO-8601>/` and redeploy. |
 | `ccip-wire` | — | Runs `ConfigureCcip.s.sol` — CCIP lane/channel wiring: chain selectors, remote messengers, channel peers, per-lane VPFI TokenPool rate limits (via the bounds-checked `VpfiPoolRateGovernor`), guardian wiring, `TokenAdminRegistry` CCT registration. Run only after the `contracts` phase has landed on EVERY chain in the topology (it reads each chain's `addresses.json`). Requires `CCIP_LANE_CHAIN_IDS` + `CCIP_GUARDIAN` (refuses to run without them; #855). No DVN policy to review — CCIP's DON/RMN security is uniform for every integrator, so the LayerZero-era `--confirm-dvn-policy-reviewed` gate is gone. |
-| `swap-adapters` | — | Phase 7a aggregator adapters via `DeploySwapAdapters.s.sol`. Requires `INITIAL_SETTLERS` env var (current 0x Settler set). **Required before routing value (conformance-review L-i, decided 2026-07-11):** at least one swap adapter MUST be registered here. A forced close / liquidation on a deployment with **zero** registered adapters reverts `NoSwapAdaptersConfigured` — it does NOT silently fall through to the in-kind collateral fallback (that per-loan fallback engages only after configured routes are actually attempted and fail; spec `ProjectDetailsREADME §7`). `verify` does not check the adapter set, so confirm it is non-empty before `handover`, or every liquidation on that chain will revert. Each adapter is created owned by the Diamond's current owner (the admin before `handover`, the Timelock after), never by the deploying key; `handover` moves it with the other owned contracts (#2743). |
-| `configure` | — | `DiamondConfigSpell.s.sol` — composes ConfigureVPFIToken + ConfigureOracle + ConfigureRewardReporter + ConfigureNFTImageURIs into one operator-action. On a testnet the phase then runs `ConfigureSanctionsOracle.s.sol`, which sets the admin's test sanctions list as the Diamond's oracle (#946); without it the `launch` phase refuses. Requires per-chain Chainlink feed addresses + WETH. **ConfigureVPFIBuy is NOT in the launch path (#884)** — the VPFI discount peg stays unset. To opt in **through a wrapper**, pass `--configure-vpfi-peg`; the wrappers deliberately force the `CONFIGURE_VPFI_PEG` env var off, so exporting it does nothing there. The env var is for invoking `DiamondConfigSpell` directly. |
-| `handover` | `--confirm-i-have-multisig-ready` | `Handover.s.sol` — rotates DEFAULT_ADMIN_ROLE → Timelock (D1, #934), EMERGENCY_REVOKER_ROLE → governance Safe (`EMERGENCY_REVOKER_ADDRESS`, its only Diamond role), ADMIN/KYC/ORACLE/RISK/VAULT/UNPAUSER → Timelock, PAUSER → Pauser Safe (direct), ERC-173 → Timelock, ownership of every owned contract → Timelock: the cross-chain contracts and VPFI token, and every other contract `addresses.json` or the Diamond names (swap adapters, rate model, satellites, sanctions-list contracts) whose owner is not the Diamond (#2743). Two-step contracts get the first leg (the Timelock is the pending and final owner); a one-step `Ownable` moves at once. KEEPER / WATCHER → the bot keys in `KEEPER_ADDRESS` / `WATCHER_ADDRESS` (both required; the zero address leaves that role unheld), NOTIF_BILLER → nobody (nothing bills a notification; the script refuses a holder), and ADMIN then renounces EVERY role and ends with none (#669). **Preflight runs first**: refuses if a bot variable is unset or names the admin, a Safe, the Timelock or the Diamond, if a contract this chain must hand over is missing from `addresses.json` on a production chain, if any owned contract is owned by a key other than the admin or the Timelock on a production chain (the admin could not move it, #2743), if a Safe address has zero bytecode on the target chain, if the Timelock does not grant `PROPOSER_ROLE` to the governance Safe and `CANCELLER_ROLE` to the Pauser Safe, or if its restart wait or its floor is below 48h on any chain that is not a known testnet (BNB Chain included), or a production chain's standard wait or its floor is below 7 days. The second ownership leg is `acceptOwnership()` called BY THE TIMELOCK: the governance Safe queues it as a Timelock operation (it is the proposer), and anyone executes it after the delay. Calling `acceptOwnership()` from the Safe directly reverts. |
+| `swap-adapters` | — | Phase 7a aggregator adapters via `DeploySwapAdapters.s.sol`. A mainnet always gets the 0x and 1inch adapters; a testnet gets them only with `DEPLOY_AGGREGATOR_ADAPTERS=1`. Then run `check-aggregator-targets.mjs` ("Aggregator adapter construction" below). **Required before routing value (conformance-review L-i, decided 2026-07-11):** at least one swap adapter MUST be registered here, and on a mainnet two, one of them selling without a quote from an outside service, or the launch refuses. A forced close / liquidation on a deployment with **zero** registered adapters reverts `NoSwapAdaptersConfigured` — it does NOT silently fall through to the in-kind collateral fallback (that per-loan fallback engages only after configured routes are actually attempted and fail; spec `ProjectDetailsREADME §7`). `verify` does not check the adapter set, so confirm it is non-empty before `handover`, or every liquidation on that chain will revert. The adapters have no owner and no settings; which ones the Diamond uses is decided on the Diamond. |
+| `configure` | — | `DiamondConfigSpell.s.sol` — composes ConfigureVPFIToken + ConfigureOracle + ConfigureRewardReporter + ConfigureNFTImageURIs into one operator-action. On a testnet the phase then runs `ConfigureSanctionsOracle.s.sol`, which sets the admin's test sanctions list as the Diamond's oracle (#946); without it the `launch` phase refuses. Requires per-chain Chainlink feed addresses + WETH. |
+| `handover` | `--confirm-i-have-multisig-ready` | `Handover.s.sol` — rotates DEFAULT_ADMIN_ROLE → Timelock (D1, #934), EMERGENCY_REVOKER_ROLE → governance Safe (`EMERGENCY_REVOKER_ADDRESS`, its only Diamond role), ADMIN/KYC/ORACLE/RISK/VAULT/UNPAUSER → Timelock, PAUSER → Pauser Safe (direct), ERC-173 → Timelock, ownership of every owned contract → Timelock: the cross-chain contracts and VPFI token, and every other contract `addresses.json` or the Diamond names (swap adapters, rate model, satellites, sanctions-list contracts) whose owner is not the Diamond (#2743). Two-step contracts get the first leg (the Timelock is the pending and final owner); a one-step `Ownable` moves at once. KEEPER / WATCHER → the bot keys in `KEEPER_ADDRESS` / `WATCHER_ADDRESS` (both required; the zero address leaves that role unheld), NOTIF_BILLER → nobody (nothing bills a notification; the script refuses a holder), and ADMIN then renounces EVERY role and ends with none (#669). **Preflight runs first**: refuses if a bot variable is unset or names the admin, a Safe, the Timelock or the Diamond, if a contract this chain must hand over is missing from `addresses.json` on a production chain, if any owned contract is owned by a key other than the admin or the Timelock on a production chain (the admin could not move it, #2743), if a change the admin proposed still waits on any of those contracts (**apply or cancel every waiting change first**: one still waiting becomes void when the Timelock accepts, and the Timelock would have to propose it again and wait again; the refusal names each contract), if a Safe address has zero bytecode on the target chain, if the Timelock does not grant `PROPOSER_ROLE` to the governance Safe and `CANCELLER_ROLE` to the Pauser Safe, or if its restart wait or its floor is below 48h on any chain that is not a known testnet (BNB Chain included), or a production chain's standard wait or its floor is below 7 days. The second ownership leg is `acceptOwnership()` called BY THE TIMELOCK: the governance Safe queues it as a Timelock operation (it is the proposer), and anyone executes it after the delay. Calling `acceptOwnership()` from the Safe directly reverts. |
 | `handover-gate` | — | `HandoverGate.s.sol` — the live exit gate (#944), run after the Timelock has accepted every pending two-step transfer. Read-only: no key, no broadcast. Rebuilds every holder of every Diamond and Timelock role from the chain's role events since `deployBlock`, compares each observed pair with `hasRole` in both directions, and fails on any holder the plan does not name; refuses a log range that does not reach both contracts' construction. Also checks the Diamond owner and role admins, the Timelock delay, floor, proposer, canceller and executor, every owned contract's owner and pending owner (the same found set `handover` moved, so a swap adapter or any other contract still on the deployer or admin key fails), each `guardian()`, and the VPFI CCT administrator. On a pass it prints the Diamond's role epoch (a count of every role-table change) as `HANDOVER_ROLE_EPOCH=<n>` and the Timelock's executed-call count as `HANDOVER_TIMELOCK_CALLS=<n>`, both read in the state it proved; the wrapper records the two together (`handover-gate.proof`, cleared before every run so a failing gate leaves no older proof), and the `launch` phase and the verify report both load that record and bind the Timelock call to it. Anything it cannot check fails on a production chain and is reported as not checked on a testnet. The chain is not handed off until it passes. A missing local `handover` marker is only a note: the chain decides. |
-| `launch` | — | `Launch.s.sol` — the ONE first unpause (#945, #946). The `contracts` phase leaves the Diamond **paused** (it used to unpause at the end of that phase, before any price feed, sanctions screen or swap route existed). This phase reads its launch requirements off the chain and prints each as `met`, `NOT MET` or `NOT CHECKED`: treasury set, sanctions oracle set to a contract that answers both `isSanctioned(address)` and `listedByOwnList(address)` with a boolean (the Diamond asks the first of an opening step and the second of every other, and reads any other answer as an outage), the declared WETH configured, an 18-decimal token contract, and priced by the Diamond's own oracle from the ETH reference feed right now (`getAssetPriceStatus(getWethContract())` is `Priced`, so a missing, stale, malformed or distrusted feed is `NOT MET` by the oracle's own rules), at least one enabled swap adapter, VPFI routed through the declared pool, and exactly the declared lanes on that pool, with every lane's inbound and outbound rate limits enabled and inside the `VpfiPoolRateGovernor` bounds, and a quote-asset (PAA) list naming an asset besides WETH that the Diamond prices now (#2747: the tier search never quotes WETH against itself and skips a quote it cannot price, so without such a quote WETH resolves to liquidity tier 0; the check asks the Diamond's `isLiquidityQuoteUsable`, the tier search's own quote test, so a listed stablecoin with only a peg reference and no asset price feed is `NOT MET`; the `configure` phase writes the list from the mock rig's mUSDC, or from `<CHAIN>_PAA_QUOTE_ASSETS` elsewhere), and the Diamond pricing through the artifact's `feedRegistry` (#2880), which must file a quote under both keys the oracle asks it under (its feed count is printed, not required), on the canonical reward chain a zeroed-day lapse schedule in force (#2909), and the Diamond's reward role (`getRewardRole()`) equal to the one the launch declares (#2920): `Canonical` on Base, `Mirror` on any other chain whose artifact records a `rewardMessenger`, and `Unconfigured` when it records none (a `--skip-vpfi` deployment runs no rewards). On the canonical reward chain the fee-linked reward cap must also be armed before any loan can open (#3360): `setGovernorCommitArmedFromDay` has set the first armed reward day, `setInteractionLaunchTimestamp` has started the reward clock, and today is that day or later. Otherwise the first loans would earn under the older per-ETH cap, which self-loans between one person's wallets can profit from. So on Base start the clock and arm the cap at least one reward day before the launch. Since #3360 part B the check applies on a mirror too, whose loans carry the same cap: a mirror does not arm the cap itself, it takes the first armed day from Base's broadcast, so launch a mirror only after Base has armed the cap, Base's next broadcast has landed on the mirror, and that day has arrived. Until then the mirror's check reads `NOT MET` and says so. A `Detached` role is always `NOT MET`, and an `Unconfigured` Base Diamond (the reward configure step never ran) is `NOT MET` rather than reading as a chain with no rewards. The chain is checked against DECLARED values (`Launch.declaredFromEnv`), never against itself: the pool the chain's CCIP `TokenAdminRegistry` (`CCIP_TOKEN_ADMIN_REGISTRY`) maps the Diamond's VPFI token to must be the artifact's `vpfiTokenPool` (which `handover-gate` proves Timelock-owned, registry-routed and bound to the rate governor; the gate re-reads at execution that the registry administrator, pool owner and governor owner are the Diamond's owner and the pool's rate admin is the artifact's `vpfiPoolRateGovernor`), and its lanes must be exactly `CCIP_LANE_CHAIN_IDS` (resolved from `CCIP_LANE_CHAIN_IDS_<SLUG>` as `ccip-wire` does), none missing and none extra, each reaching exactly the peer the remote chain's artifact records: its VPFI token (`vpfiToken` on Base, `vpfiMirror` on a mirror) and its `vpfiTokenPool` as the only remote pool (read through the helper `ccip-wire` wires them with). On a mirror chain the VPFI token's own mint authority (`tokenPool()`) must be the routed pool and the token owned by the Diamond's owner with no transfer pending. The WETH is the configured one, printed in the proposal for the Safe to verify against the chain's bridge registry. With the registry unset both CCIP checks are `NOT CHECKED`; with no lane set declared the lane check is `NOT CHECKED`; with no VPFI token and nothing declared (`--skip-vpfi`) both are met as not applicable. **Testnet**: refuses on any `NOT MET`; `NOT CHECKED` (for example a chain with no VPFI pool) is reported and allowed. The admin key unpauses while it holds `UNPAUSER_ROLE` and the Diamond has never been live (it carries no first-unpause record); after a rehearsal handover the Timelock batch is printed instead, and then every check must be `met`. **Mainnet**: run AFTER `handover` and `handover-gate` (it refuses without the gate's marker). Every check must be `met` (`NOT CHECKED` refuses too), the Timelock must hold `UNPAUSER_ROLE` and own the Diamond, the admin key must hold no Diamond role at all, the role epoch and the Timelock's call count must still be the ones `handover-gate` recorded (refused without them, or once a role has changed hands or the Timelock has executed any call since: re-run `handover-gate`), and the LaunchGate must be deployed. It broadcasts nothing: it prints the Timelock `scheduleBatch` call for the governance Safe to propose, the `executeBatch` call for after the delay, and the operation's current state, so the first unpause waits the timelock's standard wait (7 days on a production chain): the launch call is not on the restart list, and the script prints the delay the timelock requires for it. The operation is ONE call, `AdminFacet.launch(epoch, gate, LaunchGate.assertReady(diamond, declared, handover))`, with the declared registry, pool, rate governor, lanes, WETH, feed registry and reward role and the handover (admin key, Diamond owner, proven role epoch, and the count of calls the Timelock had executed when `handover-gate` proved the topology) in the calldata. The Diamond makes the gate call itself, refuses one that is not `assertReady` for itself, and unpauses only when it returns: every check, the owner, the admin key holding no Diamond role and the role epoch are read again on-chain inside the execution, so if one stopped holding during the delay (including a role granted to anyone) the execution reverts and the Diamond stays paused. The launch must also be the Timelock's NEXT call: any other Timelock call executed after `handover-gate` proved the topology (a `diamondCut`, a pool ownership transfer, a rate-governor upgrade, anything) refuses the proposal or, once it is scheduled, reverts it with `TimelockActedDuringDelay`, because not every such effect can be read back on-chain; execute or cancel other queued operations first, then run `handover-gate` and print the proposal. The Diamond records the gate its first unpause went through. The epoch is the pause count when the proposal was printed, so a Guardian pause or watcher auto-pause during the delay also makes it revert; re-run the phase for a fresh proposal after such an incident. Re-run the phase after `executeBatch` to mark it done. The phase is marked only when `Launch.s.sol --sig "requireLaunched()"` passes, never from the pause bit: the Diamond's own first-unpause record (on mainnet it must name the Timelock and this checkout's LaunchGate: a Timelock operation that only unpauses is refused, and so is a first unpause through any other contract answering `assertReady`, since what it checked is unknown), on a testnet a first unpause outside a launch gate counts only while no answered check is `NOT MET`, paused now or not. After the launch every check is still read, and one that is `NOT MET` now is reported beside the launch record rather than hidden. Otherwise the phase refuses, so an unpause outside this step is never recorded as a launch. The record is read first: once the Diamond has been live, a re-run during an incident pause reports the launch and proposes nothing. The verify phases print the same decision (`report()`), so they never call a deployment launchable that the launch would refuse, including before the handover. The swap-route check counts an adapter only when it is enabled, has code and answers `adapterName()`. The mainnet sanctions oracle comes from `ConfigureSanctionsOracle`, which refuses mainnets until the #2443 adder host is decided, so a mainnet launch refuses until then. |
+| `launch` | — | `Launch.s.sol` — the ONE first unpause (#945, #946). The `contracts` phase leaves the Diamond **paused** (it used to unpause at the end of that phase, before any price feed, sanctions screen or swap route existed). This phase reads its launch requirements off the chain and prints each as `met`, `NOT MET` or `NOT CHECKED`: treasury set, sanctions oracle set to a contract that answers both `isSanctioned(address)` and `listedByOwnList(address)` with a boolean (the Diamond asks the first of an opening step and the second of every other, and reads any other answer as an outage), the declared WETH configured, an 18-decimal token contract, and priced by the Diamond's own oracle from the ETH reference feed right now (`getAssetPriceStatus(getWethContract())` is `Priced`, so a missing, stale, malformed or distrusted feed is `NOT MET` by the oracle's own rules), at least two enabled swap adapters, one of them selling without a quote from an outside service (a testnet: one enabled adapter), VPFI routed through the declared pool, and exactly the declared lanes on that pool, with every lane's inbound and outbound rate limits enabled and inside the `VpfiPoolRateGovernor` bounds, and a quote-asset (PAA) list naming an asset besides WETH that the Diamond prices now (#2747: the tier search never quotes WETH against itself and skips a quote it cannot price, so without such a quote WETH resolves to liquidity tier 0; the check asks the Diamond's `isLiquidityQuoteUsable`, the tier search's own quote test, so a listed stablecoin with only a peg reference and no asset price feed is `NOT MET`; the `configure` phase writes the list from the mock rig's mUSDC, or from `<CHAIN>_PAA_QUOTE_ASSETS` elsewhere), and the Diamond pricing through the artifact's `feedRegistry` (#2880), which must file a quote under both keys the oracle asks it under (its feed count is printed, not required), on the canonical reward chain a zeroed-day lapse schedule in force (#2909), and the Diamond's reward role (`getRewardRole()`) equal to the one the launch declares (#2920): `Canonical` on Base, `Mirror` on any other chain whose artifact records a `rewardMessenger`, and `Unconfigured` when it records none (a `--skip-vpfi` deployment runs no rewards). On the canonical reward chain the fee-linked reward cap must also be armed before any loan can open (#3360): `setGovernorCommitArmedFromDay` has set the first armed reward day, `setInteractionLaunchTimestamp` has started the reward clock, and today is that day or later. Otherwise the first loans would earn under the older per-ETH cap, which self-loans between one person's wallets can profit from. So on Base start the clock and arm the cap at least one reward day before the launch. Since #3360 part B the check applies on a mirror too, whose loans carry the same cap: a mirror does not arm the cap itself, it takes the first armed day from Base's broadcast, so launch a mirror only after Base has armed the cap, Base's next broadcast has landed on the mirror, and that day has arrived. Until then the mirror's check reads `NOT MET` and says so. A `Detached` role is always `NOT MET`, and an `Unconfigured` Base Diamond (the reward configure step never ran) is `NOT MET` rather than reading as a chain with no rewards. The chain is checked against DECLARED values (`Launch.declaredFromEnv`), never against itself: the pool the chain's CCIP `TokenAdminRegistry` (`CCIP_TOKEN_ADMIN_REGISTRY`) maps the Diamond's VPFI token to must be the artifact's `vpfiTokenPool` (which `handover-gate` proves Timelock-owned, registry-routed and bound to the rate governor; the gate re-reads at execution that the registry administrator, pool owner and governor owner are the Diamond's owner and the pool's rate admin is the artifact's `vpfiPoolRateGovernor`), and its lanes must be exactly `CCIP_LANE_CHAIN_IDS` (resolved from `CCIP_LANE_CHAIN_IDS_<SLUG>` as `ccip-wire` does), none missing and none extra, each reaching exactly the peer the remote chain's artifact records: its VPFI token (`vpfiToken` on Base, `vpfiMirror` on a mirror) and its `vpfiTokenPool` as the only remote pool (read through the helper `ccip-wire` wires them with). On a mirror chain the VPFI token's own mint authority (`tokenPool()`) must be the routed pool and the token owned by the Diamond's owner with no transfer pending. The WETH is the configured one, printed in the proposal for the Safe to verify against the chain's bridge registry. With the registry unset both CCIP checks are `NOT CHECKED`; with no lane set declared the lane check is `NOT CHECKED`; with no VPFI token and nothing declared (`--skip-vpfi`) both are met as not applicable. **Testnet**: refuses on any `NOT MET`; `NOT CHECKED` (for example a chain with no VPFI pool) is reported and allowed. The admin key unpauses while it holds `UNPAUSER_ROLE` and the Diamond has never been live (it carries no first-unpause record); after a rehearsal handover the Timelock batch is printed instead, and then every check must be `met`. **Mainnet**: run AFTER `handover` and `handover-gate` (it refuses without the gate's marker). Every check must be `met` (`NOT CHECKED` refuses too), the Timelock must hold `UNPAUSER_ROLE` and own the Diamond, the admin key must hold no Diamond role at all, the role epoch and the Timelock's call count must still be the ones `handover-gate` recorded (refused without them, or once a role has changed hands or the Timelock has executed any call since: re-run `handover-gate`), and the LaunchGate must be deployed. It broadcasts nothing: it prints the Timelock `scheduleBatch` call for the governance Safe to propose, the `executeBatch` call for after the delay, and the operation's current state, so the first unpause waits the timelock's standard wait (7 days on a production chain): the launch call is not on the restart list, and the script prints the delay the timelock requires for it. The operation is ONE call, `AdminFacet.launch(epoch, gate, LaunchGate.assertReady(diamond, declared, handover))`, with the declared registry, pool, rate governor, lanes, WETH, feed registry and reward role and the handover (admin key, Diamond owner, proven role epoch, and the count of calls the Timelock had executed when `handover-gate` proved the topology) in the calldata. The Diamond makes the gate call itself, refuses one that is not `assertReady` for itself, and unpauses only when it returns: every check, the owner, the admin key holding no Diamond role and the role epoch are read again on-chain inside the execution, so if one stopped holding during the delay (including a role granted to anyone) the execution reverts and the Diamond stays paused. The launch must also be the Timelock's NEXT call: any other Timelock call executed after `handover-gate` proved the topology (a `diamondCut`, a pool ownership transfer, a rate-governor upgrade, anything) refuses the proposal or, once it is scheduled, reverts it with `TimelockActedDuringDelay`, because not every such effect can be read back on-chain; execute or cancel other queued operations first, then run `handover-gate` and print the proposal. The Diamond records the gate its first unpause went through. The epoch is the pause count when the proposal was printed, so a Guardian pause or watcher auto-pause during the delay also makes it revert; re-run the phase for a fresh proposal after such an incident. Re-run the phase after `executeBatch` to mark it done. The phase is marked only when `Launch.s.sol --sig "requireLaunched()"` passes, never from the pause bit: the Diamond's own first-unpause record (on mainnet it must name the Timelock and this checkout's LaunchGate: a Timelock operation that only unpauses is refused, and so is a first unpause through any other contract answering `assertReady`, since what it checked is unknown), on a testnet a first unpause outside a launch gate counts only while no answered check is `NOT MET`, paused now or not. After the launch every check is still read, and one that is `NOT MET` now is reported beside the launch record rather than hidden. Otherwise the phase refuses, so an unpause outside this step is never recorded as a launch. The record is read first: once the Diamond has been live, a re-run during an incident pause reports the launch and proposes nothing. The verify phases print the same decision (`report()`), so they never call a deployment launchable that the launch would refuse, including before the handover. The swap-route check counts an adapter only when it is enabled, has code and answers `adapterName()`, and says how many it counted. The mainnet sanctions oracle comes from `ConfigureSanctionsOracle`, which refuses mainnets until the #2443 adder host is decided, so a mainnet launch refuses until then. |
 | `abi-sync` | — | Runs the export scripts: `exportFrontendAbis.sh` + `exportFrontendDeployments.sh` + `exportTenderlyAlerts.sh` + (sibling repo present) `exportAbis.sh` for the keeper-bot. |
 | `cf-app` / `cf-www` | — | Build + `wrangler deploy` apps/app (the dApp) / apps/www (marketing). |
 | `cf-keeper` / `cf-indexer` / `cf-agent` | — | `pnpm run deploy` of each Worker. All three bind the shared `vaipakam-warm` D1. Only `cf-indexer` APPLIES pending migrations (D1 Edit), verifies them, then publishes; `cf-keeper` / `cf-agent` read the schema record read-only, warn by name about any pending migration and publish anyway (#3115: their scheduled work declines until the migrations land) — run `cf-indexer` first on a migration-bearing release so that window is empty (#2214 / #2409). Each checks the Worker can read the chain's `RPC_<CHAIN>`: the entry its `secrets_store_secrets` binds must exist in that store with the workers scope (hard-fail if missing or if the store cannot be listed). A chain the Worker's config binds no RPC for refuses on `cf-indexer` and `cf-agent`, and is reported and skipped on `cf-keeper`, whose chain set is what its config binds (#2763). |
@@ -405,8 +405,8 @@ manual follow-up required when the prerequisites are in place:
    `RPC_<CHAIN>` secret is missing** — see prerequisite above).
    The package script carries `--keep-vars` (#1896); the phase used
    to call `pnpm exec wrangler deploy`, which bypassed it and deleted
-   the dashboard-managed `HF_SCALE` / `LIQ_*` / `SPLIT_*` /
-   `PARTIAL_LIQ_*` tuning on every deploy.
+   the dashboard-managed `HF_SCALE` / `LIQ_*` / `SPLIT_*`
+   tuning on every deploy.
    **The keeper also binds a PRIVATE database, `vaipakam-keeper-db`
    (`KEEPER_DB`, #2450), and its package deploy applies that schema
    itself** (`apps/keeper/scripts/deploy-keeper.mjs`: apply, verify in the
@@ -434,7 +434,7 @@ Owner decision 2026-12-09: a fresh Diamond is not announced (the app and the
 site are not pointed at it) until each launch asset has earned room under the
 exposure limit (#4164). Every asset starts with no proven confidence step, so
 its exposure limit sits at the floor size (5,000 in the unit of account) times
-20, which is 100,000 pledged in total. The limit is first come, so in that
+5, which is 25,000 pledged in total. The lending limit is held the same way. The limit is first come, so in that
 window one large borrower can fill an asset cheaply. The warm-up closes that
 window before anyone is invited.
 
@@ -483,15 +483,33 @@ window before anyone is invited.
    mainnet launch refuses `public`. The same launch check also reports
    "confidence read reach": the price band and probe slippage must keep a
    0.05% pool's whole reach within one pool's read bound.
+
+   **On a mainnet, payments that wait are looked after** (a launch
+   condition). A payment a token refused stays in the paying side's vault,
+   recorded for whom it is owed to, until it is sent on. Anyone may do that;
+   the launch needs the keeper to do it and the apps to tell the party. Before
+   declaring it, confirm that in `contracts/permissionless-steps.json` the rows
+   `SettlementLegFacet.releaseParkedHeldLeg` and
+   `SellerClaimFacet.releaseParkedSellerShare` name a keeper pass and not a
+   gap, that those passes are armed for the network, and that the apps show a
+   waiting payment. Then set `KEEPER_WAITING_PAYMENTS=served` when running
+   `Launch.s.sol` (`not-served` declares anything else; unset leaves the
+   launch check row "waiting payments looked after" NOT CHECKED). A mainnet
+   launch refuses `not-served`.
+
+   **On a mainnet, no fee rise may be waiting** (a launch condition). The
+   check reads it on the Diamond (`isFeeRiseWaiting()`), so nothing is
+   declared: set every fee before the launch, and if a rise was announced,
+   wait for its date or withdraw it by setting the fee in force again.
 2. **Wait for the first two steps.** For a deep asset (one that passes all
    three test sizes), the room grows as follows:
 
-   | From the first readings | Proven step | Exposure limit (20 times the size) |
+   | From the first readings | Proven step | Exposure limit (5 times the size) |
    | --- | --- | --- |
-   | 0 to about 24 clearing hours | none | 100,000 |
-   | about 24 to 48 clearing hours | first | 1,000,000 |
-   | from about 48 clearing hours | second | 10,000,000 |
-   | after about 30 days | top | 100,000,000 |
+   | 0 to about 24 clearing hours | none | 25,000 |
+   | about 24 to 48 clearing hours | first | 250,000 |
+   | from about 48 clearing hours | second | 2,500,000 |
+   | after about 30 days | top | 25,000,000 |
 
    A step counts only clearing hours (no gap longer than the pass interval
    between runs with evidence), so the wait can be longer than 48 hours. An
@@ -499,7 +517,7 @@ window before anyone is invited.
    intended, and such an asset is not a launch asset.
 3. **Check before announcing.** For each launch asset, read the exposure
    limit and confirm that its size is the second tier's (500,000, giving a
-   limit of 10,000,000):
+   limit of 2,500,000):
 
    ```bash
    cast call "$DIAMOND" 'getExposure(address)' "$ASSET" --rpc-url "$RPC"
@@ -691,8 +709,9 @@ surface stays inert.
 
 **Governance changes after launch:**
 
-- `setVpfiTierThresholds` and `setVpfiTierDiscountBps` bump the
-  canonical `tierTableVersion`. On each mirror, the FIRST per-user
+- `setVpfiDiscountTable` (all four discounts and starts in one call)
+  bumps the canonical `tierTableVersion` when the change applies; one
+  that lowers a discount or raises a start applies 30 days after it. On each mirror, the FIRST per-user
   new-version push raises the mirror's `currentTierTableVersion` —
   at which point EVERY other user's old-version cached tier on
   that mirror falls back to (0, 0) until each user's own next push
@@ -1137,7 +1156,7 @@ The deploy follows the list in three places:
   `not-installed` (every main network at launch), the contracts phase
   deploys no platform token and no cross-chain stack, `ccip-wire` has
   nothing to wire, preflight and configure ask for none of the token's,
-  transport's or rewards' settings, `--configure-vpfi-peg` is refused,
+  transport's or rewards' settings,
   every `CCIP_*` value and lane list from the settings file is cleared so
   the launch declares no pool or lane, and verify reports the rate-limit
   check as not applicable (and fails if the artifact records a pool). An
@@ -1145,6 +1164,20 @@ The deploy follows the list in three places:
 - **`DeployDiamond`** deploys the rate reference only where the
   `rate-reference` row is not `not-installed`; elsewhere the protocol
   registry names none and every market-linked read reports "no reference".
+  The reference is born with no series. `proposeSeries` only notes each
+  source's borrowing index; the first update at least the series' minimum
+  spacing later gives it its first figure, and it can open once it has one
+  and the reference's delay has passed. On a testnet
+  `ConfigureRateReference.s.sol` proposes in its first run and opens in a
+  second one, at least 15 minutes later. An approved change that nobody
+  applies within 14 days of its delay lapses and is proposed again.
+  - Before naming a source, check that its reader fits the market: the index
+    it reads is the one that market's borrowers owe by, it only grows, and
+    the market's second figure confirms it (a proposal is refused with
+    `SourceNotConfirmed` otherwise). One market is one source, whichever
+    reader asks it.
+  - Mute only when the reference should stop. For one bad source, propose a
+    series without it.
 - **`flash-lending` and `internal-match`** are switches, not installs, and
   both default off in the Diamond. `internal-match` stays `off` on every
   network until its fixes deploy. `flash-lending` is `on` on every network
@@ -1185,8 +1218,10 @@ The deploy follows the list in three places:
   until every step on an open basket loan works: full and partial repayment,
   adding collateral by hand, partial withdrawal, preclose, the lender's
   direct and listed sale, payments from the reserve (interest, and repaying
-  on the due date), and the public reads for the network, the wallet and the
-  position. It reads one bit for each from the Diamond's
+  on the due date), the public reads for the network, the wallet and the
+  position, and a later asset's sale range that does not move with what an
+  earlier one raised, with a liquidation's form (a partial, or a close) chosen
+  from the preview before anything is sold. It reads one bit for each from the Diamond's
   `basketRoutesCarried()`; a Diamond without that read counts as none. Until
   the row is on, do not turn on `setBasketsEnabled` on any network. The
   testnet desired file writes it as `false`.
@@ -1196,6 +1231,11 @@ The deploy follows the list in three places:
   only as far as free balance covers it, with auction holds on records of
   their own. It reads `LIEN_INCREASE_RULE()` from the vault's ledger code;
   code that states no rule reads off.
+- **`last-resort-hold`** (launch list, #3640) refuses a main network until
+  the last resort of a loan whose price source ended waits while a move to a
+  new source is announced (#3437). It reads the Diamond's
+  `lastResortHoldRule()`; a Diamond without that read states no rule and
+  reads off.
 - **`grace-sales`** (launch list, #3334) is a switch that starts off. It
   waits for card #3334: until that card closes, do not turn on
   `setGraceSaleEnabled` on any network. The handover gate and the daily
@@ -1383,7 +1423,7 @@ four code edits**:
    `if (cid == X) return "<PREFIX>_";`. This is the binding that turns
    `block.chainid == 97` into `vm.envAddress("BNB_TESTNET_DIAMOND_ADDRESS")`
    when the artifact file is missing. It is also the prefix
-   `ConfigureOracle`, `ConfigureVPFIBuy` and `DeployUniV3Adapter` read the
+   `ConfigureOracle` and `DeployUniV3Adapter` read the
    chain's settings under (#1721), so it must equal the wrappers'
    `CCIP_SLUG` plus `_`.
 3. **`contracts/script/lib/Deployments.sol#ccipSelectorForChainId()`** —
@@ -1613,7 +1653,6 @@ The schema each script populates (no manual editing needed since the
 | `vpfiBuyAdapter`, `vpfiBuyAdapterImpl`, `vpfiBuyReceiverEid`, `vpfiBuyPaymentToken` | `DeployVPFIBuyAdapter` *(historical — buy flow removed, #687-A)* |
 | `rewardOApp`, `rewardOAppBootstrapImpl`, `rewardOAppRealImpl`, `rewardLocalEid`, `rewardBaseEid` | *(historical — `DeployRewardOAppCreate2` and the CREATE2 reward bootstrap were removed in T-068; the reward messenger is `rewardMessenger`, written by `DeployCrosschain` above)* |
 | `rewardMessenger`, `rewardBaseChainId`, `rewardGraceSeconds`, `isCanonicalReward`; mirror chains also `baseRewardDeployment` | `ConfigureRewardReporter` (idempotent overwrite; reads `.rewardMessenger` from the artifact, or `REWARD_MESSENGER_PROXY` as an explicit override that must agree with it) |
-| `vpfiDiscountEthPriceAsset`, `vpfiDiscountWeiPerVpfi` | `ConfigureVPFIBuy` — fee-discount price config only: the chain's ETH reference asset for discount math + the wei-per-VPFI discount price anchor. **Both stay ZERO at launch (#884)**; setting them switches the lender hold discount from direct reduction to VPFI-payment-authoritative |
 | `vpfiBuyWeiPerVpfi`, `vpfiBuyGlobalCap`, `vpfiBuyPerWalletCap`, `vpfiBuyEnabled` | *(historical — fixed-rate sale removed, #687-A; no script writes these any more)* |
 | `interactionLaunchTimestamp`, `interactionCapVpfiPerEth` | `SetInteractionLaunch` |
 | `weth`, `mockChainlinkAggregator`, `mockUniswapV3Factory`, `mockERC20A/B`, `mockUSDC/WBTC/WETHFeed` | `DeployTestnetLiquidityMocks` |
@@ -1933,7 +1972,7 @@ base that is not `https://` followed by printable ASCII without a quote or a
 backslash, or that ends in `/`. Every token's description names the position token contract
 whatever the base (#4362). Read it back with the token's `tokenURI`.
 
-`ConfigureVPFIBuy` is **not** part of that sequence at launch (#884): the Phase-1 posture is peg-UNSET, so the spell runs it only when `CONFIGURE_VPFI_PEG=1`. The opt-in is that exact value and nothing else — `true`, `yes`, `2` and a stray space all read as OFF, and none of them abort the ceremony. This is a product switch, not a tuning knob, so it fails closed rather than guessing what you meant. Two corrections to what this section used to say — the VPFI-dependent children are gated by `SKIP_VPFI`, not by a chain-branch, and the discount price config applies on **every** VPFI chain rather than the canonical one only (the canonical-only sale was removed by #687-A).
+The VPFI-dependent children are gated by `SKIP_VPFI`, not by a chain-branch. No step prices VPFI: the platform sets no price for it, and the fee discount lowers a fee in the asset the fee is taken in.
 
 **Pre-handover broadcaster requirement.** ConfigureOracle's pre-flight
 asserts `vm.addr(ADMIN_PRIVATE_KEY) == OwnershipFacet.owner()` AND
@@ -2005,64 +2044,99 @@ the diamond's priority-ordered failover chain. Liquidation
 facets walk this chain via `LibSwap.swapWithFailover` and commit
 on the first adapter that delivers ≥ `minOutputAmount`.
 
-Recommended seed for every chain that has 4-DEX coverage:
+Recommended seed, leaving out a venue the chain does not have:
 
 | Slot | Adapter | Construction args |
 |---|---|---|
-| 0 | `ZeroExAggregatorAdapter` | `(owner, allowanceHolder, settler[])` — see "Aggregator adapter construction" below |
-| 1 | `OneInchAggregatorAdapter` | `(owner, aggregationRouterV6)` |
-| 2 | `UniV3Adapter` | `(uniswapV3SwapRouter02)` |
-| 3 | `BalancerV2Adapter` | `(balancerV2Vault)` (skip on chains where Balancer V2 isn't deployed, e.g. BNB Chain) |
+| 0 | `ZeroExAggregatorAdapter` | `(allowanceHolder)` — see "Aggregator adapter construction" below |
+| 1 | `OneInchAggregatorAdapter` | `(aggregationRouterV6)` |
+| 2 | `UniV3Adapter` | `(router, routerKind)` — deploy with `DeployUniV3Adapter.s.sol`; see "Uniswap V3 router per network" below |
 
 Order is ranked by expected fill quality: 0x and 1inch typically
-win on liquid pairs, UniV3 on long-tail single-hop, Balancer on
-weighted-pool routes. Operators can re-rank later with
+win on liquid pairs, UniV3 on long-tail single-hop. Operators can re-rank later with
 `AdminFacet.reorderSwapAdapters(...)`.
 
-### Aggregator adapter construction — allowanceTarget split
+### Aggregator adapter construction — one venue, fixed
 
-`ZeroExAggregatorAdapter` takes its owner (see below) and two
-addresses (per the 0x v2 / Settler / AllowanceHolder split documented in
-`contracts/src/adapters/AggregatorAdapterBase.sol`):
+Each aggregator adapter takes one address: the contract it approves for
+the sale's exact input **and** calls. It is immutable, the adapter has no
+owner and no list, and a quote that names any other call target is
+refused with `SwapTargetNotAllowed`.
 
-- `allowanceHolder` — pinned per chain. The same canonical
-  AllowanceHolder address on every Cancun-fork chain
-  (`0x0000000000001fF3684f28c67538d4D072C22734`); a different
-  address on Mantle (`0x0000000000005E88410CcDFaDe4a5EfaE4b49562`).
-  Source of truth: `0x-settler` repo README.
-- `settler[]` — seed allowlist of permitted Settler call
-  destinations. 0x rotates Settler addresses per release and
-  varies them by route type (taker-submitted, metatransaction,
-  intents, bridge), so this seed is ALWAYS time-sensitive.
-  Resolve the live set at deploy time by querying the 0x
-  deployer at `0x00000000000004533Fe15556B1E086BB1A72cEae`'s
-  `ownerOf(...)` for each Settler feature ID, OR by reading
-  `transaction.to` from a fresh `/swap/allowance-holder/quote`
-  call against each pair the deploy targets.
+- `ZeroExAggregatorAdapter` takes the **AllowanceHolder**
+  (`0x0000000000001fF3684f28c67538d4D072C22734` on every Cancun-fork
+  chain; a different address on Mantle, passed as the
+  `ALLOWANCE_HOLDER_OVERRIDE` variable). Source of truth: the `0x-settler`
+  repo README. The keeper asks for allowance-holder quotes, and those
+  name the AllowanceHolder as both allowance target and call target. The
+  Settler of the day is an argument inside the calldata, so a new Settler
+  release needs no action from us.
+- `OneInchAggregatorAdapter` takes AggregationRouterV6
+  (`0x111111125421cA6dc452d289314280a0f8842A65`, identical on every chain
+  we deploy to), which has both roles too.
 
-**Setting allowance on the Settler instead of the AllowanceHolder
-is unsafe** — 0x docs are explicit ("potential loss of tokens or
-exposure to security risks"). The split-immutable shape of
-`AggregatorAdapterBase` makes it structurally impossible to
-commit that mistake even if a keeper is compromised, but the
-deploy operator must still pin the right allowanceHolder for the
-chain — that single arg is immutable post-deploy.
+**Never deploy the 0x adapter with a Settler address.** 0x's docs are
+explicit that a Settler must never hold an allowance ("potential loss of
+tokens or exposure to security risks").
 
-`OneInchAggregatorAdapter` takes its owner and one address
-(`aggregationRouterV6`) because 1inch coalesces both roles into
-the same address today (`0x111111125421cA6dc452d289314280a0f8842A65`,
-identical on every chain we deploy to). The constructor seeds
-the singleton allowlist itself.
+**Check it against a live quote.** Only a live quote shows that a venue
+still names the address an adapter was deployed with. After the adapters
+are registered, and again before launch, run from the repo root with
+`ZEROEX_API_KEY` and `ONEINCH_API_KEY` in the environment:
 
-**Owner.** `DeploySwapAdapters` constructs each aggregator adapter
-with the Diamond's current ERC-173 owner as its owner, read from the
-chain, never the key that sends the deploy (#2743). Before the
-handover that is the admin; the `handover` phase finds the adapters
-through `getSwapAdapters()` and moves them to the Timelock with every
-other owned contract, and `handover-gate` fails on any registered
-adapter not owned by the Timelock. After the handover the owner is the
-Timelock from the start. The Timelock is what executes the rotation
-calls described in the Governance Runbook §6.2.
+```bash
+node contracts/script/check-aggregator-targets.mjs --rpc "$RPC" \
+  --diamond <diamond> --sell <WETH> --buy <USDC> --amount 1000000000000000000
+```
+
+Exit 0 means every registered aggregator adapter agrees with its venue's
+quote. Exit 1 means one differs: do not launch; replace it by Governance
+Runbook §6.2. Exit 2 means one could not be checked, which is not a pass.
+The check is read-only and prints no key.
+
+### Uniswap V3 router per network
+
+Uniswap has two routers whose sale call differs: the first,
+`SwapRouter`, takes a deadline (`0x414bf389`); `SwapRouter02` does not
+(`0x04e45aaf`). The adapter speaks both, and `DeployUniV3Adapter.s.sol`
+reads which one it was given from the router's code and refuses an
+address that holds neither or both. Set `<CHAIN>_UNISWAP_V3_ROUTER` to
+the network's `SwapRouter02`, the only router Uniswap lists on every
+network we plan:
+
+| Network | `SwapRouter02` | Uniswap V3 factory |
+|---|---|---|
+| Ethereum | `0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45` | `0x1F98431c8aD98523631AE4a59f267346ea31F984` |
+| Base | `0x2626664c2603336E57B271c5C0b26F421741e481` | `0x33128a8fC17869897dcE68Ed026d694621f6FDfD` |
+| Arbitrum One | `0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45` | `0x1F98431c8aD98523631AE4a59f267346ea31F984` |
+| Optimism | `0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45` | `0x1F98431c8aD98523631AE4a59f267346ea31F984` |
+| Polygon PoS | `0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45` | `0x1F98431c8aD98523631AE4a59f267346ea31F984` |
+| BNB Chain | `0xB971eF87ede563556b2ED4b1C0b0019111Dd85d2` | `0xdB1d10011AD0Ff90774D0C6Bb92e5C5c8b4461F7` |
+
+Copied from Uniswap's deployment pages
+(`developers.uniswap.org/docs/protocols/v3/deployments`) on 2026-12-23,
+and each router's `factory()` and call shape read from its network the
+same day. Check the row against Uniswap's page again before a deploy. The
+factory must be the one the chain's oracle uses: the deploy script and
+the keeper's quoter check both refuse a router of another factory. BNB
+testnet uses PancakeSwap V3's router, which has the first shape.
+
+### Stopping a venue
+
+A swap venue is an outside contract. If one is compromised or misbehaves,
+stop it with the Diamond's own switch for that adapter,
+`setSwapAdapterDisabled(adapter, true)`: every sale and claim retry skips
+it from then on, and no other adapter's place in the list moves. The
+adapters themselves have no owner and nothing to change. To put a venue
+back under a new address, deploy a new adapter, `addSwapAdapter` it and
+leave the old one disabled or remove it.
+
+**How long it takes.** Stopping is the Pauser Safe's own call, so it is
+immediate, also after the handover; `contracts/script/stop-sale-venue.sh`
+prints it. Starting the venue again goes through the Timelock and waits 48
+hours. Read "Stopping a sale venue" in the
+[`IncidentRunbook.md`](IncidentRunbook.md) first, above all before the last
+venue is stopped.
 
 **Do not skip the swap-adapter registry** on any chain where
 HF-based liquidation is enabled — missing adapters force
@@ -3667,7 +3741,7 @@ to remember.
 
 ### Swap-adapter set — no new operator action
 
-The borrower swap-to-repay surface reuses the existing 4-DEX
+The borrower swap-to-repay surface reuses the existing
 swap-failover adapter registry (`AdminFacet.addSwapAdapter` /
 `removeSwapAdapter`). No new adapter slot, no new aggregator account,
 no new API key. The same adapters that power HF-liquidation and the

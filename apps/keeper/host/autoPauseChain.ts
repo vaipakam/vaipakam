@@ -33,18 +33,22 @@ import { broadcastPublic } from '../src/publicSends';
 import { withGasLimitRule } from '../src/submissionQueue';
 import { DIAMOND_ABI_VIEM, PriceGuardABI, VaipakamTimelockABI, VaultBeaconABI } from '@vaipakam/contracts/abis';
 import { summarizeFailure } from '@vaipakam/lib/errorDescription';
+import { OUTFLOW_CLASS_NAMES } from '@vaipakam/lib/telegramAlerts/message';
 import { isRevertError } from '@vaipakam/lib/swapRoutes';
 import {
-  roomBelowFloor,
+  roomReading,
   type AutoPauseChain,
   type AutoPauseSettings,
   type LedgerFigures,
+  type LedgerPair,
   type LedgerUnread,
   type PauseStatus,
   type Reading,
   type RoleCheck,
   type SendOutcome,
+  type UnitRoomCrossing,
 } from '../src/autoPause';
+import type { BuyerMovement } from '../src/autoPauseBuyers';
 import { checkCode, parseAnchor, type ChangeTx, type OwnershipChange, type CodeAnchor, type CodeCheck, type CodeReader, type Explanation, ownerCallIsChange } from '../src/autoPauseCode';
 
 /**
@@ -58,7 +62,6 @@ export const DIAMOND_ROLES: readonly { name: string; id: Hex }[] = [
     'PAUSER_ROLE',
     'UNPAUSER_ROLE',
     'KYC_ADMIN_ROLE',
-    'ORACLE_ADMIN_ROLE',
     'RISK_ADMIN_ROLE',
     'VAULT_ADMIN_ROLE',
     'WATCHER_ROLE',
@@ -84,6 +87,11 @@ const EMPTY_CODE_HASH = keccak256('0x');
 const ZERO_WORD = `0x${'00'.repeat(32)}` as Hex;
 /** `IPriceGuard.PriceStatus.Divergent`: a price the guard does not trust. */
 const PRICE_DIVERGENT = 2;
+/** `IPriceGuard.PriceStatus.Unavailable`: the guard has no price source for the asset. A stale
+ *  price is Divergent, not this. */
+const PRICE_UNAVAILABLE = 1;
+/** Whether a guard status is a view of the asset: a distrusted price is one. */
+export const isPriceView = (status: number): boolean => status !== PRICE_UNAVAILABLE;
 /** The most blocks one log request spans. */
 const LOG_CHUNK = 2_000n;
 
@@ -117,9 +125,80 @@ const OWNERSHIP_EVENTS: AbiEvent[] = [
   ...eventsNamed(DIAMOND_ABI_VIEM, ['RoleGranted', 'RoleRevoked', 'RoleAdminChanged']),
 ];
 
+/**
+ * A buyer's payment for a loan's collateral, and the vault movement that hands
+ * the collateral over (`src/autoPauseBuyers.ts`). The payment event is empty
+ * when this build's contracts carry none.
+ */
+export const BUYER_PAYMENT = eventsNamed(DIAMOND_ABI_VIEM, ['BuyerPaymentReceived']);
+/** A payment to a wallet past what every vault together had left of that asset (`src/autoPause.ts`, `unitRoomReading`). */
+const PAST_UNIT_ROOM = eventsNamed(DIAMOND_ABI_VIEM, ['OutflowPastUnitRoom']);
+const VAULT_OUTFLOW = eventsNamed(DIAMOND_ABI_VIEM, ['VaultOutflow']);
+/** `VaultOutflowTypes.OutflowClass.LiquidationBuyer`. */
+const LIQUIDATION_BUYER = OUTFLOW_CLASS_NAMES.indexOf('LiquidationBuyer');
+
 /** A failure as one short line with every URL and credential removed (#2759): RPC errors carry the endpoint. */
 const msg = (err: unknown) => summarizeFailure(err);
 const lc = (a: string) => a.toLowerCase();
+
+/** One Diamond event with its place and a field reader that throws for a field the log didn't carry. */
+interface DiamondLog {
+  eventName: string;
+  at: { hash: Hex; block: bigint; logIndex: number };
+  field: <T>(name: string) => T;
+}
+
+/**
+ * The Diamond's own `events` in `[from, to]`, in bounded requests. A log the
+ * ABI can't decode in full throws at the field: read as nothing, it would hide
+ * a movement.
+ */
+async function* diamondLogs(client: { getLogs: unknown }, diamond: Address, events: AbiEvent[], from: bigint, to: bigint): AsyncGenerator<DiamondLog> {
+  const getLogs = (client.getLogs as (args: unknown) => Promise<unknown>).bind(client);
+  for (let start = from; start <= to; start += LOG_CHUNK) {
+    const end = start + LOG_CHUNK - 1n < to ? start + LOG_CHUNK - 1n : to;
+    const logs = await getLogs({ address: diamond, events, fromBlock: start, toBlock: end, strict: false });
+    for (const l of logs as { transactionHash: Hex; blockNumber: bigint; logIndex: number; eventName: string; args: Record<string, unknown> }[]) {
+      yield {
+        eventName: l.eventName,
+        at: { hash: l.transactionHash, block: l.blockNumber, logIndex: l.logIndex },
+        field: <T>(name: string): T => {
+          const v = l.args?.[name];
+          if (v === undefined) throw new Error(`${l.eventName} at block ${l.blockNumber} (tx ${l.transactionHash}) has no ${name}`);
+          return v as T;
+        },
+      };
+    }
+  }
+}
+
+/** Every payment to a wallet in `[from, to]` that took more of an asset than all vaults together had left. */
+export async function readUnitRoomCrossings(client: { getLogs: unknown }, diamond: Address, from: bigint, to: bigint): Promise<UnitRoomCrossing[]> {
+  const out: UnitRoomCrossing[] = [];
+  for await (const { at, field } of diamondLogs(client, diamond, PAST_UNIT_ROOM, from, to)) {
+    out.push({ ...at, account: field('account'), asset: field('asset'), amount: field('amount'), roomLeft: field('roomLeft') });
+  }
+  return out;
+}
+
+/**
+ * Every buyer's payment and every movement of collateral to a buyer in
+ * `[from, to]`, or null when `payment` is empty. The movement's class is not
+ * an indexed field, so every vault movement is read and the class checked
+ * after.
+ */
+export async function readBuyerMovements(client: { getLogs: unknown }, diamond: Address, from: bigint, to: bigint, payment: AbiEvent[] = BUYER_PAYMENT): Promise<BuyerMovement[] | null> {
+  if (payment.length === 0) return null;
+  const out: BuyerMovement[] = [];
+  for await (const { eventName, at, field } of diamondLogs(client, diamond, [...payment, ...VAULT_OUTFLOW], from, to)) {
+    if (eventName === payment[0].name) {
+      out.push({ kind: 'payment', ...at, loanId: field('loanId'), payer: field('payer'), asset: field('asset'), amount: field('amount') });
+    } else if (Number(field('class_')) === LIQUIDATION_BUYER) {
+      out.push({ kind: 'collateral', ...at, loanId: field('ref'), asset: field('asset'), tokenId: field('tokenId'), amount: field('delivered'), vault: field('vault'), to: field('to') });
+    }
+  }
+  return out;
+}
 
 export interface AutoPauseChainOptions {
   chainId: number;
@@ -133,10 +212,22 @@ export interface AutoPauseChainOptions {
   timelock?: Address;
   /** The ERC-20 assets of the open pairs (signals 1 and 2). */
   pairAssets: () => Promise<Address[]>;
-  /** The ERC-20 assets a vault record can carry a lien or a held amount in (signal 4). */
-  ledgerAssets: () => Promise<Address[]>;
+  /** The ERC-20 assets the treasury record can hold a fee in (signal 4). */
+  treasuryAssets: () => Promise<Address[]>;
+  /** Read in every vault beside the assets its own account's rows name (signal 4). */
+  everyVaultAssets: readonly Address[];
   /** The network's anchor JSON as bundled, or undefined when it has none. */
   anchorJson: unknown;
+}
+
+/** Ledger reads at once: few, so they leave the provider's rate to the code and price reads. */
+const LEDGER_READS_AT_ONCE = 4;
+
+/** `read` for each item, `LEDGER_READS_AT_ONCE` at a time, in the items' order. */
+async function inParallel<T, R>(items: readonly T[], read: (item: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = [];
+  for (let i = 0; i < items.length; i += LEDGER_READS_AT_ONCE) out.push(...(await Promise.all(items.slice(i, i + LEDGER_READS_AT_ONCE).map(read))));
+  return out;
 }
 
 export function autoPauseChain(opts: AutoPauseChainOptions): AutoPauseChain {
@@ -359,13 +450,12 @@ export function autoPauseChain(opts: AutoPauseChainOptions): AutoPauseChain {
       for (const a of assets) {
         const subject = lc(a);
         try {
-          const [capacity, roomNow] = await readDiamond<readonly [bigint, bigint, bigint]>('withdrawRoom', [a], block);
+          const [capacity, roomNow, , state] = await readDiamond<readonly [bigint, bigint, bigint, number]>('withdrawRoom', [a], block);
           out.push({
             signal: 'room',
             subject,
             asset: a,
-            holding: roomBelowFloor(capacity, roomNow, settings.roomFloorBps),
-            figures: `room ${roomNow} of ${capacity}, floor ${settings.roomFloorBps} bps`,
+            ...roomReading(capacity, roomNow, Number(state), settings.roomFloorBps),
             block,
           });
         } catch (err) {
@@ -471,41 +561,54 @@ export function autoPauseChain(opts: AutoPauseChainOptions): AutoPauseChain {
       return out;
     },
 
-    ledgerAssets: () => opts.ledgerAssets(),
+    unitRoomCrossings: (from: bigint, to: bigint) => readUnitRoomCrossings(client, diamond, from, to),
 
-    async vaultLedgers(vaults: Address[], assets: Address[], block: bigint): Promise<(LedgerFigures | LedgerUnread)[]> {
-      const out: (LedgerFigures | LedgerUnread)[] = [];
-      for (const vault of vaults) {
-        for (const asset of assets) {
-          try {
-            const inner = encodeFunctionData({ abi: VAULT_LEDGER, functionName: 'figures', args: [asset, 0n] });
-            const data = encodeFunctionData({ abi: VAULT_LEDGER_ENTRY, functionName: 'ledger', args: [inner] });
-            const [res, balance] = await Promise.all([client.call({ to: vault, data, blockNumber: block }), balanceAt(asset, vault, block)]);
-            if (!res.data) throw new Error('the vault returned no data');
-            const raw = decodeFunctionResult({ abi: VAULT_LEDGER_ENTRY, functionName: 'ledger', data: res.data });
-            const [, liened, held] = decodeFunctionResult({ abi: VAULT_LEDGER, functionName: 'figures', data: raw });
-            out.push({ holder: vault, asset, liened, held, balance });
-          } catch (err) {
-            out.push({ holder: vault, asset, why: msg(err) });
-          }
+    async buyerMovements(from: bigint, to: bigint): Promise<BuyerMovement[] | null> {
+      return readBuyerMovements(client, diamond, from, to);
+    },
+
+    async hasPriceView(assets: readonly Address[], block: bigint): Promise<(boolean | null)[]> {
+      const guard = await readDiamond<Address>('getPriceGuard', [], block);
+      return inParallel(assets, async (asset) => {
+        try {
+          const [status] = await readOn<readonly [number, bigint, number]>(client, guard, PriceGuardABI as readonly unknown[], 'getAssetPriceStatus', [asset], block);
+          return isPriceView(Number(status));
+        } catch {
+          return null;
         }
-      }
-      return out;
+      });
+    },
+
+    treasuryAssets: () => opts.treasuryAssets(),
+    everyVaultAssets: opts.everyVaultAssets,
+
+    async vaultLedgers(pairs: LedgerPair[], block: bigint): Promise<(LedgerFigures | LedgerUnread)[]> {
+      return inParallel(pairs, async ({ vault, asset }) => {
+        try {
+          const inner = encodeFunctionData({ abi: VAULT_LEDGER, functionName: 'figures', args: [asset, 0n] });
+          const data = encodeFunctionData({ abi: VAULT_LEDGER_ENTRY, functionName: 'ledger', args: [inner] });
+          const [res, balance] = await Promise.all([client.call({ to: vault, data, blockNumber: block }), balanceAt(asset, vault, block)]);
+          if (!res.data) throw new Error('the vault returned no data');
+          const raw = decodeFunctionResult({ abi: VAULT_LEDGER_ENTRY, functionName: 'ledger', data: res.data });
+          const [, liened, held] = decodeFunctionResult({ abi: VAULT_LEDGER, functionName: 'figures', data: raw });
+          return { holder: vault, asset, liened, held, balance };
+        } catch (err) {
+          return { holder: vault, asset, why: msg(err) };
+        }
+      });
     },
 
     async treasuryLedgers(assets: Address[], block: bigint) {
       const treasury = await readDiamond<Address>('getTreasury', [], block);
       if (lc(treasury) !== lc(diamond)) return { notApplicable: `the treasury is ${treasury}, not the Diamond` };
-      const out: (LedgerFigures | LedgerUnread)[] = [];
-      for (const asset of assets) {
+      return inParallel(assets, async (asset): Promise<LedgerFigures | LedgerUnread> => {
         try {
           const [recorded, balance] = await Promise.all([readDiamond<bigint>('getTreasuryBalance', [asset], block), balanceAt(asset, diamond, block)]);
-          out.push({ holder: diamond, asset, liened: recorded, held: 0n, balance });
+          return { holder: diamond, asset, liened: recorded, held: 0n, balance };
         } catch (err) {
-          out.push({ holder: diamond, asset, why: msg(err) });
+          return { holder: diamond, asset, why: msg(err) };
         }
-      }
-      return out;
+      });
     },
 
     async autoPause(reason: string): Promise<SendOutcome> {

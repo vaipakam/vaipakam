@@ -14,9 +14,19 @@
         "internalType": "address"
       },
       {
-        "name": "lendingAsset",
+        "name": "kind",
+        "type": "uint8",
+        "internalType": "enum LibVaipakam.AssetType"
+      },
+      {
+        "name": "asset",
         "type": "address",
         "internalType": "address"
+      },
+      {
+        "name": "tokenId",
+        "type": "uint256",
+        "internalType": "uint256"
       },
       {
         "name": "amount",
@@ -105,29 +115,6 @@
   },
   {
     "type": "function",
-    "name": "holdBorrowerSurplus",
-    "inputs": [
-      {
-        "name": "loanId",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "currentHolder",
-        "type": "address",
-        "internalType": "address"
-      },
-      {
-        "name": "surplus",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
     "name": "incrementOfferPrincipalLien",
     "inputs": [
       {
@@ -142,30 +129,6 @@
       }
     ],
     "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
-    "name": "payHeldBorrowerExtra",
-    "inputs": [
-      {
-        "name": "loanId",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "to",
-        "type": "address",
-        "internalType": "address"
-      }
-    ],
-    "outputs": [
-      {
-        "name": "paid",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
     "stateMutability": "nonpayable"
   },
   {
@@ -218,6 +181,37 @@
     "inputs": [
       {
         "name": "offerId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "returnBorrowerCollateral",
+    "inputs": [
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "returnHandedOverCollateral",
+    "inputs": [
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "incomingOfferId",
         "type": "uint256",
         "internalType": "uint256"
       }

@@ -41,11 +41,12 @@ export const CLOSE_OUT_BODIES = [
   { key: 'blockedSequencer', state: 'blocked-sequencer', offers: NO_CONTROL, refusal: true },
   { key: 'blockedNoConsent', state: 'blocked-no-consent', offers: NO_CONTROL, refusal: true },
   { key: 'blockedPriceDistrusted', state: 'blocked-price-distrusted', offers: NO_CONTROL },
+  { key: 'blockedPriceMissing', state: 'blocked-price-missing', offers: NO_CONTROL, refusal: true },
+  { key: 'blockedLastSale', state: 'blocked-last-sale', offers: NO_CONTROL, refusal: true },
   { key: 'valueUnread', state: 'value-unread', offers: NO_CONTROL },
   { key: 'readyInKind', state: 'ready-in-kind', offers: SENDS_EMPTY_LIST, receipt: 'standard' },
-  { key: 'readyInternalMatch', state: 'ready-internal-match', offers: SENDS_EMPTY_LIST, receipt: 'standard' },
+  { key: 'readyNothingLeft', state: 'ready-nothing-left', offers: SENDS_EMPTY_LIST, receipt: 'nothingLeft' },
   { key: 'readyRental', state: 'ready-rental', offers: SENDS_EMPTY_LIST, receipt: 'rental' },
-  { key: 'readyUnpricedFallback', state: 'ready-unpriced-fallback', offers: SENDS_EMPTY_LIST, receipt: 'fallback' },
   { key: 'readyNeedsRoute', state: 'ready-needs-route', route: 'available', offers: SENDS_ROUTES, receipt: 'sale' },
   { key: 'readyNeedsRouteNoEnabledVenue', state: 'ready-needs-route', route: 'no-enabled-venue', offers: NO_CONTROL },
   { key: 'readyNeedsRouteNotConfigured', state: 'ready-needs-route', route: 'proxy-unconfigured', offers: NO_CONTROL },
@@ -60,7 +61,7 @@ export const RECEIPT_COPY_KEYS = {
   standard: 'receipt',
   rental: 'rentalReceipt',
   sale: 'saleReceipt',
-  fallback: 'fallbackReceipt',
+  nothingLeft: 'nothingLeftReceipt',
 };
 
 /** `ReviewReceipt`'s rows, in its fixed order. */
@@ -120,10 +121,6 @@ export function forcedCloseCopyFrom(bundle, locale) {
     receiptRowSets,
     /** The bodies whose confirmation shows each receipt. */
     receiptReadyCopy: Object.fromEntries(families.map((f) => [f, bodies((b) => b.receipt === f)])),
-    // Which settlement a ready body promises, compared with the one the
-    // protocol would take.
-    internalMatchReadyCopy: body('readyInternalMatch'),
-    inKindReadyCopy: body('readyInKind'),
     // The two headings, and the one body that settles the deadline
     // negatively, so a heading contradicting its body can be seen.
     notYetCopy: body('notYet'),

@@ -40,6 +40,71 @@
   },
   {
     "type": "function",
+    "name": "APPLY_CHANGE_TYPEHASH",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "CHANGE_CLAIM",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint8",
+        "internalType": "uint8"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "CHANGE_DESTINATION_ADD",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint8",
+        "internalType": "uint8"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "CHANGE_SIGNER_ADD",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint8",
+        "internalType": "uint8"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "CHANGE_SIGNER_REMOVE",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint8",
+        "internalType": "uint8"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "CLAIM_MAX_WAIT",
     "inputs": [],
     "outputs": [
@@ -210,6 +275,19 @@
   {
     "type": "function",
     "name": "PURPOSE_ALLOWLIST_CANCEL",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint8",
+        "internalType": "uint8"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "PURPOSE_APPLY",
     "inputs": [],
     "outputs": [
       {
@@ -534,26 +612,13 @@
   },
   {
     "type": "function",
-    "name": "REPLACE_DELAY_MAX",
+    "name": "REPLACE_COMPLETE",
     "inputs": [],
     "outputs": [
       {
         "name": "",
-        "type": "uint32",
-        "internalType": "uint32"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
-    "name": "REPLACE_DELAY_MIN",
-    "inputs": [],
-    "outputs": [
-      {
-        "name": "",
-        "type": "uint32",
-        "internalType": "uint32"
+        "type": "uint8",
+        "internalType": "uint8"
       }
     ],
     "stateMutability": "view"
@@ -652,6 +717,19 @@
   {
     "type": "function",
     "name": "SETTINGS_ENABLE",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint8",
+        "internalType": "uint8"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "SETTINGS_POSITION_UNLOCK",
     "inputs": [],
     "outputs": [
       {
@@ -833,36 +911,6 @@
   },
   {
     "type": "function",
-    "name": "cancelPositionMove",
-    "inputs": [
-      {
-        "name": "auth",
-        "type": "tuple",
-        "internalType": "struct VaultProtectionBase.Auth",
-        "components": [
-          {
-            "name": "key",
-            "type": "address",
-            "internalType": "address"
-          },
-          {
-            "name": "expiry",
-            "type": "uint64",
-            "internalType": "uint64"
-          },
-          {
-            "name": "sig",
-            "type": "bytes",
-            "internalType": "bytes"
-          }
-        ]
-      }
-    ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
     "name": "cancelRecoveryAddress",
     "inputs": [
       {
@@ -956,6 +1004,11 @@
     "name": "clawback",
     "inputs": [
       {
+        "name": "recovery",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
         "name": "assets",
         "type": "tuple[]",
         "internalType": "struct VaultOutflowTypes.ClawbackAsset[]",
@@ -1008,6 +1061,11 @@
     "name": "clearRecoveryAddress",
     "inputs": [
       {
+        "name": "recovery",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
         "name": "auth",
         "type": "tuple",
         "internalType": "struct VaultProtectionBase.Auth",
@@ -1045,64 +1103,6 @@
       }
     ],
     "stateMutability": "view"
-  },
-  {
-    "type": "function",
-    "name": "replacementDelayState",
-    "inputs": [],
-    "outputs": [
-      {
-        "name": "inForce",
-        "type": "uint32",
-        "internalType": "uint32"
-      },
-      {
-        "name": "wait",
-        "type": "uint64",
-        "internalType": "uint64"
-      },
-      {
-        "name": "pending",
-        "type": "uint32",
-        "internalType": "uint32"
-      },
-      {
-        "name": "pendingAt",
-        "type": "uint64",
-        "internalType": "uint64"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
-    "name": "requestPositionMove",
-    "inputs": [
-      {
-        "name": "auth",
-        "type": "tuple",
-        "internalType": "struct VaultProtectionBase.Auth",
-        "components": [
-          {
-            "name": "key",
-            "type": "address",
-            "internalType": "address"
-          },
-          {
-            "name": "expiry",
-            "type": "uint64",
-            "internalType": "uint64"
-          },
-          {
-            "name": "sig",
-            "type": "bytes",
-            "internalType": "bytes"
-          }
-        ]
-      }
-    ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
   },
   {
     "type": "function",
@@ -1285,41 +1285,6 @@
   },
   {
     "type": "function",
-    "name": "setReplacementDelay",
-    "inputs": [
-      {
-        "name": "delay",
-        "type": "uint32",
-        "internalType": "uint32"
-      },
-      {
-        "name": "auth",
-        "type": "tuple",
-        "internalType": "struct VaultProtectionBase.Auth",
-        "components": [
-          {
-            "name": "key",
-            "type": "address",
-            "internalType": "address"
-          },
-          {
-            "name": "expiry",
-            "type": "uint64",
-            "internalType": "uint64"
-          },
-          {
-            "name": "sig",
-            "type": "bytes",
-            "internalType": "bytes"
-          }
-        ]
-      }
-    ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
     "name": "settleRecoveryAddress",
     "inputs": [],
     "outputs": [],
@@ -1471,6 +1436,31 @@
         "type": "address",
         "indexed": true,
         "internalType": "address"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "LockPlatformSideWaiting",
+    "inputs": [
+      {
+        "name": "account",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "lockCount",
+        "type": "uint64",
+        "indexed": false,
+        "internalType": "uint64"
+      },
+      {
+        "name": "reason",
+        "type": "bytes4",
+        "indexed": false,
+        "internalType": "bytes4"
       }
     ],
     "anonymous": false
@@ -2524,17 +2514,6 @@
   },
   {
     "type": "error",
-    "name": "Expired",
-    "inputs": [
-      {
-        "name": "expiredAt",
-        "type": "uint64",
-        "internalType": "uint64"
-      }
-    ]
-  },
-  {
-    "type": "error",
     "name": "InCooldown",
     "inputs": [
       {
@@ -2547,6 +2526,11 @@
   {
     "type": "error",
     "name": "Locked",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "LooseningPaused",
     "inputs": []
   },
   {
@@ -2696,6 +2680,22 @@
     "type": "error",
     "name": "RecoveredAccount",
     "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "RecoveryAddressDiffers",
+    "inputs": [
+      {
+        "name": "named",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "applies",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
   },
   {
     "type": "error",

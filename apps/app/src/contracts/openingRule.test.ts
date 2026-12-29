@@ -181,11 +181,18 @@ describe('openingRefusal', () => {
         .map(([n]) => n)
         .sort();
       expect(exempt).toEqual([
+        'agreeLoanChange',
         'createLoanSaleOffer',
         'extendLoanInPlace',
         'offsetWithNewOffer',
+        'runLoanChange',
         'sellLoanViaBuyOffer',
+        'setAutoExtendBorrowerCaps',
+        'setAutoExtendLenderCaps',
+        'setAutoRefinanceCaps',
         'setExitInstruction',
+        'setRefillRule',
+        'setSharedTopUp',
         'setStandingInstructions',
         'transferObligationViaOffer',
       ]);

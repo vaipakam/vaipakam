@@ -13,9 +13,9 @@
  *   fallback is the exception: a full repayment cures it);
  * - the lender's own wallet, recorded or holding the lender position: the
  *   protocol refuses a lender repaying their own loan;
- * - a pending order the holder placed on the borrower position: its
- *   collateral is promised to an order that may still fill. An order anyone
- *   posted in the grace period does not hold: the repayment takes it down;
+ * - a pending order on the borrower position that refuses the repayment, by
+ *   the protocol's own rule (`orderStopsStep`): the holder's own order that
+ *   can still fill. Any other comes down with the repayment;
  * - a rental: it is never repaid from a wallet; its renter closes it from
  *   the rent and buffer prepaid into their own vault (eligibility/closeRental).
  * Deliberately NOT held (the canonical spec): a lender's sale listing, a
@@ -51,23 +51,33 @@ export function swapOrderKey<G extends 'repay' | 'addColl' | 'takeBack'>(
 }
 
 /** What a pending order on the borrower position means for a step that pays
- *  or secures the loan, one rule for all three (repaying, paying part,
- *  adding collateral), as `LibGraceSale` applies it: the holder's own order
- *  holds the step, one anyone posted in the grace period is taken down by it.
- *  `unread` when an order is pending and whose it is could not be read. */
-export function orderHold(i: { borrowerLock: number | null; orderByAnyone?: boolean | null }): 'none' | 'holder' | 'taken-down' | 'unread' {
+ *  or secures the loan, one rule for all (repaying, paying part,
+ *  adding or taking back collateral), as `LibLiveOrder` answers it: an order
+ *  refuses the step or is taken down by it.
+ *  `unread` when an order is pending and the answer could not be read. */
+export function orderHold(i: { borrowerLock: number | null; orderGivesWay?: boolean | null }): 'none' | 'holder' | 'taken-down' | 'unread' {
   if (i.borrowerLock !== LOCK_SWAP_INTENT) return 'none';
-  if (i.orderByAnyone === null) return 'unread';
-  return i.orderByAnyone ? 'taken-down' : 'holder';
+  if (i.orderGivesWay === null) return 'unread';
+  return i.orderGivesWay ? 'taken-down' : 'holder';
 }
 
-/** Whether the protocol takes a full repayment at `now`, by the loan's status
- *  and dates alone: a running loan to the end of its grace period, a loan in
- *  fallback with no date. Null when a running loan's date is unread. */
-export function repayWindowOpen(status: number, graceEnd: bigint | null, now: bigint): boolean | null {
-  if (status === STATUS_FALLBACK_PENDING) return true;
-  if (status !== STATUS_ACTIVE) return false;
-  return graceEnd === null ? null : now <= graceEnd;
+/** Whether the protocol takes a repayment now (`readRepayWindow`). */
+export type RepayWindow = 'none' | 'beforeGraceEnd' | 'waitsForPrice' | 'fullOnly' | 'fallback' | 'closed' | 'byDate';
+
+/** Whether an active loan is past the time it can be repaid. The protocol's
+ *  answer decides; the grace end does only where the network has none. */
+export function repayClosed(i: { repayWindow: RepayWindow; graceEnd: bigint; chainNow: bigint }): boolean {
+  return i.repayWindow === 'closed' || (i.repayWindow === 'byDate' && i.chainNow > i.graceEnd);
+}
+
+/** Whether the protocol takes a full repayment now: a loan in fallback always,
+ *  a running loan by the rule its repayment is decided with (`repayClosed`),
+ *  an ended one never. Null when a running loan's facts are unread. */
+export function repayOpen(i: { status: number; repayWindow: RepayWindow | null; graceEnd: bigint | null; chainNow: bigint | null }): boolean | null {
+  if (i.status === STATUS_FALLBACK_PENDING) return true;
+  if (i.status !== STATUS_ACTIVE) return false;
+  if (i.repayWindow === null || i.graceEnd === null || i.chainNow === null) return null;
+  return !repayClosed({ repayWindow: i.repayWindow, graceEnd: i.graceEnd, chainNow: i.chainNow });
 }
 
 export interface RepayInputs {
@@ -80,6 +90,9 @@ export interface RepayInputs {
   /** The end of the grace period (effective, from the loan clock); null
    *  when unread. */
   graceEnd: bigint | null;
+  /** The protocol's answer to whether it takes a repayment now; null when
+   *  unread. */
+  repayWindow: RepayWindow | null;
   /** The latest block's time. */
   chainNow: bigint;
   /** The borrower position's lock (`positionRoute`); null when unread. */
@@ -88,9 +101,9 @@ export interface RepayInputs {
    *  (the position moved after it was placed); absent or null when no
    *  order is pending or it was not read. */
   swapOrderDead?: boolean | null;
-  /** Whether the pending order was posted by anyone in the grace period;
-   *  null when none is pending or it was not read. */
-  orderByAnyone?: boolean | null;
+  /** Whether the pending order comes down for this step (true) or refuses it
+   *  (false); null when none is pending or it was not read. */
+  orderGivesWay?: boolean | null;
 }
 
 export function repayVerdict(i: RepayInputs, payer: Hex, copy: Pick<CopyAccess, 'text' | 'format'>, readAt: number): Verdict {
@@ -101,9 +114,9 @@ export function repayVerdict(i: RepayInputs, payer: Hex, copy: Pick<CopyAccess, 
   if (i.assetType !== ASSET_ERC20) return refuse('RentalNotHere', text('repay.rentalLater'));
   const me = payer.toLowerCase();
   if (i.recordedLender.toLowerCase() === me || i.lenderHolder?.toLowerCase() === me) return refuse('LenderCannotRepayOwnLoan', text('repay.ownLoan'));
-  const inTime = repayWindowOpen(i.status, i.graceEnd, i.chainNow);
-  if (i.lenderHolder === null || i.borrowerLock === null || inTime === null) return unknownVerdict(text('repay.unread'));
-  if (!inTime) return refuse('RepaymentPastGracePeriod', format('repay.pastGrace', { time: formatUtc(Number(i.graceEnd)) }));
+  const fallback = i.status === STATUS_FALLBACK_PENDING;
+  if (i.lenderHolder === null || i.borrowerLock === null || (!fallback && (i.graceEnd === null || i.repayWindow === null))) return unknownVerdict(text('repay.unread'));
+  if (!fallback && i.graceEnd !== null && i.repayWindow !== null && repayClosed({ repayWindow: i.repayWindow, graceEnd: i.graceEnd, chainNow: i.chainNow })) return refuse('RepaymentPastGracePeriod', format('repay.pastGrace', { time: formatUtc(Number(i.graceEnd)) }));
   const hold = orderHold(i);
   if (hold === 'unread') return unknownVerdict(text('repay.unread'));
   if (hold === 'holder') return refuse('LiveIntentCommit', text(swapOrderKey('repay', i.swapOrderDead)));

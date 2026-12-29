@@ -1,3 +1,4 @@
+import { SkippedCollateral } from './SkippedCollateral';
 import { useId, useState } from 'react';
 import { useCopy, type CopyKey } from '../copy/useCopy';
 import { useMode } from '../../app/ModeContext';
@@ -359,6 +360,7 @@ export function MatchingOffers({
           {ended > 0 && <p className="tier-b">{format(k.endedCount, { count: String(ended) })}</p>}
           {m.skipped.own > 0 && <p className="tier-b">{format(k.skippedOwn, { count: String(m.skipped.own) })}</p>}
           {otherSkipped > 0 && <p className="tier-b">{format(k.skippedOther, { count: String(otherSkipped) })}</p>}
+          <SkippedCollateral skipped={m.skipped} />
           {m.skipped['position-sale'] > 0 && <p className="tier-b">{format('lend.skippedSale', { count: String(m.skipped['position-sale']) })}</p>}
         </>
       )}

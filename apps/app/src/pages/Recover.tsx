@@ -36,7 +36,8 @@
  * Pre-sign hardening (Codex #1547 r1): before the wallet prompt, the
  * submit path re-verifies EVERYTHING the signature commits to against
  * live chain state — oracle answerability, the connected wallet's own
- * sanctions status, the surplus cap, the canonical ack text's hash,
+ * sanctions status, the declared sender's (which of the two lists flags it
+ * decides what a recovery would do, `recoverySource.ts`), the surplus cap, the canonical ack text's hash,
  * and the EIP-712 domain separator. A mismatch on any of them aborts
  * with a specific message instead of letting the user sign against
  * stale or unverifiable state.
@@ -60,20 +61,21 @@ import {
   hexToString,
   isAddress,
   keccak256,
-  parseAbi,
   stringToBytes,
   decodeEventLog,
   TransactionNotFoundError,
   UserRejectedRequestError,
   type Hex,
-  type PublicClient,
 } from 'viem';
 import { usePublicClient, useWalletClient } from 'wagmi';
 import { copy, copySource } from '../content/copy';
+import { probeSanctionsOracle, readDeclaredSource } from '../data/recoverySource';
 import { getSupportedChain } from '../chain/chains';
 import { useActiveChain } from '../chain/useActiveChain';
 import { publishReceiptInvalidation } from '../chain/receiptSync';
 import { DIAMOND_ABI_VIEM } from '../contracts/diamond';
+import { shownSettingsVersion, type DiamondStep, type SettingsReader } from '../contracts/settingsVersion';
+import { checkSignedStep, signedAdoptionStep, type SignedStepClient } from '../contracts/signedAdoption';
 import { cleanTokenLabel } from '@vaipakam/lib/tokenLabel';
 import {
   assertMayOpenLive,
@@ -165,39 +167,6 @@ const ERC20_SYMBOL_BYTES32_ABI = [
     outputs: [{ type: 'bytes32' }],
   },
 ] as const;
-
-/** Chainalysis-style oracle surface for the answerability probe. */
-const ORACLE_PROBE_ABI = parseAbi([
-  'function isSanctioned(address) view returns (bool)',
-]);
-
-/**
- * Two-step oracle probe (Codex #1547 r1): `getSanctionsOracle`
- * returning non-zero only proves an address is CONFIGURED — a wrong or
- * dead address would still let the user sign, then have the outcome
- * mis-adjudicated (or reverted) at submit time. So also staticcall the
- * oracle itself with a fixed benign argument and require a clean
- * answer. Any throw propagates to the caller, which treats it as
- * "not ready" (fail-safe blocked state).
- */
-async function probeSanctionsOracle(
-  publicClient: PublicClient,
-  diamond: `0x${string}`,
-): Promise<boolean> {
-  const oracle = (await publicClient.readContract({
-    address: diamond,
-    abi: DIAMOND_ABI_VIEM,
-    functionName: 'getSanctionsOracle',
-  })) as `0x${string}`;
-  if (oracle.toLowerCase() === ZERO_ADDRESS) return false;
-  await publicClient.readContract({
-    address: oracle,
-    abi: ORACLE_PROBE_ABI,
-    functionName: 'isSanctioned',
-    args: [ZERO_ADDRESS],
-  });
-  return true;
-}
 
 /** How many times the availability probe re-tries itself after an
  *  unreadable answer before it waits for the user (Codex #1547 r6) —
@@ -2074,6 +2043,27 @@ export function Recover() {
         return;
       }
 
+      // (b2) The declared sender, screened as the contract screens it
+      // (#4319): the own list's flag would lock the vault, a second screen's
+      // flag refuses and records nothing, and either stops here, unsigned.
+      const sourceStop = async (): Promise<string | null> => {
+        switch (await readDeclaredSource(publicClient, diamond, declaredSource)) {
+          case 'clear':
+            return null;
+          case 'bars-vault':
+            return copy.recover.errSourceBars;
+          case 'refused':
+            return copy.recover.errSourceRefused;
+          case 'unread':
+            return copy.recover.errSourceUnread;
+        }
+      };
+      const stopBeforeSigning = await sourceStop();
+      if (stopBeforeSigning !== null) {
+        abortToReview(stopBeforeSigning);
+        return;
+      }
+
       // (c) The surplus cap, re-read now (Codex #1547 r1) — the
       // reviewed amount may exceed what is recoverable NOW (a deposit
       // reconciled, another recovery landed). Read through the contract's own `untrackedHolding` (#3096), the
@@ -2167,6 +2157,17 @@ export function Recover() {
         return;
       }
 
+      // Adopting adds to the vault, so the call states the vault's settings
+      // version. Read (and told, when it moved) before anything is reserved
+      // or signed.
+      const settingsVersion = await shownSettingsVersion({
+        reader: publicClient as unknown as SettingsReader,
+        diamond,
+        chainId: walletChain.chainId,
+        account: address,
+      });
+      if (genRef.current !== gen) return;
+
       // (f) CLAIM the reservation — re-read, then WRITE — BEFORE the
       // wallet prompt opens (Codex #1547 r10, tightening r8).
       //
@@ -2245,10 +2246,10 @@ export function Recover() {
       // branch can drop THIS attempt's record.
       forgetSignedAttempt = forgetPending;
 
-      let signature: Hex;
+      let step: DiamondStep;
       try {
         assertFiguresReadThroughWallet(walletClient, flow);
-        signature = await walletClient.signTypedData({
+        const signature = await walletClient.signTypedData({
           account: address,
           domain,
           types: RECOVERY_TYPES,
@@ -2268,28 +2269,23 @@ export function Recover() {
         // The network's own check of the real signature, before anything is
         // sent. A contract wallet can take longer than the deadline to
         // collect its approvals, or approve in a way that its contract does
-        // not confirm; the network says so here, where nothing is sent. Only
-        // an answer of the contract stops the step: a node that can't be
+        // not confirm; the network says so here, where nothing is sent. The
+        // same built call is checked and sent. Only a node that can't be
         // reached leaves the decision to the wallet's own check.
-        await publicClient
-          .simulateContract({
-            address: diamond,
-            abi: DIAMOND_ABI_VIEM,
-            functionName: 'adoptUntracked',
-            args: [
-              snapshot.kind,
-              token,
-              snapshot.tokenId,
-              amount,
-              declaredSource,
-              deadline,
-              signature,
-            ],
+        step = signedAdoptionStep(
+          {
             account: address,
-          })
-          .catch((err: unknown) => {
-            if (isContractAnswered(err)) throw err;
-          });
+            kind: snapshot.kind,
+            token,
+            tokenId: snapshot.tokenId,
+            amount,
+            declaredSource,
+            deadline,
+            signature,
+          },
+          settingsVersion,
+        );
+        await checkSignedStep(publicClient as unknown as SignedStepClient, diamond, step, address);
       } catch (err) {
         // Nothing was signed, or what was signed is refused: nothing can
         // execute, so the reservation must not outlive it (Codex #1547
@@ -2307,6 +2303,16 @@ export function Recover() {
       // of leaving the old identity locked until its deadline.
       if (genRef.current !== gen) {
         forgetPending(null);
+        return;
+      }
+
+      // The signature prompt can stay open for minutes, so the sender is
+      // screened once more before anything is broadcast. Nothing has gone
+      // out yet, so the reservation is released with the stop.
+      const stopBeforeSending = await sourceStop();
+      if (stopBeforeSending !== null || genRef.current !== gen) {
+        forgetPending(null);
+        if (stopBeforeSending !== null) abortToReview(stopBeforeSending);
         return;
       }
 
@@ -2332,16 +2338,8 @@ export function Recover() {
       const txHash = await walletClient.writeContract({
         address: diamond,
         abi: DIAMOND_ABI_VIEM,
-        functionName: 'adoptUntracked',
-        args: [
-          snapshot.kind,
-          token,
-          snapshot.tokenId,
-          amount,
-          declaredSource,
-          deadline,
-          signature,
-        ],
+        functionName: step.functionName,
+        args: step.args as unknown[],
         chain: walletClient.chain,
         account: address,
       });

@@ -130,8 +130,8 @@ export type SignedStanding =
   /** A match filled part of it; the rest under its ceiling can still be
    *  filled until it lapses or is cancelled. */
   | 'partly-filled'
-  /** Its whole ceiling is marked filled: filled, or cancelled (one mark for
-   *  both). */
+  /** Nothing of it can be filled any more: matched to its ceiling, taken
+   *  whole by a direct accept, or cancelled (one mark for the last two). */
   | 'used'
   /** The signer cancelled every order carrying this nonce. */
   | 'nonce-cancelled'
@@ -147,18 +147,20 @@ export function fillable(s: SignedStanding | undefined): boolean {
   return s === 'open' || s === 'partly-filled';
 }
 
-/** The chain's own rule: an order is spent only when its cumulative fill
- *  reaches its ceiling (a cancel writes the ceiling); a fill below it is
- *  a partial match, and the rest stays fillable. */
+/** The chain's own rule: an order is spent when it is marked ended (taken
+ *  whole by a direct accept, or cancelled) or its cumulative fill reaches its
+ *  ceiling; a fill below that is a partial match, and the rest stays
+ *  fillable. */
 export function standingOf(
   order: SignedOrderWire,
   filled: bigint | null,
+  ended: boolean | null,
   nonceUsed: boolean | null,
   chainNow: number | null,
   cancelFloor: bigint | null = 0n,
 ): SignedStanding {
-  if (filled === null || nonceUsed === null || chainNow === null || cancelFloor === null) return 'unread';
-  if (filled >= signedCeiling(order)) return 'used';
+  if (filled === null || ended === null || nonceUsed === null || chainNow === null || cancelFloor === null) return 'unread';
+  if (ended || filled >= signedCeiling(order)) return 'used';
   if (nonceUsed) return 'nonce-cancelled';
   if (BigInt(order.nonce) < cancelFloor) return 'floor-cancelled';
   if (!signedOfferUnexpired(Number(order.expiresAt), Number(order.deadline), chainNow)) return 'lapsed';
@@ -195,14 +197,15 @@ export async function readSignedStandings(
   };
   const rows = await Promise.all(
     orders.map(async (o) => {
-      const [filled, nonceUsed, cancelFloor] = await Promise.all([
+      const [filled, ended, nonceUsed, cancelFloor] = await Promise.all([
         ask<bigint>(c.readContract({ address: diamond, abi: SIGNED_OFFER, functionName: 'signedOfferFilledAmount', args: [o.orderHash], ...at })),
+        ask<boolean>(c.readContract({ address: diamond, abi: SIGNED_OFFER, functionName: 'isSignedOfferEnded', args: [o.orderHash], ...at })),
         ask<boolean>(
           c.readContract({ address: diamond, abi: SIGNED_OFFER, functionName: 'isSignedOfferNonceUsed', args: [o.order.signer, BigInt(o.order.nonce)], ...at }),
         ),
         floorOf(o.order.signer),
       ]);
-      return { hash: o.orderHash, standing: standingOf(o.order, filled, nonceUsed, chainNow, cancelFloor), filled };
+      return { hash: o.orderHash, standing: standingOf(o.order, filled, ended, nonceUsed, chainNow, cancelFloor), filled };
     }),
   );
   const filled = new Map<Hex, bigint>();

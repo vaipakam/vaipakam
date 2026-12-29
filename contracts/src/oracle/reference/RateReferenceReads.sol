@@ -147,9 +147,8 @@ contract RateReferenceReads is IRateReferenceReads {
     }
 
     /// @inheritdoc IRateReferenceReads
-    /// @dev Built from the reference's getters: the series' index and held
-    ///      time carried to now at the reference in force, as the next
-    ///      update would.
+    /// @dev Built from the reference's getters: the series carried to now as
+    ///      its next update would carry it ({IRateReference.accrued}).
     function status(address asset) external view override returns (IRateReference.Status memory st) {
         uint32 id = REFERENCE.newestSeries(asset);
         if (id == 0) return st;
@@ -157,15 +156,11 @@ contract RateReferenceReads is IRateReferenceReads {
         uint256 interval = REFERENCE.configOf(id).interval;
         uint256 limit = uint256(REFERENCE.settings().stalenessIntervals) * interval;
         uint256 dt = block.timestamp - s.lastUpdate;
-        uint256 heldNow = s.holding ? dt : (dt > interval ? dt - interval : 0);
         st.seriesId = id;
         st.referenceRate = s.referenceRate;
-        st.index = s.index + uint256(s.referenceRate) * dt;
-        st.held = uint256(s.held) + heldNow;
+        (st.index, st.held, st.holding, st.holdingSince) = REFERENCE.accrued(id);
         st.lastUpdate = s.lastUpdate;
-        st.holding = s.holding;
-        st.holdingSince = s.holdingSince;
-        st.stale = dt > limit || (s.holding && block.timestamp - s.holdingSince > limit);
+        st.stale = dt > limit || (st.holding && block.timestamp - st.holdingSince > limit);
         st.unusual = unusual(asset);
     }
 }

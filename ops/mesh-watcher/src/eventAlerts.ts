@@ -15,6 +15,9 @@
  * - At mainnet every admin change waits in the governance timelock. That
  *   window is the main protection if the governance Safe is compromised,
  *   and until now nothing announced a queued operation (#3237).
+ * - One network or one channel can be closed between networks while the rest
+ *   goes on. Whoever reads a later "nothing arrived" finding has to know that
+ *   the closing is why, and when it ended.
  *
  * ONE GENERIC STEP. Each watched contract is a row of {@link WATCHED}: the
  * deployment key that names its address, the compiled ABI it decodes with,
@@ -36,7 +39,7 @@
  * read and sent again on the next tick of that chain. With no destination
  * configured nothing advances at all.
  *
- * READ-ONLY. The pass reads logs and one view. It sends no transaction.
+ * READ-ONLY. The pass reads logs and two views. It sends no transaction.
  */
 
 import type { Abi, AbiEvent, AbiFunction, Address, Hex, PublicClient } from 'viem';
@@ -67,7 +70,19 @@ import type { StoreOp } from './store';
 export const EVENT_ALERT_CODES: readonly string[] = ['event-alert', 'event-alert-start'];
 
 /** The deployment keys of the watched contracts — also their cursor ids. */
-export type WatchedContractId = 'sanctionsList' | 'sanctionsDelistingTimelock' | 'timelock';
+export type WatchedContractId =
+  | 'sanctionsList'
+  | 'sanctionsDelistingTimelock'
+  | 'timelock'
+  | 'priceGuard'
+  | 'feedRegistry'
+  | 'rateReference'
+  | 'ccipMessenger'
+  | 'vpfiPoolRateGovernor'
+  | 'protocolRegistry'
+  | 'outflowLimitConfig'
+  | 'vaultBeacon'
+  | 'positionNFT';
 
 interface EventRule {
   severity: Severity;
@@ -79,6 +94,8 @@ interface EventRule {
    * under a stale title.
    */
   shape: readonly string[];
+  /** What the numbers of a field mean, for a field that carries a choice. */
+  names?: Readonly<Record<string, readonly string[]>>;
 }
 
 interface WatchedContract {
@@ -86,7 +103,19 @@ interface WatchedContract {
   /** Plain-words name for the alert. */
   label: string;
   /** Its compiled ABI file — and its key in `abiSubset.json`. */
-  abiFile: 'SanctionsList' | 'SanctionsDelistingTimelock' | 'VaipakamTimelock';
+  abiFile:
+    | 'SanctionsList'
+    | 'SanctionsDelistingTimelock'
+    | 'VaipakamTimelock'
+    | 'PriceGuard'
+    | 'VaipakamFeedRegistry'
+    | 'RateReference'
+    | 'CcipMessenger'
+    | 'VpfiPoolRateGovernor'
+    | 'ProtocolRegistry'
+    | 'OutflowLimitConfig'
+    | 'VaultBeacon'
+    | 'PositionNFT';
   events: Readonly<Record<string, EventRule>>;
 }
 
@@ -103,12 +132,85 @@ const OWNERSHIP_EVENTS = {
   },
 } as const satisfies Record<string, EventRule>;
 
+/** The settings a waiting change of the price guard may carry (`PriceGuardState.Kind`). */
+export const PRICE_GUARD_KINDS: readonly string[] = [
+  'FeedRegistry',
+  'Weth',
+  'EthNumeraireFeed',
+  'EthPadFeed',
+  'PadNumeraireRateFeed',
+  'SequencerFeed',
+  'PythOracle',
+  'PythFeedId',
+  'PythMaxStaleness',
+  'PythMaxDeviationBps',
+  'PythConfidenceMaxBps',
+  'SecondarySource',
+  'SecondaryMaxDeviationBps',
+  'SecondaryMaxStaleness',
+  'FeedMaxStaleness',
+  'FeedMinAnswer',
+  'StableRef',
+  'AssetDirectFeed',
+  'SecondaryEnabled',
+  'Delay',
+  'RateBinding',
+  'RateObservation',
+  'RateSourceEnabled',
+  'PriceFloor',
+  'SequencerUnknownCap',
+  'CrossCheckFeed',
+  'CrossCheckReadingMaxAge',
+  'CrossCheckNeedAfter',
+  'CrossCheckWaitCap',
+  'CrossCheckEnabled',
+  'LastResortWait',
+  'LastSaleLength',
+  'LastSaleHalvings',
+  'LongWait',
+];
+
+/** The price guard's second price sources (`PriceGuardState.Source`). */
+export const SECOND_SOURCES: readonly string[] = [
+  'Tellor',
+  'Api3',
+  'Dia',
+];
+
+/** The settings a waiting change of the rate reference may carry. */
+export const RATE_REFERENCE_KINDS: readonly string[] = [
+  'Delay',
+  'StalenessIntervals',
+  'ShortWindow',
+  'MediumWindow',
+  'LongWindow',
+  'UnusualDistanceBps',
+  'WeightTable',
+  'BandAboveBps',
+  'BandBelowBps',
+  'BandMinDistanceBps',
+  'OpenSeries',
+  'Unmute',
+];
+
+/** The settings of the withdrawal limit (`LibOutflowLimitBounds.Param`). */
+export const OUTFLOW_LIMITS: readonly string[] = [
+  'Threshold',
+  'Delay',
+  'VaultRoom',
+  'PlatformRoom',
+  'NftRoom',
+  'TrustedMost',
+  'LastWait',
+];
+
 /**
  * What is watched, and how loudly.
  *
  * `critical` notifies: every listing update, every role or ownership
- * change, every delisting proposal and every newly queued timelock
- * operation, since each is a change an operator may need to stop.
+ * change, every delisting proposal, every newly queued timelock operation
+ * and every proposed change of what prices or reference rates are read
+ * from, since each is a change an operator may need to stop.
  * `advisory` arrives silently: the outcomes of something already paged
  * (executed, cancelled) and routine tuning. Routine traffic the watcher
  * has no use for (clearance requests and answers, call salts) is not
@@ -147,6 +249,16 @@ export const WATCHED: readonly WatchedContract[] = [
         severity: 'advisory',
         title: 'Sanctions list daily addition cap changed',
         shape: ['cap:uint32'],
+      },
+      AdderDeclaredDelistingCapSet: {
+        severity: 'advisory',
+        title: 'Sanctions list cap on delistings an adder may declare changed',
+        shape: ['cap:uint32'],
+      },
+      AdderStopped: {
+        severity: 'critical',
+        title: 'Sanctions list adder switched off',
+        shape: ['account:address:indexed', 'by:address:indexed'],
       },
       PublicationRollbackAuthorized: {
         severity: 'critical',
@@ -232,6 +344,16 @@ export const WATCHED: readonly WatchedContract[] = [
         title: 'Sanctions delisting proposer changed',
         shape: ['account:address:indexed', 'enabled:bool'],
       },
+      ProposerStopped: {
+        severity: 'critical',
+        title: 'Sanctions delisting proposer switched off',
+        shape: ['account:address:indexed', 'by:address:indexed'],
+      },
+      DailyProposalCapSet: {
+        severity: 'advisory',
+        title: 'Sanctions delisting daily proposal cap changed',
+        shape: ['previousCap:uint32', 'newCap:uint32'],
+      },
       DelaySet: {
         severity: 'critical',
         title: 'Sanctions delisting delay changed',
@@ -279,10 +401,30 @@ export const WATCHED: readonly WatchedContract[] = [
         title: 'Queued governance change cancelled',
         shape: ['id:bytes32:indexed'],
       },
+      VoidOperationCleared: {
+        severity: 'advisory',
+        title: 'Void governance change taken off the waiting list',
+        shape: ['id:bytes32:indexed', 'proposer:address:indexed'],
+      },
       MinDelayChange: {
         severity: 'critical',
         title: 'Governance timelock delay changed',
         shape: ['oldDuration:uint256', 'newDuration:uint256'],
+      },
+      StandardDelayChange: {
+        severity: 'critical',
+        title: 'Governance timelock standard wait changed',
+        shape: ['oldDuration:uint256', 'newDuration:uint256'],
+      },
+      UrgentApproved: {
+        severity: 'critical',
+        title: 'Urgent governance change approved for the short wait',
+        shape: ['id:bytes32:indexed', 'approver:address:indexed', 'predecessor:bytes32', 'salt:bytes32'],
+      },
+      UrgentCallApproved: {
+        severity: 'critical',
+        title: 'Call of an approved urgent governance change',
+        shape: ['id:bytes32:indexed', 'index:uint256:indexed', 'target:address', 'value:uint256', 'data:bytes'],
       },
       RoleGranted: {
         severity: 'critical',
@@ -305,10 +447,516 @@ export const WATCHED: readonly WatchedContract[] = [
       },
     },
   },
+  {
+    id: 'priceGuard',
+    label: 'Price guard',
+    abiFile: 'PriceGuard',
+    events: {
+      ChangeProposed: {
+        severity: 'critical',
+        title: 'Price guard: setting change proposed (the guardian may cancel it)',
+        shape: ['kind:uint8:indexed', 'subject:bytes32:indexed', 'value:bytes32', 'executableAt:uint256'],
+        names: { kind: PRICE_GUARD_KINDS },
+      },
+      ConfigSet: {
+        severity: 'advisory',
+        title: 'Price guard: setting changed',
+        shape: ['kind:uint8:indexed', 'subject:bytes32:indexed', 'value:bytes32'],
+        names: { kind: PRICE_GUARD_KINDS },
+      },
+      ChangeCancelled: {
+        severity: 'advisory',
+        title: 'Price guard: setting change cancelled',
+        shape: ['kind:uint8:indexed', 'subject:bytes32:indexed', 'by:address:indexed'],
+        names: { kind: PRICE_GUARD_KINDS },
+      },
+      SecondaryRemovalProposed: {
+        severity: 'critical',
+        title: 'Price guard: second price source: removal proposed (the guardian may cancel it)',
+        shape: ['source:uint8:indexed', 'by:address:indexed', 'executableAt:uint256'],
+        names: { source: SECOND_SOURCES },
+      },
+      SecondaryRemovalCancelled: {
+        severity: 'advisory',
+        title: 'Price guard: second price source: removal cancelled',
+        shape: ['source:uint8:indexed', 'by:address:indexed'],
+        names: { source: SECOND_SOURCES },
+      },
+      SecondaryRemoved: {
+        severity: 'critical',
+        title: 'Price guard: second price source removed',
+        shape: ['source:uint8:indexed'],
+        names: { source: SECOND_SOURCES },
+      },
+      SecondaryMuted: {
+        severity: 'critical',
+        title: 'Price guard: second price source muted',
+        shape: ['source:uint8:indexed', 'by:address:indexed'],
+        names: { source: SECOND_SOURCES },
+      },
+      CrossCheckMuted: {
+        severity: 'critical',
+        title: 'Price guard: cross-check of an asset muted',
+        shape: ['asset:address:indexed', 'by:address:indexed'],
+      },
+      RateSourceMuted: {
+        severity: 'critical',
+        title: 'Price guard: rate source of a token muted',
+        shape: ['token:address:indexed', 'by:address:indexed'],
+      },
+      RateDistrusted: {
+        severity: 'critical',
+        title: 'Price guard: reported rate of a token fell and is not trusted',
+        shape: ['token:address:indexed', 'hash:bytes32:indexed', 'preFall:uint256', 'reported:uint256'],
+      },
+      DelaySet: {
+        severity: 'critical',
+        title: 'Price guard: waiting time of changes changed',
+        shape: ['oldDelay:uint256', 'newDelay:uint256'],
+      },
+      GuardianSet: {
+        severity: 'critical',
+        title: 'Price guard: guardian changed',
+        shape: ['previous:address:indexed', 'next:address:indexed'],
+      },
+      OwnerTermEnded: {
+        severity: 'critical',
+        title: 'Price guard: owner changed: its waiting changes ended',
+        shape: ['epoch:uint64:indexed', 'owner:address:indexed', 'voided:uint64'],
+      },
+      OwnershipTransferStarted: {
+        severity: 'critical',
+        title: 'Price guard: ownership transfer started',
+        shape: ['previousOwner:address:indexed', 'newOwner:address:indexed'],
+      },
+      OwnershipTransferred: {
+        severity: 'critical',
+        title: 'Price guard: ownership transferred',
+        shape: ['previousOwner:address:indexed', 'newOwner:address:indexed'],
+      },
+    },
+  },
+  {
+    id: 'feedRegistry',
+    label: 'Feed registry',
+    abiFile: 'VaipakamFeedRegistry',
+    events: {
+      ChangesProposed: {
+        severity: 'critical',
+        title: 'Feed registry: feed changes proposed (the guardian may veto them)',
+        shape: ['id:uint256:indexed', 'proposer:address:indexed', 'executableAt:uint64', 'directorySha256:bytes32', 'directoryDate:uint32', 'changes:tuple[]'],
+      },
+      ProposalExecuted: {
+        severity: 'critical',
+        title: 'Feed registry: feed changes applied',
+        shape: ['id:uint256:indexed', 'by:address:indexed'],
+      },
+      ProposalVetoed: {
+        severity: 'advisory',
+        title: 'Feed registry: feed changes vetoed',
+        shape: ['id:uint256:indexed', 'by:address:indexed'],
+      },
+      ProposalWithdrawn: {
+        severity: 'advisory',
+        title: 'Feed registry: feed changes withdrawn',
+        shape: ['id:uint256:indexed'],
+      },
+      ProposerSet: {
+        severity: 'critical',
+        title: 'Feed registry: proposer changed',
+        shape: ['account:address:indexed', 'enabled:bool'],
+      },
+      ProposerStopped: {
+        severity: 'critical',
+        title: 'Feed registry: proposer switched off',
+        shape: ['account:address:indexed', 'by:address:indexed'],
+      },
+      AuthorityLapsed: {
+        severity: 'critical',
+        title: 'Feed registry: an account lost its right to propose',
+        shape: ['account:address:indexed', 'generation:uint64'],
+      },
+      QuoteSymbolSet: {
+        severity: 'critical',
+        title: 'Feed registry: currency symbol set',
+        shape: ['quote:address:indexed', 'symbol:string'],
+      },
+      DelaySet: {
+        severity: 'critical',
+        title: 'Feed registry: waiting time of proposals changed',
+        shape: ['delay:uint64'],
+      },
+      GuardianSet: {
+        severity: 'critical',
+        title: 'Feed registry: guardian changed',
+        shape: ['guardian:address:indexed'],
+      },
+      OwnershipTransferStarted: {
+        severity: 'critical',
+        title: 'Feed registry: ownership transfer started',
+        shape: ['previousOwner:address:indexed', 'newOwner:address:indexed'],
+      },
+      OwnershipTransferred: {
+        severity: 'critical',
+        title: 'Feed registry: ownership transferred',
+        shape: ['previousOwner:address:indexed', 'newOwner:address:indexed'],
+      },
+    },
+  },
+  {
+    id: 'rateReference',
+    label: 'Rate reference',
+    abiFile: 'RateReference',
+    events: {
+      ChangeProposed: {
+        severity: 'critical',
+        title: 'Rate reference: setting change proposed (the guardian may cancel it)',
+        shape: ['kind:uint8:indexed', 'subject:bytes32:indexed', 'value:bytes32', 'executableAt:uint64'],
+        names: { kind: RATE_REFERENCE_KINDS },
+      },
+      ChangeExecuted: {
+        severity: 'advisory',
+        title: 'Rate reference: setting changed',
+        shape: ['kind:uint8:indexed', 'subject:bytes32:indexed', 'value:bytes32'],
+        names: { kind: RATE_REFERENCE_KINDS },
+      },
+      ChangeCancelled: {
+        severity: 'advisory',
+        title: 'Rate reference: setting change cancelled',
+        shape: ['kind:uint8:indexed', 'subject:bytes32:indexed', 'by:address'],
+        names: { kind: RATE_REFERENCE_KINDS },
+      },
+      SeriesProposed: {
+        severity: 'critical',
+        title: 'Rate reference: rate series proposed (the guardian may cancel it)',
+        shape: ['asset:address:indexed', 'seriesId:uint32:indexed', 'config:tuple', 'executableAt:uint64'],
+      },
+      SeriesOpened: {
+        severity: 'critical',
+        title: 'Rate reference: rate series opened',
+        shape: ['asset:address:indexed', 'seriesId:uint32:indexed', 'prev:uint32'],
+      },
+      SeriesCancelled: {
+        severity: 'advisory',
+        title: 'Rate reference: rate series cancelled',
+        shape: ['asset:address:indexed', 'seriesId:uint32:indexed'],
+      },
+      SeriesRetired: {
+        severity: 'critical',
+        title: 'Rate reference: rate series retired',
+        shape: ['asset:address:indexed', 'seriesId:uint32:indexed'],
+      },
+      SourceMuted: {
+        severity: 'critical',
+        title: 'Rate reference: rate source muted',
+        shape: ['asset:address:indexed', 'sourceKey:bytes32:indexed', 'by:address'],
+      },
+      SourceUnmuted: {
+        severity: 'advisory',
+        title: 'Rate reference: rate source in use again',
+        shape: ['asset:address:indexed', 'sourceKey:bytes32:indexed'],
+      },
+      DelaySet: {
+        severity: 'critical',
+        title: 'Rate reference: waiting time of changes changed',
+        shape: ['previous:uint64', 'next:uint64'],
+      },
+      GuardianSet: {
+        severity: 'critical',
+        title: 'Rate reference: guardian changed',
+        shape: ['previous:address', 'next:address'],
+      },
+      OwnerTermEnded: {
+        severity: 'critical',
+        title: 'Rate reference: owner changed: its waiting changes ended',
+        shape: ['epoch:uint64:indexed', 'owner:address:indexed', 'voided:uint64'],
+      },
+      OwnershipTransferStarted: {
+        severity: 'critical',
+        title: 'Rate reference: ownership transfer started',
+        shape: ['previousOwner:address:indexed', 'newOwner:address:indexed'],
+      },
+      OwnershipTransferred: {
+        severity: 'critical',
+        title: 'Rate reference: ownership transferred',
+        shape: ['previousOwner:address:indexed', 'newOwner:address:indexed'],
+      },
+    },
+  },
+  {
+    id: 'ccipMessenger',
+    label: 'Cross-chain messenger',
+    abiFile: 'CcipMessenger',
+    events: {
+      LaneClosedOff: {
+        severity: 'critical',
+        title: 'Messages to and from one network closed',
+        shape: ['chainId:uint256:indexed', 'count:uint64:indexed', 'by:address:indexed'],
+      },
+      LaneOpened: {
+        severity: 'critical',
+        title: 'Messages to and from one network open again',
+        shape: ['chainId:uint256:indexed', 'count:uint64:indexed'],
+      },
+      ChannelClosedOff: {
+        severity: 'critical',
+        title: 'One message channel closed on every network',
+        shape: ['channelId:bytes32:indexed', 'count:uint64:indexed', 'by:address:indexed'],
+      },
+      ChannelOpened: {
+        severity: 'critical',
+        title: 'One message channel open again',
+        shape: ['channelId:bytes32:indexed', 'count:uint64:indexed'],
+      },
+      PauseCounted: {
+        severity: 'critical',
+        title: 'Cross-chain messenger paused',
+        shape: ['count:uint64:indexed', 'by:address:indexed'],
+      },
+      Unpaused: {
+        severity: 'critical',
+        title: 'Cross-chain messenger unpaused',
+        shape: ['account:address'],
+      },
+      GuardianUpdated: {
+        severity: 'critical',
+        title: 'Cross-chain messenger guardian changed',
+        shape: ['previousGuardian:address:indexed', 'newGuardian:address:indexed'],
+      },
+      OwnershipTransferStarted: { ...OWNERSHIP_EVENTS.OwnershipTransferStarted, title: 'Cross-chain messenger ownership transfer started' },
+      OwnershipTransferred: { ...OWNERSHIP_EVENTS.OwnershipTransferred, title: 'Cross-chain messenger ownership transferred' },
+    },
+  },
+  {
+    id: 'vpfiPoolRateGovernor',
+    label: 'VPFI pool rate governor',
+    abiFile: 'VpfiPoolRateGovernor',
+    events: {
+      TokenLaneClosedOff: {
+        severity: 'critical',
+        title: 'VPFI moves to and from one network closed',
+        shape: ['remoteChainSelector:uint64:indexed', 'count:uint64:indexed', 'by:address:indexed'],
+      },
+      TokenLaneOpened: {
+        severity: 'critical',
+        title: 'VPFI moves to and from one network open again',
+        shape: ['remoteChainSelector:uint64:indexed', 'count:uint64:indexed'],
+      },
+      TokenLaneDropped: {
+        severity: 'critical',
+        title: 'A closed VPFI lane its pool no longer has was taken off the list',
+        shape: ['remoteChainSelector:uint64:indexed', 'count:uint64:indexed'],
+      },
+      GuardianUpdated: {
+        severity: 'critical',
+        title: 'VPFI pool rate governor guardian changed',
+        shape: ['previousGuardian:address:indexed', 'newGuardian:address:indexed'],
+      },
+      OwnershipTransferStarted: { ...OWNERSHIP_EVENTS.OwnershipTransferStarted, title: 'VPFI pool rate governor ownership transfer started' },
+      OwnershipTransferred: { ...OWNERSHIP_EVENTS.OwnershipTransferred, title: 'VPFI pool rate governor ownership transferred' },
+    },
+  },
+  {
+    id: 'protocolRegistry',
+    label: 'Protocol registry',
+    abiFile: 'ProtocolRegistry',
+    events: {
+      PointerProposed: {
+        severity: 'critical',
+        title: 'Protocol registry entry change proposed (the guardian may cancel it)',
+        shape: [
+          'key:bytes32:indexed',
+          'current:address:indexed',
+          'next:address:indexed',
+          'executableAt:uint256',
+        ],
+      },
+      PointerSet: {
+        severity: 'critical',
+        title: 'Protocol registry entry set',
+        shape: ['key:bytes32:indexed', 'oldValue:address:indexed', 'newValue:address:indexed'],
+      },
+      PointerCancelled: {
+        severity: 'advisory',
+        title: 'Protocol registry entry change cancelled',
+        shape: ['key:bytes32:indexed', 'next:address:indexed', 'by:address:indexed'],
+      },
+      DelayProposed: {
+        severity: 'critical',
+        title: 'Protocol registry wait change proposed',
+        shape: ['oldDelay:uint256', 'newDelay:uint256', 'executableAt:uint256'],
+      },
+      DelaySet: {
+        severity: 'critical',
+        title: 'Protocol registry wait changed',
+        shape: ['oldDelay:uint256', 'newDelay:uint256'],
+      },
+      DelayCancelled: {
+        severity: 'advisory',
+        title: 'Protocol registry wait change cancelled',
+        shape: ['newDelay:uint256', 'by:address:indexed'],
+      },
+      GuardianSet: {
+        severity: 'critical',
+        title: 'Protocol registry guardian changed',
+        shape: ['oldGuardian:address:indexed', 'newGuardian:address:indexed'],
+      },
+      OwnerTermEnded: {
+        severity: 'critical',
+        title: 'Protocol registry owner changed: what the old owner still had waiting is void',
+        shape: ['epoch:uint64:indexed', 'owner:address:indexed', 'voided:uint64'],
+      },
+      OwnershipTransferStarted: { ...OWNERSHIP_EVENTS.OwnershipTransferStarted, title: 'Protocol registry ownership transfer started' },
+      OwnershipTransferred: { ...OWNERSHIP_EVENTS.OwnershipTransferred, title: 'Protocol registry ownership transferred' },
+    },
+  },
+  {
+    id: 'outflowLimitConfig',
+    label: 'Withdrawal limit settings',
+    abiFile: 'OutflowLimitConfig',
+    events: {
+      LimitChangeProposed: {
+        severity: 'critical',
+        title: 'Looser withdrawal limit proposed (the guardian may cancel it)',
+        shape: ['param:uint8:indexed', 'a:uint256', 'b:uint256', 'executableAt:uint256'],
+        names: { param: OUTFLOW_LIMITS },
+      },
+      LimitChangeExecuted: {
+        severity: 'critical',
+        title: 'Withdrawal limit changed',
+        shape: ['param:uint8:indexed', 'oldA:uint256', 'oldB:uint256', 'a:uint256', 'b:uint256'],
+        names: { param: OUTFLOW_LIMITS },
+      },
+      LimitChangeCancelled: {
+        severity: 'advisory',
+        title: 'Withdrawal limit change cancelled',
+        shape: ['param:uint8:indexed', 'by:address:indexed'],
+        names: { param: OUTFLOW_LIMITS },
+      },
+      UnitRoomChangeProposed: {
+        severity: 'critical',
+        title: 'Looser withdrawal room of one token proposed (the guardian may cancel it)',
+        shape: ['asset:address:indexed', 'vaultCap:uint128', 'vaultRefill:uint64', 'platformCap:uint128', 'platformRefill:uint64', 'executableAt:uint256'],
+      },
+      UnitRoomChanged: {
+        severity: 'critical',
+        title: 'Withdrawal room of one token changed',
+        shape: ['asset:address:indexed', 'vaultCap:uint128', 'vaultRefill:uint64', 'platformCap:uint128', 'platformRefill:uint64'],
+      },
+      UnitRoomChangeCancelled: {
+        severity: 'advisory',
+        title: 'Withdrawal room change of one token cancelled',
+        shape: ['asset:address:indexed', 'by:address:indexed'],
+      },
+      GuardianSet: {
+        severity: 'critical',
+        title: 'Withdrawal limit settings guardian changed',
+        shape: ['oldGuardian:address:indexed', 'newGuardian:address:indexed'],
+      },
+      OwnerTermEnded: {
+        severity: 'critical',
+        title: 'Withdrawal limit settings owner changed: what the old owner still had waiting is void',
+        shape: ['epoch:uint64:indexed', 'owner:address:indexed', 'voided:uint64'],
+      },
+      OwnershipTransferStarted: { ...OWNERSHIP_EVENTS.OwnershipTransferStarted, title: 'Withdrawal limit settings ownership transfer started' },
+      OwnershipTransferred: { ...OWNERSHIP_EVENTS.OwnershipTransferred, title: 'Withdrawal limit settings ownership transferred' },
+    },
+  },
+  {
+    id: 'vaultBeacon',
+    label: 'Vault code beacon',
+    abiFile: 'VaultBeacon',
+    events: {
+      CurrentVaultVersionProposed: {
+        severity: 'critical',
+        title: 'New vault code proposed (the guardian may cancel it)',
+        shape: [
+          'id:uint256:indexed',
+          'executableAt:uint256',
+          'class_:uint8',
+          'patches:uint256',
+          'reviewNote:bytes32',
+        ],
+      },
+      CurrentVaultVersionSet: {
+        severity: 'critical',
+        title: 'Vault code changed',
+        shape: ['oldId:uint256:indexed', 'newId:uint256:indexed'],
+      },
+      VaultRevokeProposed: {
+        severity: 'critical',
+        title: 'Withdrawal of a vault code version proposed',
+        shape: [
+          'id:uint256:indexed',
+          'successorId:uint256:indexed',
+          'executableAt:uint256',
+          'successorClass:uint8',
+          'successorPatches:uint256',
+          'successorReviewNote:bytes32',
+        ],
+      },
+      VaultCodeProposalCancelled: {
+        severity: 'advisory',
+        title: 'Vault code proposal cancelled',
+        shape: ['kind:uint8:indexed', 'id:uint256:indexed', 'by:address:indexed'],
+      },
+      VaultVersionRevoked: {
+        severity: 'critical',
+        title: 'Vault code version withdrawn',
+        shape: ['id:uint256:indexed', 'successorId:uint256:indexed', 'byGuardian:bool'],
+      },
+      GuardianSet: {
+        severity: 'critical',
+        title: 'Vault code beacon guardian changed',
+        shape: ['oldGuardian:address:indexed', 'newGuardian:address:indexed'],
+      },
+      OwnerTermEnded: {
+        severity: 'critical',
+        title: 'Vault code beacon owner changed: what the old owner still had waiting is void',
+        shape: ['epoch:uint64:indexed', 'owner:address:indexed', 'voided:uint64'],
+      },
+      OwnershipTransferStarted: { ...OWNERSHIP_EVENTS.OwnershipTransferStarted, title: 'Vault code beacon ownership transfer started' },
+      OwnershipTransferred: { ...OWNERSHIP_EVENTS.OwnershipTransferred, title: 'Vault code beacon ownership transferred' },
+    },
+  },
+  {
+    id: 'positionNFT',
+    label: 'Position tokens',
+    abiFile: 'PositionNFT',
+    events: {
+      ComponentProposed: {
+        severity: 'critical',
+        title: 'Change of a position token part proposed (the guardian may cancel it)',
+        shape: ['kind:uint8:indexed', 'target:address:indexed', 'executableAt:uint256'],
+      },
+      ComponentSet: {
+        severity: 'critical',
+        title: 'Position token part changed',
+        shape: ['kind:uint8:indexed', 'oldTarget:address:indexed', 'newTarget:address:indexed'],
+      },
+      ComponentProposalCancelled: {
+        severity: 'advisory',
+        title: 'Change of a position token part cancelled',
+        shape: ['kind:uint8:indexed', 'target:address:indexed', 'by:address'],
+      },
+      GuardianSet: {
+        severity: 'critical',
+        title: 'Position tokens guardian changed',
+        shape: ['oldGuardian:address:indexed', 'newGuardian:address:indexed'],
+      },
+      OwnerTermEnded: {
+        severity: 'critical',
+        title: 'Position tokens owner changed: what the old owner still had waiting is void',
+        shape: ['epoch:uint64:indexed', 'owner:address:indexed', 'voided:uint64'],
+      },
+      OwnershipTransferStarted: { ...OWNERSHIP_EVENTS.OwnershipTransferStarted, title: 'Position tokens ownership transfer started' },
+      OwnershipTransferred: { ...OWNERSHIP_EVENTS.OwnershipTransferred, title: 'Position tokens ownership transferred' },
+    },
+  },
 ];
 
-/** The one view the pass reads: the timelock's ready time for an operation. */
-const TIMELOCK_VIEWS = ['getTimestamp'] as const;
+/** The views the pass reads: when an operation is ready, and when it lapses. */
+const TIMELOCK_VIEWS = ['getTimestamp', 'lapsesAt'] as const;
 
 type SubsetEntry = { type: string; name?: string; inputs?: { name: string; type: string; indexed?: boolean }[] };
 const SUBSET = abiSubset as unknown as Record<string, SubsetEntry[]>;
@@ -330,9 +978,13 @@ const GOVERNANCE_CALLS: Readonly<Record<string, ReadonlyArray<{ abiFile: string;
       names: ['grantRole', 'revokeRole', 'renounceRole', 'emergencyRevokeRole', 'transferAdmin'],
     },
     { abiFile: 'OwnershipFacet', names: ['transferOwnership'] },
-    { abiFile: 'AdminFacet', names: ['pause', 'unpause'] },
+    {
+      abiFile: 'AdminFacet',
+      names: ['pause', 'unpause', 'unpauseIfPauseEpoch', 'unpauseAsset', 'unpauseAssetIfPauseCount', 'restartFeature'],
+    },
+    { abiFile: 'LegalFacet', names: ['reopenNetworkIfClosingCount'] },
   ],
-  timelock: [{ abiFile: 'VaipakamTimelock', names: ['grantRole', 'revokeRole', 'renounceRole', 'updateDelay'] }],
+  timelock: [{ abiFile: 'VaipakamTimelock', names: ['grantRole', 'revokeRole', 'renounceRole', 'updateDelay', 'updateStandardDelay'] }],
   sanctionsList: [
     {
       abiFile: 'SanctionsList',
@@ -343,7 +995,9 @@ const GOVERNANCE_CALLS: Readonly<Record<string, ReadonlyArray<{ abiFile: string;
         'authorizePublicationRollback',
         'setAdder',
         'setAdderDailyAdditionCap',
+        'setAdderDeclaredDelistingCap',
         'setRemover',
+        'stopAdder',
       ],
     },
   ],
@@ -357,11 +1011,150 @@ const GOVERNANCE_CALLS: Readonly<Record<string, ReadonlyArray<{ abiFile: string;
         'discard',
         'setClearanceMaxAge',
         'setClearanceSource',
+        'setDailyProposalCap',
         'setDelay',
         'setOracleMaxAge',
         'setProposer',
         'setVetoed',
+        'stopProposer',
       ],
+    },
+  ],
+  ccipMessenger: [
+    {
+      abiFile: 'CcipMessenger',
+      names: [
+        'acceptOwnership',
+        'transferOwnership',
+        'openLane',
+        'openChannel',
+        'registerChannel',
+        'setChainSelector',
+        'setChannelPeer',
+        'setGuardian',
+        'setRemoteMessenger',
+        'unpause',
+        'unpauseIfPauseCount',
+        'upgradeToAndCall',
+      ],
+    },
+  ],
+  priceGuard: [
+    {
+      abiFile: 'PriceGuard',
+      names: [
+        'acceptOwnership',
+        'transferOwnership',
+        'proposeChange',
+        'proposeRateBinding',
+        'executeChange',
+        'cancelChange',
+        'confirmRate',
+        'proposeSecondaryRemoval',
+        'executeSecondaryRemoval',
+        'cancelSecondaryRemoval',
+        'muteSecondary',
+        'muteCrossCheck',
+        'muteRateSource',
+        'raiseDelay',
+        'setGuardian',
+      ],
+    },
+  ],
+  feedRegistry: [
+    {
+      abiFile: 'VaipakamFeedRegistry',
+      names: [
+        'acceptOwnership',
+        'transferOwnership',
+        'propose',
+        'execute',
+        'withdraw',
+        'veto',
+        'vetoMany',
+        'setProposer',
+        'stopProposer',
+        'setQuoteSymbol',
+        'setDelay',
+        'setGuardian',
+      ],
+    },
+  ],
+  rateReference: [
+    {
+      abiFile: 'RateReference',
+      names: [
+        'acceptOwnership',
+        'transferOwnership',
+        'proposeChange',
+        'proposeSeries',
+        'proposeUnmute',
+        'executeChange',
+        'cancelChange',
+        'mute',
+        'raiseDelay',
+        'setGuardian',
+      ],
+    },
+  ],
+  vpfiPoolRateGovernor: [
+    {
+      abiFile: 'VpfiPoolRateGovernor',
+      names: ['acceptOwnership', 'transferOwnership', 'dropLane', 'openLane', 'setGuardian', 'setLaneRateLimits', 'setPool', 'upgradeToAndCall'],
+    },
+  ],
+  protocolRegistry: [
+    {
+      abiFile: 'ProtocolRegistry',
+      names: [
+        'acceptOwnership',
+        'transferOwnership',
+        'proposePointer',
+        'executePointer',
+        'cancelPointer',
+        'proposeDelay',
+        'executeDelay',
+        'cancelDelay',
+        'setGuardian',
+      ],
+    },
+  ],
+  outflowLimitConfig: [
+    {
+      abiFile: 'OutflowLimitConfig',
+      names: [
+        'acceptOwnership',
+        'transferOwnership',
+        'propose',
+        'execute',
+        'cancel',
+        'proposeUnitRoom',
+        'executeUnitRoom',
+        'cancelUnitRoom',
+        'setGuardian',
+      ],
+    },
+  ],
+  vaultBeacon: [
+    {
+      abiFile: 'VaultBeacon',
+      names: [
+        'acceptOwnership',
+        'transferOwnership',
+        'registerVersion',
+        'proposeCurrentVersion',
+        'executeCurrentVersion',
+        'proposeRevoke',
+        'executeRevoke',
+        'cancelProposal',
+        'setGuardian',
+      ],
+    },
+  ],
+  positionNFT: [
+    {
+      abiFile: 'PositionNFT',
+      names: ['acceptOwnership', 'transferOwnership', 'proposeComponent', 'executeComponent', 'cancelComponent', 'setGuardian'],
     },
   ],
 };
@@ -402,6 +1195,9 @@ function abiOf(contract: WatchedContract): Abi {
   return (SUBSET[contract.abiFile] ?? []) as unknown as Abi;
 }
 
+/** The timelock events that carry one call, stated in plain words. */
+const TIMELOCK_CALL_EVENTS: ReadonlySet<string> = new Set(['CallScheduled', 'CallExecuted', 'UrgentCallApproved']);
+
 const TIMELOCK_ABI = (SUBSET.VaipakamTimelock ?? []) as unknown as Abi;
 
 /**
@@ -429,15 +1225,15 @@ export function eventAbiProblems(subset: Record<string, SubsetEntry[]> = SUBSET)
       }
     }
   }
-  const view = (subset.VaipakamTimelock ?? []).filter(
-    (e) => e.type === 'function' && e.name === 'getTimestamp',
-  ) as unknown as AbiFunction[];
-  const shape =
-    view.length === 1
-      ? `${view[0]!.inputs.map((i) => i.type).join(',')}->${view[0]!.outputs.map((o) => o.type).join(',')}`
-      : `${view.length} entries`;
-  if (shape !== 'bytes32->uint256') {
-    problems.push(`VaipakamTimelock.getTimestamp: is ${shape}, expected bytes32->uint256`);
+  for (const name of TIMELOCK_VIEWS) {
+    const view = (subset.VaipakamTimelock ?? []).filter((e) => e.type === 'function' && e.name === name) as unknown as AbiFunction[];
+    const shape =
+      view.length === 1
+        ? `${view[0]!.inputs.map((i) => i.type).join(',')}->${view[0]!.outputs.map((o) => o.type).join(',')}`
+        : `${view.length} entries`;
+    if (shape !== 'bytes32->uint256') {
+      problems.push(`VaipakamTimelock.${name}: is ${shape}, expected bytes32->uint256`);
+    }
   }
   return problems;
 }
@@ -514,14 +1310,38 @@ export interface EventScan {
   starts: { contract: WatchedContractId; address: Address; nextBlock: bigint }[];
 }
 
-const DURATION_FIELDS = new Set(['delay', 'previousDelay', 'newDelay', 'oldDuration', 'newDuration']);
-const TIME_FIELDS = new Set(['eta']);
+const DURATION_FIELDS = new Set([
+  'delay',
+  'previousDelay',
+  'oldDelay',
+  'newDelay',
+  'oldDuration',
+  'newDuration',
+  'previous',
+  'next',
+]);
+const TIME_FIELDS = new Set(['eta', 'executableAt']);
 /** How many entries of an address list one alert prints before summarising. */
 const LIST_LIMIT = 20;
+/** How many entries of a list of records one alert prints before summarising. */
+const RECORD_LIMIT = 6;
 
 function iso(seconds: bigint): string {
   const ms = Number(seconds) * 1000;
   return Number.isFinite(ms) && ms < 8.64e15 ? new Date(ms).toISOString() : `${seconds} (unix s)`;
+}
+
+/** A record's fields on one line, an address with its deployment name. */
+function recordText(value: unknown, labels: ReadonlyMap<string, string>): string {
+  if (typeof value !== 'object' || value === null) return String(value);
+  if (Array.isArray(value)) return `[${value.map((v) => recordText(v, labels)).join('; ')}]`;
+  return Object.entries(value)
+    .map(([k, v]) => {
+      if (typeof v === 'object' && v !== null) return `${k} (${recordText(v, labels)})`;
+      const label = typeof v === 'string' ? labels.get(v.toLowerCase()) : undefined;
+      return `${k} ${String(v)}${label ? ` (${label})` : ''}`;
+    })
+    .join(', ');
 }
 
 function renderValue(
@@ -529,8 +1349,16 @@ function renderValue(
   type: string,
   value: unknown,
   labels: ReadonlyMap<string, string>,
+  names?: readonly string[],
 ): string {
   if (value === undefined) return '(could not be decoded)';
+  if (names !== undefined) return `${names[Number(value)] ?? 'NOT KNOWN to this watcher'} (${String(value)})`;
+  if (type === 'tuple[]' && Array.isArray(value)) {
+    const shown = value.slice(0, RECORD_LIMIT).map((v) => `\n    - ${recordText(v, labels)}`);
+    const more = value.length > RECORD_LIMIT ? `\n    - and ${value.length - RECORD_LIMIT} more, in the transaction on chain` : '';
+    return `${value.length} in all:${shown.join('')}${more}`;
+  }
+  if (type === 'tuple') return recordText(value, labels);
   if (type === 'address' && typeof value === 'string') {
     const label = labels.get(value.toLowerCase());
     return label ? `${value} (${label})` : value;
@@ -564,13 +1392,14 @@ function renderValue(
 /**
  * The timelock's ready time for an operation, in words. `getTimestamp` is
  * 0 for an operation that is unset or cancelled, 1 once it has executed,
- * and otherwise the earliest time it may execute.
+ * and otherwise the earliest time it may execute. After `lapsesAt` the
+ * timelock refuses to run it.
  */
-function readyText(ts: bigint | null): string {
+function readyText(ts: bigint | null, lapses: bigint | null): string {
   if (ts === null) return 'executable from: UNKNOWN — the timelock read failed; check the operation on chain';
   if (ts === 0n) return 'executable from: not pending any more (cancelled, or not found at the head block)';
   if (ts === 1n) return 'executable from: already executed';
-  return `executable from: ${iso(ts)}`;
+  return `executable from: ${iso(ts)}, ${lapses === null || lapses === 0n ? 'lapse time UNKNOWN' : `lapses after ${iso(lapses)}`}`;
 }
 
 /**
@@ -725,10 +1554,10 @@ export async function scanEvents(input: EventScanInput): Promise<EventScan> {
       const args = (log.args ?? {}) as Record<string, unknown>;
       const lines = (rule?.shape ?? []).map((s) => {
         const [name, type] = s.split(':') as [string, string];
-        return `  ${name} = ${renderValue(name, type, args[name], input.labels)}`;
+        return `  ${name} = ${renderValue(name, type, args[name], input.labels, rule?.names?.[name])}`;
       });
       let action: string | null = null;
-      if (contract.id === 'timelock' && (log.eventName === 'CallScheduled' || log.eventName === 'CallExecuted')) {
+      if (contract.id === 'timelock' && TIMELOCK_CALL_EVENTS.has(log.eventName ?? '')) {
         targets ??= governanceTargets(input.labels);
         action = `action: ${callAction(args, targets) ?? '(could not be described: the call did not decode)'}`;
       }
@@ -764,26 +1593,24 @@ export async function scanEvents(input: EventScanInput): Promise<EventScan> {
   // request for all of them; a failed read is SAID, never left blank.
   const timelock = input.addresses.timelock;
   if (scheduled.length > 0 && timelock) {
-    let ready: (bigint | null)[] = scheduled.map(() => null);
+    // Every ready time first, then every lapse time, in the same order.
+    let answers: (bigint | null)[] = [];
     try {
       const results = await input.client.multicall({
-        contracts: scheduled.map((s) => ({
-          address: timelock,
-          abi: TIMELOCK_ABI,
-          functionName: 'getTimestamp',
-          args: [s.id] as never,
-        })),
+        contracts: TIMELOCK_VIEWS.flatMap((functionName) =>
+          scheduled.map((s) => ({ address: timelock, abi: TIMELOCK_ABI, functionName, args: [s.id] as never })),
+        ),
         allowFailure: true,
         multicallAddress: MULTICALL3,
         batchSize: 0,
       });
-      ready = results.map((r) => (r.status === 'success' ? (r.result as bigint) : null));
+      answers = results.map((r) => (r.status === 'success' ? (r.result as bigint) : null));
     } catch {
       // Left UNKNOWN per operation; `readyText` says so in the alert.
     }
     scheduled.forEach((s, i) => {
       const f = out.findings[s.finding]!;
-      out.findings[s.finding] = { ...f, detail: fitDetail(`${s.base}\n${readyText(ready[i] ?? null)}`, s.action, s.tx) };
+      out.findings[s.finding] = { ...f, detail: fitDetail(`${s.base}\n${readyText(answers[i] ?? null, answers[scheduled.length + i] ?? null)}`, s.action, s.tx) };
     });
   }
 

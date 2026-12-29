@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
-import {LibGraceSale} from "./LibGraceSale.sol";
+import {LibLiveOrder} from "./LibLiveOrder.sol";
+import {ICloseOutPreview} from "../interfaces/ICloseOutPreview.sol";
+import {LibPriceRead} from "./LibPriceRead.sol";
 import {LibVaipakam} from "./LibVaipakam.sol";
 import {LibPositionNFT} from "./LibPositionNFT.sol";
 import {LibBorrowing} from "./LibBorrowing.sol";
@@ -80,12 +82,22 @@ library LibStandingInstructions {
     );
 
     // ─── The instruction numbers ─────────────────────────────────────
-    // As `StandingInstructionSkipped` reports them (the exit instruction,
-    // `ExitInstructionFacet`, is 4).
+    // As `StandingInstructionSkipped` reports them.
 
     uint8 internal constant INSTRUCTION_TOP_UP = 1;
     uint8 internal constant INSTRUCTION_PAY_INTEREST = 2;
     uint8 internal constant INSTRUCTION_REPAY_AT_DUE = 3;
+    /// @notice The exit before liquidation, close or reduce.
+    uint8 internal constant INSTRUCTION_EXIT = 4;
+    /// @notice #4534 — the shared top-up out of another loan's collateral.
+    uint8 internal constant INSTRUCTION_SHARED_TOP_UP = 5;
+    /// @notice The automatic extension of the term, as {accountSkip} is asked
+    ///         about it; it reports no `StandingInstructionSkipped`.
+    uint8 internal constant INSTRUCTION_EXTEND = 6;
+    /// @notice The reserve refill out of the owner's own balance, as
+    ///         {accountSkip} is asked about it; the refill reports its own
+    ///         skips (`ReserveRefillSkipped`).
+    uint8 internal constant INSTRUCTION_REFILL = 7;
 
     // ─── The skip reasons every standing instruction reports ─────────
     // One list for the four instructions (#3681, #3752), so a reader of
@@ -106,7 +118,8 @@ library LibStandingInstructions {
     /// @notice The platform is paused (#3887: a per-asset pause is not a
     ///         skip for any standing instruction).
     uint8 internal constant SKIP_PAUSED = 6;
-    /// @notice The owner's protected account is locked or was replaced.
+    /// @notice The owner's account is locked, was replaced or was recovered,
+    ///         and the step is not one that goes on then ({runsFromReserve}).
     uint8 internal constant SKIP_ACCOUNT_LOCKED = 7;
     /// @notice The position moved and has not been consolidated into the new
     ///         holder's vault.
@@ -135,6 +148,29 @@ library LibStandingInstructions {
     ///         for the withdrawal delay in force after the holder took that
     ///         side (`LibHolderStepGuard`).
     uint8 internal constant SKIP_NEWLY_HELD = 15;
+    /// @notice The loan's price rests on one source while the cross-check
+    ///         source's announced silence is open, and the holder kept the
+    ///         calm-market wait (the exit only).
+    uint8 internal constant SKIP_ONE_PRICE_SOURCE = 16;
+    /// @notice #4534 step 3b (VLT-167) — the shared top-up waits while a
+    ///         refill of the borrowing's reserve from the owner's free
+    ///         balance is due: the refill comes first.
+    uint8 internal constant SKIP_REFILL_DUE = 17;
+    /// @notice #4534 — the shared top-up (VLT-159) found no loan of the
+    ///         borrowing that may give collateral now (each above its keep
+    ///         level and inside the release limit of VLT-128).
+    uint8 internal constant SKIP_NO_SOURCE = 18;
+
+    /// @notice Whether the prices behind `loanId`'s figures now rest on the
+    ///         primary source alone (`ForcedSalePreviewFacet.closeOutPriceBasis`,
+    ///         the one rule). `ok` false when that cannot be read, which every
+    ///         instruction treats as a price it could not read.
+    function onePriceSource(uint256 loanId) internal view returns (bool ok, bool alone) {
+        bytes memory ret;
+        (ok, ret) = LibPriceRead.trySelfRead(abi.encodeCall(ICloseOutPreview.closeOutPriceBasis, (loanId)));
+        if (!ok || ret.length < 64) return (false, false);
+        (alone,) = abi.decode(ret, (bool, uint64));
+    }
 
     /// @notice The governed least gap between two health-factor settings
     ///         (the top-up's trigger and target; the exit's level and the
@@ -142,6 +178,30 @@ library LibStandingInstructions {
     function cfgMargin(LibVaipakam.Storage storage s) internal view returns (uint64 v) {
         v = s.standingInstructionCfg.minMarginHf;
         if (v == 0) v = LibVaipakam.STANDING_MIN_MARGIN_HF_DEFAULT;
+    }
+
+    /// @notice The bounds of an exit instruction's slippage tolerance and the
+    ///         default a holder gets, in force now: the least governed, the
+    ///         most the manual route's cap, and the default never above that
+    ///         cap. The one place they are resolved.
+    /// @dev    Both setters keep the least at or below the cap
+    ///         (`ExitInstructionSettingsFacet.setExitInstructionConfig`,
+    ///         `ConfigFacet.setMaxSwapToRepaySlippageBps`), and the least
+    ///         never exceeds the coded default, so the default is always
+    ///         within the bounds.
+    function exitToleranceBounds(LibVaipakam.Storage storage s)
+        internal
+        view
+        returns (uint16 least, uint16 most, uint16 dflt)
+    {
+        least = exitToleranceLeast(s.exitInstructionCfg.toleranceMinBps);
+        most = uint16(LibVaipakam.cfgMaxSwapToRepaySlippageBps());
+        dflt = LibVaipakam.EXIT_TOLERANCE_DEFAULT_BPS < most ? LibVaipakam.EXIT_TOLERANCE_DEFAULT_BPS : most;
+    }
+
+    /// @notice The least tolerance a stored setting means (0 = the default).
+    function exitToleranceLeast(uint16 stored) internal pure returns (uint16) {
+        return stored == 0 ? LibVaipakam.EXIT_TOLERANCE_MIN_BPS_DEFAULT : stored;
     }
 
     /// @notice The governed highest target health factor (the top-up's, and
@@ -176,31 +236,61 @@ library LibStandingInstructions {
         if (br.exitPendingAt != 0 && br.exitPending.levelHf > level) level = br.exitPending.levelHf;
     }
 
+    /// @notice Whether `instruction` goes on while the owner's account is
+    ///         locked, was replaced or was recovered. The closed list: a step
+    ///         that only applies the borrowing's own reserve to the owner's
+    ///         own loan (VLT-423, VLT-425, VLT-630). Every other step, and
+    ///         any number not known here, stops.
+    function runsFromReserve(uint8 instruction) internal pure returns (bool) {
+        return instruction == INSTRUCTION_TOP_UP || instruction == INSTRUCTION_PAY_INTEREST
+            || instruction == INSTRUCTION_REPAY_AT_DUE;
+    }
+
+    /// @notice {SKIP_ACCOUNT_LOCKED} when the state of `owner`'s account stops
+    ///         `instruction`, else 0. The one place a standing step asks
+    ///         about a lock. Every kind counts: the vault's lock, the lock of
+    ///         the position tokens alone, a replacement and a recovery
+    ///         ({LibProtectedAccount.positionExit}).
+    function accountSkip(address owner, uint8 instruction) internal view returns (uint8) {
+        if (runsFromReserve(instruction)) return 0;
+        return LibProtectedAccount.positionExit(owner) == LibProtectedAccount.PositionExit.Held
+            ? SKIP_ACCOUNT_LOCKED
+            : 0;
+    }
+
+    /// @notice What a run of the exit instruction in `form` does to the loan,
+    ///         for {LibLiveOrder}.
+    function exitStep(uint8 form) internal pure returns (LibLiveOrder.OrderEnd) {
+        return form == LibVaipakam.EXIT_FORM_CLOSE
+            ? LibLiveOrder.OrderEnd.SoldAndRepaid
+            : LibLiveOrder.OrderEnd.SoldAndReduced;
+    }
+
     /// @notice The skip reasons every instruction shares (StandingInstructions
-    ///         design §4.4), in order; 0 when none applies. `cures` is true
-    ///         for a step that pays the loan down or tops it up: like the same
-    ///         step made by hand, it takes down an order anyone posted for the
-    ///         lender in the grace period, so such an order does not skip it
-    ///         ({LibGraceSale.intentBlocksRepay}). An exit sells the
-    ///         collateral that order offers, so any live order skips it.
+    ///         design §4.4), in order; 0 when none applies. `instruction` is
+    ///         the step asking ({accountSkip}). `step` is what it does to the
+    ///         loan: like the same step made by hand, it takes down a live
+    ///         order that gives way to it, so such an order does not skip it
+    ///         ({LibLiveOrder}).
     function commonSkip(
         LibVaipakam.Storage storage s,
         uint256 loanId,
         LibVaipakam.Loan storage loan,
         address holder,
-        bool cures
+        uint8 instruction,
+        LibLiveOrder.OrderEnd step
     ) internal view returns (uint8) {
         if (LibPositionNFT.ownerOf(loan.borrowerTokenId) != holder) return SKIP_HOLDER_CHANGED;
         // #3887 — only the protocol-wide pause skips: every instruction this
         // rule serves tops up collateral or pays the loan down, which the
         // per-asset pause leaves open.
         if (LibPausable.paused()) return SKIP_PAUSED;
-        LibProtectedAccount.Core memory c = LibProtectedAccount.core(holder);
-        if (c.locked || c.retired) return SKIP_ACCOUNT_LOCKED;
+        uint8 held = accountSkip(holder, instruction);
+        if (held != 0) return held;
         if (
             s.loanToOffsetOfferId[loanId] != 0 ||
             s.prepayListingOrderHash[loanId] != bytes32(0) ||
-            (cures ? LibGraceSale.intentBlocksRepay(loanId) : s.intentCommits[loanId].orderHash != bytes32(0)) ||
+            LibLiveOrder.stops(loanId, step, holder) ||
             LibRefinanceRequest.live(loanId) != 0
         ) return SKIP_LOAN_BUSY;
         return 0;
@@ -243,8 +333,8 @@ library LibStandingInstructions {
     // ─── The exit instruction's waiting change ───────────────────────
 
     /// @notice Record a change of `b`'s exit instruction that waits until
-    ///         `at` (the owner's protected delay). Refused while the owner's
-    ///         vault is locked: a lock holds the settings where they are.
+    ///         `at` (the owner's protected delay). The caller has asked
+    ///         {LibProtectedAccount.requireRaiseOpen}.
     function queueExitChange(
         LibVaipakam.Storage storage s,
         uint256 b,
@@ -252,7 +342,6 @@ library LibStandingInstructions {
         LibVaipakam.ExitSettings memory next,
         uint64 at
     ) internal {
-        if (LibProtectedAccount.core(br.owner).locked) revert LibProtectedAccount.ProtectedVaultLocked(br.owner);
         _listPending(s, b, br.owner);
         br.exitPending = next;
         br.exitPendingAt = at;
@@ -320,12 +409,13 @@ library LibStandingInstructions {
     // ─── The renewal limits' waiting change ──────────────────────────
     // The borrower's renewal limits follow the exit instruction's rule
     // (`ExitBeforeLiquidationDesign.md` 4.1, `DueDatePlanDesign.md`): on a
-    // protected account a raise (switching them on, or a higher highest
-    // rate, `LibSettingsLoosening.extendLoosens`) waits the delay, and a
+    // protected account a raise (switching them on, a higher highest
+    // rate or fee limit, or a later last date,
+    // `LibSettingsLoosening.extendLoosens`) waits the delay, and a
     // lock cancels it. A change that only lowers them is immediate.
 
     /// @notice Record a raise of `b`'s renewal limits that waits until `at`.
-    ///         Refused while the owner's vault is locked.
+    ///         The caller has asked {LibProtectedAccount.requireRaiseOpen}.
     function queueExtendChange(
         LibVaipakam.Storage storage s,
         uint256 b,
@@ -333,7 +423,6 @@ library LibStandingInstructions {
         LibVaipakam.BorrowerExtendLimits memory next,
         uint64 at
     ) internal {
-        if (LibProtectedAccount.core(br.owner).locked) revert LibProtectedAccount.ProtectedVaultLocked(br.owner);
         _listPending(s, b, br.owner);
         br.extendCapsPending = next;
         br.extendCapsPendingAt = at;

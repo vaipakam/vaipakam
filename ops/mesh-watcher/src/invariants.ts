@@ -196,6 +196,11 @@ export interface LocalLedger {
     holderBalance: bigint;
     holderAttributed: bigint;
   };
+  /**
+   * How many registered sale venues are on (`AdminFacet.swapVenuesOn`).
+   * `undefined` means UNKNOWN, reported as a coverage gap; never zero.
+   */
+  saleVenues?: { on: bigint; registered: bigint };
   outstandingFresh: bigint;
   armedFromDay: bigint;
   paidOutRecycled: bigint;
@@ -1380,3 +1385,56 @@ export function reportLagConditions(
 
 /** Stable label set, so a streak row keeps its identity across ticks. */
 export const lagLabels = ['absorption', 'retired', 'released'] as const;
+
+/** Alert code of {@link checkSaleVenues}. */
+export const SALE_VENUES_CODE = 'sale-venues';
+
+/**
+ * Whether collateral can still be sold on each chain read this tick.
+ *
+ * Every sale of collateral (a liquidation, an overdue loan, a borrower's own
+ * swap to repay) goes through a registered venue that is on. With none on,
+ * none of them can run, so that pages. With one left where the chain has
+ * more, the next stop is that state, so it is said beforehand. A chain that
+ * only ever had one venue is not "down to one" and stays quiet.
+ *
+ * A same-chain figure at one block, so a stale head does not disqualify it.
+ */
+export function checkSaleVenues(obs: MeshObservation): Finding[] {
+  const out: Finding[] = [];
+  for (const local of obs.allLocals.values()) {
+    const venues = local.saleVenues;
+    if (!venues) continue; // reported as a coverage gap
+    const figures = `  venues on         = ${venues.on}\n  venues registered = ${venues.registered}`;
+    if (venues.on === 0n) {
+      out.push(
+        makeFinding({
+          code: SALE_VENUES_CODE,
+          variant: 'none',
+          severity: 'critical',
+          chainId: local.chainId,
+          title: 'No sale venue is on',
+          detail:
+            `No collateral can be sold on this chain: liquidations and sales of overdue loans are refused until a venue is on again.\n${figures}\n\n` +
+            `If new loans can still open here, stop them now (IncidentRunbook, the section on stopping one sale venue), then start a venue that is safe.`,
+          identity: [venues.on, venues.registered],
+        }),
+      );
+    } else if (venues.on === 1n && venues.registered > 1n) {
+      out.push(
+        makeFinding({
+          code: SALE_VENUES_CODE,
+          variant: 'one-left',
+          severity: 'advisory',
+          chainId: local.chainId,
+          title: 'One sale venue left on',
+          detail:
+            `Every sale of collateral on this chain now depends on one venue. Large sales may fail on it and end in kind sooner.\n${figures}\n\n` +
+            `Stopping it too leaves no way to sell: that goes together with stopping new loans.`,
+          identity: [venues.on, venues.registered],
+        }),
+      );
+    }
+  }
+  return out;
+}

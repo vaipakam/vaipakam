@@ -109,9 +109,42 @@
         "name": "balance",
         "type": "uint256",
         "internalType": "uint256"
+      },
+      {
+        "name": "platformShareBps",
+        "type": "uint16",
+        "internalType": "uint16"
       }
     ],
     "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "getFlashFixedBounds",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "leastFeeBps",
+        "type": "uint16",
+        "internalType": "uint16"
+      },
+      {
+        "name": "mostFeeBps",
+        "type": "uint16",
+        "internalType": "uint16"
+      },
+      {
+        "name": "leastMaxSources",
+        "type": "uint8",
+        "internalType": "uint8"
+      },
+      {
+        "name": "mostMaxSources",
+        "type": "uint8",
+        "internalType": "uint8"
+      }
+    ],
+    "stateMutability": "pure"
   },
   {
     "type": "function",
@@ -292,19 +325,6 @@
         "name": "maxSources",
         "type": "uint8",
         "internalType": "uint8"
-      }
-    ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
-    "name": "setFlashPlatformShare",
-    "inputs": [
-      {
-        "name": "shareBps",
-        "type": "uint16",
-        "internalType": "uint16"
       }
     ],
     "outputs": [],

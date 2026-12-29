@@ -22,6 +22,7 @@ import { useActiveChain } from '../chain/useActiveChain';
 import { submitErrorText } from '../lib/errors';
 import { bestEffortGasEstimate, type EncodedMulticallCall, type MulticallResult } from './multicall';
 import { feeWeiOf, networkFeeView, valuesCoinThroughWeth, type NetworkFeeView } from './networkFee';
+import { namedPreviewStep } from '../contracts/settingsVersion';
 
 /** The step whose fee is estimated: the same call the step's button sends. */
 export interface NetworkFeeStep {
@@ -49,9 +50,12 @@ const REFRESH_MS = 30_000;
 async function estimateStep(
   client: PublicClient,
   diamond: `0x${string}`,
-  s: NetworkFeeStep,
+  shown: NetworkFeeStep,
   account: `0x${string}`,
 ): Promise<bigint | null> {
+  const s = shown.target
+    ? shown
+    : { ...shown, ...(await namedPreviewStep(shown, { reader: client, diamond, account })) };
   if (s.functionName === 'multicall' && !s.target) {
     const estimate = await bestEffortGasEstimate(s.args[0] as EncodedMulticallCall[], {
       estimate: (calls) =>

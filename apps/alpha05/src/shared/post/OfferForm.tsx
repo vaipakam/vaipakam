@@ -50,7 +50,8 @@ import {
   type PostSide,
 } from './postModel';
 import { POST_KEYS } from './postCopy';
-import { holds, parseQuantity, parseTokenId, readErc1155, readErc721 } from '../nft/nft';
+import { parseQuantity, parseTokenId } from '../nft/nft';
+import { nftBlockText, nftRoute, readNftStake } from '../nft/nftStake';
 import { readPostFormInputs, type PostDraft } from './postReview';
 import { CADENCES, cadenceOpen, cadenceRefusalText, isCadence, readCadenceAdmission, type Cadence } from '../offers/cadence';
 import { readNumeraireSymbol } from '../reads/numeraire';
@@ -176,7 +177,8 @@ const STEP_FIELDS: readonly (readonly FieldName[])[] = [
  * opens (a direct take).
  */
 export function OfferForm({ side, flowKey, chain, own, pair, meta, onReview, onCancel, lead }: OfferFormProps) {
-  const { text, format } = useCopy();
+  const copy = useCopy();
+  const { text, format } = copy;
   const { isAdvanced } = useMode();
   const k = POST_KEYS[side];
   const lender = side === 'lender';
@@ -220,12 +222,14 @@ export function OfferForm({ side, flowKey, chain, own, pair, meta, onReview, onC
   const tokenId = named ? parseTokenId(input.tokenId) : null;
   // Who holds the typed token, read live so the reader learns before the
   // review whether it is theirs; the review reads it again at one block.
-  const token = useOwnRead([flowKey, 'token', pair.collateral.toLowerCase(), String(tokenId)], (c) => readErc721(c, pair.collateral, tokenId ?? 0n, own.account, diamond), {
+  const token = useOwnRead([flowKey, 'token', pair.collateral.toLowerCase(), String(tokenId)], (c) => readNftStake(c, diamond, own.account, { asset: pair.collateral, standard: 'erc721', tokenId: tokenId ?? 0n, quantity: 1n }), {
     enabled: nft && tokenId !== null,
     perBlock: true,
   });
-  // How many of the typed ERC-1155 token the wallet holds, read live too.
-  const units = useOwnRead([flowKey, 'units', pair.collateral.toLowerCase(), String(tokenId)], (c) => readErc1155(c, pair.collateral, tokenId ?? 0n, own.account, diamond), {
+  // How many of the typed ERC-1155 token the wallet and its vault have,
+  // read live too. One place gives the whole quantity, so the most that can
+  // be locked is the larger of the two.
+  const units = useOwnRead([flowKey, 'units', pair.collateral.toLowerCase(), String(tokenId)], (c) => readNftStake(c, diamond, own.account, { asset: pair.collateral, standard: 'erc1155', tokenId: tokenId ?? 0n, quantity: 1n }), {
     enabled: multi && tokenId !== null,
     perBlock: true,
   });
@@ -244,6 +248,7 @@ export function OfferForm({ side, flowKey, chain, own, pair, meta, onReview, onC
   const tokenIdError = !named || tokenId !== null ? null : input.tokenId.trim() === '' ? text('request.errTokenIdEmpty') : text('request.errTokenId');
   // A failed read, first or a refresh behind an earlier answer, is stated
   // as unknown: a cached holder is never shown as current.
+  const mostUnits = units.data === null ? 0n : units.data.inWallet > units.data.inVault ? units.data.inWallet : units.data.inVault;
   const unitsStanding =
     !multi || tokenId === null
       ? null
@@ -251,9 +256,10 @@ export function OfferForm({ side, flowKey, chain, own, pair, meta, onReview, onC
         ? { tone: 'warn' as const, text: format('request.tokenUnread', { reason: units.error }) }
         : units.data === null
           ? null
-          : units.data.balance === 0n
+          : mostUnits === 0n
             ? { tone: 'warn' as const, text: format('request.unitsNone', { id: String(tokenId) }) }
-            : { tone: 'ok' as const, text: format('request.unitsHeld', { have: String(units.data.balance) }) };
+            : { tone: 'ok' as const, text: format('request.unitsHeld', { have: String(units.data.inWallet), vault: String(units.data.inVault) }) };
+  const tokenBlock = token.data === null ? null : nftBlockText(token.data, copy);
   const tokenStanding = multi
     ? unitsStanding
     : !nft || tokenId === null
@@ -262,11 +268,9 @@ export function OfferForm({ side, flowKey, chain, own, pair, meta, onReview, onC
         ? { tone: 'warn' as const, text: format('request.tokenUnread', { reason: token.error }) }
         : token.data === null
           ? null
-          : token.data.owner === null
+          : !token.data.exists
             ? { tone: 'warn' as const, text: format('request.tokenMissing', { id: String(tokenId) }) }
-            : holds(token.data, own.account)
-              ? { tone: 'ok' as const, text: text('request.tokenHeld') }
-              : { tone: 'warn' as const, text: text('request.tokenNotHeld') };
+            : { tone: tokenBlock === null ? ('ok' as const) : ('warn' as const), text: tokenBlock ?? text(nftRoute(token.data).kind === 'in-vault' ? 'request.tokenInVault' : 'request.tokenHeld') };
   const rate = parseRateBps(input.rate);
   // OFF-10: a range needs ERC-20 collateral; one kept from an ERC-20 pair
   // does not carry over to a token. A request's range is its smallest and
@@ -1040,7 +1044,7 @@ export function OfferForm({ side, flowKey, chain, own, pair, meta, onReview, onC
           {multi && (
             <FormField
               label={format('request.quantityLabel', { symbol: collateralSymbol })}
-              hint={units.data && tokenId !== null ? format('request.quantityHint', { have: String(units.data.balance) }) : text('request.quantityHintPlain')}
+              hint={units.data && tokenId !== null ? format('request.quantityHint', { have: String(mostUnits) }) : text('request.quantityHintPlain')}
               error={show('collateral') ? quantityError : null}
             >
               {({ id, describedBy, invalid }) => (
@@ -1056,9 +1060,9 @@ export function OfferForm({ side, flowKey, chain, own, pair, meta, onReview, onC
                     onBlur={() => leave('collateral')}
                     data-testid="request-quantity"
                   />
-                  {units.data && tokenId !== null && units.data.balance > 0n && (
-                    // RB-CLICKS: Max fills everything the wallet holds of the token.
-                    <button type="button" className="btn" onClick={() => set({ collateral: units.data!.balance.toString() })} data-testid="request-quantity-max">
+                  {units.data && tokenId !== null && mostUnits > 0n && (
+                    // RB-CLICKS: Max fills the most one place holds of the token.
+                    <button type="button" className="btn" onClick={() => set({ collateral: mostUnits.toString() })} data-testid="request-quantity-max">
                       {text('request.max')}
                     </button>
                   )}

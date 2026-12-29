@@ -322,7 +322,7 @@ describe('one chain\'s run', () => {
 });
 
 describe('guarded offers (#3358)', () => {
-  const offer = (id: number, lend: Address, col: Address): GuardCandidate => ({ offerId: BigInt(id), lendingAsset: lend, collateralAsset: col });
+  const offer = (id: number, lend: Address, col: Address): GuardCandidate => ({ offerId: BigInt(id), lendingAsset: lend, collateralAssets: [col] });
 
   it('reads a guard as set only with a limit and an offer still there', () => {
     expect(isGuarded(ok({ maxMoveBps: 300, status: 4 }))).toBe(true);
@@ -424,6 +424,15 @@ describe('guarded offers (#3358)', () => {
   });
 });
 
+/** One leg of a basket loan or offer, as the indexer records it. */
+const leg = (h: ReturnType<typeof createSharedD1>, kind: 'loan' | 'offer', id: number, i: number, a: string) =>
+  h.db
+    .prepare(
+      `INSERT INTO collateral_legs (chain_id, holder_kind, holder_id, leg_index, asset, amount, opening_cap_bps, lender_cap_bps, read_block, updated_at)
+       VALUES (?, ?, ?, ?, ?, '1', 1, 1, 1, 1)`,
+    )
+    .run(CHAIN, kind, id, i, a);
+
 describe('the asset list', () => {
   it('takes both legs of active loans whose two legs are ERC-20, and nothing else', async () => {
     const h = createSharedD1();
@@ -442,8 +451,14 @@ describe('the asset list', () => {
     insert(5, 'active', 1, 0, asset(8), asset(9)); // NFT rental
     insert(6, 'active', 0, 0, asset(10), asset(11), 1); // another chain
     insert(7, 'active', 0, 0, '0x', asset(12)); // stub placeholder
+    // #4537: a basket loan's collateral is in its legs; a closed one's is not.
+    insert(8, 'active', 0, 0, asset(1), asset(1));
+    insert(9, 'repaid', 0, 0, asset(1), asset(1));
+    leg(h, 'loan', 8, 0, asset(20));
+    leg(h, 'loan', 8, 1, asset(21));
+    leg(h, 'loan', 9, 0, asset(22));
     const got = await trackedPairAssets({ DB: h.d1 } as unknown as Env, CHAIN);
-    expect([...got].sort()).toEqual([asset(1), asset(2), asset(3), asset(12)].sort());
+    expect([...got].sort()).toEqual([asset(1), asset(2), asset(3), asset(12), asset(20), asset(21)].sort());
   });
 });
 
@@ -469,9 +484,12 @@ describe('the open offers a guard can be on', () => {
     insert(7, 'active', 1, 0, 0); // NFT rental
     insert(8, 'active', 0, 0, 0, 1); // stub, assets not fetched yet
     insert(9, 'active', 0, 0, 0, 0, 1); // another chain
+    leg(h, 'offer', 2, 0, asset(30));
+    leg(h, 'offer', 2, 1, asset(31));
     const got = await openGuardCandidates({ DB: h.d1 } as unknown as Env, CHAIN, now);
     expect(got.map((o) => o.offerId).sort()).toEqual([1n, 2n]);
-    expect(got.find((o) => o.offerId === 1n)).toEqual({ offerId: 1n, lendingAsset: asset(2), collateralAsset: asset(3) });
+    expect(got.find((o) => o.offerId === 2n)?.collateralAssets.sort()).toEqual([asset(30), asset(31)]);
+    expect(got.find((o) => o.offerId === 1n)).toEqual({ offerId: 1n, lendingAsset: asset(2), collateralAssets: [asset(3)] });
   });
 });
 

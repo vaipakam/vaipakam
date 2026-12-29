@@ -31,11 +31,62 @@
     ],
     "outputs": [
       {
-        "name": "accruedInterest",
+        "name": "charged",
+        "type": "tuple",
+        "internalType": "struct LibLoanTerms.Charged",
+        "components": [
+          {
+            "name": "interest",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "lateFee",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "extensionFee",
+            "type": "uint256",
+            "internalType": "uint256"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "requireExtensionFunded",
+    "inputs": [
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "borrowerHolder",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "newEndTime",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "maxExtensionFee",
         "type": "uint256",
         "internalType": "uint256"
       }
     ],
-    "stateMutability": "nonpayable"
+    "outputs": [
+      {
+        "name": "charge",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
   }
 ]

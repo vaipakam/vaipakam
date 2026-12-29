@@ -47,6 +47,10 @@
       "types": "./src/basketTopUpRead.ts",
       "default": "./src/basketTopUpRead.ts"
     },
+    "./closeOutPreview": {
+      "types": "./src/closeOutPreview.ts",
+      "default": "./src/closeOutPreview.ts"
+    },
     "./contacts": {
       "types": "./src/contacts.d.mts",
       "default": "./src/contacts.mjs"
@@ -92,6 +96,10 @@
       "types": "./src/vaultPay.ts",
       "default": "./src/vaultPay.ts"
     },
+    "./liquidityAnswer": {
+      "types": "./src/liquidityAnswer.ts",
+      "default": "./src/liquidityAnswer.ts"
+    },
     "./borrowingTarget": {
       "types": "./src/borrowingTarget.ts",
       "default": "./src/borrowingTarget.ts"
@@ -119,6 +127,10 @@
     "./basketAcceptCommitment": {
       "types": "./src/basketAcceptCommitment.ts",
       "default": "./src/basketAcceptCommitment.ts"
+    },
+    "./loanChangeCommitment": {
+      "types": "./src/loanChangeCommitment.ts",
+      "default": "./src/loanChangeCommitment.ts"
     },
     "./vaultFundingCommitment": {
       "types": "./src/vaultFundingCommitment.ts",
@@ -239,6 +251,10 @@
     "./notificationProvenance": {
       "types": "./src/notificationProvenance.ts",
       "default": "./src/notificationProvenance.ts"
+    },
+    "./reserveRefillNotifications": {
+      "types": "./src/reserveRefillNotifications.ts",
+      "default": "./src/reserveRefillNotifications.ts"
     },
     "./rewardOwnerNotifications": {
       "types": "./src/rewardOwnerNotifications.d.mts",
@@ -404,6 +420,10 @@
       "types": "./src/lendBookAnswer.ts",
       "default": "./src/lendBookAnswer.ts"
     },
+    "./assetFacts": {
+      "types": "./src/assetFacts.ts",
+      "default": "./src/assetFacts.ts"
+    },
     "./assetDepthAnswer": {
       "types": "./src/assetDepthAnswer.ts",
       "default": "./src/assetDepthAnswer.ts"
@@ -463,6 +483,14 @@
     "./protectionPrompt": {
       "types": "./src/protectionPrompt.ts",
       "default": "./src/protectionPrompt.ts"
+    },
+    "./reserveRefillView": {
+      "types": "./src/reserveRefillView.ts",
+      "default": "./src/reserveRefillView.ts"
+    },
+    "./sharedTopUpView": {
+      "types": "./src/sharedTopUpView.ts",
+      "default": "./src/sharedTopUpView.ts"
     }
   },
   "scripts": {

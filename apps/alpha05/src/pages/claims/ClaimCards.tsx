@@ -9,8 +9,8 @@ import type { OwnStateClient } from '../../chain/ownRail';
 import type { SupportedChain } from '../../chain/chains';
 import { ClaimChoice, ManagedClaimStart } from '../../shared/claims/ClaimWithdraw';
 import { LoanClaim, parseLoanClaimKey, useLoanClaimHeld } from '../../shared/claims/LoanClaim';
-import { ASSET_ERC20, slicesUnread, type ClaimSide } from '../../shared/claims/loanClaim';
-import { laneLabel } from '../../shared/claims/loanClaimReceipt';
+import { ASSET_ERC20, type ClaimSide } from '../../shared/claims/loanClaim';
+import { laneLabel, waitNotes } from '../../shared/claims/loanClaimReceipt';
 import type { LoanClaimReview } from '../../shared/claims/loanClaimReview';
 import type { LoanClaimRow } from '../../shared/claims/loanClaimRows';
 import { useCopy, type CopyKey } from '../../shared/copy/useCopy';
@@ -50,7 +50,7 @@ export function ClaimCard({
   const flow = useLoanClaimHeld(r.loanId, r.side);
   const verdict = r.loan
     ? claimVerdict(
-        { side: r.side, status: Number(r.loan.status), loanAssetType: Number(r.loan.assetType), paused, holder: r.holder, manager: r.manager, claim: r.claim, frozen },
+        { side: r.side, status: Number(r.loan.status), paused, holder: r.holder, manager: r.manager, claim: r.claim, frozen },
         own.account,
         copy,
         nowMs,
@@ -72,10 +72,8 @@ export function ClaimCard({
       </p>
       {r.claim === null ? (
         <p className="tier-a">{text('claims.rowUnread')}</p>
-      ) : slicesUnread(r.side, r.claim) && payouts.length === 0 ? (
-        <p className="tier-a">{text('loanClaim.slicesUnread')}</p>
       ) : payouts.length === 0 ? (
-        <p className="tier-b">{text('loanClaim.zeroClaim')}</p>
+        r.claim.waits === null && <p className="tier-b">{text('loanClaim.zeroClaim')}</p>
       ) : (
         <dl className="facts">
           {payouts.map((p) => (
@@ -86,7 +84,11 @@ export function ClaimCard({
           ))}
         </dl>
       )}
-      {r.claim !== null && payouts.length > 0 && slicesUnread(r.side, r.claim) ? <p className="tier-a">{text('loanClaim.slicesUnread')}</p> : null}
+      {(r.claim === null ? [] : waitNotes(r.claim, copy)).map((n) => (
+        <p key={n} className="tier-a">
+          {n}
+        </p>
+      ))}
       {flow.held ? (
         <LoanClaim loanId={r.loanId} side={r.side} chain={chain} own={own} meta={meta} onClose={() => flow.setOpen(null)} />
       ) : verdict?.state === 'open' && managed !== null ? (
@@ -118,7 +120,7 @@ export function useHeldClaims(identity: string | null): { loanId: bigint; side: 
   });
 }
 
-/** A claim the list no longer shows (its position token burnt by the claim
+/** A claim the list no longer shows (its position token retired by the claim
  *  itself), drawn while its flow is held so the progress and the finish card
  *  stay reachable until the reader closes them. */
 export function HeldClaimCard({ loanId, side, own, chain, meta }: { loanId: bigint; side: ClaimSide; own: OwnStateClient; chain: SupportedChain; meta: TokenMetaMap | null }) {

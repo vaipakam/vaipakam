@@ -49,8 +49,8 @@ import {LibEncumbrance} from "./LibEncumbrance.sol";
  *         their custody either stays in the vault or leaves it through the
  *         match's single vault leg.
  *
- *         Direction is part of the move: {credit} accepts only the two credit
- *         kinds and {debit} only the debit kinds, so an event can never name a
+ *         Direction is part of the move: {credit} accepts only the credit
+ *         kind and {debit} only the debit kinds, so an event can never name a
  *         move the row did not make. A zero amount is a no-op (nothing moves,
  *         so no row is written and no event is emitted), matching the lien
  *         primitives in `LibEncumbrance`.
@@ -58,13 +58,12 @@ import {LibEncumbrance} from "./LibEncumbrance.sol";
 library LibFallbackCustody {
     /// @notice The kind of a fallback custody move.
     /// @dev    Credits (the row grows):
-    ///           - `Entered`: fallback entry deposits the failed swap's
-    ///             collateral into the borrower's vault;
-    ///           - `RetryRestored`: a failed claim-time retry swap puts the
-    ///             custody it pulled back into that vault.
+    ///           - `Entered`: fallback entry takes the collateral into
+    ///             custody where it stands, in the borrower's vault; no
+    ///             token moves.
     ///         Debits that move tokens out of the borrower's vault:
     ///           - `ToTreasury`, `ToLender`: the in-kind split;
-    ///           - `RetryPulled`: pulled into the Diamond for the retry swap,
+    ///           - `RetryPulled`: pulled into the Diamond for the claim-time sale,
     ///             inside the same transaction;
     ///           - `MatchToLender`, `MatchToMatcher`: an internal-match leg
     ///             and its incentive.
@@ -84,7 +83,6 @@ library LibFallbackCustody {
         ToLender,
         RetainedForBorrower,
         RetryPulled,
-        RetryRestored,
         MatchToLender,
         MatchToMatcher,
         ReturnedToPledge
@@ -186,12 +184,12 @@ library LibFallbackCustody {
 
     // --- Mutators ---------------------------------------------------------
 
-    /// @notice Grow the custody row by `amount` of collateral the caller has
-    ///         ALREADY deposited into `loan.borrower`'s vault.
-    /// @param move         `Entered` or `RetryRestored`.
-    /// @param counterparty The stored borrower whose vault received it.
+    /// @notice Grow the custody row by `amount` of collateral that is
+    ///         ALREADY in `loan.borrower`'s vault.
+    /// @param move         `Entered`, the one credit kind.
+    /// @param counterparty The stored borrower whose vault holds it.
     function credit(uint256 loanId, uint256 amount, Move move, address counterparty) internal {
-        if (move != Move.Entered && move != Move.RetryRestored) {
+        if (move != Move.Entered) {
             revert FallbackCustodyMoveMisdirected(loanId, move);
         }
         if (amount == 0) return;
@@ -209,7 +207,6 @@ library LibFallbackCustody {
     function debit(uint256 loanId, uint256 amount, Move move, address counterparty) internal {
         if (
             move == Move.Entered ||
-            move == Move.RetryRestored ||
             move == Move.ReturnedToPledge
         ) revert FallbackCustodyMoveMisdirected(loanId, move);
         if (amount == 0) return;

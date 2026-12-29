@@ -66,7 +66,7 @@ describe('expectedRows', () => {
     expect([...r.namedOnly.keys()]).toEqual([TX(2), TX(4)]);
   });
   it('a transaction with one admitted event is admitted, never named-only', () => {
-    const extended = ev('LoanExtended', { loanId: '7', caller: KEEPER }, { tx: 2, loanId: 7 });
+    const extended = ev('LoanTermsChanged', { loanId: '7', caller: KEEPER }, { tx: 2, loanId: 7 });
     const r = expectedRows({ events: [keeperPermitted, extended], me: KEEPER, loanIds: new Set(), participants });
     expect([...r.admitted.keys()]).toEqual([TX(2)]);
     expect(r.namedOnly.size).toBe(0);

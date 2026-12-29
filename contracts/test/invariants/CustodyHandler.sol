@@ -24,14 +24,17 @@ import {ClaimFacet} from "../../src/facets/ClaimFacet.sol";
 import {ClaimViewFacet} from "../../src/facets/ClaimViewFacet.sol";
 import {RiskMatchLiquidationFacet} from "../../src/facets/RiskMatchLiquidationFacet.sol";
 import {SwapToRepayIntentFacet} from "../../src/facets/SwapToRepayIntentFacet.sol";
+import {CollateralConcentrationFacet} from "../../src/facets/CollateralConcentrationFacet.sol";
+import {LibLoanFigures} from "../../src/libraries/LibLoanFigures.sol";
 import {OracleFacet} from "../../src/facets/OracleFacet.sol";
-import {ConfigFacet} from "../../src/facets/ConfigFacet.sol";
 import {LibAcceptTestSigner} from "../helpers/LibAcceptTestSigner.sol";
 import {ERC20Mock} from "../mocks/ERC20Mock.sol";
 import {MockLopFill} from "../mocks/MockLopFill.sol";
 import {MockSanctionsList} from "../mocks/MockSanctionsList.sol";
 import {LibFallbackCustody} from "../../src/libraries/LibFallbackCustody.sol";
-import {defaultQuote, liquidationQuote} from "../helpers/ForcedSaleQuote.sol";
+import {claimSaleQuote, defaultQuote, liquidationQuote} from "../helpers/ForcedSaleQuote.sol";
+import {ForcedSaleFacet} from "../../src/facets/ForcedSaleFacet.sol";
+import {FallbackCustodyFacet} from "../../src/facets/FallbackCustodyFacet.sol";
 import {LibTestPriceGuard} from "../helpers/LibTestPriceGuard.sol";
 import {LibTestOfferPost} from "../helpers/TestOfferPoster.sol";
 
@@ -104,9 +107,6 @@ contract CustodyHandler is Test {
     }
 
     error VpfiStashExhausted(uint256 wanted, uint256 held);
-    /// @dev The floor restatement covers the non-tiered admission regime only; the harness never
-    ///      enables depth-tiered LTV, so meeting it means the fixture moved under the handler.
-    error DepthTieredFloorNotModelled();
     error FloorUnpriced(address lending, address collateral);
 
     uint256 internal constant HF_HEALTHY = 2e18;
@@ -129,12 +129,12 @@ contract CustodyHandler is Test {
     uint256 public constant ACTION_COUNT = 18;
     /// @dev Every open posts collateral at the protocol's create-time floor times a seed-driven
     ///      margin in [FLOOR_MARGIN_MIN_BPS, FLOOR_MARGIN_MIN_BPS + FLOOR_MARGIN_SPREAD_BPS]: the 5%
-    ///      minimum absorbs the floor's own whole-unit truncation and any rounding, the spread keeps
+    ///      minimum absorbs any rounding, the spread keeps
     ///      the over-collateralisation fuzzed.
     uint256 internal constant FLOOR_MARGIN_MIN_BPS = 10_500;
     uint256 internal constant FLOOR_MARGIN_SPREAD_BPS = 5_000;
     /// @dev The reference principal {_maxPrincipalFor} prices the floor at: large enough that the
-    ///      floor's whole-USD truncation is a sub-ppm error.
+    ///      floor's rounding is negligible.
     uint256 internal constant FLOOR_REFERENCE_PRINCIPAL = 1e24;
 
     address public immutable diamond;
@@ -174,17 +174,19 @@ contract CustodyHandler is Test {
     uint256 public swapLiquidations;
     uint256 public fallbackViaLiquidation;
     uint256 public fallbackViaDefault;
-    uint256 public retryFailed;
-    /// @notice Failed claim-time retries observed to RESTORE the custody row they pulled (S2b):
-    ///         a `RetryRestored` row move for the claimed loan in the same call.
-    uint256 public retryRestored;
+    /// @notice Lender claims with routes that sold through the working venue.
     uint256 public retrySucceeded;
-    /// @dev Lender claims that RAN a claim-time retry on a FallbackPending loan, by venue: the V0
+    /// @notice Lender claims with routes that were refused because no route
+    ///         filled, leaving the loan as it was.
+    uint256 public retryRefused;
+    /// @dev Lender claims with routes tried on a FallbackPending loan, by venue: the V0
     ///      coverage check asserts each retry family's OUTCOME given an attempt (see the suite's
     ///      `_assertV0`), because a 500-call run has only a handful of retry-eligible claims.
     uint256 public retryAttemptsWorkingVenue;
     uint256 public retryAttemptsFailingVenue;
     uint256 public disposed;
+    /// @notice Lender claims without a route tried on a FallbackPending loan, refused or not.
+    uint256 public disposeAttempts;
     uint256 public cured;
     uint256 public repayCured;
     uint256 public fallbackPartialLegs;
@@ -337,13 +339,13 @@ contract CustodyHandler is Test {
     }
 
     /// @notice The lender claim. Mode 0: `claimAsLender` on any claimable loan (a FallbackPending one
-    ///         disposes in kind). Mode 1: `claimAsLenderWithRetry` on an unretried FallbackPending
-    ///         loan through the reverting venue (retry fails, then dispose). Mode 2: the same through
-    ///         the working venue (retry succeeds).
+    ///         disposes in kind). Mode 1: `claimAsLenderWithRetry` on a FallbackPending loan through
+    ///         the reverting venue (refused whole). Mode 2: the same through the working venue (it
+    ///         sells).
     function claimLender(uint256 seed, uint8 mode) external {
         ++calls["claimLender"];
         mode = mode % 3;
-        uint256 loanId = mode == 0 ? _pick(seed, Want.LenderClaimable) : _fallbackSubject(seed, true, false, false);
+        uint256 loanId = mode == 0 ? _pick(seed, Want.LenderClaimable) : _fallbackSubject(seed, false, false);
         if (loanId == 0) return;
         _claimLender(loanId, mode);
     }
@@ -366,7 +368,7 @@ contract CustodyHandler is Test {
     /// @notice Cure by top-up: restore the loan's health, then `addCollateral` re-activates it.
     function cure(uint256 seed, uint256 amount) external {
         ++calls["cure"];
-        uint256 loanId = _fallbackSubject(seed, false, true, false);
+        uint256 loanId = _fallbackSubject(seed, true, false);
         if (loanId == 0) return;
         LibVaipakam.Loan memory l = _loan(loanId);
         amount = bound(amount, 1e18, 500e18);
@@ -387,7 +389,7 @@ contract CustodyHandler is Test {
     /// @notice Cure by full repayment of a FallbackPending loan.
     function repayCure(uint256 seed) external {
         ++calls["repayCure"];
-        uint256 loanId = _fallbackSubject(seed, false, true, false);
+        uint256 loanId = _fallbackSubject(seed, true, false);
         if (loanId == 0) return;
         LibVaipakam.Loan memory l = _loan(loanId);
         _fund(l.borrower, l.principalAsset, l.principal * 4 + 1_000e18);
@@ -414,12 +416,12 @@ contract CustodyHandler is Test {
     ///         FallbackPending with an active snapshot strictly smaller than before for the partial leg.
     function internalMatch(uint256 seed, bool rescueFully) external {
         ++calls["internalMatch"];
-        uint256 a = _fallbackSubject(seed, false, false, true);
+        uint256 a = _fallbackSubject(seed, false, true);
         if (a == 0) return;
         uint256 aPrincipal = _loan(a).principal;
         uint256 aCustodyRow = _snapshotTotal(a);
         if (aCustodyRow < 4 || aPrincipal < 4) return;
-        (,,, uint256 aDue,,,) = ClaimViewFacet(diamond).getFallbackSnapshot(a);
+        (,,, uint256 aDue,,) = ClaimViewFacet(diamond).getFallbackSnapshot(a);
         uint256 bCollateral = rescueFully
             ? 3 * aDue + 1e18
             : (aPrincipal * (3_000 + (_mix(seed, "bCollateral") % 5_001))) / 10_000;
@@ -434,7 +436,7 @@ contract CustodyHandler is Test {
             if (st == LibVaipakam.LoanStatus.InternalMatched) {
                 ++fullRescues;
             } else if (st == LibVaipakam.LoanStatus.FallbackPending) {
-                (,,,,, bool activeAfter,) = ClaimViewFacet(diamond).getFallbackSnapshot(a);
+                (,,,,, bool activeAfter) = ClaimViewFacet(diamond).getFallbackSnapshot(a);
                 if (activeAfter && _snapshotTotal(a) < aCustodyRow) {
                     ++fallbackPartialLegs;
                     ++partialLegsByAsset[collateralOf[a]];
@@ -606,12 +608,12 @@ contract CustodyHandler is Test {
 
     function _claimLender(uint256 loanId, uint8 mode) internal {
         LibVaipakam.Loan memory l = _loan(loanId);
-        (,,,,, bool activeBefore,) = ClaimViewFacet(diamond).getFallbackSnapshot(loanId);
+        (,,,,, bool activeBefore) = ClaimViewFacet(diamond).getFallbackSnapshot(loanId);
         bool fallbackBefore = l.status == LibVaipakam.LoanStatus.FallbackPending && activeBefore;
         LibSwap.AdapterCall[] memory retry = _adapterCalls(mode == 1);
         bool ok;
-        vm.recordLogs();
         if (mode == 0) {
+            if (fallbackBefore) ++disposeAttempts;
             vm.prank(l.lender);
             try ClaimFacet(diamond).claimAsLender(loanId) {
                 ok = true;
@@ -619,60 +621,51 @@ contract CustodyHandler is Test {
                 _noteRevert("claimLender", err);
             }
         } else {
+            uint256 quote = claimSaleQuote(diamond, loanId);
+            vm.recordLogs();
             vm.prank(l.lender);
-            try ClaimFacet(diamond).claimAsLenderWithRetry(loanId, retry) {
+            try ClaimFacet(diamond).claimAsLenderWithRetry(loanId, quote, retry) {
                 ok = true;
+                if (fallbackBefore && mode == 2) ++retryAttemptsWorkingVenue;
             } catch (bytes memory err) {
                 _noteRevert("claimLender.retry", err);
+                if (fallbackBefore && mode == 1 && quote != 0) {
+                    ++retryAttemptsFailingVenue;
+                    if (bytes4(err) == FallbackCustodyFacet.FallbackSaleNotFilled.selector) ++retryRefused;
+                }
             }
         }
-        (bool retryRan, bool retryOk, bool restored) = _retryOutcome(loanId);
         if (!ok) return;
         ++lenderClaims;
         if (!fallbackBefore) return;
-        // An ATTEMPT: a non-reverting retry claim on a FallbackPending subject, by venue.
-        if (mode == 2) ++retryAttemptsWorkingVenue;
-        else if (mode == 1) ++retryAttemptsFailingVenue;
         LibVaipakam.LoanStatus stAfter = _statusOf(loanId);
         if (stAfter == LibVaipakam.LoanStatus.InternalMatched) return;
         // Observed resolution only: the claim left FallbackPending and cleared the snapshot.
-        (,,,,, bool activeAfter,) = ClaimViewFacet(diamond).getFallbackSnapshot(loanId);
+        (,,,,, bool activeAfter) = ClaimViewFacet(diamond).getFallbackSnapshot(loanId);
         if (activeAfter || stAfter == LibVaipakam.LoanStatus.FallbackPending) return;
-        if (retryRan && retryOk) {
+        if (mode == 2 && _claimSold(loanId)) {
             ++retrySucceeded;
             return;
-        }
-        if (retryRan) {
-            ++retryFailed;
-            if (restored) ++retryRestored;
         }
         ++disposed;
     }
 
-    /// @dev Reads the claim's `ClaimRetryExecuted` from the recorded logs: whether the one-shot retry
-    ///      ran in this call, and whether it succeeded; and whether a `RetryRestored` custody row move
-    ///      for the loan was emitted (S2b: a failed retry puts the row it pulled back into the vault).
-    function _retryOutcome(uint256 loanId) internal view returns (bool ran, bool ok, bool restored) {
+    /// @dev Whether the claim just recorded settled a sale (`ForcedSaleSettled`) for the loan.
+    function _claimSold(uint256 loanId) internal view returns (bool) {
         Vm.Log[] memory logs = vm.getRecordedLogs();
-        bytes32 sig = ClaimFacet.ClaimRetryExecuted.selector;
-        bytes32 moveSig = LibFallbackCustody.FallbackCustodyMoved.selector;
-        bytes32 restoredTopic = bytes32(uint256(uint8(LibFallbackCustody.Move.RetryRestored)));
         for (uint256 i; i < logs.length; ++i) {
-            if (logs[i].emitter != diamond || logs[i].topics.length < 2 || logs[i].topics[1] != bytes32(loanId)) {
-                continue;
-            }
-            if (logs[i].topics[0] == sig) {
-                ran = true;
-                (ok,) = abi.decode(logs[i].data, (bool, uint256));
-            } else if (logs[i].topics[0] == moveSig && logs[i].topics.length > 2 && logs[i].topics[2] == restoredTopic) {
-                restored = true;
-            }
+            if (
+                logs[i].emitter == diamond && logs[i].topics.length > 1
+                    && logs[i].topics[0] == ForcedSaleFacet.ForcedSaleSettled.selector
+                    && logs[i].topics[1] == bytes32(loanId)
+            ) return true;
         }
+        return false;
     }
 
     /// @dev A tracked loan still in FallbackPending with an active snapshot that meets the filters,
     ///      or a fresh one built through the RiskFacet producer when none of the scanned ones does.
-    function _fallbackSubject(uint256 seed, bool unretried, bool cleanBorrower, bool wethOnly)
+    function _fallbackSubject(uint256 seed, bool cleanBorrower, bool wethOnly)
         internal
         returns (uint256)
     {
@@ -682,8 +675,8 @@ contract CustodyHandler is Test {
             uint256 id = _fallbackLoanIds[(seed % n + k) % n];
             if (wethOnly && collateralOf[id] != weth) continue;
             if (_statusOf(id) != LibVaipakam.LoanStatus.FallbackPending) continue;
-            (,,,,, bool active, bool retried) = ClaimViewFacet(diamond).getFallbackSnapshot(id);
-            if (!active || (unretried && retried)) continue;
+            (,,,,, bool active) = ClaimViewFacet(diamond).getFallbackSnapshot(id);
+            if (!active) continue;
             if (cleanBorrower && _flagged(_loan(id).borrower)) continue;
             return id;
         }
@@ -833,40 +826,32 @@ contract CustodyHandler is Test {
         return _openLoanExplicit(kind, seed, principal, collateralAmount, durationDays);
     }
 
-    /// @dev The handler's restatement of `LibRiskMath.minCollateralForLending` in the non-tiered
-    ///      regime, over the SAME reads the Diamond makes: the oracle prices (SetupTest's and the
-    ///      base's mocks, moved by `priceShock`), the collateral's effective tier and that tier's
-    ///      liquidation LTV, the live admission HF floor, and the per-asset init-LTV cap clamp.
-    ///      Same integer order (whole-unit USD, then round up), so it is the protocol's figure, not a
-    ///      guess at it.
+    /// @dev The handler's restatement of `LibRiskMath.minCollateralForLending`: the pair's own
+    ///      figures (cap, line and health floor) from their one host, the oracle prices the Diamond
+    ///      reads (SetupTest's and the base's mocks, moved by `priceShock`), and the arithmetic
+    ///      written out here, so a wrong sizing in the Diamond shows as a refused or oversized loan.
     function _collateralFloor(uint256 principal, address lending, address collateral)
         internal
         view
         returns (uint256 floor)
     {
-        if (ConfigFacet(diamond).getDepthTieredLtvEnabled()) revert DepthTieredFloorNotModelled();
-        uint8 tier = OracleFacet(diamond).getEffectiveLiquidityTier(collateral);
-        (uint256 t1, uint256 t2, uint256 t3) = ConfigFacet(diamond).getTierLiquidationLtvBps();
-        uint256 liqBps = tier == 3 ? t3 : (tier == 2 ? t2 : t1);
-        uint256 hfFloor = RiskFacet(diamond).getMinHealthFactor();
+        LibLoanFigures.Figures memory f =
+            CollateralConcentrationFacet(diamond).newLoanFigures(collateral, lending);
         (uint256 pPrice, uint8 pFeedDec) = OracleFacet(diamond).getAssetPrice(lending);
         (uint256 cPrice, uint8 cFeedDec) = OracleFacet(diamond).getAssetPrice(collateral);
         if (pPrice == 0 || cPrice == 0) revert FloorUnpriced(lending, collateral);
-        uint256 principalUsd =
-            (principal * pPrice) / (10 ** pFeedDec) / (10 ** IERC20Metadata(lending).decimals());
-        uint256 cScale = (10 ** cFeedDec) * (10 ** IERC20Metadata(collateral).decimals());
-        uint256 collateralUsd = (principalUsd * hfFloor * 10_000) / (1e18 * liqBps);
-        floor = _divUp(collateralUsd * cScale, cPrice);
-        uint256 capBps = ConfigFacet(diamond).getAssetRiskParams(collateral).loanInitMaxLtvBps;
-        if (capBps != 0) {
-            uint256 ltvFloor = _divUp(_divUp(principalUsd * 10_000, capBps) * cScale, cPrice);
-            if (ltvFloor > floor) floor = ltvFloor;
-        }
+        uint256 principalValue = _divUp(
+            principal * pPrice * 1e18, 10 ** (uint256(pFeedDec) + IERC20Metadata(lending).decimals())
+        );
+        uint256 cScale = 10 ** (uint256(cFeedDec) + IERC20Metadata(collateral).decimals());
+        uint256 byHealth = _divUp(principalValue * f.healthFloor * 10_000, 1e18 * uint256(f.lineBps));
+        uint256 byCap = _divUp(principalValue * 10_000, f.capBps);
+        floor = _divUp((byHealth > byCap ? byHealth : byCap) * cScale, cPrice * 1e18);
     }
 
     /// @dev The inverse of {_collateralFloor} with the open margin applied: the largest principal
     ///      whose floor, times this seed's margin, is at most `collateralAmount`. Priced at
-    ///      {FLOOR_REFERENCE_PRINCIPAL} so the floor's whole-unit truncation is negligible; the 5%
+    ///      {FLOOR_REFERENCE_PRINCIPAL} so the floor's rounding is negligible; the 5%
     ///      minimum margin covers what remains.
     function _maxPrincipalFor(uint256 collateralAmount, address lending, address collateral, uint256 seed)
         internal
@@ -1022,7 +1007,7 @@ contract CustodyHandler is Test {
     }
 
     function _snapshotTotal(uint256 loanId) internal view returns (uint256) {
-        (uint256 l, uint256 t, uint256 b,,,,) = ClaimViewFacet(diamond).getFallbackSnapshot(loanId);
+        (uint256 l, uint256 t, uint256 b,,,) = ClaimViewFacet(diamond).getFallbackSnapshot(loanId);
         return l + t + b;
     }
 

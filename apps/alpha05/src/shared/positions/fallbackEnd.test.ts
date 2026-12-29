@@ -23,7 +23,7 @@ function eventLog(abi: Abi, eventName: string, args: Record<string, unknown>, ad
 function finishedLog(loanId: bigint, lenderPart: bigint, treasuryPart: bigint, borrowerPart: bigint, address: Hex = DIAMOND): Log {
   return eventLog(FALLBACK_CUSTODY, 'FallbackFinishedInKind', { loanId, lenderPart, treasuryPart, borrowerPart, caller: CALLER }, address);
 }
-const treasuryParkedLog = (asset: Hex, amount: bigint) => eventLog(TREASURY_PARK, 'TreasuryShareParked', { owner: BORROWER, asset, amount });
+const treasuryParkedLog = (asset: Hex, amount: bigint, loanId = 7n) => eventLog(TREASURY_PARK, 'TreasuryShareParked', { owner: BORROWER, asset, loanId, kind: 0, amount });
 const lenderParkedLog = (loanId: bigint, amount: bigint) =>
   eventLog(SETTLEMENT_LEG, 'SettlementLegParked', { loanId, payer: BORROWER, asset: COLL, assetType: 0, tokenId: 0n, amount });
 
@@ -87,19 +87,19 @@ describe('finish record', () => {
       'fallbackEnd.legBorrower{"amount":"35"}',
       'fallbackEnd.legTreasury{"amount":"5"}',
     ]);
-    expect(measureFinish(review(), [], DIAMOND, COLL, (v) => `${v}`, copy)).toEqual([{ status: 'not-done', label: 'fallbackEnd.legFinished{"id":"7"}', reason: 'fallbackEnd.notFinished' }]);
+    expect(measureFinish(review(), [], DIAMOND, COLL, (v) => `${v}`, copy)).toEqual([{ status: 'unknown', label: 'fallbackEnd.legFinished{"id":"7"}', reason: 'fallbackEnd.notFinished' }]);
   });
   it('labels a refused treasury slice as waiting, never as paid', () => {
     const logs = [treasuryParkedLog(COLL, 5n), finishedLog(7n, 60n, 0n, 35n)];
     const legs = measureFinish(review(), logs, DIAMOND, COLL, (v) => `${v}`, copy);
-    expect(legs[3]).toEqual({ status: 'not-done', label: 'fallbackEnd.legTreasuryParked{"amount":"5"}', reason: 'fallbackEnd.treasuryParkedWhy' });
+    expect(legs[3]).toEqual({ status: 'not-done', label: 'fallbackEnd.legTreasuryParked{"amount":"5"}', reason: 'fallbackEnd.treasuryParkedWhy', proof: 'stated' });
     expect(legs.slice(0, 3).map((l) => l.status)).toEqual(['done', 'done', 'done']);
     // A share parked in another asset is not this finish's.
     expect(finishedInKind([treasuryParkedLog(DIAMOND, 5n), finishedLog(7n, 60n, 0n, 35n)], DIAMOND, 7n, COLL)!.treasuryParked).toBeNull();
   });
   it('labels a refused lender slice as waiting for the lender side', () => {
     const legs = measureFinish(review(), [lenderParkedLog(7n, 60n), finishedLog(7n, 60n, 5n, 35n)], DIAMOND, COLL, (v) => `${v}`, copy);
-    expect(legs[1]).toEqual({ status: 'not-done', label: 'fallbackEnd.legLenderParked{"amount":"60"}', reason: 'fallbackEnd.lenderParkedWhy' });
+    expect(legs[1]).toEqual({ status: 'not-done', label: 'fallbackEnd.legLenderParked{"amount":"60"}', reason: 'fallbackEnd.lenderParkedWhy', proof: 'stated' });
     expect(finishedInKind([lenderParkedLog(8n, 60n), finishedLog(7n, 60n, 5n, 35n)], DIAMOND, 7n, COLL)!.lenderParked).toBeNull();
   });
 });

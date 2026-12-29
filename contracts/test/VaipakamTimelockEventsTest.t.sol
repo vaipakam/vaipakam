@@ -22,7 +22,7 @@ contract TimelockEventsTarget {
  */
 contract VaipakamTimelockEventsTest is Test {
     event StandardDelayChange(uint256 oldDuration, uint256 newDuration);
-    event UrgentApproved(bytes32 indexed id, address indexed approver);
+    event UrgentApproved(bytes32 indexed id, address indexed approver, bytes32 predecessor, bytes32 salt);
     event UrgentApprovalWithdrawn(bytes32 indexed id, address indexed approver);
     event UrgentApprovalSpent(bytes32 indexed id);
 
@@ -117,9 +117,9 @@ contract VaipakamTimelockEventsTest is Test {
     function testApprovalReportsTheOperationAndItsApprover() public {
         bytes32 id = _id(_setFee(1));
         vm.expectEmit(true, true, false, true, address(tl));
-        emit UrgentApproved(id, secondPauser);
+        emit UrgentApproved(id, secondPauser, bytes32(0), bytes32(0));
         vm.prank(secondPauser);
-        tl.approveUrgent(id);
+        tl.approveUrgent(address(target), 0, _setFee(1), bytes32(0), bytes32(0));
     }
 
     /// @dev A refused approval (the operation is already scheduled) reports nothing.
@@ -132,7 +132,7 @@ contract VaipakamTimelockEventsTest is Test {
         vm.recordLogs();
         vm.prank(pauser);
         vm.expectRevert(abi.encodeWithSelector(VaipakamTimelock.UrgentApprovalForScheduledOperation.selector, id));
-        tl.approveUrgent(id);
+        tl.approveUrgent(address(target), 0, _setFee(1), bytes32(0), bytes32(0));
         assertEq(_count(vm.getRecordedLogs(), UrgentApproved.selector, id), 0);
     }
 
@@ -143,7 +143,7 @@ contract VaipakamTimelockEventsTest is Test {
     function testWithdrawalReportsTheOperationAndWhoWithdrew() public {
         bytes32 id = _id(_setFee(1));
         vm.prank(pauser);
-        tl.approveUrgent(id);
+        tl.approveUrgent(address(target), 0, _setFee(1), bytes32(0), bytes32(0));
 
         vm.expectEmit(true, true, false, true, address(tl));
         emit UrgentApprovalWithdrawn(id, secondPauser);
@@ -171,7 +171,7 @@ contract VaipakamTimelockEventsTest is Test {
         bytes memory data = _setFee(1);
         bytes32 id = _id(data);
         vm.prank(pauser);
-        tl.approveUrgent(id);
+        tl.approveUrgent(address(target), 0, _setFee(1), bytes32(0), bytes32(0));
 
         vm.recordLogs();
         vm.prank(proposer);
@@ -192,7 +192,7 @@ contract VaipakamTimelockEventsTest is Test {
         payloads[1] = _setFee(2);
         bytes32 id = tl.hashOperationBatch(targets, values, payloads, bytes32(0), bytes32(0));
         vm.prank(pauser);
-        tl.approveUrgent(id);
+        tl.approveUrgentBatch(targets, values, payloads, bytes32(0), bytes32(0));
 
         vm.expectEmit(true, false, false, true, address(tl));
         emit UrgentApprovalSpent(id);
@@ -206,7 +206,7 @@ contract VaipakamTimelockEventsTest is Test {
         bytes memory data = _setFee(1);
         bytes32 id = _id(data);
         vm.prank(pauser);
-        tl.approveUrgent(id);
+        tl.approveUrgent(address(target), 0, _setFee(1), bytes32(0), bytes32(0));
         vm.warp(block.timestamp + tl.URGENT_APPROVAL_WINDOW() + 1);
         assertFalse(tl.isUrgentApproved(id));
 

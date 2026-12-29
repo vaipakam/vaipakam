@@ -11,7 +11,7 @@
  * on a date" means its due moment falls inside that UTC day.
  *
  * What it reads is the `loans` table, rebuilt from chain events. A chain
- * whose pause log or grace schedule this indexer does not know is answered
+ * whose pause log this indexer does not know is answered
  * `available: false` with the reason, because a due date that might be early
  * is not stated as current. While a pause is in force every open loan's due
  * date moves with the clock; the answer is then dated `asOf` and says

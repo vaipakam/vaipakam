@@ -76,7 +76,7 @@ export const CHAIN_ONLY_PASSES: readonly AllowedPass[] = [
   },
   {
     pass: 'sequencerRecord',
-    repeatRefusal: 'recording an outage episode already recorded changes nothing',
+    repeatRefusal: 'recording an episode or a round already recorded changes nothing but the time it was last confirmed',
     sale: false,
   },
   {

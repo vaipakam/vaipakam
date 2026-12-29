@@ -1,13 +1,17 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibTestAccessLevel} from "./helpers/LibTestAccessLevel.sol";
 import {LibTestBasketLien} from "./helpers/LibTestBasketLien.sol";
 import {LibVaultLienTypes as LT} from "../src/vault/LibVaultLienTypes.sol";
 import {SetupTest} from "./SetupTest.t.sol";
 import {BasketFacet} from "../src/facets/BasketFacet.sol";
 import {BasketOfferFacet} from "../src/facets/BasketOfferFacet.sol";
+import {MulticallFacet} from "../src/facets/MulticallFacet.sol";
+import {BorrowingFacet} from "../src/facets/BorrowingFacet.sol";
 import {BasketAcceptFacet} from "../src/facets/BasketAcceptFacet.sol";
 import {BasketLoanFacet} from "../src/facets/BasketLoanFacet.sol";
+import {SignedOfferFacet} from "../src/facets/SignedOfferFacet.sol";
 import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
 import {OracleFacet} from "../src/facets/OracleFacet.sol";
 import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
@@ -33,6 +37,7 @@ import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 import {MockSanctionsList} from "./mocks/MockSanctionsList.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
+import {NumeraireConfigFacet} from "../src/facets/NumeraireConfigFacet.sol";
 import {OutflowReason} from "../src/vault/VaultOutflowTypes.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
@@ -85,6 +90,9 @@ contract BasketAcceptTest is SetupTest {
         );
     }
 
+    /// @dev The term the offers of a test name.
+    uint256 internal termDays = 30;
+
     function _params() internal view returns (LibVaipakam.CreateOfferParams memory p) {
         p.offerType = LibVaipakam.OfferType.Lender;
         p.lendingAsset = mockERC20;
@@ -92,7 +100,7 @@ contract BasketAcceptTest is SetupTest {
         p.amountMax = 1_000 ether;
         p.interestRateBps = 500;
         p.interestRateBpsMax = 500;
-        p.durationDays = 30;
+        p.durationDays = termDays;
         p.assetType = LibVaipakam.AssetType.ERC20;
         p.collateralAssetType = LibVaipakam.AssetType.ERC20;
         p.creatorRiskAndTermsConsent = true;
@@ -180,9 +188,41 @@ contract BasketAcceptTest is SetupTest {
         return BasketAcceptFacet(address(diamond)).acceptBasketOffer(offerId, b, "");
     }
 
+    /// @notice A lender accepts a borrower's posted basket offer directly: the
+    ///         offer's lien on the legs becomes the loan's, for the same
+    ///         amounts, and nothing is returned, since a basket offer has no
+    ///         collateral range.
+    function test_borrowersBasketOfferAcceptedDirectly() public {
+        LibVaipakam.CreateOfferParams memory p = _params();
+        p.offerType = LibVaipakam.OfferType.Borrower;
+        p.fillMode = LibVaipakam.FillMode.Aon;
+        LibVaipakam.BasketLeg[] memory posted = new LibVaipakam.BasketLeg[](2);
+        posted[0] = LibVaipakam.BasketLeg(mockCollateralERC20, 1_500 ether, 0, 0, 0);
+        posted[1] = LibVaipakam.BasketLeg(legC, 1_300 ether, 0, 0, 0);
+        vm.prank(borrower);
+        uint256 offerId = BasketOfferFacet(address(diamond)).createBasketOffer(p, posted, type(uint64).max);
+
+        LibBasketAcceptTerms.BasketAcceptTerms memory b;
+        b.terms = LibAcceptTestSigner.buildTerms(address(diamond), lender, offerId, true, 0);
+        b.terms.maxLiqDiscountBps = 0;
+        b.legs = _twoLegs();
+        bytes memory sig = _sign(b, lenderPk);
+        address vault = LibAcceptTestSigner.vaultOf(address(diamond), borrower);
+        uint256 heldA = IERC20(mockCollateralERC20).balanceOf(vault);
+        uint256 heldC = IERC20(legC).balanceOf(vault);
+        vm.prank(lender);
+        uint256 loanId = BasketAcceptFacet(address(diamond)).acceptBasketOffer(offerId, b, sig);
+
+        _assertLoanLien(loanId);
+        assertEq(LibTestBasketLien.offerLegs(address(diamond), borrower, offerId).length, 0, "the offer's lien ended");
+        assertEq(IERC20(mockCollateralERC20).balanceOf(vault), heldA, "the first leg never moved");
+        assertEq(IERC20(legC).balanceOf(vault), heldC, "nor the second");
+    }
+
     // ── Risk access per leg (Codex #4563) ────────────────────────────────
 
     function _mockTier(address asset, uint8 tier) internal {
+        LibTestAccessLevel.mockForTier(address(diamond), asset, tier);
         vm.mockCall(
             address(diamond), abi.encodeWithSelector(OracleFacet.getEffectiveLiquidityTier.selector, asset), abi.encode(tier)
         );
@@ -260,6 +300,28 @@ contract BasketAcceptTest is SetupTest {
         bytes memory sig = _sign(b, borrowerPk);
         vm.prank(borrower);
         loanId = BasketAcceptFacet(address(diamond)).acceptBasketOffer(offerId, b, sig);
+    }
+
+    /// @notice Two basket loans opened in one transaction join one borrowing,
+    ///         kept under the lending asset alone.
+    function test_basketLoansOpenedTogether_joinOneBorrowing() public {
+        MulticallFacet.Call[] memory calls = new MulticallFacet.Call[](3);
+        for (uint256 i; i < 2; ++i) {
+            uint256 offerId = _postLender();
+            LibBasketAcceptTerms.BasketAcceptTerms memory b = _basket(offerId, _twoLegs());
+            b.terms.nonce += i;
+            calls[i] = MulticallFacet.Call(
+                abi.encodeCall(BasketAcceptFacet.acceptBasketOffer, (offerId, b, _sign(b, borrowerPk))), false
+            );
+        }
+        calls[2] = MulticallFacet.Call(abi.encodeCall(BorrowingFacet.groupOpenedLoans, (borrower)), false);
+        vm.prank(borrower);
+        MulticallFacet.Result[] memory r = MulticallFacet(address(diamond)).multicall(calls);
+        BorrowingFacet.BorrowingView memory v =
+            BorrowingFacet(address(diamond)).getBorrowing(abi.decode(r[2].returnData, (uint256)));
+        assertEq(v.countedLoans.length, 2);
+        assertEq(v.collateralAsset, address(0));
+        assertEq(v.lendingAsset, mockERC20);
     }
 
     /// @notice A moved borrower position takes both legs, under their lien,
@@ -486,25 +548,30 @@ contract BasketAcceptTest is SetupTest {
         BasketAcceptFacet(address(diamond)).acceptBasketOffer(offerId, b, sig);
     }
 
-    /// @notice A zero-amount leg is refused.
-    function test_zeroAmountLegRefused() public {
+    /// @notice The legs signed are a basket: two or three, each with an
+    ///         asset and an amount, none twice, none the lending asset.
+    function test_legsSignedAreABasket() public {
         uint256 offerId = _postLender();
         LibBasketAcceptTerms.CollateralLeg[] memory legs = _twoLegs();
         legs[1].amount = 0;
+        _expectShapeRefused(offerId, legs);
+        legs = _twoLegs();
+        legs[0].asset = address(0);
+        _expectShapeRefused(offerId, legs);
+        legs = _twoLegs();
+        legs[1].asset = legs[0].asset;
+        _expectShapeRefused(offerId, legs);
+        legs = new LibBasketAcceptTerms.CollateralLeg[](1);
+        legs[0] = _twoLegs()[0];
+        _expectShapeRefused(offerId, legs);
+        _expectShapeRefused(offerId, new LibBasketAcceptTerms.CollateralLeg[](0));
+    }
+
+    function _expectShapeRefused(uint256 offerId, LibBasketAcceptTerms.CollateralLeg[] memory legs) private {
         LibBasketAcceptTerms.BasketAcceptTerms memory b = _basket(offerId, legs);
         bytes memory sig = _sign(b, borrowerPk);
         vm.prank(borrower);
-        // The borrower's vault refuses the acceptance first: a leg it would
-        // hold with no amount is malformed (#4537 part B).
-        vm.expectRevert(
-            abi.encodeWithSelector(
-                LibVaultCommitmentTypes.CommitmentTermsMalformed.selector,
-                LibVaultCommitmentTypes.KIND_BASKET_ACCEPT,
-                // The terms' own length, from the one encoder, so a new
-                // accept field never leaves a stale figure here.
-                LibBasketAcceptTerms.commitmentTerms(b).length
-            )
-        );
+        vm.expectRevert(LibLoanCollateral.BasketLegsInvalid.selector);
         BasketAcceptFacet(address(diamond)).acceptBasketOffer(offerId, b, sig);
     }
 
@@ -556,11 +623,10 @@ contract BasketAcceptTest is SetupTest {
     function test_nonceSharedWithSingleAcceptance() public {
         uint256 offerId = _postLender();
         LibBasketAcceptTerms.BasketAcceptTerms memory b = _basket(offerId, _twoLegs());
-        vm.store(
-            address(diamond),
-            _nonceSlot(borrower, b.terms.nonce),
-            bytes32(uint256(1))
-        );
+        // One ledger for single and basket acceptances: voiding is its one
+        // direct write.
+        vm.prank(borrower);
+        SignedOfferFacet(address(diamond)).voidAcceptNonce(b.terms.nonce);
         bytes memory sig = _sign(b, borrowerPk);
         vm.prank(borrower);
         vm.expectRevert(IVaipakamErrors.AcceptNonceUsed.selector);
@@ -630,10 +696,6 @@ contract BasketAcceptTest is SetupTest {
         BasketLoanFacet(address(diamond)).takeBasketCollateralIn(1, borrower);
     }
 
-    /// @dev Storage slot of `acceptNonceUsed[acceptor][nonce]`: member 276
-    ///      of the Diamond's storage (storage-layout/layout.golden.json), the
-    ///      one ledger {LibAcceptTerms.consumeNonce} spends for single and
-    ///      basket acceptances alike.
     // ── The accept preview (one read: per-leg access + opening verdict) ──
 
     function _preview(uint256 offerId, LibBasketAcceptTerms.CollateralLeg[] memory legs)
@@ -700,6 +762,28 @@ contract BasketAcceptTest is SetupTest {
         assertGt(p.healthFactor, 0);
     }
 
+    /// @notice A cadence the opening refuses is named by the preview with the
+    ///         opening's own error, and clears when the opening would: an
+    ///         offer posted for two years without instalments while periodic
+    ///         interest was off, accepted after it was switched on.
+    function test_previewNamesTheCadenceRefusal() public {
+        vm.prank(owner);
+        ConfigFacet(address(diamond)).setMaxOfferDurationDays(2 * 365);
+        termDays = 2 * 365;
+        uint256 offerId = _postLender();
+        assertEq(_preview(offerId, _twoLegs()).refusal.length, 0, "admitted while the switch is off");
+        LibBasketAcceptTerms.BasketAcceptTerms memory b = _basket(offerId, _twoLegs());
+        bytes memory sig = _sign(b, borrowerPk);
+        vm.prank(owner);
+        NumeraireConfigFacet(address(diamond)).setPeriodicInterestEnabled(true);
+        BasketLoanFacet.BasketAcceptPreview memory p = _preview(offerId, _twoLegs());
+        assertEq(bytes4(p.refusal), IVaipakamErrors.CadenceNotAllowed.selector, "the opening's own error");
+        assertGt(p.healthFactor, 0, "the verdict's figures are kept");
+        vm.prank(borrower);
+        vm.expectRevert(p.refusal);
+        BasketAcceptFacet(address(diamond)).acceptBasketOffer(offerId, b, sig);
+    }
+
     function _args(bytes memory r) internal pure returns (bytes memory a) {
         a = new bytes(r.length - 4);
         for (uint256 i; i < a.length; ++i) a[i] = r[i + 4];
@@ -717,8 +801,18 @@ contract BasketAcceptTest is SetupTest {
         _preview(999, _twoLegs());
     }
 
-    function _nonceSlot(address acceptor, uint256 nonce) internal pure returns (bytes32) {
-        bytes32 base = bytes32(uint256(LibVaipakam.VANGKI_STORAGE_POSITION) + 276);
-        return keccak256(abi.encode(nonce, keccak256(abi.encode(acceptor, base))));
+    /// @notice The lent asset is no longer liquid, as the lender's offer
+    ///         recorded it: the basket rule on the lent asset refuses the accept
+    ///         and its preview alike.
+    function test_lentAssetNoLongerLiquid_refused() public {
+        uint256 offerId = _postLender();
+        LibBasketAcceptTerms.BasketAcceptTerms memory b = _basket(offerId, _twoLegs());
+        bytes memory sig = _sign(b, borrowerPk);
+        mockOracleLiquidity(mockERC20, LibVaipakam.LiquidityStatus.Illiquid);
+        bytes memory refusal = abi.encodeWithSelector(BasketFacet.BasketLendingAssetNotLiquid.selector, mockERC20);
+        assertEq(_preview(offerId, _twoLegs()).refusal, refusal, "the preview returns it");
+        vm.prank(borrower);
+        vm.expectRevert(refusal);
+        BasketAcceptFacet(address(diamond)).acceptBasketOffer(offerId, b, sig);
     }
 }

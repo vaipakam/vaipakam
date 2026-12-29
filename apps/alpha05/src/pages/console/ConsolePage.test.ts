@@ -40,7 +40,7 @@ const values = {
   keepersPaused: false,
   autoPauseAvailableAt: '0',
   autoPauseDurationSeconds: '1800',
-  partialLiqDustFloorNumeraire: '0',
+  rewardClaimHorizonDays: '0',
   treasury: '0x1111111111111111111111111111111111111111',
 };
 
@@ -53,8 +53,8 @@ describe('ConsoleView', () => {
     expect(out).toContain('2 min ago');
     expect(out).toContain('Treasury share of interest');
     expect(out).toContain('2%');
-    expect(out).toContain('Partial liquidation: dust floor');
-    expect(out).toMatch(/data-setting="partialLiqDustFloorNumeraire" data-value="&quot;0&quot;">Off/);
+    expect(out).toContain('Reward claim horizon');
+    expect(out).toMatch(/data-setting="rewardClaimHorizonDays" data-value="&quot;0&quot;">Off/);
     expect(out).toContain('Smallest offer value');
     expect(out).toContain('did not answer these');
     // An eventless setting shown from a snapshot says so.
@@ -99,10 +99,10 @@ describe('ConsoleView', () => {
     expect(out).toContain('data-switch="keepersPaused" data-state="running"');
     expect(out).toContain('data-switch="autoExtend" data-state="unanswered"');
     // #3606 — the readers publish these now; this snapshot did not answer them.
-    for (const sw of ['fullTariff', 'serviceCapacity', 'keeperReward', 'internalMatch', 'prepayListing', 'riskAccessGate', 'horizon']) {
+    for (const sw of ['fullTariff', 'serviceCapacity', 'keeperReward', 'internalMatch', 'prepayListing', 'riskAccessGate']) {
       expect(out).toContain(`data-switch="${sw}" data-state="unanswered"`);
     }
-    expect(out).toContain('data-switch="discountPriceSource" data-state="inSettings"');
+    expect(out).toContain('data-switch="horizon" data-state="off"');
     for (const dark of ['discountedLiquidation', 'cutoverArming']) {
       expect(out).toContain(`data-switch="${dark}" data-state="notRead"`);
     }

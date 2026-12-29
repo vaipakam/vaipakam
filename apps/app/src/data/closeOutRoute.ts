@@ -23,9 +23,8 @@
  *    deployment record declares it, and only after reading that it would
  *    pay: not switched to revert, callable by the Diamond, and holding
  *    enough of the principal asset to cover what it would owe.
- *  - **Balancer V2 is not asked.** Its only source is a subgraph whose
- *    hosting is in doubt (#2468); a venue we cannot verify is left out
- *    rather than sent on a guess.
+ *  - **An adapter of no kind this build knows is not asked**: a venue we
+ *    cannot verify is left out rather than sent on a guess.
  *
  * What it does NOT do is protect the sale price — and does not need to.
  * The contract computes its own oracle-derived minimum and every adapter
@@ -36,7 +35,7 @@
  */
 import type { Address, PublicClient } from 'viem';
 import {
-  aggregatorAnswerForStatus,
+  aggregatorRefusal,
   buildCloseOutRoute as buildSharedRoute,
   classifySlots as classifySharedSlots,
   readCloseOutRoster,
@@ -44,6 +43,7 @@ import {
   type AggregatorAnswer,
   type AggregatorSource,
   type ClassifiedSlot,
+  type CloseOutJudgement,
   type CloseOutRoster,
   type CloseOutRoute,
   type CloseOutSale,
@@ -56,20 +56,21 @@ import { agentOrigin } from '../lib/endpoints';
 // `@vaipakam/lib/routeBuilder`. This module is the app's side of it: how
 // the app reaches the aggregators (through the agent's key-holding proxy,
 // never 0x — see `SlotAskability` there), and the card's standing read.
+// The sale's size is read as the close-out itself would read it.
+export { readCloseOutSalePlan } from '@vaipakam/lib/closeOutPreview';
 export {
-  FORCED_SALE_KIND,
+  FORCED_SALE_FALLBACK_DEFERRED_TOPIC,
   forcedSaleQuoteAccepted,
   forcedSaleQuoteAmount,
+  judgeCloseOut,
   noQuoteReason,
-  previewCloseOut,
-  readForcedSalePlan,
   readCloseOutRoster,
   routeMissingAnswers,
   routePosture,
   SWAP_ADAPTER_SUCCEEDED_TOPIC,
   SWAP_ALL_ADAPTERS_FAILED_TOPIC,
+  venuesNotHeard,
   type ClassifiedSlot,
-  type CloseOutPreview,
   type CloseOutRoster,
   type CloseOutRoute,
   type CloseOutSale,
@@ -79,6 +80,34 @@ export {
   type SlotAskability,
   type SlotOutcome,
 } from '@vaipakam/lib/routeBuilder';
+
+/** Why a close-out that was promised as a sale is not sent. */
+export type SaleSendBlock = 'settles-in-kind' | 'only-recorded' | 'no-sale' | 'unread';
+
+/**
+ * Whether the app sends what `judgeCloseOut` judged, as a sale. The shared
+ * rule says what the call would be and whether anyone may send it now; the
+ * app adds one thing: a lender pressed a button that promised a sale, so an
+ * ending the rule would allow a keeper to send (a settlement in kind, or a
+ * recorded failure) is told to them and not sent.
+ *
+ * `null` sends: the route sells, or the trial could not be read while the
+ * chain is known to stay closed for a settlement in kind.
+ */
+export function saleSendBlock({ verdict, detail }: CloseOutJudgement): SaleSendBlock | null {
+  if (verdict.act === 'send' && (verdict.as === 'sale' || verdict.as === 'unread')) return null;
+  switch (detail.preview) {
+    case 'fallback':
+      return 'settles-in-kind';
+    case 'deferred':
+      return 'only-recorded';
+    case 'unknown':
+      // Run and refused: the loan moved on since the simulation passed.
+      return detail.refusal === undefined ? 'unread' : 'no-sale';
+    default:
+      return 'no-sale';
+  }
+}
 
 /** The agent's origin for quotes, or `null` when the deployment has none. */
 export function agentQuoteOrigin(): string | null {
@@ -228,14 +257,15 @@ async function agentQuote(
         parsed !== null && typeof parsed === 'object' && 'error' in (parsed as object);
       return parsed === undefined || envelope ? 'unanswered' : { body: parsed };
     }
+    const said: unknown = await res.json().catch(() => null);
     // `quoteProxy.ts` answers 503 `oneinch-not-configured` when its key is
     // absent. Its rate-limit refusals carry other names on purpose
     // (`apps/agent/src/rateLimit.ts`), so they read as no answer.
     if (res.status === 503) {
-      const err = ((await res.json().catch(() => null)) as { error?: unknown } | null)?.error;
+      const err = (said as { error?: unknown } | null)?.error;
       if (typeof err === 'string' && err.endsWith('-not-configured')) return 'unconfigured';
     }
-    return aggregatorAnswerForStatus(res.status);
+    return aggregatorRefusal('oneinch', res.status, said);
   } catch {
     return 'unanswered';
   } finally {

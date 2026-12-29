@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibLenderYieldFeeHost} from "../libraries/LibLenderYieldFeeHost.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
@@ -12,10 +13,8 @@ import {LibFeeFloor} from "../libraries/LibFeeFloor.sol";
 import {LibDelivery} from "../libraries/LibDelivery.sol";
 import {LibCloseoutFreeze} from "../libraries/LibCloseoutFreeze.sol";
 import {LibPeriodicInterest} from "../libraries/LibPeriodicInterest.sol";
+import {LibRepayHealth} from "../libraries/LibRepayHealth.sol";
 import {LibPartialSwapPlan} from "../libraries/LibPartialSwapPlan.sol";
-import {LibVPFIDiscount} from "../libraries/LibVPFIDiscount.sol";
-import {VPFIDiscountFacet} from "./VPFIDiscountFacet.sol";
-import {RiskFacet} from "./RiskFacet.sol";
 import {SettlementLegFacet} from "./SettlementLegFacet.sol";
 import {LibSettlement} from "../libraries/LibSettlement.sol";
 import {LibMetricsHooks} from "../libraries/LibMetricsHooks.sol";
@@ -23,7 +22,6 @@ import {LibPrepayCleanup} from "../libraries/LibPrepayCleanup.sol";
 import {VaipakamNFTFacet} from "./VaipakamNFTFacet.sol";
 import {EncumbranceMutateFacet} from "./EncumbranceMutateFacet.sol";
 import {InteractionRewardsFacet} from "./InteractionRewardsFacet.sol";
-import {IBasketHealth} from "../interfaces/IBasketHealth.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 
 /**
@@ -107,14 +105,9 @@ contract SwapToRepaySettleFacet is IVaipakamErrors {
         uint256 lateFeeFrom
     );
 
-    /// @notice #1383 — the lender yield-fee resolve host cross-facet call
-    ///         reverted (should be unreachable). Byte-identical to the
-    ///         partial facet's declaration.
-    error LenderYieldFeeResolveFailed();
-
     /// @notice A partial sale left the loan's health factor lower than before
     ///         it. Byte-identical to the partial facet's declaration.
-    error PartialSwapWorsensHealthFactor(uint256 hfBefore, uint256 hfAfter);
+    error PartialSwapWorsensHealthFactor(uint256 healthBefore, uint256 healthAfter);
 
     /// @notice The settlement is reached only by the Diamond's own partial
     ///         swap-to-repay. Byte-identical to the partial facet's
@@ -122,23 +115,59 @@ contract SwapToRepaySettleFacet is IVaipakamErrors {
     error OnlyDiamondInternal();
 
     /// @notice How a swap-to-repay's proceeds were divided. Every unit of
-    ///         `proceeds` is in `lenderPaid + treasuryShare + borrowerSurplus`.
+    ///         `proceeds` is in `lenderPaid + treasuryDue + borrowerSurplus`.
     /// @param proceeds        What the sale raised, measured on the Diamond.
     /// @param principal       The principal retired.
     /// @param interest        The interest and late fee paid.
     /// @param lateFee         The late fee within `interest`.
     /// @param lenderPaid      The principal plus the lender side's part of the
     ///                        interest, held for the lender position.
-    /// @param treasuryShare   The treasury's part of the interest.
+    /// @param treasuryDue     The treasury's part of the interest, as due.
     /// @param borrowerSurplus What is left, held for the borrower position.
+    /// @param treasuryReceived What of `treasuryDue` reached the treasury now:
+    ///                        0 when the token refused it and it waits in the
+    ///                        borrower's vault (`TreasuryShareParked`), less
+    ///                        than due for a token that charges on transfer.
     struct RepaySettled {
         uint256 proceeds;
         uint256 principal;
         uint256 interest;
         uint256 lateFee;
         uint256 lenderPaid;
-        uint256 treasuryShare;
+        uint256 treasuryDue;
         uint256 borrowerSurplus;
+        uint256 treasuryReceived;
+    }
+
+    /// @notice How a single-asset swap-to-repay's proceeds were divided, with
+    ///         the fields of {RepaySettled}: `lenderPaid`, `treasuryDue` and
+    ///         `borrowerSurplus` add to `proceeds`. A basket loan's division is
+    ///         stated by `BasketRepaySettled`.
+    /// @param closed Whether the repayment closed the loan.
+    /// @custom:event-category informational/settlement
+    event SwapToRepaySettled(
+        uint256 indexed loanId,
+        bool closed,
+        uint256 proceeds,
+        uint256 principal,
+        uint256 interest,
+        uint256 lateFee,
+        uint256 lenderPaid,
+        uint256 treasuryDue,
+        uint256 treasuryReceived,
+        uint256 borrowerSurplus
+    );
+
+    /// @notice Loan `loanId`'s health factor (1e18) with everything owed now
+    ///         counted, the late fee included: the figure a partial repayment
+    ///         from collateral may not lower ({LibRepayHealth}).
+    function repayHealth(uint256 loanId) external view returns (uint256) {
+        return LibRepayHealth.current(LibVaipakam.storageSlot().loans[loanId]);
+    }
+
+    /// @dev The one post-sale check of a partial repayment from collateral.
+    function _requireHealthKept(LibVaipakam.Loan storage loan, uint256 healthBefore) private view {
+        LibPartialSwapPlan.requireHealthKept(healthBefore, LibRepayHealth.current(loan));
     }
 
     /// @notice #3186 — the legs a partial swap-to-repay
@@ -148,9 +177,9 @@ contract SwapToRepaySettleFacet is IVaipakamErrors {
     ///         at the slippage floor. Refusals are returned, never raised.
     /// @dev    Loan-level only. Not covered, because they depend on the caller
     ///         or on the state after the sale: who may run it (the borrower
-    ///         position's manager, not the lender side, not a Held account),
-    ///         and the post-sale checks (the health factor no worse, the
-    ///         loan-to-value back inside the loan's opening limit). The real
+    ///         position's manager, not the lender side, not a Held account).
+    ///         A sale that would leave {repayHealth} lower is refused here as
+    ///         the entry refuses it. The real
     ///         fill may differ from both figures shown; anything above the
     ///         interest and principal is held for the borrower position.
     function previewSwapToRepayPartial(uint256 loanId, uint256 collateralAmount)
@@ -166,7 +195,7 @@ contract SwapToRepaySettleFacet is IVaipakamErrors {
     /// @dev    `address(this)`-gated. Reached only from
     ///         `SwapToRepayPartialFacet`, which holds the Diamond's reentrancy
     ///         guard (or runs under the instruction executor that does), has
-    ///         applied every gate, read `hfBefore` before the sale, sold, and
+    ///         applied every gate, read {repayHealth} before the sale, sold, and
     ///         refunded the unspent input. Carries no `nonReentrant` of its
     ///         own for that reason. Fund flow, in order: the treasury share of
     ///         the interest (through the fee host, measured), the lender side's
@@ -178,7 +207,7 @@ contract SwapToRepaySettleFacet is IVaipakamErrors {
     /// @param loanId       The loan.
     /// @param outputAmount What the sale delivered to the Diamond.
     /// @param consumed     The collateral the sale actually spent.
-    /// @param hfBefore     The health factor before the sale.
+    /// @param healthBefore {repayHealth} before the sale.
     /// @param actor        The borrower side the repayment is made for.
     /// @param adapterUsed  The adapter index that succeeded, for the event.
     /// @return principalRepaid The principal the repayment retired.
@@ -186,7 +215,7 @@ contract SwapToRepaySettleFacet is IVaipakamErrors {
         uint256 loanId,
         uint256 outputAmount,
         uint256 consumed,
-        uint256 hfBefore,
+        uint256 healthBefore,
         address actor,
         uint256 adapterUsed
     ) external returns (uint256 principalRepaid) {
@@ -197,34 +226,10 @@ contract SwapToRepaySettleFacet is IVaipakamErrors {
         // unspent input was already refunded to the vault and re-liened.
         LibLoanCollateral.reduce(loan, consumed);
 
-        // ── Post-repay guards ────────────────────────────────────────
-        // Pass-2 A2 (#1190, Codex #1229) — the sale must not worsen HF.
-        uint256 hfAfter = abi.decode(
-            LibFacet.crossFacetStaticCall(
-                abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector, loanId),
-                HealthFactorCalculationFailed.selector
-            ),
-            (uint256)
-        );
-        if (hfAfter < hfBefore) revert PartialSwapWorsensHealthFactor(hfBefore, hfAfter);
-
-        // #394 Lever A — post-sale LTV back inside the loan's opening cap.
-        uint256 ltv = abi.decode(
-            LibFacet.crossFacetStaticCall(
-                abi.encodeWithSelector(RiskFacet.calculateLTV.selector, loanId),
-                LTVCalculationFailed.selector
-            ),
-            (uint256)
-        );
-        if (
-            ltv >
-            LibVaipakam.effectiveLoanInitLtvCapBps(
-                loan.initLtvCapBpsAtInit,
-                LibVaipakam.assetInitLtvCeilingBps(LibLoanCollateral.asset(loan))
-            )
-        ) revert LTVExceeded();
+        _requireHealthKept(loan, healthBefore);
 
         emit SwapToRepayPartialExecuted(loanId, actor, consumed, outputAmount, r.principal, adapterUsed);
+        _emitSettled(loanId, false, r);
         _emitLateFee(loanId, loan, r);
         return r.principal;
     }
@@ -234,25 +239,24 @@ contract SwapToRepaySettleFacet is IVaipakamErrors {
     ///         single-asset partial, and run the basket's post-sale check.
     /// @dev    `address(this)`-gated. Reached only from
     ///         `BasketHolderStepFacet.swapToRepayBasketPartial`, which holds the
-    ///         Diamond guard, has applied every gate, read `hfBefore` (the
-    ///         basket's one health valuation) before the sale, and sold the
+    ///         Diamond guard, has applied every gate, read {repayHealth}
+    ///         before the sale, and sold the
     ///         legs (each leg's amount and lien already lowered by the leg
-    ///         sale). Fund flow as {settlePartialSwapProceeds}. The check: the
-    ///         basket's health read from the loan as it now stands must not be
-    ///         below `hfBefore` (`PartialSwapWorsensHealthFactor`).
+    ///         sale). Fund flow as {settlePartialSwapProceeds}. The check
+    ///         is the single-asset partial's: {repayHealth} no lower than
+    ///         before (`PartialSwapWorsensHealthFactor`).
     /// @param loanId       The basket loan.
     /// @param outputAmount What the leg sales delivered to the Diamond.
-    /// @param hfBefore     The basket health factor before the sale (1e18).
+    /// @param healthBefore {repayHealth} before the sale.
     /// @return r How the proceeds were divided.
-    function settleBasketPartialProceeds(uint256 loanId, uint256 outputAmount, uint256 hfBefore)
+    function settleBasketPartialProceeds(uint256 loanId, uint256 outputAmount, uint256 healthBefore)
         external
         returns (RepaySettled memory r)
     {
         if (msg.sender != address(this)) revert OnlyDiamondInternal();
         LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
         r = _bookPartial(loanId, loan, outputAmount);
-        (uint256 hfAfter,,) = IBasketHealth(address(this)).basketHealthFactor(loanId);
-        if (hfAfter < hfBefore) revert PartialSwapWorsensHealthFactor(hfBefore, hfAfter);
+        _requireHealthKept(loan, healthBefore);
         _emitLateFee(loanId, loan, r);
     }
 
@@ -295,7 +299,7 @@ contract SwapToRepaySettleFacet is IVaipakamErrors {
         // consolidation can leave `loan.lender` stale. The sum
         // `lenderDue + treasuryShare` is invariant under the shift.
         {
-            (uint256 lenderExtra, uint256 newTreasury) = _resolveLenderYieldFee(
+            (uint256 lenderExtra, uint256 newTreasury) = LibLenderYieldFeeHost.resolve(
                 loanId, LibPositionNFT.ownerOf(loan.lenderTokenId), plan.interest + plan.lateFee, plan.treasuryShare
             );
             if (lenderExtra > 0) {
@@ -307,12 +311,12 @@ contract SwapToRepaySettleFacet is IVaipakamErrors {
 
         // #2440 — measured, accrued as it arrived. #3396 — a refused share
         // waits in the stored borrower's vault (source 2).
-        LibFacet.treasuryShareOrPark(
+        r.treasuryReceived = LibFacet.treasuryShareOrPark(
             2,
-            loan.borrower,
+            loan.borrower, loanId,
             loan.principalAsset,
             plan.treasuryShare,
-            LibFeeFloor.interest(plan.interest + plan.lateFee, LibVaipakam.effectiveTreasuryFeeBps(loan))
+            LibFeeFloor.interest(plan.interest + plan.lateFee, loan.treasuryFeeBps)
         );
 
         // #954 §1.1 / #3396 — the lender proceeds, claim row and reservation
@@ -336,11 +340,11 @@ contract SwapToRepaySettleFacet is IVaipakamErrors {
         );
 
         // #954 §2.1 / #3629 — the surplus is held for the borrower position
-        // on the loan's surplus row, never paid to a wallet, never blocking.
+        // on the loan's surplus row, never paid to a wallet. A sanctions flag
+        // never stops it, and a token that refuses the borrower's vault leaves
+        // it in the lender's; only a token that refuses both stops this step.
         r.borrowerSurplus = proceeds - required;
-        LibCloseoutFreeze.holdBorrowerSurplus(
-            s, loanId, loan, LibPositionNFT.ownerOf(loan.borrowerTokenId), r.borrowerSurplus
-        );
+        LibCloseoutFreeze.holdBorrowerShare(loanId, loan.principalAsset, r.borrowerSurplus, true);
 
         // Codex round-1 PR #390 P2 #3 — both position tokens read Repaid.
         _markRepaid(loan.borrowerTokenId, loanId);
@@ -366,7 +370,8 @@ contract SwapToRepaySettleFacet is IVaipakamErrors {
         r.interest = plan.interest + plan.lateFee;
         r.lateFee = plan.lateFee;
         r.lenderPaid = plan.lenderDue;
-        r.treasuryShare = plan.treasuryShare;
+        r.treasuryDue = plan.treasuryShare;
+        if (!LibLoanCollateral.isBasket(loan)) _emitSettled(loanId, true, r);
     }
 
     // ─── Internals ───────────────────────────────────────────────────────
@@ -397,7 +402,7 @@ contract SwapToRepaySettleFacet is IVaipakamErrors {
         // `plan.principal` and the borrower surplus are invariant.
         {
             address settlingLender = LibPositionNFT.ownerOf(loan.lenderTokenId);
-            (uint256 lenderExtra, uint256 newTreasury) = _resolveLenderYieldFee(
+            (uint256 lenderExtra, uint256 newTreasury) = LibLenderYieldFeeHost.resolve(
                 loanId,
                 settlingLender,
                 plan.interest,
@@ -412,12 +417,12 @@ contract SwapToRepaySettleFacet is IVaipakamErrors {
         // ── Settle waterfall — diamond-held pattern ──────────────────
         // #2440 — measured, accrued as it arrived (TreasuryFeeFacet).
         // #3396 — a refused share waits in the stored borrower's vault (source 2).
-        LibFacet.treasuryShareOrPark(
+        r.treasuryReceived = LibFacet.treasuryShareOrPark(
             2,
-            loan.borrower,
+            loan.borrower, loanId,
             loan.principalAsset,
             plan.treasuryShare,
-            LibFeeFloor.interest(plan.interest, LibVaipakam.effectiveTreasuryFeeBps(loan))
+            LibFeeFloor.interest(plan.interest, loan.treasuryFeeBps)
         );
 
         // #3629 — the lender side's part is held for the lender position:
@@ -461,9 +466,7 @@ contract SwapToRepaySettleFacet is IVaipakamErrors {
         // held on the loan's surplus row in the stored borrower's vault, for
         // the borrower-position holder's claim, never paid to a wallet.
         uint256 surplus = outputAmount - plan.treasuryShare - lenderTotal;
-        LibCloseoutFreeze.holdBorrowerSurplus(
-            s, loanId, loan, LibPositionNFT.ownerOf(loan.borrowerTokenId), surplus
-        );
+        LibCloseoutFreeze.holdBorrowerShare(loanId, loan.principalAsset, surplus, true);
 
         // ── Loan state updates ───────────────────────────────────────
         // #1808 — through the ledger's single writer (checkpoint first).
@@ -479,8 +482,16 @@ contract SwapToRepaySettleFacet is IVaipakamErrors {
         r.interest = plan.interest;
         r.lateFee = plan.lateFee;
         r.lenderPaid = lenderTotal;
-        r.treasuryShare = plan.treasuryShare;
+        r.treasuryDue = plan.treasuryShare;
         r.borrowerSurplus = surplus;
+    }
+
+    /// @dev State the division of a single-asset repayment.
+    function _emitSettled(uint256 loanId, bool closed, RepaySettled memory r) private {
+        emit SwapToRepaySettled(
+            loanId, closed, r.proceeds, r.principal, r.interest, r.lateFee,
+            r.lenderPaid, r.treasuryDue, r.treasuryReceived, r.borrowerSurplus
+        );
     }
 
     /// @dev The late fee a partial repayment paid, when there was one.
@@ -498,31 +509,5 @@ contract SwapToRepaySettleFacet is IVaipakamErrors {
             ),
             NFTStatusUpdateFailed.selector
         );
-    }
-
-    /// @dev #1383 — resolve the lender yield-fee discount for `settlingLender`
-    ///      through the `VPFIDiscountFacet` host (the same helper the full
-    ///      route carries). A strict no-op for an ineligible loan.
-    function _resolveLenderYieldFee(
-        uint256 loanId,
-        address settlingLender,
-        uint256 interestForQuote,
-        uint256 treasuryShare
-    ) private returns (uint256 lenderExtra, uint256 newTreasury) {
-        LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
-        if (treasuryShare == 0 || !LibVPFIDiscount.lenderYieldFeeEligible(loan, settlingLender)) {
-            return (0, treasuryShare);
-        }
-        bytes memory ret = LibFacet.crossFacetCallReturn(
-            abi.encodeWithSelector(
-                VPFIDiscountFacet.resolveLenderYieldFeeFor.selector,
-                loanId,
-                settlingLender,
-                interestForQuote,
-                treasuryShare
-            ),
-            LenderYieldFeeResolveFailed.selector
-        );
-        (lenderExtra, newTreasury, ) = abi.decode(ret, (uint256, uint256, uint256));
     }
 }

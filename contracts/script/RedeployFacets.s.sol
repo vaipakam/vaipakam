@@ -36,6 +36,7 @@ import {CollateralConcentrationFacet} from "../src/facets/CollateralConcentratio
 import {LegalFacet} from "../src/facets/LegalFacet.sol";
 import {FallbackCustodyFacet} from "../src/facets/FallbackCustodyFacet.sol";
 import {SwapAttemptFacet} from "../src/facets/SwapAttemptFacet.sol";
+import {FeeLevelsFacet} from "../src/facets/FeeLevelsFacet.sol";
 import {TreasuryFeeFacet} from "../src/facets/TreasuryFeeFacet.sol";
 import {NotificationFeeFacet} from "../src/facets/NotificationFeeFacet.sol";
 import {ForcedSaleFacet} from "../src/facets/ForcedSaleFacet.sol";
@@ -145,6 +146,9 @@ contract RedeployFacets is Script {
     /// @notice #3359 - the target Diamond predates the forced-sale floor
     ///         rule; see {_requireSaleFloorRule}.
     error PredatesSaleFloorRule(address diamond);
+    /// @notice #4525 / #4536 - the target Diamond predates the fee levels;
+    ///         see {_requireFeeLevels}.
+    error PredatesFeeLevels(address diamond);
     /// @notice #3649 stage 3 - the target Diamond predates the treasury floor
     ///         split; see {_requireTreasuryFeeFloor}.
     error PredatesTreasuryFeeFloor(address diamond);
@@ -266,6 +270,7 @@ contract RedeployFacets is Script {
         // {_requireSaleFloorRule}.
         _requireSaleFloorRule(diamond);
         _requireTreasuryFeeFloor(diamond);
+        _requireFeeLevels(diamond);
         _requireVaultOutflowPolicy(diamond);
 
         Signers.start(deployer);
@@ -319,9 +324,8 @@ contract RedeployFacets is Script {
         // The claim reads moved off ClaimFacet to ClaimViewFacet (EIP-170 split);
         // they refresh together, so the reads never stay on the old ClaimFacet.
         address claimViewFacet = ArtifactDeploy.deploy(type(ClaimViewFacet).name);
-        // #691 — the internal-match executors (triggerInternalMatchLiquidation +
-        // attemptInternalMatchAutoDispatch) gained the eager-consolidation +
-        // VPFI-restamp hooks. Refresh RiskMatchLiquidationFacet so a curated
+        // #691 — the internal match (triggerInternalMatchLiquidation) gained
+        // the eager-consolidation + VPFI-restamp hooks. Refresh RiskMatchLiquidationFacet so a curated
         // redeploy doesn't leave transferred-position internal matches bypassing
         // the new consolidation while the rest of the close-out family is
         // upgraded.
@@ -450,16 +454,17 @@ contract RedeployFacets is Script {
         // against any target diamond.
         (bytes4[] memory hfToAdd, bytes4[] memory hfToReplace) =
             _partitionByRouting(diamond, _riskAddSelectors());
-        // #2696 — `updateRiskParams` dropped the retired reserve factor, so its
-        // selector changed: the new one is partitioned with the Add set above
-        // (an Add on a pre-#2696 Diamond, a Replace after), and the old one is
-        // Removed wherever it is still routed (empty on a fresh or migrated
+        // #2696 — `updateRiskParams` dropped the retired reserve factor, and
+        // #4525 its liquidation bonus, so its selector changed twice: the live
+        // one is partitioned with the Add set above, and both old ones are
+        // Removed wherever they are still routed (empty on a fresh or migrated
         // Diamond, so the step is idempotent). K1 retired the external
         // `completeOffset` recovery entry the same way: removed wherever it
         // is still routed, so it never stays on the old offset bytecode.
-        bytes4[] memory retiredSelectors = new bytes4[](2);
+        bytes4[] memory retiredSelectors = new bytes4[](3);
         retiredSelectors[0] = FacetSelectors.retiredUpdateRiskParamsSelector();
         retiredSelectors[1] = FacetSelectors.retiredCompleteOffsetSelector();
+        retiredSelectors[2] = FacetSelectors.retiredUpdateRiskParamsWithBonusSelector();
         (, bytes4[] memory retiredToRemove) = _partitionByRouting(diamond, retiredSelectors);
         // #658 — same Add/Replace-by-routing split for the ConsolidationFacet
         // selector set: on a current-version diamond the two #594 standalone
@@ -493,16 +498,6 @@ contract RedeployFacets is Script {
         // already refused a Diamond from before it.
         (bytes4[] memory refiToAdd, bytes4[] memory refiToReplace) =
             _partitionByRouting(diamond, _refinanceSelectors());
-        // #2625 item 3 — RiskMatchLiquidationFacet gained
-        // `executeAutoDispatchMatch`, the match body the auto-dispatch reaches
-        // by self-call. On an older diamond the other two are routed (Replace)
-        // and it is new (Add); left out, every liquidation, default and claim
-        // that finds a match candidate would revert `FunctionDoesNotExist`.
-        // The routed subset is never empty (`triggerInternalMatchLiquidation`
-        // is routed on every existing diamond), so the fixed Replace slot stays
-        // valid.
-        (bytes4[] memory rmToAdd, bytes4[] memory rmToReplace) =
-            _partitionByRouting(diamond, _riskMatchSelectors());
         // #1817 r9 — the accumulator's surface, same Add/Replace-by-routing
         // split. {_requireTierRecordSeam} has already refused a Diamond that
         // does not route `syncTierRecord`, so on every accepted target the
@@ -641,7 +636,10 @@ contract RedeployFacets is Script {
                     _earlyWithdrawalSettleCuts(diamond),
                     // #3851 - the loan's opening record left LoanFacet (cut
                     // above), which self-calls it for every loan it opens.
-                    _loanOpenRecordCuts(diamond)
+                    _concatCuts(
+                        _loanOpenRecordCuts(diamond),
+                        _riskMatchLegCuts(diamond, address(riskMatchFacet))
+                    )
                 )
             );
 
@@ -652,7 +650,6 @@ contract RedeployFacets is Script {
             (ewToAdd.length > 0 ? 1 : 0) +
             (ewdToAdd.length > 0 ? 1 : 0) +
             (refiToAdd.length > 0 ? 1 : 0) +
-            (rmToAdd.length > 0 ? 1 : 0) +
             (accToAdd.length > 0 ? 1 : 0) + (accToReplace.length > 0 ? 1 : 0) +
             (claimToAdd.length > 0 ? 1 : 0) + (claimToReplace.length > 0 ? 1 : 0) +
             (claimToRemove.length > 0 ? 1 : 0) +
@@ -690,13 +687,9 @@ contract RedeployFacets is Script {
         // bytecode. #2349 — only the ROUTED subset goes through this Replace;
         // the new match entry is Add'ed below on a pre-#2349 diamond.
         cuts[6] = _replace(address(refinanceFacet), refiToReplace);
-        // #691 — RiskMatch selectors are already routed on a current diamond
-        // (triggerInternalMatchLiquidation + the cross-facet-only
-        // attemptInternalMatchAutoDispatch), so a plain Replace repoints them to
-        // the consolidation-aware bytecode. #2625 item 3 — only the ROUTED
-        // subset goes through this Replace; the new self-call entry is Add'ed
-        // below on an older diamond.
-        cuts[7] = _replace(address(riskMatchFacet), rmToReplace);
+        // #691 — the internal match is already routed on a current diamond, so
+        // a plain Replace repoints it to the refreshed bytecode.
+        cuts[7] = _replace(address(riskMatchFacet), _riskMatchSelectors());
         // #1780 — `sellLoanViaBuyOffer` is already routed on every existing
         // diamond (it was part of EarlyWithdrawalFacet's surface), so it is a
         // plain Replace that repoints the selector to the new address.
@@ -749,11 +742,6 @@ contract RedeployFacets is Script {
         // Add is cut.
         if (ewdToAdd.length > 0) {
             cuts[idx++] = _add(address(earlyWithdrawalDirectFacet), ewdToAdd);
-        }
-        // #2625 item 3 — the auto-dispatch's self-call entry is an Add on an
-        // older diamond (the routed pair went through the fixed Replace above).
-        if (rmToAdd.length > 0) {
-            cuts[idx++] = _add(address(riskMatchFacet), rmToAdd);
         }
         // #2349 — the matcher-fill refinance entry is an Add on any pre-#2349
         // diamond; on a current one the subset is empty and no Add is cut.
@@ -1259,11 +1247,11 @@ contract RedeployFacets is Script {
     ///      lien entries on old code that moves no total, and a pre-#3685
     ///      loan's release would underflow the total. Crossing the boundary is
     ///      a fresh deploy, never this refresh. The marker is the routing of
-    ///      `CollateralConcentrationFacet.newLoanInitLtvCapBps`. Called before
+    ///      `CollateralConcentrationFacet.newLoanFigures`. Called before
     ///      the broadcast starts, so a refused run sends nothing.
     function _requireCollateralConcentration(address diamond) internal view {
         if (
-            IDiamondLoupe(diamond).facetAddress(CollateralConcentrationFacet.newLoanInitLtvCapBps.selector)
+            IDiamondLoupe(diamond).facetAddress(CollateralConcentrationFacet.newLoanFigures.selector)
                 == address(0)
         ) revert PredatesCollateralConcentration(diamond);
     }
@@ -1339,6 +1327,20 @@ contract RedeployFacets is Script {
             IDiamondLoupe(diamond).facetAddress(TreasuryFeeFacet.getReservePartHeldByTreasury.selector)
                 == address(0)
         ) revert PredatesTreasuryFeeFloor(diamond);
+    }
+
+    /// @dev #4525 / #4536 - refuse a Diamond whose loans don't carry their own
+    ///      fee figures as `LibLoanFees` records them. The figures a loan
+    ///      settles on, and the figures in force, moved to new storage that
+    ///      only the new opening step and the new setters write; this script
+    ///      refreshes some of the facets that read them and not all, so on an
+    ///      older Diamond an open loan would settle on figures nobody recorded
+    ///      for it. The crossing is a fresh deploy. The marker is the routing
+    ///      of `isFeeRiseWaiting`. Called before the broadcast starts.
+    function _requireFeeLevels(address diamond) internal view {
+        if (IDiamondLoupe(diamond).facetAddress(FeeLevelsFacet.isFeeRiseWaiting.selector) == address(0)) {
+            revert PredatesFeeLevels(diamond);
+        }
     }
 
     /// @dev #3205 part 2 - refuse a Diamond that does not route the vault
@@ -1459,25 +1461,24 @@ contract RedeployFacets is Script {
         // are handled by the comprehensive deploy-modernization track, not this
         // same-version bytecode-refresh script.
         // The 6 selectors a pre-#394 (post-#395) diamond already routes — safe
-        // to Replace. The two #394 HF-floor selectors and the #2696 three-arg
+        // to Replace. The two #394 HF-floor selectors and the #4525 two-arg
         // `updateRiskParams` may be NEW and go through `_riskAddSelectors()`
         // (partitioned Add/Replace) instead — see the cut wiring above.
         // #2796 - `triggerLiquidation` gained the sell amount, so its selector
         // is new on an older Diamond and moved to `_riskAddSelectors()`.
         // `triggerLiquidationDiscounted` moved to RiskDiscountedLiquidationFacet
         // and is cut through `_riskDiscountedSelectors()`.
-        s = new bytes4[](4);
+        s = new bytes4[](3);
         s[0] = RiskFacet.calculateLTV.selector;
         s[1] = RiskFacet.calculateHealthFactor.selector;
         s[2] = RiskFacet.isCollateralValueCollapsed.selector;
-        s[3] = RiskFacet.triggerPartialLiquidation.selector;
     }
 
     /// @dev The RiskFacet selectors that may be unrouted on the target, so they
     ///      are partitioned by live routing (Add the unrouted, Replace the
     ///      routed): the #394 (Codex #647 round-5) runtime HF-floor knob, and
-    ///      the #2696 three-argument `updateRiskParams`, whose four-argument
-    ///      predecessor is Removed separately, and the #2796 sell-amount
+    ///      the #4525 two-argument `updateRiskParams`, whose three- and
+    ///      four-argument predecessors are Removed separately, and the #2796 sell-amount
     ///      `triggerLiquidation`, whose predecessor is Removed by
     ///      {_forcedSaleEntryCuts}.
     function _riskAddSelectors() internal pure returns (bytes4[] memory s) {
@@ -1504,13 +1505,15 @@ contract RedeployFacets is Script {
 
     /// @dev The DefaultedFacet selectors this script cuts through its routing
     ///      partition: `isLoanDefaultable`, routed on every Diamond it accepts,
-    ///      and #2083's `defaultKycAdmission`, which may be new. #2796's
+    ///      and `defaultKycAdmission` and `endFailedSaleRecord`, which may be
+    ///      new. #2796's
     ///      sell-amount `triggerDefault` is cut by {_forcedSaleEntryCuts}
     ///      instead.
     function _defaultedSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](2);
+        s = new bytes4[](3);
         s[0] = DefaultedFacet.isLoanDefaultable.selector;
         s[1] = DefaultedFacet.defaultKycAdmission.selector;
+        s[2] = DefaultedFacet.endFailedSaleRecord.selector;
     }
 
     /// @dev #2796 - the cuts the sell-amount entry points need beyond the
@@ -1633,9 +1636,9 @@ contract RedeployFacets is Script {
         if (toAdd.length > 0) out[i++] = _add(host, toAdd);
     }
 
-    /// @dev #3851 - the loan's opening record, split off LoanFacet: its one
-    ///      selector is new on a Diamond that predates the split (an Add) and
-    ///      routed on one that does not (a Replace). Refreshed with LoanFacet,
+    /// @dev #3851 - the loan's opening record, split off LoanFacet: each of
+    ///      its two selectors is an Add where the Diamond does not route it yet
+    ///      and a Replace where it does. Refreshed with LoanFacet,
     ///      which self-calls it for every loan it opens. The record's earlier
     ///      host, `OfferAcceptFeeFacet.recordOpenedLoan` (W6b), is retired:
     ///      where it is still routed it is removed, so no stale copy stays
@@ -1646,8 +1649,9 @@ contract RedeployFacets is Script {
     {
         address host = ArtifactDeploy.deploy(type(LoanOpenRecordFacet).name);
         console.log("LoanOpenRecord:       ", host);
-        bytes4[] memory sels = new bytes4[](1);
+        bytes4[] memory sels = new bytes4[](2);
         sels[0] = LoanOpenRecordFacet.recordLoanOpened.selector;
+        sels[1] = LoanOpenRecordFacet.recordOpeningFees.selector;
         (bytes4[] memory toAdd, bytes4[] memory toReplace) = _partitionByRouting(diamond, sels);
         bytes4 retired = bytes4(keccak256("recordOpenedLoan(uint256,uint256,address)"));
         bool removeRetired = IDiamondLoupe(diamond).facetAddress(retired) != address(0);
@@ -1745,20 +1749,30 @@ contract RedeployFacets is Script {
 
     /// @dev #658 PR-B2 — ClaimFacet selectors, mirrors
     ///      `DeployDiamond._getClaimSelectors` (kept in lockstep).
-    /// @dev #691 — RiskMatchLiquidationFacet selectors, mirrors
+    /// @dev #691 — RiskMatchLiquidationFacet's match entry; with
+    ///      {_riskMatchLegCuts} it mirrors
     ///      `DeployDiamond._getRiskMatchLiquidationSelectors` (kept in lockstep).
-    ///      `attemptInternalMatchAutoDispatch` is cross-facet-only
-    ///      (`onlyDiamondInternal`) but is routed through the Diamond, so it is
-    ///      cut + refreshed like any other selector.
     function _riskMatchSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](3);
+        s = new bytes4[](1);
         s[0] = RiskMatchLiquidationFacet.triggerInternalMatchLiquidation.selector;
-        s[1] = RiskMatchLiquidationFacet.attemptInternalMatchAutoDispatch.selector;
-        s[2] = RiskMatchLiquidationFacet.executeAutoDispatchMatch.selector;
+    }
+
+    /// @dev The match's test of one leg, as a read: added on a Diamond that
+    ///      does not route it yet, repointed on one that does.
+    function _riskMatchLegCuts(address diamond, address host)
+        internal
+        view
+        returns (IDiamondCut.FacetCut[] memory out)
+    {
+        bytes4[] memory s = new bytes4[](1);
+        s[0] = RiskMatchLiquidationFacet.requireInternalMatchLeg.selector;
+        (bytes4[] memory toAdd,) = _partitionByRouting(diamond, s);
+        out = new IDiamondCut.FacetCut[](1);
+        out[0] = toAdd.length > 0 ? _add(host, s) : _replace(host, s);
     }
 
     function _claimSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](10);
+        s = new bytes4[](12);
         s[0] = ClaimFacet.claimAsLender.selector;
         s[1] = ClaimFacet.claimAsBorrower.selector;
         s[2] = ClaimFacet.claimAsLenderWithRetry.selector;
@@ -1771,6 +1785,10 @@ contract RedeployFacets is Script {
         s[7] = ClaimFacet.setClaimRunConsent.selector;
         s[8] = ClaimFacet.getClaimRunConsent.selector;
         s[9] = ClaimFacet.runClaim.selector;
+        // #4973 — the collection a holder's manager signed.
+        s[10] = ClaimFacet.runSignedClaim.selector;
+        // The lender position's close once its last part is out. Self-only.
+        s[11] = ClaimFacet.closeLenderSideIfDone.selector;
     }
 
     /// @dev The claim reads, mirrors `DeployDiamond._getClaimViewSelectors`.
@@ -1805,11 +1823,15 @@ contract RedeployFacets is Script {
     ///      live routing. The #658 / #1817 restamp entries were retired with
     ///      the tier record seam (#1820), which this script refuses to cross.
     function _consolidationSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](4);
+        s = new bytes4[](8);
         s[0] = ConsolidationFacet.consolidateCollateralToHolder.selector;
         s[1] = ConsolidationFacet.consolidatePrincipalToHolder.selector;
         s[2] = ConsolidationFacet.eagerConsolidateToHolder.selector;
         s[3] = ConsolidationFacet.eagerConsolidateBothSides.selector;
+        s[4] = ConsolidationFacet.consolidateSideOrStay.selector;
+        s[5] = ConsolidationFacet.consolidateStrictInternal.selector;
+        s[6] = ConsolidationFacet.pullForSaleOrRefused.selector;
+        s[7] = ConsolidationFacet.pullForSale.selector;
     }
 
     /// @dev #1817 r9 — full VPFIDiscountAccumulatorFacet selector set, mirrors

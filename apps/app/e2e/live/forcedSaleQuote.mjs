@@ -15,8 +15,10 @@
  * `forcedSaleQuote.test.mjs` pins the two to the same answers.
  */
 
-/** `ForcedSaleFacet.ForcedSaleKind.TimeBasedDefault`. */
-export const TIME_BASED_DEFAULT = 3;
+import { decodeFunctionResult, toFunctionSelector } from 'viem';
+
+/** `CLOSE_OUT_ASK.DefaultSale` in `@vaipakam/lib/closeOutPreview`. */
+export const DEFAULT_SALE_ASK = 4;
 
 /**
  * The amount to quote for a plan, or `0n` when the plan says no sale is due.
@@ -32,22 +34,31 @@ export function quoteFromPlan(plan) {
 }
 
 /**
- * Read the default's sale plan from the Diamond and quote it.
+ * Read the default's sale plan as the default itself would size it
+ * (`previewAsCloseOut`, the page's own read), and quote it. Throws when the
+ * chain refused the plan or the loan is a basket, as the page's read does.
  *
- * @param {{ readContract: Function }} pub a viem public client
+ * @param {{ simulateContract: Function }} pub a viem public client
  * @param {`0x${string}`} diamond
- * @param {readonly unknown[]} abi an ABI carrying `previewForcedSale`
+ * @param {readonly unknown[]} abi an ABI carrying `previewAsCloseOut` and
+ *        `previewForcedSale`
  * @param {bigint} loanId
  * @param {bigint} [blockNumber] read at this block when given
  * @returns {Promise<bigint>}
  */
 export async function readDefaultQuote(pub, diamond, abi, loanId, blockNumber) {
-  const plan = await pub.readContract({
+  const { result } = await pub.simulateContract({
     address: diamond,
     abi,
-    functionName: 'previewForcedSale',
-    args: [loanId, TIME_BASED_DEFAULT],
+    functionName: 'previewAsCloseOut',
+    args: [[{ id: loanId, kind: DEFAULT_SALE_ASK }]],
     ...(blockNumber !== undefined ? { blockNumber } : {}),
   });
-  return quoteFromPlan(plan);
+  const [answer] = result;
+  if (!answer?.ok) throw new Error(`the default's sale plan was refused (${String(answer?.data).slice(0, 10)})`);
+  const view = abi.find((e) => e.type === 'function' && e.name === 'previewForcedSale');
+  if (answer.view_.toLowerCase() !== toFunctionSelector(view)) {
+    throw new Error(`the default's sale plan was answered by another view (${answer.view_})`);
+  }
+  return quoteFromPlan(decodeFunctionResult({ abi: [view], functionName: 'previewForcedSale', data: answer.data }));
 }

@@ -54,57 +54,67 @@ library LibFallback {
         );
     }
 
-    /// @dev The rate at the current oracle, telling a MISSING price from a
-    ///      DISTRUSTED one (`OracleFacet.getAssetPriceStatus`, #666):
-    ///      - `priced` is false when either leg has no price at all, reads
-    ///        zero, or is a token whose `decimals()` cannot be read (#2419).
-    ///        The pair cannot be priced whatever the other leg says, so a
-    ///        caller may take its unpriced branch. That includes a pair whose
-    ///        other leg is distrusted: the missing-price rule wins there
-    ///        (owner decision 2026-10-22, #666), because a price that is not
-    ///        there cannot be waited out, and the unpriced split reads no
-    ///        price at all, so the distrusted one cannot shape it.
-    ///      - Otherwise, when either leg's price is distrusted (the sources
-    ///        that read checks against disagree: the secondary quorum, or
-    ///        the Pyth cross-check of the ETH reference), this REVERTS with
-    ///        that read's own error (`OraclePriceDivergence` or
-    ///        `OracleCrossCheckDivergence`), by repeating the strict read.
-    ///        A distrusted price is not a missing one: no caller may read
-    ///        it as "unpriced", because the unpriced branch of the
-    ///        failed-swap split hands the lender the whole collateral,
-    ///        which would reward whoever caused the disagreement. The revert unwinds the whole close-out, which
-    ///        can be retried once the feeds agree.
-    ///      `priced` is the ONLY availability signal: a priced rate can still
-    ///      convert a small amount to zero units, and that zero is a real
-    ///      figure, never "unavailable" (#1281 item 027). `r` is zero when
-    ///      `priced` is false.
+    /// @notice A loan priced at opening is closed out only at a price the
+    ///         guard vouches for, and its settings name no source for `asset`
+    ///         now. The step moves nothing and can be sent again once the
+    ///         asset has a price (PRC-016, PRC-018).
+    error CloseOutPriceMissing(address asset);
+
+    /// @dev The rate at the current oracle, one of three answers
+    ///      (`OracleFacet.getAssetPriceStatus`, #666, #5020):
+    ///      - a price: `priced` is true and `r` is the rate. A priced rate can
+    ///        still convert a small amount to zero units, and that zero is a
+    ///        real figure, never "unavailable" (#1281 item 027).
+    ///      - none: `priced` is false and `r` is zero. The guard's settings
+    ///        name no source for either asset. This answer comes first: a
+    ///        price that has no source cannot be waited out.
+    ///      - not vouched for: it REVERTS. The sources disagree, a source
+    ///        could not be read, or a token's `decimals()` could not. The
+    ///        refusal is that read's own error, by repeating the strict read
+    ///        (`OraclePriceDivergence`, `OracleCrossCheckDivergence`,
+    ///        `TokenDecimalsUnreadable`), so no caller can take a failed read
+    ///        for "none".
+    ///      For a close-out of a loan priced at opening use {closeOutRate},
+    ///      which accepts a price only.
     function tryOracleRate(
         address diamond,
         address collateralAsset,
         address principalAsset
     ) internal view returns (bool priced, Rate memory r) {
+        address missing;
+        (missing, r) = _readRate(diamond, collateralAsset, principalAsset);
+        priced = missing == address(0);
+    }
+
+    /// @notice The rate a close-out of a loan priced at opening is done at:
+    ///         the {tryOracleRate} answer, where only a price will do. An
+    ///         asset with no source is refused by name.
+    function closeOutRate(address diamond, address collateralAsset, address principalAsset)
+        internal
+        view
+        returns (Rate memory r)
+    {
+        address missing;
+        (missing, r) = _readRate(diamond, collateralAsset, principalAsset);
+        if (missing != address(0)) revert CloseOutPriceMissing(missing);
+    }
+
+    /// @dev The one read behind {tryOracleRate} and {closeOutRate}: `missing`
+    ///      is the first asset with no source, 0 when both have a price.
+    function _readRate(address diamond, address collateralAsset, address principalAsset)
+        private
+        view
+        returns (address missing, Rate memory r)
+    {
         (OracleFacet.PriceStatus colStatus, uint256 colPrice, uint8 colFeedDec) =
             OracleFacet(diamond).getAssetPriceStatus(collateralAsset);
         (OracleFacet.PriceStatus prinStatus, uint256 prinPrice, uint8 prinFeedDec) =
             OracleFacet(diamond).getAssetPriceStatus(principalAsset);
-        // A token whose `decimals()` cannot be read (or is above the cap)
-        // cannot be valued, so its leg has no usable price either: the same
-        // unpriced answer as a missing feed, with the same precedence over a
-        // distrusted other leg, never a revert that would leave the
-        // close-out with no route at all (#2419). Read with the guarded
-        // reader the liquidity probe uses, so the two never disagree about
-        // a token.
-        (bool colDecOk, uint8 colTokenDec) = LibNumeraireValue.tryTokenDecimals(collateralAsset);
-        (bool prinDecOk, uint8 prinTokenDec) = LibNumeraireValue.tryTokenDecimals(principalAsset);
+        if (colStatus == OracleFacet.PriceStatus.Unavailable) return (collateralAsset, r);
+        if (prinStatus == OracleFacet.PriceStatus.Unavailable) return (principalAsset, r);
         if (
-            colStatus == OracleFacet.PriceStatus.Unavailable ||
-            prinStatus == OracleFacet.PriceStatus.Unavailable ||
-            !colDecOk ||
-            !prinDecOk
-        ) return (false, r);
-        if (
-            colStatus == OracleFacet.PriceStatus.Divergent ||
-            prinStatus == OracleFacet.PriceStatus.Divergent
+            colStatus == OracleFacet.PriceStatus.Divergent || prinStatus == OracleFacet.PriceStatus.Divergent
+                || colPrice == 0 || prinPrice == 0
         ) {
             // The strict read of the distrusted leg repeats the read just
             // classified, in this transaction, so it raises the same error;
@@ -114,8 +124,14 @@ library LibFallback {
             );
             revert OracleFacet.OraclePriceDivergence();
         }
-        if (colPrice == 0 || prinPrice == 0) return (false, r);
-        return (true, _rate(colPrice, colFeedDec, colTokenDec, prinPrice, prinFeedDec, prinTokenDec));
+        r = _rate(
+            colPrice,
+            colFeedDec,
+            LibNumeraireValue.tokenDecimals(collateralAsset),
+            prinPrice,
+            prinFeedDec,
+            LibNumeraireValue.tokenDecimals(principalAsset)
+        );
     }
 
     /// @dev Collateral units for `principalAmount` at `r`. Pass `Ceil` for the
@@ -155,11 +171,9 @@ library LibFallback {
     }
 
     /// @dev Collateral units for `principalAmount` at the current oracle
-    ///      ({tryOracleRate}): `priced` is false when either leg is
-    ///      unavailable, so a caller can route to the oracle-unavailable
-    ///      branch instead of having the whole liquidation revert. A
-    ///      distrusted price reverts with its read's own divergence error
-    ///      (#666). `rounding` as in {toCollateral}.
+    ///      ({tryOracleRate}): `priced` is false when either asset has no
+    ///      source, so a caller refuses by its own name. A price that is not
+    ///      vouched for reverts with its read's own error (#666). `rounding` as in {toCollateral}.
     function collateralEquivalent(
         address diamond,
         uint256 principalAmount,
@@ -201,10 +215,13 @@ library LibFallback {
     ///         loan's principal times the bonus snapshotted at initiation (a
     ///         zero snapshot reads the compile-time default).
     function lenderBonus(LibVaipakam.Loan storage loan) internal view returns (uint256) {
-        uint256 lenderBonusBps = loan.fallbackLenderBonusBpsAtInit == 0
-            ? LibVaipakam.FALLBACK_LENDER_BONUS_BPS
-            : uint256(loan.fallbackLenderBonusBpsAtInit);
-        return (loan.principal * lenderBonusBps) / LibVaipakam.BASIS_POINTS;
+        return (loan.principal * lenderBonusBps(loan)) / LibVaipakam.BASIS_POINTS;
+    }
+
+    /// @notice The rate of {lenderBonus}, as `loan` recorded it at initiation.
+    function lenderBonusBps(LibVaipakam.Loan storage loan) internal view returns (uint256) {
+        uint16 atInit = loan.fallbackLenderBonusBpsAtInit;
+        return atInit == 0 ? LibVaipakam.FALLBACK_LENDER_BONUS_BPS : uint256(atInit);
     }
 
     /// @dev What a loan owes in an in-kind close-out, in the lending asset:
@@ -231,7 +248,7 @@ library LibFallback {
         accrued = LibEntitlement.creditSettledInterest(loan, accrued);
         // Prospective fallback split: read from the values snapshotted at
         // `initiateLoan` so any subsequent governance change via
-        // `ConfigFacet.setFallbackSplit` does NOT retroactively alter the
+        // `FeeLevelsFacet.setFallbackSplit` does NOT retroactively alter the
         // dual-consent contract. A zero snapshot (pre-upgrade loan) falls
         // through to the compile-time defaults so legacy loans settle at
         // the original 3% / 2% terms they were created under.
@@ -257,18 +274,12 @@ library LibFallback {
     ///      price it is never worth less than the due; the treasury slice is
     ///      rounded down, and the borrower takes the remainder.
     ///
-    ///      `oracleAvailable` comes from the price reads themselves
-    ///      ({tryOracleRate}), one reading for both slices. When either leg
-    ///      has no price at all the split is the full-collateral-to-lender
-    ///      branch and the flag is false, so callers emit the
-    ///      oracle-unavailable event. A priced split is never read as an
-    ///      oracle failure, however small its slices (#1281 item 027).
-    ///      When a leg's price exists but the sources it is checked against
-    ///      disagree, the split is refused (the read's own divergence
-    ///      error, #666) rather than
-    ///      priced as unavailable: the fallback entry reverts, so the
-    ///      liquidation or default that reached it is undone and can be
-    ///      retried once the feeds agree.
+    ///      Only a loan priced at opening reaches this split, so it is done
+    ///      at a price the guard vouches for or not at all ({closeOutRate},
+    ///      one reading for both slices): otherwise the fallback entry
+    ///      reverts, the liquidation or default that reached it is undone,
+    ///      and it can be sent again once the price reads (PRC-018). `r` is
+    ///      the rate the split used.
     function computeFallbackEntitlements(
         address diamond,
         LibVaipakam.Loan storage loan,
@@ -282,31 +293,12 @@ library LibFallback {
             uint256 borrowerCollateral,
             uint256 lenderPrincipalDue,
             uint256 treasuryPrincipalDue,
-            bool oracleAvailable
+            Rate memory r
         )
     {
         (lenderPrincipalDue, treasuryPrincipalDue) = fallbackDues(loan);
 
-        (bool priced, Rate memory r) = tryOracleRate(
-            diamond,
-            LibLoanCollateral.asset(loan),
-            loan.principalAsset
-        );
-        oracleAvailable = priced;
-        if (!priced) {
-            // Full collateral to lender; treasury + borrower zeroed. Same
-            // numbers as the "collateral insufficient" branch below, but
-            // reached because nothing can be priced, not because the
-            // lender's claim is large.
-            return (
-                LibLoanCollateral.amount(loan),
-                0,
-                0,
-                lenderPrincipalDue,
-                treasuryPrincipalDue,
-                false
-            );
-        }
+        r = closeOutRate(diamond, LibLoanCollateral.asset(loan), loan.principalAsset);
         uint256 lenderCol = toCollateral(r, lenderPrincipalDue, Math.Rounding.Ceil);
         uint256 treasuryCol = toCollateral(r, treasuryPrincipalDue, Math.Rounding.Floor);
 

@@ -18,7 +18,7 @@ import {Vm} from "forge-std/Vm.sol";
  *         `lib/forge-std/src/Vm.sol:507-509`, that the uint256 overload
  *         "Reverts if the variable could not be parsed. Returns
  *         `defaultValue` if the variable was not found." Read literally, a
- *         present-but-nonnumeric `CONFIGURE_VPFI_PEG=true` REVERTS — and a
+ *         present-but-nonnumeric `SKIP_VPFI=true` REVERTS — and a
  *         revert inside `DiamondConfigSpell.run()` aborts a launch ceremony
  *         partway through, after earlier children have already broadcast.
  *

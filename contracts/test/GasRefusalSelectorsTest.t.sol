@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {VaultListingLockers} from "../src/vault/VaultListingLockers.sol";
 import {Test} from "forge-std/Test.sol";
 import {LibGasRefusal} from "../src/libraries/LibGasRefusal.sol";
 import {LibPriceGuard} from "../src/libraries/LibPriceGuard.sol";
@@ -26,6 +27,7 @@ contract GasRefusalSelectorsTest is Test {
         assertEq(LibGasRefusal.COLLECTION_CALL_GAS_SHORT, VaipakamVaultImplementation.CollectionCallGasShort.selector);
         assertEq(LibGasRefusal.UPDATE_OUT_OF_GAS, RateReference.UpdateOutOfGas.selector);
         assertEq(LibGasRefusal.ADVANCE_PAYOUT_OUT_OF_GAS, LenderSideFacet.AdvancePayoutOutOfGas.selector);
+        assertEq(LibGasRefusal.LOT_RETURN_OUT_OF_GAS, VaultListingLockers.LotReturnOutOfGas.selector);
     }
 
     function test_isNamed_readsTheSelectorOnly() public pure {

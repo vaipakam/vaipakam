@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {IPriceGuard} from "../interfaces/IPriceGuard.sol";
+import {IPriceGuardConfig} from "../interfaces/IPriceGuardConfig.sol";
 import {LibPriceGuard} from "./LibPriceGuard.sol";
 import {LibVaipakam} from "./LibVaipakam.sol";
 
@@ -11,7 +12,7 @@ import {LibVaipakam} from "./LibVaipakam.sol";
  * @notice One price per asset per transaction (#3987): the first answer the
  *         price guard gave for an asset in this transaction, kept in
  *         transient storage and used by every later read of that asset in
- *         the same transaction while the guard's {IPriceGuard.answerStamp}
+ *         the same transaction while the guard's {IPriceGuardConfig.answerStamp}
  *         is unchanged.
  * @dev    The rule, as approved (security and design, 2026-12-02):
  *         - An answer is kept only by {warm}, which a state-changing entry
@@ -206,7 +207,7 @@ library LibPriceCache {
     function _stamp(IPriceGuard g) private view returns (bool ok, uint256 stamp) {
         if (gasleft() < (STAMP_READ_GAS * 64) / 63 + LibPriceGuard.CALL_OVERHEAD_GAS) return (false, 0);
         bytes memory ret;
-        (ok, ret) = address(g).staticcall{gas: STAMP_READ_GAS}(abi.encodeCall(IPriceGuard.answerStamp, ()));
+        (ok, ret) = address(g).staticcall{gas: STAMP_READ_GAS}(abi.encodeCall(IPriceGuardConfig.answerStamp, ()));
         if (!ok || ret.length != 32) return (false, 0);
         stamp = abi.decode(ret, (uint256));
         if (stamp == 0) return (false, 0);

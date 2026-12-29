@@ -29,6 +29,7 @@ import {
   abiOutputNames as abiOutputNamesOf,
   anyTransportFailure,
   readProtocolConfigBundle,
+  nextFeeRiseAt,
   readProtocolKnobGetters,
   type ProtocolBundleRead,
   type ProtocolKnobRead,
@@ -39,7 +40,6 @@ import { VALUE_NOT_CARRIED_GETTER_NAMES } from './stateHistory';
 import { describeFailure, redactedError } from '@vaipakam/lib/errorDescription';
 
 import { pauseLogToJson, readPauseLog } from '@vaipakam/lib/loanClock';
-import { isFunctionDoesNotExistRevert } from '@vaipakam/lib/contractRevert';
 import type { Env } from './env';
 import { jsonResponse } from './offerRoutes';
 import { chainNotServed } from './servedChain';
@@ -56,33 +56,29 @@ import { chainNotServed } from './servedChain';
  *  backstop covers any future setter missing from this list. */
 const CONFIG_EVENT_NAMES: ReadonlySet<string> = new Set([
   // ConfigFacet
-  'TreasuryFeeBpsSet',
-  'LiquidationConfigSet',
   'MaxSwapToRepaySlippageBpsSet',
   'RiskConfigSet',
-  'VpfiTierThresholdsSet',
-  'VpfiTierDiscountsSet',
-  'FallbackSplitSet',
   // The three range master flags and their events were retired in #2812;
   // the matching kill-switch is the one flag left, and it is in the bundle.
   'PartialFillEnabledSet',
-  'GraceBucketsUpdated',
   'AssetMinPartialBpsUpdated',
-  // FeeLevelsFacet (#4226): the opening fee's rate and the matcher slice
-  // both reach the served bundle.
+  // FeeLevelsFacet (#4226): the matcher slice reaches the served bundle. The
+  // fee levels themselves change through `FEE_LEVEL_EVENTS`, below.
   'LifMatcherFeeBpsSet',
-  'LoanInitiationFeeSet',
   'PrepayListingBufferBpsSet',
   'PrepayListingEnabledSet',
   'PrepayListingDutchGraceMarginSecSet',
   'PrepayListingAutoListConduitKeySet',
   'TreasuryConvertTargetsSet',
   'TreasuryConvertThresholdsSet',
-  'MaxPartialLiquidationCloseFactorBpsSet',
+  // LoanFiguresFacet: every tier's cap, line and ceiling, the limits and
+  // how a liquidation closes a loan.
   'TierLtvParamsSet',
+  'CapLimitsSet',
+  'LendingLimitSet',
+  'ClosingFiguresSet',
   'AutoPauseDurationSet',
   'MaxOfferDurationDaysSet',
-  'NotificationFeeSet',
   'DepthTieredLtvEnabledSet',
   'LiquiditySlippageBpsSet',
   'TwapGuardSet',
@@ -99,8 +95,6 @@ const CONFIG_EVENT_NAMES: ReadonlySet<string> = new Set([
   'TierLiqDiscountBpsSet',
   'TierLiquidationLtvBpsSet',
   'InternalMatchEnabledSet',
-  'InternalMatchConfigSet',
-  'TierTableVersionBumped',
   'TwaRecentDaysSet',
   'TwaWindowDaysSet',
   'TwaRecentWeightSet',
@@ -117,7 +111,6 @@ const CONFIG_EVENT_NAMES: ReadonlySet<string> = new Set([
   'PeerLtvReadsPausedSet',
   'RateModelSet',
   'RateModelBandSet',
-  'PartialLiquidationSizingSet',
   'SwapAdapterAdded',
   'SwapAdapterRemoved',
   'SwapAdapterDisabledSet',
@@ -145,10 +138,9 @@ const CONFIG_EVENT_NAMES: ReadonlySet<string> = new Set([
 
 /** #2808 — the events that change the pause-interval log the loan clock
  *  reads (`LibPausable`). Not governance config, but they refresh the same
- *  row: the log is snapshotted beside the grace schedule, at the same block,
- *  because a loan's effective deadline needs both. An auto-pause that lapses
- *  by itself emits nothing, and needs nothing: its `AutoPaused` already put
- *  the window's end on the log. */
+ *  row, because a loan's effective deadline needs the log. An auto-pause
+ *  that lapses by itself emits nothing, and needs nothing: its `AutoPaused`
+ *  already put the window's end on the log. */
 const PAUSE_EVENT_NAMES: ReadonlySet<string> = new Set([
   'Paused',
   'Unpaused',
@@ -176,14 +168,25 @@ export function isConfigEventName(name: string): boolean {
   return CONFIG_EVENT_NAMES.has(name);
 }
 
+/** Whether an announced fee rise a stored row still lists has since applied:
+ *  the row's fee figures are then the old ones. The next read stops listing
+ *  it once the block it reads at has passed that time. */
+function feeRiseApplied(feeRiseAt: number | null, nowSec: number): boolean {
+  return feeRiseAt !== null && nowSec >= feeRiseAt;
+}
+
 /** Decide whether this scan needs a snapshot refresh. Pure, for tests. */
 export function shouldRefreshConfig(opts: {
   sawConfigEvent: boolean;
   rowUpdatedAt: number | null; // null = no row yet
+  /** When the earliest announced fee rise in the row applies. A rise takes
+   *  effect by the clock, with no event of its own. */
+  feeRiseAt?: number | null;
   nowSec: number;
 }): boolean {
   if (opts.sawConfigEvent) return true;
   if (opts.rowUpdatedAt === null) return true;
+  if (feeRiseApplied(opts.feeRiseAt ?? null, opts.nowSec)) return true;
   return opts.nowSec - opts.rowUpdatedAt > BACKSTOP_SECONDS;
 }
 
@@ -198,17 +201,13 @@ async function markStaleBelow(
   chainId: number,
   belowBlock: bigint,
   opts?: {
-    /** Codex #1298 r6 — the stale-marked scan saw `GraceBucketsUpdated`,
-     *  so the stored bucket JSON is known-obsolete. Clearing it to NULL
-     *  here (not just zeroing the stamp) matters because the later
-     *  near-head retry no longer carries the event: if ITS grace read
-     *  fails transiently, the upsert's COALESCE would resurrect the
-     *  pre-change schedule as current — while NULL keeps the sweep
-     *  deferred and the unpopulated-column force retrying. */
-    clearGrace?: boolean;
-    /** #2808 — the same, for a scan that saw a pause event: the stored
-     *  pause log is known to be missing an interval, and a deadline computed
-     *  from it would be early. */
+    /** #2808 — the stale-marked scan saw a pause event: the stored pause
+     *  log is known to be missing an interval, and a deadline computed from
+     *  it would be early. Clearing it to NULL here (not just zeroing the
+     *  stamp) matters because the later near-head retry no longer carries
+     *  the event: if ITS read fails transiently, the upsert's COALESCE would
+     *  resurrect the old log as current, while NULL keeps the sweep deferred
+     *  and the unpopulated-column force retrying (Codex #1298 r6). */
     clearPauseLog?: boolean;
   },
 ): Promise<void> {
@@ -218,8 +217,8 @@ async function markStaleBelow(
   await env.DB.prepare(
     `UPDATE protocol_config SET updated_at = 0,
        stale_at_block = MAX(COALESCE(stale_at_block, 0), ?2)${
-         opts?.clearGrace ? ', grace_buckets_json = NULL' : ''
-       }${opts?.clearPauseLog ? ', pause_intervals_json = NULL' : ''}
+         opts?.clearPauseLog ? ', pause_intervals_json = NULL' : ''
+       }
      WHERE chain_id = ?1 AND source_block < ?2`,
   )
     .bind(chainId, Number(belowBlock))
@@ -381,14 +380,11 @@ export async function maybeRefreshProtocolConfig(opts: {
   headBlock: bigint;
 }): Promise<void> {
   let saw = false;
-  // Tracked separately (Codex #1298 r5): when THIS scan carries
-  // `GraceBucketsUpdated`, any previously-snapshotted bucket set is
-  // known-obsolete — a failed grace read must not preserve it.
-  let sawGraceEvent = false;
-  // #2808 — and when it carries a pause event, the stored pause log is.
+  // Tracked separately (Codex #1298 r5, #2808): when THIS scan carries a
+  // pause event, the stored pause log is known-obsolete, and a failed read
+  // must not preserve it.
   let sawPauseEvent = false;
   for (const n of opts.scannedEventNames) {
-    if (n === 'GraceBucketsUpdated') sawGraceEvent = true;
     if (isPauseEventName(n)) sawPauseEvent = true;
     if (isConfigEventName(n) || isPauseEventName(n)) saw = true;
   }
@@ -402,40 +398,32 @@ export async function maybeRefreshProtocolConfig(opts: {
     if (opts.headBlock - opts.blockNumber > NEAR_HEAD_BLOCKS) {
       if (saw) {
         await markStaleBelow(opts.env, opts.chainId, opts.blockNumber, {
-          clearGrace: sawGraceEvent,
           clearPauseLog: sawPauseEvent,
         });
       }
       return;
     }
     const row = await opts.env.DB.prepare(
-      `SELECT updated_at, grace_buckets_json, pause_intervals_json
+      `SELECT updated_at, knob_values_json, pause_intervals_json
        FROM protocol_config WHERE chain_id = ?`,
     )
       .bind(opts.chainId)
       .first<{
         updated_at: number;
-        grace_buckets_json: string | null;
+        knob_values_json: string | null;
         pause_intervals_json: string | null;
       }>();
     const now = Math.floor(Date.now() / 1000);
-    // #1213 PR 2 (Codex #1298 r3) — a fresh pre-0039 row has
-    // `grace_buckets_json IS NULL`, and the calendar sweep would fall
-    // back to the DEFAULT schedule until the 6h backstop — wrong on a
-    // chain where governance buckets are set. Force the read once so
-    // the column is populated on the first near-head tick after the
-    // migration lands (after which it is always non-null: the read
-    // stores '[]' for the no-buckets state).
-    const graceColumnUnpopulated = row !== null && row.grace_buckets_json === null;
-    // #2808 — the same for the pause log, which the sweep likewise refuses
-    // to run without (0072 lands with the column NULL on every row).
+    // #2808 — the calendar sweep refuses to run without the pause log, and
+    // 0072 landed with the column NULL on every row. Force the read so it is
+    // populated on the first near-head tick rather than at the 6h backstop.
     const pauseColumnUnpopulated = row !== null && row.pause_intervals_json === null;
     if (
-      !graceColumnUnpopulated &&
       !pauseColumnUnpopulated &&
       !shouldRefreshConfig({
         sawConfigEvent: saw,
         rowUpdatedAt: row?.updated_at ?? null,
+        feeRiseAt: nextFeeRiseAt(storedKnobs(row?.knob_values_json)?.values),
         nowSec: now,
       })
     ) {
@@ -448,62 +436,23 @@ export async function maybeRefreshProtocolConfig(opts: {
       chainId: opts.chainId,
       blockNumber: opts.blockNumber,
     };
-    const [bundle, graceBuckets, pauseLog, bundleAbiBound, knobs] = await Promise.all([
+    const [bundle, pauseLog, bundleAbiBound, knobs] = await Promise.all([
       // #2812 — decoded only when the answer has the length this build's
       // ABI describes. Any other length is other code behind the getter (a
       // ConfigFacet that predates or postdates this build), and decoding it
       // by position would store real numbers under the wrong fields; the
       // row then records why the bundle is unknown, and the rest of the
-      // refresh (the grace schedule, the pause log, the settings) goes on.
+      // refresh (the pause log, the settings) goes on.
       readProtocolConfigBundle({
         client: opts.client,
         diamond: opts.diamond,
         abi: DIAMOND_ABI_VIEM,
         blockNumber: opts.blockNumber,
       }) as Promise<ProtocolBundleRead>,
-      // #1213 PR 2 (Codex #1298 r1) — the effective governance grace
-      // buckets. Not part of the bundle tuple; the calendar sweep derives
-      // grace windows from this snapshot column (empty array = the
-      // compile-time default schedule, the retail deploy's state). The
-      // refresh already triggers on `GraceBucketsUpdated`.
-      //
-      // Isolated failure handling (Codex #1298 r3): this one read must
-      // never sink the bundle/flags refresh.
-      //   - MISSING SELECTOR (a deployed diamond that predates the
-      //     getter): the getter and setter ship in the same ConfigFacet
-      //     cut, so no getter ⇒ no setter ⇒ buckets cannot be set ⇒ the
-      //     empty array is DEFINITIVE, not a guess.
-      //   - any other (transient) failure: `null` → the upsert PRESERVES
-      //     the existing column (COALESCE below) rather than clobbering
-      //     real buckets with '[]'; if the column was never populated it
-      //     stays NULL and the unpopulated-column force-refresh retries
-      //     next tick.
-      (
-        opts.client.readContract({
-          address: opts.diamond,
-          abi: DIAMOND_ABI_VIEM,
-          functionName: 'getGraceBuckets',
-          blockNumber: opts.blockNumber,
-        }) as Promise<readonly { maxDurationDays: bigint; graceSeconds: bigint }[]>
-      ).catch((err: unknown) => {
-        // A Diamond without the getter reverts `FunctionDoesNotExist()`. The
-        // revert's data decides it, never the error's wording: a provider's
-        // own error can say "not found" too.
-        if (isFunctionDoesNotExistRevert(err)) {
-          return [] as const; // pre-getter diamond — definitively no buckets
-        }
-        // eslint-disable-next-line no-console
-        console.error(
-          `[configSnapshot] getGraceBuckets read failed for chain ${opts.chainId} (keeping previous value)`,
-          redactedError(err),
-        );
-        return null;
-      }),
-      // #2808 — the pause-interval log, at the same block as the grace
-      // schedule: a loan's effective deadline is its due date moved by the
-      // paused time since its start, plus that grace. Isolated like the
-      // grace read. A Diamond that predates the loan clock never moves a
-      // deadline, and `readPauseLog` says so with a definitive `[]`; any
+      // #2808 — the pause-interval log: a loan's effective deadline is its
+      // due date moved by the paused time since its start. Isolated: this
+      // read must never sink the bundle's refresh. A Diamond that predates
+      // the loan clock never moves a deadline, and `readPauseLog` says so with a definitive `[]`; any
       // other failure is `null`, which keeps the stored log (or, after a
       // pause event, clears it below) rather than storing "never paused".
       readPauseLog({
@@ -525,7 +474,7 @@ export async function maybeRefreshProtocolConfig(opts: {
       // at this block? Never throws; false withholds the names below.
       abiDescribesChainGetter({ ...readAt, functionName: 'getProtocolConfigBundle' }),
       // #2071 — the single-output settings the bundle does not carry, in one
-      // batched call at the same block. Isolated like the grace read: a
+      // batched call at the same block. Isolated like the pause log: a
       // failure stores NULL (the route then serves none of them, and the
       // connected app reads them from the chain), never a previous row's
       // values under this row's block.
@@ -549,15 +498,12 @@ export async function maybeRefreshProtocolConfig(opts: {
       }),
     ]);
 
-    // A transient grace-read failure normally PRESERVES the existing
-    // column (COALESCE) — the stored schedule is still current. But when
-    // this scan SAW `GraceBucketsUpdated`, the stored schedule is
-    // known-obsolete (Codex #1298 r5): force the column back to NULL —
-    // the calendar sweep treats NULL as "unknown, skip" and the
-    // unpopulated-column force-refresh retries next tick, so one RPC
-    // hiccup can never let reminders mint off the pre-change buckets.
-    const invalidateGrace = graceBuckets === null && sawGraceEvent;
-    // #2808 — the same rule for the pause log.
+    // A transient failure to read the pause log normally PRESERVES the
+    // existing column (COALESCE): the stored log is still current. But when
+    // this scan SAW a pause event, it is known-obsolete (Codex #1298 r5):
+    // force the column back to NULL. The calendar sweep treats NULL as
+    // "unknown, skip" and the unpopulated-column force-refresh retries next
+    // tick, so one RPC hiccup can never let reminders mint off the old log.
     const invalidatePauseLog = pauseLog === null && sawPauseEvent;
     // #2073 — the output names THIS build decoded the tuples with, written
     // in the same statement as the tuples, so the route labels each value
@@ -573,9 +519,9 @@ export async function maybeRefreshProtocolConfig(opts: {
     }
     await opts.env.DB.prepare(
       `INSERT INTO protocol_config
-         (chain_id, bundle_json, grace_buckets_json, source_block, updated_at,
+         (chain_id, bundle_json, source_block, updated_at,
           bundle_names_json, knob_values_json, pause_intervals_json, bundle_unread_reason)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?7, ?8, ?9, ?11)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?9)
        ON CONFLICT (chain_id) DO UPDATE SET
          bundle_json = excluded.bundle_json,
          bundle_names_json = excluded.bundle_names_json,
@@ -587,11 +533,7 @@ export async function maybeRefreshProtocolConfig(opts: {
          -- writing it would restore the known-obsolete value as current. A
          -- column the mark left populated is not about that event, and a
          -- newer read of it is written as usual.
-         grace_buckets_json = CASE WHEN ?6 = 1 THEN NULL
-           WHEN protocol_config.stale_at_block > excluded.source_block
-             AND protocol_config.grace_buckets_json IS NULL THEN NULL
-           ELSE COALESCE(excluded.grace_buckets_json, protocol_config.grace_buckets_json) END,
-         pause_intervals_json = CASE WHEN ?10 = 1 THEN NULL
+         pause_intervals_json = CASE WHEN ?8 = 1 THEN NULL
            WHEN protocol_config.stale_at_block > excluded.source_block
              AND protocol_config.pause_intervals_json IS NULL THEN NULL
            ELSE COALESCE(excluded.pause_intervals_json, protocol_config.pause_intervals_json) END,
@@ -608,12 +550,10 @@ export async function maybeRefreshProtocolConfig(opts: {
       .bind(
         opts.chainId,
         // An unreadable bundle is stored as an empty list beside the reason
-        // (?11); the route serves the reason, never the list.
+        // (?9); the route serves the reason, never the list.
         bundle.kind === 'read' ? serializeTuple(bundle.positional) : '[]',
-        graceBuckets === null ? null : serializeTuple(graceBuckets),
         Number(opts.blockNumber),
         now,
-        invalidateGrace ? 1 : 0,
         bundleNames === null ? null : JSON.stringify(bundleNames),
         knobs === null ? null : JSON.stringify(knobs),
         pauseLog,
@@ -633,10 +573,9 @@ export async function maybeRefreshProtocolConfig(opts: {
     // chain, and (b) the next scan's backstop check retries promptly.
     if (saw) {
       try {
-        // Same r6 rationale as the catch-up path: a refresh that failed
-        // ON a grace-change scan leaves known-obsolete buckets behind.
+        // Same rationale as the catch-up path: a refresh that failed ON a
+        // pause scan leaves a known-obsolete log behind (Codex #1298 r6).
         await markStaleBelow(opts.env, opts.chainId, opts.blockNumber, {
-          clearGrace: sawGraceEvent,
           clearPauseLog: sawPauseEvent,
         });
       } catch {
@@ -744,6 +683,11 @@ export async function handleConfigSnapshot(
     // until the next capture writes them.
     const bundleValues = bundle === null ? null : labelTuple(bundle, storedNames(row.bundle_names_json));
     const knobs = bundleValues ? storedKnobs(row.knob_values_json) : null;
+    // An announced fee rise the row still lists has since applied, with no
+    // event: the row's fees are the old ones until the next refresh.
+    const stale =
+      row.updated_at === 0 ||
+      feeRiseApplied(nextFeeRiseAt(storedKnobs(row.knob_values_json)?.values), Math.floor(Date.now() / 1000));
     const values = bundleValues ? { ...bundleValues, ...(knobs?.values ?? {}) } : null;
     return jsonResponse({
       chainId,
@@ -755,7 +699,7 @@ export async function handleConfigSnapshot(
       ...(values ? { values } : {}),
       ...(knobs ? { unreported: knobs.unreported } : {}),
       sourceBlock: row.source_block,
-      updatedAt: row.updated_at,
+      updatedAt: stale ? 0 : row.updated_at,
       // `markStaleBelow` zeroes `updated_at` when a catch-up scan saw a
       // governance event this row predates: the figures are known to be
       // behind, pending the next near-head refresh. The site's own
@@ -764,7 +708,7 @@ export async function handleConfigSnapshot(
       // tell — and this endpoint is now advertised to them, so the
       // signal has to be explicit rather than inferred from a magic
       // timestamp (Codex #1821 r1 P2).
-      ...(row.updated_at === 0 ? { stale: true } : {}),
+      ...(stale ? { stale: true } : {}),
       // Codex #2683 r7 — and the block a replacement read must reach to
       // include the event it is stale for, when that is recorded.
       ...(row.updated_at === 0 && typeof row.stale_at_block === 'number'
@@ -822,11 +766,12 @@ export async function readEventValueGetters(opts: {
  * #3921 — the protocol's settings as read at the end of one block, for the
  * settings history: the config bundle (labelled with this build's output
  * names, or the reason it could not be decoded), the single-output and
- * labelled settings, the grace schedule and the pause log. Any failed read
+ * labelled settings (the grace schedule for new loans among them) and the
+ * pause log. Any failed read
  * throws, so the caller counts an attempt rather than storing a partial
  * answer as the block's settings. A getter the Diamond did not route at that
- * block is a definitive answer, never a failure: the grace schedule is then
- * the default (`[]`), and the knob and pause-log readers report it themselves.
+ * block is a definitive answer, never a failure: the knob and pause-log
+ * readers report it themselves.
  */
 export async function readSettingsAt(opts: {
   client: PublicClient;

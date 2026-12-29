@@ -10,13 +10,17 @@ import {IDiamondCut} from "@diamond-3/interfaces/IDiamondCut.sol";
 import {OracleFacet} from "../src/facets/OracleFacet.sol";
 import {OracleAdminFacet} from "../src/facets/OracleAdminFacet.sol";
 import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
+import {LoanFiguresFacet} from "../src/facets/LoanFiguresFacet.sol";
+import {LibTestLoanFiguresCut} from "./helpers/LibTestLoanFiguresCut.sol";
 import {ConfidenceTierFacet} from "../src/facets/ConfidenceTierFacet.sol";
 import {ConfidenceReadingFacet} from "../src/facets/ConfidenceReadingFacet.sol";
 import {AdminFacet} from "../src/facets/AdminFacet.sol";
 import {AccessControlFacet} from "../src/facets/AccessControlFacet.sol";
 import {DiamondCutFacet} from "../src/facets/DiamondCutFacet.sol";
+import {RiskAccessFacet} from "../src/facets/RiskAccessFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibConfidenceTier} from "../src/libraries/LibConfidenceTier.sol";
+import {LibPriceGuard} from "../src/libraries/LibPriceGuard.sol";
 import {LibPoolRange} from "../src/libraries/LibPoolRange.sol";
 import {LibAccessControl} from "../src/libraries/LibAccessControl.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
@@ -28,6 +32,7 @@ import {LibTestPriceGuard} from "./helpers/LibTestPriceGuard.sol";
 import {PriceGuardState} from "../src/oracle/PriceGuardState.sol";
 import {IVersionedFeedRegistry} from "../src/interfaces/IVersionedFeedRegistry.sol";
 import {IPriceGuard} from "../src/interfaces/IPriceGuard.sol";
+import {IPriceGuardConfig} from "../src/interfaces/IPriceGuardConfig.sol";
 
 /**
  * @title DepthTieredLtv
@@ -98,7 +103,7 @@ contract DepthTieredLtv is Test {
         // #3272 part 2 - the admin facet holds no price setting; the guard does.
         bytes4[] memory oracleAdminSelectors = helper.getOracleAdminFacetSelectors();
 
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](7);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](8);
         cuts[0] = IDiamondCut.FacetCut({
             facetAddress: ArtifactDeploy.deploy(type(OracleFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
@@ -134,6 +139,13 @@ contract DepthTieredLtv is Test {
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helper.getConfidenceReadingFacetSelectors()
         });
+        // PRC-661: the one read of the access level an asset needs.
+        cuts[7] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(RiskAccessFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helper.getRiskAccessFacetSelectors()
+        });
+        cuts = LibTestLoanFiguresCut.withLoanFigures(cuts, helper.getLoanFiguresFacetSelectors());
         IDiamondCut(address(diamond)).diamondCut(cuts, address(0), "");
         AccessControlFacet(address(diamond)).initializeAccessControl();
         AdminFacet(address(diamond)).unpause();
@@ -664,6 +676,249 @@ contract DepthTieredLtv is Test {
         assertEq(_ct().callStep(mockAsset), 2);
     }
 
+    // ─── PRC-661: the access level a tier gives, and what silence keeps ──
+
+    LibVaipakam.RiskAccessLevel private constant FIRST = LibVaipakam.RiskAccessLevel.BlueChipOnly;
+    LibVaipakam.RiskAccessLevel private constant SECOND = LibVaipakam.RiskAccessLevel.BroadLiquid;
+
+    function _assertLevel(LibVaipakam.RiskAccessLevel want, string memory why) internal view {
+        assertEq(uint256(RiskAccessFacet(address(diamond)).assetRiskLevel(mockAsset)), uint256(want), why);
+    }
+
+    /// @dev Tier 2 held and just read, in a pool that shows tier 3.
+    function _tier2() internal {
+        _mockPool(mockUniFactory, mockAsset, 3000, L_TIER3);
+        _earn(2);
+        _readHours(1);
+        assertEq(OracleFacet(address(diamond)).getEffectiveLiquidityTier(mockAsset), 2);
+        _assertLevel(FIRST, "tier 2 is in the first level");
+    }
+
+    /// @dev Let `secs` pass with no reading; the price keeps answering.
+    function _silence(uint256 secs) internal {
+        vm.warp(vm.getBlockTimestamp() + secs);
+        vm.roll(block.number + 1);
+        _refreshFeeds();
+    }
+
+    function _keptUntil(uint8 want) internal view returns (uint256 until) {
+        uint8 tier;
+        (tier, until) = _ct().getKeptTier(mockAsset);
+        assertEq(tier, want, "the tier the level keeps");
+    }
+
+    function test_level_risesWithTheTier() public {
+        _mockPool(mockUniFactory, mockAsset, 3000, L_TIER3);
+        _assertLevel(SECOND, "depth alone: the second level");
+        _earn(1);
+        _assertLevel(SECOND, "tier 1: the second level");
+    }
+
+    /// @dev Silence alone keeps the level for seven days and not a second more.
+    function test_level_keptThroughSevenDaysOfSilence() public {
+        _tier2();
+        uint256 until = _keptUntil(2);
+        assertEq(until, _ct().getConfidenceTier(mockAsset).lastReadingAt + 7 days);
+        _silence(until - vm.getBlockTimestamp());
+        assertEq(OracleFacet(address(diamond)).getEffectiveLiquidityTier(mockAsset), 0, "the tier itself is lost");
+        _assertLevel(FIRST, "the seventh day's last second");
+        _silence(1);
+        _assertLevel(SECOND, "one second more");
+        assertEq(_keptUntil(0), 0);
+        // A reading after that starts the asset from none.
+        _keeperHour();
+        _assertLevel(SECOND, "nothing comes back");
+    }
+
+    /// @dev After the first new reading: twice the time earning tier 2 takes.
+    function test_level_keptForTwiceTheEarningTime() public {
+        _tier2();
+        _silence(6 days);
+        vm.warp((vm.getBlockTimestamp() / 1 hours) * 1 hours + 60);
+        uint256 back = vm.getBlockTimestamp();
+        _readHours(96);
+        assertEq(vm.getBlockTimestamp(), back + 96 hours);
+        assertEq(_keptUntil(2), back + 96 hours);
+        _assertLevel(FIRST, "the last second");
+        _silence(1);
+        _assertLevel(SECOND, "one second more");
+    }
+
+    /// @dev Tier 3: 2 x (24 + 24 + 168) hours, eighteen days.
+    function test_level_tier3IsKeptForEighteenDays() public {
+        _mockPool(mockUniFactory, mockAsset, 3000, L_TIER3);
+        _earn(3);
+        _readHours(1);
+        _silence(6 days);
+        uint256 back = vm.getBlockTimestamp();
+        for (uint256 i; i < 36; ++i) {
+            _keeperHour();
+            _keptUntil(3);
+            vm.warp(back + (i + 1) * 12 hours);
+            _refreshFeeds();
+        }
+        assertEq(_keptUntil(3), back + 18 days);
+        _silence(1);
+        _keptUntil(0);
+    }
+
+    /// @dev The regained tier ends the keep; a later silence starts afresh.
+    function test_level_regainedTierStartsAfresh() public {
+        _tier2();
+        _silence(2 days);
+        _earn(2);
+        assertEq(OracleFacet(address(diamond)).getEffectiveLiquidityTier(mockAsset), 2);
+        assertEq(_keptUntil(2), _ct().getConfidenceTier(mockAsset).lastReadingAt + 7 days);
+    }
+
+    /// @dev A silence too short to lose the tier only lapses it: the level is
+    ///      kept until three clearing hours restore it.
+    function test_level_keptThroughALapse() public {
+        _tier2();
+        _silence(7 hours);
+        assertEq(OracleFacet(address(diamond)).getEffectiveLiquidityTier(mockAsset), 0, "lapsed");
+        _assertLevel(FIRST, "lapsed");
+        _readHours(1);
+        _assertLevel(FIRST, "restoring");
+        _readHours(2);
+        assertEq(OracleFacet(address(diamond)).getEffectiveLiquidityTier(mockAsset), 2, "restored");
+        assertEq(_keptUntil(2), _ct().getConfidenceTier(mockAsset).lastReadingAt + 7 days);
+    }
+
+    /// @dev While the tier is earned again, 24 hours without a recorded
+    ///      reading are allowed and a second more ends it.
+    function test_level_aSecondSilenceOfADayEndsIt() public {
+        _tier2();
+        _silence(2 days);
+        _keeperHour();
+        uint256 last = vm.getBlockTimestamp();
+        assertEq(_keptUntil(2), last + 24 hours);
+        _silence(24 hours);
+        _assertLevel(FIRST, "24 hours");
+        _silence(1);
+        _assertLevel(SECOND, "a second more");
+        _keeperHour();
+        _keptUntil(0);
+    }
+
+    /// @dev An hour in which every reading was refused is silence, not a
+    ///      failure: it neither ends the keep nor extends it.
+    function test_level_refusedHoursCountAsSilence() public {
+        _tier2();
+        uint256 until = _keptUntil(2);
+        address guard = LibTestPriceGuard.guardOf(address(diamond));
+        bytes memory wethPrice = abi.encodeWithSelector(OracleFacet.getAssetPrice.selector, mockWeth);
+        vm.mockCallRevert(guard, wethPrice, "no answer");
+        for (uint256 i; i < 30; ++i) {
+            _silence(1 hours);
+            vm.prank(keeperBot);
+            vm.expectRevert(abi.encodeWithSelector(ConfidenceReadingFacet.NoPoolToRead.selector, mockAsset));
+            _ct().recordReading(mockAsset);
+        }
+        // forge-lint: disable-next-line(unsafe-typecast)
+        _mockAssetPrice(mockWeth, uint256(PRICE_2000), 8);
+        assertEq(_keptUntil(2), until);
+        _assertLevel(FIRST, "thirty refused hours");
+    }
+
+    /// @dev One failing reading before the silence: nothing is kept.
+    function test_level_aFailureThatStoodWhenTheSilenceBeganCounts() public {
+        _tier2();
+        _readingSees(L_TIER1);
+        _readHours(1);
+        _keptUntil(0);
+        _mockPool(mockUniFactory, mockAsset, 3000, L_TIER3);
+        _silence(2 days);
+        _assertLevel(SECOND, "a failing hour, then silence");
+    }
+
+    /// @dev One failing reading after the silence ends it at once, for good.
+    function test_level_aFailedReadingAfterTheSilenceEndsIt() public {
+        _tier2();
+        _silence(2 days);
+        _readingSees(L_TIER1);
+        vm.prank(keeperBot);
+        _ct().recordReading(mockAsset);
+        _keptUntil(0);
+        _readingSees(L_TIER3);
+        _readHours(1);
+        _assertLevel(SECOND, "ended for good");
+    }
+
+    /// @dev A keeper's hold below the tier, before the silence and in it.
+    function test_level_aHoldEndsIt() public {
+        _tier2();
+        vm.prank(keeperBot);
+        _ct().holdTier(mockAsset, 1, ConfidenceTierFacet.HoldReason.SaleRouteShort);
+        _assertLevel(SECOND, "held");
+        _silence(2 days);
+        _assertLevel(SECOND, "held when the silence began");
+    }
+
+    function test_level_aHoldInTheSilenceEndsIt() public {
+        _tier2();
+        _silence(2 days);
+        _assertLevel(FIRST, "kept");
+        vm.prank(keeperBot);
+        _ct().holdTier(mockAsset, 1, ConfidenceTierFacet.HoldReason.SaleRouteShort);
+        _assertLevel(SECOND, "a hold in the silence");
+        _silence(7 hours);
+        _assertLevel(SECOND, "the hold lapsed, the keep stays ended");
+    }
+
+    /// @dev Governance's lowering, before and in the silence.
+    function test_level_aLoweringEndsIt() public {
+        _tier2();
+        _ct().lowerTier(mockAsset, 1, bytes32("grounds"));
+        _assertLevel(SECOND, "lowered");
+        _silence(2 days);
+        _assertLevel(SECOND, "lowered when the silence began");
+    }
+
+    function test_level_aLoweringInTheSilenceEndsIt() public {
+        _tier2();
+        _silence(2 days);
+        _ct().lowerTier(mockAsset, 1, bytes32("grounds"));
+        _assertLevel(SECOND, "lowered in the silence");
+        _ct().liftLowering(mockAsset, bytes32("lifted"));
+        _assertLevel(SECOND, "lifting gives nothing back");
+    }
+
+    /// @dev The market is tested live each time: a pool that thins takes the
+    ///      level, and the level returns with the pool.
+    function test_level_followsTheLiveTestInTheSilence() public {
+        _tier2();
+        _silence(2 days);
+        _mockPool(mockUniFactory, mockAsset, 3000, L_TIER1);
+        _assertLevel(SECOND, "the pool no longer passes tier 2");
+        _mockPool(mockUniFactory, mockAsset, 3000, L_TIER2);
+        _assertLevel(FIRST, "it passes tier 2 again");
+    }
+
+    /// @dev A lapse that came while the keeper went on reading is not silence:
+    ///      hours that decided nothing cost the tier, so its level goes too.
+    function test_level_aLapseThroughUndecidedHoursKeepsNothing() public {
+        _tier2();
+        while (OracleFacet(address(diamond)).getEffectiveLiquidityTier(mockAsset) != 0) {
+            _nextHour();
+            _keeperRead(); // one reading an hour: recorded, no verdict
+        }
+        _keptUntil(0);
+        _assertLevel(SECOND, "lapsed while it was being read");
+        _silence(2 days);
+        _assertLevel(SECOND, "the silence that follows brings nothing back");
+    }
+
+    /// @dev PRC-542: a source that left the register keeps nothing.
+    function test_level_aSourceThatLeftKeepsNothing() public {
+        _tier2();
+        _silence(2 days);
+        _assertLevel(FIRST, "kept");
+        _register(6, 6);
+        _keptUntil(0);
+        _assertLevel(SECOND, "the source left");
+    }
+
     // ─── #4083: the events governance and the steps announce ─────────────
 
     function test_confidence_emitsProvenTierSetWhenAStepIsHeld() public {
@@ -824,6 +1079,47 @@ contract DepthTieredLtv is Test {
         assertTrue(_emitted(vm.getRecordedLogs(), ConfidenceTierFacet.ConfidenceRestored.selector), "restored");
     }
 
+    /// @notice A restoration settled late, after the restored step has itself
+    ///         gone quiet, still names the step that was restored.
+    function test_confidence_lateSettlement_namesTheRestoredStep() public {
+        _mockPool(mockUniFactory, mockAsset, 3000, L_TIER3);
+        _earn(1);
+        _readHours(1);
+        vm.warp(vm.getBlockTimestamp() + 7 hours);
+        _refreshFeeds();
+        // Each round reads one more clearing hour, then falls silent for
+        // longer than the first steps' time and writes once: the round whose
+        // last hour restores the step settles it in the write that also
+        // loses it to the silence.
+        for (uint256 i; i < 6; ++i) {
+            _readHours(1);
+            uint256 snap = vm.snapshotState();
+            vm.warp(vm.getBlockTimestamp() + 26 hours);
+            vm.roll(block.number + 1);
+            _refreshFeeds();
+            vm.recordLogs();
+            vm.prank(keeperBot);
+            _ct().recordReading(mockAsset);
+            Vm.Log[] memory logs = vm.getRecordedLogs();
+            if (_emitted(logs, ConfidenceTierFacet.ConfidenceRestored.selector)) {
+                assertTrue(_emitted(logs, ConfidenceTierFacet.ConfidenceStepLost.selector), "and lost to silence");
+                assertEq(_restoredStep(logs), 1, "the step restored, whenever it is settled");
+                return;
+            }
+            vm.revertToState(snap);
+        }
+        fail("no round restored the step");
+    }
+
+    /// @dev The step the last `ConfidenceRestored` names (0 = none emitted).
+    function _restoredStep(Vm.Log[] memory logs) private pure returns (uint256 step) {
+        for (uint256 i; i < logs.length; ++i) {
+            if (logs[i].topics[0] == ConfidenceTierFacet.ConfidenceRestored.selector) {
+                step = abi.decode(logs[i].data, (uint256));
+            }
+        }
+    }
+
     function test_confidence_emitsHoldSetAndItsRelease() public {
         uint256 until = vm.getBlockTimestamp() + LibConfidenceTier.confidenceAgeSec();
         vm.expectEmit(true, false, false, true, address(diamond));
@@ -945,13 +1241,17 @@ contract DepthTieredLtv is Test {
         view
         returns (uint8 tier, address[] memory pools, address[] memory stopped, address[] memory unread)
     {
-        (tier,,, pools, stopped, unread,) = OracleFacet(address(diamond)).readConfidenceTier(mockAsset);
+        (tier,,, pools, stopped, unread,,) = OracleFacet(address(diamond)).readConfidenceTier(mockAsset);
     }
 
     /// @dev A reading's three tiers: the capped figure's shown and at most,
     ///      and the live figure's at most (PRC-544, PRC-553).
+    function _tierNow() internal view returns (uint8 tier) {
+        (tier,,) = _tiers();
+    }
+
     function _tiers() internal view returns (uint8 tier, uint8 tierAtMost, uint8 liveTier) {
-        (tier, tierAtMost, liveTier,,,,) = OracleFacet(address(diamond)).readConfidenceTier(mockAsset);
+        (tier, tierAtMost, liveTier,,,,,) = OracleFacet(address(diamond)).readConfidenceTier(mockAsset);
     }
 
     /// @notice The reading takes the window average, not the moment's depth.
@@ -1041,15 +1341,16 @@ contract DepthTieredLtv is Test {
     function test_reading_levelAtTheAverageIsRebuiltFromThePresent() public {
         _readingSees(L_TIER3);
         address pool = _uni();
-        // The price now sits 120 ticks from the average; a position of
-        // L3 - L1 ended at the 60 tick on the way, so only Tier-1 depth is in
-        // range now, and all of it is in range at the average.
-        int24 cur = _down() ? int24(120) : int24(-120);
+        // The price now sits 200 ticks from the average; a position of
+        // L3 - L1 ended at the 180 tick on the way, so only Tier-1 depth is in
+        // range now, and all of it is in range at the average. It ends far
+        // enough out to carry a purchase of the largest size too.
+        int24 cur = _down() ? int24(200) : int24(-200);
         _presentTick(pool, cur, L_TIER1);
         // Walking from the present to the average: down subtracts the net,
         // so the net is (L1 - L3) going down and (L3 - L1) going up.
         int256 gain = int256(uint256(L_TIER3 - L_TIER1));
-        _initTick(pool, _down() ? int24(60) : int24(-60), int128(_down() ? -gain : gain));
+        _initTick(pool, _down() ? int24(180) : int24(-180), int128(_down() ? -gain : gain));
         (uint8 tier,,,) = _read();
         assertEq(tier, 3, "the level at the average, not the present one");
     }
@@ -1232,9 +1533,10 @@ contract DepthTieredLtv is Test {
     }
 
     /// @notice #4083 r5: an undecided size counts only where it decides the
-    ///         tier. A shallow pool's dust beside a deep pool that passes
-    ///         every size changes nothing, and the pool is named; the deep
-    ///         pool's dust refuses the reading, however the shallow one reads.
+    ///         tier. A shallow pool's dust behind a deep pool that passes
+    ///         every size changes nothing: the pool counts and is never
+    ///         walked. The deep pool's dust refuses the reading, however the
+    ///         shallow one reads.
     /// @custom:spec PRC-544 functional
     /// @custom:spec PRC-552 functional
     function test_reading_undecidedPoolRefusesOnlyWhereItDecides() public {
@@ -1242,11 +1544,13 @@ contract DepthTieredLtv is Test {
         _mockPool(mockPancakeFactory, mockAsset, 3000, L_TIER1);
         MockV3PoolOracle.history(_pancake(), int24(0), L_TIER1, 1 hours);
         _dustToMean(_pancake(), L_TIER1);
+        // The deep pool holds more of both tokens: read first each way.
+        deal(mockWeth, _uni(), 2e30);
+        deal(mockAsset, _uni(), 2e30);
         (uint8 tier, address[] memory pools, address[] memory stopped,) = _read();
         assertEq(tier, 3, "the deep pool passes every size");
         assertEq(pools.length, 2);
-        assertEq(stopped.length, 1, "the dusted pool is named");
-        assertEq(stopped[0], _pancake());
+        assertEq(stopped.length, 0, "decided before the dusted pool is walked");
         // The dust on the deep pool instead: its sizes decide the tier.
         _dustBurned(_pancake());
         _presentTick(_pancake(), 0, L_TIER1);
@@ -1445,7 +1749,9 @@ contract DepthTieredLtv is Test {
     /// @custom:spec PRC-553 functional
     function test_reading_sizeClearedStopsTheWalk() public {
         _readingSees(L_TIER3);
+        // Richest in both tokens: read first for the sale and the purchase.
         deal(mockWeth, _uni(), 2e30);
+        deal(mockAsset, _uni(), 2e30);
         address[5] memory p = _fiveDustyPools(1e30);
         for (uint256 i; i < 5; ++i) {
             vm.expectCall(p[i], abi.encodePacked(bytes4(keccak256("tickBitmap(int16)"))), 0);
@@ -1483,9 +1789,9 @@ contract DepthTieredLtv is Test {
     ///         pool could be left stopped with a size undecided.
     ///
     ///         Here a shallow pool read first (it holds the most quote) has
-    ///         dust over its whole bound on the sale's path; the deep pool
-    ///         read after it needs more reads than the total bound has left
-    ///         once a whole per-pool bound is spent. The shallow pool's
+    ///         dust over its whole bound on the sale's path, which is the
+    ///         sale's whole share; the deep pool read after it needs reads
+    ///         too. The shallow pool's
     ///         verdicts are decided early, so the deep pool is read in full
     ///         and clears every size: the reading is the one it gives with
     ///         the shallow pool's dust burned, and records.
@@ -1493,11 +1799,9 @@ contract DepthTieredLtv is Test {
     function test_reading_readsAPoolDidNotNeedReachTheNextPool() public {
         _readingSees(L_TIER3);
         address deep = _uni();
-        // The deep pool's walk to its average: more reads than the total
-        // bound leaves after one whole per-pool bound, within one pool's.
-        uint256 toMean = LibPoolRange.TOTAL_READ_CEILING - LibPoolRange.READ_CEILING + 30;
-        assertLt(toMean + 10, LibPoolRange.READ_CEILING, "within one pool's bound");
-        _dustToMeanAcross(deep, L_TIER3, toMean);
+        // The deep pool's walk to its average needs reads of its own, where
+        // a whole per-pool bound spent before it would leave the sale none.
+        _dustToMeanAcross(deep, L_TIER3, 30);
         deal(mockWeth, deep, 1e27);
         _mockPool(mockPancakeFactory, mockAsset, 3000, L_TIER1);
         address shallow = _pancake();
@@ -1550,6 +1854,96 @@ contract DepthTieredLtv is Test {
         _readingSees(L_TIER3);
         assertEq(_strangerRead(), 3);
         assertEq(_ct().getConfidenceTier(mockAsset).leadPool, address(0));
+    }
+
+    // ─── Row 60b: a size counts for a sale and a purchase alike ─────────
+
+    /// @dev The `j`-th spaced tick along the purchase's path from the average
+    ///      tick 0, the way a sale does not go; crossing it changes the
+    ///      level by `change`.
+    function _buyTick(address pool, int24 j, int256 change) internal {
+        // Down subtracts the net, up adds it.
+        int128 net = int128(_down() ? change : -change);
+        _initTick(pool, _down() ? 60 * j : -60 * j, net);
+    }
+
+    /// @dev All but Tier-1 depth ends one step along a path.
+    int256 internal constant DROP = -int256(uint256(L_TIER3 - L_TIER1));
+
+    /// @notice Deep for a sale, thin for a purchase: the reading is the
+    ///         purchase's, in the capped figure and in the live one.
+    /// @custom:spec PRC-544 functional
+    function test_reading_deepBelowThinAboveIsThePurchases() public {
+        _readingSees(L_TIER3);
+        _buyTick(_uni(), 1, DROP);
+        (uint8 tier, uint8 atMost, uint8 live) = _tiers();
+        assertEq(tier, 2);
+        assertEq(atMost, 2);
+        assertEq(live, 2, "the purchase fails the step");
+    }
+
+    /// @notice The mirror: deep for a purchase, thin for a sale.
+    /// @custom:spec PRC-544 functional
+    function test_reading_thinBelowDeepAboveIsTheSales() public {
+        _readingSees(L_TIER3);
+        _pathTick(_uni(), 1, DROP);
+        (uint8 tier, uint8 atMost, uint8 live) = _tiers();
+        assertEq(tier, 2);
+        assertEq(atMost, 2);
+        assertEq(live, 2);
+    }
+
+    /// @notice Each direction takes its own best pool: two pools, each deep
+    ///         one way only, carry the tier together, and a recorded keeper
+    ///         reading keeps the pool that led each way.
+    /// @custom:spec PRC-544 functional
+    function test_reading_eachDirectionTakesItsOwnBestPool() public {
+        _readingSees(L_TIER3);
+        _mockPool(mockPancakeFactory, mockAsset, 3000, L_TIER3);
+        MockV3PoolOracle.history(_pancake(), int24(0), L_TIER3, 1 hours);
+        _buyTick(_uni(), 1, DROP);
+        _pathTick(_pancake(), 1, DROP);
+        assertEq(_keeperRead(), 3);
+        ConfidenceTierFacet.ConfidenceView memory v = _ct().getConfidenceTier(mockAsset);
+        assertEq(v.leadPool, _uni(), "led the sale");
+        assertEq(v.purchaseLeadPool, _pancake(), "led the purchase");
+    }
+
+    /// @notice A pool that holds too little of the asset can't sell it: a
+    ///         purchase fails there with no walk, as a sale fails where the
+    ///         pool holds too little of the quote asset.
+    /// @custom:spec PRC-544 functional
+    function test_reading_poolWithTooLittleOfTheAssetFailsThePurchase() public {
+        _readingSees(L_TIER3);
+        deal(mockAsset, _uni(), 0);
+        (uint8 tier, uint8 atMost, uint8 live) = _tiers();
+        assertEq(tier, 0);
+        assertEq(atMost, 0);
+        assertEq(live, 0);
+    }
+
+    /// @notice A purchase left undecided by a read bound neither clears a
+    ///         step nor fails it: a stranger's reading is refused, and a
+    ///         keeper's leaves the held step where it is.
+    /// @custom:spec PRC-553 functional
+    function test_reading_undecidedPurchaseNeitherClearsNorFails() public {
+        // Deep enough for the largest size, and thin enough that carrying it
+        // takes more ticks than one pool's reads.
+        _readingSees(L_TIER3 * 2 / 5);
+        assertEq(_tierNow(), 3, "clears without the dust");
+        address pool = _uni();
+        vm.mockCall(pool, abi.encodeWithSignature("tickSpacing()"), abi.encode(int24(1)));
+        for (uint256 j; j < 2 * LibPoolRange.TOTAL_READ_CEILING; ++j) {
+            // forge-lint: disable-next-line(unsafe-typecast)
+            int24 k = int24(int256(j));
+            _dustTick(pool, _down() ? k + 1 : -k);
+        }
+        (uint8 tier, uint8 atMost, uint8 live) = _tiers();
+        assertLt(tier, 3, "not shown to clear");
+        assertEq(atMost, 3, "and not shown to fail");
+        assertEq(live, 3);
+        (,, address[] memory stopped,) = _read();
+        assertTrue(_named(stopped, pool), "the pool is named");
     }
 
     // ─── W9: keeper-only hour verdicts and refused hours (PRC-545, PRC-554) ──
@@ -1753,7 +2147,7 @@ contract DepthTieredLtv is Test {
         ConfidenceTierFacet.ConfidenceView memory v = _ct().getConfidenceTier(mockAsset);
         uint256 lastCleared = vm.getBlockTimestamp() / 1 hours - 1;
         uint256 until = (lastCleared + 1) * 1 hours + LibConfidenceTier.confidenceAgeSec();
-        assertEq(v.heldClearedUntil, until);
+        assertEq(v.heldLapseAt, until);
         vm.warp(until);
         _refreshFeeds();
         assertEq(_ct().getConfidenceTier(mockAsset).readsAs, 1, "at the age: still reads");
@@ -1815,8 +2209,12 @@ contract DepthTieredLtv is Test {
         _keeperRead();
         assertTrue(_hourCounts(lapseHour), "both readings before the lapse");
         _nextHour();
+        // The reads leave the hour out before any write has said so.
+        assertFalse(_hourCounts(lapseHour), "left out as soon as it lapsed");
+        uint256 stated = _ct().getConfidenceTier(mockAsset).counted;
         _keeperRead();
         assertFalse(_hourCounts(lapseHour), "taken out when the hour was settled");
+        assertEq(_ct().getConfidenceTier(mockAsset).counted, stated, "the write changes no figure the read gave");
     }
 
     /// @notice Codex #4509 r4, the one lapse rule walked through every held
@@ -1946,6 +2344,213 @@ contract DepthTieredLtv is Test {
         assertEq(_ct().getConfidenceTier(mockAsset).readsAs, 0, "the run started again");
         _readHours(1);
         assertEq(_ct().getConfidenceTier(mockAsset).readsAs, 1, "three in a row");
+    }
+
+    /// @notice The hours toward a restore that {getConfidenceTier} states are
+    ///         those of a run still standing: right after any other hour (no
+    ///         verdict, no reading, a refused reading, a failing one) it
+    ///         states none, before the next clearing hour begins a new run.
+    /// @custom:spec PRC-527 functional
+    function test_lapse_restoringHours_noneRightAfterTheRunEnds() public {
+        _mockPool(mockUniFactory, mockAsset, 3000, L_TIER3);
+        _earn(1);
+        uint256 lapse = _ct().getConfidenceTier(mockAsset).heldLapseAt;
+        vm.warp(vm.getBlockTimestamp() + 7 hours);
+        _nextHour();
+        assertGt(vm.getBlockTimestamp(), lapse, "past it");
+        assertEq(_ct().getConfidenceTier(mockAsset).heldLapseAt, lapse, "stated though nothing has settled it");
+        _readHours(2);
+        assertEq(_ct().getConfidenceTier(mockAsset).restoringHours, 2, "two of three");
+        assertEq(_ct().getConfidenceTier(mockAsset).heldLapseAt, lapse, "clearing hours do not move the lapse");
+        uint256 snap = vm.snapshotState();
+
+        _keeperRead(); // one reading, no verdict
+        assertEq(_ct().getConfidenceTier(mockAsset).restoringHours, 2, "that hour has not ended");
+        _nextHour();
+        _assertRestartsAtOne("no verdict");
+
+        vm.revertToState(snap);
+        _nextHour();
+        _assertRestartsAtOne("no reading");
+
+        vm.revertToState(snap);
+        _refreshFeeds(); // a mocked feed keeps the time it was last given
+        _presentTick(_uni(), 400, L_TIER3);
+        _keeperRead(); // refused
+        _presentTick(_uni(), 0, L_TIER3);
+        _nextHour();
+        _assertRestartsAtOne("refused");
+
+        vm.revertToState(snap);
+        _refreshFeeds();
+        _readingSees(L_NOT_LIQUID);
+        _readHours(1); // failing
+        _readingSees(L_TIER3);
+        assertEq(_ct().getConfidenceTier(mockAsset).failingHours, 1, "the hour failed");
+        _assertRestartsAtOne("failing");
+    }
+
+    /// @dev No hour toward a restore stands, the lapse is stated at the one
+    ///      time it happened, and the next clearing hour moves neither the
+    ///      lapse nor starts from more than one.
+    function _assertRestartsAtOne(string memory why) internal {
+        ConfidenceTierFacet.ConfidenceView memory v = _ct().getConfidenceTier(mockAsset);
+        assertEq(v.restoringHours, 0, why);
+        assertTrue(v.lapsed, why);
+        uint256 lapse = v.heldLapseAt;
+        assertGt(lapse, 0, why);
+        assertLt(lapse, vm.getBlockTimestamp(), why);
+        _readHours(1);
+        v = _ct().getConfidenceTier(mockAsset);
+        assertEq(v.restoringHours, 1, why);
+        assertEq(v.heldLapseAt, lapse, why);
+    }
+
+    /// @notice A step no ended hour has cleared since it was held still
+    ///         states when it lapses; an asset with no held step states none.
+    /// @custom:spec PRC-527 functional
+    function test_lapse_statedBeforeAnyHourClearsTheStep() public {
+        _mockPool(mockUniFactory, mockAsset, 3000, L_TIER3);
+        assertEq(_ct().getConfidenceTier(mockAsset).heldLapseAt, 0, "none held");
+        _earn(1);
+        ConfidenceTierFacet.ConfidenceView memory v = _ct().getConfidenceTier(mockAsset);
+        assertFalse(v.lapsed);
+        assertGt(v.heldLapseAt, vm.getBlockTimestamp(), "held: its lapse is ahead");
+    }
+
+    /// @notice With no pool that keeps an average record there is no reading:
+    ///         the keeper's try is refused by name and changes nothing, so
+    ///         the hour gets no verdict, is not a refused one, and the held
+    ///         step's record stands as it was (PRC-549).
+    /// @custom:spec PRC-549 functional
+    function test_reading_noPoolWithAnAverageRecordRecordsNothing() public {
+        _mockPool(mockUniFactory, mockAsset, 3000, L_TIER3);
+        _earn(1);
+        bytes32 before = keccak256(abi.encode(_ct().getConfidenceTier(mockAsset)));
+        MockV3PoolOracle.noHistory(_uni());
+        bytes memory none = abi.encodeWithSelector(ConfidenceReadingFacet.NoPoolToRead.selector, mockAsset);
+        vm.prank(keeperBot);
+        vm.expectRevert(none);
+        _ct().recordReading(mockAsset);
+        vm.prank(rando);
+        vm.expectRevert(none);
+        _ct().recordReading(mockAsset);
+        _after(LibConfidenceTier.CONFIRMATION_GAP_SEC);
+        vm.prank(keeperBot);
+        vm.expectRevert(none);
+        _ct().recordReading(mockAsset);
+        assertEq(keccak256(abi.encode(_ct().getConfidenceTier(mockAsset))), before, "nothing changed");
+        (bool has, bool counts,, uint8 fails, bool refused) = _hourNow();
+        assertFalse(has || counts || refused);
+        assertEq(fails, 3, "no step failed");
+        // A second pool that keeps its record is read, and only it counts.
+        _mockPool(mockPancakeFactory, mockAsset, 3000, L_TIER3);
+        assertEq(_keeperRead(), 3, "the pool with a record is read");
+        assertEq(_ct().getConfidenceTier(mockAsset).lastReadingAt, vm.getBlockTimestamp());
+    }
+
+    /// @notice A price the reading needs that cannot be read records nothing:
+    ///         an outage of a feed is no failing reading, in any hour of it.
+    /// @custom:spec PRC-549 extra
+    function test_reading_unreadablePriceRecordsNothing() public {
+        _mockPool(mockUniFactory, mockAsset, 3000, L_TIER3);
+        _earn(1);
+        bytes memory none = abi.encodeWithSelector(ConfidenceReadingFacet.NoPoolToRead.selector, mockAsset);
+        // The time passes and the asset the pool is quoted in has no price.
+        vm.mockCallRevert(
+            LibTestPriceGuard.guardOf(address(diamond)),
+            abi.encodeWithSelector(OracleFacet.getAssetPrice.selector, mockWeth),
+            "no answer"
+        );
+        for (uint256 i; i < 3; ++i) {
+            for (uint256 k; k < 2; ++k) {
+                vm.warp(vm.getBlockTimestamp() + (k == 0 ? 3 hours : LibConfidenceTier.CONFIRMATION_GAP_SEC));
+                vm.roll(block.number + 1);
+                vm.prank(keeperBot);
+                vm.expectRevert(none);
+                _ct().recordReading(mockAsset);
+            }
+        }
+        ConfidenceTierFacet.ConfidenceView memory v = _ct().getConfidenceTier(mockAsset);
+        assertEq(v.failingHours, 0, "no hour failed");
+        assertEq(v.held, 1, "the step is still held");
+    }
+
+    /// @dev `pool` answers `observe` with exactly these bytes.
+    function _observeReturns(address pool, bytes memory ret) internal {
+        vm.mockCall(pool, abi.encodeWithSignature("observe(uint32[])"), ret);
+    }
+
+    /// @dev A two-element observation whose ticks grew by `delta`.
+    function _observation(int56 delta) internal pure returns (bytes memory) {
+        int56[] memory t = new int56[](2);
+        t[1] = delta;
+        uint160[] memory s = new uint160[](2);
+        s[1] = uint160((uint256(30 minutes) << 128) / L_TIER3);
+        return abi.encode(t, s);
+    }
+
+    /// @notice An observation is read whole or not at all: a mean no pool can
+    ///         stand at is refused before it is narrowed, and so is an array
+    ///         placed inside the return's head, holding other than two
+    ///         elements, or cut short. A sound pool beside it still counts.
+    /// @custom:spec PRC-549 functional
+    function test_poolState_malformedObservationCountsNothing() public {
+        _mockPool(mockUniFactory, mockAsset, 3000, L_TIER3);
+        address pool = _uni();
+        OracleFacet o = OracleFacet(address(diamond));
+        _observeReturns(pool, _observation(0));
+        assertEq(o.getLiquidityTier(mockAsset), 3, "the sound shape reads");
+
+        // 2^24 as a mean narrows to tick 0, where the pool stands.
+        bytes[] memory bad = new bytes[](7);
+        bad[0] = _observation(int56(int256(1 << 24)) * 1800);
+        bad[1] = _observation(-int56(int256(1 << 24)) * 1800);
+        bad[2] = _observation(int56(887273) * 1800);
+        bad[3] = _observation(0);
+        _setWord(bad[3], 0, 0x20); // the ticks start in the head
+        bad[4] = _observation(0);
+        _setWord(bad[4], 2, 3); // three ticks declared
+        bad[5] = _observation(0);
+        _setWord(bad[5], 5, 1); // one accumulator declared
+        bad[6] = _observation(0);
+        _setLength(bad[6], bad[6].length - 32); // the last element is missing
+        for (uint256 i; i < bad.length; ++i) {
+            _observeReturns(pool, bad[i]);
+            assertEq(o.getLiquidityTier(mockAsset), 0, vm.toString(i));
+        }
+        _mockPool(mockPancakeFactory, mockAsset, 3000, L_TIER3);
+        assertEq(o.getLiquidityTier(mockAsset), 3, "a sound pool beside it counts");
+    }
+
+    /// @notice A current tick no pool can stand at reads the pool as not
+    ///         read, though it fits the word's type.
+    /// @custom:spec PRC-549 functional
+    function test_poolState_currentTickPastThePoolRangeReadsNotOk() public {
+        address pool = makeAddr("tick-range-pool");
+        for (int24 t = 887271; t <= 887273; ++t) {
+            for (int24 sign = -1; sign <= 1; sign += 2) {
+                vm.mockCall(
+                    pool,
+                    abi.encodeWithSignature("slot0()"),
+                    abi.encode(uint160(1 << 96), t * sign, uint16(0), uint16(0), uint16(0), uint8(0), false)
+                );
+                (bool ok,,) = LibPriceGuard.readSlot0(pool);
+                assertEq(ok, t <= 887272);
+            }
+        }
+    }
+
+    function _setWord(bytes memory b, uint256 i, uint256 v) internal pure {
+        assembly ("memory-safe") {
+            mstore(add(add(b, 0x20), mul(i, 0x20)), v)
+        }
+    }
+
+    function _setLength(bytes memory b, uint256 n) internal pure {
+        assembly ("memory-safe") {
+            mstore(b, n)
+        }
     }
 
     /// @notice A clearing hour clears every step up to its level: while hours
@@ -2109,6 +2714,11 @@ contract DepthTieredLtv is Test {
         _setPaa2(mockWeth, mockAsset); // #2747 — a quote other than WETH
         ConfigFacet(address(diamond)).setDepthTieredLtvEnabled(true);
         assertTrue(ConfigFacet(address(diamond)).getDepthTieredLtvEnabled());
+        // The least health factor stated for a new loan follows the switch.
+        (uint256 minHealthFactor, uint256 tieredMinHealthFactor,,) =
+            ConfigFacet(address(diamond)).getProtocolConstants();
+        assertEq(minHealthFactor, LibVaipakam.MIN_HEALTH_FACTOR);
+        assertEq(tieredMinHealthFactor, LibVaipakam.HF_LIQUIDATION_THRESHOLD);
         ConfigFacet(address(diamond)).setDepthTieredLtvEnabled(false);
         assertFalse(ConfigFacet(address(diamond)).getDepthTieredLtvEnabled());
     }
@@ -2140,33 +2750,70 @@ contract DepthTieredLtv is Test {
     ///         one pool's read bound (79 reads at the defaults; 201 at a
     ///         7.5% probe slippage and the default 3% band).
     function test_readReach_settingsPastTheCeilingRefused() public {
-        ConfigFacet(address(diamond)).setLiquiditySlippageBps(700);
+        ConfigFacet(address(diamond)).setLiquiditySlippageBps(550);
         vm.expectRevert(
-            abi.encodeWithSelector(ConfigFacet.ReadReachPastCeiling.selector, 300, 750, 201, LibPoolRange.READ_CEILING)
+            abi.encodeWithSelector(ConfigFacet.ReadReachPastCeiling.selector, 300, 750, 202, LibPoolRange.READ_CEILING)
         );
         ConfigFacet(address(diamond)).setLiquiditySlippageBps(750);
         ConfigFacet(address(diamond)).setLiquiditySlippageBps(450);
         vm.expectRevert(
-            abi.encodeWithSelector(ConfigFacet.ReadReachPastCeiling.selector, 1000, 450, 203, LibPoolRange.READ_CEILING)
+            abi.encodeWithSelector(ConfigFacet.ReadReachPastCeiling.selector, 1000, 450, 215, LibPoolRange.READ_CEILING)
         );
         ConfigFacet(address(diamond)).setTwapGuard(0, 1000);
+        // At the default slippage the widest band is one read too far; 9% fits.
         ConfigFacet(address(diamond)).setLiquiditySlippageBps(200);
+        vm.expectRevert(
+            abi.encodeWithSelector(ConfigFacet.ReadReachPastCeiling.selector, 1000, 200, 161, LibPoolRange.READ_CEILING)
+        );
         ConfigFacet(address(diamond)).setTwapGuard(0, 1000);
+        ConfigFacet(address(diamond)).setTwapGuard(0, 900);
+    }
+
+    /// @notice #5058: every trade size stays within 1,000 to 100,000,000
+    ///         PAD, both ends allowed.
+    function test_setLiquidityTierSizes_rangeEnds() public {
+        uint256 lo = LibVaipakam.MIN_TIER_SIZE_PAD;
+        uint256 hi = LibVaipakam.MAX_TIER_SIZE_PAD;
+        assertEq(lo, 1_000e6);
+        assertEq(hi, 100_000_000e6);
+        ConfigFacet(address(diamond)).setLiquidityTierSizes(uint64(lo), uint64(lo + 1), uint64(hi - 1), uint64(hi));
+        ( , , , , uint256 f, , , uint256 t3, , , ) = ConfigFacet(address(diamond)).getDepthTierConfigBundle();
+        assertEq(f, lo);
+        assertEq(t3, hi);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IVaipakamErrors.ParameterOutOfRange.selector, bytes32("floorSizePad"), lo - 1, lo, hi
+            )
+        );
+        ConfigFacet(address(diamond)).setLiquidityTierSizes(uint64(lo - 1), uint64(lo), uint64(hi - 1), uint64(hi));
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IVaipakamErrors.ParameterOutOfRange.selector, bytes32("tier3SizePad"), hi + 1, lo, hi
+            )
+        );
+        ConfigFacet(address(diamond)).setLiquidityTierSizes(uint64(lo), uint64(lo + 1), uint64(hi), uint64(hi + 1));
     }
 
     function test_setLiquidityTierSizes_monotoneEnforced() public {
         // floor (default 5000e6) > tier1 (100e6) ⇒ non-monotone.
         vm.expectRevert();
         ConfigFacet(address(diamond)).setLiquidityTierSizes(0, uint64(100e6), 0, uint64(5e12));
-        // Below MIN_TIER_SIZE_PAD on the floor ⇒ too small.
+        // Below MIN_TIER_SIZE_PAD on the floor ⇒ out of range.
         vm.expectRevert(
             abi.encodeWithSelector(
-                ConfigFacet.TierSizeTooSmall.selector,
+                IVaipakamErrors.ParameterOutOfRange.selector,
+                bytes32("floorSizePad"),
                 uint256(1),
-                LibVaipakam.MIN_TIER_SIZE_PAD
+                LibVaipakam.MIN_TIER_SIZE_PAD,
+                LibVaipakam.MAX_TIER_SIZE_PAD
             )
         );
         ConfigFacet(address(diamond)).setLiquidityTierSizes(1, uint64(50e9), uint64(500e9), uint64(5e12));
+        // Equal steps are not steps.
+        vm.expectRevert();
+        ConfigFacet(address(diamond)).setLiquidityTierSizes(
+            uint64(10_000e6), uint64(100_000e6), uint64(100_000e6), uint64(10_000_000e6)
+        );
         // Valid monotone set sticks.
         ConfigFacet(address(diamond)).setLiquidityTierSizes(
             uint64(10_000e6), uint64(100_000e6), uint64(1_000_000e6), uint64(10_000_000e6)
@@ -2187,19 +2834,19 @@ contract DepthTieredLtv is Test {
     function test_setTierMaxInitLtvBps_monotoneAndCeil() public {
         // t1 > t2 ⇒ non-monotone.
         vm.expectRevert();
-        ConfigFacet(address(diamond)).setTierMaxInitLtvBps(7000, 6000, 6500);
-        // Above the 82% hard ceiling (#3547) ⇒ too high; 82% itself is fine.
-        ConfigFacet(address(diamond)).setTierMaxInitLtvBps(5000, 6000, 8200);
+        LoanFiguresFacet(address(diamond)).setTierMaxInitLtvBps(7000, 6000, 6500);
+        // Above the 75% hard ceiling ⇒ too high; 75% itself is fine.
+        LoanFiguresFacet(address(diamond)).setTierMaxInitLtvBps(5000, 6000, 7500);
         vm.expectRevert(
             abi.encodeWithSelector(
-                ConfigFacet.TierLtvBpsTooHigh.selector,
+                LoanFiguresFacet.TierLtvBpsTooHigh.selector,
                 uint256(9000),
                 LibVaipakam.MAX_TIER_INIT_LTV_BPS_CEIL
             )
         );
-        ConfigFacet(address(diamond)).setTierMaxInitLtvBps(5000, 6000, 9000);
+        LoanFiguresFacet(address(diamond)).setTierMaxInitLtvBps(5000, 6000, 9000);
         // Valid set sticks; 0 fields ⇒ defaults.
-        ConfigFacet(address(diamond)).setTierMaxInitLtvBps(0, 5500, 0);
+        LoanFiguresFacet(address(diamond)).setTierMaxInitLtvBps(0, 5500, 0);
         ( , , , , , , , , uint256 t1, uint256 t2, uint256 t3) =
             ConfigFacet(address(diamond)).getDepthTierConfigBundle();
         assertEq(t1, LibVaipakam.TIER1_MAX_INIT_LTV_BPS_DEFAULT);
@@ -2551,6 +3198,25 @@ contract DepthTieredLtv is Test {
         assertEq(_ct().getConfidenceTier(mockAsset).proven, 2);
     }
 
+    /// @notice A register that cannot say whether the source left (more
+    ///         removals than its read walks) is unreadable here too: no
+    ///         earned step counts and none is recorded, and nothing is lost.
+    /// @custom:spec PRC-542 extra
+    function test_proven_registerCannotSay_readsNoneAndWritesRefuse() public {
+        _provenTwo();
+        vm.mockCall(
+            mockRegistry,
+            abi.encodeWithSelector(IVersionedFeedRegistry.departedSince.selector),
+            abi.encode(true, uint64(0))
+        );
+        assertEq(_ct().getConfidenceTier(mockAsset).proven, 0, "unknown reads as none");
+        vm.expectRevert(abi.encodeWithSelector(LibConfidenceTier.SourceRegisterUnreadable.selector, mockAsset));
+        vm.prank(keeperBot);
+        _ct().recordReading(mockAsset);
+        _register(5, 0);
+        assertEq(_ct().getConfidenceTier(mockAsset).proven, 2, "nothing was lost");
+    }
+
     /// @notice The departure is asked on the price guard's own route: the
     ///         asset quoted in the guard's PAD and ETH denominators, from the
     ///         epoch the record was stamped at (owner-account review).
@@ -2579,10 +3245,10 @@ contract DepthTieredLtv is Test {
         _mockPool(mockUniFactory, mockAsset, 3000, L_TIER3);
         _register(5, 0);
         address g = LibTestPriceGuard.guardOf(address(diamond));
-        vm.mockCall(g, abi.encodeWithSelector(IPriceGuard.isRatePriced.selector, mockAsset), abi.encode(true));
+        vm.mockCall(g, abi.encodeWithSelector(IPriceGuardConfig.isRatePriced.selector, mockAsset), abi.encode(true));
         _earn(2);
         assertEq(_ct().getConfidenceTier(mockAsset).proven, 2);
-        vm.mockCall(g, abi.encodeWithSelector(IPriceGuard.isRatePriced.selector, mockAsset), abi.encode(false));
+        vm.mockCall(g, abi.encodeWithSelector(IPriceGuardConfig.isRatePriced.selector, mockAsset), abi.encode(false));
         assertEq(_ct().getConfidenceTier(mockAsset).proven, 0, "the binding was its source");
     }
 
@@ -2591,8 +3257,8 @@ contract DepthTieredLtv is Test {
     ///      as the confidence tier's departure check reads it.
     function _industrialDirect(address feed) internal {
         address g = LibTestPriceGuard.guardOf(address(diamond));
-        vm.mockCall(g, abi.encodeWithSelector(IPriceGuard.PAD_DENOMINATOR.selector), abi.encode(makeAddr("pad")));
-        vm.mockCall(g, abi.encodeWithSelector(IPriceGuard.assetDirectFeed.selector, mockAsset), abi.encode(feed));
+        vm.mockCall(g, abi.encodeWithSelector(IPriceGuardConfig.PAD_DENOMINATOR.selector), abi.encode(makeAddr("pad")));
+        vm.mockCall(g, abi.encodeWithSelector(IPriceGuardConfig.assetDirectFeed.selector, mockAsset), abi.encode(feed));
     }
 
     /// @notice On an industrial guard pricing the asset from its own direct
@@ -2637,7 +3303,7 @@ contract DepthTieredLtv is Test {
     function test_proven_retailIgnoresADirectFeed() public {
         _provenTwo();
         address g = LibTestPriceGuard.guardOf(address(diamond));
-        vm.mockCall(g, abi.encodeWithSelector(IPriceGuard.assetDirectFeed.selector, mockAsset), abi.encode(makeAddr("f")));
+        vm.mockCall(g, abi.encodeWithSelector(IPriceGuardConfig.assetDirectFeed.selector, mockAsset), abi.encode(makeAddr("f")));
         _register(6, 6);
         assertEq(_ct().getConfidenceTier(mockAsset).proven, 0, "the register's departure counts");
     }

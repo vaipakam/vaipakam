@@ -59,6 +59,12 @@ export type SignedOfferFields = readonly [
   { readonly name: 'takerRoot'; readonly type: 'bytes32' },
   { readonly name: 'listOpenAt'; readonly type: 'uint64' },
   { readonly name: 'openToAllAt'; readonly type: 'uint64' },
+  { readonly name: 'maxPriceMoveBps'; readonly type: 'uint16' },
+  { readonly name: 'refCollateralPrice1e18'; readonly type: 'uint256' },
+  { readonly name: 'refPrincipalPrice1e18'; readonly type: 'uint256' },
+  { readonly name: 'settingsVersion'; readonly type: 'uint64' },
+  { readonly name: 'lendingAssetIlliquid'; readonly type: 'bool' },
+  { readonly name: 'collateralAssetIlliquid'; readonly type: 'bool' },
 ];
 
 export const SIGNED_OFFER_FIELDS: SignedOfferFields;
@@ -106,6 +112,13 @@ export const NO_TAKER_LIST: Readonly<{
   openToAllAt: '0';
 }>;
 
+/** The price-move fields of an order that sets no such limit. */
+export const NO_PRICE_LIMIT: Readonly<{
+  maxPriceMoveBps: '0';
+  refCollateralPrice1e18: '0';
+  refPrincipalPrice1e18: '0';
+}>;
+
 export interface SignedOfferColumns {
   signer: string;
   offer_type: number;
@@ -148,6 +161,8 @@ export function signedOfferRowProblem(row: Record<string, unknown>): string | nu
 export const SIGNED_OFFER_ADDED_FIELDS: readonly string[];
 /** Null when the row is an order exactly as the release before this one wrote it. */
 export function previousSignedOfferRowProblem(row: Record<string, unknown>): string | null;
+/** Which release signed a stored `order_json`; null when neither did. */
+export function storedOrderRelease(json: unknown): 'current' | 'previous' | null;
 
 /** #3327 part 2 — where one offer sits in the set its maker signed
  *  (`LibSignedOffer.OfferSet`). */

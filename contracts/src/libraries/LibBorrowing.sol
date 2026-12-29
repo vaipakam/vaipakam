@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibVaultLedger} from "./LibVaultLedger.sol";
 import {LibVaipakam} from "./LibVaipakam.sol";
 import {LibLoanCollateral} from "./LibLoanCollateral.sol";
 import {LibPositionNFT} from "./LibPositionNFT.sol";
 import {LibRateAuction} from "./LibRateAuction.sol";
 import {LibProtectedAccount} from "./LibProtectedAccount.sol";
+import {LibTxOpened} from "./LibTxOpened.sol";
+import {LibFacet} from "./LibFacet.sol";
+import {BorrowingFacet} from "../facets/BorrowingFacet.sol";
 import {EnumerableSet} from "@openzeppelin/contracts/utils/structs/EnumerableSet.sol";
 
 /**
@@ -83,6 +87,9 @@ library LibBorrowing {
     error BorrowingOrLoanRequired();
     /// @notice The loan already counts in borrowing `borrowingId`; name it.
     error LoanAlreadyInBorrowing(uint256 loanId, uint256 borrowingId);
+    /// @notice `account` is locked or recovered, and borrowing
+    ///         `borrowingId`'s reserve pays a loan of its that is still open.
+    error LockedReservePaysOpenLoan(address account, uint256 borrowingId);
 
     /// @dev The transient lock a walk over a borrowing holds, so a token
     ///      callback inside one loan's step cannot start a second walk.
@@ -157,6 +164,8 @@ library LibBorrowing {
         br.owner = owner;
         br.lendingAsset = lendingAsset;
         br.collateralAsset = collateralAsset;
+        // #4786 (VLT-169): what this transaction opened for `owner`.
+        LibTxOpened.noteBorrowing(owner, b);
         emit BorrowingOpened(b, owner, lendingAsset, collateralAsset);
     }
 
@@ -177,7 +186,10 @@ library LibBorrowing {
         }
         b = current(s, loanId);
         if (b != 0) return b;
-        b = openFor(s, loanId);
+        // One runtime copy of the opening: the settings facets reach it by a
+        // self-call instead of each compiling it in.
+        LibFacet.crossFacetCall(abi.encodeCall(BorrowingFacet.openBorrowingFor, (loanId)), bytes4(0));
+        return current(s, loanId);
     }
 
     /// @notice Open a borrowing for `loanId`, which must count in none, owned
@@ -302,9 +314,15 @@ library LibBorrowing {
 
     /// @notice Drop every listed loan that no longer counts. Bounded by the
     ///         cap, since nothing else adds an entry.
+    /// @dev    #4534 step 3b (VLT-168) — a loan dropped because its borrower
+    ///         token left the owner ends the owner's refill rule on the
+    ///         borrowing: the one place the borrowing learns of a holder
+    ///         change, and the refill step prunes before it plans. The vault
+    ///         leaves a reserve with no rule in force as it is.
     function prune(LibVaipakam.Storage storage s, uint256 b) internal {
         uint256[] storage list = s.borrowings[b].loans;
         uint256 i;
+        bool holderChanged;
         while (i < list.length) {
             uint256 loanId = list[i];
             uint8 why = dropReason(s, b, loanId);
@@ -314,7 +332,11 @@ library LibBorrowing {
             }
             list[i] = list[list.length - 1];
             list.pop();
+            if (why == DROP_TOKEN_MOVED) holderChanged = true;
             emit BorrowingLoanDropped(b, loanId, why);
+        }
+        if (holderChanged) {
+            LibVaultLedger.endRefillRule(s.borrowings[b].owner, b, LibVaultLedger.REFILL_END_HOLDER_CHANGED);
         }
     }
 
@@ -382,6 +404,20 @@ library LibBorrowing {
         }
     }
 
+    /// @notice The one rule (VLT-426) for a step that would take from `b`
+    ///         what pays its loans: its reserve, one of the three
+    ///         instructions that pay from the reserve, or a loan itself.
+    ///         Refused, whoever asks, while the owner's account is locked or
+    ///         recovered and a loan counts in `b`. A loan counts while it is
+    ///         open (the fallback state included) and the account still holds
+    ///         its borrower token, so a sold or ended loan frees the reserve.
+    function requireReserveReleasable(LibVaipakam.Storage storage s, uint256 b) internal view {
+        address owner = s.borrowings[b].owner;
+        if (
+            LibProtectedAccount.raiseHold(owner) != LibProtectedAccount.RaiseHold.None && countedCount(s, b) != 0
+        ) revert LockedReservePaysOpenLoan(owner, b);
+    }
+
     /// @notice The loans that count in `b` now, in stored order, without
     ///         writing. Every walk reads this.
     function countedLoans(LibVaipakam.Storage storage s, uint256 b) internal view returns (uint256[] memory out) {
@@ -394,6 +430,14 @@ library LibBorrowing {
         assembly ("memory-safe") {
             mstore(out, n)
         }
+    }
+
+    /// @notice The asset `br`'s collateral reserve holds: the pair's
+    ///         collateral asset, or on a basket borrowing the leg its owner
+    ///         named (`setReserveLeg`), zero until one is named. The one
+    ///         reader of that rule.
+    function collateralReserveAsset(LibVaipakam.Borrowing storage br) internal view returns (address) {
+        return br.collateralAsset != address(0) ? br.collateralAsset : br.reserveLegAsset;
     }
 
     /// @notice Raise the settings version (on every settings change).

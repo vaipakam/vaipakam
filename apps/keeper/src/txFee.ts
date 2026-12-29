@@ -25,6 +25,7 @@
  */
 import { NumeraireValueFacetABI } from '@vaipakam/contracts/abis';
 import { getDeployment, type TxFeeModel } from '@vaipakam/contracts/deployments';
+import { isRevert } from '@vaipakam/lib/contractRevert';
 import { summarizeFailure } from '@vaipakam/lib/errorDescription';
 import { encodeFunctionData, type Abi, type Account, type Address, type Hex, type PublicClient } from 'viem';
 import { estimateL1Fee } from 'viem/op-stack';
@@ -273,6 +274,6 @@ export async function feeNumeraireValue(
     })) as bigint;
     return { kind: 'priced', value };
   } catch (err) {
-    return { kind: 'unpriced', reason: `the fee could not be valued: ${summarizeFailure(err, 120)}` };
+    return { kind: 'unpriced', reason: `${isRevert(err) ? 'price read refused' : 'price not read'}: the fee could not be valued: ${summarizeFailure(err, 120)}` };
   }
 }

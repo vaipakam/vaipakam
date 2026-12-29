@@ -50,9 +50,8 @@ library LibFeeFloor {
         return ITreasuryFeeHost.FeeBasis(ITreasuryFeeHost.FeeKind.Initiation, 0, 0);
     }
 
-    /// @notice A treasury share of `interestAmount`, on a loan opened with
-    ///         the treasury share `shareBps` (its resolved
-    ///         `treasuryFeeBpsAtInit`).
+    /// @notice A treasury share of `interestAmount`, on a loan that carries
+    ///         the treasury share `shareBps` (its `treasuryFeeBps`).
     function interest(uint256 interestAmount, uint256 shareBps)
         internal
         pure

@@ -128,7 +128,7 @@ suit le **Facteur de Santé** (un seul nombre qui compare la valeur
 de la garantie à la dette) de chaque prêt. S'il descend sous 1,0,
 n'importe qui — oui, n'importe qui, y compris un bot de passage —
 peut appeler **Liquider**. Le protocole route la garantie à travers
-jusqu'à quatre agrégateurs DEX (0x, 1inch, Uniswap, Balancer),
+jusqu'à trois agrégateurs DEX (0x, 1inch, Uniswap),
 prend la meilleure exécution, vous rembourse ce qui vous est dû,
 verse une petite prime au liquidateur, et renvoie tout reliquat à
 l'emprunteur.

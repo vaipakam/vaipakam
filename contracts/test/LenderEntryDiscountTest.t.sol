@@ -141,7 +141,7 @@ contract LenderEntryDiscountTest is SetupTest {
     }
 
     function _net(uint256 loanId, uint256 gross) internal view returns (uint256) {
-        uint256 fee = LoanFacet(address(diamond)).getLoanDetails(loanId).treasuryFeeBpsAtInit;
+        uint256 fee = LoanFacet(address(diamond)).getLoanDetails(loanId).treasuryFeeBps;
         return (gross * (10_000 - fee)) / 10_000;
     }
 
@@ -227,7 +227,7 @@ contract LenderEntryDiscountTest is SetupTest {
         assertEq(v.holdBps, v.entryBps, "and keeps it while it holds");
 
         vm.prank(lender);
-        VPFIDiscountFacet(address(diamond)).withdrawVPFIFromVault(STAKE);
+        VPFIDiscountFacet(address(diamond)).withdrawVPFIFromVault(STAKE, lender, STAKE);
         _skip(1 days);
         v = _view(loanId, lender);
         assertEq(v.nowBps, 0, "the lender's standing fell");

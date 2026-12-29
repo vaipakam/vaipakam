@@ -74,7 +74,7 @@ export function Approvals({ chain, own }: { chain: SupportedChain; own: OwnState
       if (!reviewed) return [];
       const label = format('approvals.leg', { asset: rowAsset(reviewed.row, meta ?? null, copy) });
       const after = await at.read((c, b) => readRow(c, diamond, account, reviewed.row, b.blockNumber));
-      return after === null ? [{ status: 'done', label }] : [{ status: 'not-done', label, reason: format('approvals.legStill', { reach: rowReach(after, meta ?? null, copy) }) }];
+      return after === null ? [{ status: 'done', label }] : [{ status: 'not-done', label, reason: format('approvals.legStill', { reach: rowReach(after, meta ?? null, copy) }), proof: 'read-back' }];
     },
   });
 

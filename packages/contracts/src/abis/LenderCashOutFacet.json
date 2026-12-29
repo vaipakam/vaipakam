@@ -154,6 +154,21 @@
             "name": "advanceCeiling",
             "type": "uint256",
             "internalType": "uint256"
+          },
+          {
+            "name": "dueAt",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "graceEndsAt",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "offsetOfferId",
+            "type": "uint256",
+            "internalType": "uint256"
           }
         ]
       }
@@ -403,6 +418,16 @@
         "name": "price",
         "type": "uint256",
         "internalType": "uint256"
+      },
+      {
+        "name": "dueAt",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "graceEndsAt",
+        "type": "uint256",
+        "internalType": "uint256"
       }
     ],
     "stateMutability": "view"
@@ -445,6 +470,16 @@
       },
       {
         "name": "principalPaid",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "dueAt",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "graceEndsAt",
         "type": "uint256",
         "internalType": "uint256"
       }
@@ -674,6 +709,11 @@
         "name": "consent",
         "type": "bool",
         "internalType": "bool"
+      },
+      {
+        "name": "validUntil",
+        "type": "uint64",
+        "internalType": "uint64"
       }
     ],
     "outputs": [],

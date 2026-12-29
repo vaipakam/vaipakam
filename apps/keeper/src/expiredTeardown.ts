@@ -81,8 +81,8 @@
 //
 // What it leaves alone, deliberately:
 //   - A prepay listing during its loan's grace window. That window is the
-//     grace auto-list pass's (`prepayAutoList.ts`), which rotates a dead or
-//     above-floor listing to the floor; this pass waits until grace has
+//     grace NFT sale's (`prepayAutoList.ts`), which replaces a dead listing by
+//     the sale's own order; this pass waits until grace has
 //     ended, so the two never act on one listing.
 //   - A Dutch prepay listing whose auction ended BEFORE its loan's grace, on
 //     a position that has not moved. The contract allows that teardown, but
@@ -90,7 +90,7 @@
 //     which the Diamond does not expose, so finding one would take a
 //     simulation of every such listing every run; and the one it frees is the
 //     lister's own position, which the lister can cancel at any time. Once
-//     grace begins the auto-list pass rotates it. (A moved one is caught by
+//     grace begins the grace NFT sale replaces it. (A moved one is caught by
 //     its dead route, above.)
 //   - A sale listing whose offer has left the active-offer list while its
 //     link to the loan remains. Nothing in the open book names it.

@@ -20,9 +20,18 @@
  * `eth_call`), not viem's `multicall`, which may split the plan across
  * requests and fails every slot of a request that did not complete.
  *
+ * ## Why the figures are asked as a close-out would read them
+ *
+ * The question these figures answer is "could this loan be liquidated now".
+ * `previewAsCloseOut` answers with the prices the liquidation itself would
+ * use, which can rest on one price source for a time when the ordinary
+ * views refuse. Outside such a time each answer is the ordinary view's own.
+ * One slot carries every ask, and each ask keeps its own refusal inside it;
+ * a FAILED slot is the whole read refused, which says nothing of the loan.
+ *
  * ## Why the liquidation price is derived, not asked
  *
- * `RiskFacet.calculateHealthFactor` is the collateral's numeraire value times
+ * The health factor is the collateral's numeraire value times
  * the loan's liquidation threshold, over the numeraire value of what is owed.
  * With the amount owed and the borrowed asset's price held where they are,
  * it is therefore proportional to the collateral's price, and reaches 1.00 at
@@ -31,13 +40,14 @@
  * second copy of the threshold, the interest accrual and the valuation in the
  * app.
  */
+import { closeOutAnswers, closeOutAskCall, loanHasNoRatio, type CloseOutAnswer, type CloseOutAsk } from '@vaipakam/lib/closeOutPreview';
 import { DIAMOND_ABI_VIEM } from '../contracts/diamond';
 import { numeraireOf, type Numeraire } from './numeraire';
 
 const WAD = 10n ** 18n;
 const MAX_UINT256 = 2n ** 256n - 1n;
 
-export type LoanRiskReadKey = 'hf' | 'ltv' | 'unitValue' | 'numeraire';
+export type LoanRiskReadKey = 'closeOut' | 'unitValue' | 'numeraire';
 
 /** One call in the aggregate, in the loose shape viem's `multicall` takes. */
 export interface LoanRiskReadEntry {
@@ -83,23 +93,39 @@ export type LiquidationPrice =
   | { kind: 'unknown' };
 
 export interface LoanRisk {
-  /** False when the health-factor or LTV read reverted → illiquid legs,
-   *  no automatic liquidation applies. */
+  /** False when the protocol answers that this loan has no health factor:
+   *  a leg opened without a price, so no automatic liquidation applies. */
   priced: boolean;
   /** 1e18-scaled. */
   healthFactor: bigint;
-  /** The loan-to-value in basis points, as `LibRiskMath.ltvBps` answers. */
-  ltvBps: bigint;
+  /** In basis points (`LibRiskMath.ltvBps`); null when the protocol has no
+   *  loan-to-value for this loan (a basket's assets each have their own
+   *  limit) or it could not be read. */
+  ltv: bigint | null;
+  /** Until when a close-out of this loan may rest on one price source
+   *  (seconds since the epoch). Absent when it rests on every source, or
+   *  the caller did not ask. */
+  onePriceSourceUntil?: bigint;
   /** Present only when the caller asked about a collateral and the loan is
    *  priced; see `LiquidationPrice`. */
   liquidationPrice?: LiquidationPrice;
 }
 
+/** The asks of the plan's `closeOut` slot, in order. */
+function closeOutAsks(loanId: bigint, priceBasis: boolean): CloseOutAsk[] {
+  return [
+    { id: loanId, kind: 'HealthFactor' },
+    { id: loanId, kind: 'Ltv' },
+    ...(priceBasis ? [{ id: loanId, kind: 'PriceBasis' } as const] : []),
+  ];
+}
+
 /**
  * The calls, in the order the mapper reads them back. The collateral pair
  * (`unitValue`, `numeraire`) is present only when the caller asked for the
- * liquidation price: list rows read the health factor alone, and pay for
- * nothing they do not render.
+ * liquidation price, and `priceBasis` only when the page states it: list
+ * rows read the health factor and LTV alone, and pay for nothing they do
+ * not render.
  *
  * `unitValue` asks `getNumeraireValue(asset, oneWholeUnit, false)` — the
  * collateral leg's own valuation rule (rounding down), the one the health
@@ -109,11 +135,11 @@ export function loanRiskReadPlan(input: {
   diamond: `0x${string}`;
   loanId: bigint;
   collateral?: RiskCollateral;
+  priceBasis?: boolean;
 }): LoanRiskReadEntry[] {
   const d = { address: input.diamond, abi: DIAMOND_ABI_VIEM } as const;
   const plan: LoanRiskReadEntry[] = [
-    { key: 'hf', contract: { ...d, functionName: 'calculateHealthFactor', args: [input.loanId] } },
-    { key: 'ltv', contract: { ...d, functionName: 'calculateLTV', args: [input.loanId] } },
+    { key: 'closeOut', contract: closeOutAskCall(input.diamond, closeOutAsks(input.loanId, input.priceBasis === true)) },
   ];
   if (input.collateral !== undefined) {
     plan.push(
@@ -135,9 +161,12 @@ export function loanRiskReadPlan(input: {
  * Read the aggregate back. A slot count that does not match the plan is a
  * programming error and is thrown rather than zipped by position.
  *
- * Either risk read failing is the protocol saying the loan is not priced —
- * `priced: false`, as before the aggregate. The collateral pair never
- * affects that verdict; it only decides what the liquidation price says.
+ * `priced: false` is stated only from the protocol's own answer that this
+ * loan has no ratio (`loanHasNoRatio`). A health factor refused for any other
+ * reason, or a close-out slot that failed whole, THROWS: the figure is
+ * unknown now, and the caller shows a failed read and keeps asking. The
+ * collateral pair never affects that verdict; it only decides what the
+ * liquidation price says.
  */
 export function loanRiskFromSlots(
   plan: readonly LoanRiskReadEntry[],
@@ -151,12 +180,24 @@ export function loanRiskFromSlots(
     if (slots[i].status === 'success') ok.set(entry.key, slots[i].result);
   });
 
-  const hf = ok.get('hf');
-  const ltv = ok.get('ltv');
-  if (typeof hf !== 'bigint' || typeof ltv !== 'bigint') {
-    return { priced: false, healthFactor: 0n, ltvBps: 0n };
+  if (!ok.has('closeOut')) throw new Error('loan-risk aggregate: the close-out read failed');
+  const asked = plan.find((e) => e.key === 'closeOut')!.contract.args![0] as readonly { id: bigint }[];
+  const [health, ltv, basis] = closeOutAnswers(
+    closeOutAsks(asked[0].id, asked.length > 2),
+    ok.get('closeOut'),
+  ) as [CloseOutAnswer, CloseOutAnswer, CloseOutAnswer | undefined];
+  if (!health.ok) {
+    if (loanHasNoRatio(health.reason)) {
+      return { priced: false, healthFactor: 0n, ltv: null };
+    }
+    throw new Error(`loan-risk aggregate: the health factor was refused (${health.reason.slice(0, 10)})`);
   }
-  const risk: LoanRisk = { priced: true, healthFactor: hf, ltvBps: ltv };
+  const hf = health.value as bigint;
+  const risk: LoanRisk = { priced: true, healthFactor: hf, ltv: ltv.ok ? (ltv.value as bigint) : null };
+  if (basis?.ok) {
+    const [primaryAlone, closesAt] = basis.value as readonly [boolean, bigint];
+    if (primaryAlone) risk.onePriceSourceUntil = closesAt;
+  }
   if (plan.some((e) => e.key === 'unitValue')) {
     risk.liquidationPrice = liquidationPriceOf(hf, ok.get('unitValue'), ok.get('numeraire'));
   }

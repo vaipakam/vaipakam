@@ -138,6 +138,12 @@ interface IStandInRefresherRead {
  *             --rpc-url "$BNB_TESTNET_RPC_URL" [--broadcast --slow]
  *         then the same on Base Sepolia and Arbitrum Sepolia.
  *
+ *         The messenger lets a handler change only while its channel is
+ *         stopped, so before a rotation on the attestor chain close the
+ *         clearance channel there (`CcipMessenger.closeChannel`), and open it
+ *         again after the run (`openChannel`). Without it the run fails with
+ *         `HandlerChangeWhileOpen` before anything is sent.
+ *
  *         A rotation is the same three runs with the replaced attestor named
  *         (and, on the attestor chain, where the old stand-in's history
  *         starts):

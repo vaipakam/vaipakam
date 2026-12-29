@@ -5,9 +5,10 @@ import { OrdersStillLetting } from '../desk/OrdersStillLetting';
 import type { CopyAccess, CopyKey } from '../copy/useCopy';
 import { Notice } from '../ui/Notice';
 import { formatUtc } from '../ui/format';
-import { addContacts, contactFor, contactsStored, NICKNAME_MAX, removeContact, useContacts } from './contacts';
+import { addContacts, contactFor, contactsReadable, contactsStored, NICKNAME_MAX, removeContact, startNewContacts, useContactsRecord } from './contacts';
+import { DeviceListNotice } from '../device/DeviceListNotice';
 import { withNickname } from './contactText';
-import { checkListSignature, keepList, keptListsStored, listFileText, LIST_WALLETS_MAX, listStanding, useKeptLists, walletPlans, type ListProblem, type ListWallet, type SignedList } from './sharedList';
+import { checkListSignature, keepList, keptListsReadable, keptListsStored, listFileText, LIST_WALLETS_MAX, listStanding, startNewKeptLists, useKeptListsRecord, walletPlans, type ListProblem, type ListWallet, type SignedList } from './sharedList';
 
 type Hex = `0x${string}`;
 
@@ -49,8 +50,12 @@ function ListReviewOf({ signed, copy }: { signed: SignedList; copy: CopyAccess }
   const client = usePublicClient();
   const { address } = useAccount();
   const own = (address as Hex | undefined) ?? null;
-  const contacts = useContacts();
-  const kept = useKeptLists();
+  const contactsRecord = useContactsRecord();
+  const listsRecord = useKeptListsRecord();
+  const contacts = contactsRecord.value;
+  const kept = listsRecord.value;
+  // What importing would do cannot be said against a list that is unread.
+  const unread = contactsRecord.state === 'unreadable' || listsRecord.state === 'unreadable';
   const sigRead = useQuery({
     // The whole signed payload is the key: a proof belongs to one message,
     // so a copy changed anywhere (name, wallets, nicknames) is checked anew.
@@ -77,11 +82,11 @@ function ListReviewOf({ signed, copy }: { signed: SignedList; copy: CopyAccess }
   const plans = walletPlans(l.wallets, contacts, own);
   const nameOf = (w: ListWallet) => names[w.wallet] ?? w.nickname;
   const badName = l.wallets.some((w, i) => plans[i].kind === 'add' && (nameOf(w).trim() === '' || nameOf(w).trim().length > NICKNAME_MAX));
-  const canImport = done === null && signature === 'valid' && (standing.kind === 'new' || standing.kind === 'newer') && !badName;
+  const canImport = !unread && done === null && signature === 'valid' && (standing.kind === 'new' || standing.kind === 'newer') && !badName;
   const owner = signature === 'valid' ? withNickname(l.owner, contacts, copy) : l.owner;
 
   const importList = () => {
-    if (!canImport) return;
+    if (!canImport || !contactsReadable() || !keptListsReadable()) return;
     const removed = standing.kind === 'newer' ? standing.removed : [];
     if (!keepList(signed)) {
       setDone('refused');
@@ -123,7 +128,9 @@ function ListReviewOf({ signed, copy }: { signed: SignedList; copy: CopyAccess }
           <Notice tone="warn" tier="A">{text('sharedList.sigUnread')}</Notice>
         </div>
       )}
-      {signature === 'valid' && done === null && (
+      {contactsRecord.state === 'unreadable' && <DeviceListNotice of="contacts" record={contactsRecord} onStartNew={startNewContacts} />}
+      {listsRecord.state === 'unreadable' && <DeviceListNotice of="lists" record={listsRecord} onStartNew={startNewKeptLists} />}
+      {signature === 'valid' && done === null && listsRecord.state === 'ok' && (
         <p className="tier-b" data-testid="list-standing">
           {standing.kind === 'new' && text('sharedList.standingNew')}
           {standing.kind === 'newer' && format('sharedList.standingNewer', { kept: String(standing.kept.list.version) })}
@@ -169,7 +176,7 @@ function ListReviewOf({ signed, copy }: { signed: SignedList; copy: CopyAccess }
           return (
             <li key={w.wallet} data-testid="list-wallet" data-plan={p.kind}>
               <code>{w.wallet}</code>
-              {p.kind === 'add' && (
+              {p.kind === 'add' && !unread && (
                 <label className="field">
                   <span className="tier-b">{format('sharedList.walletNicknameLabel', { address: w.wallet })}</span>
                   <input value={nameOf(w)} maxLength={NICKNAME_MAX} disabled={done !== null} onChange={(e) => setNames({ ...names, [w.wallet]: e.target.value })} data-testid="list-wallet-nickname" />

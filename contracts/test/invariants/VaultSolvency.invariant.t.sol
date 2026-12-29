@@ -7,6 +7,7 @@ import {LibVaipakam} from "../../src/libraries/LibVaipakam.sol";
 import {VaultFactoryFacet} from "../../src/facets/VaultFactoryFacet.sol";
 import {LoanFacet} from "../../src/facets/LoanFacet.sol";
 import {ERC20Mock} from "../mocks/ERC20Mock.sol";
+import {LibTestLienRecord} from "../helpers/LibTestLienRecord.sol";
 import {Handler} from "./Handler.sol";
 
 /**
@@ -56,6 +57,19 @@ contract VaultSolvencyInvariant is Test {
             usdcCommitted,
             "USDC held < committed: vault drained below collateral commitment"
         );
+    }
+
+    /// @notice The lien record rule: for every open loan, the borrower's vault
+    ///         records the loan as it stands (what it owes, its two position
+    ///         tokens, its term and the amount pledged).
+    function invariant_VaultLienRecordFollowsTheLoan() public {
+        address diamond = address(base.diamond());
+        uint256 n = handler.loanIdsLength();
+        for (uint256 i = 0; i < n; i++) {
+            uint256 loanId = handler.loanIdAt(i);
+            if (LoanFacet(diamond).getLoanDetails(loanId).status != LibVaipakam.LoanStatus.Active) continue;
+            LibTestLienRecord.follows(diamond, loanId);
+        }
     }
 
     /// @dev Walk every loan the handler has ever opened, include only those

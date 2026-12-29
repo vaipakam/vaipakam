@@ -41,6 +41,13 @@ import {LibTierRecord} from "./LibTierRecord.sol";
  *               non-terminal clause below)
  *             : nothing
  *
+ *         A basket closed in kind (#4537) adds one clause to the borrower
+ *         side. Its split leaves the lender's slices and any held borrower
+ *         rest under one lien in the STORED BORROWER's vault, so each VPFI
+ *         item counts there when its own side's holder is someone else: a
+ *         slice even when neither position ever moved
+ *         (`LibEncumbrance.basketVpfiOwed`).
+ *
  *         charged to the stored party, whose vault holds the funds. The
  *         amount comes from `LibEncumbrance.vpfiReservedOnSide` — the ledger
  *         that already reserves owed VPFI against the stored party's spend
@@ -61,7 +68,8 @@ import {LibTierRecord} from "./LibTierRecord.sol";
  *           - a position-NFT transfer or burn — `VaipakamNFTFacet`;
  *           - a change to a per-loan encumbrance record — every
  *             `LibEncumbrance` per-loan mutator, via its tier-exclusion
- *             notify;
+ *             notify; the split of a basket's lien, which starts a record,
+ *             re-runs it whether or not the side carries one;
  *           - a fallback custody row move — every `LibFallbackCustody`
  *             mutator, via the same notify (#1566 slice 2).
  *         The stored party itself never changes on a terminal loan:
@@ -160,6 +168,23 @@ library LibTierExclusion {
         _syncSide(s, loan, loanId, false, terminal);
     }
 
+    /// @notice `amount` of `asset` came into `owner`'s vault to wait there for
+    ///         a loan side that is not `owner`'s: VPFI is kept out of
+    ///         `owner`'s fee-discount tier until it leaves ({uncount}). Any
+    ///         other asset changes nothing.
+    function count(address owner, address asset, uint256 amount) internal {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        if (asset != s.vpfiToken) return;
+        s.frozenVpfiOwedByVault[owner] += amount;
+        LibTierRecord.refresh(owner);
+    }
+
+    /// @notice The counterpart of {count}, run just before the money leaves.
+    function uncount(address owner, address asset, uint256 amount) internal {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        if (asset == s.vpfiToken) _decrease(s, owner, amount);
+    }
+
     /// @dev One side of {sync}.
     function _syncSide(
         LibVaipakam.Storage storage s,
@@ -195,6 +220,17 @@ library LibTierExclusion {
             if (holder != address(0) && holder != stored) {
                 charged = stored;
                 amount = LibEncumbrance.vpfiReservedOnSide(loanId, lenderSide);
+            }
+            if (!lenderSide) {
+                // #4537 — a split basket keeps both sides' items in the
+                // stored borrower's vault, each owed to its own holder.
+                uint256 owed = LibEncumbrance.basketVpfiOwed(
+                    loanId, stored, LibPositionNFT.holderOrZero(loan.lenderTokenId), holder
+                );
+                if (owed != 0) {
+                    charged = stored;
+                    amount += owed;
+                }
             }
         } else if (
             !lenderSide &&

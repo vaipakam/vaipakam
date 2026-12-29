@@ -5,6 +5,13 @@ import {LibVaipakam} from "./LibVaipakam.sol";
 import {LibLoanClock} from "./LibLoanClock.sol";
 import {LibEntitlement} from "./LibEntitlement.sol";
 import {LibDueWindow} from "./LibDueWindow.sol";
+import {LibDepositoryLedger} from "./LibDepositoryLedger.sol";
+import {LibEncumbrance} from "./LibEncumbrance.sol";
+import {LibInitiationFee} from "./LibInitiationFee.sol";
+import {LibIntentTerms} from "./LibIntentTerms.sol";
+import {LibVPFIDiscount} from "./LibVPFIDiscount.sol";
+import {LibReadyBalance} from "./LibReadyBalance.sol";
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
 /**
  * @title LibAutoExtend — the one statement of the auto-extension window (#2738).
@@ -34,36 +41,87 @@ library LibAutoExtend {
     ///      closed, and the late fee. Read by the executor at `block.timestamp`
     ///      and by `AutoLifecycleSettingsFacet.getExtendFunding`.
     ///
-    ///      Codex round-1 P1 — honor `loan.useFullTermInterest`: when the loan
-    ///      was contracted with the full-term coupon, that is what the lender
-    ///      is owed even at mid-loan settlement. Otherwise (the common
-    ///      pro-rata case) Codex round-2 P2 needs SECONDS-based accrual rather
-    ///      than days-flooring: extension at `startTime + 1d + 23h` pays the
-    ///      full 1d23h, so a borrower-controlled keeper cannot extend just
-    ///      before each daily boundary and erase ~23h of accrual every cycle.
-    ///      #641 — interest reads the dedicated accrual clock (remaining term /
-    ///      accrual origin), not the immutable term tuple, so a previously
-    ///      partial-repaid or liquidated loan extends on its true remaining
-    ///      accrual. Codex round-2 P1 — past the end time an extension is a
-    ///      late rescue and owes the same late fee `RepayFacet` charges, so it
-    ///      is no way to escape both the fee and the default path.
+    ///      #5079 — each day of a loan is charged once. An extension keeps the
+    ///      loan open, so the closing segment pays for the time that has passed
+    ///      ({grossAt}, per second and past the due date too) and the new
+    ///      segment starts at the same moment. A full-term minimum belongs to
+    ///      a close before the due date: it runs again from the extension to
+    ///      the new due date. Net of the interest already settled on the
+    ///      segment (#3779), the netting every restart of the interest clock
+    ///      makes ({LibInterestLedger.restartAccrual}). Past the due date an
+    ///      extension owes the late fee a repayment owes.
     function chargeAt(uint256 loanId, LibVaipakam.Loan storage loan, uint256 at)
         internal
         view
         returns (uint256 accruedInterest, uint256 lateFee)
     {
-        // #3169 — the one settlement rule: per-second elapsed, with the
-        // full-term minimum when the loan carries it. It priced the full-term
-        // case at the minimum alone, which past maturity (the window runs to
-        // the grace end) undercharged the time actually elapsed.
-        // #3779 — net of the interest already settled on the segment (a
-        // periodic sale, the reserve instruction or a wallet payment), the
-        // charge every other restart makes ({LibInterestLedger.restartAccrual}):
-        // the gross alone charged that interest a second time.
-        accruedInterest = LibEntitlement.creditSettledInterest(
-            loan, LibEntitlement.settlementInterest(loan, at)
-        );
+        accruedInterest = LibEntitlement.creditSettledInterest(loan, grossAt(loan, at));
         lateFee = LibVaipakam.calculateLateFeeAt(loanId, at);
+    }
+
+    /// @notice The gross interest of the segment an extension at `at` closes:
+    ///         what {chargeAt} nets, and what the extension restarts the
+    ///         interest clock with.
+    function grossAt(LibVaipakam.Loan storage loan, uint256 at) internal view returns (uint256) {
+        return LibEntitlement.elapsedInterest(loan, at);
+    }
+
+    /// @notice The latest end an extension of `loan` may give it: the earlier
+    ///         of the two sides' latest dates, and of an intent's lend-until
+    ///         time while the intent's owner holds the lender position
+    ///         (#3618). 0 while either side states none (a zero is a cap never
+    ///         set, never "no limit"). The one reading, for the rule and for
+    ///         the funding view.
+    function latestEnd(LibVaipakam.Loan storage loan, uint64 lenderLatest, uint64 borrowerLatest)
+        internal
+        view
+        returns (uint256 latest)
+    {
+        latest = lenderLatest < borrowerLatest ? lenderLatest : borrowerLatest;
+        uint64 lendUntil = LibIntentTerms.extensionBound(loan);
+        if (lendUntil != 0 && lendUntil < latest) latest = lendUntil;
+    }
+
+    /// @notice The days an extension of `borrowing`'s loan at this moment
+    ///         adds from now, with `latest` as {latestEnd} gives it; 0 when
+    ///         not one day fits.
+    function plannedDays(LibVaipakam.Borrowing storage borrowing, uint256 latest) internal view returns (uint256) {
+        (uint16 baseTerm,) = termAfterContinuing(borrowing);
+        return ruleTermDays(block.timestamp, baseTerm, latest);
+    }
+
+    /// @notice The initiation fee `holder` pays for a term up to `newEnd`,
+    ///         after the discount (#3649), with the paid days before and
+    ///         after. The one sizing, for the charge, its check and the
+    ///         funding view.
+    function addedFee(LibVaipakam.Loan storage loan, address holder, uint256 newEnd)
+        internal
+        view
+        returns (uint256 fee, uint256 paidDays, uint256 newPaidDays)
+    {
+        uint256 gross;
+        (gross, paidDays, newPaidDays) = LibInitiationFee.extensionFee(loan, newEnd);
+        if (newPaidDays == paidDays || gross == 0) return (0, paidDays, newPaidDays);
+        fee = LibVPFIDiscount.borrowerLifDiscounted(
+            holder, gross, loan.principalLiquidity == LibVaipakam.LiquidityStatus.Liquid, false
+        );
+    }
+
+    /// @notice What `holder`'s vault can pay of a charge in `asset` beyond a
+    ///         reserve: the free balance, within what the vault's records say
+    ///         `holder` may withdraw and, for a protected account, its Ready
+    ///         balance. The same limits the draw applies
+    ///         (`AutoExtendChargeFacet`), so what a view states as payable is
+    ///         what a charge can take.
+    function payableBeyondReserve(address holder, address asset) internal view returns (uint256 amount) {
+        address vault = LibVaipakam.storageSlot().userVaipakamVaults[holder];
+        if (vault == address(0) || asset == address(0)) return 0;
+        uint256 raw = IERC20(asset).balanceOf(vault);
+        uint256 tracked = LibVaipakam.trackedHolding(holder, asset, 0);
+        amount = LibEncumbrance.freeBalance(holder, asset, 0, tracked < raw ? tracked : raw);
+        amount = LibDepositoryLedger.withdrawable(holder, asset, 0, amount);
+        uint256 usable = LibReadyBalance.spendableViaHost(holder, asset);
+        if (usable < amount) amount = usable;
     }
 
     // ─── The extension rule — #3934 (K3) ─────────────────────────────

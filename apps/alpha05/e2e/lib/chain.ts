@@ -6,11 +6,12 @@
  * same wallets the app is connected with.
  */
 import fs from 'node:fs';
-import type { Hex } from 'viem';
+import { parseAbi, type Hex } from 'viem';
 import { anvilControl } from '@vaipakam/anvil-harness/rpc';
 import { stampFixtureConfidence } from '@vaipakam/anvil-harness/fixture';
 import { txValidUntil } from '@vaipakam/lib/txDeadline';
-import { ScenarioChain, type ChainFixture } from '@vaipakam/anvil-harness/scenarioChain';
+import { ScenarioChain, type ChainFixture, type Party } from '@vaipakam/anvil-harness/scenarioChain';
+import { vaultOf } from '@vaipakam/anvil-harness/offerPost';
 import { ANVIL_URL } from './anvil';
 import { FIXTURE_FILE } from './artifacts';
 import { CHAIN_ID } from './wallet';
@@ -72,4 +73,18 @@ export async function holdBelowBlueChip(sc: ScenarioChain, token: Hex): Promise<
   const tier = Number(await sc.read('getEffectiveLiquidityTier', [token]));
   if (tier < 1 || tier > 2) throw new Error(`[e2e] ${token} reads effective tier ${tier}, not a liquid asset below blue-chip`);
   return tier;
+}
+
+const SEND_721 = parseAbi(['function safeTransferFrom(address from, address to, uint256 tokenId)']);
+const SEND_1155 = parseAbi(['function safeTransferFrom(address from, address to, uint256 id, uint256 value, bytes data)']);
+
+/** `who` puts an NFT it holds into its own vault the one way there is: its
+ *  own send. `quantity` makes it a multi-token's. It then rests there free,
+ *  and an offer posted with a signature sets it aside. */
+export async function sendNftToVault(sc: ScenarioChain, who: Party, nft: Hex, tokenId: bigint, quantity?: bigint): Promise<Hex> {
+  const vault = await vaultOf(sc, who);
+  const from = sc.address(who);
+  if (quantity === undefined) await sc.write(who, nft, SEND_721, 'safeTransferFrom', [from, vault, tokenId]);
+  else await sc.write(who, nft, SEND_1155, 'safeTransferFrom', [from, vault, tokenId, quantity, '0x']);
+  return vault;
 }

@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 import {LibVaultLedger} from "../../src/libraries/LibVaultLedger.sol";
 import {LibDepositoryLedger} from "../../src/libraries/LibDepositoryLedger.sol";
 import {LibVaultLienTypes} from "../../src/vault/LibVaultLienTypes.sol";
+import {LibUserLoans} from "../../src/libraries/LibUserLoans.sol";
 import {LibVaipakam} from "../../src/libraries/LibVaipakam.sol";
 import {LibTierRecord} from "../../src/libraries/LibTierRecord.sol";
 import {LibReentrancyGuard} from "../../src/libraries/LibReentrancyGuard.sol";
@@ -16,6 +17,7 @@ import {LibMetricsHooks} from "../../src/libraries/LibMetricsHooks.sol";
 import {LibVpfiRecycle} from "../../src/libraries/LibVpfiRecycle.sol";
 import {LibRewardCustody} from "../../src/libraries/LibRewardCustody.sol";
 import {LibConsolidation} from "../../src/libraries/LibConsolidation.sol";
+import {LibFeeLevels} from "../../src/libraries/LibFeeLevels.sol";
 import {LibPositionNFT} from "../../src/libraries/LibPositionNFT.sol";
 import {LibCollateralSettlement} from "../../src/libraries/LibCollateralSettlement.sol";
 import {LibPrepayCleanup} from "../../src/libraries/LibPrepayCleanup.sol";
@@ -36,6 +38,11 @@ contract TestMutatorFacet {
     /// @notice Overwrite the entire Loan record at `loanId`.
     function setLoan(uint256 loanId, LibVaipakam.Loan memory data) external {
         LibVaipakam.storageSlot().loans[loanId] = data;
+    }
+
+    /// @notice #3379 B3 — mark `loanId` as funded from `owner`'s Auto-lend slot.
+    function setIntentOriginOwnerRaw(uint256 loanId, address owner) external {
+        LibVaipakam.storageSlot().intentOrigin[loanId].owner = owner;
     }
 
     /// @notice Test-only entry that invokes the step-10
@@ -121,38 +128,8 @@ contract TestMutatorFacet {
         s.internalVehicleLoanCount += 1;
     }
 
-    /// @notice #1503 item 25 test-only (Codex #1818 r3 P2) — fabricate the
-    ///         GRANDFATHERED index state a loan created before the membership
-    ///         map shipped would have: no exact-regime flag, no map bits, and
-    ///         (for a pre-map acquirer) no lifetime-array entry. New loans set
-    ///         all of these at creation, so tests must be able to strip them
-    ///         to exercise the one-time scan repair.
-    function clearLoanIndexRegimeRaw(uint256 loanId, address[] calldata holders) external {
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        s.loanHolderIndexExact[loanId] = false;
-        for (uint256 i; i < holders.length; ++i) {
-            s.userLoanIndexed[holders[i]][loanId] = false;
-        }
-    }
-
-    /// @notice Companion to {clearLoanIndexRegimeRaw}: remove `loanId` from
-    ///         `userLoanIds[user]` to model a pre-map acquirer, who was never
-    ///         appended at all (the item-25 bug this PR fixes). Swap-and-pop —
-    ///         order is not part of the array's contract.
-    function removeUserLoanIdRaw(address user, uint256 loanId) external {
-        uint256[] storage ids = LibVaipakam.storageSlot().userLoanIds[user];
-        for (uint256 i; i < ids.length; ++i) {
-            if (ids[i] == loanId) {
-                ids[i] = ids[ids.length - 1];
-                ids.pop();
-                return;
-            }
-        }
-    }
-
-    /// @notice Codex #1818 r4 test-only — bloat `userLoanIds[user]` with
-    ///         filler ids so the bounded legacy membership scan's cap can be
-    ///         exercised without scaffolding thousands of real loans.
+    /// @notice Test-only: lengthen `userLoanIds[user]` with filler ids, to
+    ///         show that no step's cost depends on the list's length.
     function pushUserLoanIdsRaw(address user, uint256 count, uint256 fillerStart) external {
         uint256[] storage ids = LibVaipakam.storageSlot().userLoanIds[user];
         for (uint256 i; i < count; ++i) {
@@ -160,12 +137,7 @@ contract TestMutatorFacet {
         }
     }
 
-    /// @notice Raw reads for the exact-regime flag and the membership map, so
-    ///         the grandfathered-migration tests can assert truthful stamping.
-    function getLoanHolderIndexExactRaw(uint256 loanId) external view returns (bool) {
-        return LibVaipakam.storageSlot().loanHolderIndexExact[loanId];
-    }
-
+    /// @notice The membership flag beside `userLoanIds`.
     function getUserLoanIndexedRaw(address user, uint256 loanId) external view returns (bool) {
         return LibVaipakam.storageSlot().userLoanIndexed[user][loanId];
     }
@@ -226,14 +198,19 @@ contract TestMutatorFacet {
     function scaffoldActiveLoan(uint256 loanId, LibVaipakam.Loan memory data) external {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         s.loans[loanId] = data;
+        // A loan records the match fee in force when it opens; one that names
+        // its own keeps it.
+        if (data.matchFeeBpsPlusOne == 0) {
+            s.loans[loanId].matchFeeBpsPlusOne = uint16(LibFeeLevels.matchFeeBps() + 1);
+        }
         // Mirror prod's LoanFacet.initiateLoan: populate the per-user
         // index so user-keyed views (getUserLoansPaginated,
         // getUserDashboardLoans, getUserSummary, etc.) see the
         // scaffolded loan. `LibMetricsHooks.onLoanInitialized` only
         // updates the active-list + counters, not `userLoanIds`.
-        s.userLoanIds[data.lender].push(loanId);
+        LibUserLoans.add(s, data.lender, loanId);
         if (data.borrower != address(0) && data.borrower != data.lender) {
-            s.userLoanIds[data.borrower].push(loanId);
+            LibUserLoans.add(s, data.borrower, loanId);
         }
         LibMetricsHooks.onLoanInitialized(s.loans[loanId]);
     }
@@ -521,15 +498,9 @@ contract TestMutatorFacet {
         LibVaipakam.storageSlot().loans[loanId].liquidationLtvBpsAtInit = bps;
     }
 
-    /// @notice Write `loans[loanId].treasuryFeeBpsAtInit` directly.
-    /// @dev    Exists to scaffold the one state a live fixture cannot reach:
-    ///         a PRE-#957 loan, which carries `0` and settles at the frozen
-    ///         `LEGACY_TREASURY_FEE_BPS` fallback instead. Every loan the
-    ///         test suite originates is stamped by `LoanFacet._snapshotFeeBps`,
-    ///         so `0` is only reachable by writing it. Layout-resilient via
-    ///         the named-field storage path — no hardcoded slot math.
-    function setTreasuryFeeBpsAtInitRaw(uint256 loanId, uint16 bps) external {
-        LibVaipakam.storageSlot().loans[loanId].treasuryFeeBpsAtInit = bps;
+    /// @notice Write the share of interest loan `loanId` records.
+    function setLoanInterestShareRaw(uint256 loanId, uint16 bps) external {
+        LibVaipakam.storageSlot().loans[loanId].treasuryFeeBps = bps;
     }
 
     /// @notice #3649 stage 3 — write the treasury floors directly, for a test
@@ -637,7 +608,7 @@ contract TestMutatorFacet {
     /// #594 test — append a loanId to a user's loan index directly (to set up
     /// the already-indexed dup-protection case).
     function pushUserLoanIdRaw(address user, uint256 loanId) external {
-        LibVaipakam.storageSlot().userLoanIds[user].push(loanId);
+        LibUserLoans.add(LibVaipakam.storageSlot(), user, loanId);
     }
 
     /// #594 test — read the configured VPFI token so a test can point a loan's
@@ -701,6 +672,20 @@ contract TestMutatorFacet {
     /// @notice Overwrite `s.borrowerClaims[loanId].asset` directly.
     function setBorrowerClaimAssetRaw(uint256 loanId, address asset) external {
         LibVaipakam.storageSlot().borrowerClaims[loanId].asset = asset;
+    }
+
+    /// @notice Mark the borrower's claim row paid, as a claim that paid this
+    ///         part and left another waiting does.
+    function setBorrowerClaimPaidRaw(uint256 loanId) external {
+        LibVaipakam.storageSlot().borrowerClaims[loanId].claimed = true;
+    }
+
+    /// @notice Write what a step left over for the borrower side
+    ///         (`s.borrowerSurplusClaims[loanId]`).
+    function setBorrowerSurplusClaimRaw(uint256 loanId, address asset, uint256 amount) external {
+        LibVaipakam.ClaimInfo storage c = LibVaipakam.storageSlot().borrowerSurplusClaims[loanId];
+        c.asset = asset;
+        c.amount = amount;
     }
 
     /// @notice Overwrite the NFT-claim fields on `s.lenderClaims[loanId]`
@@ -814,7 +799,7 @@ contract TestMutatorFacet {
 
     /// @notice Append `loanId` to the user's reverse loan index.
     function pushUserLoanId(address user, uint256 loanId) external {
-        LibVaipakam.storageSlot().userLoanIds[user].push(loanId);
+        LibUserLoans.add(LibVaipakam.storageSlot(), user, loanId);
     }
 
     /// @notice Append `offerId` to the user's reverse offer index.
@@ -1757,15 +1742,6 @@ contract TestMutatorFacet {
         return LibCollateralSettlement.saleLegs(loanId, asOfTimestamp);
     }
 
-    /// @notice Test-only direct write to `protocolCfg.treasuryFeeBps` so
-    ///         the LibCollateralSettlement tests can flip the treasury
-    ///         fee without cutting `ConfigFacet` into the minimal test
-    ///         diamond. Bypasses the bounded-range setter — callers
-    ///         supply raw bps.
-    function setTreasuryFeeBpsRaw(uint16 bps) external {
-        LibVaipakam.storageSlot().protocolCfg.treasuryFeeBps = bps;
-    }
-
     // ─── T-086 Round-7 (Issue #355) — auto-list state mutators ──────────
 
     /// @notice Direct-set the diamond's pinned orderHash for `loanId`
@@ -1867,6 +1843,7 @@ contract TestMutatorFacet {
             LibVaultLedger.lienAdjust(
                 prev.user, LibVaultLienTypes.COLLATERAL, loanId, prev.asset, prev.tokenId, prev.amount, false
             );
+            LibVaultLedger.lienEnd(prev.user, loanId, new uint256[](1)); // An emptied row stands until ended.
         }
         s.loanCollateralLien[loanId] = LibVaipakam.Encumbrance({
             user: user,
@@ -2834,5 +2811,15 @@ contract TestMutatorFacet {
     ///      pre-hook.
     function checkGrantRaw(address user, VaultOutflowTypes.Grant calldata g) external view {
         LibHolderStepGuard.checkGrant(user, g);
+    }
+
+    /// @notice The account whose vault a caller holds open for one move out
+    ///         (`Storage.consolidationMoveFromUser`), as that caller sets it.
+    function setMoveOutExemption(address user) external {
+        LibVaipakam.storageSlot().consolidationMoveFromUser = user;
+    }
+
+    function moveOutExemption() external view returns (address) {
+        return LibVaipakam.storageSlot().consolidationMoveFromUser;
     }
 }

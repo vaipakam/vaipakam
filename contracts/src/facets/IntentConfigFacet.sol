@@ -3,16 +3,17 @@ pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibAccessControl, DiamondAccessControl} from "../libraries/LibAccessControl.sol";
+import {LibSettingRange} from "../libraries/LibSettingRange.sol";
 
 /**
  * @title IntentConfigFacet
  * @author Vaipakam Developer Team
  * @notice T-090 v1.1 (#389) — intent-based swap-to-repay
- *         configuration surface. Hosts the 8 setter/getter pairs +
+ *         configuration surface. Hosts the setter/getter pairs +
  *         events for the v1.1 master switch, HF gate, output buffer,
  *         auction-window bounds, cancel-grace, Fusion `LimitOrderProtocol`
  *         address rotation (with the round-10 P1 #6 live-commit
- *         block), and the per-token principal + collateral allowlists.
+ *         block).
  *
  *         Carved off `ConfigFacet` after the round-2 PR #420 CI block
  *         pushed `ConfigFacet`'s bytecode size to 25,549 bytes
@@ -55,9 +56,13 @@ contract IntentConfigFacet is DiamondAccessControl {
     ///         still resolve their cancel + fill paths against the
     ///         original LOP address. Codex round-10 P1 #6.
     error IntentLOPRotationWhileCommitsLive(uint256 liveCount);
-    /// @notice Auction-window bounds setter requires min <= max
-    ///         and both strictly > 0.
+    /// @notice Auction-window bounds setter requires min <= max, both
+    ///         strictly > 0, and max no longer than
+    ///         `INTENT_AUCTION_SECONDS_LIMIT`.
     error IntentAuctionSecondsBoundsInvalid(uint32 minSec, uint32 maxSec);
+    /// @notice The grace window after an order's deadline may not be longer
+    ///         than `INTENT_CANCEL_GRACE_SECONDS_LIMIT`.
+    error IntentCancelGraceTooLong(uint32 sec, uint32 maxSec);
     /// @notice `setIntentMinOutputBufferBps` capped at the shared
     ///         protocol slippage ceiling.
     error InvalidSlippageBps(uint256 provided, uint256 maxAllowed);
@@ -65,6 +70,14 @@ contract IntentConfigFacet is DiamondAccessControl {
     /// @dev Mirror of `ConfigFacet.MAX_SLIPPAGE_BPS` — the protocol-
     ///      wide slippage ceiling used to cap the v1.1 buffer.
     uint16 internal constant MAX_SLIPPAGE_BPS = 2_500;
+
+    /// @dev The longest window an order may be given. The holder's own order
+    ///      holds back their repayment until its deadline, so the longest such
+    ///      wait is a coded limit, not a setting.
+    uint32 internal constant INTENT_AUCTION_SECONDS_LIMIT = 1 hours;
+    /// @dev The longest wait after the deadline before anyone may take an
+    ///      expired order down.
+    uint32 internal constant INTENT_CANCEL_GRACE_SECONDS_LIMIT = 24 hours;
 
     /// @notice §5.6 master switch. Default OFF on every chain.
     function setIntentSwapToRepayEnabled(bool enabled)
@@ -75,11 +88,18 @@ contract IntentConfigFacet is DiamondAccessControl {
         emit IntentSwapToRepayEnabledSet(enabled);
     }
 
-    /// @notice §5.1 step 4 pre-commit lender-protection gate.
+    /// @notice Sets the lowest health factor at which a borrower may place a
+    ///         repay-with-collateral order (§5.1 step 4, protects the lender).
+    /// @dev    ADMIN_ROLE only. Zero stores "use the default" (1.2). Any other
+    ///         value outside 1.0 to 2.0 reverts `ParameterOutOfRange` (#5058).
+    /// @param  hfScaleValue The health factor, scaled to 1e18.
     function setIntentMinCommitHF(uint256 hfScaleValue)
         external
         onlyRole(LibAccessControl.ADMIN_ROLE)
     {
+        LibSettingRange.requireInOrDefault(
+            "intentMinCommitHF", hfScaleValue, LibVaipakam.INTENT_MIN_COMMIT_HF_MIN, LibVaipakam.INTENT_MIN_COMMIT_HF_MAX
+        );
         LibVaipakam.storageSlot().cfgIntentMinCommitHF = hfScaleValue;
         emit IntentMinCommitHFSet(hfScaleValue);
     }
@@ -95,12 +115,12 @@ contract IntentConfigFacet is DiamondAccessControl {
         emit IntentMinOutputBufferBpsSet(bps);
     }
 
-    /// @notice §5.1 step 2 auction-window bounds.
+    /// @notice §5.1 step 2 auction-window bounds, at most one hour.
     function setIntentAuctionSecondsBounds(uint32 minSec, uint32 maxSec)
         external
         onlyRole(LibAccessControl.ADMIN_ROLE)
     {
-        if (minSec == 0 || maxSec == 0 || minSec > maxSec) {
+        if (minSec == 0 || minSec > maxSec || maxSec > INTENT_AUCTION_SECONDS_LIMIT) {
             revert IntentAuctionSecondsBoundsInvalid(minSec, maxSec);
         }
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
@@ -110,11 +130,14 @@ contract IntentConfigFacet is DiamondAccessControl {
     }
 
     /// @notice §5.5 grace window after Fusion `deadline` before the
-    ///         permissionless `cancelExpiredIntent` path opens.
+    ///         permissionless `cancelExpiredIntent` path opens, at most 24 hours.
     function setIntentCancelGraceSeconds(uint32 sec)
         external
         onlyRole(LibAccessControl.ADMIN_ROLE)
     {
+        if (sec > INTENT_CANCEL_GRACE_SECONDS_LIMIT) {
+            revert IntentCancelGraceTooLong(sec, INTENT_CANCEL_GRACE_SECONDS_LIMIT);
+        }
         LibVaipakam.storageSlot().cfgIntentCancelGraceSeconds = sec;
         emit IntentCancelGraceSecondsSet(sec);
     }

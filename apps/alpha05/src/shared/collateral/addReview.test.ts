@@ -15,7 +15,7 @@ const review: AddReview = {
   borrowerHolder: A,
   borrowerLock: 0,
   swapOrderDead: null,
-  orderByAnyone: null,
+  orderGivesWay: null,
   healthFactor: 2n * 10n ** 18n,
   ltvBps: 4000n,
   paused: false,
@@ -52,8 +52,8 @@ describe('addReceipt', () => {
     expect(lines(review)).not.toContain('addColl.figuresUnread');
   });
   it('says when it takes down an order anyone posted, never for the holder’s own', () => {
-    expect(lines({ ...review, borrowerLock: 4, orderByAnyone: true })).toContain('addColl.orderTakenDown');
-    expect(lines({ ...review, borrowerLock: 4, orderByAnyone: false })).not.toContain('addColl.orderTakenDown');
+    expect(lines({ ...review, borrowerLock: 4, orderGivesWay: true })).toContain('addColl.orderTakenDown');
+    expect(lines({ ...review, borrowerLock: 4, orderGivesWay: false })).not.toContain('addColl.orderTakenDown');
     expect(lines(review)).not.toContain('addColl.orderTakenDown');
   });
 });

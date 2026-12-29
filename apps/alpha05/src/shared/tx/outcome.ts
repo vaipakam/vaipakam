@@ -57,10 +57,33 @@ export type TxPhase =
 
 export type SupersededReason = 'cancelled' | 'replaced' | 'account-cancelled' | 'account-failed';
 
+/** What shows that a part did not happen: `reverted`, the transaction failed
+ *  or was never sent; `stated`, the transaction's own record says it was
+ *  skipped, refused or came out otherwise; `read-back`, the chain read after
+ *  the transaction shows it did not take effect. */
+export type NotDoneProof = 'reverted' | 'stated' | 'read-back';
+
 export type LegOutcome =
-  | { status: 'done'; label: string }
-  | { status: 'not-done'; label: string; reason: string }
+  /** `note`: what else to say of a part that landed, such as an amount other
+   *  than the reviewed one. */
+  | { status: 'done'; label: string; note?: string }
+  /** Never said without proof: a record that is only missing is `unknown`. */
+  | { status: 'not-done'; label: string; reason: string; proof: NotDoneProof }
   | { status: 'unknown'; label: string; reason: string };
+
+/** The leg for a record the transaction should carry and does not. A missing
+ *  record proves nothing by itself, so the leg is `unknown`, unless the chain
+ *  was read back after the transaction and still shows the old value
+ *  (`stillAsBefore` true; false or null when it moved or could not be read). */
+export function missing(label: string, reason: string, stillAsBefore: boolean | null = null): LegOutcome {
+  return stillAsBefore === true ? { status: 'not-done', label, reason, proof: 'read-back' } : { status: 'unknown', label, reason };
+}
+
+/** The leg for a record that is not the reviewed one: `stated` when the
+ *  transaction recorded another value, `missing` when it recorded none. */
+export function recordedOther(recorded: unknown, label: string, reason: string): LegOutcome {
+  return recorded === null || recorded === undefined ? missing(label, reason) : { status: 'not-done', label, reason, proof: 'stated' };
+}
 
 export interface MeasuredOutcome {
   /** `partial` when at least one leg is done and at least one is not. */
@@ -83,6 +106,12 @@ export function summarize(legs: readonly LegOutcome[], measuredAt: number): Meas
   else if (done === 0) verdict = unknown > 0 ? 'unknown' : 'not-done';
   else verdict = 'partial';
   return { verdict, legs, measuredAt };
+}
+
+/** True only when no part of the action reached the chain: every part's
+ *  transaction failed or was never sent. */
+export function nothingChanged(legs: readonly LegOutcome[]): boolean {
+  return legs.length > 0 && legs.every((l) => l.status === 'not-done' && l.proof === 'reverted');
 }
 
 /** What a `partial` verdict is made of, so the summary sentence states only

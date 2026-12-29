@@ -25,6 +25,7 @@ import {
   isWalletActivity,
   legText,
   rowValue,
+  otherVaults,
   saleProceedsShares,
   type SaleShare,
   type ActivityRowView,
@@ -117,13 +118,14 @@ function ActivityRow({
   me: string | undefined;
 }) {
   const { event, label, labelSource, hiddenCount } = row;
-  // Prefer the translated catalog label (per kind, or per destination for a
-  // status edge into an end state); fall back to the pure module's label for
+  // Prefer the translated catalog label (per kind, per destination for a
+  // status edge into an end state, or per outcome for an Auto-lend withdrawal); fall back to the pure module's label for
   // a kind the app doesn't map yet (English — unavoidable for an unknown
   // event).
   const displayLabel = catalogText(copy.activity[labelSource.catalog], labelSource.key) ?? label;
   const value = useMemo(() => rowValue(row), [row]);
   const shares = useMemo(() => saleProceedsShares(row, me), [row, me]);
+  const vaults = useMemo(() => otherVaults(row), [row]);
   const hasValue = value.legs.length > 0 || value.unstated;
   const context = [
     event.loanId !== null ? copy.activity.loanRef(event.loanId) : null,
@@ -161,6 +163,16 @@ function ActivityRow({
           <span className="row-sub">{copy.activity.heldForLenderNote}</span>
         </>
       ) : null}
+      {vaults.map((v) => (
+        <Fragment key={`${v.move}:${v.owner}`}>
+          <br />
+          <span className="row-sub">
+            {v.move === 'added'
+              ? copy.activity.collateralIntoVaultOf(shortAddress(v.owner))
+              : copy.activity.collateralFromVaultOf(shortAddress(v.owner))}
+          </span>
+        </Fragment>
+      ))}
       {shares.map((share, i) => (
         <SaleShareLine key={i} share={share} />
       ))}

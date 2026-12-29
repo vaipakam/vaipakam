@@ -38,7 +38,7 @@ const ctx: TicketContext = {
 };
 const NOW = 1_000_000n;
 /** #3327 — the live fees and the signer's cancel floor a review signs against. */
-const TERMS = { treasuryFeeBps: 200n, lif: { firstPeriodBps: 20n, firstPeriodDays: 30n, yearlyBps: 50n }, cancelFloor: 0n, stampBasis: null };
+const TERMS = { treasuryFeeBps: 200n, lif: { firstPeriodBps: 20n, firstPeriodDays: 30n, yearlyBps: 50n, yearlyLimitBps: 300n }, cancelFloor: 0n, stampBasis: null, standing: { lending: 'liquid' as const, collateral: 'liquid' as const }, settingsVersion: 0n };
 
 function draftOf(patch: Partial<TicketInput> = {}) {
   const input: TicketInput = { ...DEFAULT_TICKET, amount: '0.5', collateral: '250', rate: '6', mode: 'sign', ...patch };
@@ -191,16 +191,17 @@ describe('the review', () => {
       'signNew.rowOrder',
       'signNew.rowLapses',
       'signNew.rowFills',
+      'signNew.rowStanding',
       'signNew.rowFeeCaps',
       'signNew.rowNow',
       'signNew.rowAtFill',
       'signNew.rowFree',
     ]);
-    expect(r.rows[5]).toMatchObject({ value: { kind: 'amount', asset: WETH.toLowerCase(), amount: 5n * 10n ** 17n }, binding: true, movesOut: true });
+    expect(r.rows[6]).toMatchObject({ value: { kind: 'amount', asset: WETH.toLowerCase(), amount: 5n * 10n ** 17n }, binding: true, movesOut: true });
     expect(r.consequences).toContain('signedOrders.onlyWay');
     expect(r.consequences).toContain(`signNew.short(${4n * 10n ** 17n} of a1)`);
     const unread = signNewReceipt(sign, read({ kind: 'unread', reason: 'rpc down' }), amount, copy);
-    expect(unread.rows[6]!.value).toEqual({ kind: 'unknown', why: 'rpc down' });
+    expect(unread.rows[7]!.value).toEqual({ kind: 'unknown', why: 'rpc down' });
     expect(unread.consequences.some((c) => typeof c === 'string' && c.startsWith('signNew.short'))).toBe(false);
   });
 

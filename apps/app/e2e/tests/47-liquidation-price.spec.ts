@@ -18,15 +18,6 @@ import { pub, DIAMOND, DIAMOND_ABI_VIEM, ERC20_MIN_ABI } from '../lib/chain';
 
 const WAD = 10n ** 18n;
 
-/** The percentage a sentence states for the loan-to-value, required to be the
- *  chain's basis points within half a percent of the figure. */
-function expectLoanToValue(sentence: string, label: RegExp, bps: bigint) {
-  const m = label.exec(sentence);
-  expect(m, `no loan-to-value in "${sentence}"`).not.toBeNull();
-  const expectedPct = Number(bps) / 100;
-  expect(Math.abs(Number(m![1]) - expectedPct) / expectedPct).toBeLessThan(0.005);
-}
-
 test('the loan page states the liquidation price the chain implies', async ({ launchWallet }) => {
   const offerId = await seedDeskOffer({
     role: 'lender',
@@ -51,17 +42,11 @@ test('the loan page states the liquidation price the chain implies', async ({ la
   ]);
 
   // The chain's own two answers, and the line they imply.
-  const [hf, ltvBps, unitValue, numeraireWord] = await Promise.all([
+  const [hf, unitValue, numeraireWord] = await Promise.all([
     pub.readContract({
       address: DIAMOND,
       abi: DIAMOND_ABI_VIEM,
       functionName: 'calculateHealthFactor',
-      args: [loanId],
-    }) as Promise<bigint>,
-    pub.readContract({
-      address: DIAMOND,
-      abi: DIAMOND_ABI_VIEM,
-      functionName: 'calculateLTV',
       args: [loanId],
     }) as Promise<bigint>,
     pub.readContract({
@@ -101,24 +86,6 @@ test('the loan page states the liquidation price the chain implies', async ({ la
   expect(Math.abs(shown - expected) / expected).toBeLessThan(0.005);
   // What the figure assumes is said beside it.
   await expect(row).toContainText(/amount owed where they are now/i);
-
-  // The same loan's loan-to-value, on both screens that state it: the loan
-  // page's Advanced line, and the desk's positions list.
-  expect(ltvBps, 'a priced loan has a loan-to-value').toBeGreaterThan(0n);
-  const detail = page.getByText(/Loan-to-value [\d.]+%/).first();
-  await expect(detail).toBeVisible();
-  expectLoanToValue((await detail.textContent()) ?? '', /Loan-to-value ([\d.]+)%/, ltvBps);
-
-  // The desk lists the connected wallet's loans, under its Positions tab.
-  await page.goto('/desk', { waitUntil: 'domcontentloaded' });
-  await connectWallet(page);
-  await page.getByRole('button', { name: 'Positions', exact: true }).click();
-  const badge = page
-    .locator('.item-row')
-    .filter({ has: page.locator(`a[href="/positions/${loanId}"]`) })
-    .locator('[title^="Health factor"]');
-  await expect(badge).toBeVisible({ timeout: 60_000 });
-  expectLoanToValue((await badge.getAttribute('title')) ?? '', /LTV ([\d.]+)%/, ltvBps);
 
   await borrower.ctx.close();
 });

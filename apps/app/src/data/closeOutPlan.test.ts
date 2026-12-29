@@ -22,6 +22,9 @@ const reads = vi.hoisted(() => ({
   sanctioned: false,
   nftHeld: true,
   tariff: 0n as bigint | 'unreadable',
+  // `ILastSaleTypes.RepaymentWindow`: 1 before the grace end, 2 waits for a
+  // price, 3 fallback, 4 closed; null = a Diamond without the read.
+  window: 1 as number | null,
 }));
 
 vi.mock('../contracts/loanLive', () => ({
@@ -44,7 +47,8 @@ vi.mock('../contracts/preflights', () => ({
   assertPositionNftHeldLive: vi.fn(async () => {
     if (!reads.nftHeld) throw new Error('position NFT moved');
   }),
-  readGraceSecondsLive: vi.fn(async () => reads.grace),
+  readLoanGraceSecondsLive: vi.fn(async () => reads.grace),
+  isFunctionDoesNotExistRevert: (e: unknown) => e instanceof Error && e.message === 'no route',
 }));
 vi.mock('./sanctions', () => ({
   assertRecipientNotBarredLive: vi.fn(async () => {
@@ -74,7 +78,11 @@ const DAY = 86_400n;
 const ctx: CloseOutCtx = {
   publicClient: {
     getBlock: async () => ({ timestamp: reads.now }),
-    readContract: async () => reads.lock,
+    readContract: async ({ functionName }: { functionName: string }) => {
+      if (functionName !== 'repaymentWindow') return reads.lock;
+      if (reads.window === null) throw new Error('no route');
+      return reads.window;
+    },
   } as unknown as PublicClient,
   diamond: DEPLOYMENTS[84532]!.diamond as `0x${string}`, // a recorded Diamond (#3205)
   holder: '0x00000000000000000000000000000000000000b0',
@@ -108,6 +116,7 @@ beforeEach(() => {
   reads.sanctioned = false;
   reads.nftHeld = true;
   reads.tariff = 0n;
+  reads.window = 1;
 });
 
 // 2 days of 10% on 1,000,000 plus 1.5% of it.
@@ -132,6 +141,27 @@ describe('planRepay', () => {
     reads.live = { ...reads.live, status: LoanStatus.Repaid };
     expect(await planRepay(ctx, LOAN)).toMatchObject({ kind: 'refused', reason: copy.errors.loanAlreadySettled });
     reads.live = { ...reads.live, status: LoanStatus.Active };
+    reads.window = 5;
+    expect(await planRepay(ctx, LOAN)).toMatchObject({ kind: 'refused', reason: copy.errors.pastGrace });
+  });
+
+  it('follows the contract\'s window, not the date, once the grace time has ended', async () => {
+    reads.now = 134n * DAY;
+    // The close-out waits for a price, or could run at any moment: the whole
+    // debt is still taken.
+    for (const w of [2, 3]) {
+      reads.window = w;
+      expect(await planRepay(ctx, LOAN)).toMatchObject({ kind: 'ready', pastDue: true });
+    }
+    // A loan in its fallback period has no end date for the cure.
+    reads.live = { ...reads.live, status: LoanStatus.FallbackPending };
+    reads.window = 4;
+    expect(await planRepay(ctx, LOAN)).toMatchObject({ kind: 'ready', liveStatus: LoanStatus.FallbackPending });
+  });
+
+  it('goes by the date only on a Diamond without the window read', async () => {
+    reads.window = null;
+    expect(await planRepay(ctx, LOAN)).toMatchObject({ kind: 'ready' });
     reads.now = 134n * DAY;
     expect(await planRepay(ctx, LOAN)).toMatchObject({ kind: 'refused', reason: copy.errors.pastGrace });
   });

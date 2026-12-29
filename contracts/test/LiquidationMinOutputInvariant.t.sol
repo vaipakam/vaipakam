@@ -50,7 +50,7 @@ contract LiquidationMinOutputInvariantTest is RiskFacetTest {
                 RiskFacet.calculateHealthFactor.selector,
                 loanId
             ),
-            abi.encode(HF_SCALE - 1)
+            abi.encode((HF_SCALE * 9) / 10)
         );
 
         // Let the cross-facet vault withdraw no-op so we don't need to
@@ -134,7 +134,7 @@ contract LiquidationMinOutputInvariantTest is RiskFacetTest {
                 RiskFacet.calculateHealthFactor.selector,
                 loanId
             ),
-            abi.encode(HF_SCALE - 1)
+            abi.encode((HF_SCALE * 9) / 10)
         );
         MockVaultWithdraw.deliversAll(address(diamond));
         vm.mockCall(

@@ -2,7 +2,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ALLOWED, transferSites, verdict } from '../../../contracts/script/check-raw-payouts.mjs';
+import { ALLOWED, LOT_HOME, lotReturns, transferSites, verdict } from '../../../contracts/script/check-raw-payouts.mjs';
 
 const member = (memberName) => ({ nodeType: 'MemberAccess', memberName, expression: { nodeType: 'Identifier', name: 't' } });
 const call = (expression, args = []) => ({ nodeType: 'FunctionCall', expression, arguments: args, src: '0:1:0' });
@@ -50,4 +50,16 @@ test('an unlisted transfer fails; a listed site at its count passes', () => {
   const [c, fn] = rest.split('.');
   const ok = transferSites([unit(file, c, fn, Array.from({ length: e.count }, () => call(member('safeTransfer'))))]);
   assert.deepEqual(verdict(ok, [e]), []);
+});
+
+test('a listed lot comes home in one function only', () => {
+  const [file, rest] = LOT_HOME.split(':');
+  const [c, fn] = rest.split('.');
+  const home = unit(file, c, fn, [call(member('bringBackLot'))]);
+  assert.deepEqual(lotReturns([home]), []);
+  assert.equal(lotReturns([]).length, 1);
+  const other = unit('src/libraries/LibListingEscrow.sol', 'LibListingEscrow', 'requireHome', [call(member('bringBackLot'))]);
+  const found = lotReturns([home, other]);
+  assert.equal(found.length, 1);
+  assert.ok(found[0].startsWith('src/libraries/LibListingEscrow.sol:LibListingEscrow.requireHome'));
 });

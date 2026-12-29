@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibFeeLevels} from "./LibFeeLevels.sol";
 import {LibVaipakam} from "./LibVaipakam.sol";
 import {LibInitiationFee} from "./LibInitiationFee.sol";
 import {LibVPFIDiscount} from "./LibVPFIDiscount.sol";
@@ -57,8 +58,8 @@ library LibReferral {
     ///         slice of the fee charged.
     function rates() internal view returns (uint256 cutBps, uint256 shareBps) {
         LibVaipakam.ReferralConfig storage c = LibVaipakam.storageSlot().referralCfg;
-        if (!c.ratesSet) return (LibVaipakam.REFERRAL_CUT_BPS_DEFAULT, LibVaipakam.REFERRAL_SHARE_BPS_DEFAULT);
-        return (c.cutBps, c.shareBps);
+        cutBps = LibFeeLevels.invitedReductionBps();
+        shareBps = c.shareSet ? c.shareBps : LibVaipakam.REFERRAL_SHARE_BPS_DEFAULT;
     }
 
     /// @notice The period a new binding is given, default resolved, in days.

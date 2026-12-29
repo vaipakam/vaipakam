@@ -226,7 +226,7 @@ export interface ChainLoanRead {
    * it three rounds running — the token ids when a missed
    * `LoanObligationTransferred` left `claimables` serving a burned one
    * (`4007865953`), then the rate, start time and duration when a missed
-   * `LoanExtended` left the route serving the old maturity
+   * `LoanTermsChanged` left the route serving the old maturity
    * (`4008216425`). Enumerating fields makes "which ones" a question every
    * round gets to ask again.
    *

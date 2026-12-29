@@ -25,7 +25,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { copy } from '../content/copy';
 import { useActiveChain } from '../chain/useActiveChain';
 import { useMode } from '../app/ModeContext';
-import { DIAMOND_ABI_VIEM, useDiamondWrite } from '../contracts/diamond';
+import { useDiamondWrite } from '../contracts/diamond';
 import { batchLoanFeeStep } from '../data/networkFeeConfirm';
 import {
   ensureAllowance,
@@ -55,6 +55,7 @@ import {
   type OfferGroup,
 } from '../data/batchCloseOut';
 import { chunkForMulticall, encodeBestEffort } from '../data/multicall';
+import { simulateNamedStep } from '../contracts/settingsVersion';
 
 type Stage =
   | { kind: 'idle' }
@@ -507,14 +508,12 @@ async function readBack(
         if ('pending' in mined) return { loanId, kind: 'pending' };
         if ('failure' in mined) return { loanId, kind: 'open', reason: mined.failure };
         try {
-          await ctx.publicClient.simulateContract({
-            account: ctx.holder,
-            address: ctx.diamond,
-            abi: DIAMOND_ABI_VIEM,
-            functionName,
-            args: [BigInt(loanId)],
-            blockNumber: block,
-          });
+          await simulateNamedStep(
+            ctx.publicClient,
+            { functionName, args: [BigInt(loanId)] },
+            { diamond: ctx.diamond, account: ctx.holder },
+            { blockNumber: block },
+          );
           return { loanId, kind: 'open', reason: copy.batchClose.skippedRetry };
         } catch (err) {
           return { loanId, kind: 'open', reason: submitErrorText(err) };

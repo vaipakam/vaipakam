@@ -10,7 +10,7 @@ import {LibLoanCollateral} from "./LibLoanCollateral.sol";
 ///      receive its proceeds.
 interface IHolderClaimDiamond {
     function getLoanDetails(uint256 loanId) external view returns (LibVaipakam.Loan memory);
-    function claimAsLenderWithRetry(uint256 loanId, LibSwap.AdapterCall[] calldata retryCalls) external;
+    function claimAsLenderWithRetry(uint256 loanId, uint256 collateralAmount, LibSwap.AdapterCall[] calldata retryCalls) external;
     function getDepositoryHolding(address user, address asset, uint256 tokenId) external view returns (uint256);
     function getVPFIToken() external view returns (address);
     function withdrawFromVault(
@@ -19,7 +19,8 @@ interface IHolderClaimDiamond {
         address asset,
         uint256 tokenId,
         uint256 amount,
-        address recipient
+        address recipient,
+        uint256 leastArrives
     ) external returns (uint256 queuedId);
 }
 
@@ -49,7 +50,12 @@ library LibHolderClaim {
         uint256 collateral;
     }
 
-    function claimAsLender(address diamond, uint256 loanId, LibSwap.AdapterCall[] calldata retryCalls)
+    function claimAsLender(
+        address diamond,
+        uint256 loanId,
+        uint256 collateralAmount,
+        LibSwap.AdapterCall[] calldata retryCalls
+    )
         internal
         returns (Recovered memory r)
     {
@@ -66,7 +72,7 @@ library LibHolderClaim {
         uint256 pBal0 = IERC20(r.principalAsset).balanceOf(address(this));
         uint256 cBal0 = _held(r, address(this));
 
-        d.claimAsLenderWithRetry(loanId, retryCalls);
+        d.claimAsLenderWithRetry(loanId, collateralAmount, retryCalls);
 
         withdrawCredit(d, uint8(LibVaipakam.AssetType.ERC20), r.principalAsset, 0, p0);
         if (distinct) withdrawCredit(d, r.collateralKind, r.collateralAsset, r.collateralTokenId, c0);
@@ -79,12 +85,18 @@ library LibHolderClaim {
     ///         for `asset` / `tokenId` (the rise of its depository holding
     ///         above `before`, read before the step). Every payout to a party
     ///         lands in its vault (payout rule, 2026-11-19); this is how a
-    ///         holder CONTRACT takes it, through its own Withdraw.
+    ///         holder CONTRACT takes it, through its own Withdraw. It asks for
+    ///         no least of a token: the contract measures its own balance and
+    ///         passes on what came, and a figure would trap a token that
+    ///         charges in its vault.
     function withdrawCredit(IHolderClaimDiamond d, uint8 kind, address asset, uint256 tokenId, uint256 before)
         internal
     {
         uint256 nowHeld = d.getDepositoryHolding(address(this), asset, tokenId);
-        if (nowHeld > before) d.withdrawFromVault(address(this), kind, asset, tokenId, nowHeld - before, address(this));
+        if (nowHeld <= before) return;
+        uint256 amount = nowHeld - before;
+        uint256 least = kind == uint8(LibVaipakam.AssetType.ERC20) ? 0 : amount;
+        d.withdrawFromVault(address(this), kind, asset, tokenId, amount, address(this), least);
     }
 
     /// @dev The holder's balance of the collateral (ERC-20 units, or 1/0 for an

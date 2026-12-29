@@ -23,8 +23,8 @@ function harness() {
   const h = createSqliteD1(FILES);
   h.db
     .prepare(
-      `INSERT INTO protocol_config (chain_id, bundle_json, grace_buckets_json,
-         pause_intervals_json, source_block, updated_at) VALUES (?, '[]', '[]', '[]', 1, 1)`,
+      `INSERT INTO protocol_config (chain_id, bundle_json,
+         pause_intervals_json, source_block, updated_at) VALUES (?, '[]', '[]', 1, 1)`,
     )
     .run(CHAIN);
   const env = { DB: h.d1 } as unknown as Env;

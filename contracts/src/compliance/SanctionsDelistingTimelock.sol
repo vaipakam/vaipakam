@@ -13,6 +13,7 @@ import {
 } from "./SanctionsClearanceAttestor.sol";
 import {LibOracleFreshness} from "./LibOracleFreshness.sol";
 import {LibFeeRefund} from "./LibFeeRefund.sol";
+import {LibChangeLapse} from "../libraries/LibChangeLapse.sol";
 
 /**
  * @title  SanctionsDelistingTimelock
@@ -31,8 +32,10 @@ import {LibFeeRefund} from "./LibFeeRefund.sol";
  *            addresses the list records, against the OFAC publication the
  *            list itself records. All pending proposals together may name no
  *            more addresses than that publication declared outstanding
- *            (`pendingDelistings`), so a stolen proposer key cannot flood
- *            the Safe with more proposals than OFAC's own file calls for.
+ *            (`pendingDelistings`). An adder key declares that number, so it
+ *            is not the only bound: this contract also counts what is
+ *            proposed on one UTC day, whatever the list says
+ *            ({dailyProposalCap}), so stolen keys cannot flood the Safe.
  *            Nothing executes while the publication's ADDITIONS are still
  *            outstanding: new designations go on before old ones come off.
  *            The bot's reading of the OFAC files is off-chain; what the
@@ -49,7 +52,9 @@ import {LibFeeRefund} from "./LibFeeRefund.sol";
  *            executes only while its proposer still holds the authority it
  *            proposed under, so removing a proposer voids all its pending
  *            proposals in one call, for good: reappointing the same key
- *            later does not revive them ({discard} frees what they held). The Safe also
+ *            later does not revive them ({discard} frees what they held).
+ *            The Safe can take that authority away at once
+ *            ({stopProposer}); only the owner gives it. The Safe also
  *            keeps its own direct delist through `SanctionsList.applyUpdate`
  *            for emergencies; this contract changes nothing about the
  *            Safe's powers.
@@ -96,10 +101,17 @@ import {LibFeeRefund} from "./LibFeeRefund.sol";
  *
  *         Residual risk, stated: a stolen proposer key can propose wrongful
  *         delistings, no more in total than the publication declared
- *         outstanding. Each needs the list to record the address, the window
- *         to pass with no veto, and a current RedStone not to flag it. The
- *         owner can remove the proposer, which voids every proposal it made;
- *         the Safe can cancel any of them. A stolen proposer key cannot
+ *         outstanding. An ADDER key of the list declares that number for a
+ *         new publication, so with both keys stolen it is only as good as
+ *         the list's own bound on it (`adderDeclaredDelistingCap`) and
+ *         {dailyProposalCap} here. Each delisting needs the list to record
+ *         the address, the window to pass with no veto, and a current
+ *         RedStone not to flag it. **"Not flagged" says nothing about an
+ *         address RedStone never carried**: for one of those the Safe's
+ *         window is the only second look, so the delister marks each such
+ *         address for the Safe to read first. The Safe or the owner can stop
+ *         the proposer, which voids every proposal it made; the Safe can
+ *         cancel any of them. A stolen proposer key cannot
  *         shorten the window or skip the RedStone check. The chain's own
  *         block producer sets block times within that chain's rules, so the
  *         window is as trustworthy as this chain's clock, like any timelock.
@@ -127,6 +139,9 @@ contract SanctionsDelistingTimelock is Ownable2Step, ICrossChainMessageRecipient
     /// @notice One proposed batch of delistings.
     /// @param accountsHash `keccak256(abi.encode(accounts))`, which a
     ///                     cross-chain answer must match.
+    /// @param listVersion  The list's version when it was proposed. An
+    ///                     address listed after it carries a new
+    ///                     designation, which this window was not about.
     struct Proposal {
         Status status;
         address proposer;
@@ -137,6 +152,7 @@ contract SanctionsDelistingTimelock is Ownable2Step, ICrossChainMessageRecipient
         bytes32 sourceHash;
         bytes32 accountsHash;
         address[] accounts;
+        uint64 listVersion;
     }
 
     /// @notice Where a proposal's cross-chain RedStone check stands.
@@ -153,20 +169,24 @@ contract SanctionsDelistingTimelock is Ownable2Step, ICrossChainMessageRecipient
 
     /// @notice A proposal's current clearance request and its answer.
     /// @param requestId       The id the answer must carry.
-    /// @param requestedAt     When it was sent, on this chain's clock; it is
-    ///                        usable until `requestedAt + clearanceMaxAge`.
+    /// @param requestedAt     When it was sent, on this chain's clock.
     /// @param oracleUpdatedAt The freshest oracle last-update time any
     ///                        "not flagged" answer reported (clamped to this
     ///                        chain's clock); 0 when none reported one.
     /// @param epoch           The clearance-source configuration it was sent
     ///                        under; a change of source voids it.
     /// @param state           See {ClearanceState}.
+    /// @param expiresAt       The last moment it is usable: `requestedAt`
+    ///                        plus the `clearanceMaxAge` in force then. Fixed
+    ///                        at the request, so a later, longer setting
+    ///                        never revives an old answer.
     struct ClearanceRequest {
         uint64 requestId;
         uint64 requestedAt;
         uint64 oracleUpdatedAt;
         uint32 epoch;
         ClearanceState state;
+        uint64 expiresAt;
     }
 
     /// @notice Why an inbound answer was ignored rather than recorded.
@@ -202,6 +222,13 @@ contract SanctionsDelistingTimelock is Ownable2Step, ICrossChainMessageRecipient
     /// @notice The most addresses one proposal may carry, so one execution
     ///         always fits a block.
     uint256 public constant MAX_BATCH = 100;
+
+    /// @notice Bounds and default for how many addresses may be proposed on
+    ///         one UTC day, by every proposer together. The list's own
+    ///         figures for what its adder may do in a day.
+    uint32 public constant MIN_DAILY_PROPOSAL_CAP = 10;
+    uint32 public constant MAX_DAILY_PROPOSAL_CAP = 1000;
+    uint32 public constant DEFAULT_DAILY_PROPOSAL_CAP = 100;
 
     /// @notice Gas for the attestor to read RedStone on a request's arrival:
     ///         a base allowance plus one oracle read per address.
@@ -278,6 +305,18 @@ contract SanctionsDelistingTimelock is Ownable2Step, ICrossChainMessageRecipient
     ///         repetition.
     mapping(address account => bool) public vetoed;
 
+    /// @notice The most addresses all proposers together may propose on one
+    ///         UTC day. The Safe's own delisting on the list is not counted.
+    uint32 public dailyProposalCap = DEFAULT_DAILY_PROPOSAL_CAP;
+
+    /// @notice The UTC day (days since 1970-01-01) {proposedOnDay} counts.
+    uint32 public proposedDay;
+
+    /// @notice Addresses proposed on {proposedDay}. A withdrawn or cancelled
+    ///         proposal gives nothing back: the bound is on what the Safe is
+    ///         asked to read in a day.
+    uint32 public proposedOnDay;
+
     // ── Events ────────────────────────────────────────────────────────
 
     /// @custom:event-category informational/admin
@@ -286,6 +325,12 @@ contract SanctionsDelistingTimelock is Ownable2Step, ICrossChainMessageRecipient
     ///         under earlier generations are void, even if it is
     ///         reappointed.
     event AuthorityLapsed(address indexed account, uint64 generation);
+    /// @notice A key's right to propose was taken away through
+    ///         {stopProposer}, by the Safe or the owner.
+    /// @custom:event-category informational/admin
+    event ProposerStopped(address indexed account, address indexed by);
+    /// @custom:event-category informational/admin
+    event DailyProposalCapSet(uint32 previousCap, uint32 newCap);
     /// @custom:event-category informational/admin
     event DelaySet(uint32 previousDelay, uint32 newDelay);
     /// @custom:event-category informational/admin
@@ -377,6 +422,13 @@ contract SanctionsDelistingTimelock is Ownable2Step, ICrossChainMessageRecipient
     ///         may be discarded.
     error ProposerStillAppointed(uint256 id, address proposer);
     error NotListedByOwnList(address account);
+    /// @notice The address was delisted and listed again after the proposal
+    ///         was made: the new designation needs a proposal and a window
+    ///         of its own.
+    error ListedAgain(uint256 id, address account, uint64 listedAt);
+    /// @notice More addresses than today's {dailyProposalCap} leaves.
+    error DailyProposalCapExceeded(uint256 requested, uint256 leftToday);
+    error DailyProposalCapOutOfRange(uint32 cap);
     error AlreadyProposed(address account, uint256 id);
     error NotPending(uint256 id, Status status);
     error TooEarly(uint256 id, uint64 eta);
@@ -425,6 +477,7 @@ contract SanctionsDelistingTimelock is Ownable2Step, ICrossChainMessageRecipient
         emit DelaySet(0, DEFAULT_DELAY);
         emit ClearanceMaxAgeSet(0, DEFAULT_CLEARANCE_MAX_AGE);
         emit OracleMaxAgeSet(0, DEFAULT_ORACLE_MAX_AGE);
+        emit DailyProposalCapSet(0, DEFAULT_DAILY_PROPOSAL_CAP);
     }
 
     // ── Owner configuration ───────────────────────────────────────────
@@ -440,12 +493,27 @@ contract SanctionsDelistingTimelock is Ownable2Step, ICrossChainMessageRecipient
     ///         them.
     function setProposer(address account, bool enabled) external onlyOwner {
         if (account == address(0)) revert ZeroAddress();
-        if (isProposer[account] && !enabled) {
-            uint64 g = ++authGeneration[account];
-            emit AuthorityLapsed(account, g);
-        }
-        isProposer[account] = enabled;
-        emit ProposerSet(account, enabled);
+        _setProposer(account, enabled);
+    }
+
+    /// @notice Take a key's right to propose away at once. The Safe (any
+    ///         remover of the list) or the owner; it does what removing the
+    ///         proposer does, so every pending proposal of that key is void
+    ///         for good. Only the owner appoints one again ({setProposer}).
+    /// @dev    Who may refuse a key's work may stop the key: refusing it one
+    ///         proposal at a time is a race for as long as the key works.
+    function stopProposer(address account) external {
+        if (!_isVetoer(msg.sender)) revert NotVetoer(msg.sender);
+        if (!isProposer[account]) revert NotProposer(account);
+        _setProposer(account, false);
+        emit ProposerStopped(account, msg.sender);
+    }
+
+    /// @notice Set how many addresses may be proposed on one UTC day.
+    function setDailyProposalCap(uint32 newCap) external onlyOwner {
+        if (newCap < MIN_DAILY_PROPOSAL_CAP || newCap > MAX_DAILY_PROPOSAL_CAP) revert DailyProposalCapOutOfRange(newCap);
+        emit DailyProposalCapSet(dailyProposalCap, newCap);
+        dailyProposalCap = newCap;
     }
 
     /// @notice Set the waiting window for proposals made from now on.
@@ -457,8 +525,8 @@ contract SanctionsDelistingTimelock is Ownable2Step, ICrossChainMessageRecipient
     }
 
     /// @notice Set how long a clearance request stays usable after it is
-    ///         sent. Applies to existing requests too, since it is read at
-    ///         use.
+    ///         sent. Applies to requests sent from now on: each carries the
+    ///         end it was given.
     function setClearanceMaxAge(uint32 newMaxAge) external onlyOwner {
         if (newMaxAge < MIN_CLEARANCE_MAX_AGE || newMaxAge > MAX_CLEARANCE_MAX_AGE) {
             revert ClearanceMaxAgeOutOfRange(newMaxAge);
@@ -504,9 +572,11 @@ contract SanctionsDelistingTimelock is Ownable2Step, ICrossChainMessageRecipient
     /// @notice Propose delisting `accounts`, as the OFAC publication the
     ///         list records calls for.
     /// @param accounts        Addresses the list records; none already in a
-    ///                        pending proposal. With every pending proposal,
+    ///                        pending proposal (one that has lapsed is
+    ///                        discarded here). With every pending proposal,
     ///                        no more than the publication's outstanding
-    ///                        delistings.
+    ///                        delistings, and with every proposal of the same
+    ///                        UTC day, no more than {dailyProposalCap}.
     /// @param sourceHash      SHA-256 of the publication; must be the list's.
     /// @param publicationDate Its date, `YYYYMMDD`; must be the list's.
     /// @return id The new proposal's id.
@@ -519,10 +589,14 @@ contract SanctionsDelistingTimelock is Ownable2Step, ICrossChainMessageRecipient
         if (n == 0) revert EmptyBatch();
         if (n > MAX_BATCH) revert BatchTooLarge(n, MAX_BATCH);
         _requireRecordedPublication(sourceHash, publicationDate);
+        for (uint256 i; i < n; ++i) {
+            _discardLapsed(proposalOf[accounts[i]]);
+        }
         uint32 pending = list.pendingDelistings();
         uint256 reserved = uint256(reservedDelistings) + n;
         if (reserved > pending) revert ExceedsPendingDelistings(reserved, pending);
         reservedDelistings = uint32(reserved);
+        _countProposed(n);
 
         id = ++proposalCount;
         for (uint256 i; i < n; ++i) {
@@ -545,6 +619,7 @@ contract SanctionsDelistingTimelock is Ownable2Step, ICrossChainMessageRecipient
         p.sourceHash = sourceHash;
         p.accountsHash = keccak256(abi.encode(accounts));
         p.accounts = accounts;
+        p.listVersion = list.listVersion();
         emit DelistingProposed(id, msg.sender, accounts, sourceHash, publicationDate, eta);
     }
 
@@ -568,15 +643,25 @@ contract SanctionsDelistingTimelock is Ownable2Step, ICrossChainMessageRecipient
     ///         marked {vetoed}, so the bot cannot bring it back. The
     ///         proposer that made it may also cancel, while still appointed,
     ///         which only withdraws the proposal (it found a reason to stop)
-    ///         and vetoes nothing; another proposer key may not.
+    ///         and vetoes nothing; another proposer key may not. A vetoer's
+    ///         cancel also counts on a proposal that was withdrawn or
+    ///         discarded a moment before: nothing is left to cancel, but its
+    ///         addresses are vetoed all the same, so a proposer cannot run
+    ///         past the Safe by withdrawing and proposing again.
     function cancel(uint256 id) external {
         bool vetoer = _isVetoer(msg.sender);
-        Proposal storage p = _pending(id);
-        if (!vetoer) _requireItsProposer(id, p);
-        p.status = Status.Cancelled;
+        Proposal storage p = _proposals[id];
+        bool closed = vetoer && p.status == Status.Cancelled;
+        if (!closed) {
+            _pending(id);
+            if (!vetoer) _requireItsProposer(id, p);
+            p.status = Status.Cancelled;
+        }
         address[] memory accounts = p.accounts;
-        _release(accounts);
-        emit DelistingCancelled(id, msg.sender);
+        if (!closed) {
+            _release(accounts);
+            emit DelistingCancelled(id, msg.sender);
+        }
         if (vetoer) {
             for (uint256 i; i < accounts.length; ++i) {
                 _setVeto(accounts[i], true);
@@ -584,18 +669,28 @@ contract SanctionsDelistingTimelock is Ownable2Step, ICrossChainMessageRecipient
         }
     }
 
-    /// @notice Clear away a pending proposal whose proposer has been
-    ///         removed, freeing its addresses and its share of the
+    /// @notice Clear away a pending proposal that has lapsed, or whose
+    ///         proposer has been removed, freeing its addresses and its share of the
     ///         outstanding delistings. Anyone may call it. It vetoes nothing:
     ///         removing a key says the key is untrusted, not that every
     ///         address it named was wrong.
     function discard(uint256 id) external {
         Proposal storage p = _pending(id);
         address proposer = p.proposer;
-        if (_holdsAuthority(p)) revert ProposerStillAppointed(id, proposer);
+        if (_holdsAuthority(p) && !LibChangeLapse.lapsed(p.eta)) revert ProposerStillAppointed(id, proposer);
+        _discard(id, p);
+    }
+
+    /// @dev Discard proposal `id` if it is pending and has lapsed.
+    function _discardLapsed(uint256 id) private {
+        Proposal storage p = _proposals[id];
+        if (p.status == Status.Pending && LibChangeLapse.lapsed(p.eta)) _discard(id, p);
+    }
+
+    function _discard(uint256 id, Proposal storage p) private {
         p.status = Status.Cancelled;
         _release(p.accounts);
-        emit DelistingDiscarded(id, proposer, msg.sender);
+        emit DelistingDiscarded(id, p.proposer, msg.sender);
     }
 
     /// @notice Veto, or lift a veto on, delisting `accounts`. The Safe (any
@@ -652,17 +747,19 @@ contract SanctionsDelistingTimelock is Ownable2Step, ICrossChainMessageRecipient
         uint256 baseline = LibFeeRefund.baseline();
         Proposal storage p = _pending(id);
         if (block.timestamp < p.eta) revert TooEarly(id, p.eta);
+        LibChangeLapse.requireOpen(p.eta);
         Route route = clearanceRoute();
         if (route != Route.CrossChain) revert NotCrossChainRoute(route);
         uint32 epoch = clearanceEpoch;
         ClearanceRequest storage c = clearanceOf[id];
-        if (c.state != ClearanceState.None && c.epoch == epoch && block.timestamp <= _expiresAt(c)) {
-            revert ClearanceOutstanding(id, c.requestId, _expiresAt(c));
+        if (c.state != ClearanceState.None && c.epoch == epoch && block.timestamp <= c.expiresAt) {
+            revert ClearanceOutstanding(id, c.requestId, c.expiresAt);
         }
         if (c.requestId != 0) delete proposalOfRequest[c.requestId];
         uint64 requestId = ++requestCount;
         c.requestId = requestId;
         c.requestedAt = uint64(block.timestamp);
+        c.expiresAt = uint64(block.timestamp) + clearanceMaxAge;
         c.oracleUpdatedAt = 0;
         c.epoch = epoch;
         c.state = ClearanceState.Requested;
@@ -674,7 +771,7 @@ contract SanctionsDelistingTimelock is Ownable2Step, ICrossChainMessageRecipient
             new ICrossChainMessenger.TokenAmount[](0),
             _requestGas(p.accounts.length)
         );
-        emit ClearanceRequested(id, requestId, epoch, _expiresAt(c), messageId);
+        emit ClearanceRequested(id, requestId, epoch, c.expiresAt, messageId);
         // The messenger refunds overpayment here; pass on exactly that.
         LibFeeRefund.refund(baseline);
     }
@@ -790,6 +887,12 @@ contract SanctionsDelistingTimelock is Ownable2Step, ICrossChainMessageRecipient
         return _holdsAuthority(_proposals[id]);
     }
 
+    /// @notice How many more addresses may be proposed today.
+    function proposalsLeftToday() public view returns (uint256) {
+        uint256 used = proposedDay == uint32(block.timestamp / 1 days) ? proposedOnDay : 0;
+        return used >= dailyProposalCap ? 0 : dailyProposalCap - used;
+    }
+
     /// @notice Which RedStone check applies to executions now. The one
     ///         answer for every reader — {execute}, bots, deploy scripts and
     ///         surfaces — so none reports a posture the contract does not
@@ -823,15 +926,17 @@ contract SanctionsDelistingTimelock is Ownable2Step, ICrossChainMessageRecipient
     // ── Internals ─────────────────────────────────────────────────────
 
     /// @dev Every check {execute} makes before it writes, in order:
-    ///      pending; matured; proposer still holding the authority it
+    ///      pending; matured and not lapsed; proposer still holding the authority it
     ///      proposed under; publication
     ///      unchanged; its additions all applied; within its outstanding
-    ///      delistings; not vetoed; a current RedStone clears every address.
+    ///      delistings; not vetoed; still listed, and not listed afresh since
+    ///      it was proposed; a current RedStone clears every address.
     ///      One sequence for {execute} and {checkExecutable}, so the view
     ///      cannot report ready on a proposal {execute} would refuse.
     function _checkExecutable(uint256 id) private view returns (Proposal storage p, Route route) {
         p = _pending(id);
         if (block.timestamp < p.eta) revert TooEarly(id, p.eta);
+        LibChangeLapse.requireOpen(p.eta);
         if (!_holdsAuthority(p)) revert ProposerRemoved(id, p.proposer);
         bytes32 recordedHash = list.sourceHash();
         uint32 recordedDate = list.sourcePublicationDate();
@@ -845,16 +950,13 @@ contract SanctionsDelistingTimelock is Ownable2Step, ICrossChainMessageRecipient
         if (n > pending) revert ExceedsPendingDelistings(n, pending);
         address[] memory accounts = p.accounts;
         _requireNotVetoed(accounts);
+        _requireSameListing(id, p.listVersion, accounts);
         route = _requireCleared(id, accounts);
     }
 
     function _pending(uint256 id) private view returns (Proposal storage p) {
         p = _proposals[id];
         if (p.status != Status.Pending) revert NotPending(id, p.status);
-    }
-
-    function _expiresAt(ClearanceRequest storage c) private view returns (uint64) {
-        return c.requestedAt + clearanceMaxAge;
     }
 
     function _requestPayload(uint64 requestId, address[] storage accounts) private view returns (bytes memory) {
@@ -898,6 +1000,37 @@ contract SanctionsDelistingTimelock is Ownable2Step, ICrossChainMessageRecipient
         }
     }
 
+    /// @dev The listing each address was proposed under still stands. An
+    ///      address listed at a later version was delisted and designated
+    ///      again meanwhile.
+    function _requireSameListing(uint256 id, uint64 version, address[] memory accounts) private view {
+        for (uint256 i; i < accounts.length; ++i) {
+            uint64 listedAt = list.listedSinceVersion(accounts[i]);
+            if (listedAt == 0) revert NotListedByOwnList(accounts[i]);
+            if (listedAt > version) revert ListedAgain(id, accounts[i], listedAt);
+        }
+    }
+
+    /// @dev Counts `n` addresses against today's {dailyProposalCap}.
+    function _countProposed(uint256 n) private {
+        uint256 left = proposalsLeftToday();
+        if (n > left) revert DailyProposalCapExceeded(n, left);
+        uint32 today = uint32(block.timestamp / 1 days);
+        proposedOnDay = (proposedDay == today ? proposedOnDay : 0) + uint32(n);
+        proposedDay = today;
+    }
+
+    /// @dev The one place a key gains or loses the right to propose. Losing
+    ///      it starts a new generation, which voids what the key has pending.
+    function _setProposer(address account, bool enabled) private {
+        if (isProposer[account] && !enabled) {
+            uint64 g = ++authGeneration[account];
+            emit AuthorityLapsed(account, g);
+        }
+        isProposer[account] = enabled;
+        emit ProposerSet(account, enabled);
+    }
+
     /// @dev Frees a closing proposal's addresses and its share of the
     ///      outstanding delistings.
     function _release(address[] memory accounts) private {
@@ -932,7 +1065,7 @@ contract SanctionsDelistingTimelock is Ownable2Step, ICrossChainMessageRecipient
         ClearanceRequest storage c = clearanceOf[id];
         ClearanceState state = c.state;
         if (state == ClearanceState.None || c.epoch != clearanceEpoch) revert ClearanceNotRequested(id);
-        uint64 expiresAt = _expiresAt(c);
+        uint64 expiresAt = c.expiresAt;
         if (block.timestamp > expiresAt) revert ClearanceExpired(id, expiresAt);
         if (state == ClearanceState.Requested) revert ClearanceNotAnswered(id, c.requestId);
         if (state == ClearanceState.Flagged) revert ClearanceFlagged(id, c.requestId);

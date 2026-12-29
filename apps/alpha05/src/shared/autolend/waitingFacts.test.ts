@@ -112,7 +112,7 @@ describe('consentLogged', () => {
     ({
       address,
       topics: encodeEventTopics({ abi: FLASH, eventName: 'FlashConsentSet', args: { lender, lendingAsset: asset } }),
-      data: encodeAbiParameters([{ type: 'bool' }, { type: 'uint16' }], [on, fee]),
+      data: encodeAbiParameters([{ type: 'bool' }, { type: 'uint16' }, { type: 'uint16' }], [on, fee, 0]),
       blockNumber: 1n,
       blockHash: '0x' + '0'.repeat(64),
       logIndex: 0,
@@ -143,7 +143,7 @@ describe('readWaitingFacts', () => {
     getFlashPlatformShare: [0, 0n],
     isLenderIntentEnabled: false,
     getLendingWaitingSince: 0n,
-    getFlashConsent: [true, 5, 0n, 0n],
+    getFlashConsent: [true, 5, 0n, 0n, 0],
     isFlashEligible: true,
     isAssetPaused: false,
     paused: false,

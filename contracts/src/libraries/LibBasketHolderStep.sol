@@ -76,14 +76,15 @@ library LibBasketHolderStep {
     }
 
     /// @notice Book `proceeds` by the one partial settlement, the basket's
-    ///         health afterwards held to `hfBefore` at least.
-    function settlePartial(uint256 loanId, uint256 proceeds, uint256 hfBefore)
+    ///         health afterwards held to `healthBefore` at least
+    ///         (`SwapToRepaySettleFacet.repayHealth`).
+    function settlePartial(uint256 loanId, uint256 proceeds, uint256 healthBefore)
         internal
         returns (SwapToRepaySettleFacet.RepaySettled memory)
     {
         return abi.decode(
             LibFacet.crossFacetCallReturn(
-                abi.encodeCall(SwapToRepaySettleFacet.settleBasketPartialProceeds, (loanId, proceeds, hfBefore)),
+                abi.encodeCall(SwapToRepaySettleFacet.settleBasketPartialProceeds, (loanId, proceeds, healthBefore)),
                 bytes4(0)
             ),
             (SwapToRepaySettleFacet.RepaySettled)
@@ -96,7 +97,8 @@ library LibBasketHolderStep {
         internal
     {
         emit IBasketSaleEvents.BasketRepaySettled(
-            loanId, kind, r.proceeds, r.principal, r.interest, r.lenderPaid, r.treasuryShare, r.borrowerSurplus, holder
+            loanId, kind, r.proceeds, r.principal, r.interest, r.lenderPaid, r.treasuryDue, r.borrowerSurplus,
+            holder, r.treasuryReceived
         );
     }
 
@@ -224,8 +226,9 @@ library LibBasketHolderStep {
 
     /// @dev How many times {reduceNeed} raises a rounded need before it
     ///      refuses: each step closes the shortfall it measured, so one or
-    ///      two suffice outside the coarsest lending units.
-    uint256 private constant MAX_NEED_STEPS = 4;
+    ///      two suffice outside the coarsest lending units, where a leg's
+    ///      rounded floor can hold the health back for a few more.
+    uint256 private constant MAX_NEED_STEPS = 8;
 
     /// @dev Whether a reduce sized at `need` reaches `target` with the
     ///      figures the run books: the holder's plan sells each leg to its
@@ -259,24 +262,16 @@ library LibBasketHolderStep {
     }
 
     /// @notice The smallest partial repayment `loan` admits now: the interest
-    ///         due, then the asset's minimum principal (at least one unit) with
+    ///         due, then the asset's minimum principal
+    ///         (`LibPartialSwapPlan.minPrincipal`) with
     ///         the late fee on it (`LibPartialSwapPlan`'s bounds).
     function leastPartial(LibVaipakam.Loan storage loan) internal view returns (uint256) {
         (uint256 accrued,) = LibEntitlement.splitSettledInterest(
             loan, LibEntitlement.accruedInterestToTime(loan, block.timestamp)
         );
-        uint256 minPartial = Math.max(
-            1,
-            Math.mulDiv(
-                loan.principal,
-                LibVaipakam.storageSlot().assetRiskParams[loan.principalAsset].minPartialBps,
-                LibVaipakam.BASIS_POINTS,
-                Math.Rounding.Ceil
-            )
-        );
         return accrued
             + Math.mulDiv(
-                minPartial,
+                LibPartialSwapPlan.minPrincipal(loan),
                 LibVaipakam.BASIS_POINTS + LibVaipakam.loanLateFeeBpsAt(loan, block.timestamp),
                 LibVaipakam.BASIS_POINTS,
                 Math.Rounding.Ceil

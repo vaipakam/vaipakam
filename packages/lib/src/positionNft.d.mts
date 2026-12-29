@@ -23,6 +23,7 @@ export const POSITION_ROUTE: Readonly<{
   EarlyWithdrawalSale: 2;
   PrepayCollateralListing: 3;
   SwapToRepayIntent: 4;
+  OfferSaleListing: 6;
 }>;
 
 export const POSITION_ERC721_ABI: Abi;

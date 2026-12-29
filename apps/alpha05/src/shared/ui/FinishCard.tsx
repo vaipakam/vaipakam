@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 import { useCopy } from '../copy/useCopy';
 import type { FinishCard as FinishCardModel } from '../receipt/types';
-import { partialMix } from '../tx/outcome';
+import { nothingChanged, partialMix } from '../tx/outcome';
 import { Receipt, type ReceiptProps } from './Receipt';
 import { Notice } from './Notice';
 
@@ -21,7 +21,8 @@ export function verdictCopyKey(outcome: FinishCardModel['outcome']) {
     case 'done':
       return 'finish.done' as const;
     case 'not-done':
-      return 'finish.notDone' as const;
+      if (nothingChanged(outcome.legs)) return 'finish.notDone' as const;
+      return outcome.legs.some((l) => l.status === 'not-done' && l.proof === 'reverted') ? ('finish.notDoneLeft' as const) : ('finish.notDonePart' as const);
     case 'unknown':
       return 'finish.unknown' as const;
     case 'partial':
@@ -45,7 +46,7 @@ export function FinishCard({ card, describeAsset, nowMs, collapseReceipt = false
           <li key={leg.label} data-status={leg.status}>
             <span className="leg-label">{leg.label}</span>
             {': '}
-            {leg.status === 'done' ? text('finish.legDone') : leg.reason}
+            {leg.status !== 'done' ? leg.reason : leg.note === undefined ? text('finish.legDone') : `${text('finish.legDone')}. ${leg.note}`}
           </li>
         ))}
       </ul>

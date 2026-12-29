@@ -163,7 +163,7 @@ test('the seller of a lender position withdraws the interest it earned before th
   expect(after.free - before.free, 'that amount joined the seller’s free vault balance').toBe(amount);
   expect(after.wallet, 'nothing reached the seller’s wallet').toBe(before.wallet);
   expect(
-    await read<bigint>('getSellerInterestHeld', [loanId, sellerAddr, asset]),
+    await read<readonly [bigint, bigint]>('getSellerInterestHeld', [loanId, sellerAddr, asset]),
     'nothing is left waiting for the seller',
-  ).toBe(0n);
+  ).toEqual([0n, 0n]);
 });

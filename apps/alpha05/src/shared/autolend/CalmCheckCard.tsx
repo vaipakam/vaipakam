@@ -14,6 +14,7 @@ import { useStoredValue } from '../tx/txStore';
 import { useTrackedTx } from '../tx/useTrackedTx';
 import { ActionFlow, reviewIdentity, type Recheck } from '../ui/ActionFlow';
 import { calmCheckCall, calmLogs, calmPaused, readCalmStatus, type CalmStatus } from './calmCheck';
+import { recordedOther } from '../tx/outcome';
 
 interface CalmCheckCardProps {
   intent: IntentSummary;
@@ -80,7 +81,7 @@ export function CalmCheckCard({ intent, chain, own, meta }: CalmCheckCardProps) 
     measure: async (receipt) => {
       const got = calmLogs(receipt.logs, diamond, account, i.lendingAsset, i.collateralAsset, i.slot);
       const label = text(on ? 'autoLend.legCalmOn' : 'autoLend.legCalmOff');
-      return [got === on ? { status: 'done', label } : { status: 'not-done', label, reason: text('autoLend.legCalmMissing') }];
+      return [got === on ? { status: 'done', label } : recordedOther(got, label, text('autoLend.legCalmMissing'))];
     },
   });
 

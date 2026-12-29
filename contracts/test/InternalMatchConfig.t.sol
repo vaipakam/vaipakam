@@ -7,6 +7,9 @@ import {MetricsFacet} from "../src/facets/MetricsFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {RiskFacet} from "../src/facets/RiskFacet.sol";
 import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
+import {LibTestFees} from "./helpers/LibTestFees.sol";
+import {FeeLevelsFacet} from "../src/facets/FeeLevelsFacet.sol";
+import {LibFeeLevels} from "../src/libraries/LibFeeLevels.sol";
 
 /**
  * @title InternalMatchConfig.t.sol
@@ -26,31 +29,35 @@ import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
  *         liquidation pin from setUp (8500 across all tiers).
  */
 contract InternalMatchConfigTest is SetupTest {
+    function _one(uint256 v) private pure returns (uint256[] memory a) {
+        a = new uint256[](1);
+        a[0] = v;
+    }
+
     function setUp() public {
         setupHelper();
     }
 
     function test_defaultStateIsDisabled() public view {
-        (bool enabled, uint256 window, uint256 incentive, bool incentiveSet) =
+        (bool enabled, uint256 incentive, bool incentiveSet) =
             ConfigFacet(address(diamond)).getInternalMatchConfigBundle();
         assertFalse(enabled, "kill-switch defaults to false");
         assertFalse(incentiveSet, "the fee rate was never set, so it reads as the default");
         // Disabled state returns the EFFECTIVE values (overrides OR
         // library defaults) so the frontend can still surface what
         // would apply once the flag flips.
-        assertEq(window, uint256(LibVaipakam.DEFAULT_EXTERNAL_LIQUIDATION_PRIORITY_WINDOW_BPS));
         assertEq(incentive, uint256(LibVaipakam.DEFAULT_INTERNAL_MATCH_INCENTIVE_BPS_PER_LEG));
     }
 
     function test_setInternalMatchEnabled_flipsFlag() public {
         vm.prank(owner);
         ConfigFacet(address(diamond)).setInternalMatchEnabled(true);
-        (bool enabled, , , ) = ConfigFacet(address(diamond)).getInternalMatchConfigBundle();
+        (bool enabled,,) = ConfigFacet(address(diamond)).getInternalMatchConfigBundle();
         assertTrue(enabled, "flag should be true after setter");
 
         vm.prank(owner);
         ConfigFacet(address(diamond)).setInternalMatchEnabled(false);
-        (enabled, , , ) = ConfigFacet(address(diamond)).getInternalMatchConfigBundle();
+        (enabled,,) = ConfigFacet(address(diamond)).getInternalMatchConfigBundle();
         assertFalse(enabled, "flag flips back to false");
     }
 
@@ -60,96 +67,52 @@ contract InternalMatchConfigTest is SetupTest {
     }
 
     /// @notice #4131 (design ruling 2026-12-01) — a fee rate of 0 is a real
-    ///         setting: the getter reads 0 and reports it as set. The window
-    ///         keeps its 0 ⇒ default convention.
-    function test_setInternalMatchConfig_zeroFeeIsReachable() public {
+    ///         setting: the getter reads 0 and reports it as set.
+    function test_setInternalMatchFeeBps_zeroFeeIsReachable() public {
         vm.prank(owner);
-        ConfigFacet(address(diamond)).setInternalMatchConfig(0, 0);
-        (, uint256 window, uint256 incentive, bool incentiveSet) =
+        LibTestFees.setInternalMatchFeeBps(address(diamond), 0);
+        (, uint256 incentive, bool incentiveSet) =
             ConfigFacet(address(diamond)).getInternalMatchConfigBundle();
-        assertEq(window, uint256(LibVaipakam.DEFAULT_EXTERNAL_LIQUIDATION_PRIORITY_WINDOW_BPS));
         assertEq(incentive, 0, "a fee of exactly zero");
         assertTrue(incentiveSet, "reported as set, not as the default");
     }
 
     /// @notice #4131 — setting the default's own figure reads the same figure
     ///         and reports it as set; the event carries the real rate.
-    function test_setInternalMatchConfig_150ReadsAsSet() public {
+    function test_setInternalMatchFeeBps_150ReadsAsSet() public {
         vm.expectEmit(address(diamond));
-        emit ConfigFacet.InternalMatchConfigSet(200, 150);
+        emit LibFeeLevels.FeeLevelChanged(LibFeeLevels.Fee.MatchFee, address(0), _one(150), _one(150));
         vm.prank(owner);
-        ConfigFacet(address(diamond)).setInternalMatchConfig(200, 150);
-        (,, uint256 incentive, bool incentiveSet) = ConfigFacet(address(diamond)).getInternalMatchConfigBundle();
+        LibTestFees.setInternalMatchFeeBps(address(diamond), 150);
+        (, uint256 incentive, bool incentiveSet) = ConfigFacet(address(diamond)).getInternalMatchConfigBundle();
         assertEq(incentive, 150, "the rate set");
         assertTrue(incentiveSet, "reported as set");
     }
 
-    function test_setInternalMatchConfig_acceptsBoundary() public {
+    function test_setInternalMatchFeeBps_acceptsBoundary() public {
         // At-cap values must be accepted (≤ cap, not strict <).
         vm.prank(owner);
-        ConfigFacet(address(diamond)).setInternalMatchConfig(
-            LibVaipakam.MAX_EXTERNAL_LIQUIDATION_PRIORITY_WINDOW_BPS,
-            LibVaipakam.MAX_INTERNAL_MATCH_INCENTIVE_BPS_PER_LEG
+        LibTestFees.setInternalMatchFeeBps(address(diamond), LibVaipakam.MAX_INTERNAL_MATCH_INCENTIVE_BPS_PER_LEG
         );
-        (, uint256 window, uint256 incentive, ) =
+        (, uint256 incentive,) =
             ConfigFacet(address(diamond)).getInternalMatchConfigBundle();
-        assertEq(window, uint256(LibVaipakam.MAX_EXTERNAL_LIQUIDATION_PRIORITY_WINDOW_BPS));
         assertEq(incentive, uint256(LibVaipakam.MAX_INTERNAL_MATCH_INCENTIVE_BPS_PER_LEG));
     }
 
-    function test_setInternalMatchConfig_revertsWindowAboveCap() public {
-        uint16 over = LibVaipakam.MAX_EXTERNAL_LIQUIDATION_PRIORITY_WINDOW_BPS + 1;
-        vm.prank(owner);
-        vm.expectRevert(
-            abi.encodeWithSelector(
-                ConfigFacet.InternalMatchWindowAboveCap.selector,
-                uint256(over),
-                uint256(LibVaipakam.MAX_EXTERNAL_LIQUIDATION_PRIORITY_WINDOW_BPS)
-            )
-        );
-        ConfigFacet(address(diamond)).setInternalMatchConfig(over, 100);
-    }
-
-    function test_setInternalMatchConfig_revertsIncentiveAboveCap() public {
+    function test_setInternalMatchFeeBps_revertsIncentiveAboveCap() public {
         uint16 over = LibVaipakam.MAX_INTERNAL_MATCH_INCENTIVE_BPS_PER_LEG + 1;
         vm.prank(owner);
         vm.expectRevert(
             abi.encodeWithSelector(
-                ConfigFacet.InternalMatchIncentiveAboveCap.selector,
+                FeeLevelsFacet.FeeOutOfRange.selector,
+                LibFeeLevels.Fee.MatchFee,
+                0,
                 uint256(over),
+                0,
                 uint256(LibVaipakam.MAX_INTERNAL_MATCH_INCENTIVE_BPS_PER_LEG)
             )
         );
-        ConfigFacet(address(diamond)).setInternalMatchConfig(200, over);
-    }
-
-    function test_setInternalMatchConfig_revertsBothAboveCap() public {
-        // The window check fires first; verify the error surfaces it.
-        uint16 windowOver = LibVaipakam.MAX_EXTERNAL_LIQUIDATION_PRIORITY_WINDOW_BPS + 50;
-        uint16 incentiveOver = LibVaipakam.MAX_INTERNAL_MATCH_INCENTIVE_BPS_PER_LEG + 50;
-        vm.prank(owner);
-        vm.expectRevert(
-            abi.encodeWithSelector(
-                ConfigFacet.InternalMatchWindowAboveCap.selector,
-                uint256(windowOver),
-                uint256(LibVaipakam.MAX_EXTERNAL_LIQUIDATION_PRIORITY_WINDOW_BPS)
-            )
-        );
-        ConfigFacet(address(diamond)).setInternalMatchConfig(windowOver, incentiveOver);
-    }
-
-    function test_setInternalMatchConfig_revertsWindowHuge() public {
-        // Stress: type(uint16).max should hit the cap-check first.
-        uint16 huge = type(uint16).max;
-        vm.prank(owner);
-        vm.expectRevert(
-            abi.encodeWithSelector(
-                ConfigFacet.InternalMatchWindowAboveCap.selector,
-                uint256(huge),
-                uint256(LibVaipakam.MAX_EXTERNAL_LIQUIDATION_PRIORITY_WINDOW_BPS)
-            )
-        );
-        ConfigFacet(address(diamond)).setInternalMatchConfig(huge, 100);
+        LibTestFees.setInternalMatchFeeBps(address(diamond), over);
     }
 
     function test_setInternalMatchEnabled_notAdminReverts() public {
@@ -160,11 +123,11 @@ contract InternalMatchConfigTest is SetupTest {
         ConfigFacet(address(diamond)).setInternalMatchEnabled(true);
     }
 
-    function test_setInternalMatchConfig_notAdminReverts() public {
+    function test_setInternalMatchFeeBps_notAdminReverts() public {
         address notAdmin = address(0xBEEF);
         vm.prank(notAdmin);
         vm.expectRevert();
-        ConfigFacet(address(diamond)).setInternalMatchConfig(200, 100);
+        LibTestFees.setInternalMatchFeeBps(address(diamond), 100);
     }
 
     function test_getMatchEligibleLoans_emptyWhileDisabled() public view {
@@ -206,6 +169,10 @@ contract InternalMatchConfigTest is SetupTest {
             l.lender = lender;
             l.borrower = borrower;
             l.status = LibVaipakam.LoanStatus.Active;
+            l.collateralAmount = 1e18;
+            l.liquidationLtvBpsAtInit = 8_500;
+            l.startTime = uint64(block.timestamp);
+            l.durationDays = 30;
             TestMutatorFacet(address(diamond)).scaffoldActiveLoan(id, l);
         }
         vm.mockCall(
@@ -216,12 +183,13 @@ contract InternalMatchConfigTest is SetupTest {
     }
 
     /// @dev #2751 — one call reads at most `maxScan` rows, whatever the band
-    ///      matches: a band no loan falls in costs `maxScan` LTV reads, not
+    ///      matches: a band no loan falls in costs `maxScan` rows (the
+    ///      match's test of the loan reads the LTV once, the band once), not
     ///      a walk of the whole list.
     function test_getMatchEligibleLoans_readsAtMostMaxScanRows() public {
         _scaffoldFiveHighLtvLoans();
         vm.expectCall(
-            address(diamond), abi.encodeWithSelector(RiskFacet.calculateLTV.selector), 2
+            address(diamond), abi.encodeWithSelector(RiskFacet.calculateLTV.selector), 4
         );
         (uint256[] memory ids, uint256 nextIdx) =
             MetricsFacet(address(diamond)).getMatchEligibleLoans(0, 5_000, 0, 2);

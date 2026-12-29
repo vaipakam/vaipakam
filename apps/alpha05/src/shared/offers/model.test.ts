@@ -61,6 +61,8 @@ describe('whether an offer can be taken', () => {
     expect(notTakeable('open', preview(), 'rpc down')).toEqual({ kind: 'unread', reason: 'rpc down' });
     expect(notTakeable('expired', preview({ error: 'OfferExpired' as AcceptPreview['error'] }), null)).toEqual({ kind: 'state', state: 'expired' });
     expect(notTakeable('open', preview({ error: 'KYCRequired' as AcceptPreview['error'] }), null)).toEqual({ kind: 'refused', error: 'KYCRequired' });
+    // The review makes the missing vault first, so the offer stays takeable.
+    expect(notTakeable('open', preview({ error: 'PayeeHasNoVault' }), null)).toBeNull();
     expect(notTakeable('open', preview(), null)).toBeNull();
     expect(notTakeable(null, null, null)?.kind).toBe('unread');
   });
@@ -130,7 +132,7 @@ describe('the acceptance figures', () => {
     // no part of the fee is paid to a party of the loan (#4226).
     expect(f.toVault).toBe(2n * E18 - 4n * 10n ** 15n);
     expect(f.owedAtDue).toBe(2n * E18 + interestAtDue(2n * E18, 500n, 30n));
-    expect(listFee(2n * E18, { firstPeriodBps: 20n, firstPeriodDays: 30n, yearlyBps: 50n }, 30)).toBe(4n * 10n ** 15n);
+    expect(listFee(2n * E18, { firstPeriodBps: 20n, firstPeriodDays: 30n, yearlyBps: 50n, yearlyLimitBps: 300n }, 30)).toBe(4n * 10n ** 15n);
     expect(shortfall(10n, 4n)).toBe(0n);
     expect(shortfall(3n, 4n)).toBe(1n);
   });

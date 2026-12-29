@@ -718,8 +718,8 @@ considered are stated with it. The build notes for Stage B3 record the details t
   two code contracts in the same form as the protected-mode code: fixed in the vault code, called by delegation,
   holding no storage of their own, each with its own storage namespace recorded by the storage-layout guard with a
   root and a probe. `VaultLedger` holds the balance record, the liens, the receipts, the amounts held, the release
-  rules and the queued payout rows of §3.7.9. `VaultCommitments` holds the commitments, `authorize`, the NFT-send
-  authorization and the order check. The vault keeps thin entries and its outflow checks, which read the ledger.
+  rules and the queued payout rows of §3.7.9. `VaultCommitments` holds the commitments, `authorize`
+  and the order check; `VaultNftArrival` holds the receive hooks and the NFT-send authorization. The vault keeps thin entries and its outflow checks, which read the ledger.
   Conditions: each of the four contracts has its own size test, since the facet size test covers none of them; the
   lock still cancels queued payout rows in the same call, and if the protected-mode code cannot carry that call it is
   split along a seam of its own first; and the build states the gas of the extra delegated call for an opening, a
@@ -877,6 +877,28 @@ their own contract:
 - **Protected mode's NFT lock stays, as the holder's own choice.** Only the
   holder can switch it on, switching it off waits their delay, and the
   Diamond has no part in it. It guards against phishing.
+- **A held account's tokens stay by its vault's own answer.** At every plain
+  move and every approval the core asks the holder's vault one question
+  (`positionLockState`): the account is held while it is locked, and for good
+  once it was replaced or recovered. The core keeps no copy, so nothing has to
+  reach it for the lock to hold, and the account's unlock opens the tokens at
+  once unless the holder's own lock is on too. Three properties bound it:
+  - A vault can hold its own account's tokens and never free them: the core's
+    own lock is checked first and is not the vault's to lift, except by the
+    applied unlock a protected owner asked for at the vault.
+  - A vault that does not answer in full (a revert, a short or malformed
+    answer, another Diamond, another account) holds the tokens. A holder with
+    no vault is held by its own lock alone. Tightening steps ask nothing.
+  - An approval, a waiting unlock and a waiting shorter delay carry the
+    holder's lock count, the core's own plus the vault's, and end at the next
+    lock of either kind.
+  The question's shape is fixed for good: the core never changes and a pinned
+  vault may run older code, so every version of the vault code answers it
+  alike, and a vault template that does not is not released.
+- **What the wallet asked for lapses.** An unlock or a shorter delay may be
+  applied for seven days after its wait, then it is asked again. While the
+  vault decides (protected mode on, or the account held) both are asked at the
+  vault or not at all.
 - **Primary replacement moves the positions too.** When a protected
   account replaces its primary wallet A with B (§3.7: a majority of
   secondaries, after the delay, verified by the vault), the vault then
@@ -1116,7 +1138,7 @@ These record the choices the build made where §3.9 left room. The coordinator a
 
    The check is guarded against re-entry, as the old guarded transfer was. It can only refuse a transfer.
 5. **The Diamond's protected-mode queue is gone.** That covers the queued position transfer, its co-sign and its rows (the storage fields are retired). NFT protection is the core's holder lock. Following the coordinator's additions, the core gives the Diamond the same narrow powers it has over the VaultBeacon's pin delay:
-   - It may lock a holder (on enable with NFT protection, on an emergency lock, and on a replacement).
+   - It may lock a holder (on enable with NFT protection). An emergency lock and a replacement need no lock here: the core asks the vault (§3.9).
    - It may raise the holder's lock delay toward the protected delay, up to `MAX_DIAMOND_LOCK_DELAY` (5 days, the longest protected delay).
    - It may void a pending unlock or delay lowering, from the same single `_voidPendingChanges` that voids the beacon's pending pin change, and on re-enable.
    - It can never unlock a holder or lower a delay.
@@ -1127,7 +1149,7 @@ These record the choices the build made where §3.9 left room. The coordinator a
    - a lowering waits the old delay;
    - any raise drops a pending lowering.
 
-   Approvals granted before a lock are retired by an approval epoch that each lock bumps.
+   Approvals granted before a lock are retired by the lock count (§3.9).
 
 **Interim residual, until part 2.** The recovery transfer (§3.9, "primary replacement moves the positions too") needs the vault's own record of the replacement (§3.7), which part 2 adds. Until then, a replaced account's tokens stay with the old wallet under the holder lock. The old wallet can still ask to unlock and, after the delay, move them. No chain sees this window, because both parts land before any deploy.
 
@@ -1159,13 +1181,28 @@ coordinator's approval of each.
    `requirePointer` for the treasury and backstop, fail-closed, and
    `isMember` for the adapter and conduit sets) as an immutable of its code.
    The registry is built by the security work stream; until it lands, tests
-   use a mock. The launch refuses (`vault registry seeded`) while the
+   use a mock. (As built the registry holds pointers only: the treasury became
+   the vault code's own immutable, and the member sets, which nothing read,
+   were removed.) The launch refuses (`vault registry seeded`) while the
    registry is missing, names another treasury, or lacks a routed swap
    adapter, the 1inch order protocol or, with a listing executor configured,
    any conduit, so an empty registry can never silently refuse every fill.
 4. **Payouts go to vaults** (owner decision): claims, the active-loan lender
    share and the new loan's principal are credited to the payee's vault as
    free money, which the payee withdraws.
+   The owner's own money has one way out: the one Withdraw
+   (`LibVaultWithdraw`), with its delay for a protected account, its queue
+   and its withdrawal limit. The lending balance joins it (#5003): the amount
+   leaves the balance, becomes free in the vault and is withdrawn there, so
+   it is paid now or waits as a queued payout like any other asset.
+   The policy host holds the same rule for every caller: the `Owner`,
+   `OwnerAllowlisted` and `Recovery` classes each need a one-use permission
+   for exactly that account, asset, id and amount (`LibWalletPayAuth`). The
+   withdrawal limit writes it for what it lets go now, the escape included;
+   only the clawback and the recovered account's sweep, which the limit does
+   not count, write their own, and that one serves the `Recovery` class
+   alone. `check-wallet-payouts.mjs` holds the writers. A launch check reads
+   the rule as `withdrawalLimitRule()`, 1.
 5. **Decided defaults on the inventory's gaps:** the backstop's own vault
    pays the lender-position holder as an ordinary holder payout; the
    discounted liquidation pays `msg.sender` only (its recipient parameter is
@@ -1450,22 +1487,30 @@ reached through the vault's fallback.
     witness string.
   - A commitment is used once, by its hash. The nonce is therefore a free salt
     with no order. The owner may revoke an unused commitment by its own call.
-  - The three proofs are the owner's `authorize` call (transient, this
+  - The first three proofs are the owner's `authorize` call (transient, this
     transaction only), the owner's signature (ERC-1271 by static call) and a
     Permit2 witness pull. In the pull, the vault is the spender and the hash is
     the witness, and the vault books its own pull.
-  - The owner's own NFT send (§3.7.1) is not a proof yet. It belongs to part 3,
-    with the one arrival step it needs. Proof value 2 and the `nftSend` storage
-    slot stay reserved for it, and the vault refuses proof 2 as unknown.
-- **The receive hooks moved into `VaultCommitments`**, because the vault code
-  had 233 bytes left. The vault keeps `acceptsNftFrom` as a view, and the hooks
+  - The owner's own NFT send (§3.7.1) is the fourth proof (value 2,
+    `PROOF_SEND`): the send names the commitment in its data, and authorizes it
+    once, for that token and amount, until the commitment's deadline and while
+    the token stays in the vault.
+- **The receive hooks are in `VaultNftArrival`**, a code contract of their own
+  that the vault code's constructor creates, because the vault code had 233
+  bytes left. They share the commitments' record with `VaultCommitments`. The
+  vault keeps `acceptsNftFrom` as a view, and the hooks
   ask it for every sender. That acceptance rule is unchanged.
-- **Owner NFT sends are refused until part 3**, with or without a commitment
-  named, single or in a batch. An NFT enters by a deposit or a post, through the
-  Diamond's own pull. Part 3 brings the send back as one arrival step that runs
-  the deposit's checks (the screen, the pause and who may manage the account),
-  credits both the vault's record and the Diamond's depository holding, and
-  asks that the token is still free when a post uses it.
+- **An NFT enters by its owner's own send, and only so.** The owner sends the
+  token from its wallet to its vault; an operator's send is refused. In the
+  receive hook the vault measures what arrived from the token contract, raises
+  its own record, and calls the Diamond once (`creditNftArrival`, from a
+  genuine vault only), which runs a deposit's checks (the screen, the pause,
+  who may manage the account) and credits the depository. Any refusal reverts
+  the send, so the token stays in the wallet. A post or an accept sets the token
+  aside from the free balance and takes nothing from a wallet, so an NFT is
+  never pulled on an approval. A protected account commits an NFT only by the
+  send that brings it. A send that names nothing leaves the token free, for the
+  owner to commit later or to withdraw.
 - **The kind of an asset** (PLT-110, `LibAssetKind`). A token counted in amounts
   is refused if it answers as an ERC-721 or an ERC-1155, and an NFT is refused
   unless it answers as the stated standard. The rule is asked where an asset is
@@ -1486,7 +1531,8 @@ the key and the ceiling rule).
   through one private call (`_row`). The vault's `lienAdjust` moves the row and
   the liened figure together. It refuses a change naming another asset, a
   release beyond the row and a change to a row it does not hold. A refinance
-  that carries the collateral unchanged moves the row whole (`lienRekey`).
+  that carries the collateral unchanged moved the row whole (`lienRekey`);
+  part 3 replaced that with the named steps of `VaultLoanLiens`.
 - **What stays aggregate-only.** The families part 3 turns into amounts held
   for a position (lender and borrower proceeds, amounts held for the lender,
   seller interest, the parked leg) still move only the liened figure.

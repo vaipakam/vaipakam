@@ -1179,11 +1179,11 @@ function OrderRow({ offer }: { offer: IndexedOffer }) {
   // every 5s. A clock mostly needs an offset: the countdown runs on
   // the offset-corrected local clock between reads, with a SLOW 15s
   // re-check while (and only while) a row is actually inside its
-  // ≤5-minute window — chain time can JUMP relative to wall time
+  // 5-second window — chain time can JUMP relative to wall time
   // (anvil time travel in the fork harness; sequencer drift), and a
   // pure one-shot anchor would then hold Cancel disabled long after
   // the chain unlocked it (the fork-tier spec 17 run proved exactly
-  // that). Bounded: at most ~20 reads per posted offer vs ~60 before,
+  // that). Bounded: a read or two per posted offer,
   // and ZERO once no own row is inside a cooldown window.
   const chainNowKey = ['deskChainNow', readChain.chainId];
   const cachedAnchor = queryClient.getQueryData<ChainNowAnchor>(chainNowKey);

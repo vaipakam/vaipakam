@@ -27,15 +27,17 @@ import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
  *
  *           LibSanctionedLock.begin(s, recipient);
  *           <existing deposit into `recipient`'s vault>;   // screen now exempt
- *           LibSanctionedLock.end(s, recipient, loanId, asset, amount);
+ *           LibSanctionedLock.end(s);
+ *           LibSanctionedLock.noteLocked(recipient, loanId, asset, arrived);
  *
  *         `begin` pins the receive-side `getOrCreateUserVault` exemption to the
  *         EXACT recipient (so a reentrant transfer can't resolve a different
  *         flagged wallet's vault, and a new vault is never minted for a flagged
  *         wallet — see `VaultFactoryFacet.getOrCreateUserVault`). `end` clears
- *         the pin and, only when the recipient was actually flagged, emits
- *         `SanctionedProceedsLocked` so operators can reconcile the parked
- *         proceeds when the flag is lifted.
+ *         the pin. `noteLocked` emits `SanctionedProceedsLocked`, only when the
+ *         recipient is flagged, once the money rests in the recipient's vault
+ *         and with what arrived there; a share left waiting in another vault
+ *         has that parking's own event and none of these.
  *
  *         The LOCK itself is enforced elsewhere and needs no new storage: the
  *         deposit is protocol-tracked (so `adoptUntracked` cannot take it)
@@ -116,52 +118,52 @@ library LibSanctionedLock {
         s.consolidationMoveFromUser = address(0);
     }
 
-    /// @dev Clear the pin and, when `recipient` is sanctions-flagged, emit the
-    ///      audit event recording that this close-out parked locked proceeds.
-    function end(
+    /// @dev {pullToDiamond} for a step that must take the whole amount: refused
+    ///      unless all of it arrives at the Diamond. The one way a payment
+    ///      that stays open to a listed payer leaves that payer's vault: a
+    ///      repayment, an interest payment, and a payment held in a former
+    ///      owner's vault that follows the position. The exemption covers this
+    ///      one move by this one `payer` and is closed when it returns; who may
+    ///      ask for the step, and when, stays with the caller and the outflow
+    ///      policy.
+    function pullToDiamondExact(
         LibVaipakam.Storage storage s,
-        address recipient,
-        uint256 loanId,
+        address payer,
         address asset,
-        uint256 amount
+        uint256 amount,
+        uint256 loanId,
+        uint8 reason
     ) internal {
+        LibDelivery.requireFull(asset, amount, pullToDiamond(s, payer, asset, amount, loanId, reason));
+    }
+
+    /// @dev Clear the pin.
+    function end(LibVaipakam.Storage storage s) internal {
         s.sanctionedDepositExemptUser = address(0);
+    }
+
+    /// @dev The one emitter of the lock event: `arrived` of `asset` now rests
+    ///      in the vault of `recipient`, who is flagged. Called after the
+    ///      move, never for a share that was left waiting elsewhere.
+    ///      `loanId` is the loan (or, for an offer-cancel refund, the offer id
+    ///      cast to uint256). An ERC-721 may state zero, so there is no
+    ///      zero-amount gate here (Codex #832 P3).
+    function noteLocked(address recipient, uint256 loanId, address asset, uint256 arrived) internal {
         if (LibVaipakam.isSanctionedAddress(recipient)) {
-            emit SanctionedProceedsLocked(loanId, recipient, asset, amount);
+            emit SanctionedProceedsLocked(loanId, recipient, asset, arrived);
         }
     }
 
-    /// @dev Drop-in replacement for `LibFacet.getOrCreateVault(owner)` at a
-    ///      wind-down close-out settlement site that resolves a loan party's
-    ///      vault and then `safeTransfer`s + `recordVaultDeposit`s their share
-    ///      (default / liquidation / cancel). Pins the receive-side exemption
-    ///      around the resolution so a flagged `owner`'s EXISTING vault resolves
-    ///      (instead of bricking the close-out), then emits the lock event when
-    ///      `owner` is flagged AND a non-zero amount is being parked. The lock
-    ///      is enforced by the claim-side stored-owner screen (see
-    ///      `ClaimFacet`). `loanId` is the loan (or, for an offer-cancel refund,
-    ///      the offer id cast to uint256) for the audit trail.
-    function getOrCreateVaultLocked(
-        LibVaipakam.Storage storage s,
-        address owner,
-        uint256 loanId,
-        address asset,
-        uint256 amount
-    ) internal returns (address vault) {
+    /// @dev Resolve `owner`'s vault behind the receive-side exemption, for a
+    ///      close-out that moves a share there vault to vault or in kind: a
+    ///      flagged `owner`'s EXISTING vault resolves instead of blocking the
+    ///      close-out. The caller moves the share and then states it with
+    ///      {noteLocked}. The lock is enforced by the claim-side stored-owner
+    ///      screen (see `ClaimFacet`).
+    function resolveVault(LibVaipakam.Storage storage s, address owner) internal returns (address vault) {
         s.sanctionedDepositExemptUser = owner;
-        vault = LibFacet.getOrCreateVault(owner);
+        vault = LibFacet.vaultOf(owner);
         s.sanctionedDepositExemptUser = address(0);
-        // Emit whenever `owner` is flagged — unlike `depositLocked` there is NO
-        // `amount > 0` gate here. This is the in-kind / vault-to-vault / NFT
-        // helper: the caller parks a real asset regardless of the numeric
-        // `amount` (an ERC-721 carries its payload in `tokenId` with a
-        // structurally-zero `collateralAmount`), so the parked-proceeds audit
-        // event must still fire (Codex #832 P3). Callers pass the most
-        // descriptive amount they have (token amount, NFT quantity, or 0 for a
-        // bare ERC-721).
-        if (LibVaipakam.isSanctionedAddress(owner)) {
-            emit SanctionedProceedsLocked(loanId, owner, asset, amount);
-        }
     }
 
     /// @dev Single-call ERC-20 close-out deposit for the common case where a
@@ -171,11 +173,11 @@ library LibSanctionedLock {
     ///      close-out), `safeTransfer`s `amount` of `asset` from the Diamond
     ///      into that vault, ticks the protocol-tracked balance, and emits the
     ///      lock event when `owner` is flagged. Folds the
-    ///      `getOrCreateVaultLocked` + `safeTransfer` + `recordVaultDeposit`
+    ///      `resolveVault` + `safeTransfer` + `recordVaultDeposit`
     ///      trio into one shared subroutine so each call site stays a single
     ///      `CALL` (keeps the close-out facets under the EIP-170 size limit) —
     ///      use this where the share is a plain ERC-20 sitting in the Diamond;
-    ///      use `getOrCreateVaultLocked` directly when the move is in-kind /
+    ///      use `resolveVault` directly when the move is in-kind /
     ///      vault-to-vault / NFT and the caller needs the vault address.
     ///      A zero `amount` is a no-op (no vault is force-created, nothing is
     ///      transferred, no event) — matching the prior `if (amount > 0)` guards.
@@ -195,9 +197,7 @@ library LibSanctionedLock {
     ) internal returns (uint256 credited) {
         if (amount == 0) return 0;
         credited = LibVaultArrival.heldMeasuredReceiving(owner, asset, amount);
-        if (LibVaipakam.isSanctionedAddress(owner)) {
-            emit SanctionedProceedsLocked(loanId, owner, asset, credited);
-        }
+        noteLocked(owner, loanId, asset, credited);
     }
 
     /// @dev #2440 — {depositLocked} for a VOLUNTARY flow (outcome 1 of
@@ -240,9 +240,7 @@ library LibSanctionedLock {
         if (amount == 0) return;
         // #1281-011 — a wallet-funded payoff: refused unless it arrived in full.
         LibVaultArrival.heldPulledExactReceiving(payer, owner, asset, amount);
-        if (LibVaipakam.isSanctionedAddress(owner)) {
-            emit SanctionedProceedsLocked(loanId, owner, asset, amount);
-        }
+        noteLocked(owner, loanId, asset, amount);
     }
 
     /// @dev Vault-to-vault variant of {depositLocked}: moves `amount` of `asset`
@@ -280,7 +278,7 @@ library LibSanctionedLock {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         // Receive side: resolve `owner`'s EXISTING vault behind the pin.
         s.sanctionedDepositExemptUser = owner;
-        LibFacet.getOrCreateVault(owner);
+        LibFacet.vaultOf(owner);
         s.sanctionedDepositExemptUser = address(0);
         // From side: withdraw `fromUser`'s prepay into `owner`'s vault behind the
         // move-out exemption (so a flagged `fromUser` doesn't brick the service).
@@ -302,9 +300,7 @@ library LibSanctionedLock {
         s.consolidationMoveFromUser = address(0);
         // `owner`'s tracked balance was ticked by the policy, the one place
         // both sides of a vault move are booked (#3205 part 2).
-        if (LibVaipakam.isSanctionedAddress(owner)) {
-            emit SanctionedProceedsLocked(loanId, owner, asset, credited);
-        }
+        noteLocked(owner, loanId, asset, credited);
     }
 
     /// @dev The class `owner` receives under on `loanId`, and the side token
@@ -540,5 +536,40 @@ library LibSanctionedLock {
         } else {
             delete s.sanctionsLockedBorrowerClaimant[loanId];
         }
+    }
+
+    /**
+     * @notice A loan side's position leaves `from`. A record that names
+     *         `from` ends with it when `from` has read clean since the freeze,
+     *         so the next holder is asked about itself alone (PLT-064).
+     * @dev    The record and `sanctionsConfirmedFlagged` are always written
+     *         together and only a clean read of the list takes the flag away,
+     *         so "recorded, no longer flagged" is that proof. Call it after
+     *         the step's own move gate, whose clean read clears the flag. With
+     *         no list set nothing was read, so the record stays.
+     * @param  loanId     The loan.
+     * @param  lenderSide Which side's position moves.
+     * @param  from       The wallet the position leaves.
+     */
+    function releaseMarkOnMove(LibVaipakam.Storage storage s, uint256 loanId, bool lenderSide, address from)
+        internal
+    {
+        if (from == address(0) || frozenClaimant(s, loanId, lenderSide) != from) return;
+        if (s.sanctionsOracle == address(0) || LibVaipakam.confirmedFlagged(from)) return;
+        clearFrozenClaimant(s, loanId, lenderSide);
+    }
+
+    /**
+     * @notice The wallet recorded as a loan side's claimant, if any, must read
+     *         clean now (refused while the screen cannot answer); its record
+     *         and its confirmed flag are then cleared. The one check every
+     *         claim of either side passes before anything is paid.
+     */
+    function requireClaimantClean(LibVaipakam.Storage storage s, uint256 loanId, bool lenderSide) internal {
+        address frozen = frozenClaimant(s, loanId, lenderSide);
+        if (frozen == address(0)) return;
+        LibVaipakam.assertNotSanctionedFailClosed(frozen);
+        clearConfirmedFlag(s, frozen);
+        clearFrozenClaimant(s, loanId, lenderSide);
     }
 }

@@ -34,6 +34,19 @@
   },
   {
     "type": "function",
+    "name": "DEFAULT_DAILY_PROPOSAL_CAP",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint32",
+        "internalType": "uint32"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "DEFAULT_DELAY",
     "inputs": [],
     "outputs": [
@@ -86,6 +99,19 @@
   },
   {
     "type": "function",
+    "name": "MAX_DAILY_PROPOSAL_CAP",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint32",
+        "internalType": "uint32"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "MAX_DELAY",
     "inputs": [],
     "outputs": [
@@ -113,6 +139,19 @@
   {
     "type": "function",
     "name": "MIN_CLEARANCE_MAX_AGE",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint32",
+        "internalType": "uint32"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "MIN_DAILY_PROPOSAL_CAP",
     "inputs": [],
     "outputs": [
       {
@@ -320,6 +359,11 @@
         "name": "state",
         "type": "uint8",
         "internalType": "enum SanctionsDelistingTimelock.ClearanceState"
+      },
+      {
+        "name": "expiresAt",
+        "type": "uint64",
+        "internalType": "uint64"
       }
     ],
     "stateMutability": "view"
@@ -346,6 +390,19 @@
         "name": "",
         "type": "uint256",
         "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "dailyProposalCap",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint32",
+        "internalType": "uint32"
       }
     ],
     "stateMutability": "view"
@@ -449,6 +506,11 @@
             "name": "accounts",
             "type": "address[]",
             "internalType": "address[]"
+          },
+          {
+            "name": "listVersion",
+            "type": "uint64",
+            "internalType": "uint64"
           }
         ]
       }
@@ -643,6 +705,19 @@
   },
   {
     "type": "function",
+    "name": "proposalsLeftToday",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "propose",
     "inputs": [
       {
@@ -669,6 +744,32 @@
       }
     ],
     "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "proposedDay",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint32",
+        "internalType": "uint32"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "proposedOnDay",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint32",
+        "internalType": "uint32"
+      }
+    ],
+    "stateMutability": "view"
   },
   {
     "type": "function",
@@ -826,6 +927,19 @@
   },
   {
     "type": "function",
+    "name": "setDailyProposalCap",
+    "inputs": [
+      {
+        "name": "newCap",
+        "type": "uint32",
+        "internalType": "uint32"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "setDelay",
     "inputs": [
       {
@@ -881,6 +995,19 @@
         "name": "vetoed_",
         "type": "bool",
         "internalType": "bool"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "stopProposer",
+    "inputs": [
+      {
+        "name": "account",
+        "type": "address",
+        "internalType": "address"
       }
     ],
     "outputs": [],
@@ -1082,6 +1209,25 @@
         "type": "address",
         "indexed": true,
         "internalType": "address"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "DailyProposalCapSet",
+    "inputs": [
+      {
+        "name": "previousCap",
+        "type": "uint32",
+        "indexed": false,
+        "internalType": "uint32"
+      },
+      {
+        "name": "newCap",
+        "type": "uint32",
+        "indexed": false,
+        "internalType": "uint32"
       }
     ],
     "anonymous": false
@@ -1338,6 +1484,25 @@
   },
   {
     "type": "event",
+    "name": "ProposerStopped",
+    "inputs": [
+      {
+        "name": "account",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "by",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
     "name": "VetoSet",
     "inputs": [
       {
@@ -1399,6 +1564,17 @@
       },
       {
         "name": "max",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "ChangeLapsed",
+    "inputs": [
+      {
+        "name": "lapsedAt",
         "type": "uint256",
         "internalType": "uint256"
       }
@@ -1502,6 +1678,33 @@
   },
   {
     "type": "error",
+    "name": "DailyProposalCapExceeded",
+    "inputs": [
+      {
+        "name": "requested",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "leftToday",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "DailyProposalCapOutOfRange",
+    "inputs": [
+      {
+        "name": "cap",
+        "type": "uint32",
+        "internalType": "uint32"
+      }
+    ]
+  },
+  {
+    "type": "error",
     "name": "DelayOutOfRange",
     "inputs": [
       {
@@ -1550,6 +1753,27 @@
         "name": "flags",
         "type": "uint256",
         "internalType": "uint256"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "ListedAgain",
+    "inputs": [
+      {
+        "name": "id",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "account",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "listedAt",
+        "type": "uint64",
+        "internalType": "uint64"
       }
     ]
   },

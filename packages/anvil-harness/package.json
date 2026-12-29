@@ -54,6 +54,14 @@
       "types": "./src/lending.ts",
       "default": "./src/lending.ts"
     },
+    "./borrowing": {
+      "types": "./src/borrowing.ts",
+      "default": "./src/borrowing.ts"
+    },
+    "./basket": {
+      "types": "./src/basket.ts",
+      "default": "./src/basket.ts"
+    },
     "./rewardDays": {
       "types": "./src/rewardDays.ts",
       "default": "./src/rewardDays.ts"

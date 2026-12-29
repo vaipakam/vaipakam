@@ -119,14 +119,23 @@ amount, rounded up, and the row keeps the rest of both. For a release in
 parts, the room left in the tightest bucket is converted back to a token amount
 at the same price, rounded down, and the row keeps the rest. A price not
 answered Ok makes the movement wait, as the meter already requires; the escape
-withdrawal, which may run without a price, empties the buckets it touches as it
-saturates the meter. A treasury or incentive movement, which is counted but
+withdrawal, which may run without a price, then empties the vault's bucket as it
+saturates the meter, and leaves the platform's alone: one vault's payment of
+unknown value is no reason to hold every other vault's. A treasury or incentive movement, which is counted but
 never held (section 3), is never made to wait for a price either: without an
 Ok price it completes and empties the platform bucket for that asset, so the
-line stays conservative and the payment stays unblockable. An ERC-20 with no price has no value bucket. Where
-governance sets the optional unit entry for an asset, that is one more bucket
-in the asset's base units, which needs no price and binds beside the value
-buckets. The NFT bucket counts ids and needs no price.
+line stays conservative and the payment stays unblockable.
+**The owner's own recent addition** (what the owner added to the vault from
+their own wallet within the last 24 hours) needs none of the platform bucket
+and draws none of it, once per unit and the oldest first. It is looked up when
+the withdrawal is asked and kept in its row. The vault's own bucket and the
+threshold bind it as any other. An ERC-20 with no price has no value bucket. Where
+governance sets the optional unit entry for an asset, those are two more
+buckets in the asset's base units, one per vault and one for all vaults
+(VLT-740). They need no price and bind beside the value buckets, up to a waiting
+row's last date (section 8). An escape and a payment from that date draw them
+down to nil at most and owe nothing; `OutflowPastUnitRoom` states one that took
+more than the shared one had. The NFT bucket counts ids and needs no price.
 
 **The delay meter is a strict rolling 24 hours, not a bucket.** A $1000 bucket
 can pass up to twice that within some 24-hour span, against the owner's wording.
@@ -147,9 +156,10 @@ feed that rule, kept apart because they answer different questions:
   added when it pays, and a queued outflow is added **when it is released**,
   however long it waited. So a $10,000 withdrawal released after 26 hours still
   delays a $1,000 request made right after it. The released value is the larger
-  of the value recorded at request and its value at release. **A priced row is
-  released only while the guard answers Ok**, so a release never counts a stale
-  figure; it waits otherwise. The one exception is a release under the #3173
+  of the value recorded at request and its value at release. **Before
+  its last date (section 8) a priced row is released only while the guard
+  answers Ok**, so a release never counts a stale figure; it waits otherwise.
+  The one other exception is a release under the #3173
   escape rule, which may proceed without a price: it then saturates the current
   hour's sum, so every later valued owner outflow is delayed until that hour
   leaves the window.
@@ -175,7 +185,9 @@ down) delays the outflow, never values it at 0. If the guard's numeraire
 differs from the config's, every valued outflow is delayed until re-anchored
 (Q6).
 
-**A numeraire rotation does not carry the old sums over.** Sums in one
+**A numeraire rotation does not carry the old sums over.** (The protocol
+registry fixes the unit at its construction, so on one deployment no rotation
+can happen; the rule stays in the vault's code as the second line.) Sums in one
 currency cannot be compared with a threshold in another, and converting them
 would need a cross-rate the vault has no trusted source for. So the meter and
 the pending reservation each exist **per currency tag**:
@@ -266,6 +278,27 @@ Diamond cannot refuse one. **Default:** an unprotected unlock takes effect only
 after the outflow delay, so a thief with the key cannot unlock and drain inside
 the guardian's window.
 
+**The last date.** Every row carries two dates from the moment it is made, so no
+hold of the limit is without an end. The *last date* is `releaseAt` plus the
+longest further wait in force when the row was made (48 hours; bounds 24 hours
+to 7 days). From it the release waits for neither the brake, nor an asset's
+buckets in its own units, nor a price, nor the unit of account. Only the vault's own bucket still binds it, drawn at the
+lower of the recorded value and the Ok value now; a recorded zero means that
+none was recorded and is never the lower one. With neither value the row is
+paid whole. One unit of an asset worth more than the bucket holds
+is paid once the bucket is full. The *end* is 30 days after the last date, a
+constant: whatever is left is paid whole. Time in a pause since the withdrawal
+was asked is added to both dates, a raise of the account's own delay moves both, and no
+later change of a setting moves either. The meter and the brake always count
+the larger value. `OutflowLimitViewFacet.payoutWait` states, for one row, what can
+be paid now, why nothing can, when to look again, and both dates. A lock, a
+cancel, a flagged recipient and a removed destination win on every date.
+
+**The settings can't be read.** An ordinary withdrawal or release is refused
+until they can. The escape is paid all the same and stated as uncounted; the
+read is given its whole gas or the step reverts, so a caller's gas limit never
+makes an escape go uncounted.
+
 **Release.** Anyone, after `releaseAt`, while live or under the #3173 escape
 rule (as `VaultPayoutFacet.sol:126` does today). Both lines re-check that the
 recipient is still allowed and that the per-vault buckets and the brake have
@@ -279,20 +312,29 @@ in the meter when it pays and leaves the reservation by the same amount.
 ## 9. Setters, bounds and defaults
 
 All setters are on `OutflowLimitConfig`. **Loosening** (raising the threshold,
-a capacity or a rate; shortening the delay; changing the numeraire) waits a
+a capacity or a rate; shortening the delay) waits a
 contract-held `MIN_CONFIG_DELAY` of 3 days on top of the Timelock's 48 hours, as
 #3204 does for vault code: the Timelock proposes, anyone executes, the Pauser
 Safe can cancel. **Tightening** applies when the Timelock executes. As in the
 VPFI governor, every value has compile-time MIN and MAX constants, and zero or
-a disabled limit is refused.
+a disabled limit is refused, and so is a pair of figures outside the coded
+bounds taken together. A tightening also ends the loosening of the same
+setting that was still waiting, and a change of the contract's owner ends
+every one. The unit the figures are stated in is fixed at construction: the
+same figures in another unit are other limits, so a new unit needs a new
+settings contract, and the registry admits one only in the price guard's own
+unit.
 
 | Parameter | Default | Bounds |
 | --- | --- | --- |
 | Delay threshold (numeraire, rolling 24 h) | $1,000 (owner) | $100 – $50,000 |
 | Delay length | 24 h (owner, 2026-12-02) | 12 h – 72 h |
+| Longest further wait of a held row (its last date) | 48 h | 24 h – 7 d; a shortening counts as loosening |
+| Rest of a row paid whole, after its last date | 30 d | constant |
+| Buckets in an asset's own units, per vault and for all vaults | none | above nil; the shared one at least 2× the vault's; full refill 1 – 24 h; giving or tightening applies at once, loosening or removing waits |
 | Meter window | trailing 24 h, kept as 25 hourly sums (at least 24 h, at most 25 h) | constant (decided) |
-| Per-vault cap per ERC-20 | $250k, refills in 24 h (owner, 2026-12-02) | above the threshold; full refill no faster than 1 h |
-| Per-vault NFT count | 20 ids, refills in 24 h (owner, 2026-12-02) | 5 – 500 |
+| Per-vault cap per ERC-20 | $250k, refills in 24 h (owner, 2026-12-02) | above the threshold; full refill 1 – 24 h |
+| Per-vault NFT count | 20 ids, refills in 24 h (owner, 2026-12-02) | 5 – 500; full refill at most 24 h |
 | Brake per asset | $2M, refills in 24 h; $500k at mainnet launch, raised as balances grow (owner, 2026-12-02) | at least 2× the per-vault cap |
 
 **The brake's floor.** The earlier bound of ten times the per-vault cap cannot
@@ -373,7 +415,11 @@ and every §12 residual.
 - **No-feed assets and NFTs** are not delayed (illiquid-at-0); liens and the
   count bucket bind them.
 - **Hourly steps** keep an outflow counted for at most one hour longer than an exact window would, never shorter.
-- **An oracle outage** delays every valued wallet outflow: stated friction.
+- **An oracle outage** delays every valued wallet outflow until the row's last
+  date: stated friction.
+- **A full brake** holds a row no longer than its last date. A taken key can
+  therefore take one vault bucket a day after that, which is why the lock for
+  every vault (section 8) comes first.
 
 ## 13. Tests
 
@@ -389,6 +435,16 @@ and every §12 residual.
   price saturates the hour and delays the next valued outflow; a 200,000 row
   under a cap tightened to 100,000 releases in two parts, keeping its
   `releaseAt`.
+- **The last date:** an empty brake one second before it and at it; someone else
+  keeping the brake empty throughout; a price source stopped but still set; no
+  value at all; another unit of account; five buckets' worth out after five
+  refills; the setting changed both ways while a row waits; a pause before,
+  across and long enough to open the escape; a price 1,000 times too high at
+  the ask; one unit worth twice the bucket.
+- **Buckets in an asset's own units:** one unit wide, with and without a price;
+  given while a row waits; a token that changes its units while a row waits;
+  others emptying the shared one all the time; a lock and a cancel at the last
+  date; an escape with none left.
 - **Rotation:** after an undelayed $1,000 outflow, a rotation to a new
   numeraire delays a just-under-threshold outflow in the new currency, in both
   lines; 25 hours after the rotation the meter is empty under the new tag and
@@ -425,3 +481,114 @@ and every §12 residual.
   wallet is.
 - **Deploy-sanity:** the AST entry test, and the size of the vault
   implementation and every touched facet.
+
+## 14. The vault's own line, as built (#4230)
+
+The rule itself is one library, `LibOutflowRule`; the platform's line
+(`LibOutflowLimiter`) and the vault's (`VaultLimit`, which every vault
+delegatecalls) are two records it runs on.
+
+- **Where the vault decides.** Inside `transferOut`, for the three classes that
+  pay a wallet (`Owner`, `OwnerAllowlisted`, `Recovery`), after the recipient
+  and the free balance are proven. The vault reads the price guard, the
+  settings and the pause record itself; all three are fixed in its code.
+- **One number, two rows.** A withdrawal that waits is queued on the platform
+  and in the vault under the platform's number. The one-use payment permission
+  carries that number to the vault as the outflow's `ref`. The vault then
+  proves the row's time, asset, token id, recipient and amount. A payment that
+  must wait and names no row is refused.
+- **Asked before, decided after.** The platform asks `limitVerdict` before it
+  pays and `limitReleasable` before a release, so the owner gets a waiting
+  withdrawal or a part and not a refusal. A part is the smaller of the two, and
+  both rows shrink by it.
+- **The vault's record wins.** The owner and each signer may end a row at the
+  vault directly (`limit(limitEnd(id))`), also in a pause; the platform's next
+  release cancels its own (`payoutReleaseCancels` reads it). A cancel on the
+  platform ends the vault's row in the same call, or fails.
+- **The last date** (section 8) is in the vault's row too, from the setting in
+  force when it was made, and both lines run the one release rule
+  (`LibOutflowRule.planRelease`). `limitWait(id)` answers for the vault, and
+  `OutflowLimitViewFacet.payoutWait` for both lines together, with the later of
+  each date.
+- **A lock** ends every row in the vault at once, through the account's lock
+  count.
+- **The escape.** `PauseRecord` keeps its own time of the platform's manual
+  pauses and has no owner. A pause is known by its number
+  (`VaultPayoutFacet.escapePause`) as well as its opening time. The vault treats
+  a payment as an escape once that record shows the pause for 7 days less the
+  2 hours an automatic window may have run before it, and the platform still
+  confirms the pause. An escape skips this limit's wait and rooms, and is
+  counted. It never skips a protected account's own delay.
+- **Uncounted.** Only a recovery payment of an account that the vault's own
+  record says is recovered.
+- **Views.** `limitRow`, `limitWindow`, `limitRoom`, `limitVerdict`,
+  `limitPayableNow` on the vault; `wouldWait` and `payableNow` on the platform
+  answer for both lines, and a payout's `releaseAt` is the later of the two.
+- **Events.** `VaultWithdrawalWaiting`, `VaultWithdrawalPaid`,
+  `VaultWithdrawalEnded`, `VaultWithdrawalCounted` from the vault; `PauseNoted`
+  and `PauseEndNoted` from the record; `PauseNotRecorded` from the platform when
+  a note failed.
+
+## 15. The owner's own settings, as built (#4230)
+
+An owner may set a threshold, a delay and a room of their own (VLT-094) and
+name trusted addresses (VLT-095). The vault is the only place they are kept
+(`VaultOwnLimits`, reached through the protected-mode code); every step is the
+owner's, by a direct call or a signature the vault checks itself.
+
+- **Tighter at once, looser after a wait.** A tighter value applies now, also
+  while the vault is locked or the platform paused. A looser one waits the
+  longest withdrawal delay in force when it is asked, with a date no later
+  change moves. It can't be asked while the vault is locked, in the cool-down
+  after a replacement or in a pause. The owner or a signer may cancel it at any
+  time.
+- **It counts by time alone.** Nothing has to be applied. What was asked in one
+  period between locks counts from its date on, while that period runs or if it
+  ended strictly later than the date; a tie goes to the lock. A replacement and
+  a recovery end every looser value and every trusted address, in force too.
+- **A trusted address** skips the threshold's wait and nothing else: it is
+  counted, both rooms bind it, and a protected account's own delay applies. It
+  is the owner's wallet or a destination in force, in the same listing; one
+  taken off the list and put back is trusted no more. A vault holds at most
+  `trustedMost` of them (5; bounds 1 to 10).
+- **Two clocks.** The platform's line reads the owner's values from the vault. A
+  value no looser than the platform's own applies at once there too. For a
+  looser one, or a trusted address, the platform keeps its own date per change
+  number (`noteOwnLimit`, open to anyone), and both dates must have passed. The
+  vault tells the platform as the last thing in the owner's step, with a bound
+  on the gas; when that fails the step stands, the event says so, and the
+  platform stays on its own figure until it is told.
+- **A vault that can't be read** leaves the platform's own values.
+- **Bounds.** The owner's threshold and delay stay in the coded bounds
+  (`LibOutflowBounds`); a room is at most the platform's room for a vault, and a
+  lowered platform room binds at once.
+- **Events.** `OwnLimitTightened`, `OwnLimitLoosening` (both dates),
+  `OwnLimitCancelled`, `TrustedAddressNamed` (both dates),
+  `TrustedAddressRemoved` from the vault; `OwnLimitNoted` from the platform.
+- **Views.** `limitOwnValue`, `limitTrusted` on the vault; `ownLimitNotedFrom`,
+  `withdrawWindow` and `vaultWithdrawRoom` on the platform answer with the
+  owner's values.
+
+## 16. A new vault's first choices and the settings version, as built (VLT-751, VLT-752)
+
+- **New.** One read decides it, `VaultFactoryFacet.isNewVault`, and the
+  platform and the vault both ask it. A vault that can't get an answer from it
+  treats the owner as not new, so the choice waits like any other loosening.
+- **The choices.** Once each and at once: a higher threshold up to the coded
+  ceiling (PRM-163), one trusted address (both in `VaultOwnLimits`), and a risk
+  level (`RiskAccessFacet`). Only a call from the owner's own wallet, never
+  while the vault is locked or the platform is paused.
+- **The version.** The sum of two counts that never fall: the vault's own
+  (threshold, delay, room, trusted address, the account's delay, protection
+  off, signers) and the platform's (risk level, consent to a pair without a
+  price, the co-sign requirement). A change counts when it applies. The one
+  rule is `LibSettingsVersion`; `LibSettingsLoosening` names what loosens.
+- **Naming it.** The owner calls `VaultFactoryFacet.nameSettingsVersion` before
+  the step, in the same transaction. A transaction that names nothing counts
+  as naming version 0.
+- **Where it is asked.** At the seams that steps share, not in each step: every
+  commitment a vault opens, a deposit paid by the owner's wallet, the
+  acceptance check, the instant borrow, the advance, adopting money that came
+  by itself, and an NFT the owner sends (which carries it in its data).
+- **Where it is not asked.** Collecting, releasing, repaying, cancelling,
+  selling and withdrawing, and money that arrives without a step of the owner.

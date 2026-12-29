@@ -4,7 +4,8 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { Abi, AbiEvent } from 'viem';
-import { DIAMOND_ABI_VIEM, VaultProtectionABI } from '@vaipakam/contracts/abis';
+import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
+import { VAULT_PROTECT_EVENTS_ABI } from './protectedAccountView';
 import {
   PROTECTION_EVENTS_NOT_STEPS,
   PROTECTION_PHASES,
@@ -23,6 +24,7 @@ import {
 const ACC = '0x00000000000000000000000000000000000000a1';
 const BY = '0x00000000000000000000000000000000000000b2';
 const SUB = '0x00000000000000000000000000000000000000c3';
+const ZERO = '0x0000000000000000000000000000000000000000';
 const OTHER = '0x00000000000000000000000000000000000000d4';
 const TX = `0x${'ab'.repeat(32)}`;
 const TX2 = `0x${'cd'.repeat(32)}`;
@@ -47,6 +49,18 @@ const CASES: [string, Record<string, unknown>, Record<string, unknown> | null][]
   ['ProtectionSettingRequested', { account: ACC, action: 2, value: 86_400n, at: T, by: BY }, { kind: 'delayLower', phase: 'requested', value: '86400', effectiveAt: Number(T) }],
   ['ProtectionSettingCancelled', { account: ACC, action: 3, by: BY }, { kind: 'protectionOff', phase: 'cancelled', by: BY }],
   ['ProtectionSettingApplied', { account: ACC, action: 4, value: 0n }, { kind: 'unlock', phase: 'completed' }],
+  ['ProtectionSettingRequested', { account: ACC, action: 10, value: 0n, at: T, by: BY }, { kind: 'positionUnlock', phase: 'requested', effectiveAt: Number(T), by: BY }],
+  ['ProtectionSettingApplied', { account: ACC, action: 10, value: 0n }, { kind: 'positionUnlock', phase: 'completed' }],
+  // Ended with nobody cancelling it: it was not applied in time.
+  ['ProtectionSettingCancelled', { account: ACC, action: 4, by: ZERO }, { kind: 'unlock', phase: 'removed', by: null }],
+  ['SignerChangeCancelled', { account: ACC, signer: SUB, by: ZERO }, { kind: 'signerChange', phase: 'removed', subject: SUB, by: null }],
+  ['AllowlistAddCancelled', { account: ACC, destination: SUB, by: ZERO }, { kind: 'allowlistAdd', phase: 'removed', subject: SUB, by: null }],
+  ['RecoveryClaimSettingCancelled', { account: ACC, at: T, by: ZERO }, { kind: 'claimSetting', phase: 'removed', by: null }],
+  ['OwnLimitTightened', { account: ACC, kind: 0, number: 1n, value: 5n, by: BY }, { kind: 'ownLimit', phase: 'completed', by: BY }],
+  ['OwnLimitLoosening', { account: ACC, kind: 0, number: 2n, value: 9n, from: T, platformFrom: T, by: BY }, { kind: 'ownLimit', phase: 'requested', effectiveAt: Number(T), by: BY }],
+  ['OwnLimitCancelled', { account: ACC, kind: 0, number: 2n, by: BY }, { kind: 'ownLimit', phase: 'cancelled', by: BY }],
+  ['TrustedAddressNamed', { account: ACC, who: SUB, number: 1n, from: T, platformFrom: T, by: BY }, { kind: 'trustedAdd', phase: 'requested', subject: SUB, effectiveAt: Number(T), by: BY }],
+  ['TrustedAddressRemoved', { account: ACC, who: SUB, number: 1n, by: BY }, { kind: 'trustedRemove', phase: 'completed', subject: SUB, by: BY }],
   ['ProtectionDisabled', { account: ACC }, { kind: 'protectionOff', phase: 'completed' }],
   ['ProtectionEnabled', { account: ACC, delay: 172_800, by: BY }, { kind: 'protectionOn', phase: 'completed', value: '172800', by: BY }],
   ['VaultLocked', { account: ACC, by: BY }, { kind: 'lock', phase: 'completed', by: BY }],
@@ -74,12 +88,18 @@ const CASES: [string, Record<string, unknown>, Record<string, unknown> | null][]
   ['ProtectionRoleChanged', { account: ACC, role: 3, oldAddr: OTHER, newAddr: SUB }, { kind: 'role', phase: 'completed', subject: SUB, other: OTHER, value: '3' }],
   ['SettingChangeRequested', { account: ACC, kind: 4, value: 0n, effectiveAt: T }, { kind: 'cosignOff', phase: 'requested', effectiveAt: Number(T), by: null }],
   ['SettingChangeCancelled', { account: ACC, kind: 4, by: BY }, { kind: 'cosignOff', phase: 'cancelled', by: BY }],
+  // No wallet named: the change ended by itself (it lapsed, or a lock ended it).
+  ['SettingChangeCancelled', { account: ACC, kind: 4, by: `0x${'0'.repeat(40)}` }, { kind: 'cosignOff', phase: 'removed', by: null }],
   ['SettingChangeApplied', { account: ACC, kind: 4 }, { kind: 'cosignOff', phase: 'completed' }],
   ['ReadyTopUpRequested', { account: ACC, asset: SUB, amount: 5n, liveAt: T }, { kind: 'readyTopUp', phase: 'requested', subject: SUB, value: '5', by: ACC, effectiveAt: Number(T) }],
   ['ReadyTopUpCancelled', { account: ACC, asset: SUB, amount: 5n, by: BY }, { kind: 'readyTopUp', phase: 'cancelled', subject: SUB, value: '5', by: BY }],
   // A matured top-up folded into Ready completes it; the other directions are not steps.
+  ['ReadyTopUpCancelled', { account: ACC, asset: SUB, amount: 5n, by: `0x${'0'.repeat(40)}` }, { kind: 'readyTopUp', phase: 'removed', subject: SUB, by: null }],
   ['ReadyMoved', { account: ACC, asset: SUB, direction: 1, amount: 5n, at: T }, { kind: 'readyTopUp', phase: 'completed', subject: SUB, value: '5' }],
   ['ReadyIdlePeriodChangeRequested', { account: ACC, idle: 0, liveAt: T }, { kind: 'readyIdle', phase: 'requested', value: '0', effectiveAt: Number(T) }],
+  ['ReadyIdlePeriodChangeCancelled', { account: ACC, idle: 0, by: BY, at: T }, { kind: 'readyIdle', phase: 'cancelled', value: '0', by: BY }],
+  // Ended by a lock, a switch-off or a new wallet.
+  ['ReadyIdlePeriodChangeCancelled', { account: ACC, idle: 0, by: ZERO, at: T }, { kind: 'readyIdle', phase: 'removed', value: '0', by: null }],
   ['ReadyIdlePeriodSet', { account: ACC, idle: 86_400 }, { kind: 'readyIdleSet', phase: 'completed', value: '86400' }],
   ['ExitInstructionChangeQueued', { borrowingId: 7n, owner: ACC, setBy: BY, settings: { form: 2, actInFastMarket: true, toleranceBps: 150, levelHf: 1100000000000000000n, targetHf: 1250000000000000000n }, effectiveAt: T, settingsVersion: 2n }, { kind: 'exitLoosen', phase: 'requested', value: '7', by: BY, effectiveAt: Number(T), exit: { form: 2, actInFastMarket: true, toleranceBps: 150, levelHf: '1100000000000000000', targetHf: '1250000000000000000' } }],
   ['ExitInstructionChangeCancelled', { borrowingId: 7n, owner: ACC, by: BY, settingsVersion: 2n }, { kind: 'exitLoosen', phase: 'cancelled', value: '7', by: BY }],
@@ -97,7 +117,7 @@ const CASES: [string, Record<string, unknown>, Record<string, unknown> | null][]
 describe('classifyProtectionStep', () => {
   it('reads every listed event, and names every other vault event as not a step', () => {
     expect(new Set(CASES.map((c) => c[0]))).toEqual(new Set(PROTECTION_STEP_EVENTS));
-    const vaultEvents = (VaultProtectionABI as Abi).filter((i): i is AbiEvent => i.type === 'event').map((e) => e.name);
+    const vaultEvents = (VAULT_PROTECT_EVENTS_ABI as readonly AbiEvent[]).map((e) => e.name);
     for (const name of vaultEvents) {
       expect(PROTECTION_STEP_EVENTS.includes(name) || name in PROTECTION_EVENTS_NOT_STEPS, name).toBe(true);
     }
@@ -105,7 +125,7 @@ describe('classifyProtectionStep', () => {
 
   it('lists only events the contracts emit, with the argument names it reads', () => {
     const known = new Map<string, Set<string>>();
-    for (const abi of [VaultProtectionABI as Abi, DIAMOND_ABI_VIEM as Abi]) {
+    for (const abi of [VAULT_PROTECT_EVENTS_ABI, DIAMOND_ABI_VIEM as Abi]) {
       for (const i of abi) if (i.type === 'event') known.set(i.name, new Set(i.inputs.map((p) => p.name ?? '')));
     }
     for (const [name, args] of CASES) {

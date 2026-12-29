@@ -6,6 +6,7 @@ import { encodeAbiParameters, type Hex, type PublicClient } from 'viem';
 import { getDeployment } from '@vaipakam/contracts/deployments';
 import {
   LABELLED_KNOB_KEYS,
+  FEE_LEVELS,
   PRICE_GUARD_KNOB_GETTERS,
   PROTOCOL_KNOB_GETTERS,
   abiOutputNames,
@@ -20,7 +21,7 @@ import {
   type ChainConsoleRead,
 } from './protocolConsoleRead';
 import type { ProtocolKnobSnapshot, ProtocolKnobValues } from './indexer';
-import { CONSOLE_SECTIONS, RENDERED_KEYS } from './protocolConsoleRows';
+import { CONSOLE_SECTIONS, RENDERED_KEYS, readFeeRises } from './protocolConsoleRows';
 
 const NOW = 1_800_000_000;
 
@@ -69,6 +70,24 @@ describe('rendered values', () => {
     const rows = CONSOLE_SECTIONS.flatMap((s) => s.rows).filter((r) => r.format === 'secondsOrDefault');
     expect(rows.length).toBeGreaterThan(0);
     for (const r of rows) expect(r.documentedDefaultSeconds, r.key).toBeGreaterThan(0);
+  });
+});
+
+describe('readFeeRises', () => {
+  const rise = (fee: string, part: string, over: Record<string, string> = {}) => ({
+    fee, part, inForce: '1', announced: '2', effectiveAt: '1800000000', ...over,
+  });
+
+  it('names every figure the shared reader can report', () => {
+    const all = FEE_LEVELS.flatMap(({ fee, parts }) => parts.map((p) => rise(fee, p)));
+    expect(readFeeRises(all)).toHaveLength(all.length);
+  });
+
+  it('leaves out a figure the rise keeps, and says nothing it cannot name', () => {
+    expect(readFeeRises([])).toEqual([]);
+    expect(readFeeRises([rise('MatchFee', 'feeBps', { announced: '1' })])).toEqual([]);
+    expect(readFeeRises([rise('SomeNewFee', 'bps')])).toBeNull();
+    expect(readFeeRises(undefined)).toBeNull();
   });
 });
 

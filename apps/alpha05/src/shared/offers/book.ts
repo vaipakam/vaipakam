@@ -15,6 +15,7 @@ import { getAddress } from 'viem';
 import { knownDueBy, offerTermNow } from '@vaipakam/lib/dueBy';
 import { ASSET_ERC20, OFFER_TYPE_LENDER } from '../positions/model';
 import type { IndexerClient } from '../reads/world/indexerClient';
+import type { ListedCollateral, OfferLeg } from './offerCollateral';
 import type { OfferLineFields } from './offerLine';
 
 type Hex = `0x${string}`;
@@ -28,7 +29,14 @@ export const BOOK_PAGE = 50;
  *  by handing it to whoever takes the offer. */
 export type BookKind = 'plain' | 'refinance' | 'refinance-unknown' | 'loan-sale' | 'offset';
 
-export interface BookRow extends OfferLineFields {
+/** A row of the offer book: what the offer lends or asks for, and its
+ *  collateral as far as the list knows it. */
+export type BookRow = BookRowBase & ListedCollateral;
+
+/** A row with one collateral: the only kind a market of two tokens lists. */
+export type PairRow = BookRowBase & Extract<ListedCollateral, { collateralKind: 'single' }>;
+
+export interface BookRowBase extends OfferLineFields {
   fillMode?: number;
   useFullTermInterest?: boolean;
   /** #4734 (Codex #4884 r3) — the term a fill at the row's read time would
@@ -42,14 +50,6 @@ export interface BookRow extends OfferLineFields {
    *  no known term, so it is counted as unread and is never a row here. */
   dueBy: bigint;
   creator: Hex;
-  collateralAssetType: number;
-  collateralAsset: Hex;
-  collateralAmount: bigint;
-  /** A borrower request's collateral ceiling; null when the index has not
-   *  read it (#2382). A lender offer's is its amount. */
-  collateralAmountMax: bigint | null;
-  collateralTokenId: bigint;
-  collateralQuantity: bigint;
   amountFilled: bigint;
   /** 0 = never expires. */
   expiresAt: bigint;
@@ -134,35 +134,56 @@ function dueByOf(o: Json, offerType: number, assetType: number): bigint {
   return dueBy;
 }
 
+/** A basket's assets as the index filed them; null when it has not read them
+ *  (or not since the offer last changed). Throws on a leg it cannot read. */
+function indexLegs(v: unknown): OfferLeg[] | null {
+  const r = v as { state?: unknown; found?: unknown; legs?: unknown } | null | undefined;
+  if (r?.state !== 'read' || r.found !== 'basket' || !Array.isArray(r.legs)) return null;
+  return (r.legs as Json[]).map((l) => ({ asset: addr(l.asset), amount: big(l.amount), lenderCapBps: Number(big(l.lenderCapBps ?? 0)) }));
+}
+
+/** What the index says of the offer's collateral. */
+function collateralFrom(o: Json, offerType: number, assetType: number): ListedCollateral {
+  const collateralAssetType = Number(big(o.collateralAssetType));
+  const collateralAsset = addr(o.collateralAsset);
+  const loan = assetType === ASSET_ERC20;
+  if (loan && collateralAssetType === ASSET_ERC20 && BigInt(collateralAsset) === 0n) return { collateralKind: 'basket', legs: indexLegs(o.collateralLegs) };
+  if (loan && collateralAssetType !== ASSET_ERC20 && offerType === OFFER_TYPE_LENDER) return { collateralKind: 'nft', collateralAsset, collateralAssetType };
+  const collateralAmount = big(o.collateralAmount);
+  return {
+    collateralKind: 'single',
+    collateralAssetType,
+    collateralAsset,
+    collateralAmount,
+    collateralAmountMax: offerType === OFFER_TYPE_LENDER ? collateralAmount : o.collateralAmountMax === null || o.collateralAmountMax === undefined ? null : big(o.collateralAmountMax),
+    collateralTokenId: big(o.collateralTokenId),
+    collateralQuantity: big(o.collateralQuantity),
+  };
+}
+
 /** One indexer row as a book row; throws on any field it cannot read. */
 export function bookRowFrom(o: Json): BookRow {
   const offerType = Number(big(o.offerType));
   const assetType = Number(big(o.assetType));
   const dueBy = dueByOf(o, offerType, assetType);
   return {
+    ...collateralFrom(o, offerType, assetType),
     id: big(o.offerId),
     fillMode: typeof o.fillMode === 'number' ? o.fillMode : undefined,
     useFullTermInterest: typeof o.useFullTermInterest === 'boolean' ? o.useFullTermInterest : undefined,
     creator: addr(o.creator),
     offerType,
     assetType,
-    collateralAssetType: Number(big(o.collateralAssetType)),
     lendingAsset: addr(o.lendingAsset),
-    collateralAsset: addr(o.collateralAsset),
     amount: big(o.amount),
     amountMax: big(o.amountMax),
     amountFilled: big(o.amountFilled),
     interestRateBps: big(o.interestRateBps),
     interestRateBpsMax: big(o.interestRateBpsMax),
-    collateralAmount: big(o.collateralAmount),
-    collateralAmountMax:
-      offerType === OFFER_TYPE_LENDER ? big(o.collateralAmount) : o.collateralAmountMax === null || o.collateralAmountMax === undefined ? null : big(o.collateralAmountMax),
     durationDays: BigInt(offerTermNow({ durationDays: big(o.durationDays), dueBy })),
     dueBy,
     tokenId: big(o.tokenId),
     quantity: big(o.quantity),
-    collateralTokenId: big(o.collateralTokenId),
-    collateralQuantity: big(o.collateralQuantity),
     prepayAsset: addr(o.prepayAsset),
     expiresAt: big(o.expiresAt),
     kind: kindOf(o, offerType),

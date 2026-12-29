@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibAcceptTerms} from "../src/libraries/LibAcceptTerms.sol";
+import {LibAcceptTestSigner} from "./helpers/LibAcceptTestSigner.sol";
+import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
+import {LibDepositoryLedger} from "../src/libraries/LibDepositoryLedger.sol";
+import {LibTestNftSend} from "./helpers/LibTestNftSend.sol";
 import {SetupTest} from "./SetupTest.t.sol";
 import {VaultCommitments} from "../src/vault/VaultCommitments.sol";
 import {LibVaultCommitmentTypes as T} from "../src/vault/LibVaultCommitmentTypes.sol";
@@ -89,12 +94,9 @@ contract ShortAnswerToken is ERC20Mock {
 
 /**
  * @title  VaultAssetKindTest
- * @notice How an NFT may enter a vault, and that none enters as an amount of
- *         tokens. An NFT enters only when the Diamond (or a genuine vault, or
- *         the vault's own listing locker) delivers it: every send from a
- *         wallet is refused, the owner's own included, with or without a
- *         commitment named. And every step that takes in or opens on an asset
- *         counted in amounts refuses one that answers as an NFT.
+ * @notice No NFT enters a vault as an amount of tokens: every step that takes
+ *         in or opens on an asset counted in amounts refuses one that answers
+ *         as an NFT. How an NFT does enter is in `NftSendTest`.
  * @dev    Selectors are written out, not imported, so this suite also runs
  *         against code that lacks them.
  */
@@ -104,7 +106,7 @@ contract VaultAssetKindTest is SetupTest {
     uint8 internal constant K20 = 0;
     uint8 internal constant K721 = 1;
     uint8 internal constant K1155 = 2;
-    /// @dev The proof number an owner's NFT send once had.
+    /// @dev The proof number of an owner's named NFT send.
     uint8 internal constant PROOF_NFT_SEND = 2;
 
     address internal acct;
@@ -209,67 +211,19 @@ contract VaultAssetKindTest is SetupTest {
         poster.createOffer(address(diamond), _single(p), type(uint64).max);
     }
 
-    // ─── every wallet's send is refused, the owner's own included ───────
+    // ─── what an owner's send brings in comes out (`NftSendTest`) ────────
 
-    function _refuseSends(bytes memory data) internal {
-        bytes4 err = VaultCommitments.UnauthorizedNFTSender.selector;
-        nft.mint(acct, 42);
-        multi.mint(acct, 7, 10);
-        multi.mint(acct, 8, 4);
-        vm.startPrank(acct);
-        vm.expectRevert(err);
-        nft.safeTransferFrom(acct, vault, 42, data);
-        vm.expectRevert(err);
-        multi.safeTransferFrom(acct, vault, 7, 10, data);
-        (uint256[] memory ids, uint256[] memory vals) = (new uint256[](2), new uint256[](2));
-        (ids[0], vals[0], ids[1], vals[1]) = (7, 2, 8, 4);
-        vm.expectRevert(err);
-        multi.safeBatchTransferFrom(acct, vault, ids, vals, data);
-        vm.stopPrank();
-        assertEq(nft.ownerOf(42), acct, "the ERC-721 stays in the wallet");
-        assertEq(multi.balanceOf(acct, 7), 10, "the lot stays in the wallet");
-        assertEq(_tracked(address(nft), 42), 0, "nothing recorded");
-    }
-
-    function test_ownerSend_noData_refused() public {
-        _refuseSends("");
-    }
-
-    function test_ownerSend_namingACommitment_refused() public {
-        _refuseSends(abi.encode(OfferPostCommit.commitment(address(diamond), _rental(42), false, 1, block.timestamp)));
-    }
-
-    /// @dev The send can't be the way round a deposit's checks: a flagged
-    ///      owner, a screen that can't be read, and a paused platform refuse
-    ///      the deposit, and the send is refused whatever they say.
-    function test_ownerSend_isNoWayRoundTheDepositChecks() public {
-        MockSanctionsList list = new MockSanctionsList();
-        ProfileFacet(address(diamond)).setSanctionsOracle(address(list));
-        list.setFlagged(acct, true);
-        _refuseSends("");
-        list.setFlagged(acct, false);
-        list.setRevertOnRead(true);
-        bytes4 err = VaultCommitments.UnauthorizedNFTSender.selector;
-        vm.prank(acct);
-        vm.expectRevert(err);
-        nft.safeTransferFrom(acct, vault, 42);
-        vm.clearMockedCalls();
-        AdminFacet(address(diamond)).pause();
-        vm.prank(acct);
-        vm.expectRevert(err);
-        nft.safeTransferFrom(acct, vault, 42);
-    }
-
-    /// @dev What a deposit brings in is on every ledger, so it comes out.
-    function test_depositedNfts_comeOut() public {
+    /// @dev The two standards in one place: each kind arrives by the owner's
+    ///      send, is on every ledger, and is withdrawn.
+    function test_sentNfts_comeOut() public {
         nft.mint(acct, 5);
         multi.mint(acct, 7, 10);
-        vm.startPrank(acct);
-        _depo().depositToVault(K721, address(nft), 5, 0);
-        _depo().depositToVault(K1155, address(multi), 7, 10);
+        LibTestNftSend.send(address(diamond), acct, LibVaipakam.AssetType.ERC721, address(nft), 5, 1);
+        LibTestNftSend.send(address(diamond), acct, LibVaipakam.AssetType.ERC1155, address(multi), 7, 10);
         assertEq(_depo().getDepositoryHolding(acct, address(nft), 5), 1);
-        _depo().withdrawFromVault(acct, K721, address(nft), 5, 1, acct);
-        _depo().withdrawFromVault(acct, K1155, address(multi), 7, 10, acct);
+        vm.startPrank(acct);
+        _depo().withdrawFromVault(acct, K721, address(nft), 5, 1, acct, 1);
+        _depo().withdrawFromVault(acct, K1155, address(multi), 7, 10, acct, 10);
         vm.stopPrank();
         assertEq(nft.ownerOf(5), acct);
         assertEq(multi.balanceOf(acct, 7), 10);
@@ -277,10 +231,9 @@ contract VaultAssetKindTest is SetupTest {
 
     // ─── a post proves itself no other way ──────────────────────────────
 
-    /// @dev Proof 2 is unknown: a post with it is refused, whether or not the
-    ///      token is in the wallet, so no post can stand on an NFT the vault
-    ///      doesn't hold.
-    function test_postWithAnNftSendProof_refused() public {
+    /// @dev A post that says a send authorized it is refused when no send
+    ///      named it, so no post can stand on an NFT the vault doesn't hold.
+    function test_postWithAnNftSendProof_andNoSend_refused() public {
         nft.mint(acct, 9);
         T.VaultProof memory proof =
             T.VaultProof({proof: PROOF_NFT_SEND, nonce: 3, deadline: block.timestamp + 1 days, sig: ""});
@@ -288,15 +241,15 @@ contract VaultAssetKindTest is SetupTest {
         for (uint256 i; i < 2; ++i) {
             LibVaipakam.CreateOfferParams memory p = _single(ps[i]);
             vm.prank(acct);
-            vm.expectRevert(abi.encodeWithSelector(VaultCommitments.CommitmentProofUnknown.selector, PROOF_NFT_SEND));
+            vm.expectRevert(abi.encodeWithSelector(LibDepositoryLedger.DepositoryHoldingExceeded.selector, 1, 0));
             OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max, proof);
         }
         assertEq(nft.ownerOf(9), acct, "the refused post took nothing");
     }
 
-    /// @dev NFT posts by the Diamond's own pull still work on both sides, and
+    /// @dev NFT posts on what the owner sent work on both sides, and
     ///      the token comes out after the offer is cancelled.
-    function test_nftPostsByPull_thenOut() public {
+    function test_nftPosts_thenOut() public {
         nft.mint(acct, 9);
         nft.mint(acct, 10);
         LibVaipakam.CreateOfferParams[2] memory ps = [_rental(9), _nftCollateral(10)];
@@ -308,7 +261,7 @@ contract VaultAssetKindTest is SetupTest {
             vm.warp(vm.getBlockTimestamp() + 1 days);
             vm.startPrank(acct);
             OfferCancelFacet(address(diamond)).cancelOffer(offerId);
-            _depo().withdrawFromVault(acct, K721, address(nft), id, 1, acct);
+            _depo().withdrawFromVault(acct, K721, address(nft), id, 1, acct, 1);
             vm.stopPrank();
             assertEq(nft.ownerOf(id), acct, "back in the wallet");
         }
@@ -345,10 +298,8 @@ contract VaultAssetKindTest is SetupTest {
     function test_lendingBalance_fromTheVault_refusesTokenZero() public {
         nft.mint(acct, 0);
         multi.mint(acct, 0, 5);
-        vm.startPrank(acct);
-        _depo().depositToVault(K721, address(nft), 0, 1);
-        _depo().depositToVault(K1155, address(multi), 0, 5);
-        vm.stopPrank();
+        LibTestNftSend.send(address(diamond), acct, LibVaipakam.AssetType.ERC721, address(nft), 0, 1);
+        LibTestNftSend.send(address(diamond), acct, LibVaipakam.AssetType.ERC1155, address(multi), 0, 5);
         LibTestOfferPost.poster();
         vm.prank(acct);
         vm.expectRevert(_notFungible(address(nft)));
@@ -396,7 +347,7 @@ contract VaultAssetKindTest is SetupTest {
         (uint8 v, bytes32 r, bytes32 s) = vm.sign(acctPk, digest);
         vm.prank(acct);
         vm.expectRevert(_notFungible(address(nft)));
-        _depo().adoptUntracked(K20, address(nft), 0, 1, acct, deadline, abi.encodePacked(r, s, v));
+        _depo().adoptUntracked(acct, K20, address(nft), 0, 1, acct, deadline, abi.encodePacked(r, s, v));
     }
 
     function test_offers_refuseAnNftStatedAsTokens() public {
@@ -471,7 +422,11 @@ contract VaultAssetKindTest is SetupTest {
     }
 
     function buyListing(address who, uint256 pk, uint256 listing, uint256 loanId) external returns (uint256) {
-        return _signAndAcceptOffer(who, pk, listing, true, loanId);
+        LibAcceptTerms.AcceptTerms memory terms =
+            LibAcceptTestSigner.buildSaleTerms(address(diamond), who, listing, true, loanId);
+        bytes memory sig = LibAcceptTestSigner.sign(address(diamond), terms, pk);
+        vm.prank(who);
+        return OfferAcceptFacet(address(diamond)).acceptOffer(listing, terms, sig);
     }
 
     /// @dev Every new loan asks about both its sides, whatever its offer said
@@ -544,14 +499,19 @@ contract VaultAssetKindTest is SetupTest {
         multi.mint(acct, 7, 10);
         nft.mint(acct, 5);
         address mute = address(new ERC20Mock("P", "P", 18));
-        vm.startPrank(acct);
-        vm.expectRevert(abi.encodeWithSignature("AssetNotOfStatedKind(address,uint8)", address(multi), K721));
-        _depo().depositToVault(K721, address(multi), 7, 1);
-        vm.expectRevert(abi.encodeWithSignature("AssetNotOfStatedKind(address,uint8)", address(nft), K1155));
-        _depo().depositToVault(K1155, address(nft), 5, 1);
-        vm.expectRevert(abi.encodeWithSignature("AssetNotOfStatedKind(address,uint8)", mute, K721));
-        _depo().depositToVault(K721, mute, 1, 1);
-        vm.stopPrank();
+        // The vault books an arrival under the standard the receive call is
+        // for; a token contract of another standard is refused there.
+        address[3] memory assets = [address(multi), address(nft), mute];
+        uint8[3] memory stated = [K721, K1155, K721];
+        (uint256[] memory ids, uint256[] memory one) = (new uint256[](1), new uint256[](1));
+        (ids[0], one[0]) = (1, 1);
+        for (uint256 i; i < 3; ++i) {
+            vm.prank(vault);
+            vm.expectRevert(
+                abi.encodeWithSignature("AssetNotOfStatedKind(address,uint8)", assets[i], stated[i])
+            );
+            _depo().creditNftArrival(stated[i], assets[i], ids, one, 0);
+        }
     }
 
     /// @dev An asset silent, or short, on the ERC-721 question that says yes to
@@ -564,18 +524,18 @@ contract VaultAssetKindTest is SetupTest {
         vm.mockCallRevert(address(multi), ask, "");
         vm.prank(acct);
         vm.expectRevert(refusal);
-        _depo().depositToVault(K1155, address(multi), 7, 1);
+        multi.safeTransferFrom(acct, vault, 7, 1, "");
         vm.mockCall(address(multi), ask, hex"01");
         vm.prank(acct);
         vm.expectRevert(refusal);
-        _depo().depositToVault(K1155, address(multi), 7, 1);
+        multi.safeTransferFrom(acct, vault, 7, 1, "");
         vm.mockCall(address(multi), ask, abi.encode(true));
         vm.prank(acct);
         vm.expectRevert(refusal);
-        _depo().depositToVault(K1155, address(multi), 7, 1);
+        multi.safeTransferFrom(acct, vault, 7, 1, "");
         vm.mockCall(address(multi), ask, abi.encode(false));
         vm.prank(acct);
-        _depo().depositToVault(K1155, address(multi), 7, 1);
+        multi.safeTransferFrom(acct, vault, 7, 1, "");
         assertEq(_tracked(address(multi), 7), 1, "a plain ERC-1155 goes in");
     }
 
@@ -621,7 +581,7 @@ contract VaultAssetKindTest is SetupTest {
         vm.warp(block.timestamp + 1 days);
         vm.startPrank(acct);
         OfferCancelFacet(address(diamond)).cancelOffer(offerId);
-        _depo().withdrawFromVault(acct, K721, address(nft), 11, 1, acct);
+        _depo().withdrawFromVault(acct, K721, address(nft), 11, 1, acct, 1);
         vm.stopPrank();
         assertEq(nft.ownerOf(11), acct, "back in the wallet");
     }

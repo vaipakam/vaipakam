@@ -8,6 +8,7 @@ import { WATCH_CLOSED_STATUSES } from '../watchedLoans';
 import { describe, expect, it } from 'vitest';
 import {
   CHANGE_KINDS,
+  CHANGE_READY_STEPS,
   AUTO_STEPS,
   AUTO_STEP_REASONS,
   DUE_NOTICE_STAGES,
@@ -21,6 +22,7 @@ import {
   renderTelegramAlert,
   type AddressedAlert,
   type ChangeKind,
+  type ChangeReadyStep,
 } from './message';
 import { SUPPORTED_LOCALES } from './hfCopy';
 import { alertContentProblems } from './contentRules';
@@ -48,10 +50,27 @@ function changeOf(k: ChangeKind, over: Record<string, unknown> = {}) {
   };
 }
 
+describe('a payout held for want of a price', () => {
+  it('says so in every language, and only then', () => {
+    for (const locale of SUPPORTED_LOCALES) {
+      const text = (over: Record<string, unknown>) => {
+        const m = parseAddressedAlert({ ...payout(over), to: OTHER })!;
+        return renderTelegramAlert(m, { locale, appOrigin: 'https://app.example' }).text;
+      };
+      const plain = text({});
+      const held = text({ priceHeld: true });
+      expect(held.startsWith(plain), locale).toBe(true);
+      expect(held.length, locale).toBeGreaterThan(plain.length + 20);
+    }
+    expect(parseAddressedAlert({ ...payout({ priceHeld: 'yes' }), to: OTHER })).toBeNull();
+  });
+});
+
 describe('parseAddressedAlert', () => {
   it('accepts every shape and lower-cases the addresses', () => {
     const shapes = [
       { kind: 'hf', band: 'critical', loanId: 3, hf: 1.02 },
+      { kind: 'hf', band: 'critical', loanId: 3, hf: 1.02, onePriceSource: true },
       { kind: 'preGrace', loanId: 3, hoursToEnd: 12 },
       { kind: 'preGraceBorrowing', borrowingId: 2, parts: [{ loanId: 3, hoursToEnd: 5 }, { loanId: 4, hoursToEnd: 29 }], pastDue: 0, more: 1 },
       { kind: 'fallbackEnd', loanId: 3, role: 'lender', stage: 'entered', endAt: 1_800_000_000 },
@@ -62,6 +81,7 @@ describe('parseAddressedAlert', () => {
       { kind: 'replacement', nominee: OTHER, by: OTHER },
       { kind: 'gather', loanId: 7, borrowingId: 2, by: OTHER, effectiveAt: 1_800_000_000 },
       payout().alert,
+      payout({ priceHeld: true }).alert,
       ...CHANGE_KINDS.map((k) => changeOf(k).alert),
       { kind: 'watchedLoan', loanId: 3, event: { kind: 'repaid' } },
     ];
@@ -96,6 +116,7 @@ describe('parseAddressedAlert', () => {
     expect(parseAddressedAlert(payout({ lockHint: 'yes' }))).toBeNull();
     expect(parseAddressedAlert({ chainId: 84532, wallet: WALLET, alert: { kind: 'hf', band: 'panic', loanId: 1, hf: 1 } })).toBeNull();
     expect(parseAddressedAlert({ chainId: 84532, wallet: WALLET, alert: { kind: 'hf', band: 'warn', loanId: 1, hf: Number.NaN } })).toBeNull();
+    expect(parseAddressedAlert({ chainId: 84532, wallet: WALLET, alert: { kind: 'hf', band: 'warn', loanId: 1, hf: 1, onePriceSource: 'yes' } })).toBeNull();
     expect(parseAddressedAlert({ chainId: 84532, wallet: WALLET, alert: { kind: 'text', text: 'hello' } })).toBeNull();
     expect(parseAddressedAlert(null)).toBeNull();
   });
@@ -103,6 +124,11 @@ describe('parseAddressedAlert', () => {
 
 describe('renderTelegramAlert', () => {
   const render = (raw: unknown, locale = 'en') => renderTelegramAlert(parseAddressedAlert(raw) as AddressedAlert, { ...ctx, locale });
+
+  it('a health warning says when its figure rests on one price source, and only then', () => {
+    const hf = (over: object) => render({ chainId: 84532, wallet: WALLET, alert: { kind: 'hf', band: 'alert', loanId: 3, hf: 1.2, ...over } }).text;
+    expect(hf({ onePriceSource: true })).toBe(`${hf({})}\nThis HF rests on one price source, because the second one has no recent reading. A liquidation can go ahead on that one source.`);
+  });
 
   it('fills only checked values, and the link is the agent origin', () => {
     const { text } = render({ chainId: 84532, wallet: WALLET, alert: { kind: 'preGrace', loanId: 9, hoursToEnd: 6 } });
@@ -618,6 +644,63 @@ describe('the automatic-step notice (#4425)', () => {
 
 // ─── #4889 — the content rules over every alert ─────────────────────────────
 
+/** The address a ready change names; the settings name none. */
+const readySubject = (step: ChangeReadyStep): string | null =>
+  ['allowlistAdd', 'signerAdd', 'signerRemove', 'replacement'].includes(step) ? OTHER : null;
+
+describe('a due payout that would arrive short', () => {
+  const short = (over: Record<string, unknown> = {}) => ({
+    chainId: 84532,
+    wallet: WALLET,
+    alert: { kind: 'payoutShort', least: '100 USDC', arrives: '99 USDC', recipient: OTHER, ...over },
+  });
+
+  it('states both figures, that nothing left, and what the owner can do', () => {
+    const r = renderTelegramAlert(parseAddressedAlert(short()) as AddressedAlert, { ...ctx, locale: 'en' });
+    for (const s of ['at least 100 USDC', 'only 99 USDC', OTHER.toLowerCase(), 'Nothing left the vault', 'cancel it']) expect(r.text).toContain(s);
+    expect(r.link).toBe(`${ctx.appOrigin}/vault/protection`);
+  });
+
+  it('refuses a missing or linkable figure and a bad recipient', () => {
+    for (const bad of [short({ least: null }), short({ arrives: 'see https://x.test' }), short({ recipient: 'nobody' })])
+      expect(parseAddressedAlert(bad), JSON.stringify(bad)).toBeNull();
+  });
+});
+
+describe('a protection change that can be applied now (#5092)', () => {
+  const ready = (step: string, over: Record<string, unknown> = {}) => ({
+    chainId: 84532,
+    wallet: WALLET,
+    alert: { kind: 'changeReady', step, subject: readySubject(step as ChangeReadyStep), lapsesAt: 1_800_000_000, lockHint: false, ...over },
+  });
+
+  it('says it can be applied now, until when, and where', () => {
+    const r = renderTelegramAlert(parseAddressedAlert(ready('signerAdd', { lockHint: true })) as AddressedAlert, { ...ctx, locale: 'en' });
+    expect(r.text).toContain('2027-01-15 08:00');
+    expect(r.text).toContain(OTHER.toLowerCase());
+    expect(r.link).toBe(`${ctx.appOrigin}/vault/protection`);
+  });
+
+  it('gives a replacement its own words: the new wallet completes it', () => {
+    const one = (step: string) => renderTelegramAlert(parseAddressedAlert(ready(step)) as AddressedAlert, { ...ctx, locale: 'en' }).text;
+    expect(one('replacement')).toMatch(/new/i);
+    expect(one('replacement')).not.toBe(one('signerAdd'));
+  });
+
+  it('refuses a step nobody applies, a missing or extra address, and a bad time or hint', () => {
+    for (const bad of [
+      ready('recoveryAddress'),
+      ready('signerAdd', { subject: null }),
+      ready('allowlistAdd', { subject: 'not-an-address' }),
+      ready('unlock', { subject: OTHER }),
+      ready('unlock', { lapsesAt: 0 }),
+      ready('unlock', { lapsesAt: 1.5 }),
+      ready('unlock', { lockHint: 'yes' }),
+    ])
+      expect(parseAddressedAlert(bad), JSON.stringify(bad)).toBeNull();
+  });
+});
+
 describe('watched-loan alerts (#3769)', () => {
   const parse = (loanId: unknown, event: unknown) => parseAddressedAlert({ chainId: 84532, wallet: WALLET, alert: { kind: 'watchedLoan', loanId, event } });
 
@@ -643,6 +726,7 @@ describe('content rules over every alert (#4889)', () => {
   /** One well-formed alert of every kind and shape the renderer has. */
   const everyAlert = (): unknown[] => [
     ...(['warn', 'alert', 'critical'] as const).map((band) => ({ kind: 'hf', band, loanId: 3, hf: 1.02 })),
+    { kind: 'hf', band: 'alert', loanId: 3, hf: 1.02, onePriceSource: true },
     { kind: 'preGrace', loanId: 3, hoursToEnd: 12 },
     { kind: 'preGraceBorrowing', borrowingId: 2, parts: [{ loanId: 4, hoursToEnd: 29 }, { loanId: 3, hoursToEnd: 5 }], pastDue: 1, more: 1 },
     ...(['lender', 'borrower'] as const).flatMap((role) =>
@@ -673,6 +757,7 @@ describe('content rules over every alert (#4889)', () => {
       ],
       more: 1,
     },
+    { kind: 'payoutShort', least: '100 USDC', arrives: '99 USDC', recipient: OTHER },
     { kind: 'delegation', delegate: OTHER, previous: null },
     { kind: 'delegation', delegate: null, previous: OTHER },
     // #3769 — every event of a watched loan.
@@ -694,6 +779,10 @@ describe('content rules over every alert (#4889)', () => {
         kind: 'protectionStep', step, phase, subject: OTHER, by: OTHER,
         effectiveAt: phase === 'requested' ? AT : null, lockHint: phase === 'requested',
       })),
+    ),
+    // #5092 — every change that can be applied now, with and without the hint.
+    ...CHANGE_READY_STEPS.flatMap((step) =>
+      [true, false].map((lockHint) => ({ kind: 'changeReady', step, subject: readySubject(step), lapsesAt: AT, lockHint })),
     ),
     { kind: 'protectionStep', step: 'exitLoosen', phase: 'requested', subject: null, by: OTHER, effectiveAt: AT, lockHint: true, value: '3',
       exit: { form: 2, levelHf: '1100000000000000000', targetHf: '1350000000000000000', toleranceBps: 150, actInFastMarket: true } },
@@ -733,7 +822,7 @@ describe('content rules over every alert (#4889)', () => {
 
   it('covers every alert kind and every change kind', () => {
     const kinds = new Set(parsed.map((m) => m.alert.kind));
-    for (const k of ['hf', 'preGrace', 'preGraceBorrowing', 'automationNotRun', 'fallbackEnd', 'lock', 'locked', 'replacement', 'gather', 'payout', 'change', 'termsAnnounced', 'outflow', 'delegation', 'vaultCode', 'watchedLoan']) {
+    for (const k of ['hf', 'preGrace', 'preGraceBorrowing', 'automationNotRun', 'fallbackEnd', 'lock', 'locked', 'replacement', 'gather', 'payout', 'payoutShort', 'change', 'changeReady', 'termsAnnounced', 'outflow', 'delegation', 'vaultCode', 'watchedLoan']) {
       expect(kinds.has(k as AddressedAlert['alert']['kind']), k).toBe(true);
     }
     const changes = new Set(parsed.flatMap((m) => (m.alert.kind === 'change' ? [m.alert.change] : [])));
@@ -781,7 +870,7 @@ describe('content rules over every alert (#4889)', () => {
 
   it('never tells the reader of a Push notice to answer it with LOCK, in any language', () => {
     const hinted = parsed.filter((m) => 'lockHint' in m.alert && m.alert.lockHint);
-    expect(new Set(hinted.map((m) => m.alert.kind))).toEqual(new Set(['payout', 'change', 'protectionStep']));
+    expect(new Set(hinted.map((m) => m.alert.kind))).toEqual(new Set(['changeReady', 'payout', 'change', 'protectionStep']));
     for (const locale of [...SUPPORTED_LOCALES, null]) {
       for (const m of hinted) {
         const where = `${JSON.stringify(m.alert)} ${locale}`;

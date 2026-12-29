@@ -237,7 +237,7 @@ describe('GET /statements/{address}', () => {
   it('keeps a loan settlement’s loan-free companion under a loan filter', async () => {
     const { env, event } = setup();
     // The borrower's collateral sale on loan 1 parks the treasury share it could not pay.
-    event({ block: 250, at: T0 + 35 * DAY, tx: '0x70', kind: 'TreasuryShareParked', loanId: null, args: { owner: BORROWER, asset: USDC, amount: '10' }, wallets: [BORROWER] });
+    event({ block: 250, at: T0 + 35 * DAY, tx: '0x70', kind: 'TreasuryShareParked', loanId: null, args: { loanId: '1', owner: BORROWER, asset: USDC, amount: '10' }, wallets: [BORROWER] });
     event({
       block: 250, at: T0 + 35 * DAY, tx: '0x70', kind: 'CollateralSaleProceedsSplit', loanId: 1,
       args: { loanId: '1', asset: USDC, proceeds: '150', lenderAmount: '100', treasuryAmount: '0', borrowerAmount: '40', lender: ME, borrower: BORROWER },
@@ -257,10 +257,10 @@ describe('GET /statements/{address}', () => {
     const { env, event } = setup();
     const OTHER = '0x' + 'c9'.repeat(20);
     // The borrower repays loan 9 (not its own, so not in its statement), which parks 7 ...
-    event({ block: 250, at: T0 + 35 * DAY, tx: '0x70', kind: 'TreasuryShareParked', loanId: null, args: { owner: BORROWER, asset: USDC, amount: '7' }, wallets: [BORROWER] });
+    event({ block: 250, at: T0 + 35 * DAY, tx: '0x70', kind: 'TreasuryShareParked', loanId: null, args: { loanId: '9', owner: BORROWER, asset: USDC, amount: '7' }, wallets: [BORROWER] });
     event({ block: 250, at: T0 + 35 * DAY, tx: '0x70', kind: 'LoanRepaid', loanId: 9, args: { loanId: '9', repayer: OTHER }, wallets: [OTHER] });
     // ... then its own collateral sale on loan 1 parks 3.
-    event({ block: 250, at: T0 + 35 * DAY, tx: '0x70', kind: 'TreasuryShareParked', loanId: null, args: { owner: BORROWER, asset: USDC, amount: '3' }, wallets: [BORROWER] });
+    event({ block: 250, at: T0 + 35 * DAY, tx: '0x70', kind: 'TreasuryShareParked', loanId: null, args: { loanId: '1', owner: BORROWER, asset: USDC, amount: '3' }, wallets: [BORROWER] });
     event({
       block: 250, at: T0 + 35 * DAY, tx: '0x70', kind: 'CollateralSaleProceedsSplit', loanId: 1,
       args: { loanId: '1', asset: USDC, proceeds: '150', lenderAmount: '100', treasuryAmount: '0', borrowerAmount: '47', lender: ME, borrower: BORROWER },

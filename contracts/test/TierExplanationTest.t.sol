@@ -40,7 +40,6 @@ contract TierExplanationTest is SetupTest {
         vpfiToken = VPFIToken(address(ERC1967Proxy(payable(ArtifactDeploy.deploy(type(ERC1967Proxy).name, abi.encode(address(impl), initData))))));
         VPFITokenFacet(address(diamond)).setCanonicalVPFIChain(true);
         VPFITokenFacet(address(diamond)).setVPFIToken(address(vpfiToken));
-        VPFIDiscountFacet(address(diamond)).setVPFIDiscountRate(1e15);
         staker = makeAddr("staker");
     }
 

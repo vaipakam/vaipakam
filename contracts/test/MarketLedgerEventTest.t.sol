@@ -11,6 +11,7 @@ import {ClaimFacet} from "../src/facets/ClaimFacet.sol";
 import {DefaultedFacet} from "../src/facets/DefaultedFacet.sol";
 import {OracleFacet} from "../src/facets/OracleFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
+import {LibGraceSchedule} from "../src/libraries/LibGraceSchedule.sol";
 import {defaultAdapterCalls} from "./helpers/AdapterCallHelpers.sol";
 import {defaultQuote} from "./helpers/ForcedSaleQuote.sol";
 
@@ -135,7 +136,7 @@ contract MarketLedgerEventTest is MarketLedgerBase {
 
         vm.recordLogs();
         vm.prank(lender);
-        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, 300 ether);
+        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, 300 ether, lender, 300 ether);
         _assertBalanceOnly("withdraw");
     }
 
@@ -158,11 +159,16 @@ contract MarketLedgerEventTest is MarketLedgerBase {
         _set(mockCollateralERC20, 0, 5000 ether, false);
         _fund(2000 ether);
         uint256 loanId = _fill(_postBorrower(_newBorrower("ev-d"), false));
-        vm.warp(block.timestamp + uint256(MAX_DURATION) * 1 days + LibVaipakam.gracePeriod(MAX_DURATION) + 1);
+        vm.warp(block.timestamp + uint256(MAX_DURATION) * 1 days + LibGraceSchedule.period(MAX_DURATION, 0) + 1);
         vm.mockCall(
             address(diamond),
             abi.encodeWithSelector(OracleFacet.checkLiquidity.selector, mockCollateralERC20),
             abi.encode(LibVaipakam.LiquidityStatus.Illiquid)
+        );
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.liquidityAnswer.selector, mockCollateralERC20),
+            abi.encode(LibVaipakam.LiquidityStatus.Illiquid, address(0))
         );
         uint256 sellQuote = defaultQuote(address(diamond), loanId);
         vm.recordLogs();

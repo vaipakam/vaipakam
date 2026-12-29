@@ -1,3 +1,4 @@
+import { isSingle } from '../offers/offerCollateral';
 import type { PairRanking } from '../offers/reads';
 /**
  * #3761 — "Borrow now" (`DefaultPathsDesign.md` §4, `InstantMarketDesign.md`).
@@ -172,7 +173,7 @@ export interface RequestedTerms {
  */
 export function offerCandidate(offerId: bigint, o: StoredOffer, lending: Hex, collateral: Hex, borrower: Hex, maxRateBps: bigint, want: RequestedTerms): Candidate | null {
   if (o.accepted || o.offerType !== 0 || o.assetType !== 0) return null;
-  if (!same(o.lendingAsset as Hex, lending) || !same(o.collateralAsset as Hex, collateral)) return null;
+  if (!isSingle(o) || !same(o.lendingAsset as Hex, lending) || !same(o.collateralAsset as Hex, collateral)) return null;
   if (same(o.creator, borrower) || o.useFullTermInterest) return null;
   if (o.interestRateBps > maxRateBps) return null;
   if (BigInt(want.termDays) > BigInt(offerTermNow(o))) return null;

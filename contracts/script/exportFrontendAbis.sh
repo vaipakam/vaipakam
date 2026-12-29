@@ -284,6 +284,7 @@ FACETS=(
   "SaleExitVerdictFacet"
   # #1209 / #1808 -- the seller-claim host (seller-first payout, claimAsSeller).
   "SellerClaimFacet"
+  "LenderRecoveryFacet"
   # #1558 -- the refinance payoff-permit host (attach, remove, size).
   "RefinancePayoffFacet"
   # #2748 -- the rate-model host (model, band, offer-rate clamp).
@@ -299,6 +300,11 @@ FACETS=(
   "OfferBookFacet"
   # The forced-sale floor rule (#3359).
   "SaleFloorFacet"
+  "PriceRecordFacet"
+  # The one decision of what a liquidation does to a loan, and the one booking of a part sale.
+  "LiquidationFormFacet"
+  # The settings of the loan figures, checked as one set.
+  "LoanFiguresFacet"
   "VaultOutflowFacet"
   "ForcedSalePreviewFacet"
   # The maker's price-move guard on an offer (#3358).
@@ -339,6 +345,7 @@ FACETS=(
   # The fallback record's side of an internal match leg (EIP-170 split).
   "FallbackMatchLegFacet"
   "OutflowLimitFacet"
+  "OutflowLimitViewFacet"
   # The partial swap-to-repay's settlement (EIP-170 split).
   "SwapToRepaySettleFacet"
   # #4191 — the whole collateral swap on an open loan.
@@ -349,6 +356,7 @@ FACETS=(
   "ConfidenceTierFacet"
   "ConfidenceReadingFacet"
   "LenderAdvanceFacet"
+  "LenderAdvanceRuleFacet"
   "LenderSideFacet"
   # #3635 A / #3713 — the rate link and the warning band (bound, band check,
   # link admission); the app previews the band and the linked bound with it.
@@ -387,7 +395,17 @@ FACETS=(
   "RateAuctionFacet"
   "RateAuctionSettleFacet"
   "GraceSaleFacet"
+  "GraceNftSaleFacet"
   "GraceSaleQuoteFacet"
+  "LastSaleFacet"
+  "LastSaleViewFacet"
+  "SafetyStepFacet"
+  "LoanTermsFacet"
+  "LoanChangeFacet"
+  "ClaimPartsFacet"
+  "SharedTopUpFacet"
+  "ReserveRefillFacet"
+  "StandingInstructionStepFacet"
   "EncumbranceMutateFacet"
   "IntentConfigFacet"
   "TreasuryFacet"
@@ -434,6 +452,7 @@ FACETS=(
   "BasketSaleFacet"
   "BasketLiquidationFacet"
   "BasketReduceFacet"
+  "BasketReduceSaleFacet"
   "BasketOpenSaleFacet"
   "BasketOpenStepFacet"
   "BasketHolderStepFacet"
@@ -468,6 +487,9 @@ FACETS=(
   # optionally layered over another list). NOT a diamond facet; the connected app reads
   # its `sanctionSource` to say which list flagged a wallet.
   "TestnetSanctionsOverlay"
+  # #4455: the testnet-only sequencer uptime feed our admin key switches.
+  # NOT a diamond facet; testnet scripts and the live drives call it.
+  "TestnetSequencerFeed"
   # #2443 — the mainnet sanctions list (Vaipakam's own OFAC SDN record,
   # optionally OR-composed with RedStone's oracle). NOT a diamond facet; the
   # offline OFAC diff tool (packages/contracts/scripts/ofac-sanctions-diff.mjs)
@@ -493,6 +515,10 @@ FACETS=(
   # channel from it (`channelOf`, `remoteMessengerOf`, `handlerOf`,
   # `channelPeerOf`) before sending a report that cannot be recalled.
   "CcipMessenger"
+  # The bounds-checked guard over the VPFI pool's limits (standalone; NOT a
+  # diamond facet). Ops alerts read its closed and opened token lanes, and the
+  # governance page decodes a queued opening.
+  "VpfiPoolRateGovernor"
   # #2612 — the reward messenger (standalone; NOT a diamond facet). The
   # keeper's reward day-close pass prices a mirror's `closeDay` with its
   # `quoteSendChainReport` and reads Base's broadcast destinations from it
@@ -554,10 +580,33 @@ FACETS=(
   # #3246 part 2 — the recovery-address and clawback code VaultProtection
   # delegatecalls; the app encodes those writes for `protect`.
   "VaultRecovery"
+  # The replacement of an owner wallet, the token unlock and the position
+  # move, split off VaultProtection for contract size.
+  "VaultReplacement"
+  # The vault's protection reads, answered at the vault's own address.
+  "VaultProtectionReads"
+  # #4230 — the vault's own line of the withdrawal limit and the record of the
+  # platform's manual pauses it reads.
+  "VaultLimit"
+  "VaultOwnLimits"
+  "PauseRecord"
   # #3379 B3 part 2 — the commitments code every vault delegatecalls through
-  # its fallback (authorize, revoke, the NFT receive hooks); the app calls it
-  # at the vault's address and the indexer decodes its events.
+  # its fallback (authorize, revoke); the app calls it at the vault's address
+  # and the indexer decodes its events.
   "VaultCommitments"
+  # The vault's own records and the lien of a loan as a whole. The Diamond calls
+  # them at the vault's address and a refusal comes back unchanged, so their
+  # errors reach a wallet.
+  "VaultLedger"
+  "VaultLoanLiens"
+  # The NFT receive hooks every vault delegatecalls through its fallback, with
+  # the read of a send that named a commitment, at the vault's address.
+  "VaultNftArrival"
+  # The listing-locker code every vault delegatecalls through its fallback, and
+  # the locker itself: the indexer decodes their events, the app calls
+  # `takeOutOfLocker` at the vault's address.
+  "VaultListingLockers"
+  "ListingEscrow"
   # #2399 — the Diamond PROXY itself. Not a facet: its fallback raises
   # `FunctionDoesNotExist()` for an unrouted selector, the revert a stale ABI
   # produces. Listed under `proxy` in diamond-facets.json, and the combined

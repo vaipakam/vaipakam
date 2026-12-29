@@ -469,13 +469,14 @@ contract OfferExpiryTest is SetupTest {
         // already off (default), the test still passes — the bypass
         // branch just isn't load-bearing in that case.
 
-        uint64 deadline = uint64(block.timestamp + 30); // 30s expiry
+        uint64 deadline = uint64(block.timestamp + 2);
         uint256 id = _createLender(deadline);
 
         // Move past expiry but stay BEFORE the MIN_OFFER_CANCEL_DELAY
-        // window would have elapsed (5 minutes). The bypass is the
+        // window would have elapsed (5 seconds). The bypass is the
         // load-bearing thing here.
         vm.warp(uint256(deadline) + 1);
+        assertLt(3, LibVaipakam.MIN_OFFER_CANCEL_DELAY, "still inside the wait");
 
         // Non-creator cleans up; expiry-bypass means the cooldown
         // check short-circuits to "skip" regardless of partialFillEnabled.

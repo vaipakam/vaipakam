@@ -100,9 +100,7 @@ export function expectedSelectors(root = REPO_ROOT, out = join(CONTRACTS_DIR, 'o
   const manifest = JSON.parse(readFileSync(join(root, 'packages/contracts/scripts/diamond-facets.json'), 'utf8'));
   const set = new Set();
   const missing = [];
-  // DiamondCutFacet is installed by the constructor and is not enumerated by
-  // the loupe, so its selector is not part of the set the loupe reports.
-  for (const f of manifest.facets.filter((x) => x !== 'DiamondCutFacet')) {
+  for (const f of manifest.facets) {
     const p = join(out, `${f}.sol`, `${f}.json`);
     if (!existsSync(p)) { missing.push(f); continue; }
     for (const sel of Object.values(JSON.parse(readFileSync(p, 'utf8')).methodIdentifiers ?? {})) set.add(`0x${sel.toLowerCase()}`);
@@ -125,7 +123,7 @@ export const CHANNEL_PEERS = {
 
 /**
  * Every address a run created, by chain id, from forge's run-latest journals
- * under `dir`. With `since` (unix seconds), a journal forge stamped earlier
+ * under `dir`, with the others of its transaction (`sameTx`). With `since` (unix seconds), a journal forge stamped earlier
  * is a previous run's and is left out, as `deploy-testnet.sh`'s
  * `require_broadcast_ok` does.
  */
@@ -146,8 +144,11 @@ export function createdAddresses(dir, since) {
       }
       const list = byChain.get(Number(chainId)) ?? [];
       for (const t of j.transactions ?? []) {
-        if (/^CREATE2?$/.test(t.transactionType ?? '') && t.contractAddress) list.push({ address: t.contractAddress, name: t.contractName ?? '', script });
-        for (const a of t.additionalContracts ?? []) if (a.address) list.push({ address: a.address, name: a.contractName ?? '', script });
+        const made = [];
+        if (/^CREATE2?$/.test(t.transactionType ?? '') && t.contractAddress) made.push({ address: t.contractAddress, name: t.contractName ?? '', script });
+        for (const a of t.additionalContracts ?? []) if (a.address) made.push({ address: a.address, name: a.contractName ?? '', script });
+        const sameTx = made.map((c) => c.address);
+        list.push(...made.map((c) => (made.length > 1 ? { ...c, sameTx } : c)));
       }
       byChain.set(Number(chainId), list);
     }
@@ -155,47 +156,66 @@ export function createdAddresses(dir, since) {
   return byChain;
 }
 
-/** The three code contracts a vault code set names, and the vault code beside it. */
-const CODE_SET_PARTS = ['LEDGER()(address)', 'OUTSIDE_CALLS()(address)', 'COMMITMENTS()(address)'];
-/** The two companions a launch gate creates in its constructor. */
-const LAUNCH_GATE_PARTS = ['crossChainChecks()(address)', 'priceChecks()(address)'];
+/**
+ * What the recorded vault code runs beside itself without having created it:
+ * the two parts its code set made, and the code the ledger part runs. A test
+ * holds CODE_SET_PARTS to the functions of IVaultCodeSet.sol.
+ */
+export const CODE_SET_PARTS = ['LEDGER', 'COMMITMENTS'];
+export const LEDGER_PARTS = ['LOAN_LIENS'];
+/** How many contracts one constructor may create before the search for a creator stops. */
+const MAX_CREATED_BY_ONE = 8;
 
 /**
  * The addresses among `left` (created, not recorded) that are accounted for by
  * something the records or this build already name:
- *   - the one-use step of a same-address deploy (AddressPlan.sol, CREATE3): the
- *     address whose first created contract is a recorded one;
- *   - the vault code set and its three parts, when the recorded vault code
- *     answers the same three addresses as the set;
+ *   - what the recorded vault code runs: the parts it answers from its code
+ *     set, and the code its ledger part answers;
  *   - the launch gate, when it sits at the address this build's gate has
- *     (LaunchGateDeployment.predicted), and the two companions it names.
- * A read that fails, or an answer that differs, leaves the address unaccounted.
+ *     (LaunchGateDeployment.predicted);
+ *   - a contract that made an accounted one first: the one-use step of a
+ *     same-address deploy (AddressPlan.sol, CREATE3), and the vault code set,
+ *     whose first contract is the ledger the vault code answers;
+ *   - a contract an accounted one created in the same transaction, proven from
+ *     the creator's address and count (the parts the vault code, the launch
+ *     gate or any other recorded contract makes in its own constructor).
+ * The last two need no list of names, so a new part is covered the day it is
+ * added. A read or a computation that fails leaves the address unaccounted.
  */
 export function madeWithRecorded(s, left, known, rec, ctx) {
   const out = new Set();
-  const parts = (at, sigs) => {
-    try {
-      const got = sigs.map((g) => words(ctx.call(s, at, g, []))[0]);
-      return got.every((a) => ADDR_RE.test(a) && a !== ZERO) ? got : undefined;
-    } catch { return undefined; }
+  const attempt = (f) => { try { return f().toLowerCase(); } catch { return undefined; } };
+  const answer = (at, name) => {
+    const a = attempt(() => words(ctx.call(s, at, `${name}()(address)`, []))[0]);
+    return a && ADDR_RE.test(a) && a !== ZERO ? a : undefined;
   };
-  for (const c of left) {
-    const a = c.address.toLowerCase();
-    if (ctx.firstCreated) {
-      let first;
-      try { first = ctx.firstCreated(a).toLowerCase(); } catch { /* not computable: unaccounted */ }
-      if (first && known.has(first)) { out.add(a); continue; }
+  const open = new Map(left.map((c) => [c.address.toLowerCase(), c]));
+  const accounted = (a) => known.has(a) || out.has(a);
+  const add = (a) => { if (open.delete(a)) { out.add(a); return true; } return false; };
+
+  if (rec.vaultImpl) {
+    const parts = CODE_SET_PARTS.map((n) => answer(rec.vaultImpl, n));
+    // One part without the other is not this build's vault code: neither counts.
+    if (parts.every(Boolean)) {
+      parts.forEach(add);
+      LEDGER_PARTS.map((n) => answer(parts[0], n)).filter(Boolean).forEach(add);
     }
-    if (c.name === 'VaultCodeSet' && rec.vaultImpl) {
-      const set = parts(a, CODE_SET_PARTS);
-      const used = parts(rec.vaultImpl, CODE_SET_PARTS);
-      if (set && used && set.join() === used.join()) [a, ...set].forEach((x) => out.add(x));
-    }
-    if (c.name === 'LaunchGate' && ctx.launchGateAddress) {
-      let gate;
-      try { gate = ctx.launchGateAddress().toLowerCase(); } catch { /* no artifact: unaccounted */ }
-      const companions = gate === a ? parts(a, LAUNCH_GATE_PARTS) : undefined;
-      if (companions) [a, ...companions].forEach((x) => out.add(x));
+  }
+  const gate = ctx.launchGateAddress && attempt(ctx.launchGateAddress);
+  if (gate) add(gate);
+
+  const nth = (a, n) => ctx.nthCreated && attempt(() => ctx.nthCreated(a, n));
+  const createdBy = (creator, a) => {
+    for (let n = 1; n <= MAX_CREATED_BY_ONE; n++) if (nth(creator, n) === a) return true;
+    return false;
+  };
+  // Each address found may account for another, so repeat until nothing is added.
+  for (let more = true; more;) {
+    more = false;
+    for (const [a, c] of [...open]) {
+      const first = nth(a, 1);
+      const sameTx = (c.sameTx ?? []).map((x) => x.toLowerCase()).filter((x) => x !== a && accounted(x));
+      if ((first && accounted(first)) || sameTx.some((x) => createdBy(x, a))) more = add(a) || more;
     }
   }
   return out;
@@ -625,8 +645,13 @@ export function main(argv = process.argv.slice(2), { env = process.env, log = co
     return keccakCache.get(t);
   };
 
-  // The address of the first contract `a` creates (nonce 1).
-  const firstCreated = (a) => run(['compute-address', '--nonce', '1', a]).match(/0x[0-9a-fA-F]{40}/)[0];
+  // The address of the `n`th contract `a` creates (its nonce starts at 1).
+  const childCache = new Map();
+  const nthCreated = (a, n) => {
+    const k = `${a} ${n}`;
+    if (!childCache.has(k)) childCache.set(k, run(['compute-address', '--nonce', String(n), a]).match(/0x[0-9a-fA-F]{40}/)[0]);
+    return childCache.get(k);
+  };
   // LaunchGateDeployment.predicted(), from this build's artifact.
   const launchGateAddress = () => {
     const init = JSON.parse(readFileSync(join(CONTRACTS_DIR, 'out/LaunchGate.sol/LaunchGate.json'), 'utf8')).bytecode.object;
@@ -645,7 +670,7 @@ export function main(argv = process.argv.slice(2), { env = process.env, log = co
   const a = arg(rest, '--anchor');
 
   const rows = readback(d, {
-    call, code, storageAt, keccak, roleGrants, firstCreated, launchGateAddress, records, prior, env: values, terms,
+    call, code, storageAt, keccak, roleGrants, nthCreated, launchGateAddress, records, prior, env: values, terms,
     roles: grantableRoles(),
     getters: [...getters],
     selectors: expectedSelectors(),

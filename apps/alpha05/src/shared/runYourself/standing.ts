@@ -19,12 +19,14 @@
  *    never called late. A skip the plan reports is shown as the reason, with
  *    no button.
  *
- * Every figure is the protocol's own plan (`getBorrowingReserve`, which
- * runs the same plan the walks run), read at one block; the dry run is the
+ * Every figure is the protocol's own plan, read at one block: the payment
+ * walk's from `getBorrowingReserve`, the top-up walk's as a close-out would
+ * read it (`previewCollateralTopUp`). A top-up plan that could not be read is
+ * stated as unread, never as nothing due. The dry run is the
  * last word, and the send re-reads both and sends nothing when the step is
  * no longer due. The caller is paid nothing: the wallet pays the gas.
  */
-import { formatUnits, parseEventLogs, zeroAddress, type Abi, type Log, type PublicClient } from 'viem';
+import { parseEventLogs, zeroAddress, type Abi, type ContractFunctionReturnType, type Log, type PublicClient } from 'viem';
 import {
   BorrowingFacetABI,
   LoanFacetABI,
@@ -33,18 +35,21 @@ import {
   StandingInstructionFacetABI,
   StandingInstructionPlanFacetABI,
   TreasuryParkFacetABI,
-  VPFIDiscountFacetABI,
 } from '@vaipakam/contracts/abis';
 import { TOP_UP_RUN_EVENTS, topUpRunMoved } from '@vaipakam/lib/basketTopUpRead';
 import type { OwnStateClient } from '../../chain/ownRail';
+import type planTyped from '../abi/typed/StandingInstructionPlanFacet';
 import type { CopyAccess, CopyKey } from '../copy/useCopy';
 import { refusalFromError } from '../eligibility/refusal';
 import type { Refusal } from '../eligibility/types';
 import type { LoanDetails } from '../positions/loanView';
 import { ASSET_ERC20, LOAN_STATUS_ACTIVE } from '../positions/model';
+import { answerOrNull } from '../reads/answer';
+import { askCloseOut } from '../reads/closeOut';
 import type { Receipt, ReceiptRow } from '../receipt/types';
 import { askThrough } from '../tx/simulate';
-import type { LegOutcome } from '../tx/outcome';
+import { missing, type LegOutcome } from '../tx/outcome';
+import { formatScaled } from '../ui/format';
 import { isOverdue } from './steps';
 
 type Hex = `0x${string}`;
@@ -57,7 +62,6 @@ const LOAN = LoanFacetABI as Abi;
 const PERIODIC = RepayPeriodicFacetABI as Abi;
 const SETTLEMENT_LEG = SettlementLegFacetABI as Abi;
 const TREASURY_PARK = TreasuryParkFacetABI as Abi;
-const VPFI_DISCOUNT = VPFIDiscountFacetABI as Abi;
 
 export const ONE_DAY = 86_400n;
 
@@ -81,6 +85,9 @@ export interface TopUpItem {
   loanId: bigint;
   healthFactor: bigint;
   amount: bigint;
+  /** The health factor rests on one price source: the second one's announced
+   *  silence is open. */
+  onePriceSource: boolean;
 }
 
 export interface WalkSkip {
@@ -96,9 +103,6 @@ export interface StandingPlan {
   owner: Hex;
   paymentAsset: Hex;
   collateralAsset: Hex;
-  /** The reason every step would record for the whole borrowing now (its
-   *  owner's account is locked or replaced); 0 = none. */
-  accountSkip: number;
   topUpSet: boolean;
   /** #4582 — the owner's instructions on the borrowing. */
   payInterest: boolean;
@@ -109,8 +113,14 @@ export interface StandingPlan {
   collateralReserve: bigint;
   payments: readonly PaymentItem[];
   paymentSkips: readonly WalkSkip[];
-  topUps: readonly TopUpItem[];
-  topUpSkips: readonly WalkSkip[];
+  /** What the top-up walk would do now; empty while no top-up is set, and
+   *  'unread' when the protocol would not say. */
+  topUp: TopUpWalk | 'unread';
+}
+
+export interface TopUpWalk {
+  items: readonly TopUpItem[];
+  skips: readonly WalkSkip[];
 }
 
 /** An NFT rental's next daily deduction, from the loan's own record. */
@@ -148,19 +158,17 @@ export function rentalDay(l: RentalFields): RentalDay | null {
   return { dueAt: l.lastDeductTime + ONE_DAY, dayFee: l.principal, prepay: l.prepayAmount, asset: l.prepayAsset, daysLeft };
 }
 
-type RawView = {
-  owner: Hex;
-  paymentAsset: Hex;
-  paymentReserve: bigint;
-  collateralAsset: Hex;
-  collateralReserve: bigint;
-  accountSkipNow: number;
-  instructions: { topUpTriggerHf: bigint | number; payInterest: boolean; repayAtDue: boolean };
-  topUpsNow: readonly TopUpItem[];
-  topUpSkipsNow: readonly WalkSkip[];
-  paymentsNow: readonly PaymentItem[];
-  paymentSkipsNow: readonly WalkSkip[];
-};
+/** The reserve view's answer, from the compiled ABI. */
+type ReserveView = ContractFunctionReturnType<typeof planTyped, 'view', 'getBorrowingReserve'>;
+
+/** The top-up walk's plan at `at`, 'unread' when the protocol refused to
+ *  give it; a source that could not answer is thrown to the rail. */
+async function readTopUpWalk(c: PublicClient, diamond: Hex, borrowingId: bigint, at: bigint): Promise<TopUpWalk | 'unread'> {
+  const r = await answerOrNull(askCloseOut(c, diamond, 'TopUpPlan', borrowingId, at));
+  if (r === null) return 'unread';
+  const [items, skips] = r.value;
+  return { items: items.map((t) => ({ loanId: t.loanId, healthFactor: t.healthFactor, amount: t.amount, onePriceSource: t.onePriceSource })), skips: skips.map(skip) };
+}
 
 /** Reads the loan, its borrowing's plan and the block's time, at one block. */
 export async function readStanding(c: PublicClient, diamond: Hex, loanId: bigint, blockNumber?: bigint): Promise<StandingRead> {
@@ -179,31 +187,31 @@ export async function readStanding(c: PublicClient, diamond: Hex, loanId: bigint
     // The plan does not depend on the holder asked for; only the reserve
     // figures do. The walks spend the owner's reserves, so those are read
     // for the owner, at the same block.
-    const first = await read<RawView>(PLAN, 'getBorrowingReserve', [borrowingId, zeroAddress]);
-    const v = BigInt(first.owner) === 0n ? first : await read<RawView>(PLAN, 'getBorrowingReserve', [borrowingId, first.owner]);
-    if (BigInt(v.owner) !== 0n)
+    const first = await read<ReserveView>(PLAN, 'getBorrowingReserve', [borrowingId, zeroAddress]);
+    const v = BigInt(first.owner) === 0n ? first : await read<ReserveView>(PLAN, 'getBorrowingReserve', [borrowingId, first.owner]);
+    if (BigInt(v.owner) !== 0n) {
+      const topUpSet = v.instructions.topUpTriggerHf !== 0n;
       plan = {
         borrowingId,
         owner: v.owner,
         paymentAsset: v.paymentAsset,
         collateralAsset: v.collateralAsset,
-        accountSkip: Number(v.accountSkipNow),
-        topUpSet: BigInt(v.instructions.topUpTriggerHf) !== 0n,
-        payInterest: Boolean(v.instructions.payInterest),
-        repayAtDue: Boolean(v.instructions.repayAtDue),
-        paymentReserve: BigInt(v.paymentReserve),
-        collateralReserve: BigInt(v.collateralReserve),
-        payments: v.paymentsNow.map((p) => ({ loanId: p.loanId, kind: Number(p.kind), fellDueAt: BigInt(p.fellDueAt), amount: p.amount })),
+        topUpSet,
+        payInterest: v.instructions.payInterest,
+        repayAtDue: v.instructions.repayAtDue,
+        paymentReserve: v.paymentReserve,
+        collateralReserve: v.collateralReserve,
+        payments: v.paymentsNow.map((p) => ({ loanId: p.loanId, kind: p.kind, fellDueAt: p.fellDueAt, amount: p.amount })),
         paymentSkips: v.paymentSkipsNow.map(skip),
-        topUps: v.topUpsNow.map((t) => ({ loanId: t.loanId, healthFactor: t.healthFactor, amount: t.amount })),
-        topUpSkips: v.topUpSkipsNow.map(skip),
+        topUp: topUpSet ? await readTopUpWalk(c, diamond, borrowingId, at) : { items: [], skips: [] },
       };
+    }
   }
   return { loanId, chainNow, plan, rental: rentalDay(loan) };
 }
 
 function skip(s: WalkSkip): WalkSkip {
-  return { loanId: s.loanId, reason: Number(s.reason), missing: s.missing, instruction: Number(s.instruction) };
+  return { loanId: s.loanId, reason: s.reason, missing: s.missing, instruction: s.instruction };
 }
 
 /** Who is reading: the account, and whether it holds either position or
@@ -223,7 +231,9 @@ export type StandingOffer =
   /** The plan would top this loan up now. */
   | { step: 'topUp' }
   /** The plan would skip this loan's top-up: the reason, no button. */
-  | { step: 'topUpSkipped'; reason: number };
+  | { step: 'topUpSkipped'; reason: number }
+  /** Whether a top-up is due could not be read: said, no button. */
+  | { step: 'topUpUnread' };
 
 const same = (a: Hex | null, b: Hex) => a !== null && a.toLowerCase() === b.toLowerCase();
 
@@ -244,22 +254,30 @@ export function standingOffers(r: StandingRead, who: Reader): StandingOffer[] {
   // borrower position holder who owns the borrowing.
   const p = r.plan;
   if (p !== null && p.topUpSet && same(who.borrowerHolder, who.account) && same(p.owner, who.account)) {
-    const skipped = p.topUpSkips.find((s) => s.loanId === r.loanId);
-    if (p.accountSkip !== 0) out.push({ step: 'topUpSkipped', reason: p.accountSkip });
-    else if (p.topUps.some((t) => t.loanId === r.loanId)) out.push({ step: 'topUp' });
-    else if (skipped) out.push({ step: 'topUpSkipped', reason: skipped.reason });
+    if (p.topUp === 'unread') out.push({ step: 'topUpUnread' });
+    else if (p.topUp.items.some((t) => t.loanId === r.loanId)) out.push({ step: 'topUp' });
+    else {
+      const skipped = p.topUp.skips.find((s) => s.loanId === r.loanId);
+      if (skipped) out.push({ step: 'topUpSkipped', reason: skipped.reason });
+    }
   }
   return out;
 }
 
-/** Whether the step is still due in a fresh read: the send's last check. */
+/** What the top-up walk would move now: nothing is sent on an unread plan. */
+function topUpItems(p: StandingPlan | null): readonly TopUpItem[] {
+  return p === null || p.topUp === 'unread' ? [] : p.topUp.items;
+}
+
+/** Whether the step is still due in a fresh read: the send's last check. An
+ *  unread top-up plan is not due here, and `standingBlockers` says why. */
 export function stillDue(step: StandingStep, r: StandingRead): boolean {
   if (step === 'payments') {
     const due = paymentsDueAt(r);
     return due !== null && isOverdue('payments', due, r.chainNow);
   }
   if (step === 'deduct') return r.rental !== null && r.rental.prepay >= r.rental.dayFee && isOverdue('deduct', r.rental.dueAt, r.chainNow);
-  return r.plan !== null && r.plan.accountSkip === 0 && r.plan.topUps.some((t) => t.loanId === r.loanId);
+  return r.plan !== null && topUpItems(r.plan).some((t) => t.loanId === r.loanId);
 }
 
 /** The skip reasons `LibStandingInstructions` names, in words. */
@@ -279,6 +297,9 @@ const SKIP_KEY: Readonly<Record<number, CopyKey>> = {
   13: 'runYourself.skipCannotCover',
   14: 'runYourself.skipTopUpFirst',
   15: 'runYourself.skipNewlyHeld',
+  16: 'runYourself.skipOnePriceSource',
+  17: 'runYourself.skipRefillDue',
+  18: 'runYourself.skipNoSource',
 };
 
 /** The skip that names its shortfall: the payment reserve short of a
@@ -307,8 +328,9 @@ export interface ReserveFacts {
   collateralReserve: bigint;
   /** What the payment walk would pay now, on every loan of the borrowing. */
   paymentsNow: bigint;
-  /** What the top-up walk would move now, on every loan of the borrowing. */
-  topUpsNow: bigint;
+  /** What the top-up walk would move now, on every loan of the borrowing;
+   *  'unread' when the protocol would not say. */
+  topUpsNow: bigint | 'unread';
   /** Every payment the plan skips now, with its reason, and the shortfall
    *  where the protocol states one (a repayment short of the reserve). A
    *  skipped payment is still owed: it is not "nothing due". */
@@ -326,14 +348,14 @@ export function reserveFacts(p: StandingPlan): ReserveFacts {
     paymentReserve: p.paymentReserve,
     collateralReserve: p.collateralReserve,
     paymentsNow: sum(p.payments),
-    topUpsNow: sum(p.topUps),
+    topUpsNow: p.topUp === 'unread' ? 'unread' : sum(p.topUp.items),
     paymentSkips: p.paymentSkips.map((s) => ({
       loanId: s.loanId,
       kind: s.instruction,
       reason: s.reason,
       missing: s.reason === SKIP_RESERVE_SHORT && s.missing > 0n ? s.missing : null,
     })),
-    topUpSkips: p.topUpSkips.map((s) => ({ loanId: s.loanId, reason: s.reason })),
+    topUpSkips: p.topUp === 'unread' ? [] : p.topUp.skips.map((s) => ({ loanId: s.loanId, reason: s.reason })),
   };
 }
 
@@ -374,18 +396,25 @@ function planKey(step: StandingStep, r: StandingRead): string {
   const p = r.plan;
   if (p === null) return 'none';
   const asset = step === 'payments' ? p.paymentAsset : p.collateralAsset;
-  const items = step === 'payments' ? p.payments.map((x) => `${x.loanId}/${x.kind}`) : p.topUps.map((t) => t.loanId.toString());
+  const items = step === 'payments' ? p.payments.map((x) => `${x.loanId}/${x.kind}`) : topUpItems(p).map((t) => t.loanId.toString());
   return `${p.borrowingId}:${p.owner.toLowerCase()}:${asset.toLowerCase()}:${items.join(',')}`;
+}
+
+/** Whether a top-up's review stands on a plan that could not be read. */
+function topUpUnread(r: StandingReview): boolean {
+  return r.step === 'topUp' && r.read.plan !== null && r.read.plan.topUp === 'unread';
 }
 
 /** What a re-read found changed, in words, or null. */
 export function standingChanged(a: StandingReview, b: StandingReview, copy: Pick<CopyAccess, 'text'>): string | null {
+  if (topUpUnread(b)) return copy.text('runYourself.topUpUnread');
   if (!stillDue(b.step, b.read)) return copy.text('runYourself.noLongerDue');
   return planKey(a.step, a.read) !== planKey(b.step, b.read) ? copy.text('runYourself.planChanged') : null;
 }
 
 /** What stops the step here, in words (empty when nothing does). */
 export function standingBlockers(r: StandingReview, copy: Copy): string[] {
+  if (topUpUnread(r)) return [copy.text('runYourself.topUpUnread')];
   if (!stillDue(r.step, r.read)) return [copy.text('runYourself.noLongerDue')];
   if (r.dryRun === 'unread') return [copy.text('runYourself.dryRunUnread')];
   if (r.dryRun !== null) return [copy.format('runYourself.dryRunRefused', { reason: r.dryRun.reason })];
@@ -414,15 +443,17 @@ export function standingReceipt(r: StandingReview, amount: (asset: Hex, v: bigin
         value: { kind: 'amount', asset: p.paymentAsset, amount: it.amount },
         binding: true,
       });
-    consequences.push(text('runYourself.losePaymentsReserve'), text('runYourself.losePaymentsWalk'), text('runYourself.loseVpfiFee'));
+    consequences.push(text('runYourself.losePaymentsReserve'), text('runYourself.losePaymentsWalk'));
     if (p.paymentSkips.length > 0) consequences.push(text('runYourself.losePaymentsSkips'));
   } else if (r.step === 'topUp' && p !== null) {
-    for (const it of p.topUps)
+    const items = topUpItems(p);
+    for (const it of items)
       rows.push({
         label: format('runYourself.rowTopUp', { id: it.loanId.toString() }),
         value: { kind: 'amount', asset: p.collateralAsset, amount: it.amount },
         binding: true,
       });
+    if (items.some((t) => t.onePriceSource)) rows.push({ label: text('runYourself.rowPriceSource'), value: { kind: 'text', text: text('runYourself.onePriceSource') }, binding: false });
     consequences.push(text('runYourself.loseTopUpReserve'), text('runYourself.loseTopUpWalk'));
   } else if (r.step === 'deduct' && r.read.rental !== null) {
     const d = r.read.rental;
@@ -432,7 +463,7 @@ export function standingReceipt(r: StandingReview, amount: (asset: Hex, v: bigin
     // buffer, which becomes the borrower's claim.
     const last = d.daysLeft === 1n;
     rows.push({ label: text(last ? 'runYourself.rowBufferLeft' : 'runYourself.rowPrepayLeft'), value: { kind: 'text', text: amount(d.asset, d.prepay - d.dayFee) }, binding: false });
-    consequences.push(text('runYourself.loseDeduct'), text('runYourself.loseVpfiFee'));
+    consequences.push(text('runYourself.loseDeduct'));
     if (last) consequences.push(text('runYourself.loseDeductFinal'));
   }
   rows.push({ label: text('runYourself.rowWho'), value: { kind: 'text', text: text('runYourself.anyone') }, binding: false });
@@ -461,11 +492,10 @@ export function measureStanding(r: StandingReview, logs: readonly Log[], diamond
       (e) => BigInt(e.args.loanId as bigint) === r.read.loanId,
     );
     const asset = r.read.rental?.asset;
-    if (!ev || !asset) return [{ status: 'not-done', label: format('runYourself.legDeduct', { id: r.read.loanId.toString(), amount: '' }), reason: text('runYourself.notRun') }];
+    if (!ev || !asset) return [missing(format('runYourself.legDeduct', { id: r.read.loanId.toString(), amount: '' }), text('runYourself.notRun'))];
     return [
       { status: 'done', label: format('runYourself.legDeduct', { id: r.read.loanId.toString(), amount: amount(asset, BigInt(ev.args.dayFeeDeducted as bigint)) }) },
       ...parkedLegs(own, amount, copy),
-      ...vpfiFeeLegs(own, copy),
     ];
   }
   const names =
@@ -485,6 +515,10 @@ export function measureStanding(r: StandingReview, logs: readonly Log[], diamond
         status: 'done',
         label: asset === null ? format('runYourself.legTopUpAssetUnread', { id }) : format('runYourself.legTopUp', { id, amount: amount(asset, run.amount) }),
       });
+      // Whether the figure was read is the event's own word, never a zero.
+      if (e.args.hfAfterRead === true) legs.push({ status: 'done', label: format('runYourself.legTopUpHealth', { id, hf: formatScaled(BigInt(e.args.hfAfter as bigint)) }) });
+      else legs.push({ status: 'unknown', label: format('runYourself.legTopUpHealthUnread', { id }), reason: text('runYourself.topUpHealthUnread') });
+      if (e.args.onePriceSource === true) legs.push({ status: 'done', label: format('runYourself.legOnePriceSource', { id }) });
       continue;
     }
     if (e.eventName === 'InterestPaidFromReserve' && p)
@@ -494,13 +528,13 @@ export function measureStanding(r: StandingReview, logs: readonly Log[], diamond
     else if (e.eventName === 'StandingInstructionSkipped') {
       const missing = BigInt((e.args.missing as bigint | undefined) ?? 0n);
       const short = p && missing > 0n ? amount(p.paymentAsset, missing) : null;
-      legs.push({ status: 'not-done', label: format('runYourself.legSkipped', { id }), reason: skipText(Number(e.args.reason), copy, short) });
+      legs.push({ status: 'not-done', label: format('runYourself.legSkipped', { id }), reason: skipText(Number(e.args.reason), copy, short), proof: 'stated' });
     }
     else if (e.eventName === 'StandingInstructionAttemptFailed')
-      legs.push({ status: 'not-done', label: format('runYourself.legSkipped', { id }), reason: text('runYourself.attemptFailed') });
+      legs.push({ status: 'not-done', label: format('runYourself.legSkipped', { id }), reason: text('runYourself.attemptFailed'), proof: 'stated' });
   }
-  if (legs.length === 0) return [{ status: 'not-done', label: format(TITLE[r.step], { id: r.read.loanId.toString() }), reason: text('runYourself.notRun') }];
-  return [...legs, ...parkedLegs(own, amount, copy), ...vpfiFeeLegs(own, copy)];
+  if (legs.length === 0) return [missing(format(TITLE[r.step], { id: r.read.loanId.toString() }), text('runYourself.notRun'))];
+  return [...legs, ...parkedLegs(own, amount, copy)];
 }
 
 /** Every leg the token refused in this transaction, stated as waiting where
@@ -517,31 +551,14 @@ export function parkedLegs(own: readonly Log[], amount: (asset: Hex, v: bigint) 
     out.push({
       status: 'not-done',
       label: format('runYourself.legLenderParked', { id: String(e.args.loanId), amount: amount(e.args.asset as Hex, BigInt(e.args.amount as bigint)) }),
-      reason: text('runYourself.lenderParkedWhy'),
+      reason: text('runYourself.lenderParkedWhy'), proof: 'stated',
     });
   const treasury = parseEventLogs({ abi: TREASURY_PARK, logs: [...own], eventName: 'TreasuryShareParked', strict: false }) as unknown as Parsed[];
   for (const e of treasury)
     out.push({
       status: 'not-done',
       label: format('runYourself.legTreasuryParked', { amount: amount(e.args.asset as Hex, BigInt(e.args.amount as bigint)) }),
-      reason: text('runYourself.treasuryParkedWhy'),
+      reason: text('runYourself.treasuryParkedWhy'), proof: 'stated',
     });
   return out;
-}
-
-/**
- * The lender's VPFI fee debit (Codex #4470 r2). Where the lender turned on the
- * VPFI fee discount, a payment to them can also take VPFI from the lender's
- * vault (`VPFIYieldFeeDiscountApplied.vpfiDeducted`). That moves the lender's
- * own VPFI, not the payer's, so each one is stated as its own leg with the
- * amount the event names. VPFI has 18 decimals on every network.
- */
-export function vpfiFeeLegs(own: readonly Log[], copy: Copy): LegOutcome[] {
-  const evs = parseEventLogs({ abi: VPFI_DISCOUNT, logs: [...own], eventName: 'VPFIYieldFeeDiscountApplied', strict: false }) as unknown as Parsed[];
-  return evs
-    .filter((e) => BigInt(e.args.vpfiDeducted as bigint) > 0n)
-    .map((e) => ({
-      status: 'done' as const,
-      label: copy.format('runYourself.legVpfiFee', { id: String(e.args.loanId), amount: formatUnits(BigInt(e.args.vpfiDeducted as bigint), 18) }),
-    }));
 }

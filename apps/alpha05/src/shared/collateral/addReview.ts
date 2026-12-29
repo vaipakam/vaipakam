@@ -15,7 +15,7 @@
 import { sameVaultPay, topUpConsolidates, vaultPayAvailability, type PaySource, type VaultPayAvailability, type VaultPayFacts } from '@vaipakam/lib/vaultPay';
 import { erc20Abi, type Abi, type PublicClient } from 'viem';
 import { AdminFacetABI, LoanFacetABI, RiskFacetABI } from '@vaipakam/contracts/abis';
-import { readBorrowerRoute, readLiveHolderOrNull } from '../positions/positionNft';
+import { ORDER_STEP, readBorrowerRoute, readLiveHolderOrNull } from '../positions/positionNft';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { CopyAccess } from '../copy/useCopy';
 import { addCollateralVerdict, checkTopUp, type TopUpCheck } from '../eligibility/addCollateral';
@@ -45,9 +45,9 @@ export interface AddReview {
   /** #4245 — whether the pending swap-to-repay order can no longer fill;
    *  null when none is pending or unread. */
   swapOrderDead: boolean | null;
-  /** Whether the pending order is one anyone posted in the grace period,
-   *  which the top-up takes down; null when none is pending or unread. */
-  orderByAnyone: boolean | null;
+  /** Whether the pending order comes down for this step (true) or refuses it
+   *  (false); null when none is pending or it was not read. */
+  orderGivesWay: boolean | null;
   /** 1e18-scaled, as the protocol computes it; null when unread. */
   healthFactor: bigint | null;
   ltvBps: bigint | null;
@@ -89,12 +89,12 @@ export async function readAddReview(
       // #3205: through the position-NFT door (the PositionNFT); a retired
       // token has no holder.
       readLiveHolderOrNull(c, diamond, loan.borrowerTokenId),
-      readBorrowerRoute(c, diamond, loan.borrowerTokenId, loanId),
+      readBorrowerRoute(c, diamond, loan.borrowerTokenId, { loanId, step: ORDER_STEP.CollateralAdded, by: account }),
       read<bigint>(RISK, 'calculateHealthFactor', [loanId]),
       read<bigint>(RISK, 'calculateLTV', [loanId]),
       read<boolean>(ADMIN, 'paused'),
     ]);
-    return { loan, borrowerHolder, borrowerLock: borrowerRoute.lock, swapOrderDead: borrowerRoute.swapOrderDead, orderByAnyone: borrowerRoute.orderByAnyone, healthFactor, ltvBps, paused };
+    return { loan, borrowerHolder, borrowerLock: borrowerRoute.lock, swapOrderDead: borrowerRoute.swapOrderDead, orderGivesWay: borrowerRoute.orderGivesWay, healthFactor, ltvBps, paused };
   });
   const { loan } = facts;
   const asset = loan.collateralAsset;
@@ -123,7 +123,7 @@ export async function readAddReview(
       borrowerHolder: facts.borrowerHolder,
       borrowerLock: facts.borrowerLock,
       swapOrderDead: facts.swapOrderDead,
-      orderByAnyone: facts.orderByAnyone,
+      orderGivesWay: facts.orderGivesWay,
       collateralAssetType: loan.collateralAssetType,
       collateralAsset: loan.collateralAsset,
     },
@@ -139,7 +139,7 @@ export async function readAddReview(
     borrowerHolder: facts.borrowerHolder,
     borrowerLock: facts.borrowerLock,
     swapOrderDead: facts.swapOrderDead,
-    orderByAnyone: facts.orderByAnyone,
+    orderGivesWay: facts.orderGivesWay,
     healthFactor: facts.healthFactor,
     ltvBps: facts.ltvBps,
     paused: facts.paused,
@@ -178,7 +178,7 @@ export const ADD_STATED_LOAN_FIELDS = [
 export function addChanged(a: AddReview, b: AddReview, copy: Pick<CopyAccess, 'text'>): string | null {
   const { text } = copy;
   if (ADD_STATED_LOAN_FIELDS.some((k) => a.loan[k] !== b.loan[k])) return text('repay.changedLoan');
-  if (a.borrowerHolder !== b.borrowerHolder || a.borrowerLock !== b.borrowerLock || a.swapOrderDead !== b.swapOrderDead || a.orderByAnyone !== b.orderByAnyone || a.paused !== b.paused) return text('repay.changedHolders');
+  if (a.borrowerHolder !== b.borrowerHolder || a.borrowerLock !== b.borrowerLock || a.swapOrderDead !== b.swapOrderDead || a.orderGivesWay !== b.orderGivesWay || a.paused !== b.paused) return text('repay.changedHolders');
   if (a.source !== b.source) return text('vaultPay.changed');
   if (a.source === 'vault') {
     if (!sameVaultPay(a.vault, b.vault, b.amount)) return text('vaultPay.changed');

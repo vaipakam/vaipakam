@@ -11,7 +11,7 @@ import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
 import {MatchPreviewFacet} from "../src/facets/MatchPreviewFacet.sol";
 import {OfferPriceGuardFacet} from "../src/facets/OfferPriceGuardFacet.sol";
-import {SaleFloorFacet} from "../src/facets/SaleFloorFacet.sol";
+import {PriceRecordFacet} from "../src/facets/PriceRecordFacet.sol";
 import {OracleFacet} from "../src/facets/OracleFacet.sol";
 import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {MulticallFacet} from "../src/facets/MulticallFacet.sol";
@@ -120,9 +120,9 @@ contract OfferPriceGuardTest is SetupTest {
     /// @dev Checkpoint both legs at the current prices in each of the two
     ///      hours before the one this leaves the clock in.
     function _twoCheckpoints() internal {
-        SaleFloorFacet(address(diamond)).checkpointHourlyPrices(_assets());
+        PriceRecordFacet(address(diamond)).checkpointHourlyPrices(_assets());
         vm.warp(vm.getBlockTimestamp() + 1 hours);
-        SaleFloorFacet(address(diamond)).checkpointHourlyPrices(_assets());
+        PriceRecordFacet(address(diamond)).checkpointHourlyPrices(_assets());
         vm.warp(vm.getBlockTimestamp() + 1 hours);
     }
 
@@ -281,7 +281,7 @@ contract OfferPriceGuardTest is SetupTest {
         uint256 offerId = _lenderOffer();
         _guard(offerId, 500);
         // Only one hour checkpointed: the hour before that is missing.
-        SaleFloorFacet(address(diamond)).checkpointHourlyPrices(_assets());
+        PriceRecordFacet(address(diamond)).checkpointHourlyPrices(_assets());
         vm.warp(vm.getBlockTimestamp() + 1 hours);
         assertEq(uint8(_view(offerId).status), uint8(LibOfferPriceGuard.Status.NoCheckpoint));
         _expectAcceptRevert(

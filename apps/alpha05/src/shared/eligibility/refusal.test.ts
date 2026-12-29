@@ -32,6 +32,11 @@ describe('refusalFromError', () => {
     expect(named.reason).not.toMatch(/pair you/);
     expect(refusalFromError(Object.assign(new Error('x'), { data: '0x80279111' + '00'.repeat(32) }))).toEqual(named);
   });
+  it('words a lending asset that cannot be sold readily (#4537)', () => {
+    const lending = refusalFromError(Object.assign(new Error('x'), { data: '0x58997a9a' + '00'.repeat(32) }));
+    expect(lending.code).toBe('BasketLendingAssetNotLiquid');
+    expect(lending.reason).toMatch(/Pick another asset to lend/);
+  });
   it('resolves a known selector without a decoded name', () => {
     const err = Object.assign(new Error('x'), { data: '0xa9ad62f8' });
     expect(refusalFromError(err).code).toBe('FunctionDoesNotExist');

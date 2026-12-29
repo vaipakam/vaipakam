@@ -1,3 +1,4 @@
+import { type FlowScope, flowKey, useFlowScope } from '../../shared/tx/flowKey';
 import { useEffect, useRef, useState } from 'react';
 import { useConfig } from 'wagmi';
 import type { OwnStateClient } from '../../chain/ownRail';
@@ -37,13 +38,14 @@ import { formatUtc, shortAddress } from '../../shared/ui/format';
 type Hex = `0x${string}`;
 
 /** The store key the exit run keeps its state under. */
-export function exitKey(loanId: bigint): string {
-  return `position.exitRun.${loanId.toString()}`;
+export function exitKey(scope: FlowScope, loanId: bigint): string {
+  return flowKey('position.exitRun', scope, loanId);
 }
 
 /** The form a run under way was opened for, while it is open or in flight. */
 export function useExitHeld(loanId: bigint): number | null {
-  const [open] = useStoredValue<number>(`${exitKey(loanId)}:open`);
+  const flowScope = useFlowScope();
+  const [open] = useStoredValue<number>(`${exitKey(flowScope, loanId)}:open`);
   return open;
 }
 
@@ -67,7 +69,8 @@ interface ExitRunCardProps {
 export function ExitRunCard({ loanId, chain, own, meta, borrowerHolder, frozen }: ExitRunCardProps) {
   const diamond = chain.diamondAddress as Hex;
   const read = useOwnRead(['position', 'exit', diamond, loanId.toString()], (c) => readExit(c, diamond, loanId), { perBlock: true });
-  const [open, setOpen] = useStoredValue<number>(`${exitKey(loanId)}:open`);
+  const flowScope = useFlowScope();
+  const [open, setOpen] = useStoredValue<number>(`${exitKey(flowScope, loanId)}:open`);
   const offer = read.data ? exitOffer(read.data, { account: own.account, borrowerHolder }) : null;
   const set = read.data ? exitInstructionSet(read.data) : false;
   // A live instruction shows the runner's posture even before the run is
@@ -105,6 +108,18 @@ function Offer({ offer, bar, canOpen, onOpen }: { offer: ExitOffer; bar: SenderB
     return (
       <p className="tier-a" data-testid="exit-waiting">
         {format('runYourself.exitWaiting', { at: formatUtc(Number(offer.notBefore)) })}
+      </p>
+    );
+  if (offer.step === 'exitRefused')
+    return (
+      <p className="tier-a" data-testid="exit-refused" data-code={offer.refusal.code}>
+        {format('runYourself.exitRefused', { reason: offer.refusal.reason })}
+      </p>
+    );
+  if (offer.step === 'exitBasket')
+    return (
+      <p className="tier-a" data-testid="exit-basket">
+        {text('runYourself.exitBasket')}
       </p>
     );
   if (offer.step === 'exitNotSwappable')
@@ -147,7 +162,8 @@ function ExitFlow({ loanId, form, chain, own, meta, onClose }: { loanId: bigint;
   const diamond = chain.diamondAddress as Hex;
   const account = own.account;
   const identity = reviewIdentity(own);
-  const flowKey = exitKey(loanId);
+  const flowScope = useFlowScope();
+  const flowKey = exitKey(flowScope, loanId);
   const [review, setReview] = useStoredValue<ExitReview>(`${flowKey}:review`);
   const [loadError, setLoadError] = useState<string | null>(null);
   const setNote = useTxNote(flowKey);

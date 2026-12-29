@@ -22,8 +22,8 @@ import {EnumerableSet} from "@openzeppelin/contracts/utils/structs/EnumerableSet
  *      accumulator (`_computeTwa` + `_computeRingBufferMinTier` +
  *      `_effectiveBalanceForDay` + `EnumerableSet.add/remove` +
  *      lifecycle bookkeeping) is ~2 kB of bytecode per inliner.
- *      With four settlement facets currently calling
- *      `LibVPFIDiscount.tryApplyYieldFee` (`RepayFacet`,
+ *      With four settlement facets reading the discount when this was
+ *      split (`RepayFacet`,
  *      `PrecloseFacet`, `RefinanceFacet`, plus the loan-init
  *      snapshot site in `LoanFacet`), inlining would breach
  *      EIP-170 on `RepayFacet` (≈26.9 kB > 24.6 kB) and

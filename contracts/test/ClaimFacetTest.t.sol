@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibLoan} from "../src/libraries/LibLoan.sol";
 import {LibTestCollateralCut} from "./helpers/LibTestCollateralCut.sol";
+import {LibTestLiquidationFormCut} from "./helpers/LibTestLiquidationFormCut.sol";
 import {LibTestTermsCut} from "./helpers/LibTestTermsCut.sol";
 import {LibTestAcceptTermsCut} from "./helpers/LibTestAcceptTermsCut.sol";
 import {LibTestLoanOpenRecordCut} from "./helpers/LibTestLoanOpenRecordCut.sol"; // #3851
@@ -14,7 +16,9 @@ import {VaultOutflowTypes} from "../src/vault/VaultOutflowTypes.sol";
 import {LibTestSettlementLeg} from "./helpers/LibTestSettlementLeg.sol";
 import {LibTestVaultEndpoints} from "./helpers/LibTestVaultEndpoints.sol";
 import {VaultDepositoryFacet} from "../src/facets/VaultDepositoryFacet.sol";
-import {MockVaultWithdraw, VaultOutflowStubFailure} from "./helpers/MockVaultWithdraw.sol";
+import {ClaimPartsFacet} from "../src/facets/ClaimPartsFacet.sol";
+import {ClaimPart, ClaimPartView} from "../src/interfaces/IClaimPartsHost.sol";
+import {MockVaultWithdraw} from "./helpers/MockVaultWithdraw.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
 import {Test} from "forge-std/Test.sol";
 import {LibTestVaultBeacon} from "./helpers/LibTestVaultBeacon.sol";
@@ -27,8 +31,12 @@ import {FeeEntitlementFacet} from "../src/facets/FeeEntitlementFacet.sol";
 import {OfferAcceptFeeFacet} from "../src/facets/OfferAcceptFeeFacet.sol";
 import {LibAcceptTestSigner} from "./helpers/LibAcceptTestSigner.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
+import {LibGraceSchedule} from "../src/libraries/LibGraceSchedule.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
+import {IERC1155} from "@openzeppelin/contracts/token/ERC1155/IERC1155.sol";
+import {InteractionRewardsFacet} from "../src/facets/InteractionRewardsFacet.sol";
+import {MetricsFacet} from "../src/facets/MetricsFacet.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {OracleFacet} from "../src/facets/OracleFacet.sol";
 import {VaipakamNFTFacet} from "../src/facets/VaipakamNFTFacet.sol";
@@ -76,6 +84,15 @@ import {LibSwap} from "../src/libraries/LibSwap.sol";
 import {LibTestPriceGuard} from "./helpers/LibTestPriceGuard.sol";
 import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
+/// @dev Moves one side of a loan to another wallet the way a sale (lender) or
+///      a handover (borrower) does: the old token retires, a new one is minted.
+contract PositionMoveHost {
+    function moveSide(uint256 loanId, bool borrowerSide, address to, address from) external {
+        if (borrowerSide) LibLoan.migrateBorrowerPosition(loanId, to, from);
+        else LibLoan.migrateLenderPosition(loanId, to, from);
+    }
+}
+
 /**
  * @title ClaimFacetTest
  * @notice Tests the claim-based fund distribution model: lender and borrower
@@ -92,7 +109,7 @@ contract HolderClaimHarness {
     }
 
     function claim(uint256 loanId, LibSwap.AdapterCall[] calldata calls) external {
-        last = LibHolderClaim.claimAsLender(diamond, loanId, calls);
+        last = LibHolderClaim.claimAsLender(diamond, loanId, 0, calls);
     }
 }
 
@@ -142,6 +159,11 @@ contract ClaimFacetTest is Test {
             address(diamond),
             abi.encodeWithSelector(OracleFacet.checkLiquidity.selector, asset),
             abi.encode(status)
+        );
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.liquidityAnswer.selector, asset),
+            abi.encode(status, address(0))
         );
     }
 
@@ -194,7 +216,7 @@ contract ClaimFacetTest is Test {
         accessControlFacet = AccessControlFacet(ArtifactDeploy.deploy(type(AccessControlFacet).name));
         testMutatorFacet = new TestMutatorFacet();
         helperTest = new HelperTest();
-        vaultImpl = new VaipakamVaultImplementation(address(0), LibTestVaultEndpoints.none(), LibTestVaultEndpoints.codeSet());
+        vaultImpl = new VaipakamVaultImplementation(address(0), LibTestVaultEndpoints.treasuryOnly(), LibTestVaultEndpoints.codeSet());
 
         // Cut all facets
         IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](30);
@@ -334,12 +356,14 @@ contract ClaimFacetTest is Test {
             functionSelectors: helperTest.getVpfiDiscountAccumulatorFacetSelectors()
         });
         cuts = LibTestCollateralCut.withCollateralHosts(cuts); // #3685
+        cuts = LibTestLiquidationFormCut.withLiquidationForm(cuts);
         cuts = LibTestCadenceAdmissionCut.withCadenceHost(cuts); // #4475
         cuts = LibTestLoanOpenRecordCut.withLoanOpenRecordHost(LibTestAcceptTermsCut.withAcceptTermsHost(
             LibTestRateLinkCut.withRateLinkHost(LibTestTermsCut.withTermsHost(cuts))
         )); // #3734, #3635 A
         cuts = LibTestClaimViewCut.withClaimView(cuts); // the claim reads
         IDiamondCut(address(diamond)).diamondCut(LibTestProtectedCut.withProtected(cuts), address(0), "");
+        _cutHolderMoveHosts();
         LibTestSettlementLeg.install(address(diamond)); // #3669
         LibTestForcedSalePreview.install(address(diamond));
         // #3242 — wei-sized offers below the $10 floor; see {TestOfferFloor}.
@@ -402,9 +426,9 @@ contract ClaimFacetTest is Test {
         vm.mockCall(address(diamond), abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector), abi.encode(2e18));
         vm.mockCall(address(diamond), abi.encodeWithSelector(RiskFacet.calculateLTV.selector), abi.encode(6666));
         vm.prank(owner);
-        RiskFacet(address(diamond)).updateRiskParams(mockERC20, 8000, 300);
+        RiskFacet(address(diamond)).updateRiskParams(mockERC20, 8000);
         vm.prank(owner);
-        RiskFacet(address(diamond)).updateRiskParams(mockCollateralERC20, 8000, 300);
+        RiskFacet(address(diamond)).updateRiskParams(mockCollateralERC20, 8000);
         TestMutatorFacet(address(diamond)).setTierLiquidationLtvBpsAllRaw(8500, 8500, 8500);
 
         // Vault approvals
@@ -512,7 +536,7 @@ contract ClaimFacetTest is Test {
         uint256 before = IERC20(token).balanceOf(who);
         vm.prank(who);
         VaultDepositoryFacet(address(diamond)).withdrawFromVault(
-            who, uint8(LibVaipakam.AssetType.ERC20), token, 0, amount, who
+            who, uint8(LibVaipakam.AssetType.ERC20), token, 0, amount, who, amount
         );
         return IERC20(token).balanceOf(who) - before;
     }
@@ -538,7 +562,7 @@ contract ClaimFacetTest is Test {
     ///         counted.
     function test_holderClaim_contractHolderReceivesInKindCollateral() public {
         uint256 loanId = _createAndAcceptErc20Loan(1000 ether, 2000 ether, 30);
-        vm.warp(block.timestamp + 30 days + LibVaipakam.gracePeriod(30) + 1);
+        vm.warp(block.timestamp + 30 days + LibGraceSchedule.period(30, 0) + 1);
         // #4474: a live depth read no longer routes a loan liquid at opening
         // in kind; a collapsed value (LTV above the volatility threshold) does.
         vm.mockCall(
@@ -704,7 +728,7 @@ contract ClaimFacetTest is Test {
 
         // Warp past grace period
         uint256 endTime = block.timestamp + 30 days;
-        vm.warp(endTime + LibVaipakam.gracePeriod(30) + 1);
+        vm.warp(endTime + LibGraceSchedule.period(30, 0) + 1);
 
         // #4474: a live depth read no longer routes a loan liquid at opening
         // in kind; a collapsed value (LTV above the volatility threshold) does.
@@ -830,7 +854,7 @@ contract ClaimFacetTest is Test {
         uint256 loanId = _createAndAcceptErc20Loan(1000 ether, 2000 ether, 30);
 
         uint256 endTime = block.timestamp + 30 days;
-        vm.warp(endTime + LibVaipakam.gracePeriod(30) + 1);
+        vm.warp(endTime + LibGraceSchedule.period(30, 0) + 1);
         // #4474: a live depth read no longer routes a loan liquid at opening
         // in kind; a collapsed value (LTV above the volatility threshold) does.
         vm.mockCall(
@@ -910,9 +934,16 @@ contract ClaimFacetTest is Test {
         // Mock vaultWithdrawERC20 to fail
         MockVaultWithdraw.fails(address(diamond), VaultOutflowTypes.AssetKind.ERC20);
         vm.prank(lender);
-        vm.expectRevert(abi.encodeWithSelector(VaultOutflowStubFailure.selector, uint8(0)));
+        vm.expectRevert(abi.encodeWithSelector(ClaimPartsFacet.ClaimPartsRefused.selector, loanId, mockERC20));
         ClaimFacet(address(diamond)).claimAsLender(loanId);
         vm.clearMockedCalls();
+    }
+
+    /// @dev `asset` answers as an NFT held by `owner_`'s vault.
+    function _mockNftInVault(address asset, address owner_, uint256 tokenId) internal {
+        address vault = VaultFactoryFacet(address(diamond)).getUserVaultAddress(owner_);
+        vm.mockCall(asset, abi.encodeWithSelector(IERC721.ownerOf.selector, tokenId), abi.encode(vault));
+        vm.mockCall(asset, abi.encodeCall(IERC1155.balanceOf, (vault, tokenId)), abi.encode(type(uint256).max));
     }
 
     /// @dev Tests cross-facet call failure in claimAsBorrower (vault withdraw fails).
@@ -923,7 +954,7 @@ contract ClaimFacetTest is Test {
         // Mock vaultWithdrawERC20 to fail
         MockVaultWithdraw.fails(address(diamond), VaultOutflowTypes.AssetKind.ERC20);
         vm.prank(borrower);
-        vm.expectRevert(abi.encodeWithSelector(VaultOutflowStubFailure.selector, uint8(0)));
+        vm.expectRevert(abi.encodeWithSelector(ClaimPartsFacet.ClaimPartsRefused.selector, loanId, mockCollateralERC20));
         ClaimFacet(address(diamond)).claimAsBorrower(loanId);
         vm.clearMockedCalls();
     }
@@ -933,11 +964,16 @@ contract ClaimFacetTest is Test {
         uint256 loanId = _createAndAcceptErc20Loan(1000 ether, 2000 ether, 30);
 
         uint256 endTime = block.timestamp + 30 days;
-        vm.warp(endTime + LibVaipakam.gracePeriod(30) + 1);
+        vm.warp(endTime + LibGraceSchedule.period(30, 0) + 1);
         vm.mockCall(
             address(diamond),
             abi.encodeWithSelector(OracleFacet.checkLiquidity.selector, mockCollateralERC20),
             abi.encode(LibVaipakam.LiquidityStatus.Illiquid)
+        );
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.liquidityAnswer.selector, mockCollateralERC20),
+            abi.encode(LibVaipakam.LiquidityStatus.Illiquid, address(0))
         );
         uint256 sellQuote = defaultQuote(address(diamond), loanId);
         DefaultedFacet(address(diamond)).triggerDefault(loanId, sellQuote, defaultAdapterCalls());
@@ -1079,7 +1115,7 @@ contract ClaimFacetTest is Test {
         MockVaultWithdraw.fails(address(diamond), VaultOutflowTypes.AssetKind.ERC20);
 
         vm.prank(lender);
-        vm.expectRevert(abi.encodeWithSelector(VaultOutflowStubFailure.selector, uint8(0)));
+        vm.expectRevert(abi.encodeWithSelector(ClaimPartsFacet.ClaimPartsRefused.selector, loanId, mockERC20));
         ClaimFacet(address(diamond)).claimAsLender(loanId);
         vm.clearMockedCalls();
     }
@@ -1153,10 +1189,14 @@ contract ClaimFacetTest is Test {
 
         MockVaultWithdraw.fails(address(diamond), VaultOutflowTypes.AssetKind.ERC721);
 
+        _mockNftInVault(mockERC20, lender, 0);
+        // The payment is claimed; the returned asset stays owed.
         vm.prank(lender);
-        vm.expectRevert(abi.encodeWithSelector(VaultOutflowStubFailure.selector, uint8(1)));
         ClaimFacet(address(diamond)).claimAsLender(loanId);
         vm.clearMockedCalls();
+        ClaimPartView[] memory parts = ClaimPartsFacet(address(diamond)).getClaimParts(loanId, true);
+        assertEq(parts.length, 1, "one part is still owed");
+        assertEq(uint8(parts[0].part), uint8(ClaimPart.RentalAsset));
     }
 
     /// @dev Covers ERC1155 return failure path.
@@ -1168,10 +1208,14 @@ contract ClaimFacetTest is Test {
 
         MockVaultWithdraw.fails(address(diamond), VaultOutflowTypes.AssetKind.ERC1155);
 
+        _mockNftInVault(mockERC20, lender, 0);
+        // The payment is claimed; the returned asset stays owed.
         vm.prank(lender);
-        vm.expectRevert(abi.encodeWithSelector(VaultOutflowStubFailure.selector, uint8(2)));
         ClaimFacet(address(diamond)).claimAsLender(loanId);
         vm.clearMockedCalls();
+        ClaimPartView[] memory parts = ClaimPartsFacet(address(diamond)).getClaimParts(loanId, true);
+        assertEq(parts.length, 1, "one part is still owed");
+        assertEq(uint8(parts[0].part), uint8(ClaimPart.RentalAsset));
     }
 
     // ─── Tests A–G: NFT-typed claims and settlement edge cases ─────────
@@ -1255,8 +1299,9 @@ contract ClaimFacetTest is Test {
 
         MockVaultWithdraw.fails(address(diamond), VaultOutflowTypes.AssetKind.ERC721);
 
+        _mockNftInVault(mockERC20, lender, 42);
         vm.prank(lender);
-        vm.expectRevert(abi.encodeWithSelector(VaultOutflowStubFailure.selector, uint8(1)));
+        vm.expectRevert(abi.encodeWithSelector(ClaimPartsFacet.ClaimPartsRefused.selector, loanId, mockERC20));
         ClaimFacet(address(diamond)).claimAsLender(loanId);
         vm.clearMockedCalls();
     }
@@ -1270,8 +1315,9 @@ contract ClaimFacetTest is Test {
 
         MockVaultWithdraw.fails(address(diamond), VaultOutflowTypes.AssetKind.ERC1155);
 
+        _mockNftInVault(mockCollateralERC20, borrower, 42);
         vm.prank(borrower);
-        vm.expectRevert(abi.encodeWithSelector(VaultOutflowStubFailure.selector, uint8(2)));
+        vm.expectRevert(abi.encodeWithSelector(ClaimPartsFacet.ClaimPartsRefused.selector, loanId, mockCollateralERC20));
         ClaimFacet(address(diamond)).claimAsBorrower(loanId);
         vm.clearMockedCalls();
     }
@@ -1347,8 +1393,9 @@ contract ClaimFacetTest is Test {
         // Mock vaultWithdrawERC1155 to fail
         MockVaultWithdraw.fails(address(diamond), VaultOutflowTypes.AssetKind.ERC1155);
 
+        _mockNftInVault(mockERC20, lender, 42);
         vm.prank(lender);
-        vm.expectRevert(abi.encodeWithSelector(VaultOutflowStubFailure.selector, uint8(2)));
+        vm.expectRevert(abi.encodeWithSelector(ClaimPartsFacet.ClaimPartsRefused.selector, loanId, mockERC20));
         ClaimFacet(address(diamond)).claimAsLender(loanId);
         vm.clearMockedCalls();
     }
@@ -1364,8 +1411,9 @@ contract ClaimFacetTest is Test {
         // Mock vaultWithdrawERC721 to fail
         MockVaultWithdraw.fails(address(diamond), VaultOutflowTypes.AssetKind.ERC721);
 
+        _mockNftInVault(mockCollateralERC20, borrower, 42);
         vm.prank(borrower);
-        vm.expectRevert(abi.encodeWithSelector(VaultOutflowStubFailure.selector, uint8(1)));
+        vm.expectRevert(abi.encodeWithSelector(ClaimPartsFacet.ClaimPartsRefused.selector, loanId, mockCollateralERC20));
         ClaimFacet(address(diamond)).claimAsBorrower(loanId);
         vm.clearMockedCalls();
     }
@@ -1562,6 +1610,45 @@ contract ClaimFacetTest is Test {
         f.runClaim(id, false);
     }
 
+    /// A sale or a handover gives the side a new token, whose moves count from
+    /// zero again. A holder that sells its side and takes it back has the
+    /// allowance of its old token, not one for the new: no run without a new
+    /// word, on either side.
+    function testClaimRun_lapsesOnASaleAndBuyBack_bothSides() public {
+        (uint256 id, ClaimFacet f) = _runReady();
+        PositionMoveHost host = new PositionMoveHost();
+        bytes4[] memory sel = new bytes4[](1);
+        sel[0] = PositionMoveHost.moveSide.selector;
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](1);
+        cuts[0] = IDiamondCut.FacetCut(address(host), IDiamondCut.FacetCutAction.Add, sel);
+        IDiamondCut(address(diamond)).diamondCut(cuts, address(0), "");
+        address other = makeAddr("sideBuyer");
+        VaultFactoryFacet(address(diamond)).getOrCreateUserVault(other);
+
+        for (uint256 i; i < 2; ++i) {
+            bool borrowerSide = i == 1;
+            address holder = borrowerSide ? borrower : lender;
+            vm.prank(holder);
+            f.setClaimRunConsent(id, borrowerSide, true);
+            PositionMoveHost(address(diamond)).moveSide(id, borrowerSide, other, holder);
+            PositionMoveHost(address(diamond)).moveSide(id, borrowerSide, holder, other);
+            (address named, bool inForce) = f.getClaimRunConsent(id, borrowerSide);
+            assertEq(named, holder, "the old allowance still names the holder");
+            assertFalse(inForce, "but not for this token");
+        }
+        _repayLoan(id);
+        for (uint256 i; i < 2; ++i) {
+            vm.prank(RUNNER);
+            vm.expectRevert(abi.encodeWithSelector(ClaimFacet.ClaimRunNotAllowed.selector, id, i == 1));
+            f.runClaim(id, i == 1);
+        }
+        // A new word for the token held now counts.
+        vm.prank(lender);
+        f.setClaimRunConsent(id, false, true);
+        vm.prank(RUNNER);
+        f.runClaim(id, false);
+    }
+
     /// The allowance lapses when the token moves, also away and back.
     function testClaimRun_lapsesOnAMoveAndBack() public {
         (uint256 id, ClaimFacet f) = _runReady();
@@ -1640,11 +1727,16 @@ contract ClaimFacetTest is Test {
         f.setClaimRunConsent(id, false, true);
         vm.prank(borrower);
         f.setClaimRunConsent(id, true, true);
-        vm.warp(block.timestamp + 30 days + LibVaipakam.gracePeriod(30) + 1);
+        vm.warp(block.timestamp + 30 days + LibGraceSchedule.period(30, 0) + 1);
         vm.mockCall(
             address(diamond),
             abi.encodeWithSelector(OracleFacet.checkLiquidity.selector, mockCollateralERC20),
             abi.encode(LibVaipakam.LiquidityStatus.Illiquid)
+        );
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.liquidityAnswer.selector, mockCollateralERC20),
+            abi.encode(LibVaipakam.LiquidityStatus.Illiquid, address(0))
         );
         uint256 sellQuote = defaultQuote(address(diamond), id);
         DefaultedFacet(address(diamond)).triggerDefault(id, sellQuote, defaultAdapterCalls());
@@ -1656,5 +1748,78 @@ contract ClaimFacetTest is Test {
         vm.prank(RUNNER);
         vm.expectRevert(abi.encodeWithSelector(ClaimFacet.ClaimRunNotAllowed.selector, id, true));
         f.runClaim(id, true);
+    }
+
+    // -- A holder that only received the token (VLT-034) --------------------
+
+    function _noVault(address who) internal view {
+        assertEq(VaultFactoryFacet(address(diamond)).getUserVaultAddress(who), address(0), "no vault was made");
+    }
+
+    /// @dev The two hosts a side's move to its token holder, and the read of
+    ///      what is free in a vault, need beside this suite's own cut.
+    function _cutHolderMoveHosts() private {
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](2);
+        cuts[0].facetAddress = ArtifactDeploy.deploy(type(InteractionRewardsFacet).name);
+        cuts[0].functionSelectors = new bytes4[](1);
+        cuts[0].functionSelectors[0] = InteractionRewardsFacet.repointRewardEntryInternal.selector;
+        cuts[1].facetAddress = ArtifactDeploy.deploy(type(MetricsFacet).name);
+        cuts[1].functionSelectors = new bytes4[](1);
+        cuts[1].functionSelectors[0] = MetricsFacet.getFreeBalance.selector;
+        IDiamondCut(address(diamond)).diamondCut(cuts, address(0), "");
+    }
+
+    /// Both positions in wallets that have nothing else: the borrower's
+    /// partial and full repayments complete, make no vault and keep each
+    /// side's amounts waiting; each holder's own claim makes the vault and
+    /// collects.
+    function testVlt034_repaymentsMakeNoHolderVault_ownClaimDoes() public {
+        uint256 id = _createAndAcceptErc20Loan(1000 ether, 2000 ether, 30);
+        LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(id);
+        address newLender = makeAddr("tokenOnlyLender");
+        address newBorrower = makeAddr("tokenOnlyBorrower");
+        LibTestPositionNFT.move(address(diamond), l.lenderTokenId, newLender);
+        LibTestPositionNFT.move(address(diamond), l.borrowerTokenId, newBorrower);
+        vm.warp(vm.getBlockTimestamp() + 2 days);
+
+        _repayLoan(id);
+        _noVault(newLender);
+        _noVault(newBorrower);
+        (, uint256 lenderDue,) = ClaimViewFacet(address(diamond)).getClaimableAmount(id, true);
+        assertGe(lenderDue, 1000 ether, "the lender side's amount waits on record");
+
+        // The collateral waits under the loan's lien, out of the first
+        // borrower's reach.
+        assertEq(
+            MetricsFacet(address(diamond)).getFreeBalance(borrower, mockCollateralERC20, 0, 2000 ether), 0, "nothing free of it"
+        );
+
+        vm.prank(newLender);
+        ClaimFacet(address(diamond)).claimAsLender(id);
+        assertEq(_vaultBal(newLender, mockERC20), lenderDue, "collected into the vault its own claim made");
+        vm.prank(newBorrower);
+        ClaimFacet(address(diamond)).claimAsBorrower(id);
+        assertEq(_vaultBal(newBorrower, mockCollateralERC20), 2000 ether);
+        assertEq(uint256(LoanFacet(address(diamond)).getLoanDetails(id).status), uint256(LibVaipakam.LoanStatus.Settled));
+    }
+
+    /// Allowing somebody to run the claim is the holder's own step, so it
+    /// makes the vault the run needs.
+    function testVlt034_allowingARunMakesTheHoldersVault() public {
+        (uint256 id, ClaimFacet f) = _runReady();
+        address holder = makeAddr("tokenOnlyLender");
+        LibTestPositionNFT.move(
+            address(diamond), LoanFacet(address(diamond)).getLoanDetails(id).lenderTokenId, holder
+        );
+        vm.warp(vm.getBlockTimestamp() + 2 days);
+        _noVault(holder);
+        vm.prank(holder);
+        f.setClaimRunConsent(id, false, true);
+        assertTrue(VaultFactoryFacet(address(diamond)).getUserVaultAddress(holder) != address(0), "made here");
+        _repayLoan(id);
+        (, uint256 due,) = ClaimViewFacet(address(diamond)).getClaimableAmount(id, true);
+        vm.prank(RUNNER);
+        f.runClaim(id, false);
+        assertEq(_vaultBal(holder, mockERC20), due, "the run pays into it");
     }
 }

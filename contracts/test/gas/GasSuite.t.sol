@@ -282,7 +282,7 @@ contract GasSuiteTest is GasSuiteBase {
             "vault_withdraw",
             lender,
             abi.encodeCall(
-                VaultDepositoryFacet.withdrawFromVault, (lender, uint8(LibVaipakam.AssetType.ERC20), mockERC20, 0, 50 ether, lender)
+                VaultDepositoryFacet.withdrawFromVault, (lender, uint8(LibVaipakam.AssetType.ERC20), mockERC20, 0, 50 ether, lender, 50 ether)
             )
         );
     }

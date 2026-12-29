@@ -144,6 +144,10 @@ describe('#1691: nothing for a wallet or network other than the reviewed one', (
     expect(makes.length).toBeGreaterThan(10);
     expect(makes.filter(([, s]) => !s.includes('approvalStands:')).map(([f]) => f)).toEqual([]);
   });
+  it('no flow puts an approval back itself when it stops: the tracker does, and knows when a call may have been sent', () => {
+    const files = import.meta.glob(['../../**/*.ts', '../../**/*.tsx', '!../../**/*.test.ts'], { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
+    expect(Object.entries(files).filter(([, s]) => /\bconst stop = async\b/.test(s)).map(([f]) => f)).toEqual([]);
+  });
 
   it('the same wallet and network: the flow is saved, then sent', async () => {
     const save = vi.fn();

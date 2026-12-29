@@ -3,6 +3,7 @@ pragma solidity ^0.8.29;
 
 import {SetupTest} from "./SetupTest.t.sol";
 import {ClaimFacet} from "../src/facets/ClaimFacet.sol";
+import {ClaimPartsFacet} from "../src/facets/ClaimPartsFacet.sol";
 import {ClaimViewFacet} from "../src/facets/ClaimViewFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
 import {RepayFacet} from "../src/facets/RepayFacet.sol";
@@ -11,7 +12,12 @@ import {VaipakamNFTFacet} from "../src/facets/VaipakamNFTFacet.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
+import {LibSanctionedLock} from "../src/libraries/LibSanctionedLock.sol";
+import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
+import {FeeOnTransferERC20Mock} from "./mocks/FeeOnTransferERC20Mock.sol";
+import {MockSanctionsList} from "./mocks/MockSanctionsList.sol";
+import {Vm} from "forge-std/Vm.sol";
 import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 import {WeirdERC20Mock} from "./mocks/WeirdERC20Mock.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
@@ -24,7 +30,7 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
  *         refusing token; the open-loan cells also check that a second park by
  *         the same payer adds to its record, that a different payer gets its
  *         own, that each record is released by its own call, and that the
- *         lender side's terminal claim waits while one is open.
+ *         lender side's terminal claim keeps one for later.
  */
 contract ParkEveryLenderLegTest is SetupTest {
     uint256 internal constant LOAN = 1;
@@ -193,6 +199,7 @@ contract ParkEveryLenderLegTest is SetupTest {
     function test_FromPayer_DifferentPayer_OwnRecord() public {
         _scaffold(false);
         address other = makeAddr("otherPayer");
+        _vault(other); // a payment never creates the vault it waits in
         ERC20Mock(mockERC20).mint(other, 40 ether);
         vm.prank(other);
         IERC20(mockERC20).approve(address(diamond), type(uint256).max);
@@ -217,9 +224,10 @@ contract ParkEveryLenderLegTest is SetupTest {
         assertEq(_held(), 40 ether, "only the released record is held");
     }
 
-    /// @notice The lender's terminal claim waits while a held record is open,
-    ///         and pays once each record is released.
-    function test_Claim_WaitsForHeldRecords() public {
+    /// @notice An open-loan record still parked is kept for a later claim: the
+    ///         terminal claim pays what reached the lender's vault, and the
+    ///         position stays until the record is released and claimed too.
+    function test_Claim_KeepsHeldRecordsForLater() public {
         _scaffold(false);
         vm.prank(borrower);
         RepayFacet(address(diamond)).repayPartial(LOAN, 100 ether);
@@ -228,16 +236,25 @@ contract ParkEveryLenderLegTest is SetupTest {
         assertEq(uint8(LoanFacet(address(diamond)).getLoanDetails(LOAN).status), uint8(LibVaipakam.LoanStatus.Repaid));
         assertEq(SettlementLegFacet(address(diamond)).getParkedLenderLeg(LOAN).amount, PRINCIPAL - 100 ether);
 
-        w.setFrozen(lVault, false);
+        // While the token refuses the lender's vault, nothing can be paid.
         vm.prank(lender);
-        vm.expectRevert(abi.encodeWithSelector(IVaipakamErrors.HeldLenderLegsParked.selector, LOAN, 1));
+        vm.expectRevert(abi.encodeWithSelector(ClaimPartsFacet.ClaimPartsRefused.selector, LOAN, mockERC20));
         ClaimFacet(address(diamond)).claimAsLender(LOAN);
+
+        w.setFrozen(lVault, false);
+        vm.prank(borrower);
+        ClaimFacet(address(diamond)).claimAsBorrower(LOAN);
+        vm.prank(lender);
+        ClaimFacet(address(diamond)).claimAsLender(LOAN);
+        assertEq(_tracked(lender), PRINCIPAL - 100 ether, "the final payment is paid");
+        assertEq(uint8(LoanFacet(address(diamond)).getLoanDetails(LOAN).status), uint8(LibVaipakam.LoanStatus.Repaid));
 
         SettlementLegFacet(address(diamond)).releaseParkedHeldLeg(LOAN, borrower);
         vm.prank(lender);
         ClaimFacet(address(diamond)).claimAsLender(LOAN);
         assertEq(_bal(bVault), 0, "both legs left the borrower's vault");
         assertEq(_tracked(lender), PRINCIPAL, "the lender's vault holds the whole repayment");
+        assertEq(uint8(LoanFacet(address(diamond)).getLoanDetails(LOAN).status), uint8(LibVaipakam.LoanStatus.Settled));
     }
 
     // -- The other entries, one refusing-token cell each -------------------
@@ -493,14 +510,14 @@ contract ParkEveryLenderLegTest is SetupTest {
         SettlementLegFacet(address(diamond)).payMatchedLeg(_t(1, 1), borrower, 2);
     }
     /// @notice An in-place extension's interest goes through the seam to the
-    ///         lender-position holder's vault with no principal; a token that
+    ///         stored lender's vault, held for the position, with no principal; a token that
     ///         refuses it reverts the (optional) extension, nothing parks.
     function test_ExtensionInterest_DeliversOrReverts() public {
         _scaffold(false);
         ERC20Mock(mockERC20).mint(address(diamond), 12 ether);
         vm.prank(address(diamond));
         vm.expectRevert();
-        SettlementLegFacet(address(diamond)).payExtensionInterest(_t(12 ether, 0), borrower, lender, 12 ether);
+        SettlementLegFacet(address(diamond)).payExtensionInterest(_t(12 ether, 0), borrower, 12 ether);
         assertEq(SettlementLegFacet(address(diamond)).getParkedLenderLeg(LOAN).amount, 0, "nothing parked");
 
         w.setFrozen(lVault, false);
@@ -509,11 +526,77 @@ contract ParkEveryLenderLegTest is SetupTest {
             LOAN, LENDER_TOKEN_ID, borrower, LibVaipakam.LegPurpose.Repayment, mockERC20, 12 ether, 0, false
         );
         vm.prank(address(diamond));
-        SettlementLegFacet(address(diamond)).payExtensionInterest(_t(12 ether, 0), borrower, lender, 12 ether);
-        assertEq(_bal(lVault), 12 ether, "in the holder's vault");
+        SettlementLegFacet(address(diamond)).payExtensionInterest(_t(12 ether, 0), borrower, 12 ether);
+        assertEq(_bal(lVault), 12 ether, "held in the lender's vault");
         assertEq(_bal(address(diamond)), 0, "nothing left on the Diamond");
 
         vm.expectRevert();
-        SettlementLegFacet(address(diamond)).payExtensionInterest(_t(1, 0), borrower, lender, 1);
+        SettlementLegFacet(address(diamond)).payExtensionInterest(_t(1, 0), borrower, 1);
+    }
+
+    // -- The lock event names what rests in the flagged lender's vault -----
+
+    /// @dev The sanctions list, with the lender on it.
+    function _flagLender() internal {
+        MockSanctionsList list = new MockSanctionsList();
+        list.setFlagged(lender, true);
+        vm.prank(owner);
+        ProfileFacet(address(diamond)).setSanctionsOracle(address(list));
+    }
+
+    /// @dev Every {SanctionedProceedsLocked} since the last record: how many,
+    ///      and the last one's amount.
+    function _locks() internal returns (uint256 count, uint256 amount) {
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        for (uint256 i; i < logs.length; ++i) {
+            if (logs[i].topics[0] != LibSanctionedLock.SanctionedProceedsLocked.selector) continue;
+            ++count;
+            (, amount) = abi.decode(logs[i].data, (address, uint256));
+        }
+    }
+
+    /// @notice A share the token refuses waits in the payer's vault, so
+    ///         nothing is locked in the lender's and no lock is stated. Once
+    ///         the token delivers, it is, with the amount.
+    function test_LockEvent_OnlyForWhatReachedTheVault() public {
+        _scaffold(false);
+        _flagLender();
+        vm.recordLogs();
+        vm.startPrank(address(diamond));
+        assertTrue(
+            SettlementLegFacet(address(diamond)).payLenderPayoffOrPark(_t(60 ether, 50 ether), borrower, false, 0, 0)
+        );
+        vm.stopPrank();
+        (uint256 count,) = _locks();
+        assertEq(count, 0, "parked: no lock");
+
+        w.setFrozen(lVault, false);
+        vm.startPrank(address(diamond));
+        assertFalse(
+            SettlementLegFacet(address(diamond)).holdLenderFromPayerOrPark(_t(10 ether, 10 ether), borrower, 0, 0)
+        );
+        vm.stopPrank();
+        uint256 amount;
+        (count, amount) = _locks();
+        assertEq(count, 1, "delivered: one lock");
+        assertEq(amount, 10 ether);
+    }
+
+    /// @notice Collateral handed over in kind in a token that charges
+    ///         for its transfer is stated with what arrived.
+    function test_LockEvent_StatesWhatArrived() public {
+        _scaffold(false);
+        _flagLender();
+        vm.etch(col, address(new FeeOnTransferERC20Mock("Fee", "FEE", 18)).code);
+        FeeOnTransferERC20Mock(col).setFeeBps(100);
+        vm.recordLogs();
+        _enterGuard();
+        vm.prank(address(diamond));
+        (bool parked, uint256 arrived) = SettlementLegFacet(address(diamond)).moveInKindCollateralOrPark(LOAN);
+        assertFalse(parked);
+        assertEq(arrived, COLLATERAL * 99 / 100);
+        (uint256 count, uint256 amount) = _locks();
+        assertEq(count, 1);
+        assertEq(amount, arrived, "the arrived amount");
     }
 }

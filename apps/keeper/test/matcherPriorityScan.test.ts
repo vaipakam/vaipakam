@@ -7,7 +7,7 @@
 import { SendBudget } from '../src/sendBudget';
 import { describe, expect, it, vi } from 'vitest';
 import { multicallFromReads } from './helpers/multicallFromReads';
-import { INTENT_ERR_TAKEOVER_OFFER, intentRefusalScope, priorityState, receiptSpentPriorityCredit, runIntentFillPass } from '../src/matcher';
+import { INTENT_ERR_LENDER_SIDE_REFUSED, intentRefusalScope, priorityState, receiptSpentPriorityCredit, runIntentFillPass } from '../src/matcher';
 import { encodeEventTopics, encodeAbiParameters } from 'viem';
 
 const SOLVER = '0x00000000000000000000000000000000000000aa';
@@ -143,9 +143,17 @@ describe('intentRefusalScope — one rule for how far a refusal reaches', () => 
     expect(intentRefusalScope(CAPACITY)).toBe('capacity');
     for (const e of [1, 3, 4]) expect(intentRefusalScope(e)).toBe('pass');
   });
-  it('a takeover-offer refusal is the borrower offer\'s alone: the intent goes on to its next borrower', () => {
-    expect(INTENT_ERR_TAKEOVER_OFFER).toBe(30);
-    expect(intentRefusalScope(INTENT_ERR_TAKEOVER_OFFER)).toBe('borrower');
+  it('the slot owner\'s closed account ends the intent; the request\'s own refusals end only the pairing', () => {
+    expect(intentRefusalScope(32, 'ProtectedVaultLocked')).toBe('intent');
+    for (const e of [20, 33, 35, 36]) expect(intentRefusalScope(e, 'ProtectedVaultLocked')).toBe('borrower');
+  });
+  it('a lender-side refusal ends the intent only when it reads the slot alone', () => {
+    for (const r of ['AssetPaused', 'AccountRetired', 'ProtectedVaultLocked', 'RiskTierTooLow', 'IlliquidPairNotConsented', 'MidTierPairNotAcknowledged', 'SelfCollateralizedOffer']) {
+      expect(intentRefusalScope(INTENT_ERR_LENDER_SIDE_REFUSED, r)).toBe('intent');
+    }
+    for (const r of ['OfferDurationExceedsCap', 'MinCollateralBelowFloor', '', null]) {
+      expect(intentRefusalScope(INTENT_ERR_LENDER_SIDE_REFUSED, r)).toBe('borrower');
+    }
   });
 });
 

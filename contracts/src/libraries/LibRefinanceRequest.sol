@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibLiveOrder} from "./LibLiveOrder.sol";
 import {LibVaipakam} from "./LibVaipakam.sol";
 import {LibLoanCollateral} from "./LibLoanCollateral.sol";
 import {LibPositionNFT} from "./LibPositionNFT.sol";
@@ -237,14 +238,10 @@ library LibRefinanceRequest {
         if (offsetOfferId != 0) {
             revert IVaipakamErrors.RefinanceBlockedByOffset(loanId, offsetOfferId);
         }
-        LibVaipakam.assertNoLiveIntentCommit(loanId);
+        LibLiveOrder.requireWay(loanId, LibLiveOrder.OrderEnd.Refinanced, address(0));
         LibVaipakam.Loan storage loan = s.loans[loanId];
-        if (loan.periodicInterestCadence != LibVaipakam.PeriodicInterestCadence.None) {
-            uint256 graceEndsAt = LibPeriodicInterest.settleAllowedFromAt(loan);
-            if (block.timestamp >= graceEndsAt) {
-                revert IVaipakamErrors.RefinanceRequiresPeriodSettle(loanId, graceEndsAt);
-            }
-        }
+        (bool overdue, uint256 graceEndsAt) = LibPeriodicInterest.periodOverdue(loan);
+        if (overdue) revert IVaipakamErrors.RefinanceRequiresPeriodSettle(loanId, graceEndsAt);
         if (
             o.refinanceCarryOver &&
             !LibAutoRefinanceCheck.isCarryOver(

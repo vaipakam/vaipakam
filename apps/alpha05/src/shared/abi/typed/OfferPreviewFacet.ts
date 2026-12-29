@@ -346,6 +346,36 @@ export default [
             "name": "openToAllAt",
             "type": "uint64",
             "internalType": "uint64"
+          },
+          {
+            "name": "maxPriceMoveBps",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "refCollateralPrice1e18",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "refPrincipalPrice1e18",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "settingsVersion",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "lendingAssetIlliquid",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "collateralAssetIlliquid",
+            "type": "bool",
+            "internalType": "bool"
           }
         ]
       },

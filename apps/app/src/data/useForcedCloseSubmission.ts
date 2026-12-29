@@ -648,8 +648,8 @@ export function useForcedCloseSubmission({
    *  establishes `success` independently. At that point the hold requires
    *  every readiness read to postdate the disposition, and `consent`
    *  carries `staleTime: 10 * 60_000` with no `refetchInterval`, so
-   *  nothing would ever advance it: after a PARTIAL match the live
-   *  residual stays locked with success already known. That is the
+   *  nothing would ever advance it: after a sale that only
+   *  recorded its failure the live loan stays locked with success already known. That is the
    *  round-29 latch again, reached through the round-52 anchor.
    *
    *  Keyed by hash so it fires once per transaction rather than on every
@@ -674,8 +674,8 @@ export function useForcedCloseSubmission({
    *  identity, and tore this effect down while its own invalidation was
    *  still in flight. The replacement effect then found `invalidatedFor`
    *  already holding the hash and declined to retry, so nothing ever
-   *  recorded the refresh: the round-29 LATCH, on a residual a partial
-   *  internal match had left live. The effect triggered the teardown that
+   *  recorded the refresh: the round-29 LATCH, on a loan the
+   *  close-out had left live. The effect triggered the teardown that
    *  cancelled its own completion. */
   const onClosedOutRef = useRef(onClosedOut);
   useEffect(() => {
@@ -752,7 +752,7 @@ export function useForcedCloseSubmission({
     // (`query.js:184-193`). That pre-mine read then settles, advances the
     // counter, clears the invalidation, and nothing refetches again: the
     // hold releases with no post-success read at all, which after a
-    // partial match re-offers the residual under the old match copy.
+    // close-out that left the loan live re-offers it under the old copy.
     //
     // `cancelQueries` reverts in-flight fetches without advancing
     // counters, so cancelling before snapshotting leaves nothing running
@@ -905,13 +905,11 @@ export function useForcedCloseSubmission({
         // Dropping our own record on it was wrong, and my earlier
         // reasoning for keeping it was wrong in an instructive way: I
         // argued the pre-send simulation was the backstop, having checked
-        // whether the re-offered action would FAIL. On a partial internal
-        // match it does not fail — the loan is deliberately still Active,
-        // so `triggerDefault` simulates and executes fine. What is stale
-        // is the DESCRIPTION: this tab still holds cached
-        // `ready-internal-match` copy promising settlement in the lent
-        // asset, while the same empty-route call now takes the in-kind
-        // fallback. The lender confirms one outcome and gets another.
+        // whether the re-offered action would FAIL. Where the
+        // first one left the loan Active it does not fail, so
+        // `triggerDefault` simulates and executes fine. What is stale is
+        // the DESCRIPTION: this tab can still hold cached copy for an
+        // ending the loan has since moved past. The lender confirms one outcome and gets another.
         //
         // A simulation cannot catch that, because the transaction is
         // legitimate. Only this tab's own post-success refresh can, which
@@ -949,7 +947,7 @@ export function useForcedCloseSubmission({
   /** ROUND 53 P1 — the device-local record is cleared once the
    *  transaction is DISPOSED of, not when the card unmounts. Leaving it
    *  would make every later visit to this position re-watch a settled
-   *  transaction, and on a partial match that means holding the residual
+   *  transaction, and where the loan is still live that means holding it
    *  shut behind a disposition that was already acted on.
    *
    *  ROUND 54 P2 — but a SUCCESS is not disposed of the moment its

@@ -11,7 +11,11 @@ import {artifactRootState, hasParentSegment, unredirectedRecordRoot} from "./Art
 // address(0) and the guard reported every deploy as missing a facet. A
 // hand-written interface is not a free abstraction when a selector is the thing
 // being looked up.
-import {IDiamondCut} from "@diamond-3/interfaces/IDiamondCut.sol";
+
+/// @dev The one read {Deployments.writeVaultBeacon} makes of a vault beacon.
+interface IVaultProxyInitCodeHash {
+    function PROXY_INIT_CODE_HASH() external view returns (bytes32);
+}
 
 /// @dev Minimal loupe surface, declared here so the artifact library keeps no
 ///      dependency on the domain contracts it records. The CUT interface is
@@ -355,8 +359,8 @@ library Deployments {
     /// every per-chain env read goes through it: the artifact fallback
     /// here (on Base Sepolia `_legacyEnvAddress("DIAMOND_ADDRESS")`
     /// resolves to `vm.envAddress("BASE_SEPOLIA_DIAMOND_ADDRESS")`) and
-    /// the per-chain settings `ConfigureOracle`, `ConfigureVPFIBuy` and
-    /// `DeployUniV3Adapter` read. Ethereum mainnet is `ETHEREUM_`. Polygon
+    /// the per-chain settings `ConfigureOracle` and `DeployUniV3Adapter`
+    /// read. Ethereum mainnet is `ETHEREUM_`. Polygon
     /// zkEVM is not mapped: zk-rollup chains are out of scope, and
     /// `deploy-mainnet.sh` refuses it.
     function envPrefix() internal view returns (string memory) {
@@ -424,10 +428,6 @@ library Deployments {
     ///         wrapped-native oracle reference `DeployTestnetMocks`
     ///         persists (on Anvil it deploys an inline mock WETH and
     ///         records it here). Returns address(0) when absent.
-    ///         `DeployTestnetVPFI` uses it so the local Anvil sequence
-    ///         (mocks first, VPFI second) reuses the same WETH instead
-    ///         of silently wiring `setVPFIDiscountETHPriceAsset(0)`,
-    ///         which disables the discount quote.
     function readWethOptional() internal view returns (address) {
         return _tryReadAddr(".weth");
     }
@@ -520,6 +520,9 @@ library Deployments {
     ///         `.sanctionsTestnetOverlay`, the overlay `ConfigureSanctionsOracle`
     ///         last deployed on this testnet. Zero where none was deployed.
     function readSanctionsTestnetOverlayOptional() internal view returns (address) { return _tryReadAddr(".sanctionsTestnetOverlay"); }
+    /// @notice Optional, non-reverting read of `.testnetSequencerFeed`. Zero
+    ///         where none was deployed, as on every mainnet.
+    function readTestnetSequencerFeedOptional() internal view returns (address) { return _tryReadAddr(".testnetSequencerFeed"); }
     /// @notice #2443 — optional, non-reverting read of `.sanctionsList`, the
     ///         `SanctionsList` `DeploySanctionsList` last deployed on this
     ///         chain. Zero where none was deployed.
@@ -674,20 +677,41 @@ library Deployments {
 
     function writeDiamond(address a)         internal { _writeAddr(".diamond",         a); }
     function writeVaultImpl(address a)      internal { _writeAddr(".vaultImpl",      a); }
-    function writeVaultBeacon(address a)    internal { _writeAddr(".vaultBeacon",    a); }
+    /// @notice The vault beacon, and the creation code hash of the vaults it
+    ///         stands behind. An app works out a wallet's vault address from
+    ///         this record, so it need not trust the node it reads from.
+    /// @dev Written together, so the two always name the same beacon.
+    function writeVaultBeacon(address a) internal {
+        _writeAddr(".vaultBeacon", a);
+        _writeBytes32(".vaultProxyInitCodeHash", IVaultProxyInitCodeHash(a).PROXY_INIT_CODE_HASH());
+    }
     function writePositionNFT(address a)    internal { _writeAddr(".positionNFT",    a); }
     function writeProtocolRegistry(address a) internal { _writeAddr(".protocolRegistry", a); }
     /// @notice Deploy step 4 — the collateral listing executor proxy.
     function writeCollateralListingExecutor(address a) internal { _writeAddr(".collateralListingExecutor", a); }
     function writeVaultProtection(address a) internal { _writeAddr(".vaultProtection", a); }
+    /// @dev #4230 — the vault's own line of the withdrawal limit, fixed in the
+    ///      vault code.
+    function writeVaultLimit(address a) internal { _writeAddr(".vaultLimit", a); }
+    /// @dev #4230 — the owner's own withdrawal settings, fixed in the
+    ///      protected-mode code.
+    function writeVaultOwnLimits(address a) internal { _writeAddr(".vaultOwnLimits", a); }
     function writeVaultRecovery(address a) internal { _writeAddr(".vaultRecovery", a); }
+    /// @dev The code of the owner wallet's replacement ({VaultReplacement}),
+    ///      fixed in the vault's protection code beside the recovery code.
+    function writeVaultReplacement(address a) internal { _writeAddr(".vaultReplacement", a); }
     /// @notice #3272 — the chain's PriceGuard, the one price source the
     ///         Diamond and the vaults read (through the registry pointer).
     function writePriceGuard(address a) internal { _writeAddr(".priceGuard", a); }
     /// @dev #3206 — the withdrawal limit settings.
     function writeOutflowLimitConfig(address a) internal { _writeAddr(".outflowLimitConfig", a); }
+    /// @dev #4230 — the record of the platform's manual pauses.
+    function writePauseRecord(address a) internal { _writeAddr(".pauseRecord", a); }
     /// @notice #3437 — the reader whose code answers that guard's price reads.
     function writePriceGuardReader(address a) internal { _writeAddr(".priceGuardReader", a); }
+    /// @notice #3640 — the rules contract that checks that guard's changes and
+    ///         its records of a silent source.
+    function writePriceGuardRules(address a) internal { _writeAddr(".priceGuardRules", a); }
     function writeSequencerOutageClock(address a) internal { _writeAddr(".sequencerOutageClock", a); }
     /// @notice #4455 — the platform's own sequencer outage record the clock reads.
     function writeSequencerOutageRecord(address a) internal { _writeAddr(".sequencerOutageRecord", a); }
@@ -760,6 +784,9 @@ library Deployments {
     ///         is deployed and independently of whether the Diamond has been
     ///         pointed at it yet.
     function writeSanctionsTestnetOverlay(address a) internal { _writeAddr(".sanctionsTestnetOverlay", a); }
+    /// @notice The `TestnetSequencerFeed` `DeployTestnetSequencerFeed` deployed
+    ///         on this chain. No mainnet has one.
+    function writeTestnetSequencerFeed(address a) internal { _writeAddr(".testnetSequencerFeed", a); }
     /// @notice #2443 — the `SanctionsList` deployed on this chain, recorded
     ///         when deployed and independently of what the Diamond screens.
     function writeSanctionsList(address a) internal { _writeAddr(".sanctionsList", a); }
@@ -775,7 +802,6 @@ library Deployments {
     function writeWeth(address a)            internal { _writeAddr(".weth",            a); }
     function writeTreasury(address a)        internal { _writeAddr(".treasury",        a); }
     function writeAdmin(address a)           internal { _writeAddr(".admin",           a); }
-    function writeVpfiDiscountEthPriceAsset(address a) internal { _writeAddr(".vpfiDiscountEthPriceAsset", a); }
 
     function writeMockChainlinkAggregator(address a) internal { _writeAddr(".mockChainlinkAggregator", a); }
     function writeMockUniswapV3Factory(address a)    internal { _writeAddr(".mockUniswapV3Factory",    a); }
@@ -1010,17 +1036,7 @@ library Deployments {
         printRecordedFacets();
 
         address[] memory routed = ILoupeMinimal(diamond).facetAddresses();
-        address[] memory recorded = new address[](routed.length + 1);
-        for (uint256 i; i < routed.length; ++i) recorded[i] = routed[i];
-        // `diamondCutFacet` is appended SEPARATELY: the Diamond's constructor
-        // installs that selector by writing `selectorToFacetAndPosition`
-        // directly, so `facetAddresses()` structurally cannot report it, and a
-        // check built only on that enumeration would be blind to the one facet
-        // that can never be re-cut (#1798 r9).
-        recorded[routed.length] =
-            ILoupeMinimal(diamond).facetAddress(IDiamondCut.diamondCut.selector);
-
-        string memory failure = check(recorded);
+        string memory failure = check(routed);
         if (bytes(failure).length == 0) return;
         (string memory prior, bool existed) = callerSnapshot();
         restoreArtifact(prior, existed);
@@ -1643,6 +1659,13 @@ library Deployments {
         requireMarkedPublication(jsonKey);
         _ensureFile();
         CHEATS.writeJson(CHEATS.toString(a), path(), jsonKey);
+    }
+
+    function _writeBytes32(string memory jsonKey, bytes32 v) private {
+        if (_dryRunSkips(jsonKey)) return;
+        requireMarkedPublication(jsonKey);
+        _ensureFile();
+        CHEATS.writeJson(CHEATS.toString(v), path(), jsonKey);
     }
 
     function _writeUint(string memory jsonKey, uint256 v) private {

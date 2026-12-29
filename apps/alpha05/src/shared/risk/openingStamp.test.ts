@@ -84,10 +84,12 @@ describe('#4475 — one read rule for the stamp basis (Codex #4490 r6)', () => {
     ({
       readContract: async ({ functionName, args }: { functionName: string; args: readonly unknown[] }) => {
         calls.push(functionName);
-        if (functionName === 'getAssetPriceStatus') return [0, 0n, 0];
-        if (functionName === 'checkLiquidity') return admission[String(args[0])];
+        if (functionName === 'liquidityAnswer') return [admission[String(args[0])], '0x0000000000000000000000000000000000000000'];
         if (functionName === 'checkLiquidityOnActiveNetwork') return 0;
-        if (functionName === 'getOpeningStamp') return [8_000, 350];
+        if (functionName === 'getOpeningStamp') {
+          expect(args).toEqual([COLL, LEND]);
+          return [8_000, 350];
+        }
         throw new Error(functionName);
       },
     }) as unknown as PublicClient;

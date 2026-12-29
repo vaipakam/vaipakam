@@ -91,6 +91,11 @@
         "name": "recovered",
         "type": "bool",
         "internalType": "bool"
+      },
+      {
+        "name": "known",
+        "type": "bool[]",
+        "internalType": "bool[]"
       }
     ],
     "stateMutability": "view"

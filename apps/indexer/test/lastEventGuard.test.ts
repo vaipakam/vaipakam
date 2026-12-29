@@ -53,6 +53,7 @@ const CLASSIFICATION: Record<string, Classification> = {
   // Event-derived rows: a handler changes them as events arrive.
   offers: EVENT_ROW,
   loans: EVENT_ROW,
+  grace_schedules: not('one row per numbered grace schedule, written once and never changed after'),
   loan_lifecycle_state: EVENT_ROW,
   rental_rights: EVENT_ROW,
   vault_event_gap: not('one row per range, opened by the cursor write and closed by the read that finished it (vaultEventGaps.ts); reads no Diamond event'),
@@ -86,6 +87,7 @@ const CLASSIFICATION: Record<string, Classification> = {
   chain_event_log: OWN_EVENT,
   facet_history: OWN_EVENT,
   settings_history: OWN_EVENT,
+  asset_pause_events: OWN_EVENT,
   loan_lifecycle_violation: OWN_EVENT,
   terms_change: OWN_EVENT,
   terms_acceptance: not('one acceptance event, carrying its own block and log position; a repeat of the version keeps the first row, which never changes after'),

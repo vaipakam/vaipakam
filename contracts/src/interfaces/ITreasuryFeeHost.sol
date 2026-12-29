@@ -4,9 +4,9 @@ pragma solidity ^0.8.29;
 /**
  * @title ITreasuryFeeHost
  * @notice The Diamond-internal entries that move a fee into the treasury and
- *         record its accrual (#2440). `LibFacet.transferFromPayerToTreasury`,
- *         `LibFacet.vaultFeeToTreasury` and `LibFacet.transferToTreasury`
- *         reach them through the Diamond's own fallback, so the measured transfer and the accrual live once,
+ *         record its accrual (#2440). `LibFacet.vaultFeeToTreasury` and
+ *         {TreasuryParkFacet} reach them through the Diamond's own fallback,
+ *         so the measured transfer and the accrual live once,
  *         in {TreasuryFeeFacet}, instead of inside every settlement facet
  *         that charges a fee. Callable only by the Diamond itself.
  */
@@ -42,9 +42,8 @@ interface ITreasuryFeeHost {
     ///                 ignored otherwise (an initiation remainder and an
     ///                 extension are split on the amount itself).
     /// @param shareBps For `Interest` only: the treasury share of interest
-    ///                 the loan was opened with (`treasuryFeeBpsAtInit`,
-    ///                 resolved). The floor is capped at half of that share
-    ///                 of the interest, so a loan opened at a lower share
+    ///                 the loan carries (`treasuryFeeBps`). The floor is capped at half of that share
+    ///                 of the interest, so a loan that carries a lower share
     ///                 still sends at least half its undiscounted fee to the
     ///                 reserve after the share and the floor are raised.
     struct FeeBasis {
@@ -59,6 +58,7 @@ interface ITreasuryFeeHost {
     ///         counted in `getReservePartHeldByTreasury(asset)`. Not emitted
     ///         for `FeeKind.Other`.
     event TreasuryFeeSplit(
+        uint256 indexed loanId,
         address indexed asset,
         FeeKind indexed kind,
         uint256 treasuryPart,
@@ -71,8 +71,9 @@ interface ITreasuryFeeHost {
     /// @param payer  The wallet the fee is drawn from (it approved the Diamond).
     /// @param asset  The ERC-20 the fee is paid in.
     /// @param amount The fee.
+    /// @param loanId The loan the fee is taken on; 0 where there is none.
     /// @param basis  What the fee is and its floor's base ({FeeBasis}).
-    function collectFeeFromPayer(address payer, address asset, uint256 amount, FeeBasis calldata basis)
+    function collectFeeFromPayer(address payer, address asset, uint256 amount, uint256 loanId, FeeBasis calldata basis)
         external;
 
     /// @notice Collect `amount` of `asset` from `user`'s vault into the
@@ -81,9 +82,10 @@ interface ITreasuryFeeHost {
     /// @param user   The vault owner the fee is drawn from.
     /// @param asset  The ERC-20 the fee is paid in.
     /// @param amount The fee requested from the vault.
+    /// @param loanId The loan the fee is taken on; 0 where there is none.
     /// @param basis  What the fee is and its floor's base ({FeeBasis}).
     /// @return accrued What the treasury received and was credited with.
-    function collectFeeFromVault(address user, address asset, uint256 amount, FeeBasis calldata basis)
+    function collectFeeFromVault(address user, address asset, uint256 amount, uint256 loanId, FeeBasis calldata basis)
         external
         returns (uint256 accrued);
 
@@ -96,9 +98,10 @@ interface ITreasuryFeeHost {
     ///         Returns 0 without moving anything when `amount` is 0.
     /// @param asset  The ERC-20 the fee is paid in.
     /// @param amount The fee the Diamond pushes.
+    /// @param loanId The loan the fee is taken on; 0 where there is none.
     /// @param basis  What the fee is and its floor's base ({FeeBasis}).
     /// @return accrued What the treasury received and was credited with.
-    function collectFeeFromDiamond(address asset, uint256 amount, FeeBasis calldata basis)
+    function collectFeeFromDiamond(address asset, uint256 amount, uint256 loanId, FeeBasis calldata basis)
         external
         returns (uint256 accrued);
 }

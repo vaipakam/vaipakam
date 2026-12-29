@@ -115,7 +115,7 @@ const SALE_STATE = 'ready-needs-route';
 /** The card's other ready states. Each is a valid answer for a loan of a
  *  different shape, so meeting one is a missing precondition (BLOCKED),
  *  never a product failure (#2481 r1). */
-const OTHER_READY_STATES = new Set(['ready-in-kind', 'ready-internal-match', 'ready-rental']);
+const OTHER_READY_STATES = new Set(['ready-in-kind', 'ready-nothing-left', 'ready-rental']);
 
 function readJson(rel) {
   const file = path.join(REPO, rel);

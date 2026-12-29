@@ -46,7 +46,17 @@ import AutoExtendChargeFacetABI from './facet/AutoExtendChargeFacet';
 import RateAuctionFacetABI from './facet/RateAuctionFacet';
 import RateAuctionSettleFacetABI from './facet/RateAuctionSettleFacet';
 import GraceSaleFacetABI from './facet/GraceSaleFacet';
+import GraceNftSaleFacetABI from './facet/GraceNftSaleFacet';
 import GraceSaleQuoteFacetABI from './facet/GraceSaleQuoteFacet';
+import LastSaleFacetABI from './facet/LastSaleFacet';
+import LastSaleViewFacetABI from './facet/LastSaleViewFacet';
+import SafetyStepFacetABI from './facet/SafetyStepFacet';
+import LoanTermsFacetABI from './facet/LoanTermsFacet';
+import LoanChangeFacetABI from './facet/LoanChangeFacet';
+import ClaimPartsFacetABI from './facet/ClaimPartsFacet';
+import SharedTopUpFacetABI from './facet/SharedTopUpFacet';
+import ReserveRefillFacetABI from './facet/ReserveRefillFacet';
+import StandingInstructionStepFacetABI from './facet/StandingInstructionStepFacet';
 import EncumbranceMutateFacetABI from './facet/EncumbranceMutateFacet';
 import IntentConfigFacetABI from './facet/IntentConfigFacet';
 import DefaultedFacetABI from './facet/DefaultedFacet';
@@ -69,6 +79,7 @@ import ForcedSaleFacetABI from './facet/ForcedSaleFacet';
 import SaleExitVerdictFacetABI from './facet/SaleExitVerdictFacet';
 // #1209 / #1808 — the seller-claim host (seller-first payout, claimAsSeller).
 import SellerClaimFacetABI from './facet/SellerClaimFacet';
+import LenderRecoveryFacetABI from './facet/LenderRecoveryFacet';
 // #1558 — the refinance payoff-permit host (attach, remove, size).
 import RefinancePayoffFacetABI from './facet/RefinancePayoffFacet';
 // #2748 — the rate-model host (model, band, offer-rate clamp).
@@ -82,6 +93,9 @@ import VaultPayoutFacetABI from './facet/VaultPayoutFacet';
 import VaultDepositoryFacetABI from './facet/VaultDepositoryFacet';
 import OfferBookFacetABI from './facet/OfferBookFacet';
 import SaleFloorFacetABI from './facet/SaleFloorFacet';
+import PriceRecordFacetABI from './facet/PriceRecordFacet';
+import LiquidationFormFacetABI from './facet/LiquidationFormFacet';
+import LoanFiguresFacetABI from './facet/LoanFiguresFacet';
 import VaultOutflowFacetABI from './facet/VaultOutflowFacet';
 import ForcedSalePreviewFacetABI from './facet/ForcedSalePreviewFacet';
 import OfferPriceGuardFacetABI from './facet/OfferPriceGuardFacet';
@@ -107,6 +121,7 @@ import LenderCashOutFacetABI from './facet/LenderCashOutFacet';
 import PositionWorthFacetABI from './facet/PositionWorthFacet';
 import FallbackMatchLegFacetABI from './facet/FallbackMatchLegFacet';
 import OutflowLimitFacetABI from './facet/OutflowLimitFacet';
+import OutflowLimitViewFacetABI from './facet/OutflowLimitViewFacet';
 import OutflowLimitConfigABI from './OutflowLimitConfig.json';
 import SwapToRepaySettleFacetABI from './facet/SwapToRepaySettleFacet';
 import TreasuryParkFacetABI from './facet/TreasuryParkFacet';
@@ -115,6 +130,7 @@ import CollateralSwapCheckFacetABI from './facet/CollateralSwapCheckFacet';
 import ConfidenceTierFacetABI from './facet/ConfidenceTierFacet';
 import ConfidenceReadingFacetABI from './facet/ConfidenceReadingFacet';
 import LenderAdvanceFacetABI from './facet/LenderAdvanceFacet';
+import LenderAdvanceRuleFacetABI from './facet/LenderAdvanceRuleFacet';
 import LenderSideFacetABI from './facet/LenderSideFacet';
 import RateLinkFacetABI from './facet/RateLinkFacet';
 // #3843 — the sale reads, split off RiskPreviewFacet (EIP-170).
@@ -233,6 +249,7 @@ import BasketSlotFacetABI from './facet/BasketSlotFacet';
 import BasketSaleFacetABI from './facet/BasketSaleFacet';
 import BasketLiquidationFacetABI from './facet/BasketLiquidationFacet';
 import BasketReduceFacetABI from './facet/BasketReduceFacet';
+import BasketReduceSaleFacetABI from './facet/BasketReduceSaleFacet';
 import BasketOpenSaleFacetABI from './facet/BasketOpenSaleFacet';
 import BasketOpenStepFacetABI from './facet/BasketOpenStepFacet';
 import BasketHolderStepFacetABI from './facet/BasketHolderStepFacet';
@@ -263,6 +280,7 @@ import KeeperBackupUpkeepABI from './KeeperBackupUpkeep.json';
 // selector set) — admin tooling / keeper call it as a separate contract.
 import RiskPremiumRateModelABI from './RiskPremiumRateModel.json';
 import TestnetSanctionsOverlayABI from './TestnetSanctionsOverlay.json';
+import TestnetSequencerFeedABI from './TestnetSequencerFeed.json';
 // #2443 — the mainnet sanctions list (standalone; NOT a diamond facet).
 import SanctionsListABI from './SanctionsList.json';
 // #2443 — the delisting timelock and its CCIP RedStone attestor (standalone).
@@ -275,6 +293,9 @@ import VaipakamFeedRegistryABI from './VaipakamFeedRegistry.json';
 // #2612 — the CCIP transport adapter (standalone; NOT a diamond facet): the
 // keeper's day-close pass reads both ends of a mirror's report channel from it.
 import CcipMessengerABI from './CcipMessenger.json';
+// The guard over the VPFI pool's limits (standalone; NOT a diamond facet): ops
+// alerts read its token lanes and the governance page decodes an opening.
+import VpfiPoolRateGovernorABI from './VpfiPoolRateGovernor.json';
 // #2612 — the reward messenger (standalone; NOT a diamond facet): the keeper's
 // day-close pass quotes a mirror's report fee and reads Base's broadcast
 // destinations from it.
@@ -299,8 +320,18 @@ import RateReferenceReadsABI from './RateReferenceReads.json';
 // #3379 B2 — the vault code and its protected-mode rules (standalone).
 import VaipakamVaultImplementationABI from './VaipakamVaultImplementation.json';
 import VaultProtectionABI from './VaultProtection.json';
+import VaultProtectionReadsABI from './VaultProtectionReads.json';
+import VaultLimitABI from './VaultLimit.json';
+import VaultOwnLimitsABI from './VaultOwnLimits.json';
+import PauseRecordABI from './PauseRecord.json';
 import VaultCommitmentsABI from './VaultCommitments.json';
+import VaultLedgerABI from './VaultLedger.json';
+import VaultLoanLiensABI from './VaultLoanLiens.json';
+import VaultNftArrivalABI from './VaultNftArrival.json';
+import VaultListingLockersABI from './VaultListingLockers.json';
+import ListingEscrowABI from './ListingEscrow.json';
 import VaultRecoveryABI from './VaultRecovery.json';
+import VaultReplacementABI from './VaultReplacement.json';
 
 
 // #4443 — each facet's file holds its own entries (functions, and a
@@ -342,7 +373,17 @@ export {
   RateAuctionFacetABI,
   RateAuctionSettleFacetABI,
   GraceSaleFacetABI,
+  GraceNftSaleFacetABI,
   GraceSaleQuoteFacetABI,
+  LastSaleFacetABI,
+  LastSaleViewFacetABI,
+  SafetyStepFacetABI,
+  LoanTermsFacetABI,
+  LoanChangeFacetABI,
+  ClaimPartsFacetABI,
+  SharedTopUpFacetABI,
+  ReserveRefillFacetABI,
+  StandingInstructionStepFacetABI,
   EncumbranceMutateFacetABI,
   IntentConfigFacetABI,
   DefaultedFacetABI,
@@ -356,6 +397,7 @@ export {
   ForcedSaleFacetABI,
   SaleExitVerdictFacetABI,
   SellerClaimFacetABI,
+  LenderRecoveryFacetABI,
   RefinancePayoffFacetABI,
   RateModelFacetABI,
   RiskSplitLiquidationFacetABI,
@@ -365,6 +407,9 @@ export {
   VaultDepositoryFacetABI,
   OfferBookFacetABI,
   SaleFloorFacetABI,
+  PriceRecordFacetABI,
+  LiquidationFormFacetABI,
+  LoanFiguresFacetABI,
   VaultOutflowFacetABI,
   ForcedSalePreviewFacetABI,
   OfferPriceGuardFacetABI,
@@ -390,6 +435,7 @@ export {
   PositionWorthFacetABI,
   FallbackMatchLegFacetABI,
   OutflowLimitFacetABI,
+  OutflowLimitViewFacetABI,
   OutflowLimitConfigABI,
   SwapToRepaySettleFacetABI,
   TreasuryParkFacetABI,
@@ -398,6 +444,7 @@ export {
   ConfidenceTierFacetABI,
   ConfidenceReadingFacetABI,
   LenderAdvanceFacetABI,
+  LenderAdvanceRuleFacetABI,
   LenderSideFacetABI,
   RateLinkFacetABI,
   SaleAdmissionFacetABI,
@@ -491,6 +538,7 @@ export {
   BasketSaleFacetABI,
   BasketLiquidationFacetABI,
   BasketReduceFacetABI,
+  BasketReduceSaleFacetABI,
   BasketOpenSaleFacetABI,
   BasketOpenStepFacetABI,
   BasketHolderStepFacetABI,
@@ -509,12 +557,14 @@ export {
   KeeperBackupUpkeepABI,
   RiskPremiumRateModelABI,
   TestnetSanctionsOverlayABI,
+  TestnetSequencerFeedABI,
   SanctionsListABI,
   SanctionsDelistingTimelockABI,
   SanctionsClearanceAttestorABI,
   TestnetSanctionsOracleStandInABI,
   VaipakamFeedRegistryABI,
   CcipMessengerABI,
+  VpfiPoolRateGovernorABI,
   VaipakamRewardMessengerABI,
   VaipakamTimelockABI,
   VpfiReturnSenderABI,
@@ -528,8 +578,18 @@ export {
   RateReferenceReadsABI,
   VaipakamVaultImplementationABI,
   VaultProtectionABI,
+  VaultProtectionReadsABI,
+  VaultLimitABI,
+  VaultOwnLimitsABI,
+  PauseRecordABI,
   VaultCommitmentsABI,
+  VaultLedgerABI,
+  VaultLoanLiensABI,
+  VaultNftArrivalABI,
+  VaultListingLockersABI,
+  ListingEscrowABI,
   VaultRecoveryABI,
+  VaultReplacementABI,
 };
 
 // The combined Diamond ABI lives in its own module and is re-exported, so a

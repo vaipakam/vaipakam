@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibTestStorageSlots} from "./helpers/LibTestStorageSlots.sol";
 import {ForcedSalePreviewFacet} from "../src/facets/ForcedSalePreviewFacet.sol";
 import {LibTestFallbackGate} from "./helpers/LibTestFallbackGate.sol";
 import {SetupTest} from "./SetupTest.t.sol";
@@ -9,6 +10,7 @@ import {LibSwap} from "../src/libraries/LibSwap.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {ForcedSaleFacet} from "../src/facets/ForcedSaleFacet.sol";
 import {SaleFloorFacet} from "../src/facets/SaleFloorFacet.sol";
+import {PriceRecordFacet} from "../src/facets/PriceRecordFacet.sol";
 import {OracleFacet} from "../src/facets/OracleFacet.sol";
 import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {AdminFacet} from "../src/facets/AdminFacet.sol";
@@ -129,12 +131,12 @@ contract SaleFloorTest is SetupTest {
     }
 
     /// @dev #4422 — write the effective tier the loan recorded at its
-    ///      opening (`liqDiscountTierAtInit`, PRC-620), as origination or a
+    ///      opening (`loanOpeningRecord`, PRC-620), as origination or a
     ///      collateral swap would have.
     function _record(uint8 t) internal {
-        LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(LOAN);
-        l.liqDiscountTierAtInit = t;
-        TestMutatorFacet(address(diamond)).setLoan(LOAN, l);
+        bytes32 slot = LibTestStorageSlots.loanOpeningRecord(LOAN);
+        uint256 word = uint256(vm.load(address(diamond), slot));
+        vm.store(address(diamond), slot, bytes32((word & ~uint256(0xff)) | t));
     }
 
     /// @dev The effective tier of that moment alone (the close-out depth
@@ -156,19 +158,25 @@ contract SaleFloorTest is SetupTest {
     /// @dev Checkpoint both legs at the current prices in each of the two
     ///      hours before the one this leaves the clock in.
     function _twoCheckpoints() internal {
-        SaleFloorFacet(address(diamond)).checkpointHourlyPrices(_assets());
+        PriceRecordFacet(address(diamond)).checkpointHourlyPrices(_assets());
         vm.warp(vm.getBlockTimestamp() + 1 hours);
-        SaleFloorFacet(address(diamond)).checkpointHourlyPrices(_assets());
+        PriceRecordFacet(address(diamond)).checkpointHourlyPrices(_assets());
         vm.warp(vm.getBlockTimestamp() + 1 hours);
     }
 
-    function _floor(uint256 collateral, uint256 debt) internal view returns (SaleFloorFacet.SaleFloor memory) {
-        return SaleFloorFacet(address(diamond)).saleFloorBps(LOAN, collateral, debt);
+    /// @dev The floor of a loan whose whole pledge is `collateral`.
+    function _floor(uint256 collateral, uint256 debt) internal returns (SaleFloorFacet.SaleFloor memory) {
+        LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(LOAN);
+        if (l.collateralAmount != collateral) {
+            l.collateralAmount = collateral;
+            TestMutatorFacet(address(diamond)).setLoan(LOAN, l);
+        }
+        return SaleFloorFacet(address(diamond)).saleFloorBps(LOAN, debt);
     }
 
     /// @dev The ordinary calm, deep, well-cushioned case: 5,000 units at
     ///      $1,000 against a 1,000-unit debt at $1,000 is a 500% cover.
-    function _floorNow() internal view returns (SaleFloorFacet.SaleFloor memory) {
+    function _floorNow() internal returns (SaleFloorFacet.SaleFloor memory) {
         return _floor(PLEDGED, PRINCIPAL);
     }
 
@@ -205,7 +213,7 @@ contract SaleFloorTest is SetupTest {
     ///      hour, so the hour before the last one must be recorded too.
     function test_onlyTheLastHourCheckpointedGetsTheCap() public {
         vm.warp(vm.getBlockTimestamp() + 1 hours);
-        SaleFloorFacet(address(diamond)).checkpointHourlyPrices(_assets());
+        PriceRecordFacet(address(diamond)).checkpointHourlyPrices(_assets());
         vm.warp(vm.getBlockTimestamp() + 1 hours);
         _tier(3);
         assertEq(uint8(_floorNow().reason), uint8(SaleFloorFacet.FloorReason.NoCheckpoint));
@@ -244,10 +252,10 @@ contract SaleFloorTest is SetupTest {
     /// @dev A move against the OLDER checkpoint alone still counts, so a
     ///      checkpoint taken just after a fall cannot hide it.
     function test_aMoveAgainstTheOlderCheckpointCounts() public {
-        SaleFloorFacet(address(diamond)).checkpointHourlyPrices(_assets());
+        PriceRecordFacet(address(diamond)).checkpointHourlyPrices(_assets());
         vm.warp(vm.getBlockTimestamp() + 1 hours);
         _colPrice(950 * 1e8);
-        SaleFloorFacet(address(diamond)).checkpointHourlyPrices(_assets());
+        PriceRecordFacet(address(diamond)).checkpointHourlyPrices(_assets());
         vm.warp(vm.getBlockTimestamp() + 1 hours);
         _tier(3);
         assertEq(uint8(_floorNow().reason), uint8(SaleFloorFacet.FloorReason.Moving));
@@ -277,24 +285,44 @@ contract SaleFloorTest is SetupTest {
         assertEq(uint8(f.reason), uint8(SaleFloorFacet.FloorReason.Unpriced));
     }
 
-    /// @dev A tier figure above a later-lowered cap reads as the cap.
+    /// @dev The tier figures and the cap are one relation, asked by both
+    ///      setters: neither can leave a figure above the cap.
     function test_neverAboveTheCap() public {
         _twoCheckpoints();
         _tier(1);
-        ConfigFacet(address(diamond)).setLiquidationConfig(0, 300, 0);
+        ConfigFacet config = ConfigFacet(address(diamond));
+        SaleFloorFacet floors = SaleFloorFacet(address(diamond));
+        // The widest figure stands at its 4.5% default.
+        vm.expectRevert(_aboveCap(450, 300));
+        config.setMaxLiquidationSlippageBps(300);
+
+        floors.setSaleFloorConfig(300, 250, 200, 0, 0);
+        config.setMaxLiquidationSlippageBps(300);
         assertEq(_floorNow().bps, 300);
+
+        // The other way round: back to the defaults is above the cap now.
+        vm.expectRevert(_aboveCap(450, 300));
+        floors.setSaleFloorConfig(0, 0, 0, 0, 0);
+        config.setMaxLiquidationSlippageBps(450);
+        floors.setSaleFloorConfig(0, 0, 0, 0, 0);
+    }
+
+    function _aboveCap(uint256 figure, uint256 cap) internal pure returns (bytes memory) {
+        return abi.encodeWithSelector(
+            IVaipakamErrors.ParameterOutOfRange.selector, bytes32("saleFloorTier1Bps"), figure, uint256(100), cap
+        );
     }
 
     // ─── Checkpoints ──────────────────────────────────────────────────────
 
     function test_checkpointFirstCallerInTheHourWins() public {
         uint256 hour = block.timestamp / 1 hours;
-        SaleFloorFacet(address(diamond)).checkpointHourlyPrices(_assets());
-        assertEq(SaleFloorFacet(address(diamond)).getHourlyPriceCheckpoint(mockCollateralERC20, hour), 1_000e18);
+        PriceRecordFacet(address(diamond)).checkpointHourlyPrices(_assets());
+        assertEq(PriceRecordFacet(address(diamond)).getHourlyPriceCheckpoint(mockCollateralERC20, hour), 1_000e18);
         _colPrice(2_000 * 1e8);
-        SaleFloorFacet(address(diamond)).checkpointHourlyPrices(_assets());
+        PriceRecordFacet(address(diamond)).checkpointHourlyPrices(_assets());
         assertEq(
-            SaleFloorFacet(address(diamond)).getHourlyPriceCheckpoint(mockCollateralERC20, hour),
+            PriceRecordFacet(address(diamond)).getHourlyPriceCheckpoint(mockCollateralERC20, hour),
             1_000e18,
             "a later call in the hour changes nothing"
         );
@@ -307,18 +335,18 @@ contract SaleFloorTest is SetupTest {
             abi.encodeWithSelector(OracleFacet.getAssetPrice.selector, mockCollateralERC20),
             "stale"
         );
-        SaleFloorFacet(address(diamond)).checkpointHourlyPrices(_assets());
-        assertEq(SaleFloorFacet(address(diamond)).getHourlyPriceCheckpoint(mockCollateralERC20, hour), 0);
-        assertEq(SaleFloorFacet(address(diamond)).getHourlyPriceCheckpoint(mockERC20, hour), 1_000e18);
+        PriceRecordFacet(address(diamond)).checkpointHourlyPrices(_assets());
+        assertEq(PriceRecordFacet(address(diamond)).getHourlyPriceCheckpoint(mockCollateralERC20, hour), 0);
+        assertEq(PriceRecordFacet(address(diamond)).getHourlyPriceCheckpoint(mockERC20, hour), 1_000e18);
     }
 
     // ─── Checkpoint versions (#3437) ──────────────────────────────────────
 
     function test_checkpointRecordsTheGuardAndVersion() public {
         uint256 hour = block.timestamp / 1 hours;
-        SaleFloorFacet(address(diamond)).checkpointHourlyPrices(_assets());
+        PriceRecordFacet(address(diamond)).checkpointHourlyPrices(_assets());
         (address g, uint64 ge, uint64 re) =
-            SaleFloorFacet(address(diamond)).getHourlyPriceCheckpointVersion(mockCollateralERC20, hour);
+            PriceRecordFacet(address(diamond)).getHourlyPriceCheckpointVersion(mockCollateralERC20, hour);
         address guard = LibTestPriceGuard.guardOf(address(diamond));
         (uint64 ce, uint64 cr) = PriceGuard(guard).priceVersion();
         assertEq(g, guard);
@@ -624,9 +652,9 @@ contract SaleFloorTest is SetupTest {
         address[] memory a = new address[](2);
         a[0] = address(fresh);
         a[1] = mockERC20;
-        SaleFloorFacet(address(diamond)).checkpointHourlyPrices(a);
+        PriceRecordFacet(address(diamond)).checkpointHourlyPrices(a);
         vm.warp(vm.getBlockTimestamp() + 1 hours);
-        SaleFloorFacet(address(diamond)).checkpointHourlyPrices(a);
+        PriceRecordFacet(address(diamond)).checkpointHourlyPrices(a);
         vm.warp(vm.getBlockTimestamp() + 1 hours);
 
         _live(3); // the old asset: deepest, and no longer the collateral
@@ -637,8 +665,8 @@ contract SaleFloorTest is SetupTest {
         );
         LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(LOAN);
         l.collateralAsset = address(fresh);
-        l.liqDiscountTierAtInit = 1;
         TestMutatorFacet(address(diamond)).setLoan(LOAN, l);
+        _record(1);
 
         SaleFloorFacet.SaleFloor memory f = _floorNow();
         assertEq(f.liveTier, 0, "the new asset's tier now");

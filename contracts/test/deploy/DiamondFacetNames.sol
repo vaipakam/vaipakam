@@ -235,8 +235,24 @@ abstract contract DiamondFacetNames {
     ///      `SignedCollectionOfferFacet` (the signed collection offer's fill,
     ///      split off CollectionOfferFacet, #4734). 186 → 187 with
     ///      `MatchPreviewFacet` (the offer-to-offer match preview, split off
-    ///      OfferMatchFacet, #4734).
-    function cutFacetNames() internal pure returns (string[187] memory) {
+    ///      OfferMatchFacet, #4734). 190 → 191 with `BasketReduceSaleFacet`
+    ///      (the basket liquidation's reducing sale, split off
+    ///      BasketSaleFacet, #4537). 190 → 191 with `LastSaleFacet` (the last
+    ///      sale of a loan whose price source ended, #3640).
+    ///      191 → 192 with `LastSaleViewFacet` (every question about a loan's last resort (#3640)).
+    ///      192 → 193 with `SafetyStepFacet` (the signed safety steps, #4973).
+    ///      193 → 194 with `LoanTermsFacet` (the one step that gives an open loan new terms (#4192)).
+    ///      194 → 195 with `LoanChangeFacet` (a change of an open loan's terms both sides agree to (#4192)).
+    ///      195 → 196 with `ReserveRefillFacet` (the refill of a collateral reserve, #4534).
+    ///      196 → 197 with `ClaimPartsFacet` (a loan side's money: what is held for the borrower side, and either side's claim paid part by part).
+    ///      197 → 198 with `LenderAdvanceRuleFacet` (an advance's one admission rule).
+    ///      198 → 199 with `OutflowLimitViewFacet` (the withdrawal limit's reads, split off OutflowLimitFacet).
+    ///      199 → 200 with `PriceRecordFacet` (the hourly price checkpoints and the day record).
+    ///      200 → 201 with `LoanFiguresFacet` (the settings of the loan figures, checked as one set).
+    ///      201 → 202 with `LiquidationFormFacet` (the one decision of what a liquidation does to a loan, and the one booking of a part sale).
+    ///      202 → 203 with `LenderRecoveryFacet` (what a loan's lender side recovered, divided between the holder and the past sellers, split off SellerClaimFacet (EIP-170)).
+    ///      203 → 204 with `GraceNftSaleFacet` (the purchase of an overdue loan's NFT at the Diamond, #3334).
+    function cutFacetNames() internal pure returns (string[204] memory) {
         return [
             "AccessControlFacet",
             "AddCollateralFacet",
@@ -272,6 +288,8 @@ abstract contract DiamondFacetNames {
             "BasketSaleFacet",
             "BasketLiquidationFacet",
             "BasketReduceFacet",
+            // #4537 — the reducing sale, split off BasketSaleFacet.
+            "BasketReduceSaleFacet",
             "BasketMatchFacet",
             "BasketSlotMatchFacet",
             "BasketOpenSaleFacet",
@@ -412,6 +430,9 @@ abstract contract DiamondFacetNames {
             "OfferBookFacet",
             // The forced-sale floor rule (#3359).
             "SaleFloorFacet",
+            "PriceRecordFacet",
+            "LiquidationFormFacet",
+            "LoanFiguresFacet",
             // The one vault outflow policy host (#3205 part 2).
             "VaultOutflowFacet",
             // The forced-sale previews (#3205 part 2, split off ForcedSaleFacet).
@@ -477,6 +498,8 @@ abstract contract DiamondFacetNames {
             "AutoExtendChargeFacet",
             "LenderCashOutFacet",
             "LenderAdvanceFacet",
+            // #3760 — its admission rule, split off (EIP-170).
+            "LenderAdvanceRuleFacet",
             "LenderSideFacet",
             // The one public read of a position's worth (#3667 part D).
             "PositionWorthFacet",
@@ -616,9 +639,30 @@ abstract contract DiamondFacetNames {
             "IntentPreviewFacet",
             // #3206 — the withdrawal limit's host.
             "OutflowLimitFacet",
+            // Its reads, split off it (EIP-170).
+            "OutflowLimitViewFacet",
             // #3334 — the grace-period sale on the limit-order route.
             "GraceSaleFacet",
-            "GraceSaleQuoteFacet"
+            "GraceSaleQuoteFacet",
+            // #3334 — the grace-period sale of a loan's NFT collateral.
+            "GraceNftSaleFacet",
+            // #3640 — the last sale of a loan whose price source ended.
+            "LastSaleViewFacet",
+            "ClaimPartsFacet",
+            "LastSaleFacet",
+            // #4973 — the signed safety steps.
+            "LoanChangeFacet",
+            "LoanTermsFacet",
+            "SafetyStepFacet",
+            // #4534 — the shared top-up.
+            "SharedTopUpFacet",
+            // #4534 step 3b — the reserve refill.
+            "ReserveRefillFacet",
+            // The standing instructions' per-loan steps, split off
+            // StandingInstructionFacet (EIP-170).
+            "StandingInstructionStepFacet",
+            // The final recovery's division, split off SellerClaimFacet (EIP-170).
+            "LenderRecoveryFacet"
         ];
     }
 }

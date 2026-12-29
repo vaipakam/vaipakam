@@ -131,7 +131,12 @@ export function PasskeyDialog({ onClose }: { onClose: () => void }) {
       if (!client) throw new Error('No network client.');
       const assertion = await assertPasskey(`0x${crypto.getRandomValues(new Uint8Array(32)).reduce((s, b) => s + b.toString(16).padStart(2, '0'), '')}`, null);
       const found = await findAccount(client, assertion);
-      if (!found) {
+      // Nothing is decided from an account that could not be read: neither
+      // that none exists nor that a setup is waiting to be resumed.
+      const unread = () => setStep({ kind: 'error', message: format('passkey.findUnread', { chain: chain.name }) });
+      if (found.kind === 'unreadable') return unread();
+      if (found.kind !== 'match') {
+        let refused: string | null = found.kind === 'not-ours' ? found.why : null;
         // An account with an added owner (#4217) is found from the chain
         // too, in the one shape the app makes, and shown before it is used.
         for (const plan of candidatePlans(assertion)) {
@@ -140,6 +145,8 @@ export function PasskeyDialog({ onClose }: { onClose: () => void }) {
             setStep({ kind: 'owner-found', record: recordOf(accountAddress(plan), assertion.credentialId, plan), owner: chainOwner.added.owner, threshold: chainOwner.added.threshold });
             return;
           }
+          if (chainOwner.kind === 'refused' && chainOwner.why === 'unreadable') return unread();
+          if (chainOwner.kind === 'refused' && chainOwner.why !== 'no-account') refused = chainOwner.why;
         }
         // Not created yet: an address of this passkey that holds coin and has
         // no code is a setup to resume (the other candidate's address is
@@ -152,7 +159,7 @@ export function PasskeyDialog({ onClose }: { onClose: () => void }) {
             return;
           }
         }
-        setStep({ kind: 'error', message: format('passkey.findNone', { chain: chain.name }) });
+        setStep({ kind: 'error', message: refused === null ? format('passkey.findNone', { chain: chain.name }) : format('passkey.refused', { why: refused }) });
         return;
       }
       await adopt(recordOf(found.account, assertion.credentialId, found.plan));

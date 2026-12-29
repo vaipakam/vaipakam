@@ -105,7 +105,7 @@ describe('measureGuard', () => {
 
   it('reads the change this offer recorded', () => {
     expect(measureGuard(review(500), [log(7n, 500)], DIAMOND, copy)[0]).toMatchObject({ status: 'done' });
-    expect(measureGuard(review(500), [log(8n, 500)], DIAMOND, copy)[0]).toMatchObject({ status: 'not-done' });
+    expect(measureGuard(review(500), [log(8n, 500)], DIAMOND, copy)[0]).toMatchObject({ status: 'unknown' });
     expect(measureGuard(review(0, { guard: ON }), [log(7n, 0)], DIAMOND, copy)[0]).toMatchObject({ status: 'done', label: 'priceGuard.legCleared' });
   });
 });

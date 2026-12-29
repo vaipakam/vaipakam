@@ -368,7 +368,7 @@ const sameAddress = (a, b) => typeof a === 'string' && typeof b === 'string' && 
  */
 export function fingerprint(snap) {
   const l = snap.list;
-  return [l.sourceHash, l.publicationDate, l.version, l.pendingDelistings, snap.reservedDelistings, snap.proposalCount, snap.route, snap.timelockIsRemover, snap.proposals.map((p) => `${p.id}:${stage(snap, p)}`).join(',')].join('|');
+  return [l.sourceHash, l.publicationDate, l.version, l.pendingDelistings, snap.reservedDelistings, snap.proposalCount, leftToday(snap), snap.route, snap.timelockIsRemover, snap.proposals.map((p) => `${p.id}:${stage(snap, p)}`).join(',')].join('|');
 }
 
 /**
@@ -536,11 +536,50 @@ function freeDelistings(snap) {
   return snap.list.pendingDelistings - snap.reservedDelistings;
 }
 
+/** How many more addresses the timelock takes today, over all proposers. */
+function leftToday(snap) {
+  return snap.proposalsLeftToday ?? 0;
+}
+
 /** Whether a new proposal could land on this chain now: the timelock may
- *  delist, a RedStone check is configured, the list is final, and part of
- *  its outstanding delistings is unreserved. */
+ *  delist, a RedStone check is configured, the list is final, part of its
+ *  outstanding delistings is unreserved, and the day's cap leaves room. */
 function canPropose(snap) {
-  return Boolean(snap.timelockIsRemover) && snap.route !== 0 && publicationGate(snap) && freeDelistings(snap) > 0;
+  return Boolean(snap.timelockIsRemover) && snap.route !== 0 && publicationGate(snap) && freeDelistings(snap) > 0 && leftToday(snap) > 0;
+}
+
+/**
+ * Which listed addresses the clearance oracle has ever been seen to flag,
+ * kept between runs: `{ oracle, since, at, flagged }`. "Not flagged" from an
+ * oracle that never carried an address says nothing about it, and the oracle
+ * answers the same for both, so the only way to tell them apart is to have
+ * asked while OFAC still listed it. Read once a day, and only for addresses
+ * not seen flagged yet. PURE; `read(addresses)` returns the ones flagged now
+ * (lowercase), or null when the oracle could not be read, which keeps the
+ * record as it was. Another oracle starts a new record.
+ */
+export async function watchFlagged(prev, snap, read, nowMs) {
+  const oracle = snap.clearanceOracle?.address ? lower(snap.clearanceOracle.address) : null;
+  if (!oracle) return prev ?? null;
+  const same = isRecord(prev) && prev.oracle === oracle && Array.isArray(prev.flagged) && Number.isFinite(prev.since);
+  const kept = same ? prev : { oracle, since: nowMs, at: null, flagged: [] };
+  const age = kept.at === null ? null : nowMs - kept.at;
+  if (age !== null && age >= 0 && age < RE_EVALUATE_MS) return kept;
+  const seen = new Set(kept.flagged);
+  const now = await read(snap.list.addresses.filter((a) => !seen.has(lower(a))));
+  if (now === null) return same ? kept : null;
+  for (const a of now) seen.add(lower(a));
+  // An address that left the list and comes back is watched afresh.
+  const listed = new Set(snap.list.addresses.map(lower));
+  return { ...kept, at: nowMs, flagged: [...seen].filter((a) => listed.has(a)).sort() };
+}
+
+/** What the Safe must know about a proposed address the oracle was never seen
+ *  to flag, or null when it was. */
+function neverFlaggedLine(watch, address, who) {
+  if (watch?.flagged?.includes(lower(address))) return null;
+  const since = watch ? `since ${new Date(watch.since).toISOString().slice(0, 10)}, when this service began watching` : 'as far as this service knows';
+  return `${address}: ${who} was never seen to flag it (${since}), so its "not flagged" says nothing about this address. The waiting window is the only second look: read this one first.`;
 }
 
 /** This key's pending proposals left behind by a newer publication. */
@@ -609,7 +648,8 @@ export function factsWanted(snap, evaluation) {
  * items left for a person (`review`). PURE. `facts` maps each address of
  * {@link factsWanted} to `{ vetoed, proposalOf, flagged }` (`flagged` null
  * when RedStone could not be read); `factsError` says why they could not be
- * read at all, which proposes nothing and changes nothing else. Every action
+ * read at all, which proposes nothing and changes nothing else. `watch` is
+ * {@link watchFlagged}'s record. Every action
  * is independent of the others: a withdrawal's freed share is used by the
  * NEXT run, so a failed send never leaves a later one built on a state that
  * did not happen.
@@ -625,7 +665,7 @@ export function factsWanted(snap, evaluation) {
  * download, files that disagree, a newer publication the list has not
  * recorded, a list mid-update — and the step waits.
  */
-export function planChain(snap, key, evaluation, facts = new Map(), { factsError = null } = {}) {
+export function planChain(snap, key, evaluation, facts = new Map(), { factsError = null, watch = null } = {}) {
   const actions = [];
   const notes = [];
   const review = [];
@@ -673,6 +713,10 @@ export function planChain(snap, key, evaluation, facts = new Map(), { factsError
     }
     if (at === 'window') {
       notes.push(`${tag} (${p.accounts.length} address(es)) is in its window until ${isoAt(p.eta)}`);
+      for (const a of p.accounts) {
+        const line = neverFlaggedLine(watch, a, who);
+        if (line) notes.push(`${tag}: ${line}`);
+      }
       continue;
     }
     if (ADVANCING.has(at)) {
@@ -720,10 +764,12 @@ export function planChain(snap, key, evaluation, facts = new Map(), { factsError
       }
       case 'Vetoed':
       case 'ExceedsPendingDelistings':
+      case 'ListedAgain':
       case 'ClearanceFlagged':
       case 'StillSanctioned': {
         const why = {
           Vetoed: 'the Safe vetoed an address in it',
+          ListedAgain: 'an address in it was delisted and listed again since, and the new listing needs a window of its own',
           ExceedsPendingDelistings: 'the list now declares fewer delistings outstanding than it names',
           ClearanceFlagged: `${who} flags an address in it`,
           StillSanctioned: `${who} flags an address in it`,
@@ -773,7 +819,14 @@ export function planChain(snap, key, evaluation, facts = new Map(), { factsError
         else if (f.flagged) review.push(`${a}: OFAC delisted it but ${who} flags it, so it is not proposed; it is left for the Safe.`);
         else candidates.push(a);
       }
-      const take = candidates.slice(0, free);
+      const today = leftToday(snap);
+      const take = candidates.slice(0, Math.min(free, today));
+      const later = Math.min(candidates.length, free) - take.length;
+      if (later > 0) notes.push(`${later} delisting(s) wait for the next UTC day: the timelock takes ${today} more address(es) today`);
+      for (const a of take) {
+        const line = neverFlaggedLine(watch, a, who);
+        if (line) review.push(line);
+      }
       for (let i = 0; i < take.length; i += MAX_BATCH) {
         actions.push({ kind: 'propose', accounts: take.slice(i, i + MAX_BATCH), sourceHash: snap.list.sourceHash, publicationDate: date });
       }
@@ -824,6 +877,8 @@ export function describeAction(a) {
  *   chains: `[{ slug, name, id, skipped?, effects }]`, `effects` being
  *     readSnapshot()                → the chain's snapshot (see chainEffects)
  *     readFacts(addresses, snap)    → Map(lowercase → { vetoed, proposalOf, flagged })
+ *     readFlagged(addresses, snap)  → the lowercase addresses the clearance
+ *                                     oracle flags now, or null (unreadable)
  *     send(action, { onSubmitted }) → { hash, blockNumber }
  *   and, for a skipped chain (no timelock) that records a list, only
  *     vetKey()                      → resolves once the key is shown to hold
@@ -833,13 +888,14 @@ export function describeAction(a) {
  *     when some chain needs them;
  *   cache: `{ [chainId]: { fingerprint, at, status, outcome } }` from the
  *     last runs;
+ *   watched: `{ [chainId]: record }`, {@link watchFlagged}'s from the last runs;
  *   nowMs: the run's clock.
- * Returns `{ report, cache }`: the report, and the cache to keep. The cache
+ * Returns `{ report, cache, watched }`: the report, and what to keep. The cache
  * only ever saves a download: a chain is cached only after a CONCLUSIVE
  * reading of the files (nothing transient) in a run that sent nothing on that
  * chain, and a cached entry is used only while the chain's state is unchanged.
  */
-export async function runDelister({ chains, key, loadPublication, cache = {}, nowMs = Date.now(), redactError = (m) => m }) {
+export async function runDelister({ chains, key, loadPublication, cache = {}, watched = {}, nowMs = Date.now(), redactError = (m) => m }) {
   const read = await Promise.all(
     chains.map(async (c) => {
       try {
@@ -892,6 +948,7 @@ export async function runDelister({ chains, key, loadPublication, cache = {}, no
     attestorFor.set(id, hosted);
   }
   const nextCache = { ...cache };
+  const nextWatched = { ...watched };
   // One timelock chain's run, after its snapshot was read. `sent` is the
   // caller's, so whatever stops this, every send already made is reported.
   const runChain = async (c, snap, head, sent) => {
@@ -915,7 +972,16 @@ export async function runDelister({ chains, key, loadPublication, cache = {}, no
         factsError = redactError(String(e?.message ?? e));
       }
     }
-    const plan = planChain(snap, key, evaluation, facts, { factsError });
+    let watch = watched[c.id] ?? null;
+    if (c.effects.readFlagged) {
+      try {
+        watch = await watchFlagged(watch, snap, (addresses) => c.effects.readFlagged(addresses, snap), nowMs);
+      } catch {
+        // The record only adds a warning for the Safe; it never stops a run.
+      }
+    }
+    if (watch) nextWatched[c.id] = watch;
+    const plan = planChain(snap, key, evaluation, facts, { factsError, watch });
     for (const action of plan.actions) {
       const entry = { action: describeAction(action), kind: action.kind, id: action.id?.toString(), tx: null, state: 'submitting' };
       sent.push(entry);
@@ -1032,6 +1098,7 @@ export async function runDelister({ chains, key, loadPublication, cache = {}, no
       chains: byChain,
     },
     cache: nextCache,
+    watched: nextWatched,
   };
 }
 
@@ -1445,12 +1512,26 @@ function chainEffects({ c, account, clientFor, queues, relayCache, abis }) {
     return { status: 'owed', messageId, payload, sourceChainId: Number(sourceChainId), attestor, balance };
   }
 
+  /** The client the clearance oracle is read through: this chain's on the
+   *  local route, the attestor chain's on the cross-chain one, or null when
+   *  there is none or that chain is unusable (nothing is read this run). */
+  async function oracleClientFor(snap, client) {
+    if (!snap.clearanceOracle?.address) return null;
+    if (snap.route === LOCAL) return client;
+    if (snap.route !== CROSS_CHAIN) return null;
+    try {
+      return (await clientFor(snap.clearanceSourceChainId))?.client ?? null;
+    } catch {
+      return null;
+    }
+  }
+
   return {
     async readSnapshot() {
       const { client } = await own();
       const readTl = (functionName, args = []) => client.readContract({ address: c.timelock, abi: tl, functionName, args });
       const current = await readCurrentFromChain(client, c.list, list, BigInt(c.id));
-      const [latestVersion, block, tlList, owner, tlPendingOwner, isProposer, route, reserved, count, sourceChainId, attestor, clearanceMessenger, oracleMaxAge, tlIsRemover, balance] = await Promise.all([
+      const [latestVersion, block, tlList, owner, tlPendingOwner, isProposer, route, reserved, count, left, sourceChainId, attestor, clearanceMessenger, oracleMaxAge, tlIsRemover, balance] = await Promise.all([
         client.readContract({ address: c.list, abi: list, functionName: 'listVersion' }),
         client.getBlock(),
         readTl('list'),
@@ -1460,6 +1541,7 @@ function chainEffects({ c, account, clientFor, queues, relayCache, abis }) {
         readTl('clearanceRoute'),
         readTl('reservedDelistings'),
         readTl('proposalCount'),
+        readTl('proposalsLeftToday'),
         readTl('clearanceSourceChainId'),
         readTl('clearanceAttestor'),
         readTl('clearanceMessenger'),
@@ -1537,6 +1619,7 @@ function chainEffects({ c, account, clientFor, queues, relayCache, abis }) {
         oracleMaxAge: Number(oracleMaxAge),
         reservedDelistings: Number(reserved),
         proposalCount: Number(count),
+        proposalsLeftToday: Number(left),
         now: block.timestamp,
         balance,
         list: {
@@ -1563,17 +1646,8 @@ function chainEffects({ c, account, clientFor, queues, relayCache, abis }) {
       const { client } = await own();
       const readTl = (functionName, args = []) => client.readContract({ address: c.timelock, abi: tl, functionName, args });
       const known = snap.clearanceOracle?.address ?? null;
-      let oracleClient = null;
-      if (snap.route === LOCAL) {
-        if (!known) throw new Error(snap.clearanceOracle?.detail ?? "the list's secondary oracle was not read");
-        oracleClient = client;
-      } else if (snap.route === CROSS_CHAIN && known) {
-        try {
-          oracleClient = (await clientFor(snap.clearanceSourceChainId))?.client ?? null;
-        } catch {
-          // The attestor's chain unusable: every candidate is skipped this run.
-        }
-      }
+      if (snap.route === LOCAL && !known) throw new Error(snap.clearanceOracle?.detail ?? "the list's secondary oracle was not read");
+      const oracleClient = await oracleClientFor(snap, client);
       const oracle = oracleClient ? known : null;
       const rows = await mapLimited(addresses, READ_CONCURRENCY, async (a) => {
         const [vetoed, proposalOf] = await Promise.all([readTl('vetoed', [a]), readTl('proposalOf', [a])]);
@@ -1588,6 +1662,16 @@ function chainEffects({ c, account, clientFor, queues, relayCache, abis }) {
         return [lower(a), { vetoed, proposalOf, flagged }];
       });
       return new Map(rows);
+    },
+
+    async readFlagged(addresses, snap) {
+      const { client } = await own();
+      const oracleClient = await oracleClientFor(snap, client);
+      if (!oracleClient) return null;
+      const flags = await mapLimited(addresses, READ_CONCURRENCY, (a) =>
+        oracleClient.readContract({ address: snap.clearanceOracle.address, abi: ORACLE_ABI, functionName: 'isSanctioned', args: [a] }),
+      );
+      return addresses.filter((_, i) => flags[i]).map(lower);
     },
 
     async send(action, { onSubmitted }) {
@@ -1718,6 +1802,7 @@ async function main() {
   const queues = createSendQueues();
   const relayCache = readRelayCache(cfg.stateDir);
   const cache = readState(cfg.stateDir, 'evaluations.json');
+  const watched = readState(cfg.stateDir, 'watched.json');
   // The relay cache only ever holds what the chain vouched for (a message id
   // from the timelock's own event, a payload matching the attestor's hash),
   // so it is kept on every path.
@@ -1726,6 +1811,7 @@ async function main() {
     result = await runDelister({
       key: account.address,
       cache,
+      watched,
       nowMs,
       redactError: clean,
       chains: plan.map((c) => {
@@ -1751,7 +1837,7 @@ async function main() {
     const failed = { status: 'refused', error: clean(e.message), chains: {} };
     return finish(failed, { 'relay.json': relayCache });
   }
-  await finish(result.report, { 'evaluations.json': result.cache, 'relay.json': relayCache });
+  await finish(result.report, { 'evaluations.json': result.cache, 'watched.json': result.watched, 'relay.json': relayCache });
 }
 
 if (isEntryPoint(import.meta)) {

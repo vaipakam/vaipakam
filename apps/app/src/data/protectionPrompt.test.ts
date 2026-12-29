@@ -55,17 +55,20 @@ function client(answers: Record<string, unknown>): PublicClient {
 
 describe('readRowValue', () => {
   it('values a liquid token by the collateral leg', async () => {
-    const c = client({ getAssetPriceStatus: [0, 1n, 8], checkLiquidityOnActiveNetwork: 0, getNumeraireValue: 7n });
+    const c = client({ getAssetPriceStatus: [0, 1n, 8], liquidityAnswer: [0, '0x0000000000000000000000000000000000000000'], getNumeraireValue: 7n });
     expect(await readRowValue(c, A, TOKEN, 10n)).toBe(7n);
     expect((c.readContract as ReturnType<typeof vi.fn>).mock.calls[2][0].args).toEqual([TOKEN, 10n, false]);
   });
   it('counts an illiquid token as nothing', async () => {
-    expect(await readRowValue(client({ getAssetPriceStatus: [1, 0n, 0], checkLiquidityOnActiveNetwork: 1 }), A, TOKEN, 10n)).toBe(0n);
+    expect(await readRowValue(client({ getAssetPriceStatus: [1, 0n, 0], liquidityAnswer: [1, '0x0000000000000000000000000000000000000000'] }), A, TOKEN, 10n)).toBe(0n);
+  });
+  it('is unknown while a price it needs cannot be used', async () => {
+    expect(await readRowValue(client({ getAssetPriceStatus: [0, 1n, 8], liquidityAnswer: [1, TOKEN] }), A, TOKEN, 10n)).toBeNull();
   });
   it('is unknown for a distrusted price or a failed read', async () => {
     expect(await readRowValue(client({ getAssetPriceStatus: [2, 0n, 0] }), A, TOKEN, 10n)).toBeNull();
     expect(
-      await readRowValue(client({ getAssetPriceStatus: [0, 1n, 8], checkLiquidityOnActiveNetwork: new Error('x') }), A, TOKEN, 10n),
+      await readRowValue(client({ getAssetPriceStatus: [0, 1n, 8], liquidityAnswer: new Error('x') }), A, TOKEN, 10n),
     ).toBeNull();
   });
 });

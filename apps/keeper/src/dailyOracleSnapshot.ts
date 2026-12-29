@@ -68,6 +68,9 @@ async function fetchTrackedAssets(env: Env, chainId: number): Promise<Address[]>
        SELECT lending_asset    AS asset FROM offers WHERE chain_id = ?1
        UNION
        SELECT collateral_asset AS asset FROM offers WHERE chain_id = ?1
+       UNION
+       -- A basket's collateral is in its legs (#4537), not in the row's column.
+       SELECT asset FROM collateral_legs WHERE chain_id = ?1
      )
      WHERE asset IS NOT NULL`,
   )

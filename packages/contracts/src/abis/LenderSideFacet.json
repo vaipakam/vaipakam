@@ -85,6 +85,11 @@
         "name": "interestNet",
         "type": "uint256",
         "internalType": "uint256"
+      },
+      {
+        "name": "principal",
+        "type": "uint256",
+        "internalType": "uint256"
       }
     ],
     "outputs": [
@@ -94,6 +99,29 @@
         "internalType": "uint256"
       }
     ],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "bookHeldRelease",
+    "inputs": [
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "payer",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "arrived",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [],
     "stateMutability": "nonpayable"
   },
   {
@@ -223,29 +251,48 @@
             "internalType": "uint256"
           },
           {
-            "name": "inKindRateNum",
+            "name": "shortfallInterest",
             "type": "uint256",
             "internalType": "uint256"
-          },
-          {
-            "name": "inKindRateDen",
-            "type": "uint256",
-            "internalType": "uint256"
-          },
-          {
-            "name": "inKindRateRead",
-            "type": "bool",
-            "internalType": "bool"
-          },
-          {
-            "name": "endWaits",
-            "type": "uint8",
-            "internalType": "uint8"
           }
         ]
       },
       {
         "name": "interestOwedNow",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "getInKindRate",
+    "inputs": [
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "collateralAsset",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "recorded",
+        "type": "bool",
+        "internalType": "bool"
+      },
+      {
+        "name": "num",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "den",
         "type": "uint256",
         "internalType": "uint256"
       }
@@ -363,6 +410,11 @@
         "internalType": "uint256"
       },
       {
+        "name": "fromDiamond",
+        "type": "bool",
+        "internalType": "bool"
+      },
+      {
         "name": "payer",
         "type": "address",
         "internalType": "address"
@@ -391,6 +443,11 @@
       },
       {
         "name": "sellersNet",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "sellersCredited",
         "type": "uint256",
         "internalType": "uint256"
       }

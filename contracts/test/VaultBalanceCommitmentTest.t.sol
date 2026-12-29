@@ -11,6 +11,7 @@ import {LibVaultLienRows as R} from "../src/vault/LibVaultLienRows.sol";
 import {Vm} from "forge-std/Vm.sol";
 import {LendingBalanceFacet} from "../src/facets/LendingBalanceFacet.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
+import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
@@ -29,7 +30,7 @@ contract VaultBalanceCommitmentTest is SetupTest {
     }
 
     function _vault(address who) internal returns (VaipakamVaultImplementation) {
-        return VaipakamVaultImplementation(OfferCreateFacet(address(diamond)).getUserVault(who));
+        return VaipakamVaultImplementation(VaultFactoryFacet(address(diamond)).getOrCreateUserVault(who));
     }
 
     function _row(address who, uint8 cls, uint256 ref) internal returns (LT.Lien memory) {

@@ -8,7 +8,6 @@ import { describe, expect, it } from 'vitest';
 import { DUE_BY_CLOCK_SLACK_SEC, dueByDaysLeft, termWindow } from '../src/dueBy';
 import {
   INTENT_ERR_DUE_BY_TOO_CLOSE,
-  INTENT_ERR_TAKEOVER_OFFER,
   borrowerFitsIntent,
   fillTerms,
   intentRefusalScope,
@@ -106,8 +105,7 @@ describe('borrowerFitsIntent with a due-by request', () => {
 });
 
 describe('IntentError.DueByTooClose', () => {
-  it('is ordinal 31, appended after TakeoverOffer, and scoped to the borrower', () => {
-    expect(INTENT_ERR_TAKEOVER_OFFER).toBe(30);
+  it('is scoped to the borrower', () => {
     expect(INTENT_ERR_DUE_BY_TOO_CLOSE).toBe(31);
     expect(intentRefusalScope(INTENT_ERR_DUE_BY_TOO_CLOSE)).toBe('borrower');
   });

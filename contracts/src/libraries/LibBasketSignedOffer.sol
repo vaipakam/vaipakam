@@ -91,7 +91,13 @@ library LibBasketSignedOffer {
         "uint64 dueBy,"
         "bytes32 takerRoot,"
         "uint64 listOpenAt,"
-        "uint64 openToAllAt"
+        "uint64 openToAllAt,"
+        "uint16 maxPriceMoveBps,"
+        "uint256 refCollateralPrice1e18,"
+        "uint256 refPrincipalPrice1e18,"
+        "uint64 settingsVersion,"
+        "bool lendingAssetIlliquid,"
+        "bool collateralAssetIlliquid"
         ")"
     );
 

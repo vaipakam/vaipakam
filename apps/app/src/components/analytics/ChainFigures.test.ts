@@ -30,7 +30,7 @@ const data = (over: Partial<OnChainTransparency> = {}): OnChainTransparency => (
   blockNumber: 48_000_000n,
   blockTimestamp: 1_800_000_000,
   vpfi: { kind: 'canonical', token: TOKEN, totalSupply: 40n * E18, cap: 100n * E18, headroom: 60n * E18, minter: MINTER },
-  fees: { kind: 'read', total: 1234n * E18 + 567n * 10n ** 15n, last24h: E18, last7d: 7n * E18, held: 50n * E18 },
+  fees: { kind: 'read', total: 1234n * E18 + 567n * 10n ** 15n, last24h: E18, last7d: 7n * E18, held: 50n * E18, unvalued: { total: 0n, last24h: 0n, last7d: 2n, held: 0n } },
   treasury: { kind: 'external', address: EXTERNAL },
   numeraire: { symbol: 'USD', isDefault: true },
   ...over,
@@ -105,7 +105,8 @@ describe('ChainFigures — fees and treasury', () => {
     const r = ready();
     expect(r.textOf('cf-fees-total')).toBe('1,234.56 USD');
     expect(r.textOf('cf-fees-24h')).toBe('1 USD');
-    expect(r.textOf('cf-fees-7d')).toBe('7 USD');
+    // Two fees that week could not be valued, so the figure is a least one.
+    expect(r.textOf('cf-fees-7d')).toBe('at least 7 USD (2 not valued)');
     expect(r.text).toContain(C.feesUnit('USD'));
     expect(r.text).toContain(C.feesLowerBound);
   });

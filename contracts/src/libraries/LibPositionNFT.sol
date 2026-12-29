@@ -31,7 +31,15 @@ interface IPositionNFTCore {
     function lockOf(address holder)
         external
         view
-        returns (bool locked, uint256 delay, uint256 unlockAt, uint256 lowerDelay, uint256 lowerAt);
+        returns (
+            bool locked,
+            uint256 delay,
+            uint256 unlockAt,
+            uint256 lowerDelay,
+            uint256 lowerAt,
+            uint256 unlockLapsesAt,
+            uint256 lowerLapsesAt
+        );
     function diamond() external view returns (address);
     function MAX_DIAMOND_LOCK_DELAY() external view returns (uint256);
     function adoptVaultBeacon(address beacon) external;
@@ -76,7 +84,9 @@ library LibPositionNFT {
     ///      `retiredProtectedOwner` is kept so the member order is unchanged;
     ///      it was a derived reason (protected mode's NFT protection), never
     ///      stored, and is now the PositionNFT core's holder lock.
-    enum RouteReason { None, PrecloseOffset, EarlyWithdrawalSale, PrepayCollateralListing, SwapToRepayIntent, retiredProtectedOwner }
+    ///      `OfferSaleListing`: a collateral sale listing posted on the offer
+    ///      ({LibOfferListing}).
+    enum RouteReason { None, PrecloseOffset, EarlyWithdrawalSale, PrepayCollateralListing, SwapToRepayIntent, retiredProtectedOwner, OfferSaleListing }
 
     /// @dev APPEND-ONLY. The `retired*` fields held the in-Diamond ERC-721
     ///      before #3205 and are no longer read or written.
@@ -163,6 +173,9 @@ library LibPositionNFT {
     error PositionNFTNotSet();
     error PositionNFTAlreadySet();
     error ERC721NonexistentToken(uint256 tokenId);
+    /// @notice The position this token stood for is closed: the token stays
+    ///         with its holder as a receipt and gives no right any more.
+    error PositionClosed(uint256 tokenId);
     /// @dev A route is already open on the token for another reason.
     error RouteConflict(uint256 tokenId, RouteReason current, RouteReason attempted);
     /// @dev #3710 — the position's state number is not the one the caller
@@ -271,10 +284,12 @@ library LibPositionNFT {
     ///         `tokenId`, the value-out is the holder's own move for itself:
     ///         the token waits the long wait. Never shortens a running wait
     ///         and does not move the state number (the value-out's mark did).
+    /// @dev    A closed token waits as an open one does: every caller comes
+    ///         after a payment, so there was something to sell the token on.
     function markHolderMove(uint256 tokenId) internal {
         if (tokenId == 0) return;
         address a = LibReentrancyGuard.actor();
-        if (a == address(0) || _storage().retired[tokenId] || _storage().core == address(0)) return;
+        if (a == address(0) || _storage().core == address(0)) return;
         if (IPositionNFTCore(_storage().core).holderOf(tokenId) != a) return;
         ERC721Storage storage es = _storage();
         uint256 w = es.tokenState[tokenId];
@@ -376,11 +391,14 @@ library LibPositionNFT {
     // ─── Holder reads ────────────────────────────────────────────────────
 
     /// @notice The holder of a live (minted, not retired) position token.
-    ///         Reverts otherwise, as the in-Diamond `ownerOf` did for a
-    ///         burned or never-minted token.
+    ///         Reverts {PositionClosed} for a retired token and
+    ///         {ERC721NonexistentToken} for one never minted.
     function ownerOf(uint256 tokenId) internal view returns (address holder) {
         holder = holderOrZero(tokenId);
-        if (holder == address(0)) revert ERC721NonexistentToken(tokenId);
+        if (holder == address(0)) {
+            if (isRetired(tokenId)) revert PositionClosed(tokenId);
+            revert ERC721NonexistentToken(tokenId);
+        }
     }
 
     /// @notice The holder of a live position token, or 0 for a retired or
@@ -421,6 +439,7 @@ library LibPositionNFT {
     }
 
     /// @notice Whether `holder` keeps its tokens under the core's holder lock.
+    ///         A lock of the account is its vault's and is asked there.
     function isHolderLocked(address holder) internal view returns (bool) {
         address a = _storage().core;
         return a != address(0) && IPositionNFTCore(a).isLocked(holder);
@@ -543,20 +562,21 @@ library LibPositionNFT {
     ///         unmoved since it opened, without closing it (a completion that
     ///         closes the route later in the same transaction).
     function requireUnmoved(uint256 tokenId, RouteReason reason) internal view {
-        ERC721Storage storage es = _storage();
-        RouteReason current = es.routes[tokenId];
-        if (current != reason) revert RouteNotOpen(tokenId, reason, current);
-        uint256 atOpen = es.routeTransferCount[tokenId];
-        uint256 nowCount = core().transferCount(tokenId);
-        if (nowCount != atOpen) revert PositionMovedSinceRouteOpened(tokenId, atOpen, nowCount);
+        LibRevert.bubble(unmovedRefusal(tokenId, reason));
     }
 
-    /// @notice Complete the `reason` route if it is the one open (checked, as
-    ///         {completeRoute}); nothing otherwise (a completion that may run
-    ///         where its route was never opened, such as the offer-keyed
-    ///         parallel sale). Another reason's route is left alone.
-    function completeRouteIfHeldBy(uint256 tokenId, RouteReason reason) internal {
-        if (_storage().routes[tokenId] == reason) completeRoute(tokenId, reason);
+    /// @notice What {requireUnmoved} refuses with now, ABI-encoded; empty when
+    ///         the route is open and the position has not moved.
+    function unmovedRefusal(uint256 tokenId, RouteReason reason) internal view returns (bytes memory) {
+        ERC721Storage storage es = _storage();
+        RouteReason current = es.routes[tokenId];
+        if (current != reason) return abi.encodeWithSelector(RouteNotOpen.selector, tokenId, reason, current);
+        uint256 atOpen = es.routeTransferCount[tokenId];
+        uint256 nowCount = core().transferCount(tokenId);
+        if (nowCount != atOpen) {
+            return abi.encodeWithSelector(PositionMovedSinceRouteOpened.selector, tokenId, atOpen, nowCount);
+        }
+        return "";
     }
 
     /// @notice Whether the `reason` route is open on `tokenId` and the
@@ -565,6 +585,13 @@ library LibPositionNFT {
         ERC721Storage storage es = _storage();
         if (es.routes[tokenId] != reason) return false;
         return core().transferCount(tokenId) == es.routeTransferCount[tokenId];
+    }
+
+    /// @notice The route standing on `tokenId` that can still complete: the one
+    ///         open, while the token has not moved since (None otherwise).
+    function liveRouteOf(uint256 tokenId) internal view returns (RouteReason reason) {
+        reason = _storage().routes[tokenId];
+        if (reason != RouteReason.None && !isUnmoved(tokenId, reason)) return RouteReason.None;
     }
 
     /// @notice The route open on `tokenId` (None if none).

@@ -32,6 +32,7 @@ const NOT_CHAIN_STATE: Readonly<Record<string, string>> = {
   'apps/app/src/chainOnly/standingApprovals.ts#nextId': 'approvals a stopped cleanup left in force (#4636 r3): addresses only, no amount, and the notice reads the chain afresh; it must outlive the read-again that stopped the cleanup',
   'apps/app/src/chainOnly/standingApprovals.ts#openByFlow': 'approvals each step sent and has not settled, keyed by the step (#4636 r10, r14): addresses only, no amount; the read-again records them for the new screen and empties it',
   'apps/app/src/chainOnly/standingApprovals.ts#listeners': 'approvals a stopped cleanup left in force (#4636 r3): addresses only, no amount, and the notice reads the chain afresh; it must outlive the read-again that stopped the cleanup',
+  'apps/app/src/contracts/settingsVersion.ts#remembered': 'which vault settings version this page already told the user about, when the browser refuses storage: every step reads the version from the chain afresh, and a wrong entry only repeats or skips the one-time notice',
   'apps/app/src/chainOnly/walletReads.ts#current': 'the wallet-read module itself: the read source, the generation and the public-read record the banner discloses',
   'apps/app/src/chainOnly/walletReads.ts#listeners': 'the wallet-read module itself: the read source, the generation and the public-read record the banner discloses',
   'apps/app/src/chainOnly/walletReads.ts#readAgainListeners': 'the wallet-read module itself: the read source, the generation and the public-read record the banner discloses',

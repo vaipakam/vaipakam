@@ -150,7 +150,7 @@ export function postureFacts(safety: SafetyFacts | null, signers: SignerFacts | 
  *  position tokens, and the vault's own waiting operations (a wallet
  *  replacement, a recovery-claim setting, an open recovery claim, a move of
  *  the position tokens to the new wallet). */
-export type WaitingChange = { kind: PendingChange | 'recovery' | 'readyIdle' | 'readyTopUp' | 'signerAdd' | 'signerRemove' | 'destinationAdd' | 'nftUnlock' | 'replacement' | 'claimSetting' | 'claim' | 'positionMove'; at: number };
+export type WaitingChange = { kind: PendingChange | 'recovery' | 'readyIdle' | 'readyTopUp' | 'signerAdd' | 'signerRemove' | 'destinationAdd' | 'replacement' | 'claimSetting' | 'claim' | 'positionMove'; at: number };
 
 export function waitingChanges(
   safety: SafetyFacts | null,
@@ -160,7 +160,6 @@ export function waitingChanges(
 ): WaitingChange[] {
   const mode = safety?.mode && safety.mode !== 'absent' ? safety.mode : null;
   const out: WaitingChange[] = mode ? pendingChanges(mode).map((p) => ({ kind: p.change, at: p.at })) : [];
-  if (mode && mode.nftLock === true && mode.nftUnlockAt !== 0) out.push({ kind: 'nftUnlock', at: mode.nftUnlockAt });
   if (safety?.recovery?.pending) out.push({ kind: 'recovery', at: safety.recovery.pendingAt });
   const v = safety?.vaultPending;
   if (v) {
@@ -171,9 +170,9 @@ export function waitingChanges(
   }
   if (ready?.pendingIdle) out.push({ kind: 'readyIdle', at: ready.pendingIdle.at });
   for (const h of ready?.held ?? []) if (h.pending > 0n) out.push({ kind: 'readyTopUp', at: h.pendingAt });
-  for (const p of signers?.pending ?? []) out.push({ kind: 'signerAdd', at: p.maturesAt });
+  for (const p of signers?.pending ?? []) if (p.maturesAt !== 0) out.push({ kind: 'signerAdd', at: p.maturesAt });
   for (const a of signers?.signers ?? []) if (a.removeAt !== 0) out.push({ kind: 'signerRemove', at: a.removeAt });
-  for (const d of destinations?.pending ?? []) out.push({ kind: 'destinationAdd', at: d.maturesAt });
+  for (const d of destinations?.pending ?? []) if (d.maturesAt !== 0) out.push({ kind: 'destinationAdd', at: d.maturesAt });
   return out.sort((a, b) => a.at - b.at);
 }
 

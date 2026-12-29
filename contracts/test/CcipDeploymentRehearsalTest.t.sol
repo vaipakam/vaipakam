@@ -11,6 +11,7 @@ import {IERC20} from "@openzeppelin/contracts@4.8.3/token/ERC20/IERC20.sol";
 import {IBurnMintERC20} from "@chainlink/contracts/src/v0.8/shared/token/ERC20/IBurnMintERC20.sol";
 import {LockReleaseTokenPool} from "@chainlink/contracts-ccip/contracts/pools/LockReleaseTokenPool.sol";
 import {BurnMintTokenPool} from "@chainlink/contracts-ccip/contracts/pools/BurnMintTokenPool.sol";
+import {Pool} from "@chainlink/contracts-ccip/contracts/libraries/Pool.sol";
 import {TokenPool} from "@chainlink/contracts-ccip/contracts/pools/TokenPool.sol";
 import {RateLimiter} from "@chainlink/contracts-ccip/contracts/libraries/RateLimiter.sol";
 
@@ -438,5 +439,71 @@ contract CcipDeploymentRehearsalTest is Test {
             abi.encodeWithSelector(VPFIMirrorToken.NotTokenPool.selector, user)
         );
         mirrorToken.burn(1 ether);
+    }
+
+    // ════════════════════════════════════════════════════════════════════════
+    //  Rehearsal 4 — a closed token lane, on the real pool
+    // ════════════════════════════════════════════════════════════════════════
+
+    /// @notice The governor's closing stops the real CCIP pool both ways, with
+    ///         no refill as time passes, and the opening lets both through.
+    function test_Rehearsal_ClosedTokenLane_StopsTheRealPoolBothWays() public {
+        // Only the ramps and the risk network are stand-ins; the pool and its
+        // limiter are CCIP's own.
+        vm.mockCall(rmnProxy, abi.encodeWithSignature("isCursed(bytes16)"), abi.encode(false));
+        vm.mockCall(address(router), abi.encodeWithSignature("getOnRamp(uint64)"), abi.encode(address(this)));
+        vm.mockCall(address(router), abi.encodeWithSignature("isOffRamp(uint64,address)"), abi.encode(true));
+        vpfi.mint(address(lockPool), 100 ether);
+
+        this.lockOut(1 ether);
+        this.releaseIn(1 ether);
+        assertEq(vpfi.balanceOf(user), 1 ether, "the lane works before");
+
+        vm.prank(admin);
+        govBase.closeLane(SEL_MIRROR);
+        vm.warp(vm.getBlockTimestamp() + 30 days);
+        bytes memory no =
+            abi.encodeWithSelector(RateLimiter.TokenMaxCapacityExceeded.selector, 0, 1, address(vpfi));
+        vm.expectRevert(no);
+        this.lockOut(1);
+        vm.expectRevert(no);
+        this.releaseIn(1);
+
+        RateLimiter.Config memory on =
+            RateLimiter.Config({isEnabled: true, capacity: RL_CAPACITY, rate: RL_REFILL});
+        vm.prank(admin);
+        govBase.openLane(SEL_MIRROR, 1, on, on);
+        // The bucket starts empty and refills at the limit's own rate.
+        vm.warp(vm.getBlockTimestamp() + 1 minutes);
+        this.lockOut(1 ether);
+        this.releaseIn(1 ether);
+        assertEq(vpfi.balanceOf(user), 2 ether, "and again after the opening");
+    }
+
+    function lockOut(uint256 amount) external {
+        lockPool.lockOrBurn(
+            Pool.LockOrBurnInV1({
+                receiver: abi.encode(user),
+                remoteChainSelector: SEL_MIRROR,
+                originalSender: user,
+                amount: amount,
+                localToken: address(vpfi)
+            })
+        );
+    }
+
+    function releaseIn(uint256 amount) external {
+        lockPool.releaseOrMint(
+            Pool.ReleaseOrMintInV1({
+                originalSender: abi.encode(user),
+                remoteChainSelector: SEL_MIRROR,
+                receiver: user,
+                sourceDenominatedAmount: amount,
+                localToken: address(vpfi),
+                sourcePoolAddress: abi.encode(address(burnPool)),
+                sourcePoolData: "",
+                offchainTokenData: ""
+            })
+        );
     }
 }

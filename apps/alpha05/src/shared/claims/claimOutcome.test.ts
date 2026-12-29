@@ -1,6 +1,6 @@
 import { encodeEventTopics, encodeAbiParameters, erc20Abi, type Abi, type Log } from 'viem';
 import { describe, expect, it } from 'vitest';
-import { BasketInKindFacetABI, ClaimFacetABI, RiskMatchLiquidationFacetABI, VaultOutflowFacetABI } from '@vaipakam/contracts/abis';
+import { BasketInKindFacetABI, ClaimFacetABI, ClaimPartsFacetABI, RiskMatchLiquidationFacetABI, VaultOutflowFacetABI } from '@vaipakam/contracts/abis';
 import { OPEN } from '../eligibility/types';
 import type { LoanDetails } from '../positions/loanView';
 import { matchIncentives } from './claimLog';
@@ -126,7 +126,7 @@ describe('measureLoanClaim with a claim-time match', () => {
 
   it('still flags a reviewed token that delivered nothing after a match', () => {
     const legs = measureLoanClaim(review, [matched(ME), claimed(50n)], DIAMOND, ME, MY_VAULT, t, []);
-    expect(legs.find((l) => l.status === 'not-done')?.label).toBe('payout.legCredit{"what":"50 e1"}');
+    expect(legs.find((l) => l.status === 'unknown')?.label).toBe('payout.legCredit{"what":"50 e1"}');
   });
 
   it('compares with the review when no match ran', () => {
@@ -174,7 +174,7 @@ describe('measureLoanClaim: the payout is credited to the claimant’s vault', (
   it('never counts a credit to another vault, another loan, or a class the protocol does not credit', () => {
     const others = [credit(WETH, 50n, OTHER_VAULT), credit(WETH, 50n, MY_VAULT, 8n), credit(WETH, 50n, MY_VAULT, 7n, 13)];
     const legs = measureLoanClaim(ended, [claimed(50n), ...others], DIAMOND, ME, MY_VAULT, t, []);
-    expect(legs.find((l) => l.label === 'payout.legCredit{"what":"50 e1"}')?.status).toBe('not-done');
+    expect(legs.find((l) => l.label === 'payout.legCredit{"what":"50 e1"}')?.status).toBe('unknown');
   });
 
   it('states the credit as unmeasured when the vault could not be read', () => {
@@ -190,39 +190,38 @@ describe('measureLoanClaim: a basket closed in kind (#4537 C4)', () => {
   const handed = (asset: Hex, amount: bigint, arrived = amount) => log(DIAMOND, IN_KIND, 'BasketSliceHandedOver', { loanId: 7n, asset, amount, arrived, to: ME });
   const kept = (asset: Hex, amount: bigint) => log(DIAMOND, IN_KIND, 'BasketSliceKept', { loanId: 7n, asset, amount });
   const released = (asset: Hex, amount: bigint) => log(DIAMOND, IN_KIND, 'BasketRestReleased', { loanId: 7n, asset, amount, arrived: amount, to: ME });
-  const basket = { slicesRecorded: true, slices: [{ asset: WETH, amount: 5n }, { asset: TLIQ, amount: 6n }], heldRest: [] };
-  const claim = { asset: WETH, amount: 0n, claimed: true, assetType: 0, tokenId: 0n, quantity: 0n, heldForLender: 0n, hasRentalNftReturn: false, surplus: null, liened: null, basket };
+  const claim = { asset: WETH, amount: 0n, claimed: true, assetType: 0, tokenId: 0n, quantity: 0n, heldForLender: 0n, hasRentalNftReturn: false, parts: [], waits: null };
   const retry: LoanClaimReview = {
     ...review,
-    loan: { ...review.loan, status: 3 } as LoanDetails,
+    loan: { ...review.loan, status: 2 } as LoanDetails,
     claim,
-    call: 'claimBasketSlices',
+    call: 'claimAsLender',
     lanes: [
       { kind: 'basketSlice', asset: WETH, assetType: 0, tokenId: 0n, amount: 5n },
       { kind: 'basketSlice', asset: TLIQ, assetType: 0, tokenId: 0n, amount: 6n },
     ],
   };
 
-  it('measures the retry from the shares it handed over, with no claim record, and states a share kept again', () => {
-    const legs = measureLoanClaim(retry, [handed(WETH, 5n), credit(WETH, 5n), kept(TLIQ, 6n)], DIAMOND, ME, MY_VAULT, t, []);
+  it('measures the retry from the shares it handed over, beside a claim record that paid no row, and states a share kept again', () => {
+    const legs = measureLoanClaim(retry, [claimed(0n), handed(WETH, 5n), credit(WETH, 5n), kept(TLIQ, 6n)], DIAMOND, ME, MY_VAULT, t, []);
     const labels = legs.map((l) => l.label);
     expect(labels).not.toContain('loanClaim.titleLender{"id":"7"}');
     expect(legs.find((l) => l.label === 'payout.legCredit{"what":"5 e1"}')?.status).toBe('done');
-    const keptLeg = legs.find((l) => l.label === 'loanClaim.legSliceKept{"amount":"6 E2"}');
+    const keptLeg = legs.find((l) => l.label === 'loanClaim.legPartKept{"part":"loanClaim.laneBasketSlice","amount":"6 E2"}');
     expect(keptLeg?.status).toBe('not-done');
-    expect(keptLeg && 'reason' in keptLeg ? keptLeg.reason : null).toBe('loanClaim.sliceKept');
+    expect(keptLeg && 'reason' in keptLeg ? keptLeg.reason : null).toBe('loanClaim.partKept');
   });
 
   it('says the loan settled when the retry was the last thing it waited for', () => {
     const settled = log(DIAMOND, ClaimFacetABI as Abi, 'LoanSettled', { loanId: 7n });
-    const legs = measureLoanClaim(retry, [handed(WETH, 5n), handed(TLIQ, 6n), credit(WETH, 5n), credit(TLIQ, 6n), settled], DIAMOND, ME, MY_VAULT, t, []);
+    const legs = measureLoanClaim(retry, [claimed(0n), handed(WETH, 5n), handed(TLIQ, 6n), credit(WETH, 5n), credit(TLIQ, 6n), settled], DIAMOND, ME, MY_VAULT, t, []);
     expect(legs.at(-1)).toEqual({ status: 'done', label: 'loanClaim.legSettled' });
     expect(legs.every((l) => l.status === 'done')).toBe(true);
   });
 
   it('says the retry recorded nothing when neither event is in the transaction', () => {
-    const legs = measureLoanClaim(retry, [], DIAMOND, ME, MY_VAULT, t, []);
-    expect(legs).toEqual([{ status: 'not-done', label: 'loanClaim.legSlices', reason: 'loanClaim.slicesNone' }]);
+    const legs = measureLoanClaim(retry, [claimed(0n)], DIAMOND, ME, MY_VAULT, t, []);
+    expect(legs).toContainEqual({ status: 'unknown', label: 'loanClaim.legSlices', reason: 'loanClaim.slicesNone' });
   });
 
   it('measures the lender claim’s shares at what the record moved, beside the row', () => {
@@ -253,6 +252,25 @@ describe('measureLoanClaim: a basket closed in kind (#4537 C4)', () => {
     const record = log(DIAMOND, ClaimFacetABI as Abi, 'BorrowerFundsClaimed', { loanId: 7n, claimant: ME, asset: TLIQ, amount: 0n, newBothClaimed: false });
     const legs = measureLoanClaim(borrower, [record, released(WETH, 4n), credit(WETH, 4n)], DIAMOND, ME, MY_VAULT, t, []);
     expect(legs.find((l) => l.label === 'payout.legCredit{"what":"4 e1"}')?.status).toBe('done');
-    expect(legs.find((l) => l.label === 'loanClaim.laneBasketRest')?.status).toBe('not-done');
+    const left = legs.find((l) => l.label.startsWith('loanClaim.legRestLeft'));
+    expect(left?.label).toMatch(/"3 e2"/i);
+    expect(left).toMatchObject({ status: 'unknown', reason: 'loanClaim.restNotReleased' });
+  });
+});
+
+describe('measureLoanClaim: a payout whose token refused the move', () => {
+  it('says the part stays recorded and expects nothing of it', () => {
+    const kept = log(DIAMOND, ClaimPartsFacetABI as Abi, 'ClaimPartKept', { loanId: 7n, lenderSide: true, part: 1, asset: TLIQ, amount: 6n });
+    const r: LoanClaimReview = {
+      ...review,
+      lanes: [
+        { kind: 'row', asset: WETH, assetType: 0, tokenId: 0n, amount: 50n },
+        { kind: 'held', asset: TLIQ, assetType: 0, tokenId: 0n, amount: 6n },
+      ],
+    };
+    const legs = measureLoanClaim(r, [claimed(50n), kept, credit(WETH, 50n)], DIAMOND, ME, MY_VAULT, t, []);
+    expect(legs.filter((l) => l.status !== 'done')).toEqual([
+      { status: 'not-done', label: 'loanClaim.legPartKept{"part":"loanClaim.laneHeld","amount":"6 E2"}', reason: 'loanClaim.partKept', proof: 'stated' },
+    ]);
   });
 });

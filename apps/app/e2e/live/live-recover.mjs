@@ -102,9 +102,14 @@ function readDiamond() {
 const ORACLE_ABI = parseAbi([
   'function getSanctionsOracle() view returns (address)',
 ]);
-/** The probe the page itself makes of a configured oracle (`Recover.tsx`
- *  `probeSanctionsOracle`): a benign `isSanctioned(0x0)` must answer. */
-const ORACLE_PROBE_ABI = parseAbi(['function isSanctioned(address) view returns (bool)']);
+/** The probe the page itself makes of a configured oracle
+ *  (`src/data/recoverySource.ts` `probeSanctionsOracle`): both questions a
+ *  recovery asks of the list must answer for a benign address. */
+const ORACLE_PROBE_ABI = parseAbi([
+  'function listedByOwnList(address) view returns (bool)',
+  'function isSanctioned(address) view returns (bool)',
+]);
+const ORACLE_QUESTIONS = ['listedByOwnList', 'isSanctioned'];
 const pub = livePublicClient({
   transport: http(process.env.BASE_SEPOLIA_RPC ?? 'https://sepolia.base.org'),
 });
@@ -442,8 +447,11 @@ try {
     if (configured.toLowerCase() === ZERO) {
       oracleNow = 'unset';
     } else {
+      let asking = '';
       try {
-        await pub.readContract({ address: configured, abi: ORACLE_PROBE_ABI, functionName: 'isSanctioned', args: [ZERO] });
+        for (asking of ORACLE_QUESTIONS) {
+          await pub.readContract({ address: configured, abi: ORACLE_PROBE_ABI, functionName: asking, args: [ZERO] });
+        }
         oracleNow = 'live';
       } catch (err) {
         // A revert, or empty return data (no code at the address), is the
@@ -454,7 +462,7 @@ try {
           classifyRpcFailure(err) === 'answered' || Boolean(err?.walk?.((e) => e?.name === 'ContractFunctionRevertedError'));
         if (!reverted && !noData) throw err;
         oracleNow = 'reverts';
-        oracleRevert = `${configured}.isSanctioned(0x0) ${noData ? 'returns no data' : 'reverts'}: ${String(err?.shortMessage ?? err?.message ?? err).split('\n')[0].slice(0, 160)}`;
+        oracleRevert = `${configured}.${asking}(0x0) ${noData ? 'returns no data' : 'reverts'}: ${String(err?.shortMessage ?? err?.message ?? err).split('\n')[0].slice(0, 160)}`;
       }
     }
   } catch (err) {

@@ -108,7 +108,7 @@ export function Keepers({ chain, own }: { chain: SupportedChain; own: OwnStateCl
       if (!reviewed) return [];
       const after = await at.read((c, b) => readKeeperSettings(c, diamond, account, b.blockNumber));
       const label = legLabel(reviewed.change);
-      return changeLanded(reviewed.change, after) ? [{ status: 'done', label }] : [{ status: 'not-done', label, reason: text('keepers.legMissing') }];
+      return changeLanded(reviewed.change, after) ? [{ status: 'done', label }] : [{ status: 'not-done', label, reason: text('keepers.legMissing'), proof: 'read-back' }];
     },
   });
 

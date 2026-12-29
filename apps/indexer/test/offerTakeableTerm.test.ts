@@ -43,7 +43,7 @@ const env = (h: H) => ({ DB: h.d1, RPC_BASE_SEPOLIA: 'http://127.0.0.1:9' }) as 
 function signed(h: H, hash: string, o: { rate?: number; dueBy?: number; minTerm?: number; json?: string } = {}) {
   const row: Record<string, string | number> = {
     chain_id: CHAIN, order_hash: hash, signer: MAKER, signature: '0x',
-    order_json: o.json ?? JSON.stringify({ dueBy: String(o.dueBy ?? DUE), periodicInterestCadence: '1' }),
+    order_json: o.json ?? JSON.stringify({ collateralAssetIlliquid: false, dueBy: String(o.dueBy ?? DUE), periodicInterestCadence: '1' }),
     offer_type: 1, lending_asset: LEND, collateral_asset: COLL, duration_days: 0,
     asset_type: 0, collateral_asset_type: 0, interest_rate_bps: 0, interest_rate_bps_max: o.rate ?? 500,
     amount: '1', amount_max: '1', collateral_amount: '1', collateral_amount_max: '1',
@@ -159,6 +159,7 @@ describe('upgrading a database that holds signed orders', () => {
   const CURRENT = {
     dueBy: '0', takerRoot: '0x' + '00'.repeat(32), listOpenAt: '0', openToAllAt: '0',
     minLiquidationLtvBps: 0, maxLiqDiscountBps: 0, periodicInterestCadence: '2',
+    settingsVersion: '0', collateralAssetIlliquid: false,
   };
 
   it('runs from 0160 to the end past a malformed row, and gives each kept order its figure', () => {

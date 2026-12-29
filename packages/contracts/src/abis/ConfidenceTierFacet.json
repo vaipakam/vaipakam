@@ -178,12 +178,17 @@
             "internalType": "uint256"
           },
           {
-            "name": "heldClearedUntil",
+            "name": "heldLapseAt",
             "type": "uint256",
             "internalType": "uint256"
           },
           {
             "name": "leadPool",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "purchaseLeadPool",
             "type": "address",
             "internalType": "address"
           }
@@ -233,6 +238,30 @@
             "internalType": "uint32"
           }
         ]
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "getKeptTier",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "tier",
+        "type": "uint8",
+        "internalType": "uint8"
+      },
+      {
+        "name": "until",
+        "type": "uint256",
+        "internalType": "uint256"
       }
     ],
     "stateMutability": "view"

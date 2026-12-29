@@ -126,11 +126,36 @@ describe('a signed offer names the event that last changed it (#3921 B2)', () =>
       );
     insert(db, '0xn1', OTHER, '9');
     insert(db, '0xo1', OTHER, '10');
+    db.prepare("UPDATE signed_offers SET amount = '1', amount_max = '10' WHERE order_hash = '0xo1'").run();
     insert(db, '0xs1', OTHER, '11');
     await log('SignedOfferNonceBurned', { signer: OTHER, nonce: 9n });
-    await log('SignedOfferFilled', { orderHash: '0xo1' });
+    await log('SignedOfferFilled', { orderHash: '0xo1', amount: 6n });
     await log('SignedCollectionOfferFilled', { orderHash: '0xs1', loansLeft: 0n });
     await log('SignedOfferMatched', { orderHash: '0xm1', fillAmount: 6n });
     expect(['0xn1', '0xo1', '0xs1', '0xm1'].map(ended)).toEqual([2_300, 2_300, 2_300, 2_300]);
+    // The accept's own principal, where the order asked for more.
+    expect(db.prepare("SELECT status, amount_max, filled_amount FROM signed_offers WHERE order_hash = '0xo1'").get())
+      .toEqual({ status: 'filled', amount_max: '10', filled_amount: '6' });
+  });
+
+  it('a match and a cancel in one block leave the order cancelled with what was lent under it', async () => {
+    const { db, d1 } = createSqliteD1(ALL);
+    const env = { DB: d1 } as unknown as Env;
+    insert(db, '0xp1', SIGNER, '7');
+    db.prepare("UPDATE signed_offers SET amount = '1', amount_max = '10' WHERE order_hash = '0xp1'").run();
+    const base = { blockNumber: 30n, transactionHash: '0xt', transactionIndex: 0 };
+    await processSignedOfferLogs(
+      [
+        { ...base, eventName: 'SignedOfferMatched', args: { orderHash: '0xp1', fillAmount: 4n }, logIndex: 1 },
+        { ...base, eventName: 'SignedOfferCancelled', args: { orderHash: '0xp1' }, logIndex: 2 },
+      ],
+      env,
+      84532,
+      new Map([[30n, 3_000]]),
+      { readContract: async () => 4n } as unknown as PublicClient,
+      DIAMOND,
+    );
+    expect(db.prepare("SELECT status, filled_amount FROM signed_offers WHERE order_hash = '0xp1'").get())
+      .toEqual({ status: 'cancelled', filled_amount: '4' });
   });
 });

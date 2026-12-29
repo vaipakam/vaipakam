@@ -7,6 +7,8 @@ import {ArtifactDeploy} from "../script/lib/ArtifactDeploy.sol";
 import {OwnableUpgradeable} from "@openzeppelin/contracts-upgradeable/access/OwnableUpgradeable.sol";
 import {RateLimiter} from "@chainlink/contracts-ccip/contracts/libraries/RateLimiter.sol";
 
+import {GuardianRole} from "../src/crosschain/GuardianRole.sol";
+import {LibClosing} from "../src/crosschain/LibClosing.sol";
 import {
     VpfiPoolRateGovernor,
     ITokenPoolRateLimit
@@ -18,16 +20,29 @@ import {
  *      without a live CCIP deployment.
  */
 contract MockRateLimitPool is ITokenPoolRateLimit {
+    error NonExistentChain(uint64 remoteChainSelector);
+
     uint64 public lastSelector;
     RateLimiter.Config public lastOutbound;
     RateLimiter.Config public lastInbound;
     uint256 public callCount;
+    mapping(uint64 => bool) public removed;
+
+    function setRemoved(uint64 selector, bool gone) external {
+        removed[selector] = gone;
+    }
+
+    function isSupportedChain(uint64 selector) external view override returns (bool) {
+        return !removed[selector];
+    }
 
     function setChainRateLimiterConfig(
         uint64 remoteChainSelector,
         RateLimiter.Config memory outboundConfig,
         RateLimiter.Config memory inboundConfig
     ) external override {
+        // As the real pool: a lane it doesn't have takes no limits.
+        if (removed[remoteChainSelector]) revert NonExistentChain(remoteChainSelector);
         lastSelector = remoteChainSelector;
         lastOutbound = outboundConfig;
         lastInbound = inboundConfig;
@@ -50,6 +65,7 @@ contract VpfiPoolRateGovernorTest is Test {
     uint64 internal constant SEL = 5009297550715157269;
 
     address internal owner = makeAddr("owner");
+    address internal guardian = makeAddr("guardian");
     address internal stranger = makeAddr("stranger");
 
     VpfiPoolRateGovernor internal governor;
@@ -62,6 +78,16 @@ contract VpfiPoolRateGovernorTest is Test {
                 VpfiPoolRateGovernor.initialize, (owner, address(pool))
             )))));
         governor = VpfiPoolRateGovernor(address(proxy));
+        vm.prank(owner);
+        governor.setGuardian(guardian);
+    }
+
+    function _assertShut(MockRateLimitPool p) internal view {
+        assertEq(p.lastSelector(), SEL, "selector");
+        (bool onOut, uint128 capOut, uint128 rateOut) = p.lastOutbound();
+        (bool onIn, uint128 capIn, uint128 rateIn) = p.lastInbound();
+        assertTrue(onOut && onIn, "the limit stays on");
+        assertEq(uint256(capOut) + rateOut + capIn + rateIn, 0, "at zero, both ways");
     }
 
     /// @dev A valid config — the design's starting values (50k cap, ~6/s).
@@ -210,5 +236,142 @@ contract VpfiPoolRateGovernorTest is Test {
     function test_Initialize_RevertWhen_CalledTwice() public {
         vm.expectRevert();
         governor.initialize(owner, address(pool));
+    }
+
+    // ─── Closing one token lane ─────────────────────────────────────────────
+
+    function test_CloseLane_ZeroLimitsStillOn_AndLimitsRefused() public {
+        vm.prank(guardian);
+        vm.expectEmit(address(governor));
+        emit VpfiPoolRateGovernor.TokenLaneClosedOff(SEL, 1, guardian);
+        governor.closeLane(SEL);
+        _assertShut(pool);
+
+        // A limit change queued before the closing can't open the lane.
+        vm.prank(owner);
+        vm.expectRevert(abi.encodeWithSelector(VpfiPoolRateGovernor.TokenLaneClosed.selector, SEL, uint64(1)));
+        governor.setLaneRateLimits(SEL, _cfg(), _cfg());
+
+        // Another lane is untouched.
+        vm.prank(owner);
+        governor.setLaneRateLimits(SEL + 1, _cfg(), _cfg());
+    }
+
+    function test_OpenLane_NamesItsClosing_AndSetsLimitsInBounds() public {
+        vm.prank(guardian);
+        governor.closeLane(SEL);
+        vm.prank(guardian);
+        governor.closeLane(SEL);
+
+        vm.startPrank(owner);
+        vm.expectRevert(abi.encodeWithSelector(LibClosing.ClosingCountMoved.selector, uint64(1), uint64(2)));
+        governor.openLane(SEL, 1, _cfg(), _cfg());
+        RateLimiter.Config memory off = RateLimiter.Config({isEnabled: false, capacity: 0, rate: 0});
+        vm.expectRevert(VpfiPoolRateGovernor.RateLimitDisableForbidden.selector);
+        governor.openLane(SEL, 2, off, _cfg());
+
+        vm.expectEmit(address(governor));
+        emit VpfiPoolRateGovernor.TokenLaneOpened(SEL, 2);
+        governor.openLane(SEL, 2, _cfg(), _cfg());
+        (, uint128 cap,) = pool.lastInbound();
+        assertEq(cap, _cfg().capacity);
+        (bool closed, uint64 count) = governor.laneClosing(SEL);
+        assertFalse(closed);
+        assertEq(count, 2);
+        governor.setLaneRateLimits(SEL, _cfg(), _cfg());
+        vm.expectRevert(LibClosing.NotClosed.selector);
+        governor.openLane(SEL, 2, _cfg(), _cfg());
+        vm.stopPrank();
+    }
+
+    function test_ClosedLane_StaysClosedOnANewPool() public {
+        vm.prank(guardian);
+        governor.closeLane(SEL);
+        MockRateLimitPool next = new MockRateLimitPool();
+        vm.prank(owner);
+        governor.setPool(address(next));
+        assertEq(next.callCount(), 1);
+        _assertShut(next);
+
+        // Once open again, a later pool is left alone.
+        MockRateLimitPool third = new MockRateLimitPool();
+        vm.startPrank(owner);
+        governor.openLane(SEL, 1, _cfg(), _cfg());
+        governor.setPool(address(third));
+        vm.stopPrank();
+        assertEq(third.callCount(), 0);
+    }
+
+    function test_ClosedLane_ThePoolNoLongerHas_CanBeDropped_AndTheCountStays() public {
+        vm.startPrank(owner);
+        governor.closeLane(SEL);
+        vm.expectRevert(abi.encodeWithSelector(VpfiPoolRateGovernor.TokenLaneInPool.selector, SEL));
+        governor.dropLane(SEL, 1);
+
+        pool.setRemoved(SEL, true);
+        vm.expectRevert(abi.encodeWithSelector(MockRateLimitPool.NonExistentChain.selector, SEL));
+        governor.openLane(SEL, 1, _cfg(), _cfg());
+        vm.expectRevert(abi.encodeWithSelector(LibClosing.ClosingCountMoved.selector, uint64(0), uint64(1)));
+        governor.dropLane(SEL, 0);
+        vm.stopPrank();
+        vm.prank(guardian);
+        vm.expectRevert(
+            abi.encodeWithSelector(OwnableUpgradeable.OwnableUnauthorizedAccount.selector, guardian)
+        );
+        governor.dropLane(SEL, 1);
+
+        vm.startPrank(owner);
+        vm.expectEmit(address(governor));
+        emit VpfiPoolRateGovernor.TokenLaneDropped(SEL, 1);
+        governor.dropLane(SEL, 1);
+        (bool closed, uint64 count) = governor.laneClosing(SEL);
+        assertFalse(closed);
+        assertEq(count, 1);
+        vm.expectRevert(LibClosing.NotClosed.selector);
+        governor.dropLane(SEL, 1);
+
+        // Back in the pool, it can be closed and opened as any lane; the
+        // earlier closing's number opens nothing.
+        pool.setRemoved(SEL, false);
+        governor.closeLane(SEL);
+        vm.expectRevert(abi.encodeWithSelector(LibClosing.ClosingCountMoved.selector, uint64(1), uint64(2)));
+        governor.openLane(SEL, 1, _cfg(), _cfg());
+        governor.openLane(SEL, 2, _cfg(), _cfg());
+        vm.stopPrank();
+    }
+
+    function test_SetPool_SkipsAClosedLaneTheNewPoolDoesNotHave() public {
+        MockRateLimitPool next = new MockRateLimitPool();
+        next.setRemoved(SEL, true);
+        vm.startPrank(owner);
+        governor.closeLane(SEL);
+        governor.closeLane(SEL + 1);
+        governor.setPool(address(next));
+        vm.stopPrank();
+        // The other closed lane was still written, and this one stays closed.
+        assertEq(next.callCount(), 1);
+        assertEq(next.lastSelector(), SEL + 1);
+        (bool closed,) = governor.laneClosing(SEL);
+        assertTrue(closed);
+    }
+
+    function test_Closing_WhoMay_AndWhatCannotBeGivenUp() public {
+        vm.prank(stranger);
+        vm.expectRevert(abi.encodeWithSelector(GuardianRole.NotGuardianOrOwner.selector, stranger));
+        governor.closeLane(SEL);
+        vm.startPrank(guardian);
+        governor.closeLane(SEL);
+        vm.expectRevert(
+            abi.encodeWithSelector(OwnableUpgradeable.OwnableUnauthorizedAccount.selector, guardian)
+        );
+        governor.openLane(SEL, 1, _cfg(), _cfg());
+        vm.stopPrank();
+        vm.startPrank(owner);
+        governor.closeLane(SEL);
+        vm.expectRevert(GuardianRole.RenounceDisabled.selector);
+        governor.renounceOwnership();
+        vm.expectRevert(GuardianRole.ZeroGuardian.selector);
+        governor.setGuardian(address(0));
+        vm.stopPrank();
     }
 }

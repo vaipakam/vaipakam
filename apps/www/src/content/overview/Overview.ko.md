@@ -115,7 +115,7 @@ borrower 자신의 vault로 돌아갑니다. loan은 close됩니다.
 **Health Factor**를 추적합니다. 이는 collateral value와 debt를 비교하는
 하나의 숫자입니다. 이 값이 1.0 아래로 내려가면 누구나 — 정말 누구나,
 지나가던 bot도 — **Liquidate**를 call할 수 있습니다. protocol은
-collateral을 최대 네 개의 DEX aggregators(0x, 1inch, Uniswap, Balancer)로
+collateral을 최대 세 개의 DEX aggregators(0x, 1inch, Uniswap)로
 route하고, best fill을 선택해 당신에게 owed amount를 pay하며, liquidator에게
 작은 bonus를 주고, 남은 금액이 있으면 borrower에게 돌려줍니다.
 

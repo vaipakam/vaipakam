@@ -23,7 +23,7 @@ const KEYS = {
 } as const satisfies Record<AcceptRole, Record<string, CopyKey>>;
 
 /** One leg of the pair: a suggested token, or a pasted address. */
-function AssetChoice({
+export function AssetChoice({
   label,
   value,
   chain,

@@ -96,12 +96,15 @@ RISK_PREVIEW_SELECTORS=(
 )
 
 # The full SaleAdmissionFacet surface, in `FacetSelectors.saleAdmission()`
-# order: the three sale reads #3843 split off RiskPreviewFacet. Pinned the same
+# order: the three sale reads #3843 split off RiskPreviewFacet, and the
+# listed-loan read the accept preview asks. Pinned the same
 # way by `RedeploySelectorParityTest`.
 SALE_ADMISSION_SELECTORS=(
   0x2c87c1a3  # saleAdmission
   0xda39c1e5  # quoteSellerBounds       (#1503 item 4)
   0x1a3370e0  # getSaleListingBounds    (#2672)
+  0x101af8af  # previewListedLoan       (#4537)
+  0x6be009dd  # saleFees                (#4525)
 )
 
 # The full IntentPreviewFacet surface, in `FacetSelectors.intentPreview()`

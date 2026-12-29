@@ -27,6 +27,7 @@ import type { AcceptTerms } from './useAcceptTerms';
 import type { SignedOrderWire } from '../lib/signedOffer';
 import { copy } from '../content/copy';
 import type { OpeningStamp } from './openingStamp';
+import { rateFieldsOf } from './fillRate';
 import { nowSeconds, termAtFill } from '../lib/dueBy';
 
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000' as Address;
@@ -86,6 +87,9 @@ export const ACCEPT_TERMS_FIELD_SOURCE = {
   // equality on chain (`OfferTermsMismatch(25)`). What the review shows of
   // it is the term it gives at the fill, `durationDays` above.
   dueBy: 'derived',
+  // The settings version of the acceptor's own vault: read live, and told to
+  // the acceptor before the signature when it moved (`settingsVersion.ts`).
+  settingsVersion: 'derived',
   // `as const` keeps each entry's literal kind (so `ReviewedKey` can select
   // on it); `satisfies` still makes the table exhaustive over the signed
   // struct and refuses a key it does not have.
@@ -247,11 +251,15 @@ export function lifecycleFromOrder(o: SignedOrderWire): LifecycleTerms {
  *  `interestRateBpsMax`, an NFT order `amount` / `interestRateBps`. The
  *  confirm card has no surface for the in-kind default disclosure, so no leg
  *  is shown as illiquid and the signer refuses an illiquid pair outright.
- *  `openingStamp` is the stamp the confirm read and showed (#4475). */
+ *  `openingStamp` is the stamp the confirm read and showed (#4475).
+ *  `linkedRateBps` is the rate the confirm read and showed for a rate-linked
+ *  order (`fillRate.ts`), whose typed rates are only limits; undefined keeps
+ *  the typed rate, which an order with no link binds. */
 export function reviewedTermsFromOrder(
   o: SignedOrderWire,
   openingStamp: OpeningStamp | null,
   now: bigint = nowSeconds(),
+  linkedRateBps?: bigint,
 ): ReviewedAcceptTerms {
   const isERC20 = Number(o.assetType) === 0;
   const isLender = Number(o.offerType) === 0;
@@ -262,8 +270,7 @@ export function reviewedTermsFromOrder(
     collateralAsset: o.collateralAsset as Address,
     amount: isERC20 && isLender ? BigInt(o.amountMax) : BigInt(o.amount),
     collateralAmount: BigInt(o.collateralAmount),
-    interestRateBps:
-      isERC20 && !isLender ? BigInt(o.interestRateBpsMax) : BigInt(o.interestRateBps),
+    interestRateBps: linkedRateBps ?? rateFieldsOf(o).typedRoleRateBps,
     // #4734 — on an order due by a date, the whole days left to it now.
     durationDays: termAtFill(BigInt(o.durationDays), BigInt(o.dueBy ?? '0'), now),
     tokenId: BigInt(o.tokenId),

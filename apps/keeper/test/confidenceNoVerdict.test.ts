@@ -44,7 +44,7 @@ function deps(hours: Record<number, ConfidenceHour>, open = false, outcome: OpsA
   return { d, sent, resolved, read };
 }
 
-const ctx = { chainName: 'Base', chainId: 8453, asset: ASSET, held: 2, lossHours: 3, heldClearedUntil: NOW + 3600, nowSec: NOW };
+const ctx = { chainName: 'Base', chainId: 8453, asset: ASSET, held: 2, lossHours: 3, heldLapseAt: NOW + 3600, lapsed: false, nowSec: NOW };
 
 describe('runNoVerdictAlert', () => {
   it('alerts when the ended hours in a row with no verdict reach the loss hours, naming each reason', async () => {
@@ -64,10 +64,17 @@ describe('runNoVerdictAlert', () => {
     expect(t.sent[0].text).toContain(`lapses at ${new Date((NOW + 3600) * 1000).toISOString().replace('.000Z', 'Z')} unless`);
   });
 
-  it('states a lapse already past, and a step no hour has cleared', () => {
-    expect(lapseLine(NOW - 60, NOW)).toContain('it lapsed at');
-    expect(lapseLine(NOW - 60, NOW)).toContain('clearing hours restore it');
-    expect(lapseLine(0, NOW)).toBe('no ended hour has cleared it, so it does not read now.');
+  it('states a lapse whose time passed after the chain was read', () => {
+    expect(lapseLine({ ...ctx, heldLapseAt: NOW - 60 })).toContain('it lapsed at');
+    expect(lapseLine({ ...ctx, heldLapseAt: NOW })).toContain('it lapses at');
+  });
+
+  it('a lapsed step: the alert says when it lapsed, and what restores it', async () => {
+    const t = deps({ [LAST]: refused, [LAST - 1]: refused, [LAST - 2]: refused });
+    await runNoVerdictAlert(t.d, { ...ctx, lapsed: true, heldLapseAt: NOW - 5 * 3600 });
+    expect(t.sent[0].text).toContain(`it lapsed at ${new Date((NOW - 5 * 3600) * 1000).toISOString().replace('.000Z', 'Z')} and does not read now`);
+    expect(t.sent[0].text).toContain('only after 3 ended hours in a row clear it');
+    expect(t.sent[0].text).not.toContain('lapses at');
   });
 
   it('does not alert below the loss hours, and stops reading at the first hour with a verdict', async () => {

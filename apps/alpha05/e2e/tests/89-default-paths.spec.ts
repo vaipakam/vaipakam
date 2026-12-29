@@ -50,7 +50,7 @@ test('the Lend form opens on Auto-lend with its choices pre-selected, each off w
   const relend = page.getByTestId('autolend-relend');
   await expect(relend).toBeEnabled({ timeout: 60_000 });
   if (await relend.isChecked()) await relend.uncheck();
-  await expect(page.getByTestId('autolend-relend-hint')).toContainText('Switched off: each repayment stays in your lending balance');
+  await expect(page.getByTestId('autolend-relend-hint')).toContainText('Switched off: each repayment waits');
   // Interest by time is pre-selected.
   await expect(page.getByTestId('autolend-prorata')).toBeChecked();
   // Renewal is not built yet: a line, not a switch (#3763).
@@ -83,7 +83,7 @@ test('the Lend form opens on Auto-lend with its choices pre-selected, each off w
   await page.getByTestId('autolend-review').click();
   const receipt = page.getByTestId('autolend-setup').locator('.receipt');
   await expect(receipt).toContainText('Re-lend repayments for me', { timeout: 60_000 });
-  await expect(receipt).toContainText('Switched off: each repayment stays in your lending balance');
+  await expect(receipt).toContainText('Switched off: each repayment waits');
   await expect(receipt).toContainText('Fill instant borrows');
   await expect(receipt).toContainText('Off: not available on this network now');
   await expect(receipt).toContainText('Repaid money is not lent again for you');

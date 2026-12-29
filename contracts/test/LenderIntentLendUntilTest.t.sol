@@ -98,7 +98,7 @@ contract LenderIntentLendUntilTest is SetupTest {
         vm.prank(lender);
         ERC20(mockERC20).approve(address(diamond), amount);
         vm.prank(lender);
-        LibTestOfferPost.addLendingBalance(address(diamond), mockERC20, amount);
+        LibTestOfferPost.addLendingBalanceRenewing(address(diamond), mockERC20, amount);
     }
 
     function _newBorrower(string memory name) internal returns (address b) {
@@ -541,6 +541,8 @@ contract LenderIntentLendUntilTest is SetupTest {
         assertEq(rows.length, 1, "the open loan with a held payment is a candidate");
         assertTrue(rows[0].open, "marked open");
         assertEq(rows[0].held, held, "with what is held");
+        (rows,) = LenderIntentViewFacet(address(diamond)).getRollableIntentLoans(0, type(uint256).max);
+        assertEq(rows.length, 1, "the largest limit reads them all");
 
         vm.prank(lender);
         LenderIntentFacet(address(diamond)).recommitHeldToIntent(loanId);

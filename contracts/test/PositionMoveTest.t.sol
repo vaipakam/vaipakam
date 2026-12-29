@@ -1,6 +1,13 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {VaipakamNFTFacet} from "../src/facets/VaipakamNFTFacet.sol";
+import {LibProtectedAccount} from "../src/libraries/LibProtectedAccount.sol";
+import {ProtectedAccountFacet} from "../src/facets/ProtectedAccountFacet.sol";
+import {PositionWorthFacet} from "../src/facets/PositionWorthFacet.sol";
+import {EarlyWithdrawalFacet} from "../src/facets/EarlyWithdrawalFacet.sol";
+import {VaultProtectionReads} from "../src/vault/VaultProtectionReads.sol";
+import {VaultReplacement} from "../src/vault/VaultReplacement.sol";
 import {SetupTest} from "./SetupTest.t.sol";
 import {LibTestProtection as P} from "./helpers/LibTestProtection.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
@@ -9,6 +16,7 @@ import {VaipakamVaultImplementation} from "../src/VaipakamVaultImplementation.so
 import {VaultRecovery} from "../src/vault/VaultRecovery.sol";
 import {VaultProtectionBase} from "../src/vault/VaultProtectionBase.sol";
 import {VaultProtection} from "../src/vault/VaultProtection.sol";
+import {VaultOwnLimits} from "../src/vault/VaultOwnLimits.sol";
 import {VaultOutflowTypes} from "../src/vault/VaultOutflowTypes.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
@@ -127,7 +135,7 @@ contract PositionMoveTest is SetupTest {
     function _replace() internal {
         P.propose(address(diamond), lender, lender, nominee);
         vm.warp(block.timestamp + DELAY);
-        P.finalizeReplacement(address(diamond), lender);
+        P.completeReplacement(address(diamond), lender);
     }
 
     function _pastCooldown() internal {
@@ -143,7 +151,7 @@ contract PositionMoveTest is SetupTest {
         VaipakamVaultImplementation v = _vault();
         vm.prank(key);
         vm.expectRevert(err);
-        v.protect(abi.encodeCall(VaultRecovery.requestPositionMove, (P.direct(key))));
+        v.protect(abi.encodeCall(VaultReplacement.requestPositionMove, (P.direct(key))));
     }
 
     function _ids() internal view returns (uint256[] memory ids) {
@@ -213,8 +221,9 @@ contract PositionMoveTest is SetupTest {
         _expectMoveRefused(at);
         vm.warp(at - 1);
         _expectMoveRefused(at);
+        // Lapsed: nothing waits any more.
         vm.warp(uint256(at) + DELAY + 1);
-        _expectMoveRefused(at);
+        _expectMoveRefused(0);
     }
 
     /// A signer cancels the request; nothing matures.
@@ -252,6 +261,71 @@ contract PositionMoveTest is SetupTest {
         _expectRequestRefused(nominee, abi.encodeWithSelector(VaultProtectionBase.Locked.selector));
     }
 
+    /// A locked account's positions stay, whatever the token contract's own
+    /// lock says: with that lock off, a plain move is refused by name and so
+    /// is a sale of the position. After the account's unlock both are open.
+    function test_aLockedAccountsPositionsStay_withTheTokensOwnLockOff() public {
+        P.addSigner(address(diamond), lender, lender, s1, DELAY);
+        P.lock(address(diamond), lender, s1);
+        assertFalse(_core().isLocked(lender), "its own token lock is off");
+        assertEq(uint8(ProtectedAccountFacet(address(diamond)).positionExitOf(lender)), 2, "held");
+        assertEq(ProtectedAccountFacet(address(diamond)).positionLockRule(), 1);
+
+        LibTestPositionNFT.waitOutCooldown(address(diamond), lenderToken);
+        PositionNFT core = _core();
+        bytes memory err = abi.encodeWithSelector(LibProtectedAccount.ProtectedVaultLocked.selector, lender);
+        bytes memory held = abi.encodeWithSelector(PositionNFT.HolderHeldByVault.selector, lender);
+        vm.prank(lender);
+        vm.expectRevert(held);
+        core.transferFrom(lender, anyone, lenderToken);
+        vm.prank(lender);
+        vm.expectRevert(held);
+        core.approve(anyone, lenderToken);
+        // The platform's own rule refuses the move by itself too.
+        vm.prank(address(core));
+        vm.expectRevert(err);
+        VaipakamNFTFacet(address(diamond)).checkPositionTransfer(lender, lender, anyone, lenderToken);
+        vm.prank(lender);
+        vm.expectRevert(err);
+        _list();
+        // The worth read states the same reason.
+        bytes[] memory why = PositionWorthFacet(address(diamond)).positionWorth(lenderToken).blocks;
+        bool named;
+        for (uint256 i; i < why.length; ++i) named = named || keccak256(why[i]) == keccak256(err);
+        assertTrue(named, "the page can say why");
+
+        P.requestUnlock(address(diamond), lender, lender);
+        vm.warp(vm.getBlockTimestamp() + DELAY);
+        P.applySettings(address(diamond), lender);
+        uint256 snap = vm.snapshotState();
+        vm.prank(lender);
+        _list();
+        vm.revertToState(snap);
+        vm.prank(lender);
+        core.transferFrom(lender, anyone, lenderToken);
+        assertEq(core.ownerOf(lenderToken), anyone);
+    }
+
+    /// The borrower of a locked lender repays as ever, and the lender's side
+    /// waits in its vault.
+    function test_aLockedLendersLoanIsRepaid() public {
+        P.addSigner(address(diamond), lender, lender, s1, DELAY);
+        P.lock(address(diamond), lender, s1);
+        vm.prank(borrower);
+        ERC20(mockERC20).approve(address(diamond), type(uint256).max);
+        vm.prank(borrower);
+        RepayFacet(address(diamond)).repayLoan(loanId);
+        assertEq(uint8(_loan().status), uint8(LibVaipakam.LoanStatus.Repaid));
+        vm.prank(lender);
+        ClaimFacet(address(diamond)).claimAsLender(loanId);
+    }
+
+    function _list() internal {
+        EarlyWithdrawalFacet(address(diamond)).createLoanSaleOffer(
+            loanId, 500, true, 7 days, 0, type(uint256).max, type(uint64).max
+        );
+    }
+
     /// After a signer-majority replacement and a move request, a lock and a
     /// clawback keep the positions with the account and every payout reaches
     /// the recovery address.
@@ -262,7 +336,7 @@ contract PositionMoveTest is SetupTest {
         P.propose(address(diamond), lender, s1, nominee);
         P.approve(address(diamond), lender, s2, nominee);
         vm.warp(block.timestamp + DELAY);
-        P.finalizeReplacement(address(diamond), lender);
+        P.completeReplacement(address(diamond), lender);
         _pastCooldown();
         _request(nominee);
         uint64 at = uint64(block.timestamp + DELAY);
@@ -270,8 +344,9 @@ contract PositionMoveTest is SetupTest {
         // A signer locks before maturity and claws back.
         P.lock(address(diamond), lender, s3);
         VaipakamVaultImplementation v = _vault();
+        address named = P.namedRecovery(v);
         vm.prank(s3);
-        v.protect(abi.encodeCall(VaultRecovery.clawback, (_assets(), P.direct(s3))));
+        v.protect(abi.encodeCall(VaultRecovery.clawback, (named, _assets(), P.direct(s3))));
         vm.warp(uint256(at) + 1);
         _expectMoveRefused(0);
         _expectRequestRefused(nominee, abi.encodeWithSelector(VaultProtectionBase.RecoveredAccount.selector));
@@ -327,7 +402,7 @@ contract PositionMoveTest is SetupTest {
         P.lock(address(diamond), lender, nominee);
         P.requestUnlock(address(diamond), lender, nominee);
         vm.warp(block.timestamp + DELAY);
-        P.finalizeSettings(address(diamond), lender);
+        P.applySettings(address(diamond), lender);
         (, bool locked,,,) = _vault().protectionCore();
         assertFalse(locked, "unlocked");
         vm.warp(at);
@@ -366,21 +441,21 @@ contract PositionMoveTest is SetupTest {
         address dest = makeAddr("inForce");
         address waiting = makeAddr("waiting");
         P.allow(address(diamond), lender, lender, dest, DELAY);
-        P.call(address(diamond), lender, lender, abi.encodeCall(VaultProtection.addAllowlisted, (waiting, P.direct(lender))));
-        assertTrue(_vault().allowEntry(dest).active, "a destination in force");
-        assertGt(_vault().allowEntry(waiting).readyAt, 0, "a destination waiting");
+        P.call(address(diamond), lender, lender, abi.encodeCall(VaultOwnLimits.addAllowlisted, (waiting, P.direct(lender))));
+        assertTrue(VaultProtectionReads(address(_vault())).allowEntry(dest).active, "a destination in force");
+        assertGt(VaultProtectionReads(address(_vault())).allowEntry(waiting).readyAt, 0, "a destination waiting");
 
         _replacedPastCooldown();
         (, , , , , , address[] memory allowlist) = _vault().protectionState();
         assertEq(allowlist.length, 0, "none in force");
-        assertFalse(_vault().allowEntry(dest).active);
-        assertEq(_vault().allowEntry(waiting).readyAt, 0, "none waiting");
+        assertFalse(VaultProtectionReads(address(_vault())).allowEntry(dest).active);
+        assertEq(VaultProtectionReads(address(_vault())).allowEntry(waiting).readyAt, 0, "none waiting");
 
         bytes memory retired = abi.encodeWithSelector(VaultProtectionBase.RetiredAccount.selector);
         address[3] memory tries = [dest, waiting, makeAddr("fresh")];
         VaipakamVaultImplementation v = _vault();
         for (uint256 i; i < 3; ++i) {
-            bytes memory ask = abi.encodeCall(VaultProtection.addAllowlisted, (tries[i], P.direct(nominee)));
+            bytes memory ask = abi.encodeCall(VaultOwnLimits.addAllowlisted, (tries[i], P.direct(nominee)));
             vm.prank(nominee);
             vm.expectRevert(retired);
             v.protect(ask);
@@ -449,7 +524,7 @@ contract PositionMoveTest is SetupTest {
         _replacedPastCooldown();
         P.call(address(diamond), lender, nominee, abi.encodeCall(VaultProtection.signerChange, (uint8(3), s1, P.direct(nominee))));
         vm.warp(block.timestamp + DELAY);
-        _vault().protect(abi.encodeCall(VaultProtection.finalizeSigner, (s1)));
+        P.applySigner(address(diamond), lender, s1);
         _refusedThenOwnerAsks(s1);
     }
 

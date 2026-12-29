@@ -5,10 +5,8 @@ pragma solidity ^0.8.29;
  * @title  IProtocolRegistryReader
  * @author Vaipakam Developer Team
  * @notice The read surface of {ProtocolRegistry} (#3272): what the Diamond's
- *         facets and every vault import to resolve a pointer or test set
- *         membership. Governance's write surface stays on the contract itself.
- * @dev    Pointers and sets live in separate storage namespaces, but a
- *         {RegistryKeys} name is only ever used for one of them.
+ *         facets and every vault import to resolve a pointer. Governance's
+ *         write surface stays on the contract itself.
  */
 interface IProtocolRegistryReader {
     /// @notice `requirePointer` found pointer `key` never set.
@@ -19,13 +17,4 @@ interface IProtocolRegistryReader {
 
     /// @notice The value of pointer `key`; reverts {PointerUnset} when unset.
     function requirePointer(bytes32 key) external view returns (address value);
-
-    /// @notice Whether `member` is in set `set`.
-    function isMember(bytes32 set, address member) external view returns (bool);
-
-    /// @notice Every member of set `set`, in no particular order.
-    function members(bytes32 set) external view returns (address[] memory);
-
-    /// @notice How many members set `set` has.
-    function memberCount(bytes32 set) external view returns (uint256);
 }

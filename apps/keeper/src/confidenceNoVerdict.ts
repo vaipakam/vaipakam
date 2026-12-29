@@ -11,7 +11,7 @@
  * the readings were refused (a pool off the band), none landed, or a size
  * that decides the step was left undecided (PRC-553) or the readings were too
  * close together to pair (PRM-116). The alert says when the step lapses
- * unless an hour clears it (`heldClearedUntil`). The step itself is not
+ * unless an hour clears it, or when it lapsed (`heldLapseAt`, `lapsed`). The step itself is not
  * touched; the chain decides lapse and loss on its own.
  *
  * Read-only, behind `CONFIDENCE_NO_VERDICT_ALERT_ENABLED` (shipped off). The
@@ -63,18 +63,22 @@ export interface NoVerdictContext {
   readonly held: number;
   /** PRM-104: the hours in a row a loss needs. */
   readonly lossHours: number;
-  /** HR-1: when the held step lapses unless an ended hour clears it
-   *  (`getConfidenceTier().heldClearedUntil`; 0 = no hour has cleared it). */
-  readonly heldClearedUntil: number;
+  /** PRC-527: when the held step lapsed, while `lapsed`; else when it lapses
+   *  unless an ended hour clears it first (`getConfidenceTier().heldLapseAt`;
+   *  0 = no step held). */
+  readonly heldLapseAt: number;
+  /** PRC-527: whether the held step has lapsed, as the chain settles it
+   *  (`getConfidenceTier().lapsed`). */
+  readonly lapsed: boolean;
   readonly nowSec: number;
 }
 
-/** When the held step lapses, as the alert states it (HR-1). */
-export function lapseLine(clearedUntil: number, nowSec: number): string {
-  if (clearedUntil <= 0) return 'no ended hour has cleared it, so it does not read now.';
-  const at = new Date(clearedUntil * 1000).toISOString().replace('.000Z', 'Z');
-  return clearedUntil < nowSec
-    ? `it lapsed at ${at}, the confidence age after the last hour that cleared it, and reads again only after clearing hours restore it.`
+/** Where the held step stands on its lapse, as the alert states it (HR-1). */
+export function lapseLine(c: Pick<NoVerdictContext, 'lapsed' | 'heldLapseAt' | 'lossHours' | 'nowSec'>): string {
+  const at = new Date(c.heldLapseAt * 1000).toISOString().replace('.000Z', 'Z');
+  // Past its time since the chain was read: lapsed too.
+  return c.lapsed || c.heldLapseAt < c.nowSec
+    ? `it lapsed at ${at} and does not read now; it reads again only after ${c.lossHours} ended hours in a row clear it.`
     : `it lapses at ${at} unless an ended hour clears it first.`;
 }
 
@@ -168,7 +172,7 @@ async function assessNoVerdict(deps: NoVerdictDeps, ctx: NoVerdictContext): Prom
     const text =
       `Confidence readings gave no verdict on ${where}'s held step ${ctx.held} for ${run.length} ` +
       `hour(s) in a row, as many as a loss needs (${ctx.lossHours}): ${hours}. Such hours do not keep ` +
-      `the step: ${lapseLine(ctx.heldClearedUntil, ctx.nowSec)} Check the keeper's readings of this ` +
+      `the step: ${lapseLine(ctx)} Check the keeper's readings of this ` +
       `asset and its pools.`;
     const outcome = await deps.send(key, text, NO_VERDICT_REPEAT_SEC);
     return { note: `no-verdict alert: ${run.length} hour(s) with no verdict on step ${ctx.held}; ${outcome}`, settled: outcome !== 'failed' };

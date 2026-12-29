@@ -22,7 +22,7 @@
 import type { Address, PublicClient } from 'viem';
 import { getDeployment } from '@vaipakam/contracts/deployments';
 import {
-  aggregatorAnswerForStatus,
+  aggregatorRefusal,
   buildCloseOutRoute as buildSharedRoute,
   classifySlots,
   readCloseOutRoster,
@@ -112,11 +112,12 @@ async function agentQuote(fetchImpl: typeof fetch, origin: string, body: Record<
       const envelope = parsed !== null && typeof parsed === 'object' && 'error' in (parsed as object);
       return parsed === undefined || envelope ? 'unanswered' : { body: parsed };
     }
+    const said: unknown = await res.json().catch(() => null);
     if (res.status === 503) {
-      const err = ((await res.json().catch(() => null)) as { error?: unknown } | null)?.error;
+      const err = (said as { error?: unknown } | null)?.error;
       if (typeof err === 'string' && err.endsWith('-not-configured')) return 'unconfigured';
     }
-    return aggregatorAnswerForStatus(res.status);
+    return aggregatorRefusal('oneinch', res.status, said);
   } catch {
     return 'unanswered';
   } finally {

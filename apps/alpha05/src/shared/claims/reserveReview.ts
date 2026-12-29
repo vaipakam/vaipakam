@@ -25,7 +25,7 @@ import { creditLeg, freedLeg, routeChanged, routedDestination, routeNotes } from
 import { frozenState, readSanctionsPosture, type FrozenState } from '../sanctions/posture';
 import type { Receipt, ReceiptRow, ReceiptText } from '../receipt/types';
 import { askThrough } from '../tx/simulate';
-import type { LegOutcome } from '../tx/outcome';
+import { missing, type LegOutcome } from '../tx/outcome';
 import { readPaused } from './sellerClaim';
 import { readReserveRow, RESERVE_COLLATERAL, STANDING, reserveDrawable, reserveLogs, reserveRowKey, reserveVerdict, type ReserveKind, type ReserveRow } from './reserve';
 
@@ -172,14 +172,14 @@ export function reserveReceipt(r: ReserveReview, copy: Copy): Receipt {
   const rows: ReceiptRow[] = [];
   const f = r.row.reserve;
   rows.push({ label: text('reserve.rowReserved'), value: f === null ? unknown : { kind: 'amount', asset: f.asset, amount: f.reserved }, binding: true });
-  const to = r.route === 'wallet' ? text('loanClaim.toWallet') : routedDestination(r.route, r.protection, copy, r.managed);
+  const to = r.route === 'wallet' ? text('loanClaim.toWallet') : routedDestination(r.route, r.protection, copy, { managed: r.managed });
   rows.push({ label: text('takeBack.rowTo'), value: to === null ? unknown : { kind: 'text', text: to }, binding: true });
 
   const consequences: ReceiptText[] = [];
   const drawable = reserveDrawable(r.row, r.account);
   if (drawable === true) consequences.push(text(reserveCopyKey(r.kind, 'afterDrawable')));
   else if (drawable === null) consequences.push(text(reserveCopyKey(r.kind, 'drawUnread')));
-  consequences.push(...routeNotes(r.route, r.protection, copy, r.managed), text('loanClaim.pauseHolds'));
+  consequences.push(...routeNotes(r.route, r.protection, copy, { managed: r.managed }), text('loanClaim.pauseHolds'));
   return { title: copy.format(forReader(reserveCopyKey(r.kind, 'title'), r.managed), { id: r.borrowingId.toString() }), rows, consequences, prompts: 1, readAt: r.readAt };
 }
 
@@ -189,7 +189,7 @@ export function reserveReceipt(r: ReserveReview, copy: Copy): Receipt {
 export function measureReserve(r: ReserveReview, logs: Parameters<typeof reserveLogs>[0], diamond: Hex, w: ReserveWords, copy: Copy): LegOutcome[] {
   const { text, format } = copy;
   const withdrawn = reserveLogs(logs, diamond, r.borrowingId, r.account, r.kind);
-  if (withdrawn.length === 0) return [{ status: 'not-done', label: format(forReader(reserveCopyKey(r.kind, 'title'), r.managed), { id: r.borrowingId.toString() }), reason: text(forReader('reserve.notWithdrawn', r.managed)) }];
+  if (withdrawn.length === 0) return [missing(format(forReader(reserveCopyKey(r.kind, 'title'), r.managed), { id: r.borrowingId.toString() }), text(forReader('reserve.notWithdrawn', r.managed)))];
   const legs: LegOutcome[] = [];
   for (const wd of withdrawn) {
     const want = r.row.reserve?.reserved ?? wd.amount;

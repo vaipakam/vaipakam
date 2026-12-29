@@ -22,7 +22,7 @@ async function step(opts: { signer?: Address; by?: typeof holder; deadline?: big
     kind: 'claim' as const,
     chainId: 84532,
     diamond: DIAMOND,
-    message: { signer: opts.signer ?? holder.address, loanId: 3n, side: 1 as const, nonce: 9n, deadline: opts.deadline ?? NOW + 600n },
+    message: { signer: opts.signer ?? holder.address, loanId: 3n, side: 1 as const, transferCount: 1n, nonce: 9n, deadline: opts.deadline ?? NOW + 600n },
   };
   const signature = opts.signature ?? (await (opts.by ?? holder).signTypedData(safetyStepTypedData(u) as never));
   return { ...u, signature };

@@ -15,7 +15,6 @@ import { usePublicClient } from 'wagmi';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
 import { useActiveChain } from '../chain/useActiveChain';
 import { readAggregate } from '../contracts/aggregate';
-import { LIQUIDITY_LIQUID } from '../contracts/preflights';
 import { freshData } from '../lib/freshData';
 import { idleAware } from '../lib/idle';
 import { pricingFacts, pricingPlan, type AssetPricing } from './offerLtv';
@@ -48,7 +47,7 @@ export function useAssetPricing(
           publicClient!,
           plan.flatMap((p) => p.contracts),
         );
-        return pricingFacts(plan, slots, LIQUIDITY_LIQUID);
+        return pricingFacts(plan, slots);
       } catch {
         return null;
       }

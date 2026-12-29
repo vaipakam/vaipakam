@@ -54,7 +54,7 @@ The cron below reads this file, so any deploy must update it atomically with the
 | Timelock holds `DEFAULT_ADMIN_ROLE` and is the Diamond owner (D1, #934) | `hasRole(0x00, TIMELOCK)`, `owner()` | true, `TIMELOCK` |
 | Governance multisig holds `EMERGENCY_REVOKER_ROLE` and nothing else | `hasRole(EMERGENCY_REVOKER_ROLE, GOV_MULTISIG)`; every other role | true; all false |
 | Timelock holds `ADMIN_ROLE` | `hasRole(ADMIN_ROLE, TIMELOCK)` | true |
-| Timelock holds `ORACLE_ADMIN_ROLE` / `RISK_ADMIN_ROLE` / `KYC_ADMIN_ROLE` / `VAULT_ADMIN_ROLE` | `hasRole(...)` per role | true |
+| Timelock holds `RISK_ADMIN_ROLE` / `KYC_ADMIN_ROLE` / `VAULT_ADMIN_ROLE` | `hasRole(...)` per role | true |
 | Pauser multisig holds `PAUSER_ROLE` | `hasRole(PAUSER_ROLE, PAUSER_MULTISIG)` | true |
 | Deployer holds **no** roles | `hasRole(each, DEPLOYER)` | all false |
 | No EOA holds any role | for each event-logged grantee, confirm contract (multisig/timelock) | true |
@@ -67,7 +67,7 @@ The cron below reads this file, so any deploy must update it atomically with the
 |---|---|---|
 | Not paused | `AdminFacet.paused()` | false (steady state) |
 | Treasury set to multisig | `AdminFacet.getTreasury()` (the current vault code's `TREASURY`, #3569) | matches `treasury` in addresses.json. There is no setter: a mismatch means the vault code was built wrong or a newer version became current, and is fixed only by new vault code on the `VaultBeacon` |
-| Phase 7a swap-adapter chain populated | `AdminFacet.getSwapAdapters()` | length ≥ 1; production target is 4 (ZeroEx, OneInch, UniV3, Balancer V2). A length-0 chain reverts every liquidation. |
+| Phase 7a swap-adapter chain populated | `AdminFacet.getSwapAdapters()` | length ≥ 1; production target is 3 (ZeroEx, OneInch, UniV3). A length-0 chain reverts every liquidation. |
 
 ---
 

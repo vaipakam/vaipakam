@@ -5,6 +5,7 @@
  * unrecognised error is STILL a refusal with a stated unknown, never a
  * swallowed one and never an invented reason (RB-FUNDS).
  */
+import { formatUtc } from '../ui/format';
 import { KNOWN_ERROR_SELECTORS, contractErrorRow, extractRevertName, extractRevertSelector, friendlyContractError, humanizeErrorName } from '@vaipakam/lib/decodeContractError';
 import { decodeErrorResult, type Abi, type Hex } from 'viem';
 import { SHARED_ABI } from '@vaipakam/contracts/abis';
@@ -90,6 +91,8 @@ export function refusalFromError(err: unknown, remedy: Refusal['remedy'] = null)
   // a network whose contracts predate it refuses the flag as unknown, which
   // is a fact about the network, said as one.
   if (name === LIFECYCLE_FLEX_UNKNOWN) return { code: name, reason: copy.flow.shorterTermUnavailable.text, reopensAt: null, remedy };
+  const dated = datedReason(name, revertArgs(err));
+  if (name && dated !== null) return { code: name, reason: dated, reopensAt: null, remedy };
   if (name) {
     // The error catalogue's text (#3916). An internal error is a fault of the
     // platform, so it is never worded as the protocol refusing the step.
@@ -109,6 +112,23 @@ export function refusalFromError(err: unknown, remedy: Refusal['remedy'] = null)
     remedy,
   };
 }
+
+/** Refusals whose figures are dates the reader decides by, worded with them;
+ *  null for any other, or when the figures were not decoded. */
+function datedReason(name: string | undefined, args: readonly unknown[] | null): string | null {
+  const at = (i: number): string | null => (typeof args?.[i] === 'bigint' ? formatUtc(args[i]) : null);
+  if (name === 'LoanEndsPastBuyerTerms') {
+    const [ends, latest] = [at(1), at(2)];
+    return ends === null || latest === null ? null : fill(copy.flow.loanEndsPastTerms.text, { ends, latest });
+  }
+  if (name === 'PauseEndedRecently') {
+    const ready = at(0);
+    return ready === null ? null : fill(copy.flow.pauseEndedRecently.text, { at: ready });
+  }
+  return null;
+}
+
+const fill = (template: string, values: Record<string, string>): string => template.replace(/\{\{(\w+)\}\}/g, (_, k: string) => values[k] ?? '');
 
 /**
  * The arguments the protocol's custom error carried, as viem decoded them

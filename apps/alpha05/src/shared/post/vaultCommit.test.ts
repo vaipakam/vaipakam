@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { concat, decodeFunctionResult, encodeAbiParameters, encodeFunctionData, hashStruct, keccak256, parseAbi, toBytes, toHex, type AbiParameter } from 'viem';
 import { describe, expect, it } from 'vitest';
 import type { UndatedCreateOfferParams } from './postModel';
-import { assumedProof, assumeSignedOverride, OFFER_POST_TYPES, offerPostMessage, offerPostTypedData, offerSetAside, proveOfferPost, PROOF_SIG } from './vaultCommit';
+import { assumedProof, assumeSignedOverride, OFFER_POST_TYPES, offerPostHash, offerPostMessage, offerPostTypedData, offerSetAside, proveOfferPost, PROOF_SIG } from './vaultCommit';
 
 type Hex = `0x${string}`;
 
@@ -50,6 +50,8 @@ describe('OfferPost type', () => {
     const values = fields.map((f) => (message as Record<string, unknown>)[f.name!]);
     const theirs = keccak256(concat([keccak256(toBytes(solidityString('OFFER_POST_TYPE'))), encodeAbiParameters(fields, values)]));
     expect(ours).toBe(theirs);
+    // What a send names is this same hash.
+    expect(offerPostHash(p, setAside, 42n, 1_900n)).toBe(theirs);
   });
 
   it('is signed in the creator’s vault domain', () => {

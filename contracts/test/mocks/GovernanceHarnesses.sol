@@ -3,8 +3,8 @@ pragma solidity ^0.8.29;
 
 import {Initializable} from "@openzeppelin/contracts/proxy/utils/Initializable.sol";
 import {UUPSUpgradeable} from "@openzeppelin/contracts/proxy/utils/UUPSUpgradeable.sol";
-import {OwnableUpgradeable} from "@openzeppelin/contracts-upgradeable/access/OwnableUpgradeable.sol";
 import {Ownable2StepUpgradeable} from "@openzeppelin/contracts-upgradeable/access/Ownable2StepUpgradeable.sol";
+import {GuardianRole} from "../../src/crosschain/GuardianRole.sol";
 import {GuardianPausable} from "../../src/crosschain/GuardianPausable.sol";
 
 // Stand-ins for the authority shapes the governance handover moves: a
@@ -23,7 +23,6 @@ import {GuardianPausable} from "../../src/crosschain/GuardianPausable.sol";
  */
 contract CrossChainGuardianHarness is
     Initializable,
-    Ownable2StepUpgradeable,
     GuardianPausable,
     UUPSUpgradeable
 {
@@ -38,27 +37,7 @@ contract CrossChainGuardianHarness is
         _guardianPausableInit();
     }
 
-    function pause() external onlyGuardianOrOwner {
-        _pause();
-    }
-
-    function unpause() external onlyOwner {
-        _unpause();
-    }
-
     function _authorizeUpgrade(address) internal override onlyOwner {}
-
-    function transferOwnership(
-        address newOwner
-    ) public override(OwnableUpgradeable, Ownable2StepUpgradeable) onlyOwner {
-        Ownable2StepUpgradeable.transferOwnership(newOwner);
-    }
-
-    function _transferOwnership(
-        address newOwner
-    ) internal override(OwnableUpgradeable, Ownable2StepUpgradeable) {
-        Ownable2StepUpgradeable._transferOwnership(newOwner);
-    }
 }
 
 /**
@@ -77,12 +56,20 @@ contract OwnableERC20Stub is Ownable2StepUpgradeable {
 }
 
 /**
- * @dev A handover target with NO guardian — `VpfiPoolRateGovernor`'s shape.
- *      It exists because scoping the ownership assertions to "the
- *      GuardianPausable contracts" silently exempted the one contract whose
- *      owner sets every lane's rate limits and authorizes UUPS upgrades
- *      (Codex #1941 r4). Without a non-guardian target in this harness, that
- *      scoping bug passes the gate.
+ * @dev `VpfiPoolRateGovernor`'s shape: a two-step owner and a guardian, with
+ *      no pause of its own. A target with a guardian is not always one with a
+ *      pause, so the handover must not take the one for the other.
+ */
+contract GuardianOnlyHarness is GuardianRole {
+    constructor(address owner_) {
+        _transferOwnership(owner_);
+    }
+}
+
+/**
+ * @dev A handover target with NO guardian. It exists because scoping the
+ *      ownership assertions to "the contracts with a guardian" would exempt
+ *      every other owned target from the gate (Codex #1941 r4).
  */
 contract PlainOwnable2StepHarness is Ownable2StepUpgradeable {
     constructor(address owner_) {

@@ -107,6 +107,7 @@ const loanDetails = (d: Partial<Record<string, unknown>>) => ({
   collateralQuantity: 0n,
   prepayAsset: '0x0000000000000000000000000000000000000000',
   prepayAmount: 0n,
+  graceSchedule: 0n,
   bufferAmount: 0n,
   riskAndTermsConsentFromBoth: true,
   allowsPartialRepay: false,
@@ -118,7 +119,7 @@ const loanDetails = (d: Partial<Record<string, unknown>>) => ({
   borrowerTokenId: 2n,
   sourceKind: 0, // #3851: where the loan came from
   sourceRef: `0x${'0'.repeat(64)}`,
-  treasuryFeeBpsAtInit: 200,
+  treasuryFeeBps: 200,
   loanInitiationFeeBpsAtInit: 20,
   integrator: '0x0000000000000000000000000000000000000000',
   warnings: 0, // #3713
@@ -427,7 +428,7 @@ describe('ERC-1155 quantity — one copy and a hundred are different positions (
 
 describe('collateral top-up (#2383 r1)', () => {
   const added = (loanId: bigint, amountAdded: bigint) =>
-    realLog('CollateralAdded', { loanId, borrower: A2, amountAdded, newCollateralAmount: amountAdded + 10n, newHf: 2n * 10n ** 18n, newLtv: 4000n }, 1, 0);
+    realLog('CollateralAdded', { loanId, borrower: A2, amountAdded, newCollateralAmount: amountAdded + 10n, newHf: 2n * 10n ** 18n, newLtv: 4000n, figuresRead: true }, 1, 0);
 
   it('states the amount added, in the loan’s collateral asset', async () => {
     const h = createSqliteD1(migrations());
@@ -440,6 +441,32 @@ describe('collateral top-up (#2383 r1)', () => {
     const h = createSqliteD1(migrations());
     const [r] = await record(h, [added(5n, 25n)]);
     expect(value(r)).toEqual({ asset: null, assetType: null, amount: null, amountMax: null, tokenId: null, quantity: null });
+  });
+});
+
+describe('basket collateral moves (#4537)', () => {
+  it('states the amount moved, in the leg the event names, with no loan record needed', async () => {
+    const h = createSqliteD1(migrations());
+    const leg = { loanId: 5n, borrower: A2, asset: WETH, legIndex: 1n, amount: 25n, newLegAmount: 35n, newHf: 2n * 10n ** 18n };
+    const rows = await record(h, [
+      realLog('BasketCollateralAdded', { ...leg, fromVault: true, vaultOwner: A2 }, 1, 0),
+      realLog('BasketCollateralWithdrawn', { ...leg, powerValue: 9n, debtValue: 8n, vaultOwner: A1 }, 1, 1),
+    ]);
+    expect(rows).toHaveLength(2);
+    for (const r of rows) expect(value(r)).toEqual({ asset: WETH, assetType: 0, amount: '25', amountMax: null, tokenId: null, quantity: null });
+  });
+});
+
+describe('basket shares paid at a claim (#4537)', () => {
+  it('states what arrived, in the asset the event names', async () => {
+    const h = createSqliteD1(migrations());
+    const leg = { loanId: 5n, asset: WETH, amount: 25n, arrived: 24n, to: A2 };
+    const rows = await record(h, [
+      realLog('BasketRestReleased', leg, 1, 0),
+      realLog('BasketSliceHandedOver', leg, 1, 1),
+    ]);
+    expect(rows).toHaveLength(2);
+    for (const r of rows) expect(value(r)).toEqual({ asset: WETH, assetType: 0, amount: '24', amountMax: null, tokenId: null, quantity: null });
   });
 });
 

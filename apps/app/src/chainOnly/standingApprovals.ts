@@ -1,5 +1,5 @@
 /**
- * #4431 (Security, #4636 r3; #4730 for NFTs) — token approvals a step left standing because
+ * #4431 (Security, #4636 r3) — token approvals a step left standing because
  * the generation fence stopped its cleanup.
  *
  * A step that approved a token and then had to put the approval back
@@ -10,16 +10,6 @@
  * of its own (`StandingApprovalNotice`). Nothing here holds an amount: the
  * notice reads it.
  */
-
-/**
- * What was approved (#4730). An ERC-20 allowance, an NFT collection's
- * operator approval (`setApprovalForAll`), or one ERC-721 token's approval
- * (`approve(spender, tokenId)`). Each is read and removed by its own call.
- */
-export type ApprovalWhat =
-  | { kind: 'erc20' }
-  | { kind: 'nftOperator' }
-  | { kind: 'nftToken'; tokenId: bigint };
 
 export type StandingApproval = {
   /**
@@ -33,7 +23,7 @@ export type StandingApproval = {
   token: `0x${string}`;
   owner: `0x${string}`;
   spender: `0x${string}`;
-} & ApprovalWhat;
+};
 
 let entries: readonly StandingApproval[] = [];
 /** An approval without the record's number. */
@@ -42,7 +32,7 @@ export type ApprovalAt = {
   token: `0x${string}`;
   owner: `0x${string}`;
   spender: `0x${string}`;
-} & ApprovalWhat;
+};
 /**
  * The token approvals each step has sent and not yet settled, by the step's
  * own object (`beginFlow`, Codex #4636 r10, r14). A step's approvals are
@@ -56,16 +46,15 @@ export type ApprovalAt = {
  */
 const openByFlow = new Map<object, ApprovalAt[]>();
 
-/** One key per approval: who approved whom, for what (#4730). */
+/** One key per approval: who approved whom, for which token. */
 const keyOf = (a: ApprovalAt) =>
-  `${a.chainId}:${a.kind}:${a.token.toLowerCase()}:${a.owner.toLowerCase()}:${a.spender.toLowerCase()}` +
-  (a.kind === 'nftToken' ? `:${a.tokenId.toString()}` : '');
+  `${a.chainId}:${a.token.toLowerCase()}:${a.owner.toLowerCase()}:${a.spender.toLowerCase()}`;
 
 const sameApproval = (a: ApprovalAt, b: ApprovalAt) => keyOf(a) === keyOf(b);
 
 /**
  * Called as soon as a step's approval is submitted: an ERC-20 approve with
- * a non-zero value, or an NFT operator or token approval (#4730).
+ * a non-zero value.
  * `stale`: the figures were read again since the step began, so nothing is
  * left to publish it later and it is recorded now.
  */

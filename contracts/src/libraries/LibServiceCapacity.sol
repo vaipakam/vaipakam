@@ -8,6 +8,7 @@ import {LibVaipakam} from "./LibVaipakam.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {RewardCustodyHolder} from "../RewardCustodyHolder.sol";
 import {LibFacet} from "./LibFacet.sol";
+import {LibPausable} from "./LibPausable.sol";
 import {LibVpfiRecycle} from "./LibVpfiRecycle.sol";
 
 /**
@@ -62,7 +63,8 @@ library LibServiceCapacity {
     uint8 internal constant POST_NOTHING_TO_ARM = 4;       // ServiceCapacityNothingToArm
     uint8 internal constant POST_RETIRED_BALANCE = 5;      // ServiceCapacityOldEpochBalanceStands
     uint8 internal constant POST_SANCTIONED = 6;           // a refusal status, or SanctionedAddress
-    uint8 internal constant POST_SANCTIONS_UNAVAILABLE = 7; // ServiceCapacitySanctionsUnavailable
+    uint8 internal constant POST_SANCTIONS_UNAVAILABLE = 7; // ServiceCapacitySanctionsUnavailable, or SanctionsOracleUnavailable
+    uint8 internal constant POST_PAUSED = 8;               // EnforcedPause
 
     /// @notice The least units a curve's per-action cost and free refill rate may
     ///         carry (#2459 r1): rounding then never costs more than a millionth
@@ -104,10 +106,10 @@ library LibServiceCapacity {
     event CapacityDepositWithdrawn(
         uint8 indexed role, address indexed operator, uint64 indexed rotationEpoch, address token, uint256 amount, uint256 postBalance, uint256 eligibleAfter
     );
-    /// @notice A withdrawal of `requested` was parked by a first authoritative sanctions flag; the park's cap is now `parkedRequest`.
+    /// @notice A withdrawal of `requested` was parked by a first authoritative sanctions flag: nothing left the escrow, the park's cap is now `parkedRequest`, and the record still holds `postBalance`.
     /// @custom:event-category state-change/service-capacity
     event CapacityDepositParked(
-        uint8 indexed role, address indexed operator, uint64 indexed rotationEpoch, uint256 requested, uint256 parkedRequest
+        uint8 indexed role, address indexed operator, uint64 indexed rotationEpoch, uint256 requested, uint256 parkedRequest, uint256 postBalance, uint256 eligibleAfter
     );
     /// @notice A parked withdrawal was released by an authoritative clean read: `paid` left the escrow; the record now holds `postBalance`.
     /// @custom:event-category state-change/service-capacity
@@ -538,14 +540,17 @@ library LibServiceCapacity {
     /// @notice The post's own checks, in the post's order, without moving anything
     ///         — the ONE walk {post} executes (reverting by name) and the preview
     ///         returns (as a code), so a preview never quotes a post that would be
-    ///         refused. The sanctions read is the post's three-way read; the post
-    ///         alone persists a first flag.
+    ///         refused. The pause comes first, as the entry's own check does. The
+    ///         sanctions read is the post's three-way read, then the second screen
+    ///         every new commitment asks (PLT-067); the post alone persists a
+    ///         first flag. The caller's bound terms are the post's alone.
     function postWalk(LibVaipakam.Storage storage s, uint8 role, address operator, uint256 amount)
         internal
         view
         returns (uint8 refusal, uint256 fee, uint256 granted, uint256 eligibleAfter, uint256 ceilingAfter)
     {
         requireRole(role);
+        if (LibPausable.paused()) return (POST_PAUSED, 0, 0, 0, 0);
         if (!s.serviceCapacityEnabled) return (POST_CHANNEL_DARK, 0, 0, 0, 0);
         if (s.vpfiToken == address(0) || s.serviceCapacityEscrow == address(0)) return (POST_NOT_BOUND, 0, 0, 0, 0);
         bool dark;
@@ -560,6 +565,7 @@ library LibServiceCapacity {
         }
         {
             LibVaipakam.SanctionsRead st = _screenRead(s, operator);
+            if (st == LibVaipakam.SanctionsRead.Clean) st = LibVaipakam.openingSanctionsStatus(operator);
             if (st == LibVaipakam.SanctionsRead.Flagged) return (POST_SANCTIONED, fee, granted, eligibleAfter, ceilingAfter);
             if (st == LibVaipakam.SanctionsRead.Unavailable) {
                 return (POST_SANCTIONS_UNAVAILABLE, fee, granted, eligibleAfter, ceilingAfter);
@@ -568,16 +574,21 @@ library LibServiceCapacity {
         refusal = POST_OK;
     }
 
-    /// @dev The quote, then the bind: dark refuses by name; nothing to arm refuses by
-    ///      name; each bound term that moved refuses by name, naming the term, what
-    ///      was bound and what stands.
-    function _quoteAndBind(
+    /// @dev The walk, then the bind: each refusal of {postWalk} by its name, but
+    ///      for the two screens, which {post} asks itself (a first flag is
+    ///      recorded there); each bound term that moved refuses by name, naming the
+    ///      term, what was bound and what stands.
+    function _walkAndBind(
         LibVaipakam.Storage storage s, uint8 role, address operator, uint256 amount, uint64 epoch, ArmingBind calldata bind
     ) private view returns (uint256 fee, uint256 granted, uint256 eligibleAfter, uint256 ceilingAfter) {
-        bool dark;
-        (fee, granted, eligibleAfter, ceilingAfter, dark) = armingQuote(s, role, operator, amount);
-        if (dark) revert IVaipakamErrors.ServiceCapacityArmingDark(role);
-        if (amount == 0 && granted == 0) revert IVaipakamErrors.ServiceCapacityNothingToArm(role, operator);
+        uint8 refusal;
+        (refusal, fee, granted, eligibleAfter, ceilingAfter) = postWalk(s, role, operator, amount);
+        if (refusal == POST_PAUSED) revert LibPausable.EnforcedPause();
+        if (refusal == POST_CHANNEL_DARK) revert IVaipakamErrors.ServiceCapacityDisabled();
+        if (refusal == POST_NOT_BOUND) escrowAndToken(s); // names which of the two is missing
+        if (refusal == POST_ARMING_DARK) revert IVaipakamErrors.ServiceCapacityArmingDark(role);
+        if (refusal == POST_NOTHING_TO_ARM) revert IVaipakamErrors.ServiceCapacityNothingToArm(role, operator);
+        if (refusal == POST_RETIRED_BALANCE) _refuseRetiredBalance(s, role, operator, epoch);
         if (fee > bind.maxFee) revert IVaipakamErrors.ServiceCapacityTermsMoved(0, bind.maxFee, fee);
         if (ceilingAfter < bind.minCapacityAfter) {
             revert IVaipakamErrors.ServiceCapacityTermsMoved(1, bind.minCapacityAfter, ceilingAfter);
@@ -596,7 +607,7 @@ library LibServiceCapacity {
     ///      for the role. Retired epochs are counted by rotations ever performed —
     ///      a handful, each a runbook-governed migration — so the honest shape is
     ///      this loop, not an index.
-    function _requireNoRetiredBalance(LibVaipakam.Storage storage s, uint8 role, address operator, uint64 live) private view {
+    function _refuseRetiredBalance(LibVaipakam.Storage storage s, uint8 role, address operator, uint64 live) private view {
         for (uint64 e = 0; e < live; e++) {
             if (s.serviceDeposits[role][operator][e].amount != 0) {
                 revert IVaipakamErrors.ServiceCapacityOldEpochBalanceStands(role, operator, e);
@@ -728,13 +739,10 @@ library LibServiceCapacity {
         internal
         returns (uint8 status)
     {
-        requireRole(role);
-        if (!s.serviceCapacityEnabled) revert IVaipakamErrors.ServiceCapacityDisabled();
-        (address escrow, address token) = escrowAndToken(s);
         uint64 epoch = s.vpfiRotationEpoch;
         (uint256 fee, uint256 granted, uint256 eligibleAfter, uint256 ceilingAfter) =
-            _quoteAndBind(s, role, operator, amount, epoch, bind);
-        _requireNoRetiredBalance(s, role, operator, epoch);
+            _walkAndBind(s, role, operator, amount, epoch, bind);
+        (address escrow, address token) = escrowAndToken(s);
         if (!screen(s, role, operator, operator)) return STATUS_REFUSED_SANCTIONED;
         // A post is a new commitment, so a second screen is asked too (PLT-067).
         LibVaipakam.assertMayOpenScreen(operator);
@@ -807,7 +815,7 @@ library LibServiceCapacity {
                 d.state = LibVaipakam.ServiceDepositState.SanctionsParked;
                 uint256 cap = d.parkedRequest + amount;
                 d.parkedRequest = cap < d.amount ? cap : d.amount;
-                emit CapacityDepositParked(role, operator, d.rotationEpoch, amount, d.parkedRequest);
+                emit CapacityDepositParked(role, operator, d.rotationEpoch, amount, d.parkedRequest, d.amount, d.eligibleAmount);
                 return (STATUS_PARKED, 0);
             }
             if (st == LibVaipakam.SanctionsRead.Unavailable) revert IVaipakamErrors.ServiceCapacitySanctionsUnavailable(operator);

@@ -10,7 +10,8 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { encodeAbiParameters, encodeEventTopics, getAbiItem, type Abi, type AbiEvent } from 'viem';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getDeployment } from '@vaipakam/contracts/deployments';
-import { DIAMOND_ABI_VIEM, VaultProtectionABI } from '@vaipakam/contracts/abis';
+import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
+import { VAULT_PROTECT_EVENTS_ABI } from '@vaipakam/lib/protectedAccountView';
 import { createSqliteD1 } from './helpers/sqliteD1';
 import { REQUIRED_D1_MIGRATIONS } from '../src/requiredMigrations';
 import { RECONCILE_BUDGET_SHARED_TICK, runChainIndexerForChain } from '../src/chainIndexer';
@@ -46,7 +47,7 @@ const FAKE = '0x00000000000000000000000000000000000fa4e0';
 const NEW_MANAGER = '0x0000000000000000000000000000000000000ee1';
 const ZERO = '0x0000000000000000000000000000000000000000';
 
-const VAULT_ABI = VaultProtectionABI as Abi;
+const VAULT_ABI = VAULT_PROTECT_EVENTS_ABI;
 
 interface FixtureLog {
   address: string;
@@ -132,7 +133,7 @@ function rpc(diamondLogs: FixtureLog[], vaultLogs: FixtureLog[], blockReads: num
       const inRange = (l: FixtureLog) => l.block >= Number(q.fromBlock) && l.block <= Number(q.toBlock);
       if (q.address === undefined) {
         // The address-less read names every vault event by topic.
-        expect(Array.isArray(q.topics?.[0]) && (q.topics![0] as unknown[]).length).toBe(41);
+        expect(Array.isArray(q.topics?.[0]) && (q.topics![0] as unknown[]).length).toBe(47);
         if (refusing) return fail();
         return ok(vaultLogs.filter(inRange).map((l) => wire(l, txOf)));
       }

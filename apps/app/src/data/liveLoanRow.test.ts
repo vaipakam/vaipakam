@@ -8,6 +8,14 @@ const DAY = 86_400;
 const START = 1_000_000;
 const NOW = START + 40 * DAY;
 
+/** Original due date, paused time, due date, grace end. */
+const PLAIN = [
+  START + 30 * DAY,
+  0,
+  START + 30 * DAY,
+  START + 33 * DAY,
+] as const;
+
 const row = (over: Partial<IndexedLoan> = {}): IndexedLoan =>
   ({
     loanId: 1,
@@ -20,7 +28,8 @@ const row = (over: Partial<IndexedLoan> = {}): IndexedLoan =>
 interface Chain {
   pauses?: { start: bigint; end: bigint; pausedBefore: bigint }[];
   fails?: boolean;
-  outage?: { downAt: bigint; windowEnd: bigint };
+  /** What the contract answers for a loan; a missing one reverts. */
+  dates?: Record<number, readonly [number, number, number, number]>;
 }
 
 function client(chain: Chain, reads: string[] = []): PublicClient {
@@ -28,9 +37,11 @@ function client(chain: Chain, reads: string[] = []): PublicClient {
     getBlock: async () => ({ number: 9n, timestamp: BigInt(NOW) }),
     readContract: async ({
       functionName,
+      args,
       blockNumber,
     }: {
       functionName: string;
+      args?: readonly bigint[];
       blockNumber?: bigint;
     }) => {
       reads.push(`${functionName}@${String(blockNumber)}`);
@@ -38,9 +49,10 @@ function client(chain: Chain, reads: string[] = []): PublicClient {
       if (functionName === "getPauseIntervals") {
         return [chain.pauses ?? [], BigInt(chain.pauses?.length ?? 0)];
       }
-      if (functionName === "getGraceBuckets") return [];
-      if (functionName === "getSequencerOutageWindow") {
-        return [chain.outage?.downAt ?? 0n, chain.outage?.windowEnd ?? 0n];
+      if (functionName === "getLoanDeadlines") {
+        const d = (chain.dates ?? { 1: PLAIN })[Number(args![0])];
+        if (d === undefined) throw new Error("reverted");
+        return d.map(BigInt);
       }
       throw new Error(`unexpected read ${functionName}`);
     },
@@ -48,45 +60,45 @@ function client(chain: Chain, reads: string[] = []): PublicClient {
 }
 
 describe("withChainDeadlines (#2808)", () => {
-  it("dates an active row on the loan clock, all reads at one block", async () => {
+  it("states the contract's own dates for each loan, all reads at one block", async () => {
     const reads: string[] = [];
-    const pauses = [
-      {
-        start: BigInt(START + 5 * DAY),
-        end: BigInt(START + 7 * DAY),
-        pausedBefore: 0n,
-      },
-    ];
-    const [r] = await withChainDeadlines(client({ pauses }, reads), DIAMOND, [
+    // Two loans of the same term, each held to the grace it opened with.
+    const dates = {
+      1: [START + 30 * DAY, 2 * DAY, START + 32 * DAY, START + 35 * DAY],
+      2: [START + 30 * DAY, 2 * DAY, START + 32 * DAY, START + 39 * DAY],
+    } as const;
+    const rows = await withChainDeadlines(client({ dates }, reads), DIAMOND, [
       row(),
+      row({ loanId: 2 }),
     ]);
-    expect(r.deadlines).toEqual({
+    expect(rows[0].deadlines).toEqual({
       available: true,
       originalMaturity: START + 30 * DAY,
       pauseCredit: 2 * DAY,
       maturity: START + 32 * DAY,
-      // 30 days of duration takes the default 3-day grace.
       graceEnd: START + 35 * DAY,
       graceEndMayMove: false,
       pauseInForce: false,
       asOf: NOW,
     });
+    expect(rows[1].deadlines).toMatchObject({ graceEnd: START + 39 * DAY });
     expect(reads.sort()).toEqual([
-      "getGraceBuckets@9",
+      "getLoanDeadlines@9",
+      "getLoanDeadlines@9",
       "getPauseIntervals@9",
-      "getSequencerOutageWindow@9",
     ]);
   });
 
-  it("moves the grace end past the sequencer outage window, at the same block (#3525)", async () => {
-    const unmoved = BigInt(START + 33 * DAY);
-    const outage = { downAt: unmoved - 3_600n, windowEnd: unmoved + 7_200n };
-    const [r] = await withChainDeadlines(client({ outage }), DIAMOND, [row()]);
-    expect(r.deadlines).toMatchObject({
-      available: true,
-      maturity: START + 30 * DAY,
-      graceEnd: Number(outage.windowEnd),
-      graceEndMayMove: false,
+  it("leaves only the loan whose dates did not read undated", async () => {
+    const rows = await withChainDeadlines(
+      client({ dates: { 1: PLAIN } }),
+      DIAMOND,
+      [row(), row({ loanId: 2 })],
+    );
+    expect(rows[0].deadlines).toMatchObject({ available: true });
+    expect(rows[1].deadlines).toEqual({
+      available: false,
+      reason: CHAIN_CLOCK_UNREAD,
     });
   });
 
@@ -98,7 +110,6 @@ describe("withChainDeadlines (#2808)", () => {
     expect(r.deadlines).toMatchObject({
       available: true,
       pauseInForce: true,
-      pauseCredit: DAY,
     });
   });
 

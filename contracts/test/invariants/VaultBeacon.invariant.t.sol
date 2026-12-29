@@ -9,6 +9,11 @@ contract BeaconInvImpl {
     function vaultLayoutId() external pure returns (bytes32) {
         return keccak256("vaipakam.vault.layout.v1");
     }
+
+    /// @dev No part of the withdrawal limit, so no pause record to keep.
+    function LIMIT() external pure returns (address) {
+        return address(0);
+    }
 }
 
 /// @dev The Diamond as the beacon sees it: a paused flag the handler flips.
@@ -23,6 +28,20 @@ contract BeaconInvDiamond {
 /// @dev A vault as the beacon sees it: the owner it recorded at creation.
 contract BeaconInvVault {
     address public immutable vaultOwner;
+
+    /// @dev The posture the beacon reads: protection off, not locked, no
+    ///      cool-down, one epoch.
+    function protectionState()
+        external
+        pure
+        returns (bool, bool, uint32, uint64, address, address[] memory, address[] memory)
+    {
+        return (false, false, 0, 0, address(0), new address[](0), new address[](0));
+    }
+
+    function protectionEpoch() external pure returns (uint64) {
+        return 0;
+    }
 
     constructor(address o) {
         vaultOwner = o;

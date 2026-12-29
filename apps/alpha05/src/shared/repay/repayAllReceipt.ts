@@ -66,6 +66,8 @@ export function repayAllReceipt(r: RepayAllReview, meta: TokenMetaMap | null, co
     ...(anyProRata ? [text('repay.loseGrows')] : []),
     ...lateConfirmationLines({ capped: r.capped, time: by, totalNow: r.totalNow, totalBy: r.totalBy }, copy),
     ...(r.approvalSteps > 0 ? [format('repay.losePutBack', { amount: allowanceFigure(r.allowance, asset, meta, copy) })] : []),
+    ...r.parts.filter((p) => p.repayWindow === 'waitsForPrice').map((p) => format('repayAll.waitsForPrice', { id: p.loanId.toString() })),
+    ...r.parts.filter((p) => p.repayWindow === 'fullOnly').map((p) => format('repayAll.fullOnly', { id: p.loanId.toString() })),
     ...r.parts.filter((p) => p.loan.status === STATUS_FALLBACK_PENDING).map((p) => format('repayAll.cure', { id: p.loanId.toString() })),
     ...r.parts.filter((p) => orderHold(p) === 'taken-down').map((p) => format('repayAll.orderTakenDown', { id: p.loanId.toString() })),
     ...r.parts.flatMap((p) =>

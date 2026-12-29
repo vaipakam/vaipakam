@@ -24,6 +24,7 @@ import type { StoredOffer } from '../offers/acceptTerms';
 import type { IntentSummary } from '../offers/intents';
 import { readOffer, readOfferState, INTENT_PREVIEW, type OfferState } from '../offers/reads';
 import { offerTermNow } from '@vaipakam/lib/dueBy';
+import { refusalFromData } from '../eligibility/refusal';
 
 type Hex = `0x${string}`;
 
@@ -51,23 +52,28 @@ export const INTENT_ERRORS = [
   'PartialRepayNotAllowed',
   'CollateralUnresolvable',
   'CapitalInsufficient',
-  'SliceDurationAboveCap',
-  'SlicePausedAsset',
-  'SliceCollateralBelowFloor',
-  'SliceMultiYearTerm',
+  'RetiredSliceDuration',
+  'RetiredSlicePausedAsset',
+  'RetiredSliceCollateralFloor',
+  'RetiredSliceMultiYear',
   'AcceptGateBlocked',
-  'SaleVehicleTagged',
+  'RetiredSaleVehicle',
   'CapacityExhausted',
-  'SliceBelowMinOfferValue',
+  'RetiredSliceMinValue',
   'TermsTooFresh',
   'PastLendUntil',
   'PairNoCheckpoint',
   'PairNotCalm',
   'PairUnpriced',
   'RetiredDailyLimit',
-  'TakeoverOffer',
+  'RetiredTakeoverOffer',
   // #4734 — a due-by request with less than one whole day left.
   'DueByTooClose',
+  'LenderCannotOpen',
+  'RequestNotStored',
+  'LenderSideRefused',
+  'RequestNotMatchable',
+  'BorrowerCannotOpen',
 ] as const;
 export type IntentErrorName = (typeof INTENT_ERRORS)[number];
 
@@ -130,6 +136,9 @@ export interface IntentVerdict {
   /** The fill would go through on one of the slot owner's priority credits
    *  (the solver's capacity is used up), and spend it. */
   spendsPriorityCredit: boolean;
+  /** The refusing step's own error, ABI-encoded; `0x` where the code alone
+   *  names the refusal. */
+  refusal: Hex;
 }
 
 /** One request as the chain reads it, with the protocol's verdict. */
@@ -192,7 +201,7 @@ export async function previewSlotFill(
       args: [solver, initiator, slot.owner, slot.lendingAsset, slot.collateralAsset, slot.slot, id, fill],
       ...(at ?? {}),
     }),
-  )) as { intentError?: number; matchError?: number; riskBlock?: number; matchRateBps?: bigint; matchAmount?: bigint; reqCollateral?: bigint; spendsPriorityCredit?: boolean } | null;
+  )) as { intentError?: number; matchError?: number; riskBlock?: number; matchRateBps?: bigint; matchAmount?: bigint; reqCollateral?: bigint; spendsPriorityCredit?: boolean; refusal?: Hex } | null;
   if (r === null || r.intentError === undefined) return null;
   const said = Number(r.intentError);
   // One code answers for a flagged wallet and for a screen that can't be read.
@@ -205,6 +214,7 @@ export async function previewSlotFill(
     matchAmount: r.matchAmount ?? 0n,
     reqCollateral: r.reqCollateral ?? 0n,
     spendsPriorityCredit: r.spendsPriorityCredit === true,
+    refusal: r.refusal ?? '0x',
   };
 }
 
@@ -243,7 +253,7 @@ export type IntentGap =
   /** The request runs `theirs` days; the slot lends for up to `mine`. */
   | { kind: 'term'; theirs: bigint; mine: number }
   /** A slot-level refusal, by `IntentError` ordinal. */
-  | { kind: 'intent'; code: number }
+  | { kind: 'intent'; code: number; refusal: Hex }
   /** A match refusal, by `MatchError` ordinal. */
   | { kind: 'match'; code: number }
   /** The risk-access gate, by its block code. */
@@ -266,7 +276,7 @@ export type WhyIntent =
 export function intentGapOf(slot: Pick<IntentSummary, 'minRateBps' | 'maxDurationDays'>, request: StoredOffer, v: IntentVerdict): IntentGap {
   if (v.intentError !== INTENT_CODE.ok) {
     if (v.intentError === INTENT_CODE.durationTooLong) return { kind: 'term', theirs: BigInt(offerTermNow(request)), mine: slot.maxDurationDays };
-    return { kind: 'intent', code: v.intentError };
+    return { kind: 'intent', code: v.intentError, refusal: v.refusal };
   }
   if (v.matchError !== INTENT_MATCH_CODE.ok) {
     const theirsMax = request.interestRateBpsMax > request.interestRateBps ? request.interestRateBpsMax : request.interestRateBps;
@@ -292,8 +302,8 @@ export function whyIntentOf(slot: Pick<IntentSummary, 'minRateBps' | 'maxDuratio
 }
 
 
-/** Each refusal's words, by name. `Ok` has none; `RetiredVpfiLending` is
- *  never returned; `DurationTooLong` is stated with its figures. */
+/** Each refusal's words, by name. `Ok` has none; a `Retired…` member is
+ *  never returned, nor is `RequestNotStored` for a request read as stored; `DurationTooLong` is stated with its figures. */
 const INTENT_REFUSAL: Record<IntentErrorName, CopyKey | null> = {
   Ok: null,
   Paused: 'whyIntent.intentPaused',
@@ -311,29 +321,40 @@ const INTENT_REFUSAL: Record<IntentErrorName, CopyKey | null> = {
   PartialRepayNotAllowed: 'whyIntent.intentPartial',
   CollateralUnresolvable: 'whyIntent.intentCollateral',
   CapitalInsufficient: 'whyIntent.intentCapital',
-  SliceDurationAboveCap: 'whyIntent.intentTermCap',
-  SlicePausedAsset: 'whyIntent.intentAssetPaused',
-  SliceCollateralBelowFloor: 'whyIntent.intentCollFloor',
-  SliceMultiYearTerm: 'whyIntent.intentMultiYear',
+  RetiredSliceDuration: null,
+  RetiredSlicePausedAsset: null,
+  RetiredSliceCollateralFloor: null,
+  RetiredSliceMultiYear: null,
   AcceptGateBlocked: 'whyIntent.intentBorrowerBlocked',
-  SaleVehicleTagged: 'whyIntent.intentSale',
+  RetiredSaleVehicle: null,
   CapacityExhausted: 'whyIntent.intentCapacity',
-  SliceBelowMinOfferValue: 'whyIntent.intentBelowValue',
+  RetiredSliceMinValue: null,
   TermsTooFresh: 'whyIntent.intentFresh',
   PastLendUntil: 'whyIntent.intentPastUntil',
   PairNoCheckpoint: 'whyIntent.intentNoCheckpoint',
   PairNotCalm: 'whyIntent.intentNotCalm',
   PairUnpriced: 'whyIntent.intentUnpriced',
   RetiredDailyLimit: null,
-  TakeoverOffer: 'whyIntent.intentTakeover',
+  RetiredTakeoverOffer: null,
   DueByTooClose: 'whyIntent.intentDueByClose',
+  LenderCannotOpen: 'whyIntent.intentLenderLocked',
+  RequestNotStored: null,
+  LenderSideRefused: 'whyIntent.intentLenderSide',
+  RequestNotMatchable: 'whyIntent.intentNotMatchable',
+  BorrowerCannotOpen: 'whyIntent.intentBorrowerBlocked',
 };
 
-/** A slot-level refusal in words; an ordinal this build cannot name is
+/** The codes that stand for a whole step's rules: the step's own error says
+ *  which one refused. */
+const NAMED_BY_ERROR: ReadonlySet<IntentErrorName> = new Set(['LenderSideRefused', 'RequestNotMatchable']);
+
+/** A slot-level refusal in words, from the refusing step's own error where
+ *  the code covers several rules; an ordinal this build cannot name is
  *  stated by its number. */
-export function intentRefusalText(code: number, copy: Pick<CopyAccess, 'text' | 'format'>): string {
+export function intentRefusalText(code: number, copy: Pick<CopyAccess, 'text' | 'format'>, refusal: Hex = '0x'): string {
   if (code === INTENT_SCREEN_UNAVAILABLE) return copy.text('whyIntent.intentScreenUnavailable');
   const name = INTENT_ERRORS[code];
+  if (name !== undefined && NAMED_BY_ERROR.has(name) && refusal.length >= 10) return refusalFromData(refusal, 0n).reason;
   const key = name === undefined ? null : INTENT_REFUSAL[name];
   return key !== null ? copy.text(key) : copy.format('whyIntent.intentOther', { code: String(code) });
 }

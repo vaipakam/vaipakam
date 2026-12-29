@@ -277,6 +277,15 @@ export async function readRollRunner(indexer: IndexerClient, chainId: number, di
   return runnerState(await readKeeperSteps(indexer, chainId), ROLL_STEP, diamond);
 }
 
+/** Whether the lending asset is the platform's own token, which the protocol
+ *  never lends again; null when that could not be read. */
+export async function readPlatformLent(c: PublicClient, diamond: Hex, lending: Hex): Promise<boolean | null> {
+  return (c.readContract({ address: diamond, abi: VPFI_TOKEN, functionName: 'getVPFIToken' }) as Promise<Hex>).then(
+    (v) => v.toLowerCase() === lending.toLowerCase(),
+    () => null,
+  );
+}
+
 /** Reads the facts through one client. Each part that cannot be read reads
  *  as unknown (never thrown), so the form still opens and says so. */
 export async function readPresetFacts(
@@ -288,15 +297,29 @@ export async function readPresetFacts(
   slot: number,
   roll: RunnerState,
 ): Promise<PresetFacts> {
-  const [vpfi, setting, instant] = await Promise.all([
-    (c.readContract({ address: diamond, abi: VPFI_TOKEN, functionName: 'getVPFIToken' }) as Promise<Hex>).then(
-      (v) => v.toLowerCase() === lending.toLowerCase(),
-      () => null,
-    ),
+  const [relend, instant] = await Promise.all([readRelendState(c, diamond, account, lending, collateral, slot), readInstantAvailability(c, diamond, account, lending, collateral, slot)]);
+  return { relend, instant, roll };
+}
+
+/** What "Re-lend repayments for me" stands on for one slot; a part that
+ *  cannot be read reads as unknown. */
+export async function readRelendState(c: PublicClient, diamond: Hex, account: Hex, lending: Hex, collateral: Hex, slot: number): Promise<RelendState> {
+  const [vpfi, setting] = await Promise.all([
+    readPlatformLent(c, diamond, lending),
     readRelendSetting(c, diamond, account, lending, collateral, slot).catch(() => null),
-    readInstantAvailability(c, diamond, account, lending, collateral, slot),
   ]);
-  return { relend: relendState(vpfi, setting), instant, roll };
+  return relendState(vpfi, setting);
+}
+
+/** #4102 — the instant market's own answer for a pair (its switch, then
+ *  whether it serves the pair), which needs no slot and no dry run. */
+export async function readPairAvailability(c: PublicClient, diamond: Hex, lending: Hex, collateral: Hex, blockNumber?: bigint): Promise<InstantAvailability> {
+  try {
+    const [enabled, eligible] = (await c.readContract({ address: diamond, abi: INSTANT, functionName: 'instantPairEligible', args: [lending, collateral], blockNumber })) as readonly [boolean, boolean];
+    return !enabled ? 'market-off' : eligible ? 'available' : 'pair-not-eligible';
+  } catch {
+    return 'unknown';
+  }
 }
 
 /** A key for the facts, so a review that read different ones says so. */

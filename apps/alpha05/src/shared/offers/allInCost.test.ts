@@ -5,7 +5,7 @@ import { lifFeeOf, type LifTerms } from './initiationFee';
 import { interestAtDue } from './model';
 
 /** The fee rule the review fixtures read: 0.2% over the first 30 days, then 0.5% a year. */
-const LIF: LifTerms = { firstPeriodBps: 20n, firstPeriodDays: 30n, yearlyBps: 50n };
+const LIF: LifTerms = { firstPeriodBps: 20n, firstPeriodDays: 30n, yearlyBps: 50n, yearlyLimitBps: 300n };
 /** 1,000 of a 6-decimal asset, at 10% a year. */
 const AMOUNT = 1_000_000_000n;
 const RATE = 1000n;

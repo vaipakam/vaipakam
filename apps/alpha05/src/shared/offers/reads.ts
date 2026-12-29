@@ -24,9 +24,10 @@ import {
 } from '@vaipakam/contracts/abis';
 import type { AtBlock } from '../tx/anchored';
 import { answerOrNull, isContractAnswer } from '../reads/answer';
-import type { StoredOffer } from './acceptTerms';
+import type { OfferBase, StoredOffer } from './acceptTerms';
 import { readOpeningState } from '../sanctions/posture';
 import { readOfferSide, type OfferOwnership } from './parties';
+import { readOfferCollateral } from './offerCollateral';
 import { ACCEPT_ERRORS, acceptErrorName, SCREEN_UNAVAILABLE, type AcceptErrorName } from './acceptErrors';
 
 type Hex = `0x${string}`;
@@ -77,6 +78,8 @@ const SIGNED_ONLY: ReadonlySet<AcceptErrorName> = new Set<AcceptErrorName>([
   'SignedOfferListTimeWithoutBoth',
   'SignedOfferOpenTimeNotAfterListTime',
   'SignedOfferListNotYetOpen',
+  'SignedOfferSettingsChanged',
+  'SignedOfferPriceLimitMalformed',
 ]);
 
 /** Codes this build reads with `previewAccept` and that call never reports:
@@ -103,6 +106,8 @@ const NOT_FROM_PREVIEW_ACCEPT: ReadonlySet<AcceptErrorName> = new Set<AcceptErro
   'SignedOfferListTimeWithoutBoth',
   'SignedOfferOpenTimeNotAfterListTime',
   'SignedOfferListNotYetOpen',
+  'SignedOfferSettingsChanged',
+  'SignedOfferPriceLimitMalformed',
 ]);
 
 /** The refusal as the page states it: a code the preview that was read
@@ -129,31 +134,22 @@ export interface AcceptPreview {
 
 type Raw = Record<string, unknown>;
 
-export function storedOfferFrom(raw: Raw): StoredOffer {
+function offerBaseFrom(raw: Raw): OfferBase {
   return {
     id: raw.id as bigint,
     creator: raw.creator as Hex,
     offerType: Number(raw.offerType),
     assetType: Number(raw.assetType),
-    collateralAssetType: Number(raw.collateralAssetType),
     lendingAsset: raw.lendingAsset as Hex,
-    collateralAsset: raw.collateralAsset as Hex,
     amount: raw.amount as bigint,
     amountMax: raw.amountMax as bigint,
     amountFilled: raw.amountFilled as bigint,
     interestRateBps: raw.interestRateBps as bigint,
     interestRateBpsMax: raw.interestRateBpsMax as bigint,
-    collateralAmount: raw.collateralAmount as bigint,
-    // A zero ceiling is the protocol's single-amount form (it collapses to
-    // the floor), so it is stored as the floor.
-    collateralAmountMax: (raw.collateralAmountMax as bigint) === 0n ? (raw.collateralAmount as bigint) : (raw.collateralAmountMax as bigint),
-    collateralAmountFilled: raw.collateralAmountFilled as bigint,
     durationDays: raw.durationDays as bigint,
     dueBy: BigInt((raw.dueBy as bigint | number | undefined) ?? 0n),
     tokenId: raw.tokenId as bigint,
-    collateralTokenId: raw.collateralTokenId as bigint,
     quantity: raw.quantity as bigint,
-    collateralQuantity: raw.collateralQuantity as bigint,
     prepayAsset: raw.prepayAsset as Hex,
     useFullTermInterest: Boolean(raw.useFullTermInterest),
     allowsPartialRepay: Boolean(raw.allowsPartialRepay),
@@ -165,6 +161,7 @@ export function storedOfferFrom(raw: Raw): StoredOffer {
     periodicInterestCadence: Number(raw.periodicInterestCadence),
     fillMode: Number(raw.fillMode),
     lifecycleFlex: Number(raw.lifecycleFlex ?? 0),
+    createdAt: BigInt((raw.createdAt as bigint | number | undefined) ?? 0n),
     expiresAt: BigInt(raw.expiresAt as bigint | number),
     accepted: Boolean(raw.accepted),
     creatorFull: Boolean(raw.creatorFull),
@@ -193,7 +190,7 @@ export async function readOffer(client: PublicClient, diamond: Hex, offerId: big
     args: [offerId],
     ...at(b),
   })) as Raw;
-  return storedOfferFrom(raw);
+  return { ...offerBaseFrom(raw), ...(await readOfferCollateral(client, diamond, raw, at(b))) };
 }
 
 export async function readOfferState(client: PublicClient, diamond: Hex, offerId: bigint, b?: AtBlock): Promise<OfferState> {
@@ -237,13 +234,11 @@ export async function readPreview(client: PublicClient, diamond: Hex, offerId: b
   return withOpeningScreen(client, diamond, parties, preview, b);
 }
 
-/** #3443 — when an offer's terms become fillable: they must stand the
- *  protocol's minimum age (`getMinTermsAgeSec`) after `termsSetAt`, and a
- *  fill is judged against the block's time. All three are read at one block,
- *  so the wait left is the protocol's own figure at that block. */
+/** #3443 — when an offer's terms become fillable, as the protocol answers it
+ *  (`getOfferReadyAt`): a few seconds after they were set, and an hour after
+ *  a pause for terms set before it ended. Both are read at one block. */
 export interface TermsAge {
-  setAt: bigint;
-  minAgeSec: bigint;
+  readyAt: bigint;
   /** The time of the block these were read at. */
   chainNow: bigint;
 }
@@ -251,19 +246,14 @@ export interface TermsAge {
 export async function readTermsAge(client: PublicClient, diamond: Hex, offerId: bigint): Promise<TermsAge> {
   const block = await client.getBlock();
   const b = { blockNumber: block.number };
-  const [offer, minAgeSec] = await Promise.all([
-    client.readContract({ address: diamond, abi: OFFER_CANCEL, functionName: 'getOffer', args: [offerId], ...b }) as Promise<Raw>,
-    client.readContract({ address: diamond, abi: CONFIG, functionName: 'getMinTermsAgeSec', ...b }) as Promise<bigint>,
-  ]);
-  return { setAt: BigInt((offer.termsSetAt as bigint | undefined) ?? 0n), minAgeSec, chainNow: block.timestamp };
+  const [readyAt] = (await client.readContract({ address: diamond, abi: OFFER_BOOK, functionName: 'getOfferReadyAt', args: [offerId], ...b })) as readonly [bigint, boolean];
+  return { readyAt, chainNow: block.timestamp };
 }
 
 /** Seconds left at the read block before the terms may be filled; 0 when
  *  they already may (or carry no age). */
 export function termsWaitSec(t: TermsAge): bigint {
-  if (t.setAt === 0n) return 0n;
-  const ready = t.setAt + t.minAgeSec;
-  return ready > t.chainNow ? ready - t.chainNow : 0n;
+  return t.readyAt > t.chainNow ? t.readyAt - t.chainNow : 0n;
 }
 
 export async function readLinkedLoanId(client: PublicClient, diamond: Hex, offerId: bigint, b?: AtBlock): Promise<bigint> {

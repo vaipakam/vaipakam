@@ -1,19 +1,20 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { PublicClient } from 'viem';
 import { OFFER_TYPE_LENDER } from '../positions/model';
-import type { StoredOffer } from './acceptTerms';
+import type { SingleOffer } from './acceptTerms';
 import type { OfferState } from './reads';
 
 const DIAMOND = '0x7777777777777777777777777777777777777777' as const;
 const ZERO = '0x0000000000000000000000000000000000000000' as const;
 
-function offer(id: bigint, over: Partial<StoredOffer> = {}): StoredOffer {
+function offer(id: bigint, over: Partial<SingleOffer> = {}): SingleOffer {
   return {
     id,
     positionTokenId: 0n,
     creator: '0x1111111111111111111111111111111111111111',
     offerType: OFFER_TYPE_LENDER,
     assetType: 0,
+    collateralKind: 'single',
     collateralAssetType: 0,
     lendingAsset: '0x2222222222222222222222222222222222222222',
     collateralAsset: '0x3333333333333333333333333333333333333333',
@@ -42,13 +43,14 @@ function offer(id: bigint, over: Partial<StoredOffer> = {}): StoredOffer {
     fillMode: 0,
     lifecycleFlex: 0,
     expiresAt: 0n,
+    createdAt: 0n,
     accepted: false,
     creatorFull: false,
     ...over,
   };
 }
 
-const offers = new Map<bigint, StoredOffer>();
+const offers = new Map<bigint, SingleOffer>();
 const states = new Map<bigint, OfferState>();
 /** The block each read asked for, by reader. */
 const blocks: { offer: (bigint | undefined)[]; state: (bigint | undefined)[] } = { offer: [], state: [] };
@@ -69,7 +71,7 @@ const { chainBookRow } = await import('./chainBook');
 const { bookFingerprint, checkRow, indexDisagreement, readBookChecks, readingFor } = await import('./bookCheck');
 
 /** The index's row for an offer the chain stores as `o`. */
-const indexRow = (o: StoredOffer) => ({ ...chainBookRow(o), kind: 'plain' as const, moved: false, makerTerms: 'current' as const });
+const indexRow = (o: SingleOffer) => ({ ...chainBookRow(o), kind: 'plain' as const, moved: false, makerTerms: 'current' as const });
 
 describe('index disagreement (#4427 item 6)', () => {
   it('compares a rental fee\u2019s payment asset', () => {
@@ -178,5 +180,24 @@ describe('index disagreement (#4427 item 6)', () => {
     expect(out.get('6')).toBeNull();
     // Terms and state are read at one block, never across a cancellation.
     expect([...blocks.offer, ...blocks.state]).toEqual([77n, 77n, 77n, 77n]);
+  });
+});
+
+describe('collateral of several assets', () => {
+  const { collateralKind: _k, collateralAsset: _a, collateralAssetType: _t, collateralAmount: _m, collateralAmountMax: _x, collateralAmountFilled: _f, collateralTokenId: _i, collateralQuantity: _q, ...base } = offer(7n, { offerType: OFFER_TYPE_LENDER === 0 ? 1 : 0 });
+  const A = '0x3333333333333333333333333333333333333333' as const;
+  const B = '0x4444444444444444444444444444444444444444' as const;
+  const basket = (amount: bigint) => ({ ...base, collateralKind: 'basket' as const, legs: [{ asset: A, amount, lenderCapBps: 0 }, { asset: B, amount: 40n, lenderCapBps: 0 }] });
+  const filed = (o: ReturnType<typeof basket>) => ({ ...chainBookRow(o), kind: 'plain' as const, moved: false, makerTerms: 'current' as const });
+  it('compares every asset and its amount', () => {
+    expect(checkRow(filed(basket(30n)), { stored: basket(30n), state: 'open' })).toMatchObject({ status: 'checked', disagrees: [] });
+    expect(checkRow(filed(basket(30n)), { stored: basket(31n), state: 'open' }).disagrees).toEqual(['collateral']);
+  });
+  it('fills in the assets the index could not read', () => {
+    const row = { ...filed(basket(30n)), legs: null } as ReturnType<typeof filed>;
+    expect(checkRow(row, { stored: basket(30n), state: 'open' })).toMatchObject({ status: 'checked', disagrees: [], row: { legs: [{ amount: 30n }, { amount: 40n }] } });
+  });
+  it('is unread, never agreeing, when the chain could not say', () => {
+    expect(checkRow(filed(basket(30n)), { stored: { ...base, collateralKind: 'unread' }, state: 'open' }).status).toBe('unread');
   });
 });

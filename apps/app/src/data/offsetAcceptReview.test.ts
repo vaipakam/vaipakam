@@ -6,12 +6,8 @@
 import { DEPLOYMENTS } from "@vaipakam/contracts/deployments";
 import { describe, expect, it } from "vitest";
 import {
-  ContractFunctionExecutionError,
-  ContractFunctionRevertedError,
-  encodeErrorResult,
   type PublicClient,
 } from "viem";
-import { DIAMOND_ABI_VIEM } from "@vaipakam/contracts/abis";
 import {
   offsetReviewBlock,
   offsetReviewFingerprint,
@@ -53,20 +49,6 @@ const loanDetails = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-const noCommit = () =>
-  new ContractFunctionExecutionError(
-    new ContractFunctionRevertedError({
-      abi: DIAMOND_ABI_VIEM,
-      functionName: "getIntentCommit",
-      data: encodeErrorResult({
-        abi: DIAMOND_ABI_VIEM,
-        errorName: "IntentNoCommit",
-        args: [1n],
-      }),
-    }),
-    { abi: DIAMOND_ABI_VIEM, functionName: "getIntentCommit", args: [1n] },
-  );
-
 interface Setup {
   loan?: Record<string, unknown>;
   offer?: Record<string, unknown>;
@@ -102,7 +84,7 @@ function client(setup: Setup, asked: string[] = []): PublicClient {
         case "getPauseIntervals":
           return [setup.pauses ?? [], BigInt(setup.pauses?.length ?? 0)];
         case "getInterestLedger":
-          return [0n, 0n, 0n, []];
+          return [0n, 0n, 0n, [], 0n, 0n];
         case "getSequencerOutageWindow":
           return [0n, 0n];
         case "holderOf":
@@ -117,10 +99,9 @@ function client(setup: Setup, asked: string[] = []): PublicClient {
         case "balanceOf":
           asked.push(`balanceOf:${String(args?.[0])}`);
           return setup.balance ?? 10n ** 30n;
-        case "getIntentCommit":
-          if (setup.intent === "live") return {};
+        case "orderStopsStep":
           if (setup.intent === "fail") throw new Error("rpc down");
-          throw noCommit();
+          return setup.intent === "live";
         default:
           throw new Error(`unexpected read ${functionName}`);
       }

@@ -25,8 +25,7 @@ __lenv_baseline="$(declare -p $(compgen -v) 2>/dev/null)"
 #      doesn't apply.
 #
 # Everything else — phase ordering, confirm flags, multisig-ready
-# gate, DVN-policy-reviewed gate, swap-adapter Settler env-var
-# requirement, RPC-secret hard-fail — is identical to mainnet.
+# gate, DVN-policy-reviewed gate, RPC-secret hard-fail — is identical to mainnet.
 # Practising the friction is the whole point.
 #
 # This script does NOT chain phases together; the operator runs each
@@ -72,15 +71,15 @@ __lenv_baseline="$(declare -p $(compgen -v) 2>/dev/null)"
 #       Runs DeploySwapAdapters.s.sol — deploys the Phase 7a
 #       ZeroExAggregatorAdapter + OneInchAggregatorAdapter and
 #       registers both in the diamond's swap-adapter chain via
-#       AdminFacet.addSwapAdapter. Requires INITIAL_SETTLERS env
-#       var (comma-separated 0x Settler addresses). Pull current
-#       Settler set via the 0x deployer's ownerOf(...) at
-#       0x00000000000004533Fe15556B1E086BB1A72cEae or by reading
-#       transaction.to from a fresh /swap/allowance-holder/quote
-#       call on this chain. Mantle operators ALSO set
-#       ALLOWANCE_HOLDER_OVERRIDE — Mantle's AllowanceHolder
-#       lives at 0x0000000000005E88410CcDFaDe4a5EfaE4b49562
-#       instead of the Cancun-fork canonical 0x0000…2734.
+#       AdminFacet.addSwapAdapter. Runs when
+#       DEPLOY_AGGREGATOR_ADAPTERS=1 (a testnet 0x serves).
+#       Each adapter has one fixed venue (0x's AllowanceHolder,
+#       1inch's router); nothing is kept up to date afterwards.
+#       Mantle operators set ALLOWANCE_HOLDER_OVERRIDE — Mantle's
+#       AllowanceHolder lives at
+#       0x0000000000005E88410CcDFaDe4a5EfaE4b49562 instead of the
+#       canonical 0x0000…2734. Then compare a live quote with the
+#       adapters: node contracts/script/check-aggregator-targets.mjs.
 #
 #   bash contracts/script/deploy-testnet.sh <chain-slug> --phase configure
 #       Runs DiamondConfigSpell.s.sol — same composition as mainnet:
@@ -88,11 +87,6 @@ __lenv_baseline="$(declare -p $(compgen -v) 2>/dev/null)"
 #       ConfigureNFTImageURIs in one operator-action. Practising the
 #       spell on testnet under the same flow as mainnet is the whole
 #       point of the rehearsal.
-#       #884: ConfigureVPFIBuy is NOT part of it. Pricing VPFI changes
-#       the product (the lender hold discount stops being delivered by
-#       direct reduction), so it is opt-in per run via
-#       --configure-vpfi-peg. Rehearsing the launch means rehearsing it
-#       peg-UNSET.
 #
 #   bash contracts/script/deploy-testnet.sh <chain-slug> --phase handover \
 #                                           --confirm-i-have-multisig-ready
@@ -220,6 +214,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CONTRACTS_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 # shellcheck source=lib/load-env.sh
 source "$SCRIPT_DIR/lib/load-env.sh"
+# shellcheck source=lib/tied-unpause.sh
+source "$SCRIPT_DIR/lib/tied-unpause.sh"
 # shellcheck source=lib/deploy-env.sh
 source "$SCRIPT_DIR/lib/deploy-env.sh"
 # shellcheck source=lib/sentinel-reads.sh
@@ -320,19 +316,19 @@ Phases (mirror mainnet phase-for-phase except pause-rehearsal):
   ccip-wire        — CCIP lane / channel wiring via ConfigureCcip.s.sol.
                      Run after `contracts` has landed on every chain.
   swap-adapters    — Phase 7a aggregator adapters via
-                     DeploySwapAdapters.s.sol. Requires
-                     INITIAL_SETTLERS env var.
+                     DeploySwapAdapters.s.sol, when
+                     DEPLOY_AGGREGATOR_ADAPTERS=1.
   testnet-mocks    — Faucet mock rig (DeployTestnetMocks.s.sol), incl. a
                      registered MockSwapAdapter. Run BEFORE configure on a
                      testnet with no real swap venue (#2548).
   configure        — DiamondConfigSpell: ConfigureVPFIToken +
                      ConfigureOracle + ConfigureRewardReporter +
                      ConfigureNFTImageURIs in one operator-action.
-                     ConfigureVPFIBuy is opt-in (--configure-vpfi-peg);
-                     the launch posture leaves VPFI unpriced (#884).
                      Then ConfigureSanctionsOracle, and
-                     ConfigureRateReference (mock rate sources, a series
-                     and the standard levels per liquid mock asset, #3337).
+                     ConfigureRateReference (mock rate sources and a
+                     series per liquid mock asset, #3337). It proposes the
+                     series; run it once more by hand, 15 minutes later or
+                     after the reference's delay, to open them.
   handover         — Rotate roles + ownership to governance topology.
                      Requires --confirm-i-have-multisig-ready
   handover-gate    — Read-only live exit gate (HandoverGate.s.sol): the
@@ -403,7 +399,6 @@ CHAIN_SLUG="$1"; shift
 
 PHASE=""
 CONFIRM_MULTISIG=0
-CONFIGURE_VPFI_PEG_OPT=0
 CONFIRM_ORPHANS=0
 FRESH=0
 # Ratified 2026-05-14 — the rehearsal SHAPE must mirror mainnet's
@@ -452,12 +447,6 @@ while [ $# -gt 0 ]; do
     # #3891 — a deploy rehearsal on a local fork. Set already by
     # rehearsal_prescan; entered (or refused) once the RPC is known.
     --rehearse)                      REHEARSE=1 ;;
-    # #884 — per-RUN opt-in to pricing VPFI. Deliberately a flag rather
-    # than an env var: the wrappers source a shared .env, so an exported
-    # CONFIGURE_VPFI_PEG=1 from another deploy would otherwise change this
-    # deploy's PRODUCT silently. The configure phase forces the env value
-    # off and reads only what this flag sets.
-    --configure-vpfi-peg)            CONFIGURE_VPFI_PEG_OPT=1 ;;
     # Same flag shape as mainnet, WARN-only on testnet.
     --confirm-mainnet-hardware-signer) CONFIRM_HW_SIGNER=1 ;;
     --reset-handover-deadline) CONFIRM_DEADLINE_RESET=1 ;;
@@ -1553,7 +1542,7 @@ phase_swap_adapters() {
   _preflight_gate
   # Two adapter families feed the Diamond's swap-adapter failover chain:
   #   • Aggregator adapters (0x + 1inch) via DeploySwapAdapters — need
-  #     INITIAL_SETTLERS + an 0x/1inch backend (all mainnets + most testnets).
+  #     DEPLOY_AGGREGATOR_ADAPTERS=1 and an 0x/1inch backend (all mainnets).
   #   • An on-chain DEX adapter (UniV3Adapter → Uniswap/PancakeSwap V3) via
   #     DeployUniV3Adapter — needs a <CHAIN>_UNISWAP_V3_ROUTER. REQUIRED on
   #     chains with NO 0x backend (BNB testnet: 0x covers BNB mainnet 56, not
@@ -1566,24 +1555,21 @@ phase_swap_adapters() {
   # #862: on a no-0x-backend chain (BNB testnet 97) the on-chain DEX adapter is
   # the SOLE liquidation route — 0x/1inch have no backend, and ConfigureOracle
   # now only WARNS on a missing adapter, so the shell must be the guarantor.
-  # Hard-require the router; a stale INITIAL_SETTLERS in a shared .env must NOT
+  # Hard-require the router; a stale DEPLOY_AGGREGATOR_ADAPTERS in a shared .env must NOT
   # be allowed to satisfy the "at least one source" gate below and leave the
   # chain with no route (aggregators get skipped on 97 further down).
   if [ "$CHAIN_ID" = "97" ] && [ -z "$_univ3_router" ]; then
-    echo "Refusing --phase swap-adapters on no-0x chain $CHAIN_SLUG ($CHAIN_ID): ${_univ3_router_var} is REQUIRED. The on-chain UniV3/PancakeSwap adapter is the only liquidation route here (0x/1inch have no testnet backend); 0x/1inch aggregators are skipped on this chain even if INITIAL_SETTLERS is set." >&2
+    echo "Refusing --phase swap-adapters on no-0x chain $CHAIN_SLUG ($CHAIN_ID): ${_univ3_router_var} is REQUIRED. The on-chain UniV3/PancakeSwap adapter is the only liquidation route here (0x/1inch have no testnet backend); 0x/1inch aggregators are skipped on this chain even if DEPLOY_AGGREGATOR_ADAPTERS is 1." >&2
     exit 1
   fi
-  if [ -z "${INITIAL_SETTLERS:-}" ] && [ -z "$_univ3_router" ]; then
+  if [ "${DEPLOY_AGGREGATOR_ADAPTERS:-}" != "1" ] && [ -z "$_univ3_router" ]; then
     cat >&2 <<EOF
 Refusing --phase swap-adapters: no swap adapter would be registered.
 
 This phase registers the Diamond's liquidation-swap adapters. Set at least one:
 
-  • INITIAL_SETTLERS  — deploys the 0x + 1inch aggregator adapters
-    (DeploySwapAdapters.s.sol). The 0x adapter needs a seed Settler allowlist
-    (rotates per 0x release); pull current Settlers via the 0x deployer's
-    ownerOf(...) at 0x00000000000004533Fe15556B1E086BB1A72cEae, or transaction.to
-    from a fresh https://api.0x.org/swap/allowance-holder/quote call.
+  • DEPLOY_AGGREGATOR_ADAPTERS=1 — deploys the 0x + 1inch aggregator adapters
+    (DeploySwapAdapters.s.sol), on a chain those venues serve.
       Optional: ALLOWANCE_HOLDER_OVERRIDE (default 0x…2734; Mantle 0x…9562),
                 ONEINCH_ROUTER_OVERRIDE   (default 0x…2A65).
 
@@ -1591,7 +1577,7 @@ This phase registers the Diamond's liquidation-swap adapters. Set at least one:
     (DeployUniV3Adapter.s.sol). REQUIRED on chains with no 0x backend (e.g. BNB
     testnet); set it to the chain's UniV3-style SwapRouter.
 
-  INITIAL_SETTLERS=0xSettlerA,... ${_univ3_router_var}=0xRouter \\
+  DEPLOY_AGGREGATOR_ADAPTERS=1 ${_univ3_router_var}=0xRouter \\
     bash contracts/script/deploy-testnet.sh $CHAIN_SLUG --phase swap-adapters
 EOF
     exit 1
@@ -1606,25 +1592,25 @@ EOF
   echo "═══════════════════════════════════════════════════════════════"
   echo "deploy-testnet.sh — swap-adapters  ($CHAIN_SLUG)"
   echo "═══════════════════════════════════════════════════════════════"
-  echo "  INITIAL_SETTLERS:           ${INITIAL_SETTLERS:-(unset — skipping 0x/1inch adapters)}"
+  echo "  DEPLOY_AGGREGATOR_ADAPTERS: ${DEPLOY_AGGREGATOR_ADAPTERS:-(unset — skipping 0x/1inch adapters)}"
   echo "  ${_univ3_router_var}: ${_univ3_router:-(unset — skipping UniV3 adapter)}"
   echo
   # Aggregator adapters FIRST so their indices are stable (0x=0, 1inch=1) and
   # the UniV3 adapter appends after (=2) — matching the keeper's per-chain map.
   # On a no-aggregator chain (only the router set) the UniV3 adapter lands at
   # index 0, which the keeper's no-0x config + ConfigureOracle both require.
-  if [ -n "${INITIAL_SETTLERS:-}" ]; then
+  if [ "${DEPLOY_AGGREGATOR_ADAPTERS:-}" = "1" ]; then
     if [ "$CHAIN_ID" = "97" ]; then
       # #862: never register 0x/1inch on a known no-0x-backend chain even if a
-      # stale INITIAL_SETTLERS is left in the shared .env — they'd be useless AND
+      # stale DEPLOY_AGGREGATOR_ADAPTERS is left in the shared .env — they'd be useless AND
       # would push the UniV3 adapter off index 0 (the keeper + ConfigureOracle
       # expect UniV3 at index 0 on no-0x chains).
-      echo "  [aggregators] SKIP on no-0x chain $CHAIN_SLUG ($CHAIN_ID) — 0x has no testnet backend here; ignoring INITIAL_SETTLERS. Liquidations route via the UniV3 adapter only."
+      echo "  [aggregators] SKIP on no-0x chain $CHAIN_SLUG ($CHAIN_ID) — 0x has no testnet backend here; ignoring DEPLOY_AGGREGATOR_ADAPTERS. Liquidations route via the UniV3 adapter only."
     elif [ -f "$MARKERS_DIR/swap-adapters-aggregators.done" ]; then
       # #862: only the AGGREGATOR-specific marker proves DeploySwapAdapters ran.
       # (An earlier revision also honoured the old combined phase-swap-adapters.done
       # marker, but Codex correctly flagged that as ambiguous — that marker was
-      # written even when INITIAL_SETTLERS was empty and only UniV3 landed, so
+      # written even when no aggregator ran and only UniV3 landed, so
       # trusting it would skip 0x/1inch forever on a later rerun. Pre-live testnets
       # deploy fresh, so there's no real in-progress pre-split deploy to migrate.)
       echo "  [aggregators] 0x/1inch already registered ($MARKERS_DIR/swap-adapters-aggregators.done) — skipping to avoid a duplicate pair."
@@ -1644,8 +1630,8 @@ EOF
 # ── testnet-mocks (#2548) ─────────────────────────────────────────────
 # The faucet mock rig (DeployTestnetMocks.s.sol): the faucet's tokens and
 # NFTs, their oracle wiring, and a registered MockSwapAdapter. On a testnet
-# with no usable on-chain swap venue (Base and Arbitrum Sepolia have neither
-# a 0x Settler/AllowanceHolder pair on Base nor a v1 SwapRouter on either)
+# with no usable on-chain swap venue (on Base and Arbitrum Sepolia 0x has no
+# service, and Uniswap has no pools for the test tokens)
 # the rig's adapter is the liquidation route `configure` requires.
 #
 # Ordering: run it BEFORE `configure`. ConfigureOracle adopts the rig's
@@ -1678,8 +1664,6 @@ phase_testnet_mocks() {
 # ── Phase: configure ──────────────────────────────────────────────────
 # Same shape as deploy-mainnet.sh's configure phase — composes the
 # Diamond-side configure scripts via DiamondConfigSpell.s.sol.
-# #884: ConfigureVPFIBuy is not among them at launch — the peg stays
-# unset unless --configure-vpfi-peg is passed for this run.
 # Practising the spell on testnet exercises the same operator-action
 # count + the same ADMIN signer surface as mainnet day.
 
@@ -1746,15 +1730,9 @@ EOF
   # #857 — a full testnet deploy ALWAYS configures VPFI (there is no
   # `--skip-vpfi` here). Force SKIP_VPFI=0 for the spell so a stale
   # SKIP_VPFI=1 left in the shared .env / a prior --skip-vpfi run can't
-  # silently skip ConfigureVPFIToken/RewardReporter/VPFIBuy while the
+  # silently skip ConfigureVPFIToken/RewardReporter while the
   # configure phase still reports success.
-  # #884 — force CONFIGURE_VPFI_PEG=0 for the same shared-.env reason
-  # SKIP_VPFI is forced above. The peg changes the PRODUCT (it moves the
-  # lender hold discount from direct reduction to VPFI-payment-authoritative),
-  # so a stale CONFIGURE_VPFI_PEG=1 left over from another deploy must never
-  # price VPFI on this one. Opting in is per-run and explicit, via
-  # --configure-vpfi-peg.
-  SKIP_VPFI=0 CONFIGURE_VPFI_PEG="${CONFIGURE_VPFI_PEG_OPT:-0}" \
+  SKIP_VPFI=0 \
     forge script script/DiamondConfigSpell.s.sol \
     --rpc-url "$RPC" --broadcast --slow
   require_broadcast_ok DiamondConfigSpell.s.sol
@@ -1783,12 +1761,16 @@ EOF
   # #3337 — every feature is on for testnets (owner, 2026-11-22), and the
   # rate links need a series per asset: the rate reference is born with none.
   # ConfigureRateReference gives each liquid mock lending asset four mock
-  # sources, a series and the standard cap / floor levels; it is idempotent.
+  # sources and proposes a series; a second run, 15 minutes later or after
+  # the reference's delay, opens it (a reading is the growth of a market's
+  # borrowing index between two updates). It is idempotent.
   # It needs the faucet rig, so it is skipped (and said so) without one.
   if [ -n "$(jq -r '.testnetMocks.liquidToken2 // empty' "$DEPLOY_DIR/addresses.json" 2>/dev/null)" ]; then
     forge script script/ConfigureRateReference.s.sol \
       --rpc-url "$RPC" --broadcast --slow
     require_broadcast_ok ConfigureRateReference.s.sol
+    echo "  · Rate reference series are PROPOSED, not open. In 15 minutes (or after the reference's delay) run:"
+    echo "      forge script script/ConfigureRateReference.s.sol --rpc-url \$RPC --broadcast --slow"
   else
     echo "  · ConfigureRateReference skipped: no testnet mock rig on $CHAIN_SLUG (run --phase testnet-mocks first, then re-run it by hand)"
   fi
@@ -2254,7 +2236,7 @@ phase_cf_keeper() {
   # deletes every var NOT in `wrangler.jsonc` before applying the ones
   # that are, and what is not in that config is exactly the
   # dashboard-managed tuning the keeper reads (HF_SCALE, LIQ_CONFIDENCE_*,
-  # LIQ_TIER3_*, SPLIT_MIN_IMPROVEMENT_BPS, PARTIAL_LIQ_MIN_HF_BPS).
+  # LIQ_TIER3_*, SPLIT_MIN_IMPROVEMENT_BPS).
   # Losing them here is silent: the keeper is unscheduled, so nothing
   # runs to reveal it, and the re-enable deploy then faithfully
   # preserves the absence and arms liquidation on defaults.
@@ -2400,8 +2382,8 @@ phase_verify() {
   # second half silently drops due to a gas spike or RPC hiccup. Catch
   # it here on mainnet too, before any role-rotation ceremony locks
   # the deploy in.
-  # DiamondCutFacet is callable but not loupe-enumerated, so the loupe
-  # count equals the cut-entry count exactly. DeployDiamond records the
+  # The constructor installs DiamondCutFacet by an ordinary cut, so the
+  # loupe count is the cut entries plus one. DeployDiamond records the
   # authoritative count in addresses.json (.facetCount, Issue #69) —
   # read it and require an EXACT match; a `>=` floor would green-light
   # a stale / half-cut diamond that is MISSING a facet.
@@ -2704,69 +2686,18 @@ phase_pause_rehearsal() {
       echo
       local UNPAUSE_SELECTOR
       UNPAUSE_SELECTOR=$(cast sig 'unpause()' 2>/dev/null || echo "0x3f4ba83a")
-      local ZERO32=0x0000000000000000000000000000000000000000000000000000000000000000
-      # The batch below unpauses more than the Diamond, so it is not on the
-      # timelock's restart list (#3828): it waits the standard delay, or the
-      # restart delay once the Pauser Safe approves its id as urgent.
-      local TL_DELAY="${UNPAUSE_TIMELOCK_DELAY:-604800}"
-      local RUN_NONCE; RUN_NONCE="$(date +%s)"
       # (1) PRE-handover: direct owner call on each contract.
       echo "  [pre-handover] admin/Pauser EOA -> unpause() direct:"
-      local UADDRS=()
       for ENTRY in "${PAUSE_TARGETS[@]}"; do
         local KEY="${ENTRY%%:*}"
         local ADDR="${ENTRY#*:}"
         printf "    %-20s to=%s data=%s\n" "$KEY" "$ADDR" "$UNPAUSE_SELECTOR"
-        UADDRS+=("$ADDR")
       done
-      # (2) POST-handover: ONE atomic timelock batch (matches pause-all-chains.sh).
+      # (2) POST-handover: ONE timelock operation, each call naming the pause
+      # it lifts (the same code pause-all-chains.sh runs).
       local TL
       TL=$(jq -r '.timelock // empty' "$DEPLOY_DIR/addresses.json" 2>/dev/null || echo "")
-      if [ -z "$TL" ]; then
-        echo "  [post-handover] (no .timelock recorded — pre-handover; use the direct calls above)"
-      elif [ "${#UADDRS[@]}" -eq 0 ]; then
-        echo "  [post-handover] (no pausable targets resolved)"
-      elif ! command -v cast >/dev/null 2>&1; then
-        # `.timelock` is recorded in the contracts phase, BEFORE handover — and a
-        # testnet stays admin-owned (no handover), so this drill is pre-handover
-        # by default and the direct calls above are the valid path. Missing cast
-        # must NOT fail the drill; the timelock batch is educational here. Only
-        # abort if the operator explicitly rehearses the post-handover flow
-        # (POST_HANDOVER=1), where the direct calls wouldn't work (#857 round-9 P3).
-        if [ "${POST_HANDOVER:-0}" = "1" ]; then
-          echo "  [post-handover] ERROR: POST_HANDOVER=1 but 'cast' is unavailable — cannot emit" >&2
-          echo "  the timelock scheduleBatch/executeBatch calldata. Install foundry + re-run. Aborting." >&2
-          exit 1
-        fi
-        echo "  [post-handover] (cast unavailable — timelock batch calldata not emitted; this"
-        echo "                  testnet drill is pre-handover, so the direct calls above are the"
-        echo "                  valid path. Set POST_HANDOVER=1 to make missing cast fatal.)"
-      else
-        local UT UV UP USALT USCHED UEXEC
-        UT=$(IFS=,; echo "${UADDRS[*]}")
-        UV=$(printf '0,%.0s' $(seq "${#UADDRS[@]}")); UV="${UV%,}"
-        UP=$(printf "$UNPAUSE_SELECTOR,%.0s" $(seq "${#UADDRS[@]}")); UP="${UP%,}"
-        if [ -n "${UNPAUSE_TIMELOCK_SALT:-}" ]; then
-          USALT="$UNPAUSE_TIMELOCK_SALT"
-        elif ! USALT=$(cast keccak "vaipakam-unpause-${CHAIN_SLUG}-${RUN_NONCE}" 2>/dev/null); then
-          echo "  ERROR: cast keccak failed computing the timelock salt — aborting." >&2
-          exit 1
-        fi
-        if ! USCHED=$(cast calldata "scheduleBatch(address[],uint256[],bytes[],bytes32,bytes32,uint256)" \
-          "[$UT]" "[$UV]" "[$UP]" "$ZERO32" "$USALT" "$TL_DELAY" 2>/dev/null); then
-          echo "  ERROR: cast failed to encode scheduleBatch — aborting (check cast version)." >&2
-          exit 1
-        fi
-        if ! UEXEC=$(cast calldata "executeBatch(address[],uint256[],bytes[],bytes32,bytes32)" \
-          "[$UT]" "[$UV]" "[$UP]" "$ZERO32" "$USALT" 2>/dev/null); then
-          echo "  ERROR: cast failed to encode executeBatch — aborting." >&2
-          exit 1
-        fi
-        echo "  [post-handover] governance timelock ($TL) -> scheduleBatch then executeBatch:"
-        echo "    salt=$USALT   delay=$TL_DELAY s (must be >= the timelock's requiredDelay: standard, or getMinDelay after an urgent approval)"
-        echo "    [1] queue:   to=$TL data=$USCHED"
-        echo "    [2] execute: to=$TL data=$UEXEC   (after >= $TL_DELAY s, same salt)"
-      fi
+      tied_unpause_section "$CHAIN_SLUG" "$TL" "${!RPC_VAR:-}" "${PAUSE_TARGETS[@]}" || exit 1
       echo
       # Clear the sentinel so a future drill starts fresh.
       rm -f "$SENTINEL"

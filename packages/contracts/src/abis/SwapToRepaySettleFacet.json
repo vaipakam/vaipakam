@@ -94,6 +94,25 @@
   },
   {
     "type": "function",
+    "name": "repayHealth",
+    "inputs": [
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "settleBasketPartialProceeds",
     "inputs": [
       {
@@ -107,7 +126,7 @@
         "internalType": "uint256"
       },
       {
-        "name": "hfBefore",
+        "name": "healthBefore",
         "type": "uint256",
         "internalType": "uint256"
       }
@@ -144,12 +163,17 @@
             "internalType": "uint256"
           },
           {
-            "name": "treasuryShare",
+            "name": "treasuryDue",
             "type": "uint256",
             "internalType": "uint256"
           },
           {
             "name": "borrowerSurplus",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "treasuryReceived",
             "type": "uint256",
             "internalType": "uint256"
           }
@@ -205,12 +229,17 @@
             "internalType": "uint256"
           },
           {
-            "name": "treasuryShare",
+            "name": "treasuryDue",
             "type": "uint256",
             "internalType": "uint256"
           },
           {
             "name": "borrowerSurplus",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "treasuryReceived",
             "type": "uint256",
             "internalType": "uint256"
           }
@@ -239,7 +268,7 @@
         "internalType": "uint256"
       },
       {
-        "name": "hfBefore",
+        "name": "healthBefore",
         "type": "uint256",
         "internalType": "uint256"
       },

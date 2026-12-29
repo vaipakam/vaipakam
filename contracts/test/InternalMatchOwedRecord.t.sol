@@ -20,6 +20,7 @@ import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
 import {RepayFacet} from "../src/facets/RepayFacet.sol";
 import {defaultAdapterCalls} from "./helpers/AdapterCallHelpers.sol";
+import {LibTestFees} from "./helpers/LibTestFees.sol";
 
 /**
  * @title  InternalMatchOwedRecordTest
@@ -55,7 +56,7 @@ contract InternalMatchOwedRecordTest is SetupTest {
         // InternalMatchConfigTest and exercised by FallbackCustodyTest and
         // FallbackPartialLegCureTest.
         vm.prank(owner);
-        ConfigFacet(address(diamond)).setInternalMatchConfig(0, 100);
+        LibTestFees.setInternalMatchFeeBps(address(diamond), 100);
         vm.warp(T0);
     }
 
@@ -89,9 +90,11 @@ contract InternalMatchOwedRecordTest is SetupTest {
         l.durationDays = DURATION_DAYS;
         l.borrowerTokenId = id * 2;
         l.lenderTokenId = id * 2 + 1;
+        l.treasuryFeeBps = uint16(TREASURY_BPS);
         TestMutatorFacet(address(diamond)).scaffoldActiveLoan(id, l);
         LibTestPositionNFT.mockHolder(address(diamond), id * 2, borrower_);
         LibTestPositionNFT.mockHolder(address(diamond), id * 2 + 1, lender_);
+        VaultFactoryFacet(address(diamond)).getOrCreateUserVault(lender_);
         address bVault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(borrower_);
         ERC20Mock(collateralAsset).mint(bVault, collateral);
         TestMutatorFacet(address(diamond)).setProtocolTrackedVaultBalanceRaw(borrower_, collateralAsset, collateral);
@@ -109,7 +112,7 @@ contract InternalMatchOwedRecordTest is SetupTest {
     }
 
     uint256 internal constant FEE_BPS = 100; // matcher fee per leg (default)
-    uint256 internal constant TREASURY_BPS = 100; // legacy per-loan treasury cut (scaffolded loans)
+    uint256 internal constant TREASURY_BPS = 100; // the platform's share of interest each seeded loan records
 
     struct Rec {
         uint256 principal;
@@ -375,7 +378,7 @@ contract InternalMatchOwedRecordTest is SetupTest {
         vm.warp(T0 + 30 days);
         i = _interest(1_000e18);
         _enterFallbackViaProducer(LOAN_A);
-        (,,, uint256 due,,,) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(LOAN_A);
+        (,,, uint256 due,,) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(LOAN_A);
         assertEq(due, 1_000e18 + i + 30e18, "fixture: due = principal + interest + 3% bonus");
     }
 
@@ -398,7 +401,7 @@ contract InternalMatchOwedRecordTest is SetupTest {
         assertEq(a.collateralAmount, 0, "nothing left under the lien");
         (, uint256 dust,) = ClaimViewFacet(address(diamond)).getClaimableAmount(LOAN_A, true);
         assertEq(dust, 0, "the whole row went to the lender's leg");
-        (,,,,, bool active,) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(LOAN_A);
+        (,,,,, bool active) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(LOAN_A);
         assertFalse(active, "snapshot cleared");
         (, uint256 borrowerClaim,) = ClaimViewFacet(address(diamond)).getClaimableAmount(LOAN_A, false);
         assertEq(borrowerClaim, 0, "no top-up, no borrower claim");
@@ -438,7 +441,7 @@ contract InternalMatchOwedRecordTest is SetupTest {
         }
         LibVaipakam.Loan memory a = _loanRaw(LOAN_A);
         assertEq(uint8(a.status), uint8(LibVaipakam.LoanStatus.InternalMatched), "the leg ended the fallback");
-        (,,,,, bool active,) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(LOAN_A);
+        (,,,,, bool active) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(LOAN_A);
         assertFalse(active, "snapshot retired");
         (, uint256 lenderPrincipal,) = ClaimViewFacet(address(diamond)).getClaimableAmount(LOAN_A, true);
         assertEq(lenderPrincipal, 1_000e18, "the lender claim is the principal; the interest is held, no bonus");
@@ -461,7 +464,7 @@ contract InternalMatchOwedRecordTest is SetupTest {
         LibVaipakam.Loan memory a = _loanRaw(LOAN_A);
         assertEq(uint8(a.status), uint8(LibVaipakam.LoanStatus.FallbackPending), "A stays in the fallback");
         assertEq(a.principal, 1_000e18 - (v - i), "interest first, then principal; no bonus");
-        (,,, uint256 due,,,) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(LOAN_A);
+        (,,, uint256 due,,) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(LOAN_A);
         // The leg paid all the interest (entry and match at one time, so the
         // frozen figure); what is left is the principal and the bonus,
         // rescaled to the principal left (rounded up), for the close-out in

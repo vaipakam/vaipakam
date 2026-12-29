@@ -399,6 +399,21 @@ contract CollateralConsolidationTest is SetupTest {
         );
     }
 
+    /// A position that goes to a holder, back, and to the holder again leaves
+    /// one entry in each wallet's list.
+    function test_ThereAndBack_ListsTheLoanOnce() public {
+        _seedBorrowerLoan();
+        address[3] memory stops = [holder, borrowerOrig, holder];
+        for (uint256 i; i < stops.length; ++i) {
+            _mockBorrowerHolder(stops[i]);
+            vm.prank(stops[i]);
+            ConsolidationFacet(address(diamond)).consolidateCollateralToHolder(LOAN);
+            assertEq(_getLoan().borrower, stops[i]);
+        }
+        assertEq(MetricsFacet(address(diamond)).getUserLoanCount(holder), 1);
+        assertEq(MetricsFacet(address(diamond)).getUserLoanCount(borrowerOrig), 1);
+    }
+
     /// Test 17 — terminal loan with the (mock-burned) NFT takes the no-op path
     /// (status-gated before ownerOf), does NOT revert.
     function test_Terminal_NoOp() public {
@@ -413,6 +428,61 @@ contract CollateralConsolidationTest is SetupTest {
         assertEq(_getLoan().borrower, borrowerOrig, "anchor unchanged on terminal");
     }
 
+    /// A token that refuses the holder's vault leaves the borrower side whole
+    /// where it was, for a step that must go on. The holder's own request
+    /// names the refusal instead.
+    function test_RefusedVault_SideStaysWhole() public {
+        _seedBorrowerLoan();
+        _mockBorrowerHolder(holder);
+        LibTestPositionNFT.mockHolder(address(diamond), LOAN + 1, lenderA);
+        address hVault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(holder);
+        vm.mockCallRevert(address(collat), abi.encodeCall(collat.transfer, (hVault, COLL_AMT)), "refused");
+
+        vm.prank(address(diamond));
+        ConsolidationFacet(address(diamond)).eagerConsolidateBothSides(LOAN);
+        assertEq(_getLoan().borrower, borrowerOrig, "the side stays");
+        assertEq(_enc(borrowerOrig), COLL_AMT, "with its lien");
+        assertEq(_enc(holder), 0);
+        assertEq(_tracked(borrowerOrig), COLL_AMT, "and its collateral");
+        assertEq(MetricsFacet(address(diamond)).getUserLoanCount(holder), 0, "nothing is left half done");
+
+        vm.prank(holder);
+        vm.expectRevert();
+        ConsolidationFacet(address(diamond)).consolidateCollateralToHolder(LOAN);
+    }
+
+    /// The lender side follows the same rule with the money held for it.
+    function test_RefusedVault_LenderSideStaysWhole() public {
+        _seedBorrowerLoan();
+        uint256 held = 100e18;
+        address lVault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(lenderA);
+        principal.mint(lVault, held);
+        TestMutatorFacet(address(diamond)).setProtocolTrackedVaultBalanceRaw(lenderA, address(principal), held);
+        TestMutatorFacet(address(diamond)).setHeldForLenderRaw(LOAN, held);
+        TestMutatorFacet(address(diamond)).setHeldForLenderEncumberedRaw(LOAN, address(principal), held);
+        TestMutatorFacet(address(diamond)).setEncumberedRaw(lenderA, address(principal), 0, held);
+        _mockBorrowerHolder(borrowerOrig);
+        LibTestPositionNFT.mockHolder(address(diamond), LOAN + 1, holder);
+        address hVault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(holder);
+        vm.mockCallRevert(address(principal), abi.encodeCall(principal.transfer, (hVault, held)), "refused");
+
+        vm.prank(address(diamond));
+        ConsolidationFacet(address(diamond)).consolidateSideOrStay(LOAN, true);
+        assertEq(_getLoan().lender, lenderA, "the side stays");
+        assertEq(TestMutatorFacet(address(diamond)).getHeldForLenderEncumberedRaw(LOAN), held, "reserved there");
+    }
+
+    /// A failure that is no token's refusal still stops the step.
+    function test_OtherFailure_StopsTheStep() public {
+        _seedBorrowerLoan();
+        _mockBorrowerHolder(holder);
+        address bVault = VaultFactoryFacet(address(diamond)).getUserVaultAddress(borrowerOrig);
+        deal(address(collat), bVault, COLL_AMT - 1);
+        vm.prank(address(diamond));
+        vm.expectRevert();
+        ConsolidationFacet(address(diamond)).eagerConsolidateBothSides(LOAN);
+    }
+
     /// #658 — the eager cross-facet entry points are internal-only (callable
     /// solely via the Diamond's own `address(this)` cross-facet call from a
     /// close-out host). A direct external call must revert OnlyDiamondInternal,
@@ -425,5 +495,8 @@ contract CollateralConsolidationTest is SetupTest {
 
         vm.expectRevert(ConsolidationFacet.OnlyDiamondInternal.selector);
         ConsolidationFacet(address(diamond)).eagerConsolidateBothSides(LOAN);
+
+        vm.expectRevert(ConsolidationFacet.OnlyDiamondInternal.selector);
+        ConsolidationFacet(address(diamond)).consolidateSideOrStay(LOAN, false);
     }
 }

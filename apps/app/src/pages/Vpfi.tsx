@@ -24,7 +24,7 @@ import { encodeFunctionData } from 'viem';
 import { getDeployment, isNotInstalled, PLATFORM_TOKEN_AND_TRANSPORT } from '@vaipakam/contracts/deployments';
 import { copy } from '../content/copy';
 import { ASSET_KIND, ownFundingVerdict } from '../data/protectedAccount';
-import { useOwnWithdrawal, withdrawalOutcome, withdrawalSendable } from '../data/ownWithdrawal';
+import { useOwnWithdrawal, withdrawalOutcome, withdrawalPayee, withdrawalSendable } from '../data/ownWithdrawal';
 import { withdrawalDoneText, withdrawalReceives, withdrawalRefusalText } from '../lib/withdrawalText';
 import { shortAddress } from '../lib/format';
 import { useActiveChain } from '../chain/useActiveChain';
@@ -142,6 +142,7 @@ export function Vpfi() {
   );
   const withdrawRefusal = address ? withdrawalRefusalText(plan) : null;
   const withdrawReady = withdrawalSendable(plan);
+  const payee = withdrawalPayee(plan, address);
   // A deposit reads the same funding rule as the depository card: a wallet
   // whose account was moved to a new wallet cannot fund it (the contract
   // refuses), so neither the deposit nor its approval is offered.
@@ -192,19 +193,19 @@ export function Vpfi() {
   // action calldata. Deposits approve first, so the zero-allowance
   // revert at preview time is the expected benign case.
   const simTx = useMemo((): TxSimInput | null => {
-    if (!walletChain || !amountWei || overMax) return null;
+    if (!walletChain || !amountWei || overMax || (action !== 'deposit' && !payee)) return null;
     return {
       to: walletChain.diamondAddress,
       data: encodeFunctionData({
         abi: DIAMOND_ABI_VIEM,
         functionName:
           action === 'deposit' ? 'depositVPFIToVault' : 'withdrawVPFIFromVault',
-        args: [amountWei],
+        args: action === 'deposit' ? [amountWei] : [amountWei, payee, amountWei],
       }),
       value: 0n,
       allowAllowanceRevert: action === 'deposit',
     };
-  }, [walletChain, action, amountWei, overMax]);
+  }, [walletChain, action, amountWei, overMax, payee]);
 
   function refresh() {
     void queryClient.invalidateQueries({ queryKey: ['vpfi'] });
@@ -336,7 +337,10 @@ export function Vpfi() {
       } else {
         setPhase('submitting');
         const sent = await confirm();
-        const { receipt: txReceipt } = await write(flow, 'withdrawVPFIFromVault', [amountWei]);
+        const recipient = withdrawalPayee(sent, address);
+        if (recipient === null) throw new Error(copy.withdrawal.changed);
+        // VPFI arrives in full, so the least that has to arrive is all of it.
+        const { receipt: txReceipt } = await write(flow, 'withdrawVPFIFromVault', [amountWei, recipient, amountWei]);
         // The receipt says what happened; the wallet is never assumed paid.
         setDone(withdrawalDoneText(withdrawalOutcome(txReceipt.logs, address, address, sent)));
       }

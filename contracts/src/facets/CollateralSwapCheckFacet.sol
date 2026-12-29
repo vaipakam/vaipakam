@@ -3,7 +3,9 @@
 pragma solidity ^0.8.29;
 
 import {LibBasketSlot} from "../libraries/LibBasketSlot.sol";
+import {LibLiveOrder} from "../libraries/LibLiveOrder.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibTerms} from "../libraries/LibTerms.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibAuth} from "../libraries/LibAuth.sol";
 import {LibAdvance} from "../libraries/LibAdvance.sol";
@@ -13,9 +15,9 @@ import {LibFacet} from "../libraries/LibFacet.sol";
 import {LibFallback} from "../libraries/LibFallback.sol";
 import {LibHolderStepGuard} from "../libraries/LibHolderStepGuard.sol";
 import {LibIntentFill} from "../libraries/LibIntentFill.sol";
-import {LibLoanClock} from "../libraries/LibLoanClock.sol";
+import {LibLoanFigures} from "../libraries/LibLoanFigures.sol";
 import {LibNewLoanRisk} from "../libraries/LibNewLoanRisk.sol";
-import {LibPeriodicInterest} from "../libraries/LibPeriodicInterest.sol";
+import {LibLoanOnTime} from "../libraries/LibLoanOnTime.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibPriceRead} from "../libraries/LibPriceRead.sol";
 import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
@@ -73,10 +75,6 @@ contract CollateralSwapCheckFacet is DiamondReentrancyGuard, DiamondPausable, IV
     /// @notice `asset` cannot be the new collateral: zero, the loan's own
     ///         collateral or lending asset, or not priced as liquid now.
     error CollateralSwapAssetRefused(address asset);
-    /// @notice The loan is past its due date.
-    error CollateralSwapPastDue(uint256 maturity);
-    /// @notice A periodic-interest period is past its end with interest short.
-    error CollateralSwapPeriodDue(uint256 boundary, uint256 shortfall);
     /// @notice The loan is under another open step. `reason`: 1 an offset
     ///         offer, 2 a collateral sale listing, 3 a commit, 4 a refinance
     ///         request, 5 a lender sale listing.
@@ -132,6 +130,13 @@ contract CollateralSwapCheckFacet is DiamondReentrancyGuard, DiamondPausable, IV
      *         collateral asset, for loans whose lender position the caller
      *         holds. Cleared whenever the slot's terms are set again or the
      *         slot is cancelled.
+     *
+     *         A swapped loan counts against this slot's exposure room only
+     *         when an Auto-lend slot already held it. A loan no slot holds
+     *         (one opened from an offer or bought on its own) may be swapped
+     *         onto this asset under the consent and stays outside every
+     *         slot's room, so the holder's loans on the pair can be more than
+     *         the slot's limit.
      */
     function setSwapInSlot(address lendingAsset, address collateralAsset, uint8 slot, bool consent)
         external
@@ -141,8 +146,10 @@ contract CollateralSwapCheckFacet is DiamondReentrancyGuard, DiamondPausable, IV
         LibBasketSlot.requirePairKey(collateralAsset);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         if (consent) {
-            // Giving the consent widens what the slot commits: strict screen.
-            LibVaipakam.assertMayOpenScreen(msg.sender);
+            // Giving the consent widens what the slot commits. A collateral
+            // swap opens no loan and no term and runs on a closing network
+            // too, so only the Terms part is asked.
+            LibTerms.requireSettingForOpenLoan(msg.sender, true);
             LibProtectedAccount.requireCanOpen(msg.sender);
             if (!s.lenderIntent[msg.sender][lendingAsset][collateralAsset][slot].active) {
                 revert LibIntentFill.LenderIntentInactive();
@@ -189,12 +196,12 @@ contract CollateralSwapCheckFacet is DiamondReentrancyGuard, DiamondPausable, IV
         LibVaipakam.assertMayOpenScreen(caller);
         if (loan.status != LibVaipakam.LoanStatus.Active) revert InvalidLoanStatus();
         address holder = LibPositionNFT.ownerOf(loan.borrowerTokenId);
-        LibProtectedAccount.requirePositionNotHeld(holder);
+        LibHolderStepGuard.requireNotHeld(holder, caller);
         LibAuth.requireNotLenderSide(loan, caller);
         LibAuth.requireNotLenderSide(loan, holder);
         _requireShape(loan, loanId);
         _requireNewAsset(loan, newAsset);
-        _requireOnTime(loan);
+        LibLoanOnTime.requireOnTime(loan);
         _requireNotBusy(s, loanId);
         {
             uint256 b = LibBorrowing.current(s, loanId);
@@ -253,7 +260,9 @@ contract CollateralSwapCheckFacet is DiamondReentrancyGuard, DiamondPausable, IV
         returns (SwapCollateralPreview memory p)
     {
         LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
-        p.hfFloor = LibVaipakam.admissionHealthFactorFloor();
+        p.hfFloor = LibVaipakam.admissionHealthFactorFloor(
+            newAsset == address(0) ? 0 : LibLoanFigures.tierOf(newAsset, loan.principalAsset)
+        );
         if (LibLoanCollateral.amount(loan) != 0 && newAsset != address(0) && newAsset != LibLoanCollateral.asset(loan)) {
             try this.expectedSwapOut(LibLoanCollateral.asset(loan), newAsset, LibLoanCollateral.amount(loan)) returns (
                 uint256 e, uint256 l
@@ -272,7 +281,8 @@ contract CollateralSwapCheckFacet is DiamondReentrancyGuard, DiamondPausable, IV
                 // read for the vault the step pays from: the borrower
                 // token's holder, into whose vault the step consolidates.
                 address holder = LibPositionNFT.holderOrZero(loan.borrowerTokenId);
-                bytes memory held = LibHolderStepGuard.refusal(loanId, holder == address(0) ? loan.borrower : holder);
+                bytes memory held =
+                    LibHolderStepGuard.refusal(loanId, holder == address(0) ? loan.borrower : holder, caller);
                 if (held.length != 0) p.refusal = held;
             } else {
                 p.refusal = r;
@@ -309,23 +319,11 @@ contract CollateralSwapCheckFacet is DiamondReentrancyGuard, DiamondPausable, IV
         }
     }
 
-    /// @dev Not past the due date, and no period past its end with interest
-    ///      short.
-    function _requireOnTime(LibVaipakam.Loan storage loan) private view {
-        uint256 maturity = LibLoanClock.maturity(loan);
-        if (block.timestamp > maturity) revert CollateralSwapPastDue(maturity);
-        uint256 boundary = LibPeriodicInterest.periodEndAt(loan);
-        if (boundary != 0 && block.timestamp >= boundary) {
-            uint256 short = LibPeriodicInterest.periodShortfall(loan, boundary);
-            if (short != 0) revert CollateralSwapPeriodDue(boundary, short);
-        }
-    }
-
     function _requireNotBusy(LibVaipakam.Storage storage s, uint256 loanId) private view {
         uint8 reason;
         if (s.loanToOffsetOfferId[loanId] != 0) reason = BUSY_OFFSET_OFFER;
         else if (s.prepayListingOrderHash[loanId] != bytes32(0)) reason = BUSY_COLLATERAL_SALE_LISTING;
-        else if (s.intentCommits[loanId].orderHash != bytes32(0)) reason = BUSY_COMMIT;
+        else if (LibLiveOrder.stops(loanId, LibLiveOrder.OrderEnd.CollateralSwapped, address(0))) reason = BUSY_COMMIT;
         else if (LibRefinanceRequest.live(loanId) != 0) reason = BUSY_REFINANCE_REQUEST;
         else if (s.loanToSaleOfferId[loanId] != 0) reason = BUSY_LENDER_SALE_LISTING;
         if (reason != 0) revert CollateralSwapLoanBusy(loanId, reason);

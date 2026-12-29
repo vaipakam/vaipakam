@@ -8,7 +8,8 @@ import {
 import {
   buildCloseOutRoute,
   noQuoteReason,
-  previewCloseOut,
+  judgeCloseOut,
+  saleSendBlock,
   classifySlots,
   readCloseOutRoster,
   routePosture,
@@ -17,6 +18,7 @@ import {
   routeMissingAnswers,
   type QuoteProxyReadiness,
   SWAP_ADAPTER_SUCCEEDED_TOPIC,
+  FORCED_SALE_FALLBACK_DEFERRED_TOPIC,
   SWAP_ALL_ADAPTERS_FAILED_TOPIC,
 } from './closeOutRoute';
 import {
@@ -27,12 +29,13 @@ import {
 
 const A = (n: number) => `0x${n.toString(16).padStart(40, '0')}` as Address;
 const sale = { sellToken: A(1), buyToken: A(2), sellAmount: 10n ** 18n };
+const VENUE = A(0xb);
 const S = (idx: number) => [{ idx, address: A(0x100 + idx) }];
 type RouteClient = Parameters<typeof buildCloseOutRoute>[0]['client'];
-// Every aggregator target is on its adapter's allowlist unless a test
+// Every aggregator adapter calls the venue the quotes name unless a test
 // says otherwise.
 const chainReads = async (args: { functionName: string }): Promise<unknown> => {
-  if (args.functionName === 'swapTargetAllowed') return true;
+  if (args.functionName === 'VENUE') return VENUE;
   // Every UniV3 adapter's router shares the quoter's factory.
   if (args.functionName === 'ROUTER') return A(0x77);
   if (args.functionName === 'factory') return A(0xfa);
@@ -52,8 +55,8 @@ function fakeFetch(bodies: Record<string, unknown>) {
   const impl = (async (url: string, init?: RequestInit) => {
     seen.push({ url, body: JSON.parse(String(init?.body)) });
     const body = Object.entries(bodies).find(([k]) => url.endsWith(k))?.[1];
-    // An aggregator with nothing for this pair answers 400 — a decline.
-    if (body === undefined) return new Response('{}', { status: 400 });
+    // 1inch with nothing for this pair answers 400 in these words: a decline.
+    if (body === undefined) return new Response(JSON.stringify({ description: 'insufficient liquidity' }), { status: 400 });
     return new Response(JSON.stringify(body), { status: 200 });
   }) as unknown as typeof fetch;
   return { impl, seen };
@@ -130,10 +133,6 @@ describe('classifySlots', () => {
     expect(await judge({ univ3: S(2) }, { client: routerUnread })).toEqual(['univ3:unread']);
   });
 
-  it('judges a kind this app cannot quote as unpriceable', async () => {
-    expect(await judge({ balancerv2: S(3) })).toEqual(['balancerv2:unpriceable']);
-  });
-
   it('offers the testnet mock wherever the roster recognised it', async () => {
     expect(await judge({ testnetMock: S(0) }, { chainId: 84532 })).toEqual(['testnetMock:askable']);
   });
@@ -143,7 +142,7 @@ describe('buildCloseOutRoute', () => {
   it('ranks quotes, packs each for its own adapter index, and never asks 0x', async () => {
     const { impl, seen } = fakeFetch({
       '/quote/0x': { transaction: { to: A(0xa), data: '0x01' }, buyAmount: '900' },
-      '/quote/1inch': { tx: { to: A(0xb), data: '0x02' }, dstAmount: '200' },
+      '/quote/1inch': { tx: { to: VENUE, data: '0x02' }, dstAmount: '200' },
     });
     const route = await build({
       client: mockChain({ bps: 9_000n }) as any,
@@ -174,15 +173,13 @@ describe('buildCloseOutRoute', () => {
 
   it('asks every enabled instance of a venue, each as its own taker', async () => {
     const { impl, seen } = fakeFetch({
-      '/quote/1inch': { tx: { to: A(0xa), data: '0x01' }, dstAmount: '100' },
+      '/quote/1inch': { tx: { to: VENUE, data: '0x01' }, dstAmount: '100' },
     });
-    // The older adapter no longer allows the aggregator's current target;
-    // its replacement does.
+    // The older adapter calls the venue's previous contract; its
+    // replacement calls the current one.
     const client = {
       readContract: async (args: { functionName: string; address: Address }) =>
-        args.functionName === 'swapTargetAllowed'
-          ? args.address === A(0x101)
-          : chainReads(args),
+        args.functionName === 'VENUE' && args.address === A(0x100) ? A(0xa) : chainReads(args),
       call: noChain.call,
     } as unknown as RouteClient;
     const route = await build({
@@ -200,7 +197,7 @@ describe('buildCloseOutRoute', () => {
 
   it('drops a venue that declines and keeps the rest', async () => {
     const { impl } = fakeFetch({
-      '/quote/1inch': { tx: { to: A(0xb), data: '0x02' }, dstAmount: '200' },
+      '/quote/1inch': { tx: { to: VENUE, data: '0x02' }, dstAmount: '200' },
     });
     const route = await build({
       client: noChain,
@@ -218,7 +215,7 @@ describe('buildCloseOutRoute', () => {
     let n = 0;
     const impl = (async () =>
       n++ === 0
-        ? new Response(JSON.stringify({ tx: { to: A(0xa), data: '0x01' }, dstAmount: '100' }), {
+        ? new Response(JSON.stringify({ tx: { to: VENUE, data: '0x01' }, dstAmount: '100' }), {
             status: 200,
           })
         : new Response('{}', { status: 502 })) as unknown as typeof fetch;
@@ -266,8 +263,8 @@ describe('buildCloseOutRoute', () => {
             return 0n;
           case 'balanceOf':
             return state.balance ?? 10n ** 21n;
-          case 'swapTargetAllowed':
-            return true;
+          case 'VENUE':
+            return VENUE;
           default:
             throw new Error('unexpected');
         }
@@ -288,7 +285,7 @@ describe('buildCloseOutRoute', () => {
 
   it('quotes the testnet mock from its own state and ranks it like any venue', async () => {
     const { impl } = fakeFetch({
-      '/quote/1inch': { tx: { to: A(0xa), data: '0x01' }, dstAmount: '1' },
+      '/quote/1inch': { tx: { to: VENUE, data: '0x01' }, dstAmount: '1' },
     });
     const route = await build({
       client: mockChain({ bps: 9_000n }) as any,
@@ -337,14 +334,14 @@ describe('buildCloseOutRoute', () => {
     });
   });
 
-  it('drops a quote whose swap target the adapter does not allow', async () => {
+  it('drops a quote whose swap target is not the venue of the adapter', async () => {
     const { impl } = fakeFetch({
-      '/quote/1inch': { tx: { to: A(0xa), data: '0x01' }, dstAmount: '100' },
+      '/quote/1inch': { tx: { to: VENUE, data: '0x01' }, dstAmount: '100' },
     });
     const route = await build({
       client: {
-        readContract: async (args: { functionName: string; args?: unknown[] }) =>
-          args.functionName === 'swapTargetAllowed' && args.args?.[0] !== A(0xa),
+        readContract: async (args: { functionName: string }) =>
+          args.functionName === 'VENUE' ? A(0xa) : chainReads(args),
         call: noChain.call,
       } as any,
       chainId: 8453,
@@ -424,62 +421,57 @@ describe('buildCloseOutRoute — UniV3', () => {
   });
 });
 
-describe('previewCloseOut', () => {
+describe('saleSendBlock: what the app sends of what the shared rule judged', () => {
   const diamond = A(0xd);
-  const loanTopic = `0x${(21).toString(16).padStart(64, '0')}`;
-  const run = (simulateCalls: () => Promise<unknown>) =>
-    previewCloseOut({
-      client: { simulateCalls } as any,
+  const topic = (loan: number) => `0x${loan.toString(16).padStart(64, '0')}`;
+  const NOW = 1_000_000n;
+  /** `opensAt`: a failed sale is on record and opens then; null: none is. */
+  const judge = (simulateCalls: () => Promise<unknown>, opensAt: bigint | null = NOW, notHeard: string[] = []) =>
+    judgeCloseOut({
+      client: {
+        simulateCalls,
+        readContract: async () => (opensAt === null ? [0n, 0n, 0n] : [1n, NOW - 900n, opensAt]),
+        getBlock: async () => ({ timestamp: NOW }),
+      } as never,
       diamond,
       account: A(0xe),
       loanId: 21n,
-      sellAmount: 0n,
+      sellAmount: 1n,
       calls: [{ adapterIdx: 0n, data: '0x' }],
-    });
-
-  it('reads a fallback from the adapters-failed event for this loan', async () => {
-    expect(
-      await run(async () => ({
-        results: [
-          {
-            status: 'success',
-            logs: [{ address: diamond, topics: [SWAP_ALL_ADAPTERS_FAILED_TOPIC, loanTopic] }],
-          },
-        ],
-      })),
-    ).toBe('fallback');
+      blockNumber: 5n,
+      intent: 'sale-first',
+      notHeard,
+      saleHold: async () => null,
+      sendUnread: true,
+    }).then(saleSendBlock);
+  const ran = (...logs: [string, number][]) => async () => ({
+    results: [{ status: 'success', logs: logs.map(([event, loan]) => ({ address: diamond, topics: [event, topic(loan), topic(loan)], data: '0x' })) }],
   });
 
-  it('reads a sale only from an adapter-succeeded event for this loan', async () => {
-    const other = `0x${(22).toString(16).padStart(64, '0')}`;
-    expect(
-      await run(async () => ({
-        results: [
-          {
-            status: 'success',
-            logs: [
-              { address: diamond, topics: [SWAP_ALL_ADAPTERS_FAILED_TOPIC, other] },
-              { address: diamond, topics: [SWAP_ADAPTER_SUCCEEDED_TOPIC, loanTopic, loanTopic] },
-            ],
-          },
-        ],
-      })),
-    ).toBe('sale');
+  it('sends a sale of this loan', async () => {
+    expect(await judge(ran([SWAP_ALL_ADAPTERS_FAILED_TOPIC, 22], [SWAP_ADAPTER_SUCCEEDED_TOPIC, 21]))).toBeNull();
   });
 
-  it('reads neither event as a different ending, not as a sale', async () => {
-    expect(await run(async () => ({ results: [{ status: 'success', logs: [] }] }))).toBe('other');
+  it('never sends a settlement in kind or a recorded failure, also where the rule would allow it', async () => {
+    for (const opensAt of [NOW, null, NOW + 9_999n]) {
+      expect(await judge(ran([SWAP_ALL_ADAPTERS_FAILED_TOPIC, 21]), opensAt)).toBe('settles-in-kind');
+      expect(await judge(ran([FORCED_SALE_FALLBACK_DEFERRED_TOPIC, 21]), opensAt)).toBe('only-recorded');
+    }
   });
 
-  it('says unknown when the node cannot preview or the call reverts', async () => {
-    expect(await run(async () => Promise.reject(new Error('eth_simulateV1 unsupported')))).toBe(
-      'unknown',
-    );
-    expect(await run(async () => ({ results: [{ status: 'failure', logs: [] }] }))).toBe('unknown');
+  it('says the ending changed when it would not be a sale, or the chain refuses it', async () => {
+    expect(await judge(ran())).toBe('no-sale');
+    expect(await judge(async () => ({ results: [{ status: 'failure', data: '0x12345678' }] }))).toBe('no-sale');
   });
 
-  it('says unknown, not a changed ending, when the node reports no logs field', async () => {
-    expect(await run(async () => ({ results: [{ status: 'success' }] }))).toBe('unknown');
+  it('sends an unread trial only while a settlement in kind is known to stay closed', async () => {
+    const down = async () => Promise.reject(new Error('eth_simulateV1 unsupported'));
+    const noLogs = async () => ({ results: [{ status: 'success' }] });
+    for (const unread of [down, noLogs]) {
+      expect(await judge(unread, null)).toBeNull();
+      expect(await judge(unread, NOW)).toBe('unread');
+      expect(await judge(unread, null, ['zeroex:origin-bound'])).toBe('unread');
+    }
   });
 });
 
@@ -592,7 +584,7 @@ describe('routePosture', () => {
     expect(await posture([...zeroexOnly, { name: 'OneInch', disabled: false }])).toBe('available');
   });
   it('is unsupported when enabled venues exist that this app cannot ask', async () => {
-    expect(await posture([{ name: 'BalancerV2', disabled: false }])).toBe('unsupported');
+    expect(await posture([{ name: 'SomeOtherVenue', disabled: false }])).toBe('unsupported');
     // UniV3 with no quoter on this chain.
     expect(await posture([{ name: 'UniswapV3', disabled: false }], undefined, 84532)).toBe(
       'unsupported',
@@ -669,10 +661,10 @@ describe('buildCloseOutRoute — route checks', () => {
       fetchImpl: impl,
     });
   const quoteOk = fakeFetch({
-    '/quote/1inch': { tx: { to: A(0xa), data: '0x01' }, dstAmount: '100' },
+    '/quote/1inch': { tx: { to: VENUE, data: '0x01' }, dstAmount: '100' },
   }).impl;
 
-  it('marks a quote whose allowlist read failed as unanswered, not declined', async () => {
+  it('marks a quote whose venue read failed as unanswered, not declined', async () => {
     const client = {
       readContract: async () => {
         throw new Error('rpc down');

@@ -123,7 +123,7 @@ Upgrade review checklist:
 - **`LibERC721.sol`** — Position-NFT storage: owners, balances, approvals,
   statuses, image URIs, royalties. Backs `VaipakamNFTFacet`.
 - **`LibAccessControl.sol`** — Role-based access (admin, pauser, KYC admin,
-  oracle admin, risk admin, vault admin). Backs `AccessControlFacet` and the
+  risk admin, vault admin). Backs `AccessControlFacet` and the
   `onlyRole` modifier on every admin function.
 - **`LibReentrancyGuard.sol`** — Cross-facet reentrancy guard. The
   `DiamondReentrancyGuard.nonReentrant` modifier is mixed into every facet

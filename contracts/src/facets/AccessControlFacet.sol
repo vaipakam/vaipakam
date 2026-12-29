@@ -156,7 +156,9 @@ contract AccessControlFacet is DiamondAccessControl {
      *          are governance's own, not a hot key to strip.
      *      Emits {EmergencyRoleRevoked} with the caller's reason string so
      *      downstream indexers and audit tooling can distinguish an urgent
-     *      revocation from routine role churn.
+     *      revocation from routine role churn. When `account` does not hold
+     *      `role` the call ends quietly: nothing changes, nothing is emitted,
+     *      and it never reverts, so nobody is stopped in an emergency.
      *
      *      Before D1 this was `DEFAULT_ADMIN_ROLE`-gated with the Safe
      *      holding `DEFAULT_ADMIN_ROLE` directly — which also let the Safe
@@ -178,8 +180,9 @@ contract AccessControlFacet is DiamondAccessControl {
         }
         address owner = LibDiamond.contractOwner();
         if (account == owner) revert CannotEmergencyRevokeFromOwner(owner);
-        LibAccessControl.revokeRole(role, account);
-        emit EmergencyRoleRevoked(role, account, msg.sender, reason);
+        if (LibAccessControl.revokeRole(role, account)) {
+            emit EmergencyRoleRevoked(role, account, msg.sender, reason);
+        }
     }
 
     // ─── Atomic role + ownership handover ───────────────────────────────
@@ -321,15 +324,6 @@ contract AccessControlFacet is DiamondAccessControl {
     // forge-lint: disable-next-line(mixed-case-function)
     function KYC_ADMIN_ROLE() external pure returns (bytes32) {
         return LibAccessControl.KYC_ADMIN_ROLE;
-    }
-
-    /// @notice Reserved for oracle-config management (currently OracleAdminFacet
-    ///         setters use LibDiamond owner, but the role is reserved for
-    ///         future role-gated oracle admin surfaces).
-    /// @return The ORACLE_ADMIN_ROLE identifier.
-    // forge-lint: disable-next-line(mixed-case-function)
-    function ORACLE_ADMIN_ROLE() external pure returns (bytes32) {
-        return LibAccessControl.ORACLE_ADMIN_ROLE;
     }
 
     /// @notice Authorised to update per-asset risk params via RiskFacet.

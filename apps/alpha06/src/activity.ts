@@ -32,6 +32,8 @@ const titles: Record<string, string> = {
   InterestPaidFromWallet: 'Interest paid from wallet',
   BorrowerSurplusClaimed: 'Borrower surplus claimed',
   PartialCollateralWithdrawn: 'Collateral withdrawn',
+  BasketCollateralAdded: 'Collateral added',
+  BasketCollateralWithdrawn: 'Collateral withdrawn',
   CollateralSwapped: 'Collateral converted',
   SettlementLegParked: 'Settlement payment held',
   SettlementLegReleased: 'Settlement payment released',

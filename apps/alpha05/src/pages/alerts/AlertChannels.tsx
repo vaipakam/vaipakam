@@ -190,7 +190,7 @@ function ChannelsBody({ chain, account }: { chain: SupportedChain; account: Hex 
         ) : (
           action.status?.kind !== 'read' && (
             <p className="tier-b" data-testid="alert-telegram-state">
-              {telegramLine(tg, held.length > 0, chain, nowS, copy)}
+              {telegramLine(tg, held.length > 0, known.earlierUnreadable !== undefined, chain, nowS, copy)}
             </p>
           )
         )}
@@ -200,6 +200,11 @@ function ChannelsBody({ chain, account }: { chain: SupportedChain; account: Hex 
             it failed, the browser's own line above stands, labelled as only
             that. */}
         <LinkStatus status={action.status} chain={chain} nowS={nowS} copy={copy} />
+        {known.earlierUnreadable && (
+          <p className="tier-a" data-testid="alert-telegram-earlier-unread">
+            {format('alertChannels.earlierUnread', { chain: chain.name })}
+          </p>
+        )}
         {held.map((p) => (
             <p key={p.chainId} className="tier-a" data-testid="alert-telegram-pending">
               {p.effectiveAt === null
@@ -393,10 +398,11 @@ function chainName(id: number): string {
   return SUPPORTED_CHAINS.find((c) => c.chainId === id)?.name ?? `network ${id}`;
 }
 
-function telegramLine(tg: KnownAlerts['telegram'], holds: boolean, chain: SupportedChain, nowS: number, { text, format }: CopyAccess): string {
+function telegramLine(tg: KnownAlerts['telegram'], holds: boolean, unread: boolean, chain: SupportedChain, nowS: number, { text, format }: CopyAccess): string {
   if (!tg) return format('alertChannels.telegramNone', { chain: chain.name });
   if (tg.state === 'confirmed') return format('alertChannels.telegramConfirmed', { time: formatUtc(tg.at) });
   if (tg.state === 'code') return format(tg.expiresAt > nowS ? 'alertChannels.telegramCodeHere' : 'alertChannels.telegramCodeOld', { time: formatUtc(tg.at) });
+  if (unread) return format('alertChannels.telegramUnlinkedUnread', { time: formatUtc(tg.at) });
   if (tg.scope === 'wallet') return format(holds ? 'alertChannels.telegramUnlinkedWalletHeld' : 'alertChannels.telegramUnlinkedWallet', { time: formatUtc(tg.at) });
   return text('alertChannels.telegramUnlinkedChain') + ' ' + format('alertChannels.unlinkedAt', { chain: chain.name, time: formatUtc(tg.at) });
 }

@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibLenderYieldFeeHost} from "../libraries/LibLenderYieldFeeHost.sol";
 import {LibRevert} from "../libraries/LibRevert.sol";
 import {LibRefinanceRequest} from "../libraries/LibRefinanceRequest.sol";
+import {LibLiveOrder} from "../libraries/LibLiveOrder.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibLenderSide} from "../libraries/LibLenderSide.sol";
@@ -10,7 +12,6 @@ import {LibTiming} from "../libraries/LibTiming.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {InteractionRewardsFacet} from "./InteractionRewardsFacet.sol";
 import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
-import {LibEntitlement} from "../libraries/LibEntitlement.sol";
 import {LibInterestLedger} from "../libraries/LibInterestLedger.sol";
 import {LibPrepayCleanup} from "../libraries/LibPrepayCleanup.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
@@ -18,6 +19,7 @@ import {ITreasuryFeeHost} from "../interfaces/ITreasuryFeeHost.sol";
 import {LibFeeFloor} from "../libraries/LibFeeFloor.sol";
 import {EncumbranceMutateFacet} from "./EncumbranceMutateFacet.sol";
 import {SettlementLegFacet} from "./SettlementLegFacet.sol";
+import {LibOfferListing} from "../libraries/LibOfferListing.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 import {DiamondPausable} from "../libraries/LibPausable.sol";
@@ -25,6 +27,8 @@ import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {OfferCreateFacet} from "./OfferCreateFacet.sol";
 import {ConsolidationFacet} from "./ConsolidationFacet.sol";
 import {LibPreclose} from "../libraries/LibPreclose.sol";
+import {LibSettlement} from "../libraries/LibSettlement.sol";
+import {PrecloseFacet} from "./PrecloseFacet.sol";
 
 /**
  * @title PrecloseOffsetFacet
@@ -55,12 +59,15 @@ contract PrecloseOffsetFacet is
 {
     // ─── Events ──────────────────────────────────────────────────────────────
 
+    /// @notice A borrower posted an offset: a lender offer whose acceptance
+    ///         closes the borrower's loan. Posting pays the old lender
+    ///         nothing; what the completion paid is in the
+    ///         `LoanSettlementBreakdown` it emits.
     /// @custom:event-category state-change/offer-mutation
     event OffsetOfferCreated(
         uint256 indexed originalLoanId,
         uint256 indexed newOfferId,
-        address indexed borrower,
-        uint256 shortfallPaid
+        address indexed borrower
     );
 
     /// @param newStatus The original loan's `LoanStatus` after offset
@@ -94,12 +101,6 @@ contract PrecloseOffsetFacet is
     /// accumulator), so it is rejected until the first offer is completed or
     /// cancelled (which clears the link + unwinds the prepay).
     error OffsetAlreadyActive();
-    /// #1001 (S3, Codex #1070) — an offset can't be opened while a lender sale
-    /// listing (`loanToSaleOfferId`) is live on the same loan; the two close-out
-    /// flows would race and leave one vehicle stale. Symmetric to
-    /// `EarlyWithdrawalFacet.OffsetActiveOnLoan`.
-    error SaleListingActiveOnLoan();
-
     /// @dev The maturity/grace gate of the offset completion, the same as
     ///      PrecloseFacet's for the direct preclose: reverts strictly past the
     ///      effective grace end ({LibLoanClock.graceEnd}).
@@ -124,8 +125,11 @@ contract PrecloseOffsetFacet is
      *
      *      Per README Section 8, Option 3:
      *      - alice deposits principal and creates a Lender Offer via OfferFacet.
-     *      - alice pays accrued interest (treasury fee + lender share) to lender's vault.
-     *      - Shortfall (expected interest difference) is pre-paid to lender's vault.
+     *      - Posting pays the old lender nothing. The acceptance does, from
+     *        alice's wallet: principal and interest exactly as the direct early
+     *        close pays them that day (the full term's interest on a full-term
+     *        loan, the interest so far on a loan by time), whatever rate the new
+     *        offer carries.
      *      - The new offer is linked to the original loan via offsetOfferToLoanId.
      *      - When a new borrower (charlie) accepts the offer, the accept completes the
      *        offset in the same transaction: alice's collateral is released and the
@@ -141,9 +145,8 @@ contract PrecloseOffsetFacet is
      *        that the new offer's rate is outside the term-average warning
      *        band (#3713 section 6.4); needed only when it is.
      * @param validUntil The caller's MANDATORY transaction deadline (#3412):
-     *        an offset posts a new offer and pays the shortfall at the moment
-     *        it lands, so it is price-exposed and one landing after this
-     *        reverts.
+     *        an offset posts a new offer, so it is price-exposed and one
+     *        landing after this reverts.
      * @return newOfferId The ID of the newly created offset lender offer.
      */
     function offsetWithNewOffer(
@@ -162,7 +165,7 @@ contract PrecloseOffsetFacet is
         // settles against `loan.collateralAmount`; same custody-
         // conflict rationale as the other PrecloseFacet entry
         // points.
-        LibVaipakam.assertNoLiveIntentCommit(loanId);
+        LibLiveOrder.makeWay(loanId, LibLiveOrder.OrderEnd.OffsetUsed, msg.sender);
         // #2407 — refused while a live refinance request targets the loan.
         LibRefinanceRequest.assertNone(loanId);
         // #1001 (S3, Codex #1070 r6 P2) — Tier-1 caller screen. This creates and
@@ -182,15 +185,11 @@ contract PrecloseOffsetFacet is
         // up front is a clean error.
         if (s.loanToOffsetOfferId[loanId] != 0)
             revert OffsetAlreadyActive();
-        // #1001 (S3, Codex #1070 r8 P2) — SYMMETRIC to the round-4 guard that
-        // blocks `createLoanSaleOffer` while an offset is live. If a lender sale
-        // listing is already open on this loan, don't let the borrower open an
-        // offset too: both flows would be live on one loan, and whichever closes
-        // first leaves the other's vehicle + NFT lock stale (a later accept of the
-        // stale one reverts after the counterparty commits). Require the sale
-        // listing be cancelled first.
-        if (s.loanToSaleOfferId[loanId] != 0)
-            revert SaleListingActiveOnLoan();
+        // The lender's open sale listing or advance is no refusal: the
+        // completion settles from live terms, pays the lender position's
+        // holder of that moment (an open advance first), and a listing left
+        // on the closed loan is cleared as on any other early close
+        // ({OfferCancelFacet.teardownStaleSaleListing}).
         _validateOffsetRequest(
             loan,
             durationDays,
@@ -204,11 +203,7 @@ contract PrecloseOffsetFacet is
         // (`_settleOldLenderAtCompletion`). Posting moves no settlement funds and
         // parks nothing in shared state — so an interleaving lender-sale,
         // close-out, obligation-transfer or term-mutation can't corrupt a prepay
-        // (there is none). The `OffsetOfferCreated.accruedShortfall` field is a
-        // posting-time PREVIEW only; since the redesign settles nothing here it is
-        // emitted as 0 (the authoritative figure is computed + charged at
-        // completion). Skipping the read-only `_computeOffsetSettlement` preview
-        // also keeps this size-tight god-facet under the EIP-170 limit.
+        // (there is none).
 
         // ── 2. Create lender offer via cross-facet call ─────────────────────
         // alice deposits principal into her vault (handled by createOffer).
@@ -227,7 +222,7 @@ contract PrecloseOffsetFacet is
         // ── 3+4. Link, lock, emit ─ all moved to a helper so the outer frame
         // has room for the storage-write / lock / emit triplet under
         // --ir-minimum. See _finalizeOffsetLink for details.
-        _finalizeOffsetLink(loan, loanId, newOfferId, 0);
+        _finalizeOffsetLink(loan, loanId, newOfferId);
     }
 
     /**
@@ -282,8 +277,7 @@ contract PrecloseOffsetFacet is
     function _finalizeOffsetLink(
         LibVaipakam.Loan storage loan,
         uint256 loanId,
-        uint256 newOfferId,
-        uint256 accruedShortfallSum
+        uint256 newOfferId
     ) private {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         s.offsetOfferToLoanId[newOfferId] = loanId;
@@ -299,6 +293,9 @@ contract PrecloseOffsetFacet is
         // blocked at the library level for the duration of the offset flow.
         // Lock is cleared in completeOffsetInternal (success) or OfferFacet.cancelOffer
         // (cancel). See LibPositionNFT.RouteReason.
+        // A sale listing posted on the loan's offer that is no longer live does
+        // not hold the position.
+        LibOfferListing.endUnlessLiveAtHost(uint96(loan.offerId));
         LibPositionNFT.openRoute(loan.borrowerTokenId, LibPositionNFT.RouteReason.PrecloseOffset, true);
         // #1001 (S3, Codex #1070 r6 P3) — emit the ACTUAL offset creator (the
         // borrower-position holder that owns + funds the offer and can cancel it),
@@ -308,85 +305,8 @@ contract PrecloseOffsetFacet is
         emit OffsetOfferCreated(
             loanId,
             newOfferId,
-            LibPositionNFT.ownerOf(loan.borrowerTokenId),
-            accruedShortfallSum
+            LibPositionNFT.ownerOf(loan.borrowerTokenId)
         );
-    }
-
-    /**
-     * @dev Settles alice's accrued-interest + shortfall payments for an
-     *      offset. Returns accruedShortfallSum so the caller can emit it.
-     *      Extracted so all payment-side locals (treasuryFee, payAsset,
-     *      lenderTotal, lenderVault, etc.) stay in their own frame —
-     *      otherwise `forge coverage --ir-minimum` runs out of stack slots
-     *      when the outer function continues with the offer-creation path.
-     */
-    /// @dev #1001 (S3, Codex #1070 redesign) — PURE computation of the old
-    ///      lender's offset payoff from the CURRENT loan + replacement terms.
-    ///      Split out so it can be evaluated read-only at posting (for the
-    ///      informational event) and again at completion (for the actual
-    ///      transfers), always against live state. `elapsed` is read at call
-    ///      time, so evaluating at completion naturally pays the old lender for
-    ///      the FULL time the loan actually ran (posting→completion included),
-    ///      and the shortfall reflects the replacement offer's live rate/term —
-    ///      which is why a later term mutation can't undercompensate the lender.
-    /// @return treasuryFee        the treasury cut on accrued interest
-    /// @return lenderTotal        principal + (accrued − fee) + shortfall owed
-    ///                            to the old lender
-    /// @return interestBase       #1391 — the treasury-split base
-    ///                            (`accruedInterest + lateFee`). Threaded out
-    ///                            because the lender yield-fee discount must be
-    ///                            sized on the SAME base the treasury cut was
-    ///                            taken from, but can only be DELIVERED at
-    ///                            completion (this helper is `view`, and the
-    ///                            delivery may debit a VPFI vault). Excludes
-    ///                            `shortfall`, which is a pure lender top-up the
-    ///                            treasury never touches.
-    function _computeOffsetSettlement(
-        LibVaipakam.Loan storage loan,
-        uint256 interestRateBps,
-        uint256 durationDays,
-        uint256 lateFee
-    )
-        private
-        view
-        returns (uint256 treasuryFee, uint256 lenderTotal, uint256 interestBase)
-    {
-        // #641 — read the interest clock, not the immutable term tuple.
-        uint256 elapsed = block.timestamp - LibVaipakam.interestAccrualStartOf(loan);
-        // #668 / #935 — the remaining term runs to the pause-moved end.
-        uint256 remainingSecs = LibLoanClock.remainingInterestSeconds(loan, block.timestamp);
-        uint256 accruedInterest = LibEntitlement.proRataInterestSeconds(
-            loan.principal, loan.interestRateBps, elapsed
-        );
-        // #1001 (S3, Codex #1070 r9 P2) / #915 (M7) — NET already-settled
-        // periodic interest. A loan on a periodic-interest cadence may have
-        // auto-liquidated some interest into `loan.interestSettled` (already
-        // paid to the lender). The gross accrual above covers the FULL elapsed
-        // window, so without crediting the settled portion the offset would
-        // charge the borrower — and pay the lender — that interest twice.
-        // Shared saturating helper (also used by the Option 2 transfer +
-        // proper-close `settlementInterestNet`).
-        accruedInterest = LibEntitlement.creditSettledInterest(loan, accruedInterest);
-        uint256 originalExpectedRemaining = LibEntitlement.proRataInterestSeconds(
-            loan.principal, loan.interestRateBps, remainingSecs
-        );
-        uint256 newExpectedEarning = LibEntitlement.proRataInterestSeconds(
-            loan.principal, interestRateBps, durationDays * 1 days
-        );
-        uint256 shortfall = originalExpectedRemaining > newExpectedEarning
-            ? originalExpectedRemaining - newExpectedEarning
-            : 0;
-
-        // Pass-2 A1/D5 (#1189) — fold the late fee (0 within term) into the
-        // treasury split base and the lender's total so an overdue offset
-        // completion carries the same penalty as the other early-close paths.
-        // Defensive parity: the #1032 anti-drift guard in `_completeOffsetImpl`
-        // already blocks any at/post-maturity completion, so `lateFee` is 0 in
-        // practice today; this keeps the term correct should that guard relax.
-        interestBase = accruedInterest + lateFee;
-        (treasuryFee, ) = LibEntitlement.splitTreasury(loan, interestBase);
-        lenderTotal = loan.principal + (interestBase - treasuryFee) + shortfall;
     }
 
     /// @dev #1001 (S3, Codex #1070 redesign) — settle the old lender AT
@@ -399,35 +319,33 @@ contract PrecloseOffsetFacet is
     ///      completion is the Diamond (inside the accept). The
     ///      recipient is `loan.lender` — read live, so a lender that SOLD the
     ///      position is paid to the current holder's vault.
+    ///      The old lender leaves the loan here, so it is owed what the direct
+    ///      early close pays on the same day, by the one plan
+    ///      ({LibSettlement.computePreclose}): the full term's interest on a
+    ///      full-term loan, the interest so far on a loan by time. The
+    ///      replacement offer's rate and term don't enter it: the new loan's
+    ///      interest is the borrower's own. (The obligation handover differs:
+    ///      its lender stays on the loan and is made whole for the rate.)
     function _settleOldLenderAtCompletion(
         LibVaipakam.Loan storage loan,
-        uint256 loanId,
-        LibVaipakam.Offer storage offer
+        uint256 loanId
     ) private {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         // Pass-2 A1/D5 (#1189) — late fee off the original loan's maturity
         // (effective, with any pause credit — #668 / #935)
         // (0 within term). Defensive parity with the other early-close paths.
-        uint256 lateFee = LibVaipakam.calculateLateFee(loanId);
-        (uint256 treasuryFee, uint256 lenderTotal, uint256 interestBase) =
-            _computeOffsetSettlement(
-                loan, offer.interestRateBps, offer.durationDays, lateFee
-            );
+        LibSettlement.ERC20Settlement memory plan =
+            LibSettlement.computePreclose(loan, LibVaipakam.calculateLateFee(loanId));
+        // The treasury's split base; the lender's yield-fee discount is sized
+        // on the same figure the treasury's cut was taken from.
+        uint256 interestBase = plan.interest + plan.lateFee;
 
         // Lender Yield Fee discount (Tokenomics §6 / §F2, #1354 / #1391) — the
         // offset close-out took its treasury cut undiscounted, so a Full-stamped
         // (or consent-holding) old lender lost the discount purely by exiting
         // through an offset instead of a repay/preclose.
         //
-        // This is the one settlement site where the split is COMPUTED in a `view`
-        // and DELIVERED later, so the base is threaded out of
-        // `_computeOffsetSettlement` and the delivery runs here, inside the
-        // acceptor's atomic tx. That is safe for both delivery modes: the
-        // direct-reduction path moves no tokens (it just shifts the split), and
-        // the VPFI-payment path is already gated on the CHARGED party's own
-        // stored consent inside `quoteYieldFee` — so a non-consenting old lender
-        // can never have their vault debited by someone else's accept tx; they
-        // simply receive the bump via direct reduction.
+        // It runs inside the acceptor's transaction and moves no tokens.
         //
         // Keyed on the CURRENT lender-NFT holder, NOT the stored `loan.lender`:
         // `_completeOffsetImpl`'s `eagerConsolidateBothSides` is Tier2
@@ -438,15 +356,16 @@ contract PrecloseOffsetFacet is
         // (Codex #1390 P1, same reasoning as the other preclose legs).
         {
             (uint256 offLenderExtra, uint256 offNewTreasury) =
-                LibPreclose.resolveLenderYieldFee(
+                LibLenderYieldFeeHost.resolve(
                     loanId,
                     LibPositionNFT.ownerOf(loan.lenderTokenId),
                     interestBase,
-                    treasuryFee
+                    plan.treasuryShare
                 );
             if (offLenderExtra > 0) {
-                lenderTotal += offLenderExtra;
-                treasuryFee = offNewTreasury;
+                plan.lenderShare += offLenderExtra;
+                plan.lenderDue = plan.principal + plan.lenderShare;
+                plan.treasuryShare = offNewTreasury;
             }
         }
 
@@ -454,19 +373,26 @@ contract PrecloseOffsetFacet is
         // #1281-011 — the one payer -> treasury pull (refuses a short arrival);
         // the payer is Alice, on her standing allowance.
         // #3396 — a refused share waits in Alice's vault (wallet source 0).
-        LibFacet.treasuryShareOrPark(0, loan.borrower, payAssetOffset, treasuryFee, LibFeeFloor.interest(interestBase, LibVaipakam.effectiveTreasuryFeeBps(loan)));
+        LibFacet.treasuryShareOrPark(0, loan.borrower, loanId, payAssetOffset, plan.treasuryShare, LibFeeFloor.interest(interestBase, loan.treasuryFeeBps));
         // #1209 / #1808 — the payoff lands in the held balance, not in the
         // lender claim row the terminal split ranks, so the open seller claims
         // are paid first here, out of the interest, from Alice into each
         // seller's vault. Whatever the interest cannot cover closes unpaid at
         // the terminal split, as on any other close.
+        uint256 lenderTotal = plan.lenderDue;
         if (loan.assetType == LibVaipakam.AssetType.ERC20) {
-            (, uint256 sellersNet) = LibInterestLedger.paySellersFirst(
-                s, loan, loan.borrower, payAssetOffset, interestBase, interestBase - treasuryFee
+            // The same statement a direct early close makes: what the borrower
+            // paid and how it was split. The sellers' part, if any, is inside
+            // `lenderShare` and stated by its own events.
+            emit PrecloseFacet.LoanSettlementBreakdown(
+                loanId, plan.principal, plan.interest, plan.lateFee, plan.treasuryShare, plan.lenderShare
+            );
+            (, uint256 sellersNet,) = LibInterestLedger.paySellersFirst(
+                s, loan, false, loan.borrower, payAssetOffset, interestBase, plan.lenderShare
             );
             lenderTotal -= sellersNet;
         }
-        // Repay original principal + interest/shortfall into the CURRENT old
+        // Repay original principal + interest into the CURRENT old
         // lender's vault via the cross-payer chokepoint (keeps the Diamond out
         // of the funds path AND ticks protocolTrackedVaultBalance under the
         // lender). Alice returns Liam's principal here; her separate new-offer
@@ -634,9 +560,9 @@ contract PrecloseOffsetFacet is
         // (`expiresAt == 0`) it is cancellable only by its creator —
         // `cancelOffer`'s permissionless branch runs through `isOfferExpired`,
         // which short-circuits false on the GTC sentinel forever — while
-        // `loanToOffsetOfferId` keeps both lender exits refusing
-        // (`OffsetActiveOnLoan`). That is an unbounded borrower veto over the
-        // lender's early exit. Stamping a real expiry is the whole fix: it opts
+        // `loanToOffsetOfferId` keeps the borrower position locked and
+        // every change of the loan refused, with an unfillable offer standing
+        // on it. Stamping a real expiry is the whole fix: it opts
         // the vehicle back into the ordinary offer lifecycle, where an expired
         // offer is clearable by ANYONE — unlocking the borrower NFT, dropping
         // both link mappings, and refunding the creator's principal to
@@ -653,7 +579,7 @@ contract PrecloseOffsetFacet is
         //
         // Stamping the maturity instead would leave the vehicle unfillable but
         // UNEXPIRED for a further `durationDays` — and since only an EXPIRED
-        // offer admits the permissionless cancel, the veto would simply persist
+        // offer admits the permissionless cancel, the lock would simply persist
         // across that window (for a same-term-at-start offset, the loan's entire
         // remaining term). That is the bug this stamp exists to remove, merely
         // shortened rather than fixed.
@@ -739,7 +665,11 @@ contract PrecloseOffsetFacet is
         // T-090 v1.1 (#389) §5.8 — covers the case where the offset
         // close-out fires while the original loan still has a live v1.1
         // commit.
-        LibVaipakam.assertNoLiveIntentCommit(originalLoanId);
+        LibLiveOrder.makeWay(
+            originalLoanId,
+            LibLiveOrder.OrderEnd.OffsetUsed,
+            LibPositionNFT.ownerOf(LibVaipakam.storageSlot().loans[originalLoanId].borrowerTokenId)
+        );
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Loan storage loan = s.loans[originalLoanId];
         if (loan.status != LibVaipakam.LoanStatus.Active)
@@ -818,17 +748,13 @@ contract PrecloseOffsetFacet is
         // sole point the offset touches the old loan's settlement state; posting
         // parked nothing. Runs before the borrower-collateral claim + the
         // Active→Repaid transition below.
-        _settleOldLenderAtCompletion(loan, originalLoanId, offer);
+        _settleOldLenderAtCompletion(loan, originalLoanId);
 
-        // Record borrower's claimable (collateral stays in borrower's vault)
-        s.borrowerClaims[originalLoanId] = LibVaipakam.ClaimInfo({
-            asset: LibLoanCollateral.asset(loan),
-            amount: LibLoanCollateral.amount(loan),
-            assetType: LibLoanCollateral.assetType(loan),
-            tokenId: LibLoanCollateral.tokenId(loan),
-            quantity: LibLoanCollateral.quantity(loan),
-            claimed: false
-        });
+        // The collateral goes back to the borrower position: a claim row,
+        // or a basket's assets returned in kind (one host for both).
+        LibFacet.crossFacetCall(
+            abi.encodeCall(EncumbranceMutateFacet.returnBorrowerCollateral, (originalLoanId)), bytes4(0)
+        );
         // #998 S10 (#1006 / #1132) — Class A: the lender side is registered by
         // `_settleOldLenderAtCompletion`'s park; this deferred BORROWER collateral
         // claim's fail-closed marker is recorded centrally at the `Repaid`

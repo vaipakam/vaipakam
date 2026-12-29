@@ -149,6 +149,41 @@ contract PoolRangeSaleRangeTest is Test {
         assertEq(LibPoolRange.leastPayment(1e18, one, true, 10_000), 0, "no bound: no skip");
     }
 
+    /// @custom:spec PRC-544 extra
+    /// @notice What a payout is compared with is rounded up, so a sale whose
+    ///         worth rounds to nothing is never read as fairly paid.
+    function test_saleWorthLessThanAUnitIsNotReadAsFairlyPaid() public pure {
+        uint160 mean = LibPoolRange.sqrtPriceX96AtTick(-800_000);
+        LibPoolRange.Path memory p = _oneLevel(1e24, 0);
+        p.edges[0] = LibPoolRange.sqrtPriceX96AtTick(-800_410);
+        (, uint256 impact) = LibPoolRange.saleImpactBps(p, mean, 1, 0, true, false);
+        assertEq(impact, 10_000, "nothing paid for a unit that is worth something");
+    }
+
+    /// @custom:spec PRC-544 extra
+    /// @notice A long run of thin stretches takes in no less than it pays
+    ///         for: the sale through them is paid no more than through one
+    ///         stretch of the same liquidity.
+    function testFuzz_thinStretchesNeverPayMoreThanOne(uint256 level, uint256 amountIn, bool down) public pure {
+        level = bound(level, 1, 1e12);
+        amountIn = bound(amountIn, 1, 1e6);
+        uint160 mean = LibPoolRange.sqrtPriceX96AtTick(200_000);
+        LibPoolRange.Path memory one = _oneLevel(level, 0);
+        LibPoolRange.Path memory many;
+        many.edges = new uint160[](40);
+        many.levels = new uint256[](40);
+        (many.cap, many.n) = (level, 40);
+        for (uint256 i; i < 40; ++i) {
+            int24 far = int24(int256(i + 1));
+            many.edges[i] = LibPoolRange.sqrtPriceX96AtTick(200_000 + (down ? -far : far));
+            many.levels[i] = level;
+        }
+        one.edges[0] = many.edges[39];
+        (bool passedMany, uint256 impactMany) = LibPoolRange.saleImpactBps(many, mean, amountIn, 500, down, false);
+        (bool passedOne, uint256 impactOne) = LibPoolRange.saleImpactBps(one, mean, amountIn, 500, down, false);
+        if (passedMany) assertTrue(passedOne && impactMany >= impactOne, "cut up, it is paid no more");
+    }
+
     function _oneLevel(uint256 level, uint256 ticks) private pure returns (LibPoolRange.Path memory p) {
         p.edges = new uint160[](1);
         p.levels = new uint256[](1);
@@ -190,10 +225,41 @@ contract PoolRangeSaleRangeTest is Test {
 
     /// @custom:spec PRC-544 extra
     /// @custom:spec PRC-553 extra
+    /// @notice The admission band is a percentage of the price, either way:
+    ///         at 3% the price may be 304 ticks from the average, not 300.
+    function test_bandIsAPercentageOfThePrice() public pure {
+        for (int24 side = -1; side <= 1; side += 2) {
+            assertTrue(LibPoolRange.withinBand(side * 304, 0, 300));
+            assertFalse(LibPoolRange.withinBand(side * 305, 0, 300));
+            // 10%: ln(1 / 0.9) is 1,053.6 ticks.
+            assertTrue(LibPoolRange.withinBand(70_000 + side * 1_053, 70_000, 1_000));
+            assertFalse(LibPoolRange.withinBand(70_000 + side * 1_054, 70_000, 1_000));
+        }
+        assertTrue(LibPoolRange.withinBand(-5, -5, 0), "the average itself");
+        assertFalse(LibPoolRange.withinBand(LibPoolRange.MIN_TICK, LibPoolRange.MAX_TICK, 9_999), "no range left");
+    }
+
+    /// @custom:spec PRC-544 extra
+    /// @custom:spec PRC-553 extra
+    /// @notice The read reach covers every tick the band admits.
+    function testFuzz_readReachCoversTheBand(uint256 bandBps, uint256 d) public pure {
+        bandBps = bound(bandBps, 1, 9_000);
+        d = bound(d, 0, 30_000);
+        // forge-lint: disable-next-line(unsafe-typecast)
+        if (!LibPoolRange.withinBand(int24(int256(d)), 0, bandBps)) return;
+        // At spacing one a walk of `d` ticks reads each of them once.
+        assertGe(LibPoolRange.readBound(1, bandBps, 0), d);
+    }
+
+    /// @custom:spec PRC-544 extra
+    /// @custom:spec PRC-553 extra
     /// @notice Walk-bound ruling: the ceiling covers a 0.05% pool's whole
-    ///         reach at the default band and a probe slippage up to 6%.
+    ///         reach at the default band and a probe slippage up to 5.5%.
     function test_ceilingCoversTheFiveBasisPointTier() public pure {
-        assertLe(LibPoolRange.readBound(10, 300, LibPoolRange.saleRangeTicks(600)), LibPoolRange.READ_CEILING);
+        assertLe(LibPoolRange.readBound(10, 300, LibPoolRange.saleRangeTicks(550)), LibPoolRange.READ_CEILING);
+        assertEq(LibPoolRange.fiveBpReach(300, 550), 156);
+        assertEq(LibPoolRange.fiveBpReach(300, 200), 80);
+        assertEq(2 * LibPoolRange.READ_CEILING, LibPoolRange.TOTAL_READ_CEILING, "a share for each direction");
     }
 
     /// @custom:spec PRC-544 extra
@@ -201,7 +267,7 @@ contract PoolRangeSaleRangeTest is Test {
     /// @notice Every tick initialized (dust filling the range): a pool whose
     ///         reach fits the ceiling is read whole, both walks on one
     ///         bound, from the band's edge either side and selling either
-    ///         way, at the default slippage and at 6%. Dust makes the walk
+    ///         way, at the default slippage and at 5.5%. Dust makes the walk
     ///         read more, never stop sooner.
     function test_dustFillingTheReachIsReadWhole() public {
         PoolRangeWalkHarness h = new PoolRangeWalkHarness();
@@ -214,7 +280,7 @@ contract PoolRangeSaleRangeTest is Test {
             abi.encode(uint128(1), int128(0), uint256(0), uint256(0), int56(0), uint160(0), uint32(0), true)
         );
         int24[3] memory spacings = [int24(10), int24(60), int24(200)];
-        uint256[2] memory slips = [uint256(200), uint256(600)];
+        uint256[2] memory slips = [uint256(200), uint256(550)];
         for (uint256 i; i < spacings.length; ++i) {
             for (uint256 j; j < slips.length; ++j) {
                 uint256 range = LibPoolRange.saleRangeTicks(slips[j]);

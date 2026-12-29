@@ -90,6 +90,7 @@ describe('fragments against the generated ABIs', () => {
   it('keeps the route ordinals of LibPositionNFT.RouteReason', () => {
     expect(POSITION_ROUTE.EarlyWithdrawalSale).toBe(2);
     expect(POSITION_ROUTE.SwapToRepayIntent).toBe(4);
+    expect(POSITION_ROUTE.OfferSaleListing).toBe(6);
     expect(Object.values(POSITION_ROUTE)).not.toContain(5);
   });
 });

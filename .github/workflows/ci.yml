@@ -426,7 +426,7 @@ jobs:
           # merge a one-sided edit — the exact divergence the check exists
           # to catch, sailing past because the check never ran (#1624 r1).
           #
-          # LibVaipakam.sol is in here for that same reason despite being a
+          # LibVaipakam.sol (and LibFeeLevels.sol) is in here for that same reason despite being a
           # CONTRACTS path: the marketing site publishes figures that mirror
           # its constants, and apps/www's typecheck runs the guard that
           # compares the two. A PR retuning only a fee sets contracts=true
@@ -468,7 +468,7 @@ jobs:
           # already matched), the error-raisers derivation (#3916), and for the
           # restore converter, which the indexer's table-classification guard
           # imports (#1481).
-          WORKSPACES_RE='^(apps/|packages/|ops/chain-checker/|docs/CanonicalSpec/|contracts/script/storage-layout-guard\.mjs$|contracts/script/check-measured-delivery\.mjs$|contracts/script/check-loan-terms-writer\.mjs$|contracts/script/check-loan-collateral-writer\.mjs$|contracts/script/check-collateral-reads\.mjs$|contracts/script/check-intent-reads\.mjs$|contracts/script/check-loan-start-term-writer\.mjs$|contracts/script/check-carried-entries\.mjs$|contracts/script/check-loan-accrual-writer\.mjs$|contracts/script/check-holder-step-reasons\.mjs$|contracts/script/check-lender-side-writer\.mjs$|contracts/script/check-vault-arrival\.mjs$|contracts/script/check-raw-payouts\.mjs$|contracts/script/check-wallet-payouts\.mjs$|contracts/script/check-permissionless-steps\.mjs$|contracts/script/check-gas-budgets\.mjs$|contracts/gas-suite/|contracts/script/error-raisers\.mjs$|contracts/script/check-function-comments\.mjs$|contracts/script/check-signer-seam\.mjs$|contracts/script/check-in-place-change\.mjs$|contracts/script/check-test-proxy-deploy\.mjs$|contracts/script/check-oracle-outside-reads\.mjs$|contracts/src/oracle/|contracts/script/baseline-(record|check)\.mjs$|contracts/script/lib/baseline(-git)?\.mjs$|contracts/script/lib/(declaration-hash|review-marks|coverage-identity)\.mjs$|contracts/script/lib/predeploy-once\.sh$|contracts/script/(rehearsal-tree|build-output|plain-archive|signed-result|rpc-forwarder|fork-agreement|rehearsal-inputs|rehearsal-gate|rehearsal-save|predeploy-verdict|upload-check|deploy-plan|readback|refactor-reports|review-coverage|second-round|check-entry-gates)\.mjs$|contracts/src/libraries/LibAccessControl\.sol$|contracts/script/lint-event-categories\.js$|.*\.(jsonc|json)$|.*wrangler[^/]*\.toml$|ops/offchain-data-warm/src/|ops/offchain-data-warm/scripts/restore-from-archive\.mjs$|docs/Terms/|docs/ops/OffChainRestore\.md$|docs/ops/AdminConfigurableKnobsAndSwitches\.md$|contracts/script/sync-admin-knobs-doc\.sh$|contracts/src/libraries/LibVaipakam\.sol$|contracts/script/check-sanctions-screens\.mjs$|contracts/deployments/[^/]+\.settings\.env$|contracts/\.env\.example$|pnpm-lock\.yaml|pnpm-workspace\.yaml|package\.json|contracts/script/lib/HandoverPlan\.sol$|contracts/script/(deploy-mainnet|predeploy-check)\.sh$|\.github/workflows/(ci|mainnet-gate)\.yml$|contracts/script/check-env-numbers\.mjs$|contracts/script/exportFrontendDeployments\.sh$)'
+          WORKSPACES_RE='^(apps/|contracts/script/check-aggregator-targets\.mjs$|contracts/src/libraries/LibFeeLevels\.sol$|packages/|ops/chain-checker/|docs/CanonicalSpec/|contracts/script/storage-layout-guard\.mjs$|contracts/script/check-measured-delivery\.mjs$|contracts/script/check-loan-terms-writer\.mjs$|contracts/script/check-loan-collateral-writer\.mjs$|contracts/script/check-collateral-reads\.mjs$|contracts/script/check-intent-reads\.mjs$|contracts/script/check-loan-start-term-writer\.mjs$|contracts/script/check-grace-schedule\.mjs$|contracts/script/check-carried-entries\.mjs$|contracts/script/check-loan-accrual-writer\.mjs$|contracts/script/check-loan-fees-writer\.mjs$|contracts/script/check-holder-step-reasons\.mjs$|contracts/script/check-lender-side-writer\.mjs$|contracts/script/check-wallet-list-walks\.mjs$|contracts/script/check-vault-arrival\.mjs$|contracts/script/check-raw-payouts\.mjs$|contracts/script/check-wallet-payouts\.mjs$|contracts/script/check-permissionless-steps\.mjs$|contracts/script/check-gas-budgets\.mjs$|contracts/gas-suite/|contracts/script/error-raisers\.mjs$|contracts/script/check-function-comments\.mjs$|contracts/script/check-signer-seam\.mjs$|contracts/script/check-in-place-change\.mjs$|contracts/script/check-basket-steps\.mjs$|contracts/script/check-test-proxy-deploy\.mjs$|contracts/script/check-oracle-outside-reads\.mjs$|contracts/src/oracle/|contracts/script/baseline-(record|check)\.mjs$|contracts/script/lib/baseline(-git)?\.mjs$|contracts/script/lib/(declaration-hash|review-marks|coverage-identity)\.mjs$|contracts/script/lib/predeploy-once\.sh$|contracts/script/(rehearsal-tree|build-output|plain-archive|signed-result|rpc-forwarder|fork-agreement|rehearsal-inputs|rehearsal-gate|rehearsal-save|predeploy-verdict|upload-check|deploy-plan|readback|refactor-reports|review-coverage|second-round|check-entry-gates)\.mjs$|contracts/src/libraries/LibAccessControl\.sol$|contracts/script/lint-event-categories\.js$|.*\.(jsonc|json)$|.*wrangler[^/]*\.toml$|ops/offchain-data-warm/src/|ops/offchain-data-warm/scripts/restore-from-archive\.mjs$|docs/Terms/|docs/ops/OffChainRestore\.md$|docs/ops/AdminConfigurableKnobsAndSwitches\.md$|contracts/script/sync-admin-knobs-doc\.sh$|contracts/src/libraries/LibVaipakam\.sol$|contracts/script/check-sanctions-screens\.mjs$|contracts/deployments/[^/]+\.settings\.env$|contracts/\.env\.example$|pnpm-lock\.yaml|pnpm-workspace\.yaml|package\.json|contracts/script/lib/HandoverPlan\.sol$|contracts/script/(deploy-mainnet|predeploy-check)\.sh$|\.github/workflows/(ci|mainnet-gate)\.yml$|contracts/script/lib/vault-takings\.mjs$|contracts/script/check-vault-creation\.mjs$|contracts/script/check-env-numbers\.mjs$|contracts/script/exportFrontendDeployments\.sh$)'
           if echo "$CHANGED" | grep -Eq "$WORKSPACES_RE"; then
             echo "workspaces=true" >> "$GITHUB_OUTPUT"
           else
@@ -2063,6 +2063,21 @@ jobs:
 
       - name: .env is read as data, in both modes
         run: bash contracts/script/lib/load-env.test.sh
+
+      # How a queued unpause is written: it names the pause in force, and is
+      # not written at all when an answer it needs is missing. Stub cast only.
+      - name: A queued unpause names the pause it lifts
+        run: bash contracts/script/lib/tied-unpause.test.sh
+
+      # Which calls shut one network off from the others, and that a network
+      # not read, or still open, is never reported as closed. Stub cast only.
+      - name: Shutting one network off names every other network
+        run: bash contracts/script/lib/close-network.test.sh
+
+      # What stopping one sale venue leaves, and that the last one is never
+      # printed as an ordinary stop. Stub cast only.
+      - name: Stopping a sale venue says what is left
+        run: bash contracts/script/lib/stop-sale-venue.test.sh
 
       # The committed settings file and the secrets-only `.env` (#5225): which
       # names each may hold, the load order, and with-env.sh --network.

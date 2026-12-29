@@ -138,6 +138,38 @@ describe('processLoanLogs — HF-liquidation status projection (#1293)', () => {
     });
   }
 
+  // #3640 — the last sale: the purchase closes the loan with its own event
+  // alone; the start leaves it open.
+  it('flips an active loan to defaulted on LastSaleBought', async () => {
+    const h = createSqliteD1(ALL_MIGRATIONS);
+    seedActiveLoan(h, 31);
+    expect((await run(h, [hfLog('LastSaleBought', 31)])).statusUpdates).toBe(1);
+    expect(statusOf(h, 31)).toBe('defaulted');
+    expect((await run(h, [hfLog('LastSaleBought', 31)])).statusUpdates).toBe(0);
+  });
+
+  // #3334 — an NFT bought at the Diamond closes the loan as a repayment, with
+  // its own event alone; the start leaves it open.
+  it('flips an active loan to repaid on NftSaleBought, and leaves it active on NftSaleStarted', async () => {
+    const h = createSqliteD1(ALL_MIGRATIONS);
+    seedActiveLoan(h, 33);
+    expect((await run(h, [hfLog('NftSaleStarted', 33)])).statusUpdates).toBe(0);
+    expect(statusOf(h, 33)).toBe('active');
+    expect((await run(h, [hfLog('NftSaleBought', 33)])).statusUpdates).toBe(1);
+    expect(statusOf(h, 33)).toBe('repaid');
+    expect((await run(h, [hfLog('NftSaleBought', 33)])).statusUpdates).toBe(0);
+  });
+
+  it('leaves the loan active on LastSaleStarted and LastResortInKind, moving only its last event', async () => {
+    const h = createSqliteD1(ALL_MIGRATIONS);
+    seedActiveLoan(h, 32);
+    for (const [name, block] of [['LastSaleStarted', 150], ['LastResortInKind', 160]] as const) {
+      expect((await run(h, [hfLog(name, 32, block)])).statusUpdates).toBe(0);
+      expect(statusOf(h, 32)).toBe('active');
+      expect(lastEventBlock(h, 32)).toBe(block);
+    }
+  });
+
   it('leaves a basket loan active on BasketReduced, with the principal and start read at the event block', async () => {
     const h = createSqliteD1(ALL_MIGRATIONS);
     seedActiveLoan(h, 10);
@@ -158,13 +190,13 @@ describe('processLoanLogs — HF-liquidation status projection (#1293)', () => {
     expect(row).toEqual({ status: 'active', principal: '60', start_time: 1_700_000_000, last_event_block: 150, last_event_log_index: null });
   });
 
-  // #4537 A4 — the standing top-up on a basket loan moves the reserve into
-  // one leg. Only the last event moves (no RPC, no amount column written),
+  // #4537 — a basket loan's leg changes: the standing top-up moves the
+  // reserve into one, and the holder adds to or releases from one. Only the last event moves (no RPC, no amount column written),
   // so the legs lane reads the raised leg again.
-  it('moves only the last event of a basket loan on BasketLegTopUpRun', async () => {
+  it.each(['BasketLegTopUpRun', 'BasketCollateralAdded', 'BasketCollateralWithdrawn'])('moves only the last event of a basket loan on %s', async (name) => {
     const h = createSqliteD1(ALL_MIGRATIONS);
     seedActiveLoan(h, 10);
-    const res = await processLoanLogs([hfLog('BasketLegTopUpRun', 10, 160, 3)], { DB: h.d1 } as unknown as Env, CHAIN, new Map([[160n, 500]]), stubClient, DIAMOND);
+    const res = await processLoanLogs([hfLog(name, 10, 160, 3)], { DB: h.d1 } as unknown as Env, CHAIN, new Map([[160n, 500]]), stubClient, DIAMOND);
     expect(res.statusUpdates).toBe(0);
     expect(res.entitlementUpdates).toBe(1);
     const row = h.db

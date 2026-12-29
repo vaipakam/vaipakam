@@ -468,6 +468,11 @@ takes a governance write, so keep the rule.
   repatriation step: the bounds resolve the ACTIVE pool through the
   registry at every check (#1618 r7). Mind only the in-flight caution
   above if the replacement pool's capacities are lower.
+- **Handler rotation** (a channel's local contract is replaced): close the
+  channel on the networks that send here, let what is on its way land on the
+  old handler, close the channel here, then clear and register again. The
+  messenger refuses the change while the channel is open
+  (`HandlerChangeWhileOpen`); it can't check that the deliveries landed.
 - **Canonical Diamond rotation** (`VpfiReturnReceiver.setDiamond`, and
   the same for the reward/buyback remittance receivers): DRAIN FIRST.
   A delayed return or cancellation ACK delivered after the rotation
@@ -564,6 +569,9 @@ takes a governance write, so keep the rule.
 - [ ] Mirror chains: `VPFIMirrorToken.tokenPool()` = the Burn/Mint pool.
 - [ ] Base: `VaipakamRewardMessenger.getBroadcastDestinations()` lists
       every mirror chain id.
+- [ ] `guardian()` on every cross-chain contract, the
+      `VpfiPoolRateGovernor` included, is the Pauser Safe, and no lane or
+      channel is closed (`laneClosing`, `channelClosing`).
 - [ ] VPFI registered in each chain's `TokenAdminRegistry` with the pool
       set.
 - [ ] Diamond repatriation wired (§3): the registry is the chain's CCIP
@@ -582,3 +590,10 @@ A paused inbound message reverts; CCIP records it as a failed message,
 manually re-executable once unpaused — nothing is lost. Use
 `pause-all-chains.sh` to fan the pause calldata across every chain's
 Pauser Safe in parallel.
+
+When only one network is the problem, close it on all the others instead:
+`close-network.sh <slug>` prints the two calls for each, and `--check` reads
+them back. One channel can be closed on its own too. The steps, and how a lane
+is opened again, are in the
+[GovernanceRunbook](GovernanceRunbook.md), "Shutting one network off". A lane
+that was closed stays closed when `ConfigureCcip` runs again.

@@ -122,24 +122,25 @@ test('listing holds the borrower options; expiry + cleanup frees them', async ({
   const saleOfferId = await newestOfferIdFor(accountFor('lender').address);
 
   // Borrower page: the hold notice renders in its LIVE shape (no
-  // cleanup button — teardown would revert), and the chooser's
-  // close-early row is held with the why.
+  // cleanup button — teardown would revert), and only the taking back
+  // of collateral is held.
   const borrower = await launchWallet('borrower');
   const { page } = borrower;
   await page.goto(`/positions/${loanId}`, { waitUntil: 'domcontentloaded' });
   const holdCard = page.getByTestId('sale-listing-hold-card');
   await expect(holdCard).toBeVisible({ timeout: 60_000 });
   await expect(
-    holdCard.getByText(/two of your options are held/i),
+    holdCard.getByText(/you can.t take collateral back/i),
   ).toBeVisible();
   await expect(page.getByTestId('free-held-options')).toHaveCount(0);
   const chooser = page
     .locator('section.card')
     .filter({ hasText: 'Ways to repay or exit early' });
   await expect(chooser).toBeVisible({ timeout: 30_000 });
+  // A listing no longer holds the borrower's own exit offer.
   await expect(
     chooser.getByText(/held while the lender.s sale listing stands/i),
-  ).toBeVisible();
+  ).toHaveCount(0);
 
   // Past the listing's 1-hour window the probe flips: the cleanup
   // button appears, and clicking it frees the hold in one tx — the
@@ -153,10 +154,10 @@ test('listing holds the borrower options; expiry + cleanup frees them', async ({
   // receipt first; confirming sends the teardown.
   await freeBtn.click();
   await page
-    .getByRole('button', { name: /confirm — free held options/i })
+    .getByRole('button', { name: /confirm — free collateral withdrawal/i })
     .click();
   await expect(
-    page.getByText(/held options freed/i),
+    page.getByText(/collateral withdrawal freed/i),
   ).toBeVisible({ timeout: 120_000 });
 
   // On-chain: the loan↔listing link is severed — the vehicle no

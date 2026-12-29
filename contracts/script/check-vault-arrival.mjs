@@ -72,16 +72,6 @@ export const ALLOWED = [
     reason: 'the record only, after a signed transfer (Permit2) that already moved the tokens from the wallet into the vault',
   },
   {
-    site: 'src/facets/VaultFactoryFacet.sol:VaultFactoryFacet.vaultDepositERC721',
-    calls: 1,
-    reason: 'the owner\'s own NFT deposit, straight from their wallet into their vault',
-  },
-  {
-    site: 'src/facets/VaultFactoryFacet.sol:VaultFactoryFacet.vaultDepositERC1155',
-    calls: 1,
-    reason: 'the owner\'s own NFT deposit, straight from their wallet into their vault',
-  },
-  {
     site: 'src/facets/VaultFactoryFacet.sol:VaultFactoryFacet._vaultCreditFromRewardCustody',
     calls: 1,
     reason: 'a reward released from the reward custody holder (a protocol contract, not the Diamond) into the vault, measured at both ends by LibRewardCustody',

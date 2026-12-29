@@ -65,10 +65,11 @@ export interface ConfidenceView {
   readonly lastReadingAt: number;
   readonly counted: number;
   readonly needed: number;
-  /** HR-1 (PRC-527): when the held step lapses unless another ended hour
-   *  clears it (0 = none held, or no hour has cleared it). Hours with no
-   *  verdict, and refused hours, do not move it. */
-  readonly heldClearedUntil: number;
+  /** PRC-527: when the held step lapsed, while `lapsed`; else when it lapses
+   *  unless an ended hour clears it first (0 = no step held). Hours with no
+   *  verdict, refused hours, and hours that clear a lapsed step toward its
+   *  restore do not move it. */
+  readonly heldLapseAt: number;
 }
 
 /** Decode the view's tuple (viem returns a struct as an object). */
@@ -90,7 +91,7 @@ export function toConfidenceView(r: Record<string, unknown>): ConfidenceView {
     lastReadingAt: n('lastReadingAt'),
     counted: n('counted'),
     needed: n('needed'),
-    heldClearedUntil: n('heldClearedUntil'),
+    heldLapseAt: n('heldLapseAt'),
   };
 }
 

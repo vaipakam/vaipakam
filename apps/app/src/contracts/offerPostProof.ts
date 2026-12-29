@@ -3,13 +3,15 @@
  *
  * `createOffer` (and `createTakeoverOffer`) take a trailing `VaultProof`: the
  * creator's commitment to the exact post, which the creator's own vault
- * checks. The app proves it one of two ways, built by the one shared builder
+ * checks. The app proves it one of three ways, built by the one shared builder
  * (`@vaipakam/lib/offerPostCommitment`):
  *
  * - **signature** — an EIP-712 `OfferPost` signed in the creator's VAULT
  *   domain. The stake still reaches the vault through the Diamond's deposit,
- *   on the wallet's ERC-20 allowance to the Diamond (or its NFT approval), so
- *   this route is one signature prompt more than before;
+ *   on the wallet's ERC-20 allowance to the Diamond; an NFT must already be
+ *   free in the vault;
+ * - **the send** — the owner sends the NFT from the wallet to its vault and
+ *   that send names the commitment (`nftSend.ts`), so nothing is signed;
  * - **Permit2** — a witness transfer with the VAULT as spender: one signature
  *   both proves the commitment and lets the vault pull the stake, so no
  *   allowance to the Diamond is needed. ERC-20 stakes above zero only.
@@ -25,7 +27,9 @@ import { VaultBeaconABI } from '@vaipakam/contracts/abis';
 import {
   DRY_RUN_SIGNER_CODE,
   PROOF_PERMIT,
+  PROOF_SEND,
   PROOF_SIG,
+  commitmentHash,
   dryRunProof,
   offerPostCommitment,
   offerStake,
@@ -36,6 +40,7 @@ import {
   signatureProofTypedData,
   vaultProof,
   type CreateOfferParamsLike,
+  type OfferPostCommitment,
   type OfferStake,
   type VaultProof,
 } from '@vaipakam/lib/offerPostCommitment';
@@ -117,6 +122,19 @@ export async function signOfferPostProof(input: SignPostInput): Promise<VaultPro
     account: input.owner,
   })) as Hex;
   return vaultProof(c, PROOF_SIG, sig);
+}
+
+/**
+ * The commitment for a post whose NFT the owner's own send brings in, with
+ * the proof the post then carries (proof kind 2) and the hash the send names.
+ */
+export function sendOfferPostCommitment(
+  params: CreateOfferParamsLike,
+  stake: OfferStake,
+  deadline: bigint,
+): { commitment: OfferPostCommitment; hash: Hex; proof: VaultProof } {
+  const commitment = offerPostCommitment(params, stake, { nonce: randomCommitmentNonce(), deadline });
+  return { commitment, hash: commitmentHash(commitment), proof: vaultProof(commitment, PROOF_SEND, '0x') };
 }
 
 /**

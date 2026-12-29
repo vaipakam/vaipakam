@@ -154,7 +154,7 @@ export async function run() {
   // cannot also move the expectation it is checked against.
   const daysUsed = (closeAt - BigInt(loanBeforeClose.startTime) + 86_399n) / 86_400n;
   const usedRent = DAILY_FEE * daysUsed;
-  const toTreasury = (usedRent * BigInt(loanBeforeClose.treasuryFeeBpsAtInit)) / 10_000n;
+  const toTreasury = (usedRent * BigInt(loanBeforeClose.treasuryFeeBps)) / 10_000n;
   const lenderShare = usedRent - toTreasury;
   const renterBack = rent + buffer - usedRent;
   expectLedger('A10.6b', 'the early close pays the lender the used days\' rent net of the treasury fee, into their vault, and leaves the rest of the prepay with the renter',

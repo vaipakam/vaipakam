@@ -1,3 +1,4 @@
+import { useFlowScope } from '../../shared/tx/flowKey';
 import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useSwitchChain } from 'wagmi';
@@ -6,6 +7,7 @@ import { ServiceSection } from '../../shared/capability/ServiceSection';
 import { LoanLinkCard } from './LoanLinkCard';
 import { WatchLoanCard } from './WatchLoanCard';
 import { GiveLoanCard, giveKey } from '../../shared/give/GiveLoan';
+import { ChangeCard, useChangeHeld } from '../../shared/change/ChangeCard';
 import { useStoredValue } from '../../shared/tx/txStore';
 import { refusalFromError } from '../../shared/eligibility/refusal';
 import { useAccount } from 'wagmi';
@@ -13,27 +15,34 @@ import { getSupportedChain, type SupportedChain } from '../../chain/chains';
 import { useOwnStateClient, type OwnStateClient } from '../../chain/ownRail';
 import { useCopy, type CopyKey } from '../../shared/copy/useCopy';
 import { CADENCE_NAME, isCadence } from '../../shared/offers/cadence';
-import { repayWindowOpen } from '../../shared/eligibility/repay';
+import { repayOpen } from '../../shared/eligibility/repay';
 import { ASSET_ERC20, LOAN_STATUS_ACTIVE, LOAN_STATUS_FALLBACK_PENDING, isLiveStatus, loanObligations, loanStatusName } from '../../shared/positions/model';
 import { assetAmount } from '../../shared/positions/assetAmount';
 import { InterestLine, ReadState, StageLine } from '../../shared/positions/PositionSections';
-import { ILLIQUID, readLoanView, holdsASide, recordedInitFeeBps, roleOf, treasuryShareBps, type DefaultRefusal, type LoanView, type Role } from '../../shared/positions/loanView';
+import { ILLIQUID, readLoanView, holdsASide, isBasketLoan, collateralListed, initFeeKey, roleOf, type DefaultRefusal, type LoanView, type Role } from '../../shared/positions/loanView';
 import { useOwnRead } from '../../shared/reads/useOwnRead';
 import { tokenAmount, useTokenMeta, type TokenMetaMap } from '../../shared/reads/tokens';
 import { formatBps, formatScaled, formatSpan, formatUtc, shortAddress } from '../../shared/ui/format';
 import { OwnStamp } from '../../shared/ui/OwnStamp';
+import { ASSET_TYPE } from '../../shared/nft/nft';
 import { useNow } from '../../shared/ui/useNow';
 import { WhyLink } from '../../shared/help/WhyLink';
 import { Notice } from '../../shared/ui/Notice';
 import { FrozenNotice, useFrozenState } from '../../shared/sanctions/FrozenNotice';
+import { RenterRecordLine } from '../../shared/rent/renterRecord';
 import { GetCash, cashLoanOf, useCashFlowHeld } from './GetCash';
 import { HeldRecommitCard, useHeldRecommitHeld } from './HeldRecommitCard';
 import { LendAgainCard } from './LendAgainCard';
 import { LoanActions } from './LoanActions';
 import { FallbackEndCard, useFallbackFinishHeld } from './FallbackEndCard';
+import { LastSaleCard, useLastSaleHeld } from './LastSaleCard';
+import { ListedLotCard } from './ListedLotCard';
+import { NftSaleCard, useNftSaleHeld } from './NftSaleCard';
+import { maySellNft } from '../../shared/positions/nftSale';
 import { RunItYourselfCard, useRunHeld } from './RunItYourselfCard';
 import { StandingStepsCard, useStandingHeld } from './StandingStepsCard';
 import { ExitRunCard, useExitHeld } from './ExitRunCard';
+import { BasketLegCard, useBasketLegHeld } from './BasketLegCard';
 import { BasketTopUpCard } from './BasketTopUpCard';
 import { StandingReserveCard } from './StandingReserveCard';
 import { RepayAllCard, useRepayAllHeld } from './RepayAllCard';
@@ -47,6 +56,8 @@ import { Fact, Facts } from './Facts';
 import { InterestSchedule } from './InterestSchedule';
 import { LenderDiscount } from './LenderDiscount';
 import { TokenApprovalCard, useApprovalFlowHeld } from '../../shared/positions/TokenApprovalCard';
+import { SharedTopUpCard } from './SharedTopUpCard';
+import { RefillRuleCard, useRefillHeld } from './RefillRuleCard';
 
 /** What the page says when the timing allows a default but another gate
  *  of `triggerDefault` refuses it. */
@@ -54,6 +65,8 @@ const DEFAULT_REFUSAL_KEY: Readonly<Record<DefaultRefusal, CopyKey>> = {
   paused: 'position.defaultRefusedPaused',
   sequencer: 'position.defaultRefusedSequencer',
   admission: 'position.defaultRefused',
+  price: 'position.defaultRefusedPrice',
+  lastSale: 'position.defaultRefusedLastSale',
 };
 
 type Hex = `0x${string}`;
@@ -152,8 +165,6 @@ function LoanBody({ loanId, view: v, own, chain, meta }: { loanId: bigint; view:
   const role = roleOf(v.holders, account);
   const live = isLiveStatus(l.status);
   const erc20 = l.assetType === ASSET_ERC20;
-  const share = treasuryShareBps(l);
-  const initFee = recordedInitFeeBps(l);
   // A loan with an illiquid leg has no price-based risk math: the protocol
   // refuses the health and LTV reads for it, so a refused read here is "none",
   // not "unknown". On a loan with both legs priced, every successful read is
@@ -165,19 +176,22 @@ function LoanBody({ loanId, view: v, own, chain, meta }: { loanId: bigint; view:
   const borrowerSide = role?.borrower === true && role.lender !== true;
   const cashHeld = useCashFlowHeld(loanId);
   const finishHeld = useFallbackFinishHeld(loanId);
+  const lastSaleHeld = useLastSaleHeld(loanId);
+  const nftSaleHeld = useNftSaleHeld(loanId);
   // A gift already under way stays on the page through its outcome, even
   // once the refreshed holders show the receiver as lender: its finish card
   // is the only place that outcome is shown, and it closes on the reader's
   // own act (which clears this record).
-  const [giving] = useStoredValue<Hex>(`${giveKey(loanId)}:receiver`);
+  const flowScope = useFlowScope();
+  const [giving] = useStoredValue<Hex>(`${giveKey(flowScope, loanId)}:receiver`);
   // The same for an approval removal: once it lands the approval reads as
   // gone, which must not take its finish card away.
   const approvalHeld = {
-    lender: useApprovalFlowHeld(chain.chainId, l.lenderTokenId),
-    borrower: useApprovalFlowHeld(chain.chainId, l.borrowerTokenId),
+    lender: useApprovalFlowHeld(l.lenderTokenId),
+    borrower: useApprovalFlowHeld(l.borrowerTokenId),
   };
   const canCashOut = erc20 && role?.lender === true && l.status === LOAN_STATUS_ACTIVE;
-  const obligations = live ? loanObligations({ loan: l, borrowerSide, healthFactor: v.healthFactor ?? 0n }, v.deadlines, nowSec) : null;
+  const obligations = live ? loanObligations({ loan: l, borrowerSide, healthFactor: v.healthFactor }, v.deadlines, nowSec) : null;
   const unknown = text('receipt.unknown');
   // RB-FROZEN — the reader's own standing, said only to a holder of a side.
   // One held side is enough: once the other party collects, its token is
@@ -196,6 +210,13 @@ function LoanBody({ loanId, view: v, own, chain, meta }: { loanId: bigint; view:
   // #4428 part 3 — the borrower's own exit instruction; a run under way stays.
   const exitHeld = useExitHeld(loanId);
   const repayAllHeld = useRepayAllHeld(loanId);
+  const refillHeld = useRefillHeld(loanId);
+  // #4192 — new terms by agreement, for either side of a running loan; a step
+  // under way stays through its outcome.
+  const changeHeld = useChangeHeld(loanId);
+  // #4537 — adding to or taking back one asset of a basket loan; a step under
+  // way stays through its outcome.
+  const basketLegHeld = useBasketLegHeld(loanId);
   // #4537 A4 — a basket loan's collateral top-up: name the token, add to its
   // reserve, set the levels. The card reads whether the loan is a basket and
   // shows nothing for a single-collateral loan.
@@ -210,7 +231,7 @@ function LoanBody({ loanId, view: v, own, chain, meta }: { loanId: bigint; view:
   // on before it settles (LN-53): said, so the loan's status reads true. The
   // lender's side may be open too, so the note never promises that collecting
   // the surplus alone settles it.
-  const surplusOpen = loanStatusName(l.status) === 'repaid' && v.claims.borrower !== null && v.claims.borrower.surplus !== null;
+  const surplusOpen = loanStatusName(l.status) === 'repaid' && v.claims.borrower !== null && v.claims.borrower.parts.some((p) => p.kind === 'surplus');
 
   return (
     <>
@@ -256,11 +277,16 @@ function LoanBody({ loanId, view: v, own, chain, meta }: { loanId: bigint; view:
           <Notice tone="warn" tier="A">
             {text('position.rentalDefault')}
           </Notice>
+          <RenterRecordLine nft={l.principalAsset} multi={l.assetType === ASSET_TYPE.erc1155} reader={role?.borrower === true ? 'renter' : 'owner'} />
         </div>
       )}
 
       <LoanActions loanId={loanId} view={v} role={role} own={own} chain={chain} meta={meta} />
+      {((isBasketLoan(l) && l.status === LOAN_STATUS_ACTIVE && role?.borrower === true) || basketLegHeld) && <BasketLegCard loanId={loanId} chain={chain} own={own} />}
       {erc20 && (role?.borrower === true || repayAllHeld) && <RepayAllCard loanId={loanId} chain={chain} own={own} meta={meta} />}
+      {erc20 && ((l.status === LOAN_STATUS_ACTIVE && holder) || changeHeld) && (
+        <ChangeCard loanId={loanId} loan={l} sides={(['borrower', 'lender'] as const).filter((s) => v.holders[s]?.toLowerCase() === account.toLowerCase())} chain={chain} own={own} meta={meta} />
+      )}
       {(canCashOut || (erc20 && cashHeld)) && <GetCash loanId={loanId} view={v} own={own} chain={chain} meta={meta} canOpen={canCashOut} />}
       {runDue !== null && (
         <RunItYourselfCard
@@ -296,6 +322,46 @@ function LoanBody({ loanId, view: v, own, chain, meta }: { loanId: bigint; view:
       {(l.status === LOAN_STATUS_FALLBACK_PENDING || finishHeld) && (
         <FallbackEndCard loanId={loanId} chain={chain} own={own} meta={meta} collateralAsset={l.collateralAsset} lender={role?.lender === true} />
       )}
+      {/* #3640 — a loan whose price has ended, to every viewer: anyone may
+          start its last sale or buy in it. Nothing shows without a record. */}
+      {((erc20 && l.status === LOAN_STATUS_ACTIVE) || lastSaleHeld) && (
+        <LastSaleCard
+          loanId={loanId}
+          chain={chain}
+          own={own}
+          graceEnd={v.deadlines?.graceEnd ?? null}
+          graceOver={v.deadlines !== null && v.chainNow !== null && v.chainNow > v.deadlines.graceEnd}
+          lender={role?.lender === true}
+        />
+      )}
+      {/* #3334 — an overdue loan's NFT, to every viewer: anyone may start its
+          sale or buy it. Nothing shows where the protocol has no such sale. */}
+      {((maySellNft(l) && l.status === LOAN_STATUS_ACTIVE && v.deadlines !== null && v.chainNow !== null && v.chainNow >= v.deadlines.maturity) || nftSaleHeld) && (
+        <NftSaleCard
+          loanId={loanId}
+          lot={{ collection: l.collateralAsset, assetType: l.collateralAssetType, tokenId: l.collateralTokenId, quantity: l.collateralQuantity, payAsset: l.principalAsset }}
+          chain={chain}
+          own={own}
+          meta={meta}
+          graceEnd={v.deadlines?.graceEnd ?? null}
+          side={role?.lender === true ? 'lender' : role?.borrower === true ? 'borrower' : null}
+        />
+      )}
+      {/* #3205 — an NFT its token kept in an ended listing's locker: the loan's
+          own listing, or one posted on the borrower's offer before it. */}
+      {l.collateralAssetType !== ASSET_ERC20 && (
+        <>
+          <ListedLotCard lotRef={{ owner: l.borrower, offerKeyed: false, ref: loanId }} assetType={l.collateralAssetType} chain={chain} own={own} meta={meta} />
+          {l.offerId !== 0n && <ListedLotCard lotRef={{ owner: l.borrower, offerKeyed: true, ref: l.offerId }} assetType={l.collateralAssetType} chain={chain} own={own} meta={meta} />}
+        </>
+      )}
+      {/* #4534 — the shared top-up: to every reader (the lender first) whether
+          this loan's collateral may move to the borrower's other loans; to the
+          borrowing owner's manager, the setting itself. */}
+      {erc20 && l.status === LOAN_STATUS_ACTIVE && <SharedTopUpCard loanId={loanId} chain={chain} own={own} />}
+      {/* #4534 step 3b — the refill rule on that borrowing's reserve, to the
+          wallet that may set or end it; it shows nothing to anyone else. */}
+      {erc20 && (l.status === LOAN_STATUS_ACTIVE || refillHeld) && <RefillRuleCard loanId={loanId} chain={chain} own={own} />}
       {erc20 && live && role?.borrower === true && <LoanLinkCard loanId={loanId} chainId={chain.chainId} />}
       {erc20 && ((l.status === LOAN_STATUS_ACTIVE && role?.lender === true) || giving !== null) && <GiveLoanCard loanId={loanId} chain={chain} own={own} meta={meta} />}
       {l.status === LOAN_STATUS_ACTIVE && v.holders.lender !== null && v.holders.borrower !== null && !holder && (
@@ -332,15 +398,16 @@ function LoanBody({ loanId, view: v, own, chain, meta }: { loanId: bigint; view:
       )}
 
       {live && erc20 && role !== null && (role.lender || role.borrower) && (
-        <LoanStatement role={role} durationDays={l.durationDays} fullTermInterest={l.useFullTermInterest} chain={chain} loan={cashLoanOf(loanId, v)} />
+        <LoanStatement role={role} durationDays={l.durationDays} fullTermInterest={l.useFullTermInterest} chain={chain} loan={cashLoanOf(loanId, v)} basket={isBasketLoan(l)} />
       )}
-      {/* Only while the protocol takes a full repayment; a date not read hides nothing. */}
-      {erc20 && role?.borrower === true && repayWindowOpen(l.status, v.deadlines?.graceEnd ?? null, BigInt(nowSec)) !== false && (
-        <RepayNowLine loanId={loanId} asset={l.principalAsset} chain={chain} meta={meta} />
-      )}
-      {/* The due date is a running loan's: one in fallback has no date to wait for. */}
-      {l.status === LOAN_STATUS_ACTIVE && erc20 && role?.borrower === true && (
-        <RepayDueLine loanId={loanId} asset={l.principalAsset} chain={chain} meta={meta} deadlines={v.deadlines} chainNow={v.chainNow} nextPayment={v.schedule?.periodEndAt ?? null} />
+      {/* Only while the protocol takes a full repayment; an answer not read hides nothing. */}
+      {erc20 && role?.borrower === true && repayOpen({ status: l.status, repayWindow: v.repayWindow, graceEnd: v.deadlines?.graceEnd ?? null, chainNow: v.chainNow }) !== false && (
+        <>
+          <RepayNowLine loanId={loanId} asset={l.principalAsset} chain={chain} meta={meta} />
+          {l.status === LOAN_STATUS_ACTIVE && (
+            <RepayDueLine loanId={loanId} asset={l.principalAsset} chain={chain} meta={meta} deadlines={v.deadlines} chainNow={v.chainNow} nextPayment={v.schedule?.periodEndAt ?? null} />
+          )}
+        </>
       )}
 
       {live && (
@@ -395,11 +462,11 @@ function LoanBody({ loanId, view: v, own, chain, meta }: { loanId: bigint; view:
           />
         )}
         {erc20 && <Fact label={text('position.rowPartial')} value={text(l.allowsPartialRepay ? 'position.allowed' : 'position.notAllowed')} unknown={unknown} />}
-        {erc20 && <Fact label={text('position.rowListing')} value={text(l.allowsPrepayListing ? 'position.allowed' : 'position.notAllowed')} unknown={unknown} />}
+        {erc20 && <Fact label={text('position.rowListing')} value={text(collateralListed(v.borrowerLock) ? 'position.listedForSale' : l.allowsPrepayListing ? 'position.allowed' : 'position.notAllowed')} unknown={unknown} />}
         {erc20 && (
           <Fact
             label={text('position.rowShare')}
-            value={format(share.legacy ? 'position.shareLegacy' : 'position.share', { rate: formatBps(BigInt(share.bps)) })}
+            value={format('position.share', { rate: formatBps(BigInt(l.treasuryFeeBps)) })}
             unknown={unknown}
           />
         )}
@@ -411,9 +478,7 @@ function LoanBody({ loanId, view: v, own, chain, meta }: { loanId: bigint; view:
                 ? null
                 : v.saleVehicle
                   ? text('position.initFeeNone')
-                  : initFee === null
-                    ? text('position.initFeeUnrecorded')
-                    : format('position.initFee', { rate: formatBps(BigInt(initFee)) })
+                  : format(initFeeKey(l), { rate: formatBps(BigInt(l.loanInitiationFeeBpsAtInit)) })
             }
             unknown={unknown}
           />
@@ -442,22 +507,20 @@ function LoanBody({ loanId, view: v, own, chain, meta }: { loanId: bigint; view:
             value={noRiskMath ? text('position.ltvNone') : v.ltvBps === null ? null : format('position.ltv', { rate: formatBps(v.ltvBps) })}
             unknown={unknown}
           />
+          {/* The figures above are what a close-out would read. Said only when
+              they rest on one source, or when that is not known. */}
+          {!noRiskMath && (v.priceBasis === null || v.priceBasis.oneSource) && (
+            <Fact
+              label={text('position.rowPriceCheck')}
+              value={v.priceBasis === null ? null : format('position.priceOneSource', { at: formatUtc(Number(v.priceBasis.closesAt)) })}
+              unknown={unknown}
+            />
+          )}
           <Fact label={text('position.rowLiqLtv')} value={format('position.liqLtv', { rate: formatBps(BigInt(l.liquidationLtvBpsAtInit)) })} unknown={unknown} />
           {!noRiskMath && (
             <Fact
-              label={text('position.rowMatchWindow')}
-              value={
-                v.matchWindow === null
-                  ? null
-                  : !v.matchWindow.enabled
-                    ? text('position.matchWindowOff')
-                    : v.matchWindow.windowBps === 0n
-                      ? text('position.matchWindowNone')
-                      : format('position.matchWindow', {
-                          from: formatBps(BigInt(l.liquidationLtvBpsAtInit)),
-                          to: formatBps(BigInt(l.liquidationLtvBpsAtInit) + v.matchWindow.windowBps),
-                        })
-              }
+              label={text('position.rowSaleVenues')}
+              value={v.saleVenuesOn === null ? null : v.saleVenuesOn === 0n ? text('position.saleVenuesNone') : format('position.saleVenues', { count: v.saleVenuesOn.toString() })}
               unknown={unknown}
             />
           )}

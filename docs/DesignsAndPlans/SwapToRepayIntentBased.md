@@ -337,7 +337,13 @@ Phase 1 surface — three external entry points:
      `previewSwapToRepayIntentLot(loanId) -> (lot, minTakerAmount)`
      rather than recompute `required`. The preview reverts
      `IntentSurfaceDisabled` while `cfgIntentSwapToRepayEnabled` is off,
-     as the commit does, so a disabled deployment never gets a quote. The original text said "the floor
+     as the commit does, so a disabled deployment never gets a quote. The
+     commit and the preview also ask the holder-step rule the fill's grant
+     is held to (`LibHolderStepGuard`, asked in `LibIntentCommit.register`,
+     the one writer of an order): while the borrower side is newly held or
+     its account is locked no order is posted, so an order that stands can
+     be filled when posted. A grace-period order by anyone is a forced
+     close and never waits. The original text said "the floor
      check has no opinion on `makerAmount`"; since #2322 the two are
      linked through the lot.
   8. Pull the **lot** — the debt-sized amount step 7 computed (#2322),

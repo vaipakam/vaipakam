@@ -12,6 +12,7 @@
  * snapshot was taken is listed by name as not answered, beside the rest;
  * a direct read would ask the same getter of the same code.
  */
+import { nextFeeRiseAt } from '@vaipakam/lib/protocolKnobs';
 import type { ConfigSnapshot, SettingValues } from './snapshot';
 import type { DirectRead } from './direct';
 import { BUNDLE_SETTING_KEYS, SETTINGS, type SettingKey } from './catalogue';
@@ -46,7 +47,8 @@ export type SnapshotReason =
   | 'none'
   /** The index could not tie the settings' names to the code that answered. */
   | 'unlabelled'
-  /** The index has scanned a governance change the snapshot predates. */
+  /** The index has scanned a governance change the snapshot predates, or an
+   *  announced fee rise in it has applied since. */
   | 'behind'
   /** The snapshot carries no time it was recorded. */
   | 'undated'
@@ -71,6 +73,8 @@ export function judgeSnapshot(snap: ConfigSnapshot | null, nowSec: number): Snap
   if (snap.updatedAt <= 0) return { use: false, reason: 'undated' };
   if (snap.updatedAt > nowSec + CLOCK_SKEW_SEC) return { use: false, reason: 'future' };
   if (nowSec - snap.updatedAt > SNAPSHOT_MAX_AGE_SEC) return { use: false, reason: 'old' };
+  const rise = nextFeeRiseAt(snap.values);
+  if (rise !== null && rise <= nowSec) return { use: false, reason: 'behind' };
   if (snap.unreported === null) return { use: false, reason: 'partial' };
   if (!coversEverySetting(snap.values, snap.unreported)) return { use: false, reason: 'partial' };
   return { use: true };

@@ -19,7 +19,7 @@ import { decodeEventLog, type Abi, type Log, type PublicClient } from 'viem';
 import { SHARED_ABI } from '@vaipakam/contracts/abis';
 import { POSITION_NFT_INDEXED_EVENTS } from '@vaipakam/lib/positionNft';
 import { RPC_PROXY_MAX_LOG_RANGE_BLOCKS } from '@vaipakam/lib/rpcProxyPolicy';
-import { STATED_ARGS } from './activity';
+import { statedOf } from './activity';
 
 type Hex = `0x${string}`;
 
@@ -36,7 +36,7 @@ export interface ChainHit {
   offerId: bigint | null;
   /** The yes/no the event states, for a kind whose meaning turns on one
    *  (`STATED_ARGS`); null otherwise. */
-  stated: boolean | null;
+  stated: string | null;
 }
 
 /** A position token the chain shows was sent to the wallet. */
@@ -102,8 +102,6 @@ export function findsIn(logs: readonly Log[], diamond: Hex, nft: Hex | null, wal
       continue;
     }
     if (!names(decoded.args, me)) continue;
-    const statedArg = STATED_ARGS[decoded.eventName];
-    const statedValue = statedArg === undefined ? undefined : decoded.args[statedArg];
     out.hits.push({
       blockNumber: block,
       logIndex: log.logIndex ?? 0,
@@ -111,7 +109,7 @@ export function findsIn(logs: readonly Log[], diamond: Hex, nft: Hex | null, wal
       kind: decoded.eventName,
       loanId: bigArg(decoded.args, 'loanId'),
       offerId: bigArg(decoded.args, 'offerId'),
-      stated: typeof statedValue === 'boolean' ? statedValue : null,
+      stated: statedOf(decoded.eventName, decoded.args),
     });
   }
   return out;

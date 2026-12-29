@@ -8,13 +8,17 @@
  * commitment is an EIP-712 `OfferPost` (or, for an offer that takes over a
  * named loan's obligation, a `TakeoverPost`): a header naming what the post
  * sets aside in the creator's vault, then every field of the offer exactly as
- * it is sent. The creator proves it one of two ways this module builds:
+ * it is sent. The creator proves it one of three ways this module builds:
  *
  * - a signature (proof kind 1) over the commitment in the VAULT's domain
- *   (name "Vaipakam Vault", version "1", the chain, the vault's address). The
- *   stake then reaches the vault through the Diamond's own deposit, which
- *   draws on the wallet's ERC-20 allowance to the Diamond (or the NFT
- *   approval), as before;
+ *   (name "Vaipakam Vault", version "1", the chain, the vault's address). An
+ *   ERC-20 stake then reaches the vault through the Diamond's own deposit,
+ *   which draws on the wallet's allowance to the Diamond; an NFT stake must
+ *   already be free in the vault;
+ * - the send itself (proof kind 2), for an NFT: the owner sends the NFT from
+ *   the wallet to the vault with the commitment's hash in the send's data
+ *   ({@link nftSendData}), and the post then names that send. No approval and
+ *   no signature. On a protected account it is the only proof for an NFT;
  * - a Permit2 witness transfer (proof kind 3) with the VAULT as spender and
  *   the commitment as the witness. The vault pulls the stake itself, so the
  *   one signature both proves the commitment and moves the stake. An ERC-20
@@ -25,12 +29,12 @@
  * post, never accepted on different terms. The type strings are pinned to the
  * contract's own by this module's test.
  */
-import { getContractAddress, pad, type Address, type Hex } from 'viem';
+import { concat, getContractAddress, hashStruct, numberToHex, pad, zeroHash, type Address, type Hex } from 'viem';
 
-/** The vault proof kinds the protocol knows (`LibVaultCommitmentTypes`).
- *  2 is reserved: a vault refuses it. */
+/** The vault proof kinds the protocol knows (`LibVaultCommitmentTypes`). */
 export const PROOF_CALL = 0;
 export const PROOF_SIG = 1;
+export const PROOF_SEND = 2;
 export const PROOF_PERMIT = 3;
 
 /** Canonical Permit2 (the same address on every supported chain). */
@@ -132,6 +136,15 @@ export interface OfferStake {
   amount: bigint;
 }
 
+/** The stake of a commitment that sets nothing aside (its header is empty).
+ *  It names no asset, so it is no ERC-20 and no Permit2 proof carries it. */
+export const NO_STAKE: OfferStake = {
+  asset: '0x0000000000000000000000000000000000000000',
+  erc20: false,
+  tokenId: 0n,
+  amount: 0n,
+};
+
 /** `LibVaipakam.OfferType` / `AssetType` values the stake rule reads. */
 const OFFER_TYPE_LENDER = 0;
 const ASSET_ERC20 = 0;
@@ -157,7 +170,7 @@ function nftUnits(kind: number, quantity: bigint): bigint {
  * @param opts.carryOver The post is a refinance request that carries the
  *        target loan's collateral over (the protocol decides it at creation:
  *        `LibAutoRefinanceCheck.isCarryOver`). Required for a refinance-
- *        tagged borrower offer of ERC-20 collateral; ignored otherwise.
+ *        tagged borrower offer, whatever its collateral; ignored otherwise.
  * @param opts.rentalBufferBps The protocol's rental buffer in force
  *        (`getRiskConfig().rentalBufferBps`). Required for a rental request.
  */
@@ -196,19 +209,20 @@ export function offerStake(
     };
   }
   const collateralType = Number(params.collateralAssetType);
-  if (collateralType !== ASSET_ERC20) {
+  const nft = collateralType !== ASSET_ERC20;
+  if (BigInt(params.refinanceTargetLoanId as bigint | number) !== 0n && opts.carryOver === undefined) {
+    throw new Error('offerStake: a refinance request needs its carry-over decision');
+  }
+  if (opts.carryOver) {
+    return { asset: params.collateralAsset as Address, erc20: !nft, tokenId: nft ? params.collateralTokenId : 0n, amount: 0n };
+  }
+  if (nft) {
     return {
       asset: params.collateralAsset as Address,
       erc20: false,
       tokenId: params.collateralTokenId,
       amount: nftUnits(collateralType, params.collateralQuantity),
     };
-  }
-  if (BigInt(params.refinanceTargetLoanId as bigint | number) !== 0n && opts.carryOver === undefined) {
-    throw new Error('offerStake: a refinance request needs its carry-over decision');
-  }
-  if (opts.carryOver) {
-    return { asset: params.collateralAsset as Address, erc20: true, tokenId: 0n, amount: 0n };
   }
   return {
     asset: params.collateralAsset as Address,
@@ -389,6 +403,30 @@ export interface VaultProof {
   nonce: bigint;
   deadline: bigint;
   sig: Hex;
+}
+
+/** The commitment's hash as the vault keeps it: its EIP-712 struct hash,
+ *  without the domain. What the owner's send of an NFT names. */
+export function commitmentHash(c: VaultCommitment): Hex {
+  return hashStruct({
+    data: c.message,
+    primaryType: c.primaryType,
+    types: c.types as Record<string, { name: string; type: string }[]>,
+  });
+}
+
+/**
+ * The data of the owner's own send of an NFT to its vault
+ * (`VaultNftArrival`): empty for an NFT that is simply added; the hash of the
+ * one commitment it authorizes; or that hash (zero for none) followed by the
+ * version of the vault's settings the owner was shown. A vault whose settings
+ * were ever loosened (version above 0) takes only a send that states the
+ * version.
+ */
+export function nftSendData(commitment: VaultCommitment | null, settingsVersion: bigint): Hex {
+  const hash = commitment === null ? null : commitmentHash(commitment);
+  if (settingsVersion === 0n) return hash ?? '0x';
+  return concat([hash ?? zeroHash, numberToHex(settingsVersion, { size: 32 })]);
 }
 
 /** The proof argument for commitment `c`, proven by `proof` with `sig`. */

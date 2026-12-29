@@ -51,11 +51,13 @@ export function SimulationPreview({
   if (result.status === 'unavailable') {
     return <p className="muted">{copy.simulation.unavailable}</p>;
   }
-  if (result.status === 'approval-needed') {
+  if (result.status === 'approval-needed' || result.status === 'nft-send-needed') {
     return (
       <p className="muted cluster" style={{ alignItems: 'flex-start', gap: 6 }}>
         <Info size={14} style={{ marginTop: 3 }} aria-hidden />
-        <span style={{ flex: 1 }}>{copy.simulation.approvalNeeded}</span>
+        <span style={{ flex: 1 }}>
+          {result.status === 'approval-needed' ? copy.simulation.approvalNeeded : copy.simulation.nftSendFirst}
+        </span>
       </p>
     );
   }

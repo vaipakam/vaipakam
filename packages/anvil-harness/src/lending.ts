@@ -231,17 +231,18 @@ export async function ageOffer(sc: ScenarioChain, offerId: bigint): Promise<void
   await waitOutTermsAge(sc, o.termsSetAt as bigint | undefined);
 }
 
-/** `who` signs the acceptance terms of a posted offer exactly as it stands
- *  and accepts it, whatever it carries (a loan offer or a rental listing);
- *  the caller funds and approves whatever the acceptance pulls first. */
-export async function acceptPostedOffer(sc: ScenarioChain, who: Party, offerId: bigint): Promise<OpenedLoan> {
+/** The acceptance terms `who` signs to take the posted offer `offerId`
+ *  exactly as it stands, once its terms are old enough to fill. */
+export async function acceptTermsFor(sc: ScenarioChain, who: Party, offerId: bigint) {
   const o = await sc.read<Record<string, unknown>>('getOffer', [offerId]);
   await waitOutTermsAge(sc, o.termsSetAt as bigint | undefined);
   const linkedLoanId = await sc.read<bigint>('getOfferLinkedLoanId', [offerId]);
   const riskTermsHash = await sc.read<Hex>('getCurrentRiskTermsHash').catch(() => ZERO_HASH);
   const chainNow = BigInt(await sc.now());
   const acceptor = sc.address(who);
-  const terms = {
+  // The version of the acceptor's vault settings, stated inside what it signs.
+  const settingsVersion = await sc.read<bigint>('settingsVersion', [acceptor]);
+  return {
     acceptor,
     offerCreator: o.creator as Address,
     offerKey: keccak256(encodeAbiParameters([{ type: 'uint256' }], [offerId])),
@@ -282,7 +283,15 @@ export async function acceptPostedOffer(sc: ScenarioChain, who: Party, offerId: 
     minLiquidationLtvBps: 0, // #4475 — no bound on the opening stamp
     maxLiqDiscountBps: 10_000,
     dueBy: o.dueBy as bigint, // #4734 — the offer's own due-by date, 0 for a term
+    settingsVersion: BigInt(settingsVersion),
   };
+}
+
+/** `who` signs the acceptance terms of a posted offer exactly as it stands
+ *  and accepts it, whatever it carries (a loan offer or a rental listing);
+ *  the caller funds and approves whatever the acceptance pulls first. */
+export async function acceptPostedOffer(sc: ScenarioChain, who: Party, offerId: bigint): Promise<OpenedLoan> {
+  const terms = await acceptTermsFor(sc, who, offerId);
   // #3379 B3 part 2c-2: the accept is proven to the acceptor's own vault,
   // as the app signs it (`@vaipakam/lib/acceptCommitment`).
   const w = sc.wallet(who);

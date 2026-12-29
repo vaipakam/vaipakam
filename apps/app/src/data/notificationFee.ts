@@ -6,7 +6,8 @@
  * The consent is the wallet's own on-chain record
  * (`NotificationFeeFacet.setNotificationFeeConsent`): the most VPFI it agrees
  * to be charged per loan side, zero meaning none. The billing role can charge
- * only a wallet whose record covers the fee configured at billing time, on an
+ * only the wallet that holds the position now, and only when its record covers
+ * the fee configured at billing time, on an
  * active loan, once per loan side; the fee leaves the wallet's vault in VPFI.
  * Both figures come from the contract, never from a constant here:
  *   - the fee — `ConfigFacet.getNotificationFeeConfig()`'s first value;

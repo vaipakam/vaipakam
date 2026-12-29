@@ -4,6 +4,8 @@ pragma solidity ^0.8.29;
 
 import {LibCarried} from "../src/libraries/LibCarried.sol";
 import {LibTestExposure} from "./helpers/LibTestExposure.sol";
+import {LibTestPriceDays} from "./helpers/LibTestPriceDays.sol";
+import {LibLoanFigures} from "../src/libraries/LibLoanFigures.sol";
 import {LibTestCollateralCut} from "./helpers/LibTestCollateralCut.sol";
 import {LibTestTermsCut} from "./helpers/LibTestTermsCut.sol";
 import {LibTestAcceptTermsCut} from "./helpers/LibTestAcceptTermsCut.sol";
@@ -85,6 +87,8 @@ import {ArtifactDeploy} from "../script/lib/ArtifactDeploy.sol";
 import {VPFIDiscountAccumulatorFacet} from "../src/facets/VPFIDiscountAccumulatorFacet.sol";
 import {LibTestPriceGuard} from "./helpers/LibTestPriceGuard.sol";
 import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
+import {LibTestFees} from "./helpers/LibTestFees.sol";
+import {LibTestFeeLevelsCut} from "./helpers/LibTestFeeLevelsCut.sol";
 
 contract LoanFacetTest is Test {
     VaipakamDiamond diamond;
@@ -113,6 +117,11 @@ contract LoanFacetTest is Test {
             address(diamond),
             abi.encodeWithSelector(OracleFacet.checkLiquidity.selector, asset),
             abi.encode(status)
+        );
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.liquidityAnswer.selector, asset),
+            abi.encode(status, address(0))
         );
     }
 
@@ -210,7 +219,7 @@ contract LoanFacetTest is Test {
         helperTest = HelperTest(ArtifactDeploy.deploy(type(HelperTest).name));
 
         // Deploy vault impl
-        vaultImpl = VaipakamVaultImplementation(payable(ArtifactDeploy.deploy(type(VaipakamVaultImplementation).name, abi.encode(address(0), LibTestVaultEndpoints.none(), LibTestVaultEndpoints.codeSet()))));
+        vaultImpl = VaipakamVaultImplementation(payable(ArtifactDeploy.deploy(type(VaipakamVaultImplementation).name, abi.encode(address(0), LibTestVaultEndpoints.treasuryOnly(), LibTestVaultEndpoints.codeSet()))));
 
         // Cut facets into diamond
         IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](22);
@@ -358,6 +367,7 @@ contract LoanFacetTest is Test {
         cuts = LibTestLoanOpenRecordCut.withLoanOpenRecordHost(LibTestAcceptTermsCut.withAcceptTermsHost(
             LibTestRateLinkCut.withRateLinkHost(LibTestTermsCut.withTermsHost(cuts))
         )); // #3734, #3635 A
+        cuts = LibTestFeeLevelsCut.withFeeLevels(cuts, helperTest.getFeeLevelsFacetSelectors());
         IDiamondCut(address(diamond)).diamondCut(cuts, address(0), "");
         _cutFeeEntitlement();
         // #3242 — wei-sized offers below the $10 floor; see {TestOfferFloor}.
@@ -370,6 +380,8 @@ contract LoanFacetTest is Test {
         // Init vault factory with impl
         vm.prank(owner);
         LibTestVaultBeacon.install(address(diamond), address(this));
+        // An NFT an owner sends to its vault is booked by the depository.
+        LibTestVaultBeacon.installDepository(address(diamond));
         LibTestPositionNFT.install(address(diamond), address(this));
 
         // Mock approvals
@@ -415,11 +427,21 @@ contract LoanFacetTest is Test {
         );
         vm.mockCall(
             address(diamond),
+            abi.encodeWithSelector(OracleFacet.liquidityAnswer.selector, mockERC20),
+            abi.encode(LibVaipakam.LiquidityStatus.Liquid, address(0))
+        );
+        vm.mockCall(
+            address(diamond),
             abi.encodeWithSelector(
                 OracleFacet.checkLiquidity.selector,
                 mockCollateralERC20
             ),
             abi.encode(LibVaipakam.LiquidityStatus.Liquid)
+        );
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.liquidityAnswer.selector, mockCollateralERC20),
+            abi.encode(LibVaipakam.LiquidityStatus.Liquid, address(0))
         );
         vm.mockCall(
             address(diamond),
@@ -431,11 +453,21 @@ contract LoanFacetTest is Test {
         );
         vm.mockCall(
             address(diamond),
+            abi.encodeWithSelector(OracleFacet.liquidityAnswer.selector, mockIlliquidERC20),
+            abi.encode(LibVaipakam.LiquidityStatus.Illiquid, address(0))
+        );
+        vm.mockCall(
+            address(diamond),
             abi.encodeWithSelector(
                 OracleFacet.checkLiquidity.selector,
                 mockNft721
             ),
             abi.encode(LibVaipakam.LiquidityStatus.Illiquid)
+        );
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.liquidityAnswer.selector, mockNft721),
+            abi.encode(LibVaipakam.LiquidityStatus.Illiquid, address(0))
         );
 
         // Mock prices: $1 for simplicity
@@ -480,11 +512,9 @@ contract LoanFacetTest is Test {
         // Set loanInitMaxLtvBps in risk params (assume owner sets)
         // For mockERC20 collateral: loanInitMaxLtvBps 8000 (80%)
         vm.prank(owner);
-        RiskFacet(address(diamond)).updateRiskParams(mockERC20, 8000, 300
-        );
+        RiskFacet(address(diamond)).updateRiskParams(mockERC20, 8000);
         vm.prank(owner);
-        RiskFacet(address(diamond)).updateRiskParams(mockCollateralERC20, 8000, 300
-        );
+        RiskFacet(address(diamond)).updateRiskParams(mockCollateralERC20, 8000);
 
         // Approve vaults
         vm.prank(lender);
@@ -668,7 +698,8 @@ contract LoanFacetTest is Test {
     ///      liquidator incentive cap it opened under: a later governance
     ///      change applies to new loans only.
     function testInitiateLoan_stampsLiquidationTermsAtInit() public {
-        ConfigFacet(address(diamond)).setLiquidationConfig(150, 0, 250);
+        LibTestFees.setLiquidationHandlingFeeBps(address(diamond), 150);
+        LibTestFees.setCallerReward(address(diamond), 700, 250);
         uint256 offerId = createOffer(
             mockERC20,
             mockCollateralERC20,
@@ -686,13 +717,16 @@ contract LoanFacetTest is Test {
         uint256 loanId = OfferAcceptFacet(address(diamond)).acceptOffer(offerId, _t, _sig);
 
         LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(loanId);
-        assertEq(loan.liquidationHandlingFeeBpsAtInit, 150, "handling fee stamped");
-        assertEq(loan.maxLiquidatorIncentiveBpsAtInit, 250, "incentive cap stamped");
+        assertEq(loan.liquidationHandlingFeeBps, 150, "handling fee stamped");
+        assertEq(loan.rewardMostBps, 250, "the most of the reward stamped");
+        assertEq(loan.rewardBaseBps, 700, "the base of the reward stamped");
 
-        ConfigFacet(address(diamond)).setLiquidationConfig(400, 0, 100);
+        LibTestFees.setLiquidationHandlingFeeBps(address(diamond), 300);
+        LibTestFees.setCallerReward(address(diamond), 500, 100);
         loan = LoanFacet(address(diamond)).getLoanDetails(loanId);
-        assertEq(loan.liquidationHandlingFeeBpsAtInit, 150, "retune leaves the open loan's fee");
-        assertEq(loan.maxLiquidatorIncentiveBpsAtInit, 250, "retune leaves the open loan's cap");
+        assertEq(loan.liquidationHandlingFeeBps, 150, "retune leaves the open loan's fee");
+        assertEq(loan.rewardMostBps, 250, "retune leaves the open loan's most");
+        assertEq(loan.rewardBaseBps, 700, "retune leaves the open loan's base");
     }
 
     function testInitiateLoanRevertsLowHF() public {
@@ -1285,7 +1319,7 @@ contract LoanFacetTest is Test {
             "sale vehicle records NO LIF (fee is skipped on that accept path)"
         );
         assertEq(
-            loan.treasuryFeeBpsAtInit,
+            loan.treasuryFeeBps,
             1000, // #3649 10% default
             "treasury fee is still snapshotted on the sale vehicle"
         );
@@ -1542,6 +1576,13 @@ contract LoanFacetTest is Test {
         quotes[0] = mockERC20;
         ConfigFacet(address(diamond)).setPaaAssets(quotes);
         ConfigFacet(address(diamond)).setDepthTieredLtvEnabled(true);
+        // These tests are about the collateral's tier: the asset lent is of
+        // the top tier, and both have a calm price record, so nothing else
+        // lowers the figures.
+        _mockTier(mockERC20, 3);
+        if (vm.getBlockTimestamp() < 400 days) vm.warp(400 days);
+        LibTestPriceDays.calm(address(diamond), mockERC20);
+        LibTestPriceDays.calm(address(diamond), mockCollateralERC20);
     }
 
     /// @dev Borrowing above the Tier-1 50% cap (but inside the
@@ -1673,11 +1714,11 @@ contract LoanFacetTest is Test {
             mockERC20, mockCollateralERC20, LibVaipakam.AssetType.ERC20, 1000 ether, 2000 ether, 30, 0, 0
         );
         _mockPledgedHigh();
-        (uint256 cap,, uint8 level, bool binds) =
-            CollateralConcentrationFacet(address(diamond)).newLoanInitLtvCapBps(mockCollateralERC20);
-        assertEq(cap, 5000);
-        assertEq(level, LibVaipakam.CONCENTRATION_HIGH);
-        assertTrue(binds);
+        LibLoanFigures.Figures memory f =
+            CollateralConcentrationFacet(address(diamond)).newLoanFigures(mockCollateralERC20, mockERC20);
+        assertEq(f.capBps, 5000);
+        assertEq(f.level, LibVaipakam.CONCENTRATION_HIGH);
+        assertTrue(f.loweredCapBinds);
 
         vm.mockCall(
             address(diamond),
@@ -1805,43 +1846,44 @@ contract LoanFacetTest is Test {
         OfferAcceptFacet(address(diamond)).acceptOffer(offerId, _t, _sig);
     }
 
-    /// @dev Switch on, Tier 0 (untierable) ⇒ cap is `min(loanInitMaxLtvBps, 0) = 0`
-    ///      ⇒ no borrow against a Tier-0 collateral, regardless of
-    ///      `loanInitMaxLtvBps`.
-    ///
-    ///      #998 S15: effective-tier-0 collateral is now rejected fail-fast at
-    ///      CREATE (the create bound mirrors the init-gate tier-0 no-borrow
-    ///      rule), preempting the init-gate path this test previously exercised.
-    ///      The offer can never be created — no collateral bump helps — so the
-    ///      assertion is now on the CREATE-time `MinCollateralBelowFloor`
-    ///      rejection rather than the accept-time `InitLtvAboveTier`.
-    function testDepthTier_initGate_tier0CollateralRejected() public {
+    /// @dev PRC-611 / PRC-619 — a priced collateral with no proven tier opens a
+    ///      loan up to its own, lowest cap (40%), and at the plain health
+    ///      floor of 1.5: the relaxed floor belongs to the tiers.
+    function testDepthTier_initGate_noTierHasTheLowestCap() public {
         _enableDepthTiers();
-        vm.mockCall(
-            address(diamond),
-            abi.encodeWithSelector(
-                OracleFacet.getEffectiveLiquidityTier.selector,
-                mockCollateralERC20
-            ),
-            abi.encode(uint8(0))
+        _mockTier(mockCollateralERC20, 0);
+        uint256 offerId = createOffer(
+            mockERC20, mockCollateralERC20, LibVaipakam.AssetType.ERC20, 1000 ether, 3000 ether, 30, 0, 0
         );
-        vm.mockCall(
-            address(diamond),
-            abi.encodeWithSelector(RiskFacet.calculateLTV.selector),
-            abi.encode(uint256(4000))
-        );
+        LibAcceptTerms.AcceptTerms memory t =
+            LibAcceptTestSigner.buildTerms(address(diamond), borrower, offerId, true, 0);
+        bytes memory sig = LibAcceptTestSigner.sign(address(diamond), t, borrowerPk);
 
-        vm.expectPartialRevert(OfferCreateFacet.MinCollateralBelowFloor.selector);
-        createOffer(
-            mockERC20,
-            mockCollateralERC20,
-            LibVaipakam.AssetType.ERC20,
-            1000 ether,
-            1500 ether,
-            30,
-            0,
-            0
+        _mockRisk(4001, 2e18);
+        vm.expectRevert(abi.encodeWithSelector(IVaipakamErrors.InitLtvAboveTier.selector, 4001, 4000));
+        vm.prank(borrower);
+        OfferAcceptFacet(address(diamond)).acceptOffer(offerId, t, sig);
+
+        _mockRisk(4000, 1.5e18 - 1);
+        vm.expectRevert(IVaipakamErrors.HealthFactorTooLow.selector);
+        vm.prank(borrower);
+        OfferAcceptFacet(address(diamond)).acceptOffer(offerId, t, sig);
+
+        _mockRisk(4000, 1.5e18);
+        vm.prank(borrower);
+        uint256 loanId = OfferAcceptFacet(address(diamond)).acceptOffer(offerId, t, sig);
+        assertEq(LoanFacet(address(diamond)).getLoanDetails(loanId).initLtvCapBpsAtInit, 4000);
+    }
+
+    function _mockTier(address asset, uint8 tier) internal {
+        vm.mockCall(
+            address(diamond), abi.encodeCall(OracleFacet.getEffectiveLiquidityTier, (asset)), abi.encode(tier)
         );
+    }
+
+    function _mockRisk(uint256 ltvBps, uint256 hf) internal {
+        vm.mockCall(address(diamond), abi.encodeWithSelector(RiskFacet.calculateLTV.selector), abi.encode(ltvBps));
+        vm.mockCall(address(diamond), abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector), abi.encode(hf));
     }
 
     /// @dev Switch on, Tier 2 (cap 60% per library defaults —

@@ -4,7 +4,7 @@ pragma solidity ^0.8.29;
 
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
-import {LibGraceSale} from "../libraries/LibGraceSale.sol";
+import {LibLiveOrder} from "../libraries/LibLiveOrder.sol";
 import {LibLenderSide} from "../libraries/LibLenderSide.sol";
 import {LibPriceRead} from "../libraries/LibPriceRead.sol";
 import {LibOfferShape} from "../libraries/LibOfferShape.sol";
@@ -13,6 +13,8 @@ import {LibAuth} from "../libraries/LibAuth.sol";
 import {LibConsolidation} from "../libraries/LibConsolidation.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
+import {IBasketHealth} from "../interfaces/IBasketHealth.sol";
+import {IBasketLienHost} from "../interfaces/IBasketLienHost.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {RiskFacet} from "./RiskFacet.sol";
 import {VaipakamNFTFacet} from "./VaipakamNFTFacet.sol";
@@ -20,6 +22,7 @@ import {VaultFactoryFacet} from "./VaultFactoryFacet.sol";
 import {CollateralLienFacet} from "./CollateralLienFacet.sol";
 import {LibSanctionedLock} from "../libraries/LibSanctionedLock.sol";
 import {LibFallbackCustody} from "../libraries/LibFallbackCustody.sol";
+import {LibSettingsVersion} from "../libraries/LibSettingsVersion.sol";
 import {LibOwnSpend} from "../libraries/LibOwnSpend.sol";
 import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 
@@ -78,11 +81,10 @@ contract AddCollateralFacet is DiamondReentrancyGuard, IVaipakamErrors {
     /// @param borrower The borrower's address.
     /// @param amountAdded The additional collateral deposited.
     /// @param newCollateralAmount The total collateral after the addition.
-    /// @param newHf The updated Health Factor (scaled to 1e18) after adding collateral; 0 means
-    ///              it was not read.
-    /// @param newLtv The updated LTV (in basis points) after adding collateral; 0 means
-    ///               it was not read. When either figure could not be read, because a
-    ///               price is missing or not vouched for, both are logged as 0.
+    /// @param newHf The updated Health Factor (scaled to 1e18) after adding collateral.
+    /// @param newLtv The updated LTV (in basis points) after adding collateral.
+    /// @param figuresRead Both figures were read. When false, because a price is
+    ///                    missing or not vouched for, both are 0 and not known.
     /// @custom:event-category state-change/loan-mutation
     event CollateralAdded(
         uint256 indexed loanId,
@@ -90,7 +92,33 @@ contract AddCollateralFacet is DiamondReentrancyGuard, IVaipakamErrors {
         uint256 amountAdded,
         uint256 newCollateralAmount,
         uint256 newHf,
-        uint256 newLtv
+        uint256 newLtv,
+        bool figuresRead
+    );
+
+    /// @notice #4537 — the holder added `amount` of `asset` to leg `legIndex`
+    ///         of a basket loan: from their wallet (a transfer into the vault
+    ///         holding the collateral), or, `fromVault`, out of their own
+    ///         balance in that vault (no token moves).
+    /// @param borrower The holder: who paid.
+    /// @param vaultOwner Whose vault received it (the vault holding the loan's
+    ///        collateral, normally the holder's own).
+    /// @param amount What arrived there: the vault measures a wallet transfer
+    ///        and refuses one that arrives short.
+    /// @param newLegAmount The leg's amount after the addition.
+    /// @param newHf The loan's Health Factor after it (1e18; 0 while a leg's
+    ///        price cannot be read).
+    /// @custom:event-category state-change/loan-mutation
+    event BasketCollateralAdded(
+        uint256 indexed loanId,
+        address indexed borrower,
+        address indexed asset,
+        uint256 legIndex,
+        uint256 amount,
+        uint256 newLegAmount,
+        uint256 newHf,
+        bool fromVault,
+        address vaultOwner
     );
 
     // Shared errors inherited from IVaipakamErrors
@@ -121,7 +149,7 @@ contract AddCollateralFacet is DiamondReentrancyGuard, IVaipakamErrors {
         uint256 loanId,
         uint256 amount
     ) external nonReentrant {
-        _addCollateral(loanId, amount, false);
+        _addCollateral(msg.sender, loanId, amount, false);
     }
 
     /**
@@ -146,26 +174,44 @@ contract AddCollateralFacet is DiamondReentrancyGuard, IVaipakamErrors {
         uint256 loanId,
         uint256 amount
     ) external nonReentrant {
-        _addCollateral(loanId, amount, true);
+        _addCollateral(msg.sender, loanId, amount, true);
     }
 
-    function _addCollateral(uint256 loanId, uint256 amount, bool fromVault) private {
+    /**
+     * @notice #4973 — the top-up from the vault for a named `party`, who
+     *         asked for it in a signed message: `amount` of `asset`, the
+     *         loan's collateral or one of its basket's assets, out of
+     *         `party`'s own vault balance.
+     * @dev    Self-only: `SafetyStepFacet` has checked the message, the
+     *         asset and that `party` holds the borrower side, and holds the
+     *         guard. The same body as the open entries, with every check made
+     *         on `party`.
+     */
+    function addCollateralFromVaultFor(address party, uint256 loanId, address asset, uint256 amount) external {
+        if (msg.sender != address(this)) revert UnauthorizedCrossFacetCall();
+        if (LibLoanCollateral.isBasket(LibVaipakam.storageSlot().loans[loanId])) {
+            _addToLeg(party, loanId, asset, amount, true);
+        } else {
+            _addCollateral(party, loanId, amount, true);
+        }
+    }
+
+    function _addCollateral(address party, uint256 loanId, uint256 amount, bool fromVault) private {
         // T-090 v1.1 (#389) §5.8 — top-ups mutate
         // `loan.collateralAmount` mid-auction; the v1.1 commit's
         // `custodialCollateral` / makerAmount would drift from the
         // loan struct + `postInteraction`'s
         // `actualCollateralConsumed = loan.collateralAmount`
         // accounting would double-count the top-up.
-        // #3334 — a keeper-posted grace-period sale at the floor is torn down
-        // by a repayment or cure; any other live order still refuses.
-        LibGraceSale.clearAnyoneOrderOrRequireNoIntent(loanId);
+        // A live order on the collateral gives way or refuses ({LibLiveOrder}).
+        LibLiveOrder.makeWay(loanId, LibLiveOrder.OrderEnd.CollateralAdded, party);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Loan storage loan = s.loans[loanId];
 
-        LibAuth.requireBorrowerNftOwner(loan);
+        LibAuth.requirePositionManager(loan.borrowerTokenId, party);
         // #820 Tier-1 sanctions on the payer / current borrower-NFT holder.
-        // `requireBorrowerNftOwner` makes `msg.sender` the current holder, and
-        // the top-up is pulled from `msg.sender` below; but the only vault
+        // `requirePositionManager` makes `party` the current holder, and
+        // the top-up is pulled from `party` below; but the only vault
         // screen otherwise is on the STORED `loan.borrower` (the `Tier2CloseOut`
         // consolidation context deliberately skips screening the current
         // holder). Without this a sanctioned current holder could still
@@ -173,7 +219,7 @@ contract AddCollateralFacet is DiamondReentrancyGuard, IVaipakamErrors {
         // blocks a flagged holder from curing/strengthening their own position,
         // which can let the loan proceed to liquidation — consistent with the
         // Tier-1 "no protocol interaction by a flagged wallet" posture.
-        LibVaipakam._assertNotSanctioned(msg.sender);
+        LibVaipakam._assertNotSanctioned(party);
         // FallbackPending is accepted: README allows the borrower to cure a
         // failed liquidation by topping up collateral until the lender claims.
         if (
@@ -222,9 +268,9 @@ contract AddCollateralFacet is DiamondReentrancyGuard, IVaipakamErrors {
         );
 
         // #569 Codex #572 round-2 P2 — the canonical collateral vault is
-        // the STORED `loan.borrower`'s, NOT `msg.sender`'s. The
+        // the STORED `loan.borrower`'s, NOT `party`'s. The
         // borrower-position NFT may have transferred, so the current
-        // holder (`requireBorrowerNftOwner` authorizes them) can call
+        // holder (`requirePositionManager` authorizes them) can call
         // this — but the collateral lien is keyed to `loan.borrower`,
         // the original collateral (and, while FallbackPending, the
         // fallback custody row) sits in `loan.borrower`'s vault, and the
@@ -234,34 +280,14 @@ contract AddCollateralFacet is DiamondReentrancyGuard, IVaipakamErrors {
         // see {_cureFallback}), so it needs no vault of its own; the
         // separate vault pre-resolution it used to need is gone.
         //
-        // Pull the top-up from the CALLER (`msg.sender`, the funding
+        // Pull the top-up from the PARTY (`party`, the funding
         // party / current NFT holder) into `loan.borrower`'s vault via
         // the cross-payer chokepoint, which resolves (and sanctions-
         // screens) that vault itself, so the protocolTrackedVaultBalance
         // counter ticks up under `loan.borrower` (where the lien lives).
-        // For the common case (`msg.sender == loan.borrower`) this is
+        // For the common case (`party == loan.borrower`) this is
         // identical to the prior `vaultDepositERC20` self-deposit.
-        if (fromVault) {
-            // #4211 — the amount is already in the vault that holds the
-            // collateral: it leaves the owner's own balance and joins the
-            // lien below. Nothing moves.
-            if (loan.borrower != msg.sender) revert CollateralNotInCallersVault(loanId, loan.borrower);
-            // A locked account adds nothing from its vault (the lock's own
-            // refusal); the wallet top-up stays open.
-            LibProtectedAccount.requirePositionNotHeld(msg.sender);
-            LibOwnSpend.spend(msg.sender, LibLoanCollateral.asset(loan), amount);
-        } else {
-            LibFacet.crossFacetCall(
-                abi.encodeWithSelector(
-                    VaultFactoryFacet.vaultDepositERC20From.selector,
-                    msg.sender,        // payer
-                    loan.borrower,     // vault owner (= lien.user)
-                    LibLoanCollateral.asset(loan),
-                    amount
-                ),
-                VaultDepositFailed.selector
-            );
-        }
+        _bringIn(party, loanId, loan, LibLoanCollateral.asset(loan), amount, fromVault);
 
         // Update loan collateral amount
         LibLoanCollateral.add(loan, amount);
@@ -290,7 +316,7 @@ contract AddCollateralFacet is DiamondReentrancyGuard, IVaipakamErrors {
 
         // The new HF and LTV, for the event and the cure check below. When
         // the price rules refuse either read, neither figure stands: both are
-        // logged as 0 ("not read") and the loan is not cured. A read that ran
+        // logged as 0 with `figuresRead` false, and the loan is not cured. A read that ran
         // short of gas reverts by name (#3504).
         uint256 newHf;
         uint256 newLtv;
@@ -306,14 +332,15 @@ contract AddCollateralFacet is DiamondReentrancyGuard, IVaipakamErrors {
             else newHf = 0;
         }
 
-        if (fromVault) emit CollateralAddedFromVault(loanId, msg.sender, amount);
+        if (fromVault) emit CollateralAddedFromVault(loanId, party, amount);
         emit CollateralAdded(
             loanId,
-            msg.sender,
+            party,
             amount,
             LibLoanCollateral.amount(loan),
             newHf,
-            newLtv
+            newLtv,
+            read
         );
 
         // Cure path: a FallbackPending loan reactivates only when both HF and
@@ -334,7 +361,7 @@ contract AddCollateralFacet is DiamondReentrancyGuard, IVaipakamErrors {
             )
         ) {
             _cureFallback(loanId, loan);
-            emit LoanCuredFromFallback(loanId, msg.sender, LibLoanCollateral.amount(loan), newHf);
+            emit LoanCuredFromFallback(loanId, party, LibLoanCollateral.amount(loan), newHf);
         }
 
         // #594 — consolidate a transferred borrower position into the current
@@ -348,6 +375,114 @@ contract AddCollateralFacet is DiamondReentrancyGuard, IVaipakamErrors {
         LibConsolidation.consolidateToHolder(
             loanId, false, LibConsolidation.Ctx.Tier2CloseOut
         );
+    }
+
+    /**
+     * @notice Adds `amount` of `asset`, one of basket loan `loanId`'s own
+     *         collateral assets, to that leg from the caller's wallet.
+     * @dev    {addCollateral} for a loan that holds several assets: the same
+     *         caller (the borrower position's holder), the same sanctions
+     *         rule, open under a global pause and under an asset's own pause.
+     *         No leg's price is read before the amount is taken, so a leg
+     *         whose price is gone never stops the borrower adding backing to
+     *         any leg. Only a leg the loan opened with can grow; a new asset
+     *         is refused ({BasketLegNotFound}).
+     * @param loanId The active basket loan.
+     * @param asset  One of its collateral assets.
+     * @param amount How much to add.
+     */
+    function addBasketCollateral(uint256 loanId, address asset, uint256 amount) external nonReentrant {
+        _addToLeg(msg.sender, loanId, asset, amount, false);
+    }
+
+    /**
+     * @notice {addBasketCollateral} from the caller's own vault balance of
+     *         `asset` instead of their wallet, on {addCollateralFromVault}'s
+     *         rules. No token moves: the amount joins the leg's lien.
+     * @param loanId The active basket loan.
+     * @param asset  One of its collateral assets.
+     * @param amount How much to add.
+     */
+    function addBasketCollateralFromVault(uint256 loanId, address asset, uint256 amount) external nonReentrant {
+        _addToLeg(msg.sender, loanId, asset, amount, true);
+    }
+
+    /// @dev A basket never waits in fallback custody (its close-out settles in
+    ///      kind in one step), so only an Active loan takes an addition and
+    ///      there is no cure here.
+    function _addToLeg(address party, uint256 loanId, address asset, uint256 amount, bool fromVault) private {
+        LibLiveOrder.makeWay(loanId, LibLiveOrder.OrderEnd.CollateralAdded, party);
+        LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
+        uint256 index = LibLoanCollateral.requireLeg(loan, asset);
+        LibAuth.requirePositionManager(loan.borrowerTokenId, party);
+        LibVaipakam._assertNotSanctioned(party);
+        if (loan.status != LibVaipakam.LoanStatus.Active) revert LoanNotActive();
+        if (amount == 0) revert InvalidAmount();
+
+        // The legs move into the holder's vault first, so what is added joins
+        // the lien where the lien then is, as in {_addCollateral}.
+        LibConsolidation.consolidateToHolder(loanId, false, LibConsolidation.Ctx.Tier2CloseOut);
+        _bringIn(party, loanId, loan, asset, amount, fromVault);
+        LibLoanCollateral.addToLeg(loan, index, amount);
+        LibFacet.crossFacetCall(
+            abi.encodeCall(IBasketLienHost.incrementBasketLegLien, (loanId, index, amount)), bytes4(0)
+        );
+
+        // Zero when a leg's price cannot be read now; a read that ran short
+        // of gas reverts by name (#3504).
+        uint256 newHf;
+        (bool ok, bytes memory ret) =
+            LibPriceRead.trySelfRead(abi.encodeCall(IBasketHealth.basketHealthFactor, (loanId)));
+        if (ok && ret.length >= 96) (newHf,,) = abi.decode(ret, (uint256, uint256, uint256));
+        emit BasketCollateralAdded(
+            loanId,
+            party,
+            asset,
+            index,
+            amount,
+            LibLoanCollateral.basketLegs(loanId)[index].amount,
+            newHf,
+            fromVault,
+            loan.borrower
+        );
+    }
+
+    /// @dev Bring `amount` of `asset` under the vault that holds `loan`'s
+    ///      collateral: from `party`'s wallet, or out of `party`'s own
+    ///      balance in that same vault. One rule for a single collateral and
+    ///      for a basket's leg; the caller of this liens it.
+    function _bringIn(
+        address party,
+        uint256 loanId,
+        LibVaipakam.Loan storage loan,
+        address asset,
+        uint256 amount,
+        bool fromVault
+    ) private {
+        if (fromVault) {
+            // #4211 — the amount is already in the vault that holds the
+            // collateral: it leaves the owner's own balance and joins the
+            // lien below. Nothing moves.
+            if (loan.borrower != party) revert CollateralNotInCallersVault(loanId, loan.borrower);
+            // A locked account adds nothing from its vault (the lock's own
+            // refusal); the wallet top-up stays open.
+            LibProtectedAccount.requirePositionNotHeld(party);
+            LibOwnSpend.spend(party, asset, amount);
+        } else {
+            // VLT-752 — into the party's own vault, a top-up adds its money
+            // there; into another's it does not.
+            if (loan.borrower == party) LibSettingsVersion.requireNamed(party);
+            LibFacet.crossFacetCall(
+                abi.encodeWithSelector(
+                    VaultFactoryFacet.vaultDepositERC20From.selector,
+                    party,        // payer
+                    loan.borrower,     // vault owner (= lien.user)
+                    asset,
+                    amount
+                ),
+                VaultDepositFailed.selector
+            );
+        }
     }
 
     /// @dev Restores a FallbackPending loan to Active.

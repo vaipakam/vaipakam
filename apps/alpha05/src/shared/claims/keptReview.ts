@@ -19,7 +19,7 @@ import { readProtection, type Protection } from '../protection/payout';
 import { creditLeg, freedLeg, routedDestination, routeNotes } from '../protection/payoutCopy';
 import type { Receipt, ReceiptRow, ReceiptText } from '../receipt/types';
 import { frozenRefusal, frozenState, isFrozenRefusal, readSanctionsPosture, type FrozenState } from '../sanctions/posture';
-import type { LegOutcome } from '../tx/outcome';
+import { missing, type LegOutcome } from '../tx/outcome';
 import { askThrough } from '../tx/simulate';
 import { collectedFrom, keptRowKey, keptVerdict, OFFER_CANCEL, readKeptRow, type KeptKind, type KeptLine, type KeptRow } from './keptAmounts';
 import { readPaused } from './sellerClaim';
@@ -129,9 +129,9 @@ export function keptReceipt(r: KeptReview, w: KeptWords, copy: Copy): Receipt {
     { label: text('kept.rowWhat'), value: what, binding: true },
     { label: text('kept.rowToken'), value: { kind: 'text', text: r.line.asset }, binding: true },
     { label: text('kept.rowFrom'), value: { kind: 'text', text: text('kept.from') }, binding: true },
-    { label: text('takeBack.rowTo'), value: { kind: 'text', text: routedDestination('credit', r.protection, copy, r.managed) ?? '' }, binding: true },
+    { label: text('takeBack.rowTo'), value: { kind: 'text', text: routedDestination('credit', r.protection, copy, { managed: r.managed }) ?? '' }, binding: true },
   ];
-  const consequences: ReceiptText[] = [...routeNotes('credit', r.protection, copy, r.managed), text('kept.tokenWaits'), text('loanClaim.pauseHolds')];
+  const consequences: ReceiptText[] = [...routeNotes('credit', r.protection, copy, { managed: r.managed }), text('kept.tokenWaits'), text('loanClaim.pauseHolds')];
   return { title: copy.format('kept.title', { id: r.line.offerId.toString() }), rows, consequences, prompts: 1, readAt: r.readAt };
 }
 
@@ -139,7 +139,7 @@ export function keptReceipt(r: KeptReview, w: KeptWords, copy: Copy): Receipt {
  *  the protocol's own records. */
 export function measureKept(r: KeptReview, logs: readonly Log[], diamond: Hex, w: KeptWords, copy: Copy): LegOutcome[] {
   const got = collectedFrom(logs, diamond, r.line, r.account);
-  if (got === null) return [{ status: 'not-done', label: copy.format('kept.title', { id: r.line.offerId.toString() }), reason: copy.text('kept.notCollected') }];
+  if (got === null) return [missing(copy.format('kept.title', { id: r.line.offerId.toString() }), copy.text('kept.notCollected'))];
   return [
     freedLeg(
       {

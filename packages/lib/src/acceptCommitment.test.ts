@@ -62,6 +62,7 @@ function terms(over: Partial<AcceptTermsLike> = {}): AcceptTermsLike {
     acknowledgedIlliquidCollateralAsset: ZERO,
     nonce: 42n,
     deadline: 1_900_000_000n,
+    settingsVersion: 3n,
     riskTermsHash: `0x${'0'.repeat(64)}`,
     acceptorFull: false,
     acceptorMaxCStar: 0n,
@@ -116,6 +117,18 @@ describe('acceptStake mirrors LibAcceptTerms.stake', () => {
   });
   it('a lender acceptor sets aside nothing', () => {
     expect(acceptStake(terms({ offerType: 1 }))).toEqual({ setAsideAsset: ZERO, setAsideTokenId: 0n, setAsideAmount: 0n });
+  });
+  it('sets aside the NFT a lender acceptor rents out', () => {
+    expect(acceptStake(terms({ offerType: 1, assetType: 1, lendingAsset: NFT, tokenId: 7n, quantity: 0n }))).toEqual({
+      setAsideAsset: NFT,
+      setAsideTokenId: 7n,
+      setAsideAmount: 1n,
+    });
+    expect(acceptStake(terms({ offerType: 1, assetType: 2, lendingAsset: NFT, tokenId: 7n, quantity: 3n }))).toEqual({
+      setAsideAsset: NFT,
+      setAsideTokenId: 7n,
+      setAsideAmount: 3n,
+    });
   });
   it('a rental sets aside nothing', () => {
     expect(acceptStake(terms({ assetType: 1, lendingAsset: NFT }))).toEqual({

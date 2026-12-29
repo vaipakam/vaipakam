@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibGraceSchedule} from "../libraries/LibGraceSchedule.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {LibDueWindow} from "../libraries/LibDueWindow.sol";
 import {LibBorrowing} from "../libraries/LibBorrowing.sol";
@@ -112,6 +113,47 @@ contract LoanClockFacet is IVaipakamErrors {
         (repaymentOpensAt,) = LibDueWindow.repayment(loan, ownLead);
     }
 
+    /// @notice The loan could stay out longer than its buyer agreed to: its
+    ///         grace period ends at `endsAt`, past `latestEnd`, the end of the
+    ///         longest loan the buyer's own terms would open now.
+    error LoanEndsPastBuyerTerms(uint256 loanId, uint256 endsAt, uint256 latestEnd);
+
+    /**
+     * @notice The last days of an open loan against a standing buyer's terms:
+     *         the latest day the buyer's money can be out if it takes the
+     *         loan on now.
+     * @param loanId    The loan.
+     * @param latestDue The latest due date a loan opened on the buyer's terms
+     *                  now could have.
+     * @return dueAt     The loan's due date.
+     * @return endsAt    The end of its grace period.
+     * @return latestEnd The end of the grace period of a loan due at
+     *                   `latestDue`: its length in whole days, rounded down,
+     *                   names its grace, by the schedule in force now (the
+     *                   one such a loan would record).
+     */
+    function standingBuyerEnd(uint256 loanId, uint256 latestDue)
+        public
+        view
+        returns (uint256 dueAt, uint256 endsAt, uint256 latestEnd)
+    {
+        LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
+        dueAt = LibLoanClock.maturity(loan);
+        endsAt = LibLoanClock.graceEnd(loan);
+        uint256 term = latestDue > block.timestamp ? (latestDue - block.timestamp) / 1 days : 0;
+        latestEnd = latestDue + LibGraceSchedule.period(term, LibGraceSchedule.current());
+    }
+
+    /// @notice Reverts {LoanEndsPastBuyerTerms} when the loan ends later than
+    ///         a standing buyer's terms allow ({standingBuyerEnd}).
+    /// @dev    The one check for every buyer that did not pick the loan
+    ///         itself: an Auto-lend slot that takes a loan over or buys one,
+    ///         and a standing lender offer a loan is sold into.
+    function requireStandingBuyerEnd(uint256 loanId, uint256 latestDue) external view {
+        (, uint256 endsAt, uint256 latestEnd) = standingBuyerEnd(loanId, latestDue);
+        if (endsAt > latestEnd) revert LoanEndsPastBuyerTerms(loanId, endsAt, latestEnd);
+    }
+
     /**
      * @notice #3410 — the latest L2 sequencer outage the loan clock takes
      *         into account, so a reader can say why a grace end moved.
@@ -134,21 +176,46 @@ contract LoanClockFacet is IVaipakamErrors {
 
     /**
      * @notice #4404 — the total time from `from` to `to` (never past now)
-     *         inside any sequencer outage window: every outage the uptime
-     *         feed's rounds show in that span and the unreadable-sequencer
-     *         episode, each with its recovery window. A loan's late fee
-     *         starts at its due date moved later by this figure from the due
-     *         date to the moment the fee is priced. Zero where the network
+     *         inside any sequencer outage window: every outage and
+     *         unreadable episode the platform's outage record holds or the
+     *         uptime feed's rounds show in that span, each second once, with
+     *         their recovery windows. A loan's late fee
+     *         leaves this time out; read the start from {getLateFeeStart},
+     *         which counts a second that was also paused once. Zero where the network
      *         has no sequencer feed (an L1) or the guard cannot be read. The
      *         feed's rounds are read back a bounded number; history in the
-     *         span left unread counts as outage, so the figure is never less
-     *         than the true one. The one host of the guard read: the late fee
-     *         reaches it by self-call ({LibLoanClock.outageBetween}).
+     *         span that neither reaches counts as outage for at most the
+     *         guard's unreadable-state cap. The one host of the guard read, reached by
+     *         self-call ({LibLoanClock.outageBetween}).
      * @param from The start of the span.
      * @param to The end of the span; time after now is not counted.
      * @return total The time inside an outage window, in seconds.
      */
     function getSequencerOutageBetween(uint256 from, uint256 to) external view returns (uint256 total) {
         return LibLoanClock.guardOutageBetween(from, to);
+    }
+
+    /**
+     * @notice When a loan's late fee starts counting, for a fee priced at
+     *         `asOf`: the moment the loan fell due (its term counted in
+     *         unpaused time), moved later by every second between that moment
+     *         and `asOf` (never past now) in which the protocol was paused or
+     *         an L2 sequencer outage or its recovery window ran. Each such
+     *         second counts once. The late fee is charged on the time from
+     *         this start to `asOf`.
+     * @dev    The one host of the rule ({LibLoanClock.computeLateFeeStart}):
+     *         every settlement that prices a late fee, and every off-chain
+     *         reader, takes the start from here rather than adding a due date
+     *         and an outage total. `asOf` at or before the due date answers
+     *         the effective due date ({getLoanDeadlines}). Meaningful while
+     *         the loan is open; a loan that never existed is refused.
+     * @param  loanId The loan.
+     * @param  asOf   When the fee is priced.
+     * @return start  The time the late fee runs from.
+     */
+    function getLateFeeStart(uint256 loanId, uint256 asOf) external view returns (uint256 start) {
+        LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
+        if (loan.startTime == 0) revert InvalidLoanStatus();
+        return LibLoanClock.computeLateFeeStart(loan, asOf);
     }
 }

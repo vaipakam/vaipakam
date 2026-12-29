@@ -15,12 +15,15 @@ import {
   newListId,
   readSignedList,
   sharedListTypedData,
-  useKeptLists,
+  keptListsReadable,
+  startNewKeptLists,
+  useKeptListsRecord,
   type KeptList,
   type SharedList,
   type SignedList,
 } from '../../shared/contacts/sharedList';
 import { useCopy } from '../../shared/copy/useCopy';
+import { DeviceListNotice } from '../../shared/device/DeviceListNotice';
 import { OrdersStillLetting } from '../../shared/desk/OrdersStillLetting';
 import { LinkShare } from '../../shared/link/LinkShare';
 import { signTypedDataFor } from '../../shared/tx/walletGuard';
@@ -61,7 +64,9 @@ export function SharedLists() {
   const config = useConfig();
   const own = useOwnStateClient();
   const contacts = useContacts();
-  const kept = useKeptLists();
+  const record = useKeptListsRecord();
+  const kept = record.value;
+  const unread = record.state === 'unreadable';
   const [shown, setShown] = useState<string | null>(null);
   // A draft belongs to the account that opened it: a list's id and version
   // are its owner's, so another connected account never signs it. When the
@@ -107,7 +112,8 @@ export function SharedLists() {
 
   const sign = async () => {
     setTried(true);
-    if (own === null || ready === null) return;
+    // Asked before the wallet is: a list that cannot be kept is not signed.
+    if (own === null || ready === null || !keptListsReadable()) return;
     setSigning('busy');
     try {
       // The list names no network: the wallet signs on whichever it is on.
@@ -142,7 +148,8 @@ export function SharedLists() {
           <Notice tone="warn" tier="A">{text('sharedList.visitOnly')}</Notice>
         </div>
       )}
-      {kept.length === 0 ? (
+      <DeviceListNotice of="lists" record={record} onStartNew={startNewKeptLists} />
+      {unread ? null : kept.length === 0 ? (
         <p className="tier-b" data-testid="shared-lists-none">{text('sharedList.yoursNone')}</p>
       ) : (
         <ul data-testid="shared-lists-list">
@@ -191,7 +198,7 @@ export function SharedLists() {
         <p className="tier-b" data-testid="shared-lists-connect">{text('sharedList.yoursConnect')}</p>
       ) : draft === null ? (
         <p className="actions">
-          <button type="button" className="btn" disabled={choices.length === 0} onClick={() => setDraft({ base: null, name: '', chosen: [] })} data-testid="shared-list-new">
+          <button type="button" className="btn" disabled={choices.length === 0 || unread} onClick={() => setDraft({ base: null, name: '', chosen: [] })} data-testid="shared-list-new">
             {text('sharedList.newList')}
           </button>
         </p>
@@ -234,7 +241,7 @@ export function SharedLists() {
             </div>
           )}
           <p className="actions">
-            <button type="submit" className="btn btn-primary" disabled={signing === 'busy'} data-testid="shared-list-sign">{text('sharedList.sign')}</button>
+            <button type="submit" className="btn btn-primary" disabled={signing === 'busy' || unread} data-testid="shared-list-sign">{text('sharedList.sign')}</button>
             <button type="button" className="btn" disabled={signing === 'busy'} onClick={() => { setDraft(null); setTried(false); setSigning(null); }}>{text('sharedList.cancel')}</button>
           </p>
         </form>

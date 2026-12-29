@@ -137,7 +137,7 @@ describe('lastFillableMoment', () => {
 });
 
 describe('readPayoffQuote — permit route (#1558, #3042)', () => {
-  const VIEW = [TOKEN, 1_000n, 1_100n, 30n, 130n, HOLDER, 130n, 1n, 2_000n, false] as const;
+  const VIEW = [TOKEN, 1_000n, 1_100n, 30n, 130n, HOLDER, 130n, 1n, 2_000n, false, true] as const;
   const quote = (offerId: bigint, extra: Record<string, unknown> = {}) => {
     const readContract = vi.fn(async (_r: { args: readonly unknown[] }) => VIEW);
     const q = readPayoffQuote({
@@ -221,6 +221,7 @@ describe('permitProblem', () => {
     expect(check({ signer: '0x0000000000000000000000000000000000000000' })).toBe('missing');
     expect(check({ signer: '0x00000000000000000000000000000000000000c0' })).toBe('missing');
     expect(check({ nonceSpent: true })).toBe('spent');
+    expect(check({ nonceSpent: null })).toBe('unread');
     expect(check({}, 2_001n)).toBe('expired');
     expect(check({ deadline: 1_999n })).toBe('lapsesEarly');
     expect(check({ maxAmount: 119n })).toBe('short');

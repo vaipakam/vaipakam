@@ -6,7 +6,9 @@ import {
   checkListSignature,
   forgetList,
   keepList,
+  keptListsReadable,
   keptListsStored,
+  startNewKeptLists,
   listFileText,
   listLink,
   listStanding,
@@ -178,6 +180,26 @@ describe('lists kept on this device (#4811)', () => {
     expect(keptListsStored()).toBe(false);
     expect(readKeptLists()).toHaveLength(1);
     expect(store.has(SHARED_LISTS_KEY)).toBe(false);
+  });
+
+  it('never writes over lists it cannot read, until a new list is started', async () => {
+    for (const text of ['{bad', '{"list":1}']) {
+      store.set(SHARED_LISTS_KEY, text);
+      resetKeptListsForTest();
+      expect(keptListsReadable()).toBe(false);
+      expect(keepList(await signed(), 1)).toBe(false);
+      forgetList(owner.address, ID);
+      expect(store.get(SHARED_LISTS_KEY)).toBe(text);
+      startNewKeptLists();
+      expect(keepList(await signed(), 1)).toBe(true);
+      expect(readKeptLists()).toHaveLength(1);
+    }
+  });
+
+  it('writes a row it cannot use back unchanged', async () => {
+    store.set(SHARED_LISTS_KEY, JSON.stringify([{ list: 'later format', savedAt: 1 }]));
+    expect(keepList(await signed(), 1)).toBe(true);
+    expect(JSON.parse(store.get(SHARED_LISTS_KEY)!)).toMatchObject([{ savedAt: 1 }, { list: 'later format', savedAt: 1 }]);
   });
 });
 

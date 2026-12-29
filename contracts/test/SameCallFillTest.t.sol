@@ -138,7 +138,7 @@ contract SameCallFillTest is InstantMarketBase {
         LibVaipakam.Offer memory o;
         LibVaipakam.CreateOfferParams memory p;
         vm.expectRevert(abi.encodeWithSelector(OfferMatchFacet.MatchCoreOnlyDiamondInternal.selector, address(this)));
-        OfferMatchFacet(address(diamond)).matchCoreValues(o, o, 0, address(0), LibVaipakam.LoanSource.Slot, 0);
+        OfferMatchFacet(address(diamond)).matchCoreValues(o, o, address(0), LibVaipakam.LoanSource.Slot, 0);
         vm.expectRevert(IVaipakamErrors.UnauthorizedCrossFacetCall.selector);
         OfferCreateFacet(address(diamond)).buildOfferValue(taker, p);
     }

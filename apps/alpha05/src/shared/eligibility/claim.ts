@@ -17,9 +17,10 @@
  * - a loan state the side cannot claim in: a running loan, a settled one,
  *   and for the borrower a loan in fallback (the lender's claim, or a cure,
  *   resolves it first);
- * - a side already claimed, except a lender side whose basket shares a token
- *   refused at its claim are still recorded (#4537 C4): their retry,
- *   `claimBasketSlices`, is open to the holder, also once the loan settled;
+ * - a side already collected whole; one whose earlier claim left a payout a
+ *   token refused stays open, and the same claim collects the rest;
+ * - a side whose only money still waits in its payer's vault from before the
+ *   loan ended: it is released first;
  * - any wallet but the one that manages that side's position holder: the
  *   holder itself, or, once a replacement retired it, the wallet that
  *   replaced it (the claim pays the holder's own vault either way, never the
@@ -28,7 +29,7 @@
  */
 import type { CopyAccess } from '../copy/useCopy';
 import { actingFor } from '../protection/manager';
-import { sideClaimableStatus, sideOpen, slicesOnly, type ClaimSide, type SideClaim } from '../claims/loanClaim';
+import { sideClaimableStatus, sideOpen, waitsForRelease, type ClaimSide, type SideClaim } from '../claims/loanClaim';
 import { callerBar, frozenRefusal, type FrozenState } from '../sanctions/posture';
 import { closed, OPEN, unknownVerdict, type Refusal, type Verdict } from './types';
 
@@ -41,7 +42,6 @@ const STATUS_SETTLED = 3;
 export interface ClaimInputs {
   side: ClaimSide;
   status: number;
-  loanAssetType: number;
   /** The protocol pause; null when unread. */
   paused: boolean | null;
   /** That side's position holder now; null when unread (or the position
@@ -65,20 +65,15 @@ export function claimVerdict(i: ClaimInputs, caller: Hex, copy: Pick<CopyAccess,
   if (i.paused) return refuse('EnforcedPause', text('loanClaim.paused'), '2');
   const bar = callerBar(i.frozen);
   if (bar !== null) return closed([frozenRefusal(bar, copy)], null, readAt, 'own');
-  // The basket retry asks no loan state of its own: a settled loan may still
-  // record lender shares a token refused.
-  const retry = i.claim !== null && slicesOnly(i.side, i.claim);
-  if (!sideClaimableStatus(i.side, i.status) && !(retry && i.status === STATUS_SETTLED)) {
+  if (!sideClaimableStatus(i.side, i.status)) {
     if (i.status === STATUS_ACTIVE) return refuse('InvalidLoanStatus', text('loanClaim.running'));
     if (i.status === STATUS_SETTLED) return refuse('InvalidLoanStatus', text('loanClaim.settled'));
     return refuse('InvalidLoanStatus', text('loanClaim.fallbackWaits'));
   }
   if (i.claim === null) return unknownVerdict(text('loanClaim.unread'));
-  // The lender's claim refuses a claimed row first, the borrower's an empty
-  // side; each then checks the holder.
-  const empty = (): Verdict => refuse(i.claim!.claimed ? 'AlreadyClaimed' : 'NothingToClaim', text(i.claim!.claimed ? 'loanClaim.already' : 'loanClaim.nothing'));
-  if (i.side === 'lender' && i.claim.claimed && !retry) return empty();
-  if (i.side === 'borrower' && !sideOpen('borrower', i.claim, i.loanAssetType)) return empty();
+  // What is left is asked before the holder: a finished side's position token
+  // is retired and has none.
+  if (!sideOpen(i.side, i.claim)) return refuse(i.claim.claimed ? 'AlreadyClaimed' : 'NothingToClaim', text(i.claim.claimed ? 'loanClaim.already' : 'loanClaim.nothing'));
   if (i.holder === null) return unknownVerdict(text('loanClaim.unread'));
   const acting = actingFor(i.holder, i.manager, caller);
   if (acting === 'unread') return unknownVerdict(text('loanClaim.unread'));
@@ -86,6 +81,6 @@ export function claimVerdict(i: ClaimInputs, caller: Hex, copy: Pick<CopyAccess,
     const replaced = i.holder.toLowerCase() === caller.toLowerCase();
     return refuse('NotNFTOwner', text(replaced ? 'loanClaim.replaced' : i.side === 'lender' ? 'loanClaim.notLender' : 'loanClaim.notBorrower'));
   }
-  if (!sideOpen(i.side, i.claim, i.loanAssetType)) return empty();
+  if (waitsForRelease(i.claim)) return refuse('ClaimPartsRefused', text('loanClaim.waitsForRelease'));
   return { ...OPEN, readAt, rail: 'own' };
 }

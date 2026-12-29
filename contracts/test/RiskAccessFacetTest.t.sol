@@ -72,6 +72,16 @@ contract RiskAccessFacetTest is SetupTest {
         vm.warp(1_000_000);
     }
 
+    /// @dev The one level a new vault's owner chooses at once (VLT-751), and
+    ///      back to the first: every later raise waits.
+    function _spendFirstChoice() internal {
+        vm.startPrank(lender);
+        RiskAccessFacet(address(diamond)).setVaultRiskTier(ILLIQUID);
+        assertEq(RiskAccessFacet(address(diamond)).getEffectiveRiskTier(lender), ILLIQUID, "at once");
+        RiskAccessFacet(address(diamond)).setVaultRiskTier(BLUECHIP);
+        vm.stopPrank();
+    }
+
     // ─── Tier-forcing helper (mirrors DepthTieredLtv's mockCall idiom) ────────
 
     /// @dev Force `getEffectiveLiquidityTier(asset) == tier` for the gate's
@@ -83,6 +93,20 @@ contract RiskAccessFacetTest is SetupTest {
                 OracleFacet.getEffectiveLiquidityTier.selector, asset
             ),
             abi.encode(tier)
+        );
+        // An asset of tier 1 or more passed the depth test; tier 0 did not.
+        _mockDepthTest(asset, tier != 0);
+    }
+
+    /// @dev PRC-500: whether `asset` has a price and passes the depth test at
+    ///      the floor size, which the second level reads.
+    function _mockDepthTest(address asset, bool passes) internal {
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.liquidityAnswer.selector, asset),
+            abi.encode(
+                passes ? LibVaipakam.LiquidityStatus.Liquid : LibVaipakam.LiquidityStatus.Illiquid, address(0)
+            )
         );
     }
 
@@ -283,33 +307,43 @@ contract RiskAccessFacetTest is SetupTest {
     // CLASSIFICATION (pairRequiredRiskLevel)
     // ════════════════════════════════════════════════════════════════════════
 
-    function test_classify_wethIsBlueChip() public {
-        // WETH is blue-chip via the `asset == weth` clause even at effective
-        // tier 0. WETH is the price guard's entry (#3272 part 2); the test
-        // contract owns the suite's guard.
+    /// @dev PRC-661: no asset is in the first level by name. WETH and a listed
+    ///      quote asset follow their effective tier like any other.
+    function test_classify_wethAndAListedQuoteFollowTheirTier() public {
+        // WETH is the price guard's entry (#3272 part 2); the test contract
+        // owns the suite's guard.
         address weth = makeAddr("wethCanonical");
         LibTestPriceGuard.setAddress(address(diamond), PriceGuardState.Kind.Weth, weth);
-        _mockTier(weth, 0); // tier 0, yet still blue-chip by the WETH clause
-
-        uint8 required = RiskAccessFacet(address(diamond)).pairRequiredRiskLevel(
-            _erc20Pair(weth, weth)
-        );
-        assertEq(required, BLUECHIP, "WETH/WETH => BlueChipOnly");
-    }
-
-    function test_classify_paaAssetIsBlueChip() public {
-        // Configure the PAA basket to include `blueChipPaa`. `setPaaAssets`
-        // validates non-zero entries and rejects WETH duplicates implicitly;
-        // a plain address is fine. ADMIN_ROLE — owner (test contract) holds it.
         address[] memory paa = new address[](1);
         paa[0] = blueChipPaa;
         ConfigFacet(address(diamond)).setPaaAssets(paa);
-        _mockTier(blueChipPaa, 0); // tier 0, blue-chip purely via the PAA clause
+        address[2] memory named = [weth, blueChipPaa];
+        for (uint256 i; i < 2; ++i) {
+            _mockTier(named[i], 0);
+            assertEq(_level(named[i]), ILLIQUID, "no depth: the third level");
+            _mockTier(named[i], 1);
+            assertEq(_level(named[i]), BROAD, "tier 1: the second level");
+            _mockTier(named[i], 2);
+            assertEq(_level(named[i]), BLUECHIP, "tier 2: the first level");
+        }
+    }
 
-        uint8 required = RiskAccessFacet(address(diamond)).pairRequiredRiskLevel(
-            _erc20Pair(blueChipPaa, blueChipPaa)
-        );
-        assertEq(required, BLUECHIP, "PAA asset => BlueChipOnly");
+    /// @dev PRC-661: the first level is the top two effective tiers.
+    function test_classify_tier2IsInTheFirstLevel() public {
+        _mockTier(tier3Asset, 2);
+        assertEq(_level(tier3Asset), BLUECHIP);
+    }
+
+    /// @dev PRC-661: an asset with a price that passes the depth test but has
+    ///      no confirmed tier yet needs the second level, not the third.
+    function test_classify_depthWithoutATierNeedsTheSecondLevel() public {
+        _mockTier(tier0Asset, 0);
+        _mockDepthTest(tier0Asset, true);
+        assertEq(_level(tier0Asset), BROAD);
+    }
+
+    function _level(address asset) private view returns (uint8) {
+        return uint8(RiskAccessFacet(address(diamond)).assetRiskLevel(asset));
     }
 
     function test_classify_tier3IsBlueChip() public {
@@ -328,12 +362,12 @@ contract RiskAccessFacetTest is SetupTest {
         assertEq(required, BROAD, "tier 1 => BroadLiquid");
     }
 
-    function test_classify_tier0NonNumeraireRequiresIlliquidCustom() public {
-        _mockTier(tier0Asset, 0); // tier 0, not WETH, not PAA => illiquid
+    function test_classify_noDepthRequiresIlliquidCustom() public {
+        _mockTier(tier0Asset, 0); // no depth, no tier
         uint8 required = RiskAccessFacet(address(diamond)).pairRequiredRiskLevel(
             _erc20Pair(tier0Asset, tier0Asset)
         );
-        assertEq(required, ILLIQUID, "tier 0 non-numeraire => IlliquidCustom");
+        assertEq(required, ILLIQUID, "no depth => IlliquidCustom");
     }
 
     function test_classify_riskierLegGoverns() public {
@@ -544,6 +578,7 @@ contract RiskAccessFacetTest is SetupTest {
             uint64(1 days),
             "cooldown set"
         );
+        _spendFirstChoice();
 
         vm.prank(lender);
         RiskAccessFacet(address(diamond)).setVaultRiskTier(ILLIQUID);
@@ -668,6 +703,7 @@ contract RiskAccessFacetTest is SetupTest {
     ///      and when it may first be used.
     function test_events_nameTheirSubject() public {
         RiskAccessFacet(address(diamond)).setRiskAccessUnlockCooldown(uint64(48 hours));
+        _spendFirstChoice();
         vm.expectEmit(true, false, false, true, address(diamond));
         emit RiskAccessFacet.VaultRiskTierSet(lender, ILLIQUID, BLUECHIP, uint64(block.timestamp + 48 hours));
         vm.prank(lender);

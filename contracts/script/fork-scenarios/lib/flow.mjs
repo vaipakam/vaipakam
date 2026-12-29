@@ -48,6 +48,7 @@ export const ABIS = {
   offerAccept: abi('OfferAcceptFacet'),
   loan: abi('LoanFacet'),
   metrics: abi('MetricsFacet'),
+  positionWorth: abi('PositionWorthFacet'),
   risk: abi('RiskFacet'),
   repay: abi('RepayFacet'),
   vaultFactory: abi('VaultFactoryFacet'),
@@ -423,6 +424,7 @@ export async function acceptTerms(offerId, offer, acceptor, creator, overrides =
     offerKey: keccak256(encodeAbiParameters([{ type: 'uint256' }], [offerId])),
     acceptor: acceptor.address,
     creator: creator.address,
+    settingsVersion: await read(ABIS.vaultFactory, 'settingsVersion', [acceptor.address]),
   }, offer, overrides);
   return requireEveryField('acceptance', ACCEPT_TERMS_FIELDS, terms);
 }
@@ -585,26 +587,25 @@ export function delta(before, after) {
 export const STATUS = { Active: 0, Repaid: 1, Defaulted: 2, Settled: 3 };
 
 /**
- * The spec's dynamic keeper incentive for a collateral sale: the configured
- * max-liquidation-slippage budget minus the slippage realized against the
- * oracle value of what was sold, capped by the global incentive cap and the
- * collateral's per-asset cap (0 = none). Returns bps.
+ * The reward the caller of a collateral sale earns, in bps of the proceeds:
+ * the loan's own base less the slippage realized against the oracle value of
+ * what was sold, at most the loan's own most and, where the loan recorded one,
+ * its collateral's own limit (0 = none). All three are the figures the loan
+ * recorded when it opened (`LibLoanFees.rewardBps`).
  */
-export async function dynamicIncentiveBps(collateralAsset, principalAsset, soldCollateral, proceeds) {
-  const [, maxSlippageBps, maxIncentiveBps] = await read(ABIS.config, 'getLiquidationConfig');
-  const risk = await read(ABIS.config, 'getAssetRiskParams', [collateralAsset]);
+export async function dynamicIncentiveBps(loan, collateralAsset, principalAsset, soldCollateral, proceeds) {
   const [colPrice, colDec] = await read(ABIS.oracle, 'getAssetPrice', [collateralAsset]);
   const [prinPrice, prinDec] = await read(ABIS.oracle, 'getAssetPrice', [principalAsset]);
   // Both faucet tokens carry 18 decimals; the feeds carry their own.
   const expected = (soldCollateral * colPrice * 10n ** BigInt(prinDec)) / (prinPrice * 10n ** BigInt(colDec));
-  let realized = 0n;
-  if (proceeds < expected && expected !== 0n) {
-    realized = ((expected - proceeds) * 10_000n) / expected;
-    if (realized > maxSlippageBps) realized = maxSlippageBps;
+  let bps = BigInt(loan.rewardBaseBps);
+  if (proceeds < expected) {
+    const realized = ((expected - proceeds) * 10_000n) / expected;
+    bps = realized >= bps ? 0n : bps - realized;
   }
-  let bps = maxSlippageBps - realized;
-  if (bps > maxIncentiveBps) bps = maxIncentiveBps;
-  const assetCap = BigInt(risk.liqBonusBps ?? 0);
+  const most = BigInt(loan.rewardMostBps);
+  if (bps > most) bps = most;
+  const assetCap = BigInt(loan.rewardAssetCapBps);
   if (assetCap !== 0n && bps > assetCap) bps = assetCap;
   return bps;
 }
@@ -623,26 +624,31 @@ export async function dynamicIncentiveBps(collateralAsset, principalAsset, soldC
 /** The live fee configuration a loan opened now would stamp. */
 export async function liveFees() {
   const [treasuryFeeBps] = await read(ABIS.config, 'getFeesConfig');
-  const [firstPeriodBps, firstPeriodDays, yearlyBps] = await read(ABIS.feeLevels, 'getLoanInitiationFee');
+  const [firstPeriodBps, firstPeriodDays, yearlyBps, yearlyLimitBps] = await read(ABIS.feeLevels, 'getLoanInitiationFee');
   const matcherBps = await read(ABIS.config, 'getLifMatcherFeeBps');
   return {
     treasuryFeeBps,
     firstPeriodBps: BigInt(firstPeriodBps),
     firstPeriodDays: BigInt(firstPeriodDays),
     yearlyBps: BigInt(yearlyBps),
+    yearlyLimitBps: BigInt(yearlyLimitBps),
     matcherBps: BigInt(matcherBps),
   };
 }
 
 const LIF_YEAR_DAYS = 365n;
 
-/** #4226 — the opening fee's rate for `termDays` as `num / den` bps
+/** #4226 / #4536 — the opening fee's rate for `termDays` as `num / den` bps
  *  (LibInitiationFee.rateFraction): the first-period rate by the day up to
- *  the first period, then plus the yearly rate by the day past it. */
+ *  the first period, then plus the yearly rate by the day past it, and never
+ *  more than the yearly limit by the day. */
 function lifRateFraction(termDays, fees) {
   const t = BigInt(termDays);
-  if (t <= fees.firstPeriodDays) return [fees.firstPeriodBps * t, fees.firstPeriodDays];
-  return [fees.firstPeriodBps * LIF_YEAR_DAYS + fees.yearlyBps * (t - fees.firstPeriodDays), LIF_YEAR_DAYS];
+  const [num, den] = t <= fees.firstPeriodDays
+    ? [fees.firstPeriodBps * t, fees.firstPeriodDays]
+    : [fees.firstPeriodBps * LIF_YEAR_DAYS + fees.yearlyBps * (t - fees.firstPeriodDays), LIF_YEAR_DAYS];
+  const limitNum = fees.yearlyLimitBps * t;
+  return num * LIF_YEAR_DAYS > limitNum * den ? [limitNum, LIF_YEAR_DAYS] : [num, den];
 }
 
 /** The rate a loan of `termDays` stamps, whole bps rounded down. */
@@ -832,14 +838,15 @@ const lower = (v) => (typeof v === 'string' ? v.toLowerCase() : v);
 
 /**
  * The holder of a position NFT, or `null` when the token does not exist
- * (never minted). ONLY that revert — `ERC721NonexistentToken` —
- * reads as `null`; a transport error or any other failure is rethrown, so a
- * flaky read can never be reported as a missing receipt.
+ * (never minted) or its position is closed. ONLY those two reverts —
+ * `ERC721NonexistentToken` and `PositionClosed` — read as `null`; a transport
+ * error or any other failure is rethrown, so a flaky read can never be
+ * reported as a missing receipt.
  */
 async function nftOwner(tokenId) {
   try { return lower(await readPositionNft('ownerOf', [tokenId])); }
   catch (e) {
-    if (String(nameRevert(e) ?? '').startsWith('ERC721NonexistentToken(')) return null;
+    if (/^(ERC721NonexistentToken|PositionClosed)\(/.test(String(nameRevert(e) ?? ''))) return null;
     throw e;
   }
 }
@@ -858,7 +865,7 @@ async function nftSide(side, tokenId, loanId) {
   if (owner === null) {
     return { ...out, [`${side}NftStatus`]: null, [`${side}NftLock`]: null, [`${side}NftRetired`]: null, [`${side}NftBinding`]: null };
   }
-  const summary = await read(ABIS.metrics, 'getNFTPositionSummary', [tokenId]);
+  const summary = await read(ABIS.positionWorth, 'getNFTPositionSummary', [tokenId]);
   const held = await readPositionNft('balanceOf', [owner]);
   let indexed = false;
   for (let i = 0n; i < held && !indexed; i++) {
@@ -938,7 +945,7 @@ export async function liveStamps(termDays, collateralAsset) {
   const discountTier = openingTier === 0 ? 0 : Number(await read(ABIS.oracle, 'getEffectiveCloseOutLiquidityTier', [collateralAsset]));
   const discounts = await read(ABIS.config, 'getTierLiqDiscountBps');
   return {
-    treasuryFeeBpsAtInit: fees.treasuryFeeBps, loanInitiationFeeBpsAtInit: lifStampBps(termDays, fees),
+    treasuryFeeBps: fees.treasuryFeeBps, loanInitiationFeeBpsAtInit: lifStampBps(termDays, fees),
     minHealthFactorAtInit: await read(ABIS.risk, 'getMinHealthFactor'),
     fallbackLenderBonusBpsAtInit: lenderBonusBps, fallbackTreasuryBpsAtInit: treasuryBps,
     liquidationHandlingFeeBpsAtInit: handlingBps, maxLiquidatorIncentiveBpsAtInit: maxIncentiveBps,

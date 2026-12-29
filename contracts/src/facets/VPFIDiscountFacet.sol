@@ -9,7 +9,7 @@ import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
 import {LibVPFIDiscount} from "../libraries/LibVPFIDiscount.sol";
 import {LibTierRecord} from "../libraries/LibTierRecord.sol";
-import {LibAccessControl, DiamondAccessControl} from "../libraries/LibAccessControl.sol";
+import {DiamondAccessControl} from "../libraries/LibAccessControl.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 import {DiamondPausable} from "../libraries/LibPausable.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
@@ -23,8 +23,8 @@ import {VaultFactoryFacet} from "./VaultFactoryFacet.sol";
  * @title VPFIDiscountFacet
  * @author Vaipakam Developer Team
  * @notice VPFI fee-discount surfaces (vault deposits and withdrawals, the
- *         discount consent, tier reads, the price config and the lender
- *         yield-fee discount passthroughs) — spec in
+ *         discount consent, tier reads and the one running copy of the
+ *         lender's interest-fee discount) — spec in
  *         docs/TokenomicsTechSpec.md.
  * @dev #687-A removed the issuer fixed-rate ETH → VPFI sale (`buyVPFIWithETH`,
  *      the bridged-buy ingress, and the global/per-wallet caps) to reduce the
@@ -44,18 +44,10 @@ import {VaultFactoryFacet} from "./VaultFactoryFacet.sol";
  *           (consumed in OfferFacet._acceptOffer) and the lender Yield
  *           Fee discount. No per-offer or per-call opt-in exists.
  *
- *      Admin surface (ADMIN_ROLE, matches VPFITokenFacet's pattern):
- *        - `setVPFIDiscountRate(weiPerVpfi)` — VPFI price anchor used to
- *          value the discount (wei of ETH per 1 VPFI).
- *        - `setVPFIDiscountETHPriceAsset(asset)` — WETH address (Chainlink
- *          oracle) used for the USD→ETH leg of the quote.
- *        - `getVPFIDiscountConfig()` — reads back both of the above.
- *
- *      The borrower's discount moves no VPFI: it reduces the lending-asset
- *      LIF directly at acceptance (#1352). The peg-custody path that took
- *      the borrower's LIF in VPFI, its quote views and its event were
- *      removed in #1980. The lender's yield-fee discount may be paid in VPFI
- *      from the lender's vault at settlement.
+ *      Neither discount moves VPFI: the borrower's lowers the opening fee at
+ *      acceptance (#1352) and the lender's lowers the interest fee at each
+ *      settlement, both in the asset the fee is taken in. The ways to pay
+ *      either in VPFI were removed (#1980; owner decision 2026-12-26).
  *
  *      Security: `depositVPFIToVault` / `withdrawVPFIFromVault` are
  *      reentrancy-guarded and pausable. The discount path in OfferFacet
@@ -91,33 +83,6 @@ contract VPFIDiscountFacet is
         uint256 newVaultBalance
     );
 
-    /// @notice Emitted when a staker unstakes — VPFI moves from the user's
-    ///         vault back to their wallet. Dropping below a tier threshold
-    ///         here implicitly lowers the fee-discount tier on subsequent
-    ///         acceptance / repayment events.
-    /// @param user             The withdrawer (and vault owner).
-    /// @param amount           VPFI amount moved from vault to wallet.
-    /// @param newVaultBalance User's shown vault VPFI after the withdrawal:
-    ///        the smaller of the vault's record and its holding (VLT-114,
-    ///        #4271). EventSourcingAudit §3.19.
-    /// @custom:event-category state-change/vault-mutation
-    event VPFIWithdrawnFromVault(
-        address indexed user,
-        uint256 amount,
-        uint256 newVaultBalance
-    );
-
-    /// @notice Emitted when the VPFI fee-discount price config is changed by
-    ///         admin (#687-A: the sale config was removed; only the discount
-    ///         price anchor + ETH reference asset remain).
-    /// @param weiPerVpfi    VPFI price anchor — ETH wei per 1 VPFI (18 dec).
-    /// @param ethPriceAsset ERC-20 used as the ETH/USD reference asset.
-    /// @custom:event-category informational/config
-    event VPFIDiscountConfigUpdated(
-        uint256 weiPerVpfi,
-        address ethPriceAsset
-    );
-
     /// @notice Emitted when a user toggles the shared platform-level consent
     ///         to use vaulted VPFI for protocol fee discounts. A single
     ///         consent governs both the borrower Loan Initiation Fee
@@ -128,21 +93,23 @@ contract VPFIDiscountFacet is
     /// @custom:event-category informational/config
     event VPFIDiscountConsentChanged(address indexed user, bool enabled);
 
-    /// @notice Emitted when the lender Yield Fee discount is successfully
-    ///         applied at repayment-time. Fired from the RepayFacet mutating
-    ///         path via `LibVPFIDiscount.tryApplyYieldFee` — this facet
-    ///         re-emits it as a passthrough so indexers can subscribe to a
-    ///         single facet for discount analytics.
-    /// @param loanId       The loan being settled.
-    /// @param lender       The lender who paid the discounted yield fee in VPFI.
-    /// @param lendingAsset The loan's principal asset.
-    /// @param vpfiDeducted VPFI moved from lender's vault to treasury.
+    /// @notice The lender's discount lowered the treasury's interest fee on
+    ///         one payment. States a reduction, not a movement: the payment's
+    ///         own events carry what was paid to whom.
+    /// @param loanId    The loan being settled.
+    /// @param holder    The holder of the lender position whose discount it is.
+    /// @param asset     The asset the fee is taken in: the lending asset, or
+    ///                  for a rental the prepay asset.
+    /// @param fullFee   The fee before the discount.
+    /// @param loweredBy By how much it was lowered; the holder keeps this
+    ///                  amount, and the treasury is paid the rest.
     /// @custom:event-category informational/settlement
-    event VPFIYieldFeeDiscountApplied(
+    event LenderInterestFeeLowered(
         uint256 indexed loanId,
-        address indexed lender,
-        address indexed lendingAsset,
-        uint256 vpfiDeducted
+        address indexed holder,
+        address asset,
+        uint256 fullFee,
+        uint256 loweredBy
     );
 
     // ─── User entry points ───────────────────────────────────────────────────
@@ -263,9 +230,7 @@ contract VPFIDiscountFacet is
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         vpfi = s.vpfiToken;
         if (vpfi == address(0)) revert VPFITokenNotSet();
-        vault = VaultFactoryFacet(address(this)).getOrCreateUserVault(
-            msg.sender
-        );
+        vault = LibFacet.vaultOf(msg.sender);
     }
 
     /**
@@ -293,11 +258,18 @@ contract VPFIDiscountFacet is
      *      like every withdrawal (a protected account may still queue
      *      while its escape window is open); reentrancy-guarded.
      *
-     *      Emits {VPFIWithdrawnFromVault}.
+     *      Emits nothing of its own: the vault's one movement event states
+     *      a payment, and the queue's event a queued withdrawal, so a
+     *      withdrawal that still waits is never stated as paid.
      * @param amount VPFI wei amount to withdraw (18 decimals).
+     * @param recipient Who is paid, by the one Withdraw's own rule: your own
+     *        wallet, a destination in force of a protected account, or your
+     *        recovery address in force during the escape.
+     * @param leastArrives The least of `amount` that has to reach the
+     *        recipient, by the one Withdraw's own rule: at most `amount`.
      */
     // forge-lint: disable-next-line(mixed-case-function)
-    function withdrawVPFIFromVault(uint256 amount)
+    function withdrawVPFIFromVault(uint256 amount, address recipient, uint256 leastArrives)
         external
         nonReentrant
     {
@@ -310,9 +282,7 @@ contract VPFIDiscountFacet is
         // never liened: VPFI pledged as collateral stays), and the same
         // protected-account queue. The withdraw refreshes the caller's
         // tier record at the write (#1820).
-        LibVaultWithdraw.withdraw(msg.sender, LibVaultOutflow.ERC20, vpfi, 0, amount, msg.sender);
-
-        emit VPFIWithdrawnFromVault(msg.sender, amount, LibVPFIDiscount.shownVpfiBalance(msg.sender));
+        LibVaultWithdraw.withdraw(msg.sender, LibVaultOutflow.ERC20, vpfi, 0, amount, recipient, leastArrives);
     }
 
     /**
@@ -390,40 +360,6 @@ contract VPFIDiscountFacet is
     }
 
     /**
-     * @notice Read `user`'s current VPFI-discount accumulator state.
-     * @dev Exposes the three per-user fields that drive the time-weighted
-     *      lender yield-fee discount (docs §5.2a):
-     *        - `discountBpsAtPreviousRollup` — stamped BPS since last rollup.
-     *        - `lastRollupAt`                — timestamp of last rollup.
-     *        - `cumulativeDiscountBpsSeconds` — monotone running total.
-     *      The frontend pairs these with a loan's `lenderDiscountAccAtInit`
-     *      to compute the live time-weighted average discount for an
-     *      open loan — the value that would apply if the yield fee were
-     *      settled right now.
-     * @param user Address to inspect.
-     * @return discountBpsAtPreviousRollup Stamped discount BPS.
-     * @return lastRollupAt                Timestamp of the last rollup.
-     * @return cumulativeDiscountBpsSeconds Monotone accumulator.
-     */
-    function getUserVpfiDiscountState(address user)
-        external
-        view
-        returns (
-            uint16 discountBpsAtPreviousRollup,
-            uint64 lastRollupAt,
-            uint256 cumulativeDiscountBpsSeconds
-        )
-    {
-        LibVaipakam.UserVpfiDiscountState storage u =
-            LibVaipakam.storageSlot().userVpfiDiscountState_DEPRECATED[user];
-        return (
-            u.discountBpsAtPreviousRollup,
-            u.lastRollupAt,
-            u.cumulativeDiscountBpsSeconds
-        );
-    }
-
-    /**
      * @notice Resolve the VPFI discount tier `user`'s shown vault VPFI
      *         implies: the smaller of the vault's record and its holding, so
      *         VPFI sent to the vault outside a platform step never raises it
@@ -468,10 +404,9 @@ contract VPFIDiscountFacet is
         returns (uint8 effTier, uint16 effBps)
     {
         // Codex Sub 1.D round-1 P2 — every settlement path
-        // (RepayFacet, PrecloseFacet, RefinanceFacet via
-        // `LibVPFIDiscount.tryApplyYieldFee`) gates the actual
-        // discount on `s.vpfiDiscountConsent[user]` BEFORE calling
-        // the accumulator. Mirroring that gate here keeps the
+        // ({LibVPFIDiscount.lenderHoldTierDiscountBps}) gates the
+        // hold discount on `s.vpfiDiscountConsent[user]` BEFORE
+        // calling the accumulator. Mirroring that gate here keeps the
         // dapp's tier / lender-preview surface aligned with what
         // the fee path actually applies — a user who hasn't opted
         // in sees (0, 0) just like the on-chain fee path would.
@@ -482,7 +417,7 @@ contract VPFIDiscountFacet is
         // #1352 (Codex P2): this getter is documented as "the BPS the fee path
         // applies", and the fee path now clamps every discount to the uniform
         // 50% ceiling (`MAX_FEE_DISCOUNT_BPS`). A tier configured above it
-        // (`setVpfiTierDiscountBps` still permits up to 9000) would otherwise
+        // (`FeeLevelsFacet.setVpfiDiscountTable` still permits up to 9000) would otherwise
         // let a UI simulate a 90% reduction the accept/settlement path never
         // grants. Clamp so the view matches the applied discount.
         if (effBps > LibVaipakam.MAX_FEE_DISCOUNT_BPS) {
@@ -598,29 +533,6 @@ contract VPFIDiscountFacet is
     }
 
 
-    // ─── Discount price config (admin) ───────────────────────────────────────
-    //
-    // #687-A: the issuer fixed-rate SALE was removed. What remains is the
-    // consumptive fee-discount utility — it needs a VPFI price anchor + an
-    // ETH/USD reference asset to value the discount (see
-    // `LibVPFIDiscount._feeAssetWeiToVpfi`). The two setters + reader below are
-    // the renamed, sale-free survivors of the old buy-config surface.
-
-    /// @notice Current VPFI fee-discount price config.
-    /// @return weiPerVpfi    ETH wei per 1 VPFI (18 dec) used to value the VPFI
-    ///                       fee discount. Zero ⇒ discount falls back to the
-    ///                       normal fee.
-    /// @return ethPriceAsset ERC-20 used as the ETH/USD reference asset.
-    // forge-lint: disable-next-line(mixed-case-function)
-    function getVPFIDiscountConfig()
-        external
-        view
-        returns (uint256 weiPerVpfi, address ethPriceAsset)
-    {
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        return (s.vpfiDiscountWeiPerVpfi, s.vpfiDiscountEthPriceAsset);
-    }
-
     /// @notice #3459 — the holding rules that decide a fee-discount tier, in
     ///         force on this network, with the bounds each may be set within.
     /// @dev    Each value is the effective one: a setting never written reads
@@ -669,152 +581,43 @@ contract VPFIDiscountFacet is
         c.recentWeightMax = LibVaipakam.TWA_RECENT_WEIGHT_MAX;
     }
 
-    /// @notice Set the VPFI price anchor used by the fee-discount quote —
-    ///         ETH wei per 1 VPFI (18 dec). There is NO default: the slot
-    ///         starts at zero and the quote stays disabled until an
-    ///         operator configures it. `ConfigureVPFIBuy.s.sol` requires an
-    ///         explicit `VPFI_BUY_WEI_PER_VPFI` (`vm.envUint`, no fallback),
-    ///         and `DeployTestnetVPFI.s.sol` defaults to `1e12`.
-    ///
-    ///         Distinguish "no default" from "never 1e15" — the two are not
-    ///         the same claim, and an earlier revision of this comment
-    ///         asserted the second (Codex #1653 r4 P2).
-    ///         `docs/ops/BaseSepoliaDeploy.md` §4 instructs the operator to
-    ///         set `VPFI_BUY_WEI_PER_VPFI=1000000000000000` and run that
-    ///         script, so 1e15 IS the documented Base Sepolia value — it
-    ///         just arrives by operator configuration rather than from
-    ///         anything in the code. The two other anchors
-    ///         (`LibVaipakam.VPFI_PER_ETH_FIXED_PHASE1`,
-    ///         `LibKeeperReward.FIXED_VPFI_PER_ETH_RATE_WEI`) are
-    ///         compile-time constants; this one is a runtime slot that can
-    ///         hold anything, which is why it must not be read as a third
-    ///         statement of the peg.
-    /// @dev Zero disables the discount quote (falls back to the normal fee).
-    ///      This line and the previous sentence used to contradict each
-    ///      other — the header claimed "Default 1e15" while this one said
-    ///      zero disables, and only the latter is true of the code
-    ///      (`LibVPFIDiscount` returns `(false, 0)` on a zero rate). The
-    ///      claimed default had already been copied into
-    ///      `LibKeeperReward`'s anchor note, which is how it surfaced
-    ///      (Codex #1653 r2 P2).
-    ///      ADMIN_ROLE-only. Emits {VPFIDiscountConfigUpdated}. (Renamed from
-    ///      the removed `setVPFIBuyRate` — #687-A: the field is a discount price
-    ///      anchor, not a sale rate.)
-    /// @param weiPerVpfi ETH wei per 1 VPFI (18 dec).
-    // forge-lint: disable-next-line(mixed-case-function)
-    function setVPFIDiscountRate(uint256 weiPerVpfi)
-        external
-        onlyRole(LibAccessControl.ADMIN_ROLE)
-    {
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        s.vpfiDiscountWeiPerVpfi = weiPerVpfi;
-        emit VPFIDiscountConfigUpdated(weiPerVpfi, s.vpfiDiscountEthPriceAsset);
-    }
-
-    /// @notice Set the ERC-20 used as the ETH/USD price reference for the
-    ///         discount quote. On mainnet this is the canonical WETH.
-    /// @dev Zero disables the discount calculation (falls back to normal fee).
-    ///      ADMIN_ROLE-only. Emits {VPFIDiscountConfigUpdated}.
-    /// @param asset ERC-20 address used as the ETH reference (Chainlink-backed);
-    ///              address(0) disables the quote.
-    // forge-lint: disable-next-line(mixed-case-function)
-    function setVPFIDiscountETHPriceAsset(address asset)
-        external
-        onlyRole(LibAccessControl.ADMIN_ROLE)
-    {
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        s.vpfiDiscountEthPriceAsset = asset;
-        emit VPFIDiscountConfigUpdated(s.vpfiDiscountWeiPerVpfi, asset);
-    }
-
-    // ─── Internal passthrough for the settlement facets ──────────────────────
-
-    /// @dev Emits the lender Yield Fee discount event from this facet.
-    ///      Called via cross-facet call by RepayFacet so the analytics
-    ///      surface for the VPFI-discount path lives on this single facet.
-    ///      Gated to `msg.sender == address(this)` — only the diamond's
-    ///      `LibFacet.crossFacetCall` can reach this selector. Reverts
-    ///      {UnauthorizedCrossFacetCall} on any external caller.
-    /// @param loanId       Loan being settled.
-    /// @param lender       Lender who paid the discounted yield fee in VPFI.
-    /// @param lendingAsset Loan's principal asset.
-    /// @param vpfiDeducted VPFI moved from lender vault to treasury.
-    function emitYieldFeeDiscountApplied(
-        uint256 loanId,
-        address lender,
-        address lendingAsset,
-        uint256 vpfiDeducted
-    ) external {
-        if (msg.sender != address(this)) revert UnauthorizedCrossFacetCall();
-        emit VPFIYieldFeeDiscountApplied(
-            loanId,
-            lender,
-            lendingAsset,
-            vpfiDeducted
-        );
-    }
+    // ─── The lender's interest fee, for the settlement facets ────────────────
 
     /**
-     * @notice #1383 — host the lender yield-fee resolve so the size-constrained
-     *         SECONDARY settlement facets (swap-to-repay, partial repay,
-     *         preclose obligation-transfer / offset / rental-prepay, periodic
-     *         interest) honor the §F2 lender Full/hold discount without carrying
-     *         the delivery logic in their own bytecode.
-     *
-     * @dev Internal cross-facet entry (`msg.sender` MUST be the Diamond). Runs
-     *      the whole {LibVPFIDiscount.resolveLenderYieldFeeFor} delivery
-     *      (eligibility gate → VPFI-payment attempt → direct-reduction fallback)
-     *      for the EXPLICIT `settlingLender` — the current position-NFT holder on
-     *      the non-consolidated paths, or `loan.lender` on the consolidated ones
-     *      — and emits the passthrough analytics event when VPFI moved. The
-     *      caller applies the returned deltas exactly as the primary facets do:
-     *
-     *          (uint256 lenderExtra, uint256 newTreasury, ) =
-     *              VPFIDiscountFacet(address(this)).resolveLenderYieldFeeFor(...);
-     *          if (lenderExtra > 0) { lenderShare += lenderExtra; treasuryShare = newTreasury; }
-     *
-     *      Because it lives on ONE facet, the try-VPFI-then-direct-reduction
-     *      delivery bytecode is not inlined into every settlement facet (the
-     *      EIP-170 headroom an `internal` library helper cannot free). Ships DARK
-     *      with the rest of the M2 fee package.
-     *
-     * @param loanId           The loan being settled.
-     * @param settlingLender   The party paid + charged (current holder).
-     * @param interestForQuote Pre-split interest (+ late fee) the VPFI quote is
-     *                         sized against.
-     * @param treasuryShare    The full (undiscounted) lending-asset treasury
-     *                         share for this settlement.
-     * @return lenderExtra       Lending-asset amount to add to the lender share.
-     * @return treasuryRemaining Lending-asset treasury share to actually transfer.
-     * @return vpfiDeducted      VPFI moved lender-vault → treasury (0 on the
-     *                           direct-reduction path).
+     * @notice The one running copy of the lender's interest-fee discount
+     *         (#1383): how much of the treasury's part of an interest payment
+     *         the lender keeps, by {LibVPFIDiscount.resolveLenderYieldFeeFor}.
+     * @dev    Only the Diamond itself may call it. Settlement paths reach it
+     *         through {LibLenderYieldFeeHost.resolve}, which skips the call
+     *         when the lender has nothing to lower. Moves nothing: it states a
+     *         reduction in {LenderInterestFeeLowered}, and the payments that
+     *         follow keep their own events.
+     * @param  loanId         The loan being settled.
+     * @param  settlingLender The party being paid: the current holder of the
+     *                        lender position.
+     * @param  interest       The interest (and late fee) the fee was cut
+     *                        from, before the split.
+     * @param  treasuryShare  The undiscounted treasury fee.
+     * @return lenderExtra       What is added to the lender's part.
+     * @return treasuryRemaining What the treasury is paid.
      */
     function resolveLenderYieldFeeFor(
         uint256 loanId,
         address settlingLender,
-        uint256 interestForQuote,
+        uint256 interest,
         uint256 treasuryShare
-    )
-        external
-        returns (uint256 lenderExtra, uint256 treasuryRemaining, uint256 vpfiDeducted)
-    {
+    ) external returns (uint256 lenderExtra, uint256 treasuryRemaining) {
         if (msg.sender != address(this)) revert UnauthorizedCrossFacetCall();
         LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
-        (lenderExtra, treasuryRemaining, vpfiDeducted) =
-            LibVPFIDiscount.resolveLenderYieldFeeFor(
-                loan,
-                settlingLender,
-                interestForQuote,
-                treasuryShare
-            );
-        // Passthrough the analytics event on the VPFI-payment path, so indexers
-        // subscribe to this single facet for all VPFI-discount analytics.
-        if (vpfiDeducted > 0) {
-            emit VPFIYieldFeeDiscountApplied(
+        (lenderExtra, treasuryRemaining) =
+            LibVPFIDiscount.resolveLenderYieldFeeFor(loan, settlingLender, interest, treasuryShare);
+        if (lenderExtra > 0) {
+            emit LenderInterestFeeLowered(
                 loanId,
                 settlingLender,
-                loan.principalAsset,
-                vpfiDeducted
+                loan.assetType == LibVaipakam.AssetType.ERC20 ? loan.principalAsset : loan.prepayAsset,
+                treasuryShare,
+                lenderExtra
             );
         }
     }

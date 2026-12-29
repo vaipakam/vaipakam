@@ -56,13 +56,21 @@ describe('loanClaimReceipt payout route', () => {
 
 describe('loanClaimReceipt payout amount', () => {
   const amountRow = (r: LoanClaimReview) => loanClaimReceipt(r, null, copy).rows.find((x) => x.label === 'loanClaim.rowReceive')?.value;
-  const open = { asset: A, amount: 0n, claimed: false, assetType: 0, tokenId: 0n, quantity: 0n, heldForLender: 0n, hasRentalNftReturn: false, surplus: null, liened: null, basket: null };
+  const open = { asset: A, amount: 0n, claimed: false, assetType: 0, tokenId: 0n, quantity: 0n, heldForLender: 0n, hasRentalNftReturn: false, parts: [], waits: null };
   it('states an unread claim as unknown, never as zero', () => {
     expect(amountRow({ ...review, claim: null, lanes: [] })?.kind).toBe('unknown');
   });
   it('states zero only for a claim read open with nothing in it', () => {
     expect(amountRow({ ...review, claim: open, lanes: [] })).toEqual({ kind: 'text', text: 'loanClaim.zeroClaim' });
     expect(amountRow({ ...review, claim: { ...open, claimed: true }, lanes: [] })).toBeUndefined();
+  });
+});
+
+describe('loanClaimReceipt payouts that move on their own', () => {
+  const lane = (kind: 'basketRest' | 'basketSlice') => ({ kind, asset: A, assetType: 0, tokenId: 0n, amount: 4n });
+  it('says on either side that a payout whose token refuses stays recorded and keeps the position open', () => {
+    expect(lines({ ...review, lanes: [lane('basketRest')] })).toContain('loanClaim.partsNote');
+    expect(lines({ ...review, side: 'lender', lanes: [lane('basketSlice')] })).toContain('loanClaim.partsNote');
   });
 });
 
@@ -107,14 +115,15 @@ describe('loanClaimBlockers frozen refusals (RB-FROZEN)', () => {
   });
 });
 
-describe('loanClaimReceipt when a basket’s shares move with the claim', () => {
-  const basket = { slicesRecorded: true, slices: [{ asset: A, amount: 5n }], heldRest: [] };
-  const claim = { asset: A, amount: 1n, claimed: false, assetType: 0, tokenId: 0n, quantity: 0n, heldForLender: 0n, hasRentalNftReturn: false, surplus: null, liened: null, basket };
-  it('says the position closes once every share has moved, and otherwise that the claim closes it', () => {
-    const lender: LoanClaimReview = { ...review, side: 'lender', call: 'claimAsLender', claim, lanes: [{ kind: 'basketSlice', asset: A, assetType: 0, tokenId: 0n, amount: 5n }] };
-    expect(lines(lender)).toContain('loanClaim.closesAfterShares');
-    expect(lines(lender)).not.toContain('loanClaim.closes');
-    expect(lines({ ...lender, claim: { ...claim, basket: { ...basket, slices: 'unread' } }, lanes: [] })).toContain('loanClaim.closesAfterShares');
-    expect(lines(review)).toContain('loanClaim.closes');
+describe('loanClaimReceipt while the final payment waits with its payer', () => {
+  const claim = { asset: A, amount: 9n, claimed: false, assetType: 0, tokenId: 0n, quantity: 0n, heldForLender: 0n, hasRentalNftReturn: false, parts: [], waits: { finalPayment: true, toBeShared: true, openPayments: 2n } };
+  const lender: LoanClaimReview = { ...review, side: 'lender', claim, lanes: [{ kind: 'row', asset: A, assetType: 0, tokenId: 0n, amount: 9n }] };
+  it('states a shared payment as unknown and says what waits', () => {
+    expect(loanClaimReceipt(lender, null, copy).rows.find((x) => x.label === 'loanClaim.laneLender')?.value.kind).toBe('unknown');
+    expect(lines(lender)).toEqual(expect.arrayContaining(['loanClaim.waitsFinal', 'loanClaim.waitsShared', 'loanClaim.waitsOpen']));
+  });
+  it('names a later claim as collecting what is left, and reopens when what waits changes', () => {
+    expect(loanClaimReceipt({ ...lender, claim: { ...claim, claimed: true } }, null, copy).title).toContain('loanClaim.titleRest');
+    expect(loanClaimChanged(lender, { ...lender, claim: { ...claim, waits: null } }, copy)).toBe('loanClaim.changedPayout');
   });
 });

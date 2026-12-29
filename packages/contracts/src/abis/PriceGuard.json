@@ -70,6 +70,11 @@
         "name": "reader_",
         "type": "address",
         "internalType": "address"
+      },
+      {
+        "name": "rules_",
+        "type": "address",
+        "internalType": "address"
       }
     ],
     "stateMutability": "nonpayable"
@@ -233,6 +238,32 @@
   {
     "type": "function",
     "name": "FEED_DECIMALS_GAS",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "FEED_MARGIN_MAX",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "FEED_MARGIN_MIN",
     "inputs": [],
     "outputs": [
       {
@@ -492,19 +523,6 @@
   },
   {
     "type": "function",
-    "name": "RATE_FEED_GRACE",
-    "inputs": [],
-    "outputs": [
-      {
-        "name": "",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
     "name": "RATE_MAX_FALL_BPS_MAX",
     "inputs": [],
     "outputs": [
@@ -622,6 +640,19 @@
   },
   {
     "type": "function",
+    "name": "RULES",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "SECONDARY_MAX_DEVIATION_BPS_MAX",
     "inputs": [],
     "outputs": [
@@ -694,6 +725,19 @@
         "name": "",
         "type": "uint256",
         "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "SEQUENCER_RECORD",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "address",
+        "internalType": "contract SequencerOutageRecord"
       }
     ],
     "stateMutability": "view"
@@ -964,6 +1008,29 @@
         "name": "hash",
         "type": "bytes32",
         "internalType": "bytes32"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "confirmSilence",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "guardEpoch",
+        "type": "uint64",
+        "internalType": "uint64"
+      },
+      {
+        "name": "registryEpoch",
+        "type": "uint64",
+        "internalType": "uint64"
       }
     ],
     "outputs": [],
@@ -1516,6 +1583,30 @@
   },
   {
     "type": "function",
+    "name": "lapsesAt",
+    "inputs": [
+      {
+        "name": "kind",
+        "type": "uint8",
+        "internalType": "enum PriceGuardState.Kind"
+      },
+      {
+        "name": "subject",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "muteCrossCheck",
     "inputs": [
       {
@@ -1581,6 +1672,29 @@
   },
   {
     "type": "function",
+    "name": "noteSilence",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "guardEpoch",
+        "type": "uint64",
+        "internalType": "uint64"
+      },
+      {
+        "name": "registryEpoch",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "owner",
     "inputs": [],
     "outputs": [
@@ -1588,6 +1702,19 @@
         "name": "",
         "type": "address",
         "internalType": "address"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "ownerEpoch",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint64",
+        "internalType": "uint64"
       }
     ],
     "stateMutability": "view"
@@ -1620,15 +1747,113 @@
   },
   {
     "type": "function",
-    "name": "pendingChange",
+    "name": "pastFeeds",
     "inputs": [
       {
         "name": "",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "tuple",
+        "internalType": "struct IPastFeeds.PastFeed",
+        "components": [
+          {
+            "name": "feed",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "decimals",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "maxAge",
+            "type": "uint40",
+            "internalType": "uint40"
+          },
+          {
+            "name": "maxAgeOffPeg",
+            "type": "uint40",
+            "internalType": "uint40"
+          },
+          {
+            "name": "minAnswer",
+            "type": "int256",
+            "internalType": "int256"
+          },
+          {
+            "name": "pegLow",
+            "type": "int256",
+            "internalType": "int256"
+          },
+          {
+            "name": "pegHigh",
+            "type": "int256",
+            "internalType": "int256"
+          }
+        ]
+      },
+      {
+        "name": "",
+        "type": "tuple",
+        "internalType": "struct IPastFeeds.PastFeed",
+        "components": [
+          {
+            "name": "feed",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "decimals",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "maxAge",
+            "type": "uint40",
+            "internalType": "uint40"
+          },
+          {
+            "name": "maxAgeOffPeg",
+            "type": "uint40",
+            "internalType": "uint40"
+          },
+          {
+            "name": "minAnswer",
+            "type": "int256",
+            "internalType": "int256"
+          },
+          {
+            "name": "pegLow",
+            "type": "int256",
+            "internalType": "int256"
+          },
+          {
+            "name": "pegHigh",
+            "type": "int256",
+            "internalType": "int256"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "pendingChange",
+    "inputs": [
+      {
+        "name": "kind",
         "type": "uint8",
         "internalType": "enum PriceGuardState.Kind"
       },
       {
-        "name": "",
+        "name": "subject",
         "type": "bytes32",
         "internalType": "bytes32"
       }
@@ -2074,6 +2299,19 @@
   },
   {
     "type": "function",
+    "name": "readThroughRules",
+    "inputs": [
+      {
+        "name": "data",
+        "type": "bytes",
+        "internalType": "bytes"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "recordRate",
     "inputs": [
       {
@@ -2160,7 +2398,7 @@
     "name": "secondaryRemovalAt",
     "inputs": [
       {
-        "name": "",
+        "name": "source",
         "type": "uint8",
         "internalType": "enum PriceGuardState.Source"
       }
@@ -2170,6 +2408,25 @@
         "name": "",
         "type": "uint64",
         "internalType": "uint64"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "secondaryRemovalLapsesAt",
+    "inputs": [
+      {
+        "name": "source",
+        "type": "uint8",
+        "internalType": "enum PriceGuardState.Source"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
       }
     ],
     "stateMutability": "view"
@@ -2208,29 +2465,6 @@
         "name": "",
         "type": "uint8",
         "internalType": "enum PriceGuardState.SecondaryState"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
-    "name": "sequencerEpisode",
-    "inputs": [],
-    "outputs": [
-      {
-        "name": "feed",
-        "type": "address",
-        "internalType": "address"
-      },
-      {
-        "name": "failedAt",
-        "type": "uint64",
-        "internalType": "uint64"
-      },
-      {
-        "name": "recoveredAt",
-        "type": "uint64",
-        "internalType": "uint64"
       }
     ],
     "stateMutability": "view"
@@ -2368,6 +2602,77 @@
   },
   {
     "type": "function",
+    "name": "silenceRecord",
+    "inputs": [
+      {
+        "name": "",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "",
+        "type": "uint64",
+        "internalType": "uint64"
+      },
+      {
+        "name": "",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "tuple",
+        "internalType": "struct IPriceSilence.SilenceRecord",
+        "components": [
+          {
+            "name": "recordedAt",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "confirmedAt",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "countedFor",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "waitFor",
+            "type": "uint32",
+            "internalType": "uint32"
+          },
+          {
+            "name": "saleFor",
+            "type": "uint32",
+            "internalType": "uint32"
+          },
+          {
+            "name": "source",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "ended",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "halvings",
+            "type": "uint8",
+            "internalType": "uint8"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "stableRefFeed",
     "inputs": [
       {
@@ -2475,6 +2780,19 @@
         "name": "decimals",
         "type": "uint8",
         "internalType": "uint8"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "waitingChanges",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint64",
+        "internalType": "uint64"
       }
     ],
     "stateMutability": "view"
@@ -2738,6 +3056,31 @@
         "type": "address",
         "indexed": true,
         "internalType": "address"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "OwnerTermEnded",
+    "inputs": [
+      {
+        "name": "epoch",
+        "type": "uint64",
+        "indexed": true,
+        "internalType": "uint64"
+      },
+      {
+        "name": "owner",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "voided",
+        "type": "uint64",
+        "indexed": false,
+        "internalType": "uint64"
       }
     ],
     "anonymous": false
@@ -3118,53 +3461,136 @@
   },
   {
     "type": "event",
-    "name": "SequencerFault",
+    "name": "SilenceCleared",
     "inputs": [
       {
-        "name": "feed",
+        "name": "asset",
         "type": "address",
         "indexed": true,
         "internalType": "address"
       },
       {
-        "name": "finding",
-        "type": "uint8",
-        "indexed": false,
-        "internalType": "enum PriceGuardState.SequencerFinding"
+        "name": "source",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
       },
       {
-        "name": "since",
-        "type": "uint256",
+        "name": "recordedAt",
+        "type": "uint64",
         "indexed": false,
-        "internalType": "uint256"
+        "internalType": "uint64"
       }
     ],
     "anonymous": false
   },
   {
     "type": "event",
-    "name": "SequencerReadRecovered",
+    "name": "SilenceConfirmed",
     "inputs": [
       {
-        "name": "feed",
+        "name": "asset",
         "type": "address",
         "indexed": true,
         "internalType": "address"
       },
       {
-        "name": "failedAt",
-        "type": "uint256",
-        "indexed": false,
-        "internalType": "uint256"
+        "name": "source",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
       },
       {
-        "name": "recoveredAt",
-        "type": "uint256",
+        "name": "recordedAt",
+        "type": "uint64",
         "indexed": false,
-        "internalType": "uint256"
+        "internalType": "uint64"
       }
     ],
     "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "SilenceRecorded",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "source",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "waitFor",
+        "type": "uint32",
+        "indexed": false,
+        "internalType": "uint32"
+      },
+      {
+        "name": "saleFor",
+        "type": "uint32",
+        "indexed": false,
+        "internalType": "uint32"
+      },
+      {
+        "name": "halvings",
+        "type": "uint8",
+        "indexed": false,
+        "internalType": "uint8"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "SilenceSeen",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "source",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "error",
+    "name": "ChangeFromEarlierOwner",
+    "inputs": [
+      {
+        "name": "askedIn",
+        "type": "uint64",
+        "internalType": "uint64"
+      },
+      {
+        "name": "current",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "ChangeLapsed",
+    "inputs": [
+      {
+        "name": "lapsedAt",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
   },
   {
     "type": "error",
@@ -3275,6 +3701,17 @@
         "name": "source",
         "type": "uint8",
         "internalType": "enum PriceGuardState.Source"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "NoSilence",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
       }
     ]
   },
@@ -3412,6 +3849,17 @@
   },
   {
     "type": "error",
+    "name": "PartMismatch",
+    "inputs": [
+      {
+        "name": "part",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
+  },
+  {
+    "type": "error",
     "name": "PriceReadOutOfGas",
     "inputs": []
   },
@@ -3524,17 +3972,6 @@
   },
   {
     "type": "error",
-    "name": "ReaderMismatch",
-    "inputs": [
-      {
-        "name": "reader",
-        "type": "address",
-        "internalType": "address"
-      }
-    ]
-  },
-  {
-    "type": "error",
     "name": "RenounceDisabled",
     "inputs": []
   },
@@ -3595,6 +4032,49 @@
     "type": "error",
     "name": "SequencerUnreadable",
     "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "SilenceAlreadyConfirmed",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "SilenceNeedsOwnCall",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "SilenceWaitNotOver",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "counted",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "waitFor",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
   },
   {
     "type": "error",

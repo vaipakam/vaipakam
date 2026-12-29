@@ -24,6 +24,7 @@ import {
   type AutoLendField,
   type AutoLendInput,
 } from './autoLend';
+import { autoLendErrorText } from './errorText';
 import { loadRemembered, openingPreset, readPresetFacts, readRollRunner, saveRemembered, type LendPreset } from './preset';
 import { useWorldRail } from '../reads/world/WorldRailContext';
 import { parseDays, parseRateBps } from '../post/postModel';
@@ -141,29 +142,8 @@ export function AutoLendForm({ chain, own, lending, collateral, meta, onReview, 
   const adds = !replaces || !/^\s*0*\.?0*\s*$/.test(input.amount);
   const renews = !/^\s*0*\.?0*\s*$/.test(input.renewCeiling ?? '');
 
-  const errorText = (field: AutoLendField, e: AutoLendError | undefined): string | null => {
-    if (e === undefined || !show(field)) return null;
-    if (field === 'margin') return text('autoLend.marginError');
-    const percent = field === 'rate' || field === 'ltv';
-    switch (e) {
-      case 'empty':
-        return text(percent ? 'autoLend.errPercentEmpty' : 'autoLend.errEmpty');
-      case 'invalid':
-        return text(field === 'days' ? 'autoLend.errDays' : 'autoLend.errInvalid');
-      case 'zero':
-        return text(percent ? 'autoLend.errPercentZero' : field === 'days' ? 'autoLend.errDays' : 'autoLend.errZero');
-      case 'decimals':
-        return percent ? text('autoLend.errPercentDecimals') : format('autoLend.errDecimals', { symbol, decimals: String(decimals ?? 0) });
-      case 'high':
-        return field === 'days' ? format('autoLend.errDaysHigh', { max: String(maxDays ?? '') }) : text('autoLend.errPercentHigh');
-      case 'date':
-        return text('autoLend.errDate');
-      case 'past':
-        return text('autoLend.errPast');
-      case 'aboveExposure':
-        return text('autoLend.errAboveExposure');
-    }
-  };
+  const errorText = (field: AutoLendField, e: AutoLendError | undefined): string | null =>
+    e === undefined || !show(field) ? null : autoLendErrorText(field, e, { text, format }, { symbol, decimals, maxDays });
 
   const confirm = () => {
     setAsked(true);

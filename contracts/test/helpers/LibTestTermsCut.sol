@@ -21,7 +21,7 @@ library LibTestTermsCut {
     /// @notice LegalFacet's routed surface; mirrors
     ///         `DeployDiamond._getLegalSelectors`.
     function legalSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](22);
+        s = new bytes4[](24);
         s[0] = LegalFacet.acceptTerms.selector;
         s[1] = LegalFacet.announceTos.selector;
         s[2] = LegalFacet.withdrawTosAnnouncement.selector;
@@ -44,6 +44,8 @@ library LibTestTermsCut {
         s[19] = LegalFacet.mayOpen.selector;
         s[20] = LegalFacet.setNetworkClosing.selector;
         s[21] = LegalFacet.getNetworkClosing.selector;
+        s[22] = LegalFacet.reopenNetworkIfClosingCount.selector;
+        s[23] = LegalFacet.getNetworkClosingCount.selector;
     }
 
     /// @notice `cuts` with the Terms host appended.

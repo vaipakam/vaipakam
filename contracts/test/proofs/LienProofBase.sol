@@ -74,7 +74,7 @@ abstract contract LienProofBase is ProofBase {
 
     /// @dev The amount the vault's own row holds for loan `id`'s collateral.
     function _vaultRow(uint256 id) internal view returns (uint256 amount) {
-        (,, amount) = vault.rows(LibVaultLienTypes.COLLATERAL, id);
+        (,, amount,) = vault.rows(LibVaultLienTypes.COLLATERAL, id);
     }
 
     /// @dev Arbitrary prior state of one loan's lien row: none, live, or

@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibFeeLevels} from "./LibFeeLevels.sol";
 import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
+import {LibDepositoryLedger} from "./LibDepositoryLedger.sol";
 import {LibVaultOutflow} from "./LibVaultOutflow.sol";
+import {LibProtectedAccount} from "./LibProtectedAccount.sol";
 import {LibVaipakam} from "./LibVaipakam.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {LibVpfiRecycle} from "./LibVpfiRecycle.sol";
@@ -100,10 +103,10 @@ library LibNotificationFee {
     /// @notice The flat VPFI amount (18-dec, raw) billed per loan-side
     ///         notification — the configured native-VPFI tariff.
     /// @dev    Recycling M1 (#1346): a flat quantity read straight from
-    ///         `cfgNotificationFee()`. No oracle, no ETH/numeraire peg —
+    ///         {LibFeeLevels}. No oracle, no ETH/numeraire peg —
     ///         the §14.2 conversion class is forbidden at launch.
     function vpfiAmountForFee() internal view returns (uint256) {
-        return LibVaipakam.cfgNotificationFee();
+        return LibFeeLevels.notificationFee();
     }
 
     /// @notice Records `user`'s consent to be billed for paid notifications
@@ -113,12 +116,17 @@ library LibNotificationFee {
     ///         `msg.sender`, never an argument. A cap above
     ///         `MAX_NOTIFICATION_FEE_CEIL` is refused rather than stored, so
     ///         the record always names a fee a bill could actually charge.
+    ///         A higher cap is a raised standing setting, so it waits while
+    ///         the wallet is locked or being recovered; a lower one and zero
+    ///         never do.
     function setConsent(address user, uint256 cap) internal {
         if (cap > LibVaipakam.MAX_NOTIFICATION_FEE_CEIL) {
             revert NotificationFeeConsentAboveCeiling(cap, LibVaipakam.MAX_NOTIFICATION_FEE_CEIL);
         }
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        emit NotificationFeeConsentSet(user, s.notificationFeeConsentCap[user], cap);
+        uint256 previous = s.notificationFeeConsentCap[user];
+        if (cap > previous) LibProtectedAccount.requireRaiseOpen(user);
+        emit NotificationFeeConsentSet(user, previous, cap);
         s.notificationFeeConsentCap[user] = cap;
     }
 
@@ -170,9 +178,8 @@ library LibNotificationFee {
     ///         flagged wallet. An already-billed side stays a silent no-op
     ///         whatever its loan's status, so a retry never turns into a
     ///         revert.
-    /// @param  payer         The vault owner (lender or borrower). The
-    ///                       caller (`NotificationFeeFacet.markNotifBilled`) supplies
-    ///                       whichever party matches `isLenderSide`.
+    /// @param  payer         The wallet that holds that side's position now,
+    ///                       supplied by `NotificationFeeFacet.markNotifBilled`.
     function bill(uint256 loanId, bool isLenderSide, address payer) internal {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Loan storage loan = s.loans[loanId];
@@ -210,6 +217,7 @@ library LibNotificationFee {
         //    withdraw refreshes the payer's tier record itself (#1820).
         uint256 balanceBefore = IERC20(vpfi).balanceOf(address(this));
         LibVaultOutflow.toDiamondERC20(payer, vpfi, vpfiAmount, loanId, OutflowReason.RECYCLE);
+        LibDepositoryLedger.capAtFree(payer, vpfi);
 
         // 2. Credit the recycle bucket now that the tariff sits on the
         //    Diamond — the first live non-forfeit absorption class

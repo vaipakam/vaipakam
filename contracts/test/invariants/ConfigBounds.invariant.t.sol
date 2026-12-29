@@ -10,6 +10,8 @@ import {ConfigFacet} from "../../src/facets/ConfigFacet.sol";
 import {LibVaipakam} from "../../src/libraries/LibVaipakam.sol";
 import {HelperTest} from "../HelperTest.sol";
 import {ArtifactDeploy} from "../../script/lib/ArtifactDeploy.sol";
+import {FeeLevelsFacet} from "../../src/facets/FeeLevelsFacet.sol";
+import {LibPausable} from "../../src/libraries/LibPausable.sol";
 
 /**
  * @title ConfigBoundsInvariant
@@ -27,7 +29,7 @@ import {ArtifactDeploy} from "../../script/lib/ArtifactDeploy.sol";
  *         Caps mirror the private constants in ConfigFacet:
  *           MAX_FEE_BPS       = 5_000 (50%)
  *           MAX_SLIPPAGE_BPS  = 2_500 (25%)
- *           MAX_INCENTIVE_BPS = 2_000 (20%)
+ *           MAX_INCENTIVE_BPS = 400 (20%)
  *           MAX_DISCOUNT_BPS  = 9_000 (90%)
  *         plus volatilityLtvThresholdBps > 10_000 when non-zero, and tier
  *         monotonicity (strict thresholds up to t3, ≤ to t4; non-strict on
@@ -50,7 +52,7 @@ contract ConfigBoundsInvariant is Test {
         AccessControlFacet ac = AccessControlFacet(ArtifactDeploy.deploy(type(AccessControlFacet).name));
         ConfigFacet cfg = ConfigFacet(ArtifactDeploy.deploy(type(ConfigFacet).name));
 
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](2);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](3);
         cuts[0] = IDiamondCut.FacetCut({
             facetAddress: address(ac),
             action: IDiamondCut.FacetCutAction.Add,
@@ -61,12 +63,20 @@ contract ConfigBoundsInvariant is Test {
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helper.getConfigFacetSelectors()
         });
+        cuts[2] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(FeeLevelsFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helper.getFeeLevelsFacetSelectors()
+        });
         IDiamondCut(address(diamond)).diamondCut(cuts, address(0), "");
 
         AccessControlFacet(address(diamond)).initializeAccessControl();
         // Diamond born paused (LibPausable). Clear via direct
         // storage write since this fixture doesn't cut AdminFacet.
         vm.store(address(diamond), bytes32(uint256(0x2160e84a745d8897ad2778886d40d3563c8bc30c059c5f2173e21e9d47057400)), bytes32(0));
+
+        // Opened once, so a rise waits here as it does on a live network.
+        vm.store(address(diamond), LibPausable.FIRST_UNPAUSE_SLOT, bytes32(uint256(uint160(address(this)))));
 
         handler = new ConfigHandler(address(diamond));
         // Owner has ADMIN_ROLE after initializeAccessControl; delegate to
@@ -82,23 +92,26 @@ contract ConfigBoundsInvariant is Test {
     // ─── Invariants ─────────────────────────────────────────────────────
 
     uint256 private constant MAX_FEE_BPS = 5_000;
+    uint256 private constant MAX_INTEREST_SHARE_BPS = 1_500;
+    uint256 private constant MAX_FIRST_PERIOD_BPS = 30;
+    uint256 private constant MAX_HANDLING_FEE_BPS = 300;
     uint256 private constant MAX_SLIPPAGE_BPS = 2_500;
-    uint256 private constant MAX_INCENTIVE_BPS = 2_000;
+    uint256 private constant MAX_INCENTIVE_BPS = 400;
     uint256 private constant MAX_DISCOUNT_BPS = 9_000;
 
-    /// @notice Fees resolved through ConfigFacet never exceed MAX_FEE_BPS.
+    /// @notice Each fee in force never exceeds its own ceiling.
     function invariant_FeesWithinCap() public view {
         (uint256 treasury, uint256 init) =
             ConfigFacet(address(diamond)).getFeesConfig();
-        assertLe(treasury, MAX_FEE_BPS, "treasuryFeeBps > cap");
-        assertLe(init, MAX_FEE_BPS, "loanInitiationFeeBps > cap");
+        assertLe(treasury, MAX_INTEREST_SHARE_BPS, "treasuryFeeBps > cap");
+        assertLe(init, MAX_FIRST_PERIOD_BPS, "loanInitiationFeeBps > cap");
     }
 
     /// @notice Liquidation knobs all sit within their individual caps.
     function invariant_LiquidationConfigWithinCaps() public view {
         (uint256 handlingFee, uint256 slippage, uint256 incentive) =
             ConfigFacet(address(diamond)).getLiquidationConfig();
-        assertLe(handlingFee, MAX_FEE_BPS, "handlingFeeBps > cap");
+        assertLe(handlingFee, MAX_HANDLING_FEE_BPS, "handlingFeeBps > cap");
         assertLe(slippage, MAX_SLIPPAGE_BPS, "maxSlippageBps > cap");
         assertLe(incentive, MAX_INCENTIVE_BPS, "maxIncentiveBps > cap");
     }
@@ -156,48 +169,41 @@ contract ConfigHandler is Test {
     }
 
     function setTreasuryFeeBps(uint16 treasury) external {
-        try ConfigFacet(diamond).setTreasuryFeeBps(treasury) {} catch {}
+        try FeeLevelsFacet(diamond).setTreasuryFeeBps(treasury) {} catch {}
     }
 
-    function setLiquidationConfig(
-        uint16 handlingFee,
-        uint16 slippage,
-        uint16 incentive
-    ) external {
-        try ConfigFacet(diamond).setLiquidationConfig(handlingFee, slippage, incentive) {} catch {}
+    function setLoanInitiationFee(uint16 firstPeriod, uint16 firstDays, uint16 yearly, uint16 yearlyLimit) external {
+        try FeeLevelsFacet(diamond).setLoanInitiationFee(firstPeriod, firstDays, yearly, yearlyLimit) {} catch {}
+    }
+
+    function setLiquidationHandlingFeeBps(uint16 handlingFee) external {
+        try FeeLevelsFacet(diamond).setLiquidationHandlingFeeBps(handlingFee) {} catch {}
+    }
+
+    function setMaxLiquidationSlippageBps(uint16 slippage) external {
+        try ConfigFacet(diamond).setMaxLiquidationSlippageBps(slippage) {} catch {}
+    }
+
+    function setCallerReward(uint16 base, uint16 most) external {
+        try FeeLevelsFacet(diamond).setCallerReward(base, most) {} catch {}
     }
 
     function setRiskConfig(uint16 volLtv, uint16 rental) external {
         try ConfigFacet(diamond).setRiskConfig(volLtv, rental) {} catch {}
     }
 
-    function setVpfiTierThresholds(
-        uint256 t1,
-        uint256 t2,
-        uint256 t3,
-        uint256 t4
-    ) external {
-        // Bound to sensible ranges so the fuzzer actually lands valid
-        // orderings some fraction of the time; the invariant-breaking
-        // sequences are still reachable because out-of-order combos get
-        // rejected by the validator, leaving storage unchanged.
-        t1 = bound(t1, 0, 1_000_000 ether);
-        t2 = bound(t2, 0, 1_000_000 ether);
-        t3 = bound(t3, 0, 1_000_000 ether);
-        t4 = bound(t4, 0, 1_000_000 ether);
-        try
-            ConfigFacet(diamond).setVpfiTierThresholds(t1, t2, t3, t4)
-        {} catch {}
+    /// @dev Bound to sensible ranges, in whole VPFI, so the fuzzer lands valid
+    ///      tables some fraction of the time; an out-of-order one is refused
+    ///      and changes nothing.
+    function setVpfiDiscountTable(uint16[4] calldata discounts, uint256[4] memory starts) external {
+        for (uint256 i; i < 4; ++i) {
+            starts[i] = bound(starts[i], 0, 1_000_000) * 1 ether;
+        }
+        try FeeLevelsFacet(diamond).setVpfiDiscountTable(discounts, starts) {} catch {}
     }
 
-    function setVpfiTierDiscountBps(
-        uint16 t1,
-        uint16 t2,
-        uint16 t3,
-        uint16 t4
-    ) external {
-        try
-            ConfigFacet(diamond).setVpfiTierDiscountBps(t1, t2, t3, t4)
-        {} catch {}
+    /// @dev Time passes, so an announced rise can take over between two calls.
+    function wait_(uint32 secs) external {
+        vm.warp(block.timestamp + bound(secs, 1, 2 hours));
     }
 }

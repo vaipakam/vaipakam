@@ -5,7 +5,11 @@
 //
 // The rate reference keeps, per asset, one or more series of a market lending
 // rate: the median of the series' agreeing sources, stepped and capped by the
-// series' own configuration. An asset has one live series at a time (#4173):
+// series' own configuration. A source's reading is how much its market's
+// borrowing index has grown since the series' last update, stated as a yearly
+// rate, so the update also notes every index for the next one. More than half
+// of the sources a series names have to agree. A proposed series has no figure
+// until its first agreed update, and can't open before it. An asset has one live series at a time (#4173):
 // opening a newer one retires the last at once. Nothing in the protocol writes a series by
 // itself. `update(asset)` is permissionless and folds every source of each
 // series the asset has written (its newest series and a proposed one waiting
@@ -30,9 +34,8 @@
 //      are named and the chain is skipped.
 //   2. Which assets, from the reference itself: `seriesCount`, then every
 //      series (`seriesOf`), at the head block. Each asset with a Pending or
-//      Live series is a candidate. A Live series that has been retired (a
-//      newer one opened) keeps its state but is no longer
-//      written, so step 3 reads what an update would actually write.
+//      Live series is a candidate. A series another one replaced is no
+//      longer written, so it makes no asset a candidate.
 //   3. For each candidate, the series `update` would write (`newestSeries` and
 //      `pendingSeries`) and each one's spacing and interval (`configOf`).
 //      An asset is DUE when at least one written series is past its minimum
@@ -48,7 +51,9 @@
 //      the reference: which series it wrote and what the quorum decided
 //      (accepted, or held: a source muted, too few readings, no agreement).
 //      A held update is still an update (the series stays fresh and records
-//      the hold); the run line names it so an operator sees the sources
+//      the hold). One held update is ordinary when a source was unreadable at
+//      the last one: its index was not noted then, so it counts again from the
+//      update after this; the run line names it so an operator sees the sources
 //      disagree. A series the run expected to write and the call did not
 //      (another caller wrote it first) is named.
 //
@@ -93,7 +98,7 @@ export const RECEIPT_TIMEOUT_MS = 30_000;
 const READ_CHUNK = 100;
 
 /** `IRateReference.SeriesState`. */
-export const SERIES_STATE = { None: 0, Pending: 1, Live: 2, Cancelled: 3 } as const;
+export const SERIES_STATE = { None: 0, Pending: 1, Live: 2, Cancelled: 3, Replaced: 4 } as const;
 
 /** `IRateReference.Outcome`, as the run line names it. */
 export const OUTCOME_NAMES = ['Accepted', 'HeldMuted', 'HeldFewReadings', 'HeldNoAgreement'] as const;

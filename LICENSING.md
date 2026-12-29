@@ -22,6 +22,7 @@ Except, under the default license:
 
 - `contracts/src/interfaces/ILaunchGate.sol`: the launch's own call on its readiness gate, built on the gate's BUSL readiness types; not an integration interface.
 - `contracts/src/interfaces/ISwapAttemptHost.sol`: a Diamond-internal self-call host built on the BUSL swap library's types; not an integration interface.
+- `contracts/src/interfaces/IBasketLegSaleHost.sol`: a Diamond-internal self-call host built on the BUSL basket and swap libraries' types; not an integration interface.
 
 License text: `packages/contracts/LICENSE`, `packages/lend-kit/LICENSE`, `contracts/src/interfaces/LICENSE`, `licensing/Apache-2.0.txt`. Notice: `packages/contracts/NOTICE`, `packages/lend-kit/NOTICE`, `contracts/src/interfaces/NOTICE`.
 

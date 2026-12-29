@@ -21,6 +21,9 @@ import {RepayFacet} from "../src/facets/RepayFacet.sol";
 import {AddCollateralFacet} from "../src/facets/AddCollateralFacet.sol";
 import {RiskMatchLiquidationFacet} from "../src/facets/RiskMatchLiquidationFacet.sol";
 import {FallbackCustodyFacet} from "../src/facets/FallbackCustodyFacet.sol";
+import {ClaimPartView, IClaimPartsHost} from "../src/interfaces/IClaimPartsHost.sol";
+import {MulticallFacet} from "../src/facets/MulticallFacet.sol";
+import {ForcedSaleFacet} from "../src/facets/ForcedSaleFacet.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {VaipakamVaultImplementation} from "../src/VaipakamVaultImplementation.sol";
 import {LibProtectedAccount} from "../src/libraries/LibProtectedAccount.sol";
@@ -32,7 +35,7 @@ import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {VaipakamNFTFacet} from "../src/facets/VaipakamNFTFacet.sol";
 import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
-import {defaultQuote, liquidationQuote} from "./helpers/ForcedSaleQuote.sol";
+import {defaultQuote, liquidationQuote, claimSaleQuote, forcedSalePlan} from "./helpers/ForcedSaleQuote.sol";
 import {LibTestVaultBeacon} from "./helpers/LibTestVaultBeacon.sol";
 import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
@@ -225,11 +228,11 @@ contract FallbackCustodyTest is CustodyInvariantBase {
 
         vm.prank(fcBorrower);
         vm.expectRevert(abi.encodeWithSelector(LibProtectedAccount.AmountExceedsFree.selector, d + 1, d));
-        VPFIDiscountFacet(address(diamond)).withdrawVPFIFromVault(d + 1);
+        VPFIDiscountFacet(address(diamond)).withdrawVPFIFromVault(d + 1, fcBorrower, d + 1);
 
         uint256 wallet0 = IERC20(vpfi).balanceOf(fcBorrower);
         vm.prank(fcBorrower);
-        VPFIDiscountFacet(address(diamond)).withdrawVPFIFromVault(d);
+        VPFIDiscountFacet(address(diamond)).withdrawVPFIFromVault(d, fcBorrower, d);
         assertEq(IERC20(vpfi).balanceOf(fcBorrower) - wallet0, d, "the free deposit is withdrawable");
         assertEq(_fcRow(id), FC_COLLATERAL, "the custody row is untouched");
         assertEq(_fcLien(id), FC_COLLATERAL, "and so is its lien");
@@ -340,15 +343,16 @@ contract FallbackCustodyTest is CustodyInvariantBase {
     ///         notifies restamp BEFORE the vault outflow and the terminal sync
     ///         changes no charged amount here, so without the final restamp
     ///         the stamp would keep the departed custody.
-    function test_F6b_inKind_oracleDead_borrowerStampMatchesTrackedAfterward() public {
+    function test_F6b_inKind_lenderTakesAll_borrowerStampMatchesTrackedAfterward() public {
         uint256 id = _fcForward(vpfi);
         uint256 u = 400e18;
         _fcDepositVpfi(fcBorrower, u);
-        mockOraclePrice(vpfi, 0, 8);
+        // Worth next to nothing: the lender is owed more than all of it.
+        mockOraclePrice(vpfi, 1, 8);
         _fcLiquidateToFallback(id);
         mockOraclePrice(vpfi, 1e8, 8);
         (uint256 l, uint256 t, uint256 b) = _fcSlices(id);
-        assertEq(l, FC_COLLATERAL, "fixture-live: without a price the lender takes everything");
+        assertEq(l, FC_COLLATERAL, "fixture-live: the lender takes everything");
         assertEq(t, 0, "fixture-live: no treasury slice");
         assertEq(b, 0, "fixture-live: no borrower slice");
 
@@ -395,120 +399,291 @@ contract FallbackCustodyTest is CustodyInvariantBase {
         assertEq(dayClose, tracked - bVpfi, "the stamp excludes what the stored borrower owes the holder");
     }
 
-    /// @notice F7. A successful claim-time retry sells exactly the custody
-    ///         row, never the FallbackPending top-up beside it, and leaves the
-    ///         lien at exactly the top-up.
-    /// @dev    Kills: a retry sized to `collateralAmount` (row + top-up).
-    function test_F7_retrySuccess_sellsExactlyTheRow_topUpStaysLiened() public {
+    /// @notice F7. A sale at the lender's claim sells the quoted part of the
+    ///         custody row, never the FallbackPending top-up beside it. What
+    ///         it didn't need and the top-up stay under the lien, and both are
+    ///         the borrower side's to claim.
+    function test_F7_claimSale_sellsThePlan_restAndTopUpStayLiened() public {
         uint256 id = _fcForward(weth);
         _fcLiquidateToFallback(id);
         uint256 topUp = 37e18;
         _fcTopUp(id, topUp);
         assertEq(_fcRow(id), FC_COLLATERAL, "fixture-live: the row");
         assertEq(_fcLien(id), FC_COLLATERAL + topUp, "fixture-live: the lien covers row and top-up");
+        ForcedSaleFacet.ForcedSalePlan memory plan = _fcPlan(id);
+        assertTrue(plan.covered, "fixture-live: the row covers the need");
+        assertLt(plan.maxSell, FC_COLLATERAL, "fixture-live: with some to spare");
 
         uint256 venue0 = _fcBal(weth, address(workingAdapter));
         uint256 diamond0 = _fcBal(weth, address(diamond));
         vm.recordLogs();
-        vm.prank(fcLender);
-        ClaimFacet(address(diamond)).claimAsLenderWithRetry(id, _fcRoute(false));
-        Vm.Log[] memory logs = vm.getRecordedLogs();
-        (bool ran, bool ok) = _fcRetryOutcome(logs, id);
-        assertTrue(ran && ok, "fixture-live: the retry ran and succeeded");
+        _fcClaimSale(id, plan.sell);
+        FcMove[] memory moves = _fcMoves(vm.getRecordedLogs(), id);
 
-        assertEq(_fcBal(weth, address(workingAdapter)) - venue0, FC_COLLATERAL, "the venue sold exactly the row");
+        assertEq(_fcBal(weth, address(workingAdapter)) - venue0, plan.sell, "the venue bought exactly the quoted part");
         assertEq(_fcBal(weth, address(diamond)), diamond0, "nothing of it rests in the Diamond");
-        assertEq(_fcLien(id), topUp, "the lien is exactly the top-up");
+        uint256 rest = FC_COLLATERAL - plan.sell;
+        assertEq(_fcLien(id), rest + topUp, "the lien is the rest and the top-up");
         assertEq(_fcRow(id), 0, "the row is spent");
-        (uint256 pulled, uint256 nPulled) = _fcSum(_fcMoves(logs, id), LibFallbackCustody.Move.RetryPulled);
+        (uint256 pulled, uint256 nPulled) = _fcSum(moves, LibFallbackCustody.Move.RetryPulled);
+        (uint256 retained, uint256 nRetained) = _fcSum(moves, LibFallbackCustody.Move.RetainedForBorrower);
         assertEq(nPulled, 1, "one pull");
-        assertEq(pulled, FC_COLLATERAL, "of the row");
+        assertEq(pulled, plan.sell, "of the quoted part");
+        assertEq(nRetained, 1, "one part kept");
+        assertEq(retained, rest, "the rest of the row");
+        assertEq(moves.length, 2, "and no other move");
+
+        (, uint256 held,) = ClaimViewFacet(address(diamond)).getBorrowerSurplusClaim(id);
+        uint256 weth0 = _fcBal(weth, fcBorrower);
+        uint256 usdc0 = _fcBal(usdc, fcBorrower);
+        vm.prank(fcBorrower);
+        ClaimFacet(address(diamond)).claimAsBorrower(id);
+        assertEq(_fcBal(weth, fcBorrower) - weth0, rest + topUp, "the borrower side takes the rest and the top-up");
+        assertEq(_fcBal(usdc, fcBorrower) - usdc0, held, "and what the sale left over");
     }
 
-    /// @notice F7b. After a successful VPFI retry the borrower's stamp equals
-    ///         the vault's tracked VPFI.
+    /// @notice F7b. After a VPFI sale at the claim the borrower's stamp is all
+    ///         the VPFI that is theirs: their free deposit, and the unsold rest
+    ///         that waits for the position they still hold. While the loan was
+    ///         in the fallback state the whole collateral was kept out of it.
     /// @dev    Kills: the retry's success-path restamp missing (the pull is a
     ///         vault withdraw, which never restamps).
-    function test_F7b_vpfiRetrySuccess_stampMatchesTracked() public {
+    function test_F7b_vpfiClaimSale_stampCountsTheUnsoldRest() public {
         uint256 id = _fcForward(vpfi);
         uint256 u = 250e18;
         _fcDepositVpfi(fcBorrower, u);
         _fcLiquidateToFallback(id);
         assertEq(_fcRow(id), FC_COLLATERAL, "fixture-live: VPFI custody is vault-held");
 
-        vm.recordLogs();
-        vm.prank(fcLender);
-        ClaimFacet(address(diamond)).claimAsLenderWithRetry(id, _fcRoute(false));
-        (bool ran, bool ok) = _fcRetryOutcome(vm.getRecordedLogs(), id);
-        assertTrue(ran && ok, "fixture-live: the retry ran and succeeded");
-
-        uint256 tracked = _fcTracked(fcBorrower, vpfi);
-        assertEq(tracked, u, "fixture-live: the custody left, the free deposit stays");
         (, uint256 dayClose) = _fcDayMinClose(fcBorrower);
-        assertEq(dayClose, tracked, "restamped after the retry pulled the custody out");
+        assertEq(dayClose, u, "before the claim: the free deposit alone");
+
+        uint256 quote = claimSaleQuote(address(diamond), id);
+        _fcClaimSale(id, quote);
+
+        uint256 rest = FC_COLLATERAL - quote;
+        assertEq(_fcTracked(fcBorrower, vpfi), u + rest, "fixture-live: the sold part left the vault");
+        (, dayClose) = _fcDayMinClose(fcBorrower);
+        assertEq(dayClose, u + rest, "the unsold rest is the borrower's own again");
     }
 
-    /// @notice F8. A failed retry restores exactly what it pulled, and the
-    ///         in-kind split that follows drains the row; the Diamond ends the
-    ///         claim holding nothing.
-    /// @dev    Kills: a missing restore (the custody would stay in the
-    ///         Diamond, or the split would find an empty row).
-    function test_F8_retryFails_restoresThePull_thenSplitsInKind() public {
+    /// @notice F7c. A second try that sells is divided on what the loan owes
+    ///         at that moment, as every forced sale that ends a loan: the
+    ///         lender side its debt and no more, the treasury the handling
+    ///         charge on it, and the whole rest held for the borrower side.
+    function test_F7c_retrySuccess_paysTheDebtAndTheCharge_restIsTheBorrowers() public {
+        uint256 id = _fcForward(weth);
+        vm.warp(vm.getBlockTimestamp() + 10 days);
+        _fcLiquidateToFallback(id);
+        assertEq(_fcRetryDivides(id), 0, "fixture-live: no late fee is owed");
+    }
+
+    /// @notice F7d. Past the due date the debt carries the late fee, and the
+    ///         second try pays it with the rest of the debt.
+    function test_F7d_retrySuccess_pastTheDueDate_paysTheLateFee() public {
+        uint256 id = _fcForward(weth);
+        vm.warp(vm.getBlockTimestamp() + (FC_LOAN_DAYS - 1) * 1 days);
+        _fcLiquidateToFallback(id);
+        vm.warp(vm.getBlockTimestamp() + 3 days);
+        assertGt(_fcRetryDivides(id), 0, "fixture-live: a late fee is owed");
+    }
+
+    /// @notice F7e. The lending token refuses the borrower's vault: the second
+    ///         try still pays the lender, and the borrower side's rest waits in
+    ///         the lender's vault, recorded for the borrower.
+    function test_F7e_retrySuccess_borrowersVaultRefused_restWaitsInTheLendersVault() public {
+        uint256 id = _fcForward(weth);
+        _fcLiquidateToFallback(id);
+        address bVault = VaultFactoryFacet(address(diamond)).getUserVaultAddress(fcBorrower);
+        vm.mockCallRevert(usdc, abi.encodeWithSelector(IERC20.transfer.selector, bVault), "refused");
+        uint256 debt = RepayFacet(address(diamond)).calculateRepaymentAmount(id);
+        uint256 charge = (debt * LibVaipakam.LIQUIDATION_HANDLING_FEE_BPS) / LibVaipakam.BASIS_POINTS;
+        uint256 all0 = _fcBal(usdc, fcLender) + _fcBal(usdc, treasuryEOA);
+        uint256 l0 = IERC20(usdc).balanceOf(VaultFactoryFacet(address(diamond)).getUserVaultAddress(fcLender));
+        uint256 sold = _fcPlan(id).sell;
+        _fcClaimSale(id, sold);
+        ClaimPartView[] memory p = IClaimPartsHost(address(diamond)).getClaimParts(id, false);
+        assertEq(p.length, 2, "two parts wait for the borrower");
+        uint256 k = p[0].asset == usdc ? 0 : 1;
+        assertEq(p[1 - k].asset, weth, "the unsold collateral");
+        assertEq(p[1 - k].amount, FC_COLLATERAL - sold, "all of it");
+        assertEq(p[k].asset, usdc, "and what the sale left over");
+        assertEq(p[k].vaultOwner, fcLender, "in the lender's vault");
+        assertEq(p[k].amount, sold - debt - charge, "all but the debt and the charge");
+        assertEq(
+            _fcBal(usdc, fcLender) + _fcBal(usdc, treasuryEOA) - all0,
+            debt + charge,
+            "the lender side and the treasury have their full parts, the waiting part never the lender's own"
+        );
+        address lVault = VaultFactoryFacet(address(diamond)).getUserVaultAddress(fcLender);
+        assertGe(
+            IERC20(usdc).balanceOf(lVault), l0 + p[0].amount, "the lender's vault holds the waiting part itself"
+        );
+    }
+
+    /// @dev Runs a second try that sells at one to one and
+    ///      checks each side's part against the debt read the moment before.
+    ///      Returns the late fee inside that debt.
+    function _fcRetryDivides(uint256 id) private returns (uint256 lateFee) {
+        LibVaipakam.Loan memory l = _fcLoan(id);
+        uint256 debt = RepayFacet(address(diamond)).calculateRepaymentAmount(id);
+        uint256 interest = (l.principal * l.interestRateBps * (vm.getBlockTimestamp() - l.startTime))
+            / (LibVaipakam.SECONDS_PER_YEAR * LibVaipakam.BASIS_POINTS);
+        lateFee = debt - l.principal - interest;
+        uint256 charge = (debt * LibVaipakam.LIQUIDATION_HANDLING_FEE_BPS) / LibVaipakam.BASIS_POINTS;
+        uint256 lender0 = _fcBal(usdc, fcLender);
+        uint256 treasury0 = _fcBal(usdc, treasuryEOA);
+
+        ForcedSaleFacet.ForcedSalePlan memory plan = _fcPlan(id);
+        assertEq(plan.debt, debt, "the plan names the debt");
+        assertApproxEqAbs(plan.need, debt + charge, 1, "and needs the debt and the charge, no more");
+        _fcClaimSale(id, plan.sell);
+
+        uint256 toLender = _fcBal(usdc, fcLender) - lender0;
+        uint256 toTreasury = _fcBal(usdc, treasuryEOA) - treasury0;
+        (address asset, uint256 held,) = ClaimViewFacet(address(diamond)).getBorrowerSurplusClaim(id);
+        assertEq(asset, usdc, "the rest is held in the lending token");
+        assertEq(held, plan.sell - debt - charge, "the borrower side holds all but the debt and the charge");
+        // The interest carries the ordinary yield share, as at every close.
+        assertEq(toLender + toTreasury, debt + charge, "the lender side and the treasury take the rest");
+        assertGe(toTreasury, charge, "the treasury has its charge");
+        assertGe(toLender, l.principal, "the lender side has its principal");
+        assertLe(toLender, debt, "and no more than the debt");
+    }
+
+    /// @notice F8. When no route fills, the claim is undone whole and named:
+    ///         the row, the lien, the vault, the record and the lender's token
+    ///         are as before. A later claim may sell, or take the split in
+    ///         kind.
+    function test_F8_noRouteFills_undoesTheClaim_thenEitherClaimWorks() public {
         uint256 id = _fcForward(weth);
         _fcLiquidateToFallback(id);
         (uint256 l, uint256 t, uint256 b) = _fcSlices(id);
-        uint256 diamond0 = _fcBal(weth, address(diamond));
+        uint256 quote = claimSaleQuote(address(diamond), id);
+        uint256 vault0 = IERC20(weth).balanceOf(_fcVault(fcBorrower));
+        LibSwap.AdapterCall[] memory failing = _fcRoute(true);
 
-        vm.recordLogs();
         vm.prank(fcLender);
-        ClaimFacet(address(diamond)).claimAsLenderWithRetry(id, _fcRoute(true));
-        Vm.Log[] memory logs = vm.getRecordedLogs();
-        (bool ran, bool ok) = _fcRetryOutcome(logs, id);
-        assertTrue(ran, "fixture-live: the retry ran");
-        assertFalse(ok, "fixture-live: and failed");
+        vm.expectRevert(abi.encodeWithSelector(FallbackCustodyFacet.FallbackSaleNotFilled.selector, id));
+        ClaimFacet(address(diamond)).claimAsLenderWithRetry(id, quote, failing);
 
-        FcMove[] memory moves = _fcMoves(logs, id);
-        (uint256 pulled, uint256 nPulled) = _fcSum(moves, LibFallbackCustody.Move.RetryPulled);
-        (uint256 restored, uint256 nRestored) = _fcSum(moves, LibFallbackCustody.Move.RetryRestored);
-        assertEq(nPulled, 1, "one pull");
-        assertEq(nRestored, 1, "one restore");
-        assertEq(pulled, FC_COLLATERAL, "the pull took the row");
-        assertEq(restored, pulled, "the restore returned exactly the pull");
-        (uint256 toTreasury,) = _fcSum(moves, LibFallbackCustody.Move.ToTreasury);
-        (uint256 toLender,) = _fcSum(moves, LibFallbackCustody.Move.ToLender);
-        (uint256 retained,) = _fcSum(moves, LibFallbackCustody.Move.RetainedForBorrower);
-        assertEq(toTreasury, t, "treasury slice");
-        assertEq(toLender, l, "lender slice");
-        assertEq(retained, b, "borrower slice");
-        assertEq(_fcBal(weth, address(diamond)), diamond0, "the Diamond holds nothing after the claim");
-        assertEq(_fcRow(id), 0, "the row is drained");
+        assertEq(_fcRow(id), FC_COLLATERAL, "the row is as before");
+        assertEq(_fcLien(id), FC_COLLATERAL, "and the lien");
+        assertEq(IERC20(weth).balanceOf(_fcVault(fcBorrower)), vault0, "and the vault");
+        (uint256 l1, uint256 t1, uint256 b1) = _fcSlices(id);
+        assertTrue(l1 == l && t1 == t && b1 == b, "and the record");
+        assertEq(uint8(_fcStatus(id)), uint8(LibVaipakam.LoanStatus.FallbackPending), "and the loan");
+        assertEq(LibTestPositionNFT.core(address(diamond)).ownerOf(_fcLoan(id).lenderTokenId), fcLender, "and the token");
+
+        uint256 undone = vm.snapshotState();
+        _fcClaimSale(id, quote);
+        assertEq(uint8(_fcStatus(id)), uint8(LibVaipakam.LoanStatus.Defaulted), "a good route sells");
+
+        vm.revertToState(undone);
+        uint256 lender0 = _fcBal(weth, fcLender);
+        vm.prank(fcLender);
+        ClaimFacet(address(diamond)).claimAsLender(id);
+        assertEq(_fcBal(weth, fcLender) - lender0, l, "a claim without routes takes the collateral");
+        assertEq(_fcRow(id), 0, "and drains the row");
     }
 
-    /// @notice F8b. A borrower flagged after entry cannot strand the lender:
-    ///         the failed retry's restore goes back into the flagged vault
-    ///         through the pinned deposit, and the lender is paid.
+    /// @notice F8b. A borrower flagged after entry stops neither claim: the
+    ///         sale draws on the flagged vault and pays the lender.
     /// @dev    Straddle: an unpinned vault resolution for the same borrower
-    ///         reverts `SanctionedAddress`. Kills: a plain deposit in place of
-    ///         the pinned primitive.
-    function test_F8b_flaggedBorrower_failedRetryRestores_lenderIsPaid() public {
+    ///         reverts `SanctionedAddress`.
+    function test_F8b_flaggedBorrower_claimSalePaysTheLender() public {
         uint256 id = _fcForward(weth);
         _fcLiquidateToFallback(id);
-        (uint256 l,,) = _fcSlices(id);
         sanctionsList.setFlagged(fcBorrower, true);
         vm.expectRevert(abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, fcBorrower));
         VaultFactoryFacet(address(diamond)).getOrCreateUserVault(fcBorrower);
 
-        uint256 lender0 = _fcBal(weth, fcLender);
-        vm.recordLogs();
+        uint256 lender0 = _fcBal(usdc, fcLender);
+        _fcClaimSale(id, claimSaleQuote(address(diamond), id));
+        assertGe(_fcBal(usdc, fcLender) - lender0, FC_PRINCIPAL, "the lender is paid from the sale");
+    }
+
+    /// @notice F8c. The step accepts exactly the range the preview states: one
+    ///         unit under or over is refused by name, both edges sell.
+    function test_F8c_claimSale_acceptsThePreviewedRangeOnly() public {
+        uint256 id = _fcForward(weth);
+        _fcLiquidateToFallback(id);
+        ForcedSaleFacet.ForcedSalePlan memory plan = _fcPlan(id);
+        uint256 start = vm.snapshotState();
+        uint256[2] memory outside = [plan.sell - 1, plan.maxSell + 1];
+        LibSwap.AdapterCall[] memory route = _fcRoute(false);
+        for (uint256 i; i < 2; ++i) {
+            vm.prank(fcLender);
+            vm.expectRevert(
+                abi.encodeWithSelector(
+                    ForcedSaleFacet.ForcedSaleQuoteOutOfRange.selector, id, outside[i], plan.sell, plan.maxSell
+                )
+            );
+            ClaimFacet(address(diamond)).claimAsLenderWithRetry(id, outside[i], route);
+        }
+        _fcClaimSale(id, plan.sell);
+        vm.revertToState(start);
+        _fcClaimSale(id, plan.maxSell);
+        assertEq(uint8(_fcStatus(id)), uint8(LibVaipakam.LoanStatus.Defaulted), "both edges sell");
+    }
+
+    /// @notice F8e. Both ways in one transaction: the sale first, the claim in
+    ///         kind second, each allowed to fail. Whichever comes first pays,
+    ///         once.
+    function test_F8e_saleThenClaimInKind_inOneBatch_paysOnce() public {
+        uint256 id = _fcForward(weth);
+        _fcLiquidateToFallback(id);
+        (uint256 l,,) = _fcSlices(id);
+        uint256 quote = claimSaleQuote(address(diamond), id);
+        uint256 usdc0 = _fcBal(usdc, fcLender);
+        uint256 weth0 = _fcBal(weth, fcLender);
+
+        uint256 start = vm.snapshotState();
+        _fcBoth(id, quote, true);
+        assertEq(_fcBal(usdc, fcLender), usdc0, "no route filled: nothing from a sale");
+        assertEq(_fcBal(weth, fcLender) - weth0, l, "and the collateral is paid");
+
+        vm.revertToState(start);
+        _fcBoth(id, quote, false);
+        assertGe(_fcBal(usdc, fcLender) - usdc0, FC_PRINCIPAL, "the sale paid");
+        assertEq(_fcBal(weth, fcLender), weth0, "and the second item paid nothing");
+    }
+
+    function _fcBoth(uint256 id, uint256 quote, bool fails) private {
+        MulticallFacet.Call[] memory calls = new MulticallFacet.Call[](2);
+        calls[0] = MulticallFacet.Call({
+            callData: abi.encodeCall(ClaimFacet.claimAsLenderWithRetry, (id, quote, _fcRoute(fails))),
+            allowFailure: true
+        });
+        calls[1] = MulticallFacet.Call({
+            callData: abi.encodeCall(ClaimFacet.claimAsLender, (id)),
+            allowFailure: true
+        });
         vm.prank(fcLender);
-        ClaimFacet(address(diamond)).claimAsLenderWithRetry(id, _fcRoute(true));
-        Vm.Log[] memory logs = vm.getRecordedLogs();
-        (bool ran, bool ok) = _fcRetryOutcome(logs, id);
-        assertTrue(ran && !ok, "fixture-live: the retry ran and failed");
-        (uint256 restored, uint256 nRestored) = _fcSum(_fcMoves(logs, id), LibFallbackCustody.Move.RetryRestored);
-        assertEq(nRestored, 1, "the custody was restored into the flagged vault");
-        assertEq(restored, FC_COLLATERAL, "all of it");
-        assertEq(_fcBal(weth, fcLender) - lender0, l, "and the lender is paid the lender slice");
+        MulticallFacet(address(diamond)).multicall(calls);
+    }
+
+    /// @notice F8d. When the row is worth less than the need, all of it is
+    ///         sold, the lender side comes first, and nothing is kept.
+    function test_F8d_rowBelowTheNeed_allSold_lenderFirst() public {
+        uint256 id = _fcForward(weth);
+        _fcLiquidateToFallback(id);
+        mockOraclePrice(weth, 0.4e8, 8); // the row is worth 800 of a 1,020 need
+        ForcedSaleFacet.ForcedSalePlan memory plan = _fcPlan(id);
+        assertFalse(plan.covered, "fixture-live: the row can't cover the need");
+        assertEq(plan.sell, FC_COLLATERAL, "all of it is offered");
+        assertEq(plan.maxSell, FC_COLLATERAL, "and no other amount");
+        assertEq(plan.floorBps, LibVaipakam.cfgMaxLiquidationSlippageBps(), "under the full limit");
+
+        workingAdapter.setOutputMultiplierBps(4_000); // 800 for the row
+        uint256 lender0 = _fcBal(usdc, fcLender);
+        uint256 treasury0 = _fcBal(usdc, treasuryEOA);
+        _fcClaimSale(id, plan.sell);
+        assertEq(_fcBal(usdc, fcLender) - lender0, 800e18, "the lender side takes all of it");
+        assertEq(_fcBal(usdc, treasuryEOA), treasury0, "the treasury nothing");
+        (, uint256 held,) = ClaimViewFacet(address(diamond)).getBorrowerSurplusClaim(id);
+        assertEq(held, 0, "and nothing is left over");
+        assertEq(_fcLien(id), 0, "no collateral is kept");
     }
 
     // =====================================================================
@@ -617,7 +792,7 @@ contract FallbackCustodyTest is CustodyInvariantBase {
         uint256 lien0 = _fcLien(a);
         uint256 vault0 = _fcBal(weth, aVault);
         uint256 diamond0 = _fcBal(weth, address(diamond));
-        (,,, uint256 due0,,,) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(a);
+        (,,, uint256 due0,,) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(a);
 
         vm.recordLogs();
         vm.prank(fcMatcher);
@@ -627,7 +802,7 @@ contract FallbackCustodyTest is CustodyInvariantBase {
         assertEq(uint8(_fcStatus(a)), uint8(LibVaipakam.LoanStatus.FallbackPending), "fixture-live: A is a partial leg");
         assertEq(r.movedY, m, "fixture-live: leg Y consumed m of A's row");
         assertEq(r.incentiveY, m - p, "fixture-live: the fee on top of B's debt, out of A's row");
-        (,,, uint256 due1,,,) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(a);
+        (,,, uint256 due1,,) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(a);
         _fcAssertDueLeft(a, due0, r.movedX - r.incentiveX);
 
         assertEq(_fcRow(a), n, "the row dropped by exactly the consumed amount");
@@ -688,7 +863,7 @@ contract FallbackCustodyTest is CustodyInvariantBase {
         uint256 frozen = due0 - FC_PRINCIPAL - bonus0;
         uint256 paidInterest = cleared - (FC_PRINCIPAL - p1);
         frozen = frozen > paidInterest ? frozen - paidInterest : 0;
-        (,,, uint256 due1,,,) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(a);
+        (,,, uint256 due1,,) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(a);
         assertEq(
             due1,
             p1 + frozen + Math.ceilDiv(bonus0 * p1, FC_PRINCIPAL),
@@ -746,7 +921,7 @@ contract FallbackCustodyTest is CustodyInvariantBase {
         uint256 a = _fcForward(weth);
         _fcLiquidateToFallback(a);
         uint256 b = _fcOpen(fcLender2, fcBorrower2, fcBorrower2Pk, weth, 2 * FC_REVERSE_PRINCIPAL, usdc, 2 * FC_REVERSE_COLLATERAL);
-        (,,, uint256 dueA,,,) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(a);
+        (,,, uint256 dueA,,) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(a);
         // What a cure would charge now: the leg clears exactly that, and the
         // snapshot's bonus (in `dueA`) is never paid by a match.
         uint256 cureA = RepayFacet(address(diamond)).calculateRepaymentAmount(a);
@@ -853,7 +1028,7 @@ contract FallbackCustodyTest is CustodyInvariantBase {
         LibSwap.AdapterCall[] memory failing = _fcRoute(true);
         vm.prank(fcLender);
         vm.expectRevert(refusal);
-        ClaimFacet(address(diamond)).claimAsLenderWithRetry(a, failing);
+        ClaimFacet(address(diamond)).claimAsLenderWithRetry(a, FC_COLLATERAL, failing);
 
         _fcSetRisk(a, FC_HF_HEALTHY, FC_LTV_HEALTHY);
         vm.prank(fcBorrower);
@@ -881,8 +1056,8 @@ contract FallbackCustodyTest is CustodyInvariantBase {
 
     /// @notice F16b. A snapshot scaled to zero (active, total 0, row 0) is
     ///         vault-held and empty, NOT legacy: the lender claim pays the
-    ///         matched proceeds held for the lender, and the retry and the
-    ///         in-kind split short-circuit without moving anything.
+    ///         matched proceeds held for the lender and moves nothing else, and a
+    ///         claim with routes is refused: there is nothing to sell.
     /// @dev    RAW fixture, and why: the real shape needs a partial match that
     ///         consumes the whole row while principal remains, unreachable at
     ///         1:1 prices under the offer create floor (collateral >= ~1.76 x
@@ -900,19 +1075,25 @@ contract FallbackCustodyTest is CustodyInvariantBase {
         (uint256 row, uint256 legacy) = _fcCustody(a);
         assertEq(row, 0, "fixture-live: an empty row");
         assertEq(legacy, 0, "fixture-live: which is not legacy");
-        (,,,,, bool active,) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(a);
+        (,,,,, bool active) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(a);
         assertTrue(active, "fixture-live: under a still-active snapshot");
         assertEq(_fcSnapshotTotal(a), 0, "fixture-live: scaled to zero");
 
         uint256 lender0 = _fcBal(usdc, fcLender);
         uint256 diamond0 = _fcBal(weth, address(diamond));
+        LibSwap.AdapterCall[] memory route = _fcRoute(false);
+        vm.prank(fcLender);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                ForcedSaleFacet.ForcedSaleNotDue.selector, a, uint8(ForcedSaleFacet.ForcedSaleKind.FallbackRetry)
+            )
+        );
+        ClaimFacet(address(diamond)).claimAsLenderWithRetry(a, 0, route);
+
         vm.recordLogs();
         vm.prank(fcLender);
-        ClaimFacet(address(diamond)).claimAsLenderWithRetry(a, _fcRoute(true));
-        Vm.Log[] memory logs = vm.getRecordedLogs();
-        (bool ran, bool ok) = _fcRetryOutcome(logs, a);
-        assertTrue(ran && !ok, "the retry short-circuited to a failure");
-        assertEq(_fcMoves(logs, a).length, 0, "and nothing moved: no row move at all");
+        ClaimFacet(address(diamond)).claimAsLender(a);
+        assertEq(_fcMoves(vm.getRecordedLogs(), a).length, 0, "and nothing moved: no row move at all");
         assertEq(_fcBal(usdc, fcLender) - lender0, held, "the lender is paid the held proceeds");
         assertEq(_fcBal(weth, address(diamond)), diamond0, "the Diamond is untouched");
     }
@@ -966,7 +1147,7 @@ contract FallbackCustodyTest is CustodyInvariantBase {
 
         vm.recordLogs();
         vm.prank(fcLender);
-        ClaimFacet(address(diamond)).claimAsLenderWithRetry(id, _fcRoute(true));
+        ClaimFacet(address(diamond)).claimAsLender(id);
         FcMove[] memory exit = _fcMoves(vm.getRecordedLogs(), id);
         assertGt(exit.length, 0, "fixture-live: the claim moved custody");
 
@@ -1146,9 +1327,6 @@ contract FallbackCustodyTest is CustodyInvariantBase {
                 lenderPrincipalDue: 0,
                 treasuryPrincipalDue: 0,
                 active: true,
-                retryAttempted: false,
-                rateNum: 0,
-                rateDen: 0,
                 lenderBonusDue: 0
             })
         );
@@ -1204,7 +1382,7 @@ contract FallbackCustodyTest is CustodyInvariantBase {
     }
 
     function _fcSlices(uint256 loanId) internal view returns (uint256 l, uint256 t, uint256 b) {
-        (l, t, b,,,,) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(loanId);
+        (l, t, b,,,) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(loanId);
     }
 
     function _fcSnapshotTotal(uint256 loanId) internal view returns (uint256) {
@@ -1321,13 +1499,12 @@ contract FallbackCustodyTest is CustodyInvariantBase {
     }
 
     /// @dev Replays `moves` from `start`, asserting each `custodyAfter` is the
-    ///      running row; returns the final row. Credits are `Entered` and
-    ///      `RetryRestored`; every other kind is a debit.
+    ///      running row; returns the final row. `Entered` is the one credit;
+    ///      every other kind is a debit.
     function _fcReplay(FcMove[] memory moves, uint256 start) internal pure returns (uint256 running) {
         running = start;
         for (uint256 i; i < moves.length; ++i) {
-            bool credit = moves[i].move == uint8(LibFallbackCustody.Move.Entered)
-                || moves[i].move == uint8(LibFallbackCustody.Move.RetryRestored);
+            bool credit = moves[i].move == uint8(LibFallbackCustody.Move.Entered);
             running = credit ? running + moves[i].amount : running - moves[i].amount;
             assertEq(moves[i].custodyAfter, running, "each move states the row it leaves");
         }
@@ -1348,19 +1525,16 @@ contract FallbackCustodyTest is CustodyInvariantBase {
         assertEq(m.custodyAfter, custodyAfter, "move custodyAfter");
     }
 
-    /// @dev The claim-time retry's `ClaimRetryExecuted` for `loanId`: whether
-    ///      it ran in the recorded call, and whether it succeeded.
-    function _fcRetryOutcome(Vm.Log[] memory logs, uint256 loanId) internal view returns (bool ran, bool ok) {
-        bytes32 sig = ClaimFacet.ClaimRetryExecuted.selector;
-        for (uint256 i; i < logs.length; ++i) {
-            if (
-                logs[i].emitter == address(diamond) && logs[i].topics.length > 1 && logs[i].topics[0] == sig
-                    && logs[i].topics[1] == bytes32(loanId)
-            ) {
-                ran = true;
-                (ok,) = abi.decode(logs[i].data, (bool, uint256));
-            }
-        }
+    /// @dev The plan of a sale at the lender's claim, as published now.
+    function _fcPlan(uint256 id) internal view returns (ForcedSaleFacet.ForcedSalePlan memory) {
+        return forcedSalePlan(address(diamond), id, ForcedSaleFacet.ForcedSaleKind.FallbackRetry);
+    }
+
+    /// @dev The lender's claim, selling `amount` through the paying venue.
+    function _fcClaimSale(uint256 id, uint256 amount) internal {
+        LibSwap.AdapterCall[] memory route = _fcRoute(false);
+        vm.prank(fcLender);
+        ClaimFacet(address(diamond)).claimAsLenderWithRetry(id, amount, route);
     }
 
     /// @dev The 2-way `InternalMatchExecuted` for the pair `(a, b)`.

@@ -661,7 +661,7 @@ keeper loops off-chain); each leg routes through
 to the Diamond, re-credited into `treasuryBalances`. The target
 allocation is a **fully governance-configurable list** of
 `(asset, bps)` entries (`s.treasuryConvertTargets`), set atomically by
-`ConfigFacet.setTreasuryConvertTargets` — one setter that expresses
+`TreasuryFacet.setTreasuryConvertTargets` — one setter that expresses
 add / remove / reweight and validates `Σ bps == 10000` on every write
 (1–8 entries, no zero address, no duplicates). There is no hardcoded
 ETH/wBTC/VPFI set and no compile-time default; the input balance is

@@ -210,6 +210,11 @@ export default [
             "name": "dueBy",
             "type": "uint64",
             "internalType": "uint64"
+          },
+          {
+            "name": "settingsVersion",
+            "type": "uint64",
+            "internalType": "uint64"
           }
         ]
       },
@@ -568,6 +573,16 @@ export default [
             "name": "boundMaxLiqDiscountBps",
             "type": "uint16",
             "internalType": "uint16"
+          },
+          {
+            "name": "lenderLendingLiquidity",
+            "type": "uint8",
+            "internalType": "enum LibVaipakam.LiquidityStatus"
+          },
+          {
+            "name": "lenderCollateralLiquidity",
+            "type": "uint8",
+            "internalType": "enum LibVaipakam.LiquidityStatus"
           }
         ]
       }
@@ -789,6 +804,11 @@ export default [
             "name": "dueBy",
             "type": "uint64",
             "internalType": "uint64"
+          },
+          {
+            "name": "settingsVersion",
+            "type": "uint64",
+            "internalType": "uint64"
           }
         ]
       },
@@ -939,6 +959,16 @@ export default [
             "name": "boundMaxLiqDiscountBps",
             "type": "uint16",
             "internalType": "uint16"
+          },
+          {
+            "name": "lenderLendingLiquidity",
+            "type": "uint8",
+            "internalType": "enum LibVaipakam.LiquidityStatus"
+          },
+          {
+            "name": "lenderCollateralLiquidity",
+            "type": "uint8",
+            "internalType": "enum LibVaipakam.LiquidityStatus"
           }
         ]
       }

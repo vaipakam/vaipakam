@@ -6,7 +6,7 @@ import { useOwnStateClient, type OwnStateClient } from '../../chain/ownRail';
 import { PAGES, currentAppHref } from '../../routes/pageMap';
 import { AcceptOffer } from '../../shared/accept/AcceptOffer';
 import { storedSource } from '../../shared/accept/acceptSource';
-import { readSaleFacts, saleTopUp } from '../../shared/accept/saleFacts';
+import { readSaleFacts, saleCollateralAssets, saleTopUp } from '../../shared/accept/saleFacts';
 import { AddressActions } from '../../shared/address/AddressActions';
 import { RentAccept } from '../../shared/rent/RentAccept';
 import { TakeRequest } from '../../shared/rent/TakeRequest';
@@ -19,6 +19,7 @@ import { readPriceGuard } from '../../shared/offers/priceGuard';
 import { roleTerms } from '../../shared/offers/acceptTerms';
 import { detailAction, detailRouteVerdict, readOfferDetail, type OfferDetail } from '../../shared/offers/offerDetail';
 import { collateralWords } from '../../shared/offers/collateralWords';
+import { collateralAssets, isSingle } from '../../shared/offers/offerCollateral';
 import { offerAmount, offerLine } from '../../shared/offers/offerLine';
 import { WhyNotMatching } from '../../shared/offers/WhyNotMatching';
 import { RepostRest } from '../../shared/post/RepostRest';
@@ -27,6 +28,7 @@ import { viewerWouldBorrow } from '../../shared/offers/allInRow';
 import type { OfferState } from '../../shared/offers/reads';
 import { ASSET_ERC20, OFFER_TYPE_LENDER } from '../../shared/positions/model';
 import { useScreenChain } from '../../shared/reads/chainRead';
+import { equivalentText } from '../../shared/reads/numeraireValue';
 import { tokenAmount, useTokenMeta, type TokenMetaMap } from '../../shared/reads/tokens';
 import { useOwnRead } from '../../shared/reads/useOwnRead';
 import { TermsPrompt } from '../../shared/terms/TermsPrompt';
@@ -56,6 +58,8 @@ const STATE_KEY: Record<OfferState, CopyKey> = {
 const ELSEWHERE_KEY = {
   nft: 'offerPage.elsewhereNft',
   offset: 'offerPage.elsewhereOffset',
+  basket: 'offerPage.elsewhereBasket',
+  collection: 'offerPage.elsewhereCollection',
 } as const satisfies Record<string, CopyKey>;
 
 /** Which take a held flow is: an owner's listing rented, a renter's
@@ -120,7 +124,7 @@ export function OfferPage() {
   // (owner decision 2026-11-09: no offer-book read before a wallet).
   const read = useOwnRead(parts, (c) => readOfferDetail(c, diamond, id!), { enabled: id !== null && connected && walletChain !== null });
   const d = read.data;
-  const meta = useTokenMeta(d?.kind === 'offer' ? [d.offer.lendingAsset, d.offer.collateralAsset, d.offer.prepayAsset] : []).data;
+  const meta = useTokenMeta(d?.kind === 'offer' ? [d.offer.lendingAsset, ...collateralAssets(d.offer), d.offer.prepayAsset] : []).data;
   // A held flow renders here when the read finds no terms (a cancel cleared
   // them), and inside the offer's body otherwise.
   const held = useHeldFlows(id);
@@ -191,9 +195,10 @@ function OfferBody({
   // (a refinance request's rate only); a sale or offset listing is fixed.
   const routeVerdict = detailRouteVerdict(d);
   const owns = action.kind === 'cancel';
-  const editable = mine && owns && d.state === 'open' && d.routeDead !== true && (d.purpose === 'plain' || d.purpose === 'refinance') && erc20;
+  const editable = mine && owns && d.state === 'open' && d.routeDead !== true && (d.purpose === 'plain' || d.purpose === 'refinance') && erc20 && isSingle(o);
   const edit = useEditOfferHeld(d.id);
-  const erc20Collateral = o.collateralAssetType === ASSET_ERC20;
+  const single = isSingle(o) ? o : null;
+  const erc20Collateral = single !== null && single.collateralAssetType === ASSET_ERC20;
   const unknown = text('receipt.unknown');
   const amt = (v: bigint) => offerAmount(o, v, meta, format);
   const collateral = collateralWords(o, meta, format);
@@ -239,6 +244,9 @@ function OfferBody({
             unknown={unknown}
           />
         )}
+        {o.collateralKind === 'collection' && (
+          <Fact label={text('offerPage.factPerLoan')} value={format('offerPage.collectionLoans', { amount: amt(o.perLoan), left: String(o.loans - o.filled), loans: String(o.loans) })} unknown={unknown} />
+        )}
         {erc20 && o.amountFilled > 0n && <Fact label={text('offerPage.factFilled')} value={amt(o.amountFilled)} unknown={unknown} />}
         {!erc20 && <Fact label={text('offerPage.factRented')} value={amt(o.amount)} unknown={unknown} />}
         {!erc20 && <Fact label={text('offerPage.factDailyFee')} value={tokenAmount(o.amount, o.prepayAsset, meta, format)} unknown={unknown} />}
@@ -247,14 +255,14 @@ function OfferBody({
           value={erc20 ? collateral : text('offerBook.noCollateral')}
           unknown={unknown}
         />
-        {!lend && erc20Collateral && o.collateralAmountFilled > 0n && (
-          <Fact label={text('offerPage.factCollateralFilled')} value={tokenAmount(o.collateralAmountFilled, o.collateralAsset, meta, format)} unknown={unknown} />
+        {!lend && single !== null && erc20Collateral && single.collateralAmountFilled > 0n && (
+          <Fact label={text('offerPage.factCollateralFilled')} value={tokenAmount(single.collateralAmountFilled, single.collateralAsset, meta, format)} unknown={unknown} />
         )}
         <Fact label={text('offerPage.factDuration')} value={format('offerPage.days', { days: BigInt(offerTermNow(o)).toString() })} unknown={unknown} />
         <Fact label={text('offerPage.factExpires')} value={o.expiresAt > 0n ? formatUtc(Number(o.expiresAt)) : text('offerPage.never')} unknown={unknown} />
         {wouldBorrow && walletChain && <AllInFact offer={o} diamond={walletChain.diamondAddress as Hex} meta={meta} />}
       </Facts>
-      {mine && d.state === 'open' && d.purpose === 'plain' && erc20 && erc20Collateral && walletChain && own && <WhyNotMatching offer={o} chain={walletChain} own={own} />}
+      {mine && d.state === 'open' && d.purpose === 'plain' && erc20 && single !== null && erc20Collateral && walletChain && own && <WhyNotMatching offer={single} chain={walletChain} own={own} />}
       {d.purpose === 'refinance' && <p className="tier-a">{format('offerPage.refinanceNote', { loan: o.refinanceTargetLoanId.toString() })}</p>}
       {d.purpose === 'loan-sale' && <p className="tier-a">{format('offerPage.loanSaleNote', { loan: d.linkedLoanId.toString() })}</p>}
       {d.purpose === 'loan-sale' && d.state === 'open' && walletChain && own && <SaleListingFacts detail={d} chain={walletChain} meta={meta} />}
@@ -273,8 +281,8 @@ function OfferBody({
       {d.state === 'sale-consumed' && <p className="tier-a">{text('offers.soldNote')}</p>}
       {d.state === 'cancelled' && <p className="tier-b">{text('offerPage.cancelledNote')}</p>}
       {d.state === 'expired' && <p className="tier-a">{text('offers.expiredHolds')}</p>}
-      {d.state === 'expired' && mine && walletChain !== null && walletChain.chainId === chain.chainId && viewer !== null && (
-        <RepostRest offer={o} viewer={viewer} chainId={walletChain.chainId} meta={meta} />
+      {d.state === 'expired' && mine && walletChain !== null && walletChain.chainId === chain.chainId && viewer !== null && single !== null && (
+        <RepostRest offer={single} viewer={viewer} chainId={walletChain.chainId} meta={meta} />
       )}
       {guardable && walletChain && own && guardShown && (
         <PriceGuardSection
@@ -300,6 +308,11 @@ function OfferBody({
                 {text('vault.openCurrent')}
               </a>
             )}
+          </p>
+        )}
+        {action.kind === 'collateral-unread' && (
+          <p className="tier-a notice-warn" data-testid="offer-collateral-unread">
+            {text('offerPage.collateralUnread')}
           </p>
         )}
         {action.kind === 'moved' && (
@@ -331,6 +344,7 @@ function SaleListingFacts({ detail: d, chain, meta }: { detail: Extract<OfferDet
   const { text, format } = useCopy();
   const diamond = chain.diamondAddress;
   const read = useOwnRead(['saleFacts', diamond, d.linkedLoanId.toString(), d.block.toString()], (c) => readSaleFacts(c, diamond, d.linkedLoanId, d.block).then((f) => ({ f, now: Math.floor(Date.now() / 1000) })));
+  const legMeta = useTokenMeta(read.data === null ? [] : saleCollateralAssets(read.data.f.collateral)).data;
   const unknown = text('receipt.unknown');
   const lending = d.offer.lendingAsset;
   if (read.state === 'failed') return <Notice tone="warn" tier="A">{format('saleTake.factsUnread', { reason: read.error ?? 'no answer' })}</Notice>;
@@ -353,9 +367,28 @@ function SaleListingFacts({ detail: d, chain, meta }: { detail: Extract<OfferDet
       />
       <Fact label={text('saleTake.rowAhead')} value={f.sellerClaimsAhead > 0n ? amt(f.sellerClaimsAhead) : text('saleTake.aheadNone')} unknown={unknown} />
       <Fact label={text('saleTake.rowSellerEarned')} value={format('saleTake.sellerEarnedValue', { amount: amt(f.sellerEarnedNow) })} unknown={unknown} />
+      {f.sellerPaidAtSale > 0n && <Fact label={text('saleTake.rowSellerPaid')} value={amt(f.sellerPaidAtSale)} unknown={unknown} />}
       <Fact label={text('saleTake.rowHeld')} value={format('saleTake.heldValue', { amount: amt(f.heldNow) })} unknown={unknown} />
       {f.advance !== null && <Fact label={text('saleTake.rowAdvance')} value={amt(f.advance.owed)} unknown={unknown} />}
-      <Fact label={text('saleTake.rowCollateral')} value={tokenAmount(f.collateralAmount, f.collateralAsset, meta, format)} unknown={unknown} />
+      {f.collateral.kind === 'single' ? (
+        <Fact label={text('saleTake.rowCollateral')} value={tokenAmount(f.collateral.amount, f.collateral.asset, meta, format)} unknown={unknown} />
+      ) : (
+        f.collateral.legs.map((l, i, all) => {
+          const amount = tokenAmount(l.amount, l.asset, legMeta, format);
+          return (
+            <Fact
+              key={l.asset}
+              label={format('saleTake.rowCollateralOf', { n: String(i + 1), total: String(all.length) })}
+              value={
+                l.value === null
+                  ? format('saleTake.collateralLegUnpriced', { amount })
+                  : format('saleTake.collateralLegValue', { amount, value: equivalentText({ kind: 'value', value: l.value }, null, l.asset, { text, format }) })
+              }
+              unknown={unknown}
+            />
+          );
+        })
+      )}
       <Fact
         label={text('saleTake.rowRisk')}
         value={f.risk === null ? null : format('saleTake.riskValue', { hf: formatScaled(f.risk.healthFactor), ltv: formatBps(f.risk.ltvBps) })}

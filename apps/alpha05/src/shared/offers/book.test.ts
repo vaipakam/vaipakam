@@ -78,9 +78,9 @@ describe('the offer book', () => {
     expect(bookRowFrom(json({ positionFlow: undefined })).moved).toBeNull();
   });
   it('keeps a request’s collateral ceiling, unknown when the index has not read it', () => {
-    expect(bookRowFrom(json({ offerType: 1, collateralAmountMax: '9000' })).collateralAmountMax).toBe(9000n);
-    expect(bookRowFrom(json({ offerType: 1, collateralAmountMax: null })).collateralAmountMax).toBeNull();
-    expect(bookRowFrom(json({ offerType: 0, collateralAmount: '5', collateralAmountMax: null })).collateralAmountMax).toBe(5n);
+    expect(bookRowFrom(json({ offerType: 1, collateralAmountMax: '9000' }))).toMatchObject({ collateralAmountMax: 9000n });
+    expect(bookRowFrom(json({ offerType: 1, collateralAmountMax: null }))).toMatchObject({ collateralAmountMax: null });
+    expect(bookRowFrom(json({ offerType: 0, collateralAmount: '5', collateralAmountMax: null }))).toMatchObject({ collateralAmountMax: 5n });
   });
   it('shows an address the index stored lowercased in checksum form', () => {
     expect(bookRowFrom(json({ creator: LENDER.toLowerCase() })).creator).toBe(getAddress(LENDER));
@@ -143,5 +143,19 @@ describe('makerTermsOf', () => {
     expect(makerTermsOf({ makerTerms: { state: 'no-terms-in-force' } })).toBe('none');
     expect(makerTermsOf({ makerTerms: { state: 'unknown' } })).toBe('unknown');
     expect(makerTermsOf({})).toBe('unknown');
+  });
+});
+
+describe('a row whose collateral is several assets or a set', () => {
+  const ZERO = '0x0000000000000000000000000000000000000000';
+  const basket = { offerType: 1, collateralAsset: ZERO, collateralAmount: '0', collateralAmountMax: '0' };
+  it('lists the assets the index read, and says unread otherwise', () => {
+    const legs = [{ asset: '0x3333333333333333333333333333333333333333', amount: '30', lenderCapBps: 0 }];
+    expect(bookRowFrom(json({ ...basket, collateralLegs: { state: 'read', found: 'basket', legs } }))).toMatchObject({ collateralKind: 'basket', legs: [{ amount: 30n }] });
+    expect(bookRowFrom(json({ ...basket, collateralLegs: { state: 'unread' } }))).toMatchObject({ collateralKind: 'basket', legs: null });
+    expect(bookRowFrom(json(basket))).toMatchObject({ collateralKind: 'basket', legs: null });
+  });
+  it('leaves it open whether a lender takes one NFT or any of a set, until the chain says', () => {
+    expect(bookRowFrom(json({ offerType: 0, collateralAssetType: 1 }))).toMatchObject({ collateralKind: 'nft', collateralAssetType: 1 });
   });
 });

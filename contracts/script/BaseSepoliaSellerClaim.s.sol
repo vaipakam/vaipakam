@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {NamedSettings} from "./lib/NamedSettings.sol";
 import {Script} from "forge-std/Script.sol";
 import {console} from "forge-std/console.sol";
 import {IERC20Metadata} from "@openzeppelin/contracts/token/ERC20/extensions/IERC20Metadata.sol";
@@ -128,7 +129,12 @@ contract BaseSepoliaSellerClaim is Script {
         vm.startBroadcast(borrowerKey);
         ERC20Mock(o.collateralAsset).mint(borrower, o.collateralAmount);
         ERC20Mock(o.collateralAsset).approve(diamond, o.collateralAmount);
-        uint256 loanId = OfferAcceptFacet(diamond).acceptOffer(offerId, terms, sig);
+        uint256 loanId = abi.decode(
+            NamedSettings.send(
+                diamond, terms.acceptor, abi.encodeCall(OfferAcceptFacet.acceptOffer, (offerId, terms, sig))
+            ),
+            (uint256)
+        );
         vm.stopBroadcast();
 
         LibVaipakam.Loan memory loan = LoanFacet(diamond).getLoanDetails(loanId);
@@ -222,7 +228,7 @@ contract BaseSepoliaSellerClaim is Script {
         // interest arrived) or still an open claim that `claimAsSeller` splits
         // off the terminal lender claim when it runs. Either is withdrawable;
         // the live driver establishes that with a simulation of the call.
-        uint256 held = SellerClaimFacet(diamond).getSellerInterestHeld(loanId, seller, loan.principalAsset);
+        (uint256 held,) = SellerClaimFacet(diamond).getSellerInterestHeld(loanId, seller, loan.principalAsset);
         uint256 open = _claimOwed(diamond, loanId, seller);
         require(held > 0 || open > 0, "BaseSepoliaSellerClaim: nothing is waiting for the seller and no claim is open after the repay");
         console.log("Repaid; waiting in the seller's vault / still open as a claim (raw):", held, open);
@@ -234,7 +240,7 @@ contract BaseSepoliaSellerClaim is Script {
     /// @dev The seller's gross claim on `loanId` as the Diamond records it,
     ///      or 0 when the ledger holds none for them.
     function _claimOwed(address diamond, uint256 loanId, address seller) internal view returns (uint256) {
-        (,,, LibVaipakam.SellerInterestClaim[] memory claims) =
+        (,,, LibVaipakam.SellerInterestClaim[] memory claims,,) =
             SellerClaimFacet(diamond).getInterestLedger(loanId);
         for (uint256 i; i < claims.length; i++) {
             if (claims[i].seller == seller) return claims[i].grossOwed;

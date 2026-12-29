@@ -9,13 +9,15 @@ import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {LibAuth} from "../libraries/LibAuth.sol";
 import {LibConsolidation} from "../libraries/LibConsolidation.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
-import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
+import {LibHolderStepGuard} from "../libraries/LibHolderStepGuard.sol";
 import {LibIntentCommit} from "../libraries/LibIntentCommit.sol";
 import {LibGraceSale} from "../libraries/LibGraceSale.sol";
+import {LibLiveOrder} from "../libraries/LibLiveOrder.sol";
+import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 import {LibDefaultRoute} from "../libraries/LibDefaultRoute.sol";
 import {GraceSaleQuoteFacet} from "./GraceSaleQuoteFacet.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
-import {DiamondPausable} from "../libraries/LibPausable.sol";
+import {DiamondPausable, LibPausable} from "../libraries/LibPausable.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 
 /**
@@ -50,8 +52,8 @@ import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
  *         (`GraceSaleQuoteFacet.getTakingAmount`), never below the live floor
  *         ({LibGraceSale.floorNow}). The holder's order reads no price
  *         source; an order by anyone also never answers below the lot's
- *         guarded value less the forced-sale floor of the loan's tier while
- *         the guard vouches a price. Every order ends strictly before the
+ *         guarded value less the forced-sale floor of the loan's tier, and it
+ *         waits while the price it needs is not vouched for. Every order ends strictly before the
  *         loan's grace end. The loan term that allows it is the lender's
  *         existing permission to sell the collateral before default
  *         (`allowsPrepayListing`), which now covers ERC-20 collateral too.
@@ -88,15 +90,6 @@ contract GraceSaleFacet is DiamondReentrancyGuard, DiamondPausable {
         bytes extension;
     }
 
-    /// @notice Why a grace-sale order came down without a fill.
-    enum GraceSaleEnd {
-        /// @dev The holder cancelled it ({cancelGraceSale}).
-        HolderCancelled,
-        /// @dev A repayment, a periodic interest payment or added collateral
-        ///      took down an order posted by anyone ({clearGraceSaleByAnyone}).
-        PaidOrCured
-    }
-
     /// @notice A grace-period sale order was posted for `loanId`: the
     ///         borrower's vault offers `lot` of the collateral for the loan's
     ///         lending asset, from `startPrice` at `startTime` down to
@@ -131,10 +124,24 @@ contract GraceSaleFacet is DiamondReentrancyGuard, DiamondPausable {
     );
 
     /// @notice A grace-period sale order came down without a fill; nothing
-    ///         moved (the lot never left the vault).
+    ///         moved (the lot never left the vault). `reason` names the step
+    ///         that ended it and `by` whose step it was: the holder who
+    ///         cancelled, the wallet that paid, added collateral or asked for
+    ///         the step, or the holder whose standing instruction ran.
     /// @custom:event-category state-change/loan-mutation
     event GraceSaleOrderEnded(
-        uint256 indexed loanId, bytes32 indexed orderHash, GraceSaleEnd reason, address indexed by
+        uint256 indexed loanId, bytes32 indexed orderHash, LibLiveOrder.OrderEnd reason, address indexed by
+    );
+
+    /// @notice A repay-with-collateral order came down for another step on the
+    ///         loan; nothing moved. `reason` and `by` as in
+    ///         {GraceSaleOrderEnded}. The holder's own cancel and a forced
+    ///         close-out keep their events
+    ///         (`SwapToRepayIntentFacet.SwapToRepayIntentCancelled`,
+    ///         `SwapToRepayIntentForceCancelled`).
+    /// @custom:event-category state-change/loan-mutation
+    event SwapToRepayIntentEndedByStep(
+        uint256 indexed loanId, bytes32 indexed orderHash, LibLiveOrder.OrderEnd reason, address indexed by
     );
 
     /// @notice The grace-period sale switch was set.
@@ -163,18 +170,19 @@ contract GraceSaleFacet is DiamondReentrancyGuard, DiamondPausable {
     /// @dev The loan has no live grace-sale order.
     error GraceSaleNotLive(uint256 loanId);
     /// @dev A fill outside the order's window, by a taker other than the named
-    ///      one, for less than the price now, of a whole lot once the default
-    ///      would sell, or of an order by anyone during a sequencer outage's
-    ///      recovery window.
+    ///      one, for less than the price now, or of a whole lot once the default
+    ///      would sell.
     error GraceSaleFillRefused(uint256 loanId, uint8 code);
+    /// @dev An order that sells a loan's collateral, of any kind, does not
+    ///      fill while the network is inside a sequencer outage or its
+    ///      recovery window, or while that state cannot be read.
+    error IntentFillDuringOutage(uint256 loanId);
     /// @dev {GraceSaleFillRefused} codes.
     uint8 private constant _FILL_WINDOW = 1;
     uint8 private constant _FILL_TAKER = 2;
     uint8 private constant _FILL_PRICE = 3;
     /// @dev A whole-lot order by anyone whose loan's default would now sell.
     uint8 private constant _FILL_ROUTE = 4;
-    /// @dev An order by anyone inside a sequencer outage's recovery window.
-    uint8 private constant _FILL_OUTAGE = 5;
     /// @dev makerTraits allowed-sender field: the low 80 bits.
     uint256 private constant _ALLOWED_SENDER_MASK = (1 << 80) - 1;
 
@@ -184,8 +192,11 @@ contract GraceSaleFacet is DiamondReentrancyGuard, DiamondPausable {
 
     /**
      * @notice The borrower position's holder posts a grace-period sale order
-     *         for loan `loanId` (see {HolderOrder}). Refused while the holder
-     *         reads flagged on the sanctions list, or a named buyer does.
+     *         for loan `loanId` (see {HolderOrder}). Refused while a holder
+     *         step on the loan is not open (`BorrowerSideNewlyHeld`,
+     *         `PositionNftsLocked`; {graceSaleWindow} states when it opens),
+     *         and while the holder reads flagged on the sanctions list, or a
+     *         named buyer does.
      * @param loanId The loan.
      * @param p      The order (see {HolderOrder}).
      */
@@ -198,7 +209,6 @@ contract GraceSaleFacet is DiamondReentrancyGuard, DiamondPausable {
         _requireEligible(loanId, loan);
         LibAuth.requireBorrowerNftOwner(loan);
         LibAuth.requireNotLenderSide(loan);
-        LibProtectedAccount.requirePositionNotHeld(msg.sender);
         // A flagged holder cannot post; the order by anyone stays open to
         // anyone so the lender is not held back.
         LibVaipakam.assertMayOpenScreen(msg.sender);
@@ -225,7 +235,8 @@ contract GraceSaleFacet is DiamondReentrancyGuard, DiamondPausable {
                 extensionHash: extensionHash
             }),
             p.extension,
-            msg.sender
+            msg.sender,
+            false
         );
         s.graceSaleOrders[loanId] = LibVaipakam.GraceSaleOrder({
             startTime: uint64(block.timestamp),
@@ -261,8 +272,9 @@ contract GraceSaleFacet is DiamondReentrancyGuard, DiamondPausable {
      *           value (the higher of the value now and at the last hourly
      *           checkpoint) to the floor by the order's end, or at the floor
      *           when no price exists;
-     *         - the default would be refused, or a price is distrusted: no
-     *           order ({GraceSaleDefaultRefused}, {GraceSalePriceDistrusted}).
+     *         - the default would be refused, or a price is not vouched
+     *           for: no order ({GraceSaleDefaultRefused},
+     *           `LibGraceSale.GraceSalePriceDistrusted`).
      *         A priced order needs a calm pair against the last two hourly
      *         checkpoints ({GraceSalePairNotCalm}).
      * @param loanId      The loan.
@@ -302,7 +314,8 @@ contract GraceSaleFacet is DiamondReentrancyGuard, DiamondPausable {
                 extensionHash: extensionHash
             }),
             extension,
-            msg.sender
+            msg.sender,
+            true
         );
         s.graceSaleOrders[loanId] = LibVaipakam.GraceSaleOrder({
             startTime: uint64(block.timestamp),
@@ -337,22 +350,59 @@ contract GraceSaleFacet is DiamondReentrancyGuard, DiamondPausable {
         if (!LibGraceSale.isGraceSale(loanId)) revert GraceSaleNotLive(loanId);
         LibAuth.requireBorrowerNftOwner(s.loans[loanId]);
         bytes32 orderHash = LibIntentCommit.teardown(loanId);
-        emit GraceSaleOrderEnded(loanId, orderHash, GraceSaleEnd.HolderCancelled, msg.sender);
+        emit GraceSaleOrderEnded(loanId, orderHash, LibLiveOrder.OrderEnd.CancelledByHolder, msg.sender);
     }
 
     /**
-     * @notice The teardown a repayment or a cure makes of a live
-     *         order (`LibGraceSale.clearAnyoneOrderOrRequireNoIntent`): the
-     *         repayment in full or in part, the periodic interest payment and
-     *         added collateral each take it down at once. Diamond-only; no
-     *         guard of its own (the caller holds it).
-     * @param loanId The loan.
+     * @notice Take loan `loanId`'s live order down for `step`, or refuse the
+     *         step (`IntentPending`), by the one rule ({LibLiveOrder}).
+     *         Diamond-only; no guard of its own (the caller holds it). Moves
+     *         nothing. An order that has filled is refused by the teardown.
+     * @param loanId The loan, with a live order.
+     * @param step   The step that arrives.
+     * @param by     Whose step it is.
      */
-    function clearGraceSaleByAnyone(uint256 loanId) external {
+    function endOrderForStep(uint256 loanId, LibLiveOrder.OrderEnd step, address by) external {
         if (msg.sender != address(this)) revert IVaipakamErrors.UnauthorizedCrossFacetCall();
-        if (!LibVaipakam.storageSlot().graceSaleOrders[loanId].byAnyone) revert GraceSaleNotLive(loanId);
+        if (_orderStops(loanId, step, by)) revert IVaipakamErrors.IntentPending(loanId);
+        bool graceSale = LibGraceSale.isGraceSale(loanId);
         bytes32 orderHash = LibIntentCommit.teardown(loanId);
-        emit GraceSaleOrderEnded(loanId, orderHash, GraceSaleEnd.PaidOrCured, address(this));
+        if (graceSale) emit GraceSaleOrderEnded(loanId, orderHash, step, by);
+        else emit SwapToRepayIntentEndedByStep(loanId, orderHash, step, by);
+    }
+
+    /**
+     * @notice Whether the live order on loan `loanId`'s collateral refuses
+     *         `step` by `by` now; false when there is no live order, or when
+     *         the step would take it down.
+     * @param loanId The loan.
+     * @param step   The step: a repayment, a cure, an extension and so on.
+     * @param by     Who would send it (it matters only while the platform is
+     *               paused).
+     */
+    function orderStopsStep(uint256 loanId, LibLiveOrder.OrderEnd step, address by) external view returns (bool) {
+        return LibLiveOrder.live(loanId) && _orderStops(loanId, step, by);
+    }
+
+    /// @dev {LibLiveOrder.givesWay} on the loan's live order. An order can
+    ///      still fill AT its deadline (the protocol's own reading), so it is
+    ///      over only after it.
+    function _orderStops(uint256 loanId, LibLiveOrder.OrderEnd step, address by) private view returns (bool) {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        bool paused = LibPausable.paused();
+        return !LibLiveOrder.givesWay(
+            step,
+            LibGraceSale.isForcedOrder(loanId),
+            block.timestamp > s.intentCommits[loanId].deadline,
+            paused,
+            paused && _isHolderSide(s.loans[loanId].borrowerTokenId, by)
+        );
+    }
+
+    /// @dev Whether `by` is the position's holder or its manager.
+    function _isHolderSide(uint256 borrowerTokenId, address by) private view returns (bool) {
+        address holder = LibPositionNFT.holderOrZero(borrowerTokenId);
+        return holder != address(0) && (by == holder || by == LibProtectedAccount.manager(holder));
     }
 
     // ══════════════════════════════════════════════════════════════
@@ -364,7 +414,10 @@ contract GraceSaleFacet is DiamondReentrancyGuard, DiamondPausable {
      *         (`LibSwapToRepayIntentSettlement.preInteractionImpl`), whatever
      *         the order's kind: the taker is screened against the sanctions
      *         list in force now, failing closed (a flagged taker, or a list
-     *         that cannot be read, refuses the fill). For a grace-sale order
+     *         that cannot be read, refuses the fill). No order fills while the
+     *         network is inside a sequencer outage or its recovery window, or
+     *         while that state cannot be read; the order stays. For a
+     *         grace-sale order
      *         it also re-checks that the fill lands strictly before the loan's
      *         grace end and inside the order's window, that the taker is the
      *         named buyer when there is one, and that the taking amount is at
@@ -375,6 +428,9 @@ contract GraceSaleFacet is DiamondReentrancyGuard, DiamondPausable {
      */
     function requireIntentFillAllowed(uint256 loanId, address taker, uint256 takingAmount) external view {
         LibVaipakam.assertMayOpenScreen(taker);
+        // PLT-090: nobody could act on the market or the loan while the
+        // sequencer was down, so every kind of order waits the window out.
+        if (LibLoanClock.outageOrUnread()) revert IntentFillDuringOutage(loanId);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.GraceSaleOrder storage o = s.graceSaleOrders[loanId];
         if (o.endTime == 0) return;
@@ -382,20 +438,18 @@ contract GraceSaleFacet is DiamondReentrancyGuard, DiamondPausable {
             revert GraceSaleFillRefused(loanId, _FILL_WINDOW);
         }
         if (o.namedTaker != address(0) && taker != o.namedTaker) revert GraceSaleFillRefused(loanId, _FILL_TAKER);
-        // The borrower's recovery time after a sequencer outage: an order by
-        // anyone waits it out (its price reads fall back to the debt floor
-        // while the guard distrusts prices, so it must not fill then).
-        if (o.byAnyone && LibLoanClock.inOutageWindow()) revert GraceSaleFillRefused(loanId, _FILL_OUTAGE);
+        // First the price: an order by anyone whose price waits is refused
+        // here by name, so the route below is always a route it can read.
+        (uint256 price,,) = GraceSaleQuoteFacet(address(this)).graceSalePriceNow(loanId);
         if (o.byAnyone && o.sizing != uint8(LibGraceSale.LotSizing.SizedToNeed)) {
             // A whole lot is for a default that would not sell; once it
             // would, the order stops (a lot sized to need stays fillable
             // whatever the route becomes: never worse for the borrower).
             (bool readable, uint8 route) = GraceSaleQuoteFacet(address(this)).graceSaleRouteNow(loanId);
-            if (readable && route == uint8(LibDefaultRoute.Route.Sale)) {
+            if (!readable || route == uint8(LibDefaultRoute.Route.Sale)) {
                 revert GraceSaleFillRefused(loanId, _FILL_ROUTE);
             }
         }
-        (uint256 price,,) = GraceSaleQuoteFacet(address(this)).graceSalePriceNow(loanId);
         if (takingAmount < price) revert GraceSaleFillRefused(loanId, _FILL_PRICE);
     }
 
@@ -406,11 +460,22 @@ contract GraceSaleFacet is DiamondReentrancyGuard, DiamondPausable {
     /// @notice What a poster needs for loan `loanId`: when the grace period
     ///         starts and ends, the one deadline an order by anyone must carry
     ///         (`graceEnd - 1`), whether the loan's terms allow a sale before
-    ///         default, whether the holder opted out, and the floor now.
+    ///         default, whether the holder opted out, the floor now, and when
+    ///         the holder's own order may be posted (`holderOpensAt`: a time in
+    ///         the past when it may be now, `type(uint256).max` while the
+    ///         holder's account is locked; an order by anyone never waits).
     function graceSaleWindow(uint256 loanId)
         external
         view
-        returns (uint256 dueAt, uint256 graceEnd, uint64 anyoneDeadline, bool allowed, bool optedOut, uint256 floorNow)
+        returns (
+            uint256 dueAt,
+            uint256 graceEnd,
+            uint64 anyoneDeadline,
+            bool allowed,
+            bool optedOut,
+            uint256 floorNow,
+            uint256 holderOpensAt
+        )
     {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Loan storage loan = s.loans[loanId];
@@ -420,6 +485,10 @@ contract GraceSaleFacet is DiamondReentrancyGuard, DiamondPausable {
         allowed = loan.allowsPrepayListing;
         optedOut = s.prepayListingAutoListOptedOut[loanId];
         if (loan.status == LibVaipakam.LoanStatus.Active) floorNow = LibGraceSale.floorNow(loanId);
+        address holder = LibPositionNFT.holderOrZero(loan.borrowerTokenId);
+        uint8 code;
+        (code, holderOpensAt) = LibHolderStepGuard.blockerViaHost(loanId, holder == address(0) ? loan.borrower : holder);
+        if (code == LibHolderStepGuard.LOCKED) holderOpensAt = type(uint256).max;
     }
 
     /// @notice The extension every grace-sale order must carry: the Diamond

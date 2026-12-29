@@ -225,6 +225,11 @@
         "name": "room",
         "type": "uint256",
         "internalType": "uint256"
+      },
+      {
+        "name": "notOpeningNow",
+        "type": "bytes[]",
+        "internalType": "bytes[]"
       }
     ],
     "stateMutability": "view"
@@ -558,24 +563,14 @@
                 "internalType": "uint16"
               },
               {
-                "name": "settleStep",
-                "type": "uint16",
-                "internalType": "uint16"
-              },
-              {
-                "name": "settleNext",
-                "type": "uint64",
-                "internalType": "uint64"
-              },
-              {
-                "name": "settleDone",
-                "type": "bool",
-                "internalType": "bool"
-              },
-              {
                 "name": "bidsSkipped",
                 "type": "uint16",
                 "internalType": "uint16"
+              },
+              {
+                "name": "openedLevel",
+                "type": "uint8",
+                "internalType": "uint8"
               },
               {
                 "name": "minLiquidationLtvBps",
@@ -608,6 +603,11 @@
             "name": "clearingRateBps",
             "type": "uint256",
             "internalType": "uint256"
+          },
+          {
+            "name": "settled",
+            "type": "bool",
+            "internalType": "bool"
           }
         ]
       }
@@ -973,6 +973,34 @@
         "name": "maxOpenPerWallet",
         "type": "uint8",
         "internalType": "uint8"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "widenRateAuctionLimits",
+    "inputs": [
+      {
+        "name": "auctionId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "minLiquidationLtvBps",
+        "type": "uint16",
+        "internalType": "uint16"
+      },
+      {
+        "name": "maxLiqDiscountBps",
+        "type": "uint16",
+        "internalType": "uint16"
+      },
+      {
+        "name": "validUntil",
+        "type": "uint256",
+        "internalType": "uint256"
       }
     ],
     "outputs": [],

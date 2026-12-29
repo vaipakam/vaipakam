@@ -2,10 +2,15 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {VaultCommitments} from "../src/vault/VaultCommitments.sol";
+import {LibDepositoryLedger} from "../src/libraries/LibDepositoryLedger.sol";
+import {LibVaultCommitmentTypes} from "../src/vault/LibVaultCommitmentTypes.sol";
+import {OfferPostCommit} from "../script/lib/OfferPostCommit.sol";
 import {LibTestCollateralCut} from "./helpers/LibTestCollateralCut.sol";
 import {LibTestTermsCut} from "./helpers/LibTestTermsCut.sol";
 import {OfferAcceptTermsFacet} from "../src/facets/OfferAcceptTermsFacet.sol";
 import {LibTestAcceptTermsCut} from "./helpers/LibTestAcceptTermsCut.sol";
+import {LibTestLoanClockCut} from "./helpers/LibTestLoanClockCut.sol";
 import {LibTestLoanOpenRecordCut} from "./helpers/LibTestLoanOpenRecordCut.sol"; // #3851
 import {LibTestCadenceAdmissionCut} from "./helpers/LibTestCadenceAdmissionCut.sol"; // #4475
 import {LibTestRateLinkCut} from "./helpers/LibTestRateLinkCut.sol";
@@ -120,6 +125,11 @@ contract OfferFacetTest is Test {
             abi.encodeWithSelector(OracleFacet.checkLiquidity.selector, asset),
             abi.encode(status)
         );
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.liquidityAnswer.selector, asset),
+            abi.encode(status, address(0))
+        );
     }
 
     function mockOraclePrice(
@@ -228,7 +238,7 @@ contract OfferFacetTest is Test {
         cuts[4] = IDiamondCut.FacetCut({
             facetAddress: ArtifactDeploy.deploy(type(VaultFactoryFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
-            functionSelectors: getVaultFactoryFacetSelectors()
+            functionSelectors: helperTest.getVaultFactoryFacetSelectors()
         });
         // logSelectors("VaultFactoryFacet", cuts[4]);
         cuts[5] = IDiamondCut.FacetCut({
@@ -291,7 +301,7 @@ contract OfferFacetTest is Test {
         cuts = LibTestLoanOpenRecordCut.withLoanOpenRecordHost(LibTestAcceptTermsCut.withAcceptTermsHost(
             LibTestRateLinkCut.withRateLinkHost(LibTestTermsCut.withTermsHost(cuts))
         )); // #3734, #3635 A
-        IDiamondCut(address(diamond)).diamondCut(LibTestProtectedCut.withProtected(cuts), address(0), "");
+        IDiamondCut(address(diamond)).diamondCut(LibTestProtectedCut.withProtected(LibTestLoanClockCut.withLoanClock(cuts)), address(0), "");
         LibTestSettlementLeg.install(address(diamond)); // #3669
         // #3242 — wei-sized offers below the $10 floor; see {TestOfferFloor}.
         TestOfferFloor.lower(address(diamond));
@@ -400,9 +410,8 @@ contract OfferFacetTest is Test {
         // OfferFacet split into OfferCreateFacet / OfferAcceptFacet
         // (Issue #67); cancelOffer + getCompatibleOffers + getOffer are
         // on OfferCancelFacet, cut into the test diamond separately.
-        selectors = new bytes4[](2);
+        selectors = new bytes4[](1);
         selectors[0] = OfferCreateFacet.createOffer.selector;
-        selectors[1] = OfferCreateFacet.getUserVault.selector;
         return selectors;
     }
 
@@ -522,13 +531,14 @@ contract OfferFacetTest is Test {
         selectors[1] = VaultFactoryFacet.getOrCreateUserVault.selector;
         selectors[2] = VaultFactoryFacet.getVaultBeacon.selector;
         selectors[3] = VaultFactoryFacet.vaultDepositERC20.selector;
-        selectors[4] = VaultFactoryFacet.vaultDepositERC721.selector;
-        selectors[5] = VaultFactoryFacet.vaultDepositERC1155.selector;
-        selectors[6] = VaultFactoryFacet.vaultSetRentalUser.selector;
-        selectors[7] = VaultFactoryFacet.vaultGetNFTUserOf.selector;
-        selectors[8] = VaultFactoryFacet.vaultGetNFTUserExpires.selector;
-        selectors[9] = VaultFactoryFacet.getOfferAmount.selector;
-        selectors[10] = VaultFactoryFacet.getUserVaultAddress.selector;
+        selectors[4] = VaultFactoryFacet.vaultSetRentalUser.selector;
+        selectors[5] = VaultFactoryFacet.vaultGetNFTUserOf.selector;
+        selectors[6] = VaultFactoryFacet.vaultGetNFTUserExpires.selector;
+        selectors[7] = VaultFactoryFacet.getOfferAmount.selector;
+        selectors[8] = VaultFactoryFacet.getUserVaultAddress.selector;
+        // VLT-752: every step that adds to a vault asks the settings version.
+        selectors[9] = VaultFactoryFacet.nameSettingsVersion.selector;
+        selectors[10] = VaultFactoryFacet.requireSettingsVersion.selector;
         return selectors;
     }
 
@@ -2181,6 +2191,11 @@ contract OfferFacetTest is Test {
             abi.encodeWithSelector(OracleFacet.checkLiquidity.selector, address(nft2)),
             abi.encode(LibVaipakam.LiquidityStatus.Illiquid)
         );
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.liquidityAnswer.selector, address(nft2)),
+            abi.encode(LibVaipakam.LiquidityStatus.Illiquid, address(0))
+        );
 
         vm.prank(user2);
         uint256 offerId2 = LibTestOfferPost.poster().createOffer(address(diamond), 
@@ -2239,6 +2254,11 @@ contract OfferFacetTest is Test {
             address(diamond),
             abi.encodeWithSelector(OracleFacet.checkLiquidity.selector, address(nft1155)),
             abi.encode(LibVaipakam.LiquidityStatus.Illiquid)
+        );
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.liquidityAnswer.selector, address(nft1155)),
+            abi.encode(LibVaipakam.LiquidityStatus.Illiquid, address(0))
         );
 
         // Get user1 vault and approve
@@ -2313,6 +2333,11 @@ contract OfferFacetTest is Test {
             abi.encodeWithSelector(OracleFacet.checkLiquidity.selector, address(nft2)),
             abi.encode(LibVaipakam.LiquidityStatus.Illiquid)
         );
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.liquidityAnswer.selector, address(nft2)),
+            abi.encode(LibVaipakam.LiquidityStatus.Illiquid, address(0))
+        );
 
         // Borrower creates offer with ERC721 (prepayAsset=mockERC20, pays prepay)
         uint256 prepayTotal = 10 * 30 + (10 * 30 * 500) / 10000;
@@ -2380,6 +2405,11 @@ contract OfferFacetTest is Test {
             address(diamond),
             abi.encodeWithSelector(OracleFacet.checkLiquidity.selector, address(nft1155)),
             abi.encode(LibVaipakam.LiquidityStatus.Illiquid)
+        );
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.liquidityAnswer.selector, address(nft1155)),
+            abi.encode(LibVaipakam.LiquidityStatus.Illiquid, address(0))
         );
 
         vm.prank(user2);
@@ -2565,6 +2595,11 @@ contract OfferFacetTest is Test {
             address(diamond),
             abi.encodeWithSelector(OracleFacet.checkLiquidity.selector, address(nft1155b)),
             abi.encode(LibVaipakam.LiquidityStatus.Illiquid)
+        );
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.liquidityAnswer.selector, address(nft1155b)),
+            abi.encode(LibVaipakam.LiquidityStatus.Illiquid, address(0))
         );
         vm.prank(user2);
         uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
@@ -2843,6 +2878,11 @@ contract OfferFacetTest is Test {
             abi.encodeWithSelector(OracleFacet.checkLiquidity.selector, address(nft1155x)),
             abi.encode(LibVaipakam.LiquidityStatus.Illiquid)
         );
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.liquidityAnswer.selector, address(nft1155x)),
+            abi.encode(LibVaipakam.LiquidityStatus.Illiquid, address(0))
+        );
         vm.prank(user1);
         IERC1155(address(nft1155x)).setApprovalForAll(address(diamond), true);
         vm.prank(user1);
@@ -2965,6 +3005,11 @@ contract OfferFacetTest is Test {
             abi.encodeWithSelector(OracleFacet.checkLiquidity.selector, address(nft1155y)),
             abi.encode(LibVaipakam.LiquidityStatus.Illiquid)
         );
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.liquidityAnswer.selector, address(nft1155y)),
+            abi.encode(LibVaipakam.LiquidityStatus.Illiquid, address(0))
+        );
         vm.prank(user2);
         IERC1155(address(nft1155y)).setApprovalForAll(address(diamond), true);
         vm.prank(user2);
@@ -3074,11 +3119,11 @@ contract OfferFacetTest is Test {
         VaultFactoryFacet(address(diamond)).getOrCreateUserVault(user1);
 
         // Mock the specific vaultWithdrawERC20 call for the net principal
-        // delivery (lender=user1). Net = principal (1000) − LIF (2, the 0.2%
-        // rev-8 freeze #1352 charged in full since user2 has no VPFI) = 998.
+        // delivery (lender=user1). The opening fee on 1000 units over 30 days
+        // rounds down to 0, so the net is the whole principal.
         vm.mockCallRevert(
             address(diamond),
-            abi.encodePacked(VaultOutflowFacet.vaultOutflowArgs.selector, abi.encode(user1, VaultOutflowTypes.AssetKind.ERC20, mockERC20, uint256(0), uint256(998), address(0), VaultOutflowTypes.OutflowClass.PrincipalToBorrower)),
+            abi.encodePacked(VaultOutflowFacet.vaultOutflowArgs.selector, abi.encode(user1, VaultOutflowTypes.AssetKind.ERC20, mockERC20, uint256(0), uint256(1000), address(0), VaultOutflowTypes.OutflowClass.PrincipalToBorrower)),
             "transfer fail"
         );
 
@@ -3423,6 +3468,11 @@ contract OfferFacetTest is Test {
             abi.encode(LibVaipakam.LiquidityStatus.Illiquid)
         );
         vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.liquidityAnswer.selector, address(illiquidERC20)),
+            abi.encode(LibVaipakam.LiquidityStatus.Illiquid, address(0))
+        );
+        vm.mockCall(
             LibTestPriceGuard.guardOf(address(diamond)),
             abi.encodeWithSelector(OracleFacet.getAssetPrice.selector, address(illiquidERC20)),
             abi.encode(uint256(1e8), uint8(8))
@@ -3501,6 +3551,11 @@ contract OfferFacetTest is Test {
             address(diamond),
             abi.encodeWithSelector(OracleFacet.checkLiquidity.selector, address(illiquidCollateral)),
             abi.encode(LibVaipakam.LiquidityStatus.Illiquid)
+        );
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.liquidityAnswer.selector, address(illiquidCollateral)),
+            abi.encode(LibVaipakam.LiquidityStatus.Illiquid, address(0))
         );
 
         illiquidCollateral.mint(user2, 1e18);
@@ -3643,6 +3698,11 @@ contract OfferFacetTest is Test {
             abi.encodeWithSelector(OracleFacet.checkLiquidity.selector, address(nft1155)),
             abi.encode(LibVaipakam.LiquidityStatus.Illiquid)
         );
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.liquidityAnswer.selector, address(nft1155)),
+            abi.encode(LibVaipakam.LiquidityStatus.Illiquid, address(0))
+        );
 
         address lenderVault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(user1);
         vm.prank(user1);
@@ -3709,6 +3769,11 @@ contract OfferFacetTest is Test {
             address(diamond),
             abi.encodeWithSelector(OracleFacet.checkLiquidity.selector, address(nft1155)),
             abi.encode(LibVaipakam.LiquidityStatus.Illiquid)
+        );
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.liquidityAnswer.selector, address(nft1155)),
+            abi.encode(LibVaipakam.LiquidityStatus.Illiquid, address(0))
         );
         address lenderVault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(user1);
         vm.prank(user1);
@@ -3915,6 +3980,11 @@ contract OfferFacetTest is Test {
             abi.encodeWithSelector(OracleFacet.checkLiquidity.selector, address(nft1155)),
             abi.encode(LibVaipakam.LiquidityStatus.Illiquid)
         );
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.liquidityAnswer.selector, address(nft1155)),
+            abi.encode(LibVaipakam.LiquidityStatus.Illiquid, address(0))
+        );
 
         // user2 creates Borrower ERC1155 offer (deposits prepay)
         vm.prank(user2);
@@ -4096,6 +4166,7 @@ contract OfferFacetTest is Test {
         // original duration 30).
         {
             LibVaipakam.Loan memory _linked;
+            _linked.startTime = uint64(vm.getBlockTimestamp());
             _linked.principal = 1000;
             _linked.collateralAmount = 1500;
             _linked.durationDays = 30;
@@ -4124,7 +4195,11 @@ contract OfferFacetTest is Test {
         ERC20(mockERC20).approve(VaultFactoryFacet(address(diamond)).getOrCreateUserVault(user2), type(uint256).max);
 
         // Auto-linked sale vehicle: terms must bind the saleOfferToLoanId (42).
-        uint256 loanId = LibAcceptTestSigner.signAndAccept(address(diamond), user2, user2Pk, offerId, true, 42);
+        LibAcceptTerms.AcceptTerms memory _t =
+            LibAcceptTestSigner.buildSaleTerms(address(diamond), user2, offerId, true, 42);
+        bytes memory _sig = LibAcceptTestSigner.sign(address(diamond), _t, user2Pk);
+        vm.prank(user2);
+        uint256 loanId = OfferAcceptFacet(address(diamond)).acceptOffer(offerId, _t, _sig);
         assertGt(loanId, 0);
         vm.clearMockedCalls();
     }
@@ -4180,6 +4255,7 @@ contract OfferFacetTest is Test {
         // the accept clears the live-binding and reaches the auto-complete hop.
         {
             LibVaipakam.Loan memory _linked;
+            _linked.startTime = uint64(vm.getBlockTimestamp());
             _linked.principal = 1000;
             _linked.collateralAmount = 1500;
             _linked.durationDays = 30;
@@ -4207,7 +4283,7 @@ contract OfferFacetTest is Test {
         ERC20(mockERC20).approve(VaultFactoryFacet(address(diamond)).getOrCreateUserVault(user2), type(uint256).max);
 
         // Auto-linked sale vehicle: terms must bind the saleOfferToLoanId (42).
-        LibAcceptTerms.AcceptTerms memory _t = LibAcceptTestSigner.buildTerms(address(diamond), user2, offerId, true, 42);
+        LibAcceptTerms.AcceptTerms memory _t = LibAcceptTestSigner.buildSaleTerms(address(diamond), user2, offerId, true, 42);
         bytes memory _sig = LibAcceptTestSigner.sign(address(diamond), _t, user2Pk);
         vm.expectRevert(bytes("sale fail"));
         vm.prank(user2);
@@ -4430,6 +4506,7 @@ contract OfferFacetTest is Test {
         LibVaipakam.Loan memory spoofed;
         spoofed.principal = 1000;
         spoofed.collateralAmount = 5000;
+        spoofed.startTime = uint64(vm.getBlockTimestamp());
         spoofed.durationDays = 30;
         TestMutatorFacet(address(diamond)).setLoan(77, spoofed);
 
@@ -4454,9 +4531,11 @@ contract OfferFacetTest is Test {
 
         // #662 — the offer's saleOfferToLoanId was spoofed to 77, so the bound
         // AcceptTerms.linkedLoanId must equal 77 (the auto-linked sale target).
-        uint256 loanId = LibAcceptTestSigner.signAndAccept(
-            address(diamond), user2, user2Pk, offerId, true, 77
-        );
+        LibAcceptTerms.AcceptTerms memory _t =
+            LibAcceptTestSigner.buildSaleTerms(address(diamond), user2, offerId, true, 77);
+        bytes memory _sig = LibAcceptTestSigner.sign(address(diamond), _t, user2Pk);
+        vm.prank(user2);
+        uint256 loanId = OfferAcceptFacet(address(diamond)).acceptOffer(offerId, _t, _sig);
         assertGt(loanId, 0);
         vm.clearMockedCalls();
     }
@@ -5253,59 +5332,32 @@ contract OfferFacetTest is Test {
         });
     }
 
-    /// @dev A token whose transfer returns without the vault owning the NFT
-    ///      afterwards must not open an offer backed by nothing.
-    function test_3539_createRefusesAnErc721ThatDoesNotArrive() public {
+    /// @dev An NFT the owner did not send to its vault is never taken from the
+    ///      wallet, approved or not: the post opens nothing. What a send must
+    ///      show to be booked is in `NftSendTest`.
+    function test_createRefusesAnNftStillInTheWallet() public {
+        LibVaipakam.CreateOfferParams memory p = _nftLenderParams(mockNft721, LibVaipakam.AssetType.ERC721, 1, 0);
         address vault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(user1);
-        // The token reports the NFT still with its old owner after the transfer.
-        vm.mockCall(mockNft721, abi.encodeWithSelector(IERC721.ownerOf.selector, uint256(1)), abi.encode(user1));
-        vm.expectRevert(
-            abi.encodeWithSelector(VaultFactoryFacet.NftNotDelivered.selector, mockNft721, uint256(1), vault)
-        );
         vm.prank(user1);
-        LibTestOfferPost.poster().createOffer(address(diamond), 
-            _nftLenderParams(mockNft721, LibVaipakam.AssetType.ERC721, 1, 0), type(uint64).max
+        MockRentableNFT721(mockNft721).setApprovalForAll(address(diamond), true);
+        uint256 deadline = block.timestamp + 1 days;
+        bytes32 h = OfferPostCommit.commitment(address(diamond), p, false, 1, deadline);
+        (uint8 v, bytes32 r, bytes32 s) = vm.sign(user1Pk, OfferPostCommit.digest(vault, h));
+        vm.prank(user1);
+        vm.expectPartialRevert(LibDepositoryLedger.DepositoryHoldingExceeded.selector);
+        OfferCreateFacet(address(diamond)).createOffer(
+            p,
+            type(uint64).max,
+            LibVaultCommitmentTypes.VaultProof({
+                proof: LibVaultCommitmentTypes.PROOF_SIG, nonce: 1, deadline: deadline, sig: abi.encodePacked(r, s, v)
+            })
         );
-        vm.clearMockedCalls();
+        assertEq(IERC721(mockNft721).ownerOf(1), user1, "still in the wallet");
     }
 
-    /// @dev An ERC-1155 transfer that lands fewer units than asked is refused,
-    ///      so the offer never records a quantity the vault does not hold.
-    function test_3539_createRefusesAShortErc1155Delivery() public {
-        ERC1155Mock nft1155 = new ERC1155Mock();
-        nft1155.mint(user1, 1, 5);
-        vm.mockCall(
-            address(diamond),
-            abi.encodeWithSelector(OracleFacet.checkLiquidity.selector, address(nft1155)),
-            abi.encode(LibVaipakam.LiquidityStatus.Illiquid)
-        );
-        address vault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(user1);
-        vm.startPrank(user1);
-        nft1155.setApprovalForAll(address(diamond), true);
-        nft1155.setApprovalForAll(vault, true);
-        vm.stopPrank();
-        // The vault's balance reads the same before and after the transfer.
-        vm.mockCall(
-            address(nft1155),
-            abi.encodeWithSelector(IERC1155.balanceOf.selector, vault, uint256(1)),
-            abi.encode(uint256(0))
-        );
-        vm.expectRevert(
-            abi.encodeWithSelector(
-                VaultFactoryFacet.NftShortDelivery.selector, address(nft1155), uint256(1), uint256(5), uint256(0)
-            )
-        );
-        vm.prank(user1);
-        LibTestOfferPost.poster().createOffer(address(diamond), 
-            _nftLenderParams(address(nft1155), LibVaipakam.AssetType.ERC1155, 1, 5), type(uint64).max
-        );
-        vm.clearMockedCalls();
-    }
-
-    /// @dev The accept side uses the same checked pull: a lender accepting a
-    ///      borrower's rental request cannot open the loan with an NFT that
-    ///      never reached their vault.
-    function test_3539_acceptRefusesAnErc721ThatDoesNotArrive() public {
+    /// @dev The accept side is the same: a lender accepting a borrower's rental
+    ///      request cannot open the loan with an NFT still in its wallet.
+    function test_acceptRefusesAnNftStillInTheWallet() public {
         MockRentableNFT721(mockNft721).mint(user1, 78);
         mockOracleLiquidity(mockNft721, LibVaipakam.LiquidityStatus.Illiquid);
         deal(mockERC20, user2, 100000);
@@ -5324,18 +5376,14 @@ contract OfferFacetTest is Test {
 
         vm.prank(user1);
         MockRentableNFT721(mockNft721).approve(address(diamond), 78);
-        address vault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(user1);
         // Let the request's terms stand their minimum age (#3443).
         vm.warp(block.timestamp + LibTiming.DEFAULT_MIN_TERMS_AGE_SEC);
-        vm.mockCall(mockNft721, abi.encodeWithSelector(IERC721.ownerOf.selector, uint256(78)), abi.encode(user1));
         LibAcceptTerms.AcceptTerms memory t =
             LibAcceptTestSigner.buildTerms(address(diamond), user1, offerId, true, 0);
         bytes memory sig = LibAcceptTestSigner.sign(address(diamond), t, user1Pk);
-        vm.expectRevert(
-            abi.encodeWithSelector(VaultFactoryFacet.NftNotDelivered.selector, mockNft721, uint256(78), vault)
-        );
+        vm.expectPartialRevert(VaultCommitments.CommitmentNotFree.selector);
         vm.prank(user1);
         OfferAcceptFacet(address(diamond)).acceptOffer(offerId, t, sig);
-        vm.clearMockedCalls();
+        assertEq(IERC721(mockNft721).ownerOf(78), user1, "still in the wallet");
     }
 }

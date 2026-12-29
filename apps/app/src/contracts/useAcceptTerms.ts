@@ -37,6 +37,7 @@ import { readLiveProtocolFees } from '../data/fees';
 import { readSignedOfferCancelFloor, signedTakerRefusalMessage } from '../data/signedTakerRefusal';
 import { isAssetIlliquidLive, isMissingSelectorError } from './preflights';
 import { linkedOfferKind } from './linkedOfferKind';
+import { rateFieldsOf, rateToSign, readFillRate, type RateSource } from './fillRate';
 import { acceptorBindsStamp, readOpeningStamp, stampBoundToSign } from './openingStamp';
 import {
   illiquidAcknowledgements,
@@ -54,6 +55,7 @@ import { PositionGoneError, readPositionOwnerOn } from '../contracts/positionNft
 // signed accept terms, the Permit2 pulls and every `validUntil` share it.
 import { txValidUntil } from '@vaipakam/lib/txDeadline';
 import { termAtFill } from '../lib/dueBy';
+import { shownSettingsVersion, type SettingsReader } from './settingsVersion';
 import { acceptTypedData, type AcceptTermsLike } from '@vaipakam/lib/acceptCommitment';
 import { creatorVaultAddress } from './offerPostProof';
 import { runStepCheck } from './approvalFlow';
@@ -117,6 +119,9 @@ export const ACCEPT_TERMS_TYPES = {
     // #4734 — the offer's due-by date (unix seconds, 0 = none), bound by
     // equality against the offer (`OfferTermsMismatch(25)`).
     { name: 'dueBy', type: 'uint64' },
+    // The settings version of the acceptor's own vault, the last one this
+    // browser told them about.
+    { name: 'settingsVersion', type: 'uint64' },
   ],
 } as const;
 
@@ -169,6 +174,7 @@ export interface AcceptTerms {
   maxLiqDiscountBps: number;
   /** #4734 — the offer's due-by date (unix seconds, 0 = none). */
   dueBy: bigint;
+  settingsVersion: bigint;
 }
 
 export interface AcceptTermsPayload {
@@ -406,11 +412,13 @@ export function useAcceptTermsSigning() {
           ? (o.amountMax as bigint)
           : (o.amount as bigint)
         : (o.amount as bigint);
-      const roleRate = isERC20
-        ? isLender
-          ? (o.interestRateBps as bigint)
-          : (o.interestRateBpsMax as bigint)
-        : (o.interestRateBps as bigint);
+      // The typed rate, or on a rate-linked offer the rate the review showed.
+      const rateFields = rateFieldsOf(o as unknown as RateSource);
+      const roleRate = await rateToSign({
+        fields: rateFields,
+        reviewedBps: input.expected.interestRateBps,
+        readLive: () => readFillRate(publicClient, diamondAddr, rateFields, storedTermAtFill),
+      });
 
       const lendingAsset = o.lendingAsset as Address;
       const collateralAsset = o.collateralAsset as Address;
@@ -475,7 +483,7 @@ export function useAcceptTermsSigning() {
         }),
         reviewed: input.expected.openingStamp,
         collateralIlliquidNow: collateralIlliquid,
-        readLive: () => readOpeningStamp(publicClient, diamondAddr, collateralAsset),
+        readLive: () => readOpeningStamp(publicClient, diamondAddr, collateralAsset, lendingAsset),
       });
 
       const terms: AcceptTerms = {
@@ -527,6 +535,12 @@ export function useAcceptTermsSigning() {
         rateFarFromAverageAcknowledged: false,
         ...stampBound,
         dueBy: BigInt((o.dueBy as bigint | number | undefined) ?? 0n),
+        settingsVersion: await shownSettingsVersion({
+          reader: publicClient as unknown as SettingsReader,
+          diamond: diamondAddr,
+          chainId: walletChain.chainId,
+          account: address,
+        }),
       };
 
       // #2725 — reviewed-vs-canonical comparison over EVERY reviewed field
@@ -834,7 +848,7 @@ export function useSignedOfferAcceptTermsSigning() {
       // signer's batch-invalidated nonce, and both time windows judged
       // on CHAIN time (what `_vetSignedOffer` judges on), never the
       // device clock.
-      const [latestBlock, filled, nonceUsed] = await Promise.all([
+      const [latestBlock, filled, nonceUsed, ended] = await Promise.all([
         publicClient.getBlock({ blockTag: 'latest' }),
         publicClient.readContract({
           address: diamondAddr,
@@ -848,11 +862,17 @@ export function useSignedOfferAcceptTermsSigning() {
           functionName: 'isSignedOfferNonceUsed',
           args: [o.signer as Address, BigInt(o.nonce)],
         }) as Promise<boolean>,
+        publicClient.readContract({
+          address: diamondAddr,
+          abi: DIAMOND_ABI_VIEM,
+          functionName: 'isSignedOfferEnded',
+          args: [orderHash],
+        }) as Promise<boolean>,
       ]);
       const chainNow = latestBlock.timestamp;
       // #4734 — the term this fill binds (a dated order signs no term).
       const signedTermAtFill = termAtFill(BigInt(o.durationDays), BigInt(o.dueBy ?? '0'), chainNow);
-      if (filled !== 0n || nonceUsed) {
+      if (filled !== 0n || nonceUsed || ended) {
         throw new Error(copy.desk.signed.gone);
       }
       // Codex #1145 round-3 P2 — both windows judged with the shared
@@ -925,11 +945,13 @@ export function useSignedOfferAcceptTermsSigning() {
           ? BigInt(o.amountMax)
           : BigInt(o.amount)
         : BigInt(o.amount);
-      const roleRate = isERC20
-        ? isLender
-          ? BigInt(o.interestRateBps)
-          : BigInt(o.interestRateBpsMax)
-        : BigInt(o.interestRateBps);
+      // The typed rate, or on a rate-linked order the rate the confirm showed.
+      const rateFields = rateFieldsOf(o);
+      const roleRate = await rateToSign({
+        fields: rateFields,
+        reviewedBps: input.reviewed.interestRateBps,
+        readLive: () => readFillRate(publicClient, diamondAddr, rateFields, signedTermAtFill),
+      });
 
       const lendingAsset = o.lendingAsset as Address;
       const collateralAsset = o.collateralAsset as Address;
@@ -947,7 +969,7 @@ export function useSignedOfferAcceptTermsSigning() {
         }),
         reviewed: input.reviewed.openingStamp,
         collateralIlliquidNow: collateralIlliquid,
-        readLive: () => readOpeningStamp(publicClient, diamondAddr, collateralAsset),
+        readLive: () => readOpeningStamp(publicClient, diamondAddr, collateralAsset, lendingAsset),
       });
 
       // Same live ceiling re-check on the signed-fill path (Codex #1700 r3 F2
@@ -1021,6 +1043,12 @@ export function useSignedOfferAcceptTermsSigning() {
         rateFarFromAverageAcknowledged: false,
         ...stampBound,
         dueBy: BigInt(o.dueBy ?? '0'),
+        settingsVersion: await shownSettingsVersion({
+          reader: publicClient as unknown as SettingsReader,
+          diamond: diamondAddr,
+          chainId: walletChain.chainId,
+          account: address,
+        }),
       };
 
       // #2725 — the confirm showed every term this signs.

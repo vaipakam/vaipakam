@@ -2,7 +2,7 @@
  * NFT-01 / NFT-02 — what an owner's review of taking a renter's request
  * stands on, read in one go through the wallet's connection: the request as
  * stored and its state, the protocol's preview for this wallet, who holds
- * the named NFT now and whether the protocol may move it, the payment and
+ * the named NFT now, or whether it rests in the owner's vault, the payment and
  * NFT classes, the buffer share the request recorded, the grace period and
  * the protocol's share as they stand today, and the risk-access gates for
  * this offer. Taking the request moves the owner's NFT into the owner's own
@@ -16,10 +16,14 @@
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { CopyAccess, CopyKey } from '../copy/useCopy';
 import { SWITCH_EFFECTS } from '../eligibility/switchClasses';
-import { diamondMayMove, holds, readErc721, readErc1155, type Erc721State, type Erc1155State } from '../nft/nft';
+import { nftBlockText, nftPrompts, nftStakeKey, readNftStake, transferBlock, nftRoute, type NftStake } from '../nft/nftStake';
+import { checkSend, type TransferProbe } from '../nft/nftSendCall';
+import { readCommitVault } from '../post/vaultCommit';
 import { readOpeningClass, type AssetClass } from '../offers/assets';
-import { OFFER_BORROWER, type StoredOffer } from '../offers/acceptTerms';
+import { OFFER_BORROWER, type SingleOffer } from '../offers/acceptTerms';
+import { requireSingle } from '../offers/offerCollateral';
 import { ASSET_ERC1155 } from '../post/postModel';
+import { readCounterparty, readOfferHolder, sameCounterparty, type Counterparty } from '../offers/parties';
 import { gateBlock } from '../offers/model';
 import {
   readAcceptGate,
@@ -39,6 +43,7 @@ import {
 import type { TokenMetaMap } from '../reads/tokens';
 import { shortAddress } from '../ui/format';
 import { isRental, rentalCost, type RentalCost } from './rental';
+import { ownRenterRecord, type RenterRecord } from './renterRecord';
 import { readListingBufferBps, readTodayBufferBps } from './rentReads';
 import { offerTermNow } from '@vaipakam/lib/dueBy';
 
@@ -46,12 +51,9 @@ type Hex = `0x${string}`;
 
 /** A renter's request: a rental posted by the renter, with the rent and
  *  buffer already in the renter's vault, which an owner takes here. */
-export function isRentRequest(o: Pick<StoredOffer, 'assetType' | 'offerType'>): boolean {
+export function isRentRequest(o: Pick<SingleOffer, 'assetType' | 'offerType'>): boolean {
   return isRental(o) && o.offerType === OFFER_BORROWER;
 }
-
-/** The NFT as the owner's wallet and the protocol stand on it. */
-export type TakeHolding = { kind: 'erc721'; state: Erc721State } | { kind: 'erc1155'; state: Erc1155State };
 
 export interface TakeReview {
   /** The wallet and network the review was read under (RB-REVIEW). */
@@ -59,12 +61,18 @@ export interface TakeReview {
   account: Hex;
   diamond: Hex;
   offerId: bigint;
-  offer: StoredOffer;
+  offer: SingleOffer;
+  /** Who the reader deals with: the offer's holder now, and the wallet that
+   *  posted and funds it. */
+  counterparty: Counterparty;
   state: OfferState;
   preview: AcceptPreview;
   linkedLoanId: bigint;
   riskTermsHash: Hex;
-  holding: TakeHolding;
+  /** The NFT the request names, as this owner stands on it (nftStake). */
+  stake: NftStake;
+  /** A test send of it to the owner's vault, at the stake's block. */
+  transfer: TransferProbe;
   nftClass: AssetClass;
   prepayClass: AssetClass;
   graceSeconds: bigint;
@@ -79,6 +87,8 @@ export interface TakeReview {
   vault: Hex;
   gate: number;
   creatorGate: number;
+  /** Whether the collection itself records who may use the NFT (#5062). */
+  renterRecord: RenterRecord;
   readAt: number;
 }
 
@@ -97,21 +107,23 @@ export function takeCost(r: Pick<TakeReview, 'preview' | 'offer' | 'requestBuffe
   return rentalCost(r.preview.effectivePrincipal, BigInt(offerTermNow(r.offer)), r.requestBufferBps, r.todayBufferBps);
 }
 
+/** A stand-in commitment for the test send: the real one is built from the
+ *  terms at signing. The vault records any hash the send names. */
+const TEST_HASH: Hex = `0x${'11'.repeat(32)}`;
+
 export async function readTakeReview(own: OwnStateClient, diamond: Hex, offerId: bigint, identity: string): Promise<TakeReview> {
   const account = own.account;
   const r = <T>(fn: Parameters<OwnStateClient['read']>[0]) => own.read(fn).then((x) => x.value as T);
-  const offer = await r<StoredOffer>((c) => readOffer(c, diamond, offerId));
+  const offer = await r<SingleOffer>((c) => readOffer(c, diamond, offerId).then(requireSingle));
   if (!isRentRequest(offer)) throw new NotARequest(offerId);
   const multi = offer.assetType === ASSET_ERC1155;
-  const [state, preview, linkedLoanId, riskTermsHash, held, nftClass, prepayClass, graceSeconds, requestBufferBps, todayBufferBps, protocolShareBps, vault, gate, creatorGate] =
+  const [state, preview, linkedLoanId, riskTermsHash, stake, nftClass, prepayClass, graceSeconds, requestBufferBps, todayBufferBps, protocolShareBps, vault, gate, creatorGate, renterRecord, counterparty] =
     await Promise.all([
       r<OfferState>((c) => readOfferState(c, diamond, offerId)),
       r<AcceptPreview>((c) => readPreview(c, diamond, offerId, account)),
       r<bigint>((c) => readLinkedLoanId(c, diamond, offerId)),
       r<Hex>((c) => readRiskTermsHash(c, diamond)),
-      multi
-        ? r<Erc1155State>((c) => readErc1155(c, offer.lendingAsset, offer.tokenId, account, diamond))
-        : r<Erc721State>((c) => readErc721(c, offer.lendingAsset, offer.tokenId, account, diamond)),
+      r<NftStake>((c) => readNftStake(c, diamond, account, { asset: offer.lendingAsset, standard: multi ? 'erc1155' : 'erc721', tokenId: offer.tokenId, quantity: multi ? offer.quantity : 1n })),
       r<AssetClass>((c) => readOpeningClass(c, diamond, offer.lendingAsset)),
       r<AssetClass>((c) => readOpeningClass(c, diamond, offer.prepayAsset)),
       r<bigint>((c) => readGraceSeconds(c, diamond, BigInt(offerTermNow(offer)))),
@@ -122,19 +134,26 @@ export async function readTakeReview(own: OwnStateClient, diamond: Hex, offerId:
       r<Hex>((c) => readVault(c, diamond, account)),
       r<number>((c) => readAcceptGate(c, diamond, offerId, account)),
       r<number>((c) => readCreatorGate(c, diamond, offerId)),
+      ownRenterRecord(own, offer.lendingAsset, multi ? 'erc1155' : 'erc721'),
+      readCounterparty(r<Hex>((c) => readOfferHolder(c, diamond, offer)), offer.creator),
     ]);
-  const holding: TakeHolding = multi ? { kind: 'erc1155', state: held as Erc1155State } : { kind: 'erc721', state: held as Erc721State };
+  // #3433: the send alone is tested here (the preview above is the protocol's
+  // verdict on the acceptance); the acceptance is dry-run after the send.
+  const transfer: TransferProbe =
+    nftRoute(stake).kind === 'send' ? (await checkSend(own, diamond, stake, await r<Hex>((c) => readCommitVault(c, diamond, account)), TEST_HASH, null)).transfer : { kind: 'not-asked' };
   return {
     identity,
     account,
     diamond,
     offerId,
     offer,
+    counterparty,
     state,
     preview,
     linkedLoanId,
     riskTermsHash,
-    holding,
+    stake,
+    transfer,
     nftClass,
     prepayClass,
     graceSeconds,
@@ -144,36 +163,15 @@ export async function readTakeReview(own: OwnStateClient, diamond: Hex, offerId:
     vault,
     gate,
     creatorGate,
+    renterRecord,
     readAt: Date.now(),
   };
 }
 
-/** Whether the protocol still needs the wallet's approval to move the NFT. */
-export function takeNeedsApproval(r: Pick<TakeReview, 'holding' | 'diamond'>): boolean {
-  const h = r.holding;
-  return h.kind === 'erc721' ? !diamondMayMove(h.state, r.diamond) : !h.state.approvedForAll;
-}
-
-/** The approval's wallet prompts: one for an ERC-721 token (that token
- *  alone); two for an ERC-1155 collection (the operator approval, and taking
- *  it back once the rental starts). */
-export function takeApprovalPrompts(r: Pick<TakeReview, 'holding' | 'diamond'>): number {
-  if (!takeNeedsApproval(r)) return 0;
-  return r.holding.kind === 'erc721' ? 1 : 2;
-}
-
-/** The signed terms, the approval steps, and the acceptance. */
-export function takePromptCount(r: Pick<TakeReview, 'holding' | 'diamond'>): number {
-  return 2 + takeApprovalPrompts(r);
-}
-
-/** What the wallet lacks of the NFT the request names. */
-export type TakeLack = { kind: 'none' } | { kind: 'no-token' } | { kind: 'not-held' } | { kind: 'units'; missing: bigint };
-
-export function takeLack(r: Pick<TakeReview, 'holding' | 'account' | 'offer'>): TakeLack {
-  const h = r.holding;
-  if (h.kind === 'erc721') return h.state.owner === null ? { kind: 'no-token' } : holds(h.state, r.account) ? { kind: 'none' } : { kind: 'not-held' };
-  return h.state.balance < r.offer.quantity ? { kind: 'units', missing: r.offer.quantity - h.state.balance } : { kind: 'none' };
+/** What sets the NFT aside (its send, with the vault's creation when there
+ *  is none, or the signed terms), and the acceptance. */
+export function takePromptCount(r: Pick<TakeReview, 'stake'>): number {
+  return nftPrompts(r.stake) + 1;
 }
 
 const STATE_KEYS: Readonly<Record<Exclude<OfferState, 'open'>, CopyKey>> = {
@@ -227,21 +225,14 @@ export function takeBlockers(r: TakeReview, meta: TokenMetaMap | null, copy: Pic
   }
   const gate = gateBlock(r.gate, r.creatorGate);
   if (gate !== null) out.push(copy.text(gate.creator ? 'rentTake.blockCreatorGate' : (GATE_KEYS[gate.code] ?? 'accept.blockGateOther')));
-  const lack = takeLack(r);
-  const id = r.offer.tokenId.toString();
-  if (lack.kind === 'no-token') out.push(copy.format('rentList.blockNoToken', { id }));
-  else if (lack.kind === 'not-held') out.push(copy.format('rentTake.blockNotHeld', { id }));
-  else if (lack.kind === 'units' && r.holding.kind === 'erc1155')
-    out.push(copy.format('rentTake.blockUnits', { have: String(r.holding.state.balance), need: String(r.offer.quantity), id }));
+  const lack = nftBlockText(r.stake, copy);
+  if (lack !== null) out.push(lack);
+  if (r.transfer.kind === 'refused') out.push(transferBlock(r.stake, r.transfer, copy));
   return out;
 }
 
-function offerKey(o: StoredOffer): string {
+function offerKey(o: SingleOffer): string {
   return JSON.stringify(o, (_k, v: unknown) => (typeof v === 'bigint' ? v.toString() : v));
-}
-
-function lackKey(l: TakeLack): string {
-  return l.kind === 'units' ? `units:${l.missing}` : l.kind;
 }
 
 /** What moved between the review and a re-read of it, as the page names it,
@@ -249,6 +240,7 @@ function lackKey(l: TakeLack): string {
 export function takeChangedBetween(a: TakeReview, b: TakeReview, copy: Pick<CopyAccess, 'text'>): string | null {
   if (offerKey(a.offer) !== offerKey(b.offer) || a.state !== b.state || a.linkedLoanId !== b.linkedLoanId || a.riskTermsHash !== b.riskTermsHash)
     return copy.text('rentTake.changedRequest');
+  if (!sameCounterparty(a.counterparty, b.counterparty)) return copy.text('counterparty.changed');
   if (a.preview.effectivePrincipal !== b.preview.effectivePrincipal || a.preview.error !== b.preview.error) return copy.text('rentTake.changedPreview');
   if (takeCost(a).total !== takeCost(b).total || a.requestBufferBps !== b.requestBufferBps || a.todayBufferBps !== b.todayBufferBps) return copy.text('rent.changedBuffer');
   if (
@@ -260,7 +252,8 @@ export function takeChangedBetween(a: TakeReview, b: TakeReview, copy: Pick<Copy
     a.protocolShareBps !== b.protocolShareBps
   )
     return copy.text('accept.changedClass');
-  if (lackKey(takeLack(a)) !== lackKey(takeLack(b)) || takeApprovalPrompts(a) !== takeApprovalPrompts(b)) return copy.text('request.changedToken');
+  if (a.renterRecord !== b.renterRecord) return copy.text('renterRecord.changed');
+  if (nftStakeKey(a.stake) !== nftStakeKey(b.stake) || a.transfer.kind !== b.transfer.kind) return copy.text('request.changedToken');
   if (a.vault.toLowerCase() !== b.vault.toLowerCase()) return copy.text('accept.changedVault');
   return null;
 }

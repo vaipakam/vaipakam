@@ -106,6 +106,11 @@ describe('offerLtv', () => {
     c.set(WETH, { kind: 'priced', price: 1n, feedDecimals: 8, tokenDecimals: 18 });
     expect(offerLtv(offer({ collateralAmount: '1' }), c)).toEqual({ kind: 'tooSmall' });
   });
+  it('rounds the ratio up, as the chain does', () => {
+    const l = offerLtv(offer({ collateralAmount: (BigInt(offer().collateralAmount) + 1n).toString() }), PRICED);
+    const at = offerLtv(offer(), PRICED);
+    expect(l).toEqual(at);
+  });
   it('names an illiquid leg as such, whatever the other read did (r1)', () => {
     const m = new Map(PRICED);
     m.set(WETH, { kind: 'illiquid' });
@@ -135,8 +140,10 @@ describe('pricingFacts', () => {
   const plan = [{ asset: USDC }];
   const ok = (result: unknown) => ({ status: 'success' as const, result });
   const bad = { status: 'failure' as const };
+  const NONE = '0x0000000000000000000000000000000000000000';
+  const liquid = ok([0, NONE]);
   it('maps a liquid, priced asset', () => {
-    expect(pricingFacts(plan, [ok(0), ok([100_000_000n, 8]), ok(6)], 0).get(USDC)).toEqual({
+    expect(pricingFacts(plan, [liquid, ok([100_000_000n, 8]), ok(6)]).get(USDC)).toEqual({
       kind: 'priced',
       price: 100_000_000n,
       feedDecimals: 8,
@@ -144,13 +151,16 @@ describe('pricingFacts', () => {
     });
   });
   it('reads a non-liquid status as illiquid', () => {
-    expect(pricingFacts(plan, [ok(1), bad, bad], 0).get(USDC)).toEqual({ kind: 'illiquid' });
+    expect(pricingFacts(plan, [ok([1, NONE]), bad, bad]).get(USDC)).toEqual({ kind: 'illiquid' });
+  });
+  it('never reads a price that cannot be used now as illiquid', () => {
+    expect(pricingFacts(plan, [ok([1, USDC]), ok([1n, 8]), ok(6)]).get(USDC)).toEqual({ kind: 'failed' });
   });
   it('never reads a failed liquidity check as illiquid', () => {
-    expect(pricingFacts(plan, [bad, ok([1n, 8]), ok(6)], 0).get(USDC)).toEqual({ kind: 'failed' });
+    expect(pricingFacts(plan, [bad, ok([1n, 8]), ok(6)]).get(USDC)).toEqual({ kind: 'failed' });
   });
   it('fails a liquid asset whose price or decimals did not answer', () => {
-    expect(pricingFacts(plan, [ok(0), bad, ok(6)], 0).get(USDC)).toEqual({ kind: 'failed' });
-    expect(pricingFacts(plan, [ok(0), ok([1n, 8]), bad], 0).get(USDC)).toEqual({ kind: 'failed' });
+    expect(pricingFacts(plan, [liquid, bad, ok(6)]).get(USDC)).toEqual({ kind: 'failed' });
+    expect(pricingFacts(plan, [liquid, ok([1n, 8]), bad]).get(USDC)).toEqual({ kind: 'failed' });
   });
 });

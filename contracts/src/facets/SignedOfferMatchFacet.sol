@@ -60,9 +60,9 @@ contract SignedOfferMatchFacet is DiamondReentrancyGuard, DiamondPausable {
 
     /// @notice Keeper-matcher fill of a **vault-backed** signed offer against
     ///         an on-chain counterparty offer — full or partial. The keeper
-    ///         (`msg.sender`) earns the 1% LIF. Each call materializes EXACTLY
+    ///         (`msg.sender`) earns the matcher's share of the opening fee. Each call materializes EXACTLY
     ///         the slice it fills (single-value → fully consumed, no dangling
-    ///         on-chain offer) and decrements the OFF-chain `signedOfferFilled`
+    ///         on-chain offer) and adds to the order's `signedOfferFilled`
     ///         ledger; successive calls partial-fill the off-chain offer. The
     ///         match's collateral/HF safety is enforced by
     ///         `LibOfferMatch.previewMatch` inside `executeMatch`.
@@ -106,16 +106,12 @@ contract SignedOfferMatchFacet is DiamondReentrancyGuard, DiamondPausable {
         // because executeMatch is an INTERNAL call.
         bool signedIsLender =
             LibVaipakam.OfferType(o.offerType) == LibVaipakam.OfferType.Lender;
-        // Signed-BORROWER slice: pin the loan collateral to the signer's
-        // interpolated floor for this fill (the slice's own `collateralAmount`,
-        // == its `collateralAmountMax`). See `executeMatch`'s borrowerCollFloor
-        // doc + the #616 P1 rationale. Signed-LENDER: 0 (the on-chain borrower
-        // counterparty governs its own collateral).
+        // A signed-BORROWER slice states one collateral figure for exactly this
+        // fill, so the match locks that figure whole (#616).
         // One call site: the match core is inlined once into this facet.
         loanId = LibOfferMatchExecute.executeMatch(
             signedIsLender ? sliceOfferId : counterpartyOfferId,
-            signedIsLender ? counterpartyOfferId : sliceOfferId,
-            signedIsLender ? 0 : LibLoanCollateral.amount(s.offers[sliceOfferId])
+            signedIsLender ? counterpartyOfferId : sliceOfferId
         );
         // #1219 — one fill, charged after the match (a refused charge reverts the
         // fill whole) to the actor the route names for the matcher.

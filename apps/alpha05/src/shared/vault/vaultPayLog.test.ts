@@ -47,9 +47,9 @@ describe('addedFromVault (#4211)', () => {
 describe('repaidFromVaultLeg (#4211)', () => {
   const copy = { text: (k: string) => k, format: (k: string) => k } as never;
   const say = { amount: String, exact: String };
-  const leg = (amount: bigint | null, confirmedAt: bigint | null, repaid = true) =>
+  const leg = (amount: bigint | null, confirmedAt: bigint | null) =>
     repaidFromVaultLeg(
-      { logs: amount === null ? [] : [paidLog(DIAMOND, 7n, PAYER, amount, true)], diamond: DIAMOND, loanId: 7n, payer: PAYER, repaid, low: 100n, high: 110n, by: 5_000n },
+      { logs: amount === null ? [] : [paidLog(DIAMOND, 7n, PAYER, amount, true)], diamond: DIAMOND, loanId: 7n, payer: PAYER, low: 100n, high: 110n, by: 5_000n },
       { read: async () => (confirmedAt === null ? Promise.reject(new Error('unread')) : { timestamp: confirmedAt }) } as unknown as AnchoredReader,
       say,
       copy,
@@ -65,6 +65,5 @@ describe('repaidFromVaultLeg (#4211)', () => {
   });
   it('states a payment it did not find', async () => {
     expect((await leg(null, null)).status).toBe('unknown');
-    expect((await leg(null, null, false)).status).toBe('not-done');
   });
 });

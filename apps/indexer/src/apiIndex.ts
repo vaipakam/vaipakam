@@ -97,6 +97,12 @@ const API_INDEX = {
     },
     {
       method: 'GET',
+      path: '/assets/pauses',
+      description:
+        "The per-asset pauses in force on one network (?chainId=), from the Diamond's own events: `pauses` are the standing ones, with each one's `asset`, its `ground` (1 `HostileTokenCode`: the token's own code takes, freezes or blocks vault holdings or breaks a close-out; 2 `WrongReading`: a reading the platform uses for the asset is shown wrong; 3 `PosingAsAnother`: the token presents another's name or symbol and is not that token's contract here), `pausedAt` (unix seconds), the transaction, and `notice`, the keccak-256 of the public notice in the pause log, or `noticeToFollow: true` while a pause placed without one waits for it. A pause placed again on a paused asset takes over the ground and notice and leaves `pausedAt`. `windows` lists the watcher's timed pauses still open: the `signal` (1 `PricesDisagree`: the asset's price sources disagree; 2 `WithdrawalsTooFast`: withdrawals in it run at the speed limit), the figures in `reason`, and `until`, when it ends by itself. `count` is the asset's pause count, which a lift names. `record` lists the newest pauses, attached notices, lifts and windows (a lift carries its own notice hash and the first pause's time). As of the indexer's last scanned block; the chain's `getAssetPause` is the live answer. A 503 means the record cannot be read.",
+    },
+    {
+      method: 'GET',
       path: '/assets/issuer-powers',
       description:
         "What the keeper checked about each asset's issuer powers on one chain (?chainId= REQUIRED; optional &address= for one asset). Each entry in `assets` states its `kind`, when it was checked (`checkedAt`, unix seconds, and `blockNumber`), the checker version used (`checkerVersion`; compare `currentCheckerVersion`), whether the check `complete`d, and per `checks` row the `result`, its `evidence` and whether the answer is `known`. `notChecked` lists requested assets with no record. A record states what was checked and when; it is not a safety verdict. Cached one hour; a 503 means the store cannot be read.",

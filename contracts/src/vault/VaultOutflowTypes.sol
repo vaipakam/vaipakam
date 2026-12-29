@@ -214,7 +214,10 @@ library VaultOutflowTypes {
      * @param amount  The ERC-20 amount (1 for ERC-721).
      * @param spender The registry conduit or order protocol.
      * @param class_  Which registry set `spender` must belong to.
-     * @param ref     The loan or offer the grant serves.
+     * @param lienClass The class (`LibVaultLienTypes`) of the lien the grant
+     *                draws on: the loan's collateral lien, or a pledged NFT's
+     *                own lien under an offer no loan opened from yet.
+     * @param ref     That lien's number: the loan's or the offer's.
      */
     struct Grant {
         AssetKind kind;
@@ -223,6 +226,7 @@ library VaultOutflowTypes {
         uint256 amount;
         address spender;
         GrantClass class_;
+        uint8 lienClass;
         uint256 ref;
     }
     /**
@@ -239,6 +243,8 @@ library VaultOutflowTypes {
      *                      #3268.
      * @param protection    #3379 B2 — the `VaultProtection` code every vault
      *                      delegatecalls for its protected-mode writes.
+     * @param limit        The vault's own line of the withdrawal limit
+     *                     (`VaultLimit`), which every vault delegatecalls.
      * @param priorPriceGuards  #3437 step 5 — earlier price guards still used
      *                      by open loans, accepted beside `priceGuard`. Filled
      *                      from the first slot; a zero slot is unused.
@@ -256,6 +262,7 @@ library VaultOutflowTypes {
         bytes32 conduitKey;
         address priceGuard;
         address protection;
+        address limit;
         address[MAX_PRIOR_ENDPOINTS] priorPriceGuards;
         address[MAX_PRIOR_ENDPOINTS] priorConduits;
         bytes32[MAX_PRIOR_ENDPOINTS] priorConduitKeys;

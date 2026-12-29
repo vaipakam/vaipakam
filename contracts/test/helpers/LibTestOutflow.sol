@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 import {VaultOutflowFacet} from "../../src/facets/VaultOutflowFacet.sol";
 import {VaultOutflowTypes, OutflowReason} from "../../src/vault/VaultOutflowTypes.sol";
 import {LibTestGuard} from "./LibTestGuard.sol";
+import {LibTestWalletPass, WalletPassRunner} from "./LibTestWalletPass.sol";
 
 /// @title  LibTestOutflow
 /// @notice #3205 part 2 — the test-side replacement for the retired
@@ -49,9 +50,7 @@ library LibTestOutflow {
             ? VaultOutflowTypes.OutflowClass.DiamondTransient
             : (recipient == user ? VaultOutflowTypes.OutflowClass.Owner : VaultOutflowTypes.OutflowClass.Incentive);
         LibTestGuard.hold(diamond);
-        uint256 delivered = VaultOutflowFacet(diamond).vaultOutflow(
-            user,
-            VaultOutflowTypes.Outflow({
+        VaultOutflowTypes.Outflow memory o = VaultOutflowTypes.Outflow({
                 kind: kind,
                 asset: asset,
                 tokenId: tokenId,
@@ -65,8 +64,21 @@ library LibTestOutflow {
                 positionToken: 0,
                 reason: OutflowReason.WITHDRAW,
                 counterRef: 0
-            })
-        );
+            });
+        uint256 delivered;
+        if (c == VaultOutflowTypes.OutflowClass.Owner) {
+            // The owner's wallet is paid only under the withdrawal limit's
+            // one-use permission; the fixture stands in for the limit too.
+            bytes memory ret = LibTestWalletPass.run(
+                diamond,
+                WalletPassRunner.Pass(false, user, uint8(kind), asset, tokenId, amount),
+                abi.encodeCall(VaultOutflowFacet.vaultOutflow, (user, o))
+            );
+            // Empty only after a revert the test expected.
+            if (ret.length != 0) delivered = abi.decode(ret, (uint256));
+        } else {
+            delivered = VaultOutflowFacet(diamond).vaultOutflow(user, o);
+        }
         LibTestGuard.release(diamond);
         return delivered;
     }

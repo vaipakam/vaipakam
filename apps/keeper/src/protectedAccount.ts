@@ -5,50 +5,38 @@
 // open to anyone; without a keeper it waits until the owner, a signer or
 // someone else makes the call by hand.
 //
-// Per chain, per run (every minute): the two Telegram steps when armed
-// (`protectedTelegram.ts`: owner alerts, then LOCK), then the steps below, in
-// an order rotated one place a run (`stepOrder`):
+// Per chain, per run (every minute): the owner alerts when armed (a warning of
+// each protection step, `protectedTelegram.ts`; then a notice of each change
+// the owner can apply now, `readyChanges.ts`), then the Telegram LOCK step
+// when armed, then:
 //
-//   1. RELEASE — pay each queued payout whose delay has passed
-//      (`VaultPayoutFacet.releasePayout`). A row is sent only when the
-//      chain's own record says it can go: still queued, past its release time by the
-//      block's clock, its account not locked and with no open Telegram LOCK
-//      request, and, while the account requires a co-sign, co-signed. A payout whose destination has left the account's
-//      allowlist is cancelled by the release itself (the asset stays in the
-//      vault); the run names it apart from a paid one. A recipient the
-//      sanctions screen flags makes the release revert and the row stays
-//      queued: the run names the refusal and tries again next run.
-//   2. FINALIZE — apply each pending change whose delay has passed. Since
-//      #3379 Stage B2 the account's protected record is held by its vault
-//      (`protectedVault.ts`), so these go to the vault's own permissionless
-//      finalizers through `vault.protect(...)`: the vault's setting changes
-//      (`finalizeSettings`: a lowered delay, an unlock, switching the mode
-//      off — which waits while the account has open rows, and is counted
-//      waiting when the chain says so), an allowlist addition that has not
-//      expired (`finalizeAllowlisted`), a signer addition the nominee has
-//      accepted and that has not expired, or a signer removal
-//      (`finalizeSigner`; each addition expires one delay after it matures,
-//      as the chain refuses it then), and a scheduled replacement of the
-//      primary wallet (`finalizeReplacement`). The co-sign requirement's
-//      switch-off stays on the Diamond (`finalizeSettingChanges`). A
-//      finalize that changes the account's posture (an unlock, a switch-off,
-//      a replacement) applies the platform side of it in its own transaction
-//      (Codex #3489 r10, r12). Nothing that is not due is sent, and
-//      nothing is sent for a locked account except what an unlock itself
-//      needs.
+//   RELEASE — pay each queued payout whose delay has passed
+//   (`VaultPayoutFacet.releasePayout`). A row is sent only when the
+//   chain's own record says it can go: still queued, past its release time by
+//   the block's clock, its account not locked and with no open Telegram LOCK
+//   request, and, while the account requires a co-sign, co-signed. A payout
+//   whose destination has left the account's allowlist is cancelled by the
+//   release itself (the asset stays in the vault); the run names it apart
+//   from a paid one. A recipient the sanctions screen flags makes the release
+//   revert and the row stays queued: the run names the refusal and tries
+//   again next run. A payout that would arrive below the least its owner
+//   named is refused too, and that is final until the owner cancels it: the
+//   run records it, tells the owner once and tries it no more
+//   (`shortPayouts.ts`). A payout the withdrawal limit covers only in part is
+//   paid that part and asked again at the time the chain names for it, not
+//   every run; one it lets nothing out of waits (`payoutParts.ts`). A row the
+//   release would only close (its destination was removed, the account was
+//   replaced, or a lock was taken after it) is sent at once, whatever its
+//   date: that moves nothing, and frees what the row holds.
 //
-//      The vault announces its own changes; the indexer records those events
-//      from the account's recorded vault only (`vaultEventScan.ts`), so the
-//      ledger nominates them beside the Diamond's.
+// A waiting change of an account's protection is not among this pass's sends:
+// the owner applies it, or the new wallet for a replacement (#5092).
 //
-// The work is nominated by the indexer's event ledger: `PayoutQueued` for
-// step 1, the `*Requested` / `Scheduled` events
-// for step 2. Each step reads its own page a run, from where the last run
-// stopped and wrapping round, above a floor every row before which is
-// finished (`ledgerRotation.ts`). A row is finished only when the chain shows
-// it so at the finalized block: a payout no longer queued, a
-// change whose pending time no longer equals the one its event announced
-// (applied, cancelled or replaced by a newer request). Every decision is the
+// The work is nominated by the indexer's event ledger (`PayoutQueued`). The
+// step reads its own page a run, from where the last run stopped and wrapping
+// round, above a floor every row before which is finished
+// (`ledgerRotation.ts`). A row is finished only when the chain shows it so at
+// the finalized block: a payout no longer queued. Every decision is the
 // chain's own record against the chain's own clock; a row only nominates.
 // A page's records and the settings of the accounts its events name are read
 // in one batch, so the settings never wait behind the records; and each run
@@ -65,6 +53,7 @@
 import { decodeEventLog, type Abi, type Address, type Hex, type PublicClient } from 'viem';
 import {
   BorrowingFacetABI,
+  OutflowLimitViewFacetABI,
   ProtectedAccountFacetABI,
   VaipakamDiamondABI,
   VaipakamNFTFacetABI,
@@ -72,6 +61,7 @@ import {
   VaultDepositoryFacetABI,
   VaultPayoutFacetABI,
   VaultProtectionABI,
+  VaultProtectionReadsABI,
 } from '@vaipakam/contracts/abis';
 import type { ChainConfig, Env } from './env';
 import { reportScan } from './stepStatus';
@@ -79,18 +69,21 @@ import { getChainConfigs } from './env';
 import { buildKeeperContext, passIsArmed, subStepArmed, type KeeperContext } from './keeper';
 import { AlertDelivery, type Alert, type DeliveryOutcome } from './alertDelivery';
 import { agentClientOf, agentUnconfiguredReason } from './agentClient';
-import { alertOwners, protectedStoreOf, LOCK_REQUEST_TTL_SEC, lockFromTelegram, type AlertReport, type LockResult, type ProtectedStore } from './protectedTelegram';
+import { alertOwners, protectedStoreOf, LOCK_REQUEST_TTL_SEC, lockFromTelegram, lower, uint, type AlertReport, type LockResult, type ProtectedStore, type TelegramStepDeps } from './protectedTelegram';
 import type { PassTick } from './passSchedule';
 import { deadlineClient, PastRunDeadline } from './batchRead';
 import { shortErr } from './callErrors';
 import { d1EventLedger, type EventLedger, type LateLedger, type LedgerRow } from './eventLedger';
 import { attemptOrder, readLedgerRotation, type LedgerRotation } from './ledgerRotation';
 import { d1ScanCursors, type FinalBlock, type ScanCursors } from './scanCursors';
-import { boundedCall, PassReader, type ReadCall } from './passReader';
+import { boundedCall, PassReader } from './passReader';
+import { announceReadyChanges, d1NoticeMarks, type NoticeMarks, type ReadyReport } from './readyChanges';
+import { heldLabel, PayoutParts, payoutWaitOf } from './payoutParts';
+import { ShortPayouts } from './shortPayouts';
 import { StepSender } from './stepSender';
 import { leadStageCutoffMs, runIndex } from './runWindow';
-import { protectionCall, VAULT_PROTECTION_VIEWS_ABI } from '@vaipakam/lib/protectedAccountView';
-import type { DiamondProtection, VaultProtectionPending, VaultProtectionState, VaultReplacementTally } from '@vaipakam/lib/protectedAccountView';
+import { VAULT_PROTECTION_VIEWS_ABI } from '@vaipakam/lib/protectedAccountView';
+import type { DiamondProtection, VaultProtectionPending, VaultProtectionState } from '@vaipakam/lib/protectedAccountView';
 import { accountFrom, noVault, protectionRead, vaultReads, type ProtectedAccount } from './protectedVault';
 import { readClient } from './providers';
 
@@ -101,29 +94,22 @@ const PICK: ReadonlySet<string> = new Set([
   'requestCode',
   'getPendingPayout',
   'payoutNeedsCosign',
+  'payoutReleaseCancels',
+  'payoutWait',
   // #3379 B2: the Diamond names the account's vault and keeps the co-sign
-  // setting; the vault holds the rest of the record and its finalizers.
+  // setting; the vault holds the rest of the record. The two calls that apply
+  // a waiting change are only ever simulated here (`readyChanges.ts`).
   'getProtection',
   'finalizeSettingChanges',
   'protect',
   'protectionState',
   'vaultOwner',
-  'allowEntry',
-  'signerEntry',
+  'changeAskedAt',
+  'changeDates',
   'replacementProposal',
-  'pendingAdditions',
   'PayoutReleased',
   'PayoutPartlyReleased',
   'PayoutCancelled',
-  // What applying each change emits ({@link changeApplied}): the Diamond's
-  // for the co-sign switch-off, the vault's for the rest.
-  'SettingChangeApplied',
-  'ProtectionSettingApplied',
-  'ProtectionDisabled',
-  'AllowlistAdded',
-  'SignerAdded',
-  'SignerRemoved',
-  'PrimaryReplaced',
   // The owner of a borrowing a gather is queued into (the alert's vault).
   'getBorrowing',
   // VLT-602: a recovered account's recovery address in force, told of its
@@ -133,17 +119,18 @@ const PICK: ReadonlySet<string> = new Set([
 const pick = (abi: unknown) => (abi as Abi).filter((x) => x.type === 'error' || ('name' in x && PICK.has(x.name)));
 export const ABI = dedupe([
   ...pick(VaultPayoutFacetABI),
+  ...pick(OutflowLimitViewFacetABI),
   ...pick(VaipakamNFTFacetABI),
   ...pick(ProtectedAccountFacetABI),
   ...pick(VaultDepositoryFacetABI),
   ...pick(VaipakamVaultImplementationABI),
   ...pick(BorrowingFacetABI),
-  // The pending setting times, the lock time and the replacement's tally
-  // (inline until the vault ABI is re-exported with them).
+  // The pending setting times, the lock time and the replacement's tally.
   ...(VAULT_PROTECTION_VIEWS_ABI as unknown as Abi),
-  // The vault's protected-mode rules: their errors (a `protect` call reverts
-  // with them) and the events applying a change emits.
+  // The vault's protected-mode rules: its errors (a `protect` call reverts
+  // with them) and the views its read part answers at the vault's address.
   ...pick(VaultProtectionABI),
+  ...pick(VaultProtectionReadsABI),
   ...(VaipakamDiamondABI as Abi).filter((x) => x.type === 'error'),
 ]);
 
@@ -162,29 +149,9 @@ function dedupe(abi: Abi): Abi {
  *  the wait the owner chose from growing by more than that. */
 export const PASS_CADENCE_SEC = 60;
 /** Sends per step per chain per run. Each step has its own share, so a
- *  long payout queue cannot leave an unlock, a replacement or a signer
- *  addition (which expires) unsent run after run, and a burst of Telegram
- *  LOCK requests cannot hold back the rest (`StepSender.stepBudgets`). */
-export const STEP_SENDS: Readonly<Record<string, number>> = { lock: 4, release: 4, finalize: 4 };
-/** The two steps, in the order of the run whose index is 0. */
-export const STEP_NAMES = ['release', 'finalize'] as const;
-export type StepName = (typeof STEP_NAMES)[number];
-
-/**
- * The order the steps run in on run `visit`: rotated one place a run, so
- * each step goes first every other run. A share of sends (`STEP_SENDS`)
- * bounds how many calls a step makes; it does not bound how long they take,
- * since every send waits for its receipt. On a chain with slow blocks a step
- * that always ran first could use the whole read window run after run and
- * leave the later steps unread. Rotated, every step starts a run with the
- * whole window at least every second run, so a due unlock, replacement or
- * signer addition waits at most one run behind a payout queue.
- */
-export function stepOrder(visit: number): readonly StepName[] {
-  const k = ((Math.trunc(visit) % STEP_NAMES.length) + STEP_NAMES.length) % STEP_NAMES.length;
-  return [...STEP_NAMES.slice(k), ...STEP_NAMES.slice(0, k)];
-}
-
+ *  long payout queue cannot leave a LOCK unsent, and a burst of Telegram LOCK
+ *  requests cannot hold back the releases (`StepSender.stepBudgets`). */
+export const STEP_SENDS: Readonly<Record<string, number>> = { lock: 4, release: 4 };
 /** The share of the read window the owner alerts may use. They run first,
  *  so no receipt wait holds them back; the share keeps a slow channel from
  *  using the time the LOCK step and the releases after them need. */
@@ -192,65 +159,27 @@ export const ALERT_STAGE_SHARE = 1 / 3;
 /** The share of what is left of the read window the LOCK step may start
  *  locks in. It runs before every release, so without a bound a stream of
  *  LOCK requests with slow receipts would take the whole window each run and
- *  no release or finalize would ever run (Codex #3092 r10). A lock started
+ *  no release would ever run (Codex #3092 r10). A lock started
  *  inside the share may finish past it; the releases keep the rest. */
 export const LOCK_STAGE_SHARE = 1 / 2;
 
 /** Sends per chain per run: every step's share, and no more. */
 export const MAX_SENDS_PER_RUN = Object.values(STEP_SENDS).reduce((a, b) => a + b, 0);
 export const RECEIPT_TIMEOUT_MS = 30_000;
-/** Ledger rows read per step per run, rotating above the step's floor. */
+/** Ledger rows read per run, rotating above the step's floor. */
 export const PAGE = 200;
 export const PAYOUT_FLOOR_ITEM = 'payout-floor';
 export const PAYOUT_NEXT_ITEM = 'payout-next';
-export const CHANGE_FLOOR_ITEM = 'change-floor';
-export const CHANGE_NEXT_ITEM = 'change-next';
-/** The last late range the change floor was put back for. */
-export const CHANGE_LATE_ITEM = 'change-late';
 
 /** `LibProtectedAccount.ROW_*`. */
 const ROW_QUEUED = 1;
 /** A row the chain does not hold reads as state 0 (never queued). */
 const ROW_NONE = 0;
 
-/** The setting kinds of this pass, numbered as `ProtectedAccountFacet.CHANGE_*`
- *  first numbered them: 1 the switch-off, 2 a lowered delay, 4 the co-sign
- *  switch-off, 5 an unlock (3 and 6 are retired, #3205 and #3204). Only 4 is
- *  still the Diamond's (#3379 B2). */
-/** The setting kinds the vault holds. */
-const VAULT_SETTINGS: ReadonlySet<number> = new Set([1, 2, 5]);
-/** The vault's `SETTINGS_*` action of each of them, as its events name it. */
-const VAULT_SETTING_ACTION: Readonly<Record<number, number>> = { 1: 3, 2: 2, 5: 4 };
-/** The co-sign switch-off, the one setting still the Diamond's. */
-const CHANGE_COSIGN_OFF = 4;
-const SETTING_NAME: Readonly<Record<number, string>> = {
-  1: 'switch-off',
-  2: 'lower-delay',
-  4: 'cosign-off',
-  5: 'unlock',
-};
-/** The switch-off, which waits for the account's open rows. */
-const CHANGE_DISABLE = 1;
-
 export const PAYOUT_EVENT = 'PayoutQueued';
-/** The requests that name a change this pass may finish: the Diamond's own
- *  (`SettingChangeRequested`, the co-sign switch-off) and the vault's. */
-export const CHANGE_EVENTS = [
-  'SettingChangeRequested',
-  'ProtectionSettingRequested',
-  'AllowlistAddRequested',
-  'SignerAddRequested',
-  'SignerRemoveRequested',
-  'ReplacementScheduled',
-] as const;
-
 /** Refusals that mean another caller got there first. */
-export const RACES = new Set(['RowNotQueued', 'ChangeNotRequested', 'NoReplacementProposed', 'NotRequested', 'NoProposal']);
+export const RACES = new Set(['RowNotQueued']);
 export const PAUSED_REFUSAL = 'EnforcedPause';
-/** `finalizeSettingChanges` when the only due change is a switch-off that
- *  waits for open rows: a wait, not a refusal. */
-const SWITCH_OFF_WAITS = 'PendingRowsExist';
-
 /** The account's protected record (`protectedVault.ts`). */
 export type { ProtectedAccount } from './protectedVault';
 
@@ -267,37 +196,6 @@ interface PendingPayout {
   delivered: bigint;
 }
 
-/** `vault.signerEntry(who)`. */
-interface SignerChange {
-  addAt: bigint;
-  removeAt: bigint;
-  epoch: bigint;
-  accepted: boolean;
-  active: boolean;
-}
-
-/** `vault.allowEntry(destination)`. */
-interface AllowEntry {
-  readyAt: bigint;
-  epoch: bigint;
-  active: boolean;
-  verified: boolean;
-}
-
-/** `vault.replacementProposal()`, positional. */
-type ReplacementProposal = readonly [nominee: Address, proposedBy: Address, readyAt: bigint, round: number];
-
-/** `vault.pendingAdditions()`, positional: the additions of the current epoch. */
-type PendingAdditions = readonly [allowlist: readonly Address[], signers: readonly Address[]];
-
-/** One pending change an event announced, keyed by what its event named. */
-export type Change =
-  | { t: 'setting'; account: Address; kind: number; at: bigint }
-  | { t: 'allow'; account: Address; other: Address; at: bigint }
-  | { t: 'signerAdd'; account: Address; other: Address; at: bigint }
-  | { t: 'signerRemove'; account: Address; other: Address; at: bigint }
-  | { t: 'replace'; account: Address; other: Address; at: bigint };
-
 /** What one chain's run reads and signs with. Injected so a run is testable. */
 export interface ProtectedDeps {
   /** Deadline-bound client: single reads and the clock. */
@@ -310,6 +208,10 @@ export interface ProtectedDeps {
   ledger: EventLedger & LateLedger;
   /** Which run this is (`runIndex`), for the rotated batched reads. */
   visit?: number;
+  /** Which payouts were refused for a short arrival (`shortPayouts.ts`). */
+  shortPayouts: NoticeMarks;
+  /** When each payout paid in part may be asked again (`payoutParts.ts`). */
+  payoutParts: NoticeMarks;
   /** The Telegram steps (`protectedTelegram.ts`); each off when its flag is. */
   telegram?: {
     lock: boolean;
@@ -317,6 +219,8 @@ export interface ProtectedDeps {
     onAlertScan?: () => void;
     /** This chain's store: its Diamond is in every request to the agent. */
     store: ProtectedStore;
+    /** Which waiting changes the owners were told of (`readyChanges.ts`). */
+    marks: NoticeMarks;
     notify: (alert: Alert) => Promise<DeliveryOutcome>;
     nowSec?: () => number;
   };
@@ -329,12 +233,16 @@ export interface ProtectedReport {
   /** Payouts paid this run, with what the recipient received: null when the
    *  receipt has no payment event for it. `remaining` is what a part payment
    *  left in the row (the withdrawal limit had room for no more); the row
-   *  stays queued and is asked again. */
+   *  stays queued and is asked again when the chain says there is room. */
   released: { id: bigint; delivered: bigint | null; remaining?: bigint }[];
-  /** Payout ids the release cancelled (destination no longer allowed). */
+  /** Payouts whose owner was told this run that too little would arrive. */
+  shortTold: bigint[];
+  /** Payout ids the release closed without paying: the destination is no
+   *  longer allowed, or the account was locked or replaced after it. */
   cancelled: bigint[];
-  /** Changes applied this run, as `kind:account[:other]`. */
-  finalized: string[];
+  /** The notices of changes that can be applied now; null when the alerts
+   *  are off. */
+  ready: ReadyReport | null;
   /** Rows not sent this run for a reason the chain states, by reason. */
   waiting: Map<string, number>;
   /** Each LOCK request worked this run, with how it ended and whether its
@@ -387,11 +295,14 @@ export async function runProtectedAccount(env: Env, tick: PassTick): Promise<voi
           cursors: d1ScanCursors(env.KEEPER_DB, chain.id, chain.diamond as string, 'protectedAccount'),
           ledger,
           visit,
+          shortPayouts: d1NoticeMarks(env.KEEPER_DB, chain.id, chain.diamond as string, 'payout_short'),
+          payoutParts: d1NoticeMarks(env.KEEPER_DB, chain.id, chain.diamond as string, 'payout_next'),
           telegram: {
             lock,
             alerts: alertsOn,
             onAlertScan: () => { scanned = true; },
             store: protectedStoreOf(agent, env.DB, chain.diamond as Address, unconfigured ?? undefined),
+            marks: d1NoticeMarks(env.KEEPER_DB, chain.id, chain.diamond as string),
             notify: (a) => delivery.deliver(a),
           },
         });
@@ -413,8 +324,8 @@ export function describeReport(r: ProtectedReport): string {
   const parts = [
     `[keeper] protectedAccount chain=${r.chainId}`,
     `payouts-released=${r.released.map((x) => `${x.id}(delivered ${x.delivered ?? 'not known'}${x.remaining === undefined ? '' : `, ${x.remaining} still queued`})`).join(',') || 'none'}`,
-    ...(r.cancelled.length > 0 ? [`payouts-cancelled-by-release=${r.cancelled.join(',')} (destination no longer allowed; the asset stays in the vault)`] : []),
-    `changes-finalized=${r.finalized.join(',') || 'none'}`,
+    ...(r.shortTold.length > 0 ? [`owners-told-payout-would-arrive-short=${r.shortTold.join(',')}`] : []),
+    ...(r.cancelled.length > 0 ? [`payouts-cancelled-by-release=${r.cancelled.join(',')} (its destination is no longer allowed, or the account was locked or replaced after it; the asset stays in the vault)`] : []),
     ...(r.locks === null
       ? []
       : [`telegram-locks=${r.locks.map((l) => `${l.wallet.slice(0, 10)}(${l.outcome}${lockNote(l)})`).join(',') || 'none'}`]),
@@ -423,6 +334,9 @@ export function describeReport(r: ProtectedReport): string {
       : [
           `owner-alerts=sent ${r.alerts.sent}, retrying ${r.alerts.retrying}, undelivered ${r.alerts.undelivered}, stale ${r.alerts.stale}, unsubscribed ${r.alerts.unsubscribed}, copies ${r.alerts.copies}, copies missed ${r.alerts.copiesMissed}`,
         ]),
+    ...(r.ready === null
+      ? []
+      : [`changes-ready=told ${r.ready.sent}, retrying ${r.ready.retrying}, undelivered ${r.ready.undelivered}, unsubscribed ${r.ready.unsubscribed}`]),
     ...(r.waiting.size > 0 ? [`waiting=${[...r.waiting].map(([k, v]) => `${k}(${v})`).join(',')}`] : []),
     ...(r.refused.size > 0 ? [`refused=${[...r.refused].map(([k, v]) => `${k}(${v})`).join(',')}`] : []),
     ...(r.unread.size > 0 ? [`unread=${[...r.unread].map(([k, v]) => `${k}(${v})`).join(',')}`] : []),
@@ -453,7 +367,6 @@ export async function protectedOnce(chainId: number, diamond: Address, deps: Pro
       receiptTimeoutMs: RECEIPT_TIMEOUT_MS,
       races: RACES,
       pausedRefusal: PAUSED_REFUSAL,
-      unrecorded: new Set([SWITCH_OFF_WAITS]),
       describe: (s) => String(s),
       spends: 'the gas',
     },
@@ -462,8 +375,9 @@ export async function protectedOnce(chainId: number, diamond: Address, deps: Pro
   const report: ProtectedReport = {
     chainId,
     released: [],
+    shortTold: [],
     cancelled: [],
-    finalized: [],
+    ready: null,
     waiting: new Map(),
     locks: deps.telegram?.lock === true ? [] : null,
     alerts: deps.telegram?.alerts === true ? { sent: 0, undelivered: 0, retrying: 0, stale: 0, unsubscribed: 0, copies: 0, copiesMissed: 0 } : null,
@@ -497,7 +411,7 @@ export async function protectedOnce(chainId: number, diamond: Address, deps: Pro
     // LOCK is never overtaken by the payout it was sent to stop. The LOCK
     // step in turn starts locks only in a share of what is left
     // (`LOCK_STAGE_SHARE`), so a run of LOCK requests cannot hold back every
-    // other owner's releases and matured changes run after run.
+    // other owner's releases run after run.
     const tg = deps.telegram;
     const tgDeps = tg
       ? {
@@ -521,17 +435,13 @@ export async function protectedOnce(chainId: number, diamond: Address, deps: Pro
     if (tgDeps && tg!.alerts) {
       const stage = r.withCutoff(leadStageCutoffMs(Date.now(), r.cutoff, ALERT_STAGE_SHARE));
       report.alerts = await alertOwners({ ...tgDeps, r: stage }, r.cutoff);
+      report.ready = await announceReadyChanges({ ...tgDeps, r: stage }, tg!.marks, ABI, deps.visit ?? 0, (why) => step.wait(why));
     }
     if (tgDeps && tg!.lock) {
       report.locks = await lockFromTelegram(tgDeps, leadStageCutoffMs(Date.now(), r.cutoff, LOCK_STAGE_SHARE));
       await step.holdForLockRequests(tg!.store, tgDeps.nowSec());
     }
-    const work: Record<StepName, () => Promise<void>> = {
-      release: () => step.releasePayouts(),
-      finalize: () => step.finalizeChanges(),
-    };
-    // eslint-disable-next-line no-await-in-loop
-    for (const name of stepOrder(deps.visit ?? 0)) await work[name]();
+    await step.releasePayouts(tgDeps !== null && tg!.alerts ? tgDeps : null);
   } catch (err) {
     if (!(err instanceof PastRunDeadline)) throw err;
     sender.noteUnread('run', 'the run deadline passed during its reads');
@@ -549,59 +459,8 @@ class Reader extends PassReader {
 
 // ─── Ledger rows ────────────────────────────────────────────────────────────
 
-const lower = (a: unknown): Address | null => {
-  const s = String(a ?? '').toLowerCase();
-  return /^0x[0-9a-f]{40}$/.test(s) ? (s as Address) : null;
-};
-const uint = (v: unknown): bigint | null => {
-  const s = String(v ?? '');
-  return /^\d+$/.test(s) ? BigInt(s) : null;
-};
-
 /** The row id a `PayoutQueued` row names. */
 export const rowId = (row: LedgerRow): bigint | null => uint(row.args.id);
-
-/** The pending change a step-2 row announces; null when it names none. */
-export function changeOf(row: LedgerRow): Change | null {
-  const account = lower(row.args.account);
-  if (account === null) return null;
-  switch (row.kind) {
-    case 'SettingChangeRequested': {
-      const kind = Number(row.args.kind);
-      const at = uint(row.args.effectiveAt);
-      return kind === CHANGE_COSIGN_OFF && at !== null ? { t: 'setting', account, kind, at } : null;
-    }
-    case 'ProtectionSettingRequested': {
-      const action = Number(row.args.action);
-      const kind = [...VAULT_SETTINGS].find((k) => VAULT_SETTING_ACTION[k] === action);
-      const at = uint(row.args.at);
-      return kind !== undefined && at !== null ? { t: 'setting', account, kind, at } : null;
-    }
-    case 'AllowlistAddRequested':
-    case 'SignerAddRequested':
-    case 'SignerRemoveRequested': {
-      const other = lower(row.kind === 'AllowlistAddRequested' ? row.args.destination : row.args.signer);
-      const at = uint(row.args.readyAt);
-      if (other === null || at === null) return null;
-      const t = row.kind === 'AllowlistAddRequested' ? 'allow' : row.kind === 'SignerAddRequested' ? 'signerAdd' : 'signerRemove';
-      return { t, account, other, at };
-    }
-    case 'ReplacementScheduled': {
-      const other = lower(row.args.nominee);
-      const at = uint(row.args.readyAt);
-      return other !== null && at !== null ? { t: 'replace', account, other, at } : null;
-    }
-    default:
-      return null;
-  }
-}
-
-export const changeId = (c: Change): string =>
-  c.t === 'setting' ? `setting:${c.account}:${c.kind}:${c.at}` : `${c.t}:${c.account}:${c.other}:${c.at}`;
-
-/** How a change reads in the run's line. */
-const changeLabel = (c: Change): string =>
-  c.t === 'setting' ? `${SETTING_NAME[c.kind]}:${c.account.slice(0, 10)}` : `${c.t}:${c.account.slice(0, 10)}:${c.other.slice(0, 10)}`;
 
 // ─── The steps ──────────────────────────────────────────────────────────────
 
@@ -646,7 +505,7 @@ class Step {
     this.accounts.set(wallet, { ...(a ?? ({ enabled: true } as ProtectedAccount)), locked: true });
   }
 
-  private wait(why: string): void {
+  wait(why: string): void {
     this.report.waiting.set(why, (this.report.waiting.get(why) ?? 0) + 1);
   }
 
@@ -719,16 +578,13 @@ class Step {
    * after, once per account; a record whose vault read did not come back has
    * no settings this run and waits, as an unread one always has.
    */
-  private async readWithAccounts(calls: readonly AccountCall[], label: string): Promise<unknown[]> {
-    const groups = calls.map((c) => {
-      const record = { functionName: c.functionName, args: c.args };
-      return c.account !== null && !this.known(c.account) ? [record, protectionRead(c.account)] : [record];
-    });
+  private async readWithAccounts(calls: readonly AccountCalls[], label: string): Promise<unknown[][]> {
+    const groups = calls.map((c) => (c.account !== null && !this.known(c.account) ? [...c.reads, protectionRead(c.account)] : [...c.reads]));
     const got = await this.r.groups(groups, label);
     await this.learn(
-      calls.flatMap((c, i) => (c.account !== null && got[i].length > 1 ? [{ account: c.account, protection: got[i][1] }] : [])),
+      calls.flatMap((c, i) => (c.account !== null && got[i].length > c.reads.length ? [{ account: c.account, protection: got[i][c.reads.length] }] : [])),
     );
-    return got.map((g) => g[0]);
+    return got.map((g) => g.slice(0, calls[0].reads.length));
   }
 
   /** The order this run tries the page's nominees in (`attemptOrder`). */
@@ -736,8 +592,8 @@ class Step {
     return attemptOrder(n, this.deps.visit ?? 0);
   }
 
-  // 1a. Payouts.
-  async releasePayouts(): Promise<void> {
+  /** `tell` is the owner alerts' own way to the owner; null while they are off. */
+  async releasePayouts(tell: TelegramStepDeps | null): Promise<void> {
     if (this.lockRequested === null) return;
     const page = await readLedgerRotation<bigint>({
       ledger: this.deps.ledger,
@@ -763,13 +619,27 @@ class Step {
       const now = await this.clock('payout');
       if (now === null) return;
       const named = accountsNamed(page);
-      const rows = (await this.readWithAccounts(
-        ids.map((id) => ({ functionName: 'getPendingPayout', args: [id], account: named.get(id) ?? null })),
+      const got = await this.readWithAccounts(
+        ids.map((id) => ({
+          reads: [
+            { functionName: 'getPendingPayout', args: [id] },
+            { functionName: 'payoutReleaseCancels', args: [id] },
+          ],
+          account: named.get(id) ?? null,
+        })),
         'payouts',
-      )) as (PendingPayout | undefined)[];
+      );
+      const rows = got.map((g) => g[0] as PendingPayout | undefined);
+      // Whether the release would only close the row; unread, it is asked as
+      // any other row is.
+      const closes = got.map((g) => g[1] === true);
       // A record naming an account its event did not (none should) has that
       // account read now.
       await this.readAccounts(rows.flatMap((x) => (x && Number(x.state) === ROW_QUEUED ? [lower(x.user)!] : [])));
+      const due = ids.filter((_, i) => rows[i] !== undefined && Number(rows[i]!.state) === ROW_QUEUED && rows[i]!.releaseAt <= now);
+      const short = due.length > 0 ? await ShortPayouts.read(this.deps.shortPayouts, due, this.r.cutoff, this.sender) : null;
+      const parts = due.length > 0 ? await PayoutParts.read(this.deps.payoutParts, due, this.r.cutoff, this.sender) : null;
+      const facts = await this.dueFacts(due);
       for (const i of this.order(ids.length)) {
         const id = ids[i];
         const p = rows[i];
@@ -781,6 +651,13 @@ class Step {
           // Released or cancelled. A row never queued (state 0) is the
           // ledger ahead of the head the read was made at: not finished.
           if (Number(p.state) !== ROW_NONE) settled.add(id);
+          continue;
+        }
+        if (closes[i]) {
+          // Nothing leaves the vault, so no date, lock, co-signature or
+          // record holds this one back.
+          // eslint-disable-next-line no-await-in-loop
+          if ((await this.sender.call('release', String(id), 'releasePayout', [id])) === 'landed') this.landed(id, settled);
           continue;
         }
         if (p.releaseAt > now) {
@@ -800,13 +677,19 @@ class Step {
           this.wait('payout-lock-requested');
           continue;
         }
+        const known = short!.of(id, p);
+        if (known !== null) {
+          this.wait('payout-arrives-short');
+          // eslint-disable-next-line no-await-in-loop
+          if (!known.told && tell !== null && (await short!.tell(tell, id, p, known)) === 'told') this.report.shortTold.push(id);
+          continue;
+        }
         // Whether the row needs a co-signature is the release's own rule,
         // read per row (Codex #3489 r2): the account's co-sign setting binds
         // only while it has a signer, and an unverified allowlisted
         // destination needs one whatever that setting says (#3415).
         if (!p.cosigned) {
-          // eslint-disable-next-line no-await-in-loop
-          const [needs] = await this.r.many([{ functionName: 'payoutNeedsCosign', args: [id] }], `cosign:${id}`);
+          const needs = facts.get(id)?.needsCosign;
           if (typeof needs !== 'boolean') {
             this.sender.noteUnread(`release:${id}`, 'whether it needs a co-signature');
             continue;
@@ -816,14 +699,38 @@ class Step {
             continue;
           }
         }
+        // What the withdrawal limit lets out now. Unread, the row is tried:
+        // the simulation decides.
+        const limit = payoutWaitOf(facts.get(id)?.wait);
+        if (limit !== null && limit.payNow < p.amount) {
+          if (limit.payNow === 0n) {
+            this.wait(limit.reason === 0 ? 'payout-not-due' : heldLabel(limit.reason));
+            continue;
+          }
+          if (!parts!.mayPayPart(id, now)) {
+            this.wait('payout-next-part-not-due');
+            continue;
+          }
+        }
         // eslint-disable-next-line no-await-in-loop
         const res = await this.sender.call('release', String(id), 'releasePayout', [id]);
-        if (res !== 'landed') continue;
-        settled.add(id);
-        const receipt = this.sender.receipt;
-        const cancelled = receipt?.logs.some((l) => this.isEvent(l, 'PayoutCancelled', id)) ?? false;
-        if (cancelled) this.report.cancelled.push(id);
-        else this.report.released.push({ id, ...this.paid(receipt, id) });
+        if (res !== 'landed') {
+          // eslint-disable-next-line no-await-in-loop
+          const found = await short!.note(id, p);
+          // eslint-disable-next-line no-await-in-loop
+          if (found !== null && tell !== null && (await short!.tell(tell, id, p, found)) === 'told') this.report.shortTold.push(id);
+          continue;
+        }
+        const paid = this.landed(id, settled);
+        if (paid?.remaining !== undefined && paid.remaining > 0n) {
+          // The chain names the time of the next part with this one paid.
+          // eslint-disable-next-line no-await-in-loop
+          const [after] = await this.r.many([{ functionName: 'payoutWait', args: [id] }], `next-part:${id}`);
+          const next = payoutWaitOf(after);
+          if (next === null) this.sender.noteUnread(`release:${id}`, 'when its next part may go out');
+          // eslint-disable-next-line no-await-in-loop
+          else await parts!.keep(id, next.nextAt);
+        }
       }
     }
     // A row is finished once its payout is no longer queued, at the finalized
@@ -832,196 +739,41 @@ class Step {
     await page.liftFloor(this.r.finalized, (id) => settled.has(id), async (xs, block: FinalBlock) => {
       const at = (await read(xs, 'payouts-final', block.number)) as (PendingPayout | undefined)[];
       const done = new Set(xs.filter((_, j) => at[j] !== undefined && ![ROW_NONE, ROW_QUEUED].includes(Number(at[j]!.state))));
+      if (done.size > 0) {
+        // Best effort: a record left behind names a payout that is over.
+        const over = [...done].map(String);
+        await boundedCall(this.r.cutoff, 'the short payouts on record', () => this.deps.shortPayouts.drop(over)).catch(() => undefined);
+        await boundedCall(this.r.cutoff, 'the times of next parts on record', () => this.deps.payoutParts.drop(over)).catch(() => undefined);
+      }
       return (id) => done.has(id);
     });
   }
 
-  // 2. Pending changes.
-  async finalizeChanges(): Promise<void> {
-    const page = await readLedgerRotation<Change>({
-      ledger: this.deps.ledger,
-      cursors: this.deps.cursors,
-      chainId: this.chainId,
-      kinds: CHANGE_EVENTS,
-      floorItem: CHANGE_FLOOR_ITEM,
-      nextItem: CHANGE_NEXT_ITEM,
-      late: { ledger: this.deps.ledger, item: CHANGE_LATE_ITEM },
-      limit: PAGE,
-      cutoff: this.r.cutoff,
-      nominee: changeOf,
-      id: changeId,
-    });
-    if (page === null) {
-      this.sender.noteUnread('change', 'the event ledger of pending changes');
-      return;
-    }
-    const changes = page.nominees;
-    const settled = new Set<string>();
-    if (changes.length > 0) {
-      const now = await this.clock('change');
-      if (now === null) return;
-      // #3379 B2: a change's record is held by its account's vault, so the
-      // accounts are read first (which vault), then each change's record.
-      await this.readAccounts(changes.map((c) => c.account));
-      const st = await this.readChanges(changes, (c) => this.accounts.get(c.account));
-      // One finalize per account applies every due setting; what it applied
-      // is read from its receipt (`applied`), never assumed from its landing
-      // (Codex #3090).
-      // Keyed by account and by who holds the setting: the co-sign switch-off
-      // is the Diamond's call, the rest the vault's (#3379 B2).
-      const settingsSent = new Set<string>();
-      const applied = new Map<string, readonly ReceiptLog[]>();
-      const settingKey = (c: Change) => `${c.t === 'setting' && c.kind === CHANGE_COSIGN_OFF ? 'diamond' : 'vault'}:${c.account}`;
-      for (const i of this.order(changes.length)) {
-        const c = changes[i];
-        const key = changeId(c);
-        const s = st[i];
-        const a = this.accounts.get(c.account);
-        if (s === undefined || a === undefined) {
-          this.sender.noteUnread(`finalize:${key}`, 'its pending change or its account');
-          continue;
-        }
-        const pending = pendingAt(c, s);
-        if (pending === null) {
-          this.sender.noteUnread(`finalize:${key}`, 'its pending change');
-          continue;
-        }
-        if (pending !== c.at) {
-          settled.add(key);
-          continue;
-        }
-        if (c.at > now) {
-          this.wait('change-not-due');
-          continue;
-        }
-        const why = this.blocked(c, s, a, now);
-        if (why !== null) {
-          this.wait(why);
-          continue;
-        }
-        let logs: readonly ReceiptLog[];
-        if (c.t === 'setting' && settingsSent.has(settingKey(c))) {
-          // The account's call this run already went out; it applied this
-          // setting only if its receipt says so.
-          const sent = applied.get(settingKey(c));
-          if (sent === undefined) continue;
-          logs = sent;
-        } else {
-          // eslint-disable-next-line no-await-in-loop
-          const res = await this.finalize(c, a);
-          if (c.t === 'setting') settingsSent.add(settingKey(c));
-          // A due switch-off waits while the account has open rows; the chain
-          // refuses the call only when nothing else was due.
-          if (res === SWITCH_OFF_WAITS) this.wait('switch-off-waits-for-open-rows');
-          if (res !== 'landed') continue;
-          logs = this.sender.receipt?.logs ?? [];
-          if (c.t === 'setting') applied.set(settingKey(c), logs);
-        }
-        // A landed call is not proof the change applied: a replacement
-        // finalized first drops the account's pending settings, another
-        // caller may cancel one between the read and the send, and a
-        // switch-off waits while rows are open. Only the change's own event
-        // in the receipt reports it; otherwise the next run reads it again.
-        if (!changeApplied(logs, this.r.diamond, a.vault, c)) {
-          this.wait(c.t === 'setting' && c.kind === CHANGE_DISABLE ? 'switch-off-waits-for-open-rows' : 'change-not-applied');
-          continue;
-        }
-        settled.add(key);
-        this.report.finalized.push(changeLabel(c));
-        // The vault's finalizers apply the platform side of an unlock, a
-        // switch-off and a replacement in their own transaction (Codex #3489
-        // r10, r12), so no application follows here.
-      }
-    }
-    await page.liftFloor(this.r.finalized, (c) => settled.has(changeId(c)), async (cs, block: FinalBlock) => {
-      const at = await this.readChanges(cs, (c) => this.accounts.get(c.account), block.number);
-      const done = new Set(
-        cs.filter((c, j) => {
-          const p = at[j] === undefined ? null : pendingAt(c, at[j]!);
-          return p !== null && p !== c.at;
-        }).map(changeId),
-      );
-      return (c) => done.has(changeId(c));
-    });
+  /** Each due payout's co-sign rule and what the limit says of it, read
+   *  together in one batch. */
+  private async dueFacts(due: readonly bigint[]): Promise<Map<bigint, { needsCosign: unknown; wait: unknown }>> {
+    const got = await this.r.groups(
+      due.map((id) => [
+        { functionName: 'payoutNeedsCosign', args: [id] },
+        { functionName: 'payoutWait', args: [id] },
+      ]),
+      'payouts-due',
+    );
+    return new Map(due.map((id, i) => [id, { needsCosign: got[i][0], wait: got[i][1] }]));
   }
 
-  /** Why a due change is not sent, in the chain's terms; null to send. */
-  private blocked(c: Change, s: ChangeState, a: ProtectedAccount, now: bigint): string | null {
-    if (!a.enabled) return 'change-mode-off';
-    switch (c.t) {
-      case 'setting':
-        // An unlock is how a locked account gets out; every other setting
-        // was dropped by the lock, so a due one here is the unlock's.
-        return null;
-      case 'allow':
-        if (a.locked) return 'change-account-locked';
-        // #3379 B2: a replaced account's vault is managed by its new owner,
-        // whose additions the vault finalizes like any other (the vault
-        // clears the old allowlist at the replacement), so retirement no
-        // longer holds one back.
-        // Like a signer addition, it expires one delay after it matures.
-        if (now > c.at + BigInt(a.delaySeconds)) return 'allowlist-add-expired';
-        return null;
-      case 'signerAdd': {
-        if (a.locked) return 'change-account-locked';
-        if (s.t !== 'signer') return null;
-        const sc = s.entry;
-        if (!sc.accepted) return 'signer-not-accepted';
-        // It expires one delay after it matures; only a cancel clears it.
-        if (now > sc.addAt + BigInt(a.delaySeconds)) return 'signer-add-expired';
-        return null;
-      }
-      case 'signerRemove':
-        return a.locked ? 'change-account-locked' : null;
-      case 'replace': {
-        if (s.t !== 'replace') return null;
-        const [, proposedBy] = s.proposal;
-        const [approvals, threshold] = s.tally;
-        const manager = (a.retired ? lower(a.controller) : c.account) as Address;
-        // A proposal the manager made needs no approvals; any other still
-        // needs its majority among the signers active now.
-        if (lower(proposedBy) !== manager && BigInt(approvals) < BigInt(threshold)) return 'replacement-lacks-approvals';
-        return null;
-      }
+  /** Report a release that landed: closed without a payment (null), or what
+   *  it paid. */
+  private landed(id: bigint, settled: Set<bigint>): PayoutPaid | null {
+    settled.add(id);
+    const receipt = this.sender.receipt;
+    if (receipt?.logs.some((l) => this.isEvent(l, 'PayoutCancelled', id)) ?? false) {
+      this.report.cancelled.push(id);
+      return null;
     }
-  }
-
-  /** Send the finalizer of `c`: the Diamond's for the co-sign switch-off,
-   *  the account's vault's own (through `protect`) for the rest (#3379 B2). */
-  private finalize(c: Change, a: ProtectedAccount): Promise<string> {
-    const vault = (fn: string, args: readonly unknown[], subject: string) =>
-      this.sender.call('finalize', subject, 'protect', [protectionCall(fn, args)], 0n, undefined, a.vault);
-    switch (c.t) {
-      case 'setting':
-        return c.kind === CHANGE_COSIGN_OFF
-          ? this.sender.call('finalize', `settings:${c.account}`, 'finalizeSettingChanges', [c.account])
-          : vault('finalizeSettings', [], `settings:${c.account}`);
-      case 'allow':
-        return vault('finalizeAllowlisted', [c.other], `allow:${c.account}:${c.other}`);
-      case 'signerAdd':
-        return vault('finalizeSigner', [c.other], `signer-add:${c.account}:${c.other}`);
-      case 'signerRemove':
-        return vault('finalizeSigner', [c.other], `signer-remove:${c.account}:${c.other}`);
-      case 'replace':
-        return vault('finalizeReplacement', [], `replace:${c.account}`);
-    }
-  }
-
-  /** Each change's own pending record, by position; undefined where unread
-   *  or where its account (and so its vault) is not known. At the head, or
-   *  at `block`. */
-  private async readChanges(
-    cs: readonly Change[],
-    accountOf: (c: Change) => ProtectedAccount | undefined,
-    block?: bigint,
-  ): Promise<(ChangeState | undefined)[]> {
-    const groups = cs.map((c) => changeCalls(c, accountOf(c)));
-    // Only the non-empty groups are read: a vault setting's pending time is
-    // not readable, and an account with no vault holds no vault change.
-    const read = groups.flatMap((g, i) => (g !== null && g.length > 0 ? [i] : []));
-    const got = await this.r.groups(read.map((i) => groups[i]!), block === undefined ? 'changes' : 'changes-final', block);
-    const answers = new Map(read.map((i, j) => [i, got[j]]));
-    return cs.map((c, i) => (groups[i] === null ? undefined : changeState(c, answers.get(i) ?? [])));
+    const paid = this.paid(receipt, id);
+    this.report.released.push({ id, ...paid });
+    return paid;
   }
 
   private isEvent(log: { topics: readonly string[]; address: string }, name: string, id: bigint): boolean {
@@ -1039,65 +791,12 @@ class Step {
   }
 }
 
-/** A change's record from its group's answers ({@link changeCalls});
- *  undefined when any of them did not come back. */
-function changeState(c: Change, got: readonly unknown[]): ChangeState | undefined {
-  if (got.some((x) => x === undefined)) return undefined;
-  // Nothing to read: an account with no vault holds no vault change.
-  if (c.t !== 'setting' && got.length === 0) return { t: 'none' };
-  switch (c.t) {
-    case 'setting':
-      if (c.kind === CHANGE_COSIGN_OFF) return { t: 'cosign', protection: got[0] as DiamondProtection };
-      return got.length === 0 ? { t: 'none' } : { t: 'vaultSetting', pending: got[0] as VaultProtectionPending };
-    case 'allow':
-      return { t: 'allow', entry: got[0] as AllowEntry, pending: got[1] as PendingAdditions };
-    case 'signerAdd':
-    case 'signerRemove':
-      return { t: 'signer', entry: got[0] as SignerChange, pending: got[1] as PendingAdditions };
-    case 'replace':
-      return { t: 'replace', proposal: got[0] as ReplacementProposal, tally: got[1] as VaultReplacementTally };
-  }
-}
+/** A row's reads, as many for each row, and the account whose settings go
+ *  with them (null: none named). */
+type AccountCalls = { reads: readonly { functionName: string; args: readonly unknown[] }[]; account: Address | null };
 
-/** The reads of each change's own pending record: the Diamond's for the
- *  co-sign switch-off, the account's vault's for the rest. Null when the
- *  account's vault is not known yet; an account with no vault has no
- *  vault-held change, and its record reads as none pending. */
-function changeCalls(c: Change, a: ProtectedAccount | undefined): ReadCall[] | null {
-  if (c.t === 'setting' && c.kind === CHANGE_COSIGN_OFF) return [protectionRead(c.account)];
-  // NFT protection's switch-off was retired by #3318: nothing holds it.
-  if (c.t === 'setting' && !VAULT_SETTINGS.has(c.kind)) return [];
-  if (a === undefined) return null;
-  if (noVault(a)) return [];
-  const at = a.vault;
-  switch (c.t) {
-    case 'allow':
-      return [
-        { functionName: 'allowEntry', args: [c.other], address: at },
-        { functionName: 'pendingAdditions', args: [], address: at },
-      ];
-    case 'signerAdd':
-    case 'signerRemove':
-      return [
-        { functionName: 'signerEntry', args: [c.other], address: at },
-        { functionName: 'pendingAdditions', args: [], address: at },
-      ];
-    case 'setting':
-      return [{ functionName: 'protectionPending', args: [], address: at }];
-    case 'replace':
-      return [
-        { functionName: 'replacementProposal', args: [], address: at },
-        { functionName: 'replacementTally', args: [], address: at },
-      ];
-  }
-}
-
-/** The accounts the page's events name (`PayoutQueued` carries it), so
- *  their settings are read with the rows' own records. */
-/** A read and the account whose settings go with it (null: none named). */
-type AccountCall = { functionName: string; args: readonly unknown[]; account: Address | null };
-
-/** The account the event that first named each nominee names, by nominee. */
+/** The account the event that first named each nominee names, by nominee, so
+ *  its settings are read with the row's own record. */
 function accountsNamed(page: LedgerRotation<bigint>): Map<bigint, Address> {
   const out = new Map<bigint, Address>();
   page.rows.forEach((row, i) => {
@@ -1108,108 +807,7 @@ function accountsNamed(page: LedgerRotation<bigint>): Map<bigint, Address> {
   return out;
 }
 
-/** What a change's own record read returns. */
-type ChangeState =
-  | { t: 'cosign'; protection: DiamondProtection }
-  | { t: 'vaultSetting'; pending: VaultProtectionPending }
-  | { t: 'allow'; entry: AllowEntry; pending: PendingAdditions }
-  | { t: 'signer'; entry: SignerChange; pending: PendingAdditions }
-  | { t: 'replace'; proposal: ReplacementProposal; tally: VaultReplacementTally }
-  | { t: 'none' };
-
-const listed = (xs: readonly Address[], who: Address): boolean => xs.some((x) => lower(x) === who);
-
-/** The pending time the chain holds now for the change a row announced. A
- *  change is still the row's own only while this equals the row's time.
- *  Null when the record read is not the change's own (never expected). */
-export function pendingAt(c: Change, s: ChangeState): bigint | null {
-  if (s.t === 'none') return 0n;
-  switch (c.t) {
-    case 'setting':
-      if (s.t === 'cosign') return BigInt(s.protection[2]);
-      if (s.t !== 'vaultSetting') return null;
-      // `protectionPending()`: (pendingDelay, pendingDelayAt, pendingUnlockAt,
-      // pendingDisableAt, lockedAt).
-      if (c.kind === CHANGE_DISABLE) return BigInt(s.pending[3]);
-      if (c.kind === 2) return BigInt(s.pending[1]);
-      if (c.kind === 5) return BigInt(s.pending[2]);
-      return null;
-    case 'allow': {
-      if (s.t !== 'allow') return null;
-      // An addition is pending only while it is listed for the current epoch
-      // (a lock, a replacement or a switch-off voids it) and not yet active.
-      return !s.entry.active && listed(s.pending[0], c.other) ? BigInt(s.entry.readyAt) : 0n;
-    }
-    case 'signerAdd':
-      if (s.t !== 'signer') return null;
-      return listed(s.pending[1], c.other) ? BigInt(s.entry.addAt) : 0n;
-    case 'signerRemove':
-      if (s.t !== 'signer') return null;
-      return BigInt(s.entry.removeAt);
-    case 'replace': {
-      if (s.t !== 'replace') return null;
-      const [nominee, , readyAt] = s.proposal;
-      // A different nominee, or none, is no longer this row's proposal.
-      return lower(nominee) === c.other ? BigInt(readyAt) : -1n;
-    }
-  }
-}
-
 // ─── Receipt logs ───────────────────────────────────────────────────────────
-
-/** A receipt log, as far as the decoding here reads it. */
-type ReceiptLog = { address: string; topics: readonly string[]; data?: string };
-
-
-/** Whether the receipt's logs carry the event that APPLYING `c` emits. The
- *  co-sign switch-off is the Diamond's: `SettingChangeApplied` for the
- *  account, from this Diamond. Every other change is the account's vault's
- *  (#3379 B2): its event must come from `vault` itself and name the account
- *  (#3719 puts the account first in every protection event) —
- *  `ProtectionSettingApplied` with the matching action
- *  (`ProtectionDisabled` for the switch-off), `AllowlistAdded`,
- *  `SignerAdded`, `SignerRemoved` for its destination or signer, or
- *  `PrimaryReplaced` naming the nominee as the new owner. Pure. Exported for
- *  the tests. */
-export function changeApplied(logs: readonly ReceiptLog[], diamond: Address, vault: Address, c: Change): boolean {
-  const fromDiamond = c.t === 'setting' && c.kind === CHANGE_COSIGN_OFF;
-  const source = (fromDiamond ? diamond : vault).toLowerCase();
-  for (const log of logs) {
-    if (log.address.toLowerCase() !== source) continue;
-    let ev: { eventName: string; args: Record<string, unknown> };
-    try {
-      ev = decodeEventLog({ abi: ABI, data: (log.data ?? '0x') as Hex, topics: log.topics as [Hex, ...Hex[]] }) as unknown as typeof ev;
-    } catch {
-      continue;
-    }
-    const a = ev.args;
-    if (lower(a.account as Address) !== c.account) continue;
-    switch (c.t) {
-      case 'setting':
-        if (fromDiamond) {
-          if (ev.eventName === 'SettingChangeApplied' && Number(a.kind) === c.kind) return true;
-        } else if (c.kind === CHANGE_DISABLE) {
-          if (ev.eventName === 'ProtectionDisabled') return true;
-        } else if (ev.eventName === 'ProtectionSettingApplied' && Number(a.action) === VAULT_SETTING_ACTION[c.kind]) {
-          return true;
-        }
-        break;
-      case 'allow':
-        if (ev.eventName === 'AllowlistAdded' && lower(a.destination as Address) === c.other) return true;
-        break;
-      case 'signerAdd':
-        if (ev.eventName === 'SignerAdded' && lower(a.signer as Address) === c.other) return true;
-        break;
-      case 'signerRemove':
-        if (ev.eventName === 'SignerRemoved' && lower(a.signer as Address) === c.other) return true;
-        break;
-      case 'replace':
-        if (ev.eventName === 'PrimaryReplaced' && lower(a.newOwner as Address) === c.other) return true;
-        break;
-    }
-  }
-  return false;
-}
 
 function eventIdOf(log: { topics: readonly string[]; data?: string }, name: string): bigint | null {
   try {

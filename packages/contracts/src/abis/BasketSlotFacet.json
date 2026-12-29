@@ -102,6 +102,16 @@
             "name": "linkMarginBps",
             "type": "int16",
             "internalType": "int16"
+          },
+          {
+            "name": "lendingLiquidity",
+            "type": "uint8",
+            "internalType": "enum LibVaipakam.LiquidityStatus"
+          },
+          {
+            "name": "collateralLiquidity",
+            "type": "uint8",
+            "internalType": "enum LibVaipakam.LiquidityStatus"
           }
         ]
       },

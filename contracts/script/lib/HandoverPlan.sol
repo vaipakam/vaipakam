@@ -7,6 +7,7 @@ import {LibAccessControl} from "../../src/libraries/LibAccessControl.sol";
 import {ChainContracts} from "./ChainContracts.sol";
 import {LaunchRows} from "./LaunchRows.sol";
 import {TestnetChains} from "../../src/compliance/TestnetChains.sol";
+import {VaipakamFeedRegistry} from "../../src/oracle/VaipakamFeedRegistry.sol";
 import {MockRateSource} from "../../src/oracle/reference/MockRateSource.sol";
 
 /**
@@ -32,8 +33,8 @@ import {MockRateSource} from "../../src/oracle/reference/MockRateSource.sol";
  *      `owner()` is found, not listed (#2743): `ChainContracts.walk` covers
  *      the artifact and the contracts the Diamond itself names (its
  *      registered swap adapters, its rate model, its satellites), so an
- *      owned contract nobody thought to list (the swap adapters were one)
- *      cannot stay on the admin key through the handover.
+ *      owned contract nobody thought to list cannot stay on the admin key
+ *      through the handover.
  */
 library HandoverPlan {
     address private constant VM_ADDR = address(uint160(uint256(keccak256("hevm cheat code"))));
@@ -77,13 +78,12 @@ library HandoverPlan {
     ///      goes to the Timelock (D1): the handover grants it first and the
     ///      admin renounces it last, outside the loops.
     function timelockRoles() internal pure returns (bytes32[] memory r) {
-        r = new bytes32[](6);
+        r = new bytes32[](5);
         r[0] = LibAccessControl.ADMIN_ROLE;
         r[1] = LibAccessControl.UNPAUSER_ROLE;
         r[2] = LibAccessControl.KYC_ADMIN_ROLE;
-        r[3] = LibAccessControl.ORACLE_ADMIN_ROLE;
-        r[4] = LibAccessControl.RISK_ADMIN_ROLE;
-        r[5] = LibAccessControl.VAULT_ADMIN_ROLE;
+        r[3] = LibAccessControl.RISK_ADMIN_ROLE;
+        r[4] = LibAccessControl.VAULT_ADMIN_ROLE;
     }
 
     /// @notice The off-chain bot roles, in the order `botRoleEnvNames`
@@ -260,9 +260,11 @@ library HandoverPlan {
     ///         its label), how its pending owner is read, where it is
     ///         required, and whether its `guardian()` must be the Pauser Safe.
     /// @dev The guardian flags follow which contracts inherit
-    ///      `GuardianPausable` (the CCIP pool and the rate governor do not;
-    ///      the canonical token does since #937) or otherwise hold a
-    ///      stop-only power under `guardian()`:
+    ///      `GuardianPausable` (the CCIP pool does not; the canonical token
+    ///      does since #937) or otherwise hold a stop-only power under
+    ///      `guardian()`:
+    ///        - `vpfiPoolRateGovernor`: its owner sets each token lane's
+    ///          limit; its guardian may close one lane.
     ///        - #2880 `feedRegistry`: its owner changes feeds under the
     ///          delay; its guardian holds the veto.
     ///        - #3204 `vaultBeacon`: its owner registers and proposes vault
@@ -290,7 +292,7 @@ library HandoverPlan {
     {
         if (i == 0) return ("ccipMessenger", OwnableKind.OpenZeppelin, SlotScope.Token, true);
         if (i == 1) return ("vpfiTokenPool", OwnableKind.Chainlink, SlotScope.Token, false);
-        if (i == 2) return ("vpfiPoolRateGovernor", OwnableKind.OpenZeppelin, SlotScope.Token, false);
+        if (i == 2) return ("vpfiPoolRateGovernor", OwnableKind.OpenZeppelin, SlotScope.Token, true);
         if (i == 3) return ("rewardMessenger", OwnableKind.OpenZeppelin, SlotScope.Token, true);
         if (i == 4) return ("vpfiMirror", OwnableKind.OpenZeppelin, SlotScope.MirrorToken, true);
         if (i == 5) return ("buybackRemittanceReceiver", OwnableKind.OpenZeppelin, SlotScope.CanonicalSide, true);
@@ -326,6 +328,41 @@ library HandoverPlan {
         if (scope == SlotScope.MirrorToken) return !canonical;
         if (scope == SlotScope.CanonicalSide) return canonical;
         return true; // Token, CanonicalToken (already filtered to canonical)
+    }
+
+    /// @notice The changes that would become void when the Timelock takes
+    ///         `targets` over: per contract, how many its present owner has
+    ///         waiting. Empty when none waits.
+    /// @dev Read as `OwnerEpoch.waitingChanges()` where a contract answers it.
+    ///      The feed registry keeps numbered proposals instead, of which only
+    ///      the owner's own end with its ownership; each is named. A contract
+    ///      the Timelock already owns is left out: what waits there is the
+    ///      Timelock's (a handover run again after a partial one).
+    function waitingChanges(Target[] memory targets, address timelock) internal view returns (string memory found) {
+        for (uint256 i; i < targets.length; ++i) {
+            address a = targets[i].addr;
+            if (a.code.length == 0) continue;
+            (bool ok, bytes memory ret) = a.staticcall(abi.encodeWithSignature("owner()"));
+            if (!ok || ret.length != 32 || abi.decode(ret, (address)) == timelock) continue;
+            (ok, ret) = a.staticcall(abi.encodeWithSignature("waitingChanges()"));
+            if (ok && ret.length == 32) {
+                uint256 n = abi.decode(ret, (uint256));
+                if (n != 0) found = string.concat(found, targets[i].label, " has ", CHEATS.toString(n), " waiting; ");
+            } else if (keccak256(bytes(targets[i].label)) == keccak256("feedRegistry")) {
+                found = string.concat(found, _waitingFeedProposals(VaipakamFeedRegistry(a)));
+            }
+        }
+    }
+
+    /// @dev The feed registry's pending proposals its present owner made.
+    ///      The registry itself reads one as pending only while its maker
+    ///      holds the power it was made under and it has not lapsed.
+    function _waitingFeedProposals(VaipakamFeedRegistry registry) private view returns (string memory found) {
+        uint256 count = registry.proposalCount();
+        for (uint256 id = 1; id <= count; ++id) {
+            (,,,,, VaipakamFeedRegistry.State state, bool byOwner,,) = registry.proposals(id);
+            if (byOwner && state == VaipakamFeedRegistry.State.Pending) found = string.concat(found, "feedRegistry proposal ", CHEATS.toString(id), " waits; ");
+        }
     }
 
     /// @notice Every owned contract the handover moves to the Timelock and
@@ -518,17 +555,33 @@ library HandoverPlan {
             return "the Diamond's loupe (facetAddress) cannot be read";
         }
         if (pauseFacet == address(0)) return "the Diamond does not route pause()";
-        bytes4[] memory sels = IRestartList(timelock).restartSelectors();
+        string memory problem =
+            _notOnPauseFacet(diamond, pauseFacet, IRestartList(timelock).restartSelectors(), "restart selector ");
+        if (bytes(problem).length != 0) return problem;
+        // What the timelock asks before it calls something a restart: the same
+        // facet must answer, or other code could say a pause is in force.
+        return _notOnPauseFacet(
+            diamond, pauseFacet, IRestartList(timelock).restartReadSelectors(), "restart read selector "
+        );
+    }
+
+    /// @dev The first of `sels` the Diamond does not route to `pauseFacet`;
+    ///      empty when it routes them all there.
+    function _notOnPauseFacet(address diamond, address pauseFacet, bytes4[] memory sels, string memory what)
+        private
+        view
+        returns (string memory)
+    {
         for (uint256 i = 0; i < sels.length; ++i) {
             address facet = IRestartLoupe(diamond).facetAddress(sels[i]);
             if (facet == address(0)) {
                 return string.concat(
-                    "the Diamond does not route restart selector ", CHEATS.toString(abi.encodePacked(sels[i]))
+                    "the Diamond does not route ", what, CHEATS.toString(abi.encodePacked(sels[i]))
                 );
             }
             if (facet != pauseFacet) {
                 return string.concat(
-                    "restart selector ",
+                    what,
                     CHEATS.toString(abi.encodePacked(sels[i])),
                     " is not routed to the pause facet (the facet behind pause())"
                 );
@@ -542,6 +595,7 @@ library HandoverPlan {
 interface IRestartList {
     function RESTART_TARGET() external view returns (address);
     function restartSelectors() external pure returns (bytes4[] memory);
+    function restartReadSelectors() external pure returns (bytes4[] memory);
 }
 
 /// @dev The one loupe read `restartListProblem` needs.

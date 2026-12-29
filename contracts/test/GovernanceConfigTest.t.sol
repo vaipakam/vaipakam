@@ -9,6 +9,10 @@ import {AccessControlFacet} from "../src/facets/AccessControlFacet.sol";
 import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {HelperTest} from "./HelperTest.sol";
 import {ArtifactDeploy} from "../script/lib/ArtifactDeploy.sol";
+import {FeeLevelsFacet} from "../src/facets/FeeLevelsFacet.sol";
+import {LibFeeLevels} from "../src/libraries/LibFeeLevels.sol";
+import {LibTestFees} from "./helpers/LibTestFees.sol";
+import {LibPausable} from "../src/libraries/LibPausable.sol";
 
 /// @title GovernanceConfigTest
 /// @notice Targeted coverage for the Phase-1 governance-config additions:
@@ -37,7 +41,7 @@ contract GovernanceConfigTest is Test {
         configFacet = ConfigFacet(ArtifactDeploy.deploy(type(ConfigFacet).name));
         helperTest = new HelperTest();
 
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](2);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](3);
         cuts[0] = IDiamondCut.FacetCut({
             facetAddress: address(accessControlFacet),
             action: IDiamondCut.FacetCutAction.Add,
@@ -47,6 +51,11 @@ contract GovernanceConfigTest is Test {
             facetAddress: address(configFacet),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getConfigFacetSelectors()
+        });
+        cuts[2] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(FeeLevelsFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getFeeLevelsFacetSelectors()
         });
         IDiamondCut(address(diamond)).diamondCut(cuts, address(0), "");
         AccessControlFacet(address(diamond)).initializeAccessControl();
@@ -70,80 +79,75 @@ contract GovernanceConfigTest is Test {
     function testSetFallbackSplitRevertsForNonAdmin() public {
         vm.prank(attacker);
         vm.expectRevert();
-        ConfigFacet(address(diamond)).setFallbackSplit(250, 150);
+        FeeLevelsFacet(address(diamond)).setFallbackSplit(250, 150);
     }
 
+    /// @dev Two smaller parts are no rise, so they apply at once.
     function testSetFallbackSplitSucceedsForAdmin() public {
-        ConfigFacet(address(diamond)).setFallbackSplit(250, 150);
-        (uint256 lenderBonus, uint256 treasury) =
-            ConfigFacet(address(diamond)).getFallbackSplit();
-        assertEq(lenderBonus, 250, "lender bonus set");
-        assertEq(treasury, 150, "treasury set");
+        FeeLevelsFacet(address(diamond)).setFallbackSplit(250, 150);
+        _assertSplit(250, 150);
     }
 
     function testSetFallbackSplitZeroRestoresDefault() public {
-        // First push to non-default, then zero each field in separate calls.
-        ConfigFacet(address(diamond)).setFallbackSplit(500, 400);
-        ConfigFacet(address(diamond)).setFallbackSplit(0, 0);
-
-        (uint256 lenderBonus, uint256 treasury) =
-            ConfigFacet(address(diamond)).getFallbackSplit();
-        assertEq(lenderBonus, 300, "lender bonus reset");
-        assertEq(treasury, 200, "treasury reset");
+        LibTestFees.setFallbackSplit(address(diamond), 500, 100);
+        LibTestFees.setFallbackSplit(address(diamond), 0, 0);
+        _assertSplit(300, 200);
+        // Each part on its own.
+        LibTestFees.setFallbackSplit(address(diamond), 0, 100);
+        _assertSplit(300, 100);
     }
 
-    // ─── Per-party cap (MAX_FALLBACK_BPS = 1000) ─────────────────────────
+    // ─── Limits: 5% to the lender, 3% to the platform (#4525) ────────────
 
-    function testSetFallbackSplitRevertsWhenLenderBonusExceedsCap() public {
-        // 1001 > 10%
-        vm.expectRevert();
-        ConfigFacet(address(diamond)).setFallbackSplit(1001, 100);
+    function testSetFallbackSplitRevertsAboveEitherLimit() public {
+        vm.expectRevert(_outOfRange(0, 501, 500));
+        FeeLevelsFacet(address(diamond)).setFallbackSplit(501, 100);
+        vm.expectRevert(_outOfRange(1, 301, 300));
+        FeeLevelsFacet(address(diamond)).setFallbackSplit(100, 301);
+        // A 0 stands for the default and does not lift the other's limit.
+        vm.expectRevert(_outOfRange(1, 1400, 300));
+        FeeLevelsFacet(address(diamond)).setFallbackSplit(0, 1400);
     }
 
-    function testSetFallbackSplitRevertsWhenTreasuryExceedsCap() public {
-        vm.expectRevert();
-        ConfigFacet(address(diamond)).setFallbackSplit(100, 1001);
-    }
-
-    function testSetFallbackSplitAcceptsPerPartyCapBoundary() public {
-        // Exactly at per-party cap should succeed for each leg if combined
-        // stays under MAX_FALLBACK_COMBINED_BPS (1500). 1000 + 499 = 1499.
-        ConfigFacet(address(diamond)).setFallbackSplit(1000, 499);
-        (uint256 lenderBonus, uint256 treasury) =
-            ConfigFacet(address(diamond)).getFallbackSplit();
-        assertEq(lenderBonus, 1000);
-        assertEq(treasury, 499);
-    }
-
-    // ─── Combined cap (MAX_FALLBACK_COMBINED_BPS = 1500) ─────────────────
-
-    function testSetFallbackSplitRevertsWhenCombinedExceedsCap() public {
-        // 900 + 700 = 1600 > 1500 cap, but each leg ≤ 1000.
-        vm.expectRevert();
-        ConfigFacet(address(diamond)).setFallbackSplit(900, 700);
-    }
-
-    function testSetFallbackSplitAcceptsCombinedBoundary() public {
-        // 900 + 600 = 1500 — right at cap, should succeed.
-        ConfigFacet(address(diamond)).setFallbackSplit(900, 600);
-        (uint256 lenderBonus, uint256 treasury) =
-            ConfigFacet(address(diamond)).getFallbackSplit();
-        assertEq(lenderBonus, 900);
-        assertEq(treasury, 600);
-    }
-
-    function testSetFallbackSplitRejectsCombinedOverflowEvenWithOneZero() public {
-        // Zero resolves to the default (300 / 200), so `(0, 1400)`
-        // effectively asks for `300 + 1400 = 1700` > cap.
-        vm.expectRevert();
-        ConfigFacet(address(diamond)).setFallbackSplit(0, 1400);
+    function testSetFallbackSplitAcceptsBothLimits() public {
+        LibTestFees.setFallbackSplit(address(diamond), 500, 300);
+        _assertSplit(500, 300);
     }
 
     // ─── Event emission ──────────────────────────────────────────────────
 
-    function testSetFallbackSplitEmitsEvent() public {
-        vm.expectEmit(true, true, true, true);
-        emit ConfigFacet.FallbackSplitSet(350, 200);
-        ConfigFacet(address(diamond)).setFallbackSplit(350, 200);
+    /// @dev One smaller and one larger part is a rise: the whole change is
+    ///      announced with its date, and the old split applies until then.
+    function testSetFallbackSplitMixedChangeIsAnnounced() public {
+        // The Diamond has been opened once, so a rise waits (an hour on this
+        // test network).
+        vm.store(address(diamond), LibPausable.FIRST_UNPAUSE_SLOT, bytes32(uint256(uint160(address(this)))));
+        uint64 at = uint64(block.timestamp + 1 hours);
+        vm.expectEmit(address(diamond));
+        emit LibFeeLevels.FeeRiseAnnounced(
+            LibFeeLevels.Fee.FallbackSplit, address(0), _pair(300, 200), _pair(350, 100), at
+        );
+        FeeLevelsFacet(address(diamond)).setFallbackSplit(350, 100);
+        vm.warp(at - 1);
+        _assertSplit(300, 200);
+        vm.warp(at);
+        _assertSplit(350, 100);
+    }
+
+    function _assertSplit(uint256 lenderBps, uint256 treasuryBps) private view {
+        (uint256 l, uint256 t) = ConfigFacet(address(diamond)).getFallbackSplit();
+        assertEq(l, lenderBps, "lender extra");
+        assertEq(t, treasuryBps, "platform part");
+    }
+
+    function _pair(uint256 a, uint256 b) private pure returns (uint256[] memory p) {
+        p = new uint256[](2);
+        (p[0], p[1]) = (a, b);
+    }
+
+    function _outOfRange(uint256 part, uint256 value, uint256 max) private pure returns (bytes memory) {
+        return abi.encodeWithSelector(
+            FeeLevelsFacet.FeeOutOfRange.selector, LibFeeLevels.Fee.FallbackSplit, part, value, 0, max
+        );
     }
 }

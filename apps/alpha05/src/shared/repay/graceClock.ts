@@ -1,15 +1,15 @@
 /**
  * The grace clock a repayment shows while it is open (#3412).
  *
- * Once a loan is past its due date it is in grace. When grace ends, the
- * protocol refuses a repayment and anyone may file a default, so a
+ * Once a loan is past its due date it is in grace. When grace ends anyone
+ * may file a default and the protocol refuses a part payment, so a
  * repayment sent close to the end races a default: whichever transaction
  * is mined first wins. The clock counts down to the end of grace by the
  * chain's own clock, estimated from the block timestamp the review read
  * plus the time since that read, and says to send early.
  *
  * It is a statement, never a gate: the review's own verdict, re-read
- * before sending, is what refuses a repayment past grace. A protocol pause
+ * before sending, is what refuses a part payment past grace. A protocol pause
  * moves the end of grace later, which the next re-read picks up.
  */
 
@@ -46,7 +46,7 @@ export function estimatedChainNow(d: Pick<GraceDates, 'chainNow' | 'chainReadAt'
 
 export function graceClock(d: GraceDates, nowMs: number): GraceClock {
   if (d.graceEnd === null || d.maturity === null) return { kind: 'none' };
-  // The protocol accepts a repayment up to and including the last second
+  // The protocol accepts a part payment up to and including the last second
   // of grace, and refuses it after (the same rule the verdict applies).
   if (d.chainNow > d.graceEnd) return { kind: 'none' };
   const now = estimatedChainNow(d, nowMs);

@@ -45,6 +45,9 @@ export interface ErrorCatalogueRow {
   internal?: boolean;
   /** Users are known to reach it, and it still shows its name turned into words. */
   shownByName?: boolean;
+  /** It can stop another way of repaying a loan, and repaying from the wallet
+   *  stays open: a reader adds the one line that says so. */
+  walletRepayOpen?: boolean;
 }
 
 /** Every catalogued error, keyed by lower-case `0x` selector. */

@@ -608,7 +608,7 @@ export function Statement() {
                 </thead>
                 <tbody>
                   {rows.slice(0, visible).map((r) => (
-                    <StatementRowView key={`${r.block}:${r.logIndex}:${r.rule}:${r.kind}`} row={r} explorer={readChain.blockExplorer} />
+                    <StatementRowView key={`${r.block}:${r.logIndex}:${r.rule}:${r.kind}:${r.asset}`} row={r} explorer={readChain.blockExplorer} />
                   ))}
                 </tbody>
               </table>

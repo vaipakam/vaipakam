@@ -20,7 +20,7 @@ export default function FeeFaqCard() {
   // whole path avoids (Codex #1200 r3). Show the non-committal text
   // until the live values are confirmed, then the exact percentages.
   // #4226 — the opening fee is by the day: the answer states its rule from
-  // the three live settings, and stays generic until they are read.
+  // the four live settings, and stays generic until they are read.
   const lif = fees.lifTerms;
   const answer =
     fees.ready && lif
@@ -28,6 +28,7 @@ export default function FeeFaqCard() {
           formatBpsAsPercent(lif.firstPeriodBps),
           String(lif.firstPeriodDays),
           formatBpsAsPercent(lif.yearlyBps),
+          formatBpsAsPercent(lif.yearlyLimitBps),
           formatBpsAsPercent(fees.treasuryFeeBps),
         )
       : copy.fees.faqAnswerGeneric;

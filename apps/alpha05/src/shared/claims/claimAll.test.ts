@@ -12,6 +12,8 @@ import {
   claimAllBlockers,
   claimAllChanged,
   claimAllList,
+  legRecord,
+  dryRoute,
   claimAllReceipt,
   defaultPicked,
   legResults,
@@ -49,7 +51,7 @@ function loanRow(loanId: bigint, over: Partial<LoanClaimRow> = {}, status = REPA
     loan: { status, assetType: 0, principalAsset: WETH, collateralAsset: TLIQ, lender: ME, borrower: OTHER, lenderTokenId: 1n, borrowerTokenId: 2n } as unknown as LoanDetails,
     holder: ME,
     manager: ME,
-    claim: { asset: WETH, amount: 100n, claimed: false, assetType: 0, tokenId: 0n, quantity: 0n, heldForLender: 0n, hasRentalNftReturn: false, surplus: null, liened: null, basket: null },
+    claim: { asset: WETH, amount: 100n, claimed: false, assetType: 0, tokenId: 0n, quantity: 0n, heldForLender: 0n, hasRentalNftReturn: false, parts: [{ kind: 'row', asset: WETH, assetType: 0, tokenId: 0n, amount: 100n }], waits: null },
     lanes: [{ kind: 'row', asset: WETH, assetType: 0, tokenId: 0n, amount: 100n }],
     ...over,
   };
@@ -66,6 +68,7 @@ function inputs(over: Partial<ClaimAllInputs> = {}): ClaimAllInputs {
     held: { held: 0n, decision: 'deliver' },
     vpfiToken: VPFI,
     intents: { rows: [], complete: true },
+    limitDelay: 86_400,
     vpfiFree: 0n,
     payroll: { rows: [], complete: true },
     ...over,
@@ -93,20 +96,24 @@ describe('the Claim everything list', () => {
   });
 
   it('collects a basket loan closed in kind on its own, and says why (#4537 C4)', () => {
-    const basket = { slicesRecorded: true, slices: [{ asset: WETH, amount: 5n }], heldRest: [] };
-    const row = loanRow(9n, { claim: { ...loanRow(9n).claim!, basket } }, 2);
+    const lanes = [{ kind: 'basketSlice' as const, asset: WETH, assetType: 0, tokenId: 0n, amount: 5n }];
+    const row = loanRow(9n, { claim: { ...loanRow(9n).claim!, parts: lanes }, lanes }, 2);
     const list = claimAllList(inputs({ loans: { paused: false, rows: [row], complete: true } }), copy, 1);
     expect(list.legs).toEqual([]);
     expect(list.gaps.map((g) => `${g.kind}:${g.why}:${g.loanId ?? ''}`)).toEqual(['loan:basket:9']);
     expect(gapText(list.gaps[0]!, copy)).toContain('claimAll.gapBasket');
   });
 
-  it('names a basket whose shares are recorded but not read, and never batches it', () => {
-    const basket = { slicesRecorded: true, slices: 'unread' as const, heldRest: [] };
-    const row = loanRow(9n, { claim: { ...loanRow(9n).claim!, claimed: true, basket }, lanes: [] }, 2);
-    const list = claimAllList(inputs({ loans: { paused: false, rows: [row], complete: true } }), copy, 1);
-    expect(list.legs).toEqual([]);
-    expect(list.gaps.map((g) => `${g.kind}:${g.why}:${g.loanId ?? ''}`)).toEqual(['loan:basket:9']);
+  it('leaves a side an earlier claim did not finish, or one still waiting with its payer, to its own claim', () => {
+    const base = loanRow(9n);
+    const lanes = base.lanes;
+    const left = loanRow(9n, { claim: { ...base.claim!, claimed: true, parts: lanes }, lanes }, 2);
+    const waits = loanRow(9n, { claim: { ...base.claim!, parts: lanes, waits: { finalPayment: true, toBeShared: false, openPayments: 0n } }, lanes }, 2);
+    for (const row of [left, waits]) {
+      const list = claimAllList(inputs({ loans: { paused: false, rows: [row], complete: true } }), copy, 1);
+      expect(list.legs).toEqual([]);
+      expect(list.gaps.map((g) => `${g.kind}:${g.why}:${g.loanId ?? ''}`)).toEqual(['loan:basket:9']);
+    }
   });
 
   it('takes the rewards claim when its preview completes, and a released held reward only when it does not', () => {
@@ -226,9 +233,9 @@ describe('the batch', () => {
     const calls = batchCalls(list.legs, ME);
     expect(calls.every((c) => c.allowFailure)).toBe(true);
     const decoded = calls.map((c) => decodeFunctionData({ abi: DIAMOND_ABI_VIEM as Abi, data: c.callData }));
-    expect(decoded.map((d) => d.functionName)).toEqual(['claimAsLender', 'claimInteractionRewardsTo', 'withdrawLendingBalance', 'withdrawVPFIFromVault', 'withdrawSalary']);
-    expect((decoded[2]!.args as readonly unknown[]).map((a) => (typeof a === 'string' ? a.toLowerCase() : a))).toEqual([ME, WETH, 40n]);
-    expect(decoded[3]!.args).toEqual([70n]);
+    expect(decoded.map((d) => d.functionName)).toEqual(['claimAsLender', 'claimInteractionRewardsTo', 'withdrawLendingBalance', 'withdrawFromVault', 'withdrawSalary']);
+    expect((decoded[2]!.args as readonly unknown[]).map((a) => (typeof a === 'string' ? a.toLowerCase() : a))).toEqual([ME, WETH, 40n, ME, 40n]);
+    expect((decoded[3]!.args as readonly unknown[]).map((a) => (typeof a === 'string' ? a.toLowerCase() : a))).toEqual([ME, 0, VPFI, 0n, 70n, ME, 70n]);
     // The gas limit is sized on the same calls each required to succeed.
     const required = batchCalls(list.legs, ME, false);
     expect(required.every((c) => !c.allowFailure)).toBe(true);
@@ -250,7 +257,8 @@ describe('the batch', () => {
 });
 
 const LEG_EVENTS = parseAbi([
-  'event LendingBalanceWithdrawn(address indexed owner, address indexed lendingAsset, address indexed by, uint256 amount, uint256 newBalance)',
+  'event LendingBalanceWithdrawn(address indexed owner, address indexed lendingAsset, address indexed by, uint256 amount, uint256 newBalance, uint8 outcome, uint256 payoutId)',
+  'event VaultWithdrawRequested(address indexed account, address indexed asset, uint8 kind, uint256 tokenId, uint256 amount, address recipient, bool queued)',
   'event InteractionRewardsClaimed(address indexed user, uint256 fromDay, uint256 toDay, uint256 amount)',
   'event RewardDeliveredToVault(address indexed user, uint256 amount, uint256 claimDayId)',
 ]) as Abi;
@@ -298,20 +306,20 @@ describe('the finish card', () => {
       credit(7n, WETH, 100n),
       log(DIAMOND, LEG_EVENTS, 'RewardDeliveredToVault', { user: ME, amount: 5n, claimDayId: 3n }),
       log(DIAMOND, LEG_EVENTS, 'InteractionRewardsClaimed', { user: ME, fromDay: 1n, toDay: 2n, amount: 5n }),
-      log(DIAMOND, LEG_EVENTS, 'LendingBalanceWithdrawn', { owner: ME, lendingAsset: WETH, by: ME, amount: 40n, newBalance: 0n }),
+      log(DIAMOND, LEG_EVENTS, 'LendingBalanceWithdrawn', { owner: ME, lendingAsset: WETH, by: ME, amount: 40n, newBalance: 0n, outcome: 0, payoutId: 0n }),
       transfer(WETH, 40n),
     ];
     const legs = measureClaimAll(r, logs, DIAMOND, ME, MY_VAULT, words, copy, true);
     expect(legs.map((l) => `${l.status}:${l.label}`)).toEqual([
       'done:claimAll.legCollected{"what":"claimAll.loanLender{\\"id\\":\\"7\\"}"}',
-      'not-done:claimAll.loanLender{"id":"8"}',
+      'unknown:claimAll.loanLender{"id":"8"}',
       'done:claimAll.legRewards{"what":"claimAll.rewards","amount":"5"}',
       'done:claimAll.legRewardsMore',
       `done:claimAll.legCollected{"what":"claimAll.intent{\\"lend\\":\\"e1\\"}"}`,
       'done:payout.legCredit{"what":"100"}',
       'done:loanClaim.legArrived{"amount":"40"}',
     ]);
-    expect(legs[1]!.status === 'not-done' && legs[1]!.reason).toBe('claimAll.skipped');
+    expect(legs[1]!.status === 'unknown' && legs[1]!.reason).toBe('claimAll.skipped');
   });
 
   it('says when whether more reward days remain could not be read after the claim', () => {
@@ -327,6 +335,41 @@ describe('the finish card', () => {
     expect(remainderAfter({ kind: 'none' }, 10n)).toBe(false);
     expect(remainderAfter({ kind: 'exact', amount: 1n, fromDay: 3n, toDay: 4n, atBlock: 9n }, 10n)).toBeNull();
     expect(remainderAfter({ kind: 'exact', amount: 1n, fromDay: 3n, toDay: 4n, atBlock: 10n }, 10n)).toBe(true);
+  });
+
+  const requested = (asset: Hex, amount: bigint, queued: boolean) => log(DIAMOND, LEG_EVENTS, 'VaultWithdrawRequested', { account: ME, asset, kind: 0, tokenId: 0n, amount, recipient: ME, queued });
+  const takenBack = (asset: Hex, amount: bigint, outcome: number) => log(DIAMOND, LEG_EVENTS, 'LendingBalanceWithdrawn', { owner: ME, lendingAsset: asset, by: ME, amount, newBalance: 0n, outcome, payoutId: outcome === 1 ? 4n : 0n });
+
+  it('says a withdrawal waits in the payout queue, or stays free in the vault, never that it was collected', () => {
+    const intent = list.legs.find((l) => l.subject.kind === 'intent')!;
+    const waiting = measureClaimAll(review([intent]), [requested(WETH, 40n, true), takenBack(WETH, 40n, 1)], DIAMOND, ME, MY_VAULT, words, copy, null);
+    expect(waiting[0]).toMatchObject({ status: 'done', label: expect.stringContaining('claimAll.legWaiting') });
+    const kept = measureClaimAll(review([intent]), [takenBack(WETH, 40n, 2)], DIAMOND, ME, MY_VAULT, words, copy, null);
+    expect(kept).toEqual([{ status: 'done', label: 'claimAll.legKept{"what":"claimAll.intent{\\"lend\\":\\"e1\\"}","amount":"40"}' }]);
+  });
+
+  it('tells free VPFI withdrawn from VPFI taken back from Auto-lend, though both record the same request', () => {
+    const vpfi = claimAllList(inputs({ vpfiFree: 70n }), copy, 1).legs.find((l) => l.key === 'vpfi')!;
+    const back = [requested(VPFI, 40n, false), takenBack(VPFI, 40n, 0)];
+    expect(legRecord(vpfi, back, DIAMOND, ME)).toBeNull();
+    expect(legRecord(vpfi, [...back, requested(VPFI, 70n, true)], DIAMOND, ME)).toEqual({ paid: [{ asset: VPFI, amount: 70n }], state: 'waiting' });
+    // Money kept in the vault records no request, so it matches none away.
+    expect(legRecord(vpfi, [requested(VPFI, 70n, false), takenBack(VPFI, 40n, 2)], DIAMOND, ME)).toEqual({ paid: [{ asset: VPFI, amount: 70n }], state: 'paid' });
+  });
+
+  it('takes a withdrawal’s destination from the batch’s own dry run', () => {
+    const open = { enabled: false } as never;
+    const guarded = { enabled: true } as never;
+    const intent = list.legs.find((l) => l.subject.kind === 'intent')!;
+    const vpfi = claimAllList(inputs({ vpfiFree: 70n }), copy, 1).legs.find((l) => l.key === 'vpfi')!;
+    const outcome = (n: number) => encodeAbiParameters([{ type: 'uint8' }, { type: 'uint256' }], [n, n === 1 ? 4n : 0n]);
+    const queuedId = (n: bigint) => encodeAbiParameters([{ type: 'uint256' }], [n]);
+    expect([0, 1, 2].map((n) => dryRoute(intent, outcome(n), open))).toEqual(['wallet', 'limited', 'held']);
+    expect(dryRoute(intent, outcome(1), guarded)).toBe('queued');
+    expect([0n, 4n].map((n) => dryRoute(vpfi, queuedId(n), open))).toEqual(['wallet', 'limited']);
+    expect(dryRoute(vpfi, queuedId(4n), null)).toBe('unknown');
+    expect(dryRoute(vpfi, '0x', open)).toBe('unknown');
+    expect(dryRoute(list.legs[0]!, '0x', open)).toBe('credit');
   });
 
   it('flags a token that did not all arrive', () => {
@@ -409,7 +452,7 @@ describe('the finish card', () => {
     expect(nft).toEqual(['done:payout.legCredit{"what":"7 units"}']);
     // Short of what the two loans promised: said, never read as done.
     const short = measureClaimAll(review(l.legs, { list: l }), logs.slice(0, 3), DIAMOND, ME, MY_VAULT, w, copy, null).filter((x) => x.label.includes('units'));
-    expect(short.map((x) => x.status)).toEqual(['not-done']);
+    expect(short.map((x) => x.status)).toEqual(['unknown']);
   });
 
   it('reads a selected standing offer starting to lend again as a changed review', () => {
@@ -430,7 +473,7 @@ describe('the finish card', () => {
     const legs = measureClaimAll(review(l.legs, { list: l }), logs, DIAMOND, ME, MY_VAULT, w, copy, null)
       .map((x) => `${x.status}:${x.label}`)
       .filter((x) => x.includes('nft1'));
-    expect(legs).toEqual(['done:payout.legCredit{"what":"nft11"}', 'not-done:payout.legCredit{"what":"nft12"}']);
+    expect(legs).toEqual(['done:payout.legCredit{"what":"nft11"}', 'unknown:payout.legCredit{"what":"nft12"}']);
   });
 
   it('refuses to send nothing, and a batch whose dry run could not run', () => {

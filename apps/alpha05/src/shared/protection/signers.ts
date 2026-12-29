@@ -7,15 +7,17 @@
  * #3379 B2: the signers are the account's VAULT record. Each change is a
  * `VaultProtection.signerChange(action, signer, auth)` the sending wallet
  * writes to the account's vault with its own direct authorization, or the
- * permissionless `finalizeSigner(signer)`:
+ * owner's `applyChange(kind, signer, auth)`:
  *
  * - `add` (owner), `accept` (the nominee, from its own key), `remove`
  *   (owner), and `cancelAdd` / `cancelRemove` (owner, an active signer, or
- *   the nominee for its own nomination). An addition applies once the nominee
- *   has accepted and the delay has passed, within one further delay; a
- *   removal applies after the delay. `applyAdd` / `applyRemove` run
- *   `finalizeSigner`, by anyone. A loosening change (add, remove) is refused
- *   while the account is locked or in a new owner's cool-down.
+ *   the nominee for its own nomination). An addition can be applied once the
+ *   nominee has accepted and the wait is over, a removal once its wait is
+ *   over, each no later than the date the vault gives; `applyAdd` and
+ *   `applyRemove` are the owner's `applyChange`. One not applied by then
+ *   lapses, reads without a date and can be asked for again at once. Asking
+ *   for either and applying either is refused while the account is locked or
+ *   in a new owner's cool-down.
  * - `cosignOn` / `cosignOff`: the Diamond's `setRequireCosign(account, on)`,
  *   by the manager. On is immediate and needs a signer; off waits the delay.
  *   With no signer left the requirement no longer binds.
@@ -26,36 +28,36 @@
  * reads as none, as the contract reports it.
  */
 import { parseEventLogs, type Abi, type Log, type PublicClient } from 'viem';
-import { AdminFacetABI, VaultProtectionABI } from '@vaipakam/contracts/abis';
-import { directAuth, protectionCall, VAULT_SIGNER } from '@vaipakam/lib/protectedAccountView';
+import { AdminFacetABI } from '@vaipakam/contracts/abis';
+import { directAuth, protectionCall, VAULT_CHANGE, VAULT_PROTECT_EVENTS_ABI, VAULT_SIGNER } from '@vaipakam/lib/protectedAccountView';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { CopyAccess } from '../copy/useCopy';
 import { refusalFromError } from '../eligibility/refusal';
 import type { Refusal } from '../eligibility/types';
 import { answerOrNull, isContractAnswer } from '../reads/answer';
-import type { LegOutcome } from '../tx/outcome';
+import { missing, type LegOutcome } from '../tx/outcome';
 import { askThrough } from '../tx/simulate';
 import { formatUtc } from '../ui/format';
-import { readProtectedRecord, VAULT } from './payout';
+import { aliveRequests, pendingState, type PendingState } from './destinations';
+import { readProtectedRecord, VAULT, VAULT_READS } from './payout';
 import { CHANGE_KIND, PROTECTED } from './safety';
 
 type Hex = `0x${string}`;
 type Copy = Pick<CopyAccess, 'text' | 'format'>;
 const ADMIN = AdminFacetABI as Abi;
-const VAULT_PROTECTION = VaultProtectionABI as Abi;
 
 export type SignerAction = 'add' | 'accept' | 'cancelAdd' | 'applyAdd' | 'remove' | 'cancelRemove' | 'applyRemove' | 'cosignOn' | 'cosignOff';
 
 /** The write each action makes: the vault's `signerChange` action code, its
- *  permissionless `finalizeSigner`, or the Diamond's co-sign switch. */
+ *  `applyChange`, or the Diamond's co-sign switch. */
 export const SIGNER_FUNCTION = {
   add: 'signerChange',
   accept: 'signerChange',
   cancelAdd: 'signerChange',
-  applyAdd: 'finalizeSigner',
+  applyAdd: 'applyChange',
   remove: 'signerChange',
   cancelRemove: 'signerChange',
-  applyRemove: 'finalizeSigner',
+  applyRemove: 'applyChange',
   cosignOn: 'setRequireCosign',
   cosignOff: 'setRequireCosign',
 } as const satisfies Record<SignerAction, string>;
@@ -87,14 +89,19 @@ export interface SignerMode {
 
 export interface ActiveSigner {
   signer: Hex;
-  /** When a requested removal can be applied (0 = none requested). */
+  /** When a requested removal can be applied (0 = none requested, or it
+   *  lapsed). */
   removeAt: number;
+  /** The last moment that removal can be applied (0 = none). */
+  lapsesAt: number;
 }
 
 export interface PendingSigner {
   signer: Hex;
-  /** When the wait ends (unix seconds). */
+  /** When the wait ends (unix seconds); 0 once the request has lapsed. */
   maturesAt: number;
+  /** The last moment it can be made a signer; 0 once it has lapsed. */
+  lapsesAt: number;
   /** Whether the nominee has accepted from its own key. */
   accepted: boolean;
 }
@@ -117,7 +124,7 @@ export interface SignerFacts {
   readAt: number;
 }
 
-type RawEntry = { addAt: number | bigint; removeAt: number | bigint; accepted: boolean; active: boolean };
+type RawEntry = { addAt: number | bigint; removeAt: number | bigint; lapsesAt: number | bigint; accepted: boolean; active: boolean };
 
 export async function readSignerFacts(c: PublicClient, diamond: Hex, account: Hex): Promise<SignerFacts> {
   const block = await c.getBlock({ blockTag: 'latest' });
@@ -129,21 +136,21 @@ export async function readSignerFacts(c: PublicClient, diamond: Hex, account: He
   const record = rec === 'absent' || rec === null ? null : rec;
   const vault = record?.vault ?? null;
   // The vault's own entries; a change voided by a lock, a replacement or a
-  // switch-off reads as none there.
+  // switch-off is not listed there, and a lapsed one reads without dates.
   const entry = (s: Hex) =>
-    vault === null ? Promise.resolve(null) : answerOrNull(c.readContract({ address: vault, abi: VAULT, functionName: 'signerEntry', args: [s], ...at }) as Promise<RawEntry>);
+    vault === null ? Promise.resolve(null) : answerOrNull(c.readContract({ address: vault, abi: VAULT_READS, functionName: 'signerEntry', args: [s], ...at }) as Promise<RawEntry>);
   let signers: ActiveSigner[] | null = record === null ? null : [];
   let pending: PendingSigner[] | null = record === null ? null : [];
   if (record !== null && vault !== null) {
     const entries = await Promise.all(record.signers.map(entry));
-    signers = entries.some((x) => x === null) ? null : record.signers.map((s, i) => ({ signer: s, removeAt: Number(entries[i]!.removeAt) }));
-    const p = await answerOrNull(c.readContract({ address: vault, abi: VAULT, functionName: 'pendingAdditions', ...at }) as Promise<readonly [readonly Hex[], readonly Hex[]]>);
+    signers = entries.some((x) => x === null) ? null : record.signers.map((s, i) => ({ signer: s, removeAt: Number(entries[i]!.removeAt), lapsesAt: Number(entries[i]!.lapsesAt) }));
+    const p = await answerOrNull(c.readContract({ address: vault, abi: VAULT_READS, functionName: 'pendingAdditions', ...at }) as Promise<readonly [readonly Hex[], readonly Hex[]]>);
     if (p === null) pending = null;
     else {
       const pe = await Promise.all(p[1].map(entry));
       pending = pe.some((x) => x === null)
         ? null
-        : p[1].flatMap((s, i) => (pe[i]!.active || Number(pe[i]!.addAt) === 0 ? [] : [{ signer: s, maturesAt: Number(pe[i]!.addAt), accepted: pe[i]!.accepted }]));
+        : p[1].flatMap((s, i) => (pe[i]!.active ? [] : [{ signer: s, maturesAt: Number(pe[i]!.addAt), lapsesAt: Number(pe[i]!.lapsesAt), accepted: pe[i]!.accepted }]));
     }
   }
   const m = record?.record ?? null;
@@ -192,13 +199,13 @@ export function signerClock(f: Pick<SignerFacts, 'chainNow' | 'readAt'>, nowMs: 
 
 const same = (a: Hex, b: Hex) => a.toLowerCase() === b.toLowerCase();
 
-/** Where a waiting addition stands at `now`: still waiting, ready to apply
- *  (which also needs the nominee's acceptance), or lapsed. */
-export type NomineeState = 'waiting' | 'ready' | 'expired';
-
-export function nomineeState(p: PendingSigner, delaySeconds: number, now: number): NomineeState {
-  if (now < p.maturesAt) return 'waiting';
-  return now > p.maturesAt + delaySeconds ? 'expired' : 'ready';
+/** Where a signer's requested removal stands at `now`; null when none was
+ *  asked, or it was not carried out in time. */
+export function removalState(s: ActiveSigner, now: number | null): Exclude<PendingState, 'expired'> | 'unknown' | null {
+  if (s.removeAt === 0) return null;
+  if (now === null) return 'unknown';
+  const at = pendingState({ maturesAt: s.removeAt, lapsesAt: s.lapsesAt }, now);
+  return at === 'expired' ? null : at;
 }
 
 export interface SignerReview {
@@ -214,8 +221,7 @@ export interface SignerReview {
 
 /** The call that runs `action`. A signer change is a write to the
  *  account's vault (`protect`), authorized directly by `sender`, the wallet
- *  that sends it; applying one is the vault's permissionless
- *  `finalizeSigner`; the co-sign switch is the Diamond's. Null when the
+ *  that sends it; applying one is the owner's `applyChange`; the co-sign switch is the Diamond's. Null when the
  *  vault a vault write needs is unknown. */
 export function signerCall(action: SignerAction, account: Hex, signer: Hex, sender: Hex, vault: Hex | null, diamond: Hex) {
   if (action === 'cosignOn' || action === 'cosignOff') {
@@ -224,7 +230,7 @@ export function signerCall(action: SignerAction, account: Hex, signer: Hex, send
   if (vault === null) return null;
   const data =
     action === 'applyAdd' || action === 'applyRemove'
-      ? protectionCall('finalizeSigner', [signer])
+      ? protectionCall('applyChange', [action === 'applyAdd' ? VAULT_CHANGE.signerAdd : VAULT_CHANGE.signerRemove, signer, directAuth(sender)])
       : protectionCall('signerChange', [SIGNER_CODE[action], signer, directAuth(sender)]);
   return { address: vault, abi: VAULT, functionName: 'protect', args: [data] as readonly unknown[] };
 }
@@ -261,18 +267,18 @@ export function signerBlockers(r: SignerReview, copy: Copy): string[] {
   if (m === 'absent') return [text('safety.unavailable')];
   if (m !== null) {
     // Retirement ends the original wallet's management, not the account's
-    // signers: the nominee still accepts, and the permissionless steps
-    // still apply.
-    const actsAsManager = !(r.action === 'accept' || r.action === 'applyAdd' || r.action === 'applyRemove');
-    if (m.retired && actsAsManager) return [text('safety.retired')];
+    // signers: the nominee still accepts.
+    if (m.retired && r.action !== 'accept') return [text('safety.retired')];
     if (!m.enabled) return [text('signer.modeOff')];
   }
   const now = signerClock(f, Date.now());
   const pend = f.pending?.find((p) => same(p.signer, r.signer)) ?? null;
+  const lapsed = pend !== null && now !== null && pendingState(pend, now) === 'expired';
   const active = f.signers?.find((s) => same(s.signer, r.signer)) ?? null;
+  const removal = active === null ? null : removalState(active, now);
   const pauseCloses = !(r.action === 'cancelAdd' || r.action === 'cancelRemove');
   if (pauseCloses && f.paused === true) return [text('signer.paused')];
-  const loosening = r.action === 'add' || r.action === 'remove' || r.action === 'cosignOff';
+  const loosening = r.action === 'add' || r.action === 'remove' || r.action === 'cosignOff' || r.action === 'applyAdd' || r.action === 'applyRemove';
   if (loosening && m !== null) {
     if (m.locked) return [text('signer.locked')];
     if (now !== null && now < m.cooldownUntil) return [format('safety.cooldown', { at: formatUtc(m.cooldownUntil) })];
@@ -281,44 +287,36 @@ export function signerBlockers(r: SignerReview, copy: Copy): string[] {
     case 'add':
       if (same(r.signer, f.account)) return [text('signer.isSelf')];
       if (f.signers !== null && active !== null) return [text('signer.alreadySigner')];
-      if (pend !== null) {
-        if (m !== null && now !== null && nomineeState(pend, m.delaySeconds, now) === 'expired') return [text('signer.lapsedCancelFirst')];
-        return [format('signer.alreadyWaiting', { at: formatUtc(pend.maturesAt) })];
-      }
+      if (pend !== null && now !== null && !lapsed) return [format('signer.alreadyWaiting', { at: formatUtc(pend.maturesAt) })];
       if (f.signers !== null && f.signers.length >= MAX_SIGNERS) return [format('signer.full', { max: String(MAX_SIGNERS) })];
-      if (f.pending !== null && f.pending.length >= MAX_SIGNERS) return [format('signer.pendingFull', { max: String(MAX_SIGNERS) })];
+      if (f.pending !== null && aliveRequests(f.pending, now).length >= MAX_SIGNERS) return [format('signer.pendingFull', { max: String(MAX_SIGNERS) })];
       break;
     case 'accept':
       if (f.pending !== null && pend === null) return [text('signer.notNominated')];
+      if (lapsed) return [text('signer.expired')];
       if (pend !== null && pend.accepted) return [text('signer.alreadyAccepted')];
-      if (pend !== null && m !== null && now !== null && nomineeState(pend, m.delaySeconds, now) === 'expired')
-        return [format('signer.expired', { at: formatUtc(pend.maturesAt + m.delaySeconds) })];
       break;
     case 'cancelAdd':
       if (f.pending !== null && pend === null) return [text('signer.notWaiting')];
+      if (lapsed) return [text('signer.expired')];
       break;
     case 'applyAdd':
       if (f.pending !== null && pend === null) return [text('signer.notWaiting')];
-      if (m !== null && m.locked) return [text('signer.locked')];
-      if (pend !== null && m !== null && now !== null) {
-        const s = nomineeState(pend, m.delaySeconds, now);
-        if (s === 'waiting') return [format('signer.notYet', { at: formatUtc(pend.maturesAt) })];
-        if (s === 'expired') return [format('signer.expired', { at: formatUtc(pend.maturesAt + m.delaySeconds) })];
-      }
+      if (lapsed) return [text('signer.expired')];
+      if (pend !== null && now !== null && now < pend.maturesAt) return [format('signer.notYet', { at: formatUtc(pend.maturesAt) })];
       if (pend !== null && !pend.accepted) return [text('signer.notAccepted')];
       if (f.signers !== null && f.signers.length >= MAX_SIGNERS) return [format('signer.full', { max: String(MAX_SIGNERS) })];
       break;
     case 'remove':
       if (f.signers !== null && active === null) return [text('signer.notSigner')];
-      if (active !== null && active.removeAt !== 0) return [format('signer.alreadyRemoving', { at: formatUtc(active.removeAt) })];
+      if (active !== null && removal !== null) return [format('signer.alreadyRemoving', { at: formatUtc(active.removeAt) })];
       break;
     case 'cancelRemove':
-      if (f.signers !== null && (active === null || active.removeAt === 0)) return [text('signer.notRemoving')];
+      if (f.signers !== null && removal === null) return [text('signer.notRemoving')];
       break;
     case 'applyRemove':
-      if (m !== null && m.locked) return [text('signer.locked')];
-      if (f.signers !== null && (active === null || active.removeAt === 0)) return [text('signer.notRemoving')];
-      if (active !== null && now !== null && now < active.removeAt) return [format('signer.removeNotYet', { at: formatUtc(active.removeAt) })];
+      if (f.signers !== null && removal === null) return [text('signer.notRemoving')];
+      if (active !== null && removal === 'waiting') return [format('signer.removeNotYet', { at: formatUtc(active.removeAt) })];
       break;
     case 'cosignOn':
       if (f.signers !== null && f.signers.length === 0) return [text('signer.cosignNeedsSigner')];
@@ -375,31 +373,31 @@ export function measureSigner(r: SignerReview, logs: readonly Log[], diamond: He
   const fromVault =
     vault === null
       ? []
-      : (parseEventLogs({ abi: VAULT_PROTECTION, logs: logs.filter((l) => l.address.toLowerCase() === vault), strict: false }) as unknown as { eventName: string; args: Args }[]);
+      : (parseEventLogs({ abi: VAULT_PROTECT_EVENTS_ABI, logs: logs.filter((l) => l.address.toLowerCase() === vault), strict: false }) as unknown as { eventName: string; args: Args }[]);
   const forSigner = (name: string) => fromVault.filter((e) => e.eventName === name && String(e.args.signer ?? '').toLowerCase() === r.signer.toLowerCase());
-  const missing = (): LegOutcome[] => [{ status: 'not-done', label: text(TITLE[r.action]), reason: text('signer.notRecorded') }];
+  const notRecorded = (): LegOutcome[] => [missing(text(TITLE[r.action]), text('signer.notRecorded'))];
   const signer = r.signer;
   switch (r.action) {
     case 'add': {
       const asked = forSigner('SignerAddRequested')[0];
-      return asked ? [{ status: 'done', label: format('signer.legAsked', { signer, at: formatUtc(BigInt(asked.args.readyAt as bigint)) }) }] : missing();
+      return asked ? [{ status: 'done', label: format('signer.legAsked', { signer, at: formatUtc(BigInt(asked.args.readyAt as bigint)) }) }] : notRecorded();
     }
     case 'accept':
-      return forSigner('SignerAccepted').length > 0 ? [{ status: 'done', label: format('signer.legAccepted', { account: r.facts.account }) }] : missing();
+      return forSigner('SignerAccepted').length > 0 ? [{ status: 'done', label: format('signer.legAccepted', { account: r.facts.account }) }] : notRecorded();
     case 'cancelAdd':
-      return forSigner('SignerChangeCancelled').length > 0 ? [{ status: 'done', label: format('signer.legCancelled', { signer }) }] : missing();
+      return forSigner('SignerChangeCancelled').length > 0 ? [{ status: 'done', label: format('signer.legCancelled', { signer }) }] : notRecorded();
     case 'applyAdd':
-      return forSigner('SignerAdded').length > 0 ? [{ status: 'done', label: format('signer.legAdded', { signer }) }] : missing();
+      return forSigner('SignerAdded').length > 0 ? [{ status: 'done', label: format('signer.legAdded', { signer }) }] : notRecorded();
     case 'remove': {
       const asked = forSigner('SignerRemoveRequested')[0];
       return asked
         ? [{ status: 'done', label: format('signer.legRemoveAsked', { signer, at: formatUtc(BigInt(asked.args.readyAt as bigint)) }) }]
-        : missing();
+        : notRecorded();
     }
     case 'cancelRemove':
-      return forSigner('SignerChangeCancelled').length > 0 ? [{ status: 'done', label: format('signer.legRemoveCancelled', { signer }) }] : missing();
+      return forSigner('SignerChangeCancelled').length > 0 ? [{ status: 'done', label: format('signer.legRemoveCancelled', { signer }) }] : notRecorded();
     case 'applyRemove': {
-      if (forSigner('SignerRemoved').length === 0) return missing();
+      if (forSigner('SignerRemoved').length === 0) return notRecorded();
       const legs: LegOutcome[] = [{ status: 'done', label: format('signer.legRemoved', { signer }) }];
       // The co-sign requirement never binds an account with no signer left
       // (the Diamond's own rule, #3489 r2), so removing the last one ends it
@@ -414,10 +412,10 @@ export function measureSigner(r: SignerReview, logs: readonly Log[], diamond: He
     case 'cosignOn':
       return events.some((e) => e.eventName === 'CosignRequirementSet' && e.args.on === true)
         ? [{ status: 'done', label: text('signer.legCosignOn') }]
-        : missing();
+        : notRecorded();
     case 'cosignOff': {
       const asked = events.find((e) => e.eventName === 'SettingChangeRequested' && Number(e.args.kind) === CHANGE_KIND.cosignOff);
-      return asked ? [{ status: 'done', label: format('signer.legCosignOffAsked', { at: formatUtc(BigInt(asked.args.effectiveAt as bigint)) }) }] : missing();
+      return asked ? [{ status: 'done', label: format('signer.legCosignOffAsked', { at: formatUtc(BigInt(asked.args.effectiveAt as bigint)) }) }] : notRecorded();
     }
   }
 }

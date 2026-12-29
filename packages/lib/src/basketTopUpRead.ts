@@ -17,6 +17,8 @@
 import { parseEventLogs, type Address, type Log, type PublicClient } from 'viem';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
 import { borrowingTarget } from './borrowingTarget';
+import { askAsCloseOut } from './closeOutPreview';
+import { LIQUIDITY_ANSWER, liquidNow } from './liquidityAnswer';
 import type { VaultProof } from './offerPostCommitment';
 import { reserveArgs, type ReserveFund } from './vaultFundingCommitment';
 import { COLLATERAL_RESERVE_KIND, type BasketTopUpFacts, type TopUpBounds } from './basketTopUp';
@@ -25,19 +27,16 @@ const ZERO = '0x0000000000000000000000000000000000000000';
 
 /** `CollateralKind.Basket`. */
 const KIND_BASKET = 1;
-/** `LiquidityStatus.Liquid`. */
-const LIQUID = 0;
 
 export interface BasketTopUpRead {
   facts: BasketTopUpFacts;
   bounds: TopUpBounds;
-  /** What a top-up run now would move into the leg (the protocol's own
-   *  plan, `getBorrowingReserve(...).topUpsNow`); null when no run is due or
-   *  there is no borrowing. */
+  /** What a top-up run now would move into the leg (the walk's own plan,
+   *  `previewCollateralTopUp` asked as a close-out, the way the walk prices);
+   *  null when no run is due or there is no borrowing. */
   topUpNow: { healthFactor: bigint; amount: bigint } | null;
-  /** Why a top-up run now would move nothing for this loan, as the protocol's
-   *  own plan says (`getBorrowingReserve(...).topUpSkipsNow`, or the whole
-   *  borrowing's `accountSkipNow`): the `StandingInstructionSkipped` reason
+  /** Why a top-up run now would move nothing for this loan, as the same plan
+   *  says: the `StandingInstructionSkipped` reason
    *  code and what was missing. Null when the plan names no skip for it: the
    *  loan is above its starting level, or nothing is set or reserved. A
    *  surface states this reason, never a guessed cause. */
@@ -59,6 +58,19 @@ async function maybe<T>(p: Promise<T>): Promise<T | null> {
   } catch {
     return null;
   }
+}
+
+type TopUpPlan = readonly [
+  readonly { loanId: bigint; healthFactor: bigint; amount: bigint }[],
+  readonly { loanId: bigint; reason: number; missing: bigint; instruction: number }[],
+];
+
+/** The borrowing's top-up plan. A plan that could not be read throws: "no run
+ *  is due" would be a guess. */
+async function topUpPlan(ctx: Ctx, borrowingId: bigint, at: bigint): Promise<TopUpPlan> {
+  const [answer] = await askAsCloseOut({ client: ctx.client, diamond: ctx.diamond, blockNumber: at }, [{ id: borrowingId, kind: 'TopUpPlan' }]);
+  if (!answer?.ok) throw new Error(`the top-up plan of borrowing ${borrowingId} could not be read`);
+  return answer.value as TopUpPlan;
 }
 
 /** What the caller already knows of the loan and the wallet. */
@@ -105,9 +117,6 @@ export async function readBasketTopUp(ctx: Ctx, subject: BasketTopUpSubject, blo
         collateralAsset: Address;
         collateralReserve: bigint;
         instructions: { topUpTriggerHf: bigint; topUpTargetHf: bigint };
-        topUpsNow: readonly { loanId: bigint; healthFactor: bigint; amount: bigint }[];
-        accountSkipNow: number;
-        topUpSkipsNow: readonly { loanId: bigint; reason: number; missing: bigint; instruction: number }[];
       }>(ctx, 'getBorrowingReserve', [borrowingId, wallet], at),
       read<readonly bigint[]>(ctx, 'getBorrowingLoans', [borrowingId], at),
     ]);
@@ -117,11 +126,13 @@ export async function readBasketTopUp(ctx: Ctx, subject: BasketTopUpSubject, blo
     reserved = view.collateralReserve;
     triggerHf = BigInt(view.instructions.topUpTriggerHf);
     targetHf = BigInt(view.instructions.topUpTargetHf);
-    const item = view.topUpsNow.find((t) => t.loanId === loanId);
+    const [items, skips] = triggerHf === 0n ? [[], []] : await topUpPlan(ctx, borrowingId, at);
+    const item = items.find((t) => t.loanId === loanId);
     topUpNow = item ? { healthFactor: item.healthFactor, amount: item.amount } : null;
-    const skip = view.topUpSkipsNow.find((t) => t.loanId === loanId && Number(t.instruction) === TOP_UP_INSTRUCTION);
-    if (!item && Number(view.accountSkipNow) !== 0) topUpSkipNow = { reason: Number(view.accountSkipNow), missing: 0n };
-    else if (!item && skip) topUpSkipNow = { reason: Number(skip.reason), missing: BigInt(skip.missing) };
+    const skip = skips.find((t) => t.loanId === loanId && Number(t.instruction) === TOP_UP_INSTRUCTION);
+    // `accountSkipNow` is not read: a top-up from the reserve goes on while
+    // the owner's account is locked, replaced or recovered.
+    if (!item && skip) topUpSkipNow = { reason: Number(skip.reason), missing: BigInt(skip.missing) };
   }
   return {
     facts: {
@@ -151,10 +162,10 @@ export async function readBasketTopUp(ctx: Ctx, subject: BasketTopUpSubject, blo
 }
 
 /** Whether the protocol prices `asset` (the same test the reserve funding
- *  applies, `checkLiquidity` = Liquid); null when the read failed. */
+ *  applies); null when the read failed or a price cannot be used now. */
 async function priced(ctx: Ctx, asset: Address, block: bigint): Promise<boolean | null> {
-  const status = await maybe(read<number>(ctx, 'checkLiquidity', [asset], block));
-  return status === null ? null : Number(status) === LIQUID;
+  const answer = await maybe(read<unknown>(ctx, LIQUIDITY_ANSWER, [asset], block));
+  return answer === null ? null : liquidNow(answer);
 }
 
 /** `StandingInstructionSkipped.instruction` for the collateral top-up. */

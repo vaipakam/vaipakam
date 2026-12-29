@@ -398,11 +398,6 @@ export const VALUE_NOT_CARRIED_GETTERS: Readonly<Record<string, string>> = {
   SwapAdapterRemoved: 'getSwapAdapters',
   TreasuryConvertTargetsSet: 'getTreasuryConvertConfig',
   PaaAssetsSet: 'getPaaAssets',
-  // Carries only the bucket count, not the thresholds or grace periods.
-  GraceBucketsUpdated: 'getGraceBuckets',
-  // Carries only the new version number; the table itself arrives in
-  // VpfiTierThresholdsSet / VpfiTierDiscountsSet, which carry their values.
-  TierTableVersionBumped: 'getTierTableVersion',
 };
 
 export const VALUE_NOT_CARRIED_EVENTS: ReadonlySet<string> = new Set(Object.keys(VALUE_NOT_CARRIED_GETTERS));

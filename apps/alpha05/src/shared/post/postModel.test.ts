@@ -172,7 +172,7 @@ describe('createParams for a lending offer', () => {
   });
 });
 
-const LIF = { firstPeriodBps: 20n, firstPeriodDays: 30n, yearlyBps: 50n };
+const LIF = { firstPeriodBps: 20n, firstPeriodDays: 30n, yearlyBps: 50n, yearlyLimitBps: 300n };
 
 describe('lenderPostFigures', () => {
   it("takes the borrower's fee from what they receive, never from the amount lent, and keeps at most today's share of the interest", () => {

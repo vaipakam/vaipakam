@@ -18,7 +18,7 @@ import { formatUtc } from '../ui/format';
 import { useNow } from '../ui/useNow';
 import { Notice } from '../ui/Notice';
 import { DestinationActionFlow, useDestinationHeld, type DestinationChoice } from './DestinationAction';
-import { destinationClock, MAX_DESTINATIONS, pendingState, type DestinationFacts } from './destinations';
+import { aliveRequests, destinationClock, MAX_DESTINATIONS, pendingState, type DestinationFacts } from './destinations';
 
 type Hex = `0x${string}`;
 
@@ -79,7 +79,7 @@ export function DestinationsSection({ chain, own, facts, book }: Props) {
     const taken = new Set(
       [
         ...(f.destinations ?? []),
-        ...pending.filter((p) => m === null || now === null || pendingState(p, m.delaySeconds, now) !== 'expired').map((p) => p.destination),
+        ...aliveRequests(pending, now).map((p) => p.destination),
       ].map((a) => a.toLowerCase()),
     );
     const choices = book.entries.filter((e) => !taken.has(e.address.toLowerCase()) && !same(e.address, own.account));
@@ -134,14 +134,14 @@ export function DestinationsSection({ chain, own, facts, book }: Props) {
             <h3>{text('dest.waitingTitle')}</h3>
             <ul>
               {pending.map((p) => {
-                const s = m === null || now === null ? null : pendingState(p, m.delaySeconds, now);
+                const s = now === null ? null : pendingState(p, now);
                 return (
                   <li key={p.destination} data-testid="destination-pending" data-address={p.destination.toLowerCase()} data-state={s ?? 'unknown'}>
                     <p className="row-head">{label(p.destination) ?? text('dest.unlabelled')}</p>
                     <FullAddress address={p.destination} explorer={chain.blockExplorer} />
                     {s === 'waiting' && <p className="tier-b">{format('dest.waitsUntil', { at: formatUtc(p.maturesAt) })}</p>}
-                    {s === 'ready' && m !== null && <p className="tier-b">{format('dest.readyUntil', { at: formatUtc(p.maturesAt + m.delaySeconds) })}</p>}
-                    {s === 'expired' && m !== null && <p className="tier-b">{format('dest.lapsed', { at: formatUtc(p.maturesAt + m.delaySeconds) })}</p>}
+                    {s === 'ready' && <p className="tier-b">{format('dest.readyUntil', { at: formatUtc(p.lapsesAt) })}</p>}
+                    {s === 'expired' && <p className="tier-b">{text('dest.lapsed')}</p>}
                     {s === null && <p className="tier-a">{text('dest.timingUnknown')}</p>}
                     <p className="actions">
                       {s === 'ready' && (
@@ -164,15 +164,17 @@ export function DestinationsSection({ chain, own, facts, book }: Props) {
                           {text('dest.askAgain')}
                         </button>
                       )}
-                      {/* A lapsed request still holds one of the waiting places until it is cancelled. */}
-                      <button
-                        type="button"
-                        className="btn"
-                        onClick={() => open({ action: 'cancel', destination: p.destination })}
-                        data-testid="destination-cancel"
-                      >
-                        {text('dest.cancel')}
-                      </button>
+                      {/* A lapsed request holds no place and has nothing left to cancel. */}
+                      {s !== 'expired' && (
+                        <button
+                          type="button"
+                          className="btn"
+                          onClick={() => open({ action: 'cancel', destination: p.destination })}
+                          data-testid="destination-cancel"
+                        >
+                          {text('dest.cancel')}
+                        </button>
+                      )}
                     </p>
                   </li>
                 );

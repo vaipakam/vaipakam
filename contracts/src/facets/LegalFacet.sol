@@ -147,6 +147,12 @@ contract LegalFacet is DiamondPausable, DiamondAccessControl {
     /// @custom:event-category informational/governance
     event NetworkClosingSet(bool closing, uint64 since);
 
+    /// @notice {reopenNetworkIfClosingCount} found that the network was
+    ///         switched to Closing again since the caller read the count.
+    /// @param expected The count the caller expected.
+    /// @param live     The current count.
+    error NetworkClosingCountMoved(uint64 expected, uint64 live);
+
     // ─── Errors ────────────────────────────────────────────────────────────
 
     /// @notice The version and fingerprint are neither the latest version in
@@ -199,6 +205,7 @@ contract LegalFacet is DiamondPausable, DiamondAccessControl {
         LibVaipakam.TosAcceptance memory a =
             LibVaipakam.TosAcceptance({version: version, hash: hash, acceptedAt: uint64(block.timestamp)});
         s.tosAcceptedVersion[wallet][version] = a;
+        _listAccepted(s.tosAcceptedVersionList[wallet], version);
         if (version >= s.tosAcceptance[wallet].version) s.tosAcceptance[wallet] = a;
         emit TermsAccepted(wallet, version, hash, uint64(block.timestamp));
     }
@@ -293,6 +300,10 @@ contract LegalFacet is DiamondPausable, DiamondAccessControl {
      *      cannot undo its own switch. Idempotent: a repeat switch-on keeps the
      *      first `since`, a repeat switch-off stays open; each call emits
      *      {NetworkClosingSet} with the state after it. Not pause-gated.
+     *      Every switch-on, a repeat included, also moves the count
+     *      {reopenNetworkIfClosingCount} names. Switching off here names no
+     *      switch-on: {reopenNetworkIfClosingCount} is the ordinary way back
+     *      through the timelock.
      * @param closing True to start Closing, false to reopen.
      */
     function setNetworkClosing(bool closing) external {
@@ -302,11 +313,46 @@ contract LegalFacet is DiamondPausable, DiamondAccessControl {
                 && !LibAccessControl.hasRole(second, msg.sender)
         ) revert LibAccessControl.AccessControlUnauthorizedAccount(msg.sender, second);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        if (!closing) return _reopenNetwork(s);
         uint64 since = s.networkClosingSince;
-        if (closing && since == 0) since = uint64(block.timestamp);
-        if (!closing) since = 0;
+        if (since == 0) since = uint64(block.timestamp);
         s.networkClosingSince = since;
-        emit NetworkClosingSet(closing, since);
+        ++s.networkClosingCount;
+        emit NetworkClosingSet(true, since);
+    }
+
+    /**
+     * @notice Reopen the network ONLY if it has been switched to Closing
+     *         exactly `expectedCount` times, the count
+     *         {getNetworkClosingCount} read when the decision was made. A
+     *         switch-on since then makes it revert, so a reopening queued for
+     *         one closing never lifts a later one.
+     * @dev ADMIN_ROLE or UNPAUSER_ROLE, like switching off in
+     *      {setNetworkClosing}. Not pause-gated.
+     * @param expectedCount The count the caller expects to find.
+     */
+    function reopenNetworkIfClosingCount(uint64 expectedCount) external {
+        if (
+            !LibAccessControl.hasRole(LibAccessControl.ADMIN_ROLE, msg.sender)
+                && !LibAccessControl.hasRole(LibAccessControl.UNPAUSER_ROLE, msg.sender)
+        ) revert LibAccessControl.AccessControlUnauthorizedAccount(msg.sender, LibAccessControl.UNPAUSER_ROLE);
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        if (s.networkClosingCount != expectedCount) {
+            revert NetworkClosingCountMoved(expectedCount, s.networkClosingCount);
+        }
+        _reopenNetwork(s);
+    }
+
+    /// @dev The one step both ways of reopening take.
+    function _reopenNetwork(LibVaipakam.Storage storage s) private {
+        s.networkClosingSince = 0;
+        emit NetworkClosingSet(false, 0);
+    }
+
+    /// @notice How many times this network was switched to Closing, repeats
+    ///         included: the count {reopenNetworkIfClosingCount} must name.
+    function getNetworkClosingCount() external view returns (uint64) {
+        return LibVaipakam.storageSlot().networkClosingCount;
     }
 
     /// @notice Whether this network is closing, and since when (0 = open).
@@ -327,6 +373,8 @@ contract LegalFacet is DiamondPausable, DiamondAccessControl {
         // #4132 AUC-064 — a rate auction's loan asks each party the Terms in
         // force when it committed (the open, the bid), which that step
         // already asked; a version published since stops no loan of it.
+        // {openingBlocker} does not know this: it answers for a new
+        // commitment, so it may name a version such a settlement passes.
         (bool committed,) = LibRateAuction.committedParty(s, wallet);
         if (committed) return;
         _requireTerms(s, wallet);
@@ -336,8 +384,10 @@ contract LegalFacet is DiamondPausable, DiamondAccessControl {
     ///         unless `wallet` is current, whatever the closing state. For the
     ///         one opening-adjacent step a closing network leaves open
     ///         (setting standing instructions on a loan or a borrowing, from
-    ///         `StandingInstructionFacet` and `ExitInstructionSettingsFacet`); every
-    ///         other opening step asks {requireMayOpen}.
+    ///         `StandingInstructionFacet` and `ExitInstructionSettingsFacet`) and for a
+    ///         setting whose run opens no loan
+    ///         ({LibTerms.requireSettingForOpenLoan}); every other opening step
+    ///         asks {requireMayOpen}.
     function requireCurrentTerms(address wallet) external view {
         _requireTerms(LibVaipakam.storageSlot(), wallet);
     }
@@ -441,18 +491,10 @@ contract LegalFacet is DiamondPausable, DiamondAccessControl {
     /// @notice Every Terms version `user` has accepted, in ascending order
     ///         (a withdrawn or pending one included; {getTosVersionInForceAt}
     ///         says which came into force).
+    /// @dev    Read from the wallet's own list, so what it costs follows what
+    ///         the wallet accepted, never the version numbers in use.
     function getUserAcceptedTosVersions(address user) external view returns (uint32[] memory versions) {
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        uint32 highest = s.highestTosVersionAnnounced;
-        uint256 n;
-        for (uint32 v = 1; v <= highest; ++v) {
-            if (s.tosAcceptedVersion[user][v].acceptedAt != 0) ++n;
-        }
-        versions = new uint32[](n);
-        n = 0;
-        for (uint32 v = 1; v <= highest; ++v) {
-            if (s.tosAcceptedVersion[user][v].acceptedAt != 0) versions[n++] = v;
-        }
+        return LibVaipakam.storageSlot().tosAcceptedVersionList[user];
     }
 
     /// @notice `user`'s latest recorded acceptance (zero if none).
@@ -470,6 +512,18 @@ contract LegalFacet is DiamondPausable, DiamondAccessControl {
     }
 
     // ─── Internals ─────────────────────────────────────────────────────────
+
+    /// @dev Adds a version the wallet accepts for the first time, in ascending
+    ///      order. It belongs at the end, except when the wallet accepts the
+    ///      latest version after one announced above it.
+    function _listAccepted(uint32[] storage list, uint32 version) private {
+        uint256 i = list.length;
+        list.push(version);
+        for (; i != 0 && list[i - 1] > version; --i) {
+            list[i] = list[i - 1];
+        }
+        list[i] = version;
+    }
 
     function _requireNoAnnouncement(LibVaipakam.Storage storage s) private view {
         if (s.announcedTosEffectiveAt != 0) revert TosAnnouncementPending(s.announcedTosVersion);

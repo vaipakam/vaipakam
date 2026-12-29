@@ -54,7 +54,7 @@ library LibForcedSaleBook {
     ) internal returns (uint256 lenderPaid, uint256 borrowerExtra, uint256 treasuryInterest) {
         // The treasury accrues what reached it (TreasuryFeeFacet). #3396 — a
         // refused share waits in the borrower's vault (Diamond source 2).
-        LibFacet.treasuryShareOrPark(2, loan.borrower, loan.principalAsset, sp.fee);
+        LibFacet.treasuryShareOrPark(2, loan.borrower, loanId, loan.principalAsset, sp.fee);
         uint256 settled;
         (lenderPaid, settled) = abi.decode(
             LibFacet.crossFacetCallReturn(
@@ -73,9 +73,7 @@ library LibForcedSaleBook {
         // claimable while the loan is open (`ClaimFacet.claimHeldForBorrower`)
         // or with the borrower claim at loan end.
         if (sp.extra > 0) {
-            borrowerExtra = LibCloseoutFreeze.holdBorrowerExtra(
-                s, loanId, loan, LibPositionNFT.ownerOf(loan.borrowerTokenId), loan.principalAsset, sp.extra
-            );
+            borrowerExtra = LibCloseoutFreeze.holdBorrowerShare(loanId, loan.principalAsset, sp.extra, false);
         }
     }
 
@@ -111,13 +109,13 @@ library LibForcedSaleBook {
         // waits, liened, in the borrower's vault. #3649 stage 3 — two legs:
         // the handling fee is the treasury's whole, the interest share is
         // split at its floor (fixed at parking when it waits).
-        LibFacet.treasuryShareOrPark(2, loan.borrower, loan.principalAsset, sp.fee);
+        LibFacet.treasuryShareOrPark(2, loan.borrower, loanId, loan.principalAsset, sp.fee);
         LibFacet.treasuryShareOrPark(
             2,
-            loan.borrower,
+            loan.borrower, loanId,
             loan.principalAsset,
             treasuryInterest,
-            LibFeeFloor.interest(interestRecovered, LibVaipakam.effectiveTreasuryFeeBps(loan))
+            LibFeeFloor.interest(interestRecovered, loan.treasuryFeeBps)
         );
 
         // #821 — through the receive-side exemption so a flagged stored lender
@@ -163,9 +161,7 @@ library LibForcedSaleBook {
         lenderPaid = lenderNet;
 
         if (sp.extra > 0) {
-            borrowerExtra = LibCloseoutFreeze.holdBorrowerExtra(
-                s, loanId, loan, LibPositionNFT.ownerOf(loan.borrowerTokenId), loan.principalAsset, sp.extra
-            );
+            borrowerExtra = LibCloseoutFreeze.holdBorrowerShare(loanId, loan.principalAsset, sp.extra, false);
         }
     }
 }

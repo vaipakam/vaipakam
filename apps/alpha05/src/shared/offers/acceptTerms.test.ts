@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { decodeAbiParameters, keccak256, encodeAbiParameters, hashTypedData, type Abi, type AbiFunction } from 'viem';
+import { decodeAbiParameters, keccak256, encodeAbiParameters, concat, domainSeparator, hashTypedData, type Abi, type AbiFunction } from 'viem';
 import { OfferAcceptFacetABI } from '@vaipakam/contracts/abis';
-import { ACCEPT_TERMS_TYPES, OFFER_BORROWER, ZERO_ADDRESS, acceptSigningRequest, buildAcceptTerms, directOfferKey, freshNonce, roleTerms } from './acceptTerms';
+import { ACCEPT_TERMS_TYPES, OFFER_BORROWER, ZERO_ADDRESS, acceptHash, acceptSigningRequest, buildAcceptTerms, directOfferKey, freshNonce, roleTerms } from './acceptTerms';
 
 import { BORROWER, LENDER, TLIQ, offer } from './testOffer';
 
@@ -10,7 +10,7 @@ type Hex = `0x${string}`;
 describe('the signed accept terms', () => {
   it('are signed as the Accept commitment in the acceptor vault\'s domain', () => {
     const vault: Hex = '0x00000000000000000000000000000000000000aa';
-    const terms = buildAcceptTerms(offer(), { acceptor: BORROWER, linkedLoanId: 0n, riskTermsHash: `0x${'00'.repeat(32)}`, nonce: 7n, deadline: 99n, illiquidLending: false, illiquidCollateral: false });
+    const terms = buildAcceptTerms(offer(), { acceptor: BORROWER, linkedLoanId: 0n, riskTermsHash: `0x${'00'.repeat(32)}`, nonce: 7n, deadline: 99n, settingsVersion: 0n, illiquidLending: false, illiquidCollateral: false });
     const req = acceptSigningRequest(terms, 84532, vault);
     expect(req.domain).toEqual({ name: 'Vaipakam Vault', version: '1', chainId: 84532, verifyingContract: vault });
     expect(req.primaryType).toBe('Accept');
@@ -21,6 +21,10 @@ describe('the signed accept terms', () => {
     expect('acceptor' in m).toBe(false);
     expect(m.offerKey).toBe(terms.offerKey);
     expect(m.amount).toBe(terms.amount);
+    // What the acceptor's own send of an NFT names is this commitment's hash:
+    // with the vault's domain it is the digest a signature would cover.
+    const domain = domainSeparator({ domain: req.domain });
+    expect(keccak256(concat(['0x1901', domain, acceptHash(terms)]))).toBe(hashTypedData(req as never));
     // The old Diamond domain is gone: another vault is another digest.
     const other = acceptSigningRequest(terms, 84532, '0x00000000000000000000000000000000000000bb');
     expect(hashTypedData(req as never)).not.toBe(hashTypedData(other as never));
@@ -50,6 +54,7 @@ describe('the signed accept terms', () => {
       riskTermsHash: `0x${'ab'.repeat(32)}` as Hex,
       nonce: 9n,
       deadline: 100n,
+      settingsVersion: 3n,
       illiquidLending: false,
       illiquidCollateral: false,
     };
@@ -62,6 +67,7 @@ describe('the signed accept terms', () => {
       interestRateBps: 500n,
       collateralAmount: 5000n * 10n ** 18n,
       durationDays: 30n,
+      settingsVersion: 3n,
       allowsPartialRepay: true,
       riskAndTermsConsent: true,
       acknowledgedIlliquidLendingAsset: ZERO_ADDRESS,
@@ -89,12 +95,13 @@ describe('the signed accept terms', () => {
       riskTermsHash: `0x${'ab'.repeat(32)}` as Hex,
       nonce: 9n,
       deadline: 100n,
+      settingsVersion: 3n,
       illiquidLending: false,
       illiquidCollateral: false,
-      sale: { principal: 7n, collateralAmount: 11n, durationDays: 90n },
+      sale: { principal: 7n, collateralAmount: 11n, durationDays: 90n, dueAt: 77n },
     };
     const m = buildAcceptTerms(offer(), ctx);
-    expect(m).toMatchObject({ amount: 7n, collateralAmount: 11n, durationDays: 90n, linkedLoanId: 4n, interestRateBps: 500n });
+    expect(m).toMatchObject({ amount: 7n, collateralAmount: 11n, durationDays: 90n, linkedLoanId: 4n, interestRateBps: 500n, dueBy: 77n });
   });
 
   it('draw a 128-bit nonce from the random source', () => {

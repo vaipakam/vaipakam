@@ -22,6 +22,7 @@
  * reviewed figure as its least, so it fills only at that figure or better.
  * Nothing here re-derives a rule the contracts hold.
  */
+import { isSingle } from '../offers/offerCollateral';
 import type { LegOutcome } from '../tx/outcome';
 import { parseEventLogs, type Abi, type Log, type PublicClient } from 'viem';
 import {
@@ -197,7 +198,7 @@ export function handoverCandidates(intents: readonly IntentSummary[], loan: Cash
 export function buyOfferCandidate(o: StoredOffer, loan: CashLoan, me: Hex): boolean {
   const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
   if (o.accepted || o.offerType !== 0 || o.assetType !== 0) return false;
-  if (!same(o.lendingAsset, loan.lending) || !same(o.collateralAsset, loan.collateral)) return false;
+  if (!isSingle(o) || !same(o.lendingAsset, loan.lending) || !same(o.collateralAsset, loan.collateral)) return false;
   if (same(o.creator, me)) return false;
   if (o.amountMax !== 0n && o.amountMax !== o.amount) return false;
   return o.amount === loan.principal && o.amountFilled === 0n;

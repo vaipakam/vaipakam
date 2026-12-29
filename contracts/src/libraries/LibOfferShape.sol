@@ -67,6 +67,12 @@ library LibOfferShape {
     ///         (an acknowledgement asked of the renter, a risk-access pair, the
     ///         loan record).
     error RentalCollateralNotAllowed();
+    /// @notice An offer's ERC-1155 collateral states zero units: collateral of
+    ///         at least one unit is required.
+    error CollateralQuantityMustBePositive();
+    /// @notice An offer to rent an ERC-1155 token states zero units: a rental
+    ///         is of at least one unit.
+    error RentalQuantityMustBePositive();
 
     /**
      * @notice Revert unless the principal range is well-formed for the
@@ -93,6 +99,17 @@ library LibOfferShape {
                 revert AonRequiresSingleValueAmount();
             }
         }
+    }
+
+    /**
+     * @notice Revert unless a rental of an ERC-1155 token is of at least one
+     *         unit. An ERC-721 is always one token and an ERC-20 principal is
+     *         its amount, so neither reads a quantity.
+     * @param assetType  The lending leg's asset type.
+     * @param quantity   The lending leg's ERC-1155 quantity.
+     */
+    function assertRentalQuantity(LibVaipakam.AssetType assetType, uint256 quantity) internal pure {
+        if (assetType == LibVaipakam.AssetType.ERC1155 && quantity == 0) revert RentalQuantityMustBePositive();
     }
 
     /**
@@ -124,7 +141,9 @@ library LibOfferShape {
      *         against illiquid collateral, which is valued at zero and
      *         admitted on mutual consent, nothing else refused it, and a
      *         lender could fund a loan backed by nothing. NFT collateral is
-     *         locked by token id / quantity rather than an amount, and an NFT
+     *         locked by token id / quantity rather than an amount: an ERC-721
+     *         is always one token, and an ERC-1155 states at least one unit
+     *         (a lender-sale vehicle copies the loan's own quantity). An NFT
      *         rental carries no collateral at all (#2949, spec:
      *         ProjectDetailsREADME, NFT renting): its commitment is its
      *         prepaid fee, so every collateral field must be empty — no asset,
@@ -168,6 +187,9 @@ library LibOfferShape {
         ) {
             if (collateralAmount == 0) revert CollateralMustBePositive();
             if (collateralAmountMax == 0) revert CollateralAmountMaxMustBePositive();
+        }
+        if (collateralAssetType == LibVaipakam.AssetType.ERC1155 && collateralQuantity == 0) {
+            revert CollateralQuantityMustBePositive();
         }
         if (collateralAmountMax < collateralAmount) {
             revert InvalidCollateralAmountRange();

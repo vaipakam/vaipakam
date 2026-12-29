@@ -110,6 +110,11 @@ contract AddCollateralFacetTest is Test {
             abi.encodeWithSelector(OracleFacet.checkLiquidity.selector, asset),
             abi.encode(status)
         );
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.liquidityAnswer.selector, asset),
+            abi.encode(status, address(0))
+        );
     }
 
     function mockOraclePrice(address asset, uint256 price, uint8 decimals) internal {
@@ -160,7 +165,7 @@ contract AddCollateralFacetTest is Test {
         addCollateralFacet = AddCollateralFacet(ArtifactDeploy.deploy(type(AddCollateralFacet).name));
         accessControlFacet = AccessControlFacet(ArtifactDeploy.deploy(type(AccessControlFacet).name));
         helperTest = new HelperTest();
-        vaultImpl = new VaipakamVaultImplementation(address(0), LibTestVaultEndpoints.none(), LibTestVaultEndpoints.codeSet());
+        vaultImpl = new VaipakamVaultImplementation(address(0), LibTestVaultEndpoints.treasuryOnly(), LibTestVaultEndpoints.codeSet());
 
         // Cut all facets
         IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](28);
@@ -299,6 +304,8 @@ contract AddCollateralFacetTest is Test {
 
         // Init admin state
         LibTestVaultBeacon.install(address(diamond), address(this));
+        // An NFT an owner sends to its vault is booked by the depository.
+        LibTestVaultBeacon.installDepository(address(diamond));
         LibTestPositionNFT.install(address(diamond), address(this));
         LibTestVaultBeacon.setTreasury(address(diamond), address(diamond));
         AdminFacet(address(diamond)).setZeroExProxy(mockZeroExProxy);
@@ -349,9 +356,9 @@ contract AddCollateralFacetTest is Test {
         vm.mockCall(address(diamond), abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector), abi.encode(2e18));
         vm.mockCall(address(diamond), abi.encodeWithSelector(RiskFacet.calculateLTV.selector), abi.encode(6666));
         vm.prank(owner);
-        RiskFacet(address(diamond)).updateRiskParams(mockERC20, 8000, 300);
+        RiskFacet(address(diamond)).updateRiskParams(mockERC20, 8000);
         vm.prank(owner);
-        RiskFacet(address(diamond)).updateRiskParams(mockCollateralERC20, 8000, 300);
+        RiskFacet(address(diamond)).updateRiskParams(mockCollateralERC20, 8000);
         // No tier-liquidation-LTV pin needed here — `calculateHealthFactor`
         // is mocked at the diamond level (line 200), so the loan-init HF
         // check never hits real math against `loan.liquidationLtvBpsAtInit`.
@@ -477,7 +484,7 @@ contract AddCollateralFacetTest is Test {
 
         vm.prank(borrower);
         vm.expectEmit(true, true, false, false);
-        emit AddCollateralFacet.CollateralAdded(loanId, borrower, addAmount, loanBefore.collateralAmount + addAmount, 0, 0);
+        emit AddCollateralFacet.CollateralAdded(loanId, borrower, addAmount, loanBefore.collateralAmount + addAmount, 0, 0, false);
         AddCollateralFacet(address(diamond)).addCollateral(loanId, addAmount);
 
         LibVaipakam.Loan memory loanAfter = LoanFacet(address(diamond)).getLoanDetails(loanId);
@@ -514,8 +521,8 @@ contract AddCollateralFacetTest is Test {
     function testAddCollateral_openWhileEitherAssetPaused() public {
         uint256 loanId = _createActiveLiquidLoan();
         uint256 before = LoanFacet(address(diamond)).getLoanDetails(loanId).collateralAmount;
-        AdminFacet(address(diamond)).pauseAsset(mockCollateralERC20);
-        AdminFacet(address(diamond)).pauseAsset(mockERC20);
+        AdminFacet(address(diamond)).pauseAsset(mockCollateralERC20, LibVaipakam.AssetPauseGround.HostileTokenCode, bytes32(0));
+        AdminFacet(address(diamond)).pauseAsset(mockERC20, LibVaipakam.AssetPauseGround.HostileTokenCode, bytes32(0));
 
         vm.prank(borrower);
         AddCollateralFacet(address(diamond)).addCollateral(loanId, 100 ether);
@@ -591,11 +598,30 @@ contract AddCollateralFacetTest is Test {
             uint256 before = LoanFacet(address(diamond)).getLoanDetails(loanId).collateralAmount;
             vm.expectEmit(true, true, false, true, address(diamond));
             emit AddCollateralFacet.CollateralAdded(
-                loanId, borrower, 100 ether, before + 100 ether, 0, 0
+                loanId, borrower, 100 ether, before + 100 ether, 0, 0, false
             );
             vm.prank(borrower);
             AddCollateralFacet(address(diamond)).addCollateral(loanId, 100 ether);
         }
+    }
+
+    /// @dev Both figures or neither: a health factor read beside a
+    ///      loan-to-value that is not stands for nothing.
+    function testAddCollateral_oneFigureUnread_statesBothUnread() public {
+        uint256 loanId = _createActiveLiquidLoan();
+        uint256 before = LoanFacet(address(diamond)).getLoanDetails(loanId).collateralAmount;
+        vm.mockCall(
+            address(diamond), abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector, loanId), abi.encode(2e18)
+        );
+        vm.mockCallRevert(
+            address(diamond),
+            abi.encodeWithSelector(RiskFacet.calculateLTV.selector, loanId),
+            abi.encodeWithSelector(OracleFacet.NoPriceFeed.selector)
+        );
+        vm.expectEmit(true, true, false, true, address(diamond));
+        emit AddCollateralFacet.CollateralAdded(loanId, borrower, 100 ether, before + 100 ether, 0, 0, false);
+        vm.prank(borrower);
+        AddCollateralFacet(address(diamond)).addCollateral(loanId, 100 ether);
     }
 
     /// @dev A loan opened on an unpriced asset takes more of it too.
@@ -686,7 +712,7 @@ contract AddCollateralFacetTest is Test {
         // Should not revert — failures in HF/LTV calc are swallowed (best-effort)
         vm.prank(borrower);
         vm.expectEmit(true, true, false, false);
-        emit AddCollateralFacet.CollateralAdded(loanId, borrower, addAmount, loanBefore.collateralAmount + addAmount, 0, 0);
+        emit AddCollateralFacet.CollateralAdded(loanId, borrower, addAmount, loanBefore.collateralAmount + addAmount, 0, 0, false);
         AddCollateralFacet(address(diamond)).addCollateral(loanId, addAmount);
 
         vm.clearMockedCalls();

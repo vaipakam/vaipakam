@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibTestAccessLevel} from "./helpers/LibTestAccessLevel.sol";
 import {SetupTest} from "./SetupTest.t.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibRiskAccess} from "../src/libraries/LibRiskAccess.sol";
@@ -40,6 +41,7 @@ contract RiskStrictModeTest is SetupTest {
     // ─── Helpers ──────────────────────────────────────────────────────────
 
     function _mockTier(address asset, uint8 tier) internal {
+        LibTestAccessLevel.mockForTier(address(diamond), asset, tier);
         vm.mockCall(
             address(diamond),
             abi.encodeWithSelector(

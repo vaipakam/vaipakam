@@ -51,7 +51,7 @@ function HealthBadge({ loan }: { loan: PositionLoan }) {
   return (
     <span
       className={`badge badge-${view.badge}`}
-      title={copy.desk.healthLtvTitle(view.ratio, view.ltvPct)}
+      title={view.ltvPct === null ? copy.desk.healthTitle(view.ratio) : copy.desk.healthLtvTitle(view.ratio, view.ltvPct)}
     >
       {view.label} · {view.ratio}
     </span>

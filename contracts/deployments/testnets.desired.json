@@ -305,10 +305,11 @@
       "setter": "setDiscountPathEnabled(bool)",
       "value": "true",
       "refusal": {
-        "call": "triggerLiquidationDiscounted(uint256,bytes)",
+        "call": "triggerLiquidationDiscounted(uint256,uint256,uint256)",
         "args": [
           "115792089237316195423570985008687907853269984665640564039457584007913129639935",
-          "0x"
+          "0",
+          "0"
         ],
         "answers": {
           "0x045f33d1": "true",
@@ -317,6 +318,22 @@
       },
       "source": "owner decision 2026-11-22 (Raaj): every feature on; confirmed for this switch by the design ruling of 2026-12-22; values are the contract's defaults",
       "_what": "The discounted liquidation route. It has no read, so it is read back by a simulated liquidation of a loan that does not exist: the route off answers DiscountPathDisabled(), the route on answers InvalidLoan()"
+    },
+    {
+      "chains": "all",
+      "setter": "setSharedTopUpEnabled(bool)",
+      "getter": "sharedTopUpEnabled()(bool)",
+      "value": "false",
+      "source": "An exception to the every-switch-on ruling: the shared top-up was approved off by default (#4534, owner decision 2026-12-14) and is turned on by its own decision, once the keeper pass that runs it is live.",
+      "_what": "Turning a shared top-up on, refused while off; turning one off always works"
+    },
+    {
+      "chains": "all",
+      "setter": "setReserveRefillEnabled(bool)",
+      "getter": "reserveRefillEnabled()(bool)",
+      "value": "false",
+      "source": "An exception to the every-switch-on ruling: the refill of a collateral reserve ships with its own switch off (#4534 step 3b) and is turned on by its own decision, once the keeper pass that runs it is live.",
+      "_what": "Setting a refill rule and running one, both refused while off; ending a rule always works"
     },
     {
       "chains": "all",
@@ -341,6 +358,14 @@
       "value": "false",
       "source": "Off on purpose at this deploy: an exception to the every-switch-on ruling, stated 2026-12-22 for every network. The grace-period sale starts in a later, separate step; until then a loan's grace period ends as it does without a posted sale. The launch list row grace-sales reads the same switch and waits for card #3334: turn it on with the change that opens the feature, here and in that row.",
       "_what": "Posting a grace-period sale order, refused while off"
+    },
+    {
+      "chains": "all",
+      "setter": "setNftSaleEnabled(bool)",
+      "getter": "nftSaleEnabled()(bool)",
+      "value": "false",
+      "source": "Off on purpose until the grace-period sales are opened together: the same step, and the same card (#3334), as setGraceSaleEnabled. The contract starts with it off.",
+      "_what": "The sale of an NFT collateral at a falling price in the grace period, refused while off. Turning it off stops new orders only: an order already on the marketplace can still be bought until it ends"
     },
     {
       "chains": "all",
@@ -421,7 +446,7 @@
     },
     "setInternalMatchEnabled(bool)": {
       "kind": "launchList",
-      "getter": "getInternalMatchConfigBundle()(bool,uint256,uint256,bool)",
+      "getter": "getInternalMatchConfigBundle()(bool,uint256,bool)",
       "expect": [
         "false"
       ],
@@ -593,11 +618,12 @@
   "_notDeployedHereWhy": "#3893, design ruling 2026-11-22: the readback refuses a zero answer from a Diamond getter that names a deployment contract, and refuses a revert outright, unless the getter is listed here. byDesign: a zero the canonical/mirror split explains (design checks each). venue: an outside contract absent from the chain, with the venue's published deployment list and the date read; where the venue exists, its address is set instead. On mainnet every entry needs the owner's recorded acceptance. awaitingRuling rows are shown, neither met nor failed, and are refused on mainnet.",
   "manual": [],
   "keeper": {
-    "_why": "The backstop and its fill flag are gone (#4137): the platform never lends. A flag is set once per keeper machine, for every network it serves, so the lists are the same. REWARD_HORIZON_HEARTBEAT_ENABLED also arms its own steps, which sweep expired and forfeited rewards. CROSS_CHECK_READING_ENABLED, FALLBACK_END_ENABLED and FALLBACK_FINISH_ENABLED need the keeper build of this deploy, so they are turned on only with it. PROTECTED_ALERTS_ENABLED and PROTECTED_LOCK_ENABLED also need the indexer and agent of this deploy; TERMS_ALERT_ENABLED and AUTOMATION_NOTICE_ENABLED need its agent. The sanctions-flag refresh, the tier, reward-index and pledge steps run inside PROTOCOL_UPKEEP_ENABLED's pass. OPS_STATUS_ENABLED goes on both keeper machines; the standby also gets STANDBY_READINESS_ENABLED, which this list can't hold because it is for one machine. Not armed yet: CONFIDENCE_NO_VERDICT_ALERT_ENABLED, MATCH_AVAILABILITY_ENABLED (#3819), MATCH_BUNDLE_ENABLED (it gets a test of its own) and SENDER_POOL_ENABLED (it needs new wallets and funds). GRACE_SALE_ENABLED and CLAIM_RUN_ENABLED stay off, and so does ASSET_RANKINGS_ENABLED, which covers main networks only. SEQUENCER_RECORD_ENABLED skips a network with no sequencer feed. REWARD_ZEROED_DAY_ENABLED, REWARD_RETURN_TRANSPORT_ENABLED and REWARD_REMAINDER_RETURN_ENABLED pay message fees from the keeper wallet, and REWARD_REMAINDER_RETURN_ENABLED needs the keeper role.",
+    "_why": "The backstop and its fill flag are gone (#4137): the platform never lends. A flag is set once per keeper machine, for every network it serves, so the lists are the same. REWARD_HORIZON_HEARTBEAT_ENABLED also arms its own steps, which sweep expired and forfeited rewards. CROSS_CHECK_READING_ENABLED, FALLBACK_END_ENABLED, FALLBACK_FINISH_ENABLED, PRICE_SILENCE_ENABLED, PARKED_RELEASE_ENABLED, PAUSE_RECORD_ENABLED and GRACE_SETTLE_IN_KIND_ENABLED need the keeper build of this deploy, so they are turned on only with it. PROTECTED_ALERTS_ENABLED and PROTECTED_LOCK_ENABLED also need the indexer and agent of this deploy; TERMS_ALERT_ENABLED and AUTOMATION_NOTICE_ENABLED need its agent. The sanctions-flag refresh, the tier, reward-index and pledge steps run inside PROTOCOL_UPKEEP_ENABLED's pass. OPS_STATUS_ENABLED goes on both keeper machines; the standby also gets STANDBY_READINESS_ENABLED, which this list can't hold because it is for one machine. Not armed yet: CONFIDENCE_NO_VERDICT_ALERT_ENABLED, BASKET_SERVICING_ENABLED (baskets are off), PRICE_DAY_FILL_ENABLED and PRICE_CHANGE_DUE_ALERT_ENABLED, MATCH_BUNDLE_ENABLED (it gets a test of its own) and SENDER_POOL_ENABLED (it needs new wallets and funds). GRACE_SALE_ENABLED and CLAIM_RUN_ENABLED stay off, and so does ASSET_RANKINGS_ENABLED, which covers main networks only. SEQUENCER_RECORD_ENABLED skips a network with no sequencer feed. REWARD_ZEROED_DAY_ENABLED, REWARD_RETURN_TRANSPORT_ENABLED and REWARD_REMAINDER_RETURN_ENABLED pay message fees from the keeper wallet, and REWARD_REMAINDER_RETURN_ENABLED needs the keeper role.",
     "armed": {
       "base-sepolia": [
         "KEEPER_ENABLED",
         "GRACE_DEFAULT_ENABLED",
+        "GRACE_SETTLE_IN_KIND_ENABLED",
         "REWARD_COMMIT_ENABLED",
         "REWARD_REMIT_ENABLED",
         "REWARD_SANCTIONS_KEEPER_ENABLED",
@@ -608,6 +634,9 @@
         "REWARD_REMIT_ACK_ENABLED",
         "POSITION_UPKEEP_ENABLED",
         "PRICE_CHECKPOINT_ENABLED",
+        "PRICE_SILENCE_ENABLED",
+        "PARKED_RELEASE_ENABLED",
+        "PAUSE_RECORD_ENABLED",
         "RATE_RECORD_ENABLED",
         "CONFIDENCE_READING_ENABLED",
         "PERIODIC_SETTLE_ENABLED",
@@ -653,6 +682,7 @@
       "arb-sepolia": [
         "KEEPER_ENABLED",
         "GRACE_DEFAULT_ENABLED",
+        "GRACE_SETTLE_IN_KIND_ENABLED",
         "REWARD_COMMIT_ENABLED",
         "REWARD_REMIT_ENABLED",
         "REWARD_SANCTIONS_KEEPER_ENABLED",
@@ -663,6 +693,9 @@
         "REWARD_REMIT_ACK_ENABLED",
         "POSITION_UPKEEP_ENABLED",
         "PRICE_CHECKPOINT_ENABLED",
+        "PRICE_SILENCE_ENABLED",
+        "PARKED_RELEASE_ENABLED",
+        "PAUSE_RECORD_ENABLED",
         "RATE_RECORD_ENABLED",
         "CONFIDENCE_READING_ENABLED",
         "PERIODIC_SETTLE_ENABLED",
@@ -708,6 +741,7 @@
       "bnb-testnet": [
         "KEEPER_ENABLED",
         "GRACE_DEFAULT_ENABLED",
+        "GRACE_SETTLE_IN_KIND_ENABLED",
         "REWARD_COMMIT_ENABLED",
         "REWARD_REMIT_ENABLED",
         "REWARD_SANCTIONS_KEEPER_ENABLED",
@@ -718,6 +752,9 @@
         "REWARD_REMIT_ACK_ENABLED",
         "POSITION_UPKEEP_ENABLED",
         "PRICE_CHECKPOINT_ENABLED",
+        "PRICE_SILENCE_ENABLED",
+        "PARKED_RELEASE_ENABLED",
+        "PAUSE_RECORD_ENABLED",
         "RATE_RECORD_ENABLED",
         "CONFIDENCE_READING_ENABLED",
         "PERIODIC_SETTLE_ENABLED",

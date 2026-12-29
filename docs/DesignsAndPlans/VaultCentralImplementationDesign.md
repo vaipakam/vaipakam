@@ -150,6 +150,38 @@ paused, which lets the guardian move vaults to registered code and
 nothing more. A separate role would add a key to protect and gain
 nothing.
 
+**Built 2026-12-23, rules the registry holds by itself:**
+
+- *The vault is asked before its pin or pin delay changes.* A pin, a removal
+  of one and any change of the pin delay, a raise included, are neither asked
+  nor applied while the vault is locked or in a new owner's cool-down. The
+  registry reads that from the vault, and a vault that cannot be read refuses.
+  A cancel stays open, and so do the Diamond's own void and its raise to at
+  most `MAX_DIAMOND_PIN_DELAY`, which only tighten. `implementation()` asks the vault nothing, so no answer
+  of a vault stops it running.
+- *What waited before a lock or a replacement never resumes.* A waiting pin
+  change and a waiting shorter delay carry the vault's protection epoch. Under
+  another epoch they read as none, never apply, and take no slot from a new
+  request, whether or not the platform's own void ran.
+- *One cancel ends everything waiting for a vault*: a pin change, a shorter
+  pin delay or both, by the owner's signature or through the Diamond for the
+  owner or a signer.
+- *A pin delay above `MAX_DIAMOND_PIN_DELAY` is its owner's own choice.* It
+  counts while the wallet that set it is the vault's owner. For a later owner
+  the delay is `MAX_DIAMOND_PIN_DELAY` until that wallet sets its own. The
+  platform gets no new right.
+- *A version is the code it was registered with.* Its code hash is recorded,
+  stated in `VaultVersionRegistered`, and compared again when the version is
+  pinned, made current or named to follow another. A wallet that delegates to
+  code is not registered. A proxy's own hash never changes, so the review of a
+  registration refuses a proxy; the registry cannot tell one.
+- *A proposal lapses* 14 days after its wait is over (`LibChangeLapse`, the one rule for every waiting change). A
+  lapsed one reads as none, and the next proposal clears it by event.
+- *A pin is followed through at most `MAX_SUCCESSOR_HOPS` (32) patches*; past
+  that the vault runs the current version. No revoke is refused for the length
+  of a chain, or one old pin could keep every vault on a withdrawn version.
+  `patchesInto(id)` reports the chain an operator would lengthen.
+
 ### 3.3 Revocation
 
 Revoking marks a version Revoked, so every vault resolving to it moves at
@@ -318,9 +350,8 @@ Both reach chains by fresh deploy.
 Decided while building (owner, 2026-11-07, via the project thread):
 - **The owner wallet the beacon checks** is recorded by the vault once, at
   creation, from the BeaconProxy's init data (`vaultOwner()`). Replacing it on
-  a protected primary replacement arrives with #3205. **Residual until then:**
-  a replaced account's controller cannot pin or unpin. Testnet-only, because
-  #3205 lands before any mainnet deploy.
+  a protected primary replacement moves that record (#3205), so the wallet
+  that replaced the owner signs the vault's pins from the end of its cool-down.
 - **Secondary keys.** `cancelPin` accepts the owner's signature or the
   Diamond. Secondary signers cancel through the Diamond's existing
   protected-mode cancel (`cancelSettingChange(account, 6)`), which calls the

@@ -3,19 +3,24 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { concat, encodeAbiParameters, hashStruct, keccak256, toHex, type Address } from 'viem';
 import lendingBalanceAbi from '../../contracts/src/abis/LendingBalanceFacet.json';
+import refillAbi from '../../contracts/src/abis/ReserveRefillFacet.json';
 import standingAbi from '../../contracts/src/abis/StandingInstructionFacet.json';
 import { PROOF_SIG, signatureProofTypedData, vaultProof } from './offerPostCommitment';
 import {
   KIND_LENDING_BALANCE,
   KIND_RESERVE,
+  KIND_RESERVE_REFILL,
   LENDING_BALANCE_TYPES,
   NO_RENEWAL,
   RESERVE_PAYMENT,
+  RESERVE_REFILL_TYPES,
   RESERVE_TYPES,
   lendingBalanceArgs,
   lendingBalanceCommitment,
   reserveArgs,
   reserveCommitment,
+  reserveRefillArgs,
+  reserveRefillCommitment,
 } from './vaultFundingCommitment';
 
 /** The Solidity type strings, read from the contract source so a change on
@@ -112,6 +117,35 @@ describe('Reserve matches the contract', () => {
     );
     const expected = keccak256(concat([keccak256(toHex(solString('RESERVE_TYPE'))), words]));
     expect(hashStruct({ data: c.message, primaryType: 'Reserve', types: RESERVE_TYPES })).toBe(expected);
+  });
+});
+
+describe('ReserveRefill matches the contract (#4534 step 3b)', () => {
+  const rule = { triggerHf: 13n, targetHf: 16n, floor: 100n, maxPerRefill: 50n, maxPerWindow: 200n, endsAt: 1_950_000_000n };
+  const set = { borrowingId: 7n, asset: USDC, rule };
+
+  it('type string and kind', () => {
+    expect(typeString('ReserveRefill', RESERVE_REFILL_TYPES.ReserveRefill)).toBe(solString('RESERVE_REFILL_TYPE'));
+    expect(KIND_RESERVE_REFILL).toBe(solKind('KIND_RESERVE_REFILL'));
+  });
+
+  it('the call takes the borrowing, the rule in the struct order, and the proof', () => {
+    expect(inputs(refillAbi, 'setRefillRule')).toEqual(['borrowingId', 'rule', 'proof']);
+    const fn = (refillAbi as unknown as { name?: string; inputs?: { components?: { name: string }[] }[] }[]).find((e) => e.name === 'setRefillRule');
+    expect(fn!.inputs![1]!.components!.map((c) => c.name)).toEqual(Object.keys(rule));
+    expect(reserveRefillArgs(set)).toEqual([7n, rule]);
+  });
+
+  it('hashes as the vault rebuilds it, setting nothing aside', () => {
+    const c = reserveRefillCommitment(set, WINDOW);
+    const u = { type: 'uint256' } as const;
+    const words = encodeAbiParameters(
+      [u, u, { type: 'address' }, u, u, u, { type: 'address' }, u, u, u, u, u, { type: 'uint64' }],
+      [42n, 1_900_000_000n, '0x0000000000000000000000000000000000000000', 0n, 0n, 7n, USDC, 13n, 16n, 100n, 50n, 200n, 1_950_000_000n],
+    );
+    const expected = keccak256(concat([keccak256(toHex(solString('RESERVE_REFILL_TYPE'))), words]));
+    expect(hashStruct({ data: c.message, primaryType: 'ReserveRefill', types: RESERVE_REFILL_TYPES })).toBe(expected);
+    expect(c.stake.amount).toBe(0n);
   });
 });
 

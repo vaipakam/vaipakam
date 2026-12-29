@@ -32,11 +32,6 @@
       "reason": "Swap adapter leg. Every adapter call runs inside a LibSwap attempt that the Diamond measures as a whole from its own balances, and an attempt that delivers less than it reported is unwound and the next route tried (#2472, SwapAttemptFacet)."
     },
     {
-      "site": "src/adapters/BalancerV2Adapter.sol:BalancerV2Adapter.execute",
-      "moves": 2,
-      "reason": "Swap adapter leg. Every adapter call runs inside a LibSwap attempt that the Diamond measures as a whole from its own balances, and an attempt that delivers less than it reported is unwound and the next route tried (#2472, SwapAttemptFacet)."
-    },
-    {
       "site": "src/adapters/UniV3Adapter.sol:UniV3Adapter.execute",
       "moves": 2,
       "reason": "Swap adapter leg. Every adapter call runs inside a LibSwap attempt that the Diamond measures as a whole from its own balances, and an attempt that delivers less than it reported is unwound and the next route tried (#2472, SwapAttemptFacet)."
@@ -120,6 +115,11 @@
       "site": "src/seaport/CollateralListingExecutor.sol:CollateralListingExecutor.sweepStrayTokens",
       "moves": 1,
       "reason": "Owner-only recovery of tokens stranded on the listing executor. It books nothing, so there is no figure a reading would protect."
+    },
+    {
+      "site": "src/vault/ListingEscrow.sol:ListingEscrow.takeOut",
+      "moves": 1,
+      "reason": "an asset somebody sent to a listing's locker goes to the vault that owns the locker, and VaultListingLockers.takeOutOfLocker measures in that vault what arrived and states it"
     }
   ]
 }

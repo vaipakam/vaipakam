@@ -303,7 +303,7 @@ contract TakeoverOfferTest is SetupTest {
         internal
         returns (LibVaultCommitmentTypes.VaultProof memory proof)
     {
-        address vault = OfferCreateFacet(address(diamond)).getUserVault(who);
+        address vault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(who);
         proof.proof = LibVaultCommitmentTypes.PROOF_SIG;
         proof.nonce = 7;
         proof.deadline = block.timestamp + 1 days;

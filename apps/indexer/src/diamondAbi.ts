@@ -42,6 +42,7 @@ import {
   MetricsFacetABI,
   OfferBookFacetABI,
   SignedOfferFacetABI,
+  VaultFactoryFacetABI,
 } from '@vaipakam/contracts/abis';
 
 export const DIAMOND_OFFER_DETAILS_ABI = OfferCancelFacetABI;
@@ -63,6 +64,10 @@ export const DIAMOND_METRICS_ABI = MetricsFacetABI;
  *  ingest-gate views the POST /signed-offers route consults. Full facet ABI
  *  re-exported per the same rationale as the two above. */
 export const DIAMOND_SIGNED_OFFER_ABI = SignedOfferFacetABI;
+
+/** Hosts `settingsVersion(address)`: how many loosening changes a wallet's
+ *  vault settings have had, which a signed order names. */
+export const DIAMOND_VAULT_ABI = VaultFactoryFacetABI;
 
 /** #3242 — hosts `getMinOfferAmount(address)`, the offer-book value floor in
  *  the lending token's own units, which the POST /signed-offers ingest gate

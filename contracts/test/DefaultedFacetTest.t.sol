@@ -3,6 +3,7 @@
 pragma solidity ^0.8.29;
 
 import {LibTestCollateralCut} from "./helpers/LibTestCollateralCut.sol";
+import {LibTestLiquidationFormCut} from "./helpers/LibTestLiquidationFormCut.sol";
 import {LibTestTermsCut} from "./helpers/LibTestTermsCut.sol";
 import {LibTestAcceptTermsCut} from "./helpers/LibTestAcceptTermsCut.sol";
 import {LibTestLoanOpenRecordCut} from "./helpers/LibTestLoanOpenRecordCut.sol"; // #3851
@@ -12,6 +13,8 @@ import {LibTestClaimViewCut} from "./helpers/LibTestClaimViewCut.sol";
 import {LibTestProtectedCut} from "./helpers/LibTestProtectedCut.sol";
 import {VaultOutflowFacet} from "../src/facets/VaultOutflowFacet.sol";
 import {LibTestFallbackGate} from "./helpers/LibTestFallbackGate.sol";
+import {TreasuryParkFacet} from "../src/facets/TreasuryParkFacet.sol";
+import {WeirdERC20Mock} from "./mocks/WeirdERC20Mock.sol";
 import {SettlementLegFacet} from "../src/facets/SettlementLegFacet.sol";
 import {LibTestSettlementLeg} from "./helpers/LibTestSettlementLeg.sol";
 import {LibTestVaultEndpoints} from "./helpers/LibTestVaultEndpoints.sol";
@@ -29,7 +32,9 @@ import {FeeEntitlementFacet} from "../src/facets/FeeEntitlementFacet.sol";
 import {OfferAcceptFeeFacet} from "../src/facets/OfferAcceptFeeFacet.sol";
 import {LibAcceptTestSigner} from "./helpers/LibAcceptTestSigner.sol";
 import {OfferCancelFacet} from "../src/facets/OfferCancelFacet.sol";
+import {CollateralConcentrationFacet} from "../src/facets/CollateralConcentrationFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
+import {LibGraceSchedule} from "../src/libraries/LibGraceSchedule.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {IERC20Metadata} from "@openzeppelin/contracts/token/ERC20/extensions/IERC20Metadata.sol";
 import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
@@ -75,6 +80,10 @@ import {IERC20Metadata} from "@openzeppelin/contracts/token/ERC20/extensions/IER
 import {AccessControlFacet} from "../src/facets/AccessControlFacet.sol";
 import {FallbackCustodyFacet} from "../src/facets/FallbackCustodyFacet.sol";
 import {SwapAttemptFacet} from "../src/facets/SwapAttemptFacet.sol";
+import {LibFallback} from "../src/libraries/LibFallback.sol";
+import {LibNumeraireValue} from "../src/libraries/LibNumeraireValue.sol";
+import {ForcedSalePreviewFacet} from "../src/facets/ForcedSalePreviewFacet.sol";
+import {InteractionRewardsFacet} from "../src/facets/InteractionRewardsFacet.sol";
 import {ForcedSaleFacet} from "../src/facets/ForcedSaleFacet.sol";
 import {SaleFloorFacet} from "../src/facets/SaleFloorFacet.sol";
 import {TreasuryFeeFacet} from "../src/facets/TreasuryFeeFacet.sol";
@@ -115,7 +124,9 @@ import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 import {ZeroExProxyMock} from "./mocks/ZeroExProxyMock.sol";
 import {MockZeroExLegacyAdapter} from "./mocks/MockZeroExLegacyAdapter.sol";
 import {MockRentableNFT721} from "./mocks/MockRentableNFT721.sol";
-import {MockVaultWithdraw, VaultOutflowStubFailure} from "./helpers/MockVaultWithdraw.sol";
+import {ClaimPartsFacet} from "../src/facets/ClaimPartsFacet.sol";
+import {ClaimPart, ClaimPartView} from "../src/interfaces/IClaimPartsHost.sol";
+import {MockVaultWithdraw} from "./helpers/MockVaultWithdraw.sol";
 import {ArtifactDeploy} from "../script/lib/ArtifactDeploy.sol";
 import {VPFIDiscountAccumulatorFacet} from "../src/facets/VPFIDiscountAccumulatorFacet.sol";
 import {defaultQuote, liquidationQuote, forcedSalePlan} from "./helpers/ForcedSaleQuote.sol";
@@ -153,6 +164,11 @@ contract DefaultedFacetTest is Test {
             address(diamond),
             abi.encodeWithSelector(OracleFacet.checkLiquidity.selector, asset),
             abi.encode(status)
+        );
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.liquidityAnswer.selector, asset),
+            abi.encode(status, address(0))
         );
         // Also mock the execution-routing variant used by RiskFacet /
         // DefaultedFacet (README §1 two-layer liquidity model).
@@ -252,7 +268,7 @@ contract DefaultedFacetTest is Test {
         helperTest = new HelperTest();
 
         // Deploy vault impl
-        vaultImpl = new VaipakamVaultImplementation(address(0), LibTestVaultEndpoints.none(), LibTestVaultEndpoints.codeSet());
+        vaultImpl = new VaipakamVaultImplementation(address(0), LibTestVaultEndpoints.treasuryOnly(), LibTestVaultEndpoints.codeSet());
 
         // Cut facets into diamond
         IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](31);
@@ -463,6 +479,7 @@ contract DefaultedFacetTest is Test {
             functionSelectors: helperTest.getVpfiDiscountAccumulatorFacetSelectors()
         });
         cuts = LibTestCollateralCut.withCollateralHosts(cuts); // #3685
+        cuts = LibTestLiquidationFormCut.withLiquidationForm(cuts);
         cuts = LibTestCadenceAdmissionCut.withCadenceHost(cuts); // #4475
         cuts = LibTestLoanOpenRecordCut.withLoanOpenRecordHost(LibTestAcceptTermsCut.withAcceptTermsHost(
             LibTestRateLinkCut.withRateLinkHost(LibTestTermsCut.withTermsHost(cuts))
@@ -479,6 +496,8 @@ contract DefaultedFacetTest is Test {
         // Init vault factory with impl
         vm.prank(owner);
         LibTestVaultBeacon.install(address(diamond), address(this));
+        // An NFT an owner sends to its vault is booked by the depository.
+        LibTestVaultBeacon.installDepository(address(diamond));
         LibTestPositionNFT.install(address(diamond), address(this));
         LibTestVaultBeacon.setTreasury(address(diamond), address(diamond));
         AdminFacet(address(diamond)).setZeroExProxy(
@@ -564,11 +583,9 @@ contract DefaultedFacetTest is Test {
         // Set loanInitMaxLtvBps in risk params (assume owner sets)
         // For mockERC20 collateral: loanInitMaxLtvBps 8000 (80%)
         vm.prank(owner);
-        RiskFacet(address(diamond)).updateRiskParams(mockERC20, 8000, 300
-        );
+        RiskFacet(address(diamond)).updateRiskParams(mockERC20, 8000);
         vm.prank(owner);
-        RiskFacet(address(diamond)).updateRiskParams(mockCollateralERC20, 8000, 300
-        );
+        RiskFacet(address(diamond)).updateRiskParams(mockCollateralERC20, 8000);
 
         // Mock oracle: Set liquid for mockERC20, illiquid for others.
         // Mock both classification and execution-routing variants — README §1.
@@ -579,6 +596,11 @@ contract DefaultedFacetTest is Test {
                 mockERC20
             ),
             abi.encode(LibVaipakam.LiquidityStatus.Liquid)
+        );
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.liquidityAnswer.selector, mockERC20),
+            abi.encode(LibVaipakam.LiquidityStatus.Liquid, address(0))
         );
         vm.mockCall(
             address(diamond),
@@ -595,6 +617,11 @@ contract DefaultedFacetTest is Test {
                 mockCollateralERC20
             ),
             abi.encode(LibVaipakam.LiquidityStatus.Liquid)
+        );
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.liquidityAnswer.selector, mockCollateralERC20),
+            abi.encode(LibVaipakam.LiquidityStatus.Liquid, address(0))
         );
         vm.mockCall(
             address(diamond),
@@ -622,6 +649,11 @@ contract DefaultedFacetTest is Test {
         );
         vm.mockCall(
             address(diamond),
+            abi.encodeWithSelector(OracleFacet.liquidityAnswer.selector, mockIlliquidERC20),
+            abi.encode(LibVaipakam.LiquidityStatus.Illiquid, address(0))
+        );
+        vm.mockCall(
+            address(diamond),
             abi.encodeWithSelector(
                 OracleFacet.checkLiquidityOnActiveNetwork.selector,
                 mockIlliquidERC20
@@ -635,6 +667,11 @@ contract DefaultedFacetTest is Test {
                 mockNft721
             ),
             abi.encode(LibVaipakam.LiquidityStatus.Illiquid)
+        );
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.liquidityAnswer.selector, mockNft721),
+            abi.encode(LibVaipakam.LiquidityStatus.Illiquid, address(0))
         );
         vm.mockCall(
             address(diamond),
@@ -810,7 +847,7 @@ contract DefaultedFacetTest is Test {
 
         // Warp past grace
         uint256 endTime = block.timestamp + 30 days;
-        uint256 grace = LibVaipakam.gracePeriod(30);
+        uint256 grace = LibGraceSchedule.period(30, 0);
         vm.warp(endTime + grace + 1);
 
         // E.g., mock lower collateral price to make HF < 1e18
@@ -878,8 +915,8 @@ contract DefaultedFacetTest is Test {
     }
 
     /// @dev #2796 — the default's sale plan exists exactly when the default
-    ///      sells ({LibDefaultRoute}): for the unpriced fallback, an in-kind
-    ///      move or a refused default the preview returns the all-zero plan,
+    ///      sells ({LibDefaultRoute}): for an in-kind move or a default refused for
+    ///      want of consent the preview returns the all-zero plan,
     ///      read here without a try/catch so a revert fails the test.
     function _assertNoDefaultSalePlan(uint256 loanId) internal view {
         ForcedSaleFacet.ForcedSalePlan memory plan =
@@ -904,7 +941,7 @@ contract DefaultedFacetTest is Test {
 
         // Warp past grace
         uint256 endTime = block.timestamp + 30 days;
-        uint256 grace = LibVaipakam.gracePeriod(30);
+        uint256 grace = LibGraceSchedule.period(30, 0);
         vm.warp(endTime + grace + 1);
 
         // E.g., mock lower collateral price to make HF < 1e18
@@ -991,7 +1028,7 @@ contract DefaultedFacetTest is Test {
         }
 
         vm.warp(uint256(ln.startTime) + uint256(ln.durationDays) * 1 days
-            + LibVaipakam.gracePeriod(ln.durationDays) + 1);
+            + LibGraceSchedule.period(ln.durationDays, 0) + 1);
         vm.mockCall(
             LibTestPriceGuard.guardOf(address(diamond)),
             abi.encodeWithSelector(
@@ -1122,7 +1159,7 @@ contract DefaultedFacetTest is Test {
         // testTriggerDefaultLiquidCollateral). A flagged lender never
         // holds back a default someone else sends.
         uint256 endTime = block.timestamp + 30 days;
-        vm.warp(endTime + LibVaipakam.gracePeriod(30) + 1);
+        vm.warp(endTime + LibGraceSchedule.period(30, 0) + 1);
         vm.mockCall(
             LibTestPriceGuard.guardOf(address(diamond)),
             abi.encodeWithSelector(OracleFacet.getAssetPrice.selector, mockCollateralERC20),
@@ -1195,7 +1232,7 @@ contract DefaultedFacetTest is Test {
         ProfileFacet(address(diamond)).setSanctionsOracle(address(m));
 
         uint256 endTime = block.timestamp + 30 days;
-        vm.warp(endTime + LibVaipakam.gracePeriod(30) + 1);
+        vm.warp(endTime + LibGraceSchedule.period(30, 0) + 1);
         vm.mockCall(
             LibTestPriceGuard.guardOf(address(diamond)),
             abi.encodeWithSelector(OracleFacet.getAssetPrice.selector, mockCollateralERC20),
@@ -1246,7 +1283,7 @@ contract DefaultedFacetTest is Test {
         assertTrue(ProfileFacet(address(diamond)).isSanctionsConfirmedFlagged(lender));
 
         uint256 endTime = block.timestamp + 30 days;
-        vm.warp(endTime + LibVaipakam.gracePeriod(30) + 1);
+        vm.warp(endTime + LibGraceSchedule.period(30, 0) + 1);
         vm.mockCall(
             LibTestPriceGuard.guardOf(address(diamond)),
             abi.encodeWithSelector(OracleFacet.getAssetPrice.selector, mockCollateralERC20),
@@ -1300,7 +1337,7 @@ contract DefaultedFacetTest is Test {
         m.setFlagged(lender, false); // authoritatively de-listed
 
         uint256 endTime = block.timestamp + 30 days;
-        vm.warp(endTime + LibVaipakam.gracePeriod(30) + 1);
+        vm.warp(endTime + LibGraceSchedule.period(30, 0) + 1);
         vm.mockCall(
             LibTestPriceGuard.guardOf(address(diamond)),
             abi.encodeWithSelector(OracleFacet.getAssetPrice.selector, mockCollateralERC20),
@@ -1435,7 +1472,7 @@ contract DefaultedFacetTest is Test {
 
         // Warp past grace
         uint256 endTime = block.timestamp + 30 days;
-        uint256 grace = LibVaipakam.gracePeriod(30);
+        uint256 grace = LibGraceSchedule.period(30, 0);
         vm.warp(endTime + grace + 1);
 
         // #2796 — a default that takes no sale publishes no sale plan (and
@@ -1474,7 +1511,7 @@ contract DefaultedFacetTest is Test {
         vm.prank(borrower);
         LibTestPositionNFT.core(address(diamond)).lock();
 
-        vm.warp(block.timestamp + 30 days + LibVaipakam.gracePeriod(30) + 1);
+        vm.warp(block.timestamp + 30 days + LibGraceSchedule.period(30, 0) + 1);
         uint256 sellQuote = defaultQuote(address(diamond), loanId);
         vm.prank(lender);
         DefaultedFacet(address(diamond)).triggerDefault(loanId, sellQuote, defaultAdapterCalls());
@@ -1500,7 +1537,7 @@ contract DefaultedFacetTest is Test {
 
         // Warp past grace
         uint256 endTime = block.timestamp + 30 days;
-        uint256 grace = LibVaipakam.gracePeriod(30);
+        uint256 grace = LibGraceSchedule.period(30, 0);
         vm.warp(endTime + grace + 1);
 
         uint256 sellQuote = defaultQuote(address(diamond), loanId);
@@ -1647,6 +1684,59 @@ contract DefaultedFacetTest is Test {
         (admitted, refusal) = DefaultedFacet(address(diamond)).defaultKycAdmission(loanId);
         assertTrue(admitted, "lender tier covers the value: admitted");
         assertEq(refusal.length, 0);
+    }
+
+    /// @dev The lender position moves to a new holder; that holder's tier
+    ///      decides both the read and the default, and the tier of the wallet
+    ///      that opened the loan and of the sender decide neither.
+    function _kycFollowsTheHolder(uint256 loanId, uint256 daysPast) internal {
+        address holder = makeAddr("lenderPositionHolder");
+        LibTestPositionNFT.move(
+            address(diamond), LoanFacet(address(diamond)).getLoanDetails(loanId).lenderTokenId, holder
+        );
+        // This suite's Diamond has no reward facet, and the default moves the
+        // reward entry with the lender position.
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(InteractionRewardsFacet.repointRewardEntryInternal.selector),
+            ""
+        );
+        AdminFacet(address(diamond)).setKYCEnforcement(true);
+        vm.warp(block.timestamp + daysPast * 1 days);
+        uint256 sellQuote = defaultQuote(address(diamond), loanId);
+
+        // The holder below the tier: refused, with the opener cleared.
+        (bool admitted, bytes memory refusal) = DefaultedFacet(address(diamond)).defaultKycAdmission(loanId);
+        assertFalse(admitted, "read: the holder's tier decides");
+        vm.expectRevert(refusal);
+        DefaultedFacet(address(diamond)).triggerDefault(loanId, sellQuote, defaultAdapterCalls());
+
+        // The holder cleared: admitted, with the opener and the sender not.
+        ProfileFacet(address(diamond)).updateKYCTier(holder, LibVaipakam.KYCTier.Tier2);
+        ProfileFacet(address(diamond)).updateKYCTier(lender, LibVaipakam.KYCTier.Tier0);
+        (admitted,) = DefaultedFacet(address(diamond)).defaultKycAdmission(loanId);
+        assertTrue(admitted, "read: the cleared holder is admitted");
+        vm.prank(makeAddr("unverifiedSender"));
+        DefaultedFacet(address(diamond)).triggerDefault(loanId, sellQuote, defaultAdapterCalls());
+        assertEq(
+            uint8(LoanFacet(address(diamond)).getLoanDetails(loanId).status),
+            uint8(LibVaipakam.LoanStatus.Defaulted),
+            "the default agrees with the read"
+        );
+    }
+
+    function testDefaultKyc_followsTheLenderPositionsHolder() public {
+        uint256 loanId = createAndAcceptOffer(
+            mockERC20, mockCollateralERC20, LibVaipakam.AssetType.ERC20, 3000 ether, 6000 ether, 30, 0, 0
+        );
+        _kycFollowsTheHolder(loanId, 34);
+    }
+
+    function testDefaultKyc_rentalFollowsTheLenderPositionsHolder() public {
+        uint256 loanId = createAndAcceptOffer(
+            mockNft721, mockERC20, LibVaipakam.AssetType.ERC721, 100 ether, 1500 ether, 30, 1, 1
+        );
+        _kycFollowsTheHolder(loanId, 34);
     }
 
     /// @dev #2083 — an illiquid principal is worth 0, which the gate always
@@ -1898,6 +1988,31 @@ contract DefaultedFacetTest is Test {
         );
     }
 
+    /// @notice The lender claims while the whole collateral still waits for it
+    ///         under the loan's lien: it receives the collateral, and no part of
+    ///         it is written as the borrower position's claim.
+    function testParkedDefaultCollateralIsNeverRecordedForTheBorrower() public {
+        mockOracleLiquidity(mockERC20, LibVaipakam.LiquidityStatus.Illiquid);
+        uint256 loanId = createAndAcceptOffer(
+            mockERC20, mockIlliquidERC20, LibVaipakam.AssetType.ERC20, 1000 ether, 1500 ether, 30, 0, 0
+        );
+        mockOracleLiquidity(mockERC20, LibVaipakam.LiquidityStatus.Liquid);
+        vm.warp(block.timestamp + 33 days + 3);
+        MockVaultWithdraw.fails(address(diamond), VaultOutflowTypes.AssetKind.ERC20);
+        uint256 sellQuote = defaultQuote(address(diamond), loanId);
+        DefaultedFacet(address(diamond)).triggerDefault(loanId, sellQuote, defaultAdapterCalls());
+        vm.clearMockedCalls();
+        _assertCollateralParked(loanId);
+
+        address lenderVault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(lender);
+        uint256 lenderBefore = IERC20(mockIlliquidERC20).balanceOf(lenderVault);
+        vm.prank(lender);
+        ClaimFacet(address(diamond)).claimAsLender(loanId);
+        assertEq(IERC20(mockIlliquidERC20).balanceOf(lenderVault) - lenderBefore, 1500 ether, "the lender has it all");
+        (address asset, uint256 amount,,,,,,) = ClaimViewFacet(address(diamond)).getClaimable(loanId, false);
+        assertTrue(amount == 0 || asset != mockIlliquidERC20, "none of it is owed to the borrower side");
+    }
+
     function _assertCollateralParked(uint256 loanId) internal view {
         assertEq(
             uint8(LoanFacet(address(diamond)).getLoanDetails(loanId).status),
@@ -1928,6 +2043,70 @@ contract DefaultedFacetTest is Test {
         assertGt(leg.amount, 0);
     }
 
+    /// @dev The payment token refuses the renter's vault: rent, fee and buffer
+    ///      all wait there.
+    function testTriggerDefaultNFT_tokenRefusesTheRentersVault() public {
+        _rentalDefaultWithRefusal(true, false);
+    }
+
+    /// @dev It refuses the lender's vault only: the rent waits in the renter's
+    ///      vault, the treasury is paid.
+    function testTriggerDefaultNFT_tokenRefusesTheLendersVault() public {
+        _rentalDefaultWithRefusal(false, true);
+    }
+
+    /// @dev It refuses both.
+    function testTriggerDefaultNFT_tokenRefusesBothVaults() public {
+        _rentalDefaultWithRefusal(true, true);
+    }
+
+    /// @dev A rental default with a token that refuses the named vaults: the
+    ///      rental ends, the renter is cleared, what moved plus what waits is
+    ///      the whole prepay and buffer, and the NFT and the rent are claimable
+    ///      once the token accepts the vaults again.
+    function _rentalDefaultWithRefusal(bool renterRefused, bool lenderRefused) internal {
+        uint256 loanId = createAndAcceptOffer(
+            mockNft721, mockERC20, LibVaipakam.AssetType.ERC721,
+            10 ether, 1500 ether, 30, 1, 1
+        );
+        LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(loanId);
+        address renterVault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(l.borrower);
+        address lenderVault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(l.lender);
+        address treasury = AdminFacet(address(diamond)).getTreasury();
+        vm.etch(mockERC20, address(new WeirdERC20Mock("Weird", "WRD", 18)).code);
+        WeirdERC20Mock w = WeirdERC20Mock(mockERC20);
+        w.setFrozen(renterVault, renterRefused);
+        w.setFrozen(lenderVault, lenderRefused);
+        uint256 renter0 = w.balanceOf(renterVault);
+        uint256 lender0 = w.balanceOf(lenderVault);
+        uint256 treasury0 = w.balanceOf(treasury);
+
+        vm.warp(vm.getBlockTimestamp() + 33 days + 3);
+        DefaultedFacet(address(diamond)).triggerDefault(loanId, 0, defaultAdapterCalls());
+
+        assertEq(
+            uint8(LoanFacet(address(diamond)).getLoanDetails(loanId).status),
+            uint8(LibVaipakam.LoanStatus.Defaulted),
+            "the rental ends"
+        );
+        assertEq(IERC4907(mockNft721).userOf(1), address(0), "the renter is cleared");
+        assertEq(w.balanceOf(lenderVault), lender0, "no rent moved");
+        uint256 rent = SettlementLegFacet(address(diamond)).getParkedLenderLeg(loanId).amount;
+        assertGt(rent, 0, "the rent waits in the renter's vault");
+        uint256 paid = w.balanceOf(treasury) - treasury0;
+        (uint256 parked,) = TreasuryParkFacet(address(diamond)).getParkedTreasury(l.borrower, mockERC20);
+        assertEq(renterRefused ? paid : parked, 0, "the treasury's part moved, or waits whole");
+        assertEq(rent + paid + parked, l.prepayAmount + l.bufferAmount, "rent, fee and buffer, whole");
+        assertEq(renter0 - w.balanceOf(renterVault), paid, "nothing else left the renter's vault");
+
+        w.setFrozen(renterVault, false);
+        w.setFrozen(lenderVault, false);
+        vm.prank(l.lender);
+        ClaimFacet(address(diamond)).claimAsLender(loanId);
+        assertEq(w.balanceOf(lenderVault) - lender0, rent, "the rent is claimed");
+        assertEq(IERC721(mockNft721).ownerOf(1), lenderVault, "the NFT is in the lender's vault");
+    }
+
     /// @dev Tests triggerDefault NFT rental cross-facet failure: reset NFT user fails.
     function testTriggerDefaultNFTResetUserFails() public {
         uint256 loanId = createAndAcceptOffer(
@@ -1949,18 +2128,24 @@ contract DefaultedFacetTest is Test {
     }
 
     /// @dev Tests triggerDefault liquid path cross-facet failure: liquidation fails.
-    function testTriggerDefaultLiquidCollateralWithdrawalFails() public {
+    function testTriggerDefaultLiquidCollateralWithdrawalFails_isRecorded() public {
         uint256 loanId = createAndAcceptOffer(mockERC20, mockCollateralERC20, LibVaipakam.AssetType.ERC20,
             1000 ether, 2000 ether, 30, 0, 0 // #998 S15: coll 1500->2000 (create floor)
         );
         vm.warp(block.timestamp + 33 days + 3);
 
-        // Mock collateral withdrawal to fail (inline swap path)
+        // The collateral cannot leave the vault: a failed sale, recorded.
         MockVaultWithdraw.fails(address(diamond), VaultOutflowTypes.AssetKind.ERC20);
         uint256 sellQuote = defaultQuote(address(diamond), loanId);
-        vm.expectRevert(abi.encodeWithSelector(VaultOutflowStubFailure.selector, uint8(0)));
         DefaultedFacet(address(diamond)).triggerDefault(loanId, sellQuote, defaultAdapterCalls());
         vm.clearMockedCalls();
+        assertEq(
+            uint8(LoanFacet(address(diamond)).getLoanDetails(loanId).status),
+            uint8(LibVaipakam.LoanStatus.Active),
+            "one failed sale changes nothing else"
+        );
+        (uint256 fails,,) = ForcedSalePreviewFacet(address(diamond)).getFallbackGate(loanId);
+        assertEq(fails, 1, "recorded");
     }
 
     /// @dev Tests NFT rental default with ERC1155 asset type to cover the ERC1155 branch.
@@ -2090,8 +2275,8 @@ contract DefaultedFacetTest is Test {
         );
 
         // #1566 S2b: the REAL producer runs (no mocked vault withdraw, no
-        // Diamond funding); `enterFallback` returns the collateral to the
-        // borrower's vault in this transaction.
+        // Diamond funding); the failed sale is undone and `enterFallback`
+        // takes custody in the borrower's vault.
         vm.mockCall(address(diamond), abi.encodeWithSelector(VaipakamNFTFacet.updateNFTStatus.selector), "");
         uint256 diamondCol0 = IERC20(mockCollateralERC20).balanceOf(address(diamond));
 
@@ -2116,197 +2301,119 @@ contract DefaultedFacetTest is Test {
         vm.clearMockedCalls();
     }
 
-    /// @dev #2419 — liquid collateral against a principal with no usable
-    ///      price: the default still completes. It attempts no swap (a sale
-    ///      with no oracle floor) and enters the fallback directly, the same
-    ///      entry a failed swap takes, rather than reverting on the price.
-    function testTriggerDefaultLiquidUnpricedPairEntersFallbackWithoutSwap() public {
-        uint256 loanId = createAndAcceptOffer(mockERC20, mockCollateralERC20, LibVaipakam.AssetType.ERC20,
-            1000 ether, 2000 ether, 30, 0, 0
-        );
-        vm.warp(block.timestamp + 33 days + 3);
-
-        // The principal has no price source: the strict read refuses it, the
-        // status read reports it unavailable, and the liquidity probe (which
-        // needs a price) classifies it Illiquid, as the live probe does. (A
-        // zero or stale price is distrusted instead, and refuses: #4003.)
-        mockOracleLiquidity(mockERC20, LibVaipakam.LiquidityStatus.Illiquid);
-        vm.mockCallRevert(
-            LibTestPriceGuard.guardOf(address(diamond)),
-            abi.encodeWithSelector(OracleFacet.getAssetPrice.selector, mockERC20),
-            abi.encodeWithSelector(OracleFacet.NoPriceFeed.selector)
-        );
-        vm.mockCall(
-            address(diamond),
-            abi.encodeWithSelector(OracleFacet.getAssetPriceStatus.selector, mockERC20),
-            abi.encode(OracleFacet.PriceStatus.Unavailable, uint256(0), uint8(8))
-        );
-        vm.mockCall(address(diamond), abi.encodeWithSelector(VaipakamNFTFacet.updateNFTStatus.selector), "");
-        uint256 diamondCol0 = IERC20(mockCollateralERC20).balanceOf(address(diamond));
-
-        // #2796 — a default that takes no sale publishes no sale plan (and
-        // needs no price to say so), so the quote is 0 and the try-list unread.
-        _assertNoDefaultSalePlan(loanId);
-        uint256 sellQuote = defaultQuote(address(diamond), loanId);
-        vm.expectCall(
-            address(ZeroExProxyMock(mockZeroExProxy)),
-            abi.encodeWithSelector(IZeroExProxy.swap.selector),
-            0
-        );
-        vm.expectEmit(true, true, false, true);
-        emit DefaultedFacet.LoanFallbackPending(
-            loanId,
-            lender,
-            true,
-            LibVaipakam.LoanStatus.FallbackPending
-        );
-        DefaultedFacet(address(diamond)).triggerDefault(loanId, sellQuote, defaultAdapterCalls());
-
-        LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(loanId);
-        assertEq(uint8(loan.status), uint8(LibVaipakam.LoanStatus.FallbackPending));
-        _assertVaultHeldFallbackEntry(loanId, diamondCol0);
-        vm.clearMockedCalls();
+    /// @dev #5020 — a loan priced at opening whose lending asset has no price
+    ///      now: the default waits, and goes through once the price reads.
+    /// @custom:spec PRC-018 functional
+    function testTriggerDefault_waitsWhileTheLendingAssetHasNoPrice() public {
+        uint256 loanId = _pastGraceLoan();
+        _status(mockERC20, OracleFacet.PriceStatus.Unavailable);
+        _assertDefaultWaits(loanId, abi.encodeWithSelector(LibFallback.CloseOutPriceMissing.selector, mockERC20));
+        _status(mockERC20, OracleFacet.PriceStatus.Priced);
+        _assertDefaultGoesThrough(loanId);
     }
 
-    /// @dev #2419 (Codex #2690 r1) — the COLLATERAL leg unpriced. A missing
-    ///      collateral price makes the live probe report the collateral
-    ///      Illiquid, so a loan that began liquid, and that neither party
-    ///      consented to as illiquid, would otherwise fall to
-    ///      `LiquidationFailed` and could not default at all. It enters the
-    ///      fallback like a principal-unpriced loan: no swap, curable, the
-    ///      collateral back in the borrower's vault under the lien.
-    function testTriggerDefaultCollateralUnpricedEntersFallbackWithoutConsent() public {
-        uint256 loanId = createAndAcceptOffer(mockERC20, mockCollateralERC20, LibVaipakam.AssetType.ERC20,
-            1000 ether, 2000 ether, 30, 0, 0
+    /// @dev #5020 — the same for the collateral.
+    function testTriggerDefault_waitsWhileTheCollateralHasNoPrice() public {
+        uint256 loanId = _pastGraceLoan();
+        _status(mockCollateralERC20, OracleFacet.PriceStatus.Unavailable);
+        _assertDefaultWaits(
+            loanId, abi.encodeWithSelector(LibFallback.CloseOutPriceMissing.selector, mockCollateralERC20)
         );
-        // The loan began liquid; nobody consented to an illiquid close-out.
-        {
-            LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(loanId);
-            assertEq(uint8(l.collateralLiquidity), uint8(LibVaipakam.LiquidityStatus.Liquid));
-            l.riskAndTermsConsentFromBoth = false;
-            TestMutatorFacet(address(diamond)).setLoan(loanId, l);
-        }
-        vm.warp(block.timestamp + 33 days + 3);
-
-        mockOracleLiquidity(mockCollateralERC20, LibVaipakam.LiquidityStatus.Illiquid);
-        vm.mockCallRevert(
-            LibTestPriceGuard.guardOf(address(diamond)),
-            abi.encodeWithSelector(OracleFacet.getAssetPrice.selector, mockCollateralERC20),
-            abi.encodeWithSelector(OracleFacet.NoPriceFeed.selector)
-        );
-        vm.mockCall(
-            address(diamond),
-            abi.encodeWithSelector(OracleFacet.getAssetPriceStatus.selector, mockCollateralERC20),
-            abi.encode(OracleFacet.PriceStatus.Unavailable, uint256(0), uint8(8))
-        );
-        vm.mockCall(address(diamond), abi.encodeWithSelector(VaipakamNFTFacet.updateNFTStatus.selector), "");
-        uint256 diamondCol0 = IERC20(mockCollateralERC20).balanceOf(address(diamond));
-
-        // #2796 — a default that takes no sale publishes no sale plan (and
-        // needs no price to say so), so the quote is 0 and the try-list unread.
-        _assertNoDefaultSalePlan(loanId);
-        uint256 sellQuote = defaultQuote(address(diamond), loanId);
-        vm.expectCall(
-            address(ZeroExProxyMock(mockZeroExProxy)),
-            abi.encodeWithSelector(IZeroExProxy.swap.selector),
-            0
-        );
-        vm.expectEmit(true, true, false, true);
-        emit DefaultedFacet.LoanFallbackPending(
-            loanId,
-            lender,
-            false,
-            LibVaipakam.LoanStatus.FallbackPending
-        );
-        DefaultedFacet(address(diamond)).triggerDefault(loanId, sellQuote, defaultAdapterCalls());
-
-        LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(loanId);
-        assertEq(uint8(loan.status), uint8(LibVaipakam.LoanStatus.FallbackPending));
-        _assertVaultHeldFallbackEntry(loanId, diamondCol0);
-        vm.clearMockedCalls();
+        _status(mockCollateralERC20, OracleFacet.PriceStatus.Priced);
+        _assertDefaultGoesThrough(loanId);
     }
 
-    /// @dev #2419 — a loan that began liquid whose collateral token no longer
-    ///      answers `decimals()` cannot be valued: the live probe calls it
-    ///      Illiquid and the pair reads as UNPRICED (never a revert), so the
-    ///      default enters the fallback without a swap and without consent.
-    function testTriggerDefaultUnreadableCollateralDecimalsEntersFallback() public {
-        uint256 loanId = createAndAcceptOffer(mockERC20, mockCollateralERC20, LibVaipakam.AssetType.ERC20,
-            1000 ether, 2000 ether, 30, 0, 0
-        );
-        {
-            LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(loanId);
-            assertEq(uint8(l.collateralLiquidity), uint8(LibVaipakam.LiquidityStatus.Liquid));
-            l.riskAndTermsConsentFromBoth = false;
-            TestMutatorFacet(address(diamond)).setLoan(loanId, l);
+    /// @dev #5020 — a token whose `decimals()` can't be read can't be valued:
+    ///      the default waits, naming that token, for either asset.
+    function testTriggerDefault_waitsWhileDecimalsCantBeRead() public {
+        uint256 loanId = _pastGraceLoan();
+        address[2] memory tokens = [mockCollateralERC20, mockERC20];
+        for (uint256 i; i < 2; ++i) {
+            vm.mockCallRevert(tokens[i], abi.encodeWithSignature("decimals()"), "");
+            _assertDefaultWaits(
+                loanId, abi.encodeWithSelector(LibNumeraireValue.TokenDecimalsUnreadable.selector, tokens[i])
+            );
+            vm.mockCall(tokens[i], abi.encodeWithSignature("decimals()"), abi.encode(uint8(18)));
         }
-        vm.warp(block.timestamp + 33 days + 3);
-
-        mockOracleLiquidity(mockCollateralERC20, LibVaipakam.LiquidityStatus.Illiquid);
-        vm.mockCallRevert(mockCollateralERC20, abi.encodeWithSignature("decimals()"), "");
-        vm.mockCall(address(diamond), abi.encodeWithSelector(VaipakamNFTFacet.updateNFTStatus.selector), "");
-        uint256 diamondCol0 = IERC20(mockCollateralERC20).balanceOf(address(diamond));
-
-        uint256 sellQuote = defaultQuote(address(diamond), loanId);
-        vm.expectCall(
-            address(ZeroExProxyMock(mockZeroExProxy)),
-            abi.encodeWithSelector(IZeroExProxy.swap.selector),
-            0
-        );
-        DefaultedFacet(address(diamond)).triggerDefault(loanId, sellQuote, defaultAdapterCalls());
-
-        LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(loanId);
-        assertEq(uint8(loan.status), uint8(LibVaipakam.LoanStatus.FallbackPending));
-        _assertVaultHeldFallbackEntry(loanId, diamondCol0);
-        vm.clearMockedCalls();
+        _assertDefaultGoesThrough(loanId);
     }
 
-    /// @dev #2419 / #666 — collateral price DISTRUSTED, principal price
-    ///      MISSING: the missing-price rule wins (owner decision 2026-10-22),
-    ///      so the default enters the unpriced fallback. The live classifier,
-    ///      which would refuse the distrusted collateral, is not consulted
-    ///      (mocked to revert here to prove it).
-    function testTriggerDefaultDistrustedCollateralMissingPrincipalEntersFallback() public {
-        uint256 loanId = createAndAcceptOffer(mockERC20, mockCollateralERC20, LibVaipakam.AssetType.ERC20,
-            1000 ether, 2000 ether, 30, 0, 0
+    /// @dev #5020 — collateral price distrusted, lending asset without one: the
+    ///      default waits either way, and the refusal names the missing price.
+    function testTriggerDefault_missingPriceNamedBeforeADistrustedOne() public {
+        uint256 loanId = _pastGraceLoan();
+        _status(mockCollateralERC20, OracleFacet.PriceStatus.Divergent);
+        _status(mockERC20, OracleFacet.PriceStatus.Unavailable);
+        _assertDefaultWaits(loanId, abi.encodeWithSelector(LibFallback.CloseOutPriceMissing.selector, mockERC20));
+    }
+
+    /// @dev #5020 — while an asset has no price the borrower can still add
+    ///      collateral and repay.
+    function testMissingPrice_topUpAndRepayStillGoThrough() public {
+        uint256 loanId = createAndAcceptOffer(
+            mockERC20, mockCollateralERC20, LibVaipakam.AssetType.ERC20, 1000 ether, 2000 ether, 30, 0, 0
         );
-        {
-            LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(loanId);
-            l.riskAndTermsConsentFromBoth = false;
-            TestMutatorFacet(address(diamond)).setLoan(loanId, l);
-        }
+        vm.warp(block.timestamp + 5 days);
+        _status(mockCollateralERC20, OracleFacet.PriceStatus.Unavailable);
+        ERC20Mock(mockCollateralERC20).mint(borrower, 1 ether);
+        ERC20Mock(mockERC20).mint(borrower, 2000 ether);
+        vm.startPrank(borrower);
+        ERC20(mockCollateralERC20).approve(address(diamond), type(uint256).max);
+        ERC20(mockERC20).approve(address(diamond), type(uint256).max);
+        AddCollateralFacet(address(diamond)).addCollateral(loanId, 1 ether);
+        RepayFacet(address(diamond)).repayLoan(loanId);
+        vm.stopPrank();
+        assertEq(
+            uint8(LoanFacet(address(diamond)).getLoanDetails(loanId).status),
+            uint8(LibVaipakam.LoanStatus.Repaid),
+            "repaid with no price"
+        );
+    }
+
+    /// @dev An ERC-20 loan priced at opening, past its grace period.
+    function _pastGraceLoan() internal returns (uint256 loanId) {
+        loanId = createAndAcceptOffer(
+            mockERC20, mockCollateralERC20, LibVaipakam.AssetType.ERC20, 1000 ether, 2000 ether, 30, 0, 0
+        );
         vm.warp(block.timestamp + 33 days + 3);
-
-        vm.mockCall(
-            address(diamond),
-            abi.encodeWithSelector(OracleFacet.getAssetPriceStatus.selector, mockCollateralERC20),
-            abi.encode(OracleFacet.PriceStatus.Divergent, uint256(0), uint8(8))
-        );
-        vm.mockCall(
-            address(diamond),
-            abi.encodeWithSelector(OracleFacet.getAssetPriceStatus.selector, mockERC20),
-            abi.encode(OracleFacet.PriceStatus.Unavailable, uint256(0), uint8(8))
-        );
-        vm.mockCallRevert(
-            address(diamond),
-            abi.encodeWithSelector(OracleFacet.checkLiquidityOnActiveNetwork.selector, mockCollateralERC20),
-            abi.encodeWithSelector(OracleFacet.OraclePriceDivergence.selector)
-        );
         vm.mockCall(address(diamond), abi.encodeWithSelector(VaipakamNFTFacet.updateNFTStatus.selector), "");
-        uint256 diamondCol0 = IERC20(mockCollateralERC20).balanceOf(address(diamond));
+    }
 
-        uint256 sellQuote = defaultQuote(address(diamond), loanId);
-        vm.expectCall(
-            address(ZeroExProxyMock(mockZeroExProxy)),
-            abi.encodeWithSelector(IZeroExProxy.swap.selector),
-            0
+    function _status(address asset, OracleFacet.PriceStatus st) internal {
+        bool has = st == OracleFacet.PriceStatus.Priced;
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.getAssetPriceStatus.selector, asset),
+            abi.encode(st, has ? uint256(1e8) : 0, uint8(8))
         );
-        DefaultedFacet(address(diamond)).triggerDefault(loanId, sellQuote, defaultAdapterCalls());
+    }
 
-        LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(loanId);
-        assertEq(uint8(loan.status), uint8(LibVaipakam.LoanStatus.FallbackPending));
-        _assertVaultHeldFallbackEntry(loanId, diamondCol0);
-        vm.clearMockedCalls();
+    /// @dev The preview and the default refuse alike, and nothing moves.
+    function _assertDefaultWaits(uint256 loanId, bytes memory refusal) internal {
+        address vault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(borrower);
+        uint256 held = IERC20(mockCollateralERC20).balanceOf(vault);
+        vm.expectRevert(refusal);
+        ForcedSalePreviewFacet(address(diamond)).previewForcedSale(
+            loanId, ForcedSaleFacet.ForcedSaleKind.TimeBasedDefault
+        );
+        vm.expectRevert(refusal);
+        DefaultedFacet(address(diamond)).triggerDefault(loanId, 0, defaultAdapterCalls());
+        assertEq(
+            uint8(LoanFacet(address(diamond)).getLoanDetails(loanId).status),
+            uint8(LibVaipakam.LoanStatus.Active),
+            "still open"
+        );
+        assertEq(IERC20(mockCollateralERC20).balanceOf(vault), held, "nothing moved");
+    }
+
+    function _assertDefaultGoesThrough(uint256 loanId) internal {
+        uint256 sellQuote = defaultQuote(address(diamond), loanId);
+        DefaultedFacet(address(diamond)).triggerDefault(loanId, sellQuote, defaultAdapterCalls());
+        assertEq(
+            uint8(LoanFacet(address(diamond)).getLoanDetails(loanId).status),
+            uint8(LibVaipakam.LoanStatus.Defaulted),
+            "defaulted once the price reads"
+        );
     }
 
     /// @dev #2419 — a loan that began illiquid on a leg (here the principal)
@@ -2629,8 +2736,11 @@ contract DefaultedFacetTest is Test {
         address keeper = makeAddr("defaultKeeper");
         uint256 balBefore = ERC20Mock(mockERC20).balanceOf(keeper);
         uint256 sellQuote = defaultQuote(address(diamond), loanId);
+        CollateralConcentrationFacet limits = CollateralConcentrationFacet(address(diamond));
+        assertEq(limits.getLending(mockERC20).owed, 1000 ether, "the open loan counts to the lending limit");
         vm.prank(keeper);
         DefaultedFacet(address(diamond)).triggerDefault(loanId, sellQuote, defaultAdapterCalls());
+        assertEq(limits.getLending(mockERC20).owed, 0, "a defaulted loan counts no longer");
 
         assertGt(
             ERC20Mock(mockERC20).balanceOf(keeper) - balBefore,
@@ -2846,7 +2956,7 @@ contract DefaultedFacetTest is Test {
     }
 
     /// @dev Test K: triggerDefault liquid path where borrower surplus vault lookup fails.
-    function testTriggerDefaultBorrowerSurplusVaultFails() public {
+    function testTriggerDefaultBorrowerSurplusVaultFails_waitsInTheLendersVault() public {
         uint256 loanId = createAndAcceptOffer(mockERC20, mockCollateralERC20, LibVaipakam.AssetType.ERC20,
             1000 ether, 2000 ether, 30, 0, 0 // #998 S15: coll 1500->2000 (create floor)
         );
@@ -2856,25 +2966,26 @@ contract DefaultedFacetTest is Test {
         deal(mockERC20, address(diamond), 2000 ether);
         deal(mockCollateralERC20, address(diamond), 2000 ether);
         MockVaultWithdraw.deliversAll(address(diamond));
-        vm.mockCall(address(diamond), abi.encodeWithSelector(VaipakamNFTFacet.updateNFTStatus.selector), "");
 
-        // Mock getOrCreateUserVault: first call (lender) succeeds, second call (borrower) fails.
-        // Use specific arg matching: lender address for first, borrower address for second.
-        vm.mockCall(
-            address(diamond),
-            abi.encodeWithSelector(VaultFactoryFacet.getOrCreateUserVault.selector, lender),
-            abi.encode(address(diamond))
-        );
         vm.mockCallRevert(
             address(diamond),
             abi.encodeWithSelector(VaultFactoryFacet.getOrCreateUserVault.selector, borrower),
             "vault fail"
         );
 
+        // What the sale leaves for the borrower waits in the lender's vault,
+        // on record, and the loan ends.
         uint256 sellQuote = defaultQuote(address(diamond), loanId);
-        vm.expectRevert(bytes("vault fail"));
         DefaultedFacet(address(diamond)).triggerDefault(loanId, sellQuote, defaultAdapterCalls());
         vm.clearMockedCalls();
+        assertEq(
+            uint8(LoanFacet(address(diamond)).getLoanDetails(loanId).status),
+            uint8(LibVaipakam.LoanStatus.Defaulted)
+        );
+        ClaimPartView[] memory parts = ClaimPartsFacet(address(diamond)).getClaimParts(loanId, false);
+        assertEq(uint8(parts[parts.length - 1].part), uint8(ClaimPart.BorrowerShare));
+        assertEq(parts[parts.length - 1].vaultOwner, lender, "waits in the lender's vault");
+        assertGt(parts[parts.length - 1].amount, 0, "the borrower's share");
     }
 
     /// @dev Tests triggerDefault NFT rental path where prepayAmount is large enough to exercise
@@ -2959,6 +3070,11 @@ contract DefaultedFacetTest is Test {
             abi.encodeWithSelector(OracleFacet.checkLiquidity.selector, mockERC20),
             abi.encode(LibVaipakam.LiquidityStatus.Illiquid)
         );
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.liquidityAnswer.selector, mockERC20),
+            abi.encode(LibVaipakam.LiquidityStatus.Illiquid, address(0))
+        );
 
         // Downgrade lender KYC
         ProfileFacet(address(diamond)).updateKYCTier(lender, LibVaipakam.KYCTier.Tier0);
@@ -3021,7 +3137,7 @@ contract DefaultedFacetTest is Test {
         );
         // Warp minimal time past grace so interest is small
         uint256 endTime = block.timestamp + 30 days;
-        uint256 grace = LibVaipakam.gracePeriod(30);
+        uint256 grace = LibGraceSchedule.period(30, 0);
         vm.warp(endTime + grace + 1);
 
         // ZeroExProxyMock rate is 11/10 → proceeds = 1650 ether. totalDebt ~= 1005.
@@ -3126,7 +3242,7 @@ contract DefaultedFacetTest is Test {
             1000 ether, 2000 ether, 30, 0, 0 // #998 S15: coll 1500->2000 (create floor)
         );
         uint256 endTime = block.timestamp + 30 days;
-        uint256 grace = LibVaipakam.gracePeriod(30);
+        uint256 grace = LibGraceSchedule.period(30, 0);
         vm.warp(endTime + grace + 1);
 
         // Set very high swap rate so proceeds >> totalDebt → borrowerSurplus > 0
@@ -3193,8 +3309,8 @@ contract DefaultedFacetTest is Test {
         vm.warp(block.timestamp + 33 days + 3);
 
         // #1566 S2b: the REAL producer runs (no mocked vault withdraw, no
-        // Diamond funding); `enterFallback` returns the collateral to the
-        // borrower's vault in this transaction.
+        // Diamond funding); the failed sale is undone and `enterFallback`
+        // takes custody in the borrower's vault.
         vm.mockCall(address(diamond), abi.encodeWithSelector(VaipakamNFTFacet.updateNFTStatus.selector), "");
         uint256 diamondCol0 = IERC20(mockCollateralERC20).balanceOf(address(diamond));
 
@@ -3291,7 +3407,7 @@ contract DefaultedFacetTest is Test {
             1000 ether, 2000 ether, 30, 0, 0 // #998 S15: coll 1500->2000 (create floor)
         );
         uint256 endTime = block.timestamp + 30 days;
-        uint256 grace = LibVaipakam.gracePeriod(30);
+        uint256 grace = LibGraceSchedule.period(30, 0);
         vm.warp(endTime + grace + 1);
 
         // #2796 — the collateral is worth too little to cover the debt: at
@@ -3499,7 +3615,7 @@ contract DefaultedFacetTest is Test {
             mockERC20, mockCollateralERC20, LibVaipakam.AssetType.ERC20,
             1000 ether, 2000 ether, 30, 0, 0
         );
-        vm.warp(block.timestamp + 30 days + LibVaipakam.gracePeriod(30) + 1);
+        vm.warp(block.timestamp + 30 days + LibGraceSchedule.period(30, 0) + 1);
         vm.mockCall(
             LibTestPriceGuard.guardOf(address(diamond)),
             abi.encodeWithSelector(OracleFacet.getAssetPrice.selector, mockCollateralERC20),
@@ -3568,7 +3684,7 @@ contract DefaultedFacetTest is Test {
             mockNft721, mockERC20, LibVaipakam.AssetType.ERC721,
             10 ether, 1500 ether, 30, 1, 1
         );
-        vm.warp(block.timestamp + 30 days + LibVaipakam.gracePeriod(30) + 1);
+        vm.warp(block.timestamp + 30 days + LibGraceSchedule.period(30, 0) + 1);
         uint256 sellQuote = defaultQuote(address(diamond), loanId);
         vm.prank(lender);
         DefaultedFacet(address(diamond)).triggerDefault(loanId, sellQuote, defaultAdapterCalls());
@@ -3681,7 +3797,7 @@ contract DefaultedFacetTest is Test {
 
     function test_vaultlessFlaggedLenderHolder_defaultCompletes_heldForClaim() public {
         (uint256 loanId, address holder, MockSanctionsList m) = _lenderTokenToVaultlessThenFlag(false);
-        vm.warp(block.timestamp + 30 days + LibVaipakam.gracePeriod(30) + 1);
+        vm.warp(block.timestamp + 30 days + LibGraceSchedule.period(30, 0) + 1);
         vm.mockCall(
             LibTestPriceGuard.guardOf(address(diamond)),
             abi.encodeWithSelector(OracleFacet.getAssetPrice.selector, mockCollateralERC20),
@@ -3756,7 +3872,7 @@ contract DefaultedFacetTest is Test {
             mockNft721, mockERC20, LibVaipakam.AssetType.ERC721, 10 ether, 1500 ether, 30, 1, 1
         );
         _misbehaveFromNow(mode);
-        vm.warp(block.timestamp + 30 days + LibVaipakam.gracePeriod(30) + 1);
+        vm.warp(block.timestamp + 30 days + LibGraceSchedule.period(30, 0) + 1);
         uint256 sellQuote = defaultQuote(address(diamond), loanId);
         if (mode == 1 || mode == 2) {
             address lv = VaultFactoryFacet(address(diamond)).getUserVaultAddress(lender);

@@ -41,6 +41,7 @@ import {
   type Known,
   type WaitingAssetFacts,
 } from './waitingFacts';
+import { recordedOther } from '../tx/outcome';
 
 type Hex = `0x${string}`;
 type ReviewKind = 'on' | 'change' | 'off';
@@ -317,7 +318,7 @@ function FlashConsentReview({
     measure: async (receipt) => {
       const got = consentLogged(receipt.logs, diamond, account, asset);
       const label = text('waitingFacts.leg');
-      return [got !== null && got.on === on && got.feeBps === (on ? fee : 0) ? { status: 'done', label } : { status: 'not-done', label, reason: text('waitingFacts.legMissing') }];
+      return [got !== null && got.on === on && got.feeBps === (on ? fee : 0) ? { status: 'done', label } : recordedOther(got, label, text('waitingFacts.legMissing'))];
     },
   });
 

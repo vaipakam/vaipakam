@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {NamedSettings} from "./lib/NamedSettings.sol";
 import {console} from "forge-std/console.sol";
 import {ERC20Mock} from "../test/mocks/ERC20Mock.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
@@ -110,8 +111,7 @@ import {EnvNumbers} from "./lib/EnvNumbers.sol";
  *
  *         Every price move is three non-atomic owner-gated transactions (see
  *         {RepriceTestnetMock}) and every tLIQ position on the Diamond sees
- *         it. Each move lists every other tLIQ loan (LTV, or "unreadable";
- *         flagged when inside the external-liquidation priority window) and
+ *         it. Each move lists every other tLIQ loan (LTV, or "unreadable") and
  *         every open tLIQ offer (what is still fillable). Those lists are a
  *         snapshot taken at that STAGE's simulation: a position created
  *         after it is affected and not listed. Broadcast with `--slow`,
@@ -241,7 +241,7 @@ contract BaseSepoliaInternalMatch is RepriceTestnetMock {
     function _stagePostA(RepriceTarget memory t, Actors memory a, address mUsdc) internal {
         uint256 p0 = vm.envOr("IM_P0_E8", uint256(2_000e8));
         uint256 principalA = vm.envOr("IM_PRINCIPAL_A", uint256(1e18)); // 1 tLIQ
-        (bool wasEnabled,,,) = ConfigFacet(t.diamond).getInternalMatchConfigBundle();
+        (bool wasEnabled,,) = ConfigFacet(t.diamond).getInternalMatchConfigBundle();
         require(
             !wasEnabled || vm.envOr("IM_ORIGINALLY_ENABLED", false),
             "BaseSepoliaInternalMatch: internal matching is already ON - if a partial run left it on, switch it off first; set IM_ORIGINALLY_ENABLED=true only if ON is the intended state"
@@ -338,7 +338,7 @@ contract BaseSepoliaInternalMatch is RepriceTestnetMock {
         _reportExposure(t, loanA, loanB);
         // What each lender gives the matcher, from the live config and the
         // live principals - the deduction the claim card should reflect.
-        (, , uint256 incentiveBps, ) = ConfigFacet(t.diamond).getInternalMatchConfigBundle();
+        (, uint256 incentiveBps,) = ConfigFacet(t.diamond).getInternalMatchConfigBundle();
         console.log("matcher incentive from lender A (tLIQ wei, at most):", (la.principal * incentiveBps) / 10_000);
         console.log("matcher incentive from lender B (mUSDC raw, at most):", (lb.principal * incentiveBps) / 10_000);
         // On right before the trigger, off right after it - two windows, see the header.
@@ -471,7 +471,7 @@ contract BaseSepoliaInternalMatch is RepriceTestnetMock {
         if (vm.envOr("IM_ORIGINALLY_ENABLED", false) || vm.envOr("IM_KEEP_ENABLED", false)) {
             _setMatching(t.diamond, a.adminKey, true);
         }
-        (bool endEnabled,,,) = ConfigFacet(t.diamond).getInternalMatchConfigBundle();
+        (bool endEnabled,,) = ConfigFacet(t.diamond).getInternalMatchConfigBundle();
         console.log("internalMatchEnabled after:", endEnabled);
     }
 
@@ -515,7 +515,7 @@ contract BaseSepoliaInternalMatch is RepriceTestnetMock {
     }
 
     function _requireMatchingOff(address diamond) internal view {
-        (bool on,,,) = ConfigFacet(diamond).getInternalMatchConfigBundle();
+        (bool on,,) = ConfigFacet(diamond).getInternalMatchConfigBundle();
         require(!on, "BaseSepoliaInternalMatch: internal matching is ON mid-run - run `restore`, or switch it off");
     }
 
@@ -524,14 +524,9 @@ contract BaseSepoliaInternalMatch is RepriceTestnetMock {
     }
 
     /// @dev The deployment's own internal-match settings, before anything is
-    ///      enabled: the window that blocks external liquidation while
-    ///      matching is on, and the incentive each lender gives the matcher.
+    ///      enabled: the incentive each lender gives the matcher.
     function _logMatchConfig(address diamond) internal view {
-        (, uint256 windowBps, uint256 incentiveBps, ) = ConfigFacet(diamond).getInternalMatchConfigBundle();
-        // While matching is ON, a liquid loan whose LTV sits in
-        // [liq floor, liq floor + window) cannot be liquidated externally
-        // (RiskFacet: InternalMatchOnlyBand) - flagged per loan in each report.
-        console.log("external-liquidation priority window while matching is on (bps above each loan's floor):", windowBps);
+        (, uint256 incentiveBps,) = ConfigFacet(diamond).getInternalMatchConfigBundle();
         console.log("internal-match incentive per leg (bps of each lender's principal):", incentiveBps);
     }
 
@@ -667,7 +662,12 @@ contract BaseSepoliaInternalMatch is RepriceTestnetMock {
         vm.startBroadcast(borrowerKey);
         ERC20Mock(o.collateralAsset).mint(borrower, o.collateralAmount);
         ERC20Mock(o.collateralAsset).approve(diamond, o.collateralAmount);
-        loanId = OfferAcceptFacet(diamond).acceptOffer(offerId, terms, sig);
+        loanId = abi.decode(
+            NamedSettings.send(
+                diamond, terms.acceptor, abi.encodeCall(OfferAcceptFacet.acceptOffer, (offerId, terms, sig))
+            ),
+            (uint256)
+        );
         vm.stopBroadcast();
     }
 
@@ -743,7 +743,6 @@ contract BaseSepoliaInternalMatch is RepriceTestnetMock {
     ///      Simulation-time log only; writes nothing.
     function _reportExposure(RepriceTarget memory t, uint256 skipA, uint256 skipB) internal view {
         uint256 pageSize = 200;
-        (, uint256 windowBps,,) = ConfigFacet(t.diamond).getInternalMatchConfigBundle();
         console.log("[simulation-time snapshot - positions created after it are not listed]");
         console.log("Other matchable tLIQ loans - Active and FallbackPending (id, status, LTV bps, liq floor bps):");
         for (uint256 offset;; offset += pageSize) {
@@ -764,14 +763,12 @@ contract BaseSepoliaInternalMatch is RepriceTestnetMock {
                 if (ok && ret.length == 32) {
                     uint256 ltv = abi.decode(ret, (uint256));
                     uint256 floorBps = uint256(l.liquidationLtvBpsAtInit);
-                    bool inWindow = floorBps > 0 && ltv >= floorBps && ltv < floorBps + windowBps;
                     console.log(
                         string.concat(
                             "   id ",
                             vm.toString(ids[i]),
                             " ",
                             status,
-                            inWindow ? " [IN PRIORITY WINDOW: no external liquidation while matching is on]" : "",
                             ": LTV bps"
                         ),
                         ltv,

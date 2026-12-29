@@ -74,6 +74,7 @@ const LOCAL_VIEWS = {
   getRepatriationPosition: [0n, DIAMOND, DIAMOND, 0n],
   getReconciliationTotals: [0n, 0n, 0n],
   getRecycleBackingSnapshotV2: [9n, 0n, 0n, 0n, 0n, 0n, 0n, 0n, false, false, 0n, 0n],
+  swapVenuesOn: [2n, 3n],
 };
 
 describe('batched reads — one request per Diamond', () => {
@@ -145,6 +146,7 @@ describe('batched reads — one request per Diamond', () => {
       repatriatedOut: 0n,
       reattribution: { reattributedIn: 0n, reattributedOut: 0n },
       backing: { vpfiBalance: 9n, custodyActivated: false },
+      saleVenues: { on: 2n, registered: 3n },
       observedAt: 1_800_000_000n,
     });
   });
@@ -153,12 +155,18 @@ describe('batched reads — one request per Diamond', () => {
     const { target } = fakeTarget(LOCAL_VIEWS, [
       'getRecycleCompositionPosition',
       'getRecycleBackingSnapshotV2',
+      'swapVenuesOn',
     ]);
     const { ledger, gaps } = await readLocalLedger(target);
 
     expect(ledger.composition).toBeUndefined();
     expect(ledger.backing).toBeUndefined();
+    expect(ledger.saleVenues).toBeUndefined();
     expect(ledger.repatriatedOut).toBe(0n);
-    expect(gaps.map((g) => g.source)).toEqual(['own-ledger-composition', 'own-ledger-backing']);
+    expect(gaps.map((g) => g.source)).toEqual([
+      'own-ledger-composition',
+      'own-ledger-backing',
+      'own-sale-venues',
+    ]);
   });
 });

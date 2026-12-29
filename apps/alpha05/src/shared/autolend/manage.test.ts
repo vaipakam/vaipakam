@@ -36,6 +36,8 @@ const facts = (over: Partial<ManageFacts> = {}): ManageFacts => ({
   unlent: 400n,
   lent: 600n,
   protocolPaused: false,
+  escapeOpen: false,
+  exit: null,
   lendingPaused: false,
   collateralPaused: false,
   balance: 1000n,
@@ -70,6 +72,14 @@ describe('manageBlocks', () => {
     expect(kinds(draft('add', 2000n), facts({ vaultSpendable: 500n }))).toEqual(['balance']);
   });
 
+  it('an open escape route lets money be taken back while the protocol is paused, and nothing be added', () => {
+    const open = { protocolPaused: true, escapeOpen: true };
+    expect(kinds(draft('takeBack', 100n), facts(open))).toEqual([]);
+    expect(kinds(draft('stop', 100n), facts(open))).toEqual([]);
+    expect(kinds(draft('add', 100n), facts(open))).toEqual(['protocolPaused']);
+    expect(kinds(draft('takeBack', 100n), facts({ protocolPaused: true, escapeOpen: null }))).toEqual(['unread']);
+  });
+
   it('a paused asset stops adding but not taking back; a paused protocol stops both', () => {
     expect(kinds(draft('add', 100n), facts({ collateralPaused: true }))).toEqual(['assetPaused']);
     expect(kinds(draft('takeBack', 100n), facts({ lendingPaused: true }))).toEqual([]);
@@ -100,7 +110,7 @@ describe('manageCall', () => {
     const add = manageCall(draft('add', 100n), ME, PROOF);
     expect(decodeFunctionData({ abi: BALANCE, data: encode(add) })).toMatchObject({ functionName: 'addLendingBalance', args: [USDC, 100n, 0n, false, 0n, PROOF] });
     const back = manageCall(draft('takeBack', 50n), ME);
-    expect(decodeFunctionData({ abi: BALANCE, data: encode(back) })).toMatchObject({ functionName: 'withdrawLendingBalance', args: [ME, USDC, 50n] });
+    expect(decodeFunctionData({ abi: BALANCE, data: encode(back) })).toMatchObject({ functionName: 'withdrawLendingBalance', args: [ME, USDC, 50n, ME, 50n] });
   });
 
   it('stops alone, or stops and takes back in one batch', () => {
@@ -126,18 +136,18 @@ describe('manageLogs', () => {
     }) as unknown as Log;
   // #3811 — the balance events: LendingBalanceAdded(owner, lendingAsset;
   // amount, fromWallet, newBalance) and LendingBalanceWithdrawn(owner,
-  // lendingAsset, by; amount, newBalance).
+  // lendingAsset, by; amount, newBalance, outcome, payoutId).
   const added = (owner: Hex, asset: Hex, amount: bigint): Log =>
     ({
       address: DIAMOND,
       topics: encodeEventTopics({ abi: BALANCE, eventName: 'LendingBalanceAdded', args: { owner, lendingAsset: asset } } as never),
       data: encodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }, { type: 'uint256' }], [amount, amount, amount]),
     }) as unknown as Log;
-  const withdrawn = (owner: Hex, amount: bigint): Log =>
+  const withdrawn = (owner: Hex, amount: bigint, outcome = 0): Log =>
     ({
       address: DIAMOND,
       topics: encodeEventTopics({ abi: BALANCE, eventName: 'LendingBalanceWithdrawn', args: { owner, lendingAsset: USDC, by: owner } } as never),
-      data: encodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }], [amount, 0n]),
+      data: encodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }, { type: 'uint8' }, { type: 'uint256' }], [amount, 0n, outcome, outcome === 1 ? 4n : 0n]),
     }) as unknown as Log;
 
   it('reads what this wallet added and took back in the asset and whether it stopped this pair and slot, and nothing else', () => {
@@ -150,17 +160,26 @@ describe('manageLogs', () => {
       added(ME, WETH, 888n),
       cancelled(ME, 1),
     ];
-    expect(manageLogs(logs, DIAMOND, ME, USDC, PAIR)).toEqual({ funded: 100n, fromWallet: 100n, withdrawn: 40n, stopped: true });
-    expect(manageLogs([], DIAMOND, ME, USDC, PAIR)).toEqual({ funded: null, fromWallet: null, withdrawn: null, stopped: false });
+    expect(manageLogs(logs, DIAMOND, ME, USDC, PAIR)).toEqual({ funded: 100n, fromWallet: 100n, withdrawn: 40n, kept: 0n, stopped: true });
+    expect(manageLogs([], DIAMOND, ME, USDC, PAIR)).toEqual({ funded: null, fromWallet: null, withdrawn: null, kept: 0n, stopped: false });
+    // What a locked account's take-back left free in the vault is told apart.
+    expect(manageLogs([withdrawn(ME, 40n, 2)], DIAMOND, ME, USDC, PAIR)).toMatchObject({ withdrawn: 40n, kept: 40n });
+    expect(manageLogs([withdrawn(ME, 40n, 1)], DIAMOND, ME, USDC, PAIR)).toMatchObject({ withdrawn: 40n, kept: 0n });
     // With no setting named, no stop is read from the logs.
-    expect(manageLogs(logs, DIAMOND, ME, USDC, null)).toEqual({ funded: 100n, fromWallet: 100n, withdrawn: 40n, stopped: false });
+    expect(manageLogs(logs, DIAMOND, ME, USDC, null)).toEqual({ funded: 100n, fromWallet: 100n, withdrawn: 40n, kept: 0n, stopped: false });
   });
 });
 
 describe('a take-back with no setting (#4096)', () => {
   it('takes back from the asset balance with the one withdraw call', () => {
     const back = manageCall(loose(50n), ME);
-    expect(decodeFunctionData({ abi: BALANCE, data: encode(back) })).toMatchObject({ functionName: 'withdrawLendingBalance', args: [ME, USDC, 50n] });
+    expect(decodeFunctionData({ abi: BALANCE, data: encode(back) })).toMatchObject({ functionName: 'withdrawLendingBalance', args: [ME, USDC, 50n, ME, 50n] });
+  });
+
+  it('names the recovery address an open escape route pays, stopped with it or not', () => {
+    const paid = '0x00000000000000000000000000000000000000bb' as const;
+    const back = manageCall(loose(50n), ME, null, paid);
+    expect(decodeFunctionData({ abi: BALANCE, data: encode(back) }).args?.[3]).toMatch(new RegExp(paid, 'i'));
   });
 
   it('is blocked only by the amount and the protocol pause, never by a missing setting', () => {
@@ -173,7 +192,7 @@ describe('a take-back with no setting (#4096)', () => {
 
   it('names the balance, not a pair, and says it changes no setting', () => {
     const copy = { text: (k: string) => k, format: (k: string) => k } as never;
-    const review: ManageReview = { draft: loose(100n), identity: 'x', readAt: 0, facts: looseFacts(), blocks: [], approvalSteps: 0, route: 'wallet', verdict: { kind: 'ok' } };
+    const review: ManageReview = { draft: loose(100n), identity: 'x', readAt: 0, facts: looseFacts(), blocks: [], approvalSteps: 0, route: 'wallet', short: null, verdict: { kind: 'ok' } };
     const r = manageReceipt(review, null, copy);
     expect(r.rows[0]?.value).toEqual({ kind: 'text', text: 'autoLend.mWhatBalance' });
     expect(r.consequences).toContain('autoLend.mLoseBalanceOnly');
@@ -200,10 +219,10 @@ describe('manageOffers and hasEnded', () => {
 describe('manageReceipt', () => {
   const copy = { text: (k: string) => k, format: (k: string) => k } as never;
 
-  // #4944 — a limit of 0 signs "no renewal", never "no limit"; and as the
-  // vault only records the terms, no text may say that 0 stops re-lending.
-  it('states a signed renewal limit of 0 as none allowed, and either limit as not applied yet', () => {
-    const add = (renewal: typeof NO_RENEWAL) => manageReceipt({ draft: { ...draft('add', 100n), renewal } as ManageDraft, identity: 'x', readAt: 0, facts: facts(), blocks: [], approvalSteps: 0, route: null, verdict: { kind: 'ok' } }, null, copy);
+  // #4944, #3379 — a limit of 0 signs "no renewal", never "no limit", and the
+  // vault applies the terms: the text says that repaid money is then not lent.
+  it('states a signed renewal limit of 0 as nothing lent again, and either limit as applied by the vault', () => {
+    const add = (renewal: typeof NO_RENEWAL) => manageReceipt({ draft: { ...draft('add', 100n), renewal } as ManageDraft, identity: 'x', readAt: 0, facts: facts(), blocks: [], approvalSteps: 0, route: null, short: null, verdict: { kind: 'ok' } }, null, copy);
     const row = (r: ReturnType<typeof add>) => r.rows.find((x) => x.label === 'autoLend.rowRenewCeiling');
     const none = add(NO_RENEWAL);
     expect(row(none)).toMatchObject({ value: { kind: 'text', text: 'autoLend.renewNone' }, binding: true });
@@ -212,13 +231,15 @@ describe('manageReceipt', () => {
     for (const r of [none, some]) expect(r.consequences).toContain('autoLend.loseRenewalTerms');
 
     const zero = copyEntry('autoLend.renewNone').text;
-    expect(zero).toMatch(/no repaid money may be put back/);
-    expect(zero).toMatch(/not applied yet/);
+    expect(zero).toMatch(/repaid money is not lent again/);
     for (const key of ['autoLend.renewCeilingHint', 'autoLend.renewNone', 'autoLend.loseRenewalTerms'] as const) {
-      expect(copyEntry(key).text).not.toMatch(/no limit|unlimited|none signed/i);
-      expect(copyEntry(key).text).not.toMatch(/(stops?|switch(es)? off|turns? off) (re-lending|lending)/i);
+      expect(copyEntry(key).text).not.toMatch(/no limit|unlimited/i);
+      expect(copyEntry(key).text).not.toMatch(/not apply|not applied|alone decides/i);
     }
-    for (const key of ['autoLend.renewCeilingHint', 'autoLend.loseRenewalTerms'] as const) expect(copyEntry(key).text).toMatch(/the re-lend setting alone decides/);
+    for (const key of ['autoLend.renewCeilingHint', 'autoLend.loseRenewalTerms'] as const) {
+      expect(copyEntry(key).text).toMatch(/[Yy]our vault applies (it|them)/);
+      expect(copyEntry(key).text).toMatch(/re-lend setting must also be on/);
+    }
   });
 
   const review = (route: ManageReview['route']): ManageReview => ({
@@ -229,6 +250,7 @@ describe('manageReceipt', () => {
     blocks: [],
     approvalSteps: 0,
     route,
+    short: null,
     verdict: { kind: 'ok' },
   });
   const to = (route: ManageReview['route']) => manageReceipt(review(route), null, copy).rows.find((r) => r.label === 'autoLend.mRowTo')?.value;
@@ -251,6 +273,7 @@ describe('manageKey', () => {
       blocks: [],
       approvalSteps: 0,
       route: null,
+      short: null,
       verdict: { kind: 'ok' },
     });
     const base = manageKey(r(facts()));

@@ -1,9 +1,16 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
-import {LibVaultProtectionStorage as P} from "./LibVaultProtectionStorage.sol";
+import {
+    LibVaultProtectionStorage as P,
+    IPositionTokenLock,
+    IVaultPositionTokens
+} from "./LibVaultProtectionStorage.sol";
+import {LibVaultWaiting as W} from "./LibVaultWaiting.sol";
 import {VaultProtectionBase, IProtectedVaultSelf, IPayoutRowsView} from "./VaultProtectionBase.sol";
 import {VaultRecovery} from "./VaultRecovery.sol";
+import {VaultReplacement} from "./VaultReplacement.sol";
+import {VaultOwnLimits} from "./VaultOwnLimits.sol";
 
 /**
  * @title  VaultProtection
@@ -30,64 +37,60 @@ import {VaultRecovery} from "./VaultRecovery.sol";
  *
  *         **What it carries over unchanged from today's protected mode.** A
  *         2–5 day delay; at most five signers and five allowlisted
- *         destinations; a loosening change waits the delay and expires one
- *         further delay after it matures; any signer may cancel a pending
- *         change; a lock (by the owner or a signer, also signed and relayed)
+ *         destinations; a loosening change waits the delay, is then applied
+ *         by a further step of the owner ({applyChange}) and lapses one
+ *         further delay later; any signer may cancel a pending change; a lock (by the owner or a signer, also signed and relayed)
  *         drops every pending change, and unlocking waits the delay; a
  *         replacement waits the delay from the owner's own proposal, or the
- *         replacement delay (#3350, {VaultRecovery.setReplacementDelay}; the
+ *         replacement delay (#3350, {VaultReplacement.setReplacementDelay}; the
  *         delay when unset) from the moment a majority of at least three
  *         signers is reached.
  *
  *         **One event per record write**, named for what it changed.
  *
- *         **The recovery address and the clawback** (#3246 part 2) live in
- *         {VaultRecovery}, fixed in this code as {RECOVERY}: a selector this
- *         contract does not carry is delegatecalled there, still inside the
- *         vault, so the vault keeps one entry (`protect`) and one record.
+ *         **The recovery address and the clawback** live in {VaultRecovery},
+ *         and **the replacement of the owner wallet** in {VaultReplacement},
+ *         both fixed in this code: a selector of theirs is delegatecalled
+ *         there, still inside the vault, so the vault keeps one entry
+ *         (`protect`) and one record.
  */
 contract VaultProtection is VaultProtectionBase {
     /// @notice The recovery-address and clawback code (#3246 part 2), fixed
     ///         here like every other endpoint of the vault code.
     address public immutable RECOVERY;
 
-    /// @notice The recovery code address holds no code.
-    error RecoveryCodeMissing();
+    /// @notice The code of the owner wallet's replacement, fixed here.
+    address public immutable REPLACEMENT;
 
-    /// @notice A selector neither this code nor {VaultRecovery}'s listed
-    ///         endpoints carry. Refused here, by name, before anything runs.
+    /// @notice The code of the owner's own withdrawal settings, trusted
+    ///         addresses (#4230) and withdrawal destinations, fixed here.
+    address public immutable OWN_LIMITS;
+
+    /// @notice One of the other code addresses holds no code.
+    error ProtectionCodeMissing(address code);
+
+    /// @notice A selector neither this code nor the listed endpoints of
+    ///         {VaultRecovery}, {VaultReplacement} and {VaultOwnLimits} carry. Refused here, by
+    ///         name, before anything runs.
     error UnknownProtectionSelector(bytes4 selector);
 
-    constructor(address recovery) {
-        if (recovery.code.length == 0) revert RecoveryCodeMissing();
+    constructor(address recovery, address replacement_, address ownLimits) {
+        if (recovery.code.length == 0) revert ProtectionCodeMissing(recovery);
+        if (replacement_.code.length == 0) revert ProtectionCodeMissing(replacement_);
         RECOVERY = recovery;
+        REPLACEMENT = replacement_;
+        if (ownLimits.code.length == 0) revert ProtectionCodeMissing(ownLimits);
+        OWN_LIMITS = ownLimits;
     }
 
-    /// @dev {VaultRecovery}'s endpoints run in {RECOVERY}, still inside
-    ///      the vault (a nested delegatecall keeps its storage and caller).
-    ///      Any other selector is refused by name, so a selector added to
-    ///      {VaultRecovery} reaches nothing until it is listed here too.
-    ///      Refused on this contract's own storage.
+    /// @dev The endpoints of the other three code contracts run there, still
+    ///      inside the vault (a nested delegatecall keeps its storage and
+    ///      caller). Any other selector is refused by name, so one added
+    ///      there reaches nothing until it is listed here too. Refused on
+    ///      this contract's own storage.
     fallback() external {
         if (address(this) == SELF) revert NotDelegateCall();
-        bytes4 sel = msg.sig;
-        if (
-            sel != VaultRecovery.requestRecoveryAddress.selector
-                && sel != VaultRecovery.cancelRecoveryAddress.selector
-                && sel != VaultRecovery.clearRecoveryAddress.selector
-                && sel != VaultRecovery.settleRecoveryAddress.selector
-                && sel != VaultRecovery.clawback.selector
-                && sel != VaultRecovery.requestPositionMove.selector
-                && sel != VaultRecovery.cancelPositionMove.selector
-                && sel != VaultRecovery.setRecoveryClaim.selector
-                && sel != VaultRecovery.cancelRecoveryClaimSetting.selector
-                && sel != VaultRecovery.requestRecoveryClaim.selector
-                && sel != VaultRecovery.cancelRecoveryClaim.selector
-                && sel != VaultRecovery.runRecoveryClaim.selector
-                && sel != VaultRecovery.setReplacementDelay.selector
-                && sel != VaultRecovery.replacementDelayState.selector
-        ) revert UnknownProtectionSelector(sel);
-        (bool ok, bytes memory ret) = RECOVERY.delegatecall(msg.data);
+        (bool ok, bytes memory ret) = _codeOf(msg.sig).delegatecall(msg.data);
         // `ret` is a memory bytes this function already holds; both blocks
         // read only inside it and end the call.
         if (!ok) {
@@ -98,6 +101,39 @@ contract VaultProtection is VaultProtectionBase {
         assembly ("memory-safe") {
             return(add(ret, 0x20), mload(ret))
         }
+    }
+
+    /// @dev The code contract that carries `sel`.
+    function _codeOf(bytes4 sel) private view returns (address) {
+        if (
+            sel == VaultRecovery.requestRecoveryAddress.selector
+                || sel == VaultRecovery.cancelRecoveryAddress.selector
+                || sel == VaultRecovery.clearRecoveryAddress.selector
+                || sel == VaultRecovery.settleRecoveryAddress.selector
+                || sel == VaultRecovery.clawback.selector
+                || sel == VaultRecovery.setRecoveryClaim.selector
+                || sel == VaultRecovery.cancelRecoveryClaimSetting.selector
+                || sel == VaultRecovery.requestRecoveryClaim.selector
+                || sel == VaultRecovery.cancelRecoveryClaim.selector
+                || sel == VaultRecovery.runRecoveryClaim.selector
+        ) return RECOVERY;
+        if (
+            sel == VaultReplacement.replacement.selector
+                || sel == VaultReplacement.completeReplacement.selector
+                || sel == VaultReplacement.setReplacementDelay.selector
+                || sel == VaultReplacement.replacementDelayState.selector
+                || sel == VaultReplacement.requestPositionMove.selector
+                || sel == VaultReplacement.cancelPositionMove.selector
+                || sel == VaultReplacement.requestPositionUnlock.selector
+        ) return REPLACEMENT;
+        if (
+            sel == VaultOwnLimits.setOwnLimit.selector || sel == VaultOwnLimits.cancelOwnLimit.selector
+                || sel == VaultOwnLimits.trustAddress.selector || sel == VaultOwnLimits.removeTrusted.selector
+                || sel == VaultOwnLimits.addAllowlisted.selector || sel == VaultOwnLimits.cancelAllowlisted.selector
+                || sel == VaultOwnLimits.removeAllowlisted.selector
+                || sel == VaultOwnLimits.verifyDestination.selector
+        ) return OWN_LIMITS;
+        revert UnknownProtectionSelector(sel);
     }
 
     // ─── Settings ───────────────────────────────────────────────────────
@@ -112,7 +148,7 @@ contract VaultProtection is VaultProtectionBase {
         if (!_hasRecovery(l)) revert RecoveryRequired();
         _asOwner(auth, PURPOSE_SETTINGS, keccak256(abi.encode(SETTINGS_TYPEHASH, SETTINGS_ENABLE, uint256(delay), _nonce(auth.key, PURPOSE_SETTINGS), auth.expiry)));
         l.enabled = true;
-        l.delay = delay;
+        _setDelay(l, delay);
         emit ProtectionEnabled(_account(), delay, auth.key);
         // Codex #3489 r16 / #3679 — the switch-on lands with its platform
         // side, like every other change of posture ({_applyPlatform}).
@@ -126,8 +162,10 @@ contract VaultProtection is VaultProtectionBase {
         _checkDelay(delay);
         _asOwner(auth, PURPOSE_SETTINGS, keccak256(abi.encode(SETTINGS_TYPEHASH, SETTINGS_DELAY, uint256(delay), _nonce(auth.key, PURPOSE_SETTINGS), auth.expiry)));
         if (delay >= l.delay) {
-            l.delay = delay;
-            l.pendingDelayAt = 0;
+            _setDelay(l, delay);
+            // A raise withdraws the lowering that waits.
+            if (P.alive(l, l.lowering)) emit ProtectionSettingCancelled(_account(), SETTINGS_DELAY, auth.key);
+            delete l.lowering;
             emit ProtectionSettingApplied(_account(), SETTINGS_DELAY, delay);
             // Codex #3489 r16 / #3679 — a raise lifts the code-pin and NFT-lock
             // delays with it, in the same transaction; a platform whose
@@ -137,8 +175,59 @@ contract VaultProtection is VaultProtectionBase {
         }
         _loosenable(l);
         l.pendingDelay = delay;
-        l.pendingDelayAt = _later(l);
-        emit ProtectionSettingRequested(_account(), SETTINGS_DELAY, delay, l.pendingDelayAt, auth.key);
+        emit ProtectionSettingRequested(_account(), SETTINGS_DELAY, delay, _ask(l, l.lowering), auth.key);
+    }
+
+    /// @dev THE one writer of the account's delay. What has lapsed by the
+    ///      delay this replaces ends first, at a switch-on too, when an unlock
+    ///      may wait from before ({VaultReplacement.endLapsedChanges}). The platform's copy of the
+    ///      delay follows the same rule for the change it holds
+    ///      (`ProtectedAccountFacet.applyProtection`).
+    function _setDelay(P.Layout storage l, uint32 delay) private {
+        (bool ok, bytes memory ret) = REPLACEMENT.delegatecall(abi.encodeCall(VaultReplacement.endLapsedChanges, ()));
+        if (!ok) {
+            // `ret` is a memory bytes this function already holds; the block
+            // reads only inside it and ends the call.
+            assembly ("memory-safe") {
+                revert(add(ret, 0x20), mload(ret))
+            }
+        }
+        // VLT-752 — a shorter delay, and protection switched off, loosen.
+        if (delay < l.delay) ++l.loosened;
+        l.delay = delay;
+    }
+
+    /// @dev Switch-off: the record returns to empty; nonces are kept, so no
+    ///      signature given before can be replayed after a re-enable.
+    function _clear(P.Layout storage l) private {
+        while (l.allowlist.length != 0) _dropAllow(l, l.allowlist[l.allowlist.length - 1]);
+        if (l.signers.length != 0) ++l.signersEmptied;
+        while (l.signers.length != 0) {
+            address s = l.signers[l.signers.length - 1];
+            delete l.signer[s];
+            l.signers.pop();
+        }
+        _clearProposal(l);
+        bool claimWasOn = l.claimAllowed || P.alive(l, l.claimLoosening);
+        l.enabled = false;
+        l.locked = false;
+        l.lockedBy = address(0);
+        l.lockedAt = 0;
+        _setDelay(l, 0);
+        // #3756 4.1 — switching protected mode off switches the claim off and
+        // ends an open one; switching it on again leaves it off.
+        _endClaim(l, address(0), CLAIM_END_PROTECTION_OFF);
+        l.claimAllowed = false;
+        l.claimWait = 0;
+        if (claimWasOn) emit RecoveryClaimSettingChanged(_account(), false, 0);
+        // #3246 part 2 — the recovery address in force is kept (ruling 7,
+        // 2026-11-18); a pending one is dropped with every other change.
+        _advanceEpoch(l, address(0), CLAIM_END_PROTECTION_OFF);
+        // #3350 — the replacement delay returns to unset.
+        if (l.replaceDelay != 0) {
+            emit ReplacementDelaySet(_account(), l.replaceDelay, 0);
+            l.replaceDelay = 0;
+        }
     }
 
     /// @notice Ask to switch protected mode off (the owner); waits the delay.
@@ -153,77 +242,114 @@ contract VaultProtection is VaultProtectionBase {
         if (l.recovered) revert RecoveredAccount();
         _loosenable(l);
         _asOwner(auth, PURPOSE_SETTINGS, keccak256(abi.encode(SETTINGS_TYPEHASH, SETTINGS_DISABLE, uint256(0), _nonce(auth.key, PURPOSE_SETTINGS), auth.expiry)));
-        l.pendingDisableAt = _later(l);
-        emit ProtectionSettingRequested(_account(), SETTINGS_DISABLE, 0, l.pendingDisableAt, auth.key);
+        emit ProtectionSettingRequested(_account(), SETTINGS_DISABLE, 0, _ask(l, l.switchOff), auth.key);
     }
 
-    /// @notice Ask to unlock (the owner); waits the delay.
+    /// @notice Ask to unlock (the owner); waits the account's delay, or with
+    ///         protection off the withdrawal delay in force now, which no
+    ///         later change of it shortens (VLT-710).
     function requestUnlock(Auth calldata auth) external onlyDelegateCall {
-        P.Layout storage l = _enabled();
+        P.Layout storage l = P.layout();
         if (!l.locked) revert NotLocked();
         // #3246 part 2 — a recovered account's lock never lifts (4.4).
         if (l.recovered) revert RecoveredAccount();
         _noCooldown(l);
         _asOwner(auth, PURPOSE_SETTINGS, keccak256(abi.encode(SETTINGS_TYPEHASH, SETTINGS_UNLOCK, uint256(0), _nonce(auth.key, PURPOSE_SETTINGS), auth.expiry)));
-        l.pendingUnlockAt = _later(l);
-        emit ProtectionSettingRequested(_account(), SETTINGS_UNLOCK, 0, l.pendingUnlockAt, auth.key);
+        uint32 wait = l.enabled ? l.delay : _withdrawalDelay();
+        emit ProtectionSettingRequested(
+            _account(), SETTINGS_UNLOCK, 0, W.ask(l.unlocking, wait, l.epoch, l.delay), auth.key
+        );
     }
 
-    /// @notice Cancel a pending delay lowering, unlock or switch-off (the owner
-    ///         or any signer, as an allowlist cancel).
+    /// @notice Cancel a pending lowering of the delay or of the replacement
+    ///         delay, an unlock of the vault or of the position tokens, or a
+    ///         switch-off (the owner or any signer, as an allowlist cancel).
+    ///         Refused when none is asked, or it lapsed or ended.
     function cancelSetting(uint8 action, Auth calldata auth) external onlyDelegateCall {
-        P.Layout storage l = _enabled();
+        P.Layout storage l = _enabledUnlessUnlock(action);
         _asOwnerOrSigner(auth, PURPOSE_ALLOWLIST_CANCEL, keccak256(abi.encode(SETTING_CANCEL_TYPEHASH, action, _nonce(auth.key, PURPOSE_ALLOWLIST_CANCEL), auth.expiry)));
-        if (action == SETTINGS_DELAY) l.pendingDelayAt = 0;
-        else if (action == SETTINGS_UNLOCK) l.pendingUnlockAt = 0;
-        else if (action == SETTINGS_DISABLE) l.pendingDisableAt = 0;
-        else revert NotRequested();
+        if (
+            action != SETTINGS_DELAY && action != SETTINGS_UNLOCK && action != SETTINGS_DISABLE
+                && action != SETTINGS_REPLACE_DELAY && action != SETTINGS_POSITION_UNLOCK
+        ) revert P.NotRequested();
+        if (!P.changeAlive(l, action, address(0), address(this))) revert P.NotRequested();
+        delete P.change(l, action, address(0)).askedAt;
         emit ProtectionSettingCancelled(_account(), action, auth.key);
     }
 
-    /// @notice Apply every matured setting change. Permissionless.
-    function finalizeSettings() external onlyDelegateCall {
-        P.Layout storage l = _enabled();
-        uint64 nowTs = uint64(block.timestamp);
-        bool applied;
-        bool disabled;
-        if (l.pendingDelayAt != 0 && nowTs >= l.pendingDelayAt) {
-            applied = true;
-            l.delay = l.pendingDelay;
-            l.pendingDelayAt = 0;
+    /**
+     * @notice Apply a change that has waited (the owner, by a direct call or
+     *         a signature anyone submits): a lower delay, an unlock, a
+     *         switch-off, a lower replacement delay, the recovery claim
+     *         switched on or its wait shortened, the position tokens' unlock, a
+     *         destination, or a signer's addition or removal
+     *         (`kind`; `who` is the destination or the signer, 0 for a
+     *         setting). It lapses one further delay after its wait ended.
+     * @dev    The one place a waiting change of this contract takes effect, so
+     *         the owner's step, the lapse, the lock, the cool-down and the
+     *         pause are answered once. An unlock is the one change applied
+     *         while locked and in a pause. The position move and the recovery
+     *         address, which counts by time alone, have their own steps
+     *         ({VaultReplacement}, {VaultRecovery}); a replacement is completed by the new wallet
+     *         ({VaultReplacement.completeReplacement}).
+     */
+    function applyChange(uint8 kind, address who, Auth calldata auth) external onlyDelegateCall {
+        P.Layout storage l = _enabledUnlessUnlock(kind);
+        if (kind != SETTINGS_UNLOCK) _loosenable(l);
+        W.Waiting storage w = P.change(l, kind, who);
+        W.requireReady(w, l.epoch, l.delay);
+        _asOwner(auth, PURPOSE_APPLY, keccak256(abi.encode(APPLY_CHANGE_TYPEHASH, kind, who, w.askedAt, _nonce(auth.key, PURPOSE_APPLY), auth.expiry)));
+        delete w.askedAt;
+        if (kind == SETTINGS_DELAY) {
+            _setDelay(l, l.pendingDelay);
             emit ProtectionSettingApplied(_account(), SETTINGS_DELAY, l.delay);
-        }
-        bool unlocked;
-        if (l.pendingUnlockAt != 0 && nowTs >= l.pendingUnlockAt) {
-            applied = true;
-            unlocked = true;
+            // The platform measures the change it holds by the same delay.
+            _applyPlatform();
+        } else if (kind == SETTINGS_UNLOCK) {
             l.locked = false;
             l.lockedBy = address(0);
             l.lockedAt = 0;
-            l.pendingUnlockAt = 0;
+            l.unlockedAt = uint64(block.timestamp);
             emit ProtectionSettingApplied(_account(), SETTINGS_UNLOCK, 0);
+            // The platform's side of an unlock and of a switch-off lands in
+            // the same transaction, or neither does ({_applyPlatform}).
+            _applyPlatform();
+        } else if (kind == SETTINGS_DISABLE) {
+            // Applied only once no payout waits (VLT-515). An unreadable count
+            // reads as rows open, so a platform fault only makes it wait.
+            if (!_noOpenRows()) revert PendingRowsExist();
+            _clear(l);
+            emit ProtectionDisabled(_account());
+            _applyPlatform();
+        } else if (kind == SETTINGS_REPLACE_DELAY) {
+            // An open recovery's wait never moves.
+            if (P.proposalOpen(l)) revert ReplacementOpen();
+            emit ReplacementDelaySet(_account(), l.replaceDelay, l.pendingReplaceDelay);
+            l.replaceDelay = l.pendingReplaceDelay;
+        } else if (kind == CHANGE_CLAIM) {
+            l.claimAllowed = true;
+            l.claimWait = l.pendingClaimWait;
+            emit RecoveryClaimSettingChanged(_account(), true, l.claimWait);
+        } else if (kind == CHANGE_DESTINATION_ADD) {
+            _activateDestination(l, who);
+        } else if (kind == CHANGE_SIGNER_ADD) {
+            _activateSigner(l, who);
+        } else if (kind == SETTINGS_POSITION_UNLOCK) {
+            // A lock taken at the token contract since it was asked ended it.
+            if (P.positionLockCount(address(this)) != l.positionLockEpoch) revert W.NothingWaiting(0);
+            IVaultPositionTokens self = IVaultPositionTokens(address(this));
+            // The token contract unlocks in this transaction, or nothing here
+            // changes.
+            IPositionTokenLock(self.POSITION_NFT()).unlockByVault(self.vaultCreationOwner());
+            emit ProtectionSettingApplied(_account(), SETTINGS_POSITION_UNLOCK, 0);
+        } else {
+            P.Signer storage sg = l.signer[who];
+            sg.active = false;
+            sg.accepted = false;
+            _dropSigner(l, who);
+            emit SignerRemoved(_account(), who);
+            emit ProtectionRoleChanged(_account(), ROLE_SIGNER, who, address(0));
         }
-        if (l.pendingDisableAt != 0 && nowTs >= l.pendingDisableAt && !l.locked) {
-            // A switch-off waits while any payout row is still queued (it
-            // never holds back another due change); it reverts only when it
-            // was the one change due. An unreadable count reads as rows open,
-            // so a platform fault can only make the switch-off wait.
-            if (_noOpenRows()) {
-                _clear(l);
-                emit ProtectionDisabled(_account());
-                applied = true;
-                disabled = true;
-            } else if (!applied) {
-                revert PendingRowsExist();
-            }
-        }
-        // Codex #3489 r12 and the owner's security review — an unlock or a
-        // switch-off applies its platform side in its own transaction, and
-        // lands only with it ({_applyPlatform}). An unlock's application
-        // also settles any lock the platform had not applied (the rows and
-        // switch-off from before it cancelled) before a request after the
-        // unlock can exist.
-        if (unlocked || disabled) _applyPlatform();
     }
 
     function _noOpenRows() private view returns (bool) {
@@ -237,114 +363,27 @@ contract VaultProtection is VaultProtectionBase {
         }
     }
 
-    // ─── Allowlist ──────────────────────────────────────────────────────
-
-    /// @notice Ask to allow payouts to `destination` (the owner); it can be
-    ///         finalized after the delay, within one further delay.
-    function addAllowlisted(address destination, Auth calldata auth) external onlyDelegateCall {
-        P.Layout storage l = _enabled();
-        // Codex #3489 r6 — a replaced account pays only its manager: it takes
-        // no payout destination at all (its list was cleared at replacement).
-        if (l.retired) revert RetiredAccount();
-        _loosenable(l);
-        _asOwner(auth, PURPOSE_ALLOWLIST_ADD, keccak256(abi.encode(ALLOWLIST_ADD_TYPEHASH, destination, _nonce(auth.key, PURPOSE_ALLOWLIST_ADD), auth.expiry)));
-        P.Entry storage e = l.allow[destination];
-        if (
-            destination == address(0) || _isAccountWallet(destination) || destination == address(this) || e.active
-                || _isRecovery(l, destination)
-        ) {
-            revert BadDestination(destination);
-        }
-        if (l.allowlist.length >= MAX_ALLOWLIST) revert TooMany();
-        if (e.readyAt == 0 || e.epoch != l.epoch) {
-            address[] storage pending = l.pendingAllow[l.epoch];
-            if (pending.length >= MAX_ALLOWLIST) revert TooMany();
-            pending.push(destination);
-        }
-        e.readyAt = _later(l);
-        e.epoch = l.epoch;
-        // A new request is confirmed afresh (owner review of #3489): a mark
-        // left from an earlier, cancelled or voided request does not carry,
-        // and neither does a signature given for one (Codex #3489 r16: the
-        // verification names the request number).
-        e.verified = false;
-        e.request = ++l.allowRequests;
-        emit AllowlistAddRequested(_account(), destination, e.readyAt, auth.key);
-    }
-
-    /// @notice Cancel a pending addition (the owner or any signer).
-    function cancelAllowlisted(address destination, Auth calldata auth) external onlyDelegateCall {
-        P.Layout storage l = _enabled();
-        _asOwnerOrSigner(auth, PURPOSE_ALLOWLIST_CANCEL, keccak256(abi.encode(ALLOWLIST_CANCEL_TYPEHASH, destination, _nonce(auth.key, PURPOSE_ALLOWLIST_CANCEL), auth.expiry)));
-        P.Entry storage e = l.allow[destination];
-        if (e.active || e.readyAt == 0 || e.epoch != l.epoch) revert NotRequested();
-        e.readyAt = 0;
-        e.verified = false;
-        _remove(l.pendingAllow[l.epoch], destination);
-        emit AllowlistAddCancelled(_account(), destination, auth.key);
-    }
-
-    /// @notice Activate a matured addition. Permissionless; only in its window
-    ///         and only if no lock or switch-off came after it was asked.
-    function finalizeAllowlisted(address destination) external onlyDelegateCall {
-        P.Layout storage l = _enabled();
-        if (l.locked) revert Locked();
-        P.Entry storage e = l.allow[destination];
-        if (e.active || e.readyAt == 0 || e.epoch != l.epoch) revert NotRequested();
-        // #3246 part 2 — checked again at finalization (3.1).
+    /// @dev {applyChange}'s half for a destination. The recovery address is
+    ///      checked again here (3.1).
+    function _activateDestination(P.Layout storage l, address destination) private {
         if (_isRecovery(l, destination)) revert BadDestination(destination);
-        _inWindow(l, e.readyAt);
         if (l.allowlist.length >= MAX_ALLOWLIST) revert TooMany();
+        P.Entry storage e = l.allow[destination];
         e.active = true;
-        e.readyAt = 0;
         // A fresh generation each time: a payout queued to an earlier
-        // activation of this address never pays this one (Codex #3489 r11).
+        // activation of this address never pays this one.
         e.gen = ++l.allowGen;
         _remove(l.pendingAllow[l.epoch], destination);
         l.allowlist.push(destination);
         emit AllowlistAdded(_account(), destination);
     }
 
-    /// @notice Remove `destination` at once (the owner or any signer).
-    function removeAllowlisted(address destination, Auth calldata auth) external onlyDelegateCall {
-        P.Layout storage l = _enabled();
-        _asOwnerOrSigner(auth, PURPOSE_ALLOWLIST_CANCEL, keccak256(abi.encode(ALLOWLIST_REMOVE_TYPEHASH, destination, _nonce(auth.key, PURPOSE_ALLOWLIST_CANCEL), auth.expiry)));
-        if (!l.allow[destination].active) revert BadDestination(destination);
-        _dropAllow(l, destination);
-        emit AllowlistRemoved(_account(), destination, auth.key);
-    }
-
-    /// @notice #3415 — the destination itself confirms it is a destination of
-    ///         this account: a direct call from it, or its own signature naming
-    ///         the account, the Diamond, the chain and the vault. Sets the
-    ///         entry's `verified` flag (pending or active entry).
-    function verifyDestination(address account, address diamond, Auth calldata auth) external onlyDelegateCall {
-        P.Layout storage l = _enabled();
-        // The destination confirms THIS account on THIS platform: both named
-        // fields must be the vault's own (its creation owner and Diamond).
-        IProtectedVaultSelf self = IProtectedVaultSelf(address(this));
-        if (account != self.vaultCreationOwner() || diamond != self.vaultDiamond()) revert BadDestination(auth.key);
-        address destination = auth.key;
-        P.Entry storage e = l.allow[destination];
-        // An active entry, or an addition pending in the current epoch (a
-        // cancelled one, or one a lock, a replacement or a switch-off voided,
-        // cannot be verified).
-        if (!e.active && (e.readyAt == 0 || e.epoch != l.epoch)) revert BadDestination(destination);
-        _authorize(
-            auth,
-            PURPOSE_VERIFY,
-            keccak256(abi.encode(VERIFY_TYPEHASH, account, diamond, e.request, _nonce(destination, PURPOSE_VERIFY), auth.expiry))
-        );
-        e.verified = true;
-        emit DestinationVerified(_account(), destination);
-    }
-
     // ─── Secondary signers ──────────────────────────────────────────────
 
     /// @notice Signer changes: the owner adds, the nominee accepts with its own
     ///         key, the owner asks a removal, the owner or any signer cancels a
-    ///         pending one. Each addition or removal matures after the delay
-    ///         and is applied by {finalizeSigner}.
+    ///         pending one. Each addition or removal waits the delay and is
+    ///         applied by {applyChange}.
     function signerChange(uint8 action, address who, Auth calldata auth) external onlyDelegateCall {
         P.Layout storage l = _enabled();
         bytes32 h = keccak256(abi.encode(SIGNER_CHANGE_TYPEHASH, action, who, _nonce(auth.key, PURPOSE_SIGNER_CHANGE), auth.expiry));
@@ -362,17 +401,17 @@ contract VaultProtection is VaultProtectionBase {
             if (!_hasRecovery(l)) revert RecoveryRequired();
             if (_isRecovery(l, who)) revert BadNominee(who);
             if (l.signers.length >= MAX_SIGNERS) revert TooMany();
-            if (sg.addAt == 0 || sg.epoch != l.epoch) {
-                address[] storage pending = l.pendingSigners[l.epoch];
-                if (pending.length >= MAX_SIGNERS) revert TooMany();
-                pending.push(who);
+            address[] storage pending = l.pendingSigners[l.epoch];
+            for (uint256 i = pending.length; i != 0; --i) {
+                address p = pending[i - 1];
+                if (p == who || !P.alive(l, l.signer[p].addition)) _remove(pending, p);
             }
-            sg.addAt = _later(l);
-            sg.epoch = l.epoch;
+            if (pending.length >= MAX_SIGNERS) revert TooMany();
+            pending.push(who);
             sg.accepted = false;
-            emit SignerAddRequested(_account(), who, sg.addAt, auth.key);
+            emit SignerAddRequested(_account(), who, _ask(l, sg.addition), auth.key);
         } else if (action == SIGNER_ACCEPT) {
-            if (auth.key != who || sg.addAt == 0 || sg.epoch != l.epoch) revert NotRequested();
+            if (auth.key != who || !P.alive(l, sg.addition)) revert P.NotRequested();
             _authorize(auth, PURPOSE_SIGNER_CHANGE, h);
             sg.accepted = true;
             emit SignerAccepted(_account(), who);
@@ -380,80 +419,85 @@ contract VaultProtection is VaultProtectionBase {
             _loosenable(l);
             _asOwner(auth, PURPOSE_SIGNER_CHANGE, h);
             if (!sg.active) revert NotSigner(who);
-            sg.removeAt = _later(l);
-            sg.epoch = l.epoch;
-            emit SignerRemoveRequested(_account(), who, sg.removeAt, auth.key);
+            emit SignerRemoveRequested(_account(), who, _ask(l, sg.removal), auth.key);
         } else if (action == SIGNER_CANCEL) {
             // The nominee may withdraw its own pending nomination; anyone else
             // must be the owner or an active signer. A signer may never cancel
             // its OWN removal (Codex #3489 r6): that would let the signer being
             // revoked veto the owner's decision.
             if (auth.key == who) {
-                if (sg.addAt == 0) revert CannotCancelOwnRemoval(who);
+                if (sg.active) revert CannotCancelOwnRemoval(who);
                 _authorize(auth, PURPOSE_SIGNER_CHANGE, h);
             } else {
                 _asOwnerOrSigner(auth, PURPOSE_SIGNER_CHANGE, h);
             }
-            if ((sg.addAt == 0 && sg.removeAt == 0) || sg.epoch != l.epoch) revert NotRequested();
-            if (sg.addAt != 0) _remove(l.pendingSigners[l.epoch], who);
-            sg.addAt = 0;
-            sg.removeAt = 0;
-            sg.accepted = false;
+            // An active signer has no addition that waits, and only an active
+            // one has a removal: at most one of the two is alive.
+            if (P.alive(l, sg.addition)) {
+                _remove(l.pendingSigners[l.epoch], who);
+                delete sg.addition;
+                sg.accepted = false;
+            } else if (P.alive(l, sg.removal)) {
+                delete sg.removal;
+            } else {
+                revert P.NotRequested();
+            }
             emit SignerChangeCancelled(_account(), who, auth.key);
         } else {
-            revert NotRequested();
+            revert P.NotRequested();
         }
     }
 
-    /// @notice Apply a matured, accepted addition or a matured removal.
-    ///         Permissionless; within the window and the epoch it was asked in.
-    function finalizeSigner(address who) external onlyDelegateCall {
-        P.Layout storage l = _enabled();
+    /// @dev {applyChange}'s half for a new signer. What was checked when it
+    ///      was asked is checked again: a replacement between the two may have
+    ///      made the nominee one of the account's own wallets, and the signer
+    ///      needs a recovery address in force and is never that address (3.1,
+    ///      3.5).
+    function _activateSigner(P.Layout storage l, address who) private {
         P.Signer storage sg = l.signer[who];
-        if (sg.epoch != l.epoch) revert NotRequested();
-        if (sg.addAt != 0) {
-            if (l.locked) revert Locked();
-            if (!sg.accepted) revert NotRequested();
-            // Re-checked here: a replacement between the request and now may
-            // have made the nominee one of the account's own wallets.
-            if (_isAccountWallet(who)) revert NomineeIsAccountWallet(who);
-            // #3246 part 2 — finalizing a signer needs a recovery address IN
-            // FORCE; without one the addition stays pending until it expires
-            // (3.5). And the signer is never the recovery address (3.1).
-            if (P.recoveryInForce(l) == address(0)) revert RecoveryRequired();
-            if (_isRecovery(l, who)) revert BadNominee(who);
-            _inWindow(l, sg.addAt);
-            if (l.signers.length >= MAX_SIGNERS) revert TooMany();
-            sg.addAt = 0;
-            sg.active = true;
-            _remove(l.pendingSigners[l.epoch], who);
-            l.signers.push(who);
-            emit SignerAdded(_account(), who);
-            emit ProtectionRoleChanged(_account(), ROLE_SIGNER, address(0), who);
-        } else if (sg.removeAt != 0) {
-            // The expiry window is for ADDITIONS only (spec; Codex #3489 r5):
-            // a matured removal stays executable until it is applied or
-            // cancelled, so an owner who returns late need not start over.
-            if (block.timestamp < sg.removeAt) revert NotReady(sg.removeAt);
-            sg.removeAt = 0;
-            sg.active = false;
-            sg.accepted = false;
-            _dropSigner(l, who);
-            emit SignerRemoved(_account(), who);
-            emit ProtectionRoleChanged(_account(), ROLE_SIGNER, who, address(0));
-        } else {
-            revert NotRequested();
-        }
+        if (!sg.accepted) revert P.NotRequested();
+        if (_isAccountWallet(who)) revert NomineeIsAccountWallet(who);
+        if (P.recoveryInForce(l) == address(0)) revert RecoveryRequired();
+        if (_isRecovery(l, who)) revert BadNominee(who);
+        if (l.signers.length >= MAX_SIGNERS) revert TooMany();
+        sg.active = true;
+        _remove(l.pendingSigners[l.epoch], who);
+        l.signers.push(who);
+        ++l.loosened; // VLT-752
+        emit SignerAdded(_account(), who);
+        emit ProtectionRoleChanged(_account(), ROLE_SIGNER, address(0), who);
+    }
+
+    /// @dev An unlock is the one waiting change of an account with protection
+    ///      off; every other needs protection on.
+    function _enabledUnlessUnlock(uint8 kind) private view returns (P.Layout storage) {
+        return kind == SETTINGS_UNLOCK ? P.layout() : _enabled();
+    }
+
+    /// @dev The withdrawal delay in force (PRM-108), from the limit's
+    ///      settings the platform names, held within the bounds those
+    ///      settings are coded to: a wrong answer never makes an unlock
+    ///      shorter than the shortest delay, and one that can't be read
+    ///      counts as the longest.
+    function _withdrawalDelay() private view returns (uint32) {
+        (bool ok, bytes memory ret) =
+            IProtectedVaultSelf(address(this)).vaultDiamond().staticcall(abi.encodeWithSignature("outflowLimits()"));
+        if (!ok || ret.length < 96) return MAX_WITHDRAWAL_DELAY;
+        (,, uint256 delay) = abi.decode(ret, (uint256, uint256, uint256));
+        if (delay < MIN_WITHDRAWAL_DELAY) return MIN_WITHDRAWAL_DELAY;
+        return delay > MAX_WITHDRAWAL_DELAY ? MAX_WITHDRAWAL_DELAY : uint32(delay);
     }
 
     // ─── Lock ───────────────────────────────────────────────────────────
 
-    /// @notice Lock the vault (the owner or any signer; a signed lock may be
-    ///         submitted by anyone, #3423). Drops every pending change and the
+    /// @notice Lock the vault, protection on or off (the owner or any signer;
+    ///         a signed lock may be submitted by anyone, #3423; VLT-710).
+    ///         Drops every pending change and the
     ///         owner's own replacement proposal; a signer-majority proposal is
-    ///         the recovery itself and survives. Unlocking waits the delay.
+    ///         the recovery itself and survives. Unlocking waits
+    ///         ({requestUnlock}).
     function lock(Auth calldata auth) external onlyDelegateCall {
-        P.Layout storage l = _enabled();
+        P.Layout storage l = P.layout();
         _asOwnerOrSigner(auth, PURPOSE_LOCK, keccak256(abi.encode(LOCK_TYPEHASH, _nonce(auth.key, PURPOSE_LOCK), auth.expiry)));
         bool was = l.locked;
         if (!was) {
@@ -463,7 +507,6 @@ contract VaultProtection is VaultProtectionBase {
         // A lock a signer holds keeps its signer origin against a repeat lock
         // by the owner: that origin bars the owner from redirecting a recovery.
         if (!was || !l.signer[l.lockedBy].active) l.lockedBy = auth.key;
-        l.pendingUnlockAt = 0;
         l.lockCount += 1;
         _dropPending(l, auth.key, CLAIM_END_LOCK);
         if (l.nominee != address(0) && l.proposedBy == _owner()) {
@@ -472,12 +515,13 @@ contract VaultProtection is VaultProtectionBase {
             _clearProposal(l);
         }
         emit VaultLocked(_account(), auth.key);
-        // Codex #3489 r9 — the lock's platform side lands with it: the Diamond's
-        // permissionless application cancels the queued payouts and the
-        // platform-held pending changes and holds the position NFTs. Strict
-        // (owner security review): a lock never lands without it. Every queued
-        // row and pending switch-off also carries the lock count it predates.
-        _applyPlatform();
+        // The platform's side lands in the same transaction where it can (the
+        // Diamond cancels the queued payouts and the changes it holds waiting),
+        // and never stops the lock (VLT-184): a failure is reported and waits
+        // for anyone's `applyProtection`. Until then nothing it holds can act:
+        // a queued row and a co-sign switch-off carry the lock count they
+        // predate, and every other reader asks the vault's live lock.
+        _applyPlatformOrWait(_account(), l.lockCount);
     }
 
     /// @notice The platform locks the vault (its keeper relaying a LOCK the
@@ -486,7 +530,7 @@ contract VaultProtection is VaultProtectionBase {
     ///         only to lock: a lock only stops value leaving, and only the
     ///         owner may unlock, after the delay. Same effects as {lock}.
     function lockByPlatform(address by) external onlyDelegateCall {
-        P.Layout storage l = _enabled();
+        P.Layout storage l = P.layout();
         if (msg.sender != IProtectedVaultSelf(address(this)).vaultDiamond()) revert NotOwnerOrSigner(msg.sender);
         bool was = l.locked;
         if (!was) {
@@ -494,7 +538,6 @@ contract VaultProtection is VaultProtectionBase {
             l.lockedAt = uint64(block.timestamp);
             l.lockedBy = by;
         }
-        l.pendingUnlockAt = 0;
         l.lockCount += 1;
         _dropPending(l, by, CLAIM_END_LOCK);
         if (l.nominee != address(0) && l.proposedBy == _owner()) {
@@ -505,115 +548,18 @@ contract VaultProtection is VaultProtectionBase {
         emit VaultLocked(_account(), by);
     }
 
-    // ─── Replacement of the primary ─────────────────────────────────────
-
-    /// @notice Propose, approve or cancel a replacement of the owner wallet.
-    ///         The owner's own proposal is ready after the delay. A signer's
-    ///         needs at least three active signers and a majority approving;
-    ///         the delay starts when the majority is reached. Any signer may
-    ///         cancel; the owner may not while a lock a signer placed holds.
-    function replacement(uint8 action, address nominee, Auth calldata auth) external onlyDelegateCall {
-        P.Layout storage l = _enabled();
-        bytes32 h = keccak256(
-            abi.encode(REPLACEMENT_TYPEHASH, action, nominee, l.round, _nonce(auth.key, PURPOSE_REPLACEMENT), auth.expiry)
-        );
-        address owner = _owner();
-        bool bySigner = auth.key != owner;
-        if (bySigner) {
-            if (!l.signer[auth.key].active) revert NotOwnerOrSigner(auth.key);
-        } else if (l.locked && l.signer[l.lockedBy].active) {
-            revert OwnerBlockedBySignerLock();
-        }
-        _authorize(auth, PURPOSE_REPLACEMENT, h);
-        if (action == REPLACE_PROPOSE) {
-            if (bySigner && l.signers.length < MIN_RECOVERY_SIGNERS) {
-                revert NotEnoughSigners(l.signers.length, MIN_RECOVERY_SIGNERS);
-            }
-            if (_isAccountWallet(nominee)) revert NomineeIsAccountWallet(nominee);
-            if (nominee == address(0) || nominee == address(this) || l.signer[nominee].active || _isRecovery(l, nominee)) {
-                revert BadNominee(nominee);
-            }
-            emit ProtectionRoleChanged(_account(), ROLE_RECOVERY_NOMINEE, l.nominee, nominee);
-            l.nominee = nominee;
-            l.proposedBy = auth.key;
-            l.round += 1;
-            l.readyAt = 0;
-            emit ReplacementProposed(_account(), nominee, auth.key, l.round);
-            if (!bySigner) {
-                l.readyAt = _later(l);
-                emit ReplacementScheduled(_account(), nominee, l.readyAt);
-            } else {
-                _approve(l, auth.key);
-            }
-        } else if (action == REPLACE_APPROVE) {
-            if (!bySigner) revert NotSigner(auth.key);
-            if (l.nominee == address(0) || l.nominee != nominee) revert NoProposal();
-            _approve(l, auth.key);
-        } else if (action == REPLACE_CANCEL) {
-            // A cancel acts only on the proposal it names (Codex #3489 r2):
-            // the nominee is checked here, the round is in the signed hash.
-            if (l.nominee == address(0) || l.nominee != nominee) revert NoProposal();
-            emit ReplacementCancelled(_account(), l.nominee, auth.key);
-            emit ProtectionRoleChanged(_account(), ROLE_RECOVERY_NOMINEE, l.nominee, address(0));
-            _clearProposal(l);
-        } else {
-            revert NoProposal();
-        }
-    }
-
-    /// @notice Carry out a replacement whose delay has passed. Permissionless.
-    ///         The nominee becomes the vault's owner record (the payee of the
-    ///         owner class and the signer of every later owner authorization);
-    ///         the old wallet loses both at once. The lock, every pending
-    ///         change and the allowlist are cleared, and the new owner starts a
-    ///         cool-down of one delay.
-    function finalizeReplacement() external onlyDelegateCall {
-        P.Layout storage l = _enabled();
-        address nominee = l.nominee;
-        if (nominee == address(0)) revert NoProposal();
-        if (l.readyAt == 0 || block.timestamp < l.readyAt) revert NotReady(l.readyAt);
-        address previous = _owner();
-        if (l.proposedBy != previous) {
-            (uint256 approvals, uint256 threshold) = _tally(l);
-            if (l.signers.length < MIN_RECOVERY_SIGNERS || approvals < threshold) revert NotReady(l.readyAt);
-        }
-        if (l.signer[nominee].active || _isRecovery(l, nominee)) revert BadNominee(nominee);
-        _clearProposal(l);
-        // #3246 part 2 — a recovered account stays locked through a
-        // replacement (4.4, 4.5); any other replacement lifts the lock.
-        if (!l.recovered) {
-            l.locked = false;
-            l.lockedBy = address(0);
-            l.lockedAt = 0;
-        }
-        l.pendingUnlockAt = 0;
-        _dropPending(l, address(0), CLAIM_END_REPLACEMENT);
-        while (l.allowlist.length != 0) _dropAllow(l, l.allowlist[l.allowlist.length - 1]);
-        l.cooldownUntil = _later(l);
-        l.retired = true; // one-way (Codex #3489 r4)
-        IProtectedVaultSelf(address(this)).setOwnerFromProtection(nominee);
-        emit PrimaryReplaced(_account(), previous, nominee, l.cooldownUntil);
-        emit ProtectionRoleChanged(_account(), ROLE_OWNER, previous, nominee);
-        emit ProtectionRoleChanged(_account(), ROLE_RECOVERY_NOMINEE, nominee, address(0));
-        // Codex #3489 r10 — the platform side lands WITH the replacement, or
-        // the replacement does not land: the retired wallet's positions are
-        // held and its rows cancelled in this transaction, so there is no
-        // window in which it can move them. (A finalizer anyone may retry.)
-        _applyPlatform();
-    }
-
     // ─── Nonces ─────────────────────────────────────────────────────────
 
     /// @notice Burn the caller's next nonce for `purpose`, voiding any
     ///         signature it gave out with it. Direct call only. A burn the
     ///         owner's key sends itself is a direct write to the protected
     ///         record, so it ends an open recovery claim (#3756 4.4), as
-    ///         `_authorize` does for every other direct owner write; another
+    ///         {_ownerWrote} does for every other direct owner write; another
     ///         key's burn ends nothing.
     function burnNonce(uint8 purpose) external onlyDelegateCall {
         P.Layout storage l = P.layout();
         uint256 n = l.nonces[msg.sender][purpose]++;
         emit NonceBurned(_account(), msg.sender, purpose, n);
-        if (l.claimRequestedAt != 0 && msg.sender == _owner()) _endClaim(l, msg.sender, CLAIM_END_OWNER_CALL);
+        _ownerWrote();
     }
 }

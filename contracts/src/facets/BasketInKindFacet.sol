@@ -1,28 +1,27 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
-import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
 import {LibFallback} from "../libraries/LibFallback.sol";
-import {LibRevert} from "../libraries/LibRevert.sol";
 import {LibAuth} from "../libraries/LibAuth.sol";
 import {LibLegAttempt} from "../libraries/LibLegAttempt.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibSanctionedLock} from "../libraries/LibSanctionedLock.sol";
 import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
 import {LibBasketInKind} from "../libraries/LibBasketInKind.sol";
+import {LibInKindRate} from "../libraries/LibInKindRate.sol";
+import {LenderRecoveryFacet} from "./LenderRecoveryFacet.sol";
 import {LibBasketLegSale} from "../libraries/LibBasketLegSale.sol";
 import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
 import {LibCloseoutFreeze} from "../libraries/LibCloseoutFreeze.sol";
-import {LibLifecycle} from "../libraries/LibLifecycle.sol";
 import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {IBasketSaleEvents} from "../interfaces/IBasketSaleEvents.sol";
 import {IBasketLienHost} from "../interfaces/IBasketLienHost.sol";
 import {IBasketInKindHost} from "../interfaces/IBasketInKindHost.sol";
-import {VaipakamNFTFacet} from "./VaipakamNFTFacet.sol";
+import {IClaimClose} from "../interfaces/IClaimPartsHost.sol";
 import {OracleFacet} from "./OracleFacet.sol";
 import {BasketFacet} from "./BasketFacet.sol";
 import {EncumbranceMutateFacet} from "./EncumbranceMutateFacet.sol";
@@ -40,10 +39,11 @@ import {DiamondPausable} from "../libraries/LibPausable.sol";
  *         is left of every leg (design note 2026-12-14 section 3.5, ruling
  *         2026-12-20 option A with its amendments):
  *         - each leg is priced once, as a single-asset close-out prices its
- *           collateral (#666): a leg with no price follows the no-price rule
- *           (it gives the lender's slice only what the priced legs could not
- *           cover, and then whole); a price the guard does not vouch for
- *           refuses the whole step by name, and nothing moves;
+ *           collateral (PRC-018): a price that is missing or that the guard
+ *           does not vouch for refuses the whole step by name, and nothing
+ *           moves. Only an asset the last resort for an ended price source
+ *           covers (#3640) follows the no-price rule: it gives the lender's
+ *           slice only what the priced legs could not cover, and then whole;
  *         - the lender's side's slice comes from the priced legs in proportion
  *           to their value, the treasury's share on each leg follows that
  *           leg's part of the slice, and the rest is the borrower's
@@ -87,44 +87,12 @@ contract BasketInKindFacet is
         bool covered;
     }
 
-    /// @dev The selector a Diamond with no route for a call reverts with
-    ///      (`VaipakamDiamond.FunctionDoesNotExist()`): a wiring fault, never a
-    ///      token refusing a move.
-    bytes4 private constant FUNCTION_DOES_NOT_EXIST = 0xa9ad62f8;
-
-    /// @notice The loan settled: nothing is owed to either side any more.
-    ///         Declared byte-identical to `ClaimFacet.LoanSettled` (one topic):
-    ///         emitted here when the last recorded lender slice of an in-kind
-    ///         close-out moves after both claims have run (Codex #4861 r1).
-    /// @custom:event-category state-change/loan-mutation
-    event LoanSettled(uint256 indexed loanId);
-
     modifier onlySelf() {
         if (msg.sender != address(this)) revert UnauthorizedCrossFacetCall();
         _;
     }
 
     // ─── Diamond-internal ────────────────────────────────────────────────
-
-    /// @inheritdoc IBasketInKindHost
-    function returnUnsoldLeg(uint256 loanId, uint256 legIndex, uint256 amount, uint256 received)
-        external
-        onlySelf
-    {
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        LibVaipakam.Loan storage loan = s.loans[loanId];
-        address asset = LibLoanCollateral.legs(loan)[legIndex].asset;
-        // Measured into the stored borrower's vault: the lien and the leg
-        // record name only what arrived.
-        uint256 back = LibSanctionedLock.depositLocked(s, loan.borrower, loanId, asset, received);
-        if (back != 0) {
-            LibFacet.crossFacetCall(
-                abi.encodeCall(IBasketLienHost.incrementBasketLegLien, (loanId, legIndex, back)), bytes4(0)
-            );
-        }
-        if (back < amount) LibLoanCollateral.reduceLeg(loan, legIndex, amount - back);
-        emit BasketLegUnsold(loanId, asset, amount, back);
-    }
 
     /// @inheritdoc IBasketInKindHost
     function settleBasketRest(uint256 loanId, uint256 lenderPaid, uint256 feePaid, address failedAsset)
@@ -137,17 +105,21 @@ contract BasketInKindFacet is
         // Every leg sold to need: what is left returns in kind.
         if (failedAsset == address(0)) return _returnRest(s, loanId, loan);
         holder = LibPositionNFT.ownerOf(loan.borrowerTokenId);
-        InKindPreview memory v = _plan(loan, lenderPaid, feePaid);
+        (InKindPreview memory v, LibBasketInKind.LegIn[] memory ins) = _plan(loan, lenderPaid, feePaid);
         emit BasketInKindSplit(loanId, failedAsset, v.lenderDue, v.treasuryDue, v.covered);
 
         // A flagged holder's rest is held for a later claim, never released
         // to it now (Codex #4824 r2): the close-out itself still runs.
         bool frozen = LibSanctionedLock.mustFreezeParty(s, holder);
+        // Each slice's rate stays on record while a past lender is owed a part
+        // of it ({LenderRecoveryFacet}); one without a price records that.
+        bool keepRates = LibInKindRate.needed(s, loanId);
         for (uint256 i; i < v.assets.length; ++i) {
+            if (keepRates && v.lenderSlice[i] != 0) LibInKindRate.record(s, loanId, v.assets[i], ins[i].rate);
             emit BasketLegSplit(
                 loanId, v.assets[i], v.priced[i], v.lenderSlice[i], v.treasuryShare[i], v.borrowerRest[i]
             );
-            _treasuryShare(s, loan, i, v.assets[i], v.treasuryShare[i]);
+            _treasuryShare(loan, i, v.assets[i], v.treasuryShare[i]);
             _releaseRest(loan, i, v.assets[i], v.borrowerRest[i], holder, frozen);
         }
         // What is left in the leg record (the lender's slices, and a flagged
@@ -240,19 +212,17 @@ contract BasketInKindFacet is
             LibSanctionedLock.clearFrozenClaimant(s, loanId, true);
         }
         LibAuth.requireLenderNftOwner(loan);
+        // Past lenders' parts leave the slices before the holder takes them,
+        // whichever claim comes first.
+        if (s.sellerInterestClaims[loanId].length != 0) {
+            LibFacet.crossFacetCall(abi.encodeCall(LenderRecoveryFacet.resolveSellerClaims, (loanId)), bytes4(0));
+        }
         (moved, left) = _handOver(loanId);
         if (moved == 0) revert BasketSlicesRefused(loanId);
-        if (left == 0 && s.lenderClaims[loanId].claimed) {
-            LibFacet.crossFacetCall(
-                abi.encodeCall(VaipakamNFTFacet.retirePosition, (loan.lenderTokenId)), NFTBurnFailed.selector
-            );
-            // The last slice was the lender side's last item (Codex #4861
-            // r1): the loan settles here once the borrower side is done too,
-            // as either claim settles it.
-            if (!LibCloseoutFreeze.borrowerSideOpen(s, loanId)) {
-                LibLifecycle.transitionFromAny(loan, LibVaipakam.LoanStatus.Settled);
-                emit LoanSettled(loanId);
-            }
+        // The last slice may be the lender side's last item: its token retires
+        // and the loan settles by the claim's own rule.
+        if (left == 0) {
+            LibFacet.crossFacetCall(abi.encodeCall(IClaimClose.closeLenderSideIfDone, (loanId)), bytes4(0));
         }
     }
 
@@ -265,27 +235,54 @@ contract BasketInKindFacet is
     ///      token's owner, read here (Codex #4861 r1): a protected account's
     ///      replacement manager may run the claim, but the rest goes to the
     ///      holder's vault, so the caller is never the stated recipient.
-    function releaseHeldRest(uint256 loanId) external onlySelf returns (uint256 released) {
-        released = _releaseHeld(loanId);
+    ///      Each rest is one attempt, as a lender slice is: a token that
+    ///      refuses the move leaves its own rest recorded and never holds back
+    ///      the other rests or the claim's cash.
+    function releaseHeldRest(uint256 loanId) external onlySelf returns (uint256 released, uint256 left) {
+        (released, left) = _releaseHeld(loanId);
         _releaseIfEmpty(loanId);
+    }
+
+    /**
+     * @notice One held borrower rest's release, run as an attempt so a token
+     *         that refuses it leaves the rest, and its lien, as they were:
+     *         clear leg `legIndex`'s held `amount`, lower its lien and record,
+     *         then pay it to the borrower position holder's vault, measured.
+     * @dev    Self-call only, from {releaseHeldRest} through
+     *         {LibLegAttempt.attempt}.
+     * @return arrived What reached the holder's vault.
+     */
+    function moveHeldRest(uint256 loanId, uint256 legIndex, uint256 amount)
+        external
+        onlySelf
+        returns (uint256 arrived)
+    {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        s.basketRestHeld[loanId][legIndex] -= amount;
+        arrived = _payRest(s.loans[loanId], legIndex, amount);
     }
 
     /// @dev Every held borrower rest of `loanId` to the borrower position
     ///      holder's vault (the caller has screened and checked it), measured,
-    ///      each event naming that holder: the account `_payRest` pays.
-    function _releaseHeld(uint256 loanId) private returns (uint256 released) {
+    ///      each event naming that holder: the account `_payRest` pays. A
+    ///      failed attempt is kept on the lender slices' terms (`_handOver`).
+    function _releaseHeld(uint256 loanId) private returns (uint256 released, uint256 left) {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Loan storage loan = s.loans[loanId];
-        if (!LibLoanCollateral.isBasket(loan)) return 0;
+        if (!LibLoanCollateral.isBasket(loan)) return (0, 0);
         address to = LibPositionNFT.ownerOf(loan.borrowerTokenId);
         LibVaipakam.BasketLeg[] memory legs = LibLoanCollateral.legs(loan);
         for (uint256 i; i < legs.length; ++i) {
             uint256 a = s.basketRestHeld[loanId][i];
             if (a == 0) continue;
-            delete s.basketRestHeld[loanId][i];
-            uint256 arrived = _payRest(loan, i, a);
-            ++released;
-            emit BasketRestReleased(loanId, legs[i].asset, a, arrived, to);
+            (bool ok, bytes memory ret) = LibLegAttempt.attempt(abi.encodeCall(this.moveHeldRest, (loanId, i, a)));
+            if (ok) {
+                ++released;
+                emit BasketRestReleased(loanId, legs[i].asset, a, abi.decode(ret, (uint256)), to);
+                continue;
+            }
+            LibLegAttempt.requireTokenRefused(loan.borrower, legs[i].asset, a, ret);
+            ++left;
         }
     }
 
@@ -324,8 +321,8 @@ contract BasketInKindFacet is
     /// @inheritdoc IBasketInKindHost
     /// @dev The one runtime copy of the basket sale order (Codex #4861 r1),
     ///      self-called by `LibBasketSale.order` from every basket step, so
-    ///      a leg with no price is classified by the split's rule and never
-    ///      read through the strict price (which a retired feed reverts).
+    ///      the order and the split read each leg's price by one rule
+    ///      ({LibBasketInKind.legRate}).
     function basketSaleOrder(uint256 loanId, uint256[] calldata amounts)
         external
         view
@@ -340,7 +337,10 @@ contract BasketInKindFacet is
         uint256[] memory value = new uint256[](n);
         for (uint256 i; i < n; ++i) {
             ord[i] = uint8(i);
-            tiers[i] = OracleFacet(address(this)).getCloseOutLiquidityTier(legs[i].asset);
+            // A leg with nothing left sells nothing, so nothing is read for
+            // it: its asset's price can't hold up the legs that remain.
+            if (amounts[i] == 0) continue;
+            tiers[i] = OracleFacet(address(this)).getEffectiveCloseOutLiquidityTier(legs[i].asset);
             (bool priced, LibFallback.Rate memory r) = LibBasketInKind.legRate(loanId, legs[i].asset, lendingAsset);
             if (priced) value[i] = LibFallback.toPrincipal(r, amounts[i]);
             else unpriced |= uint8(1 << i);
@@ -390,7 +390,8 @@ contract BasketInKindFacet is
     function previewBasketInKind(uint256 loanId) external view returns (InKindPreview memory) {
         LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
         if (!LibLoanCollateral.isBasket(loan)) revert BasketSlicesNone(loanId);
-        return _plan(loan, 0, 0);
+        (InKindPreview memory v,) = _plan(loan, 0, 0);
+        return v;
     }
 
     // ─── Internals ───────────────────────────────────────────────────────
@@ -401,14 +402,14 @@ contract BasketInKindFacet is
     function _plan(LibVaipakam.Loan storage loan, uint256 lenderPaid, uint256 feePaid)
         private
         view
-        returns (InKindPreview memory v)
+        returns (InKindPreview memory v, LibBasketInKind.LegIn[] memory ins)
     {
         (uint256 lenderDue, uint256 treasuryDue) = LibFallback.fallbackDues(loan);
         v.lenderDue = lenderDue > lenderPaid ? lenderDue - lenderPaid : 0;
         v.treasuryDue = treasuryDue > feePaid ? treasuryDue - feePaid : 0;
         LibVaipakam.BasketLeg[] memory legs = LibLoanCollateral.legs(loan);
         uint256 n = legs.length;
-        LibBasketInKind.LegIn[] memory ins = new LibBasketInKind.LegIn[](n);
+        ins = new LibBasketInKind.LegIn[](n);
         v.assets = new address[](n);
         v.priced = new bool[](n);
         for (uint256 i; i < n; ++i) {
@@ -435,7 +436,6 @@ contract BasketInKindFacet is
     ///      it waits there under a lien for the treasury (`TreasuryParkFacet`,
     ///      the #3669 rule every forced close-out uses).
     function _treasuryShare(
-        LibVaipakam.Storage storage s,
         LibVaipakam.Loan storage loan,
         uint256 i,
         address asset,
@@ -444,9 +444,7 @@ contract BasketInKindFacet is
         if (amount == 0) return;
         LibFacet.crossFacetCall(abi.encodeCall(IBasketLienHost.decrementBasketLegLien, (loan.id, i, amount)), bytes4(0));
         LibLoanCollateral.reduceLeg(loan, i, amount);
-        LibSanctionedLock.beginMoveOut(s, loan.borrower);
-        uint256 accrued = LibFacet.treasuryShareOrPark(1, loan.borrower, asset, amount);
-        LibSanctionedLock.endMoveOut(s);
+        uint256 accrued = LibFacet.treasuryShareOrPark(1, loan.borrower, loan.id, asset, amount);
         emit BasketTreasuryShareTaken(loan.id, asset, amount, accrued);
     }
 
@@ -454,10 +452,10 @@ contract BasketInKindFacet is
     ///      position holder. Both basket close-outs consolidate the borrower
     ///      side to its holder first, so the rest normally stays where it is
     ///      and becomes free, withdrawable balance; it moves only if the
-    ///      holder is someone else. When the holder is flagged the rest stays
-    ///      in the leg record and under the lien, held for
-    ///      `ClaimFacet.claimAsBorrower`, as every close-out holds a flagged party's
-    ///      share behind the claim's screen.
+    ///      holder is someone else. When the holder is flagged, or the token
+    ///      refuses that move, the rest stays in the leg record and under the
+    ///      lien, held for `ClaimFacet.claimAsBorrower`, and the close-out
+    ///      goes on.
     function _releaseRest(
         LibVaipakam.Loan storage loan,
         uint256 i,
@@ -467,13 +465,19 @@ contract BasketInKindFacet is
         bool frozen
     ) private {
         if (amount == 0) return;
-        if (frozen) {
-            LibVaipakam.storageSlot().basketRestHeld[loan.id][i] += amount;
-            emit BasketRestHeld(loan.id, asset, amount, holder);
-            return;
+        // Held first, then paid out of the held record as one attempt: a rest
+        // that did not move is held already.
+        LibVaipakam.storageSlot().basketRestHeld[loan.id][i] += amount;
+        if (!frozen) {
+            (bool ok, bytes memory ret) =
+                LibLegAttempt.attempt(abi.encodeCall(this.moveHeldRest, (loan.id, i, amount)));
+            if (ok) {
+                emit BasketLegReturned(loan.id, asset, amount, abi.decode(ret, (uint256)), holder);
+                return;
+            }
+            LibLegAttempt.requireTokenRefused(loan.borrower, asset, amount, ret);
         }
-        _payRest(loan, i, amount);
-        emit BasketLegReturned(loan.id, asset, amount, holder);
+        emit BasketRestHeld(loan.id, asset, amount, holder);
     }
 
     /// @dev Every leg's whole remainder back to the borrower side after a
@@ -544,7 +548,7 @@ contract BasketInKindFacet is
                 emit BasketSliceHandedOver(loanId, legs[i].asset, a, abi.decode(ret, (uint256)), to);
                 continue;
             }
-            _requireTokenRefused(loan.borrower, legs[i].asset, a, ret);
+            LibLegAttempt.requireTokenRefused(loan.borrower, legs[i].asset, a, ret);
             ++left;
             emit BasketSliceKept(loanId, legs[i].asset, a);
         }
@@ -584,16 +588,5 @@ contract BasketInKindFacet is
             if (legs[i].amount != 0) return false;
         }
         return true;
-    }
-
-    /// @dev A failed slice move is kept for later only when the token refused
-    ///      it: the route exists and the stored borrower's vault still holds
-    ///      the whole slice. Otherwise the failure surfaces as it is.
-    function _requireTokenRefused(address borrower, address asset, uint256 amount, bytes memory ret) private view {
-        address vault = LibVaipakam.storageSlot().userVaipakamVaults[borrower];
-        if (
-            (ret.length >= 4 && bytes4(ret) == FUNCTION_DOES_NOT_EXIST)
-                || vault == address(0) || IERC20(asset).balanceOf(vault) < amount
-        ) LibRevert.bubbleOnFailureTyped(false, ret, VaultTransferFailed.selector);
     }
 }

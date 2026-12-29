@@ -6,6 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  ACTOR_NAMERS,
   CREDITORS,
   ENFORCERS,
   EXEMPT,
@@ -14,6 +15,7 @@ import {
   scan,
   verdict,
 } from '../../../contracts/script/check-holder-step-reasons.mjs';
+import { ANSWERS, WHY, scanTakings, step, takingProblems } from '../../../contracts/script/lib/vault-takings.mjs';
 
 const ident = (name) => ({ nodeType: 'Identifier', name });
 const member = (lib, memberName) => ({ nodeType: 'MemberAccess', memberName, expression: ident(lib) });
@@ -52,7 +54,7 @@ const hostUnit = (grantAsks = true) =>
 const good = () => [
   guardUnit(),
   hostUnit(),
-  unit('src/facets/RiskFacet.sol', 'RiskFacet', { liquidate: [reason('LIQUIDATION')] }),
+  unit('src/facets/DefaultedFacet.sol', 'DefaultedFacet', { liquidate: [reason('LIQUIDATION')] }),
   unit('src/facets/VaultRepayFacet.sol', 'VaultRepayFacet', { pay: [reason('HOLDER_PAYMENT'), reason('REPAYMENT')] }),
   unit('src/facets/StandingInstructionFacet.sol', 'StandingInstructionFacet', {
     draw: [call('LibLienDraw', 'credit'), reason('STANDING_INSTRUCTION')],
@@ -99,6 +101,16 @@ test('a lien-release credit outside its hosts fails', () => {
   assert.ok(problems[0].includes(CREDITORS[0]));
 });
 
+test('a step that names its party passes at the named entries and fails anywhere else', () => {
+  const [path, site] = ACTOR_NAMERS[0].split(':');
+  const [contract, fn] = site.split('.');
+  const naming = [call('LibReentrancyGuard', 'actFor', [ident('party')])];
+  assert.deepEqual(verdict(scan([...good(), unit(path, contract, { [fn]: naming })])), []);
+  const problems = verdict(scan([...good(), unit(path, contract, { other: naming })]));
+  assert.equal(problems.length, 1);
+  assert.match(problems[0], new RegExp(`${contract}\\.other: names the party`));
+});
+
 test('a Diamond-bound movement or a grant with a literal zero ref outside the no-loan sites fails', () => {
   const units = good();
   units.push(
@@ -128,4 +140,97 @@ test('a host that stops asking the guard fails', () => {
 
 test('every reason the guard exempts has its forced steps here', () => {
   for (const m of [...GUARD_LISTS.isForced, ...GUARD_LISTS._namesOffer]) assert.ok(EXEMPT[m]?.length, m);
+});
+
+// ── Rule 7: vault money is not taken without a word ────────────────────────
+
+const PERK = 'src/facets/PerkFacet.sol';
+const PERK_SITE = `${PERK}:PerkFacet.purchasePerk`;
+const perkAnswer = { [PERK_SITE]: ANSWERS[PERK_SITE] };
+const pay = call('LibVaultOutflow', 'toDiamondERC20', [ident('u')]);
+const draw = call('LibOwnSpend', 'spend', [ident('u')]);
+const own = (fn) => ({ nodeType: 'FunctionCall', expression: ident(fn), arguments: [] });
+const perk = (fns) => unit(PERK, 'PerkFacet', fns);
+const takings = (units, answers) => takingProblems(scanTakings(units), answers);
+
+test('a purchase that pays from the vault and draws on nothing is refused; with its draw it passes', () => {
+  const problems = takings([perk({ purchasePerk: [pay] })], perkAnswer);
+  assert.equal(problems.length, 1);
+  assert.match(problems[0], /PerkFacet\.purchasePerk: toDiamondERC20 is the step .* reaches no draw/);
+  assert.deepEqual(takings([perk({ purchasePerk: [draw, pay] })], perkAnswer), []);
+});
+
+test('a draw counts through a function of the same contract or a library, never through another facet', () => {
+  assert.deepEqual(takings([perk({ purchasePerk: [own('_bring'), pay], _bring: [draw] })], perkAnswer), []);
+  const viaLib = unit('src/libraries/LibFund.sol', 'LibFund', { take: [draw] });
+  assert.deepEqual(takings([perk({ purchasePerk: [call('LibFund', 'take'), pay] }), viaLib], perkAnswer), []);
+  const viaFacet = unit('src/facets/OtherFacet.sol', 'OtherFacet', { take: [draw] });
+  assert.equal(takings([perk({ purchasePerk: [call('OtherFacet', 'take'), pay] }), viaFacet], perkAnswer).length, 1);
+});
+
+test('a lien, a ledger write, a fee or a call to a host without an answer is refused, by name', () => {
+  for (const taking of [
+    call('LibEncumbrance', 'lienFillPrincipal'),
+    call('LibVaultLedger', 'refillReserve'),
+    call('LibFacet', 'vaultFeeToTreasury'),
+    { nodeType: 'FunctionCall', expression: ident('f'), arguments: [member('CollateralLienFacet', 'incrementCollateralLien')] },
+    call('LibRentLien', 'set'),
+  ]) {
+    const problems = takings([unit('src/facets/NewFacet.sol', 'NewFacet', { go: [taking] })], {});
+    assert.equal(problems.length, 1);
+    assert.match(problems[0], /NewFacet\.go: takes vault money \(.*\) without an answer/);
+  }
+  const lowering = [call('LibEncumbrance', 'releaseCollateralLien'), call('LibVaultLedger', 'figures'), call('LibOther', 'set')];
+  assert.deepEqual(takings([unit('src/facets/NewFacet.sol', 'NewFacet', { go: lowering })], {}), []);
+});
+
+test('a treasury share is a place only when a vault pays it', () => {
+  const share = (source) => call('LibFacet', 'treasuryShareOrPark', [source]);
+  const encoded = (source) =>
+    call('abi', 'encodeCall', [
+      member('TreasuryParkFacet', 'treasuryShareOrPark'),
+      { nodeType: 'TupleExpression', components: [source] },
+    ]);
+  const count = (s) => takings([unit('src/facets/NewFacet.sol', 'NewFacet', { go: [s] })], {}).length;
+  for (const make of [share, encoded]) {
+    for (const source of [lit(0), lit(2), ident('FROM_WALLET'), ident('FROM_DIAMOND')]) assert.equal(count(make(source)), 0);
+    for (const source of [lit(1), ident('FROM_VAULT'), ident('source')]) assert.equal(count(make(source)), 1);
+  }
+});
+
+test('a second taking in an answered function needs an answer too', () => {
+  const problems = takings([perk({ purchasePerk: [draw, pay, pay] })], perkAnswer);
+  assert.equal(problems.length, 1);
+  assert.match(problems[0], /2 times, its answer covers 1/);
+});
+
+test('an answer whose place is gone is reported', () => {
+  const answers = { ...perkAnswer, 'src/facets/GoneFacet.sol:GoneFacet.go': { lienFillPrincipal: step('gone') } };
+  const problems = takings([perk({ purchasePerk: [draw, pay] })], answers);
+  assert.equal(problems.length, 1);
+  assert.match(problems[0], /GoneFacet\.go: no longer takes vault money \(lienFillPrincipal\)/);
+});
+
+test('a lien or ledger function this check does not know is refused', () => {
+  const liens = unit('src/libraries/LibEncumbrance.sol', 'LibEncumbrance', { lienSomethingNew: [], freeBalance: [] });
+  liens.nodes[0].contractKind = 'library';
+  const problems = takings([liens], {});
+  assert.equal(problems.length, 1);
+  assert.match(problems[0], /LibEncumbrance\.lienSomethingNew: this check does not know/);
+});
+
+test('a vault payment this check does not know is refused, and a listed one is not', () => {
+  const doors = unit('src/libraries/LibVaultOutflow.sol', 'LibVaultOutflow', {
+    toSomewhereNew: [], toTreasury: [], toOwner: [],
+  });
+  doors.nodes[0].contractKind = 'library';
+  const problems = takings([doors], {});
+  assert.equal(problems.length, 1);
+  assert.match(problems[0], /LibVaultOutflow\.toSomewhereNew: this check does not know/);
+});
+
+test('every answer that says "not free vault money" gives a known reason', () => {
+  for (const [site, answer] of Object.entries(ANSWERS)) {
+    for (const a of Object.values(answer)) if (a.kind === 'notFree') assert.ok(WHY.has(a.why) && a.text, site);
+  }
 });

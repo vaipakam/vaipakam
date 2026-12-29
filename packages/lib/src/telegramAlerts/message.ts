@@ -40,8 +40,27 @@ import {
 
 export { plainField };
 
+/** #5092 — the waiting protection changes that somebody has to apply once
+ *  their wait is over, by the classifier's step kinds. A `replacement` is
+ *  completed by the new owner's wallet, every other one by the owner. */
+export const CHANGE_READY_STEPS = [
+  'delayLower',
+  'protectionOff',
+  'unlock',
+  'cosignOff',
+  'replacementDelay',
+  'claimSetting',
+  'allowlistAdd',
+  'signerAdd',
+  'signerRemove',
+  'replacement',
+] as const satisfies readonly ProtectionStepKind[];
+export type ChangeReadyStep = (typeof CHANGE_READY_STEPS)[number];
+/** The ones about an address; the others are settings and name none. */
+const CHANGE_READY_NAMED: ReadonlySet<ChangeReadyStep> = new Set(['allowlistAdd', 'signerAdd', 'signerRemove', 'replacement']);
+
 /** The LOCK outcomes the keeper reports (`protectedTelegram.ts`). */
-export const LOCK_OUTCOMES = ['locked', 'locked-again', 'already-locked', 'not-protected', 'not-allowed', 'expired', 'refused'] as const;
+export const LOCK_OUTCOMES = ['locked', 'locked-again', 'already-locked', 'no-vault', 'not-allowed', 'expired', 'refused'] as const;
 export type LockOutcomeKind = (typeof LOCK_OUTCOMES)[number];
 
 /** Which position the holder of a loan left in the fallback state holds. */
@@ -252,7 +271,9 @@ export const OUTFLOW_ITEMS_MAX = 10;
  *  unless `to` names the wallet whose chat receives it (a protected account's
  *  manager). */
 export type TelegramAlert =
-  | { kind: 'hf'; band: 'warn' | 'alert' | 'critical'; loanId: number; hf: number }
+  /** `onePriceSource`: the figure rests on one price source, the second one
+   *  having no recent reading. Absent when it does not, or was not read. */
+  | { kind: 'hf'; band: 'warn' | 'alert' | 'critical'; loanId: number; hf: number; onePriceSource?: true }
   | { kind: 'preGrace'; loanId: number; hoursToEnd: number }
   /** One pre-grace reminder for a borrowing's parts (Raaj 2026-12-20): sent
    *  when its earliest part nears its due date, listing every part the keeper
@@ -273,7 +294,9 @@ export type TelegramAlert =
    *  change: it joins no earlier than `effectiveAt`, and from then that
    *  borrowing's exit instruction can sell its collateral). */
   | { kind: 'gather'; loanId: number; borrowingId: number; by: string; effectiveAt: number }
-  | { kind: 'payout'; what: string; recipient: string; releaseAt: number; code: string; lockHint: boolean }
+  /** `priceHeld`: the withdrawal limit held it for want of a vouched price, so
+   *  it may wait past `releaseAt`; left out when it did not. */
+  | { kind: 'payout'; what: string; recipient: string; releaseAt: number; code: string; lockHint: boolean; priceHeld?: true }
   /** A delayed change to a protected account ({@link CHANGE_KINDS}): it
    *  applies no earlier than `effectiveAt`, and a lock ends it. `by` is the
    *  key that asked, null where the event names none. */
@@ -333,6 +356,17 @@ export type TelegramAlert =
        *  the step names none. */
       until: ProtectionUntil | null;
     }
+  /** A queued payout that is due but would arrive below the least its owner
+   *  named, so the chain refuses it and it stays queued: what has to arrive
+   *  and what would, each formatted by the sender (amount and token). Only the
+   *  owner can change that, by cancelling it. */
+  | { kind: 'payoutShort'; least: string; arrives: string; recipient: string }
+  /** #5092 — a waiting protection change that can be applied now, read from
+   *  the account's own state when the alert is sent (never from the request's
+   *  time alone), and when it lapses. The owner applies it; a `replacement` is
+   *  completed by the new owner's wallet. `subject` is the address the change
+   *  names, null where it names none. */
+  | { kind: 'changeReady'; step: ChangeReadyStep; subject: string | null; lapsesAt: number; lockHint: boolean }
   /** #3734 — a new version of the Terms is announced, and the wallet holds
    *  commitments it would affect: which kinds, the version, and when it comes
    *  into force. Sent once per wallet per announcement. */
@@ -437,7 +471,8 @@ function parseAlert(raw: unknown): TelegramAlert | null {
       if (a.band !== 'warn' && a.band !== 'alert' && a.band !== 'critical') return null;
       if (!isInt(a.loanId, 0, Number.MAX_SAFE_INTEGER)) return null;
       if (typeof a.hf !== 'number' || !Number.isFinite(a.hf) || a.hf < 0 || a.hf > 1e6) return null;
-      return { kind: 'hf', band: a.band, loanId: a.loanId, hf: a.hf };
+      if (a.onePriceSource !== undefined && a.onePriceSource !== true) return null;
+      return { kind: 'hf', band: a.band, loanId: a.loanId, hf: a.hf, ...(a.onePriceSource ? { onePriceSource: true } : {}) };
     case 'preGrace':
       if (!isInt(a.loanId, 0, Number.MAX_SAFE_INTEGER) || !isInt(a.hoursToEnd, 0, 24 * 365)) return null;
       return { kind: 'preGrace', loanId: a.loanId, hoursToEnd: a.hoursToEnd };
@@ -490,11 +525,28 @@ function parseAlert(raw: unknown): TelegramAlert | null {
       if (!isInt(a.releaseAt, 0, 2 ** 40)) return null;
       if (typeof a.code !== 'string' || !CODE.test(a.code)) return null;
       if (typeof a.lockHint !== 'boolean') return null;
-      return { kind: 'payout', what: a.what.replace(DOMAIN_DOT, '\u2024'), recipient: a.recipient.toLowerCase(), releaseAt: a.releaseAt, code: a.code, lockHint: a.lockHint };
+      if (a.priceHeld !== undefined && a.priceHeld !== true) return null;
+      return {
+        kind: 'payout', what: a.what.replace(DOMAIN_DOT, '\u2024'), recipient: a.recipient.toLowerCase(), releaseAt: a.releaseAt, code: a.code, lockHint: a.lockHint,
+        ...(a.priceHeld === true ? { priceHeld: true as const } : {}),
+      };
+    case 'payoutShort':
+      if (typeof a.least !== 'string' || !PLAIN.test(a.least) || typeof a.arrives !== 'string' || !PLAIN.test(a.arrives)) return null;
+      if (typeof a.recipient !== 'string' || !ADDRESS.test(a.recipient)) return null;
+      return { kind: 'payoutShort', least: a.least.replace(DOMAIN_DOT, '\u2024'), arrives: a.arrives.replace(DOMAIN_DOT, '\u2024'), recipient: a.recipient.toLowerCase() };
     case 'change':
       return parseChange(a);
     case 'protectionStep':
       return parseProtectionStep(a);
+    case 'changeReady': {
+      if (!(CHANGE_READY_STEPS as readonly unknown[]).includes(a.step)) return null;
+      const step = a.step as ChangeReadyStep;
+      // A change about an address names it; a setting names none.
+      const named = CHANGE_READY_NAMED.has(step);
+      if (named ? typeof a.subject !== 'string' || !ADDRESS.test(a.subject) : a.subject !== null) return null;
+      if (!isInt(a.lapsesAt, 1, 2 ** 40) || typeof a.lockHint !== 'boolean') return null;
+      return { kind: 'changeReady', step, subject: named ? (a.subject as string).toLowerCase() : null, lapsesAt: a.lapsesAt, lockHint: a.lockHint };
+    }
     case 'termsAnnounced':
       if (!isInt(a.version, 1, 2 ** 32 - 1) || !isInt(a.effectiveAt, 1, 2 ** 40)) return null;
       if (typeof a.offers !== 'boolean' || typeof a.autoLend !== 'boolean' || typeof a.instructions !== 'boolean' || typeof a.plans !== 'boolean') return null;
@@ -768,8 +820,10 @@ export function alertLinkPath(m: AddressedAlert): string {
     case 'replacement':
     case 'gather':
     case 'payout':
+    case 'payoutShort':
     case 'change':
     case 'protectionStep':
+    case 'changeReady':
       return '/vault/protection';
   }
 }
@@ -833,7 +887,7 @@ function renderBody(m: AddressedAlert, ctx: RenderContext): { text: string; titl
   switch (a.kind) {
     case 'hf':
       return {
-        text: formatAlert(a.band, ctx.locale, { chainName: ctx.chainName, loanId: a.loanId, hf: a.hf, frontendOrigin: ctx.appOrigin }),
+        text: formatAlert(a.band, ctx.locale, { chainName: ctx.chainName, loanId: a.loanId, hf: a.hf, onePriceSource: a.onePriceSource, frontendOrigin: ctx.appOrigin }),
         title: pushTitle(a.band, ctx.locale),
       };
     case 'preGrace':
@@ -863,8 +917,8 @@ function renderBody(m: AddressedAlert, ctx: RenderContext): { text: string; titl
             ? copy.lockAgain(w, c)
             : a.outcome === 'already-locked'
               ? copy.lockAlready(w, c)
-              : a.outcome === 'not-protected'
-                ? copy.lockNotProtected(w, c)
+              : a.outcome === 'no-vault'
+                ? copy.lockNoVault(w, c)
                 : a.outcome === 'not-allowed'
                   ? copy.lockNotAllowed(w, c)
                   : a.outcome === 'expired'
@@ -885,8 +939,11 @@ function renderBody(m: AddressedAlert, ctx: RenderContext): { text: string; titl
     }
     case 'payout': {
       const when = new Date(a.releaseAt * 1000).toISOString().slice(0, 16).replace('T', ' ');
-      return { text: copy.alertPayout(w, c, a.what, a.recipient, when, a.code, a.lockHint), title: copy.pushTitle };
+      const held = a.priceHeld === true ? ` ${copy.payoutPriceHeld}` : '';
+      return { text: copy.alertPayout(w, c, a.what, a.recipient, when, a.code, a.lockHint) + held, title: copy.pushTitle };
     }
+    case 'payoutShort':
+      return { text: copy.alertPayoutShort(w, c, a.least, a.arrives, a.recipient), title: copy.pushTitle };
     case 'change': {
       const when = new Date(a.effectiveAt * 1000).toISOString().slice(0, 16).replace('T', ' ');
       const what = copy.change(a.change, { subject: a.subject, value: a.value, what: a.what });
@@ -905,6 +962,18 @@ function renderBody(m: AddressedAlert, ctx: RenderContext): { text: string; titl
         (a.until === null ? '' : sc.until[a.until.label](new Date(a.until.at * 1000).toISOString().slice(0, 16).replace('T', ' '))) +
         payoutText(sc, a.step, a.phase, a.payout) +
         (a.by === null ? '' : sc.by(a.by)) +
+        (a.lockHint ? sc.notYouLock : sc.notYou);
+      return { text, title: copy.pushTitle };
+    }
+    case 'changeReady': {
+      const sc = protectionStepCopy(ctx.locale);
+      const until = new Date(a.lapsesAt * 1000).toISOString().slice(0, 16).replace('T', ' ');
+      const say = a.step === 'replacement' ? sc.readyNewOwner : sc.ready;
+      const text =
+        say(w, c, sc.what[a.step], until) +
+        protectionStepAddresses({ kind: a.step, subject: a.subject, other: null })
+          .map(({ role, address }) => sc[role](address))
+          .join('') +
         (a.lockHint ? sc.notYouLock : sc.notYou);
       return { text, title: copy.pushTitle };
     }
@@ -1299,7 +1368,7 @@ const AUTO_REASON_WORDS: Readonly<Record<AutoStepReason, string>> = {
   busy: 'a sale, offset, refinance or intent is live on the loan',
   priceUnread: 'a price the step needs could not be read',
   paused: 'the platform is paused',
-  locked: 'your account is locked or was replaced',
+  locked: 'your account is locked, was replaced or was recovered',
   collateralNotMoved: "the collateral has not yet moved to the holder's vault",
   attemptRefused: 'the last attempt was refused, so nothing moved',
   sanctioned: 'the owner is flagged by the sanctions screen',

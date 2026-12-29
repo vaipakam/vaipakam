@@ -14,7 +14,7 @@
 //   keeper able to sign is working the chain, so it is asked only by a keeper
 //   that can sign), and for each one calls
 //   `ProtectedAccountFacet.lockVaultFor(wallet)` when the chain allows it:
-//   protected mode on, not locked already. The owner must have granted the
+//   the wallet has a vault, protected mode on or off, not locked already. The owner must have granted the
 //   keeper `KEEPER_ACTION_LOCK_VAULT`; without it the protocol refuses
 //   (`KeeperAccessRequired`) and the chat is told so. Each request's outcome
 //   is reported to the agent, which records it and answers in the chat the
@@ -55,7 +55,8 @@ import { shortErr } from './callErrors';
 import { decodePos, encodePos, posAfter, type EventLedger, type LateLedger, type LedgerPos, type LedgerRow } from './eventLedger';
 import { boundedCall, type PassReader } from './passReader';
 import { protectedCopy, shortAddress } from './protectedCopy';
-import { readProtectedAccount } from './protectedVault';
+import { noVault, readProtectedAccount } from './protectedVault';
+import { HELD_FOR_PRICE } from './payoutParts';
 import { leadStageCutoffMs, RUN_DEADLINE_MARGIN_MS } from './runWindow';
 import type { ScanCursors } from './scanCursors';
 import type { StepSender } from './stepSender';
@@ -138,6 +139,8 @@ export const ALERT_MAX_AGE_SEC = 60 * 60;
  * (a recovery address, VLT-600): a step is reported in force only from an
  * event that says so, or from a request whose time had already come at its
  * block. #4915 tracks the notice read from the vault's state at that time.
+ * A change somebody still has to apply once its wait is over is told then, by
+ * its own notice (`readyChanges.ts`).
  */
 export const ALERT_EVENTS: readonly string[] = PROTECTION_STEP_EVENTS;
 const GATHER_EVENT = 'BorrowingGatherQueued';
@@ -217,7 +220,7 @@ export function protectedStoreOf(agent: AgentClient | null, db: D1Database, diam
 }
 
 /** How each LOCK request ended this run. */
-export type LockOutcome = 'locked' | 'locked-again' | 'already-locked' | 'not-protected' | 'not-allowed' | 'expired' | 'dropped-old' | `refused: ${string}`;
+export type LockOutcome = 'locked' | 'locked-again' | 'already-locked' | 'no-vault' | 'not-allowed' | 'expired' | 'dropped-old' | `refused: ${string}`;
 
 /** What the Telegram steps share with the pass. */
 export interface TelegramStepDeps {
@@ -255,7 +258,8 @@ export interface TelegramStepDeps {
 }
 
 interface AccountLock {
-  enabled: boolean;
+  /** The account's vault; zero when it has none. */
+  vault: Address;
   locked: boolean;
   /** When the current lock was first set (a repeat lock keeps it). */
   lockedAt: bigint;
@@ -390,7 +394,7 @@ async function lockOne(d: TelegramStepDeps, q: LockRequest, sendCutoff: number):
     d.sender.noteUnread(`lock:${q.wallet}`, `its account's settings (${shortErr(err)})`);
     return 'unread';
   }
-  if (!a.enabled) return 'not-protected';
+  if (noVault(a)) return 'no-vault';
   // A lock set since the newest request already did everything they asked:
   // a lock drops every loosening change pending when it is set, and one
   // asked for after it is newer than the request, so it is not the
@@ -416,7 +420,7 @@ async function lockOne(d: TelegramStepDeps, q: LockRequest, sendCutoff: number):
   }
   if (res === 'skipped' || res === 'idle') return d.sender.stopped ? 'stopped' : 'no-send-left';
   if (res === NOT_GRANTED) return 'not-allowed';
-  if (res === 'ProtectedModeOff') return 'not-protected';
+  if (res === 'NoVaultToLock') return 'no-vault';
   return `refused: ${res}`;
 }
 
@@ -736,7 +740,7 @@ async function workAlerts(d: TelegramStepDeps, work: AlertWork, report: AlertRep
  * #3092 r9). Read at the head, once per account a step; null when it could
  * not be read, and the alert then waits.
  */
-async function managerOf(d: TelegramStepDeps, cutoff: number, account: Address): Promise<Address | null> {
+export async function managerOf(d: TelegramStepDeps, cutoff: number, account: Address): Promise<Address | null> {
   try {
     const a = await boundedCall(cutoff, "the account's settings", () => readProtectedAccount(d.r, account));
     return a.retired ? lower(a.controller) : account;
@@ -853,11 +857,14 @@ async function ownAlert(
       const recipient = lower(args.recipient);
       if (id === null || recipient === null) return 'skip';
       let code: bigint;
+      let priceHeld: boolean;
       try {
         code = BigInt(await d.r.one<number | bigint>('requestCode', [id]));
+        // Why the withdrawal limit held it is on its row, not in the event.
+        priceHeld = Number((await d.r.one<{ limitReason: number }>('getPendingPayout', [id])).limitReason) === HELD_FOR_PRICE;
       } catch (err) {
         if (err instanceof PastRunDeadline) throw err;
-        d.sender.noteUnread(`alert:${id}`, `its request code (${shortErr(err)})`);
+        d.sender.noteUnread(`alert:${id}`, `its request code and what holds it (${shortErr(err)})`);
         return 'wait';
       }
       // The app's own rendering of the code (`formatRequestCode`), so the two
@@ -869,7 +876,7 @@ async function ownAlert(
       }
       const what = await describeAsset(d, Number(args.kind), lower(args.asset), uint(args.tokenId) ?? 0n, uint(args.amount) ?? 0n);
       const releaseAt = Number(uint(args.releaseAt) ?? 0n);
-      return { kind: 'payout', what, recipient, releaseAt, code: shown, lockHint: await lockWouldWork(d, account, manager) };
+      return { kind: 'payout', what, recipient, releaseAt, code: shown, lockHint: await lockWouldWork(d, account, manager), ...(priceHeld ? { priceHeld: true as const } : {}) };
     }
     default:
       return 'skip';
@@ -1000,7 +1007,7 @@ function alertRows(
  * subscriber and without the LOCK hint, which only a linked chat can act on.
  * A send is not bounded once started, so none starts past the step's cutoff.
  */
-async function sendOne(
+export async function sendOne(
   d: TelegramStepDeps,
   account: Address,
   to: Address,
@@ -1011,7 +1018,7 @@ async function sendOne(
 ): Promise<DeliveryOutcome> {
   if (Date.now() >= d.r.cutoff) throw new PastRunDeadline('owner alerts: the step reached its cutoff');
   const message: AddressedAlert = { chainId: d.chainId, wallet: account, ...(to !== account ? { to } : {}), ...(happenedAt === null ? {} : { happenedAt }), alert };
-  const hinted = alert.kind === 'payout' || alert.kind === 'change' || alert.kind === 'protectionStep';
+  const hinted = alert.kind === 'payout' || alert.kind === 'change' || alert.kind === 'protectionStep' || alert.kind === 'changeReady';
   const push = hinted ? { ...message, alert: { ...alert, lockHint: false } } : message;
   try {
     return await d.notify({
@@ -1157,7 +1164,7 @@ async function copyRecipients(d: TelegramStepDeps, account: Address, block: numb
  * mode and the global keeper pause are read from the contract rather than
  * from a copy of its rules.
  */
-async function lockWouldWork(d: TelegramStepDeps, account: Address, manager: Address): Promise<boolean> {
+export async function lockWouldWork(d: TelegramStepDeps, account: Address, manager: Address): Promise<boolean> {
   if (!d.lockOn || !d.canSign() || manager !== account) return false;
   try {
     return (await boundedCall(d.r.cutoff, 'the lock simulation', () => d.sender.wouldTake('lockVaultFor', [account]))) === true;
@@ -1173,7 +1180,7 @@ async function lockWouldWork(d: TelegramStepDeps, account: Address, manager: Add
  *  its own, so nothing is ever cut off the end: a number too long to show
  *  whole keeps its first and last digits around an ellipsis, and a token
  *  symbol is reduced to plain characters and shortened the same visible way. */
-async function describeAsset(d: TelegramStepDeps, kind: number, asset: Address | null, tokenId: bigint, amount: bigint): Promise<string> {
+export async function describeAsset(d: TelegramStepDeps, kind: number, asset: Address | null, tokenId: bigint, amount: bigint): Promise<string> {
   return plainField(await assetWords(d, kind, asset, tokenId, amount)) ?? '?';
 }
 
@@ -1208,11 +1215,11 @@ function shortLabel(s: string): string {
   return [...plain].length <= LABEL_SHOWN ? plain : `${[...plain].slice(0, LABEL_SHOWN - 1).join('').trimEnd()}…`;
 }
 
-const lower = (a: unknown): Address | null => {
+export const lower = (a: unknown): Address | null => {
   const s = String(a ?? '').toLowerCase();
   return /^0x[0-9a-f]{40}$/.test(s) ? (s as Address) : null;
 };
-const uint = (v: unknown): bigint | null => {
+export const uint = (v: unknown): bigint | null => {
   const s = String(v ?? '');
   return /^\d+$/.test(s) ? BigInt(s) : null;
 };

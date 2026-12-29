@@ -21,7 +21,8 @@ import { SectionHeading } from '../ui/SectionHeading';
 import { formatUtc } from '../ui/format';
 import { useNow } from '../ui/useNow';
 import { SIGNER_KEY, SignerActionFlow, useSignerHeld, type SignerChoice } from './SignerAction';
-import { MAX_SIGNERS, nomineeState, signerClock, type PendingSigner, type SignerFacts } from './signers';
+import { aliveRequests, pendingState, type PendingState } from './destinations';
+import { MAX_SIGNERS, removalState, signerClock, type PendingSigner, type SignerFacts } from './signers';
 
 type Hex = `0x${string}`;
 
@@ -87,7 +88,7 @@ export function SignersSection({ chain, own, facts, book }: Props) {
     const now = signerClock(f, nowMs);
     const label = (a: Hex) => savedFor(a)?.label ?? null;
     const pending = f.pending ?? [];
-    const taken = new Set([...(f.signers ?? []).map((s) => s.signer), ...pending.map((p) => p.signer)].map((a) => a.toLowerCase()));
+    const taken = new Set([...(f.signers ?? []).map((s) => s.signer), ...aliveRequests(pending, now).map((p) => p.signer)].map((a) => a.toLowerCase()));
     // A signer must be able to accept from its own key, so only a saved
     // wallet that proved control by signing can be asked.
     const choices = book.entries.filter((e) => e.kind === 'wallet' && !taken.has(e.address.toLowerCase()) && !same(e.address, own.account));
@@ -134,15 +135,16 @@ export function SignersSection({ chain, own, facts, book }: Props) {
             <p className="tier-b">{format('signer.count', { count: String(f.signers.length), max: String(MAX_SIGNERS) })}</p>
             <ul>
               {f.signers.map((s) => {
-                const removing = s.removeAt !== 0;
-                const due = removing && now !== null && now >= s.removeAt;
+                const removal = removalState(s, now);
+                const removing = removal !== null;
+                const due = removal === 'ready';
                 return (
                   <li key={s.signer} data-testid="signer-row" data-address={s.signer.toLowerCase()} data-removing={String(removing)}>
                     <p className="row-head">
                       {label(s.signer) ?? text('dest.unlabelled')} · <span className="badge">{text('dest.active')}</span>
                     </p>
                     <FullAddress address={s.signer} explorer={chain.blockExplorer} />
-                    {removing && <p className="tier-b">{format(due ? 'signer.removeReady' : 'signer.removeWaits', { at: formatUtc(s.removeAt) })}</p>}
+                    {removing && <p className="tier-b">{due ? format('signer.removeReady', { at: formatUtc(s.lapsesAt) }) : format('signer.removeWaits', { at: formatUtc(s.removeAt) })}</p>}
                     <p className="actions">
                       {!removing && (
                         <button type="button" className="btn" onClick={() => open({ action: 'remove', signer: s.signer })} data-testid="signer-remove">
@@ -194,8 +196,8 @@ export function SignersSection({ chain, own, facts, book }: Props) {
                   p={p}
                   explorer={chain.blockExplorer}
                   label={label(p.signer)}
-                  state={m === null || now === null ? null : nomineeState(p, m.delaySeconds, now)}
-                  windowEnd={m === null ? null : p.maturesAt + m.delaySeconds}
+                  state={now === null ? null : pendingState(p, now)}
+                  saved={savedFor(p.signer) !== null}
                   link={acceptLink(own.account, chain.chainId)}
                   open={open}
                 />
@@ -249,15 +251,17 @@ function NomineeRow({
   explorer,
   label,
   state,
-  windowEnd,
+  saved,
   link,
   open,
 }: {
   p: PendingSigner;
   explorer: string;
   label: string | null;
-  state: 'waiting' | 'ready' | 'expired' | null;
-  windowEnd: number | null;
+  state: PendingState | null;
+  /** Whether it is in the reader's address book: only such a wallet can be
+   *  asked (again). */
+  saved: boolean;
   link: string;
   open: (c: SignerChoice) => void;
 }) {
@@ -267,12 +271,10 @@ function NomineeRow({
     <li data-testid="signer-pending" data-address={p.signer.toLowerCase()} data-state={state ?? 'unknown'} data-accepted={String(p.accepted)}>
       <p className="row-head">{label ?? text('dest.unlabelled')}</p>
       <FullAddress address={p.signer} explorer={explorer} />
-      <p className="tier-b">{text(p.accepted ? 'signer.hasAccepted' : 'signer.notAcceptedYet')}</p>
+      {state !== 'expired' && <p className="tier-b">{text(p.accepted ? 'signer.hasAccepted' : 'signer.notAcceptedYet')}</p>}
       {state === 'waiting' && <p className="tier-b">{format('signer.waitsUntil', { at: formatUtc(p.maturesAt) })}</p>}
-      {state === 'ready' && windowEnd !== null && (
-        <p className="tier-b">{format(p.accepted ? 'signer.readyUntil' : 'signer.readyNeedsAccept', { at: formatUtc(windowEnd) })}</p>
-      )}
-      {state === 'expired' && windowEnd !== null && <p className="tier-b">{format('signer.lapsed', { at: formatUtc(windowEnd) })}</p>}
+      {state === 'ready' && <p className="tier-b">{format(p.accepted ? 'signer.readyUntil' : 'signer.readyNeedsAccept', { at: formatUtc(p.lapsesAt) })}</p>}
+      {state === 'expired' && <p className="tier-b">{text('signer.lapsed')}</p>}
       {state === null && <p className="tier-a">{text('dest.timingUnknown')}</p>}
       {!p.accepted && state !== 'expired' && (
         <>
@@ -298,9 +300,16 @@ function NomineeRow({
             {text('signer.apply')}
           </button>
         )}
-        <button type="button" className="btn" onClick={() => open({ action: 'cancelAdd', signer: p.signer })} data-testid="signer-cancel">
-          {text('signer.cancel')}
-        </button>
+        {state === 'expired' && saved && (
+          <button type="button" className="btn" onClick={() => open({ action: 'add', signer: p.signer })} data-testid="signer-ask-again">
+            {text('dest.askAgain')}
+          </button>
+        )}
+        {state !== 'expired' && (
+          <button type="button" className="btn" onClick={() => open({ action: 'cancelAdd', signer: p.signer })} data-testid="signer-cancel">
+            {text('signer.cancel')}
+          </button>
+        )}
       </p>
     </li>
   );

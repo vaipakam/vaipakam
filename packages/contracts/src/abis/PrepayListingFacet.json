@@ -1,24 +1,6 @@
 [
   {
     "type": "function",
-    "name": "assertOfferFillNotSanctioned",
-    "inputs": [
-      {
-        "name": "offerId",
-        "type": "uint96",
-        "internalType": "uint96"
-      },
-      {
-        "name": "borrowerWallet",
-        "type": "address",
-        "internalType": "address"
-      }
-    ],
-    "outputs": [],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
     "name": "executorCloseListingGrant",
     "inputs": [
       {
@@ -175,8 +157,32 @@
             "name": "borrowerVault",
             "type": "address",
             "internalType": "address"
+          },
+          {
+            "name": "forcedSale",
+            "type": "bool",
+            "internalType": "bool"
           }
         ]
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "isOfferListingLive",
+    "inputs": [
+      {
+        "name": "offerId",
+        "type": "uint96",
+        "internalType": "uint96"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "bool",
+        "internalType": "bool"
       }
     ],
     "stateMutability": "view"
@@ -219,12 +225,49 @@
   },
   {
     "type": "function",
+    "name": "requireOfferListingLive",
+    "inputs": [
+      {
+        "name": "offerId",
+        "type": "uint96",
+        "internalType": "uint96"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "seller",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "setCollateralListingExecutor",
     "inputs": [
       {
         "name": "executor",
         "type": "address",
         "internalType": "address"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "settleNftPurchase",
+    "inputs": [
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "proceeds",
+        "type": "uint256",
+        "internalType": "uint256"
       }
     ],
     "outputs": [],

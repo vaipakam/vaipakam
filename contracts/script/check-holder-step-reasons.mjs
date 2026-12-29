@@ -25,7 +25,14 @@
  *   4. a movement into the Diamond with a literal zero `ref` appears only in
  *      the no-loan sites (the perk), and no grant passes a literal zero `ref`;
  *   5. the policy host still asks the guard: `checkOutflow` in its outflow
- *      body, `checkGrant` in its grant.
+ *      body, `checkGrant` in its grant;
+ *   6. a step that acts for a party other than its caller
+ *      (`LibReentrancyGuard.actFor`, #4973) is one of the named entries, each
+ *      of which has checked that party's authority first;
+ *   7. a balance already in a vault is taken (a lien or reserve opened or
+ *      raised, an outflow to the platform) only at a place that names its
+ *      step, which then draws on the owner's own balance, or the reason it is
+ *      not free vault money (`lib/vault-takings.mjs`, where the places are).
  *
  * A reason not on the lists (HOLDER_PAYMENT, HOLDER_SALE, REPAYMENT without a
  * credit, ...) needs nothing here: the guard judges it by shape.
@@ -38,6 +45,7 @@ import { basename } from 'node:path';
 import { loadBuild } from './storage-layout-guard.mjs';
 import { BUILD_OUT_DIR } from './check-measured-delivery.mjs';
 import { walk, enclosingName } from './check-loan-terms-writer.mjs';
+import { ANSWERS, scanTakings, takingProblems } from './lib/vault-takings.mjs';
 
 /**
  * Each reason the guard exempts, and the files allowed to name it: the steps
@@ -46,7 +54,6 @@ import { walk, enclosingName } from './check-loan-terms-writer.mjs';
  */
 export const EXEMPT = {
   LIQUIDATION: [
-    'RiskFacet.sol',
     'RiskDiscountedLiquidationFacet.sol',
     'RiskMatchLiquidationFacet.sol',
     'FallbackMatchLegFacet.sol',
@@ -54,8 +61,15 @@ export const EXEMPT = {
     'ForcedSaleFacet.sol',
     // #4537 C1 — a basket loan's close-out sale (closing kinds only).
     'BasketSaleFacet.sol',
+    'BasketReduceSaleFacet.sol',
     // #4537 C3 — a basket loan's periodic interest sale (forced, keeper-run).
     'BasketOpenSaleFacet.sol',
+    // #3640 — the last sale of a loan whose price source ended: past the
+    // grace period, at the platform's own price, open to anyone.
+    'LastSaleFacet.sol',
+    // #3334 — the falling-price sale of an overdue loan's NFT: in the grace
+    // period, at the platform's own price, open to anyone once it has started.
+    'GraceNftSaleFacet.sol',
     // #3268 — the internal match's principal leg (payMatchedLeg) moved here.
     'SettlementLegFacet.sol',
   ],
@@ -68,7 +82,12 @@ export const EXEMPT = {
     'BasketInKindFacet.sol',
   ],
   SWAP: ['FallbackCustodyFacet.sol'],
-  CLAIM: ['ClaimFacet.sol'],
+  CLAIM: [
+    'ClaimFacet.sol',
+    // The two terminal claims' payouts, one part at a time, reached only from
+    // ClaimFacet's screened entries (self-only).
+    'ClaimPartsFacet.sol',
+  ],
   SELLER_CLAIM: ['SellerClaimFacet.sol'],
   RENTAL: [
     'RepayPeriodicFacet.sol',
@@ -86,6 +105,9 @@ export const EXEMPT = {
   ],
   RECYCLE: ['LibFeeEntitlement.sol', 'LibNotificationFee.sol', 'PerkFacet.sol'],
   INCENTIVE: ['OfferAcceptFeeFacet.sol'],
+  // The treasury's share of a step, paid only to the treasury: the step's own
+  // payment is what the guard judges.
+  FEE: ['TreasuryFeeFacet.sol'],
 };
 
 /** The guard's lists, by function, as this check expects them. */
@@ -101,6 +123,7 @@ export const GUARD_LISTS = {
     'RECOVERY_SWEEP',
     'CONSOLIDATION',
     'RECYCLE',
+    'FEE',
   ],
   isLienDraw: ['STANDING_INSTRUCTION', 'REPAYMENT'],
   isNoLoan: ['RECYCLE'],
@@ -116,7 +139,7 @@ export const DEFINERS = new Set(['VaultOutflowTypes.sol', 'LibHolderStepGuard.so
 export const HELPERS = { toConsolidatedHolder: 'CONSOLIDATION', toSellerClaim: 'SELLER_CLAIM' };
 
 /** Who may write a lien-release credit (a reserve or parked leg released, or a rental's return, #4211). */
-export const CREDITORS = ['StandingInstructionFacet.sol', 'AutoExtendChargeFacet.sol', 'SettlementLegFacet.sol'];
+export const CREDITORS = ['StandingInstructionFacet.sol', 'StandingInstructionStepFacet.sol', 'AutoExtendChargeFacet.sol', 'SettlementLegFacet.sol'];
 
 /** The Diamond-bound helpers and the grant, and where their `ref` argument sits. */
 export const REF_ARG = { toDiamond: 5, toDiamondERC20: 3, toDiamondExact: 3, tryToDiamond: 3, grant: 7 };
@@ -133,6 +156,15 @@ export const ENFORCERS = [
   { site: 'src/facets/VaultOutflowFacet.sol:VaultOutflowFacet.vaultGrant', call: 'checkGrant' },
 ];
 
+/** The entries that may name the party a step acts for (#4973). */
+export const ACTOR_NAMERS = [
+  'src/facets/ClaimFacet.sol:ClaimFacet.runClaim',
+  'src/facets/SafetyStepFacet.sol:SafetyStepFacet.runSafetyAddCollateral',
+  'src/facets/SafetyStepFacet.sol:SafetyStepFacet.runSafetyClaim',
+  'src/facets/SafetyStepFacet.sol:SafetyStepFacet.runSafetyCosignPayout',
+  'src/facets/SafetyStepFacet.sol:SafetyStepFacet.runSafetyCancelPayout',
+];
+
 const isLib = (e, name) => e?.nodeType === 'Identifier' && e.name === name;
 
 /** What the units name, per file and per guard function. Pure. */
@@ -141,6 +173,7 @@ export function scan(units) {
     reasons: [], // { file, member, at }
     credits: [], // { file, at }
     zeroRefs: [], // { file, helper, at }
+    actorNamers: [], // at
     guard: {}, // fn -> Set(member)
     guardCalls: new Map(), // site -> Set(member)
   };
@@ -163,6 +196,8 @@ export function scan(units) {
           out.reasons.push({ file, member: HELPERS[node.memberName], at: `${at} (via ${node.memberName})` });
         } else if (isLib(e, 'LibLienDraw') && node.memberName === 'credit') {
           out.credits.push({ file, at });
+        } else if (isLib(e, 'LibReentrancyGuard') && node.memberName === 'actFor') {
+          out.actorNamers.push(at);
         } else if (isLib(e, 'LibHolderStepGuard')) {
           if (!out.guardCalls.has(at)) out.guardCalls.set(at, new Set());
           out.guardCalls.get(at).add(node.memberName);
@@ -210,6 +245,11 @@ export function verdict(found) {
       problems.push(`${c.at}: writes a lien-release credit — only ${CREDITORS.join(', ')} release a lien or settle a rental return in the same step`);
     }
   }
+  for (const at of found.actorNamers) {
+    if (!ACTOR_NAMERS.includes(at)) {
+      problems.push(`${at}: names the party a step acts for — only ${ACTOR_NAMERS.join(', ')} do, after checking that party's authority`);
+    }
+  }
   for (const z of found.zeroRefs) {
     if (!ZERO_REF_ALLOWED[z.helper].includes(z.file)) {
       problems.push(`${z.at}: LibVaultOutflow.${z.helper} with ref 0 — a movement that concerns a loan must name it`);
@@ -243,13 +283,14 @@ export function main(argv = process.argv.slice(2)) {
     for (const p of build.problems) console.error(`  ✗ ${p}`);
     return 1;
   }
-  const problems = verdict(scan([...build.units.values()]));
+  const units = [...build.units.values()];
+  const problems = [...verdict(scan(units)), ...takingProblems(scanTakings(units))];
   if (problems.length) {
     for (const p of problems) console.error(`  ✗ ${p}`);
     return 1;
   }
   console.log(
-    `  ✓ the ${Object.keys(EXEMPT).length} exempt reasons stay with their forced steps, the guard's lists match, and the policy asks the guard`,
+    `  ✓ the ${Object.keys(EXEMPT).length} exempt reasons stay with their forced steps, the guard's lists match, and the policy asks the guard; ${Object.keys(ANSWERS).length} places that take vault money each name their step or their reason`,
   );
   return 0;
 }

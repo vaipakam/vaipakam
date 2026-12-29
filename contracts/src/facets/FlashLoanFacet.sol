@@ -2,11 +2,13 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibFeeLevels} from "../libraries/LibFeeLevels.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibTiming} from "../libraries/LibTiming.sol";
 import {LibRiskAccess} from "../libraries/LibRiskAccess.sol";
 import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 import {LibTerms} from "../libraries/LibTerms.sol";
+import {LibRevert} from "../libraries/LibRevert.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
 import {LibFeeFloor} from "../libraries/LibFeeFloor.sol";
 import {LibDelivery} from "../libraries/LibDelivery.sol";
@@ -74,7 +76,7 @@ contract FlashLoanFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcces
     bytes32 internal constant CALLBACK_SUCCESS = keccak256("ERC3156FlashBorrower.onFlashLoan");
     /// @notice The highest either bound on a lender's fee may be set
     ///         (#4150). The bounds themselves are 0 until set.
-    uint16 internal constant FEE_BOUND_MAX_BPS = 100;
+    uint16 internal constant FEE_BOUND_MAX_BPS = 30;
     /// @notice The sources bound's default and its governance range.
     uint8 internal constant DEFAULT_MAX_SOURCES = 8;
     uint8 internal constant MIN_MAX_SOURCES = 2;
@@ -85,19 +87,27 @@ contract FlashLoanFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcces
         address indexed receiver, address indexed asset, uint256 amount, uint256 totalFee, uint256 sourcesUsed
     );
     /// @notice One source's part of a flash loan: what it lent, the fee its
-    ///         owner kept and the platform's share.
+    ///         owner kept, the platform's share, and what the lending vault
+    ///         measured it gained: at least the fee, more when somebody paid
+    ///         the vault during the call. `gained - platformPart` joins the
+    ///         lender's free balance.
     event FlashLoanSource(
-        address indexed lender, address indexed asset, uint256 amount, uint256 lenderPart, uint256 platformPart
+        address indexed lender, address indexed asset, uint256 amount, uint256 lenderPart, uint256 platformPart,
+        uint256 gained
     );
     /// @notice A named source was skipped, with the refusal's selector.
     event FlashSourceSkipped(uint256 indexed sourceIndex, bytes4 reason);
     /// @notice A lender set or changed its flash consent for one asset.
-    event FlashConsentSet(address indexed lender, address indexed lendingAsset, bool on, uint16 feeBps);
+    ///         `platformShareBps` is the platform's part of a fee in force at
+    ///         that moment (0 when the consent is withdrawn). The part may
+    ///         change later inside its ceiling without asking the lender
+    ///         again; the figure here is what they agreed at.
+    event FlashConsentSet(
+        address indexed lender, address indexed lendingAsset, bool on, uint16 feeBps, uint16 platformShareBps
+    );
     event FlashLendingEnabledSet(bool enabled);
     /// @notice The bounds on a lender's fee changed (#4150).
     event FlashFeeBoundsSet(uint16 minFeeBps, uint16 maxFeeBps);
-    /// @notice The platform's part of a flash fee changed (#4150).
-    event FlashPlatformShareSet(uint16 oldShareBps, uint16 newShareBps);
     event FlashMaxSourcesSet(uint8 maxSources);
     event FlashAssetOffSet(address indexed asset, bool off);
 
@@ -151,7 +161,7 @@ contract FlashLoanFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcces
         emit FlashLendingEnabledSet(enabled);
     }
 
-    /// @notice Set the bounds on a lender's fee, 0 <= min <= max <= 100 bps
+    /// @notice Set the bounds on a lender's fee, 0 <= min <= max <= 30 bps
     ///         (#4150). Until this is first called flash lending cannot be
     ///         turned on; the launch configuration sets both to 5. They are tested when a consent is set and
     ///         never again: a consent keeps its own fee, so a change here
@@ -172,19 +182,6 @@ contract FlashLoanFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcces
         c.maxFeeBps = maxFeeBps;
         c.feeBoundsSet = true;
         emit FlashFeeBoundsSet(minFeeBps, maxFeeBps);
-    }
-
-    /// @notice Set the platform's part of a flash fee, in bps of the fee
-    ///         (#4150): 0 (the default: the lender keeps the whole fee) up to
-    ///         the yield fee rate in force. A later cut to that rate caps the
-    ///         part a draw takes at the rate then in force.
-    function setFlashPlatformShare(uint16 shareBps) external onlyRole(LibAccessControl.ADMIN_ROLE) {
-        uint256 rate = LibVaipakam.cfgTreasuryFeeBps();
-        if (shareBps > rate) revert IVaipakamErrors.ParameterOutOfRange("flashPlatformShareBps", shareBps, 0, rate);
-        LibVaipakam.FlashLendingConfig storage c = LibVaipakam.storageSlot().flashCfg;
-        uint16 old = c.platformShareBps;
-        c.platformShareBps = shareBps;
-        emit FlashPlatformShareSet(old, shareBps);
     }
 
     /// @notice Set the most sources one flash loan may name (2 to 16).
@@ -221,8 +218,8 @@ contract FlashLoanFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcces
     ///         takes it (the setting capped at the yield fee rate in force).
     ///         0 means the lender keeps the whole fee.
     function getFlashPlatformShare() external view returns (uint16 setBps, uint256 inForceBps) {
-        setBps = LibVaipakam.storageSlot().flashCfg.platformShareBps;
-        inForceBps = _platformShareBps();
+        setBps = uint16(LibFeeLevels.inForce(LibFeeLevels.Fee.FlashPlatformShare));
+        inForceBps = LibFeeLevels.flashPlatformShareBps();
     }
 
     /// @notice Whether `asset` may be flash-lent now: the feature is on, the
@@ -231,6 +228,17 @@ contract FlashLoanFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcces
     function isFlashEligible(address asset) external view returns (bool) {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         return s.flashCfg.enabled && _assetEligible(s, asset);
+    }
+
+    /// @notice The bounds fixed in code: what {setFlashFeeBounds} accepts for
+    ///         either bound on a lender's fee, and what {setFlashMaxSources}
+    ///         accepts for the most sources of one loan.
+    function getFlashFixedBounds()
+        external
+        pure
+        returns (uint16 leastFeeBps, uint16 mostFeeBps, uint8 leastMaxSources, uint8 mostMaxSources)
+    {
+        return (0, FEE_BOUND_MAX_BPS, MIN_MAX_SOURCES, MAX_MAX_SOURCES);
     }
 
     // ─── The lender's consent ───────────────────────────────────────────
@@ -280,21 +288,25 @@ contract FlashLoanFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcces
         } else {
             feeBps = 0;
         }
-        s.flashConsent[msg.sender][lendingAsset] =
-            LibVaipakam.FlashConsent({on: on, feeBps: feeBps, setAt: uint64(block.timestamp)});
-        emit FlashConsentSet(msg.sender, lendingAsset, on, feeBps);
+        uint16 share = on ? uint16(LibFeeLevels.flashPlatformShareBps()) : 0;
+        s.flashConsent[msg.sender][lendingAsset] = LibVaipakam.FlashConsent({
+            on: on, feeBps: feeBps, setAt: uint64(block.timestamp), platformShareBps: share
+        });
+        emit FlashConsentSet(msg.sender, lendingAsset, on, feeBps, share);
     }
 
     /// @notice A lender's flash consent for one asset, and its lending
     ///         balance there now (the most one flash loan could draw from it).
+    ///         `platformShareBps` is the platform's part of a fee when the
+    ///         consent was given; {getFlashPlatformShare} is the one in force.
     function getFlashConsent(address lender, address lendingAsset)
         external
         view
-        returns (bool on, uint16 feeBps, uint64 setAt, uint256 balance)
+        returns (bool on, uint16 feeBps, uint64 setAt, uint256 balance, uint16 platformShareBps)
     {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.FlashConsent storage c = s.flashConsent[lender][lendingAsset];
-        return (c.on, c.feeBps, c.setAt, _lendingBalance(s, lender, lendingAsset));
+        return (c.on, c.feeBps, c.setAt, _lendingBalance(s, lender, lendingAsset), c.platformShareBps);
     }
 
     // ─── The borrower ─────────────────────────────────────────────────────
@@ -333,15 +345,10 @@ contract FlashLoanFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcces
         bytes calldata data
     ) external nonReentrant whenNotPaused returns (uint256 totalFee) {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        if (!s.flashCfg.enabled) revert FlashLendingDisabled();
-        LibFacet.requireAssetNotPaused(asset);
+        _requireLending(s, asset);
         // The borrower opens exposure against lenders' balances: the strict
         // opening screen (PLT-065), refusing on an unreadable screen.
         LibVaipakam.assertMayOpenScreen(msg.sender);
-        // #4150 — the closing part of the opening rule only: a borrower is a
-        // contract and is not asked for the Terms. The lender's own consent
-        // keeps the Terms condition ({setFlashConsent}, {_source}).
-        LibTerms.requireNetworkOpen(s);
         if (msg.sender.code.length == 0) revert FlashReceiverNotContract();
 
         (uint256[] memory take, uint256[] memory fees, bytes4[] memory skips, uint256 got) =
@@ -415,6 +422,8 @@ contract FlashLoanFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcces
     ///         now, by the same walk (a repeated lender is refused, a short
     ///         list reverts `FlashShort`). The caller is the one screened for
     ///         self-lending; the borrower's own fee limit is not applied.
+    ///         Where no loan would be made now ({_refusal}) it refuses with
+    ///         the loan's own reason.
     ///         Like every Diamond view it reverts `FlashLoanInProgress` while a
     ///         flash loan is open, so read it before calling {flashLoan}.
     function flashFee(address asset, uint256 amount, address[] calldata lenders)
@@ -423,6 +432,7 @@ contract FlashLoanFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcces
         returns (uint256 fee)
     {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        _requireLending(s, asset);
         (, uint256[] memory fees,, uint256 got) =
             _walk(s, asset, amount, type(uint16).max, lenders, msg.sender);
         if (got < amount) revert FlashShort(got, amount);
@@ -431,15 +441,38 @@ contract FlashLoanFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcces
         }
     }
 
-    /// @notice The most {flashLoan} could lend of `asset` from `sources` now.
+    /// @notice The most {flashLoan} could lend of `asset` from `sources` now:
+    ///         0 while no loan would be made at all ({_refusal}).
     ///         Reverts `FlashLoanInProgress` while a flash loan is open, like
     ///         every Diamond view.
     function maxFlashLoan(address asset, address[] calldata lenders) external view returns (uint256 got) {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        if (_refusal(s, asset).length != 0) return 0;
         (,,, got) = _walk(s, asset, type(uint256).max, type(uint16).max, lenders, msg.sender);
     }
 
     // ─── Internals ────────────────────────────────────────────────────────
+
+    /// @dev Why no flash loan of `asset` would be made now, whoever asks, as
+    ///      the refusal's own error; empty when one may be. The loan and both
+    ///      quotes ask it, so a quote never answers for a loan that would be
+    ///      refused.
+    ///      #4150 — of the opening rule only the closing part: a borrower is a
+    ///      contract and is not asked for the Terms. The lender's own consent
+    ///      keeps the Terms condition ({setFlashConsent}, {_source}).
+    function _refusal(LibVaipakam.Storage storage s, address asset) private view returns (bytes memory) {
+        if (LibPausable.paused()) return abi.encodeWithSelector(LibPausable.EnforcedPause.selector);
+        if (!s.flashCfg.enabled) return abi.encodeWithSelector(FlashLendingDisabled.selector);
+        if (LibFacet.isAssetPaused(asset)) return abi.encodeWithSelector(IVaipakamErrors.AssetPaused.selector, asset);
+        uint64 since = s.networkClosingSince;
+        if (since != 0) return abi.encodeWithSelector(LibTerms.NetworkClosing.selector, since);
+        return "";
+    }
+
+    function _requireLending(LibVaipakam.Storage storage s, address asset) private view {
+        bytes memory refusal = _refusal(s, asset);
+        if (refusal.length != 0) LibRevert.bubble(refusal);
+    }
 
     /// @dev The walk {flashLoan} and both views run: the request's checks,
     ///      the repeated-lender refusal, then each lender in order, skipping a
@@ -542,19 +575,19 @@ contract FlashLoanFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcces
     ///      lender's fee (its own setting, #4150) through the fee host, and
     ///      leave the rest (and any surplus) as the lender's free balance.
     function _book(address asset, address[] memory drawn) private {
-        uint256 shareBps = _platformShareBps();
+        uint256 shareBps = LibFeeLevels.flashPlatformShareBps();
         for (uint256 k; k < drawn.length; ++k) {
             address lender = drawn[k];
             (, uint256 amt, uint256 fee) = LibFlashPlan.vaultAt(k);
             uint256 gained = LibFlashPlan.gainedAt(k);
             LibVaipakam.recordVaultDeposit(lender, asset, gained);
             uint256 platform = (fee * shareBps) / 10_000;
-            emit FlashLoanSource(lender, asset, amt, fee - platform, platform);
+            emit FlashLoanSource(lender, asset, amt, fee - platform, platform, gained);
             // #4150 — with no platform part (a zero fee, or the part set to
             // 0) the fee host is not called: nothing is pulled, accrued or
             // announced, and the lender keeps the whole fee.
             if (platform != 0) {
-                LibFacet.vaultFeeToTreasury(lender, asset, platform, LibFeeFloor.other());
+                LibFacet.vaultFeeToTreasury(lender, asset, platform, 0, LibFeeFloor.other());
             }
             // The rest of the rise (the lender's part, and any surplus a
             // plain transfer added during the call) is the lender's free
@@ -564,22 +597,12 @@ contract FlashLoanFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcces
         }
     }
 
-    /// @dev The platform's part in force: the setting, capped at the yield
-    ///      fee rate in force.
-    function _platformShareBps() private view returns (uint256) {
-        uint256 set = LibVaipakam.storageSlot().flashCfg.platformShareBps;
-        uint256 rate = LibVaipakam.cfgTreasuryFeeBps();
-        return set < rate ? set : rate;
-    }
-
     function _assetEligible(LibVaipakam.Storage storage s, address asset) private view returns (bool) {
-        return asset != s.vpfiToken && !s.flashAssetOff[asset] && LibRiskAccess._isBlueChip(asset);
+        return asset != s.vpfiToken && !s.flashAssetOff[asset] && LibRiskAccess._isFirstLevel(asset);
     }
 
     function _maxSources(LibVaipakam.Storage storage s) private view returns (uint8) {
         uint8 m = s.flashCfg.maxSources;
-        if (m != 0) return m;
-        uint8 f = s.instantCfg.maxFills;
-        return f == 0 ? DEFAULT_MAX_SOURCES : f;
+        return m == 0 ? DEFAULT_MAX_SOURCES : m;
     }
 }

@@ -12,6 +12,9 @@ import {VPFIDiscountAccumulatorFacet} from "../src/facets/VPFIDiscountAccumulato
 import {VPFITokenFacet} from "../src/facets/VPFITokenFacet.sol";
 import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
+import {LibTestFees} from "./helpers/LibTestFees.sol";
+import {FeeLevelsFacet} from "../src/facets/FeeLevelsFacet.sol";
+import {ProtocolBroadcastFacet} from "../src/facets/ProtocolBroadcastFacet.sol";
 
 /// @title VPFIDiscountTimeWeightedTest
 /// @notice T-087 Sub 1.E — exercises the full ring-buffer TWA + min-history
@@ -54,7 +57,6 @@ contract VPFIDiscountTimeWeightedTest is SetupTest {
 
         VPFITokenFacet(address(diamond)).setCanonicalVPFIChain(true);
         VPFITokenFacet(address(diamond)).setVPFIToken(address(vpfiToken));
-        VPFIDiscountFacet(address(diamond)).setVPFIDiscountRate(1e15);
 
         staker = makeAddr("staker");
         otherStaker = makeAddr("otherStaker");
@@ -73,7 +75,7 @@ contract VPFIDiscountTimeWeightedTest is SetupTest {
 
     function _unstake(address user, uint256 amount) internal {
         vm.prank(user);
-        VPFIDiscountFacet(address(diamond)).withdrawVPFIFromVault(amount);
+        VPFIDiscountFacet(address(diamond)).withdrawVPFIFromVault(amount, user, amount);
     }
 
     function _effective(address user)
@@ -274,28 +276,22 @@ contract VPFIDiscountTimeWeightedTest is SetupTest {
 
     // ─── Tier-table version invalidation ──────────────────────────────
 
-    /// @notice Mirror the event the production setter emits so
-    ///         `vm.expectEmit` can match by topic. Anonymous-mode lets us
-    ///         skip declaring it on every test contract.
-    event TierTableVersionBumped(uint16 newVersion);
-
-    function test_TierTableVersion_BumpedOnThresholdChange() public {
-        // `s.tierTableVersion` starts at 0 on a fresh diamond; first
-        // bump → 1.
-        vm.expectEmit(false, false, false, true, address(diamond));
-        emit TierTableVersionBumped(1);
-        ConfigFacet(address(diamond)).setVpfiTierThresholds(
-            100 ether,
-            1_000 ether,
-            5_000 ether,
-            20_000 ether
+    /// @dev A change of the table raises its version, which tells the other
+    ///      networks to drop what they remembered.
+    function test_TierTableVersion_RaisedOnThresholdChange() public {
+        uint16 was = ProtocolBroadcastFacet(address(diamond)).getTierTableVersion();
+        uint16[4] memory discounts;
+        // Lower starts: nobody pays more, so it applies at once.
+        FeeLevelsFacet(address(diamond)).setVpfiDiscountTable(
+            discounts, [uint256(90 ether), 900 ether, 4_000 ether, 19_000 ether]
         );
+        assertEq(ProtocolBroadcastFacet(address(diamond)).getTierTableVersion(), was + 1);
     }
 
-    function test_TierTableVersion_BumpedOnDiscountBpsChange() public {
-        vm.expectEmit(false, false, false, true, address(diamond));
-        emit TierTableVersionBumped(1);
-        ConfigFacet(address(diamond)).setVpfiTierDiscountBps(1000, 1500, 2000, 2400);
+    function test_TierTableVersion_RaisedOnDiscountBpsChange() public {
+        uint16 was = ProtocolBroadcastFacet(address(diamond)).getTierTableVersion();
+        LibTestFees.setTierDiscounts(address(diamond), 1100, 1500, 2000, 2400);
+        assertEq(ProtocolBroadcastFacet(address(diamond)).getTierTableVersion(), was + 1);
     }
 
     // ─── ConfigFacet bounds ───────────────────────────────────────────

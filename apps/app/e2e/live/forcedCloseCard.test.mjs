@@ -65,9 +65,10 @@ const CHAIN_FACTS = Object.freeze({
   sequencerHealthy: true,
   paused: false,
   lenderKycAdmitted: true,
-  internalMatchCandidate: false,
+  collateralLeft: true,
   liquidAtOpening: true,
   pairPrice: 'priced',
+  lastSalePhase: 'none',
   ltvCollapsed: false,
 });
 const chainFacts = (over = {}) => ({ ...CHAIN_FACTS, ...over });
@@ -82,7 +83,7 @@ describe('declaredStateConsistent', () => {
       ['blocked-kyc', { lenderKycAdmitted: false }],
       ['not-yet', { defaultable: false }],
       ['blocked-sequencer', { sequencerHealthy: false }],
-      ['ready-internal-match', { internalMatchCandidate: true }],
+      ['ready-nothing-left', { collateralLeft: false }],
       ['ready-rental', { assetType: 'rental' }],
       ['ready-in-kind', { ltvCollapsed: true }],
       ['ready-in-kind', { collateralIsNft: true }],
@@ -125,7 +126,7 @@ describe('declaredStateConsistent', () => {
 
   it('lets a read fact contradict the declaration even when another fact was unreadable', () => {
     // No value of the unread match makes a not-defaultable loan ready.
-    const v = declaredStateConsistent('ready-in-kind', chainFacts({ defaultable: false, internalMatchCandidate: undefined }));
+    const v = declaredStateConsistent('ready-in-kind', chainFacts({ defaultable: false, collateralLeft: undefined }));
     expect(v.judged).toBe(true);
     expect(v.consistent).toBe(false);
     expect(v.why).toMatch(/resolves to "not-yet"/);
@@ -423,7 +424,7 @@ describe('forcedCloseVerdict', () => {
           ...notYet,
           declaredState: 'not-yet',
           declaredBlock: '100',
-          declaredChain: chainFacts({ defaultable: true, internalMatchCandidate: false }),
+          declaredChain: chainFacts({ defaultable: true, collateralLeft: true }),
         },
         declaredCopy,
       );
@@ -438,7 +439,7 @@ describe('forcedCloseVerdict', () => {
           ...notYet,
           declaredState: 'not-yet',
           declaredBlock: '100',
-          declaredChain: chainFacts({ defaultable: false, internalMatchCandidate: false }),
+          declaredChain: chainFacts({ defaultable: false, collateralLeft: true }),
         },
         declaredCopy,
       );
@@ -463,7 +464,7 @@ describe('forcedCloseVerdict', () => {
           ...notYet,
           declaredState: 'not-yet',
           declaredBlock: '100',
-          declaredChain: chainFacts({ defaultable: undefined, internalMatchCandidate: false }),
+          declaredChain: chainFacts({ defaultable: undefined, collateralLeft: true }),
         },
         declaredCopy,
       );
@@ -488,7 +489,7 @@ describe('forcedCloseVerdict', () => {
           ...notYet,
           declaredState: 'not-yet',
           declaredBlock: '100',
-          declaredChain: chainFacts({ defaultable: false, internalMatchCandidate: false }),
+          declaredChain: chainFacts({ defaultable: false, collateralLeft: true }),
           seenRenders: [
             { ...withheldControl, text: FORCED_CLOSE.notYet, visibleText: FORCED_CLOSE.notYet, declaredState: 'unknown', declaredBlock: null },
             { ...withheldControl, text: FORCED_CLOSE.notYet, visibleText: FORCED_CLOSE.notYet, declaredState: 'not-yet', declaredBlock: '100' },
@@ -536,7 +537,7 @@ describe('forcedCloseVerdict', () => {
           ...notYet,
           declaredState: 'not-yet',
           declaredBlock: '100',
-          declaredChain: chainFacts({ defaultable: false, internalMatchCandidate: false }),
+          declaredChain: chainFacts({ defaultable: false, collateralLeft: true }),
           seenRenders: [{ ...withheldControl, text: FORCED_CLOSE.unknown, visibleText: FORCED_CLOSE.unknown }],
         },
         declaredCopy,
@@ -551,7 +552,7 @@ describe('forcedCloseVerdict', () => {
           ...painting(FORCED_CLOSE.readyNeedsRoute),
           declaredState: 'ready-in-kind',
           declaredBlock: '100',
-          declaredChain: chainFacts({ defaultable: true, internalMatchCandidate: false }),
+          declaredChain: chainFacts({ defaultable: true, collateralLeft: true }),
         },
         declaredCopy,
       );
@@ -566,7 +567,7 @@ describe('forcedCloseVerdict', () => {
           ...painting(FORCED_CLOSE.readyNeedsRoute),
           declaredState: 'ready-needs-route',
           declaredBlock: '100',
-          declaredChain: chainFacts({ defaultable: true, internalMatchCandidate: false }),
+          declaredChain: chainFacts({ defaultable: true, collateralLeft: true }),
         },
         declaredCopy,
       );
@@ -593,7 +594,7 @@ describe('forcedCloseVerdict', () => {
           ...notYet,
           declaredState: 'not-yet',
           declaredBlock: '100',
-          declaredChain: chainFacts({ defaultable: false, internalMatchCandidate: false }),
+          declaredChain: chainFacts({ defaultable: false, collateralLeft: true }),
           seenRenders: [
             { ...withheldControl, text: FORCED_CLOSE.readyNeedsRoute, visibleText: FORCED_CLOSE.readyNeedsRoute, declaredState: 'not-yet', declaredBlock: '99' },
           ],
@@ -636,7 +637,7 @@ describe('forcedCloseVerdict', () => {
           submitDisabled: false,
           confirmExpected: true,
           confirmText: null,
-          declaredChain: chainFacts({ defaultable: false, internalMatchCandidate: false }),
+          declaredChain: chainFacts({ defaultable: false, collateralLeft: true }),
         },
         declaredCopy,
       );
@@ -1084,7 +1085,7 @@ describe('round 7 review findings', () => {
     // `readyNeedsRoute` deliberately excluded — see below.
     readyCopy: [
       FORCED_CLOSE.readyInKind,
-      FORCED_CLOSE.readyInternalMatch,
+      FORCED_CLOSE.readyNothingLeft,
       FORCED_CLOSE.readyRental,
     ],
     receiptLead: FORCED_CLOSE.receipt.youReceive,
@@ -1203,7 +1204,7 @@ describe('round 8 review findings', () => {
     unknownCopy: FORCED_CLOSE.unknown,
     readyCopy: [
       FORCED_CLOSE.readyInKind,
-      FORCED_CLOSE.readyInternalMatch,
+      FORCED_CLOSE.readyNothingLeft,
       FORCED_CLOSE.readyRental,
     ],
     withheldCopy: [
@@ -1289,7 +1290,7 @@ describe('round 8 review findings', () => {
 describe('round 9 review findings', () => {
   const copy = {
     unknownCopy: FORCED_CLOSE.unknown,
-    readyCopy: [FORCED_CLOSE.readyInKind, FORCED_CLOSE.readyInternalMatch, FORCED_CLOSE.readyRental],
+    readyCopy: [FORCED_CLOSE.readyInKind, FORCED_CLOSE.readyNothingLeft, FORCED_CLOSE.readyRental],
     withheldCopy: [FORCED_CLOSE.unknown, FORCED_CLOSE.notYet, FORCED_CLOSE.readyNeedsRoute],
     receiptLead: FORCED_CLOSE.receipt.youReceive,
   };
@@ -1405,7 +1406,7 @@ describe('the calibration covers EVERY shipped locale, not only English', () => 
 describe('round 11 review findings', () => {
   const copy = {
     unknownCopy: FORCED_CLOSE.unknown,
-    readyCopy: [FORCED_CLOSE.readyInKind, FORCED_CLOSE.readyInternalMatch, FORCED_CLOSE.readyRental],
+    readyCopy: [FORCED_CLOSE.readyInKind, FORCED_CLOSE.readyNothingLeft, FORCED_CLOSE.readyRental],
     withheldCopy: [FORCED_CLOSE.unknown, FORCED_CLOSE.notYet, FORCED_CLOSE.readyNeedsRoute],
     recognisedCopy: [
       FORCED_CLOSE.unknown,
@@ -2579,7 +2580,7 @@ describe('round 33 review findings', () => {
 
   const copy = {
     unknownCopy: FORCED_CLOSE.unknown,
-    readyCopy: [FORCED_CLOSE.readyInKind, FORCED_CLOSE.readyInternalMatch, FORCED_CLOSE.readyRental],
+    readyCopy: [FORCED_CLOSE.readyInKind, FORCED_CLOSE.readyNothingLeft, FORCED_CLOSE.readyRental],
     withheldCopy: [FORCED_CLOSE.unknown, FORCED_CLOSE.notYet, FORCED_CLOSE.readyNeedsRoute],
     recognisedCopy: [
       FORCED_CLOSE.unknown,
@@ -2588,7 +2589,7 @@ describe('round 33 review findings', () => {
       FORCED_CLOSE.blockedSequencer,
       FORCED_CLOSE.blockedNoConsent,
       FORCED_CLOSE.readyInKind,
-      FORCED_CLOSE.readyInternalMatch,
+      FORCED_CLOSE.readyNothingLeft,
       FORCED_CLOSE.readyRental,
       FORCED_CLOSE.readyNeedsRoute,
     ],
@@ -2734,7 +2735,7 @@ describe('round 33 review findings', () => {
       const v = forcedCloseVerdict(
         {
           ...base,
-          bodyText: `${FORCED_CLOSE.readyInKind} ${FORCED_CLOSE.readyInternalMatch}`,
+          bodyText: `${FORCED_CLOSE.readyInKind} ${FORCED_CLOSE.readyNothingLeft}`,
           text: FORCED_CLOSE.readyInKind,
         },
         copy,
@@ -2764,7 +2765,7 @@ describe('round 33 review findings', () => {
         'blockedSequencer',
         'blockedNoConsent',
         'readyInKind',
-        'readyInternalMatch',
+        'readyNothingLeft',
         'readyRental',
         'readyNeedsRoute',
       ];
@@ -2797,7 +2798,7 @@ describe('round 33 review findings', () => {
 describe('round 35 review findings', () => {
   const copy = {
     unknownCopy: FORCED_CLOSE.unknown,
-    readyCopy: [FORCED_CLOSE.readyInKind, FORCED_CLOSE.readyInternalMatch, FORCED_CLOSE.readyRental],
+    readyCopy: [FORCED_CLOSE.readyInKind, FORCED_CLOSE.readyNothingLeft, FORCED_CLOSE.readyRental],
     withheldCopy: [FORCED_CLOSE.unknown, FORCED_CLOSE.notYet, FORCED_CLOSE.readyNeedsRoute],
     recognisedCopy: [
       FORCED_CLOSE.unknown,
@@ -2806,7 +2807,7 @@ describe('round 35 review findings', () => {
       FORCED_CLOSE.blockedSequencer,
       FORCED_CLOSE.blockedNoConsent,
       FORCED_CLOSE.readyInKind,
-      FORCED_CLOSE.readyInternalMatch,
+      FORCED_CLOSE.readyNothingLeft,
       FORCED_CLOSE.readyRental,
       FORCED_CLOSE.readyNeedsRoute,
     ],
@@ -3043,7 +3044,7 @@ describe('round 36 self-review: the peak is reported, not just consumed', () => 
 describe('round 37 review findings', () => {
   const copy = {
     unknownCopy: FORCED_CLOSE.unknown,
-    readyCopy: [FORCED_CLOSE.readyInKind, FORCED_CLOSE.readyInternalMatch, FORCED_CLOSE.readyRental],
+    readyCopy: [FORCED_CLOSE.readyInKind, FORCED_CLOSE.readyNothingLeft, FORCED_CLOSE.readyRental],
     withheldCopy: [FORCED_CLOSE.unknown, FORCED_CLOSE.notYet, FORCED_CLOSE.readyNeedsRoute],
     recognisedCopy: [
       FORCED_CLOSE.unknown,
@@ -3052,7 +3053,7 @@ describe('round 37 review findings', () => {
       FORCED_CLOSE.blockedSequencer,
       FORCED_CLOSE.blockedNoConsent,
       FORCED_CLOSE.readyInKind,
-      FORCED_CLOSE.readyInternalMatch,
+      FORCED_CLOSE.readyNothingLeft,
       FORCED_CLOSE.readyRental,
       FORCED_CLOSE.readyNeedsRoute,
     ],
@@ -3163,7 +3164,7 @@ describe('round 37 review findings', () => {
 describe('round 38 review findings', () => {
   const copy = {
     unknownCopy: FORCED_CLOSE.unknown,
-    readyCopy: [FORCED_CLOSE.readyInKind, FORCED_CLOSE.readyInternalMatch, FORCED_CLOSE.readyRental],
+    readyCopy: [FORCED_CLOSE.readyInKind, FORCED_CLOSE.readyNothingLeft, FORCED_CLOSE.readyRental],
     withheldCopy: [FORCED_CLOSE.unknown, FORCED_CLOSE.notYet, FORCED_CLOSE.readyNeedsRoute],
     recognisedCopy: [
       FORCED_CLOSE.unknown,
@@ -3172,7 +3173,7 @@ describe('round 38 review findings', () => {
       FORCED_CLOSE.blockedSequencer,
       FORCED_CLOSE.blockedNoConsent,
       FORCED_CLOSE.readyInKind,
-      FORCED_CLOSE.readyInternalMatch,
+      FORCED_CLOSE.readyNothingLeft,
       FORCED_CLOSE.readyRental,
       FORCED_CLOSE.readyNeedsRoute,
     ],
@@ -3257,7 +3258,7 @@ describe('round 38 review findings', () => {
       const v = forcedCloseVerdict(
         {
           ...base,
-          seenTexts: [`${FORCED_CLOSE.readyInKind} ${FORCED_CLOSE.readyInternalMatch}`],
+          seenTexts: [`${FORCED_CLOSE.readyInKind} ${FORCED_CLOSE.readyNothingLeft}`],
         },
         copy,
       );
@@ -3439,7 +3440,7 @@ describe('round 40 review findings', () => {
 describe('round 41 review findings', () => {
   const copy = {
     unknownCopy: FORCED_CLOSE.unknown,
-    readyCopy: [FORCED_CLOSE.readyInKind, FORCED_CLOSE.readyInternalMatch, FORCED_CLOSE.readyRental],
+    readyCopy: [FORCED_CLOSE.readyInKind, FORCED_CLOSE.readyNothingLeft, FORCED_CLOSE.readyRental],
     withheldCopy: [FORCED_CLOSE.unknown, FORCED_CLOSE.notYet, FORCED_CLOSE.readyNeedsRoute],
     recognisedCopy: [
       FORCED_CLOSE.unknown,
@@ -3448,7 +3449,7 @@ describe('round 41 review findings', () => {
       FORCED_CLOSE.blockedSequencer,
       FORCED_CLOSE.blockedNoConsent,
       FORCED_CLOSE.readyInKind,
-      FORCED_CLOSE.readyInternalMatch,
+      FORCED_CLOSE.readyNothingLeft,
       FORCED_CLOSE.readyRental,
       FORCED_CLOSE.readyNeedsRoute,
     ],
@@ -3523,7 +3524,7 @@ describe('round 41 review findings', () => {
         {
           ...gone,
           saleLocked: true,
-          seenTexts: [`${FORCED_CLOSE.readyInKind} ${FORCED_CLOSE.readyInternalMatch}`],
+          seenTexts: [`${FORCED_CLOSE.readyInKind} ${FORCED_CLOSE.readyNothingLeft}`],
         },
         copy,
       );
@@ -3704,7 +3705,7 @@ describe('round 41 review findings', () => {
 describe('rounds 42–43 review findings', () => {
   const copy = {
     unknownCopy: FORCED_CLOSE.unknown,
-    readyCopy: [FORCED_CLOSE.readyInKind, FORCED_CLOSE.readyInternalMatch, FORCED_CLOSE.readyRental],
+    readyCopy: [FORCED_CLOSE.readyInKind, FORCED_CLOSE.readyNothingLeft, FORCED_CLOSE.readyRental],
     withheldCopy: [FORCED_CLOSE.unknown, FORCED_CLOSE.notYet, FORCED_CLOSE.readyNeedsRoute],
     recognisedCopy: [
       FORCED_CLOSE.unknown,
@@ -3713,7 +3714,7 @@ describe('rounds 42–43 review findings', () => {
       FORCED_CLOSE.blockedSequencer,
       FORCED_CLOSE.blockedNoConsent,
       FORCED_CLOSE.readyInKind,
-      FORCED_CLOSE.readyInternalMatch,
+      FORCED_CLOSE.readyNothingLeft,
       FORCED_CLOSE.readyRental,
       FORCED_CLOSE.readyNeedsRoute,
     ],
@@ -3958,7 +3959,7 @@ describe('rounds 42–43 review findings', () => {
 describe('round 45 review findings', () => {
   const copy = {
     unknownCopy: FORCED_CLOSE.unknown,
-    readyCopy: [FORCED_CLOSE.readyInKind, FORCED_CLOSE.readyInternalMatch, FORCED_CLOSE.readyRental],
+    readyCopy: [FORCED_CLOSE.readyInKind, FORCED_CLOSE.readyNothingLeft, FORCED_CLOSE.readyRental],
     withheldCopy: [FORCED_CLOSE.unknown, FORCED_CLOSE.notYet, FORCED_CLOSE.readyNeedsRoute],
     recognisedCopy: [
       FORCED_CLOSE.unknown,
@@ -3967,7 +3968,7 @@ describe('round 45 review findings', () => {
       FORCED_CLOSE.blockedSequencer,
       FORCED_CLOSE.blockedNoConsent,
       FORCED_CLOSE.readyInKind,
-      FORCED_CLOSE.readyInternalMatch,
+      FORCED_CLOSE.readyNothingLeft,
       FORCED_CLOSE.readyRental,
       FORCED_CLOSE.readyNeedsRoute,
     ],
@@ -4087,7 +4088,7 @@ describe('round 59 review findings', () => {
   const paired = (values) => values.map((v, i) => `${LABELS[i]}\n${v}`);
   const copy = {
     unknownCopy: FORCED_CLOSE.unknown,
-    readyCopy: [FORCED_CLOSE.readyInKind, FORCED_CLOSE.readyInternalMatch, FORCED_CLOSE.readyRental],
+    readyCopy: [FORCED_CLOSE.readyInKind, FORCED_CLOSE.readyNothingLeft, FORCED_CLOSE.readyRental],
     withheldCopy: [FORCED_CLOSE.unknown, FORCED_CLOSE.notYet, FORCED_CLOSE.readyNeedsRoute],
     recognisedCopy: [
       FORCED_CLOSE.unknown,
@@ -4096,7 +4097,7 @@ describe('round 59 review findings', () => {
       FORCED_CLOSE.blockedSequencer,
       FORCED_CLOSE.blockedNoConsent,
       FORCED_CLOSE.readyInKind,
-      FORCED_CLOSE.readyInternalMatch,
+      FORCED_CLOSE.readyNothingLeft,
       FORCED_CLOSE.readyRental,
       FORCED_CLOSE.readyNeedsRoute,
     ],
@@ -4199,7 +4200,7 @@ describe('round 59 review findings', () => {
 describe('round 56 review findings', () => {
   const copy = {
     unknownCopy: FORCED_CLOSE.unknown,
-    readyCopy: [FORCED_CLOSE.readyInKind, FORCED_CLOSE.readyInternalMatch, FORCED_CLOSE.readyRental],
+    readyCopy: [FORCED_CLOSE.readyInKind, FORCED_CLOSE.readyNothingLeft, FORCED_CLOSE.readyRental],
     withheldCopy: [FORCED_CLOSE.unknown, FORCED_CLOSE.notYet, FORCED_CLOSE.readyNeedsRoute],
     recognisedCopy: [
       FORCED_CLOSE.unknown,
@@ -4208,7 +4209,7 @@ describe('round 56 review findings', () => {
       FORCED_CLOSE.blockedSequencer,
       FORCED_CLOSE.blockedNoConsent,
       FORCED_CLOSE.readyInKind,
-      FORCED_CLOSE.readyInternalMatch,
+      FORCED_CLOSE.readyNothingLeft,
       FORCED_CLOSE.readyRental,
       FORCED_CLOSE.readyNeedsRoute,
     ],
@@ -4338,7 +4339,7 @@ describe('round 56 review findings', () => {
 describe('round 55 review findings', () => {
   const copy = {
     unknownCopy: FORCED_CLOSE.unknown,
-    readyCopy: [FORCED_CLOSE.readyInKind, FORCED_CLOSE.readyInternalMatch, FORCED_CLOSE.readyRental],
+    readyCopy: [FORCED_CLOSE.readyInKind, FORCED_CLOSE.readyNothingLeft, FORCED_CLOSE.readyRental],
     withheldCopy: [FORCED_CLOSE.unknown, FORCED_CLOSE.notYet, FORCED_CLOSE.readyNeedsRoute],
     recognisedCopy: [
       FORCED_CLOSE.unknown,
@@ -4347,7 +4348,7 @@ describe('round 55 review findings', () => {
       FORCED_CLOSE.blockedSequencer,
       FORCED_CLOSE.blockedNoConsent,
       FORCED_CLOSE.readyInKind,
-      FORCED_CLOSE.readyInternalMatch,
+      FORCED_CLOSE.readyNothingLeft,
       FORCED_CLOSE.readyRental,
       FORCED_CLOSE.readyNeedsRoute,
     ],
@@ -4452,7 +4453,7 @@ describe('round 54 review findings', () => {
 
   const copy = {
     unknownCopy: FORCED_CLOSE.unknown,
-    readyCopy: [FORCED_CLOSE.readyInKind, FORCED_CLOSE.readyInternalMatch, FORCED_CLOSE.readyRental],
+    readyCopy: [FORCED_CLOSE.readyInKind, FORCED_CLOSE.readyNothingLeft, FORCED_CLOSE.readyRental],
     withheldCopy: [FORCED_CLOSE.unknown, FORCED_CLOSE.notYet, FORCED_CLOSE.readyNeedsRoute],
     recognisedCopy: [
       FORCED_CLOSE.unknown,
@@ -4461,7 +4462,7 @@ describe('round 54 review findings', () => {
       FORCED_CLOSE.blockedSequencer,
       FORCED_CLOSE.blockedNoConsent,
       FORCED_CLOSE.readyInKind,
-      FORCED_CLOSE.readyInternalMatch,
+      FORCED_CLOSE.readyNothingLeft,
       FORCED_CLOSE.readyRental,
       FORCED_CLOSE.readyNeedsRoute,
     ],
@@ -4616,7 +4617,7 @@ describe('round 53 review findings', () => {
   };
   const copy = {
     unknownCopy: FORCED_CLOSE.unknown,
-    readyCopy: [FORCED_CLOSE.readyInKind, FORCED_CLOSE.readyInternalMatch, FORCED_CLOSE.readyRental],
+    readyCopy: [FORCED_CLOSE.readyInKind, FORCED_CLOSE.readyNothingLeft, FORCED_CLOSE.readyRental],
     withheldCopy: [FORCED_CLOSE.unknown, FORCED_CLOSE.notYet, FORCED_CLOSE.readyNeedsRoute],
     recognisedCopy: [
       FORCED_CLOSE.unknown,
@@ -4625,7 +4626,7 @@ describe('round 53 review findings', () => {
       FORCED_CLOSE.blockedSequencer,
       FORCED_CLOSE.blockedNoConsent,
       FORCED_CLOSE.readyInKind,
-      FORCED_CLOSE.readyInternalMatch,
+      FORCED_CLOSE.readyNothingLeft,
       FORCED_CLOSE.readyRental,
       FORCED_CLOSE.readyNeedsRoute,
     ],
@@ -4775,7 +4776,7 @@ describe('round 53 review findings', () => {
 describe('round 51 review findings', () => {
   const copy = {
     unknownCopy: FORCED_CLOSE.unknown,
-    readyCopy: [FORCED_CLOSE.readyInKind, FORCED_CLOSE.readyInternalMatch, FORCED_CLOSE.readyRental],
+    readyCopy: [FORCED_CLOSE.readyInKind, FORCED_CLOSE.readyNothingLeft, FORCED_CLOSE.readyRental],
     withheldCopy: [FORCED_CLOSE.unknown, FORCED_CLOSE.notYet, FORCED_CLOSE.readyNeedsRoute],
     recognisedCopy: [
       FORCED_CLOSE.unknown,
@@ -4784,7 +4785,7 @@ describe('round 51 review findings', () => {
       FORCED_CLOSE.blockedSequencer,
       FORCED_CLOSE.blockedNoConsent,
       FORCED_CLOSE.readyInKind,
-      FORCED_CLOSE.readyInternalMatch,
+      FORCED_CLOSE.readyNothingLeft,
       FORCED_CLOSE.readyRental,
       FORCED_CLOSE.readyNeedsRoute,
     ],
@@ -4871,7 +4872,7 @@ describe('round 51 review findings', () => {
 describe('round 50 review findings', () => {
   const copy = {
     unknownCopy: FORCED_CLOSE.unknown,
-    readyCopy: [FORCED_CLOSE.readyInKind, FORCED_CLOSE.readyInternalMatch, FORCED_CLOSE.readyRental],
+    readyCopy: [FORCED_CLOSE.readyInKind, FORCED_CLOSE.readyNothingLeft, FORCED_CLOSE.readyRental],
     withheldCopy: [FORCED_CLOSE.unknown, FORCED_CLOSE.notYet, FORCED_CLOSE.readyNeedsRoute],
     recognisedCopy: [
       FORCED_CLOSE.unknown,
@@ -4880,7 +4881,7 @@ describe('round 50 review findings', () => {
       FORCED_CLOSE.blockedSequencer,
       FORCED_CLOSE.blockedNoConsent,
       FORCED_CLOSE.readyInKind,
-      FORCED_CLOSE.readyInternalMatch,
+      FORCED_CLOSE.readyNothingLeft,
       FORCED_CLOSE.readyRental,
       FORCED_CLOSE.readyNeedsRoute,
     ],
@@ -5039,7 +5040,7 @@ describe('round 50 review findings', () => {
 describe('round 49 review findings', () => {
   const copy = {
     unknownCopy: FORCED_CLOSE.unknown,
-    readyCopy: [FORCED_CLOSE.readyInKind, FORCED_CLOSE.readyInternalMatch, FORCED_CLOSE.readyRental],
+    readyCopy: [FORCED_CLOSE.readyInKind, FORCED_CLOSE.readyNothingLeft, FORCED_CLOSE.readyRental],
     withheldCopy: [FORCED_CLOSE.unknown, FORCED_CLOSE.notYet, FORCED_CLOSE.readyNeedsRoute],
     recognisedCopy: [
       FORCED_CLOSE.unknown,
@@ -5048,7 +5049,7 @@ describe('round 49 review findings', () => {
       FORCED_CLOSE.blockedSequencer,
       FORCED_CLOSE.blockedNoConsent,
       FORCED_CLOSE.readyInKind,
-      FORCED_CLOSE.readyInternalMatch,
+      FORCED_CLOSE.readyNothingLeft,
       FORCED_CLOSE.readyRental,
       FORCED_CLOSE.readyNeedsRoute,
     ],
@@ -5178,7 +5179,7 @@ describe('round 49 review findings', () => {
 describe('round 46 review findings', () => {
   const copy = {
     unknownCopy: FORCED_CLOSE.unknown,
-    readyCopy: [FORCED_CLOSE.readyInKind, FORCED_CLOSE.readyInternalMatch, FORCED_CLOSE.readyRental],
+    readyCopy: [FORCED_CLOSE.readyInKind, FORCED_CLOSE.readyNothingLeft, FORCED_CLOSE.readyRental],
     withheldCopy: [FORCED_CLOSE.unknown, FORCED_CLOSE.notYet, FORCED_CLOSE.readyNeedsRoute],
     recognisedCopy: [
       FORCED_CLOSE.unknown,
@@ -5187,7 +5188,7 @@ describe('round 46 review findings', () => {
       FORCED_CLOSE.blockedSequencer,
       FORCED_CLOSE.blockedNoConsent,
       FORCED_CLOSE.readyInKind,
-      FORCED_CLOSE.readyInternalMatch,
+      FORCED_CLOSE.readyNothingLeft,
       FORCED_CLOSE.readyRental,
       FORCED_CLOSE.readyNeedsRoute,
     ],
@@ -5411,7 +5412,7 @@ describe('round 62 review findings', () => {
   ];
   const copy = {
     unknownCopy: FORCED_CLOSE.unknown,
-    readyCopy: [FORCED_CLOSE.readyInKind, FORCED_CLOSE.readyInternalMatch, FORCED_CLOSE.readyRental],
+    readyCopy: [FORCED_CLOSE.readyInKind, FORCED_CLOSE.readyNothingLeft, FORCED_CLOSE.readyRental],
     withheldCopy: [FORCED_CLOSE.unknown, FORCED_CLOSE.notYet, FORCED_CLOSE.readyNeedsRoute],
     recognisedCopy: [
       FORCED_CLOSE.unknown,
@@ -5420,7 +5421,7 @@ describe('round 62 review findings', () => {
       FORCED_CLOSE.blockedSequencer,
       FORCED_CLOSE.blockedNoConsent,
       FORCED_CLOSE.readyInKind,
-      FORCED_CLOSE.readyInternalMatch,
+      FORCED_CLOSE.readyNothingLeft,
       FORCED_CLOSE.readyRental,
       FORCED_CLOSE.readyNeedsRoute,
     ],
@@ -5579,13 +5580,13 @@ describe('round 64 review findings', () => {
   };
   const copy = {
     unknownCopy: FORCED_CLOSE.unknown,
-    readyCopy: [FORCED_CLOSE.readyInKind, FORCED_CLOSE.readyInternalMatch, FORCED_CLOSE.readyRental],
+    readyCopy: [FORCED_CLOSE.readyInKind, FORCED_CLOSE.readyNothingLeft, FORCED_CLOSE.readyRental],
     withheldCopy: [FORCED_CLOSE.unknown, FORCED_CLOSE.notYet, FORCED_CLOSE.readyNeedsRoute],
     recognisedCopy: [
       FORCED_CLOSE.unknown,
       FORCED_CLOSE.notYet,
       FORCED_CLOSE.readyInKind,
-      FORCED_CLOSE.readyInternalMatch,
+      FORCED_CLOSE.readyNothingLeft,
       FORCED_CLOSE.readyRental,
       FORCED_CLOSE.readyNeedsRoute,
     ],
@@ -5698,266 +5699,6 @@ describe('round 64 review findings', () => {
   });
 });
 
-describe('round 64 P2 — the settlement route the card promises', () => {
-  // `triggerDefault(loanId, [])` simulates cleanly on a defaultable loan
-  // whether the contract dispatches an internal match or takes the
-  // in-kind path, because the match is dispatched FIRST and succeeds. So
-  // "the transaction would succeed" never said WHICH settlement the
-  // lender is about to get — and the standard receipt deliberately
-  // covers both outcomes, so its six rows could not catch it either.
-  const ROWS = {
-    standard: Object.values(FORCED_CLOSE.receipt),
-    rental: Object.values(FORCED_CLOSE.rentalReceipt),
-  };
-  const copy = {
-    unknownCopy: FORCED_CLOSE.unknown,
-    readyCopy: [FORCED_CLOSE.readyInKind, FORCED_CLOSE.readyInternalMatch, FORCED_CLOSE.readyRental],
-    withheldCopy: [FORCED_CLOSE.unknown, FORCED_CLOSE.notYet, FORCED_CLOSE.readyNeedsRoute],
-    recognisedCopy: [
-      FORCED_CLOSE.unknown,
-      FORCED_CLOSE.notYet,
-      FORCED_CLOSE.readyInKind,
-      FORCED_CLOSE.readyInternalMatch,
-      FORCED_CLOSE.readyRental,
-      FORCED_CLOSE.readyNeedsRoute,
-    ],
-    receiptLeads: [FORCED_CLOSE.receipt.youReceive, FORCED_CLOSE.rentalReceipt.youReceive],
-    receiptRowSets: ROWS,
-    receiptReadyCopy: { rental: [FORCED_CLOSE.readyRental] },
-    internalMatchReadyCopy: FORCED_CLOSE.readyInternalMatch,
-    inKindReadyCopy: FORCED_CLOSE.readyInKind,
-  };
-  const base = {
-    lenderHoldsActive: true,
-    mounted: true,
-    attached: true,
-    submitPresent: true,
-    submitVisible: true,
-    submitDisabled: false,
-    visibleSubmits: 1,
-    visibleCards: 1,
-    saleLocked: false,
-    settled: true,
-    bodyPresent: true,
-    bodyVisible: true,
-    confirmExpected: false,
-    confirmText: null,
-    defaultable: true,
-    defaultableBefore: true,
-  };
-  const inKind = {
-    ...base,
-    text: FORCED_CLOSE.readyInKind,
-    bodyText: FORCED_CLOSE.readyInKind,
-    visibleText: FORCED_CLOSE.readyInKind,
-    bodyVisibleText: FORCED_CLOSE.readyInKind,
-  };
-  const match = {
-    ...base,
-    text: FORCED_CLOSE.readyInternalMatch,
-    bodyText: FORCED_CLOSE.readyInternalMatch,
-    visibleText: FORCED_CLOSE.readyInternalMatch,
-    bodyVisibleText: FORCED_CLOSE.readyInternalMatch,
-  };
-
-  it('reports a card promising collateral when a match would be dispatched', () => {
-    const v = forcedCloseVerdict(
-      { ...inKind, internalMatch: true, internalMatchBefore: true },
-      copy,
-    );
-    expect(v.verdict).toBe('fail');
-    expect(v.failKind).toBe('inferred');
-    expect(v.why).toMatch(/would dispatch that instead/);  // settled render, judged by the per-render rule since round 69
-  });
-
-  it('reports a card promising a match when the protocol holds none', () => {
-    const v = forcedCloseVerdict(
-      { ...match, internalMatch: false, internalMatchBefore: false },
-      copy,
-    );
-    expect(v.verdict).toBe('fail');
-    expect(v.failKind).toBe('inferred');
-    expect(v.why).toMatch(/held no match candidate throughout/);
-  });
-
-  it('passes each route when the protocol agrees with it', () => {
-    expect(
-      forcedCloseVerdict({ ...inKind, internalMatch: false, internalMatchBefore: false }, copy)
-        .verdict,
-    ).not.toBe('fail');
-    expect(
-      forcedCloseVerdict({ ...match, internalMatch: true, internalMatchBefore: true }, copy).verdict,
-    ).not.toBe('fail');
-  });
-
-  it('is INFERRED, not observed, so the chain gate can go first', () => {
-    // Same reasoning as the refusal arm: this is a disagreement between
-    // the page and a protocol read, and its commonest cause is a
-    // deployment pointed at another chain. `observed` bypasses the
-    // infrastructure gates by design, so tagging it that way would exit
-    // 1 on an operational misconfiguration.
-    const v = forcedCloseVerdict(
-      { ...inKind, internalMatch: true, internalMatchBefore: true },
-      copy,
-    );
-    expect(v.failKind).toBe('inferred');
-  });
-
-  it('says INCOMPLETE when the route changed while the card was watched', () => {
-    const v = forcedCloseVerdict(
-      { ...inKind, internalMatch: true, internalMatchBefore: false },
-      copy,
-    );
-    expect(v.verdict).toBe('blocked');
-    expect(v.blockedKind).toBe('incomplete');
-    expect(v.why).toMatch(/changed while the card was being observed/);
-  });
-
-  it('claims nothing when the route could not be read', () => {
-    // `undefined` is a failure to determine, not an answer of `false`.
-    // A view that declined to answer must never become a finding.
-    expect(
-      forcedCloseVerdict({ ...inKind, internalMatch: undefined, internalMatchBefore: undefined }, copy)
-        .verdict,
-    ).not.toBe('fail');
-    expect(
-      forcedCloseVerdict({ ...match, internalMatch: undefined, internalMatchBefore: true }, copy)
-        .verdict,
-    ).not.toBe('fail');
-  });
-
-  it('claims nothing about a card painting NEITHER of the two routes', () => {
-    // The rental and needs-route states are different settlements and
-    // not this rule's business; judging them here would name the wrong
-    // defect.
-    const rental = {
-      ...base,
-      text: FORCED_CLOSE.readyRental,
-      bodyText: FORCED_CLOSE.readyRental,
-      visibleText: FORCED_CLOSE.readyRental,
-      bodyVisibleText: FORCED_CLOSE.readyRental,
-    };
-    expect(
-      forcedCloseVerdict({ ...rental, internalMatch: true, internalMatchBefore: true }, copy)
-        .verdict,
-    ).not.toBe('fail');
-  });
-
-  it('judges the route from PAINTED copy, like everything else', () => {
-    // An in-kind promise erased in the DOM beside a painted match
-    // promise must not be accused: the lender read the match sentence.
-    const both = `${FORCED_CLOSE.readyInKind} ${FORCED_CLOSE.readyInternalMatch}`;
-    const v = forcedCloseVerdict(
-      {
-        ...base,
-        text: both,
-        bodyText: both,
-        visibleText: FORCED_CLOSE.readyInternalMatch,
-        bodyVisibleText: FORCED_CLOSE.readyInternalMatch,
-        internalMatch: true,
-        internalMatchBefore: true,
-      },
-      copy,
-    );
-    expect(v.verdict).not.toBe('fail');
-  });
-
-  // SELF-REVIEW — the THIRD arm of this family, brought to the same shape
-  // as the two round-69/70 corrected its siblings to. It read the settled
-  // snapshot, and it fired with no route promise painted at all.
-  describe('the changed-route arm, on the same two counts', () => {
-    it('reports a promise made on an earlier PRESSABLE render', () => {
-      // The card promised in-kind while it could be acted on, then
-      // withdrew the action. The route changed under it, so the promise
-      // cannot be paired with a chain answer — and gating on the settled
-      // snapshot skipped the whole history.
-      const v = forcedCloseVerdict(
-        {
-          ...base,
-          submitDisabled: true,
-          text: FORCED_CLOSE.unknown,
-          bodyText: FORCED_CLOSE.unknown,
-          visibleText: FORCED_CLOSE.unknown,
-          bodyVisibleText: FORCED_CLOSE.unknown,
-          internalMatch: true,
-          internalMatchBefore: false,
-          seenRenders: [
-            {
-              text: FORCED_CLOSE.readyInKind,
-              bodyText: FORCED_CLOSE.readyInKind,
-              visibleText: FORCED_CLOSE.readyInKind,
-              bodyVisibleText: FORCED_CLOSE.readyInKind,
-              submitVisible: true,
-              submitDisabled: false,
-            },
-          ],
-        },
-        copy,
-      );
-      expect(v.verdict).toBe('blocked');
-      expect(v.blockedKind).toBe('incomplete');
-      expect(v.why).toMatch(/changed while the card was being observed/);
-    });
-
-    it('does NOT block a card that painted neither route', () => {
-      // Both siblings decline this case in so many words: a card making
-      // no route promise is not making the claim the probe checks, and
-      // blocking it reports a gap in coverage that was never there.
-      const rental = {
-        ...base,
-        text: FORCED_CLOSE.readyRental,
-        bodyText: FORCED_CLOSE.readyRental,
-        visibleText: FORCED_CLOSE.readyRental,
-        bodyVisibleText: FORCED_CLOSE.readyRental,
-        internalMatch: true,
-        internalMatchBefore: false,
-      };
-      expect(forcedCloseVerdict(rental, copy).why ?? '').not.toMatch(
-        /changed while the card was being observed/,
-      );
-    });
-
-    it('judges a render whatever its submit facts say', () => {
-      // ROUND 72 P2 — the route arms no longer consult the render's own
-      // control at all, so a record carrying neither submit field is
-      // judged like any other. The silence reading that matters is now
-      // the refusal arm's, and it is pinned there.
-      const v = forcedCloseVerdict(
-        {
-          ...base,
-          submitDisabled: true,
-          text: FORCED_CLOSE.unknown,
-          bodyText: FORCED_CLOSE.unknown,
-          visibleText: FORCED_CLOSE.unknown,
-          bodyVisibleText: FORCED_CLOSE.unknown,
-          internalMatch: true,
-          internalMatchBefore: true,
-          seenRenders: [
-            {
-              text: FORCED_CLOSE.readyInKind,
-              bodyText: FORCED_CLOSE.readyInKind,
-              visibleText: FORCED_CLOSE.readyInKind,
-              bodyVisibleText: FORCED_CLOSE.readyInKind,
-            },
-          ],
-        },
-        copy,
-      );
-      expect(v.verdict).toBe('fail');
-      expect(v.why).toMatch(/would dispatch that instead/);
-    });
-
-    it('still reports a promise on the settled render', () => {
-      const v = forcedCloseVerdict(
-        { ...inKind, internalMatch: false, internalMatchBefore: true },
-        copy,
-      );
-      expect(v.verdict).toBe('blocked');
-      expect(v.why).toMatch(/changed while the card was being observed/);
-    });
-  });
-});
-
 describe('round 65 review findings', () => {
   const ROWS = {
     standard: Object.values(FORCED_CLOSE.receipt),
@@ -5965,7 +5706,7 @@ describe('round 65 review findings', () => {
   };
   const copy = {
     unknownCopy: FORCED_CLOSE.unknown,
-    readyCopy: [FORCED_CLOSE.readyInKind, FORCED_CLOSE.readyInternalMatch, FORCED_CLOSE.readyRental],
+    readyCopy: [FORCED_CLOSE.readyInKind, FORCED_CLOSE.readyNothingLeft, FORCED_CLOSE.readyRental],
     withheldCopy: [FORCED_CLOSE.unknown, FORCED_CLOSE.notYet, FORCED_CLOSE.readyNeedsRoute],
     recognisedCopy: [
       FORCED_CLOSE.unknown,
@@ -5974,15 +5715,13 @@ describe('round 65 review findings', () => {
       FORCED_CLOSE.blockedSequencer,
       FORCED_CLOSE.blockedNoConsent,
       FORCED_CLOSE.readyInKind,
-      FORCED_CLOSE.readyInternalMatch,
+      FORCED_CLOSE.readyNothingLeft,
       FORCED_CLOSE.readyRental,
       FORCED_CLOSE.readyNeedsRoute,
     ],
     receiptLeads: [FORCED_CLOSE.receipt.youReceive, FORCED_CLOSE.rentalReceipt.youReceive],
     receiptRowSets: ROWS,
     receiptReadyCopy: { rental: [FORCED_CLOSE.readyRental] },
-    internalMatchReadyCopy: FORCED_CLOSE.readyInternalMatch,
-    inKindReadyCopy: FORCED_CLOSE.readyInKind,
     refusalStateCopy: [
       FORCED_CLOSE.notYet,
       FORCED_CLOSE.blockedPaused,
@@ -6338,7 +6077,7 @@ describe('round 67 review findings', () => {
     notYetCopy: FORCED_CLOSE.notYet,
     overdueTitleCopy: FORCED_CLOSE.title,
     pendingTitleCopy: FORCED_CLOSE.titlePending,
-    readyCopy: [FORCED_CLOSE.readyInKind, FORCED_CLOSE.readyInternalMatch, FORCED_CLOSE.readyRental],
+    readyCopy: [FORCED_CLOSE.readyInKind, FORCED_CLOSE.readyNothingLeft, FORCED_CLOSE.readyRental],
     withheldCopy: [FORCED_CLOSE.unknown, FORCED_CLOSE.notYet, FORCED_CLOSE.readyNeedsRoute],
     recognisedCopy: [
       FORCED_CLOSE.unknown,
@@ -6347,15 +6086,13 @@ describe('round 67 review findings', () => {
       FORCED_CLOSE.blockedSequencer,
       FORCED_CLOSE.blockedNoConsent,
       FORCED_CLOSE.readyInKind,
-      FORCED_CLOSE.readyInternalMatch,
+      FORCED_CLOSE.readyNothingLeft,
       FORCED_CLOSE.readyRental,
       FORCED_CLOSE.readyNeedsRoute,
     ],
     receiptLeads: [FORCED_CLOSE.receipt.youReceive, FORCED_CLOSE.rentalReceipt.youReceive],
     receiptRowSets: ROWS,
     receiptReadyCopy: { rental: [FORCED_CLOSE.readyRental] },
-    internalMatchReadyCopy: FORCED_CLOSE.readyInternalMatch,
-    inKindReadyCopy: FORCED_CLOSE.readyInKind,
     refusalStateCopy: [
       FORCED_CLOSE.notYet,
       FORCED_CLOSE.blockedPaused,
@@ -6516,7 +6253,7 @@ describe('round 67 review findings', () => {
       'blocked-sequencer': FORCED_CLOSE.blockedSequencer,
       'blocked-no-consent': FORCED_CLOSE.blockedNoConsent,
       'ready-in-kind': FORCED_CLOSE.readyInKind,
-      'ready-internal-match': FORCED_CLOSE.readyInternalMatch,
+      'ready-nothing-left': FORCED_CLOSE.readyNothingLeft,
       'ready-rental': FORCED_CLOSE.readyRental,
       'ready-needs-route': FORCED_CLOSE.readyNeedsRoute,
     };
@@ -6580,7 +6317,7 @@ describe('round 67 review findings', () => {
       'blocked-sequencer': FORCED_CLOSE.blockedSequencer,
       'blocked-no-consent': FORCED_CLOSE.blockedNoConsent,
       'ready-in-kind': FORCED_CLOSE.readyInKind,
-      'ready-internal-match': FORCED_CLOSE.readyInternalMatch,
+      'ready-nothing-left': FORCED_CLOSE.readyNothingLeft,
       'ready-rental': FORCED_CLOSE.readyRental,
       'ready-needs-route': FORCED_CLOSE.readyNeedsRoute,
     };
@@ -6792,7 +6529,7 @@ describe('the heading/body contradiction is judged on every render', () => {
     notYetCopy: FORCED_CLOSE.notYet,
     overdueTitleCopy: FORCED_CLOSE.title,
     pendingTitleCopy: FORCED_CLOSE.titlePending,
-    readyCopy: [FORCED_CLOSE.readyInKind, FORCED_CLOSE.readyInternalMatch, FORCED_CLOSE.readyRental],
+    readyCopy: [FORCED_CLOSE.readyInKind, FORCED_CLOSE.readyNothingLeft, FORCED_CLOSE.readyRental],
     recognisedCopy: [FORCED_CLOSE.unknown, FORCED_CLOSE.notYet, FORCED_CLOSE.readyInKind],
   };
   const settled = {
@@ -6897,7 +6634,7 @@ describe('round 68 — the heading contradiction survives a lifecycle change', (
     notYetCopy: FORCED_CLOSE.notYet,
     overdueTitleCopy: FORCED_CLOSE.title,
     pendingTitleCopy: FORCED_CLOSE.titlePending,
-    readyCopy: [FORCED_CLOSE.readyInKind, FORCED_CLOSE.readyInternalMatch, FORCED_CLOSE.readyRental],
+    readyCopy: [FORCED_CLOSE.readyInKind, FORCED_CLOSE.readyNothingLeft, FORCED_CLOSE.readyRental],
     recognisedCopy: [FORCED_CLOSE.unknown, FORCED_CLOSE.notYet, FORCED_CLOSE.readyInKind],
   };
   const contradictory = {
@@ -6955,7 +6692,7 @@ describe('round 68 — a receipt stating BOTH settlement routes', () => {
   const RENTAL = Object.values(FORCED_CLOSE.rentalReceipt);
   const copy = {
     unknownCopy: FORCED_CLOSE.unknown,
-    readyCopy: [FORCED_CLOSE.readyInKind, FORCED_CLOSE.readyInternalMatch, FORCED_CLOSE.readyRental],
+    readyCopy: [FORCED_CLOSE.readyInKind, FORCED_CLOSE.readyNothingLeft, FORCED_CLOSE.readyRental],
     recognisedCopy: [FORCED_CLOSE.unknown, FORCED_CLOSE.readyInKind, FORCED_CLOSE.readyRental],
     receiptLeads: [FORCED_CLOSE.receipt.youReceive, FORCED_CLOSE.rentalReceipt.youReceive],
     receiptRowSets: { standard: STANDARD, rental: RENTAL },
@@ -7015,111 +6752,17 @@ describe('round 68 — a receipt stating BOTH settlement routes', () => {
   });
 });
 
-describe('round 69 — the settlement route is judged on every render', () => {
-  // The bracket proves the route did NOT change across the observation,
-  // so a render that painted the in-kind promise before the card settled
-  // on internal-match copy showed the lender the wrong funds outcome at
-  // a moment when the protocol's answer was already fixed.
-  //
-  // Thirteenth instance of the parallel-site shape, and one I should
-  // have closed myself: the HEADING arm was made per-render two cycles
-  // ago as a proactive sweep, and the sweep did not reach its sibling.
-  const copy = {
-    unknownCopy: FORCED_CLOSE.unknown,
-    readyCopy: [FORCED_CLOSE.readyInKind, FORCED_CLOSE.readyInternalMatch, FORCED_CLOSE.readyRental],
-    recognisedCopy: [FORCED_CLOSE.unknown, FORCED_CLOSE.readyInKind, FORCED_CLOSE.readyInternalMatch],
-    receiptLeads: [FORCED_CLOSE.receipt.youReceive],
-    receiptRowSets: {
-      standard: Object.values(FORCED_CLOSE.receipt),
-      rental: Object.values(FORCED_CLOSE.rentalReceipt),
-    },
-    receiptReadyCopy: { rental: [FORCED_CLOSE.readyRental] },
-    internalMatchReadyCopy: FORCED_CLOSE.readyInternalMatch,
-    inKindReadyCopy: FORCED_CLOSE.readyInKind,
-  };
-  const render = (body) => ({
-    text: body,
-    visibleText: body,
-    bodyText: body,
-    bodyVisibleText: body,
-    submitVisible: true,
-    submitDisabled: false,
-  });
-  const base = {
-    lenderHoldsActive: true,
-    mounted: true,
-    attached: true,
-    submitPresent: true,
-    submitVisible: true,
-    submitDisabled: false,
-    visibleSubmits: 1,
-    visibleCards: 1,
-    saleLocked: false,
-    settled: true,
-    bodyPresent: true,
-    bodyVisible: true,
-    confirmExpected: false,
-    confirmText: null,
-    defaultable: true,
-    defaultableBefore: true,
-    internalMatch: true,
-    internalMatchBefore: true,
-    // The SETTLED render is correct — it promises the internal match.
-    ...render(FORCED_CLOSE.readyInternalMatch),
-  };
-
-  it('reports a wrong-route promise seen only in an earlier render', () => {
-    const v = forcedCloseVerdict(
-      { ...base, seenRenders: [render(FORCED_CLOSE.readyInKind)] },
-      copy,
-    );
-    expect(v.verdict).toBe('fail');
-    expect(v.failKind).toBe('inferred');
-    expect(v.why).toMatch(/throughout the observation/);
-  });
-
-  it('says nothing when every render promises the route the protocol would take', () => {
-    const v = forcedCloseVerdict(
-      { ...base, seenRenders: [render(FORCED_CLOSE.readyInternalMatch)] },
-      copy,
-    );
-    expect(v.verdict).not.toBe('fail');
-  });
-
-  it('says nothing when the bracket did not agree — that is the race arm', () => {
-    // A route that changed mid-observation cannot be matched to any
-    // render, and the arm that says so has its own sentence.
-    const v = forcedCloseVerdict(
-      {
-        ...base,
-        internalMatchBefore: false,
-        seenRenders: [render(FORCED_CLOSE.readyInKind)],
-      },
-      copy,
-    );
-    expect(v.why ?? '').not.toMatch(/throughout the observation/);
-  });
-
-  it('judges an earlier render on its PAINTED text', () => {
-    const hidden = { ...render(FORCED_CLOSE.readyInternalMatch) };
-    hidden.text = `${FORCED_CLOSE.readyInternalMatch} ${FORCED_CLOSE.readyInKind}`;
-    hidden.bodyText = hidden.text;
-    const v = forcedCloseVerdict({ ...base, seenRenders: [hidden] }, copy);
-    expect(v.why ?? '').not.toMatch(/throughout the observation/);
-  });
-});
-
 describe('round 70 review findings', () => {
   const copy = {
     unknownCopy: FORCED_CLOSE.unknown,
     notYetCopy: FORCED_CLOSE.notYet,
-    readyCopy: [FORCED_CLOSE.readyInKind, FORCED_CLOSE.readyInternalMatch, FORCED_CLOSE.readyRental],
+    readyCopy: [FORCED_CLOSE.readyInKind, FORCED_CLOSE.readyNothingLeft, FORCED_CLOSE.readyRental],
     withheldCopy: [FORCED_CLOSE.unknown, FORCED_CLOSE.notYet, FORCED_CLOSE.readyNeedsRoute],
     recognisedCopy: [
       FORCED_CLOSE.unknown,
       FORCED_CLOSE.notYet,
       FORCED_CLOSE.readyInKind,
-      FORCED_CLOSE.readyInternalMatch,
+      FORCED_CLOSE.readyNothingLeft,
     ],
     receiptLeads: [enBundle.copy.receipt.youReceive],
     receiptRowSets: {
@@ -7127,64 +6770,7 @@ describe('round 70 review findings', () => {
       rental: Object.values(FORCED_CLOSE.rentalReceipt),
     },
     receiptReadyCopy: { rental: [FORCED_CLOSE.readyRental] },
-    internalMatchReadyCopy: FORCED_CLOSE.readyInternalMatch,
-    inKindReadyCopy: FORCED_CLOSE.readyInKind,
   };
-
-  // EACH RENDER ON ITS OWN ACTION STATE. `actionOffered` describes the
-  // SETTLED snapshot, so gating the traversal on it skipped the whole
-  // history whenever the card ended up withheld — and an earlier render
-  // exposing an enabled submit beside the wrong settlement promise is
-  // exactly what this arm is for. The unsafe-control arm does not cover
-  // it either: that render's copy is a READY state, not a withheld one.
-  it('reports a wrong route that was ACTIONABLE in an earlier render', () => {
-    const v = forcedCloseVerdict(
-      {
-        lenderHoldsActive: true,
-        mounted: true,
-        attached: true,
-        submitPresent: true,
-        // Settled: withheld, no action.
-        submitVisible: true,
-        submitDisabled: true,
-        visibleSubmits: 1,
-        visibleCards: 1,
-        saleLocked: false,
-        settled: true,
-        bodyPresent: true,
-        bodyVisible: true,
-        confirmExpected: false,
-        confirmText: null,
-        // ROUND 74 P2 — the protocol ACCEPTS here, so this fixture
-        // isolates the route arm. It said `false`/`false`, which was
-        // incidental until `readyOffered` became per-render: the earlier
-        // render offers a ready route, so the round-7 arm now fires first
-        // and reports the more serious defect. That arm has its own test.
-        defaultable: true,
-        defaultableBefore: true,
-        internalMatch: true,
-        internalMatchBefore: true,
-        text: FORCED_CLOSE.unknown,
-        visibleText: FORCED_CLOSE.unknown,
-        bodyText: FORCED_CLOSE.unknown,
-        bodyVisibleText: FORCED_CLOSE.unknown,
-        seenRenders: [
-          {
-            // Earlier: the WRONG promise, and pressable.
-            text: FORCED_CLOSE.readyInKind,
-            visibleText: FORCED_CLOSE.readyInKind,
-            bodyText: FORCED_CLOSE.readyInKind,
-            bodyVisibleText: FORCED_CLOSE.readyInKind,
-            submitVisible: true,
-            submitDisabled: false,
-          },
-        ],
-      },
-      copy,
-    );
-    expect(v.verdict).toBe('fail');
-    expect(v.why).toMatch(/throughout the observation/);
-  });
 
   // ROUND 75 P2 — the LABEL facts are judged per render too. The
   // projection dropped them, so only the settled render reached these
@@ -7210,8 +6796,6 @@ describe('round 70 review findings', () => {
       confirmText: null,
       defaultable: true,
       defaultableBefore: true,
-      internalMatch: false,
-      internalMatchBefore: false,
       text: FORCED_CLOSE.readyInKind,
       visibleText: FORCED_CLOSE.readyInKind,
       bodyText: FORCED_CLOSE.readyInKind,
@@ -7275,8 +6859,6 @@ describe('round 70 review findings', () => {
         confirmText: null,
         defaultable: false,
         defaultableBefore: false,
-        internalMatch: undefined,
-        internalMatchBefore: undefined,
         text: FORCED_CLOSE.readyNeedsRoute,
         visibleText: FORCED_CLOSE.readyNeedsRoute,
         bodyText: FORCED_CLOSE.readyNeedsRoute,
@@ -7298,51 +6880,6 @@ describe('round 70 review findings', () => {
     expect(v.why).toMatch(/pay a network fee for a call that cannot succeed/);
   });
 
-  // ROUND 72 P2 — AND A PROMISE THE LENDER COULD NOT ACT ON IS STILL A
-  // PROMISE. This test asserted the opposite until round 72: the
-  // `offered` gate was mine rather than a finding's, and pressability is
-  // no part of the claim the card made about funds.
-  it('reports a wrong promise even where the control was disabled', () => {
-    const v = forcedCloseVerdict(
-      {
-        lenderHoldsActive: true,
-        mounted: true,
-        attached: true,
-        submitPresent: true,
-        submitVisible: true,
-        submitDisabled: true,
-        visibleSubmits: 1,
-        visibleCards: 1,
-        saleLocked: false,
-        settled: true,
-        bodyPresent: true,
-        bodyVisible: true,
-        confirmExpected: false,
-        confirmText: null,
-        defaultable: false,
-        defaultableBefore: false,
-        internalMatch: true,
-        internalMatchBefore: true,
-        text: FORCED_CLOSE.unknown,
-        visibleText: FORCED_CLOSE.unknown,
-        bodyText: FORCED_CLOSE.unknown,
-        bodyVisibleText: FORCED_CLOSE.unknown,
-        seenRenders: [
-          {
-            text: FORCED_CLOSE.readyInKind,
-            visibleText: FORCED_CLOSE.readyInKind,
-            bodyText: FORCED_CLOSE.readyInKind,
-            bodyVisibleText: FORCED_CLOSE.readyInKind,
-            submitVisible: true,
-            submitDisabled: true,
-          },
-        ],
-      },
-      copy,
-    );
-    expect(v.why).toMatch(/throughout the observation/);
-  });
-
   // A CONFIRMATION WITH NO BACK CONTROL AT ALL. The panel used to be
   // DETECTED by its Back button, so this rendered as an unread scan
   // rather than as the defect it is.
@@ -7362,8 +6899,6 @@ describe('round 70 review findings', () => {
       bodyVisible: true,
       defaultable: true,
       defaultableBefore: true,
-      internalMatch: false,
-      internalMatchBefore: false,
       text: FORCED_CLOSE.readyInKind,
       visibleText: FORCED_CLOSE.readyInKind,
       bodyText: FORCED_CLOSE.readyInKind,
@@ -7478,109 +7013,6 @@ describe('round 70 review findings', () => {
   });
 });
 
-describe('self-review of round 70 — the unread-route arm takes the same sweep', () => {
-  // Round 70 paired each render with its own submit facts for the
-  // MISMATCH arm and left its sibling gated on `actionOffered`, reading
-  // only the settled body. So a card that promised a route on an
-  // earlier, pressable render and then withdrew the action reported a
-  // clean pass — even though this drive could not read the route that
-  // promise depended on.
-  //
-  // One of two arms in the same file, one round after being told that is
-  // the recurring failure. Checked here rather than waiting to be told.
-  const copy = {
-    unknownCopy: FORCED_CLOSE.unknown,
-    readyCopy: [FORCED_CLOSE.readyInKind, FORCED_CLOSE.readyInternalMatch, FORCED_CLOSE.readyRental],
-    withheldCopy: [FORCED_CLOSE.unknown, FORCED_CLOSE.notYet, FORCED_CLOSE.readyNeedsRoute],
-    recognisedCopy: [FORCED_CLOSE.unknown, FORCED_CLOSE.readyInKind, FORCED_CLOSE.readyInternalMatch],
-    receiptLeads: [enBundle.copy.receipt.youReceive],
-    receiptRowSets: {
-      standard: Object.values(FORCED_CLOSE.receipt),
-      rental: Object.values(FORCED_CLOSE.rentalReceipt),
-    },
-    receiptReadyCopy: { rental: [FORCED_CLOSE.readyRental] },
-    internalMatchReadyCopy: FORCED_CLOSE.readyInternalMatch,
-    inKindReadyCopy: FORCED_CLOSE.readyInKind,
-  };
-  const withdrawn = (earlier) => ({
-    lenderHoldsActive: true,
-    mounted: true,
-    attached: true,
-    submitPresent: true,
-    // Settled: the action is withdrawn.
-    submitVisible: true,
-    submitDisabled: true,
-    visibleSubmits: 1,
-    visibleCards: 1,
-    saleLocked: false,
-    settled: true,
-    bodyPresent: true,
-    bodyVisible: true,
-    confirmExpected: false,
-    confirmText: null,
-    // ROUND 74 P2 — accepting, so this isolates the route arm; see the
-    // note on the round-70 fixture above.
-    defaultable: true,
-    defaultableBefore: true,
-    // The route could not be read at all.
-    internalMatch: undefined,
-    internalMatchBefore: undefined,
-    text: FORCED_CLOSE.unknown,
-    visibleText: FORCED_CLOSE.unknown,
-    bodyText: FORCED_CLOSE.unknown,
-    bodyVisibleText: FORCED_CLOSE.unknown,
-    seenRenders: [earlier],
-  });
-
-  it('reports INCOMPLETE for a route promised on an earlier PRESSABLE render', () => {
-    const v = forcedCloseVerdict(
-      withdrawn({
-        text: FORCED_CLOSE.readyInKind,
-        visibleText: FORCED_CLOSE.readyInKind,
-        bodyText: FORCED_CLOSE.readyInKind,
-        bodyVisibleText: FORCED_CLOSE.readyInKind,
-        submitVisible: true,
-        submitDisabled: false,
-      }),
-      copy,
-    );
-    expect(v.verdict).toBe('blocked');
-    expect(v.blockedKind).toBe('incomplete');
-    expect(v.why).toMatch(/could not read which route/);
-  });
-
-  // ROUND 72 P2 — same correction on the sibling arm.
-  it('reports an unread route promised on a disabled render too', () => {
-    const v = forcedCloseVerdict(
-      withdrawn({
-        text: FORCED_CLOSE.readyInKind,
-        visibleText: FORCED_CLOSE.readyInKind,
-        bodyText: FORCED_CLOSE.readyInKind,
-        bodyVisibleText: FORCED_CLOSE.readyInKind,
-        submitVisible: true,
-        submitDisabled: true,
-      }),
-      copy,
-    );
-    expect(v.why).toMatch(/could not read which route/);
-  });
-
-  it('says nothing when no render committed to a route', () => {
-    const v = forcedCloseVerdict(
-      withdrawn({
-        text: FORCED_CLOSE.unknown,
-        visibleText: FORCED_CLOSE.unknown,
-        bodyText: FORCED_CLOSE.unknown,
-        bodyVisibleText: FORCED_CLOSE.unknown,
-        submitVisible: true,
-        submitDisabled: false,
-      }),
-      copy,
-    );
-    expect(v.why ?? '').not.toMatch(/could not read which route/);
-  });
-});
-
 // ROUND 85 P2 — TWO MATCHING ENDS OF A BRACKET DO NOT SAY WHAT HAPPENED
 // BETWEEN THEM.
 //
@@ -7604,7 +7036,7 @@ describe('round 85 review findings', () => {
     notYetCopy: FORCED_CLOSE.notYet,
     overdueTitleCopy: FORCED_CLOSE.title,
     pendingTitleCopy: FORCED_CLOSE.titlePending,
-    readyCopy: [FORCED_CLOSE.readyInKind, FORCED_CLOSE.readyInternalMatch, FORCED_CLOSE.readyRental],
+    readyCopy: [FORCED_CLOSE.readyInKind, FORCED_CLOSE.readyNothingLeft, FORCED_CLOSE.readyRental],
     withheldCopy: [FORCED_CLOSE.unknown, FORCED_CLOSE.notYet, FORCED_CLOSE.readyNeedsRoute],
     refusalStateCopy: [
       FORCED_CLOSE.notYet,
@@ -7616,7 +7048,7 @@ describe('round 85 review findings', () => {
       FORCED_CLOSE.unknown,
       FORCED_CLOSE.notYet,
       FORCED_CLOSE.readyInKind,
-      FORCED_CLOSE.readyInternalMatch,
+      FORCED_CLOSE.readyNothingLeft,
       FORCED_CLOSE.readyRental,
       FORCED_CLOSE.readyNeedsRoute,
     ],
@@ -7626,8 +7058,6 @@ describe('round 85 review findings', () => {
       rental: Object.values(FORCED_CLOSE.rentalReceipt),
     },
     receiptReadyCopy: { rental: [FORCED_CLOSE.readyRental] },
-    internalMatchReadyCopy: FORCED_CLOSE.readyInternalMatch,
-    inKindReadyCopy: FORCED_CLOSE.readyInKind,
   };
   const base = {
     lenderHoldsActive: true,
@@ -7711,40 +7141,6 @@ describe('round 85 review findings', () => {
     });
   });
 
-  describe('a settlement route the protocol would not take', () => {
-    const match = { ...base, ...painted(FORCED_CLOSE.readyInternalMatch) };
-    const promisingMatch = { ...match, internalMatch: false, internalMatchBefore: false };
-
-    it('still accuses when no candidate existed at any block of the span', () => {
-      const v = forcedCloseVerdict({ ...promisingMatch, internalMatchStable: true }, copy);
-      expect(v.verdict).toBe('fail');
-      expect(v.why).toMatch(/held no match candidate throughout/);
-    });
-
-    // THE ROUND-TRIP, which is why this arm needed the interior read more
-    // than its siblings: a candidate that appears and is consumed inside
-    // the window leaves both ends `false` while the card painted the truth.
-    it('reports incomplete when a candidate could have come and gone', () => {
-      const v = forcedCloseVerdict({ ...promisingMatch, internalMatchStable: false }, copy);
-      expect(v.verdict).toBe('blocked');
-      expect(v.blockedKind).toBe('incomplete');
-      expect(v.why).toMatch(/settlement route/);
-    });
-
-    it('and when the span could not be covered', () => {
-      const v = forcedCloseVerdict({ ...promisingMatch, internalMatchStable: null }, copy);
-      expect(v.verdict).toBe('blocked');
-      expect(v.blockedKind).toBe('incomplete');
-    });
-
-    it('does not disturb a card whose route the protocol agrees with', () => {
-      const v = forcedCloseVerdict(
-        { ...match, internalMatch: true, internalMatchBefore: true, internalMatchStable: true },
-        copy,
-      );
-      expect(v.verdict).not.toBe('fail');
-    });
-  });
 });
 
 describe('#2125 — duration words sourced per locale', () => {
@@ -7846,7 +7242,7 @@ describe('#2125 — duration words sourced per locale', () => {
     const copy = {
       locale: 'ja',
       unknownCopy: FORCED_CLOSE.unknown,
-      readyCopy: [FORCED_CLOSE.readyInKind, FORCED_CLOSE.readyInternalMatch, FORCED_CLOSE.readyRental],
+      readyCopy: [FORCED_CLOSE.readyInKind, FORCED_CLOSE.readyNothingLeft, FORCED_CLOSE.readyRental],
       withheldCopy: [FORCED_CLOSE.unknown, FORCED_CLOSE.notYet, FORCED_CLOSE.readyNeedsRoute],
       recognisedCopy: [FORCED_CLOSE.unknown, FORCED_CLOSE.notYet],
     };

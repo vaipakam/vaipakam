@@ -206,7 +206,7 @@ contract PreviewAcceptTest is SetupTest {
         assertEq(p.collateralAmount, 500, "collateral = offer.collateralAmount");
         assertEq(p.collateralResidualRefund, 0, "lender offer has no residual");
         // LIF on 10k @ 10 bps = 10
-        assertEq(p.lifEstimate, 20, "LIF = 0.2% of 10k principal (rev-8 freeze #1352)");
+        assertEq(p.lifEstimate, 9, "opening fee on 10k over 30 days: 1.2% a year, rounded down");
 
         // Pin: real accept lands the loan with the same shape the
         // preview projected. If `previewAccept` drifts from
@@ -243,7 +243,7 @@ contract PreviewAcceptTest is SetupTest {
         assertEq(p.collateralAmount, 500);
         assertEq(p.collateralResidualRefund, 0, "no residual when max == floor");
         // LIF on 1k @ 10 bps = 1
-        assertEq(p.lifEstimate, 2, "LIF = 0.2% of 1k principal (rev-8 freeze #1352)");
+        assertEq(p.lifEstimate, 0, "opening fee on 1k over 30 days rounds down to nothing");
 
         uint256 loanId = _signAndAcceptOffer(lender, lenderPk, offerId);
         LibVaipakam.Loan memory loan =
@@ -298,8 +298,8 @@ contract PreviewAcceptTest is SetupTest {
         assertEq(p.effectivePrincipal, 5_000);
         assertEq(p.interestRateBps, 500);
         assertEq(p.collateralAmount, 1_000);
-        // 0.2% of 5_000 = 10 (rev-8 freeze #1352)
-        assertEq(p.lifEstimate, 10);
+        // 1.2% a year on 5_000 over 30 days, rounded down
+        assertEq(p.lifEstimate, 4);
 
         uint256 loanId = _signAndAcceptOffer(borrower, borrowerPk, offerId);
         LibVaipakam.Loan memory loan =
@@ -407,7 +407,7 @@ contract PreviewAcceptTest is SetupTest {
             collateralRequired: 200
         });
         vm.prank(owner);
-        AdminFacet(address(diamond)).pauseAsset(mockERC20);
+        AdminFacet(address(diamond)).pauseAsset(mockERC20, LibVaipakam.AssetPauseGround.HostileTokenCode, bytes32(0));
 
         OfferAcceptFacet.AcceptPreview memory p =
             OfferPreviewFacet(address(diamond)).previewAccept(offerId, borrower);

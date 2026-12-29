@@ -6,7 +6,8 @@
  * page, in order.
  */
 import { lifFeeOf, type LifTerms } from './initiationFee';
-import { ASSET_ERC20, OFFER_LENDER, roleTerms, type StoredOffer } from './acceptTerms';
+import { ASSET_ERC20, OFFER_LENDER, roleTerms, type SingleOffer, type StoredOffer } from './acceptTerms';
+import { PAYEE_NO_VAULT } from './acceptErrors';
 import type { AcceptErrorName, AcceptPreview, OfferState } from './reads';
 
 type Hex = `0x${string}`;
@@ -67,7 +68,8 @@ export function notTakeable(state: OfferState | null, preview: AcceptPreview | n
   if (readError !== null) return { kind: 'unread', reason: readError };
   if (state === null || preview === null) return { kind: 'unread', reason: 'not read yet' };
   if (state !== 'open') return { kind: 'state', state };
-  if (preview.error !== 'None') return { kind: 'refused', error: preview.error };
+  // The review makes the missing vault in the same transaction.
+  if (preview.error !== 'None' && preview.error !== PAYEE_NO_VAULT) return { kind: 'refused', error: preview.error };
   if (gate !== null) return { kind: 'gate', block: gate };
   return null;
 }
@@ -93,17 +95,20 @@ export function refinancePayoff(o: Pick<StoredOffer, 'offerType' | 'refinanceTar
  *  from the other side (a lender offer for a borrower, a borrow request for
  *  a lender) of an ERC-20 against ERC-20 collateral, posted by someone
  *  else. Everything else on the pair is counted, never silently dropped. */
-export type OfferFit = 'fits' | 'own' | 'other-side' | 'not-erc20';
+export type OfferFit = 'fits' | 'own' | 'other-side' | 'not-erc20' | 'basket' | 'collection' | 'collateral-unread';
 
-export function offerFit(o: Pick<StoredOffer, 'offerType' | 'assetType' | 'collateralAssetType' | 'creator'>, account: Hex, role: AcceptRole): OfferFit {
+export function offerFit(o: StoredOffer, account: Hex, role: AcceptRole): OfferFit {
   if (acceptorRole(o) !== role) return 'other-side';
-  if (o.assetType !== ASSET_ERC20 || o.collateralAssetType !== ASSET_ERC20) return 'not-erc20';
+  if (o.assetType !== ASSET_ERC20) return 'not-erc20';
+  if (o.collateralKind === 'basket' || o.collateralKind === 'collection') return o.collateralKind;
+  if (o.collateralKind === 'unread') return 'collateral-unread';
+  if (o.collateralAssetType !== ASSET_ERC20) return 'not-erc20';
   if (o.creator.toLowerCase() === account.toLowerCase()) return 'own';
   return 'fits';
 }
 
 export interface Ranked {
-  offer: StoredOffer;
+  offer: SingleOffer;
   /** Anything truthy: the offer cannot be taken now. */
   blocked: unknown;
 }
@@ -129,7 +134,7 @@ export function rankFor<T extends Ranked>(role: AcceptRole, rows: readonly T[]):
  *  in their vault, a lender funds the principal. */
 export function payLeg(
   role: AcceptRole,
-  o: Pick<StoredOffer, 'lendingAsset' | 'collateralAsset'>,
+  o: Pick<SingleOffer, 'lendingAsset' | 'collateralAsset'>,
   p: Pick<AcceptPreview, 'effectivePrincipal' | 'collateralAmount'>,
 ): { asset: Hex; amount: bigint } {
   return role === 'borrower' ? { asset: o.collateralAsset, amount: p.collateralAmount } : { asset: o.lendingAsset, amount: p.effectivePrincipal };

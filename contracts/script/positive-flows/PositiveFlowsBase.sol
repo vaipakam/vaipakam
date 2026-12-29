@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {NamedSettings} from "../lib/NamedSettings.sol";
 import {Script} from "forge-std/Script.sol";
 import {VmSafe} from "forge-std/Vm.sol";
 import {console} from "forge-std/console.sol";
@@ -442,7 +443,7 @@ abstract contract PositiveFlowsBase is Script {
     }
 
     /// @dev On a Diamond whose risk access gate is on (#671; testnets switch
-    ///      it on), every actor starts at the blue-chip tier, so a scenario
+    ///      it on), every actor starts at the first level, so a scenario
     ///      that opens an illiquid pair is refused (`RiskTierTooLow`). Each
     ///      actor opts up to the illiquid tier and records a standing consent
     ///      for each pair {_illiquidPairs} names, the way a user does in the
@@ -630,8 +631,8 @@ abstract contract PositiveFlowsBase is Script {
         paa[1] = address(usdc);
         ConfigFacet(diamond).setPaaAssets(paa);
 
-        RiskFacet(diamond).updateRiskParams(address(usdc), 8000, 300);
-        RiskFacet(diamond).updateRiskParams(address(weth), 8000, 300);
+        RiskFacet(diamond).updateRiskParams(address(usdc), 8000);
+        RiskFacet(diamond).updateRiskParams(address(weth), 8000);
 
         // KYC enforcement is off on retail; the tiers and the trade pair are
         // set defensively so the drive also runs on a deploy that has it on.
@@ -763,7 +764,12 @@ abstract contract PositiveFlowsBase is Script {
         bytes memory sig = LibAcceptTestSigner.sign(diamond, terms, key);
         vm.startBroadcast(key);
         if (approveAmount != 0) ERC20Mock(approveAsset).approve(diamond, approveAmount);
-        loanId = OfferAcceptFacet(diamond).acceptOffer(offerId, terms, sig);
+        loanId = abi.decode(
+            NamedSettings.send(
+                diamond, terms.acceptor, abi.encodeCall(OfferAcceptFacet.acceptOffer, (offerId, terms, sig))
+            ),
+            (uint256)
+        );
         vm.stopBroadcast();
     }
 
@@ -779,7 +785,7 @@ abstract contract PositiveFlowsBase is Script {
     function _attachPayoffPermit(uint256 key, uint256 loanId, uint256 offerId) internal returns (bool) {
         if (LibPermit2.PERMIT2.code.length == 0) return false;
         uint256 deadline = block.timestamp + 1 days;
-        (address asset,,,, uint256 maxAmount,,,,,) =
+        (address asset,,,, uint256 maxAmount,,,,,,) =
             RefinancePayoffFacet(diamond).getRefinancePayoff(loanId, offerId, deadline);
         uint256 nonce = uint256(keccak256(abi.encode("refinance payoff", loanId, offerId, block.timestamp)));
         bytes memory sig =

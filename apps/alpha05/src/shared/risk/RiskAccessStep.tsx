@@ -157,7 +157,7 @@ export function RiskStepFlow({ chain, own, need, source, pairLabel, flowKey, ear
       if (plan.kind === 'raise' || plan.kind === 'reaffirm') {
         const label = format('risk.legLevel', { level: levelName(plan.level, copy) });
         if (after.held !== plan.level || after.stale) {
-          legs.push({ status: 'not-done', label, reason: text('risk.legLevelMissing') });
+          legs.push({ status: 'not-done', label, reason: text('risk.legLevelMissing'), proof: 'read-back' });
           return legs;
         }
         legs.push({ status: 'done', label });
@@ -170,7 +170,7 @@ export function RiskStepFlow({ chain, own, need, source, pairLabel, flowKey, ear
           { status: 'done', label },
           { status: 'done', label: text('risk.legNow') },
         ];
-      if (!after.pending) return [{ status: 'not-done', label, reason: text('risk.legPairMissing') }];
+      if (!after.pending) return [{ status: 'not-done', label, reason: text('risk.legPairMissing'), proof: 'read-back' }];
       // Read at the receipt's own block, so this time belongs to this grant.
       const until = after.chainNow + after.cooldown;
       return [

@@ -91,6 +91,7 @@ export interface DeploymentFacets {
   basketSaleFacet?: HexAddress;
   basketLiquidationFacet?: HexAddress;
   basketReduceFacet?: HexAddress;
+  basketReduceSaleFacet?: HexAddress;
   basketOpenSaleFacet?: HexAddress;
   basketOpenStepFacet?: HexAddress;
   basketHolderStepFacet?: HexAddress;
@@ -182,6 +183,10 @@ export interface DeploymentFacets {
    *  and hosts claimAsSeller and the interest ledger view. Optional: a chain
    *  deployed before it has no such key. */
   sellerClaimFacet?: HexAddress;
+  /** The division of what a loan's lender side recovered between the holder
+   *  and the past sellers, split off `sellerClaimFacet`. Optional: a chain
+   *  deployed before it has no such key. */
+  lenderRecoveryFacet?: HexAddress;
   /** #1558 - the borrower's payoff permit on a refinance request, its
    *  removal and the view that sizes it. Optional: a chain deployed before
    *  it has no such key. */
@@ -218,6 +223,24 @@ export interface DeploymentFacets {
   graceSaleFacet?: HexAddress;
   /** #3334 — the grace-period sale's reads (order amounts, price, route). */
   graceSaleQuoteFacet?: HexAddress;
+  /** #3334: buying an overdue loan's NFT at the Diamond. */
+  graceNftSaleFacet?: HexAddress;
+  lastSaleFacet?: HexAddress;
+  /** every question about a loan's last resort (#3640). */
+  lastSaleViewFacet?: HexAddress;
+  /** #4973 — the signed safety steps. */
+  safetyStepFacet?: HexAddress;
+  /** the one step that gives an open loan new terms (#4192). */
+  loanTermsFacet?: HexAddress;
+  /** a change of an open loan's terms both sides agree to (#4192). */
+  loanChangeFacet?: HexAddress;
+  /** A loan side's money: what is held for the borrower side, and either side's claim paid part by part. */
+  claimPartsFacet?: HexAddress;
+  /** #4534 — the shared top-up (VLT-159). */
+  sharedTopUpFacet?: HexAddress;
+  /** #4534 step 3b — the reserve refill (VLT-168). */
+  reserveRefillFacet?: HexAddress;
+  standingInstructionStepFacet?: HexAddress;
   /** Retired (#4137): present only in records from before its removal. */
   backstopFacet?: HexAddress;
   consolidationFacet?: HexAddress;
@@ -314,11 +337,21 @@ export interface DeploymentFacets {
   referralFacet?: HexAddress;
   lenderCashOutFacet?: HexAddress;
   lenderAdvanceFacet?: HexAddress;
+  /** An advance's one admission rule and its reads (EIP-170 split off the advance facet). */
+  lenderAdvanceRuleFacet?: HexAddress;
   lenderSideFacet?: HexAddress;
   positionWorthFacet?: HexAddress;
   /** The fallback record's side of an internal match leg (EIP-170 split off the match facet). */
   fallbackMatchLegFacet?: HexAddress;
   outflowLimitFacet?: HexAddress;
+  /** The reads of the withdrawal limit (EIP-170 split off its host). */
+  outflowLimitViewFacet?: HexAddress;
+  /** The hourly price checkpoints and the day record. */
+  priceRecordFacet?: HexAddress;
+  /** The one decision of what a liquidation does to a loan, and the one booking of a part sale. */
+  liquidationFormFacet?: HexAddress;
+  /** The settings of the loan figures, checked as one set. */
+  loanFiguresFacet?: HexAddress;
   /** The partial swap-to-repay's settlement (EIP-170 split off the partial route). */
   swapToRepaySettleFacet?: HexAddress;
   /** #4191 — the whole collateral swap on an open loan. */
@@ -374,6 +407,7 @@ export const LAUNCH_LIST_ROW_IDS = [
   'basket-loans-complete',
   'grace-sales',
   'vault-lien-increases',
+  'last-resort-hold',
 ] as const;
 
 /** One launch list row id. */
@@ -414,6 +448,12 @@ export interface Deployment {
   /** #3204 — the VaultBeacon every user vault resolves its code through.
    *  Optional until each chain's next fresh deploy writes it. */
   vaultBeacon?: HexAddress;
+  /** The creation code hash of the vaults behind `vaultBeacon` (the beacon's
+   *  `PROXY_INIT_CODE_HASH`). With it `predictVaultAddress` works out a
+   *  wallet's vault from this bundle, without asking a node. Optional until
+   *  each chain's next fresh deploy writes it: without it there is nothing to
+   *  compare a node's answer with. */
+  vaultProxyInitCodeHash?: `0x${string}`;
   /** #3205 — the PositionNFT: the ownership record of every position
    *  (owners, approvals, transfers, the holder lock). Typed optional only
    *  because a record written before the deploy that introduced it lacks it;
@@ -434,9 +474,19 @@ export interface Deployment {
   /** #3379 B2 — the protected-mode code every vault delegatecalls; fixed in
    *  the vault code. */
   vaultProtection?: HexAddress;
+  /** #4230 — the vault's own line of the withdrawal limit, which the vault
+   *  code delegatecalls; fixed in it (`VaultLimit`). */
+  vaultLimit?: HexAddress;
+  /** #4230 — the owner's own withdrawal settings and trusted addresses,
+   *  which the protected-mode code delegatecalls; fixed in it
+   *  (`VaultProtection.OWN_LIMITS`). */
+  vaultOwnLimits?: HexAddress;
   /** #3246 part 2 — the recovery-address and clawback code the protected-mode
    *  code delegatecalls; fixed in it (`VaultProtection.RECOVERY`). */
   vaultRecovery?: HexAddress;
+  /** The code of the owner wallet's replacement (`VaultReplacement`), fixed
+   *  in the vault's protection code beside `vaultRecovery`. */
+  vaultReplacement?: HexAddress;
   /** #3272 — the PriceGuard: the one price source the Diamond and every
    *  vault read, through the registry's `PRICE_GUARD` pointer (read the
    *  pointer, not this key, to find the guard in force). Optional until each
@@ -446,6 +496,10 @@ export interface Deployment {
    *  reads, over the guard's storage. Fixed in the guard's code: a new
    *  reader means a new guard. Recorded so the pair is visible together. */
   priceGuardReader?: HexAddress;
+  /** #3640 — the PriceGuardRules whose code checks a change of the guard's
+   *  settings and a record of a silent price source, over the guard's
+   *  storage. Fixed in the guard's code, like the reader. */
+  priceGuardRules?: HexAddress;
   /** #4376 PRC-115 — the SequencerOutageClock the reader pins and asks for
    *  sequencer outage time (split from the reader for room). Fixed in the
    *  reader's code: a new clock means a new reader and guard. */
@@ -471,6 +525,10 @@ export interface Deployment {
    *  this key, to find the settings in force). Optional until each chain's
    *  next fresh deploy writes it. */
   outflowLimitConfig?: HexAddress;
+  /** #4230 — the record of the platform's manual pauses (`PauseRecord`),
+   *  which keeps its own time. The vaults' code names the one they read.
+   *  Optional until each chain's next fresh deploy writes it. */
+  pauseRecord?: HexAddress;
   treasury: HexAddress;
   admin: HexAddress;
   facets: DeploymentFacets;
@@ -552,12 +610,7 @@ export interface Deployment {
 
   // #687: the VPFI buy surface (VpfiBuyReceiver/Adapter + payment token) and its
   // per-chain rate/cap config were removed with the fixed-rate sale — those
-  // deployment keys no longer exist. The discount rate that replaced the sale
-  // anchor (`setVPFIDiscountRate`) is on-chain runtime config read via
-  // `getVPFIDiscountConfig`, not a deployment artifact, so it is not carried here.
-
-  /** Asset whose price feeds the VPFI discount calculation. */
-  vpfiDiscountEthPriceAsset?: HexAddress;
+  // deployment keys no longer exist.
 
   // ── Reward OApp ─────────────────────────────────────────────────
   rewardOApp?: HexAddress;
@@ -657,6 +710,9 @@ export interface Deployment {
    *  recorded when deployed. Equals `sanctions.oracle` once the Diamond is
    *  configured with it; set alone while that call awaits a timelock. */
   sanctionsTestnetOverlay?: HexAddress;
+  /** For a testnet: the `TestnetSequencerFeed` the network's admin switches
+   *  between up, down and not readable. No mainnet has one. */
+  testnetSequencerFeed?: HexAddress;
   /** #2443 — the `SanctionsList` `DeploySanctionsList` deployed on this
    *  chain, recorded when deployed. On a testnet it is the adder service's
    *  rehearsal target and is NOT what the Diamond screens against

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { encodeAbiParameters, encodeEventTopics, getAddress, type Abi, type Log } from 'viem';
 import { VaultOutflowFacetABI } from '@vaipakam/contracts/abis';
-import { bookRowFrom, type BookRow } from '../offers/book';
+import { bookRowFrom, type PairRow } from '../offers/book';
 import { BORROWER, LENDER, TLIQ, WETH } from '../offers/testOffer';
 import { deskLadder } from './markets';
 import {
@@ -37,8 +37,8 @@ const LENDER_VAULT: Hex = '0x6666666666666666666666666666666666666666';
 const DIAMOND: Hex = '0x7777777777777777777777777777777777777777';
 const MARKET = { lending: getAddress(WETH), collateral: getAddress(TLIQ), durationDays: 30 };
 
-function row(over: Record<string, unknown> = {}): BookRow {
-  return bookRowFrom({
+function row(over: Record<string, unknown> = {}): PairRow {
+  const r = bookRowFrom({
     offerId: 1,
     status: 'active',
     creator: LENDER,
@@ -67,6 +67,8 @@ function row(over: Record<string, unknown> = {}): BookRow {
     positionFlow: null,
     ...over,
   });
+  if (r.collateralKind !== 'single') throw new Error('this row has one collateral');
+  return r;
 }
 
 // A lender accepts from its rate up to 10%, a borrower from 1% up to its
@@ -82,7 +84,7 @@ const copy = {
 };
 const words = (asset: Hex, v: bigint, exact = false) => `${v}${exact ? '!' : ''}@${asset.slice(0, 6)}`;
 
-const LIF = { firstPeriodBps: 20n, firstPeriodDays: 30n, yearlyBps: 50n };
+const LIF = { firstPeriodBps: 20n, firstPeriodDays: 30n, yearlyBps: 50n, yearlyLimitBps: 300n };
 const SETTINGS: MatchSettings = { switchOn: true, lif: LIF, matcherBps: 100n, capacityLimited: false };
 const OK = { code: MATCH_OK, amount: 1000n, rateBps: 450n, collateral: 5000n };
 
@@ -329,15 +331,15 @@ describe('the outcome', () => {
   });
 
   it('says no match when the logs carry none for this pair and sender, and no share when none arrived', () => {
-    expect(measureMatch(review(), [matched(BORROWER)], DIAMOND, ME, words, copy)[0]).toMatchObject({ status: 'not-done' });
-    expect(measureMatch(review(), [matched(ME, 2n)], DIAMOND, ME, words, copy)[0]).toMatchObject({ status: 'not-done' });
+    expect(measureMatch(review(), [matched(BORROWER)], DIAMOND, ME, words, copy)[0]).toMatchObject({ status: 'unknown' });
+    expect(measureMatch(review(), [matched(ME, 2n)], DIAMOND, ME, words, copy)[0]).toMatchObject({ status: 'unknown' });
     for (const other of [
       outflow(ME, 5n, { asset: TLIQ }),
       outflow(ME, 5n, { owner: BORROWER }),
       outflow(ME, 5n, { address: LENDER_VAULT }),
       outflow(BORROWER, 5n),
     ]) {
-      expect(measureMatch(review(), [matched(ME), other], DIAMOND, ME, words, copy)[1]).toMatchObject({ status: 'not-done', reason: 'matchBand.legNoShare' });
+      expect(measureMatch(review(), [matched(ME), other], DIAMOND, ME, words, copy)[1]).toMatchObject({ status: 'unknown', reason: 'matchBand.legNoShare' });
     }
   });
 

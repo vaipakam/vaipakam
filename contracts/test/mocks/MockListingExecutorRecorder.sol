@@ -307,6 +307,14 @@ contract MockListingExecutorRecorder is IListingExecutorRecorder {
     }
 
     /// @inheritdoc IListingExecutorRecorder
+    function offerAskRead(bytes32 orderHash) external view override returns (uint192 askPrice, uint64 endTime) {
+        for (uint256 i = _recordOfferOrderCalls.length; i > 0; --i) {
+            RecordOfferOrderCall storage c = _recordOfferOrderCalls[i - 1];
+            if (c.orderHash == orderHash) return (c.ctx.askPrice, c.ctx.endTime);
+        }
+    }
+
+    /// @inheritdoc IListingExecutorRecorder
     function offerFeeLegs(bytes32 orderHash)
         external
         view

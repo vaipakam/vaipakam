@@ -721,6 +721,7 @@ contract Launch is Script {
         d.rewardRole = _rewardRoleIntent();
         d.urgentApprovers = urgentApproverException();
         d.keeperSend = _keeperSendIntent();
+        d.waitingPayments = _waitingPaymentsIntent();
     }
 
     /// @notice #4273 — the accounts the owner's reviewed exception allows to
@@ -754,6 +755,18 @@ contract Launch is Script {
         if (keccak256(bytes(v)) == keccak256("public")) return LibLaunchReadiness.KeeperSendIntent.Public;
         if (bytes(v).length != 0) revert("KEEPER_READING_SEND: private-varied or public");
         return LibLaunchReadiness.KeeperSendIntent.Undeclared;
+    }
+
+    /// @dev The operator's declaration that payments a token refused are
+    ///      looked after (`KEEPER_WAITING_PAYMENTS`: `served` or
+    ///      `not-served`; unset leaves it undeclared, so the row is NOT
+    ///      CHECKED).
+    function _waitingPaymentsIntent() private view returns (LibLaunchReadiness.WaitingPaymentsIntent) {
+        string memory v = vm.envOr("KEEPER_WAITING_PAYMENTS", string(""));
+        if (keccak256(bytes(v)) == keccak256("served")) return LibLaunchReadiness.WaitingPaymentsIntent.Served;
+        if (keccak256(bytes(v)) == keccak256("not-served")) return LibLaunchReadiness.WaitingPaymentsIntent.NotServed;
+        if (bytes(v).length != 0) revert("KEEPER_WAITING_PAYMENTS: served or not-served");
+        return LibLaunchReadiness.WaitingPaymentsIntent.Undeclared;
     }
 
     /// @dev #3824 — the reward role follows the chain's "not installed"

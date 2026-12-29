@@ -98,6 +98,7 @@ import { priorStageCutoffMs, readCutoffMs } from './runWindow';
 import { buildKeeperContext, passIsArmed } from './keeper';
 import { OPENING_RULE_ERRORS, TERMS_REFUSAL, termsRefusalWords } from './termsRefusal';
 import { revertArgs } from './callErrors';
+import { errorOf } from './closeOutRead';
 import { reportSendError } from './submissionQueue';
 import { runIndex } from './runWindow';
 import { pagedWalk } from './rotate';
@@ -150,14 +151,14 @@ export async function readFundingVerdict(
   loanId: bigint,
   holder: Address,
 ): Promise<string | null | { unread: string }> {
-  let out: readonly [Address, bigint, bigint, bigint, bigint];
+  let out: readonly [Address, bigint, bigint, bigint, bigint, bigint];
   try {
     out = (await client.readContract({
       address: diamond,
       abi: AUTO_LIFECYCLE_SETTINGS_ABI,
       functionName: 'getExtendFunding',
       args: [loanId, holder],
-    })) as readonly [Address, bigint, bigint, bigint, bigint];
+    })) as readonly [Address, bigint, bigint, bigint, bigint, bigint];
   } catch (err) {
     return { unread: `funding unread — ${redactedError(err, { stack: false })}` };
   }
@@ -439,7 +440,7 @@ async function tryExtend(
     const outsideFirst = await readContractWindow(publicClient, diamond, loanIdBig, nowSec);
     if (outsideFirst && typeof outsideFirst === 'object') return outsideFirst;
     console.log(
-      `[keeper] autoLifecycle loan=${loanIdBig} not extended: ${outsideFirst ?? `refused (${refusal.slice(0, 10)})`}`,
+      `[keeper] autoLifecycle loan=${loanIdBig} not extended: ${outsideFirst ?? `refused (${errorOf(refusal)?.name ?? refusal.slice(0, 10)})`}`,
     );
     return false;
   }

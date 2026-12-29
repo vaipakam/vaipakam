@@ -10,8 +10,9 @@ import {LibStandingInstructions} from "./LibStandingInstructions.sol";
  *        borrower's settings", which a protected account's delay applies to.
  * @notice A change waits the protected delay when it can cause collateral to
  *         be sold, sold sooner or sold at a worse price, or when it raises
- *         the highest rate a loan may continue at (`ExitBeforeLiquidationDesign.md`
- *         4.1, `DueDatePlanDesign.md`, `BorrowingDesign.md` §4). A change
+ *         the highest rate, the last date or the fee a loan may continue at
+ *         (`ExitBeforeLiquidationDesign.md` 4.1, `DueDatePlanDesign.md`,
+ *         `BorrowingDesign.md` §4). A change
  *         that can only lessen these is immediate. The direct exit change
  *         ({ExitInstructionSettingsFacet}) and a gather
  *         ({BorrowingFacet.gather}) read the same rule here, so a gather can
@@ -36,8 +37,11 @@ library LibSettingsLoosening {
     }
 
     /// @notice Whether moving the borrower's renewal limits from `cur` to
-    ///         `next` loosens them: switching them on, or a higher highest
-    ///         rate. `curOn` / `nextOn` are whether each set counts (see
+    ///         `next` loosens them: switching them on, a higher highest rate,
+    ///         a later last date or a higher fee limit. A limit of zero
+    ///         admits nothing (no date passes, no fee is charged), so each is
+    ///         a plain comparison. A lower least rate loosens nothing for the
+    ///         borrower. `curOn` / `nextOn` are whether each set counts (see
     ///         {extendCapsOn}).
     function extendLoosens(
         LibVaipakam.BorrowerExtendLimits memory cur,
@@ -46,7 +50,8 @@ library LibSettingsLoosening {
         bool nextOn
     ) internal pure returns (bool) {
         if (!nextOn) return false;
-        return !curOn || next.maxRateBps > cur.maxRateBps;
+        return !curOn || next.maxRateBps > cur.maxRateBps || next.maxNewExpiry > cur.maxNewExpiry
+            || next.maxExtensionFee > cur.maxExtensionFee;
     }
 
     /// @notice Whether a set of `owner`'s renewal limits counts: enabled, and
@@ -54,6 +59,28 @@ library LibSettingsLoosening {
     ///         manager wrote stop counting at a replacement).
     function extendCapsOn(LibVaipakam.BorrowerExtendLimits memory caps, address owner) internal view returns (bool) {
         return caps.enabled && caps.setter == LibProtectedAccount.manager(owner);
+    }
+
+    /// @notice Whether moving the standing instructions from `cur` to `next`
+    ///         raises any part: a switch turned on, or a higher trigger,
+    ///         target or lead time. Each part is compared by itself.
+    function instructionsRaise(LibVaipakam.BorrowerInstructions memory cur, LibVaipakam.BorrowerInstructions memory next)
+        internal
+        pure
+        returns (bool)
+    {
+        return next.topUpTriggerHf > cur.topUpTriggerHf || next.topUpTargetHf > cur.topUpTargetHf
+            || (next.payInterest && !cur.payInterest) || (next.repayAtDue && !cur.repayAtDue)
+            || next.repayLeadSeconds > cur.repayLeadSeconds;
+    }
+
+    /// @notice Whether the borrowing carries any instruction, live or
+    ///         waiting: for a loan that joins it, each of them is a raise.
+    function carriesAny(LibVaipakam.Borrowing storage br) internal view returns (bool) {
+        LibVaipakam.BorrowerInstructions memory none;
+        return instructionsRaise(none, br.instructions) || br.exitLive.form != LibVaipakam.EXIT_FORM_NONE
+            || br.exitPendingAt != 0 || br.extendCaps.enabled || br.extendCapsPendingAt != 0 || br.sharedLive.on
+            || br.sharedPendingAt != 0;
     }
 
     /// @notice Whether gathering a loan from borrowing `from` (0 = the loan

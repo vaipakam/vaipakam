@@ -6,7 +6,9 @@ import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {PriceGuard} from "../src/oracle/PriceGuard.sol";
 import {PriceGuardState} from "../src/oracle/PriceGuardState.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
+import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 import {LoanClockFacet} from "../src/facets/LoanClockFacet.sol";
+import {AdminFacet} from "../src/facets/AdminFacet.sol";
 import {RepayFacet} from "../src/facets/RepayFacet.sol";
 import {RiskFacet} from "../src/facets/RiskFacet.sol";
 import {DefaultedFacet} from "../src/facets/DefaultedFacet.sol";
@@ -272,7 +274,11 @@ contract SequencerOutageLoanClockTest is SetupTest {
 
         vm.startPrank(borrower);
         ERC20Mock(mockERC20).approve(address(diamond), type(uint256).max);
-        vm.expectRevert(RepayFacet.RepaymentPastGracePeriod.selector);
+        bytes memory late = abi.encodeWithSelector(RepayFacet.RepaymentPastGracePeriod.selector);
+        assertEq(
+            RepayPeriodicFacet(address(diamond)).previewPartialRepay(loanId, 1, address(this)).refusal, late, "closed in part"
+        );
+        // Row 68 — in full until a default lands.
         RepayFacet(address(diamond)).repayLoan(loanId);
         vm.stopPrank();
     }
@@ -410,6 +416,170 @@ contract SequencerOutageLoanClockTest is SetupTest {
         assertEq(LoanClockProbeFacet(address(diamond)).probeLateFee(loanId), (PRINCIPAL * 300) / 10_000);
     }
 
+    // ─── 3a. Pauses and outages after the due date, each second once ─────────
+
+    function _pausedFor(uint256 from, uint256 to) internal {
+        vm.warp(from);
+        vm.prank(owner);
+        AdminFacet(address(diamond)).pause();
+        vm.warp(to);
+        vm.prank(owner);
+        AdminFacet(address(diamond)).unpause();
+    }
+
+    function _start(uint256 loanId, uint256 asOf) internal view returns (uint256) {
+        return LoanClockFacet(address(diamond)).getLateFeeStart(loanId, asOf);
+    }
+
+    /// @dev An outage after the due date keeps its credit when a pause comes
+    ///      later: 3 late days counted, not 4.
+    /// @custom:spec PLT-090 functional
+    function test_lateFee_outageThenALaterPause_bothTakenOut() public {
+        uint256 loanId = _openLoan();
+        _wireFeed();
+        (uint256 due,) = _deadlines(loanId);
+        _outage(due + 1 days, due + 2 days - RECOVERY);
+        _pausedFor(due + 3 days, due + 5 days);
+        vm.warp(due + 6 days);
+        // Late: the first, the third and the sixth day.
+        assertEq(LoanClockProbeFacet(address(diamond)).probeLateFee(loanId), (PRINCIPAL * 250) / 10_000);
+        assertEq(_start(loanId, block.timestamp), due + 3 days);
+    }
+
+    /// @dev Time that was both paused and inside an outage is left out once:
+    ///      a full overlap and a part overlap.
+    /// @custom:spec PLT-090 functional
+    function test_lateFee_pauseAndOutageAtOnce_leftOutOnce() public {
+        uint256 loanId = _openLoan();
+        _wireFeed();
+        (uint256 due,) = _deadlines(loanId);
+        _outage(due + 1 days, due + 2 days - RECOVERY);
+        _pausedFor(due + 1 days, due + 2 days);
+        _outage(due + 3 days, due + 4 days - RECOVERY);
+        _pausedFor(due + 3 days + 12 hours, due + 5 days);
+        vm.warp(due + 6 days);
+        // Late: the first, the third and the sixth day.
+        assertEq(_start(loanId, block.timestamp), due + 3 days);
+        assertEq(LoanClockProbeFacet(address(diamond)).probeLateFee(loanId), (PRINCIPAL * 250) / 10_000);
+    }
+
+    /// @dev A pause before the due date and one running at it move the due
+    ///      date itself; the fee starts there.
+    /// @custom:spec PLT-090 functional
+    function test_lateFee_pauseBeforeAndAcrossTheDueDate() public {
+        uint256 loanId = _openLoan();
+        _wireFeed();
+        (uint256 due,) = _deadlines(loanId);
+        _pausedFor(due - 10 days, due - 9 days);
+        _outage(due + 2 days, due + 3 days - RECOVERY);
+        _pausedFor(due + 12 hours, due + 4 days);
+        // Half a day of the term was left when the second pause began.
+        uint256 moved = due + 4 days + 12 hours;
+        vm.warp(moved);
+        assertEq(LoanClockProbeFacet(address(diamond)).probeLateFee(loanId), 0, "due now");
+        vm.warp(moved + 1);
+        assertEq(_start(loanId, block.timestamp), moved, "an outage before the moved date moves nothing more");
+        assertEq(LoanClockProbeFacet(address(diamond)).probeLateFee(loanId), (PRINCIPAL * 100) / 10_000);
+        assertEq(_start(loanId, 0), moved, "asked before the due date: the due date");
+    }
+
+    /// @dev While paused past the due date, the fee stands still.
+    /// @custom:spec PLT-090 functional
+    function test_lateFee_standsStillWhilePaused() public {
+        uint256 loanId = _openLoan();
+        (uint256 due,) = _deadlines(loanId);
+        vm.warp(due + 1 days);
+        vm.prank(owner);
+        AdminFacet(address(diamond)).pause();
+        vm.warp(due + 9 days);
+        assertEq(_start(loanId, block.timestamp), due + 8 days);
+        assertEq(LoanClockProbeFacet(address(diamond)).probeLateFee(loanId), (PRINCIPAL * 150) / 10_000);
+    }
+
+    /// @dev Nine short pauses inside one outage: no failure, and the start is
+    ///      never earlier than an exact count gives.
+    /// @custom:spec PLT-090 functional
+    function test_lateFee_ninePausesUnderOneOutage_neverLessThanExact() public {
+        uint256 loanId = _openLoan();
+        _wireFeed();
+        (uint256 due,) = _deadlines(loanId);
+        _outage(due + 1 days, due + 3 days - RECOVERY);
+        for (uint256 i; i < 9; ++i) {
+            _pausedFor(due + 1 days + i * 2 hours, due + 1 days + i * 2 hours + 1 hours);
+        }
+        vm.warp(due + 4 days);
+        uint256 exact = due + 2 days;
+        assertGe(_start(loanId, block.timestamp), exact, "never less than an exact count");
+        assertEq(_start(loanId, block.timestamp), exact + 1 hours, "the oldest pause alone counts twice");
+    }
+
+    /// @dev A caller can't turn a low gas limit into a missing outage: the
+    ///      fee is priced right or the call reverts by name.
+    /// @custom:spec PLT-090 abuse
+    function test_lateFee_lowGasNeverDropsTheOutage() public {
+        uint256 loanId = _openLoan();
+        _wireFeed();
+        (uint256 due,) = _deadlines(loanId);
+        _outage(due + 1 days, due + 2 days - RECOVERY);
+        _pausedFor(due + 3 days, due + 5 days);
+        vm.warp(due + 6 days);
+        uint256 right = (PRINCIPAL * 250) / 10_000;
+        uint256 refused;
+        for (uint256 g = 100_000; g < 2_000_000; g += 20_000) {
+            (bool ok, bytes memory ret) =
+                address(diamond).staticcall{gas: g}(abi.encodeCall(LoanClockProbeFacet.probeLateFee, (loanId)));
+            if (ok) assertEq(abi.decode(ret, (uint256)), right, "priced with the whole outage");
+            else ++refused;
+        }
+        assertGt(refused, 0, "fixture-live: some limits are too low");
+        assertLt(refused, 95, "fixture-live: some limits are enough");
+    }
+
+    /// @dev Random pauses and outages against a plain count, hour by hour.
+    /// @custom:spec PLT-090 fuzz
+    function testFuzz_lateFeeStart_matchesAPlainCount(uint256 seed) public {
+        uint256 loanId = _openLoan();
+        _wireFeed();
+        (uint256 due0,) = _deadlines(loanId);
+        uint256 origin = due0 - 5 days;
+        uint256 span = 20 * 24;
+        bool[] memory paused = new bool[](span);
+        bool[] memory out = new bool[](span);
+
+        // Two outages (the feed's walk reads both), then up to four pauses.
+        uint256 at;
+        for (uint256 i; i < 2; ++i) {
+            uint256 down = at + 1 + uint256(keccak256(abi.encode(seed, "down", i))) % 180;
+            uint256 up = down + 1 + uint256(keccak256(abi.encode(seed, "up", i))) % 40;
+            _outage(origin + down * 1 hours, origin + up * 1 hours);
+            for (uint256 h = down; h < up + 1; ++h) out[h] = true;
+            at = up + 1;
+        }
+        at = 0;
+        uint256 pauses = uint256(keccak256(abi.encode(seed, "pauses"))) % 5;
+        for (uint256 i; i < pauses; ++i) {
+            uint256 from = at + 1 + uint256(keccak256(abi.encode(seed, "from", i))) % 70;
+            uint256 to = from + 1 + uint256(keccak256(abi.encode(seed, "to", i))) % 45;
+            _pausedFor(origin + from * 1 hours, origin + to * 1 hours);
+            for (uint256 h = from; h < to; ++h) paused[h] = true;
+            at = to;
+        }
+        vm.warp(origin + span * 1 hours);
+
+        // The plain count: five days of unpaused term left at `origin`, then
+        // every hour neither paused nor out is a late hour.
+        uint256 left = 5 * 24;
+        uint256 late;
+        for (uint256 h; h < span; ++h) {
+            if (left != 0) {
+                if (!paused[h]) --left;
+            } else if (!paused[h] && !out[h]) {
+                ++late;
+            }
+        }
+        assertEq(block.timestamp - _start(loanId, block.timestamp), late * 1 hours, "each hour once");
+    }
+
     /// @dev #4404: without a feed the late fee read is zero.
     function test_outageBetween_noFeedIsZero() public view {
         assertEq(guard.sequencerOutageBetween(0, block.timestamp), 0);
@@ -504,15 +674,21 @@ contract SequencerOutageLoanClockTest is SetupTest {
         );
         RepayPeriodicFacet(address(diamond)).settlePeriodicInterest(loanId, 0, defaultAdapterCalls());
 
+        assertLt(
+            LoanFacet(address(diamond)).getLoanDetails(loanId).lastPeriodicInterestSettledAt,
+            periodEnd,
+            "the refused settlement closed no period"
+        );
+
         // Control: once the window ends, the settlement goes through.
         vm.warp(windowEnd + 1);
         uint256 quoteAfter = periodicQuote(address(diamond), loanId);
         vm.prank(makeAddr("settler"));
         RepayPeriodicFacet(address(diamond)).settlePeriodicInterest(loanId, quoteAfter, defaultAdapterCalls());
-        assertGt(
+        assertEq(
             LoanFacet(address(diamond)).getLoanDetails(loanId).lastPeriodicInterestSettledAt,
-            0,
-            "the period settled after the window"
+            periodEnd,
+            "the period settled after the window, up to its own end"
         );
     }
 
@@ -571,5 +747,33 @@ contract SequencerOutageLoanClockTest is SetupTest {
             abi.encodeWithSelector(IVaipakamErrors.RefinanceRequiresPeriodSettle.selector, loanId, windowEnd)
         );
         RefinanceFacet(address(diamond)).checkRefinanceRequest(loanId, requestId);
+    }
+
+    /// @dev Row 69a: a payment whose own grace would end on or after the due
+    ///      date is paid with the loan, so it never holds a refinance up.
+    function test_periodic_lastPeriodDoesNotHoldARefinanceUp() public {
+        uint256 loanId = _openPeriodicLoan();
+        LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(loanId);
+        loan.lastPeriodicInterestSettledAt = uint64(loan.startTime + 60 days);
+        TestMutatorFacet(address(diamond)).setLoan(loanId, loan);
+        vm.warp(loan.startTime + 61 days);
+        vm.prank(borrower);
+        AutoLifecycleSettingsFacet(address(diamond)).setAutoRefinanceCaps(loanId, true, 600, type(uint64).max);
+        (bool ok, bytes memory ret) = _requestRefinance(loanId);
+        assertTrue(ok, "requested");
+        uint256 requestId = abi.decode(ret, (uint256));
+
+        uint256 graceEndsAt = _settleGraceEnd(loanId);
+        assertGe(graceEndsAt, loan.startTime + 90 days, "fixture: this period ends with the loan");
+        vm.warp(graceEndsAt);
+        (,, uint256 at,,,, bool canSettleNow) = RepayPeriodicFacet(address(diamond)).previewPeriodicSettle(loanId);
+        assertEq(at, graceEndsAt);
+        assertFalse(canSettleNow, "no sale of its own");
+        (ok, ret) = address(diamond).staticcall(
+            abi.encodeCall(RefinanceFacet.checkRefinanceRequest, (loanId, requestId))
+        );
+        assertTrue(
+            ok || bytes4(ret) != IVaipakamErrors.RefinanceRequiresPeriodSettle.selector, "nothing to settle first"
+        );
     }
 }

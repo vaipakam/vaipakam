@@ -11,26 +11,23 @@ import { useCopy } from '../copy/useCopy';
 import { refusalFromError, stopped, stoppedSend } from '../eligibility/refusal';
 import { WhyLink } from '../help/WhyLink';
 import { GUIDE_ORIGIN, guideUrl } from '../help/guide';
-import { quantityMoved, tokenMoved } from '../nft/nft';
-import { acceptSigningRequest, buildAcceptTerms, freshNonce } from '../offers/acceptTerms';
-import { readCommitVault } from '../post/vaultCommit';
+import { nftRoute } from '../nft/nftStake';
+import { acceptHash, acceptSigningRequest, buildAcceptTerms, freshNonce } from '../offers/acceptTerms';
 import { openedLoan } from '../offers/acceptOutcome';
 import { offerAmount } from '../offers/offerLine';
 import { readVault } from '../offers/reads';
-import { assetName, type TokenMetaMap } from '../reads/tokens';
+import type { TokenMetaMap } from '../reads/tokens';
 import { needFromAcceptCode, type RiskNeed } from '../risk/riskAccess';
 import { RiskGate, RiskStepFlow } from '../risk/RiskAccessStep';
 import { readTerms, termsUrl, type TermsState } from '../terms/terms';
 import type { AnchoredReader } from '../tx/anchored';
-import { allowanceMoved } from '../tx/approvalFlow';
-import { cleanUpLeg } from '../tx/cleanUp';
-import { nftApproval } from '../tx/nftApproval';
-import { operatorApproval } from '../tx/operatorApproval';
-import type { LegOutcome } from '../tx/outcome';
+import { nftAsideLegs, nftRestingLegs, nftSend, nftStopReason } from '../tx/nftSend';
+import { missing, recordedOther, type LegOutcome } from '../tx/outcome';
 import { askAfter } from '../tx/simulate';
 import { useStoredValue, useTxNote } from '../tx/txStore';
 import { useMounted, useReviewRefresh } from '../tx/useReviewRefresh';
 import { useTrackedTx } from '../tx/useTrackedTx';
+import { shownSettingsVersion } from '../tx/settingsVersion';
 import { stepWindow } from '../tx/deadline';
 import { ApprovalWindowChoice, useApprovalWindow } from '../tx/ApprovalWindow';
 import { ActionFlow, reviewIdentity, type Recheck } from '../ui/ActionFlow';
@@ -38,7 +35,7 @@ import { formatUtc, shortAddress } from '../ui/format';
 import { Notice } from '../ui/Notice';
 import { rentalUpdate } from './rentalLog';
 import { takeReceipt } from './takeReceipt';
-import { readTakeReview, takeApprovalPrompts, takeBlockers, takeChangedBetween, takePromptCount, type TakeReview } from './takeReview';
+import { readTakeReview, takeBlockers, takeChangedBetween, takePromptCount, type TakeReview } from './takeReview';
 
 type Hex = `0x${string}`;
 
@@ -63,14 +60,14 @@ interface TakeRequestProps {
  * holds. The review is built from the request as stored, the protocol's
  * preview for this wallet and who holds the NFT now; the single Risk and
  * Terms consent is bound to the figures shown (a re-read that moves any of
- * them clears it). The wallet signs the exact terms, lets the protocol move
- * the NFT when it cannot yet (that ERC-721 token alone; for an ERC-1155
- * token, the operator approval for this rental only, taken back afterwards
- * whatever happens), and the acceptance is sent only after a dry run with
- * that signature passes; anything that stops it after an approval puts the
- * approval back (best effort, stated either way). The outcome is measured
+ * them clears it). The wallet sends the NFT to its own vault, naming the
+ * exact terms (#4988), and that send stands in place of a signature; one
+ * that rests in the vault already is set aside by signing the same terms.
+ * Nothing is approved. The acceptance is sent only after a dry run with that
+ * proof passes; anything that stops it once the NFT has arrived says that it
+ * rests in the vault. The outcome is measured
  * from the transaction's own logs and the owner's vault at its block: the
- * rental it started, the NFT moved into the owner's own vault, and that the
+ * rental it started, the NFT set aside in the owner's own vault, and that the
  * vault names the renter as the NFT's user.
  */
 export function TakeRequest({ offerId, chain, own, meta, terms, onClose }: TakeRequestProps) {
@@ -88,28 +85,12 @@ export function TakeRequest({ offerId, chain, own, meta, terms, onClose }: TakeR
   const [riskOpen, setRiskOpen] = useStoredValue<RiskNeed>(`${flowKey}:risk`);
   const [loadError, setLoadError] = useState<string | null>(null);
   const setStep = useTxNote(flowKey);
-  /** The ERC-721 approval this flow made and has not yet seen used or put
-   *  back; `since` is the block it mined in. */
-  const approvalLeft = useRef<{ token: Hex; tokenId: bigint; prior: Hex | null; since: bigint } | null>(null);
-  /** The ERC-1155 operator approval granted for this rental alone, taken
-   *  back on every ending by the tracker's release step. */
-  const grantLeft = useRef<{ token: Hex; tokenId: bigint; since: bigint } | null>(null);
+  /** The NFT this flow sent to the vault, by name, until the acceptance that
+   *  sets it aside confirms. */
+  const resting = useRef<string | null>(null);
   const counter = useRef<{ n: number; total: number }>({ n: 0, total: 0 });
 
   const nftName = (r: TakeReview) => offerAmount(r.offer, r.offer.amount, meta, format);
-  const tokenApproval = (asset: Hex, tokenId: bigint) =>
-    nftApproval(
-      { own, config, chainId: chain.chainId, diamond, copy, tokenName: format('asset.nft', { asset: assetName(asset, meta), id: String(tokenId) }), setStep },
-      asset,
-      tokenId,
-    );
-  const operator = (asset: Hex, tokenId: bigint, say?: (what: string) => void) =>
-    operatorApproval(
-      { own, config, chainId: chain.chainId, diamond, copy, collection: assetName(asset, meta), setStep: (what) => (what === null || !say ? setStep(what) : say(what)) },
-      asset,
-      tokenId,
-    );
-
   // #3770: a contract wallet chooses how long its owners have to approve.
   const approvalWindow = useApprovalWindow('takeRentalRequest', chain);
   const tx = useTrackedTx({
@@ -123,65 +104,49 @@ export function TakeRequest({ offerId, chain, own, meta, terms, onClose }: TakeR
       const o = r.offer;
       counter.current = { n: 0, total: takePromptCount(r) };
       const say = (what: string) => setStep(format('flow.stepOf', { n: String(++counter.current.n), total: String(counter.current.total), what }));
-      approvalLeft.current = null;
-      grantLeft.current = null;
-      const multi = r.holding.kind === 'erc1155';
+      resting.current = null;
+      const nft = nftName(r);
+      const io = nftSend({ own, config, chainId: chain.chainId, diamond, copy, tokenName: nft, say });
 
-      // The approval state, read again first so a change since the review
-      // stops before any prompt.
-      const ap721 = multi ? null : tokenApproval(o.lendingAsset, o.tokenId);
-      const ap1155 = multi ? operator(o.lendingAsset, o.tokenId, say) : null;
-      const now721 = ap721 ? await ap721.read() : null;
-      const now1155 = ap1155 ? await ap1155.read() : null;
-      const needed = now721 ? !(now721.approvedForAll || (now721.approved !== null && now721.approved.toLowerCase() === diamond.toLowerCase())) : !now1155!.approvedForAll;
-      if ((needed ? (multi ? 2 : 1) : 0) !== takeApprovalPrompts(r)) throw allowanceMoved(copy);
+      // Where the NFT is, read again so a change since the review stops
+      // before any prompt; the vault it goes to exists before it is sent.
+      const ready = await io.ready(r.stake);
+      let since = ready.since;
 
-      // 1. The signed terms, from the request as stored. No chain effect.
+      // 1. The terms, from the request as stored.
       //    The NFT is unpriced, so the signature names it as the illiquid
       //    leg the review showed; a rental has no collateral leg.
       const block = await own.read((c) => c.getBlock({ blockTag: 'latest' }));
+      const settingsVersion = await shownSettingsVersion(own, diamond);
       const message = buildAcceptTerms(o, {
         acceptor: account,
         linkedLoanId: r.linkedLoanId,
         riskTermsHash: r.riskTermsHash,
+        settingsVersion,
         nonce: freshNonce(),
         deadline: block.value.timestamp + BigInt(stepWindow('takeRentalRequest', approvalWindow.choice)),
         illiquidLending: r.nftClass === 'illiquid',
         illiquidCollateral: false,
       });
-      // #3379 B3 part 2c-2 — the accept is proven to the acceptor's own
-      // vault: the one the factory records, or the one the accept creates.
-      const vault = (await own.read((c) => readCommitVault(c, diamond, account))).value;
-      say(text('accept.stepSign'));
-      const signature = await signTypedDataFor(config, chain.chainId, {
-        account,
-        ...acceptSigningRequest(message, chain.chainId, vault),
-      });
-
-      // 2. The approval: the one ERC-721 token, or for an ERC-1155 token the
-      //    operator approval for this rental alone.
-      // The block the approval landed in: the dry run is asked at or after it.
-      let approvedAt: bigint | null = null;
-      if (needed && ap721 && now721) {
-        say(format('nftApproval.step', { token: nftName(r) }));
-        const since = await ap721.approve(now721.approved);
-        approvedAt = since;
-        approvalLeft.current = { token: o.lendingAsset, tokenId: o.tokenId, prior: now721.approved, since };
-      } else if (needed && ap1155) {
-        say(format('operatorApproval.step', { collection: assetName(o.lendingAsset, meta) }));
-        const since = await ap1155.grant();
-        approvedAt = since;
-        grantLeft.current = { token: o.lendingAsset, tokenId: o.tokenId, since };
+      // 2. The acceptance is proven to the owner's own vault (#3379): by the
+      //    send that brings the NFT, which names these terms, or by signing
+      //    them when the NFT rests there already.
+      let signature: Hex = '0x';
+      if (nftRoute(r.stake).kind === 'send') {
+        since = await io.sendAndWait(r.stake, ready.vault, acceptHash(message));
+        resting.current = nft;
+      } else {
+        say(text('accept.stepSign'));
+        signature = await signTypedDataFor(config, chain.chainId, { account, ...acceptSigningRequest(message, chain.chainId, ready.vault) });
       }
 
-      // What was approved is put back by the tracker, on every ending.
       const stop = (reason: string): never => {
-        throw stopped('TakeStopped', reason);
+        throw stopped('TakeStopped', nftStopReason(reason, resting.current, copy));
       };
 
-      // 3. The dry run with the real signature and the approval in place:
-      //    the protocol's own verdict, the NFT's move included.
-      const dry = await askAfter(own, approvedAt, (c, blockNumber) => c.simulateContract({ address: diamond, abi: ACCEPT_ABI, functionName: 'acceptOffer', args: [offerId, message, signature], account, blockNumber }));
+      // 3. The dry run with the NFT in the vault and the proof in place: the
+      //    protocol's own verdict.
+      const dry = await askAfter(own, since, (c, blockNumber) => c.simulateContract({ address: diamond, abi: ACCEPT_ABI, functionName: 'acceptOffer', args: [offerId, message, signature], account, blockNumber }));
       if (dry.kind === 'reverted') return stop(format('accept.dryRunRefused', { reason: refusalFromError(dry.error).reason }));
       if (dry.kind === 'unreadable') return stop(format('flow.unreadable', { reason: dry.reason }));
 
@@ -190,26 +155,11 @@ export function TakeRequest({ offerId, chain, own, meta, terms, onClose }: TakeR
       try {
         return await sendWrite(config, { address: diamond, abi: ACCEPT_ABI, functionName: 'acceptOffer', args: [offerId, message, signature], chainId: chain.chainId, account });
       } catch (e) {
-        throw stoppedSend('TakeStopped', e, (reason) => format('accept.stoppedAfterApproval', { reason }));
+        throw stoppedSend('TakeStopped', e, (reason) => nftStopReason(format('accept.stoppedAfterApproval', { reason }), resting.current, copy));
       }
     },
-    approvalStands: () => approvalLeft.current !== null || grantLeft.current !== null,
-    unwind: async () => {
-      const left = approvalLeft.current;
-      approvalLeft.current = null;
-      if (!left) return null;
-      const after = await tokenApproval(left.token, left.tokenId).putBack(left.prior, left.since);
-      return cleanUpLeg(after, text('nftApproval.legBack'));
-    },
-    release: async () => {
-      const left = grantLeft.current;
-      grantLeft.current = null;
-      if (!left) return null;
-      const say = (what: string) => setStep(format('flow.stepOf', { n: String(++counter.current.n), total: String(counter.current.total), what }));
-      const after = await operator(left.token, left.tokenId, say).revoke(left.since);
-      return cleanUpLeg(after, format('operatorApproval.leg', { collection: assetName(left.token, meta) }));
-    },
-    held: () => (grantLeft.current ? format('operatorApproval.pendingNote', { collection: assetName(grantLeft.current.token, meta) }) : null),
+    unwind: async () => null,
+    landedBefore: async () => nftRestingLegs(resting.current, copy),
     measure: async (receipt, at) => (review ? measureOwner(review, receipt.logs, at) : []),
   });
 
@@ -223,7 +173,7 @@ export function TakeRequest({ offerId, chain, own, meta, terms, onClose }: TakeR
       setLoanId(opened.loanId);
       legs.push({ status: 'done', label: format('rentTake.legRental', { id: opened.loanId.toString() }) });
     } else {
-      legs.push({ status: 'not-done', label: format('rentTake.legNoRental', { id: offerId.toString() }), reason: text('rentTake.noRental') });
+      legs.push(missing(format('rentTake.legNoRental', { id: offerId.toString() }), text('rentTake.noRental')));
     }
     const nft = nftName(r);
     const label = format('rentList.legLocked', { nft });
@@ -233,28 +183,17 @@ export function TakeRequest({ offerId, chain, own, meta, terms, onClose }: TakeR
     } catch {
       vault = null;
     }
-    if (vault === null) {
-      legs.push({ status: 'unknown', label, reason: text('accept.vaultUnknown') });
-    } else if (r.holding.kind === 'erc721') {
-      legs.push(tokenMoved(logs, o.lendingAsset, o.tokenId, account, vault) ? { status: 'done', label } : { status: 'not-done', label, reason: format('rentList.notLocked', { nft }) });
-    } else {
-      const units = quantityMoved(logs, o.lendingAsset, o.tokenId, account, vault);
-      legs.push(
-        units === o.quantity
-          ? { status: 'done', label }
-          : { status: 'not-done', label, reason: format('request.unitsNotLocked', { moved: String(units), expected: String(o.quantity), id: String(o.tokenId) }) },
-      );
-    }
+    legs.push(...nftAsideLegs(r.stake, logs, vault, label, nft, copy));
     // The user right, from this transaction's own rental update for the
     // rental it opened: the renter it names, until when, and (an ERC-1155)
     // the units it rents. This vault's totals are no measure of it, since
     // another rental of the same token can move them in the same block.
     const update = opened ? rentalUpdate(logs, diamond, opened.loanId) : null;
-    const multi = r.holding.kind === 'erc1155';
-    const theirs = update !== null && update.user.toLowerCase() === o.creator.toLowerCase() && update.quantity === (multi ? o.quantity : 1n);
+    const multi = r.stake.standard === 'erc1155';
+    const theirs = update !== null && update.user.toLowerCase() === opened?.borrowerHolder?.toLowerCase() && update.quantity === (multi ? o.quantity : 1n);
     const until = update !== null && update.expires > 0n ? formatUtc(Number(update.expires)) : text('receipt.unknown');
     const useLabel = multi && update !== null ? format('rentTake.useMulti', { nft, quantity: update.activeTotal.toString() }) : format('rentTake.legUse', { nft, until });
-    legs.push(theirs ? { status: 'done', label: useLabel } : { status: 'not-done', label: useLabel, reason: text('rentTake.useOther') });
+    legs.push(theirs ? { status: 'done', label: useLabel } : recordedOther(update, useLabel, text('rentTake.useOther')));
     return legs;
   };
 

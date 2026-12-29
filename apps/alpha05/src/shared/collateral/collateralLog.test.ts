@@ -1,16 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { encodeAbiParameters, encodeEventTopics, type Abi, type Log } from 'viem';
 import { AddCollateralFacetABI, PartialWithdrawalFacetABI } from '@vaipakam/contracts/abis';
-import { collateralAdded, collateralWithdrawn, curedFromFallback, figuresKnown } from './collateralLog';
+import { collateralAdded, collateralWithdrawn, curedFromFallback } from './collateralLog';
 
 const DIAMOND = '0x00000000000000000000000000000000000000d1' as const;
 const OTHER = '0x00000000000000000000000000000000000000e2' as const;
 const PAYER = '0x00000000000000000000000000000000000000a3' as const;
 const ABI = AddCollateralFacetABI as Abi;
 
-function added(address: `0x${string}`, loanId: bigint, after: bigint): Log {
+function added(address: `0x${string}`, loanId: bigint, after: bigint, [hf, ltv, read]: [bigint, bigint, boolean] = [2n * 10n ** 18n, 4000n, true]): Log {
   const topics = encodeEventTopics({ abi: ABI, eventName: 'CollateralAdded', args: { loanId, borrower: PAYER } });
-  const data = encodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }, { type: 'uint256' }, { type: 'uint256' }], [5n, after, 2n * 10n ** 18n, 4000n]);
+  const data = encodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }, { type: 'uint256' }, { type: 'uint256' }, { type: 'bool' }], [5n, after, hf, ltv, read]);
   return { address, topics, data } as unknown as Log;
 }
 
@@ -28,7 +28,11 @@ function cured(address: `0x${string}`, loanId: bigint): Log {
 
 describe('collateralAdded', () => {
   it('reads the collateral and the protocol’s figures after the top-up', () => {
-    expect(collateralAdded([added(DIAMOND, 7n, 15n)], DIAMOND, 7n)).toEqual({ newCollateralAmount: 15n, newHf: 2n * 10n ** 18n, newLtv: 4000n });
+    expect(collateralAdded([added(DIAMOND, 7n, 15n)], DIAMOND, 7n)).toEqual({ newCollateralAmount: 15n, newHf: 2n * 10n ** 18n, newLtv: 4000n, figuresRead: true });
+  });
+  it('takes the log’s own word on whether the figures were read, never a zero', () => {
+    expect(collateralAdded([added(DIAMOND, 7n, 15n, [0n, 0n, false])], DIAMOND, 7n)?.figuresRead).toBe(false);
+    expect(collateralAdded([added(DIAMOND, 7n, 15n, [0n, 0n, true])], DIAMOND, 7n)).toMatchObject({ newHf: 0n, newLtv: 0n, figuresRead: true });
   });
   it('ignores another loan and another contract', () => {
     expect(collateralAdded([added(DIAMOND, 8n, 15n), added(OTHER, 7n, 15n)], DIAMOND, 7n)).toBeNull();
@@ -48,13 +52,5 @@ describe('collateralWithdrawn', () => {
   });
   it('ignores another loan, another contract and a top-up', () => {
     expect(collateralWithdrawn([withdrawn(DIAMOND, 8n, 10n), withdrawn(OTHER, 7n, 10n), added(DIAMOND, 7n, 15n)], DIAMOND, 7n)).toBeNull();
-  });
-});
-
-describe('figuresKnown', () => {
-  it('takes both figures at 0 as not read, and either one alone as a reading', () => {
-    expect(figuresKnown({ newHf: 0n, newLtv: 0n })).toBe(false);
-    expect(figuresKnown({ newHf: 0n, newLtv: 9000n })).toBe(true);
-    expect(figuresKnown({ newHf: 5n, newLtv: 0n })).toBe(true);
   });
 });

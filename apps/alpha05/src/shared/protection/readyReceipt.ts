@@ -65,6 +65,15 @@ export function readyReceipt(r: ReadyReview, copy: Copy): Receipt {
       if (a === null) unread.push(text('ready.balanceUnread'));
       break;
     }
+    case 'cancelIdle': {
+      const period = (n: number) => ({ kind: 'text' as const, text: n === 0 ? text('ready.idleNone') : formatSpan(n) });
+      const w = f.pendingIdle;
+      rows.push({ label: text('ready.rowIdleDropped'), value: w === null || w === 'unread' ? unknown : period(w.seconds), binding: true });
+      rows.push({ label: text('ready.rowIdleStays'), value: f.idle === null ? unknown : period(f.idle), binding: true });
+      consequences.push(text('ready.cancelIdleWhat'));
+      if (f.idle === null || w === 'unread') unread.push(text('ready.idleUnread'));
+      break;
+    }
   }
   consequences.push(...unread, text('vaultWithdraw.noApproval'));
   return { title: text(readyTitle(c.action)), rows, consequences, prompts: 1, readAt: r.readAt };

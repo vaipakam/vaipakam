@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { FORCED_SALE_KIND, forcedSaleQuoteAmount } from '@vaipakam/lib/routeBuilder';
-import { TIME_BASED_DEFAULT, quoteFromPlan, readDefaultQuote } from './forcedSaleQuote.mjs';
+import { encodeFunctionResult, toFunctionSelector } from 'viem';
+import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
+import { CLOSE_OUT_ASK } from '@vaipakam/lib/closeOutPreview';
+import { forcedSaleQuoteAmount } from '@vaipakam/lib/routeBuilder';
+import { DEFAULT_SALE_ASK, quoteFromPlan, readDefaultQuote } from './forcedSaleQuote.mjs';
 
 const plan = (sell, maxSell) => ({ debt: 0n, need: 0n, sell, floor: 0n, covered: true, maxSell });
 
@@ -22,13 +25,18 @@ describe('live-drive forced-sale quote (#2796)', () => {
     expect(quoteFromPlan(plan(0n, 0n))).toBe(0n);
   });
 
-  it('asks for the time-based default plan, at the pinned block when given', async () => {
-    expect(TIME_BASED_DEFAULT).toBe(FORCED_SALE_KIND.TimeBasedDefault);
+  it('reads the plan as the default would size it, at the pinned block when given', async () => {
+    expect(DEFAULT_SALE_ASK).toBe(CLOSE_OUT_ASK.DefaultSale);
+    const view = DIAMOND_ABI_VIEM.find((e) => e.type === 'function' && e.name === 'previewForcedSale');
+    const data = encodeFunctionResult({ abi: [view], functionName: 'previewForcedSale', result: { ...plan(100n, 102n), floorBps: 0n } });
     const calls = [];
-    const pub = { readContract: async (req) => (calls.push(req), plan(100n, 102n)) };
-    expect(await readDefaultQuote(pub, '0x1', [], 7n, 9n)).toBe(101n);
-    expect(calls[0]).toMatchObject({ functionName: 'previewForcedSale', args: [7n, 3], blockNumber: 9n });
-    await readDefaultQuote(pub, '0x1', [], 7n);
+    const pubOf = (answer) => ({ simulateContract: async (req) => (calls.push(req), { result: [answer] }) });
+    const good = pubOf({ ok: true, view_: toFunctionSelector(view), data });
+    expect(await readDefaultQuote(good, '0x1', DIAMOND_ABI_VIEM, 7n, 9n)).toBe(101n);
+    expect(calls[0]).toMatchObject({ functionName: 'previewAsCloseOut', args: [[{ id: 7n, kind: 4 }]], blockNumber: 9n });
+    await readDefaultQuote(good, '0x1', DIAMOND_ABI_VIEM, 7n);
     expect('blockNumber' in calls[1]).toBe(false);
+    await expect(readDefaultQuote(pubOf({ ok: false, view_: '0x00000000', data: '0xdeadbeef' }), '0x1', DIAMOND_ABI_VIEM, 7n)).rejects.toThrow(/refused/);
+    await expect(readDefaultQuote(pubOf({ ok: true, view_: '0x00000000', data }), '0x1', DIAMOND_ABI_VIEM, 7n)).rejects.toThrow(/another view/);
   });
 });

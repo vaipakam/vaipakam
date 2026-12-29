@@ -92,8 +92,8 @@ export function pauseInForceAt(log: PauseLog, t: bigint): boolean {
   return false;
 }
 
-/** The compile-time grace schedule `LibVaipakam.gracePeriod` uses when
- *  governance has set no buckets. */
+/** Grace schedule number 0, the one built into the contracts
+ *  (`LibGraceSchedule.period(durationDays, 0)`). */
 export function defaultGraceSeconds(durationDays: bigint): bigint {
   if (durationDays < 7n) return 3_600n;
   if (durationDays < 30n) return DAY;
@@ -103,7 +103,8 @@ export function defaultGraceSeconds(durationDays: bigint): bigint {
   return 30n * DAY;
 }
 
-/** One governance grace bucket, as `ConfigFacet.getGraceBuckets` returns it. */
+/** One row of a grace schedule, as `ConfigFacet.getGraceSchedule` and the
+ *  `GraceScheduleSet` event give it. */
 export interface GraceBucket {
   maxDurationDays: bigint;
   graceSeconds: bigint;
@@ -127,6 +128,29 @@ export function graceSecondsFromBuckets(
     if (durationDays < b.maxDurationDays) return b.graceSeconds;
   }
   return buckets[buckets.length - 1].graceSeconds;
+}
+
+/** The numbered grace schedules of a chain. A schedule is never rewritten:
+ *  each change takes the next number. Number 0, the built-in one, is never
+ *  in the map. */
+export type GraceSchedules = ReadonlyMap<number, readonly GraceBucket[]>;
+
+/**
+ * The grace a loan is held to: `LibGraceSchedule.period` of the loan's term
+ * and of the schedule number the loan recorded when it opened
+ * (`Loan.graceSchedule`). Never the schedule in force now, which is only for
+ * loans opened now. `null` when the number, or that schedule's rows, are not
+ * known here; the caller then states no grace end.
+ */
+export function loanGraceSeconds(
+  schedules: GraceSchedules,
+  number: number | null | undefined,
+  durationDays: bigint,
+): bigint | null {
+  if (number === null || number === undefined) return null;
+  if (number === 0) return defaultGraceSeconds(durationDays);
+  const rows = schedules.get(number);
+  return rows === undefined || rows.length === 0 ? null : graceSecondsFromBuckets(rows, durationDays);
 }
 
 /** The deadlines an Active loan is held to at a given moment — the shape of
@@ -229,19 +253,6 @@ export interface LateFeeSchedule {
 }
 
 /**
- * When the late fee starts counting, for a fee priced at `asOf`:
- * `LibLoanClock.lateFeeStart` (#3410, #4404). The effective due date
- * (`maturity`, already moved by the pause credit), moved later by
- * `outageTotal`, the time between it and `asOf` that fell inside ANY
- * sequencer outage window, as `LoanClockFacet.getSequencerOutageBetween`
- * reports it for that span: no late fee runs for time a borrower could not
- * act in. Before the due date nothing moves.
- */
-export function lateFeeStartAt(maturity: bigint, outageTotal: bigint, asOf: bigint): bigint {
-  return asOf > maturity ? maturity + outageTotal : maturity;
-}
-
-/**
  * The late-fee rate at `asOf` for a fee that starts at `start`:
  * `LibVaipakam.lateFeeBpsAt`: 0 up to and including `start`, then the
  * first-day rate, plus the per-day rate for each further whole day, never
@@ -307,15 +318,15 @@ export interface PeriodicGraceEnd {
  *
  * The grace is looked up for `intervalDays - 1`, as the contract does, so a
  * 30-day cadence takes the under-30-days grace and not the next one.
- * `buckets` is the chain's grace schedule ({@link graceSecondsFromBuckets}).
+ * `grace` is that figure, from the LOAN's own schedule:
+ * `loanGraceSeconds(schedules, number, intervalDays - 1n)`.
  */
 export function periodicGraceEnd(
   period: PeriodicPeriod,
-  intervalDays: bigint,
-  buckets: readonly GraceBucket[],
+  grace: bigint,
   outage: OutageWindow | null,
 ): PeriodicGraceEnd {
-  const unmoved = period.deadline + graceSecondsFromBuckets(buckets, intervalDays - 1n);
+  const unmoved = period.deadline + grace;
   return outage === null
     ? { graceEnd: unmoved, mayMove: true }
     : { graceEnd: outageMoved(unmoved, outage), mayMove: false };

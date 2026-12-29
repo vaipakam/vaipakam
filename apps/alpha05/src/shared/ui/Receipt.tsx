@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useCopy } from '../copy/useCopy';
-import { readText, textCut, type Receipt as ReceiptModel, type ReceiptValue } from '../receipt/types';
+import { readText, textCut, type Receipt as ReceiptModel, type ReceiptRow, type ReceiptText, type ReceiptValue } from '../receipt/types';
 import { formatAge, formatFigure, formatUnits, shortAddress } from './format';
 import { Icon } from './Icon';
 import { RiskBar } from './RiskBar';
@@ -50,6 +50,59 @@ export function renderValue(
   }
 }
 
+function Rows({ rows, describeAsset, exact }: { rows: readonly ReceiptRow[]; describeAsset: ReceiptProps['describeAsset']; exact: boolean }) {
+  const { text } = useCopy();
+  const unknownWord = text('receipt.unknown');
+  return (
+    <dl className="facts">
+      {rows.map((row) => {
+        const v = renderValue(row.value, describeAsset, unknownWord, exact);
+        return [
+          <dt key={`${row.label}-t`} className={row.binding ? 'tier-a' : 'tier-b'} data-moves-out={row.movesOut ? 'true' : undefined}>
+            {row.movesOut && <Icon meaning="money-out" size={16} />}
+            {row.label}
+          </dt>,
+          <dd
+            key={`${row.label}-d`}
+            className={[v.unknown ? 'value-unknown' : '', row.value.kind === 'amount' ? 'value-amount' : ''].filter(Boolean).join(' ') || undefined}
+            data-binding={row.binding ? 'true' : undefined}
+            title={v.cut && !exact ? (v.full ?? undefined) : undefined}
+          >
+            {v.unknown && <Icon meaning="unknown" size={16} />}
+            {v.text}
+            {row.note !== undefined && (
+              <span className="receipt-note tier-a" data-testid="receipt-row-note">
+                {readText(row.note, exact)}
+              </span>
+            )}
+            {row.sum && (
+              <details className="receipt-sum" data-testid="receipt-row-sum">
+                <summary>{row.sum.label}</summary>
+                {row.sum.body.map((b) => (
+                  <p key={readText(b, false)}>{readText(b, exact)}</p>
+                ))}
+              </details>
+            )}
+          </dd>,
+        ];
+      })}
+    </dl>
+  );
+}
+
+function Consequences({ lines, exact, label }: { lines: readonly ReceiptText[]; exact: boolean; label: string }) {
+  if (lines.length === 0) return null;
+  return (
+    <ul className="consequences tier-a" aria-label={label}>
+      {lines.map((c) => (
+        <li key={readText(c, false)} title={textCut(c) && !exact ? readText(c, true) : undefined}>
+          {readText(c, exact)}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /**
  * RB-CONFIDENCE — the receipt shown before signing: every row the protocol
  * will act on, the binding rows marked, every consequence stated, the
@@ -57,13 +110,14 @@ export function renderValue(
  */
 export function Receipt({ receipt, describeAsset, nowMs }: ReceiptProps) {
   const { text, format } = useCopy();
-  const unknownWord = text('receipt.unknown');
   const [exact, setExact] = useState(false);
-  const values = receipt.rows.map((row) => renderValue(row.value, describeAsset, unknownWord, exact));
+  const rows = [...receipt.rows, ...(receipt.groups?.flatMap((g) => g.rows) ?? [])];
+  const consequences = [...receipt.consequences, ...(receipt.groups?.flatMap((g) => g.consequences) ?? [])];
   const anyCut =
-    values.some((v) => v.cut) ||
-    receipt.rows.some((row) => (row.note !== undefined && textCut(row.note)) || (row.sum?.body.some(textCut) ?? false)) ||
-    receipt.consequences.some(textCut) ||
+    rows.some(
+      (row) => renderValue(row.value, describeAsset, '').cut || (row.note !== undefined && textCut(row.note)) || (row.sum?.body.some(textCut) ?? false),
+    ) ||
+    consequences.some(textCut) ||
     (receipt.sections?.some((sec) => sec.body.some(textCut)) ?? false) ||
     (receipt.ifWrong !== undefined && textCut(receipt.ifWrong));
   return (
@@ -76,39 +130,14 @@ export function Receipt({ receipt, describeAsset, nowMs }: ReceiptProps) {
             : format('receipt.prompts', { count: String(receipt.prompts) })}
         </p>
       </div>
-      <dl className="facts">
-        {receipt.rows.map((row, i) => {
-          const v = values[i]!;
-          return [
-            <dt key={`${row.label}-t`} className={row.binding ? 'tier-a' : 'tier-b'} data-moves-out={row.movesOut ? 'true' : undefined}>
-              {row.movesOut && <Icon meaning="money-out" size={16} />}
-              {row.label}
-            </dt>,
-            <dd
-              key={`${row.label}-d`}
-              className={[v.unknown ? 'value-unknown' : '', row.value.kind === 'amount' ? 'value-amount' : ''].filter(Boolean).join(' ') || undefined}
-              data-binding={row.binding ? 'true' : undefined}
-              title={v.cut && !exact ? (v.full ?? undefined) : undefined}
-            >
-              {v.unknown && <Icon meaning="unknown" size={16} />}
-              {v.text}
-              {row.note !== undefined && (
-                <span className="receipt-note tier-a" data-testid="receipt-row-note">
-                  {readText(row.note, exact)}
-                </span>
-              )}
-              {row.sum && (
-                <details className="receipt-sum" data-testid="receipt-row-sum">
-                  <summary>{row.sum.label}</summary>
-                  {row.sum.body.map((b) => (
-                    <p key={readText(b, false)}>{readText(b, exact)}</p>
-                  ))}
-                </details>
-              )}
-            </dd>,
-          ];
-        })}
-      </dl>
+      <Rows rows={receipt.rows} describeAsset={describeAsset} exact={exact} />
+      {receipt.groups?.map((g) => (
+        <div className="receipt-group" key={g.title} data-testid="receipt-group">
+          <h3>{g.title}</h3>
+          <Rows rows={g.rows} describeAsset={describeAsset} exact={exact} />
+          <Consequences lines={g.consequences} exact={exact} label={text('receipt.consequences')} />
+        </div>
+      ))}
       {[receipt.risk ?? []].flat().map((risk) => (
         <RiskBar key={risk.of ?? 'loan'} risk={risk} />
       ))}
@@ -133,18 +162,7 @@ export function Receipt({ receipt, describeAsset, nowMs }: ReceiptProps) {
           ))}
         </div>
       ))}
-      {receipt.consequences.length > 0 && (
-        <ul className="consequences tier-a" aria-label={text('receipt.consequences')}>
-          {receipt.consequences.map((c) => {
-            const line = readText(c, exact);
-            return (
-              <li key={readText(c, false)} title={textCut(c) && !exact ? readText(c, true) : undefined}>
-                {line}
-              </li>
-            );
-          })}
-        </ul>
-      )}
+      <Consequences lines={receipt.consequences} exact={exact} label={text('receipt.consequences')} />
       <p className="receipt-read tier-b">{format('receipt.readAt', { age: formatAge((nowMs - receipt.readAt) / 1000) })}</p>
     </section>
   );

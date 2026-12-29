@@ -108,7 +108,7 @@ export function Faucet() {
         const verdict = mintVerdict(rose, amount, mintLogged(receipt.logs, token, account, amount));
         if (verdict === 'done') return [{ status: 'done', label }];
         if (verdict === 'unknown') return [{ status: 'unknown', label, reason: format('faucet.roseWithLog', { amount: rose.toString() }) }];
-        return [{ status: 'not-done', label, reason: format('faucet.roseBy', { amount: rose.toString() }) }];
+        return [{ status: 'not-done', label, reason: format('faucet.roseBy', { amount: rose.toString() }), proof: 'read-back' }];
       }
       if (pick.kind === 'multi') {
         const token = pick.asset.address;
@@ -122,7 +122,7 @@ export function Faucet() {
         const verdict = mintVerdict(rose, MULTI_MINT_UNITS, quantityMoved(receipt.logs, token, id, zeroAddress, account) >= MULTI_MINT_UNITS);
         if (verdict === 'done') return [{ status: 'done', label }];
         if (verdict === 'unknown') return [{ status: 'unknown', label, reason: format('faucet.unitsWithLog', { amount: rose.toString() }) }];
-        return [{ status: 'not-done', label, reason: format('faucet.unitsBy', { amount: rose.toString() }) }];
+        return [{ status: 'not-done', label, reason: format('faucet.unitsBy', { amount: rose.toString() }), proof: 'read-back' }];
       }
       const tokenId = pick.tokenId;
       const label = format('faucet.legNft', { symbol: assetName(pick.asset.address, meta ?? null), id: tokenId.toString() });
@@ -130,8 +130,8 @@ export function Faucet() {
       // could run says nothing about the chain, so the leg stays unknown.
       const owner = await at.ask((c, b) => c.readContract({ address: pick.asset.address, abi: FAUCET_NFT_ABI, functionName: 'ownerOf', args: [tokenId], ...b }));
       if (owner.kind === 'unreadable') return [{ status: 'unknown', label, reason: format('faucet.ownerUnknown', { reason: owner.reason }) }];
-      if (owner.kind === 'reverted') return [{ status: 'not-done', label, reason: text('faucet.notMinted') }];
-      return owner.value.toLowerCase() === account.toLowerCase() ? [{ status: 'done', label }] : [{ status: 'not-done', label, reason: text('faucet.notYours') }];
+      if (owner.kind === 'reverted') return [{ status: 'not-done', label, reason: text('faucet.notMinted'), proof: 'read-back' }];
+      return owner.value.toLowerCase() === account.toLowerCase() ? [{ status: 'done', label }] : [{ status: 'not-done', label, reason: text('faucet.notYours'), proof: 'read-back' }];
     },
   });
 

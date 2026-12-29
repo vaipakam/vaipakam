@@ -2,13 +2,17 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {LibVaipakam} from "./LibVaipakam.sol";
 import {LibPositionNFT} from "./LibPositionNFT.sol";
 import {LibEntitlement} from "./LibEntitlement.sol";
 import {LibFacet} from "./LibFacet.sol";
+import {LibAdvance} from "./LibAdvance.sol";
 import {LibMetricsHooks} from "./LibMetricsHooks.sol";
 import {LibMarketLedger} from "./LibMarketLedger.sol";
+import {LibLoanLien} from "./LibLoanLien.sol";
 import {SellerClaimFacet} from "../facets/SellerClaimFacet.sol";
+import {LenderRecoveryFacet} from "../facets/LenderRecoveryFacet.sol";
 
 /**
  * @title LibInterestLedger
@@ -119,6 +123,16 @@ library LibInterestLedger {
         return l.touchedAt == 0 ? loan.principal : l.principalOwed;
     }
 
+    /// @notice The principal `loan` opened with, whatever was repaid since.
+    function openedPrincipal(LibVaipakam.Storage storage s, LibVaipakam.Loan storage loan)
+        internal
+        view
+        returns (uint256 opened)
+    {
+        opened = s.openedPrincipal[loan.id];
+        if (opened == 0) opened = loan.principal;
+    }
+
     /// @notice Whether a sale by `seller` would find room for its claim: the
     ///         list is below {MAX_SELLER_CLAIMS}, or `seller` holds the newest
     ///         claim (the two merge). The sale verdict reads this.
@@ -167,11 +181,37 @@ library LibInterestLedger {
         return LibVaipakam.positionMovePartyBlocked(frozen) ? frozen : address(0);
     }
 
+    /// @notice The part of what `loanId`'s holder earned that the borrower has
+    ///         paid already and that waits in the held balance: gross, and as
+    ///         held (after the platform's fee). Never more than the held
+    ///         balance carries; what is past it stays earned and unpaid. The
+    ///         sale's payment to the seller and the public read both ask it.
+    function heldInterest(LibVaipakam.Storage storage s, uint256 loanId)
+        internal
+        view
+        returns (uint256 gross, uint256 net)
+    {
+        LibVaipakam.InterestLedger storage l = s.interestLedger[loanId];
+        (gross, net) = (l.parkedInterestGross, l.parkedInterestNet);
+        uint256 held = s.heldForLender[loanId];
+        if (net > held) (gross, net) = ((gross * held) / net, held);
+    }
+
+    /// @notice Whether `loanId`'s lender claim row still waits in its payer's
+    ///         vault while someone else is owed a part of it when it arrives:
+    ///         a past seller, or the slot owner of an advance. Until then the
+    ///         holder's part of it is not known, and a view must say so.
+    function rowWaitsToBeShared(LibVaipakam.Storage storage s, uint256 loanId) internal view returns (bool) {
+        return s.parkedLenderLeg[loanId].payer != address(0)
+            && (s.sellerInterestClaims[loanId].length != 0 || LibAdvance.owed(s, loanId));
+    }
+
     /// @notice What the holder's claim on `loanId`'s lender claim row pays
     ///         them: the row less the part the terminal split moves to the
     ///         open seller claims. Every view that shows the holder their
     ///         claim reads this, so no surface shows the sellers' share as the
-    ///         holder's.
+    ///         holder's. A row that still waits is stated whole: see
+    ///         {rowWaitsToBeShared}.
     function holderClaimAmount(LibVaipakam.Storage storage s, uint256 loanId)
         internal
         view
@@ -179,7 +219,7 @@ library LibInterestLedger {
     {
         uint256 amount = s.lenderClaims[loanId].amount;
         if (s.sellerInterestClaims[loanId].length == 0) return amount;
-        return amount - SellerClaimFacet(address(this)).getSellersShareOfLenderClaim(loanId);
+        return amount - LenderRecoveryFacet(address(this)).getSellersShareOfLenderClaim(loanId);
     }
 
     // ─── Checkpoint and the single writer ──────────────────────────────────
@@ -237,6 +277,7 @@ library LibInterestLedger {
         uint256 delivered
     ) internal {
         touch(s, loan);
+        if (cleared != 0 && s.openedPrincipal[loan.id] == 0) s.openedPrincipal[loan.id] = loan.principal;
         loan.principal -= cleared;
         LibMarketLedger.syncLoan(s, loan); // Lent follows the open principal.
         // #3710 — a step that cleared more than it delivered lowered what the
@@ -247,6 +288,33 @@ library LibInterestLedger {
         if (loan.assetType != LibVaipakam.AssetType.ERC20) return;
         LibVaipakam.InterestLedger storage l = s.interestLedger[loan.id];
         l.principalOwed = l.principalOwed > delivered ? l.principalOwed - delivered : 0;
+        if (cleared != 0) LibLoanLien.follow(loan.id); // The vault's lien record too.
+    }
+
+    /// @notice `principal` of a repayment is set aside in its payer's vault
+    ///         because the token refused the lender's: the borrower's debt
+    ///         falls by it ({reducePrincipal}, which every such step runs
+    ///         too), and the holder is still owed it until it reaches them.
+    /// @dev    The two may run in either order in one step: the checkpoint is
+    ///         taken first in both, so the owed figure ends where it started.
+    function principalSetAside(LibVaipakam.Storage storage s, LibVaipakam.Loan storage loan, uint256 principal)
+        internal
+    {
+        if (principal == 0 || loan.assetType != LibVaipakam.AssetType.ERC20) return;
+        touch(s, loan);
+        s.interestLedger[loan.id].principalOwed += principal;
+    }
+
+    /// @notice `principal` reached the lender side: principal set aside
+    ///         earlier ({principalSetAside}), or the holder's part of what the
+    ///         loan's end recovered. The holder is owed that much less.
+    function principalReached(LibVaipakam.Storage storage s, LibVaipakam.Loan storage loan, uint256 principal)
+        internal
+    {
+        if (principal == 0 || loan.assetType != LibVaipakam.AssetType.ERC20) return;
+        touch(s, loan);
+        LibVaipakam.InterestLedger storage l = s.interestLedger[loan.id];
+        l.principalOwed = l.principalOwed > principal ? l.principalOwed - principal : 0;
     }
 
     /// @notice Zeroes `loan.principal` for a shortfall written off at a
@@ -258,6 +326,7 @@ library LibInterestLedger {
         LibMarketLedger.syncLoan(s, loan); // Lent follows the open principal.
         // #3710 — a write-off lowers what the lender is owed.
         LibPositionNFT.markLoanValueOut(loan.id);
+        LibLoanLien.follow(loan.id); // The vault's lien record too.
     }
 
     /// @notice Sets `loan.interestRateBps`, checkpointing the old rate first.
@@ -357,7 +426,7 @@ library LibInterestLedger {
         // seller clean: a vault cannot be created for a wallet flagged later,
         // so without it a later flag would block those transactions instead of
         // parking the seller's share.
-        if (s.userVaipakamVaults[seller] == address(0)) LibFacet.getOrCreateVault(seller);
+        if (s.userVaipakamVaults[seller] == address(0)) LibFacet.vaultOf(seller);
         emit SellerInterestClaimRecorded(loan.id, seller, earned, owed, n);
     }
 
@@ -366,37 +435,42 @@ library LibInterestLedger {
     /// @notice The first step of every interest payout to the lender side of an
     ///         OPEN loan: checkpoints, then pays the open seller claims out of
     ///         the slice before the holder sees any of it.
-    /// @param payer    Where the sellers' shares come from: a wallet that
-    ///                 approved the Diamond (a partial repayment), or
-    ///                 `address(0)` when the slice already sits in the Diamond.
+    /// @param fromDiamond Whether the slice already sits in the Diamond;
+    ///                 otherwise `payer`'s wallet, which approved the Diamond,
+    ///                 funds it (a partial repayment).
+    /// @param payer    The party the money comes from. A seller's share the
+    ///                 token refuses waits in their vault.
     /// @param asset    The asset the slice is paid in (the principal asset).
     /// @param interestGross The slice's gross interest, before the fee.
     /// @param interestNet   What the lender side receives of it, after the fee.
     /// @return sellersGross The gross interest the sellers' claims took.
-    /// @return sellersNet   What reached the sellers' vaults for it; the caller
+    /// @return sellersNet   What left the slice for the sellers; the caller
     ///                      pays the holder that much less.
+    /// @return sellersCredited What arrived for them, the figure a caller
+    ///                      states or checks as delivered.
     function paySellersFirst(
         LibVaipakam.Storage storage s,
         LibVaipakam.Loan storage loan,
+        bool fromDiamond,
         address payer,
         address asset,
         uint256 interestGross,
         uint256 interestNet
-    ) internal returns (uint256 sellersGross, uint256 sellersNet) {
+    ) internal returns (uint256 sellersGross, uint256 sellersNet, uint256 sellersCredited) {
         touch(s, loan);
         // #1832 — every interest payout on an open loan passes here once, so
         // this is the lifetime interest counter's mid-life seam.
         LibMetricsHooks.onInterestPaid(loan, interestGross);
-        if (interestGross == 0 || s.sellerInterestClaims[loan.id].length == 0) return (0, 0);
-        (sellersGross, sellersNet) = abi.decode(
+        if (interestGross == 0 || s.sellerInterestClaims[loan.id].length == 0) return (0, 0, 0);
+        (sellersGross, sellersNet, sellersCredited) = abi.decode(
             LibFacet.crossFacetCallReturn(
                 abi.encodeCall(
                     SellerClaimFacet.paySellersFirst,
-                    (loan.id, payer, asset, interestGross, interestNet)
+                    (loan.id, fromDiamond, payer, asset, interestGross, interestNet)
                 ),
                 bytes4(0)
             ),
-            (uint256, uint256)
+            (uint256, uint256, uint256)
         );
     }
 
@@ -469,13 +543,14 @@ library LibInterestLedger {
     /// @notice Takes an interest slice off the open seller claims, oldest
     ///         first, each up to what it is owed, and returns each seller's
     ///         share. Each net is the gross taken less the loan's own yield fee
-    ///         (`effectiveTreasuryFeeBps`, the rate the terminal split nets a
+    ///         (`treasuryFeeBps`, the rate the terminal split nets a
     ///         claim at), never more than the slice still has: the holder's
     ///         yield-fee discount is the holder's, so it neither lowers nor
     ///         raises a seller's fee ({LibVPFIDiscount.resolveLenderYieldFeeFor}
     ///         prices it on the holder's part only). A slice that charged no
-    ///         yield fee pays the sellers gross. Fully paid claims leave the
-    ///         list.
+    ///         yield fee pays the sellers gross. When the claims take all of
+    ///         the slice's gross, they take all of its net. Fully paid claims
+    ///         leave the list.
     /// @dev    Bookkeeping only; {SellerClaimFacet} moves the funds. `shares`
     ///         has one entry per claim that was open; an entry the slice did
     ///         not reach is left empty (zero seller and amounts).
@@ -497,7 +572,7 @@ library LibInterestLedger {
         // left over for the holder.
         uint256 keepBps = interestNet >= interestGross
             ? LibVaipakam.BASIS_POINTS
-            : LibVaipakam.BASIS_POINTS - LibVaipakam.effectiveTreasuryFeeBps(s.loans[loanId]);
+            : LibVaipakam.BASIS_POINTS - s.loans[loanId].treasuryFeeBps;
         uint256 paidOff;
         for (uint256 i; i < n && remaining > 0; ++i) {
             uint256 owed = claims[i].grossOwed;
@@ -515,17 +590,71 @@ library LibInterestLedger {
                 claims[i].grossOwed = owed - take;
             }
         }
+        // The claims took all of the interest, so the whole net is theirs, in
+        // proportion: more than their usual net only when the payment was
+        // short and the platform's fee gave way, and nothing of it is the
+        // holder's, who took no part of this interest.
+        if (remaining == 0 && netLeft != 0 && sellersGross != 0) {
+            uint256 extra = netLeft;
+            uint256 last;
+            for (uint256 i; i < n; ++i) {
+                if (shares[i].gross == 0) continue;
+                uint256 more = (extra * shares[i].gross) / sellersGross;
+                shares[i].net += more;
+                netLeft -= more;
+                last = i;
+            }
+            shares[last].net += netLeft;
+            sellersNet = interestNet;
+        }
         _dropPaid(claims, paidOff);
     }
 
-    /// @notice Closes every open seller claim, returning them (oldest first)
-    ///         for a terminal split.
-    function closeAll(LibVaipakam.Storage storage s, uint256 loanId)
-        internal
-        returns (LibVaipakam.SellerInterestClaim[] memory closed)
-    {
-        closed = s.sellerInterestClaims[loanId];
+    /// @notice Takes what one division of a loan's final recovery pays off the
+    ///         open seller claims, and returns the claims as they stood and
+    ///         what each is still owed after it (gross; 0 = closed).
+    /// @dev    A claim is kept gross of the yield fee and a final recovery
+    ///         pays it net, so what stays open is the smallest gross whose net
+    ///         is the net still owed: a claim paid in several steps gets
+    ///         exactly what one step would have paid it, never more.
+    /// @param values What each claim is paid, as net interest in the lending
+    ///               asset, oldest claim first.
+    /// @param feeBps The loan's own yield fee.
+    /// @param last   Whether nothing more can arrive for the claims: every one
+    ///               closes, whatever is left of it unpaid.
+    function settleClaims(
+        LibVaipakam.Storage storage s,
+        uint256 loanId,
+        uint256[] memory values,
+        uint256 feeBps,
+        bool last
+    ) internal returns (LibVaipakam.SellerInterestClaim[] memory claims, uint256[] memory stillOwed) {
+        claims = s.sellerInterestClaims[loanId];
+        uint256 n = claims.length;
+        stillOwed = new uint256[](n);
         delete s.sellerInterestClaims[loanId];
+        if (last) return (claims, stillOwed);
+        for (uint256 i; i < n; ++i) {
+            uint256 netOwed = claimNet(claims[i].grossOwed, feeBps);
+            if (values[i] >= netOwed) continue;
+            uint256 gross = values[i] == 0
+                ? claims[i].grossOwed
+                : Math.mulDiv(
+                    netOwed - values[i],
+                    LibVaipakam.BASIS_POINTS,
+                    LibVaipakam.BASIS_POINTS - feeBps,
+                    Math.Rounding.Ceil
+                );
+            stillOwed[i] = gross;
+            s.sellerInterestClaims[loanId].push(
+                LibVaipakam.SellerInterestClaim({seller: claims[i].seller, grossOwed: gross})
+            );
+        }
+    }
+
+    /// @notice A seller claim net of the loan's own yield fee.
+    function claimNet(uint256 grossOwed, uint256 feeBps) internal pure returns (uint256) {
+        return (grossOwed * (LibVaipakam.BASIS_POINTS - feeBps)) / LibVaipakam.BASIS_POINTS;
     }
 
     // ─── Internal ──────────────────────────────────────────────────────────

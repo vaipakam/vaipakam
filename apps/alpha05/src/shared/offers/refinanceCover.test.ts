@@ -33,6 +33,8 @@ describe('refinance cover (Codex #4505 r7, r9)', () => {
     expect(coverStatus(read(), net(100n, 200n), 3000)).toBe('expired');
     expect(coverStatus(read({ maxAmount: 50n }), net(100n, 200n), 1000)).toBe('short');
     expect(coverStatus({ kind: 'unread' }, null, 1000)).toBe('unknown');
+    expect(coverStatus(read({ nonceSpent: null }), net(100n, 200n), 1000)).toBe('use-unread');
+    expect(coverStatus(read({ nonceSpent: null, maxAmount: 50n }), net(100n, 200n), 1000)).toBe('short');
   });
   it('never states a refusal the fee charged at the opening could lift', () => {
     // The permission covers the part at the least fee but not at the full fee.

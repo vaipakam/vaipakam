@@ -70,7 +70,15 @@ and EIP-170 room comes back to `OracleFacet`.
   registry pointer under its delay (min 3 days). The guardian can cancel the
   swap.
 - **Config is the guard's own.** Every entry is proposed by the owner (the
-  Timelock) and executed by anyone once the guard's delay has passed. The
+  Timelock) and executed by anyone once the guard's delay has passed, for 14
+  days from then. After that it has lapsed: it reads as no change, and it can
+  be proposed again with a full delay. Raising the delay ends a lower delay
+  still waiting. A change of the guard's owner ends every change that waits,
+  source removals included: each reads as none, applying it is refused, and the
+  new owner may propose the same at once with a full wait (`OwnerEpoch`;
+  `waitingChanges` counts what waits, and `OwnerTermEnded` states how many
+  ended). An ownership offer that is not accepted
+  ends nothing. The
   owner or the guardian (the Pauser Safe) may cancel a pending change. One
   change is pending per entry, and each waits the delay that was set when it
   was proposed.
@@ -212,10 +220,10 @@ like a direct asset feed.
   a guard change. Listening for the guard's own change events, pending
   changes included, is #3453.
 
-## The guard and its reader (#3437)
+## The guard, its reader and its checks (#3437)
 
 With the price versions and the rate pricing added, the guard no longer fit
-under the 24,576-byte contract limit. It is split along its read / write seam:
+under the 24,576-byte contract limit. It is split into three:
 
 - **`PriceGuard`** keeps the storage, the owner and guardian, every delayed
   change, the rate records and the config getters. It is the one address the
@@ -224,27 +232,54 @@ under the 24,576-byte contract limit. It is split along its read / write seam:
   cross-checks, the quorum, the sequencer window and the rate price. It
   declares no state of its own and shares the guard's layout through one base
   contract, `PriceGuardState`.
+- **`PriceGuardRules`** holds the rule for what a setting may be: the bounds
+  of every number, that an address is a contract, that a source answers now in
+  the shape the guard reads, and the terms of a rate binding. The guard asks it
+  when a change is proposed, when it is executed, and for the settings it
+  starts with. It also decides about a price source that has gone silent
+  (#3640, below). It shares the same layout and declares no state.
 
 Each price read on the guard makes a static call to itself, and only that
 self-call runs the reader's code over the guard's storage. Being static, it
 cannot write. The reader refuses to answer a direct call, so its own address
-reports nothing. The guard names its reader as a constructor argument, and
-its constructor refuses a reader built for a different numeraire or network.
+reports nothing. A question to the rules runs the same way, through a static
+call of the guard to itself (while a new guard is still being created, where it
+cannot call itself yet, by a direct delegate call): no price read passes through it, so no read got longer
+or dearer when it was split off. The guard names both parts as constructor
+arguments, and its constructor refuses a part built for a different numeraire
+or network. What the two parts share is one base contract, `PriceGuardPart`.
 
-Two conditions make the pinned reader safe, and both are held:
+Two conditions make the pinned parts safe, and both are held for each:
 
-1. **The reader's code can never change.** It has no proxy, no
+1. **A part's code can never change.** It has no proxy, no
    `SELFDESTRUCT` and no `DELEGATECALL`, and no instruction that writes,
    logs or creates. `PriceGuardReaderOpcodeTest` walks the compiled code and
    refuses any of them. That test is load-bearing, and its header says so.
-2. **The deploy checks the reader before it deploys the guard.** The deploy
-   library compares the reader's runtime code at its address with this
+2. **The deploy checks both parts before it deploys the guard.** The deploy
+   library compares each part's runtime code at its address with this
    tree's compiled artifact, immutables aside, and refuses on any difference.
 
-The guard's own code holds the reader's address as an immutable, so pinning
-the guard's code also pins which reader it runs. The storage anchor is not
+The guard's own code holds both addresses as immutables, so pinning the
+guard's code also pins which reader and which rules it runs. The storage anchor is not
 used for either contract: it covers code that can be upgraded in place, and
 neither can be.
+
+### What the rules contract decides about a silent source (#3640)
+
+The record of a silent price source, its confirmation and its settings did
+not fit in the guard either, so **`PriceGuardRules`** answers for them too. It
+only decides and reads: the guard writes and announces what it decides. It is
+pinned as the reader is, by the two conditions above.
+
+### How long an approved change stays open
+
+A change that waited can be applied for 14 days after its wait, the last
+second included, and then it has lapsed: it reads as none, blocks no new one
+and is refused with the moment it lapsed (`LibChangeLapse`, the one rule for
+every contract that holds waiting changes). Its last moment is fixed when it
+is asked for, so a later change of the delay does not move it. `lapsesAt` and
+`secondaryRemovalLapsesAt` answer it from the first day, and still after it
+has passed. The rate reference and the feed registry answer the same.
 
 ## Build order
 

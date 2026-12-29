@@ -13,7 +13,7 @@ import {LibVaipakam} from "./LibVaipakam.sol";
  *            #3864). It binds every wallet;
  *         2. the wallet is current on the Terms ({TermsNotAccepted}, #3734).
  *         A wallet that only reduces or leaves a position is never asked.
- * @dev    Three halves:
+ * @dev    Four parts:
  *         - the rule itself ({closingSince}, {state}, {isCurrent}), whose one
  *           runtime host is `LegalFacet` (and the read-only previews it
  *           answers);
@@ -21,6 +21,11 @@ import {LibVaipakam} from "./LibVaipakam.sol";
  *           self-call to `LegalFacet.requireMayOpen`, so the facets that open
  *           positions (several of them close to EIP-170) carry a call, not a
  *           copy of the rule;
+ *         - a SETTING switched on, or changed while it is on, asks what its
+ *           own run will be asked, after the screen for settings: one of
+ *           {requireSettingForOpening}, {requireSettingForOpenLoan} and
+ *           {requireSettingForSale}, named after the run and not after the
+ *           setter. Switching a setting off asks neither part;
  *         - the two named exceptions: {requireCurrentTerms} asks the Terms
  *           part alone (setting standing instructions on a loan or a borrowing, from
  *           `StandingInstructionFacet` and `ExitInstructionSettingsFacet`, which must
@@ -178,6 +183,36 @@ library LibTerms {
     ///         exception named in the library header (standing instructions).
     function requireCurrentTerms(address wallet) internal view {
         _selfCall(abi.encodeWithSignature("requireCurrentTerms(address)", wallet));
+    }
+
+    // ─── Settings: each asks what its own run will be asked ───────────────
+
+    /// @notice `who` sets a consent or a limit whose run opens a position or
+    ///         starts a new term (an instant or buying slot, an advance,
+    ///         lending again what comes back, a renewal, a refinance): while
+    ///         `on`, both parts of the opening rule. A plan a closing network
+    ///         could never run is refused where it is set.
+    /// @param on Whether the setting is on, or widened, after the change (the
+    ///           same answer the screen takes).
+    function requireSettingForOpening(address who, bool on) internal view {
+        LibVaipakam.assertSettingScreen(who, on);
+        if (on) requireMayOpen(who);
+    }
+
+    /// @notice `who` sets a consent whose run opens no loan and no term, and
+    ///         so also runs on a closing network (a collateral swap): while
+    ///         `on`, the Terms part alone.
+    function requireSettingForOpenLoan(address who, bool on) internal view {
+        LibVaipakam.assertSettingScreen(who, on);
+        if (on) requireCurrentTerms(who);
+    }
+
+    /// @notice `who` sets how a loan of theirs may be sold: while `on`, the
+    ///         closing part alone. A seller is never asked the Terms, and a
+    ///         closing network refuses every sale.
+    function requireSettingForSale(address who, bool on) internal view {
+        LibVaipakam.assertSettingScreen(who, on);
+        if (on) requireNetworkOpen(LibVaipakam.storageSlot());
     }
 
     /// @dev A static self-call to the rule's host, its refusal passed through.

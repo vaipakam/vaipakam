@@ -2,6 +2,7 @@ import { encodeErrorResult, type Abi } from 'viem';
 import { describe, expect, it } from 'vitest';
 import { DEPLOYMENTS } from '@vaipakam/contracts/deployments';
 import { DIAMOND_ABI_VIEM, PositionNFTABI } from '@vaipakam/contracts/abis';
+import { POSITION_HOLD_ABI } from '../protection/positionHold';
 import { checkReceiver, giveBlockers, giveChangedBetween, owedAhead, receiverDiscount, transferRefusal, type GiveReview } from './giveReview';
 
 type Hex = `0x${string}`;
@@ -50,6 +51,8 @@ describe('transferRefusal', () => {
     expect(transferRefusal(revert(DIAMOND_ABI_VIEM as Abi, 'PositionToVault', [TO]), c).reason).toBe('give.refToVault');
     expect(transferRefusal(revert(DIAMOND_ABI_VIEM as Abi, 'SanctionedAddress', [TO]), c).code).toBe('SanctionedAddress');
     expect(transferRefusal(revert(PositionNFTABI as Abi, 'HolderIsLocked', [GIVER]), c).reason).toBe('give.refLocked');
+    expect(transferRefusal(revert(POSITION_HOLD_ABI as Abi, 'HolderHeldByVault', [GIVER]), c).reason).toBe('give.refHeldByVault');
+    expect(transferRefusal(revert(POSITION_HOLD_ABI as Abi, 'HolderVaultUnreadable', [GIVER]), c).reason).toBe('give.refVaultUnread');
     expect(transferRefusal(revert(DIAMOND_ABI_VIEM as Abi, 'TransferFromRetiredAccount', [GIVER, TO]), c).reason).toBe('give.refReplaced');
   });
 });

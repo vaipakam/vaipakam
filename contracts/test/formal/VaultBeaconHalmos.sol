@@ -16,6 +16,11 @@ contract FormalBeaconImpl {
     function vaultLayoutId() external pure returns (bytes32) {
         return keccak256("vaipakam.vault.layout.v1");
     }
+
+    /// @dev No part of the withdrawal limit, so no pause record to keep.
+    function LIMIT() external pure returns (address) {
+        return address(0);
+    }
 }
 
 contract FormalBeaconDiamond {
@@ -28,6 +33,20 @@ contract FormalBeaconDiamond {
 
 contract FormalBeaconVault {
     address public immutable vaultOwner;
+
+    /// @dev The posture the beacon reads: protection off, not locked, no
+    ///      cool-down, one epoch.
+    function protectionState()
+        external
+        pure
+        returns (bool, bool, uint32, uint64, address, address[] memory, address[] memory)
+    {
+        return (false, false, 0, 0, address(0), new address[](0), new address[](0));
+    }
+
+    function protectionEpoch() external pure returns (uint64) {
+        return 0;
+    }
 
     constructor(address o) {
         vaultOwner = o;
@@ -166,8 +185,9 @@ contract VaultBeaconHalmos is Test {
 
     /// 6. Revocation is final, and ownership is never renounced.
     function check_6_revokeFinal_ownerKept() public {
+        address patch = address(new FormalBeaconImpl()); // before the prank, which the next call takes
         vm.prank(OWNER);
-        uint256 fix = beacon.registerSecurityVersion(address(new FormalBeaconImpl()), 2, keccak256("note"));
+        uint256 fix = beacon.registerSecurityVersion(patch, 2, keccak256("note"));
         diamond.setPaused(true);
         vm.warp(T0 + 7 days);
         vm.prank(GUARDIAN);

@@ -16,7 +16,7 @@ const wallet = (n: number) => `0x${n.toString(16).padStart(40, '0')}` as Hex;
 const [ANA, BEN, CAY, DOT] = [0xa1a, 0xb2b, 0xc3c, 0xd4d].map(wallet) as [Hex, Hex, Hex, Hex];
 const market = { lending: USDC, collateral: WETH, durationDays: 30 };
 const ctx: TicketContext = { connected: true, sameNetwork: true, market, config: { maxDurationDays: 365n }, decimals: { lending: 6, collateral: 18 }, terms: 'ready', viewer: ME, signedFormat: 'current' };
-const TERMS = { treasuryFeeBps: 200n, lif: { firstPeriodBps: 20n, firstPeriodDays: 30n, yearlyBps: 80n }, cancelFloor: 0n, stampBasis: null };
+const TERMS = { treasuryFeeBps: 200n, lif: { firstPeriodBps: 20n, firstPeriodDays: 30n, yearlyBps: 80n, yearlyLimitBps: 300n }, cancelFloor: 0n, stampBasis: null, standing: { lending: 'liquid' as const, collateral: 'liquid' as const }, settingsVersion: 0n };
 const NOW = 1_800_000_000n;
 const SIG = `0x${'ab'.repeat(65)}` as Hex;
 const base: TicketInput = { ...DEFAULT_TICKET, amount: '100', collateral: '1', rate: '5', mode: 'private', takers: 'several', listed: [ANA, BEN, CAY], expiry: '7d' };

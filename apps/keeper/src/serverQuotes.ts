@@ -1,8 +1,7 @@
 /**
  * Server-side swap-route building for the keeper's forced closes.
  *
- * The Diamond's `triggerLiquidation` / `triggerPartialLiquidation` /
- * `triggerLiquidationSplit` / `triggerDefault` each take a caller-ranked
+ * The Diamond's `triggerLiquidation` / `triggerLiquidationSplit` / `triggerDefault` each take a caller-ranked
  * `AdapterCall[]` naming registered swap adapters BY INDEX. This module
  * builds that list with the SAME builder the connected app's close-out
  * uses (`@vaipakam/lib/routeBuilder`, #2468), so the keeper no longer
@@ -18,10 +17,8 @@
  *    makes the call.
  *  - **The testnet mock adapter** is used only at the address the chain's
  *    deployment record declares, and only after reading that it would pay.
- *  - **Balancer V2 is not asked.** Its only source was The Graph's hosted
- *    subgraph, whose hosting is in doubt (#2468); a venue that cannot be
- *    verified is left out rather than sent on a guess. A Balancer adapter
- *    on the roster is reported as `unpriceable`.
+ *  - **An adapter of no kind this build knows is not asked**: a venue that
+ *    cannot be verified is left out rather than sent on a guess.
  *
  * What differs from the app is only how aggregators are reached: the
  * keeper calls 0x and 1inch directly with its own keys (which never leave
@@ -36,10 +33,11 @@
 import type { Address, PublicClient } from 'viem';
 import { getDeployment } from '@vaipakam/contracts/deployments';
 import {
-  aggregatorAnswerForStatus,
+  aggregatorRefusal,
   buildCloseOutRoute,
   classifySlots,
   noQuoteReason,
+  venuesNotHeard,
   readCloseOutRoster,
   type ClassifiedSlot,
   type AggregatorAnswer,
@@ -49,8 +47,9 @@ import {
   type CloseOutRoster,
   type CloseOutRoute,
   type NoQuoteReason,
+  refusalText,
 } from '@vaipakam/lib/routeBuilder';
-import type { AdapterCall, SwapVenueKind } from '@vaipakam/lib/swapRoutes';
+import { packUniV3Data, TESTNET_MOCK_DATA, type AdapterCall, type SwapVenueKind } from '@vaipakam/lib/swapRoutes';
 import { describeFailure } from '@vaipakam/lib/errorDescription';
 import { MULTICALL3_ADDRESS } from './multicall3';
 import type { Env } from './env';
@@ -114,6 +113,26 @@ export interface ServerOrchestrationResult {
    *  allow (#2487 r2). That is a route blocked by governance, not a market
    *  without one, so an irreversible in-kind close must not rest on it. */
   marketDeclined: boolean;
+  /** The venues this build got no usable word from, by name
+   *  (`venuesNotHeard`): empty only when the protocol's whole list was asked
+   *  and every venue quoted or declined. */
+  notHeard: string[];
+  /** When nothing was quoted: one real route all the same, on a listed venue
+   *  that needs no quote to be called. A close-out runs it, and sends it when
+   *  it sells or when `failedSale.ts` lets a failed sale go. Null when there
+   *  is none, the venue list was not read whole, or a venue quoted. */
+  bareRoute: ServerAdapterCall | null;
+}
+
+/** One real route on a venue the Diamond has enabled that needs no quote to
+ *  be called; null when there is none. */
+export function unquotedRoute(slots: readonly ClassifiedSlot[]): ServerAdapterCall | null {
+  for (const s of slots) {
+    if (s.askability !== 'askable') continue;
+    if (s.kind === 'univ3') return { adapterIdx: BigInt(s.slot.idx), data: packUniV3Data(3000) };
+    if (s.kind === 'testnetMock') return { adapterIdx: BigInt(s.slot.idx), data: TESTNET_MOCK_DATA };
+  }
+  return null;
 }
 
 const QUOTE_TIMEOUT_MS = 8_000;
@@ -157,6 +176,7 @@ export async function readKeeperRouteStanding(
 }
 
 async function directAnswer(
+  kind: AggregatorKind,
   url: string,
   headers: Record<string, string>,
   fetchFn: typeof fetch,
@@ -165,7 +185,16 @@ async function directAnswer(
   const timer = setTimeout(() => ctrl.abort(), QUOTE_TIMEOUT_MS);
   try {
     const res = await fetchFn(url, { headers: { Accept: 'application/json', ...headers }, signal: ctrl.signal });
-    if (!res.ok) return aggregatorAnswerForStatus(res.status);
+    if (!res.ok) {
+      const said: unknown = await res.json().catch(() => undefined);
+      const answer = aggregatorRefusal(kind, res.status, said);
+      // A 4xx nobody recognises holds a close-out until someone reads it, so
+      // its words are said. They are the service's own and carry no key.
+      if (answer === 'unanswered' && res.status < 500 && res.status !== 429) {
+        console.log(`[keeper] quote-refused venue=${kind} status=${res.status} said="${refusalText(said).slice(0, 160)}"`);
+      }
+      return answer;
+    }
     const body = await res.json().catch(() => undefined);
     return body === undefined ? 'unanswered' : { body };
   } catch {
@@ -201,7 +230,7 @@ export function keeperAggregatorSource(
         url.searchParams.set('taker', req.taker);
         url.searchParams.set('txOrigin', txOrigin);
         url.searchParams.set('slippageBps', String(req.slippageBps));
-        return directAnswer(url.toString(), { '0x-api-key': env.ZEROEX_API_KEY, '0x-version': 'v2' }, fetchFn);
+        return directAnswer(kind, url.toString(), { '0x-api-key': env.ZEROEX_API_KEY, '0x-version': 'v2' }, fetchFn);
       }
       if (!env.ONEINCH_API_KEY) return Promise.resolve('unconfigured');
       const url = new URL(`https://api.1inch.dev/swap/v6.0/${req.chainId}/swap`);
@@ -214,7 +243,7 @@ export function keeperAggregatorSource(
       // The adapter does not hold the input until the Diamond moves it, so
       // 1inch's own balance/allowance simulation would refuse the quote.
       url.searchParams.set('disableEstimate', 'true');
-      return directAnswer(url.toString(), { Authorization: `Bearer ${env.ONEINCH_API_KEY}` }, fetchFn);
+      return directAnswer(kind, url.toString(), { Authorization: `Bearer ${env.ONEINCH_API_KEY}` }, fetchFn);
     },
   };
 }
@@ -248,6 +277,8 @@ export async function orchestrateServerQuotes(
       route: null,
       noQuote: 'unread',
       marketDeclined: false,
+      notHeard: ['roster-unread'],
+      bareRoute: null,
     };
   }
   const { read, slots } = standing;
@@ -271,13 +302,17 @@ export async function orchestrateServerQuotes(
   // An enabled adapter this module cannot name is a venue that exists and
   // was not asked — said, not dropped (#2480 r1 `4267324316`).
   if (read.unrecognized > 0) failed.push(`unrecognized-adapters:${read.unrecognized}`);
+  const notHeard = venuesNotHeard(route, read);
   if (route.kind === 'no-quote') {
     const noQuote = noQuoteReason(route, read);
     const marketDeclined =
       noQuote === 'declined' &&
       route.outcomes.length > 0 &&
       route.outcomes.every((o) => o.outcome === 'declined');
-    return { ranked: [], calls: [], failed, route, noQuote, marketDeclined };
+    return {
+      ranked: [], calls: [], failed, route, noQuote, marketDeclined, notHeard,
+      bareRoute: read.incomplete ? null : unquotedRoute(slots),
+    };
   }
   const slotAddress = new Map<bigint, Address>();
   for (const kindSlots of Object.values(read.roster)) {
@@ -291,5 +326,5 @@ export async function orchestrateServerQuotes(
       ? []
       : [{ kind: c.kind, expectedOutput: c.expectedOutput, call: c.call, adapter }];
   });
-  return { ranked, calls: route.calls, failed, route, noQuote: null, marketDeclined: false };
+  return { ranked, calls: route.calls, failed, route, noQuote: null, marketDeclined: false, notHeard, bareRoute: null };
 }

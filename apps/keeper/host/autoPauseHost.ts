@@ -10,9 +10,11 @@
  *   - the keeper and relayer modes refuse to start while
  *     `AUTO_PAUSE_PRIVATE_KEY` is in theirs (`main.ts`, `safetyRelayerHost.ts`).
  *
- * Each minute: confirm both databases' schemas, hold the `auto-pause` lease
- * (one copy per watcher, as the keeper holds `keeper`), then one run
- * (`src/autoPause.ts`). The lease is renewed at the start of the run, before
+ * Three passes start each minute, each only once its own last run has ended:
+ * the code pass, the asset pass (`src/autoPause.ts`) and the vault pass
+ * (`src/autoPauseVaults.ts`). Each run confirms both databases' schemas, holds
+ * the `auto-pause` lease (one copy per watcher, as the keeper holds `keeper`;
+ * the passes share one holder, so one claim renews another's), then reads. The lease is renewed at the start of the run, before
  * the send, and by the tick runner while a long run is still going. Armed only
  * by `AUTO_PAUSE_ENABLED=true`; disarmed, it reads, keeps its counts and
  * alerts, and sends nothing.
@@ -26,9 +28,10 @@ import { hostname as osHostname } from 'node:os';
 import { createSchemaGate } from '@vaipakam/lib/d1SchemaGate';
 import { getDeployment } from '@vaipakam/contracts/deployments';
 import type { Address, Hex } from 'viem';
-import { readAutoPauseSettings, runAutoPause, settingsLine, type MarkStore, type SignalId, type SignalRow, type SignalStore } from '../src/autoPause';
+import { readAutoPauseSettings, runAssetWatch, runAutoPause, settingsLine, type MarkStore, type RunDeps, type SignalId, type SignalRow, type SignalStore } from '../src/autoPause';
 import { ANCHOR_FILES } from '../src/autoPauseAnchors';
 import type { VaultSource } from '../src/autoPauseLedger';
+import { runVaultWatch } from '../src/autoPauseVaults';
 import { getChainConfigs, type Env } from '../src/env';
 import { armEpochFence } from '../src/epochFence';
 import { sendOpsAlert } from '../src/opsAlert';
@@ -198,19 +201,23 @@ export function d1KeeperAdoption(db: D1Database): (chainId: number) => Promise<s
 /** The vaults, from the shared database the indexer writes (read only). */
 export function d1VaultSource(db: D1Database): VaultSource {
   return {
-    async movedVaults(chainId, afterBlock, toBlock) {
+    async movedVaults(chainId, afterBlock, doneVault, toBlock, limit) {
       const rows = await db
         .prepare(
-          `SELECT DISTINCT uv.vault AS vault
+          `SELECT lower(uv.vault) AS vault, MIN(ae.block_number) AS block
              FROM activity_events ae
              JOIN user_vaults uv
                ON uv.chain_id = ae.chain_id
               AND (lower(uv.account) = lower(ae.actor) OR lower(uv.vault) = lower(ae.vault_emitter))
-            WHERE ae.chain_id = ?1 AND ae.block_number > ?2 AND ae.block_number <= ?3`,
+            WHERE ae.chain_id = ?1 AND ae.block_number > ?2 AND ae.block_number <= ?3
+              AND NOT (ae.block_number = ?2 + 1 AND lower(uv.vault) <= ?4)
+            GROUP BY lower(uv.vault)
+            ORDER BY block, vault
+            LIMIT ?5`,
         )
-        .bind(chainId, afterBlock, toBlock)
-        .all<{ vault: string }>();
-      return (rows.results ?? []).map((r) => r.vault.toLowerCase() as Address);
+        .bind(chainId, afterBlock, toBlock, doneVault, limit)
+        .all<{ vault: string; block: number }>();
+      return (rows.results ?? []).map((r) => ({ vault: r.vault as Address, block: Number(r.block) }));
     },
     async latestActivityBlock(chainId) {
       const row = await db.prepare('SELECT MAX(block_number) AS b FROM activity_events WHERE chain_id = ?1').bind(chainId).first<{ b: number | null }>();
@@ -227,40 +234,90 @@ export function d1VaultSource(db: D1Database): VaultSource {
         .all<{ vault: string }>();
       return (rows.results ?? []).map((r) => r.vault.toLowerCase() as Address);
     },
+    async vaultAssets(chainId, vault) {
+      return bookAssets(db, chainId, vault);
+    },
   };
 }
 
 /**
- * The ERC-20 assets any loan or open offer on the network has named: the
- * only assets a vault record can carry a lien or a held amount in.
+ * The ERC-20 assets the books name on a network: every one, or only those the
+ * account of `vault` has a row in (a loan either side of which it ever held, an
+ * offer it made or holds, an Auto-lend slot, a lending balance).
+ *
+ * A lien or a held amount is only ever opened in an asset one of these rows
+ * names (a rental's rent is held in its offer's prepay asset): a plain
+ * deposit opens neither, so an asset only deposited cannot read short. A signed offer opens nothing until it is filled, and the fill writes
+ * its own offer and loan rows, so signed offers, which cost nothing to post,
+ * are not read here. The treasury record also takes fees in VPFI and
+ * conversion outputs (`extraLedgerAssets`).
+ *
+ * `leg` 0 is a row's lending asset and 1 its collateral. A basket names its
+ * collateral in `collateral_legs` instead, one row per leg, for a loan and for
+ * an offer. No list here has more than five UNION terms, the most D1 takes in
+ * one.
  */
-export async function ledgerAssets(db: D1Database, chainId: number, extra: readonly string[] = []): Promise<Address[]> {
-  // A lien or a held amount is only ever opened in an asset a loan, an offer
-  // (on the book or signed off it), an Auto-lend slot or a lending balance
-  // names: a plain deposit opens neither, so an asset only deposited cannot
-  // read short. The treasury record also takes fees in VPFI and conversion
-  // outputs; the caller adds VPFI from the bundle and the operator's
-  // AUTO_PAUSE_LEDGER_EXTRA_ASSETS for the rest.
-  // signed-offer-read: never served; which assets the watcher checks. Every
-  // order names one, held, filled, expired or in an older shape alike.
-  const rows = await db
-    .prepare(
-      `SELECT lending_asset AS asset FROM loans WHERE chain_id = ?1 AND asset_type = 0
-       UNION SELECT collateral_asset FROM loans WHERE chain_id = ?1 AND collateral_asset_type = 0
-       UNION SELECT lending_asset FROM offers WHERE chain_id = ?1 AND asset_type = 0 AND is_stub = 0
-       UNION SELECT collateral_asset FROM offers WHERE chain_id = ?1 AND collateral_asset_type = 0 AND is_stub = 0
-       UNION SELECT lending_asset FROM signed_offers WHERE chain_id = ?1 AND asset_type = 0
-       UNION SELECT collateral_asset FROM signed_offers WHERE chain_id = ?1 AND collateral_asset_type = 0
-       UNION SELECT lending_asset FROM auto_lend_slot WHERE chain_id = ?1
-       UNION SELECT collateral_asset FROM auto_lend_slot WHERE chain_id = ?1
-       UNION SELECT lending_asset FROM lending_balance WHERE chain_id = ?1`,
-    )
-    .bind(chainId)
-    .all<{ asset: string }>();
-  return snapshotAssets([...(rows.results ?? []).map((r) => r.asset), ...extra], chainId, 'autoPause');
+export async function bookAssets(db: D1Database, chainId: number, vault?: Address): Promise<Address[]> {
+  const statement =
+    vault === undefined
+      ? db
+          .prepare(
+            `WITH legs(leg) AS (SELECT 0 UNION ALL SELECT 1),
+                  lent_or_leg(asset) AS (
+                    SELECT lending_asset FROM lending_balance WHERE chain_id = ?1
+                    UNION SELECT asset FROM collateral_legs WHERE chain_id = ?1)
+             SELECT CASE leg WHEN 0 THEN lending_asset ELSE collateral_asset END AS asset FROM loans, legs
+              WHERE chain_id = ?1 AND CASE leg WHEN 0 THEN asset_type ELSE collateral_asset_type END = 0
+             UNION
+             SELECT CASE leg WHEN 0 THEN lending_asset ELSE collateral_asset END FROM offers, legs
+              WHERE chain_id = ?1 AND is_stub = 0 AND CASE leg WHEN 0 THEN asset_type ELSE collateral_asset_type END = 0
+             UNION
+             SELECT prepay_asset FROM offers WHERE chain_id = ?1 AND asset_type <> 0 AND prepay_asset <> '0x0000000000000000000000000000000000000000'
+             UNION
+             SELECT CASE leg WHEN 0 THEN lending_asset ELSE collateral_asset END FROM auto_lend_slot, legs WHERE chain_id = ?1
+             UNION
+             SELECT asset FROM lent_or_leg`,
+          )
+          .bind(chainId)
+      : db
+          .prepare(
+            `WITH legs(leg) AS (SELECT 0 UNION ALL SELECT 1),
+                  who(account) AS (SELECT lower(account) FROM user_vaults WHERE chain_id = ?1 AND vault = ?2),
+                  own_loans(loan_id) AS (
+                    SELECT loan_id FROM loan_participants WHERE chain_id = ?1 AND wallet IN (SELECT account FROM who)
+                    UNION SELECT loan_id FROM loans WHERE chain_id = ?1 AND lender IN (SELECT account FROM who)
+                    UNION SELECT loan_id FROM loans WHERE chain_id = ?1 AND borrower IN (SELECT account FROM who)
+                    UNION SELECT loan_id FROM loans WHERE chain_id = ?1 AND lender_current_owner IN (SELECT account FROM who)
+                    UNION SELECT loan_id FROM loans WHERE chain_id = ?1 AND borrower_current_owner IN (SELECT account FROM who)),
+                  own_offers(offer_id) AS (
+                    SELECT offer_id FROM offers WHERE chain_id = ?1 AND creator IN (SELECT account FROM who)
+                    UNION SELECT offer_id FROM offers WHERE chain_id = ?1 AND creator_current_owner IN (SELECT account FROM who)),
+                  lent_or_leg(asset) AS (
+                    SELECT lending_asset FROM lending_balance WHERE chain_id = ?1 AND owner IN (SELECT account FROM who)
+                    UNION SELECT asset FROM collateral_legs WHERE chain_id = ?1 AND holder_kind = 'loan' AND holder_id IN (SELECT loan_id FROM own_loans)
+                    UNION SELECT asset FROM collateral_legs WHERE chain_id = ?1 AND holder_kind = 'offer' AND holder_id IN (SELECT offer_id FROM own_offers))
+             SELECT CASE leg WHEN 0 THEN lending_asset ELSE collateral_asset END AS asset FROM loans, legs
+              WHERE chain_id = ?1 AND loan_id IN (SELECT loan_id FROM own_loans) AND CASE leg WHEN 0 THEN asset_type ELSE collateral_asset_type END = 0
+             UNION
+             SELECT CASE leg WHEN 0 THEN lending_asset ELSE collateral_asset END FROM offers, legs
+              WHERE chain_id = ?1 AND offer_id IN (SELECT offer_id FROM own_offers) AND is_stub = 0 AND CASE leg WHEN 0 THEN asset_type ELSE collateral_asset_type END = 0
+             UNION
+             SELECT prepay_asset FROM offers
+              WHERE chain_id = ?1 AND asset_type <> 0 AND prepay_asset <> '0x0000000000000000000000000000000000000000'
+                AND (offer_id IN (SELECT offer_id FROM own_offers)
+                     OR offer_id IN (SELECT offer_id FROM loans WHERE chain_id = ?1 AND loan_id IN (SELECT loan_id FROM own_loans)))
+             UNION
+             SELECT CASE leg WHEN 0 THEN lending_asset ELSE collateral_asset END FROM auto_lend_slot, legs
+              WHERE chain_id = ?1 AND owner IN (SELECT account FROM who)
+             UNION
+             SELECT asset FROM lent_or_leg`,
+          )
+          .bind(chainId, vault.toLowerCase());
+  const rows = await statement.all<{ asset: string }>();
+  return snapshotAssets((rows.results ?? []).map((r) => r.asset), chainId, 'autoPause');
 }
 
-/** The assets a chain's treasury record may hold that no book names: VPFI, and the operator's list. */
+/** The assets a record may hold that no book names: VPFI, and the operator's list. */
 export function extraLedgerAssets(chainId: number, settings: { ledgerExtraAssets: readonly string[] }, vpfi: readonly (string | undefined)[]): string[] {
   const listed = settings.ledgerExtraAssets.filter((e) => e.startsWith(`${chainId}:`)).map((e) => e.slice(e.indexOf(':') + 1));
   return [...vpfi.filter((a): a is string => typeof a === 'string'), ...listed];
@@ -291,12 +348,15 @@ export function createAutoPauseProviderWatch(deps: { log: (line: string) => void
   };
 }
 
-/** One minute of the watcher. Rebuilt from the environment each time. */
-export function createAutoPauseTick(deps: { vars: () => Vars; log: (line: string) => void; fetchFn?: typeof fetch; hostname?: () => string; providerWatch?: ReturnType<typeof createAutoPauseProviderWatch> }) {
+/** The watcher's passes, each its own clock and its own run (`scheduler.ts` never starts one twice). */
+export type AutoPausePass = 'autoPause' | 'autoPauseAssets' | 'autoPauseVaults';
+
+/** The passes of one minute of the watcher. Each run is rebuilt from the environment. */
+export function createAutoPausePasses(deps: { vars: () => Vars; log: (line: string) => void; fetchFn?: typeof fetch; hostname?: () => string; providerWatch?: ReturnType<typeof createAutoPauseProviderWatch> }) {
   const providerWatch = deps.providerWatch ?? createAutoPauseProviderWatch({ log: deps.log, fetchFn: deps.fetchFn });
   const gate = createSchemaGate();
   const privateGate = createPrivateDbGate();
-  return async (): Promise<void> => {
+  const run = async (pass: AutoPausePass): Promise<void> => {
     const vars = deps.vars();
     const refused = autoPauseEnvRefusal(vars);
     if (refused !== null) {
@@ -304,7 +364,7 @@ export function createAutoPauseTick(deps: { vars: () => Vars; log: (line: string
       return;
     }
     // Before any database is asked, and never waited for: it holds back no pause.
-    void providerWatch(vars);
+    if (pass === 'autoPause') void providerWatch(vars);
     const accountId = vars[HOST_SETTINGS.accountId];
     const databaseId = vars[HOST_SETTINGS.databaseId];
     const apiToken = vars[HOST_SETTINGS.apiToken];
@@ -366,6 +426,7 @@ export function createAutoPauseTick(deps: { vars: () => Vars; log: (line: string
     const chains = configs.flatMap((c) => {
       const dep = getDeployment(c.id);
       if (!dep) return [];
+      const extra = extraLedgerAssets(c.id, settings, [dep.vpfiToken, dep.vpfiMirror]);
       return [
         autoPauseChain({
           chainId: c.id,
@@ -376,16 +437,16 @@ export function createAutoPauseTick(deps: { vars: () => Vars; log: (line: string
           admin: dep.admin as Address,
           timelock: dep.timelock as Address | undefined,
           pairAssets: () => trackedPairAssets({ DB: db } as unknown as Env, c.id),
-          ledgerAssets: () => ledgerAssets(db, c.id, extraLedgerAssets(c.id, settings, [dep.vpfiToken, dep.vpfiMirror])),
+          treasuryAssets: async () => snapshotAssets([...(await bookAssets(db, c.id)), ...extra], c.id, 'autoPause'),
+          everyVaultAssets: snapshotAssets(extra, c.id, 'autoPause'),
           anchorJson: ANCHOR_FILES[c.id]?.json,
         }),
       ];
     });
-    await runUnderLeaseFence(createPassLeaseFence(keeperDb, fence), () => runAutoPause({
+    const runDeps: RunDeps = {
       chains,
       store: d1SignalStore(keeperDb),
       marks: d1MarkStore(keeperDb, now),
-      vaults: d1VaultSource(db),
       settings,
       armed: autoPauseArmed(vars),
       adopted: d1KeeperAdoption(keeperDb),
@@ -400,6 +461,17 @@ export function createAutoPauseTick(deps: { vars: () => Vars; log: (line: string
       },
       nowSec: now,
       log: deps.log,
-    }));
+    };
+    const watch = {
+      autoPause: () => runAutoPause(runDeps),
+      autoPauseAssets: () => runAssetWatch(runDeps),
+      autoPauseVaults: () => runVaultWatch({ ...runDeps, vaults: d1VaultSource(db), clockMs: () => performance.now() }),
+    }[pass];
+    await runUnderLeaseFence(createPassLeaseFence(keeperDb, fence), watch);
+  };
+  return {
+    autoPause: () => run('autoPause'),
+    autoPauseAssets: () => run('autoPauseAssets'),
+    autoPauseVaults: () => run('autoPauseVaults'),
   };
 }

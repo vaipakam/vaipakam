@@ -5,7 +5,7 @@ pragma solidity ^0.8.29;
  * @title ISwapAdapter — Phase 7a liquidation-path swap abstraction.
  *
  * Every adapter wraps one external DEX venue (0x Settler, 1inch Router,
- * UniswapV3 Router, Balancer V2 Vault, ...) behind a uniform `execute`
+ * UniswapV3 Router, ...) behind a uniform `execute`
  * call. The liquidation facets drive a priority-ordered failover chain
  * via {LibSwap.swapWithFailover}, trying each adapter in sequence and
  * committing on the first one that returns at least `minOutputAmount`.
@@ -59,12 +59,10 @@ interface ISwapAdapter {
     ///                            `swapTarget` is the API response's
     ///                            `transaction.to` (0x v2) or `tx.to`
     ///                            (1inch v6); the adapter validates
-    ///                            it against an owner-managed
-    ///                            allowlist before forwarding the
-    ///                            calldata. Approvals are pinned to a
-    ///                            separate `allowanceTarget`.
+    ///                            it against the one venue it was
+    ///                            deployed with, which is also the only
+    ///                            contract it approves.
     ///                          - UniV3: abi.encode(uint24 poolFee).
-    ///                          - Balancer V2: abi.encode(bytes32 poolId).
     ///                          - Adapters that read their own config
     ///                            from storage accept empty bytes.
     /// @return outputAmount   Realized amount of `outputToken` delivered

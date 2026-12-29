@@ -19,8 +19,6 @@ export function withdrawalRefusalText(plan: OwnWithdrawalPlan): string | null {
       return w.locked;
     case 'queueFull':
       return w.queueFull;
-    case 'pausedQueue':
-      return w.pausedQueue;
     default:
       return null;
   }

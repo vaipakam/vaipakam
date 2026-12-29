@@ -48,7 +48,7 @@ export async function vaultOf(sc: ScenarioChain, account: Hex, create = false): 
 }
 
 /** One `VaultProtection` write on `account`'s vault, sent and authorized by
- *  `who`; `auth: false` for a permissionless finalizer that takes none. */
+ *  `who`; `auth: false` when `args` already carries every authorization. */
 export async function protect(sc: ScenarioChain, who: Party, account: Hex, functionName: string, args: readonly unknown[] = [], auth = true): Promise<void> {
   const vault = await vaultOf(sc, account);
   const data = protectionCall(functionName, auth ? [...args, directAuth(sc.address(who))] : args);
@@ -91,7 +91,7 @@ export async function requestRecovery(sc: ScenarioChain, who: Party, recovery: R
 
 /** Move the chain past the account's pending recovery address, so it is IN
  *  FORCE (a first address waits twice the shortest delay while protected
- *  mode is off). Finalizing a signer needs one in force, not just pending. */
+ *  mode is off). Making a signer active needs one in force, not just pending. */
 export async function recoveryInForce(sc: ScenarioChain, account: Hex): Promise<void> {
   const vault = await vaultOf(sc, account);
   const [, pending, pendingAt] = (await sc.pub.readContract({ address: vault, abi: VAULT, functionName: 'protectionRecovery' })) as VaultProtectionRecovery;
@@ -104,7 +104,7 @@ export async function recoveryInForce(sc: ScenarioChain, account: Hex): Promise<
 /** Protected mode on for `who`'s own account with `delaySeconds` (what the
  *  retired `enableProtectedMode(delay, false)` did), after asking for the
  *  recovery address the switch-on needs (#3246 part 2). It stays pending,
- *  which is all the switch-on needs; a spec that finalizes a signer calls
+ *  which is all the switch-on needs; a spec that makes a signer active calls
  *  {@link recoveryInForce} too. */
 export async function enableProtection(sc: ScenarioChain, who: Party, delaySeconds: number): Promise<void> {
   const account = sc.address(who);

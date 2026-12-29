@@ -8,7 +8,6 @@ import {OneInchAggregatorAdapter} from "../src/adapters/OneInchAggregatorAdapter
 import {AdminFacet} from "../src/facets/AdminFacet.sol";
 import {Deployments} from "./lib/Deployments.sol";
 import {Signers, Signer} from "./lib/Signers.sol";
-import {IERC173} from "@diamond-3/interfaces/IERC173.sol";
 
 /**
  * @title DeploySwapAdapters
@@ -17,33 +16,19 @@ import {IERC173} from "@diamond-3/interfaces/IERC173.sol";
  *         registration with the Diamond's swap-adapter chain via
  *         {AdminFacet.addSwapAdapter}.
  *
- * @dev    Background — the adapter constructor split shipped on
- *         2026-05-08 (commit 23006be) requires:
- *           - allowanceTarget = 0x AllowanceHolder, canonical
- *             0x0000000000001fF3684f28c67538d4D072C22734 on every
- *             post-Cancun chain (Ethereum / Base / Arbitrum / Optimism
- *             / Polygon zkEVM / BNB / Linea / Scroll / Blast / Avalanche
- *             / World / Unichain ... including their Sepolia testnets).
- *             Mantle uses 0x0000000000005E88410CcDFaDe4a5EfaE4b49562.
- *           - initialSettlers — the seed allowlist of legal Settler
- *             call destinations. NOT a stable pin: 0x rotates Settler
- *             addresses with each release and varies them by route
- *             type. Operator MUST supply the current set via env.
- *
- *         Pull current Settler addresses by either:
- *           (a) Querying the 0x deployer at
- *               0x00000000000004533Fe15556B1E086BB1A72cEae's
- *               `ownerOf(...)` for each Settler feature ID; or
- *           (b) Reading `transaction.to` from a fresh
- *               `https://api.0x.org/swap/allowance-holder/quote`
- *               response on the target chain.
- *         The README (contracts/README.md) lays out the rotation flow.
- *
- *         1inch v6 uses one address for both roles —
- *         0x111111125421cA6dc452d289314280a0f8842A65 is the canonical
- *         AggregationRouterV6 on every chain we deploy to. The
- *         OneInchAggregatorAdapter constructor takes one arg; it
- *         seeds the singleton allowlist itself.
+ * @dev    Each adapter takes one argument, the one contract its venue's
+ *         quotes are settled through, and approves and calls nothing else:
+ *           - 0x: the AllowanceHolder,
+ *             0x0000000000001fF3684f28c67538d4D072C22734 on every chain we
+ *             target. It is the `transaction.to` of every
+ *             `/swap/allowance-holder/quote` response, the only kind of 0x
+ *             quote the platform asks for. Mantle uses
+ *             0x0000000000005E88410CcDFaDe4a5EfaE4b49562.
+ *           - 1inch v6: the AggregationRouterV6,
+ *             0x111111125421cA6dc452d289314280a0f8842A65.
+ *         A constructor refuses an address without code. After this script,
+ *         `check-aggregator-targets.mjs` compares a live quote of each
+ *         venue with the adapter's `VENUE()`.
  *
  * @dev    Required env vars:
  *           - DEPLOYER_PRIVATE_KEY              : deployer (must hold
@@ -52,12 +37,6 @@ import {IERC173} from "@diamond-3/interfaces/IERC173.sol";
  *                                        on testnets that's typically
  *                                        the same key that ran
  *                                        DeployDiamond.s.sol).
- *           - INITIAL_SETTLERS         : comma-separated 0x addresses,
- *                                        at least one. The
- *                                        ZeroExAggregatorAdapter
- *                                        constructor reverts with
- *                                        InvalidInitialSwapTargets if
- *                                        empty.
  *
  *         Optional overrides (defaults shown):
  *           - ALLOWANCE_HOLDER_OVERRIDE : default
@@ -68,24 +47,16 @@ import {IERC173} from "@diamond-3/interfaces/IERC173.sol";
  *               `contracts/deployments/<chain-slug>/addresses.json`.
  *
  * @dev    What this script does NOT do (intentional):
- *           - Doesn't deploy UniV3Adapter / BalancerV2Adapter. Those
- *             ship in their own deploy step (TBD; current Phase 7a
- *             coverage on the testnet trio is 0x + 1inch only — the
- *             keeper-bot's quote orchestrator gracefully degrades to
- *             the available subset).
+ *           - Doesn't deploy UniV3Adapter. `DeployUniV3Adapter` does,
+ *             from the chain's own router.
  *
- * @dev    Ownership (#2743). Each adapter is constructed with the
- *         Diamond's current ERC-173 owner as its owner, never the key
- *         that sends the deploy. Before the governance handover that is
- *         the admin, and `Handover.s.sol` moves it to the Timelock with
- *         every other contract the admin owns (it finds the adapters
- *         through `getSwapAdapters()`); after the handover it is the
- *         Timelock already. A Settler rotation (`addSwapTarget` /
- *         `removeSwapTarget`) is therefore a governance action, and the
- *         handover gate refuses a registered adapter still owned by
- *         anyone but the Timelock or the Diamond. While a rotation waits,
- *         a 0x quote whose Settler is not yet allowed fails that route
- *         and the swap failover tries the next adapter.
+ * @dev    The adapters have no owner and no settings (#2743 made the owner
+ *         the Diamond's; the setting it governed is gone). Which adapters a
+ *         sale may use is the Diamond's registry alone: `addSwapAdapter`,
+ *         `removeSwapAdapter`, `setSwapAdapterDisabled`. If a venue moves to
+ *         a new contract, a new adapter is deployed and registered there and
+ *         the old one removed; until that has waited out the Timelock, that
+ *         route's quotes revert and the swap failover tries the next one.
  */
 contract DeploySwapAdapters is Script {
     address private constant DEFAULT_ALLOWANCE_HOLDER =
@@ -105,12 +76,6 @@ contract DeploySwapAdapters is Script {
             DEFAULT_ONEINCH_ROUTER
         );
 
-        address[] memory initialSettlers = _readInitialSettlers();
-        require(
-            initialSettlers.length > 0,
-            "DeploySwapAdapters: INITIAL_SETTLERS env var is required (comma-separated 0x addresses)"
-        );
-
         // Diamond comes from the per-chain deployments JSON written
         // by DeployDiamond.s.sol — same source-of-truth pattern every
         // other Configure / Wire script in this repo uses.
@@ -127,26 +92,15 @@ contract DeploySwapAdapters is Script {
         console.log("  Diamond:           ", diamond);
         console.log("  AllowanceHolder:   ", allowanceHolder);
         console.log("  1inch router:      ", oneInchRouter);
-        console.log("  Initial settlers:  ", initialSettlers.length);
-        for (uint256 i = 0; i < initialSettlers.length; i++) {
-            console.log("    ", initialSettlers[i]);
-        }
-
-        // The adapters' owner is whoever governs the Diamond, read from the
-        // chain rather than from the environment so it cannot name a
-        // different principal from the one the handover moves.
-        address adapterOwner = IERC173(diamond).owner();
-        require(adapterOwner != address(0), "DeploySwapAdapters: the Diamond has no owner");
-        console.log("  Adapter owner:     ", adapterOwner);
 
         Signers.start(deployerSigner);
 
         ZeroExAggregatorAdapter zeroExAdapter =
-            new ZeroExAggregatorAdapter(adapterOwner, allowanceHolder, initialSettlers);
+            new ZeroExAggregatorAdapter(allowanceHolder);
         console.log("  ZeroExAggregatorAdapter:  ", address(zeroExAdapter));
 
         OneInchAggregatorAdapter oneInchAdapter =
-            new OneInchAggregatorAdapter(adapterOwner, oneInchRouter);
+            new OneInchAggregatorAdapter(oneInchRouter);
         console.log("  OneInchAggregatorAdapter: ", address(oneInchAdapter));
 
         // Register both in the Diamond's swap-adapter chain. Order
@@ -175,50 +129,7 @@ contract DeploySwapAdapters is Script {
         console.log("Done. Diamond.getSwapAdapters() length:", registered.length);
         console.log("");
         console.log("Next steps:");
-        console.log("  - The Diamond's registry (getSwapAdapters) is the record of these adapters;");
-        console.log("    the governance handover and its gate read them from there.");
-        console.log("  - When 0x ships a new Settler, the adapter owner calls");
-        console.log("    addSwapTarget(address) on the 0x adapter (the Timelock, after the handover).");
-    }
-
-    /// @dev Parses `INITIAL_SETTLERS` env var (comma-separated 0x
-    ///      addresses) into an address[]. Returns empty if unset so
-    ///      the caller can require non-empty with a clearer message
-    ///      than `vm.envAddress` would surface.
-    function _readInitialSettlers() internal view returns (address[] memory) {
-        string memory raw = vm.envOr("INITIAL_SETTLERS", string(""));
-        if (bytes(raw).length == 0) {
-            return new address[](0);
-        }
-        // Split by comma. We use the foundry-std `split` helper.
-        string[] memory parts = vm.split(raw, ",");
-        address[] memory addrs = new address[](parts.length);
-        for (uint256 i = 0; i < parts.length; i++) {
-            // Trim ASCII whitespace from each token so a comma + space
-            // separator works the same as a bare comma.
-            string memory token = _trim(parts[i]);
-            addrs[i] = vm.parseAddress(token);
-        }
-        return addrs;
-    }
-
-    /// @dev ASCII whitespace-trim (space, tab, newline, carriage
-    ///      return). Solidity stdlib doesn't ship one; this is short
-    ///      enough to inline.
-    function _trim(string memory s) internal pure returns (string memory) {
-        bytes memory b = bytes(s);
-        uint256 start;
-        uint256 end = b.length;
-        while (start < end && (b[start] == 0x20 || b[start] == 0x09 || b[start] == 0x0A || b[start] == 0x0D)) {
-            start++;
-        }
-        while (end > start && (b[end - 1] == 0x20 || b[end - 1] == 0x09 || b[end - 1] == 0x0A || b[end - 1] == 0x0D)) {
-            end--;
-        }
-        bytes memory trimmed = new bytes(end - start);
-        for (uint256 i = 0; i < trimmed.length; i++) {
-            trimmed[i] = b[start + i];
-        }
-        return string(trimmed);
+        console.log("  - Compare a live quote of each venue with the adapters:");
+        console.log("    node script/check-aggregator-targets.mjs (DeploymentRunbook, swap adapters).");
     }
 }

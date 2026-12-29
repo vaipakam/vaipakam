@@ -36,7 +36,7 @@ import { ForcedCloseCard } from './ForcedCloseCard';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-async function card(readiness: ForcedCloseReadiness, confirmOpen = false) {
+async function card(readiness: ForcedCloseReadiness, confirmOpen = false, waitingForPriceOf: string | null = null) {
   const host = document.createElement('div');
   document.body.appendChild(host);
   const root = createRoot(host);
@@ -48,8 +48,7 @@ async function card(readiness: ForcedCloseReadiness, confirmOpen = false) {
           feeLoanStep={{ loan: null }}
           readiness={readiness}
           resolvedBlock={1n}
-          matchFallback="ready-in-kind"
-          internalMatchEnabled={false}
+          waitingForPriceOf={waitingForPriceOf}
           swapToRepayPossible={false}
           confirmOpen={confirmOpen}
           onOpenConfirm={() => {}}
@@ -79,7 +78,7 @@ describe('the close-out card and a wallet the contract refuses as sender (#4537)
     expect(host.textContent).toContain(copy.forcedClose.notExclusive);
   });
 
-  it.each(['ready-in-kind', 'ready-internal-match', 'ready-needs-route', 'ready-rental'] as const)(
+  it.each(['ready-in-kind', 'ready-nothing-left', 'ready-needs-route', 'ready-rental'] as const)(
     'tells a barred wallet it cannot send it, with no button (%s)',
     async (readiness) => {
       bar.value = { barred: true, ready: true };
@@ -100,6 +99,14 @@ describe('the close-out card and a wallet the contract refuses as sender (#4537)
   it('waits for the check before the button works', async () => {
     bar.value = { barred: false, ready: false };
     expect(submit(await card('ready-in-kind'))?.disabled).toBe(true);
+  });
+
+  it('names the asset a close-out waits for a price of, with no button', async () => {
+    const host = await card('blocked-price-missing', false, 'WETH');
+    expect(host.querySelector('[data-testid="forced-close-body"]')?.textContent).toBe(copy.forcedClose.blockedPriceMissing);
+    expect(host.querySelector('[data-testid="forced-close-waiting-for"]')?.textContent).toBe(copy.forcedClose.waitingForPrice('WETH'));
+    expect(submit(host)).toBeNull();
+    expect(host.querySelectorAll('button')).toHaveLength(0);
   });
 
   it('keeps its own words on a state nobody can close out', async () => {

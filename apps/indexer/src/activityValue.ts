@@ -278,6 +278,18 @@ export function activityValue(
         r.collateralQuantity,
       );
     }
+    case 'BasketCollateralAdded':
+    case 'BasketCollateralWithdrawn':
+      // #4537 — the amount moved, in the leg the event names. A basket's
+      // legs are ERC-20 only.
+      return value(lower(args.asset), 0, big(args.amount), null, null, null);
+    case 'BasketSliceHandedOver':
+    case 'BasketRestReleased':
+      // #4537 — a share of an in-kind close-out paid to its side: what
+      // arrived, in the leg the event names. The claim event beside it
+      // carries only the claim's own lane, which is zero on a claim that
+      // collects shares alone.
+      return value(lower(args.asset), 0, big(args.arrived), null, null, null);
     case 'CollateralSaleProceedsSplit':
       return saleProceedsValue(id(args.loanId), args, ctx);
     default:

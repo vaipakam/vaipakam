@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {RiskAccessFacet} from "../../src/facets/RiskAccessFacet.sol";
 import {LibTestSplit3902Cut} from "../helpers/LibTestSplit3902Cut.sol";
 import {LibTestCollateralCut} from "../helpers/LibTestCollateralCut.sol";
 import {LibTestTermsCut} from "../helpers/LibTestTermsCut.sol";
+import {LibTestLoanClockCut} from "../helpers/LibTestLoanClockCut.sol";
 import {LibTestAcceptTermsCut} from "../helpers/LibTestAcceptTermsCut.sol";
 import {LibTestLoanOpenRecordCut} from "../helpers/LibTestLoanOpenRecordCut.sol"; // #3851
 import {LibTestCadenceAdmissionCut} from "../helpers/LibTestCadenceAdmissionCut.sol"; // #4475
@@ -121,6 +123,11 @@ contract Scenario7_LenderEarlyWithdrawal is Test {
 
     function mockLiquidity(address asset, LibVaipakam.LiquidityStatus status) internal {
         vm.mockCall(address(diamond), abi.encodeWithSelector(OracleFacet.checkLiquidity.selector, asset), abi.encode(status));
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.liquidityAnswer.selector, asset),
+            abi.encode(status, address(0))
+        );
     }
     function mockPrice(address asset, uint256 price, uint8 dec) internal {
         vm.mockCall(LibTestPriceGuard.guardOf(address(diamond)), abi.encodeWithSelector(OracleFacet.getAssetPrice.selector, asset), abi.encode(price, dec));
@@ -165,7 +172,7 @@ contract Scenario7_LenderEarlyWithdrawal is Test {
         testMutatorFacet = new TestMutatorFacet();
         helperTest = new HelperTest();
 
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](35);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](36);
         // #1503 item 12 — the reward-migration hook is ATOMIC with the sale
         // settlement now, so `transferLenderRewardEntry` must resolve here;
         // unrouted it would bubble as the deploy-drift failure and revert
@@ -317,8 +324,16 @@ contract Scenario7_LenderEarlyWithdrawal is Test {
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getConsolidationFacetSelectors()
         });
+        // #4537 — a direct sale asks RiskAccessFacet whether the buyer may
+        // take the position, so this Diamond routes it.
+        cuts[35] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(RiskAccessFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getRiskAccessFacetSelectors()
+        });
         cuts = LibTestCollateralCut.withCollateralHosts(cuts); // #3685
         cuts = LibTestCadenceAdmissionCut.withCadenceHost(cuts); // #4475
+        cuts = LibTestLoanClockCut.withLoanClock(cuts);
         cuts = LibTestLoanOpenRecordCut.withLoanOpenRecordHost(LibTestAcceptTermsCut.withAcceptTermsHost(
             LibTestRateLinkCut.withRateLinkHost(LibTestTermsCut.withTermsHost(cuts))
         )); // #3734, #3635 A
@@ -358,9 +373,9 @@ contract Scenario7_LenderEarlyWithdrawal is Test {
         ProfileFacet(address(diamond)).updateKYCTier(borrower, LibVaipakam.KYCTier.Tier2);
 
         vm.prank(owner);
-        RiskFacet(address(diamond)).updateRiskParams(mockERC20, 8000, 300);
+        RiskFacet(address(diamond)).updateRiskParams(mockERC20, 8000);
         vm.prank(owner);
-        RiskFacet(address(diamond)).updateRiskParams(mockCollateralERC20, 8000, 300);
+        RiskFacet(address(diamond)).updateRiskParams(mockCollateralERC20, 8000);
         TestMutatorFacet(address(diamond)).setTierLiquidationLtvBpsAllRaw(8500, 8500, 8500);
 
         mockLiquidity(mockERC20, LibVaipakam.LiquidityStatus.Liquid);
@@ -440,7 +455,7 @@ contract Scenario7_LenderEarlyWithdrawal is Test {
         // Record lender balance before sale
         uint256 lenderBalBefore = _ownedBySeller();
 
-        // newLender creates a Lender offer (buy offer) with duration=29 (remaining days)
+        // newLender creates a Lender offer (buy offer) that covers the 29 days left and the day of grace
         vm.prank(newLender);
         uint256 buyOfferId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
@@ -452,7 +467,7 @@ contract Scenario7_LenderEarlyWithdrawal is Test {
                 interestRateBps: 500,
                 collateralAsset: mockCollateralERC20,
                 collateralAmount: COLLATERAL,
-                durationDays: 29,
+                durationDays: 31,
                 assetType: LibVaipakam.AssetType.ERC20,
                 tokenId: 0,
                 quantity: 0,

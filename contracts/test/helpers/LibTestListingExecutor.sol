@@ -2,7 +2,11 @@
 pragma solidity ^0.8.29;
 
 import {Vm} from "forge-std/Vm.sol";
-import {LibVaipakam} from "../../src/libraries/LibVaipakam.sol";
+import {LibTestStorageSlots} from "./LibTestStorageSlots.sol";
+
+interface IListingExecutorRead {
+    function getCollateralListingExecutor() external view returns (address);
+}
 
 /// @title  LibTestListingExecutor
 /// @notice `PrepayListingFacet.setCollateralListingExecutor` refuses an
@@ -12,11 +16,6 @@ import {LibVaipakam} from "../../src/libraries/LibVaipakam.sol";
 ///         a real executor initialized for this Diamond would answer.
 library LibTestListingExecutor {
     Vm private constant VM = Vm(address(uint160(uint256(keccak256("hevm cheat code")))));
-
-    /// @dev Slot of `Storage.collateralListingExecutor` inside the Diamond's
-    ///      namespace, as recorded in `storage-layout/layout.golden.json`
-    ///      ("L|vaipakam|173|0|address|collateralListingExecutor").
-    uint256 private constant EXECUTOR_SLOT_OFFSET = 173;
 
     /// @notice Make `executor` answer `vaipakamDiamond()` with `diamond`.
     ///         An address with no code gets a one-byte stub first, so the
@@ -28,12 +27,16 @@ library LibTestListingExecutor {
 
     /// @notice Clear the Diamond's executor slot. The setter no longer takes
     ///         the zero address, so a suite that needs the "no executor" state
-    ///         writes it directly.
+    ///         writes it directly, at the slot its own getter reads
+    ///         (`Storage.collateralListingExecutor`, found by name, not by a
+    ///         member number).
     function clear(address diamond) internal {
-        VM.store(
-            diamond,
-            bytes32(uint256(LibVaipakam.VANGKI_STORAGE_POSITION) + EXECUTOR_SLOT_OFFSET),
-            bytes32(0)
-        );
+        address current = IListingExecutorRead(diamond).getCollateralListingExecutor();
+        if (current == address(0)) return;
+        LibTestStorageSlots.startRecording();
+        IListingExecutorRead(diamond).getCollateralListingExecutor();
+        bytes32 slot = LibTestStorageSlots.readSlot(diamond, 0, 160, uint160(current));
+        uint256 word = uint256(VM.load(diamond, slot));
+        VM.store(diamond, slot, bytes32(word & ~uint256(type(uint160).max)));
     }
 }

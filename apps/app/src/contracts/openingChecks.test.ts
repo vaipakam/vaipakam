@@ -25,7 +25,6 @@ vi.mock('./positionNft', () => ({
 import { copy } from '../content/copy';
 import { endStepCheck, isStepRefusal, runStepCheck, withApprovals, type ApprovalFlow } from './approvalFlow';
 import { ensureAllowance } from './erc20';
-import { ensureNftApproval, ensureNftTokenApproval } from './nft';
 import { checkOpeningStep, type OpeningStep } from './openingChecks';
 import { OPENING_FUNCTIONS } from './openingRule';
 
@@ -36,7 +35,6 @@ const CREATOR = addr('03');
 const HOLDER = addr('04');
 const LEND = addr('0a');
 const COLL = addr('0b');
-const NFT = addr('0c');
 
 function world() {
   const w = {
@@ -217,24 +215,6 @@ describe('the checks stay with the step', () => {
     expect(w.prompts).toEqual(['approve:0', 'approve:3']);
   });
 
-  it('collection and single-NFT approvals ask them too', async () => {
-    const { w, step, publicClient, walletClient } = world();
-    const nftStep = { publicClient, walletClient, contract: NFT, owner: WALLET };
-    for (const ask of [
-      (flow: ApprovalFlow) => ensureNftApproval({ flow, ...nftStep, operator: DIAMOND }),
-      (flow: ApprovalFlow) => ensureNftTokenApproval({ flow, ...nftStep, spender: DIAMOND, tokenId: 5n }),
-    ]) {
-      w.paused.clear();
-      const err = await refusal(async (f) => {
-        await checkOpeningStep(f, step());
-        w.paused.add(LEND);
-        await ask(f);
-      });
-      expect(err?.message).toBe(copy.errors.assetPaused);
-    }
-    expect(w.prompts).toEqual([]);
-  });
-
   it('a balance spent after the approval stops the transaction, as a refusal that sent nothing', async () => {
     const { w, step, approve } = world();
     let known = false;
@@ -305,14 +285,17 @@ describe('every screen that opens a position keeps the checks on its step', () =
       // A batch sends its openings inside a multicall; it names them where it
       // asks the token rule.
       for (const m of code.matchAll(/\bcheckOpening\('(\w+)'/g)) kinds.add(kindOf(m[1]));
-      const checks = [...code.matchAll(/\bawait checkOpeningStep\(flow,/g)].length;
+      // The offer edit brings its own checks and hands them to the step.
+      const checks = [...code.matchAll(/\bawait checkOpeningStep\(flow,|\bsetStepCheck\(flow, runAmendPreflights\)/g)].length;
       return { file, kinds: [...kinds], checks };
     })
     .filter((s) => s.kinds.length > 0);
 
   it('finds the screens', () => {
     const sent = new Set(screens.flatMap((s) => s.kinds));
-    expect(sent).toEqual(new Set(opening.map(kindOf)));
+    // Openings no screen of this app sends.
+    const unsent = ['matchOffersAsShown', 'setOfferAmount', 'setOfferCollateral', 'setOfferRate'];
+    expect(sent).toEqual(new Set(opening.map(kindOf).filter((fn) => !unsent.includes(fn))));
   });
 
   it('has one step check for each kind of opening a screen sends', () => {

@@ -452,7 +452,7 @@ describe('robustness (Codex #1310 round 1)', () => {
     expect(await retained(h, ALICE)).toBe('30');
   });
 
-  it('backfill replays pre-boundary VPFIWithdrawnFromVault as debits, excludes post-boundary ones', async () => {
+  it('backfill replays pre-boundary fee pulls as debits, excludes post-boundary ones', async () => {
     const { h, env } = makeHarness();
     const seedActivity = (
       block: number,
@@ -480,24 +480,24 @@ describe('robustness (Codex #1310 round 1)', () => {
         );
 
     const t0 = TODAY_TS - 3 * 86400;
-    // Historical: delivery 100, then an unstake of 40 observable only as
-    // VPFIWithdrawnFromVault (pre-VaultVpfiDebited era).
+    // Historical: delivery 100, then a fee of 40 observable only as
+    // NotificationFeeBilled (pre-VaultVpfiDebited era).
     seedActivity(10, 0, 'RewardDeliveredToVault', { user: ALICE, amount: '100' }, t0);
-    seedActivity(20, 0, 'VPFIWithdrawnFromVault', { user: ALICE, amount: '40', newVaultBalance: '60' }, t0 + 3600);
+    seedActivity(20, 0, 'NotificationFeeBilled', { payer: ALICE, vpfiAmount: '40' }, t0 + 3600);
     // Boundary: the first VaultVpfiDebited row (both events fire in the
-    // same unstake tx from here on — replaying the withdraw twin would
+    // same transaction from here on — replaying the fee twin would
     // double-decrement).
     seedActivity(30, 0, 'VaultVpfiDebited', { user: ALICE, amount: '10', recipient: ALICE }, t0 + 7200);
-    seedActivity(30, 1, 'VPFIWithdrawnFromVault', { user: ALICE, amount: '10', newVaultBalance: '50' }, t0 + 7200);
+    seedActivity(30, 1, 'NotificationFeeBilled', { payer: ALICE, vpfiAmount: '10' }, t0 + 7200);
 
     await scanPass([], env, CHAIN, ts([]));
 
-    // 100 delivered − 40 (pre-boundary withdraw) − 10 (boundary debit,
-    // counted ONCE despite its withdraw twin) = 50.
+    // 100 delivered − 40 (pre-boundary fee) − 10 (boundary debit,
+    // counted ONCE despite its fee twin) = 50.
     expect(await retained(h, ALICE)).toBe('50');
   });
 
-  it('backfill with NO VaultVpfiDebited rows treats every withdraw as pre-boundary', async () => {
+  it('backfill with NO VaultVpfiDebited rows treats every fee pull as pre-boundary', async () => {
     const { h, env } = makeHarness();
     const seed = (block: number, kind: string, args: Record<string, string>) =>
       h.db
@@ -517,18 +517,17 @@ describe('robustness (Codex #1310 round 1)', () => {
           TODAY_TS - 2 * 86400,
         );
 
-    // Right-after-migration state: deliveries + a reward-funded unstake,
+    // Right-after-migration state: deliveries + a reward-funded fee,
     // but the VaultVpfiDebited event has never fired on this chain yet.
     seed(10, 'RewardDeliveredToVault', { user: ALICE, amount: '100' });
-    seed(20, 'VPFIWithdrawnFromVault', {
-      user: ALICE,
-      amount: '60',
-      newVaultBalance: '40',
+    seed(20, 'NotificationFeeBilled', {
+      payer: ALICE,
+      vpfiAmount: '60',
     });
 
     await scanPass([], env, CHAIN, ts([]));
 
-    // A null boundary must mean "replay ALL withdraws", not "skip all"
+    // A null boundary must mean "replay ALL of them", not "skip all"
     // (Codex #1310 r3): 100 − 60 = 40; skipping would overstate at 100.
     expect(await retained(h, ALICE)).toBe('40');
   });
@@ -647,13 +646,12 @@ describe('robustness (Codex #1310 round 1)', () => {
       vpfiAmount: '15',
       configuredFeeVpfi1e18: '15',
     });
-    // Upgrade block 30: an old-facet withdraw at log_index 1 (BEFORE the
+    // Upgrade block 30: an old-facet fee at log_index 1 (BEFORE the
     // first debit at log_index 5) must replay; the fee twin AFTER it must
     // not.
-    seed(30, 1, 'VPFIWithdrawnFromVault', {
-      user: ALICE,
-      amount: '10',
-      newVaultBalance: '50',
+    seed(30, 1, 'NotificationFeeBilled', {
+      payer: ALICE,
+      vpfiAmount: '10',
     });
     seed(30, 5, 'VaultVpfiDebited', {
       user: ALICE,
@@ -670,7 +668,7 @@ describe('robustness (Codex #1310 round 1)', () => {
 
     await scanPass([], env, CHAIN, ts([]));
 
-    // 100 − 15 (fee) − 10 (same-block pre-boundary withdraw) − 20
+    // 100 − 15 (fee) − 10 (same-block pre-boundary fee) − 20
     // (canonical debit; its fee twin skipped) = 55.
     expect(await retained(h, ALICE)).toBe('55');
   });

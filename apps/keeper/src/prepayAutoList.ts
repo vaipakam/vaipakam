@@ -1,21 +1,22 @@
 // apps/keeper/src/prepayAutoList.ts
 //
-// #2984 — the GRACE AUTO-LIST pass: the keeper's call of the permissionless
-// `NFTPrepayAutoListFacet.autoListAtFloorOnGrace` (design §18 of
-// `docs/DesignsAndPlans/NFTCollateralSaleAndAuction.md`). While a loan backed
-// by an NFT is in its grace window, anyone but the borrower-position holder
-// may put the collateral up for sale at the protocol floor: the ask that pays
-// the lender and the treasury their legs plus the configured buffer. With no
-// listing up, the call posts one (Case A); with one above the floor, or built
-// on legs that have since grown, it rotates it to the floor (Case B). Without a
-// keeper nobody makes the call, the grace window passes unsold, and the lender
-// takes the NFT in kind at default even when a buyer at the floor existed.
+// #2984, #3334 — the GRACE NFT SALE pass: the keeper's call of the
+// permissionless `NFTPrepayAutoListFacet.autoListAtFloorOnGrace`. While a loan
+// backed by an NFT is in its grace window, anyone may start the sale of the
+// NFT. The platform puts no value on an NFT, so the price starts far above
+// what the loan owes and falls by itself to what a repayment owes plus the
+// listing buffer, a margin before the grace window ends. The same call later
+// brings the sale's marketplace order up to date: the price falls in straight
+// pieces, and an order follows one piece. Without a keeper nobody starts the
+// sale, the grace window passes unsold, and the lender takes the NFT in kind
+// at default even when a buyer existed.
 //
 // Per chain, per run (every five minutes):
 //
-//   1. The listing gate: prepay listings enabled and a buffer configured on
-//      this chain, read from the chain. Otherwise nothing can be posted, and
-//      the run says so.
+//   1. The gate, read from the chain: the sale is switched on and a listing
+//      buffer is configured. Otherwise no sale can start, and the run says so.
+//      Where only marketplace listings are off, sales still start and run at
+//      the platform; a loan whose sale runs already then needs nothing more.
 //   2. One window of the active-loan list at one pinned block
 //      (`activeLoanWindow.ts`), walked a window per run on a larger book.
 //   3. Which of them are in grace, from the contract's own deadlines
@@ -29,33 +30,36 @@
 //   5. Up to MAX_ATTEMPTS_PER_RUN of them, successive runs taking successive
 //      ones (`pickBatch`), go to the contract: each is simulated on the
 //      current state and sent only when the simulation succeeds. The
-//      contract is the rule. Its refusals that describe the loan (already at
-//      the floor, the grace window closed since the scan, the position holder
-//      sanctioned, this keeper holding the position) are named on the run's
-//      line, and the loan is tried again on a later run. Its refusals that
-//      describe the deployment (no executor or conduit configured, an
-//      executor migration left stale, this keeper's own address flagged) are
-//      the run's refusals, for an operator.
+//      contract is the rule. `NftSaleOrderCurrent` says there is nothing to
+//      renew, which is the ordinary answer of a running sale. Its refusals
+//      that describe the loan are named on the run's line, and the loan is
+//      tried again on a later run. Its refusals that describe the deployment
+//      (no executor or conduit configured, this keeper's own address flagged)
+//      are the run's refusals, for an operator.
 //
-// Every landed call is named with the ask it listed at, read from its own
-// `PrepayListingPosted` / `PrepayListingUpdated` event. The pass pays only
-// gas, moves no value to the keeper, and never chooses a price: the ask is
-// the contract's floor at the block the call lands in.
+// Every landed call is named with what it did, read from its own events: the
+// sale it started with the price now and where it ends (`NftSaleStarted`), the
+// order it posted or renewed with its ask (`PrepayListingPosted` /
+// `PrepayListingUpdated`), or why a started sale has no marketplace order
+// (`NftSaleOrderNotPosted`; it is for sale at the platform all the same, and
+// the next run asks for the order again). The pass pays only gas, moves no
+// value to the keeper, and never chooses a price.
 //
 // Why every five minutes: the shortest grace in the deploy settings is six
 // hours (loans under seven days, #4423; the compiled default and the setter's
-// floor are one hour), and while a loan has no floor listing a buyer at the
-// floor cannot take the NFT. Five minutes is a small part of either; a slot
-// every hour would leave a short grace unlisted for much of its window.
+// floor are one hour), and a sale that starts late has less time to fall
+// through the prices a buyer would pay. Five minutes is a small part of
+// either; a slot every hour would leave a short grace without a sale for much
+// of its window.
 //
-// What it does not do: cancel a stale listing after grace
-// (`cancelExpiredPrepayListing` is an open owner question on #2984), or
-// default the loan (`graceDefault` does that once grace has ended).
+// What it does not do: cancel a stale listing after grace (`expiredTeardown`
+// does that), buy the NFT or hand in a bid (a buyer's own steps), or default the
+// loan (`graceDefault` does that once grace has ended).
 //
 // Gated by KEEPER_ENABLED + PREPAY_AUTO_LIST_ENABLED. Ships disarmed.
 
 import { decodeEventLog, type Abi, type Address, type Hex, type PublicClient } from 'viem';
-import { LoanClockFacetABI, LoanFacetABI, NFTPrepayAutoListFacetABI, NFTPrepayListingFacetABI } from '@vaipakam/contracts/abis';
+import { GraceNftSaleFacetABI, LoanClockFacetABI, LoanFacetABI, NFTPrepayAutoListFacetABI, NFTPrepayListingFacetABI } from '@vaipakam/contracts/abis';
 import type { ChainConfig, Env } from './env';
 import { getChainConfigs } from './env';
 import { buildKeeperContext, passIsArmed, type KeeperContext } from './keeper';
@@ -63,6 +67,7 @@ import type { PassTick } from './passSchedule';
 import { deadlineClient, PastRunDeadline, settledChunkedRead } from './batchRead';
 import { boundedCall } from './passReader';
 import { shortErr } from './callErrors';
+import { errorOf } from './closeOutRead';
 import { emptyLoanWindow, sharedActiveWindow, windowFor, type ScanWindow } from './activeLoanWindow';
 import { pickBatch } from './rotate';
 import { priorStageCutoffMs, readCutoffMs } from './runWindow';
@@ -72,6 +77,7 @@ import { readClient } from './providers';
 export const ABI = [
   ...(NFTPrepayAutoListFacetABI as Abi),
   ...(NFTPrepayListingFacetABI as Abi),
+  ...(GraceNftSaleFacetABI as Abi),
   ...(LoanFacetABI as Abi),
   ...(LoanClockFacetABI as Abi),
 ] as Abi;
@@ -98,20 +104,25 @@ const ASSET_ERC1155 = 2;
 const LOAN_ACTIVE = 0;
 
 export const PAUSED_REFUSAL = 'EnforcedPause';
+/** The answer of a sale whose marketplace order needs no renewal: nothing is
+ *  wrong and nothing is owed. */
+export const ORDER_CURRENT = 'NftSaleOrderCurrent';
 /** The contract's refusals that describe the loan, not the deployment: named
  *  on the run's line in these words, and tried again on a later run. */
 export const LOAN_REFUSALS: ReadonlyMap<string, string> = new Map([
-  ['AutoListAlreadyAtOrBelowFloor', 'already listed at or below the floor, on live legs'],
-  ['AutoListBorrowerOptedOut', 'the borrower opted out of auto-listing'],
+  ['AutoListBorrowerOptedOut', 'the borrower opted out of the sale'],
+  ['NftSaleOff', 'the sale was switched off since the scan'],
   ['GraceNotStarted', 'its grace window has not started at the current block'],
   ['GraceExpired', 'its grace window closed since the scan'],
   ['PrepayLoanNotActive', 'no longer active'],
   ['PrepayListingNotAllowed', 'its terms do not allow a prepay listing'],
   ['UnsupportedCollateralForV1', 'its collateral is not an NFT'],
   ['UnsupportedPrincipalForV1', 'its principal is not an ERC-20'],
-  ['NotEligibleAutoLister', 'this keeper holds the borrower position, so the auto-list is not its call'],
-  ['BorrowerSanctioned', 'the borrower-position holder is sanctioned, so no sale surplus may go to them'],
   ['VaultNotDeployed', 'the borrower has no vault'],
+  ['PositionNftsLocked', "the borrower-position holder's account is locked, so a listing could not be filled"],
+  ['SiblingParallelSaleListingLive', 'another sale of the same collateral is already live'],
+  ['RouteConflict', 'another sale of the same collateral is already live'],
+  ['SequencerUnhealthy', 'the network is recovering from a sequencer outage'],
 ]);
 
 /** What one chain's run reads and signs with. Injected so a run is testable. */
@@ -133,11 +144,17 @@ export interface AutoListReport {
   window: ScanWindow | null;
   /** Loans in the window that are in their grace window. */
   inGrace: number;
-  /** Fresh floor listings posted (Case A), with the ask. */
+  /** Sales started, with the price now and where it ends. */
+  started: { loanId: bigint; from: bigint; to: bigint }[];
+  /** Marketplace orders posted where none was, with the ask. */
   posted: { loanId: bigint; ask: bigint }[];
-  /** Listings rotated to the floor (Case B), with the new ask. */
-  rotated: { loanId: bigint; ask: bigint }[];
-  /** Calls that landed whose listing event was not in the receipt read. */
+  /** Marketplace orders that replaced a listing, with the new ask. */
+  renewed: { loanId: bigint; ask: bigint }[];
+  /** Started sales with no marketplace order yet, and why. */
+  withoutOrder: string[];
+  /** Running sales that needed nothing. */
+  current: bigint[];
+  /** Calls that landed whose events were not in the receipt read. */
   landedUnread: bigint[];
   /** Loans in grace the call does not apply to, read before any send: their
    *  terms, their asset types, or the borrower's opt-out. */
@@ -185,9 +202,12 @@ export function describeReport(r: AutoListReport): string {
     `[keeper] prepayAutoList chain=${r.chainId}`,
     ...(r.window ? [`window=${r.window.index + 1}/${r.window.count} of ${r.window.total} active`] : []),
     `in-grace=${r.inGrace}`,
-    `posted=${list(r.posted)}`,
-    `rotated=${list(r.rotated)}`,
-    ...(r.landedUnread.length > 0 ? [`landed-ask-unread=${r.landedUnread.join(',')}`] : []),
+    `started=${r.started.map((x) => `${x.loanId}@${x.from}->${x.to}`).join(',') || 'none'}`,
+    `orders-posted=${list(r.posted)}`,
+    `orders-renewed=${list(r.renewed)}`,
+    ...(r.withoutOrder.length > 0 ? [`for-sale-at-the-platform-only=${r.withoutOrder.join('; ')}`] : []),
+    ...(r.current.length > 0 ? [`current=${r.current.join(',')}`] : []),
+    ...(r.landedUnread.length > 0 ? [`landed-events-unread=${r.landedUnread.join(',')}`] : []),
     ...(r.notApplicable.length > 0 ? [`not-applicable=${r.notApplicable.join('; ')}`] : []),
     ...(r.declined.length > 0 ? [`declined=${r.declined.join('; ')}`] : []),
     ...(r.deferred > 0 ? [`deferred=${r.deferred} (taken on later runs)`] : []),
@@ -215,7 +235,7 @@ export async function autoListOnce(chainId: number, diamond: Address, deps: Auto
       receiptTimeoutMs: RECEIPT_TIMEOUT_MS,
       races: new Set(),
       pausedRefusal: PAUSED_REFUSAL,
-      unrecorded: new Set(LOAN_REFUSALS.keys()),
+      unrecorded: new Set([ORDER_CURRENT, ...LOAN_REFUSALS.keys()]),
       describe: (s) => `loan ${s}`,
       spends: 'the gas',
     },
@@ -225,8 +245,11 @@ export async function autoListOnce(chainId: number, diamond: Address, deps: Auto
     chainId,
     window: null,
     inGrace: 0,
+    started: [],
     posted: [],
-    rotated: [],
+    renewed: [],
+    withoutOrder: [],
+    current: [],
     landedUnread: [],
     notApplicable: [],
     declined: [],
@@ -289,17 +312,22 @@ export async function autoListOnce(chainId: number, diamond: Address, deps: Auto
     const empty = await emptyLoanWindow(deps.readClient, diamond, deps.visit, scanCutoff);
     if (empty !== null) return { ...report, window: empty };
 
-    // 1. The listing gate.
-    let enabled: boolean;
+    // 1. The gate.
+    let saleOn: boolean;
+    let ordersOn: boolean;
     let bufferBps: bigint;
     try {
-      [enabled, bufferBps] = await Promise.all([read<boolean>('getPrepayListingEnabled'), read<bigint>('getPrepayListingBufferBps')]);
+      [saleOn, ordersOn, bufferBps] = await Promise.all([
+        read<boolean>('nftSaleEnabled'),
+        read<boolean>('getPrepayListingEnabled'),
+        read<bigint>('getPrepayListingBufferBps'),
+      ]);
     } catch (err) {
       if (err instanceof PastRunDeadline) throw err;
-      return { ...report, skipped: `the prepay-listing configuration could not be read (${shortErr(err)})` };
+      return { ...report, skipped: `the NFT sale's configuration could not be read (${shortErr(err)})` };
     }
-    if (!enabled) return { ...report, skipped: 'prepay listings are disabled on this chain, so no listing can be posted' };
-    if (bufferBps === 0n) return { ...report, skipped: 'the prepay-listing buffer is not configured on this chain, so the contract has no floor to list at' };
+    if (!saleOn) return { ...report, skipped: 'the sale of NFT collateral in grace is switched off on this chain' };
+    if (bufferBps === 0n) return { ...report, skipped: 'the listing buffer is not configured on this chain, so the contract has no price for a sale to end at' };
 
     // 2–3. One window, and which of it is in grace at that block.
     const scan = await sharedActiveWindow(deps.readClient, diamond, deps.visit, scanCutoff, LOANS_PER_RUN);
@@ -324,9 +352,12 @@ export async function autoListOnce(chainId: number, diamond: Address, deps: Auto
     if (inGrace.length === 0) return report;
 
     // 4. Which of them the call can apply to, at the same block.
-    const [details, optedOut] = await Promise.all([
+    // Only a chain without marketplace orders needs to know which sales run:
+    // elsewhere the contract itself says whether an order is owed.
+    const [details, optedOut, sales] = await Promise.all([
       many('getLoanDetails', inGrace, 'details', at, readCutoff),
       many('getPrepayListingAutoListOptedOut', inGrace, 'opt-outs', at, readCutoff),
+      ordersOn ? null : many('nftSale', inGrace, 'sales', at, readCutoff),
     ]);
     const applicable: bigint[] = [];
     inGrace.forEach((id, i) => {
@@ -337,8 +368,22 @@ export async function autoListOnce(chainId: number, diamond: Address, deps: Auto
         return;
       }
       const why = notApplicable(loan, out);
-      if (why === null) applicable.push(id);
-      else report.notApplicable.push(`loan ${id}: ${why}`);
+      if (why !== null) {
+        report.notApplicable.push(`loan ${id}: ${why}`);
+        return;
+      }
+      if (sales !== null) {
+        const sale = sales[i] as { started: boolean } | undefined;
+        if (sale === undefined) {
+          sender.noteUnread(`autoList:${id}`, 'whether its sale runs');
+          return;
+        }
+        if (sale.started) {
+          report.current.push(id);
+          return;
+        }
+      }
+      applicable.push(id);
     });
 
     // 5. The contract decides.
@@ -351,9 +396,15 @@ export async function autoListOnce(chainId: number, diamond: Address, deps: Auto
       // eslint-disable-next-line no-await-in-loop
       const res = await sender.call('autoList', String(id), 'autoListAtFloorOnGrace', [id]);
       if (res === 'landed') {
-        const ev = listingEvent(diamond, id, sender.receipt?.logs ?? []);
-        if (ev === null) report.landedUnread.push(id);
-        else (ev.kind === 'posted' ? report.posted : report.rotated).push({ loanId: id, ask: ev.ask });
+        const done = saleEvents(diamond, id, sender.receipt?.logs ?? []);
+        if (done.started) report.started.push({ loanId: id, ...done.started });
+        if (done.order) report[done.order.kind].push({ loanId: id, ask: done.order.ask });
+        if (done.noOrder !== null) report.withoutOrder.push(`loan ${id}: ${done.noOrder}`);
+        if (!done.started && !done.order) report.landedUnread.push(id);
+        continue;
+      }
+      if (res === ORDER_CURRENT) {
+        report.current.push(id);
         continue;
       }
       const words = LOAN_REFUSALS.get(res);
@@ -377,17 +428,25 @@ export function notApplicable(loan: LoanDetails, optedOut: boolean): string | nu
   const c = Number(loan.collateralAssetType);
   if (c !== ASSET_ERC721 && c !== ASSET_ERC1155) return 'its collateral is not an NFT';
   if (Number(loan.assetType) !== ASSET_ERC20) return 'its principal is not an ERC-20';
-  if (optedOut) return 'the borrower opted out of auto-listing';
+  if (optedOut) return 'the borrower opted out of the sale';
   return null;
 }
 
-/** The listing a landed call made, from its receipt: Case A posts
- *  (`PrepayListingPosted`), Case B rotates (`PrepayListingUpdated`). */
-export function listingEvent(
+/** What a landed call did, from its receipt. */
+export interface SaleEvents {
+  started: { from: bigint; to: bigint } | null;
+  order: { kind: 'posted' | 'renewed'; ask: bigint } | null;
+  /** Why a started sale has no marketplace order; null when it was not said. */
+  noOrder: string | null;
+}
+
+/** The Diamond's own events of a landed call, for this loan only. */
+export function saleEvents(
   diamond: Address,
   loanId: bigint,
   logs: readonly { address: Address; data: Hex; topics: readonly Hex[] }[],
-): { kind: 'posted' | 'rotated'; ask: bigint } | null {
+): SaleEvents {
+  const out: SaleEvents = { started: null, order: null, noOrder: null };
   for (const log of logs) {
     if (log.address.toLowerCase() !== diamond.toLowerCase()) continue;
     let ev;
@@ -398,8 +457,10 @@ export function listingEvent(
     }
     const a = ev.args as unknown as Record<string, unknown>;
     if (a.loanId !== loanId) continue;
-    if (ev.eventName === 'PrepayListingPosted') return { kind: 'posted', ask: a.askPrice as bigint };
-    if (ev.eventName === 'PrepayListingUpdated') return { kind: 'rotated', ask: a.newAskPrice as bigint };
+    if (ev.eventName === 'NftSaleStarted') out.started = { from: a.startPrice as bigint, to: a.endPrice as bigint };
+    if (ev.eventName === 'PrepayListingPosted') out.order = { kind: 'posted', ask: a.askPrice as bigint };
+    if (ev.eventName === 'PrepayListingUpdated') out.order = { kind: 'renewed', ask: a.newAskPrice as bigint };
+    if (ev.eventName === 'NftSaleOrderNotPosted') out.noOrder = errorOf(a.reason as Hex)?.name ?? `refusal ${a.reason as Hex}`;
   }
-  return null;
+  return out;
 }

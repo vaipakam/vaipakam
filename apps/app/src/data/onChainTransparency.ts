@@ -62,6 +62,9 @@ export type TreasuryFeesView =
       /** The figure the view calls the treasury balance. Meaningful only
        *  when the Diamond is the treasury; see {@link TreasuryView}. */
       held: bigint;
+      /** How many amounts the view could not value and left out of each
+       *  figure: above zero, that figure is "at least". */
+      unvalued: { total: bigint; last24h: bigint; last7d: bigint; held: bigint };
     };
 
 /** Where collected fees go. */
@@ -125,9 +128,17 @@ export function vpfiTokenOf(slot: AggregateSlot): VpfiTokenView {
 
 export function treasuryFeesOf(slot: AggregateSlot): TreasuryFeesView {
   if (slot.status !== 'success' || !Array.isArray(slot.result)) return { kind: 'unread' };
-  const [held, total, last24h, last7d] = (slot.result as unknown[]).map(asBigint);
+  const [held, total, last24h, last7d] = (slot.result as unknown[]).slice(0, 4).map(asBigint);
   if (held == null || total == null || last24h == null || last7d == null) return { kind: 'unread' };
-  return { kind: 'read', total, last24h, last7d, held };
+  const left = slot.result[4] as Record<string, unknown> | undefined;
+  const unvalued = {
+    total: asBigint(left?.fees),
+    last24h: asBigint(left?.feesLast24h),
+    last7d: asBigint(left?.feesLast7d),
+    held: asBigint(left?.balances),
+  };
+  if (Object.values(unvalued).some((n) => n === null)) return { kind: 'unread' };
+  return { kind: 'read', total, last24h, last7d, held, unvalued: unvalued as Record<keyof typeof unvalued, bigint> };
 }
 
 export function treasuryOf(slot: AggregateSlot, diamond: Address): TreasuryView {

@@ -19,7 +19,7 @@ import type { CopyAccess } from '../copy/useCopy';
 import { answerOrNull } from '../reads/answer';
 import { bpsPercent, guardRecorded, PRICE_GUARD } from '../offers/priceGuard';
 import type { ReceiptRow, ReceiptText } from '../receipt/types';
-import type { LegOutcome } from '../tx/outcome';
+import { missing, type LegOutcome } from '../tx/outcome';
 import type { ParsedPost } from './postModel';
 import type { VaultProof } from './vaultCommit';
 
@@ -93,5 +93,5 @@ export function guardPostLeg(parsed: Pick<ParsedPost, 'guardBps'>, logs: readonl
   const label = copy.format('priceGuard.legSet', { limit: bpsPercent(parsed.guardBps) });
   return offerId !== null && guardRecorded(logs, diamond, offerId, parsed.guardBps)
     ? [{ status: 'done', label }]
-    : [{ status: 'not-done', label, reason: copy.text('priceGuard.legMissing') }];
+    : [missing(label, copy.text('priceGuard.legMissing'))];
 }

@@ -3,6 +3,7 @@ import { privateKeyToAccount } from 'viem/accounts';
 import { getAddress, recoverTypedDataAddress } from 'viem';
 import {
   SAFETY_STEP_DOMAIN_NAME,
+  SAFETY_PAYOUT_STEP_KINDS,
   SAFETY_STEP_KINDS,
   parseSafetyStep,
   safetyStepDigest,
@@ -10,6 +11,7 @@ import {
   safetyStepTypeString,
   safetyStepTypedData,
   safetyStepWire,
+  type SafetyPayoutStep,
   type SafetyStep,
 } from './safetyStep';
 
@@ -24,8 +26,22 @@ const DESIGN_TYPE_STRINGS = {
     'SafetyRepay(address signer,uint256 loanId,address asset,uint256 principalAmount,uint256 maxTotal,uint256 nonce,uint256 deadline)',
   addCollateral:
     'SafetyAddCollateral(address signer,uint256 loanId,address asset,uint256 amount,uint256 nonce,uint256 deadline)',
-  claim: 'SafetyClaim(address signer,uint256 loanId,uint8 side,uint256 nonce,uint256 deadline)',
+  claim: 'SafetyClaim(address signer,uint256 loanId,uint8 side,uint256 transferCount,uint256 nonce,uint256 deadline)',
+  cosignPayout:
+    'SafetyCosignPayout(address signer,address account,uint256 payoutId,uint8 kind,address asset,uint256 tokenId,uint256 maxAmount,address recipient,uint256 nonce,uint256 deadline)',
+  cancelPayout: 'SafetyCancelPayout(address signer,address account,uint256 payoutId,uint256 nonce,uint256 deadline)',
 } as const;
+
+const payoutCommon = { signer: account.address, account: ASSET, payoutId: 4n, nonce: 1n, deadline: 1_900_000_000n };
+const PAYOUT_STEPS: SafetyPayoutStep[] = [
+  {
+    kind: 'cosignPayout',
+    chainId: 84532,
+    diamond: DIAMOND,
+    message: { ...payoutCommon, kind: 0, asset: ASSET, tokenId: 0n, maxAmount: 10n ** 18n, recipient: DIAMOND },
+  },
+  { kind: 'cancelPayout', chainId: 84532, diamond: DIAMOND, message: payoutCommon },
+];
 
 function unsigned(kind: SafetyStep['kind']): Omit<SafetyStep, 'signature'> {
   const common = { signer: account.address, loanId: 7n, nonce: 2n ** 200n + 5n, deadline: 1_900_000_000n };
@@ -35,7 +51,7 @@ function unsigned(kind: SafetyStep['kind']): Omit<SafetyStep, 'signature'> {
   if (kind === 'addCollateral') {
     return { kind, chainId: 84532, diamond: DIAMOND, message: { ...common, asset: ASSET, amount: 123_456n } };
   }
-  return { kind, chainId: 84532, diamond: DIAMOND, message: { ...common, side: 0 } };
+  return { kind, chainId: 84532, diamond: DIAMOND, message: { ...common, side: 0, transferCount: 1n } };
 }
 
 async function signed(kind: SafetyStep['kind']): Promise<SafetyStep> {
@@ -46,8 +62,20 @@ async function signed(kind: SafetyStep['kind']): Promise<SafetyStep> {
 
 describe('the safety-step messages (#4201)', () => {
   it('states each type string exactly as the design does', () => {
-    for (const kind of SAFETY_STEP_KINDS) expect(safetyStepTypeString(kind)).toBe(DESIGN_TYPE_STRINGS[kind]);
+    for (const kind of [...SAFETY_STEP_KINDS, ...SAFETY_PAYOUT_STEP_KINDS]) expect(safetyStepTypeString(kind)).toBe(DESIGN_TYPE_STRINGS[kind]);
     expect(SAFETY_STEP_DOMAIN_NAME).toBe('Vaipakam SafetyStep');
+  });
+
+  it('computes the digest of a payout step, and never lets it into the queue', async () => {
+    for (const step of PAYOUT_STEPS) {
+      const typed = safetyStepTypedData(step);
+      const signature = await account.signTypedData(typed as never);
+      expect(await recoverTypedDataAddress({ ...(typed as never), signature })).toBe(account.address);
+      const message = Object.fromEntries(Object.entries(step.message).map(([k, v]) => [k, typeof v === 'bigint' ? v.toString() : v]));
+      const read = parseSafetyStep({ ...step, message, signature });
+      expect('refused' in read && read.refused.field).toBe('kind');
+      expect('refused' in read && read.refused.problem).toContain(step.kind);
+    }
   });
 
   it('computes the digest the wallet signs, so the signer is recovered from it', async () => {

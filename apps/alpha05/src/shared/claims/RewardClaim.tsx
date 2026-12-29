@@ -31,6 +31,7 @@ import {
   type ClaimWindow,
   type PendingRewards,
 } from './rewards';
+import { missing } from '../tx/outcome';
 
 type Hex = `0x${string}`;
 
@@ -149,7 +150,7 @@ export function RewardClaim({ kind, ready, token, meta }: RewardClaimProps) {
         : sendWrite(config, { address: diamond, abi: REWARD_CLAIM_ABI, functionName: 'claimHeldInteractionRewards', args: [VENUE_VAULT], chainId: chain!.chainId, account }),
     measure: async (receipt, at) => {
       const record = claimRecord(receipt.logs, diamond, account);
-      if (record.paid === null) return [{ status: 'not-done', label: text(kind === 'interaction' ? 'claim.titleRewards' : 'claim.titleHeld'), reason: text('claim.noLog') }];
+      if (record.paid === null) return [missing(text(kind === 'interaction' ? 'claim.titleRewards' : 'claim.titleHeld'), text('claim.noLog'))];
       const paid = record.paid;
       if (paid === 0n) return [{ status: 'done', label: text('claim.legNothing') }];
       const vpfi = token ?? (await at.read((c) => readVpfiToken(c, diamond)));

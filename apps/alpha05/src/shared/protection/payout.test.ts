@@ -26,7 +26,7 @@ function eventLog(address: `0x${string}`, eventName: string, args: Record<string
 }
 
 const queued = (address: `0x${string}`, account: `0x${string}`, amount: bigint) =>
-  eventLog(address, 'PayoutQueued', { account, id: 1n, asset: ASSET, kind: 0, tokenId: 0n, amount, recipient: account, releaseAt: 1_900_000_000n });
+  eventLog(address, 'PayoutQueued', { account, id: 1n, asset: ASSET, kind: 0, tokenId: 0n, amount, recipient: account, releaseAt: 1_900_000_000n, lastDate: 1_900_600_000n, leastArrives: amount });
 
 describe('payoutRoute', () => {
   const on = { enabled: true, locked: false, delaySeconds: 3600, requireCosign: false, retired: false, controller: '0x0000000000000000000000000000000000000000' as const };

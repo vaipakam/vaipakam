@@ -10,6 +10,8 @@ import {LibEncumbrance} from "../src/libraries/LibEncumbrance.sol";
 import {LibVaultOutflow} from "../src/libraries/LibVaultOutflow.sol";
 import {LibFallbackGate} from "../src/libraries/LibFallbackGate.sol";
 import {LibBasketSale} from "../src/libraries/LibBasketSale.sol";
+import {LibSaleSizing} from "../src/libraries/LibSaleSizing.sol";
+import {LibFallback} from "../src/libraries/LibFallback.sol";
 import {LibReentrancyGuard} from "../src/libraries/LibReentrancyGuard.sol";
 import {LibForcedSaleSplit} from "../src/libraries/LibForcedSaleSplit.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
@@ -54,6 +56,16 @@ contract BasketSaleTestHost is IBasketLienHost {
         LibLoanCollateral.openBasket(loan, legs, loan.principalAsset);
         // The opening stamps each leg's tier and line in the same step.
         BasketFacet(address(this)).stampBasketLegs(loanId, new uint16[](legs.length));
+    }
+
+    /// @dev What is left of a leg, set without a sale.
+    function setLegAmount(uint256 loanId, uint256 leg, uint256 amount) external {
+        LibVaipakam.storageSlot().loanBasketLegs[loanId][leg].amount = amount;
+    }
+
+    /// @dev A leg's recorded tier, set apart from its live one.
+    function setLegStampTier(uint256 loanId, uint256 leg, uint8 tier) external {
+        LibVaipakam.storageSlot().loanBasketLegStamps[loanId][leg].tier = tier;
     }
 
     /// @dev Open part B's basket lien on a converted loan's legs, as the
@@ -118,6 +130,27 @@ contract BasketSaleTestHost is IBasketLienHost {
         LibReentrancyGuard._exit();
     }
 
+    /// @dev The one sizing rule, as the plan and the sale both call it.
+    function sizeLegOf(
+        uint256 loanId,
+        LibBasketSale.LegPlan memory lp,
+        uint256 need,
+        uint256 raised,
+        uint256 assured
+    ) external view returns (LibBasketSale.LegPlan memory) {
+        LibBasketSale.sizeLeg(LibVaipakam.storageSlot().loans[loanId], lp, need, raised, assured);
+        return lp;
+    }
+
+    /// @dev The floor of selling `amount` of `asset` for the loan's lending asset.
+    function floorOf(uint256 loanId, address asset, uint256 amount, uint256 floorBps) external view returns (uint256) {
+        return LibSaleSizing.floorAtRate(
+            LibFallback.oracleRate(address(this), asset, LibVaipakam.storageSlot().loans[loanId].principalAsset),
+            amount,
+            floorBps
+        );
+    }
+
     /// @dev Lower leg `index` through the one leg writer, as a sale does.
     function reduceLegAt(uint256 loanId, uint256 index, uint256 amount) external {
         LibLoanCollateral.reduceLeg(LibVaipakam.storageSlot().loans[loanId], index, amount);
@@ -134,6 +167,10 @@ contract BasketSaleTestHost is IBasketLienHost {
 
     /// @dev Moves every leg to the holder's vault through the consolidation
     ///      class, as part B's host does; no lien to move here.
+    function moveBasketLeg(uint256, address, uint256 amount) external pure returns (uint256) {
+        return amount;
+    }
+
     function consolidateBasketLegs(uint256 loanId, address to) external {
         LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
         LibVaipakam.BasketLeg[] memory legs = LibLoanCollateral.legs(loan);
@@ -146,14 +183,10 @@ contract BasketSaleTestHost is IBasketLienHost {
     }
 }
 
-/// @title BasketSaleTest
-/// @notice #4537 part C1 — the basket close-out sale on a seeded basket loan:
-///         the chain's leg order (deepest tier first, then the larger value),
-///         each leg sold only for what is still uncovered under its own floor,
-///         selling stopping once the need is covered, what is left of every
-///         leg returned in kind, one reward over the whole sale, a failed leg
-///         never passed over, and every quote held to the plan.
-contract BasketSaleTest is SetupTest {
+/// @title BasketSaleBase
+/// @notice A seeded two-asset basket loan and the calls the sale suites make
+///         on it. No tests of its own.
+abstract contract BasketSaleBase is SetupTest {
     uint256 internal constant LOAN = 1;
     uint256 internal constant ADAPTER_IDX = 1;
     uint256 internal constant PLEDGED_A = 5000 ether;
@@ -201,13 +234,15 @@ contract BasketSaleTest is SetupTest {
 
     function _cutHost() internal {
         host = new BasketSaleTestHost();
-        bytes4[] memory sel = new bytes4[](6);
+        bytes4[] memory sel = new bytes4[](8);
         sel[0] = BasketSaleTestHost.convertToBasket.selector;
         sel[1] = BasketSaleTestHost.sellUnderGuard.selector;
         sel[2] = BasketSaleTestHost.reduceLegAt.selector;
         sel[3] = BasketSaleTestHost.restampLegs.selector;
         sel[4] = BasketSaleTestHost.stubBasketLien.selector;
         sel[5] = BasketSaleTestHost.recordFailedSale.selector;
+        sel[6] = BasketSaleTestHost.sizeLegOf.selector;
+        sel[7] = BasketSaleTestHost.floorOf.selector;
         // #4537 part B — the lien host routes the two seam entries on
         // CollateralLienFacet; this test's stubs replace them to observe the
         // calls on a seeded basket that has no basket lien.
@@ -329,7 +364,16 @@ contract BasketSaleTest is SetupTest {
     function _legs() internal view returns (LibVaipakam.BasketLeg[] memory legs) {
         (, legs) = BasketFacet(address(diamond)).getLoanCollateral(LOAN);
     }
+}
 
+/// @title BasketSaleTest
+/// @notice #4537 part C1 — the basket close-out sale on a seeded basket loan:
+///         the chain's leg order (deepest tier first, then the larger value),
+///         each leg sold only for what is still uncovered under its own floor,
+///         selling stopping once the need is covered, what is left of every
+///         leg returned in kind, one reward over the whole sale, a failed leg
+///         never passed over, and every quote held to the plan.
+contract BasketSaleTest is BasketSaleBase {
     // ─── Order ────────────────────────────────────────────────────────────
 
     /// @dev Equal tiers: the larger value sells first (leg A, worth 2,000).
@@ -344,12 +388,12 @@ contract BasketSaleTest is SetupTest {
     function test_order_deeperTierFirst() public {
         vm.mockCall(
             address(diamond),
-            abi.encodeWithSelector(OracleFacet.getCloseOutLiquidityTier.selector, tokB),
+            abi.encodeWithSelector(OracleFacet.getEffectiveCloseOutLiquidityTier.selector, tokB),
             abi.encode(uint8(3))
         );
         vm.mockCall(
             address(diamond),
-            abi.encodeWithSelector(OracleFacet.getCloseOutLiquidityTier.selector, mockCollateralERC20),
+            abi.encodeWithSelector(OracleFacet.getEffectiveCloseOutLiquidityTier.selector, mockCollateralERC20),
             abi.encode(uint8(1))
         );
         LibBasketSale.Plan memory p = _plan();
@@ -408,29 +452,11 @@ contract BasketSaleTest is SetupTest {
         BasketSaleFacet.BasketSaleOutcome memory out = _sell(_quotes(p));
         uint256 soldB = b0 - IERC20(tokB).balanceOf(v);
         assertGt(soldB, 0, "leg B sold for the rest");
-        // The route paid the oracle, above leg A's floor, so leg B sold less
-        // than the preview's figure (which assumes leg A raised its floor).
-        assertLt(soldB, p.legs[1].sell, "leg B sized on leg A's actual proceeds");
+        // The route paid the oracle, above leg A's floor. The preview's figure
+        // for leg B still stands: the most does not move with that.
+        assertEq(soldB, p.legs[1].sell, "leg B sold as quoted");
         assertGe(out.proceeds, p.need, "need covered");
         assertEq(out.lenderPaid + out.keeperBonus + out.handlingFee + out.borrowerExtra, out.proceeds);
-    }
-
-    /// @dev A later leg's quote sized on the earlier legs' floors is refused
-    ///      once they raised more: it would sell more than what remains.
-    function test_laterLeg_planQuoteAboveRemainingNeed_refused() public {
-        _price(mockCollateralERC20, 200 * 1e8);
-        LibBasketSale.Plan memory p = _plan();
-        try this._sellExact(_quotes(p)) {
-            fail("the preview's later-leg quote must not stand");
-        } catch (bytes memory err) {
-            assertEq(bytes4(err), IBasketSaleEvents.BasketLegQuoteOutOfRange.selector);
-            (, address asset, uint256 quoted, uint256 least, uint256 most) =
-                abi.decode(_args(err), (uint256, address, uint256, uint256, uint256));
-            assertEq(asset, tokB, "the later leg");
-            assertEq(quoted, p.legs[1].sell);
-            assertLt(most, quoted, "re-sized below the preview's figure");
-            assertGt(least, 0);
-        }
     }
 
     /// @dev Selling stops once the need is covered, even where the plan
@@ -463,7 +489,7 @@ contract BasketSaleTest is SetupTest {
     // ─── Refusals ─────────────────────────────────────────────────────────
 
     /// @dev Every route for the first leg fails: the walk never moves on to
-    ///      leg B; the leg goes back under its lien and the close turns to the
+    ///      leg B; that sale is undone whole and the close turns to the
     ///      in-kind split (#4537 C4, BasketInKindTest covers the split).
     function test_failedLeg_neverPassedOver() public {
         // The in-kind close marks part B's lien split, so this loan needs a
@@ -479,8 +505,6 @@ contract BasketSaleTest is SetupTest {
         uint256[] memory q = _quotes(p);
         address v = _vaultOf(borrower);
         uint256 b0 = IERC20(tokB).balanceOf(v);
-        vm.expectEmit(true, true, false, true, address(diamond));
-        emit IBasketSaleEvents.BasketLegUnsold(LOAN, mockCollateralERC20, p.legs[0].sell, p.legs[0].sell);
         BasketSaleFacet.BasketSaleOutcome memory out = BasketSaleTestHost(address(diamond)).sellUnderGuard(
             LOAN, ForcedSaleFacet.ForcedSaleKind.HealthFactorLiquidation, q, _calls(2), keeper
         );

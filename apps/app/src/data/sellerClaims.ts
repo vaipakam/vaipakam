@@ -71,6 +71,9 @@ export interface SellerClaimRow {
   /** What is waiting in the seller's vault for them, per asset (only the
    *  non-zero ones). */
   held: { asset: Address; amount: bigint }[];
+  /** The seller's share a token refused to move to their vault, still kept
+   *  for them in other vaults, per asset (only the non-zero ones). */
+  waiting: { asset: Address; amount: bigint }[];
   withdraw: SellerWithdrawVerdict;
 }
 
@@ -154,19 +157,21 @@ export async function readSellerClaim(ctx: Ctx, loanId: number): Promise<SellerC
           abi: DIAMOND_ABI_VIEM,
           functionName: 'getSellerInterestHeld',
           args: [id, seller, asset],
-        }) as Promise<bigint>,
+        }) as Promise<readonly [bigint, bigint]>,
     ),
   );
-  const held = assets
-    .map((asset, i) => ({ asset, amount: amounts[i] }))
-    .filter((h) => h.amount > 0n);
-  if (owedGross === 0n && held.length === 0) return null;
+  const part = (at: 0 | 1) =>
+    assets.map((asset, i) => ({ asset, amount: amounts[i][at] })).filter((h) => h.amount > 0n);
+  const held = part(0);
+  const waiting = part(1);
+  if (owedGross === 0n && held.length === 0 && waiting.length === 0) return null;
   return {
     loanId,
     status: Number(details.status),
     principalAsset: details.principalAsset,
     owedGross,
     held,
+    waiting,
     withdraw: await simulateSellerWithdraw(ctx, loanId),
   };
 }

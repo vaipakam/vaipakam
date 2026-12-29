@@ -76,16 +76,15 @@ const FACTS = {
   sequencerHealthy: true,
   paused: false,
   lenderKycAdmitted: true,
-  internalMatchCandidate: false,
+  collateralLeft: true,
   liquidAtOpening: true,
   pairPrice: 'priced',
   ltvCollapsed: false,
 };
 const RESOLVES = {
   'ready-in-kind': { ltvCollapsed: true },
-  'ready-internal-match': { internalMatchCandidate: true },
+  'ready-nothing-left': { collateralLeft: false },
   'ready-rental': { assetType: 'rental' },
-  'ready-unpriced-fallback': { pairPrice: 'unpriced' },
   'ready-needs-route': {},
 };
 const rowsOf = (family) => copy.receiptRowSets[family].map((value, i) => `${copy.receiptRowLabels[i]} ${value}`);
@@ -111,8 +110,6 @@ const offering = (b, over = {}) => {
     confirmExpected: true,
     confirmText: rowsOf(family).join('\n'),
     confirmRowsText: rowsOf(family),
-    internalMatch: b.state === 'ready-internal-match',
-    internalMatchBefore: b.state === 'ready-internal-match',
     defaultable: accepted,
     defaultableBefore: accepted,
     declaredState: b.state,

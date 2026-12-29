@@ -2,14 +2,16 @@
  * Borrow: a request that locks one ERC-721 token as collateral (matrix
  * NFT-13, OFF-02, OFF-07). The collection's standard is the contract's own
  * answer; the token is named by its id and the form says live who holds it;
- * the review names the token, the one-token approval and the in-kind
- * default; the wallet approves that token only; and the outcome is measured
+ * the review names the token, how it gets to the vault and the in-kind
+ * default; the wallet sends it to its own vault and approves nothing, or a
+ * signature sets aside one already resting there; and the outcome is measured
  * from the transaction's own logs. Runs on the desktop and the phone project.
  */
 import { parseAbi, parseEther, type Hex } from 'viem';
 import { WETH } from '@vaipakam/anvil-harness/lending';
 import type { Page } from '@playwright/test';
-import { scenario } from '../lib/chain';
+import { vaultOf } from '@vaipakam/anvil-harness/offerPost';
+import { scenario, sendNftToVault } from '../lib/chain';
 import { accountFor } from '../lib/wallets';
 import { connectWallet, expect, test } from '../lib/wallet';
 import { chooseTerm, formField } from '../lib/wizard';
@@ -17,7 +19,6 @@ import { chooseTerm, formField } from '../lib/wizard';
 const NFT_ABI = parseAbi([
   'function mint(address to, uint256 tokenId)',
   'function ownerOf(uint256 tokenId) view returns (address)',
-  'function getApproved(uint256 tokenId) view returns (address)',
 ]);
 
 async function fitsWidth(page: Page): Promise<void> {
@@ -55,7 +56,7 @@ interface StoredOffer {
   collateralTokenId: bigint;
 }
 
-test('a borrower posts a request locking one NFT: the token named, approved alone, and measured into the vault', async ({ launchWallet }, testInfo) => {
+test('a borrower posts a request locking one NFT: the token named, sent by its owner, and measured into the vault', async ({ launchWallet }, testInfo) => {
   const sc = scenario();
   const nft = (sc.fixture.artifact.testnetMocks as Record<string, Hex>).rentalNft;
   const borrower = accountFor('borrower').address;
@@ -64,6 +65,7 @@ test('a borrower posts a request locking one NFT: the token named, approved alon
   const theirs = freshId(testInfo.project.name, 2);
   await sc.write('borrower', nft, NFT_ABI, 'mint', [borrower, mine]);
   await sc.write('borrower', nft, NFT_ABI, 'mint', [visitor, theirs]);
+  await vaultOf(sc, 'borrower');
 
   const { page, flags } = await launchWallet('borrower');
   await openForm(page, nft);
@@ -77,7 +79,7 @@ test('a borrower posts a request locking one NFT: the token named, approved alon
   await id.fill((mine + 1000n).toString());
   await expect(standing).toContainText('exists in this collection', { timeout: 30_000 });
   await id.fill(theirs.toString());
-  await expect(standing).toContainText('Another wallet holds this NFT');
+  await expect(standing).toContainText(`Neither your wallet nor your vault has NFT #${theirs} free`);
   await id.fill(mine.toString());
   await expect(standing).toContainText('Your wallet holds this NFT');
   await expect(standing).toHaveAttribute('data-tone', 'ok');
@@ -87,15 +89,15 @@ test('a borrower posts a request locking one NFT: the token named, approved alon
   await fitsWidth(page);
   await (await formField(page, 'request-review')).click();
 
-  // The review names the token, the one-token approval and the in-kind
-  // default, and counts three prompts (approve the token, sign the vault commitment, post).
+  // The review names the token, that the owner sends it and approves
+  // nothing, and the in-kind default, and counts two prompts (send, post).
   const receipt = page.locator('.post-request .receipt');
   await expect(receipt).toContainText('You lock in your vault now', { timeout: 60_000 });
   await expect(receipt).toContainText(`NFT #${mine} of vRENT`);
-  await expect(receipt).toContainText('only, never the rest of the collection');
+  await expect(receipt).toContainText('You send it to your vault yourself. Nothing is approved.');
   await expect(receipt).toContainText('None: an illiquid leg is valued at zero');
   await expect(receipt).toContainText('on default the lender receives all of it');
-  await expect(receipt).toContainText('Wallet prompts: 3.');
+  await expect(receipt).toContainText('Wallet prompts: 2.');
   await fitsWidth(page);
 
   const flow = page.locator('.post-request');
@@ -109,7 +111,7 @@ test('a borrower posts a request locking one NFT: the token named, approved alon
   expect(flags.sentTransactions).toBe(sent + 2);
 
   // The chain agrees: the request names the token, the token is in the
-  // borrower's vault, and the move cleared the one-token approval.
+  // borrower's vault.
   const offerId = BigInt((await finish.textContent())!.match(/Request #(\d+)/)![1]!);
   const offer = await sc.read<StoredOffer>('getOffer', [offerId]);
   expect(offer.creator.toLowerCase()).toBe(borrower.toLowerCase());
@@ -120,7 +122,31 @@ test('a borrower posts a request locking one NFT: the token named, approved alon
   expect(offer.collateralTokenId).toBe(mine);
   const vault = await sc.read<Hex>('getUserVaultAddress', [borrower]);
   expect((await sc.pub.readContract({ address: nft, abi: NFT_ABI, functionName: 'ownerOf', args: [mine] })).toLowerCase()).toBe(vault.toLowerCase());
-  expect(await sc.pub.readContract({ address: nft, abi: NFT_ABI, functionName: 'getApproved', args: [mine] })).toBe('0x0000000000000000000000000000000000000000');
+});
+
+test('an NFT already resting free in the vault is set aside by a signature, and nothing is sent', async ({ launchWallet }, testInfo) => {
+  const sc = scenario();
+  const nft = (sc.fixture.artifact.testnetMocks as Record<string, Hex>).rentalNft;
+  const id = freshId(testInfo.project.name, 4);
+  await sc.write('borrower', nft, NFT_ABI, 'mint', [accountFor('borrower').address, id]);
+  await sendNftToVault(sc, 'borrower', nft, id);
+
+  const { page, flags } = await launchWallet('borrower');
+  await openForm(page, nft);
+  await (await formField(page, 'request-token-id')).fill(id.toString());
+  await expect(await formField(page, 'request-token-standing')).toContainText('rests free in your vault', { timeout: 30_000 });
+  await (await formField(page, 'request-amount')).fill('0.1');
+  await (await formField(page, 'request-rate')).fill('9');
+  await (await formField(page, 'request-review')).click();
+  const flow = page.locator('.post-request');
+  await expect(flow.locator('.receipt')).toContainText('A signature sets it aside; nothing is sent.', { timeout: 60_000 });
+  await flow.getByTestId('request-consent').check();
+  const sent = flags.sentTransactions;
+  await flow.getByRole('button', { name: 'Confirm in wallet' }).click();
+  const finish = flow.locator('[data-phase="measured"]');
+  await expect(finish).toHaveAttribute('data-verdict', 'done', { timeout: 90_000 });
+  await expect(finish).toContainText(`NFT #${id} of vRENT locked in your vault`);
+  expect(flags.sentTransactions).toBe(sent + 1);
 });
 
 test('a token another wallet holds is blocked in the review, and nothing is offered to sign', async ({ launchWallet }, testInfo) => {
@@ -133,13 +159,13 @@ test('a token another wallet holds is blocked in the review, and nothing is offe
   const { page, flags } = await launchWallet('visitor');
   await openForm(page, nft);
   await (await formField(page, 'request-token-id')).fill(held.toString());
-  await expect(await formField(page, 'request-token-standing')).toContainText('Another wallet holds this NFT', { timeout: 30_000 });
+  await expect(await formField(page, 'request-token-standing')).toContainText(`Neither your wallet nor your vault has NFT #${held} free`, { timeout: 30_000 });
   await (await formField(page, 'request-amount')).fill('0.05');
   await (await formField(page, 'request-rate')).fill('4');
   await (await formField(page, 'request-review')).click();
 
   const flow = page.locator('.post-request');
-  await expect(flow).toContainText(`NFT #${held} is held by another wallet`, { timeout: 60_000 });
+  await expect(flow).toContainText(`Neither your wallet nor your vault has NFT #${held} free`, { timeout: 60_000 });
   await expect(flow.getByTestId('request-consent')).toHaveCount(0);
   await expect(flow.getByRole('button', { name: 'Confirm in wallet' })).toBeDisabled();
   expect(flags.sentTransactions).toBe(0);

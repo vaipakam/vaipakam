@@ -160,7 +160,7 @@ test('a saved wallet is asked, accepts from its own key, becomes a signer, co-si
 
   // Ask to remove it; it leaves only after the delay.
   await row.getByTestId('signer-remove').click();
-  await sign(page, ['Remove a signer', 'Leaves from', 'the signer being removed cannot', 'also stops requiring a co-sign'], 'Removal of');
+  await sign(page, ['Remove a signer', 'Can be removed from', 'the signer being removed cannot', 'also stops requiring a co-sign'], 'Removal of');
   await expect(row).toHaveAttribute('data-removing', 'true', { timeout: 60_000 });
   await expect(row.getByTestId('signer-apply-remove')).toHaveCount(0);
   await anvilRpc('evm_increaseTime', [2 * DAY + 60]);

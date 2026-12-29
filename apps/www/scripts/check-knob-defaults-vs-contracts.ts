@@ -50,7 +50,10 @@ import path from 'node:path';
 import { KNOB_DEFAULTS, type KnobName } from '../src/lib/liveValueKnobs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const LIB = path.resolve(HERE, '../../../contracts/src/libraries/LibVaipakam.sol');
+const LIBS = [
+  '../../../contracts/src/libraries/LibVaipakam.sol',
+  '../../../contracts/src/libraries/LibFeeLevels.sol',
+].map((p) => path.resolve(HERE, p));
 
 /**
  * How each published knob is anchored to a protocol constant.
@@ -75,6 +78,7 @@ const ANCHORS: Record<KnobName, Anchor> = {
   // #4226 — the opening fee's per-day rule.
   lifFirstPeriodDays: { constant: 'LIF_FIRST_PERIOD_DAYS_DEFAULT', scale: 'days' },
   lifYearlyBps: { constant: 'LIF_YEARLY_BPS_DEFAULT', scale: 'bps' },
+  lifYearlyLimitBps: { constant: 'YEARLY_LIMIT_BPS_DEFAULT', scale: 'bps' },
   tier1Min: { constant: 'VPFI_TIER1_MIN', scale: 'tokens18' },
   tier2Min: { constant: 'VPFI_TIER2_MIN', scale: 'tokens18' },
   tier3Min: { constant: 'VPFI_TIER3_MIN', scale: 'tokens18' },
@@ -123,13 +127,13 @@ const ANCHORS: Record<KnobName, Anchor> = {
  */
 let raw: string;
 try {
-  raw = readFileSync(LIB, 'utf8');
+  raw = LIBS.map((lib) => readFileSync(lib, 'utf8')).join('\n');
 } catch {
   console.error(
-    `check-knob-defaults-vs-contracts: cannot read the anchor library at\n` +
-      `  ${LIB}\n` +
+    `check-knob-defaults-vs-contracts: cannot read the anchor libraries at\n` +
+      `  ${LIBS.join('\n  ')}\n` +
       `The published figures on the marketing site are anchored to the protocol\n` +
-      `constants in that file. If it was renamed or moved, update LIB in this\n` +
+      `constants in those files. If one was renamed or moved, update LIBS in this\n` +
       `script and the matching path in ci.yml's WORKSPACES_RE.`,
   );
   process.exit(1);
@@ -154,7 +158,7 @@ function readConstant(name: string, scale: Anchor['scale']): number | string {
   // identifier that merely ENDS with this name cannot match.
   const decl = new RegExp(`\\bconstant\\s+${name}\\s*=\\s*([^;]+);`);
   const m = decl.exec(source);
-  if (!m) return `no \`constant ${name} = …;\` declaration found in ${path.basename(LIB)}`;
+  if (!m) return `no \`constant ${name} = …;\` declaration found in ${LIBS.map((lib) => path.basename(lib)).join(' or ')}`;
 
   const expr = m[1].trim().replace(/_/g, '');
   if (scale === 'bps' || scale === 'days') {

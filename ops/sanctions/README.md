@@ -425,9 +425,18 @@ the installed release).
   retries; a refusal that repeats needs a person.
 - **Stop one:** `systemctl disable --now vaipakam-sanctions-<service>.timer`;
   to stop one chain, remove its RPC line. To take a key's power away on a
-  chain, the owner calls `setAdder(<key>, false)` on that chain's list, or
-  `setProposer(<key>, false)` on its timelock (which also voids every proposal
-  that key made).
+  chain at once, the Safe (the list's remover) or the owner calls
+  `stopAdder(<key>)` on that chain's list, or `stopProposer(<key>)` on its
+  delisting timelock (which also voids every proposal that key made). Only the
+  owner appoints a key again (`setAdder` / `setProposer`), and that revives
+  nothing. While the adder is off, the Safe applies a publication itself.
+- **A withdrawn proposal:** `cancel(id)` by the Safe on a proposal its own
+  proposer already withdrew still vetoes every address in it.
+- **Daily limits:** the delister may propose `dailyProposalCap` addresses per
+  UTC day (100 at first), and the adder may declare at most
+  `adderDeclaredDelistingCap` delistings in one publication (100 at first).
+  The owner sets both, from 10 to 1,000. The Safe's own delisting and a
+  publication the Safe applies have no such limit.
 - **Move to a new commit:** re-run `install.sh` with it. The previous release
   is kept; re-running `install.sh` with its commit is the rollback. Never roll
   back to a commit from before #2586: its services skip their work when started

@@ -5,18 +5,19 @@ import {SetupTest} from "./SetupTest.t.sol";
 import {TreasuryFacet} from "../src/facets/TreasuryFacet.sol";
 import {PayrollFacet} from "../src/facets/PayrollFacet.sol";
 import {VaultDepositoryFacet} from "../src/facets/VaultDepositoryFacet.sol";
-import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {AdminFacet} from "../src/facets/AdminFacet.sol";
 import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 import {LibTestVaultBeacon} from "./helpers/LibTestVaultBeacon.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibSwap} from "../src/libraries/LibSwap.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
+import {FeeOnTransferERC20Mock} from "./mocks/FeeOnTransferERC20Mock.sol";
 import {MockSwapAdapter} from "./mocks/MockSwapAdapter.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {OracleFacet} from "../src/facets/OracleFacet.sol";
 import {SaleFloorFacet} from "../src/facets/SaleFloorFacet.sol";
+import {PriceRecordFacet} from "../src/facets/PriceRecordFacet.sol";
 import {ISwapAdapter} from "../src/interfaces/ISwapAdapter.sol";
 import {LibAccessControl} from "../src/libraries/LibAccessControl.sol";
 
@@ -110,7 +111,7 @@ contract TreasuryConvertAndPayrollTest is SetupTest {
         t[1] = LibVaipakam.TreasuryConvertTarget({asset: a1, bps: b1});
         t[2] = LibVaipakam.TreasuryConvertTarget({asset: a2, bps: b2});
         vm.prank(owner);
-        ConfigFacet(address(diamond)).setTreasuryConvertTargets(t);
+        TreasuryFacet(address(diamond)).setTreasuryConvertTargets(t);
     }
 
     /// @dev `n` per-target try-lists, each a single call at `adapterIdx`.
@@ -292,16 +293,54 @@ contract TreasuryConvertAndPayrollTest is SetupTest {
 
     // ─── Convert target-list validation ──────────────────────────────────
 
+    /// @dev Set both thresholds as the owner, expecting `name` to be refused
+    ///      when it is not empty.
+    function _setThresholds(uint256 value, uint32 daysMax, bytes32 name, uint256 bad, uint256 lo, uint256 hi) internal {
+        if (name != bytes32(0)) {
+            vm.expectRevert(
+                abi.encodeWithSelector(IVaipakamErrors.ParameterOutOfRange.selector, name, bad, lo, hi)
+            );
+        }
+        vm.prank(owner);
+        TreasuryFacet(address(diamond)).setTreasuryConvertThresholds(value, daysMax);
+    }
+
+    function _assertThresholds(uint256 value, uint256 daysMax) internal view {
+        (, uint256 v, uint256 d,) = TreasuryFacet(address(diamond)).getTreasuryConvertConfig();
+        assertEq(v, value);
+        assertEq(d, daysMax);
+    }
+
+    /// @notice #5058: the value threshold stays within 100 to 10,000,000 and
+    ///         the longest wait within 1 to 365 days; both ends are allowed
+    ///         and zero means the default.
+    function test_setTreasuryConvertThresholds_ranges() public {
+        _setThresholds(100e18, 1, 0, 0, 0, 0);
+        _assertThresholds(100e18, 1);
+        _setThresholds(10_000_000e18, 365, 0, 0, 0, 0);
+        _assertThresholds(10_000_000e18, 365);
+
+        bytes32 v = "treasuryConvertUsdThreshold";
+        bytes32 d = "treasuryConvertMaxIntervalDays";
+        _setThresholds(100e18 - 1, 30, v, 100e18 - 1, 100e18, 10_000_000e18);
+        _setThresholds(10_000_000e18 + 1, 30, v, 10_000_000e18 + 1, 100e18, 10_000_000e18);
+        _setThresholds(100e18, 366, d, 366, 1, 365);
+        _assertThresholds(10_000_000e18, 365);
+
+        _setThresholds(0, 0, 0, 0, 0, 0);
+        _assertThresholds(10_000e18, 30);
+    }
+
     function test_setTreasuryConvertTargets_empty_reverts() public {
         LibVaipakam.TreasuryConvertTarget[] memory t =
             new LibVaipakam.TreasuryConvertTarget[](0);
         vm.prank(owner);
         vm.expectRevert(
             abi.encodeWithSelector(
-                ConfigFacet.InvalidTreasuryConvertTargets.selector, "empty"
+                TreasuryFacet.InvalidTreasuryConvertTargets.selector, "empty"
             )
         );
-        ConfigFacet(address(diamond)).setTreasuryConvertTargets(t);
+        TreasuryFacet(address(diamond)).setTreasuryConvertTargets(t);
     }
 
     function test_setTreasuryConvertTargets_bpsNot10000_reverts() public {
@@ -312,10 +351,10 @@ contract TreasuryConvertAndPayrollTest is SetupTest {
         vm.prank(owner);
         vm.expectRevert(
             abi.encodeWithSelector(
-                ConfigFacet.InvalidTreasuryConvertTargets.selector, "bps-not-10000"
+                TreasuryFacet.InvalidTreasuryConvertTargets.selector, "bps-not-10000"
             )
         );
-        ConfigFacet(address(diamond)).setTreasuryConvertTargets(t);
+        TreasuryFacet(address(diamond)).setTreasuryConvertTargets(t);
     }
 
     function test_setTreasuryConvertTargets_duplicate_reverts() public {
@@ -327,10 +366,10 @@ contract TreasuryConvertAndPayrollTest is SetupTest {
         vm.prank(owner);
         vm.expectRevert(
             abi.encodeWithSelector(
-                ConfigFacet.InvalidTreasuryConvertTargets.selector, "duplicate-asset"
+                TreasuryFacet.InvalidTreasuryConvertTargets.selector, "duplicate-asset"
             )
         );
-        ConfigFacet(address(diamond)).setTreasuryConvertTargets(t);
+        TreasuryFacet(address(diamond)).setTreasuryConvertTargets(t);
     }
 
     function test_setTreasuryConvertTargets_addRemoveReweight() public {
@@ -342,7 +381,7 @@ contract TreasuryConvertAndPayrollTest is SetupTest {
         t[0] = LibVaipakam.TreasuryConvertTarget({asset: wethTok, bps: 7000});
         t[1] = LibVaipakam.TreasuryConvertTarget({asset: vpfiTok, bps: 3000});
         vm.prank(owner);
-        ConfigFacet(address(diamond)).setTreasuryConvertTargets(t);
+        TreasuryFacet(address(diamond)).setTreasuryConvertTargets(t);
 
         vm.prank(owner);
         TreasuryFacet(address(diamond)).convertTreasuryAsset(
@@ -432,6 +471,27 @@ contract TreasuryConvertAndPayrollTest is SetupTest {
             expected,
             "withdrawn recorded"
         );
+    }
+
+    /// @dev A salary pays what arrives and says both figures: the stream gives
+    ///      up the whole amount, the vault holds what its token delivered.
+    function test_withdrawSalary_shortToken_statesBothFigures() public {
+        uint256 id = _newStream(RATE);
+        _fund(id, 1_000_000 * RATE);
+        vm.warp(block.timestamp + 1_000);
+        uint256 taken = 1_000 * RATE;
+        uint256 arrived = taken - (taken * 100) / 10_000;
+        vm.etch(mockERC20, address(new FeeOnTransferERC20Mock("FoT", "FOT", 18)).code);
+        FeeOnTransferERC20Mock(mockERC20).setFeeBps(100);
+        FeeOnTransferERC20Mock(mockERC20).setChargedSender(address(diamond));
+
+        vm.expectEmit(true, true, true, true, address(diamond));
+        emit PayrollFacet.SalaryWithdrawn(id, founder, taken, arrived);
+        vm.prank(founder);
+        PayrollFacet(address(diamond)).withdrawSalary(id);
+
+        assertEq(_salaryFree(), arrived, "the vault's free balance rose by what arrived");
+        assertEq(PayrollFacet(address(diamond)).getPayrollStream(id).withdrawn, taken, "the stream gave up all of it");
     }
 
     function test_withdrawSalary_clampedToFunded() public {
@@ -583,9 +643,9 @@ contract TreasuryConvertAndPayrollTest is SetupTest {
         assets[1] = wethTok;
         assets[2] = wbtcTok;
         assets[3] = vpfiTok;
-        SaleFloorFacet(address(diamond)).checkpointHourlyPrices(assets);
+        PriceRecordFacet(address(diamond)).checkpointHourlyPrices(assets);
         vm.warp(vm.getBlockTimestamp() + 1 hours);
-        SaleFloorFacet(address(diamond)).checkpointHourlyPrices(assets);
+        PriceRecordFacet(address(diamond)).checkpointHourlyPrices(assets);
         vm.warp(vm.getBlockTimestamp() + 1 hours);
     }
 

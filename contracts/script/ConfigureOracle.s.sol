@@ -53,7 +53,9 @@ interface IUniswapV3FactoryView {
  *        - <CHAIN>_UNISWAP_V3_FACTORY: v3 factory for liquidity depth check
  *        - <CHAIN>_ETH_USD_FEED      : Chainlink ETH/USD feed
  *        - <CHAIN>_SEQUENCER_UPTIME_FEED : l2 sequencer uptime feed
- *                                          (set address(0) on L1s / leave unset)
+ *                                          (set address(0) on L1s / leave unset;
+ *                                          unset on a testnet means the recorded
+ *                                          `.testnetSequencerFeed`, if any)
  *        - <CHAIN>_ZEROX_PROXY       : 0x Exchange Proxy (liquidation route).
  *                                     OPTIONAL — omit on chains with no 0x
  *                                     backend (e.g. BNB testnet 97). When
@@ -76,7 +78,7 @@ interface IUniswapV3FactoryView {
 contract ConfigureOracle is Script {
     /// @dev The chain's env-var prefix. Read from `Deployments.envPrefix()`,
     ///      the one chain-to-prefix map every deploy and configure script
-    ///      shares (#1721), so this script, `ConfigureVPFIBuy`,
+    ///      shares (#1721), so this script,
     ///      `DeployUniV3Adapter` and the deploy wrappers' `CCIP_SLUG` cannot
     ///      disagree on a chain. Reverts on a chain the map does not know.
     function _prefix() internal view returns (string memory) {
@@ -260,8 +262,12 @@ contract ConfigureOracle is Script {
         address ethDenom = VaipakamFeedRegistry(feedRegistry).ETH();
         // l1 has no sequencer feed; L2s do. Address(0) disables the check.
         // The rig does not set this one, so it resolves from the env on every
-        // chain.
+        // chain. A testnet that names none reads the switchable feed recorded
+        // for it ({DeployTestnetSequencerFeed}), if there is one.
         address sequencerFeed = _resolveAddress("SEQUENCER_UPTIME_FEED");
+        if (sequencerFeed == address(0) && TestnetChains.isTestnet(block.chainid)) {
+            sequencerFeed = Deployments.readTestnetSequencerFeedOptional();
+        }
         // 0x liquidation route. Optional: REQUIRED where 0x is deployed (all
         // mainnets incl. BNB mainnet, + most testnets), but some chains have no
         // 0x backend — BNB testnet (97) is the case: 0x's Swap API covers BNB

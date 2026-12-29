@@ -144,18 +144,6 @@ library LibMetricsHooks {
         s.activeLoanIdsList.push(id);
         s.activeLoanIdsListPos[id] = s.activeLoanIdsList.length; // 1-based
 
-        // EC-003 Phase 2 — per-(principal, collateral) asset-pair index
-        // of matchable loans. Mirrors `assetPairActiveOfferIds` for the
-        // offer side. Powers `MetricsFacet.hasInternalMatchCandidate(...)`
-        // and the Phase 3 auto-dispatch in
-        // `triggerLiquidation` / `triggerDefault` /
-        // `claimAsLenderWithRetry`. Loans stay in the index across
-        // Active ↔ FallbackPending edges (both are matchable); terminal
-        // transitions remove via swap-and-pop in `onLoanStatusChanged`.
-        address cAsset = LibLoanCollateral.pairKeyAsset(loan);
-        uint256[] storage pairLoans = s.assetPairActiveLoanIds[loan.principalAsset][cAsset];
-        pairLoans.push(id);
-        s.assetPairActiveLoanIdsPos[loan.principalAsset][cAsset][id] = pairLoans.length;
         // Instant market §8 — the loan now counts toward Lent.
         LibMarketLedger.syncLoan(s, loan);
 
@@ -171,6 +159,7 @@ library LibMetricsHooks {
         ) {
             s.nftsInVaultByCollection[loan.principalAsset] += 1;
         }
+        address cAsset = LibLoanCollateral.pairKeyAsset(loan);
         if (cAsset != address(0) && LibLoanCollateral.assetType(loan) != LibVaipakam.AssetType.ERC20) {
             s.nftsInVaultByCollection[cAsset] += 1;
         }
@@ -293,12 +282,6 @@ library LibMetricsHooks {
             // release per-collection NFT counts for any NFT legs.
             if (s.activeLoansCount > 0) s.activeLoansCount -= 1;
             _removeFromActiveLoanList(s, id);
-            // EC-003 Phase 2 — also drop the loan from the per-asset-pair
-            // index. The Active ↔ FallbackPending case is already
-            // excluded by the `wasActive && !isActive` guard (both
-            // statuses are "active" per `_isActive`).
-            _removeFromAssetPairLoanList(s, loan);
-
             if (
                 loan.assetType != LibVaipakam.AssetType.ERC20 &&
                 loan.principalAsset != address(0) &&
@@ -487,52 +470,12 @@ library LibMetricsHooks {
         delete s.assetPairActiveOfferIdsPos[la][ca][id];
     }
 
-    /// @dev EC-003 Phase 2 — swap-pop removal from
-    ///      `assetPairActiveLoanIds`. Mirrors
-    ///      `_removeFromAssetPairOfferList` exactly. Takes the loan
-    ///      struct (not the id) because the caller is
-    ///      `onLoanStatusChanged`, which already has a storage pointer
-    ///      to the loan AND needs to read `loan.principalAsset` /
-    ///      `loan.collateralAsset` (which may not match the loan that
-    ///      `s.loans[id]` resolves to in some edge re-entry shapes).
-    ///      Idempotent — no-op if `pos == 0`.
-    function _removeFromAssetPairLoanList(
-        LibVaipakam.Storage storage s,
-        LibVaipakam.Loan storage loan
-    ) private {
-        _removeFromPairLoanList(s, loan.id, loan.principalAsset, LibLoanCollateral.pairKeyAsset(loan));
-    }
-
-    function _removeFromPairLoanList(LibVaipakam.Storage storage s, uint256 id, address pa, address ca) private {
-        uint256 pos = s.assetPairActiveLoanIdsPos[pa][ca][id];
-        if (pos == 0) return;
-        uint256[] storage list = s.assetPairActiveLoanIds[pa][ca];
-        uint256 lastIdx = list.length - 1;
-        uint256 idx = pos - 1;
-        if (idx != lastIdx) {
-            uint256 tail = list[lastIdx];
-            list[idx] = tail;
-            s.assetPairActiveLoanIdsPos[pa][ca][tail] = pos;
-        }
-        list.pop();
-        delete s.assetPairActiveLoanIdsPos[pa][ca][id];
-    }
-
     /// @notice #4191 — the loan's collateral asset changed from
     ///         `oldCollateral` to `loan.collateralAsset` (a collateral swap):
-    ///         the pair-keyed records move with it, the active-loans-by-pair
-    ///         index and the market ledger's Lent figures by pair. Called by
+    ///         the market ledger's Lent figures by pair move with it. Called by
     ///         {LibLoanCollateral.replaceAsset} only.
     function onCollateralAssetChanged(LibVaipakam.Loan storage loan, address oldCollateral) internal {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        uint256 id = loan.id;
-        address pa = loan.principalAsset;
-        if (s.assetPairActiveLoanIdsPos[pa][oldCollateral][id] != 0) {
-            _removeFromPairLoanList(s, id, pa, oldCollateral);
-            address ca = LibLoanCollateral.asset(loan);
-            s.assetPairActiveLoanIds[pa][ca].push(id);
-            s.assetPairActiveLoanIdsPos[pa][ca][id] = s.assetPairActiveLoanIds[pa][ca].length;
-        }
         LibMarketLedger.movePair(s, loan, oldCollateral);
     }
 }

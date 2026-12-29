@@ -51,6 +51,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { usePublicClient, useWalletClient } from 'wagmi';
 import { encodeFunctionData, parseEventLogs } from 'viem';
 import { copy } from '../content/copy';
+import { SharedTopUpCoverNote } from './SharedTopUpCard';
 import { isPositiveDecimal, captureTxError } from '../lib/errors';
 import { flowDisabled } from '../lib/killSwitch';
 import { useActiveChain } from '../chain/useActiveChain';
@@ -325,6 +326,7 @@ export function LoanSaleFlow({
     <div style={{ marginTop: 16 }}>
       <h3 style={{ marginBottom: 4 }}>{copy.loanSale.title}</h3>
       <p className="muted">{copy.loanSale.blurb}</p>
+      <SharedTopUpCoverNote loanId={row.loanId} />
       <div className="cluster">
         <label className="field" style={{ flex: 1 }}>
           <span className="field-label">{copy.loanSale.rateLabel}</span>
@@ -441,6 +443,9 @@ export function LoanSaleFlow({
                 copy.loanSale.receiptFloor(formatTokenAmountExact(reviewed.minSellerNet, dec), sym),
                 reviewed.maxHeld > 0n
                   ? copy.loanSale.heldQuote(formatTokenAmountExact(reviewed.maxHeld, dec), sym)
+                  : null,
+                live.heldInterestOnSale
+                  ? copy.sellerClaims.heldInterestNote(`${formatTokenAmountExact(live.heldInterestOnSale, dec)} ${sym}`)
                   : null,
                 // #1209 — the earned interest the seller keeps as a claim,
                 // as of today (it keeps growing until a buyer takes it).

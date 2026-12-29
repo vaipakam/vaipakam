@@ -39,22 +39,33 @@
  *      blocks, both show it. An asset named in AUTO_PAUSE_ALERT_ONLY_ASSETS
  *      (one that rebases or takes a fee in transfer) alerts only.
  *
- * Two alerts stand beside the signals and never pause: any move of who owns
+ * Three alerts stand beside the signals and never pause: any move of who owns
  * a watched contract (an ownership transfer or one started, or a grant or
- * revoke of an owner role), and a gap in the watcher's own runs.
+ * revoke of an owner role), collateral that left for a buyer without the
+ * buyer's payment before it (`autoPauseBuyers.ts`), and a gap in the watcher's
+ * own runs.
  *
  * Every signal that starts, trips or clears is posted to the operator chat,
  * armed or not. Disarmed (AUTO_PAUSE_ENABLED unset) it reads, keeps its
  * timers and alerts, and never sends. The on-chain reason has one short form
  * (`pauseReason`), so every automatic pause says which signal fired.
  *
+ * THREE PASSES, each on its own clock, so none waits for another: the code
+ * pass here (`runAutoPause`), the asset pass for signals 1 and 2 (`runAssetWatch`,
+ * here) and the vault pass for signal 4 (`runVaultWatch`, autoPauseVaults.ts).
+ * How many assets and vaults there are to read is up to users; how soon a code
+ * change is read must not be. Each pass works every network at once, keeps its
+ * own last-run mark and outbox, and acts on what it reads as it reads it. They
+ * share the signal rows (each touches only its own signals) and send one pause
+ * at a time per network (`oneSend`).
+ *
  * This module holds the rules and the run; the reads and the one send are the
  * chain adapter's (`host/autoPauseChain.ts`), the stores the host's.
  */
 import type { Address, Hex } from 'viem';
 import { summarizeFailure } from '@vaipakam/lib/errorDescription';
+import { buyerLines, purchases, unpaidNotice, type BuyerMovement } from './autoPauseBuyers';
 import { MAX_SCAN_BLOCKS, PLACEMENT_MARKS, placeCodeChange, readBoundCursor, writeBoundCursor, type ChangeTx, type CodeCheck, type Explanation, type OwnershipChange } from './autoPauseCode';
-import { planLedgerReads, type VaultSource } from './autoPauseLedger';
 
 export type SignalId = 'price' | 'room' | 'code' | 'vault-ledger' | 'treasury-ledger';
 
@@ -186,6 +197,28 @@ export function roomBelowFloor(capacity: bigint, roomNow: bigint, floorBps: numb
   return roomNow * 10_000n < capacity * BigInt(floorBps);
 }
 
+/** `LibOutflowRule.RoomState.None`: no withdrawal room applies to the asset. */
+export const ROOM_STATE_NONE = 1;
+
+/**
+ * Signal 2 for one asset, from `withdrawRoom`: whether it holds, and the
+ * figures an alert states. Where no room applies the contract answers three
+ * zeros, which say nothing about the asset and are never read as a room run
+ * dry. In every other state the figures state the room as it stands.
+ */
+export function roomReading(
+  capacity: bigint,
+  roomNow: bigint,
+  state: number,
+  floorBps: number,
+): { holding: boolean; figures: string } {
+  if (state === ROOM_STATE_NONE) return { holding: false, figures: 'no withdrawal room applies to the asset' };
+  return {
+    holding: roomBelowFloor(capacity, roomNow, floorBps),
+    figures: `room ${roomNow} of ${capacity}, floor ${floorBps} bps`,
+  };
+}
+
 /** Signal 4's test: the record says more is spoken for than the holder has. */
 export function ledgerShort(liened: bigint, held: bigint, balance: bigint): boolean {
   return liened + held > balance;
@@ -259,10 +292,28 @@ export interface LedgerFigures {
 }
 
 /** A ledger read that failed, by holder and asset. */
+/** One vault's holding of one asset. */
+export interface LedgerPair {
+  vault: Address;
+  asset: Address;
+}
+
 export interface LedgerUnread {
   holder: Address;
   asset: Address;
   why: string;
+}
+
+/** One payment past all vaults' room for its asset, in the asset's base units. */
+export interface UnitRoomCrossing {
+  hash: Hex;
+  block: bigint;
+  logIndex: number;
+  account: Address;
+  asset: Address;
+  amount: bigint;
+  /** What all vaults together had left of it before the payment. */
+  roomLeft: bigint;
 }
 
 /** One network as the watcher sees it: reads and the one send. */
@@ -290,10 +341,25 @@ export interface AutoPauseChain {
   blockHash(block: bigint): Promise<string>;
   /** Every move of who owns a watched contract in `[from, to]`. */
   ownershipChanges(from: bigint, to: bigint): Promise<OwnershipChange[]>;
-  /** The ERC-20 assets a vault record can hold a lien or a held amount in. */
-  ledgerAssets(): Promise<Address[]>;
-  /** Each vault's record and balance for each asset, at `block`. */
-  vaultLedgers(vaults: Address[], assets: Address[], block: bigint): Promise<(LedgerFigures | LedgerUnread)[]>;
+  /**
+   * Every payment by a buyer of collateral and every movement of collateral
+   * to one in `[from, to]`, or null when this build's contracts record no
+   * such payment (then nothing can be set beside the collateral).
+   */
+  buyerMovements(from: bigint, to: bigint): Promise<BuyerMovement[] | null>;
+  /** Every payment to a wallet in `[from, to]` that took more of an asset than all vaults together had left. */
+  unitRoomCrossings(from: bigint, to: bigint): Promise<UnitRoomCrossing[]>;
+  /**
+   * Whether the price guard has a view of each asset at `block`: any status but
+   * Unavailable. Null for one that could not be read.
+   */
+  hasPriceView(assets: readonly Address[], block: bigint): Promise<(boolean | null)[]>;
+  /** The ERC-20 assets the treasury record can hold a fee in. */
+  treasuryAssets(): Promise<Address[]>;
+  /** The assets read in every vault, whatever its account's rows name. */
+  everyVaultAssets: readonly Address[];
+  /** The record and balance of each vault and asset pair, at `block`. */
+  vaultLedgers(pairs: LedgerPair[], block: bigint): Promise<(LedgerFigures | LedgerUnread)[]>;
   /**
    * The treasury record against the Diamond's balance for each asset at
    * `block`, or why it does not apply (the Diamond is not the treasury).
@@ -404,7 +470,6 @@ export interface RunDeps {
   chains: AutoPauseChain[];
   store: SignalStore;
   marks: MarkStore;
-  vaults: VaultSource;
   settings: AutoPauseSettings;
   armed: boolean;
   /**
@@ -434,21 +499,92 @@ export const REALERT_SEC = 6 * 3600;
 export const SWEEP_MAX_AGE_SEC = 24 * 3600;
 
 /** A failure as one short line with every URL and credential removed (#2759): RPC errors carry the endpoint. */
-const shortError = (err: unknown) => summarizeFailure(err);
+export const shortError = (err: unknown) => summarizeFailure(err);
 
-/** One run over every network. One network's failure never stops another's. */
-export async function runAutoPause(raw: RunDeps): Promise<void> {
-  const deps = withOutbox(raw);
-  await flushOutbox(raw, 0);
-  await noteSettings(deps);
-  for (const chain of deps.chains) {
+/** What sets one pass apart: its own outbox and last-run marks. */
+export interface PassMarks {
+  outbox: string;
+  lastRun: string;
+  /** What the pass reads, for its downtime notice. */
+  reads: string;
+}
+
+const CODE_PASS: PassMarks = { outbox: 'outbox', lastRun: 'last-run', reads: 'the code' };
+const ASSET_PASS: PassMarks = { outbox: 'outbox-assets', lastRun: 'last-run-assets', reads: 'prices and withdrawal room' };
+
+/**
+ * One pass over every network at once, so a slow network holds back no other.
+ * One network's failure never stops another's, and the operators hear of it.
+ */
+export async function eachNetwork(raw: RunDeps, pass: PassMarks, run: (chain: AutoPauseChain, deps: RunDeps) => Promise<void>): Promise<void> {
+  const deps = withOutbox(raw, pass.outbox);
+  await Promise.all(
+    raw.chains.map(async (chain) => {
+      await step(chain, deps, 'the kept notices', () => flushOutbox(raw, pass.outbox, chain.chainId));
+      await step(chain, deps, `the run that reads ${pass.reads}`, () => run(chain, deps));
+    }),
+  );
+}
+
+/**
+ * Run one step of a network's run. A step that throws is logged and posted, and
+ * the steps after it still run.
+ */
+export async function step(chain: AutoPauseChain, deps: RunDeps, name: string, run: () => Promise<void>): Promise<void> {
+  try {
+    await run();
+  } catch (err) {
+    deps.log(`[auto-pause] ${chain.name}: ${name} failed: ${shortError(err)}`);
     try {
-      await flushOutbox(raw, chain.chainId);
-      await runChain(chain, deps);
-    } catch (err) {
-      deps.log(`[auto-pause] ${chain.name}: run failed: ${shortError(err)}`);
+      await deps.alert(chain.chainId, `auto-pause:step:${chain.chainId}:${fnv1a(name)}`, `Auto-pause watcher on ${chain.name}: ${name} failed: ${shortError(err)}. The other steps still run; this one is tried again next run.`, REALERT_SEC);
+    } catch (err2) {
+      deps.log(`[auto-pause] ${chain.name}: that failure could not be posted: ${shortError(err2)}`);
     }
   }
+}
+
+/** The code pass: who owns the watched contracts, and signal 3. */
+export async function runAutoPause(raw: RunDeps): Promise<void> {
+  const deps = withOutbox(raw, CODE_PASS.outbox);
+  try {
+    await flushOutbox(raw, CODE_PASS.outbox, 0);
+    await noteSettings(deps);
+  } catch (err) {
+    deps.log(`[auto-pause] the settings notice failed: ${shortError(err)}`);
+  }
+  await eachNetwork(raw, CODE_PASS, runChain);
+}
+
+/** The asset pass: signals 1 and 2 for the open pairs' assets, and the check of collateral sold to buyers. */
+export async function runAssetWatch(raw: RunDeps): Promise<void> {
+  await eachNetwork(raw, ASSET_PASS, async (chain, deps) => {
+    const run = await openRun(chain, deps, ASSET_PASS);
+    if (run === null) return;
+    const block = (await chain.status()).block;
+    // One failing never skips the other.
+    await step(chain, deps, 'the price and room signals', () => signalStep(run, ['price', 'room'], () => chain.observeAssets(deps.settings, block)));
+    await step(chain, deps, 'the check of collateral sold to buyers', () => buyerReading(chain, deps, block));
+    await step(chain, deps, 'the check of payments past the platform room', () => unitRoomReading(chain, deps, block));
+    await deps.marks.set(chain.chainId, ASSET_PASS.lastRun, String(run.now));
+  });
+}
+
+/**
+ * Open a run of a pass other than the code pass, or null when this network is
+ * not watched yet: the code pass owns the network's epoch (it posts why a
+ * network is not read, and clears the rows of another Diamond), so the others
+ * read only once it has recorded the configured Diamond.
+ */
+export async function openRun(chain: AutoPauseChain, deps: RunDeps, pass: PassMarks): Promise<ChainRun | null> {
+  const diamond = chain.diamond.toLowerCase();
+  if ((await deps.adopted(chain.chainId)) !== diamond || (await deps.marks.get(chain.chainId, 'diamond')) !== diamond) {
+    deps.log(`[auto-pause] ${chain.name}: ${pass.reads} not read this run: the code pass has not opened this network for ${diamond}`);
+    return null;
+  }
+  const now = deps.nowSec();
+  await step(chain, deps, 'the downtime check', () => noteDowntime(chain, deps, now, pass));
+  // The code pass posts a key that may not send; here it only holds a pause back.
+  return { chain, deps, open: await deps.store.open(chain.chainId), keyRefused: roleRefusal(await chain.roles()), now, tag: `[auto-pause] ${chain.name}` };
 }
 
 /** The most undelivered notices kept per network; older ones are dropped, and the drop logged. */
@@ -474,35 +610,35 @@ const readOutbox = (raw: string | null): PendingNotice[] => {
 /**
  * Every notice the watcher posts exists only in the post, so one that could
  * not go out (no channel, a failed post, a fenced chain) is kept in the
- * network's `outbox` mark and posted again at the start of later runs until
+ * network's outbox mark (one per pass) and posted again at the start of later runs until
  * it goes out. The wrapped `alert` resolves true once a notice is delivered
  * or kept; a failure to keep it throws, and the run stops there.
  */
-function withOutbox(deps: RunDeps): RunDeps {
+function withOutbox(deps: RunDeps, box: string): RunDeps {
   return {
     ...deps,
     alert: async (chainId, key, text, interval) => {
       if ((await deps.alert(chainId, key, text, interval)) !== false) return true;
       const slot = chainId ?? 0;
-      const kept = readOutbox(await deps.marks.get(slot, 'outbox')).filter((p) => p.key !== key);
+      const kept = readOutbox(await deps.marks.get(slot, box)).filter((p) => p.key !== key);
       kept.push({ chainId, key, text, interval });
       const dropped = kept.length - OUTBOX_MAX;
-      if (dropped > 0) deps.log(`[auto-pause] outbox ${slot}: ${dropped} undelivered notice(s) dropped (more than ${OUTBOX_MAX} kept)`);
-      await deps.marks.set(slot, 'outbox', JSON.stringify(kept.slice(-OUTBOX_MAX)));
+      if (dropped > 0) deps.log(`[auto-pause] ${box} ${slot}: ${dropped} undelivered notice(s) dropped (more than ${OUTBOX_MAX} kept)`);
+      await deps.marks.set(slot, box, JSON.stringify(kept.slice(-OUTBOX_MAX)));
       return true;
     },
   };
 }
 
 /** Post the notices kept for `slot` again; those that still do not go out stay kept. */
-async function flushOutbox(deps: RunDeps, slot: number): Promise<void> {
-  const list = readOutbox(await deps.marks.get(slot, 'outbox'));
+async function flushOutbox(deps: RunDeps, box: string, slot: number): Promise<void> {
+  const list = readOutbox(await deps.marks.get(slot, box));
   if (list.length === 0) return;
   const still: PendingNotice[] = [];
   for (const p of list) if ((await deps.alert(p.chainId, p.key, p.text, p.interval)) === false) still.push(p);
   if (still.length === list.length) return;
-  if (still.length === 0) await deps.marks.remove(slot, 'outbox');
-  else await deps.marks.set(slot, 'outbox', JSON.stringify(still));
+  if (still.length === 0) await deps.marks.remove(slot, box);
+  else await deps.marks.set(slot, box, JSON.stringify(still));
 }
 
 /** Post the settings to the operator chat whenever they differ from the last run's. */
@@ -527,7 +663,6 @@ async function runChain(chain: AutoPauseChain, deps: RunDeps): Promise<void> {
     await deps.alert(null, `auto-pause:adoption:${chain.chainId}:${adopted ?? 'none'}:${diamond}`, `Auto-pause watcher on ${chain.name} is NOT watching: ${why}. It starts once the keeper has adopted the configured Diamond ${diamond}; until then nothing on this network can pause automatically.`, REALERT_SEC);
     return;
   }
-  await retryPendingSend(chain, deps);
   // The watcher's own epoch: rows written for another Diamond (a run that
   // overlapped the keeper's reset) are dropped before anything reads them.
   const mine = await deps.marks.get(chain.chainId, 'diamond');
@@ -543,32 +678,55 @@ async function runChain(chain: AutoPauseChain, deps: RunDeps): Promise<void> {
   const keyRefused = roleRefusal(roles);
   if (keyRefused !== null) {
     deps.log(`${tag}: ${keyRefused}; reading only`);
-    await deps.alert(chain.chainId, `auto-pause:key:${chain.chainId}`, `Auto-pause watcher on ${chain.name}: ${keyRefused}. It reads and alerts but sends nothing until the key holds WATCHER_ROLE alone.`, REALERT_SEC);
+    await step(chain, deps, 'the notice of a key that may not send', async () => {
+      await deps.alert(chain.chainId, `auto-pause:key:${chain.chainId}`, `Auto-pause watcher on ${chain.name}: ${keyRefused}. It reads and alerts but sends nothing until the key holds WATCHER_ROLE alone.`, REALERT_SEC);
+    });
   }
   const at = await chain.status();
   const open = await deps.store.open(chain.chainId);
-  await noteDowntime(chain, deps, now);
-  await ownershipReading(chain, deps, at.block);
+  // One step failing never skips the next.
+  await step(chain, deps, 'the downtime check', () => noteDowntime(chain, deps, now, CODE_PASS));
+  await step(chain, deps, 'the ownership scan', () => ownershipReading(chain, deps, at.block));
+  await step(chain, deps, 'the code signal', () => signalStep({ chain, deps, open, keyRefused, now, tag }, ['code'], () => codeReading(chain, deps, open, at.block)));
+  await step(chain, deps, 'the pending audit record', () => oneSend(chain.chainId, () => retryPendingSend(chain, deps)));
+  await deps.marks.set(chain.chainId, CODE_PASS.lastRun, String(now));
+}
 
-  // Each step reads its own signals; a step that fails as a whole reports
-  // one unreadable line and keeps every row of its signals as it was.
-  const readings: Reading[] = [];
+/** What every step of one network's run shares. */
+export interface ChainRun {
+  chain: AutoPauseChain;
+  deps: RunDeps;
+  /** The signal rows open when the run started. */
+  open: Map<string, SignalRow>;
+  keyRefused: string | null;
+  now: number;
+  tag: string;
+}
+
+/**
+ * Read one step's signals, judge them, and pause if one tripped. A step that
+ * fails as a whole reports one unreadable line and keeps every row of its
+ * signals as it was. One reading that cannot be recorded or posted holds back
+ * neither the readings after it nor a pause; the step then fails at its end.
+ *
+ * `absent` says what a row of these signals with no reading means: gone, when
+ * the step reads every subject there is, or simply not read this time.
+ */
+export async function signalStep(run: ChainRun, signals: SignalId[], read: () => Promise<Reading[]>, absent: 'gone' | 'not-read' = 'gone'): Promise<void> {
+  const { chain, deps, open, keyRefused, now, tag } = run;
   const failed = new Set<SignalId>();
-  const step = async (signals: SignalId[], read: () => Promise<Reading[]>) => {
-    try {
-      readings.push(...(await read()));
-    } catch (err) {
-      for (const s of signals) failed.add(s);
-      readings.push({ signal: signals[0], subject: '*', why: shortError(err) });
-    }
-  };
-  await step(['price', 'room'], () => chain.observeAssets(deps.settings, at.block));
-  await step(['code'], () => codeReading(chain, deps, open, at.block));
-  await step(['vault-ledger', 'treasury-ledger'], () => ledgerReadings(chain, deps, open, at.block, now));
+  let readings: Reading[];
+  try {
+    readings = await read();
+  } catch (err) {
+    for (const s of signals) failed.add(s);
+    readings = [{ signal: signals[0], subject: '*', why: shortError(err) }];
+  }
 
   const seen = new Set<string>();
   const tripped: { obs: Observation; heldSec: number }[] = [];
-  for (const r of readings) {
+  const errors: unknown[] = [];
+  const record = async (r: Reading): Promise<void> => {
     const key = storeKey(r.signal, r.subject);
     seen.add(key);
     if (!isObservation(r)) {
@@ -578,7 +736,7 @@ async function runChain(chain: AutoPauseChain, deps: RunDeps): Promise<void> {
       if (r.signal === 'code' || r.subject === '*') failed.add(r.signal);
       deps.log(`${tag}: ${r.signal} ${r.subject} unreadable: ${r.why}`);
       await deps.alert(chain.chainId, `auto-pause:unreadable:${chain.chainId}:${key}`, `Auto-pause watcher on ${chain.name}: signal ${SIGNAL_NUMBER[r.signal]} (${r.signal}) for ${r.subject} could not be read: ${r.why}. It is not counted while it cannot be read.`, REALERT_SEC);
-      continue;
+      return;
     }
     const prior = open.get(key);
     const v = judge(r, prior, now, deps.settings);
@@ -587,8 +745,9 @@ async function runChain(chain: AutoPauseChain, deps: RunDeps): Promise<void> {
         await deps.store.clear(chain.chainId, r.signal, r.subject);
         await deps.alert(chain.chainId, `auto-pause:clear:${chain.chainId}:${key}:${prior.since}`, `Auto-pause watcher on ${chain.name}: ${r.signal} for ${r.subject} has cleared (${r.figures}).`, REALERT_SEC);
       }
-      continue;
+      return;
     }
+    if (v.kind === 'tripped' && !v.withheld) tripped.push({ obs: r, heldSec: v.heldSec });
     await deps.store.upsert(chain.chainId, r.signal, r.subject, v.row);
     const more = r.detail ? ` ${r.detail}` : '';
     if (v.kind === 'watching') {
@@ -597,97 +756,199 @@ async function runChain(chain: AutoPauseChain, deps: RunDeps): Promise<void> {
         const until = ALERT_ONLY[r.signal] ?? r.withheld;
         await deps.alert(chain.chainId, `auto-pause:start:${chain.chainId}:${key}:${v.row.since}`, `Auto-pause watcher on ${chain.name}: signal ${SIGNAL_NUMBER[r.signal]} (${r.signal}) for ${r.subject} is holding: ${r.figures}.${more} It trips after ${rule.holdSec}s and ${rule.minReads} reads${rule.laterBlock ? ' in a later block' : ''}${until ? `; ${until}` : ''}.`, REALERT_SEC);
       }
-      continue;
+      return;
     }
     if (v.withheld) {
       await deps.alert(chain.chainId, `auto-pause:withheld:${chain.chainId}:${key}:${v.row.since}`, `Auto-pause watcher on ${chain.name}: signal ${SIGNAL_NUMBER[r.signal]} (${r.signal}) for ${r.subject} has held ${v.heldSec}s: ${r.figures}.${more} No pause: ${v.withheld}.`, REALERT_SEC);
-      continue;
     }
-    tripped.push({ obs: r, heldSec: v.heldSec });
+  };
+  for (const r of readings) {
+    try {
+      await record(r);
+    } catch (err) {
+      errors.push(err);
+    }
   }
 
   // A row no longer reported (an asset or vault that left the read set) is
   // cleared, so a later return starts its count again; the rows of a step
-  // that failed as a whole stay. Open ledger rows are read every run
-  // (`planLedgerReads`), so one missing here was read and found gone.
-  for (const key of open.keys()) {
+  // that failed as a whole stay.
+  for (const key of absent === 'gone' ? open.keys() : []) {
     if (seen.has(key)) continue;
     const i = key.indexOf('|');
     const signal = key.slice(0, i) as SignalId;
-    if (failed.has(signal)) continue;
-    await deps.store.clear(chain.chainId, signal, key.slice(i + 1));
+    if (!signals.includes(signal) || failed.has(signal)) continue;
+    try {
+      await deps.store.clear(chain.chainId, signal, key.slice(i + 1));
+    } catch (err) {
+      errors.push(err);
+    }
   }
 
-  if (tripped.length > 0) await sendPause(chain, deps, tripped, keyRefused, now);
-  await deps.marks.set(chain.chainId, 'last-run', String(now));
+  if (tripped.length > 0) await oneSend(chain.chainId, () => sendPause(chain, deps, tripped, keyRefused, now));
+  if (errors.length > 0) throw errors[0];
+}
+
+const sending = new Map<number, Promise<unknown>>();
+
+/** One pause at a time per network, whichever pass asks: the second then finds the first's window open. */
+function oneSend<T>(chainId: number, send: () => Promise<T>): Promise<T> {
+  const mine = (sending.get(chainId) ?? Promise.resolve()).then(send);
+  sending.set(chainId, mine.catch(() => {}));
+  return mine;
 }
 
 /**
- * A gap since the last completed run longer than a signal's gap limit is
- * downtime: nothing was read on this network, and every count restarts.
+ * A gap since a pass's last completed run longer than a signal's gap limit is
+ * downtime: the pass read nothing on this network, and its counts restart.
  */
-async function noteDowntime(chain: AutoPauseChain, deps: RunDeps, now: number): Promise<void> {
-  const last = await deps.marks.get(chain.chainId, 'last-run');
+async function noteDowntime(chain: AutoPauseChain, deps: RunDeps, now: number, pass: PassMarks): Promise<void> {
+  const last = await deps.marks.get(chain.chainId, pass.lastRun);
   if (last === null) return;
   const since = Number(last);
   if (now - since <= MAX_SEEN_GAP_SEC) return;
   await deps.alert(
     chain.chainId,
-    `auto-pause:down:${chain.chainId}:${since}`,
-    `Auto-pause watcher on ${chain.name} read nothing from ${isoTime(since)} to ${isoTime(now)} (${Math.floor((now - since) / 60)} min). Every signal's count starts again; ownership and code changes in that time are still scanned.`,
+    `auto-pause:down:${pass.lastRun}:${chain.chainId}:${since}`,
+    `Auto-pause watcher on ${chain.name} did not finish a run that reads ${pass.reads} from ${isoTime(since)} to ${isoTime(now)} (${Math.floor((now - since) / 60)} min). The counts of what it reads start again; ownership and code changes in that time are still scanned.`,
     REALERT_SEC,
   );
 }
 
+/** One notice a scan found, under the key it is posted at most once per interval. */
+interface ScanNotice {
+  key: string;
+  text: string;
+}
+
+/** What one scan of past blocks reads. */
+interface Scan {
+  /** The mark that holds the last block read. */
+  mark: string;
+  /** What is read, for the notice when it can't be. */
+  what: string;
+  /** The key of that notice. */
+  unreadable: string;
+  read(from: bigint, to: bigint): Promise<ScanNotice[]>;
+}
+
 /**
- * Any move of who owns a watched contract alerts at once, never pauses. The
- * scan starts at the first run's block and moves only after a clean read.
+ * Read the blocks after a scan's mark and post what they carry. The scan
+ * starts at the first run's block, and its mark moves only after a clean read
+ * whose every notice went out: blocks that could not be read are said and read
+ * again, never skipped. The mark is a bound cursor (autoPauseCode.ts): a reorg
+ * that replaces a block already scanned steps it back, so what the new chain
+ * carries in that range is read and posted.
  */
-async function ownershipReading(chain: AutoPauseChain, deps: RunDeps, block: bigint): Promise<void> {
-  // A bound cursor (autoPauseCode.ts): a reorg that replaces a block already
-  // scanned steps it back, so an ownership move the new chain carries in that
-  // range is read and posted. A notice already posted for the old chain is
-  // posted again only if its interval has passed.
-  const cursor = await readBoundCursor(deps.marks, chain.chainId, 'owner-scan', (b) => chain.blockHash(b));
+async function scanBlocks(chain: AutoPauseChain, deps: RunDeps, block: bigint, scan: Scan): Promise<void> {
+  const cursor = await readBoundCursor(deps.marks, chain.chainId, scan.mark, (b) => chain.blockHash(b));
   if (cursor === null) {
-    await writeBoundCursor(deps.marks, chain.chainId, 'owner-scan', block, await chain.blockHash(block));
+    await writeBoundCursor(deps.marks, chain.chainId, scan.mark, block, await chain.blockHash(block));
     return;
   }
   const from = cursor.block + 1n;
   if (from > block) return;
   const to = from + MAX_SCAN_BLOCKS - 1n < block ? from + MAX_SCAN_BLOCKS - 1n : block;
-  let moves: OwnershipChange[];
+  let notices: ScanNotice[];
   let before: string;
   try {
     before = await chain.blockHash(to);
-    moves = await chain.ownershipChanges(from, to);
+    notices = await scan.read(from, to);
   } catch (err) {
-    await deps.alert(chain.chainId, `auto-pause:owner-unreadable:${chain.chainId}`, `Auto-pause watcher on ${chain.name}: ownership changes from block ${from} could not be read: ${shortError(err)}. It reads them again next run.`, REALERT_SEC);
+    await deps.alert(chain.chainId, scan.unreadable, `Auto-pause watcher on ${chain.name}: ${scan.what} from block ${from} could not be read: ${shortError(err)}. It reads them again next run.`, REALERT_SEC);
     return;
   }
-  // The ownership notice exists only in the post, so the cursor moves past a
-  // range only once every notice in it went out (an earlier one, already
-  // posted under its key, is not posted twice within the interval).
+  // A notice exists only in the post, so the mark moves past a range only once
+  // every notice in it went out (an earlier one, already posted under its key,
+  // is not posted twice within the interval).
   let undelivered = 0;
-  for (const m of moves) {
-    const delivered = await deps.alert(
-      chain.chainId,
-      `auto-pause:owner:${chain.chainId}:${m.hash}:${m.emitter.toLowerCase()}:${m.event}:${fnv1a(m.detail)}`,
-      `OWNERSHIP on ${chain.name}: ${m.event} on ${m.emitter} at block ${m.block}: ${m.detail} (tx ${m.hash}). Confirm it was meant; a change the record does not name means the watcher's explained rule no longer holds.`,
-      REALERT_SEC,
-    );
-    if (delivered === false) undelivered += 1;
-  }
+  for (const n of notices) if ((await deps.alert(chain.chainId, n.key, n.text, REALERT_SEC)) === false) undelivered += 1;
   if (undelivered > 0) {
-    deps.log(`[auto-pause] ${chain.name}: ${undelivered} ownership notice(s) from blocks ${from}-${to} not delivered; read again next run`);
+    deps.log(`[auto-pause] ${chain.name}: ${undelivered} notice(s) of ${scan.what} from blocks ${from}-${to} not delivered; read again next run`);
     return;
   }
   // A reorg while the range was read moves nothing: the next run reads it again.
   if ((await chain.blockHash(to)).toLowerCase() !== before.toLowerCase()) {
-    deps.log(`[auto-pause] ${chain.name}: block ${to} was replaced while ownership changes were read; read again next run`);
+    deps.log(`[auto-pause] ${chain.name}: block ${to} was replaced while ${scan.what} were read; read again next run`);
     return;
   }
-  await writeBoundCursor(deps.marks, chain.chainId, 'owner-scan', to, before);
+  await writeBoundCursor(deps.marks, chain.chainId, scan.mark, to, before);
+}
+
+/** Any move of who owns a watched contract alerts at once, never pauses. */
+async function ownershipReading(chain: AutoPauseChain, deps: RunDeps, block: bigint): Promise<void> {
+  await scanBlocks(chain, deps, block, {
+    mark: 'owner-scan',
+    what: 'ownership changes',
+    unreadable: `auto-pause:owner-unreadable:${chain.chainId}`,
+    read: async (from, to) =>
+      (await chain.ownershipChanges(from, to)).map((m) => ({
+        key: `auto-pause:owner:${chain.chainId}:${m.hash}:${m.emitter.toLowerCase()}:${m.event}:${fnv1a(m.detail)}`,
+        text: `OWNERSHIP on ${chain.name}: ${m.event} on ${m.emitter} at block ${m.block}: ${m.detail} (tx ${m.hash}). Confirm it was meant; a change the record does not name means the watcher's explained rule no longer holds.`,
+      })),
+  });
+}
+
+/**
+ * Collateral that left for a buyer beside the payments received for it, one
+ * line per asset in the log. Collateral with no payment before it alerts at
+ * once; it never pauses.
+ */
+async function buyerReading(chain: AutoPauseChain, deps: RunDeps, block: bigint): Promise<void> {
+  await scanBlocks(chain, deps, block, {
+    mark: 'buyer-scan',
+    what: "buyers' payments and the collateral they bought",
+    unreadable: `auto-pause:buyer-unreadable:${chain.chainId}`,
+    read: async (from, to) => {
+      const moves = await chain.buyerMovements(from, to);
+      if (moves === null) {
+        deps.log(`[auto-pause] ${chain.name}: collateral sold to buyers is not checked: this build's contracts record no buyer's payment`);
+        return [];
+      }
+      const list = purchases(moves);
+      for (const line of buyerLines(list)) deps.log(`[auto-pause] ${chain.name}: blocks ${from}-${to}, ${line}`);
+      return list.filter((p) => p.unpaid.length > 0).map((p) => ({ key: `auto-pause:buyer:${chain.chainId}:${p.hash}:${p.loanId}`, text: unpaidNotice(chain.name, p) }));
+    },
+  });
+}
+
+/**
+ * Payments that took more of an asset than every vault together had left of
+ * it, counted in the asset's own units: one post per asset and range read, so
+ * a busy hour is not a flood. The contracts let three such payments through on
+ * purpose, so this alerts and never pauses.
+ */
+async function unitRoomReading(chain: AutoPauseChain, deps: RunDeps, block: bigint): Promise<void> {
+  await scanBlocks(chain, deps, block, {
+    mark: 'unit-room-scan',
+    what: "payments past the platform's room for an asset",
+    unreadable: `auto-pause:unit-room-unreadable:${chain.chainId}`,
+    read: async (from, to) => {
+      const byAsset = new Map<string, UnitRoomCrossing[]>();
+      for (const c of await chain.unitRoomCrossings(from, to)) {
+        const key = c.asset.toLowerCase();
+        byAsset.set(key, [...(byAsset.get(key) ?? []), c]);
+      }
+      return [...byAsset].map(([asset, list]) => {
+        // Keyed by the last payment: a range read again with more in it is a new post.
+        const last = list[list.length - 1]!;
+        return { key: `auto-pause:unit-room:${chain.chainId}:${asset}:${last.hash}:${last.logIndex}`, text: unitRoomNotice(chain.name, list) };
+      });
+    },
+  });
+}
+
+/** Payments named one by one in a post; the rest are in its count and total. */
+const CROSSINGS_NAMED = 3;
+
+/** What one asset's payments past the room say; the largest are named. */
+function unitRoomNotice(network: string, list: readonly UnitRoomCrossing[]): string {
+  const total = list.reduce((sum, c) => sum + c.amount, 0n);
+  const largest = [...list].sort((a, b) => (a.amount === b.amount ? 0 : a.amount > b.amount ? -1 : 1)).slice(0, CROSSINGS_NAMED);
+  const named = largest.map((c) => `${c.amount} to account ${c.account} with ${c.roomLeft} left, at block ${c.block} (tx ${c.hash})`).join('; ');
+  const count = list.length === 1 ? '1 payment' : `${list.length} payments`;
+  const which = list.length > CROSSINGS_NAMED ? `The ${CROSSINGS_NAMED} largest` : 'In base units';
+  return `PAST THE PLATFORM'S ROOM on ${network}: ${count} of ${list[0]!.asset}, ${total} base units in all, took more than all vaults together had left of it for now (${list[0]!.roomLeft} before the first). ${which}: ${named}. The contracts allow this for a payout on its last date, an asset whose price source ended, or the emergency exit that opens in a long platform pause. Check that it was one of these. Nothing was paused.`;
 }
 
 /** Signal 3: the comparison, confirmed by two different providers, and placed. */
@@ -742,48 +1003,6 @@ async function codeReading(chain: AutoPauseChain, deps: RunDeps, open: Map<strin
 
 /** How a code change can be placed, each its own row (see `codeReading`). */
 const CODE_PLACEMENTS = ['explained', 'unplaceable', 'unexplained'] as const;
-
-/** Signal 4: the vaults due a read this run, and the treasury record. */
-async function ledgerReadings(chain: AutoPauseChain, deps: RunDeps, open: Map<string, SignalRow>, block: bigint, now: number): Promise<Reading[]> {
-  const out: Reading[] = [];
-  const assets = await chain.ledgerAssets();
-  const openVaults = [...open.keys()]
-    .filter((k) => k.startsWith('vault-ledger|'))
-    .map((k) => k.slice('vault-ledger|'.length).split(':')[0] as Address);
-  const plan = await planLedgerReads({ chainId: chain.chainId, marks: deps.marks, source: deps.vaults, openVaults, nowSec: now });
-  if (plan.sweepAgeSec > SWEEP_MAX_AGE_SEC) {
-    await deps.alert(chain.chainId, `auto-pause:sweep:${chain.chainId}`, `Auto-pause watcher on ${chain.name}: the sweep of every vault's record has gone ${Math.floor(plan.sweepAgeSec / 3600)} h without completing (${plan.vaultCount} vaults); signal 4 is reading late.`, REALERT_SEC);
-  }
-  deps.log(`[auto-pause] ${chain.name}: ledger reads ${plan.vaults.length} of ${plan.vaultCount} vaults x ${assets.length} assets; sweep age ${plan.sweepAgeSec}s`);
-  const alertOnly = new Set(deps.settings.alertOnlyAssets);
-  const toReading = (signal: SignalId, f: LedgerFigures | LedgerUnread): Reading => {
-    const subject = `${f.holder}:${f.asset}`.toLowerCase();
-    if ('why' in f) return { signal, subject, why: f.why };
-    const obs: Observation = {
-      signal,
-      subject,
-      asset: f.asset,
-      holding: ledgerShort(f.liened, f.held, f.balance),
-      figures: `${signal === 'treasury-ledger' ? 'treasury' : `vault ${f.holder.toLowerCase()}`} liened ${f.liened} held ${f.held} bal ${f.balance}`,
-      block,
-    };
-    if (alertOnly.has(`${chain.chainId}:${f.asset.toLowerCase()}`)) obs.withheld = 'the asset is on the alert-only list (it rebases or takes a fee in transfer)';
-    return obs;
-  };
-  if (plan.vaults.length > 0 && assets.length > 0) {
-    for (const f of await chain.vaultLedgers(plan.vaults, assets, block)) out.push(toReading('vault-ledger', f));
-  }
-  await plan.commit();
-  // The treasury read is its own failure: the vault readings above are kept
-  // (their cursors have moved) whatever happens here.
-  try {
-    const t = await chain.treasuryLedgers(assets, block);
-    if (Array.isArray(t)) for (const f of t) out.push(toReading('treasury-ledger', f));
-  } catch (err) {
-    out.push({ signal: 'treasury-ledger', subject: '*', why: shortError(err) });
-  }
-  return out;
-}
 
 async function sendPause(chain: AutoPauseChain, deps: RunDeps, tripped: { obs: Observation; heldSec: number }[], keyRefused: string | null, now: number): Promise<void> {
   const first = tripped[0];

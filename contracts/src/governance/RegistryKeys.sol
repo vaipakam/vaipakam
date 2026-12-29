@@ -4,10 +4,11 @@ pragma solidity ^0.8.29;
 /**
  * @title  RegistryKeys
  * @author Vaipakam Developer Team
- * @notice The names of the entries {ProtocolRegistry} holds. A key names
- *         either a single pointer or a membership set, and no name is used
- *         for both. Adding an entry is adding a constant here, never a change to
- *         the registry's code.
+ * @notice The names of the pointers {ProtocolRegistry} holds, and the whole
+ *         of them: the registry refuses any other key. Adding one is adding a
+ *         constant here and to {known}, with what the registry should look at
+ *         before it accepts a value (`ProtocolRegistry._probe`), so it comes
+ *         with a new registry.
  */
 library RegistryKeys {
     /// @notice Pointer: the standalone price guard every price read goes
@@ -39,4 +40,15 @@ library RegistryKeys {
     ///         registry names none refuses withdrawals rather than paying
     ///         them unlimited.
     bytes32 internal constant OUTFLOW_LIMIT = keccak256("vaipakam.registry.outflowLimit");
+
+    /// @notice Pointer: the record of the platform's manual pauses,
+    ///         `PauseRecord` (#4230). The platform tells it when a pause
+    ///         begins or ends; the vaults read the one their own code names,
+    ///         and the launch check compares the two.
+    bytes32 internal constant PAUSE_RECORD = keccak256("vaipakam.registry.pauseRecord");
+
+    /// @notice Whether `key` is one of the names above.
+    function known(bytes32 key) internal pure returns (bool) {
+        return key == PRICE_GUARD || key == RATE_REFERENCE || key == OUTFLOW_LIMIT || key == PAUSE_RECORD;
+    }
 }

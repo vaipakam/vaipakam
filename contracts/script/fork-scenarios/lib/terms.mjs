@@ -77,7 +77,7 @@ export function offerValues({ now, mocks }, overrides = {}) {
 }
 
 /** The acceptance of `offer` (built here, or read back with `getOffer`), with `overrides`. */
-export function acceptValues({ now, nonce, offerKey, acceptor, creator }, offer, overrides = {}) {
+export function acceptValues({ now, nonce, offerKey, acceptor, creator, settingsVersion }, offer, overrides = {}) {
   return {
     acceptor,
     offerCreator: creator,
@@ -122,6 +122,8 @@ export function acceptValues({ now, nonce, offerKey, acceptor, creator }, offer,
     maxLiqDiscountBps: 10_000,
     // Must equal the offer's.
     dueBy: offer.dueBy,
+    // The acceptor's own vault settings as they stand when it signs.
+    settingsVersion,
     ...overrides,
   };
 }

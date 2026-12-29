@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {RiskFacet} from "../src/facets/RiskFacet.sol";
 import {SetupTest} from "./SetupTest.t.sol";
 import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
@@ -35,7 +36,10 @@ import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
  */
 contract ExposureLimitTest is SetupTest {
     uint256 internal constant PRINCIPAL = 1000 ether;
-    uint256 internal constant COLLATERAL = 2000 ether;
+    /// @dev Four times the principal: with the asset at its limit the
+    ///      concentration is High, and the cap of an asset with no tier is
+    ///      then 30%.
+    uint256 internal constant COLLATERAL = 4000 ether;
 
     function setUp() public {
         setupHelper();
@@ -46,6 +50,12 @@ contract ExposureLimitTest is SetupTest {
         // A fresh deploy: no proven tier, so the limit is the floor size's
         // (SetupTest gives the asset a deep one for every other suite).
         LibTestExposure.setProven(address(diamond), mockCollateralERC20, 0);
+        // The loan's own ratio, in place of the shared setup's 66.66%.
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(RiskFacet.calculateLTV.selector),
+            abi.encode(PRINCIPAL * LibVaipakam.BASIS_POINTS / COLLATERAL)
+        );
     }
 
     // ─── Helpers ──────────────────────────────────────────────────────────
@@ -188,5 +198,77 @@ contract ExposureLimitTest is SetupTest {
             )
         );
         OfferMatchFacet(address(diamond)).matchOffers(lo, bo);
+    }
+
+    // ─── The lending limit, the other side ────────────────────────────────
+
+    /// @dev Put what is owed in the lending asset `room` units under its limit.
+    function _leaveLendingRoom(uint256 room) internal {
+        uint256 limitAmount = _cc().getLending(mockERC20).limitAmount;
+        assertGt(limitAmount, room, "the limit is readable and above the room");
+        LibTestExposure.setOwed(address(diamond), mockERC20, limitAmount - room);
+        assertEq(_cc().getLending(mockERC20).roomAmount, room);
+    }
+
+    /// @dev An accept one unit past the lending limit is refused, and its
+    ///      preview says why; at the limit both pass and the total is full.
+    /// @custom:statement PRC-663
+    function test_Accept_LendingLimit_PreviewAndAcceptAgree() public {
+        uint256 offerId = _postLenderOffer();
+        _leaveLendingRoom(PRINCIPAL - 1);
+        assertEq(
+            uint8(OfferPreviewFacet(address(diamond)).previewAccept(offerId, borrower).errorCode),
+            uint8(OfferAcceptFacet.AcceptError.LendingLimitReached),
+            "the accept preview names the limit"
+        );
+        LibAcceptTerms.AcceptTerms memory t =
+            LibAcceptTestSigner.buildTerms(address(diamond), borrower, offerId, true, 0);
+        bytes memory sig = LibAcceptTestSigner.sign(address(diamond), t, borrowerPk);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IVaipakamErrors.LendingLimitReached.selector, mockERC20, PRINCIPAL - 1, PRINCIPAL
+            )
+        );
+        vm.prank(borrower);
+        OfferAcceptFacet(address(diamond)).acceptOffer(offerId, t, sig);
+
+        _leaveLendingRoom(PRINCIPAL);
+        assertEq(
+            uint8(OfferPreviewFacet(address(diamond)).previewAccept(offerId, borrower).errorCode),
+            uint8(OfferAcceptFacet.AcceptError.None)
+        );
+        uint256 before = _cc().getLending(mockERC20).owed;
+        _signAndAcceptOffer(borrower, borrowerPk, offerId);
+        assertEq(_cc().getLending(mockERC20).owed, before + PRINCIPAL, "the principal joins what is owed");
+        assertEq(_cc().getLending(mockERC20).roomAmount, 0, "the asset is now at its limit");
+    }
+
+    /// @dev The same through a match.
+    /// @custom:statement PRC-663
+    function test_Match_LendingLimit_PreviewAndMatchAgree() public {
+        ConfigFacet(address(diamond)).setPartialFillEnabled(true);
+        uint256 lo = _postLenderOffer();
+        vm.prank(borrower);
+        uint256 bo = LibTestOfferPost.poster().createOffer(
+            address(diamond), _params(LibVaipakam.OfferType.Borrower), type(uint64).max
+        );
+        LibTestTiming.waitOutTermsAge(address(diamond), bo);
+        LibTestTiming.waitOutTermsAge(address(diamond), lo);
+        _leaveLendingRoom(PRINCIPAL - 1);
+        LibOfferMatch.MatchResult memory r =
+            MatchPreviewFacet(address(diamond)).previewMatch(lo, bo, address(this), address(this));
+        assertEq(uint8(r.errorCode), uint8(LibOfferMatch.MatchError.LendingLimitReached), "the match preview says why");
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IVaipakamErrors.LendingLimitReached.selector, mockERC20, PRINCIPAL - 1, PRINCIPAL
+            )
+        );
+        OfferMatchFacet(address(diamond)).matchOffers(lo, bo);
+
+        _leaveLendingRoom(PRINCIPAL);
+        r = MatchPreviewFacet(address(diamond)).previewMatch(lo, bo, address(this), address(this));
+        assertEq(uint8(r.errorCode), uint8(LibOfferMatch.MatchError.Ok), "room for exactly this loan");
+        OfferMatchFacet(address(diamond)).matchOffers(lo, bo);
+        assertEq(_cc().getLending(mockERC20).roomAmount, 0, "the asset is now at its limit");
     }
 }

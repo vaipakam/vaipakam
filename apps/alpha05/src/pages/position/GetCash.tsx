@@ -1,3 +1,4 @@
+import { type FlowScope, flowKey, useFlowScope } from '../../shared/tx/flowKey';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { useConfig } from 'wagmi';
 import type { OwnStateClient } from '../../chain/ownRail';
@@ -34,6 +35,7 @@ import { ActionFlow, reviewIdentity, type Recheck } from '../../shared/ui/Action
 import { FormField } from '../../shared/ui/FormField';
 import { Notice } from '../../shared/ui/Notice';
 import { formatBps, formatUtc, shortAddress } from '../../shared/ui/format';
+import { SharedTopUpNote } from './SharedTopUpCard';
 
 type Hex = `0x${string}`;
 type Route = 'now' | 'list';
@@ -45,8 +47,8 @@ function routeOf(stored: string | null): Route | null {
 }
 
 /** The store key a loan's cash-out door keeps its state under. */
-export function getCashKey(loanId: bigint): string {
-  return `position.getCash.${loanId.toString()}`;
+export function getCashKey(scope: FlowScope, loanId: bigint): string {
+  return flowKey('position.getCash', scope, loanId);
 }
 
 interface GetCashProps {
@@ -67,7 +69,8 @@ interface GetCashProps {
  * the flow on screen by this, not by who holds the position now.
  */
 export function useCashFlowHeld(loanId: bigint): boolean {
-  const key = getCashKey(loanId);
+  const flowScope = useFlowScope();
+  const key = getCashKey(flowScope, loanId);
   const [route] = useStoredValue<string>(`${key}:route`);
   const entry = useTxEntry(key);
   return route !== null || holdsFlow(entry.phase);
@@ -100,7 +103,8 @@ export function GetCash(props: GetCashProps) {
   const { loanId, view: v, own, chain, meta } = props;
   const copy = useCopy();
   const { text, format } = copy;
-  const key = getCashKey(loanId);
+  const flowScope = useFlowScope();
+  const key = getCashKey(flowScope, loanId);
   const [open, setOpen] = useStoredValue<boolean>(`${key}:open`);
   const [storedRoute, setRoute] = useStoredValue<string>(`${key}:route`);
   const route = routeOf(storedRoute);
@@ -176,6 +180,8 @@ export function GetCash(props: GetCashProps) {
   return (
     <section className="get-cash" aria-labelledby="get-cash-title" data-testid="get-cash">
       <h3 id="get-cash-title">{text('getCash.title')}</h3>
+      {/* #4534 — what a buyer takes on: whether this loan's collateral may move to the borrower's other loans. */}
+      <SharedTopUpNote loanId={loanId} chain={chain} />
       <p className="tier-b">{text('getCash.lead')}</p>
       <ol className="get-cash-routes">
         <li data-testid="get-cash-leave">
@@ -255,7 +261,8 @@ export function GetCash(props: GetCashProps) {
  *  with what it pays the lender quoted by the protocol as typed. */
 function ListForm({ loanId, own, chain, meta, loan, onChosen, onCancel }: GetCashProps & { loan: CashLoan; onChosen: (c: ListChoice) => void; onCancel: () => void }) {
   const { text, format } = useCopy();
-  const key = getCashKey(loanId);
+  const flowScope = useFlowScope();
+  const key = getCashKey(flowScope, loanId);
   const [rate, setRate] = useStoredValue<string>(`${key}:rate`);
   const [days, setDays] = useStoredValue<string>(`${key}:days`);
   const [asked, setAsked] = useState(false);
@@ -407,7 +414,8 @@ function CashFlow(props: GetCashProps & { route: Route; read: GetCashRead | null
   const diamond = chain.diamondAddress;
   const account = own.account;
   const identity = reviewIdentity(own);
-  const key = getCashKey(loanId);
+  const flowScope = useFlowScope();
+  const key = getCashKey(flowScope, loanId);
   const loan = cashLoanOf(loanId, v);
   const [list, setList] = useStoredValue<ListChoice>(`${key}:list`);
   const [storedPlan, setPlan] = useStoredValue<Plan>(`${key}:plan`);

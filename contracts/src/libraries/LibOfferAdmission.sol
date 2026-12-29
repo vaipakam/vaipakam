@@ -110,9 +110,10 @@ library LibOfferAdmission {
 
     /// @notice Reverts {OfferBelowMinimumValue} when a liquid ERC-20
     ///         principal of `amount` can be priced and is worth less than the
-    ///         floor; returns otherwise. A principal that is not an ERC-20, is
-    ///         not liquid, or whose value the shared rule cannot give now, is
-    ///         admitted.
+    ///         floor; returns otherwise. A principal that is not an ERC-20,
+    ///         is not liquid, or whose value the shared rule cannot give, is
+    ///         admitted. While its price is distrusted the post is refused
+    ///         with the price's own error.
     function enforceValue(address lendingAsset, LibVaipakam.AssetType assetType, uint256 amount)
         internal
         view
@@ -146,8 +147,9 @@ library LibOfferAdmission {
     /// @notice The smallest amount of ERC-20 `lendingAsset` the floor admits,
     ///         for a form that must size an offer's smallest fill before it
     ///         is posted. `binds` is false when the floor does not apply to
-    ///         the token (not liquid, or no price can be read now); `amount`
-    ///         is then 0 and any amount is admitted.
+    ///         the token (not liquid); `amount` is then 0 and any amount is
+    ///         admitted. A distrusted price refuses this read as it refuses
+    ///         the post: "no floor" would be false.
     /// @dev The same liquidity read as {valueBelowFloor}, then the inverse
     ///      of its valuation, rounded up: the smallest amount whose value,
     ///      rounded down, reaches the floor. A price read that reverts reads
@@ -167,18 +169,11 @@ library LibOfferAdmission {
         return (true, abi.decode(ret, (uint256)));
     }
 
-    /// @dev True when the oracle reads `asset` as liquid. A reverting or
-    ///      malformed read is not liquid, so the floor never binds on it.
-    ///      A read that ran short of gas is NOT a refusal: it reverts
-    ///      {LibPriceGuard.PriceReadOutOfGas} through {LibPriceRead.trySelfRead}
-    ///      (#3504). Read as "not liquid", it let a gas estimate settle on
-    ///      the limit at which the floor is skipped, and the transaction sent
-    ///      with that limit then ran out of gas further on.
+    /// @dev True when the oracle reads `asset` as liquid. A distrusted price
+    ///      refuses with its own error, and a read short of gas with
+    ///      {LibPriceGuard.PriceReadOutOfGas}: read as "not liquid", either
+    ///      would skip the floor for an amount nobody could value (#3504).
     function _isLiquid(address asset) private view returns (bool) {
-        (bool ok, bytes memory ret) = LibPriceRead.trySelfRead(
-            abi.encodeCall(OracleFacet.checkLiquidity, (asset))
-        );
-        if (!ok || ret.length < 32) return false;
-        return abi.decode(ret, (LibVaipakam.LiquidityStatus)) == LibVaipakam.LiquidityStatus.Liquid;
+        return OracleFacet(address(this)).checkLiquidity(asset) == LibVaipakam.LiquidityStatus.Liquid;
     }
 }

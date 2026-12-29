@@ -18,7 +18,7 @@ import { isBasketCollateral } from './pairScope';
 import { MAX_OFFER_DURATION_DAYS_CEIL } from './contractBounds';
 import { type Env } from './env';
 import {
-  graceSecondsFromBuckets,
+  loanGraceSeconds,
   loanDeadlines,
   pauseInForceAt,
 } from '@vaipakam/lib/loanClock';
@@ -103,6 +103,9 @@ function jsonResponse(
 }
 
 interface LoanRow {
+  /** 0177 — the number of the grace schedule the loan opened with. Null =
+   *  not known; absent on a database 0177 has not reached. */
+  grace_schedule?: number | null;
   /** #3921 B2 — the block of the event that last changed the row; #4537
    *  reads it to tell a current legs read from an older one. */
   last_event_block?: number | null;
@@ -184,7 +187,10 @@ async function loanClockView(env: Env, chainId: number): Promise<LoanClockView> 
  * `startTime + durationDays` (that is `originalMaturity`, the due date the
  * loan was announced with, and after a pause it is early).
  *
- * Served as `{ available: false, reason }` when the chain's grace schedule or
+ * The grace is the one in the schedule the loan opened with; a later change of
+ * the schedule never reaches it.
+ *
+ * Served as `{ available: false, reason }` when that schedule or the chain's
  * pause log is not known to this indexer: a date that might be early is not
  * served as current. `pauseInForce` says the protocol is paused at `asOf`;
  * while it is, the credit grows with the clock, so the dates keep moving and
@@ -199,11 +205,13 @@ function deadlinesJson(row: LoanRow, clock: LoanClockView): Record<string, unkno
   if (!clock.read.known) return { available: false, reason: clock.read.reason };
   // An unhealed stub has no real clock yet (start_time 0).
   if (row.start_time <= 0) return { available: false, reason: 'loan-not-indexed' };
-  const { graceBuckets, pauseLog, outage } = clock.read.snapshot;
+  const { graceSchedules, pauseLog, outage } = clock.read.snapshot;
   const durationDays = BigInt(row.duration_days);
+  const grace = loanGraceSeconds(graceSchedules, row.grace_schedule, durationDays);
+  if (grace === null) return { available: false, reason: 'grace-schedule-unknown' };
   const d = loanDeadlines(
     { startTime: BigInt(row.start_time), durationDays },
-    graceSecondsFromBuckets(graceBuckets, durationDays),
+    grace,
     pauseLog,
     clock.nowSec,
     // #3525 — the chain's latest sequencer outage window, read once per
@@ -273,7 +281,7 @@ function loanToJson(row: LoanRow, ctx: LoanJsonContext): Record<string, unknown>
     // "not known to be backed", which is withheld like a flagged one.
     initPrincipal: row.init_principal_unbacked === 0 ? (row.init_principal ?? null) : null,
     // #2467 — the rate and duration the loan EXECUTED at, as opposed to the
-    // live `interestRateBps` / `durationDays`, which `LoanExtended` rewrites.
+    // live `interestRateBps` / `durationDays`, which `LoanTermsChanged` rewrites.
     // Null unless the ledger backs both (0058) — never the live terms.
     // Backed only on the explicit 0, for the reason above.
     initRateBps: row.init_terms_unbacked === 0 ? (row.init_rate_bps ?? null) : null,
@@ -1051,43 +1059,17 @@ async function handleWalletActivity(
 }
 
 /**
- * SQL: whether a basket loan still holds a collateral slice for its lender
- * side after a hand-over tried it (#4537): a `BasketSliceKept` with no
- * `BasketSliceHandedOver` of the same leg after it. Such a slice is collected
- * later by the holder of the lender position, whose token is not retired
- * until the last one has moved. A borrower's held remainder is another record
- * (`BasketRestHeld`) and is not read here.
- */
-export function lenderSliceOpenSql(chainId: string, loanId: string): string {
-  return `EXISTS (
-             SELECT 1 FROM activity_events kept
-              WHERE kept.chain_id = ${chainId} AND kept.loan_id = ${loanId}
-                AND kept.kind = 'BasketSliceKept' AND json_valid(kept.args_json)
-                AND NOT EXISTS (
-                  SELECT 1 FROM activity_events moved
-                   WHERE moved.chain_id = kept.chain_id AND moved.loan_id = kept.loan_id
-                     AND moved.kind = 'BasketSliceHandedOver' AND json_valid(moved.args_json)
-                     AND json_extract(moved.args_json, '$.asset') = json_extract(kept.args_json, '$.asset')
-                     AND (moved.block_number > kept.block_number
-                       OR (moved.block_number = kept.block_number AND moved.log_index > kept.log_index))
-                ))`;
-}
-
-/**
  * GET /claimables/:addr?chainId=8453
  *
  * Returns the wallet's open claim opportunities — loans where this
- * wallet *currently* holds the position NFT for the side in question
- * AND the matching `*FundsClaimed` event has NOT yet fired for that
- * (loanId, claimant) pair. Two filters compose:
+ * wallet *currently* holds the position NFT for the side in question.
  *
- *   1. **Live-ownership filter** (chain) — multicall ownerOf for both
- *      lenderTokenId and borrowerTokenId on every terminal-status
- *      loan; keep loans where the wallet owns either NFT. Captures
- *      secondary-market NFT buyers correctly.
- *   2. **Already-claimed filter** (D1) — exclude loans where the
- *      matching `*FundsClaimed` activity event has already fired
- *      with this wallet as claimant.
+ * The position token is the ONE record of whether a side is finished: a
+ * claim that leaves nothing retires it, which sets `*_current_owner` to
+ * zero. A `*FundsClaimed` event is not that record: the claim of a basket
+ * loan emits it while a share whose token refused the move is still held
+ * for that side, and the same side claims again later. So claim events are
+ * never consulted here, the same rule /claim-candidates follows.
  *
  * 'settled' loans are skipped — that status means BOTH sides already
  * claimed (LoanSettled event flipped them). 'internal_matched' IS
@@ -1115,10 +1097,10 @@ export async function handleClaimables(
     // #749 — PURE D1: the wallet's OWN terminal loans, filtered on the
     // indexer-maintained `*_current_owner` columns (kept authoritative by the
     // chainIndexer.ts Transfer/burn + LoanSold + LoanObligationTransferred +
-    // accept-seed handlers). A claim BURNS the position NFT → its
-    // `*_current_owner` is set to `0x0`, which never equals a real wallet, so a
-    // claimed side automatically drops out (the already-claimed activity filter
-    // below is then belt-and-suspenders). Zero operator RPC; the FRONTEND layers
+    // accept-seed handlers). A claim that finishes a side retires its position
+    // NFT → its `*_current_owner` is set to `0x0`, which never equals a real
+    // wallet, so a finished side drops out and an unfinished one stays. Zero
+    // operator RPC; the FRONTEND layers
     // the on-chain `getUserPositionLoans` verify via the user's own RPC.
     // #1247 PAG-011-adjacent (PAG-007) — the one row route that had no
     // LIMIT: cap at the CLAIM_CANDIDATES_CAP most-recently-TERMINAL
@@ -1138,39 +1120,19 @@ export async function handleClaimables(
     // no current consumer reads it (the client was removed in #988 —
     // see the note on this endpoint further down), and the Claim Center
     // layers an on-chain verify over this discovery anyway.
-    // Each side also excludes rows whose claim ALREADY fired (r4): a
-    // claim burns the position NFT so the owner projection normally
-    // evicts the row, but if that projection lags, claimed rows would
-    // consume window slots and push older UNclaimed candidates out of
-    // the clipped view. The exclusion must happen before LIMIT — the
-    // JS claimed-set filter below stays as belt-and-suspenders and for
-    // the cross-side split (a both-sides holder's row can be claimed
-    // on one side only). The NOT EXISTS probes idx_activity_chain_loan
-    // per examined row, all of which are the wallet's own.
-    // A lender's claim on a basket loan can leave a collateral slice its token
-    // refused (`lenderSliceOpenSql`): the claim happened, the lender side is
-    // not done, and the position token stays. Both exclusions ask that rule.
-    const sideRows = (
-      col: 'lender_current_owner' | 'borrower_current_owner',
-      claimKind: 'LenderFundsClaimed' | 'BorrowerFundsClaimed',
-    ) =>
+    const sideRows = (col: 'lender_current_owner' | 'borrower_current_owner') =>
       env.DB.prepare(
         `SELECT * FROM loans
          WHERE chain_id = ? AND ${col} = ?
            AND status IN ('repaid', 'defaulted', 'liquidated', 'internal_matched')
-           AND (NOT EXISTS (
-             SELECT 1 FROM activity_events e
-              WHERE e.chain_id = loans.chain_id AND e.loan_id = loans.loan_id
-                AND e.kind = '${claimKind}' AND e.actor = ?
-           )${claimKind === 'LenderFundsClaimed' ? ` OR ${lenderSliceOpenSql('loans.chain_id', 'loans.loan_id')}` : ''})
          ORDER BY (terminal_at IS NULL) ASC, terminal_at DESC, loan_id DESC
          LIMIT ?`,
       )
-        .bind(chainId, addr, addr, CLAIM_CANDIDATES_CAP + 1)
+        .bind(chainId, addr, CLAIM_CANDIDATES_CAP + 1)
         .all<LoanRow>();
     const [lenderSide, borrowerSide] = await Promise.all([
-      sideRows('lender_current_owner', 'LenderFundsClaimed'),
-      sideRows('borrower_current_owner', 'BorrowerFundsClaimed'),
+      sideRows('lender_current_owner'),
+      sideRows('borrower_current_owner'),
     ]);
     // Dedup (one wallet can hold BOTH position NFTs of a loan), then
     // re-sort the union by the same recency key and clip.
@@ -1226,55 +1188,10 @@ export async function handleClaimables(
         truncated,
       });
     }
-    // Pre-fetch already-claimed loan IDs so we can dedup in memory
-    // without N round trips. One query per side. (Belt-and-suspenders: a claimed
-    // position NFT is burned, so its `*_current_owner` is already `0x0`.)
-    // #1247 PAG-007 (Codex #1269 r1+r2) — the claimed sets are only
-    // ever consulted for the ≤CAP kept rows, so the lookups are EXACT:
-    // scoped to the kept loan ids via `json_each` over ONE bound JSON
-    // array (a flat IN(id, id, …) of up to 200 ids would exceed D1's
-    // 100-bound-parameter cap, and an id-floor predicate is porous
-    // when the kept window is sparse — an old kept id would re-open
-    // the wallet's whole later claim history).
-    const keptIdsJson = JSON.stringify(rows.map((r) => r.loan_id));
-    const claimedLender = new Set<number>();
-    const claimedBorrower = new Set<number>();
-    const lenderClaims = (
-      await env.DB.prepare(
-        `SELECT DISTINCT loan_id FROM activity_events
-         WHERE chain_id = ? AND kind = 'LenderFundsClaimed' AND actor = ?
-           AND loan_id IN (SELECT value FROM json_each(?))
-           AND NOT ${lenderSliceOpenSql('activity_events.chain_id', 'activity_events.loan_id')}`,
-      )
-        .bind(chainId, addr, keptIdsJson)
-        .all<{ loan_id: number }>()
-    ).results ?? [];
-    for (const r of lenderClaims) claimedLender.add(r.loan_id);
-    const borrowerClaims = (
-      await env.DB.prepare(
-        `SELECT DISTINCT loan_id FROM activity_events
-         WHERE chain_id = ? AND kind = 'BorrowerFundsClaimed' AND actor = ?
-           AND loan_id IN (SELECT value FROM json_each(?))`,
-      )
-        .bind(chainId, addr, keptIdsJson)
-        .all<{ loan_id: number }>()
-    ).results ?? [];
-    for (const r of borrowerClaims) claimedBorrower.add(r.loan_id);
-    // Split by which side's current-owner is `addr` (a wallet can hold BOTH NFTs
-    // of one loan), then drop sides already claimed.
-    const asLender: LoanRow[] = [];
-    const asBorrower: LoanRow[] = [];
-    for (const row of rows) {
-      if (row.lender_current_owner === addr && !claimedLender.has(row.loan_id)) {
-        asLender.push(row);
-      }
-      if (
-        row.borrower_current_owner === addr &&
-        !claimedBorrower.has(row.loan_id)
-      ) {
-        asBorrower.push(row);
-      }
-    }
+    // Split by which side's current-owner is `addr` (a wallet can hold BOTH
+    // NFTs of one loan).
+    const asLender = rows.filter((r) => r.lender_current_owner === addr);
+    const asBorrower = rows.filter((r) => r.borrower_current_owner === addr);
     const ctx = await loanJsonContext(env, chainId, [...asLender, ...asBorrower]);
     return jsonResponse({
       chainId,
@@ -1746,7 +1663,7 @@ export async function handleLoansRecent(req: Request, env: Env): Promise<Respons
     if (market.durationDays !== null) {
       // #1142 — scope by the one placement rule the candles use
       // (marketPlacement.ts): the AGREED tenor, and only when the agreed
-      // terms are confirmed. `LoanExtended` rewrites the live
+      // terms are confirmed. `LoanTermsChanged` rewrites the live
       // `duration_days`, which moved an extended 30d fill into the 60d tape;
       // an unconfirmed snapshot names a tenor that may be a guess. Rides
       // 0071's partial index.
@@ -1986,7 +1903,7 @@ export async function handleLoansTimeseries(
  *
  * IMMUTABLE FILL TERMS (Codex #1139 round-5 P2): a candle is a record of
  * EXECUTED fills, but the loans row is a mutable projection — PartialRepaid /
- * swap-partial / internal-match rewrite `principal`, and LoanExtended
+ * swap-partial / internal-match rewrite `principal`, and LoanTermsChanged
  * rewrites `interest_rate_bps` + `duration_days` in place. Reading those
  * live would retroactively shrink executed volume and teleport an extended
  * 30d fill into the 60d market at its original start_at. So BOTH the tenor
@@ -2008,7 +1925,7 @@ export async function handleLoansTimeseries(
  * 0056) is counted in its bucket's `unrecordedPrincipalFills` and left out of
  * `principalTotal`.
  * `start_at` needs no snapshot — it is written once at insert and no
- * handler updates it (LoanExtended/partial repay reset `start_time`, a
+ * handler updates it (LoanTermsChanged/partial repay reset `start_time`, a
  * different column).
  *
  * Aggregation split (§7): SQL selects the market's rows in the range ordered

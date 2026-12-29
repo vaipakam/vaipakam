@@ -3,7 +3,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "./LibVaipakam.sol";
-import {LibLoanCollateral} from "./LibLoanCollateral.sol";
+import {LibPositionNFT} from "./LibPositionNFT.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {ProfileFacet} from "../facets/ProfileFacet.sol";
 import {NumeraireValueFacet} from "../facets/NumeraireValueFacet.sol";
@@ -97,14 +97,27 @@ library LibCompliance {
     ///         duration, recorded at the opening) plus its liquid collateral.
     ///         Every check on a live loan uses it: a party stepping in by
     ///         sale, takeover or handover, and the time-based default.
+    ///         #4537 — hosted on `NumeraireValueFacet`, which counts every leg
+    ///         of a basket, so no caller carries the sum.
     function loanValueNumeraire(address diamond, LibVaipakam.Loan storage loan) internal view returns (uint256) {
-        return loan.assetType == LibVaipakam.AssetType.ERC20
-            ? calculateValueNumeraire(
-                diamond, loan.principalAsset, loan.principal, LibLoanCollateral.asset(loan), LibLoanCollateral.amount(loan)
-            )
-            : calculateValueNumeraire(
-                diamond, loan.prepayAsset, loan.prepayAmount, LibLoanCollateral.asset(loan), LibLoanCollateral.amount(loan)
-            );
+        return NumeraireValueFacet(diamond).getLiquidLoanValue(loan.id);
+    }
+
+    /// @notice Whether `loan` may be closed by a time-based default as far as
+    ///         the KYC tiers go: the one rule the default applies, for one
+    ///         collateral asset, a basket and a rental alike, and
+    ///         {DefaultedFacet.defaultKycAdmission} reports (#2083).
+    /// @dev    The holder of the lender position's token, who is owed the
+    ///         proceeds, must clear the tier for the loan's value
+    ///         ({loanValueNumeraire}). A loan worth 0 always passes. Whoever
+    ///         sends the default is not asked. Passes everyone while KYC
+    ///         enforcement is off, as on the retail deploy.
+    /// @param loan The live loan.
+    /// @return True when the default may go ahead.
+    function mayDefault(LibVaipakam.Loan storage loan) internal view returns (bool) {
+        uint256 valueNumeraire = loanValueNumeraire(address(this), loan);
+        return valueNumeraire == 0
+            || ProfileFacet(address(this)).meetsKYCRequirement(LibPositionNFT.ownerOf(loan.lenderTokenId), valueNumeraire);
     }
 
     /// @notice Numeraire value, 1e18-scaled, of a principal and a collateral

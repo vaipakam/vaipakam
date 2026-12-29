@@ -77,8 +77,8 @@ export function changeCall(change: RiskChange, s: RiskSettings): { functionName:
 /** When the change would count if sent now: at once, or after the waiting
  *  period from the block that records it (so an estimate until then). */
 export function changeEffectiveAt(change: RiskChange, s: RiskSettings): bigint | null {
+  if (change.kind === 'level') return change.level > s.effective && s.raiseWait !== 0n ? s.chainNow + s.raiseWait : null;
   if (s.cooldown === 0n) return null;
-  if (change.kind === 'level') return change.level > s.effective ? s.chainNow + s.cooldown : null;
   // Switching strict mode on counts at once; switching it off keeps it
   // applying for the period.
   return change.on ? null : s.chainNow + s.cooldown;
@@ -86,7 +86,7 @@ export function changeEffectiveAt(change: RiskChange, s: RiskSettings): bigint |
 
 /** Whether a re-read moved anything the change's receipt states or relies on. */
 export function changeMoved(change: RiskChange, a: RiskSettings, b: RiskSettings): boolean {
-  if (a.cooldown !== b.cooldown || a.gateOn !== b.gateOn) return true;
+  if (a.cooldown !== b.cooldown || a.raiseWait !== b.raiseWait || a.gateOn !== b.gateOn) return true;
   if (change.kind === 'strict') return a.strict !== b.strict || a.strictUntil !== b.strictUntil;
   return a.nonce !== b.nonce || a.termsVersion !== b.termsVersion || a.held !== b.held || a.effective !== b.effective || a.stale !== b.stale || a.unlockAt !== b.unlockAt;
 }

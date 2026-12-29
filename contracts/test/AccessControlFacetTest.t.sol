@@ -51,7 +51,6 @@ contract AccessControlFacetTest is Test {
         assertTrue(AccessControlFacet(address(diamond)).hasRole(LibAccessControl.ADMIN_ROLE, owner));
         assertTrue(AccessControlFacet(address(diamond)).hasRole(LibAccessControl.PAUSER_ROLE, owner));
         assertTrue(AccessControlFacet(address(diamond)).hasRole(LibAccessControl.KYC_ADMIN_ROLE, owner));
-        assertTrue(AccessControlFacet(address(diamond)).hasRole(LibAccessControl.ORACLE_ADMIN_ROLE, owner));
         assertTrue(AccessControlFacet(address(diamond)).hasRole(LibAccessControl.RISK_ADMIN_ROLE, owner));
     }
 
@@ -180,7 +179,6 @@ contract AccessControlFacetTest is Test {
         assertEq(AccessControlFacet(address(diamond)).ADMIN_ROLE(), LibAccessControl.ADMIN_ROLE);
         assertEq(AccessControlFacet(address(diamond)).PAUSER_ROLE(), LibAccessControl.PAUSER_ROLE);
         assertEq(AccessControlFacet(address(diamond)).KYC_ADMIN_ROLE(), LibAccessControl.KYC_ADMIN_ROLE);
-        assertEq(AccessControlFacet(address(diamond)).ORACLE_ADMIN_ROLE(), LibAccessControl.ORACLE_ADMIN_ROLE);
         assertEq(AccessControlFacet(address(diamond)).RISK_ADMIN_ROLE(), LibAccessControl.RISK_ADMIN_ROLE);
     }
 

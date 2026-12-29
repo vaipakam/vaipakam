@@ -8,6 +8,7 @@ import {OfferAcceptFacet} from "./OfferAcceptFacet.sol";
 import {OfferPreviewFacet} from "./OfferPreviewFacet.sol";
 import {OfferMatchFacet} from "./OfferMatchFacet.sol";
 import {MatchPreviewFacet} from "./MatchPreviewFacet.sol";
+import {BasketMatchFacet} from "./BasketMatchFacet.sol";
 
 /**
  * @title  StandingOfferCheckFacet
@@ -22,7 +23,8 @@ import {MatchPreviewFacet} from "./MatchPreviewFacet.sol";
  *
  *         - **A posted request** ({checkAgainstRequest}): the borrower's own
  *           stored borrower offer, matched against the standing offer. The
- *           match preview's refusals are the test, and the borrower the verdict
+ *           match preview's refusals are the test (the basket match's when
+ *           both are basket offers), and the borrower the verdict
  *           speaks for is that request's creator.
  *         - **No posted request** ({checkForAmount}): a direct accept, which
  *           always lends the offer's whole open amount. So a borrower with no
@@ -55,6 +57,8 @@ contract StandingOfferCheckFacet {
     ///         deleted). `NotALenderOffer`: it is a borrower offer.
     ///         `DifferentTerms`: its assets or term are not the ones quoted
     ///         (accept path only; the match preview checks terms itself).
+    ///         `DifferentCollateral`: one side is a basket offer and the other
+    ///         names a single collateral asset, so no route joins them.
     ///         `Accept` / `Match`: the preview's own refusal, in `code` (an
     ///         `OfferAcceptFacet.AcceptError` or `LibOfferMatch.MatchError`).
     enum RefusedBy {
@@ -63,7 +67,8 @@ contract StandingOfferCheckFacet {
         NotALenderOffer,
         DifferentTerms,
         Accept,
-        Match
+        Match,
+        DifferentCollateral
     }
 
     /// @notice One check's answer. Figures are set only when `Checked`.
@@ -97,9 +102,15 @@ contract StandingOfferCheckFacet {
         if (!_pointedLenderOffer(c)) return c;
         LibVaipakam.Offer storage request = LibVaipakam.storageSlot().offers[borrowerOfferId];
         address borrower = request.creator;
-        LibOfferMatch.MatchResult memory r = MatchPreviewFacet(address(this)).previewMatch(
-            standingOfferId, borrowerOfferId, borrower, borrower
-        );
+        // A basket offer is matched only by a basket request, through the
+        // basket match; a single offer only through the single match.
+        bool basket = LibLoanCollateral.isBasket(LibVaipakam.storageSlot().offers[standingOfferId]);
+        if (borrower != address(0) && LibLoanCollateral.isBasket(request) != basket) {
+            return _refused(c, RefusedBy.DifferentCollateral, 0);
+        }
+        LibOfferMatch.MatchResult memory r = basket
+            ? BasketMatchFacet(address(this)).previewBasketMatch(standingOfferId, borrowerOfferId, borrower, borrower)
+            : MatchPreviewFacet(address(this)).previewMatch(standingOfferId, borrowerOfferId, borrower, borrower);
         if (r.errorCode != LibOfferMatch.MatchError.Ok) {
             return _refused(c, RefusedBy.Match, uint8(r.errorCode));
         }
@@ -128,6 +139,9 @@ contract StandingOfferCheckFacet {
         c.offerId = standingOfferId;
         if (!_pointedLenderOffer(c)) return c;
         LibVaipakam.Offer storage offer = LibVaipakam.storageSlot().offers[standingOfferId];
+        // The request names one collateral asset; a basket offer takes two or
+        // three, so it cannot be compared and is refused by name.
+        if (LibLoanCollateral.isBasket(offer)) return _refused(c, RefusedBy.DifferentCollateral, 0);
         if (
             offer.lendingAsset != lendingAsset || LibLoanCollateral.asset(offer) != collateralAsset
                 || offer.durationDays != durationDays

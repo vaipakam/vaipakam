@@ -29,6 +29,7 @@ import {IVaipakamPrepayCallbacks} from "../../src/seaport/IVaipakamPrepayCallbac
 import {ISeaportOrderHash, ISeaportCancel} from "../../src/seaport/ISeaportOrderHash.sol";
 
 import {LibVaipakam} from "../../src/libraries/LibVaipakam.sol";
+import {LibOfferListing} from "../../src/libraries/LibOfferListing.sol";
 
 /// @notice #1279 — the collateral as a real ERC-721, so the zone's
 ///         post-transfer holder read sees an owner. The fill harness moves no
@@ -93,9 +94,6 @@ contract MockVaipakamDiamond is IVaipakamPrepayContext, IVaipakamPrepayCallbacks
     uint96 public recordProceedsOfferId;
     address public recordProceedsAsset;
     uint256 public recordProceedsAmount;
-    bool public sanctionsCalled;
-    uint96 public sanctionsOfferId;
-    address public sanctionsWallet;
 
     function markOfferConsumedBySale(uint96 offerId) external override {
         markConsumedCalled = true;
@@ -135,13 +133,19 @@ contract MockVaipakamDiamond is IVaipakamPrepayContext, IVaipakamPrepayCallbacks
         return 1;
     }
 
-    function assertOfferFillNotSanctioned(uint96 offerId, address borrowerWallet)
-        external
-        override
-    {
-        sanctionsCalled = true;
-        sanctionsOfferId = offerId;
-        sanctionsWallet = borrowerWallet;
+    /// @dev Set by a test: the wallet the Diamond names as the seller, and
+    ///      whether the listing's position has moved.
+    address public listingSeller;
+    bool public listingMoved;
+    function setOfferListing(address seller, bool moved) external {
+        (listingSeller, listingMoved) = (seller, moved);
+    }
+    function requireOfferListingLive(uint96 offerId) external view override returns (address) {
+        if (listingMoved) revert LibOfferListing.OfferListingNotLive(offerId);
+        return listingSeller;
+    }
+    function isOfferListingLive(uint96) external view override returns (bool) {
+        return !listingMoved;
     }
 
     // #825-r3 — the executor's fill-time re-screen calls
@@ -240,6 +244,7 @@ contract CollateralListingExecutorTest is Test {
         collateralAsset = address(collateral);
 
         diamond = new MockVaipakamDiamond();
+        diamond.setOfferListing(borrowerHolder, false);
 
         // Deploy the executor behind an ERC1967 proxy + initialize.
         CollateralListingExecutor implementation = new CollateralListingExecutor();
@@ -904,6 +909,42 @@ contract CollateralListingExecutorTest is Test {
                 feeTo
             )
         );
+        executor.authorizeOrder(p);
+    }
+
+    /// @notice An offer's listing asks the account rule about its seller, the
+    ///         wallet the Diamond names, not the wallet recorded at posting.
+    function test_offerOrder_asksTheSellerTheDiamondNames() public {
+        bytes32 h = keccak256("offer-order-seller");
+        _recordOfferOrderAs(h, TEST_OFFER_ID);
+        address seller = makeAddr("listingSeller");
+        diamond.setOfferListing(seller, false);
+        ZoneParameters memory p = _validOfferZoneParams(h);
+
+        diamond.setRefusedLeg(seller, seller, true);
+        vm.prank(seaport);
+        vm.expectRevert(
+            abi.encodeWithSelector(CollateralListingExecutor.ProtectedListingLegRefused.selector, seller, seller)
+        );
+        executor.authorizeOrder(p);
+
+        diamond.setRefusedLeg(seller, seller, false);
+        diamond.setRefusedLeg(borrowerHolder, borrowerHolder, true);
+        vm.prank(seaport);
+        assertEq(executor.authorizeOrder(p), CollateralListingExecutor.authorizeOrder.selector);
+    }
+
+    /// @notice An offer's listing the Diamond no longer holds live is neither
+    ///         valid to the marketplace nor filled.
+    function test_offerOrder_notLive_isNotValidAndDoesNotFill() public {
+        bytes32 h = keccak256("offer-order-live");
+        _recordOfferOrderAs(h, TEST_OFFER_ID);
+        ZoneParameters memory p = _validOfferZoneParams(h);
+        assertTrue(executor.isOrderValid(h));
+        diamond.setOfferListing(borrowerHolder, true);
+        assertFalse(executor.isOrderValid(h));
+        vm.prank(seaport);
+        vm.expectRevert(abi.encodeWithSelector(LibOfferListing.OfferListingNotLive.selector, TEST_OFFER_ID));
         executor.authorizeOrder(p);
     }
 

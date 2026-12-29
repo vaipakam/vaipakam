@@ -46,12 +46,11 @@ contract CheckSelectors is Script {
     {
         // OfferFacet split: cancelOffer + getCompatibleOffers moved
         // to OfferCancelFacet for the EIP-170 split.
-        selectors = new bytes4[](5);
+        selectors = new bytes4[](4);
         selectors[0] = OfferCreateFacet.createOffer.selector;
         selectors[1] = OfferAcceptFacet.acceptOffer.selector;
-        selectors[2] = OfferCreateFacet.getUserVault.selector;
-        selectors[3] = OfferCancelFacet.cancelOffer.selector;
-        selectors[4] = OfferCancelFacet.getCompatibleOffers.selector;
+        selectors[2] = OfferCancelFacet.cancelOffer.selector;
+        selectors[3] = OfferCancelFacet.getCompatibleOffers.selector;
         // selectors[5] = OfferFacet._simulateLTV.selector;
         // selectors[6] = OfferFacet._calculateCurrentBorrowBalance.selector;
         // selectors[7] = OfferFacet._calculateTransactionValueNumeraire.selector;
@@ -76,10 +75,11 @@ contract CheckSelectors is Script {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](3); // Adjust count
+        selectors = new bytes4[](4); // Adjust count
         selectors[0] = DefaultedFacet.triggerDefault.selector;
         selectors[1] = DefaultedFacet.isLoanDefaultable.selector;
         selectors[2] = DefaultedFacet.defaultKycAdmission.selector;
+        selectors[3] = DefaultedFacet.endFailedSaleRecord.selector;
     }
 
     // Add similar functions for other facets, e.g., getProfileFacetSelectors() { ... ProfileFacet.setTradeAllowance.selector; ... }

@@ -63,7 +63,7 @@ import {
   type Mined,
   type OfferGroup,
 } from '../data/batchCloseOut';
-import { MAX_MULTICALL_CALLS, chunkForMulticall, encodeBestEffort } from '../data/multicall';
+import { chunkForMulticall, encodeBestEffort } from '../data/multicall';
 import {
   planRefinanceForBatch,
   refinanceRequestStake,
@@ -345,7 +345,7 @@ export function BatchRefinancePanel({
       const attached = new Set<string>();
       const unsure = new Set<string>();
       setStage({ kind: 'sending', step: 'attaching' });
-      for (const chunk of chunkForMulticall(signed, MAX_MULTICALL_CALLS)) {
+      for (const chunk of chunkForMulticall(signed)) {
         let submitted: `0x${string}` | null = null;
         let mined: Mined;
         try {

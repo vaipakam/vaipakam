@@ -18,7 +18,8 @@ interface IConfidencePoolReader {
     ///               in the asset's base units (zero = not tested) at
     ///               `marks[4 * slots.length ..]`.
     /// @return tier       The figure credited no more than the average
-    ///                    depth: every step up to it is shown to clear.
+    ///                    depth: every step up to it is shown to clear, for
+    ///                    a sale and for a purchase of its size alike.
     /// @return tierAtMost That figure with every undecided size passing.
     /// @return liveTier   The figure credited the liquidity as it stands,
     ///                    undecided sizes passing.
@@ -29,7 +30,8 @@ interface IConfidencePoolReader {
     ///                    their average.
     /// @return lead       The pool that cleared the highest size in the
     ///                    capped figure (ties: the lower address; zero =
-    ///                    none).
+    ///                    none), for a sale of the asset.
+    /// @return purchaseLead The same for a purchase of the asset (row 60b).
     function readPools(address asset, address[] calldata slots, uint256[] calldata marks)
         external
         view
@@ -40,6 +42,7 @@ interface IConfidencePoolReader {
             address[] memory pools,
             address[] memory stopped,
             address[] memory unread,
-            address lead
+            address lead,
+            address purchaseLead
         );
 }

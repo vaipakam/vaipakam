@@ -65,7 +65,7 @@ contract ConfigureVPFIToken is Script {
 
         // Pre-flight role check. `setVPFIToken` / `setCanonicalVPFIChain`
         // enforce `onlyRole(ADMIN_ROLE)`; without it the broadcasts revert
-        // on-chain with no useful surface. Mirror ConfigureVPFIBuy's pattern.
+        // on-chain with no useful surface.
         address broadcaster = adminSigner.addr;
         require(
             AccessControlFacet(diamond).hasRole(keccak256("ADMIN_ROLE"), broadcaster),

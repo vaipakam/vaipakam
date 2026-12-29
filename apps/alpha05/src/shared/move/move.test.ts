@@ -23,8 +23,8 @@ const plain = { enabled: false, locked: false, delaySeconds: 0, requireCosign: f
 const loan = (id: bigint, over: object = {}) =>
   ({ id, status: 0, assetType: 0, collateralAssetType: 0, collateralAsset: A, collateralAmount: 100n, principal: 1_000n, principalAsset: B, borrowerTokenId: id, interestRateBps: 500n, ...over }) as unknown as LoanDetails;
 const from: TakeBackReview = {
-  identity: 'i', loanId: 1n, amount: 5n, loan: loan(1n), borrowerHolder: ME, borrowerLock: 0, swapOrderDead: null, paused: false, refinanceLive: false, collateralLiquid: true,
-  maxWithdrawable: 20n, healthFactor: 2n * 10n ** 18n, ltvBps: 4_000n, protection: plain, route: 'credit', vault: ME, amountCheck: { ok: true }, dryRun: null, verdict: OPEN, readAt: 1,
+  identity: 'i', loanId: 1n, amount: 5n, loan: loan(1n), borrowerHolder: ME, borrowerLock: 0, swapOrderDead: null, orderGivesWay: null, paused: false, refinanceLive: false, collateralLiquid: true,
+  maxWithdrawable: 20n, hold: null, healthFactor: 2n * 10n ** 18n, ltvBps: 4_000n, protection: plain, route: 'credit', vault: ME, amountCheck: { ok: true }, dryRun: null, verdict: OPEN, readAt: 1,
 };
 const add: MoveReview = {
   identity: 'i', draft: { from: 1n, to: 2n, amount: 5n, belowBps: null }, kind: 'add', from,

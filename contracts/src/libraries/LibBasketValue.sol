@@ -24,10 +24,15 @@ library LibBasketValue {
     ///         only a borrower's offer accepted directly by a lender may carry;
     ///         a lender's offer or slot always states a cap above zero.
     /// @param asset The leg's asset.
+    /// @param lendingAsset The asset the basket loan lends.
     /// @param lenderCapBps The lender's own cap for the asset, in basis points.
     /// @return capBps The cap the leg opens at, in basis points.
-    function openingCapBps(address asset, uint16 lenderCapBps) internal view returns (uint16 capBps) {
-        (capBps,,) = BasketFacet(address(this)).basketLegOpeningCap(asset, lenderCapBps);
+    function openingCapBps(address asset, address lendingAsset, uint16 lenderCapBps)
+        internal
+        view
+        returns (uint16 capBps)
+    {
+        (capBps,,) = BasketFacet(address(this)).basketLegOpeningCap(asset, lendingAsset, lenderCapBps);
     }
 
     /// @notice Whether a basket of `legs` may back `principal` of

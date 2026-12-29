@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
-import {Ownable, Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step.sol";
-import {EnumerableSet} from "@openzeppelin/contracts/utils/structs/EnumerableSet.sol";
+import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
 import {IProtocolRegistryReader} from "../interfaces/IProtocolRegistryReader.sol";
+import {IOutflowLimitConfig} from "../interfaces/IOutflowLimitConfig.sol";
+import {IPriceGuardConfig} from "../interfaces/IPriceGuardConfig.sol";
+import {LibOutflowLimitBounds} from "./LibOutflowLimitBounds.sol";
+import {LibChangeLapse} from "../libraries/LibChangeLapse.sol";
+import {OwnerEpoch} from "./OwnerEpoch.sol";
 import {RegistryKeys} from "./RegistryKeys.sol";
 
 /**
@@ -12,26 +16,32 @@ import {RegistryKeys} from "./RegistryKeys.sol";
  * @author Vaipakam Developer Team
  * @notice The endpoints that the Diamond and every user vault must agree on,
  *         held outside the Diamond so that no facet can change them (#3272;
- *         `docs/DesignsAndPlans/VaultOutflowPolicyDesign.md` §3.6). It holds
- *         two kinds of entry, each named by a `bytes32` key from
- *         {RegistryKeys}:
- *         - a **pointer**: one address per key (the price guard). The
- *           treasury is not one: since #3569 it is the vault code's own
- *           immutable `TREASURY`, written nowhere else;
- *         - a **membership set**: any number of addresses per key (later the
- *           swap adapters and conduits).
- *         Pointers and sets are separate namespaces; {RegistryKeys} never
- *         gives one name to both.
+ *         `docs/DesignsAndPlans/VaultOutflowPolicyDesign.md` §3.6). Each
+ *         entry is a **pointer**: one address under one `bytes32` key from
+ *         {RegistryKeys}, and no other key is accepted. The treasury is not
+ *         one: since #3569 it is the vault code's own immutable `TREASURY`,
+ *         written nowhere else.
  *
  * @dev    Rules this contract holds by itself, whatever its owner's own
  *         configuration says:
  *         - It is not upgradeable. A different rule set is a new deploy.
- *         - The pointers and set members passed to the constructor are the
- *           only writes that do not wait, and they exist only at construction.
- *         - Every change that ADDS trust waits: a pointer change, a new set
- *           member and a lowered delay are each a proposal by the owner (the
- *           Timelock) and an execution, by anyone, no sooner than the delay
- *           later. There is no instant path for any of them.
+ *         - The pointers passed to the constructor are the only writes that
+ *           do not wait, and they exist only at construction.
+ *         - A pointer change and a lowered delay are each a proposal by the
+ *           owner (the Timelock) and an execution, by anyone, no sooner than
+ *           the delay later. There is no instant path for either.
+ *         - No pointer is written without a look at what stands there
+ *           ({_probe}): at construction, at the proposal and again at the
+ *           execution. Every contract needs code, a price guard must state
+ *           the registry's unit of account, and the withdrawal limit settings
+ *           must lie inside the coded bounds, in that same unit. A wrong
+ *           address here would stop every price or every withdrawal for as
+ *           long as the way back waits.
+ *         - The unit of account is the first price guard's, fixed at
+ *           construction. A figure stored in one unit is never read in
+ *           another through a changed pointer.
+ *         - A change of owner voids what the old owner proposed
+ *           ({OwnerEpoch}).
  *         - The delay is never below {MIN_DELAY} (the VaultBeacon's code
  *           delay) and never above {MAX_DELAY}. Raising it applies at once,
  *           because a longer wait only tightens. Lowering it waits the
@@ -45,15 +55,15 @@ import {RegistryKeys} from "./RegistryKeys.sol";
  *         - Every waiting time is fixed when it is proposed. A later change of
  *           the delay never moves the execution time of a change already
  *           pending, in either direction.
- *         - One pending change at a time per pointer key, per set member and
- *           for the delay. Proposing again while one is pending reverts; the
+ *         - A change can be applied for a fixed time after its wait, then it
+ *           has lapsed ({LibChangeLapse}): it reads as none, and the same
+ *           change may be proposed again.
+ *         - One pending change at a time per pointer key and for the delay.
+ *           Proposing again while one is pending reverts; the
  *           pending one is cancelled first. So every execution time and every
  *           event names exactly one change.
  *         - The guardian (the Pauser Safe) and the owner may cancel any
  *           pending change. Cancelling only ever refuses a change.
- *         - Removing a set member is instant, for the owner or the guardian,
- *           because a removal can only stop value moving. It also cancels a
- *           pending add of the same member.
  *         - A pointer is never cleared to zero: it is replaced, through the
  *           same delay. Consumers read it through {requirePointer}, which
  *           refuses an unset key, so no caller treats `address(0)` as a real
@@ -64,9 +74,7 @@ import {RegistryKeys} from "./RegistryKeys.sol";
  *         own delay and canceller already stand in front of that call, and
  *         the handover moves every guardian to the Pauser Safe in one loop.
  */
-contract ProtocolRegistry is Ownable2Step, IProtocolRegistryReader {
-    using EnumerableSet for EnumerableSet.AddressSet;
-
+contract ProtocolRegistry is OwnerEpoch, IProtocolRegistryReader {
     // ─── Constants ───────────────────────────────────────────────────────
 
     /// @notice The shortest delay the registry accepts. A constant, so no
@@ -89,36 +97,48 @@ contract ProtocolRegistry is Ownable2Step, IProtocolRegistryReader {
     ///         replacement. A test keeps the two figures equal. The
     ///         {RegistryKeys.RATE_REFERENCE} pointer waits the same (#3337
     ///         part 1): the rate reference holds its sources behind
-    ///         `RateReference.MIN_DELAY`, also 7 days.
+    ///         `RateReference.MIN_DELAY`, also 7 days. The
+    ///         {RegistryKeys.OUTFLOW_LIMIT} pointer waits it too: a new
+    ///         settings contract changes every limit at once, so it is never
+    ///         the faster way than loosening one setting in the old.
     uint256 public constant PRICE_GUARD_MIN_DELAY = 7 days;
+
+    /// @dev The words `IOutflowLimitConfig.limits` answers with.
+    uint256 private constant LIMITS_WORDS = 10;
+    /// @dev The words `IOutflowLimitConfig.unitRoom` answers with.
+    uint256 private constant UNIT_ROOM_WORDS = 4;
 
     // ─── Types ───────────────────────────────────────────────────────────
 
-    /// @dev A proposed pointer value. `executableAt` 0 means nothing is pending.
+    /// @dev A proposed pointer value. `executableAt` 0 means nothing is
+    ///      pending; `epoch` is the {ownerEpoch} it was asked in.
     struct PendingPointer {
         address next;
         uint64 executableAt;
+        uint64 epoch;
     }
 
     /// @dev A proposed lowering of the delay. `executableAt` 0 means nothing is pending.
     struct PendingDelay {
         uint64 delay;
         uint64 executableAt;
+        uint64 epoch;
     }
 
     // ─── Storage ─────────────────────────────────────────────────────────
 
-    /// @notice The Pauser Safe: may cancel any pending change and remove a set member.
+    /// @notice The Pauser Safe: may cancel any pending change.
     address public guardian;
+
+    /// @notice The unit of account every price and every value limit on this
+    ///         network is stated in: the first price guard's.
+    bytes32 public immutable NUMERAIRE_SYMBOL;
 
     /// @notice The wait between proposing and executing a change.
     uint256 public delay;
 
     mapping(bytes32 => address) private _pointers;
     mapping(bytes32 => PendingPointer) private _pendingPointers;
-    mapping(bytes32 => EnumerableSet.AddressSet) private _members;
-    /// @dev set => member => the time its pending add may execute (0 = none).
-    mapping(bytes32 => mapping(address => uint64)) private _pendingAdds;
     PendingDelay private _pendingDelay;
 
     // ─── Events ──────────────────────────────────────────────────────────
@@ -126,10 +146,6 @@ contract ProtocolRegistry is Ownable2Step, IProtocolRegistryReader {
     event PointerProposed(bytes32 indexed key, address indexed current, address indexed next, uint256 executableAt);
     event PointerSet(bytes32 indexed key, address indexed oldValue, address indexed newValue);
     event PointerCancelled(bytes32 indexed key, address indexed next, address indexed by);
-    event MemberProposed(bytes32 indexed set, address indexed member, uint256 executableAt);
-    event MemberAdded(bytes32 indexed set, address indexed member);
-    event MemberAddCancelled(bytes32 indexed set, address indexed member, address indexed by);
-    event MemberRemoved(bytes32 indexed set, address indexed member, address indexed by);
     event DelayProposed(uint256 oldDelay, uint256 newDelay, uint256 executableAt);
     event DelaySet(uint256 oldDelay, uint256 newDelay);
     event DelayCancelled(uint256 newDelay, address indexed by);
@@ -143,8 +159,16 @@ contract ProtocolRegistry is Ownable2Step, IProtocolRegistryReader {
     error ChangePending();
     error NothingPending();
     error TooEarly(uint256 executableAt);
-    error AlreadyMember(bytes32 set, address member);
-    error NotMember(bytes32 set, address member);
+    /// @notice `key` is not one of {RegistryKeys}.
+    error UnknownKey(bytes32 key);
+    /// @notice No contract stands at `next`.
+    error PointerHasNoCode(bytes32 key, address next);
+    /// @notice `next` does not answer as the contract `key` names.
+    error PointerNotThatContract(bytes32 key, address next);
+    /// @notice `next` states another unit of account than the registry's.
+    error PointerInAnotherUnit(bytes32 key, bytes32 unit, bytes32 expected);
+    /// @notice The registry was given no price guard at construction.
+    error PriceGuardMissing();
     error DelayOutOfRange(uint256 requested, uint256 min, uint256 max);
     error RenounceDisabled();
     error LengthMismatch();
@@ -159,42 +183,27 @@ contract ProtocolRegistry is Ownable2Step, IProtocolRegistryReader {
     ///                  ONLY write to the registry that does not wait the
     ///                  delay, and it exists only here: once deployed, every
     ///                  pointer change goes through {proposePointer}.
-    /// @param values    Their values, one per key, none zero.
-    /// @param memberSets Set names for the members added at construction, one
-    ///                  entry per member, with no wait, for the same reason:
-    ///                  a fresh deploy whose vaults would refuse every fill
-    ///                  and fee with empty sets seeds them here. Like the
-    ///                  pointers, this exists only here; afterwards every add
-    ///                  goes through {proposeAdd}.
-    /// @param setMembers The members, one per entry of `memberSets`, none zero,
-    ///                  none repeated within its set.
-    constructor(
-        address owner_,
-        address guardian_,
-        uint256 delay_,
-        bytes32[] memory keys,
-        address[] memory values,
-        bytes32[] memory memberSets,
-        address[] memory setMembers
-    ) Ownable(owner_) {
+    ///                  The first is the price guard, whose unit of account
+    ///                  becomes the registry's.
+    /// @param values    Their values, one per key.
+    constructor(address owner_, address guardian_, uint256 delay_, bytes32[] memory keys, address[] memory values)
+        Ownable(owner_)
+    {
         if (guardian_ == address(0)) revert ZeroAddress();
         _checkDelay(delay_);
         if (keys.length != values.length) revert LengthMismatch();
+        if (keys.length == 0 || keys[0] != RegistryKeys.PRICE_GUARD) revert PriceGuardMissing();
         guardian = guardian_;
         emit GuardianSet(address(0), guardian_);
         delay = delay_;
         emit DelaySet(0, delay_);
+        bytes32 unit = _unitOf(values[0]);
+        NUMERAIRE_SYMBOL = unit;
         for (uint256 i; i < keys.length; ++i) {
-            if (values[i] == address(0)) revert ZeroAddress();
             if (_pointers[keys[i]] != address(0)) revert NoChange();
+            _probe(keys[i], values[i], unit);
             _pointers[keys[i]] = values[i];
             emit PointerSet(keys[i], address(0), values[i]);
-        }
-        if (memberSets.length != setMembers.length) revert LengthMismatch();
-        for (uint256 i; i < setMembers.length; ++i) {
-            if (setMembers[i] == address(0)) revert ZeroAddress();
-            if (!_members[memberSets[i]].add(setMembers[i])) revert AlreadyMember(memberSets[i], setMembers[i]);
-            emit MemberAdded(memberSets[i], setMembers[i]);
         }
     }
 
@@ -212,44 +221,29 @@ contract ProtocolRegistry is Ownable2Step, IProtocolRegistryReader {
         if (value == address(0)) revert PointerUnset(key);
     }
 
-    /// @notice The pending change of pointer `key` (`executableAt` 0 = none).
+    /// @notice The pending change of pointer `key` (`executableAt` 0 = none;
+    ///         one that lapsed, or that an earlier owner asked for, is none).
     function pendingPointer(bytes32 key) external view returns (address next, uint256 executableAt) {
         PendingPointer storage p = _pendingPointers[key];
-        return (p.next, p.executableAt);
+        if (_waits(p.executableAt, p.epoch)) return (p.next, p.executableAt);
     }
 
-    /// @notice Whether `member` is in set `set`.
-    function isMember(bytes32 set, address member) external view returns (bool) {
-        return _members[set].contains(member);
-    }
-
-    /// @notice Every member of set `set`, in no particular order.
-    function members(bytes32 set) external view returns (address[] memory) {
-        return _members[set].values();
-    }
-
-    /// @notice How many members set `set` has.
-    function memberCount(bytes32 set) external view returns (uint256) {
-        return _members[set].length();
-    }
-
-    /// @notice When the pending add of `member` to `set` may execute (0 = none pending).
-    function pendingAdd(bytes32 set, address member) external view returns (uint256 executableAt) {
-        return _pendingAdds[set][member];
-    }
-
-    /// @notice The pending lowering of the delay (`executableAt` 0 = none).
+    /// @notice The pending lowering of the delay (`executableAt` 0 = none;
+    ///         one that lapsed, or that an earlier owner asked for, is none).
     function pendingDelay() external view returns (uint256 newDelay, uint256 executableAt) {
         PendingDelay storage p = _pendingDelay;
-        return (p.delay, p.executableAt);
+        if (_waits(p.executableAt, p.epoch)) return (p.delay, p.executableAt);
     }
 
     /// @notice The fixed minimum wait for a change of entry `key`:
-    ///         {PRICE_GUARD_MIN_DELAY} for the price guard, {MIN_DELAY} for
-    ///         every other entry. A change of `key` waits the longer of this
+    ///         {PRICE_GUARD_MIN_DELAY} for the price guard, the rate reference
+    ///         and the withdrawal limit settings, {MIN_DELAY} for any later
+    ///         entry. A change of `key` waits the longer of this
     ///         and the current {delay} ({waitFor}).
     function minDelayFor(bytes32 key) public pure returns (uint256) {
-        if (key == RegistryKeys.PRICE_GUARD || key == RegistryKeys.RATE_REFERENCE) return PRICE_GUARD_MIN_DELAY;
+        if (
+            key == RegistryKeys.PRICE_GUARD || key == RegistryKeys.RATE_REFERENCE || key == RegistryKeys.OUTFLOW_LIMIT
+        ) return PRICE_GUARD_MIN_DELAY;
         return MIN_DELAY;
     }
 
@@ -262,25 +256,32 @@ contract ProtocolRegistry is Ownable2Step, IProtocolRegistryReader {
 
     // ─── Pointers ────────────────────────────────────────────────────────
 
-    /// @notice Propose setting pointer `key` to `next`. The owner only. It may
+    /// @notice Propose setting pointer `key` to `next`, a contract. The owner only. It may
     ///         execute no sooner than {waitFor}(`key`) from now: the current
     ///         delay, or the key's own minimum when that is longer.
     function proposePointer(bytes32 key, address next) external onlyOwner {
-        if (next == address(0)) revert ZeroAddress();
-        if (_pendingPointers[key].executableAt != 0) revert ChangePending();
+        PendingPointer memory p = _pendingPointers[key];
+        if (_waits(p.executableAt, p.epoch)) revert ChangePending();
         address current = _pointers[key];
         if (next == current) revert NoChange();
+        _probe(key, next, NUMERAIRE_SYMBOL);
+        if (_counts(p.executableAt, p.epoch)) _closeWait();
         uint64 at = _at(waitFor(key));
-        _pendingPointers[key] = PendingPointer({next: next, executableAt: at});
+        _pendingPointers[key] = PendingPointer({next: next, executableAt: at, epoch: _openWait()});
         emit PointerProposed(key, current, next, at);
     }
 
-    /// @notice Apply the pending change of pointer `key` once its time has come. Anyone.
+    /// @notice Apply the pending change of pointer `key` once its time has
+    ///         come, if the contract there still passes. Anyone.
     function executePointer(bytes32 key) external {
         PendingPointer memory p = _pendingPointers[key];
         if (p.executableAt == 0) revert NothingPending();
+        _requireThisOwner(p.epoch);
         if (block.timestamp < p.executableAt) revert TooEarly(p.executableAt);
+        LibChangeLapse.requireOpen(p.executableAt);
+        _probe(key, p.next, NUMERAIRE_SYMBOL);
         delete _pendingPointers[key];
+        _closeWait();
         address old = _pointers[key];
         _pointers[key] = p.next;
         emit PointerSet(key, old, p.next);
@@ -289,57 +290,10 @@ contract ProtocolRegistry is Ownable2Step, IProtocolRegistryReader {
     /// @notice Cancel the pending change of pointer `key`. The owner or the guardian.
     function cancelPointer(bytes32 key) external onlyOwnerOrGuardian {
         PendingPointer memory p = _pendingPointers[key];
-        if (p.executableAt == 0) revert NothingPending();
+        if (!_counts(p.executableAt, p.epoch)) revert NothingPending();
         delete _pendingPointers[key];
+        _closeWait();
         emit PointerCancelled(key, p.next, msg.sender);
-    }
-
-    // ─── Membership sets ─────────────────────────────────────────────────
-
-    /// @notice Propose adding `member` to `set`. The owner only. It may
-    ///         execute no sooner than {waitFor}(`set`) from now, the same rule
-    ///         as a pointer (no set has a minimum above {MIN_DELAY} today).
-    function proposeAdd(bytes32 set, address member) external onlyOwner {
-        if (member == address(0)) revert ZeroAddress();
-        if (_members[set].contains(member)) revert AlreadyMember(set, member);
-        if (_pendingAdds[set][member] != 0) revert ChangePending();
-        uint64 at = _at(waitFor(set));
-        _pendingAdds[set][member] = at;
-        emit MemberProposed(set, member, at);
-    }
-
-    /// @notice Apply the pending add of `member` to `set` once its time has come. Anyone.
-    function executeAdd(bytes32 set, address member) external {
-        uint64 at = _pendingAdds[set][member];
-        if (at == 0) revert NothingPending();
-        if (block.timestamp < at) revert TooEarly(at);
-        delete _pendingAdds[set][member];
-        _members[set].add(member);
-        emit MemberAdded(set, member);
-    }
-
-    /// @notice Cancel the pending add of `member` to `set`. The owner or the guardian.
-    function cancelAdd(bytes32 set, address member) external onlyOwnerOrGuardian {
-        if (_pendingAdds[set][member] == 0) revert NothingPending();
-        delete _pendingAdds[set][member];
-        emit MemberAddCancelled(set, member, msg.sender);
-    }
-
-    /// @notice Remove `member` from `set` at once, and cancel a pending add of
-    ///         it. The owner or the guardian. Instant, because a removal can
-    ///         only stop value moving.
-    function remove(bytes32 set, address member) external onlyOwnerOrGuardian {
-        bool pending = _pendingAdds[set][member] != 0;
-        bool present = _members[set].contains(member);
-        if (!pending && !present) revert NotMember(set, member);
-        if (pending) {
-            delete _pendingAdds[set][member];
-            emit MemberAddCancelled(set, member, msg.sender);
-        }
-        if (present) {
-            _members[set].remove(member);
-            emit MemberRemoved(set, member, msg.sender);
-        }
     }
 
     // ─── The delay ───────────────────────────────────────────────────────
@@ -353,18 +307,22 @@ contract ProtocolRegistry is Ownable2Step, IProtocolRegistryReader {
         _checkDelay(newDelay);
         uint256 old = delay;
         if (newDelay == old) revert NoChange();
+        PendingDelay memory p = _pendingDelay;
+        bool counts = _counts(p.executableAt, p.epoch);
         if (newDelay > old) {
-            if (_pendingDelay.executableAt != 0) {
-                emit DelayCancelled(_pendingDelay.delay, msg.sender);
+            if (counts) {
+                emit DelayCancelled(p.delay, msg.sender);
                 delete _pendingDelay;
+                _closeWait();
             }
             delay = newDelay;
             emit DelaySet(old, newDelay);
             return;
         }
-        if (_pendingDelay.executableAt != 0) revert ChangePending();
+        if (_waits(p.executableAt, p.epoch)) revert ChangePending();
+        if (counts) _closeWait();
         uint64 at = _at(old);
-        _pendingDelay = PendingDelay({delay: SafeCast.toUint64(newDelay), executableAt: at});
+        _pendingDelay = PendingDelay({delay: SafeCast.toUint64(newDelay), executableAt: at, epoch: _openWait()});
         emit DelayProposed(old, newDelay, at);
     }
 
@@ -372,8 +330,11 @@ contract ProtocolRegistry is Ownable2Step, IProtocolRegistryReader {
     function executeDelay() external {
         PendingDelay memory p = _pendingDelay;
         if (p.executableAt == 0) revert NothingPending();
+        _requireThisOwner(p.epoch);
         if (block.timestamp < p.executableAt) revert TooEarly(p.executableAt);
+        LibChangeLapse.requireOpen(p.executableAt);
         delete _pendingDelay;
+        _closeWait();
         uint256 old = delay;
         delay = p.delay;
         emit DelaySet(old, p.delay);
@@ -382,8 +343,9 @@ contract ProtocolRegistry is Ownable2Step, IProtocolRegistryReader {
     /// @notice Cancel the pending lowering of the delay. The owner or the guardian.
     function cancelDelay() external onlyOwnerOrGuardian {
         PendingDelay memory p = _pendingDelay;
-        if (p.executableAt == 0) revert NothingPending();
+        if (!_counts(p.executableAt, p.epoch)) revert NothingPending();
         delete _pendingDelay;
+        _closeWait();
         emit DelayCancelled(p.delay, msg.sender);
     }
 
@@ -408,6 +370,54 @@ contract ProtocolRegistry is Ownable2Step, IProtocolRegistryReader {
     modifier onlyOwnerOrGuardian() {
         if (msg.sender != owner() && msg.sender != guardian) revert NotOwnerOrGuardian(msg.sender);
         _;
+    }
+
+    /// @dev THE look at a pointer's new value, the same at construction, at
+    ///      the proposal and at the execution. It proves that a contract of
+    ///      the right kind and unit stands there now, not that it is honest:
+    ///      that is what the wait is for.
+    function _probe(bytes32 key, address next, bytes32 unit) private view {
+        if (next == address(0)) revert ZeroAddress();
+        if (!RegistryKeys.known(key)) revert UnknownKey(key);
+        if (next.code.length == 0) revert PointerHasNoCode(key, next);
+        if (key == RegistryKeys.PRICE_GUARD) {
+            bytes32 u = _unitOf(next);
+            if (u != unit) revert PointerInAnotherUnit(key, u, unit);
+        } else if (key == RegistryKeys.OUTFLOW_LIMIT) {
+            IOutflowLimitConfig.Limits memory l = abi.decode(
+                _answer(key, next, abi.encodeCall(IOutflowLimitConfig.limits, ()), LIMITS_WORDS),
+                (IOutflowLimitConfig.Limits)
+            );
+            LibOutflowLimitBounds.requireInside(l);
+            uint256 most = abi.decode(_answer(key, next, abi.encodeCall(IOutflowLimitConfig.trustedMost, ()), 1), (uint256));
+            LibOutflowLimitBounds.requireValue(LibOutflowLimitBounds.Param.TrustedMost, most, 0);
+            // Which assets have rooms of their own can't be listed here; that
+            // the question is answered can be asked.
+            _answer(key, next, abi.encodeCall(IOutflowLimitConfig.unitRoom, (next)), UNIT_ROOM_WORDS);
+            if (l.numeraire != unit) revert PointerInAnotherUnit(key, l.numeraire, unit);
+        }
+    }
+
+    /// @dev The answer of the contract proposed for `key` to `question`, which
+    ///      must be `words` words long.
+    function _answer(bytes32 key, address next, bytes memory question, uint256 words)
+        private
+        view
+        returns (bytes memory ret)
+    {
+        bool ok;
+        (ok, ret) = next.staticcall(question);
+        if (!ok || ret.length != words * 32) revert PointerNotThatContract(key, next);
+    }
+
+    /// @dev The unit of account the price guard at `guard` states.
+    function _unitOf(address guard) private view returns (bytes32 unit) {
+        if (guard == address(0)) revert ZeroAddress();
+        if (guard.code.length == 0) revert PointerHasNoCode(RegistryKeys.PRICE_GUARD, guard);
+        unit = abi.decode(
+            _answer(RegistryKeys.PRICE_GUARD, guard, abi.encodeCall(IPriceGuardConfig.NUMERAIRE_SYMBOL, ()), 1), (bytes32)
+        );
+        if (unit == bytes32(0)) revert PointerNotThatContract(RegistryKeys.PRICE_GUARD, guard);
     }
 
     /// @dev THE delay bound, applied by the constructor and every change.

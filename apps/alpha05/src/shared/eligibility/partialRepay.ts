@@ -14,10 +14,11 @@
  *   partial repayment from the borrower only;
  * - a loan whose terms do not allow partial repayment (the lender's choice,
  *   fixed when it opened);
- * - past the end of the grace period: the protocol refuses it then;
- * - a pending order the holder placed on the borrower position, and a live
- *   refinance request for the loan: the protocol refuses both. An order
- *   anyone posted in the grace period is taken down by the payment;
+ * - past the time the loan can be repaid: the protocol's own answer
+ *   (`repaymentWindow`): after the grace period only a full repayment is
+ *   taken, unless the loan waits for a price;
+ * - a pending order that refuses the payment (`orderStopsStep`), and a live
+ *   refinance request for the loan: the protocol refuses both;
  * - a live offset on the borrower position: the replacement offer is pinned
  *   to the loan as it stands, so the app holds a partial while it is live
  *   (the app's rule; the protocol does not refuse it).
@@ -29,7 +30,7 @@
  */
 import type { CopyAccess } from '../copy/useCopy';
 import { formatUtc } from '../ui/format';
-import { orderHold, STATUS_ACTIVE, STATUS_FALLBACK_PENDING, swapOrderKey } from './repay';
+import { orderHold, repayClosed, STATUS_ACTIVE, STATUS_FALLBACK_PENDING, swapOrderKey, type RepayWindow } from './repay';
 import { closed, OPEN, unknownVerdict, type Refusal, type Verdict } from './types';
 
 type Hex = `0x${string}`;
@@ -47,6 +48,9 @@ export interface PartialRepayInputs {
   borrowerHolder: Hex | null;
   /** The effective end of the grace period; null when unread. */
   graceEnd: bigint | null;
+  /** The protocol's answer to whether it takes a repayment now; null when
+   *  unread. */
+  repayWindow: RepayWindow | null;
   /** The latest block's time. */
   chainNow: bigint;
   /** The borrower position's lock (`positionRoute`); null when unread. */
@@ -55,9 +59,9 @@ export interface PartialRepayInputs {
    *  (the position moved after it was placed); absent or null when no
    *  order is pending or it was not read. */
   swapOrderDead?: boolean | null;
-  /** Whether the pending order was posted by anyone in the grace period;
-   *  null when none is pending or it was not read. */
-  orderByAnyone?: boolean | null;
+  /** Whether the pending order comes down for this step (true) or refuses it
+   *  (false); null when none is pending or it was not read. */
+  orderGivesWay?: boolean | null;
   /** Whether a refinance request is live for the loan; null when unread. */
   refinanceLive: boolean | null;
 }
@@ -71,8 +75,9 @@ export function partialRepayVerdict(i: PartialRepayInputs, payer: Hex, copy: Pic
   if (i.borrowerHolder === null) return unknownVerdict(text('partial.unread'));
   if (i.borrowerHolder.toLowerCase() !== payer.toLowerCase()) return refuse('NotBorrower', text('partial.notBorrower'));
   if (!i.allowsPartialRepay) return refuse('PartialRepayNotAllowed', text('partial.notAllowed'));
-  if (i.graceEnd === null || i.borrowerLock === null || i.refinanceLive === null) return unknownVerdict(text('partial.unread'));
-  if (i.chainNow > i.graceEnd) return refuse('RepaymentPastGracePeriod', format('repay.pastGrace', { time: formatUtc(Number(i.graceEnd)) }));
+  if (i.graceEnd === null || i.repayWindow === null || i.borrowerLock === null || i.refinanceLive === null) return unknownVerdict(text('partial.unread'));
+  if (repayClosed({ repayWindow: i.repayWindow, graceEnd: i.graceEnd, chainNow: i.chainNow })) return refuse('RepaymentPastGracePeriod', format('repay.pastGrace', { time: formatUtc(Number(i.graceEnd)) }));
+  if (i.repayWindow === 'fullOnly') return refuse('RepaymentPastGracePeriod', format('partial.pastGrace', { time: formatUtc(Number(i.graceEnd)) }));
   const hold = orderHold(i);
   if (hold === 'unread') return unknownVerdict(text('partial.unread'));
   if (hold === 'holder') return refuse('LiveIntentCommit', text(swapOrderKey('repay', i.swapOrderDead)));

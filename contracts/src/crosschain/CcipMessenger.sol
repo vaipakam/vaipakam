@@ -7,8 +7,6 @@ import {UUPSUpgradeable} from "@openzeppelin/contracts/proxy/utils/UUPSUpgradeab
 /// @dev #1566 closure 2 cutover PR 1 — the adapter's wire generation; the
 ///      refresh script compares the deployed probe against this constant.
 uint256 constant CCIP_MESSENGER_WIRE_GENERATION = 2;
-import {OwnableUpgradeable} from "@openzeppelin/contracts-upgradeable/access/OwnableUpgradeable.sol";
-import {Ownable2StepUpgradeable} from "@openzeppelin/contracts-upgradeable/access/Ownable2StepUpgradeable.sol";
 import {ReentrancyGuardTransient} from "@openzeppelin/contracts/utils/ReentrancyGuardTransient.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
@@ -19,6 +17,7 @@ import {IRouterClient} from "@chainlink/contracts-ccip/contracts/interfaces/IRou
 
 import {GuardianPausable} from "./GuardianPausable.sol";
 import {ICrossChainMessenger, ICrossChainMessageRecipient} from "./ICrossChainMessenger.sol";
+import {LibClosing} from "./LibClosing.sol";
 
 /**
  * @title CcipMessenger — the Chainlink CCIP adapter behind Vaipakam's
@@ -88,9 +87,23 @@ import {ICrossChainMessenger, ICrossChainMessageRecipient} from "./ICrossChainMe
  * Per-lane CCIP rate limits (the value/time blast-radius cap) live on the
  * CCIP TokenPools, configured in Phase 2 — not on this adapter.
  *
+ * ── Stopping ───────────────────────────────────────────────────────────
+ * The guardian or the owner can stop everything ({pause}), one other network
+ * ({closeLane}) or one purpose ({closeChannel}), at once. Only the owner
+ * goes on again, and names the stop it ends. A closed lane or channel stops
+ * both ways: a send is refused by name before a token or fee is taken, and a
+ * delivery is refused, so CCIP keeps it as failed and anyone can run it
+ * again once open. The VPFI token's own lane is a second door, closed at
+ * {VpfiPoolRateGovernor}.
+ *
+ * ── Order of deliveries ────────────────────────────────────────────────
+ * None is promised: out-of-order execution is on, and a failed delivery can
+ * be run again at any later time. Every recipient has to stand that.
+ *
  * @dev UUPS-upgradeable. The CCIP router is a constructor immutable (baked
  *      into the implementation, the same posture as the stock
- *      {CCIPReceiver}); rotating it is an implementation upgrade. Guardian
+ *      {CCIPReceiver}); rotating it is an implementation upgrade, made while
+ *      this contract is stopped ({_authorizeUpgrade}). Guardian
  *      + owner emergency pause via {GuardianPausable} freezes BOTH the
  *      send and the receive path — a paused `_ccipReceive` reverts, which
  *      CCIP records as a failed message that is manually re-executable
@@ -99,13 +112,13 @@ import {ICrossChainMessenger, ICrossChainMessageRecipient} from "./ICrossChainMe
 contract CcipMessenger is
     Initializable,
     CCIPReceiver,
-    Ownable2StepUpgradeable,
     GuardianPausable,
     ReentrancyGuardTransient,
     UUPSUpgradeable,
     ICrossChainMessenger
 {
     using SafeERC20 for IERC20;
+    using LibClosing for LibClosing.Closing;
 
     // ─── Constants ──────────────────────────────────────────────────────────
 
@@ -115,27 +128,8 @@ contract CcipMessenger is
     ///      silently undecodable. A receiver can read this word before
     ///      trusting anything after it, and refuse a shape it does not
     ///      speak instead of misreading authentication fields.
-    ///
-    ///      Version 1 was `abi.encode(channelId, payload)` and carried NO
-    ///      tag, which is exactly the problem: a v1 message cannot be
-    ///      recognised as v1, only observed to fail decoding. That makes
-    ///      the v1→v2 upgrade a one-time migration hazard with no IN-BAND
-    ///      remedy — every lane must be drained before both ends are
-    ///      upgraded, because an in-flight v1 message cannot be executed
-    ///      against this implementation: the v2 decode reads a four-word
-    ///      head off two-word data and reverts before the version is ever
-    ///      examined.
-    ///
-    ///      "No in-band remedy" is not "stranded" (Codex #1680 r5 P2). The
-    ///      message is refused rather than consumed, and the OUT-of-band
-    ///      remedy exists: roll this proxy back to the v1 implementation,
-    ///      manually re-execute the failed message, then upgrade forward
-    ///      again. That is a real recovery for real funds and must not be
-    ///      described as loss — an operator who reads "stranded" may write
-    ///      off tokens that are retrievable. It is also a bad thing to be
-    ///      doing under pressure, which is the actual argument for the
-    ///      drain. From v2 onward none of this applies: the tag makes the
-    ///      next change a branch rather than a break.
+    ///      A version this contract doesn't speak is refused, so CCIP keeps
+    ///      the message as failed; it isn't lost.
     uint16 internal constant ENVELOPE_VERSION = 2;
 
     // ─── Storage ────────────────────────────────────────────────────────────
@@ -200,18 +194,50 @@ contract CcipMessenger is
     ///      of them matches what that contract actually sends.
     mapping(uint256 => mapping(address => bytes32)) public channelOfPeer;
 
-    /// @dev Reserved storage for upgrade-safe appends. 7 slots used above.
+    /// @dev Remote chain id → whether its lane is closed, and how often it
+    ///      has been. Apart from the lane's settings on purpose: setting a
+    ///      selector, a messenger or a peer again never opens it.
+    mapping(uint256 => LibClosing.Closing) private _laneClosing;
+
+    /// @dev channelId → the same for a channel.
+    mapping(bytes32 => LibClosing.Closing) private _channelClosing;
+
+    /// @dev Reserved storage for upgrade-safe appends. 9 slots used above.
     // forge-lint: disable-next-line(mixed-case-variable)
-    uint256[43] private __gap;
+    uint256[41] private __gap;
 
     // ─── Events ─────────────────────────────────────────────────────────────
 
     /// @notice A cross-chain message left this chain.
+    /// @param handler The local contract that sent it and paid for it.
+    /// @param fee     What the CCIP router was paid, in the native coin.
     /// @custom:event-category state-change/crosschain-send
     event MessageSent(
         bytes32 indexed messageId,
         bytes32 indexed channelId,
-        uint256 indexed destinationChainId
+        uint256 indexed destinationChainId,
+        address handler,
+        uint256 fee
+    );
+
+    /// @notice A token left this chain with a message, one event for each
+    ///         token: `handler` paid `amount`, and the CCIP router took it.
+    /// @custom:event-category state-change/crosschain-send
+    event TokenSent(
+        bytes32 indexed messageId,
+        address indexed token,
+        address indexed handler,
+        uint256 amount
+    );
+
+    /// @notice A token arrived with a message, one event for each token:
+    ///         `amount` is what reached `handler`, measured.
+    /// @custom:event-category state-change/crosschain-receive
+    event TokenDelivered(
+        bytes32 indexed messageId,
+        address indexed token,
+        address indexed handler,
+        uint256 amount
     );
 
     /// @notice A cross-chain message was delivered and dispatched to its
@@ -221,7 +247,8 @@ contract CcipMessenger is
         bytes32 indexed messageId,
         bytes32 indexed channelId,
         uint256 indexed sourceChainId,
-        address sourceSender
+        address sourceSender,
+        address handler
     );
 
     /// @custom:event-category informational/config
@@ -236,16 +263,20 @@ contract CcipMessenger is
         uint256 indexed remoteChainId,
         address peer
     );
-    /// @notice A pre-existing peer binding was indexed into the reverse map
-    ///         during the upgrade migration. Distinct from
-    ///         {ChannelPeerSet} on purpose: nothing was configured here,
-    ///         an existing configuration was recorded in a second place.
-    /// @custom:event-category informational/config
-    event ChannelPeerIndexBackfilled(
-        bytes32 indexed channelId,
-        uint256 indexed remoteChainId,
-        address peer
-    );
+    /// @notice One other network was closed, both ways. `count` is the
+    ///         closing an opening must name; emitted again for a lane that
+    ///         was closed already.
+    /// @custom:event-category informational/admin
+    event LaneClosedOff(uint256 indexed chainId, uint64 indexed count, address indexed by);
+    /// @notice The closing `count` of a lane was ended.
+    /// @custom:event-category informational/admin
+    event LaneOpened(uint256 indexed chainId, uint64 indexed count);
+    /// @notice As {LaneClosedOff}, for one channel on every network.
+    /// @custom:event-category informational/admin
+    event ChannelClosedOff(bytes32 indexed channelId, uint64 indexed count, address indexed by);
+    /// @notice The closing `count` of a channel was ended.
+    /// @custom:event-category informational/admin
+    event ChannelOpened(bytes32 indexed channelId, uint64 indexed count);
 
     // ─── Errors ─────────────────────────────────────────────────────────────
 
@@ -356,13 +387,21 @@ contract CcipMessenger is
     /// @notice The outbound token list named the same token twice; each
     ///         token may appear at most once per message.
     error DuplicateToken(address token);
-    /// @notice {backfillChannelPeerIndex} received positionally-paired
-    ///         arrays of different lengths.
-    error ArrayLengthMismatch(uint256 channelIds, uint256 remoteChainIds);
-    /// @notice {backfillChannelPeerIndex} was called with an empty list,
-    ///         which would burn the one-shot migration without migrating
-    ///         anything.
-    error EmptyMigration();
+    /// @notice The lane to `chainId` is closed; `count` is its last closing.
+    error LaneClosed(uint256 chainId, uint64 count);
+    /// @notice The channel is closed; `count` is its last closing.
+    error ChannelClosed(bytes32 channelId, uint64 count);
+    /// @notice Fewer tokens arrived from the calling handler than it asked
+    ///         to send.
+    error TokenPulledShort(address token, uint256 expected, uint256 received);
+    /// @notice A channel's handler can change only while the channel is
+    ///         closed or this contract is paused.
+    error HandlerChangeWhileOpen(bytes32 channelId, address current);
+    /// @notice New code with another router or wire version is taken only
+    ///         while this contract is paused.
+    error UpgradeNeedsPause(
+        address router, address newRouter, uint256 wire, uint256 newWire
+    );
 
     // ─── Construction ───────────────────────────────────────────────────────
 
@@ -385,71 +424,6 @@ contract CcipMessenger is
         __Ownable_init(owner_);
         __Ownable2Step_init();
         _guardianPausableInit();
-    }
-
-    /// @notice UPGRADE MIGRATION — populate {channelOfPeer} from the
-    ///         {channelPeerOf} entries an already-deployed proxy is
-    ///         carrying. Call it ATOMICALLY with the upgrade, via
-    ///         `upgradeToAndCall`, never as a follow-up transaction.
-    /// @dev The reverse index is a mapping appended by this change, so on
-    ///      an existing proxy it starts EMPTY while the forward map is
-    ///      fully populated. Until this runs, the one-to-one invariant
-    ///      {setChannelPeer} advertises does not hold: the duplicate check
-    ///      reads an empty reverse entry and admits an address that is
-    ///      already some other channel's live peer (Codex #1680 r4 P1).
-    ///      Three deployments are affected — the messenger is live on
-    ///      Base Sepolia, Sepolia and the other testnet chains — so this
-    ///      is a real migration, not a defensive stub.
-    ///
-    ///      **Completeness is the operator's responsibility and cannot be
-    ///      checked here.** Solidity mappings are not enumerable, so this
-    ///      contract cannot discover which `(channelId, remoteChainId)`
-    ///      pairs are configured; derive the list from the
-    ///      {ChannelPeerSet} event log for this proxy, not from memory. A
-    ///      pair omitted from the list stays un-indexed and keeps the hole
-    ///      open for that peer.
-    ///
-    ///      Reverts on a pair whose forward entry is unset, so a wrong or
-    ///      stale entry in the list fails loudly rather than being skipped
-    ///      — the whole point of the call is that the list is exact.
-    ///      Re-stating a pair already indexed is inert, so a migration
-    ///      that has to be re-run against a partially-migrated proxy is
-    ///      safe. Running it on a fresh deployment is a harmless no-op:
-    ///      the maps are maintained in lockstep from the first write.
-    /// @param channelIds     Configured channel ids, positionally paired.
-    /// @param remoteChainIds Their remote chain ids, positionally paired.
-    function backfillChannelPeerIndex(
-        bytes32[] calldata channelIds,
-        uint256[] calldata remoteChainIds
-    ) external onlyOwner reinitializer(2) {
-        uint256 n = channelIds.length;
-        if (n != remoteChainIds.length) {
-            revert ArrayLengthMismatch(n, remoteChainIds.length);
-        }
-        // An EMPTY list must not silently succeed (Codex #1680 r5 P1).
-        // `reinitializer(2)` is consumed whether or not the loop writes
-        // anything, so an `upgradeToAndCall` that passed two empty arrays by
-        // mistake would leave the proxy live on this implementation with
-        // every legacy reverse entry still missing — duplicate peers still
-        // admissible — and NO way to re-run the migration. There is no
-        // legitimate empty call: a fresh deployment does not need this, and
-        // every deployed proxy this exists for is already carrying peer
-        // configuration.
-        if (n == 0) revert EmptyMigration();
-        for (uint256 i; i < n; ++i) {
-            bytes32 channelId = channelIds[i];
-            uint256 remoteChainId = remoteChainIds[i];
-            address peer = channelPeerOf[channelId][remoteChainId];
-            if (peer == address(0)) {
-                revert NoChannelPeer(channelId, remoteChainId);
-            }
-            bytes32 bound = channelOfPeer[remoteChainId][peer];
-            if (bound != bytes32(0) && bound != channelId) {
-                revert ChannelPeerAlreadyBound(peer, remoteChainId, bound);
-            }
-            channelOfPeer[remoteChainId][peer] = channelId;
-            emit ChannelPeerIndexBackfilled(channelId, remoteChainId, peer);
-        }
     }
 
     // ─── Outbound — the {ICrossChainMessenger} port ─────────────────────────
@@ -476,6 +450,7 @@ contract CcipMessenger is
     {
         bytes32 channelId = channelOf[msg.sender];
         if (channelId == bytes32(0)) revert CallerNotHandler(msg.sender);
+        _requireOpen(channelId, destinationChainId);
 
         (uint64 selector, address remoteMessenger) =
             _resolveDestination(destinationChainId);
@@ -492,7 +467,14 @@ contract CcipMessenger is
         if (msg.value < fee) revert InsufficientFee(msg.value, fee);
 
         messageId = router.ccipSend{value: fee}(selector, message);
-        emit MessageSent(messageId, channelId, destinationChainId);
+        emit MessageSent(
+            messageId, channelId, destinationChainId, msg.sender, fee
+        );
+        for (uint256 i; i < ccipTokens.length; ++i) {
+            emit TokenSent(
+                messageId, ccipTokens[i].token, msg.sender, ccipTokens[i].amount
+            );
+        }
 
         // Refund any fee overpayment. `nonReentrant` (transient guard) is
         // still held here, so a re-entrant `sendMessage` from the handler's
@@ -518,6 +500,7 @@ contract CcipMessenger is
     ) external view override returns (uint256 nativeFee) {
         bytes32 channelId = channelOf[msg.sender];
         if (channelId == bytes32(0)) revert CallerNotHandler(msg.sender);
+        _requireOpen(channelId, destinationChainId);
 
         (uint64 selector, address remoteMessenger) =
             _resolveDestination(destinationChainId);
@@ -579,6 +562,7 @@ contract CcipMessenger is
         if (version != ENVELOPE_VERSION) {
             revert UnsupportedEnvelopeVersion(version, ENVELOPE_VERSION);
         }
+        _requireOpen(channelId, sourceChainId);
 
         // 3. Resolve the local handler, and VERIFY the sender.
         //
@@ -614,13 +598,17 @@ contract CcipMessenger is
         }
 
         // 4. Forward any delivered tokens to the handler, translating the
-        //    CCIP token list into the seam's own TokenAmount type.
+        //    CCIP token list into the seam's own TokenAmount type. The
+        //    handler is told what reached it, measured.
         uint256 n = message.destTokenAmounts.length;
         TokenAmount[] memory tokens = new TokenAmount[](n);
         for (uint256 i; i < n; ++i) {
             Client.EVMTokenAmount memory t = message.destTokenAmounts[i];
+            uint256 before = IERC20(t.token).balanceOf(handler);
             IERC20(t.token).safeTransfer(handler, t.amount);
-            tokens[i] = TokenAmount({token: t.token, amount: t.amount});
+            uint256 arrived = IERC20(t.token).balanceOf(handler) - before;
+            tokens[i] = TokenAmount({token: t.token, amount: arrived});
+            emit TokenDelivered(message.messageId, t.token, handler, arrived);
         }
 
         // 5. Dispatch to the domain handler. It is owner-registered (so
@@ -631,11 +619,20 @@ contract CcipMessenger is
         );
 
         emit MessageReceived(
-            message.messageId, channelId, sourceChainId, sourceSender
+            message.messageId, channelId, sourceChainId, sourceSender, handler
         );
     }
 
     // ─── Internal helpers ───────────────────────────────────────────────────
+
+    /// @dev Refuse by name what is closed. Asked first on both ways, before
+    ///      a token moves or a fee is taken.
+    function _requireOpen(bytes32 channelId, uint256 chainId) internal view {
+        LibClosing.Closing storage lane = _laneClosing[chainId];
+        if (lane.closed) revert LaneClosed(chainId, lane.count);
+        LibClosing.Closing storage channel = _channelClosing[channelId];
+        if (channel.closed) revert ChannelClosed(channelId, channel.count);
+    }
 
     /// @dev Resolve a destination EVM chain id to its CCIP selector and
     ///      the remote CcipMessenger, reverting if any leg is unconfigured
@@ -673,7 +670,12 @@ contract CcipMessenger is
             }
             IERC20 token = IERC20(tokenAddr);
             uint256 amount = tokens[i].amount;
+            uint256 before = token.balanceOf(address(this));
             token.safeTransferFrom(msg.sender, address(this), amount);
+            uint256 received = token.balanceOf(address(this)) - before;
+            if (received != amount) {
+                revert TokenPulledShort(tokenAddr, amount, received);
+            }
             token.forceApprove(router, amount);
             ccipTokens[i] =
                 Client.EVMTokenAmount({token: tokenAddr, amount: amount});
@@ -684,8 +686,8 @@ contract CcipMessenger is
     ///      carrying the `(channelId, payload)` routing envelope, fee paid
     ///      in native gas, with a `GenericExtraArgsV2` gas limit. Out-of-
     ///      order execution is allowed — Vaipakam's cross-chain messages
-    ///      carry their own `requestId` ordering and several chains enforce
-    ///      this flag anyway.
+    ///      don't depend on their order (each recipient stands any), and
+    ///      several chains enforce this flag anyway.
     /// @dev `GenericExtraArgsV2` is the CCIP v1.6 name for what v1.5 called
     ///      `EVMExtraArgsV2` — identical fields and tag, renamed because the
     ///      tag is now valid across multiple chain families.
@@ -797,27 +799,24 @@ contract CcipMessenger is
         // tokens to it successfully — the loud-failure assumption does not
         // hold here any more than it does for the peer.
         //
-        // ROTATING A HANDLER ALSO REQUIRES A DRAIN, and this guard does not
-        // provide one (Codex #1680 r4 P1). `_ccipReceive` resolves
-        // `handlerOf[channelId]` at DELIVERY time and the envelope names no
-        // intended handler, so a message — and its tokens — sent while the
-        // old handler was live is forwarded to the replacement if it lands
-        // after the second transaction. Clear-before-repoint only rejects
-        // deliveries during the gap between the two.
-        //
-        // Unlike the peer, this one cannot be closed on the wire. The
-        // originator works because it is a SEND-side fact the sender knows
-        // about itself; the destination's handler is a RECEIVE-side fact
-        // the sender cannot know, and an epoch would have the same problem
-        // — the two chains' epochs are independent state. So the drain is
-        // the control, and it is documented in the admin runbook rather
-        // than enforced here. Quiesce the channel, let in-flight deliveries
-        // land on the old handler, then clear and re-register.
+        // A HANDLER CHANGES ONLY WHILE ITS CHANNEL IS STOPPED. The envelope
+        // can't name the handler it was meant for, so a message sent for the
+        // old one, and its tokens, goes to whichever handler is registered
+        // when it lands. So: close the channel on the networks that send
+        // here, let what is on its way land on the old handler, close it
+        // here, change the handler, then open. Nothing here can check the
+        // second step; the stop makes sure nobody skips the pause it needs.
         if (
             previous != address(0) && handler != address(0)
                 && previous != handler
         ) {
             revert ChannelHandlerAlreadySet(channelId, previous);
+        }
+        if (
+            previous != address(0) && handler != previous && !paused()
+                && !_channelClosing[channelId].closed
+        ) {
+            revert HandlerChangeWhileOpen(channelId, previous);
         }
         if (previous != address(0)) delete channelOf[previous];
         handlerOf[channelId] = handler;
@@ -876,21 +875,7 @@ contract CcipMessenger is
         if (current != address(0) && peer != address(0) && current != peer) {
             revert ChannelPeerAlreadySet(channelId, remoteChainId, current);
         }
-        // Release the outgoing peer's reverse entry — but ONLY if it is
-        // actually ours. On a proxy upgraded from a build without
-        // `channelOfPeer`, the forward map is already populated while the
-        // reverse map starts empty, so until {backfillChannelPeerIndex} has
-        // run the duplicate check above can pass for an address that is
-        // some other channel's live peer. An unconditional delete would
-        // then clear THAT channel's binding on our clear (Codex #1680 r4
-        // P1). Checking ownership keeps this write correct even while the
-        // two maps disagree.
-        if (
-            current != address(0)
-                && channelOfPeer[remoteChainId][current] == channelId
-        ) {
-            delete channelOfPeer[remoteChainId][current];
-        }
+        if (current != address(0)) delete channelOfPeer[remoteChainId][current];
         channelPeerOf[channelId][remoteChainId] = peer;
         if (peer != address(0)) {
             channelOfPeer[remoteChainId][peer] = channelId;
@@ -898,53 +883,88 @@ contract CcipMessenger is
         emit ChannelPeerSet(channelId, remoteChainId, peer);
     }
 
-    // ─── Emergency pause ────────────────────────────────────────────────────
+    // ─── Stopping one lane or one channel ───────────────────────────────────
+    // `pause`, `unpause` and `unpauseIfPauseCount` are {GuardianPausable}'s.
 
-    /// @notice Freeze both the send and the receive path. Callable by the
-    ///         guardian or the owner — the detect-to-freeze fast lever.
-    function pause() external onlyGuardianOrOwner {
-        _pause();
+    /// @notice Close the lane to one other network, both ways, at once.
+    ///         Guardian or owner. Closing it again is one more closing, so an
+    ///         opening asked for the earlier one can't end it.
+    /// @dev A chain without settings can be closed too: it stays closed when
+    ///      its settings come. Its token lane is closed separately
+    ///      ({VpfiPoolRateGovernor.closeLane}).
+    function closeLane(uint256 chainId) external onlyGuardianOrOwner {
+        if (chainId == 0) revert ZeroChainId();
+        emit LaneClosedOff(chainId, _laneClosing[chainId].close(), msg.sender);
     }
 
-    /// @notice Resume. Owner-only — recovery travels the governance path.
-    function unpause() external onlyOwner {
-        _unpause();
+    /// @notice Open a closed lane, if `expectedCount` is still its last
+    ///         closing. Owner only.
+    function openLane(uint256 chainId, uint64 expectedCount) external onlyOwner {
+        _laneClosing[chainId].open(expectedCount);
+        emit LaneOpened(chainId, expectedCount);
     }
 
-    // ─── UUPS / Ownable MRO ─────────────────────────────────────────────────
+    /// @notice Close one channel on every network, both ways, at once.
+    ///         Guardian or owner; counted as {closeLane} is.
+    function closeChannel(bytes32 channelId) external onlyGuardianOrOwner {
+        if (channelId == bytes32(0)) revert ZeroChannelId();
+        emit ChannelClosedOff(
+            channelId, _channelClosing[channelId].close(), msg.sender
+        );
+    }
 
-    /// @notice #1566 closure 2 cutover PR 1 — the DURABLE upgrade probe for
+    /// @notice Open a closed channel, if `expectedCount` is still its last
+    ///         closing. Owner only.
+    function openChannel(bytes32 channelId, uint64 expectedCount) external onlyOwner {
+        _channelClosing[channelId].open(expectedCount);
+        emit ChannelOpened(channelId, expectedCount);
+    }
+
+    /// @notice Whether the lane to `chainId` is closed, and how often it has
+    ///         been closed (the number an opening must name).
+    function laneClosing(uint256 chainId) external view returns (bool closed, uint64 count) {
+        LibClosing.Closing storage c = _laneClosing[chainId];
+        return (c.closed, c.count);
+    }
+
+    /// @notice As {laneClosing}, for a channel.
+    function channelClosing(bytes32 channelId) external view returns (bool closed, uint64 count) {
+        LibClosing.Closing storage c = _channelClosing[channelId];
+        return (c.closed, c.count);
+    }
+
+    // ─── Upgrade ─────────────────────────────────────────────────
+
+    /// @notice The upgrade probe for
     ///         the adapter, the same shape the standalone receivers carry:
     ///         the facet-refresh script upgrades this proxy when the
-    ///         deployed generation reads below the tree's. Generation 2
-    ///         delivers `transportMessageId` to every recipient; a deployed
-    ///         adapter without this getter (generation 1) reads as 0 and is
-    ///         upgraded in the same run as the recipients, so the port is
-    ///         one interface version end to end.
+    ///         deployed generation reads below the tree's, in the same run
+    ///         as the recipients, so the port is one interface version end to
+    ///         end. {_authorizeUpgrade} compares it too.
     function WIRE_GENERATION() external pure returns (uint256) {
         return CCIP_MESSENGER_WIRE_GENERATION;
     }
 
     /// @inheritdoc UUPSUpgradeable
+    /// @dev The new code's router and wire version are compared with this
+    ///      code's. Another router would refuse every delivery until the next
+    ///      upgrade, and another wire version what the other networks still
+    ///      send, so either is taken only while this contract is paused: a
+    ///      change that was meant is made during a stop, and one made by
+    ///      mistake is refused.
     function _authorizeUpgrade(
         address newImplementation
-    ) internal override onlyOwner {}
-
-    /// @dev `transferOwnership` is defined by both {OwnableUpgradeable} and
-    ///      {Ownable2StepUpgradeable} (the latter reached via this
-    ///      contract's inheritance of both {GuardianPausable} and
-    ///      {Ownable2StepUpgradeable}); resolve to the two-step variant so
-    ///      ownership handover is always pending-accept.
-    function transferOwnership(
-        address newOwner
-    ) public override(OwnableUpgradeable, Ownable2StepUpgradeable) onlyOwner {
-        Ownable2StepUpgradeable.transferOwnership(newOwner);
-    }
-
-    /// @dev MRO resolution for the internal counterpart of the above.
-    function _transferOwnership(
-        address newOwner
-    ) internal override(OwnableUpgradeable, Ownable2StepUpgradeable) {
-        Ownable2StepUpgradeable._transferOwnership(newOwner);
+    ) internal view override onlyOwner {
+        address router = getRouter();
+        address newRouter = CcipMessenger(newImplementation).getRouter();
+        uint256 newWire = CcipMessenger(newImplementation).WIRE_GENERATION();
+        if (
+            (newRouter != router || newWire != CCIP_MESSENGER_WIRE_GENERATION)
+                && !paused()
+        ) {
+            revert UpgradeNeedsPause(
+                router, newRouter, CCIP_MESSENGER_WIRE_GENERATION, newWire
+            );
+        }
     }
 }

@@ -20,7 +20,7 @@
  * queued row, so a locked account's queue is empty.
  */
 import { parseEventLogs, type Abi, type Log, type PublicClient } from 'viem';
-import { AdminFacetABI, VaultPayoutFacetABI } from '@vaipakam/contracts/abis';
+import { AdminFacetABI, OutflowLimitViewFacetABI, VaultPayoutFacetABI } from '@vaipakam/contracts/abis';
 import { formatRequestCode } from '@vaipakam/lib/requestCode';
 import type { CopyAccess } from '../copy/useCopy';
 import { closed, OPEN, unknownVerdict, type Refusal, type Verdict } from '../eligibility/types';
@@ -31,6 +31,7 @@ type Hex = `0x${string}`;
 
 export const PAYOUT = VaultPayoutFacetABI as Abi;
 const ADMIN = AdminFacetABI as Abi;
+const LIMIT = OutflowLimitViewFacetABI as Abi;
 
 /** `LibProtectedAccount.ROW_*`. */
 export const ROW_QUEUED = 1;
@@ -49,6 +50,8 @@ export interface PendingPayout {
   asset: Hex;
   tokenId: bigint;
   amount: bigint;
+  /** The least that must arrive of what is left, in full units. */
+  leastArrives: bigint;
   recipient: Hex;
   /** Unix seconds from which it can be released. */
   releaseAt: number;
@@ -63,6 +66,23 @@ export interface PendingPayout {
    *  destination was removed or re-added since it was queued, the account
    *  was replaced, or a lock came after it. Null when that read failed. */
   releaseCancels: boolean | null;
+  /** What the withdrawal limits say of the row now (`payoutWait`); null when
+   *  that read failed or the row no longer waits. */
+  limit: LimitWait | null;
+}
+
+/** How the withdrawal limits hold one queued payout, the platform's line and
+ *  the vault's own together. A lock, a missing approval or a removed
+ *  destination is not in it. */
+export interface LimitWait {
+  /** Whether nothing of it can be paid for now. */
+  held: boolean;
+  /** What a release would pay now; zero before its release time. */
+  payNow: bigint;
+  /** When to look again, unix seconds. */
+  nextAt: number;
+  /** From here no limit holds what is left, unix seconds. */
+  endDate: number;
 }
 
 /** A row of the queue: its id, the row (null when its read failed), and its
@@ -117,6 +137,7 @@ type RawPayout = {
   recipient: Hex;
   tokenId: bigint;
   amount: bigint;
+  leastArrives: bigint;
 };
 type RawMode = { enabled: boolean; locked: boolean; requireCosign: boolean; retired: boolean; delaySeconds: number | bigint; controller: Hex };
 
@@ -169,12 +190,13 @@ export async function readAccountQueue(c: PublicClient, diamond: Hex, account: H
  *  code, each null when its read failed. */
 export async function readQueueRow(c: PublicClient, diamond: Hex, id: bigint, blockNumber?: bigint): Promise<QueueRow> {
   const at = blockNumber === undefined ? {} : { blockNumber };
-  const read = <T>(functionName: string) => answerOrNull(c.readContract({ address: diamond, abi: PAYOUT, functionName, args: [id], ...at }) as Promise<T>);
-  const [p, code, needs, cancels] = await Promise.all([
+  const read = <T>(functionName: string, abi: Abi = PAYOUT) => answerOrNull(c.readContract({ address: diamond, abi, functionName, args: [id], ...at }) as Promise<T>);
+  const [p, code, needs, cancels, wait] = await Promise.all([
     read<RawPayout>('getPendingPayout'),
     read<number | bigint>('requestCode'),
     read<boolean>('payoutNeedsCosign'),
     read<boolean>('payoutReleaseCancels'),
+    read<readonly [number, bigint, bigint, bigint, bigint, bigint]>('payoutWait', LIMIT),
   ]);
   return {
     id,
@@ -188,11 +210,13 @@ export async function readQueueRow(c: PublicClient, diamond: Hex, id: bigint, bl
             asset: p.asset,
             tokenId: p.tokenId,
             amount: p.amount,
+            leastArrives: p.leastArrives,
             recipient: p.recipient,
             releaseAt: Number(p.releaseAt),
             cosigned: p.cosigned,
             needsCosign: needs,
             releaseCancels: cancels,
+            limit: wait === null ? null : { held: Number(wait[0]) !== 0, payNow: wait[1], nextAt: Number(wait[3]), endDate: Number(wait[5]) },
           },
     code: code === null ? null : formatRequestCode(code),
   };
@@ -243,6 +267,17 @@ export function releaseCancels(row: QueueRow): boolean | null {
   return row.payout.releaseCancels;
 }
 
+/** What the withdrawal limits leave of a due row for now: nothing yet, or
+ *  only a part. Null when they let all of it out, when the row is not due,
+ *  while an open escape route pays it whole, and when they were not read (the
+ *  dry run of the release then answers). */
+export function limitHold(q: Pick<AccountQueue, 'paused'>, row: QueueRow, nowSec: number | null): (LimitWait & { left: 'all' | 'part' }) | null {
+  const p = row.payout;
+  if (p === null || p.limit === null || q.paused === true || nowSec === null || nowSec < p.releaseAt || p.state !== ROW_QUEUED) return null;
+  if (p.limit.held) return { ...p.limit, left: 'all' };
+  return p.limit.payNow > 0n && p.limit.payNow < p.amount ? { ...p.limit, left: 'part' } : null;
+}
+
 /** RB-ELIG: whether `viewer` may run `action` on `row` now, `nowSec` being
  *  the chain's clock (`queueClock`; null when unread). */
 export function queueVerdict(action: QueueAction, q: AccountQueue, row: QueueRow, viewer: Hex, nowSec: number | null, copy: Pick<CopyAccess, 'text'>): Verdict {
@@ -271,7 +306,10 @@ export function queueVerdict(action: QueueAction, q: AccountQueue, row: QueueRow
     if (nowSec < p.releaseAt) return refuse('PayoutNotDue', text('queue.notDue'), p.releaseAt);
     if (q.mode === null) return unread();
     if (q.mode.locked) return refuse('ProtectedVaultLocked', text('queue.locked'));
-    if (rowNeedsCosign(p, q.mode) && !p.cosigned) return refuse('CosignRequired', text('queue.cosignNeeded'));
+    if (p.needsCosign === null && !p.cosigned) return unread();
+    if (p.needsCosign && !p.cosigned) return refuse('CosignRequired', text('queue.cosignNeeded'));
+    const hold = limitHold(q, row, nowSec);
+    if (hold?.left === 'all') return refuse('OutflowRoomShort', text('queue.limitHolds'), hold.nextAt);
     return open();
   }
 
@@ -294,17 +332,11 @@ export function queueVerdict(action: QueueAction, q: AccountQueue, row: QueueRow
   if (!signer) return refuse('NotSigner', text('queue.notSigner'));
   // A signer never co-signs a payout to itself (the contract refuses it).
   if (same(p.recipient, viewer)) return refuse('CannotCosignOwnPayout', text('queue.ownPayout'));
-  if (p.cosigned) return refuse('AlreadyCosigned', text('queue.alreadyCosigned'));
-  if (q.mode === null) return unread();
-  if (!rowNeedsCosign(p, q.mode)) return refuse('CosignNotRequired', text('queue.cosignNotRequired'));
+  // One signer's co-signature never closes this to another: the protocol
+  // keeps each signer's own.
+  if (p.needsCosign === null) return unread();
+  if (!p.needsCosign) return refuse('CosignNotRequired', text('queue.cosignNotRequired'));
   return open();
-}
-
-/** Whether a row needs a co-signature: its own reading of the release rule
- *  (Codex #3489 r2), or, when that read failed, the account's co-sign
- *  setting (the release itself still enforces the full rule). */
-export function rowNeedsCosign(p: Pick<PendingPayout, 'needsCosign'>, mode: Pick<QueueMode, 'requireCosign'>): boolean {
-  return p.needsCosign ?? mode.requireCosign;
 }
 
 /** Whether `viewer` holds a role this action needs (cancel: manager or
@@ -322,7 +354,8 @@ type Args = Record<string, bigint | number | string | boolean | undefined>;
 
 /** What the transaction's own logs show happened to row `id`. */
 export interface QueueLogs {
-  released: { amount: bigint; delivered: bigint; recipient: Hex } | null;
+  /** `remaining`: what stays queued after a release that paid only part. */
+  released: { amount: bigint; delivered: bigint; recipient: Hex; remaining: bigint } | null;
   cancelled: { by: Hex } | null;
   cosigned: { signer: Hex } | null;
 }
@@ -331,11 +364,13 @@ export function queueLogs(logs: readonly Log[], diamond: Hex, id: bigint): Queue
   const own = logs.filter((l) => same(l.address as Hex, diamond));
   const events = parseEventLogs({ abi: PAYOUT, logs: [...own], strict: false }) as unknown as { eventName: string; args: Args }[];
   const find = (name: string) => events.find((e) => e.eventName === name && BigInt(e.args.id ?? -1n) === id)?.args ?? null;
-  const released = find('PayoutReleased');
+  // A release the withdrawal limit cut short pays part and leaves the rest of
+  // the row queued; it is a release all the same.
+  const released = find('PayoutReleased') ?? find('PayoutPartlyReleased');
   const cancelled = find('PayoutCancelled');
   const cosigned = find('PayoutCosigned');
   return {
-    released: released ? { amount: BigInt(released.amount ?? 0n), delivered: BigInt(released.delivered ?? 0n), recipient: String(released.recipient) as Hex } : null,
+    released: released ? { amount: BigInt(released.amount ?? 0n), delivered: BigInt(released.delivered ?? 0n), recipient: String(released.recipient) as Hex, remaining: BigInt(released.remaining ?? 0n) } : null,
     cancelled: cancelled ? { by: String(cancelled.by) as Hex } : null,
     cosigned: cosigned ? { signer: String(cosigned.signer) as Hex } : null,
   };

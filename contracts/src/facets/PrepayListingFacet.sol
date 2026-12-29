@@ -3,7 +3,10 @@
 pragma solidity ^0.8.29;
 
 import {LibListingEscrow} from "../libraries/LibListingEscrow.sol";
-import {LibOfferRefund} from "../libraries/LibOfferRefund.sol";
+import {LibListingFill} from "../libraries/LibListingFill.sol";
+import {LibHolderStepGuard} from "../libraries/LibHolderStepGuard.sol";
+import {LibOfferListing} from "../libraries/LibOfferListing.sol";
+import {LibVaultLienTypes} from "../vault/LibVaultLienTypes.sol";
 import {VaultOutflowTypes} from "../vault/VaultOutflowTypes.sol";
 import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
 import {LibDepositoryLedger} from "../libraries/LibDepositoryLedger.sol";
@@ -17,7 +20,7 @@ import {LibDelivery} from "../libraries/LibDelivery.sol";
 import {LibVaultArrival} from "../libraries/LibVaultArrival.sol";
 import {LibMetricsHooks} from "../libraries/LibMetricsHooks.sol";
 import {LibPrepayCleanup} from "../libraries/LibPrepayCleanup.sol";
-import {LibReentrancyGuard, DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
+import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 import {LibCollateralSettlement} from "../libraries/LibCollateralSettlement.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibLenderYieldFeeHost} from "../libraries/LibLenderYieldFeeHost.sol";
@@ -28,12 +31,14 @@ import {DiamondPausable} from "../libraries/LibPausable.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {IVaipakamPrepayContext} from "../seaport/IVaipakamPrepayContext.sol";
 import {IVaipakamPrepayCallbacks} from "../seaport/IVaipakamPrepayCallbacks.sol";
-import {IListingExecutorRecorder} from "../seaport/IListingExecutorRecorder.sol";
+import {LibLastSale} from "../libraries/LibLastSale.sol";
+import {LibNftSale} from "../libraries/LibNftSale.sol";
 import {VaipakamNFTFacet} from "./VaipakamNFTFacet.sol";
 import {InteractionRewardsFacet} from "./InteractionRewardsFacet.sol";
+import {CollateralLienFacet} from "./CollateralLienFacet.sol";
 import {EncumbranceMutateFacet} from "./EncumbranceMutateFacet.sol";
+import {CollateralLienFacet} from "./CollateralLienFacet.sol";
 import {SettlementLegFacet} from "./SettlementLegFacet.sol";
-import {VaipakamVaultImplementation} from "../VaipakamVaultImplementation.sol";
 
 /// @notice The one executor read the executor setter needs: the Diamond the
 ///         executor was initialized for.
@@ -54,7 +59,7 @@ interface IListingExecutorBinding {
  *              the live-floor + grace + recipient resolution
  *              inside the diamond's storage context (where the
  *              libraries it consults — `LibCollateralSettlement`,
- *              `LibVaipakam.gracePeriod` — actually have the storage
+ *              `LibGraceSchedule.period` — actually have the storage
  *              they expect). Codex P0 on PR #288 Round 1 caught that
  *              the executor was calling those libraries directly, in
  *              its own (empty) storage context. The view here is the
@@ -123,6 +128,24 @@ contract PrepayListingFacet is
     ///         offer.
     error NotOfferExecutor(uint96 offerId, address caller);
 
+    /// @notice A step only the Diamond itself takes was called from outside.
+    error OnlyDiamondInternal();
+
+    /// @dev How the buyer of the collateral came in: through a listing the
+    ///      borrower side posted, through the grace-period sale's own order
+    ///      ({LibNftSale}), or by paying the Diamond ({settleNftPurchase}).
+    enum SaleDoor { Listing, ForcedOrder, Purchase }
+
+    /// @dev A marketplace fill's callback for `loanId` (0 = a listing posted on
+    ///      an offer): runs under the Diamond's guard, taken here unless the
+    ///      Diamond's own match of that loan holds it ({LibListingFill}). The
+    ///      caller gate is the entry's own.
+    modifier listingFill(uint256 loanId) {
+        bool took = LibListingFill.enter(loanId);
+        _;
+        LibListingFill.exit(took);
+    }
+
     // ─── View: getPrepayContext (called by the executor) ────────────────
 
     /// @inheritdoc IVaipakamPrepayContext
@@ -149,9 +172,7 @@ contract PrepayListingFacet is
         (ctx.lenderLeg, ctx.treasuryLeg) =
             LibCollateralSettlement.saleLegs(loanId, asOfTimestamp);
 
-        // Grace boundary = startTime + durationDays + gracePeriod(durationDays).
-        // The duration-tiered grace bucket is governance-tunable via
-        // `ConfigFacet.setGraceBuckets`; we honor the live config.
+        // The end of the loan's grace, by the schedule it opened with.
         ctx.graceEnd = LibLoanClock.graceEnd(loan);
 
         // Current borrower-position holder: the sale is that side's own
@@ -160,6 +181,7 @@ contract PrepayListingFacet is
         // lender's vault behind a claim row, and the claim is screened
         // instead, so a flagged lender never blocks the sale (#2876).
         ctx.borrowerNftOwner = LibPositionNFT.ownerOf(loan.borrowerTokenId);
+        ctx.forcedSale = LibNftSale.isForcedOrder(loanId);
 
         // #306 architectural fix — borrower's per-user vault.
         // The diamond's `NFTPrepayListingFacet.postPrepayListing`
@@ -180,7 +202,7 @@ contract PrepayListingFacet is
         external
         override
         whenNotPaused
-        guardedCallback
+        listingFill(loanId)
     {
         // ── Privileged-caller gate ─────────────────────────────────────
         // The diamond accepts finalization callbacks ONLY from the
@@ -209,64 +231,46 @@ contract PrepayListingFacet is
         // ones the offer-keyed parallel sale runs, so the two listing
         // types cannot pay different parties different amounts for the
         // same sale.
-        // The Diamond's own atomic match (`NFTPrepayListingAtomicFacet.
-        // matchOpenSeaOffer`) reaches this callback under the Diamond guard
-        // it already holds; a fill a buyer sends to Seaport directly does
-        // not. In that case the guard is taken here, for the settlement's
-        // payouts, so no hook they reach can enter a guarded Diamond entry
-        // point mid-settlement, and the tier pushes the vault credits queue
-        // are flushed on release (#1820).
-        bool guardTaken = !LibReentrancyGuard.entered();
-        if (guardTaken) LibReentrancyGuard._enter();
-        _settleSale(loan, 0, proceeds);
-
-        // T-086 step 6 — clear the diamond's per-loan listing
-        // bookkeeping (`s.prepayListingOrderHash[loanId]` +
-        // `s.prepayListingExecutor[loanId]`) populated by
-        // `NFTPrepayListingFacet.postPrepayListing` /
-        // `updatePrepayListing`. Without these deletes, the slots
-        // would stay populated forever after a successful fill:
-        // `getPrepayListingOrderHash` would keep returning a
-        // "live-looking" hash, and the cancel paths would find a
-        // hash but couldn't run (status != Active). The executor
-        // clears its own `orderContext` from `validateOrder`; these
-        // lines are the diamond-side companion clears.
-        bytes32 orderHash = s.prepayListingOrderHash[loanId];
-        delete s.prepayListingOrderHash[loanId];
-        delete s.prepayListingExecutor[loanId];
-
-        // T-086 Round-7 (Issue #355) — sale-settlement is a terminal
-        // loan path the same as repay / default / refinance / preclose;
-        // the per-loan auto-list state (opt-out flag + nonce) MUST be
-        // reset here too. `LibPrepayCleanup.clearActiveListing`
-        // (called by the other terminal facets) already performs this
-        // reset; this path doesn't route through it (it deletes the
-        // listing slots inline above), so we mirror the reset
-        // explicitly here. Without it, a future re-use of the loanId
-        // slot would inherit stale auto-list state.
-        delete s.prepayListingAutoListOptedOut[loanId];
-        delete s.prepayListingAutoListNonce[loanId];
-
-        // T-086 step 7 — vault-side cleanup. Seaport's transferFrom
-        // at fill time auto-clears the per-token approval (ERC-721
-        // standard), so we only need to revoke the orderHash →
-        // executor binding here — leaving it populated would let
-        // a subsequent ERC-1271 query (e.g. via Seaport.validate
-        // pre-registration on a NEW signing of the same content)
-        // return the magic value. Guard for the vault-missing
-        // edge case to match the cancel-path defensiveness.
-        if (orderHash != bytes32(0)) {
-            address vaultAddr = s.userVaipakamVaults[loan.borrower];
-            if (vaultAddr != address(0)) {
-                VaipakamVaultImplementation(vaultAddr).revokeListingOrderHash(orderHash);
-            }
+        // The guard is held throughout: by this callback, or by the Diamond's
+        // own match of this loan ({LibListingFill}).
+        // #3334 — the grace-period sale's own order: a forced close, paid at
+        // least the price of this second (with the end the order was made
+        // for; the live floor is checked below as for every sale).
+        bool forced = LibNftSale.isForcedOrder(loanId);
+        if (forced) {
+            LibVaipakam.NftSale storage sale = s.nftSales[loanId];
+            uint256 price = LibNftSale.priceAt(sale, sale.endPrice, LibLastSale.ranSince(sale.startedAt));
+            if (proceeds < price) revert LibNftSale.NftSaleBelowPrice(loanId, proceeds, price);
         }
+        _settleSale(loan, 0, proceeds, forced ? SaleDoor.ForcedOrder : SaleDoor.Listing);
+
+        // The loan is over: its listing record and auto-list state go. The
+        // executor clears its own record of this fill after this returns. A
+        // listing of the loan's offer cannot stand beside this one; one whose
+        // position moved may still be recorded, and ends here too.
+        LibPrepayCleanup.clearFilledLoanListing(loan, loanId);
+        LibPrepayCleanup.clearOfferListing(uint96(loan.offerId));
 
         emit PrepayCollateralSaleSettled(loanId, msg.sender);
-        if (guardTaken) LibReentrancyGuard._exit();
     }
 
     // ─── T-086 Round-8 (#358) — Offer-keyed callbacks ──────────────────
+
+    /// @notice Settle the purchase of an overdue loan's NFT at the Diamond
+    ///         (#3334), once `proceeds` is on it: the split, the close and the
+    ///         events of a filled listing, in one place. Diamond only
+    ///         (`GraceNftSaleFacet`, which holds the guard, checks the sale
+    ///         and the price, and hands the NFT over afterwards).
+    /// @param  loanId   The loan, in its grace period.
+    /// @param  proceeds What the buyer paid, in the loan's asset.
+    function settleNftPurchase(uint256 loanId, uint256 proceeds) external {
+        if (msg.sender != address(this)) revert OnlyDiamondInternal();
+        LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
+        if (loan.status != LibVaipakam.LoanStatus.Active) {
+            revert PrepayLoanNotActive(loanId, loan.status);
+        }
+        _settleSale(loan, 0, proceeds, SaleDoor.Purchase);
+    }
 
     /// @dev Internal gate: revert unless caller is the offer's pinned
     ///      executor. Round-3.2 against Codex round-3.2 P1 #4 line 4803
@@ -290,12 +294,14 @@ contract PrepayListingFacet is
         external
         override
         whenNotPaused
-        guardedCallback
+        listingFill(loanId)
     {
-        (address owner, address asset, uint256 tokenId, uint256 ref) = _listingGrantSubject(loanId, offerId);
+        (address owner, address asset, uint256 tokenId, uint8 lienClass, uint256 ref) =
+            _listingGrantSubject(loanId, offerId);
+        if (offerId != 0) _requireFillable(offerId);
         if (owner == address(0)) return;
         LibVaultOutflow.grant(
-            owner, LibVaultOutflow.ERC721, asset, tokenId, 1, conduit, VaultOutflowTypes.GrantClass.Conduit, ref
+            owner, LibVaultOutflow.ERC721, asset, tokenId, 1, conduit, VaultOutflowTypes.GrantClass.Conduit, lienClass, ref
         );
     }
 
@@ -303,10 +309,10 @@ contract PrepayListingFacet is
     function executorCloseListingGrant(uint256 loanId, uint96 offerId)
         external
         override
-        guardedCallback
+        listingFill(loanId)
         returns (uint256 consumed)
     {
-        (address owner,,,) = _listingGrantSubject(loanId, offerId);
+        (address owner,,,,) = _listingGrantSubject(loanId, offerId);
         if (owner == address(0)) return 0;
         consumed = LibVaultOutflow.closeGrant(owner);
     }
@@ -318,7 +324,7 @@ contract PrepayListingFacet is
     function _listingGrantSubject(uint256 loanId, uint96 offerId)
         private
         view
-        returns (address owner, address asset, uint256 tokenId, uint256 ref)
+        returns (address owner, address asset, uint256 tokenId, uint8 lienClass, uint256 ref)
     {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         if ((loanId == 0) == (offerId == 0)) revert NotExecutor(msg.sender, address(0));
@@ -327,14 +333,25 @@ contract PrepayListingFacet is
             if (expected == address(0)) revert ExecutorNotSet();
             if (msg.sender != expected) revert NotExecutor(msg.sender, expected);
             LibVaipakam.Loan storage loan = s.loans[loanId];
-            if (LibLoanCollateral.assetType(loan) != LibVaipakam.AssetType.ERC721) return (address(0), address(0), 0, loanId);
-            return (loan.borrower, LibLoanCollateral.asset(loan), LibLoanCollateral.tokenId(loan), loanId);
+            if (LibLoanCollateral.assetType(loan) != LibVaipakam.AssetType.ERC721) return (owner, asset, tokenId, lienClass, ref);
+            return (
+                loan.borrower, LibLoanCollateral.asset(loan), LibLoanCollateral.tokenId(loan), LibVaultLienTypes.COLLATERAL, loanId
+            );
         }
         address pinned = s.offerPrepayListingExecutor[offerId];
         if (pinned == address(0) || msg.sender != pinned) revert NotOfferExecutor(offerId, msg.sender);
         LibVaipakam.Offer storage offer = s.offers[offerId];
-        if (LibLoanCollateral.assetType(offer) != LibVaipakam.AssetType.ERC721) return (address(0), address(0), 0, offerId);
-        return (offer.creator, LibLoanCollateral.asset(offer), LibLoanCollateral.tokenId(offer), offerId);
+        if (LibLoanCollateral.assetType(offer) != LibVaipakam.AssetType.ERC721) return (owner, asset, tokenId, lienClass, ref);
+        // The loan opened from the offer, once there is one: its lien covers
+        // the collateral then, and its borrower side's wait and lock are asked.
+        (, uint256 openLoan) = LibOfferListing.positionOf(offerId);
+        return (
+            offer.creator,
+            LibLoanCollateral.asset(offer),
+            LibLoanCollateral.tokenId(offer),
+            openLoan == 0 ? LibVaultLienTypes.OFFER_PRINCIPAL : LibVaultLienTypes.COLLATERAL,
+            openLoan == 0 ? offerId : openLoan
+        );
     }
 
     /// @inheritdoc IVaipakamPrepayCallbacks
@@ -404,16 +421,8 @@ contract PrepayListingFacet is
         // executor's _offerFeeLegs, vault's listing-hash registration)
         // atomically with the terminal-bit flip. Without this the sold
         // offer keeps a live-looking parallel-sale order hash + vault
-        // registration until the borrower manually calls
-        // `releaseParallelSaleLock` (which they can't until they
-        // realize they need to — the round-2 `cancelOffer` gate now
-        // blocks that path too). The post-fill variant SKIPS the ERC721
-        // conduit approval revoke because Seaport hasn't finished
-        // transferring the NFT out of the vault yet at this point;
-        // revoking would break the transfer (round-4 P1 #1). After
-        // the transfer completes, the NFT is gone, so the stale
-        // approval is meaningless.
-        LibPrepayCleanup.clearOfferListingPostFill(offerId);
+        // registration until somebody calls `releaseParallelSaleLock`.
+        LibPrepayCleanup.clearOfferListing(offerId);
         // Codex round-7 P2 #1 — `OfferConsumedBySale` event MUST only
         // fire for Scenario A. For Scenario B the indexer treats this
         // event as unconditional terminal-flip and would override the
@@ -433,14 +442,10 @@ contract PrepayListingFacet is
     ) external override whenNotPaused nonReentrant {
         _assertOfferExecutor(offerId);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        // Resolve the borrower from the offer row so the credit lands
-        // against the right user. The offer creator is the borrower in
-        // the parallel-sale flow (offer.offerType is borrower).
         LibVaipakam.Offer storage offer = s.offers[uint256(offerId)];
-        address borrower = offer.creator;
-        if (borrower == address(0)) revert NotOfferExecutor(offerId, msg.sender);
-        address vaultAddr = s.userVaipakamVaults[borrower];
-        if (vaultAddr == address(0)) revert NotOfferExecutor(offerId, msg.sender);
+        // The listing's position is asked again now that the lot has left: the
+        // proceeds belong to its holder.
+        (address seller,) = _requireFillable(offerId);
 
         // T-086 Round-8 (#358) Codex round-3 user-directed redesign —
         // post-acceptance branch (the borrower's offer was already
@@ -472,20 +477,27 @@ contract PrepayListingFacet is
         // #3744 — the sold collateral was the offer's escrow, and the escrow's
         // rights follow the offer's token: the proceeds belong to its holder,
         // as free balance in the holder's vault. The fill screened that holder
-        // ({assertOfferFillNotSanctioned}); a vault is never created for a
+        // ({requireOfferListingLive}); a vault is never created for a
         // flagged one, so a holder flagged since reverts the fill here.
-        address holder = LibOfferRefund.holder(offer);
-        if (holder != borrower) {
-            borrower = holder;
-            vaultAddr = LibFacet.getOrCreateVault(holder);
-        }
+        LibPositionNFT.completeRoute(offer.positionTokenId, LibOfferListing.ROUTE);
+        // The lot has left the creator's vault, which held it for the offer.
+        _bookLotOut(
+            offer.creator,
+            LibVaultLienTypes.OFFER_PRINCIPAL,
+            offerId,
+            LibLoanCollateral.assetType(offer),
+            LibLoanCollateral.asset(offer),
+            LibLoanCollateral.tokenId(offer),
+            LibLoanCollateral.quantity(offer)
+        );
+        address vaultAddr = LibFacet.vaultOf(seller);
         // #2440 — the tracked balance and the event record what the vault
         // received.
         // Free balance, as every holder payout is (the policy's holder
         // classes credit the same ledger): it leaves only through the
         // holder's own withdrawal.
-        amount = LibVaultArrival.freeMeasured(borrower, vaultAddr, principalAsset, amount);
-        emit OfferSaleProceedsCredited(offerId, borrower, principalAsset, amount);
+        amount = LibVaultArrival.freeMeasured(seller, vaultAddr, principalAsset, amount);
+        emit OfferSaleProceedsCredited(offerId, seller, principalAsset, amount);
     }
 
     /// @dev T-086 Round-8 (#358) — settle an ACCEPTED offer's loan from a
@@ -513,68 +525,37 @@ contract PrepayListingFacet is
             revert SaleProceedsAssetMismatch(loanId, principalAsset, loan.principalAsset);
         }
 
-        // Codex round-10 P2 #2 + round-11 P1 — BLOCK fills while a
-        // PrecloseOffsetFacet offset offer is live. Unlike loan-keyed prepay
-        // listings, the carried offer-keyed parallel-sale listing
-        // doesn't take the borrower-position NFT lock, so the borrower
-        // CAN post a preclose-offset offer (which DOES lock the
-        // borrower-NFT) on top of the carried parallel-sale.
-        //
-        // The round-10 attempt to tear down the offset inline
-        // (stamping `offerCancelled` + deleting both reverse-maps) was
-        // incomplete: the offer row, active-offer indexes, position
-        // NFT, and vaulted principal stayed intact, and the
-        // OfferAcceptFacet doesn't consult `offerCancelled` for the
-        // accept path — so a "torn-down" offset offer could still be
-        // filled later as an ordinary lender offer, double-spending
-        // the lender's principal.
-        //
-        // The clean fix: require the borrower to cancel the offset
-        // offer FIRST via `OfferCancelFacet.cancelOffer` (which runs
-        // the full teardown — refund principal + burn position NFT +
-        // active-index removal). The buyer's fill reverts; borrower
-        // (or anyone on the lazy-clear path) cancels the offset; buyer
-        // re-tries the fill.
+        // The lot sold is the offer's; the settlement closes the loan. They
+        // must be the same collateral, whatever step has changed the loan's
+        // since it opened.
+        {
+            LibVaipakam.Offer storage offer = s.offers[uint256(offerId)];
+            if (
+                LibLoanCollateral.assetType(offer) != LibLoanCollateral.assetType(loan)
+                    || LibLoanCollateral.asset(offer) != LibLoanCollateral.asset(loan)
+                    || LibLoanCollateral.tokenId(offer) != LibLoanCollateral.tokenId(loan)
+                    || LibLoanCollateral.quantity(offer) != LibLoanCollateral.quantity(loan)
+            ) revert SaleCollateralMismatch(offerId, loanId);
+        }
+
+        // An offset and an offer listing each hold the borrower position's one
+        // route, so a live listing never stands beside an open offset. Refused
+        // by name all the same: closing the loan here would leave the offset
+        // offer's money and links behind.
         if (s.loanToOffsetOfferId[loanId] != 0) {
             revert ParallelSaleBlockedByOpenOffsetOffer(
                 offerId, loanId, s.loanToOffsetOfferId[loanId]
             );
         }
 
-        _settleSale(loan, offerId, amount);
+        _settleSale(loan, offerId, amount, SaleDoor.Listing);
 
-        // Codex round-6 P2 #2 — borrower could have ALSO posted a
-        // loan-keyed prepay listing on top of the carried-through
-        // parallel-sale listing (NFTPrepayListingFacet.postPrepayListing
-        // only gates on the borrower-position lock, which the
-        // offer-keyed binding doesn't take). If the offer-keyed sale
-        // wins, the loan-keyed listing's diamond + executor + vault
-        // state would be left dangling. Mirror the manual cleanup
-        // executorFinalizePrepaySale does (inline so we don't go
-        // through LibPrepayCleanup.clearActiveListing — that revokes
-        // the ERC721 conduit approval which we MUST preserve until
-        // Seaport's transferFrom completes outside this validateOrder
-        // callback per round-4 P1 #1).
-        bytes32 loanKeyedHash = s.prepayListingOrderHash[loanId];
-        // Codex round-8 P2 #1 — capture the PINNED executor BEFORE
-        // we delete the storage slot. Per-loan pin (not the global
-        // `s.collateralListingExecutor`) so a governance rotation
-        // between post-time and now still forwards `clearOrder` to
-        // the executor that actually recorded the binding.
-        address loanKeyedExecutor = s.prepayListingExecutor[loanId];
-        delete s.prepayListingOrderHash[loanId];
-        delete s.prepayListingExecutor[loanId];
-        delete s.prepayListingAutoListOptedOut[loanId];
-        delete s.prepayListingAutoListNonce[loanId];
-        if (loanKeyedHash != bytes32(0)) {
-            address loanVault = s.userVaipakamVaults[loan.borrower];
-            if (loanVault != address(0)) {
-                VaipakamVaultImplementation(loanVault).revokeListingOrderHash(loanKeyedHash);
-            }
-            if (loanKeyedExecutor != address(0)) {
-                IListingExecutorRecorder(loanKeyedExecutor).clearOrder(loanKeyedHash);
-            }
-        }
+        // The loan is over: whatever its own listing record holds goes, as at
+        // every other end of a loan. A live one cannot stand beside this one
+        // ({LibPrepayListingWiring.wire}). The offer's record ends in
+        // {markOfferConsumedBySale}, which still reads it.
+        LibPrepayCleanup.resetAutoList(loanId);
+        LibPrepayCleanup.clearLoanListing(loan, loanId);
 
         // Codex round-4 P2 #3 — also emit the loan-keyed terminal event
         // the existing indexer (`chainIndexer.ts`) listens for to flip
@@ -600,11 +581,11 @@ contract PrepayListingFacet is
     ///           (`SettlementLegFacet.freezeLenderProceedsOrPark`, the swap-to-repay
     ///           close's own lender leg);
     ///        2. the treasury gets its share net of that discount (accrued as
-    ///           it arrived, `LibFacet.transferToTreasury`);
-    ///        3. everything the sale raised above the floor goes to the
-    ///           CURRENT borrower-position holder's wallet, or is held for
-    ///           their claim when they are flagged or the wallet refuses it
-    ///           ({LibCloseoutFreeze.payOrHoldBorrowerExtra}).
+    ///           it arrived, `LibFacet.treasuryShareOrPark`);
+    ///        3. everything the sale raised above the floor is held in the
+    ///           stored borrower's vault for the borrower position's claim
+    ///           ({LibCloseoutFreeze.holdBorrowerShare}), never paid to a
+    ///           wallet.
     ///      The discount moves value between legs 1 and 2 only, so the floor
     ///      (legs 1 + 2 before it) is what the sale must cover and leg 3 is
     ///      the same with or without it.
@@ -615,14 +596,17 @@ contract PrepayListingFacet is
     ///      token, never meets this transaction: the lender's leg lands in
     ///      the stored lender's vault and waits for `claimAsLender`, whose
     ///      own screen decides when it may leave, exactly as after a
-    ///      repayment. A borrower wallet that refuses the remainder has it
-    ///      held instead. The one refusal is the borrower's own: a sale is
+    ///      repayment. The remainder waits for the borrower's claim the same
+    ///      way. The one refusal is the borrower's own: a sale is
     ///      the borrower's dealing in their collateral, so a borrower-position
     ///      holder flagged by the time of the fill cannot sell (screened here
     ///      fail-closed on the committed marker, #1144, since the sign-time
     ///      screen cannot see a holder that changed or was flagged after the
     ///      listing). That refusal costs the lender nothing: the loan stays
-    ///      Active with every repayment and default right intact.
+    ///      Active with every repayment and default right intact. The
+    ///      grace-period sale (#3334) is not the borrower's dealing: anyone
+    ///      starts it and anyone buys, so there a flagged holder stops nothing
+    ///      and the rest waits for its claim, which is screened.
     ///
     ///      ORDER. Everything the settlement needs (the plan, both holders,
     ///      the discount) is resolved first; then the loan takes its proper
@@ -631,7 +615,8 @@ contract PrepayListingFacet is
     ///      already Repaid, so it can neither repay nor sell it a second
     ///      time.
     /// @param  offerId The parallel-sale offer, or 0 for a loan-keyed listing.
-    function _settleSale(LibVaipakam.Loan storage loan, uint96 offerId, uint256 proceeds)
+    /// @param  door    Which way the buyer came in ({SaleDoor}).
+    function _settleSale(LibVaipakam.Loan storage loan, uint96 offerId, uint256 proceeds, SaleDoor door)
         private
     {
         uint256 loanId = loan.id;
@@ -651,26 +636,35 @@ contract PrepayListingFacet is
 
         address lender = LibPositionNFT.ownerOf(loan.lenderTokenId);
         address borrower = LibPositionNFT.ownerOf(loan.borrowerTokenId);
-        LibVaipakam.assertRecipientNotBarred(borrower);
+        if (door == SaleDoor.Listing) LibVaipakam.assertRecipientNotBarred(borrower);
 
         (uint256 lenderExtra, uint256 treasuryNet) = LibLenderYieldFeeHost.resolve(
             loanId, lender, plan.interest + plan.lateFee, plan.treasuryShare
         );
 
-        _closeSoldLoan(loan, offerId == 0);
-
-        // The sold collateral leaves through the marketplace conduit, not a
-        // vault withdrawal route. #3205 part 2 — an ERC-721 left on the fill's
-        // just-in-time grant, and closing that grant (the executor did it
-        // before this settlement) booked the outflow. An ERC-1155 left from
-        // its listing escrow, which counts as part of the vault until the
-        // sale, so the outflow is booked here, once. The listing accepts
-        // only ERC-721 and ERC-1155 collateral (`NFTPrepayListingFacet`).
-        if (LibLoanCollateral.assetType(loan) == LibVaipakam.AssetType.ERC1155) {
-            LibVaipakam.recordVaultWithdraw(
-                loan.borrower, LibLoanCollateral.asset(loan), LibLoanCollateral.tokenId(loan), LibLoanCollateral.quantity(loan)
+        // A purchase at the Diamond needs no listing: the borrower position
+        // may have changed hands since one was posted, or never had one. Its
+        // lot leaves the vault through the outflow policy, which books it.
+        if (door != SaleDoor.Purchase) {
+            // Requires the sold listing's route open and the token unmoved
+            // since (#3205), for a loan's listing and an offer's alike.
+            LibPositionNFT.completeRoute(
+                loan.borrowerTokenId,
+                offerId == 0 ? LibPositionNFT.RouteReason.PrepayCollateralListing : LibOfferListing.ROUTE
             );
         }
+        if (door != SaleDoor.Purchase) {
+            _bookLotOut(
+                loan.borrower,
+                LibVaultLienTypes.COLLATERAL,
+                loan.id,
+                LibLoanCollateral.assetType(loan),
+                LibLoanCollateral.asset(loan),
+                LibLoanCollateral.tokenId(loan),
+                LibLoanCollateral.quantity(loan)
+            );
+        }
+        _closeSoldLoan(loan);
 
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         uint256 lenderAmount = plan.lenderDue + lenderExtra;
@@ -698,17 +692,17 @@ contract PrepayListingFacet is
         // floor split (#3649 stage 3) is fixed then and applied at release.
         uint256 treasuryAmount = LibFacet.treasuryShareOrPark(
             2,
-            loan.borrower,
+            loan.borrower, loanId,
             loan.principalAsset,
             treasuryNet,
-            LibFeeFloor.interest(plan.interest + plan.lateFee, LibVaipakam.effectiveTreasuryFeeBps(loan))
+            LibFeeFloor.interest(plan.interest + plan.lateFee, loan.treasuryFeeBps)
         );
 
         // `lenderExtra + treasuryNet == plan.treasuryShare`, so this is
         // `proceeds - floor`, which the check above keeps non-negative.
         // #3629 — held for the borrower position's claim, never paid to a wallet.
-        uint256 borrowerAmount = LibCloseoutFreeze.holdBorrowerExtra(
-            s, loanId, loan, borrower, loan.principalAsset, proceeds - lenderAmount - treasuryNet
+        uint256 borrowerAmount = LibCloseoutFreeze.holdBorrowerShare(
+            loanId, loan.principalAsset, proceeds - lenderAmount - treasuryNet, false
         );
 
         emit CollateralSaleProceedsSplit(
@@ -719,22 +713,42 @@ contract PrepayListingFacet is
         );
     }
 
+    /// @dev A sold lot leaving the vault, booked against the lien it was under
+    ///      and the vault's own record: once per fill, for a loan's listing and
+    ///      an offer's, with or without a loan. The lot
+    ///      leaves through the marketplace conduit, not a vault withdrawal
+    ///      route. An ERC-721 left on the fill's just-in-time grant, and
+    ///      closing that grant (the executor did it before this settlement)
+    ///      booked it. An ERC-1155 left from its listing's locker, which counts
+    ///      as part of the vault until the sale, so it is booked here. A
+    ///      listing takes no other kind of collateral.
+    function _bookLotOut(
+        address owner,
+        uint8 lienClass,
+        uint256 ref,
+        LibVaipakam.AssetType assetType,
+        address asset,
+        uint256 tokenId,
+        uint256 quantity
+    ) private {
+        if (assetType == LibVaipakam.AssetType.ERC1155) {
+            LibVaultOutflow.bookListedLot(owner, lienClass, ref, asset, tokenId, quantity);
+        }
+    }
+
     /// @dev The proper close every collateral sale takes, inside
     ///      {_settleSale} before any proceeds move. It is a repayment's close
     ///      (the swap-to-repay full close is the template): the validated
     ///      Active -> Repaid edge with both holders' fail-closed claimant
     ///      markers ({EncumbranceMutateFacet.terminalize}), both position NFTs
-    ///      to `LoanRepaid`, the borrower-position lock released, and the
+    ///      to `LoanRepaid`, the loan's lien on the sold lot released with it
+    ///      (the lot is no longer in the vault, and another loan may hold more
+    ///      of the same token), the borrower-position lock released, and the
     ///      terminal reward close. The lender's claim then moves the loan to
     ///      Settled once the borrower side has nothing left
     ///      ({LibCloseoutFreeze.borrowerSideOpen}). Shared by both listing
     ///      types so their closes cannot drift.
-    /// @param routeBound True for a loan-keyed collateral listing, which
-    ///        always opens the borrower position's route when it is posted:
-    ///        its completion requires that route, unmoved (#3205). A
-    ///        parallel sale opens none, so it completes the route only if one
-    ///        of its reason happens to be open.
-    function _closeSoldLoan(LibVaipakam.Loan storage loan, bool routeBound) private {
+    function _closeSoldLoan(LibVaipakam.Loan storage loan) private {
         LibFacet.crossFacetCall(
             abi.encodeWithSelector(
                 EncumbranceMutateFacet.terminalize.selector,
@@ -744,11 +758,15 @@ contract PrepayListingFacet is
             ),
             bytes4(0)
         );
-        if (routeBound) {
-            LibPositionNFT.completeRoute(loan.borrowerTokenId, LibPositionNFT.RouteReason.PrepayCollateralListing);
-        } else {
-            LibPositionNFT.completeRouteIfHeldBy(loan.borrowerTokenId, LibPositionNFT.RouteReason.PrepayCollateralListing);
-        }
+        // The sold lot left the vault and took its lien down with it; the lien
+        // ends with the loan here, not at the borrower's claim, which a sale
+        // without a rest never needs.
+        // Left standing, it would lock whatever equal lot the vault holds next.
+        // Nothing waits under this lien for the lender side: only an in-kind
+        // default can leave that, and the loan was Active a moment ago.
+        LibFacet.crossFacetCall(
+            abi.encodeCall(CollateralLienFacet.releaseCollateralLien, (loan.id)), bytes4(0)
+        );
         _markPositionRepaid(loan.borrowerTokenId, loan.id);
         _markPositionRepaid(loan.lenderTokenId, loan.id);
         // #1067 — DURABLE terminal reward close: a sale is a proper close,
@@ -794,8 +812,7 @@ contract PrepayListingFacet is
     ///                         stored lender's vault received it for that
     ///                         claim.
     /// @param  lenderDiscount  The part of the treasury's share the holder's
-    ///                         yield-fee discount moved to them (0 if none,
-    ///                         or if the discount was paid in VPFI instead).
+    ///                         interest-fee discount moved to them (0 if none).
     /// @param  treasuryAmount  What the treasury received.
     /// @param  borrower        The borrower-position holder the remainder
     ///                         is owed to.
@@ -829,6 +846,9 @@ contract PrepayListingFacet is
     /// @notice #2876 — a parallel-sale fill paid its proceeds in an asset
     ///         other than the loan's lending asset.
     error SaleProceedsAssetMismatch(uint256 loanId, address paid, address lendingAsset);
+    /// @notice An offer listing's fill sold a lot that is not the collateral of
+    ///         the loan it would close.
+    error SaleCollateralMismatch(uint96 offerId, uint256 loanId);
     /// @notice T-086 Round-8 (#358) Codex round-11 P1 — raised when a
     ///         carried parallel-sale fill is attempted while the
     ///         borrower has an active PrecloseOffsetFacet offset offer linked
@@ -840,28 +860,34 @@ contract PrepayListingFacet is
     );
 
     /// @inheritdoc IVaipakamPrepayCallbacks
-    function assertOfferFillNotSanctioned(uint96 offerId, address borrowerWallet)
-        external
-        view
-        override
-    {
+    function requireOfferListingLive(uint96 offerId) external view override returns (address seller) {
         _assertOfferExecutor(offerId);
-        // Routes through the diamond's storage slot (this is the
-        // load-bearing reason the executor can't call
-        // `LibVaipakam._assertNotSanctioned` directly — that helper
-        // keys by `address(this)`, so an executor-context call would
-        // miss the diamond's sanctions oracle config).
-        //
-        // Before a loan exists the seller and the holder of the offer's token
-        // (#3744, where the proceeds go) are the parties of this sale, and this
-        // is their only screen. Once the offer has become a loan, the seller
-        // recorded here is paid nothing: the settlement screens the CURRENT
-        // holder of the borrower position, and a flag on an earlier holder
-        // never holds back a clean one (PLT-064).
-        if (LibVaipakam.storageSlot().offerIdToLoanId[uint256(offerId)] != 0) return;
-        LibVaipakam.assertRecipientNotBarred(borrowerWallet);
-        address holder = LibOfferRefund.holder(LibVaipakam.storageSlot().offers[uint256(offerId)]);
-        if (holder != borrowerWallet) LibVaipakam.assertRecipientNotBarred(holder);
+        uint256 loanId;
+        (seller, loanId) = _requireFillable(offerId);
+        // Before a loan exists the seller receives the proceeds and this is
+        // their only screen. Once the offer has become a loan the settlement
+        // screens the same wallet, the borrower position's holder (PLT-064).
+        if (loanId == 0) LibVaipakam.assertRecipientNotBarred(seller);
+    }
+
+    /// @inheritdoc IVaipakamPrepayCallbacks
+    function isOfferListingLive(uint96 offerId) external view override returns (bool) {
+        if (!LibOfferListing.isLive(offerId)) return false;
+        (, uint256 loanId) = LibOfferListing.positionOf(offerId);
+        if (loanId == 0) return true;
+        (uint8 code,) = LibHolderStepGuard.blocker(loanId, LibVaipakam.storageSlot().loans[loanId].borrower, address(0));
+        return code == LibHolderStepGuard.OPEN;
+    }
+
+    /// @dev The fill's one question about an offer's listing: it is live, and
+    ///      once a loan is open against the lot the sale is a step its
+    ///      borrower side chooses, so the holder-step wait and lock apply
+    ///      whatever the kind of the lot. A wait leaves the listing standing.
+    function _requireFillable(uint96 offerId) private view returns (address seller, uint256 loanId) {
+        (seller, loanId) = LibOfferListing.requireLive(offerId);
+        if (loanId == 0) return (seller, 0);
+        LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
+        LibHolderStepGuard.enforce(loan, loan.borrower, address(0));
     }
 
     /// @notice T-086 Round-8 (#358) — emitted on every

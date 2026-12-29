@@ -9,16 +9,16 @@
  * changes are queued the way a proposer would queue them:
  *
  *   1. a BATCH of two calls: raise the Timelock's own minimum wait to two
- *      hours, then pause the Diamond; queued with a 400-day wait;
+ *      hours, then pause the Diamond; queued with a 20-day wait;
  *   2. a single call that unpauses the Diamond, set to run only after the
- *      batch (its predecessor); queued with an 800-day wait.
+ *      batch (its predecessor); queued with a 30-day wait,
+ *      the longest the timelock takes.
  *
  * Both are queued in ONE block, so both waits count from one timestamp and
- * the spec can state each "can run" time exactly. The waits are long because
- * other specs move the shared chain's clock forward (a reward spec by about
- * seventy days): the timelock must still call both changes not ready
- * whenever the governance spec runs, so the BROWSER's clock alone decides
- * which wait has passed. Nothing here executes: the Diamond is never paused,
+ * the spec can state each "can run" time exactly. Every test puts the
+ * chain back as it found it (`lib/wallet.ts`, #3482), so the timelock still
+ * calls both changes not ready whenever the governance spec runs, and the
+ * BROWSER's clock alone decides which wait has passed. Nothing here executes: the Diamond is never paused,
  * and the queue only shows what would happen.
  */
 import fs from 'node:fs';
@@ -36,8 +36,8 @@ const ARTIFACT = `${ARTIFACT_ROOT}/base-sepolia/addresses.json`;
 /** The Timelock's minimum wait (the testnet floor `DeployTimelock` allows). */
 export const MIN_DELAY = 3_600;
 /** The batch's own wait, and the dependent change's (see the header). */
-export const BATCH_DELAY = 400 * 86_400;
-export const DEPENDENT_DELAY = 800 * 86_400;
+export const BATCH_DELAY = 20 * 86_400;
+export const DEPENDENT_DELAY = 30 * 86_400;
 /** The minimum wait the batch's first call would set. */
 export const BATCH_NEW_DELAY = 7_200;
 

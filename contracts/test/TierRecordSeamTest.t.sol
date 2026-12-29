@@ -94,7 +94,6 @@ contract TierRecordSeamTest is SetupTest {
         );
         VPFITokenFacet(address(diamond)).setCanonicalVPFIChain(true);
         VPFITokenFacet(address(diamond)).setVPFIToken(address(vpfiToken));
-        VPFIDiscountFacet(address(diamond)).setVPFIDiscountRate(1e15);
 
         router = new MockCcipRouter();
         router.setFixedFee(0.01 ether);

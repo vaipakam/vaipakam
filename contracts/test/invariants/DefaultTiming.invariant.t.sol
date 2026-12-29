@@ -6,6 +6,7 @@ import {InvariantBase} from "./InvariantBase.sol";
 import {Handler} from "./Handler.sol";
 import {LoanFacet} from "../../src/facets/LoanFacet.sol";
 import {LibVaipakam} from "../../src/libraries/LibVaipakam.sol";
+import {LibGraceSchedule} from "../../src/libraries/LibGraceSchedule.sol";
 
 /**
  * @title DefaultTimingInvariant
@@ -47,7 +48,7 @@ contract DefaultTimingInvariant is Test {
             // not the clock, so the grace gate does not apply to it.
             if (handler.ghostLiquidated(loanId)) continue;
 
-            uint256 grace = LibVaipakam.gracePeriod(L.durationDays);
+            uint256 grace = LibGraceSchedule.period(L.durationDays, 0);
             uint256 earliest = L.startTime + L.durationDays * 1 days + grace;
             assertGe(
                 block.timestamp,

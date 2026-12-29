@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { encodeAbiParameters, encodeEventTopics, type Abi, type Log } from 'viem';
 import { ProtectedAccountFacetABI, VaultFactoryFacetABI, VaultProtectionABI } from '@vaipakam/contracts/abis';
-import { directAuth, protectionCall } from '@vaipakam/lib/protectedAccountView';
-import { dueChanges, landedBeforeOutcome, measureSafety, pendingChanges, safetyBlockers, safetyChanged, safetyLogs, safetySteps, sendSafetySteps, type SafetyFacts, type SafetyMode, type SafetyReview } from './safety';
+import { DEPLOYMENTS } from '@vaipakam/contracts/deployments';
+import { directAuth, protectionCall, replacementCall } from '@vaipakam/lib/protectedAccountView';
+import { changeState, landedBeforeOutcome, measureSafety, pendingChanges, reviewSteps, safetyBlockers, safetyChanged, safetyLogs, safetySteps, sendSafetySteps, stepCall, toMode, type SafetyFacts, type SafetyMode, type SafetyReview } from './safety';
 import { safetyReceipt } from './safetyReceipt';
+import { positionNftForDiamond } from '../positions/positionNft';
+import { POSITION_HOLD_ABI } from './positionHold';
 import { recoveryCall, recoveryCancelCall, type RecoveryProof } from './recovery';
+import { formatUtc } from '../ui/format';
 
 type Hex = `0x${string}`;
 const DIAMOND = '0x00000000000000000000000000000000000000d1' as Hex;
@@ -25,7 +29,10 @@ const OFF: SafetyMode = {
   enabled: false,
   locked: false,
   nftLock: false,
+  nftVault: 'free',
+  nftLockDelay: 0,
   nftUnlockAt: 0,
+  nftUnlockLapsesAt: 0,
   requireCosign: false,
   retired: false,
   delaySeconds: 0,
@@ -39,6 +46,8 @@ const OFF: SafetyMode = {
   lockedBy: ZERO,
   controller: ZERO,
 };
+/** The clock a blocker reads: the block time moves with the reader's. */
+const CLOCK = Math.floor(Date.now() / 1000);
 const ON: SafetyMode = { ...OFF, enabled: true, delaySeconds: 2 * DAY };
 const LOCKED: SafetyMode = { ...ON, locked: true, lockedAt: NOW - DAY, lockedBy: ME };
 
@@ -54,13 +63,14 @@ function facts(p: Partial<SafetyFacts> = {}): SafetyFacts {
     chainNow: Math.floor(Date.now() / 1000),
     recovery: { inForce: RECOVERY, pending: null, pendingAt: 0, recovered: false },
     vaultPending: { replacementAt: 0, claimSettingAt: 0, claimRunnableAt: 0, positionMoveAt: 0 },
+    platformWaits: false,
     readAt: Date.now(),
     ...p,
   };
 }
 
 function review(action: SafetyReview['action'], f: Partial<SafetyFacts> = {}, p: Partial<SafetyReview> = {}): SafetyReview {
-  return { identity: 'i', action, draft: action === 'enable' ? { delaySeconds: 2 * DAY, protectNfts: false } : null, proof: null, facts: facts(f), due: [], dryRun: null, readAt: 0, ...p };
+  return { identity: 'i', action, draft: action === 'enable' ? { delaySeconds: 2 * DAY, protectNfts: false } : null, proof: null, facts: facts(f), change: null, dryRun: null, readAt: 0, ...p };
 }
 
 function eventLog(eventName: string, args: Record<string, unknown>, data: { types: { type: string }[]; values: unknown[] }, address: Hex = DIAMOND): Log {
@@ -71,11 +81,12 @@ function eventLog(eventName: string, args: Record<string, unknown>, data: { type
 }
 
 describe('pending and due changes', () => {
-  it('lists every pending change, soonest first, and only those past their time as due', () => {
+  it('lists every pending change, soonest first, each with the last moment it can be applied', () => {
     const m = { ...LOCKED, pendingUnlockAt: NOW + 10, pendingDelayAt: NOW - 5, pendingDelay: 3 * DAY, pendingDisableAt: NOW + 99 };
     expect(pendingChanges(m).map((p) => p.change)).toEqual(['lowerDelay', 'unlock', 'disable']);
-    expect(dueChanges(m, NOW)).toEqual(['lowerDelay']);
-    expect(dueChanges(m, NOW + 10)).toEqual(['lowerDelay', 'unlock']);
+    const unlock = pendingChanges(m)[1]!;
+    expect(unlock).toEqual({ change: 'unlock', at: NOW + 10, lapsesAt: NOW + 10 + 2 * DAY });
+    expect([NOW + 9, NOW + 10, unlock.lapsesAt, unlock.lapsesAt + 1].map((at) => changeState(unlock, at))).toEqual(['waiting', 'ready', 'ready', 'expired']);
     expect(pendingChanges(ON)).toEqual([]);
   });
 });
@@ -93,10 +104,12 @@ describe('safetySteps', () => {
     // One transaction: the vault's lock applies its own platform side (#3489 r9).
     expect(safetySteps('lock', ME, VAULT, null)).toEqual([expect.objectContaining(protect('lock', [auth]))]);
     expect(safetySteps('unlock', ME, VAULT, null)).toMatchObject([protect('requestUnlock', [auth])]);
-    expect(safetySteps('finalize', ME, VAULT, null, ['cosignOff'])).toMatchObject([{ to: 'diamond', functionName: 'finalizeSettingChanges', args: [ME] }]);
-    // The vault's finalizer applies an unlock's and a switch-off's platform side (#3489 r12).
-    expect(safetySteps('finalize', ME, VAULT, null, ['unlock']).map((x) => x.functionName)).toEqual(['protect']);
-    expect(safetySteps('finalize', ME, VAULT, null, ['disable']).map((x) => x.functionName)).toEqual(['protect']);
+    // One change per call, by the owner; the co-sign switch-off is the Diamond's.
+    expect(safetySteps('apply', ME, VAULT, null, 'cosignOff')).toMatchObject([{ to: 'diamond', functionName: 'finalizeSettingChanges', args: [ME] }]);
+    expect(safetySteps('apply', ME, VAULT, null, 'lowerDelay')).toEqual([expect.objectContaining(protect('applyChange', [2, ZERO, auth]))]);
+    expect(safetySteps('apply', ME, VAULT, null, 'disable')).toEqual([expect.objectContaining(protect('applyChange', [3, ZERO, auth]))]);
+    expect(safetySteps('apply', ME, VAULT, null, 'unlock')).toEqual([expect.objectContaining(protect('applyChange', [4, ZERO, auth]))]);
+    expect(safetySteps('apply', ME, VAULT, null)).toEqual([]);
   });
 });
 
@@ -117,18 +130,30 @@ describe('safetyBlockers', () => {
     expect(safetyBlockers(review('lock', { mode: OFF }), copy)).toEqual(['safety.notOn']);
     expect(safetyBlockers(review('lock', { mode: LOCKED }), copy)).toEqual(['safety.alreadyLocked']);
   });
-  it('an unlock request: locked, not already asked, outside a cool-down, not during a pause', () => {
+  it('an unlock request: locked, not already asked, outside a cool-down; open during a pause', () => {
     expect(safetyBlockers(review('unlock', { mode: LOCKED }), copy)).toEqual([]);
     expect(safetyBlockers(review('unlock', { mode: ON }), copy)).toEqual(['safety.notLocked']);
-    expect(safetyBlockers(review('unlock', { mode: { ...LOCKED, pendingUnlockAt: NOW } }), copy)[0]).toMatch(/^safety.unlockPending/);
+    expect(safetyBlockers(review('unlock', { mode: { ...LOCKED, pendingUnlockAt: CLOCK + DAY } }), copy)[0]).toMatch(/^safety.unlockPending/);
+    // One that lapsed can be asked again.
+    expect(safetyBlockers(review('unlock', { mode: { ...LOCKED, pendingUnlockAt: CLOCK - 3 * DAY } }), copy)).toEqual([]);
     expect(safetyBlockers(review('unlock', { mode: { ...LOCKED, cooldownUntil: Math.floor(Date.now() / 1000) + DAY } }), copy)[0]).toMatch(/^safety.cooldown/);
-    expect(safetyBlockers(review('unlock', { mode: LOCKED, paused: true }), copy)).toEqual(['safety.paused']);
+    expect(safetyBlockers(review('unlock', { mode: LOCKED, paused: true }), copy)).toEqual([]);
   });
-  it('applying due changes: something due, and a switch-off alone waits for an empty queue', () => {
-    expect(safetyBlockers(review('finalize', { mode: ON }), copy)).toEqual(['safety.nothingDue']);
-    expect(safetyBlockers(review('finalize', { mode: ON }, { due: ['unlock'] }), copy)).toEqual([]);
-    expect(safetyBlockers(review('finalize', { mode: ON, openRows: 2 }, { due: ['disable'] }), copy)).toEqual(['safety.rowsOpen']);
-    expect(safetyBlockers(review('finalize', { mode: ON, openRows: 2 }, { due: ['unlock', 'disable'] }), copy)).toEqual([]);
+  it('applying a change: only once its wait is over, until its last date, and a switch-off only with an empty queue', () => {
+    const apply = (change: SafetyReview['change'], mode: Partial<SafetyMode>, f: Partial<SafetyFacts> = {}) => safetyBlockers(review('apply', { mode: { ...ON, ...mode }, ...f }, { change }), copy);
+    expect(apply('lowerDelay', {})).toEqual(['safety.notWaiting']);
+    expect(apply('lowerDelay', { pendingDelayAt: CLOCK + DAY })[0]).toMatch(/^safety.notYet/);
+    expect(apply('lowerDelay', { pendingDelayAt: CLOCK - DAY })).toEqual([]);
+    expect(apply('lowerDelay', { pendingDelayAt: CLOCK - 3 * DAY })).toEqual(['safety.notWaiting']);
+    // Another change being ready says nothing about this one.
+    expect(apply('lowerDelay', { pendingDisableAt: CLOCK - DAY })).toEqual(['safety.notWaiting']);
+    expect(apply('disable', { pendingDisableAt: CLOCK - DAY }, { openRows: 2 })).toEqual(['safety.rowsOpen']);
+    expect(apply('disable', { pendingDisableAt: CLOCK - DAY })).toEqual([]);
+  });
+  it('an unlock is applied while locked and during a pause; the other changes wait for the protocol to resume', () => {
+    const f = { mode: { ...LOCKED, pendingUnlockAt: CLOCK - DAY, pendingDelayAt: CLOCK - DAY }, paused: true, openRows: 2 };
+    expect(safetyBlockers(review('apply', f, { change: 'unlock' }), copy)).toEqual([]);
+    expect(safetyBlockers(review('apply', f, { change: 'lowerDelay' }), copy)).toEqual(['safety.paused']);
   });
   it('the protocol’s dry-run refusal stops it; an unread dry run does not', () => {
     const refusal = { code: 'X', reason: 'no', reopensAt: null, remedy: null };
@@ -138,10 +163,10 @@ describe('safetyBlockers', () => {
 });
 
 describe('safetyChanged', () => {
-  it('the mode, the due changes, the queue a lock cancels and the pause are changes', () => {
+  it('the mode with its waiting changes, and the pause, are changes; nothing holds a lock back', () => {
     expect(safetyChanged(review('lock', { mode: ON }), review('lock', { mode: ON }), copy)).toBeNull();
     expect(safetyChanged(review('unlock', { mode: ON }), review('unlock', { mode: LOCKED }), copy)).toBe('safety.changedMode');
-    expect(safetyChanged(review('finalize', { mode: ON }), review('finalize', { mode: ON }, { due: ['unlock'] }), copy)).toBe('safety.changedDue');
+    expect(safetyChanged(review('apply', { mode: { ...ON, pendingDelayAt: NOW } }), review('apply', { mode: ON }), copy)).toBe('safety.changedMode');
     // Nothing someone else does to the account meanwhile holds a lock back.
     for (const action of ['lock', 'lockNfts'] as const)
       expect(safetyChanged(review(action, { mode: ON, openRows: 0 }), review(action, { mode: { ...ON, pendingDelayAt: 5 }, openRows: 3 }), copy)).toBeNull();
@@ -150,12 +175,14 @@ describe('safetyChanged', () => {
 });
 
 describe('measureSafety', () => {
+  const lowered = eventLog('ProtectionSettingApplied', { action: 2 }, { types: [{ type: 'uint256' }], values: [2n * BigInt(DAY)] }, VAULT);
+  const cosignOff = eventLog('SettingChangeApplied', { account: ME, kind: 4 }, { types: [], values: [] });
   const posture = (account: Hex, enabled: boolean, locked: boolean, address: Hex = DIAMOND) =>
     eventLog('ProtectionApplied', { account }, { types: [{ type: 'bool' }, { type: 'bool' }, { type: 'bool' }, { type: 'uint32' }], values: [enabled, locked, false, 2 * DAY] }, address);
   it('reads the switch-on and its delay from the Diamond’s applied posture for this wallet', () => {
     expect(measureSafety(review('enable'), [posture(ME, true, false)], DIAMOND, copy)).toEqual([{ status: 'done', label: 'safety.legEnabled:{"delay":"2 days"}' }]);
-    expect(measureSafety(review('enable'), [posture(OTHER, true, false)], DIAMOND, copy)[0]?.status).toBe('not-done');
-    expect(measureSafety(review('enable'), [posture(ME, true, false, OTHER)], DIAMOND, copy)[0]?.status).toBe('not-done');
+    expect(measureSafety(review('enable'), [posture(OTHER, true, false)], DIAMOND, copy)[0]?.status).toBe('unknown');
+    expect(measureSafety(review('enable'), [posture(ME, true, false, OTHER)], DIAMOND, copy)[0]?.status).toBe('unknown');
   });
   it('#3721: a switch-on that chose the token lock says whether the tokens were locked', () => {
     const withNfts = review('enable', {}, { draft: { delaySeconds: 2 * DAY, protectNfts: true } });
@@ -165,16 +192,27 @@ describe('measureSafety', () => {
       { status: 'done', label: 'safety.legNftsLocked' },
     ]);
     // The second prompt declined: protected mode is on, the tokens are not locked.
-    expect(measureSafety(withNfts, [posture(ME, true, false)], DIAMOND, copy)[1]).toEqual({ status: 'not-done', label: 'safety.legNftsLocked', reason: 'safety.nftsNotLocked' });
+    expect(measureSafety(withNfts, [posture(ME, true, false)], DIAMOND, copy)[1]).toEqual({ status: 'unknown', label: 'safety.legNftsLocked', reason: 'safety.nftsLockUnseen' });
     expect(measureSafety(review('lockNfts', { mode: ON }), [locked], DIAMOND, copy)).toEqual([{ status: 'done', label: 'safety.legNftsLocked' }]);
     expect(safetySteps('lockNfts', ME, VAULT, null)).toMatchObject([{ to: 'diamond', functionName: 'lockPositionNfts', args: [ME] }]);
+  });
+  it('applies the platform’s waiting side, also in a pause, and only while it waits', () => {
+    expect(safetySteps('platform', ME, VAULT, null)).toMatchObject([{ to: 'diamond', functionName: 'applyProtection', args: [ME] }]);
+    expect(safetyBlockers(review('platform', { mode: LOCKED, paused: true, platformWaits: true }), copy)).toEqual([]);
+    expect(safetyBlockers(review('platform', { mode: LOCKED, platformWaits: false }), copy)).toEqual(['safety.platformNothing']);
+    expect(measureSafety(review('platform', { mode: LOCKED }), [posture(ME, true, true)], DIAMOND, copy)).toEqual([{ status: 'done', label: 'safety.legPlatform' }]);
+    expect(measureSafety(review('platform', { mode: LOCKED }), [], DIAMOND, copy)[0]).toMatchObject({ status: 'unknown', reason: 'safety.platformPending' });
   });
   it('reads a lock, an unlock request (from the vault) and the changes applied', () => {
     expect(measureSafety(review('lock', { mode: ON }), [posture(ME, true, true)], DIAMOND, copy)).toEqual([{ status: 'done', label: 'safety.legLocked' }]);
     const asked = eventLog('ProtectionSettingRequested', { action: 4 }, { types: [{ type: 'uint256' }, { type: 'uint64' }, { type: 'address' }], values: [0n, BigInt(NOW), ME] }, VAULT);
     expect(measureSafety(review('unlock', { mode: LOCKED }), [asked], DIAMOND, copy)[0]?.status).toBe('done');
-    const legs = measureSafety(review('finalize', { mode: LOCKED }, { due: ['unlock', 'disable'] }), [posture(ME, true, false)], DIAMOND, copy);
-    expect(legs.map((l) => l.status)).toEqual(['done', 'not-done']);
+    const status = (change: SafetyReview['change'], logs: Log[]) => measureSafety(review('apply', { mode: LOCKED }, { change }), logs, DIAMOND, copy).map((l) => l.status);
+    expect(status('unlock', [posture(ME, true, false)])).toEqual(['done']);
+    expect(status('disable', [posture(ME, true, false)])).toEqual(['unknown']);
+    expect(status('lowerDelay', [lowered])).toEqual(['done']);
+    expect(status('lowerDelay', [cosignOff])).toEqual(['unknown']);
+    expect(status('cosignOff', [cosignOff])).toEqual(['done']);
   });
 });
 
@@ -195,15 +233,106 @@ describe('safetyReceipt', () => {
     expect(r.consequences).toEqual(expect.arrayContaining(['safety.lockServicing', 'safety.lockDrops', 'safety.lockReplacement']));
     expect(safetyReceipt(review('lock', { mode: null, openRows: null }), copy).consequences).toEqual(expect.arrayContaining(['safety.modeUnread', 'safety.rowsUnread']));
   });
-  it('applying due changes names each change and that all due ones apply together', () => {
-    const r = safetyReceipt(review('finalize', { mode: ON }, { due: ['unlock', 'disable'] }), copy);
-    expect(r.rows[0]?.value).toEqual({ kind: 'text', text: 'safety.changeUnlock · safety.changeDisable' });
-    expect(r.consequences).toEqual(expect.arrayContaining(['safety.finalizeAll', 'safety.finalizeUnlock', 'safety.finalizeDisable', 'safety.finalizeDisableClears']));
+  it('an unlock says whether the position tokens free with it or keep their own lock', () => {
+    const of = (nftLock: boolean | null) => safetyReceipt(review('unlock', { mode: { ...LOCKED, nftLock } }), copy).consequences;
+    expect(of(false)).toContain('safety.unlockNftsFree');
+    expect(of(true)).toContain('safety.unlockNftsStay');
+    expect(of(null)).toContain('safety.unlockNftsUnread');
   });
-  it('a due shorter delay names the delay it sets, beside the current one', () => {
-    const r = safetyReceipt(review('finalize', { mode: { ...ON, delaySeconds: 5 * DAY, pendingDelay: 2 * DAY, pendingDelayAt: NOW - 1 } }, { due: ['lowerDelay'] }), copy);
+  it('applying a change names it, its last date, and that no other change is applied', () => {
+    const r = safetyReceipt(review('apply', { mode: { ...ON, pendingDisableAt: NOW } }, { change: 'disable' }), copy);
+    expect(r.rows.map((x) => x.value)).toEqual([
+      { kind: 'text', text: 'safety.changeDisable' },
+      { kind: 'text', text: formatUtc(NOW + 2 * DAY) },
+    ]);
+    expect(r.consequences).toEqual(expect.arrayContaining(['safety.applyDisable', 'safety.applyDisableClears', 'safety.applyOne']));
+    expect(r.consequences).not.toContain('safety.applyUnlock');
+    expect(r.prompts).toBe(1);
+  });
+  it('a shorter delay says what it does to the other waiting changes, when there are any', () => {
+    const one = { ...ON, pendingDelay: DAY, pendingDelayAt: NOW };
+    expect(safetyReceipt(review('apply', { mode: one }, { change: 'lowerDelay' }), copy).consequences).not.toContain('safety.applyDelayOthers');
+    expect(safetyReceipt(review('apply', { mode: { ...one, pendingDisableAt: NOW } }, { change: 'lowerDelay' }), copy).consequences).toContain('safety.applyDelayOthers');
+  });
+  it('a shorter delay names the delay it sets, beside the current one', () => {
+    const r = safetyReceipt(review('apply', { mode: { ...ON, delaySeconds: 5 * DAY, pendingDelay: 2 * DAY, pendingDelayAt: NOW - 1 } }, { change: 'lowerDelay' }), copy);
     expect(r.rows[0]?.value).toEqual({ kind: 'text', text: 'safety.changeLowerDelayTo:{"delay":"2 days"}' });
     expect(r.rows.find((x) => x.label === 'safety.rowDelayAfter')?.value).toEqual({ kind: 'text', text: 'safety.delayFromTo:{"to":"2 days","from":"5 days"}' });
+  });
+});
+
+describe('unlocking the position tokens', () => {
+  // A deployed Diamond, because the token contract is found from its record.
+  const LIVE = Object.values(DEPLOYMENTS).find((d) => d.positionNFT)!.diamond as Hex;
+  const NFT = positionNftForDiamond(LIVE).nft;
+  const HELD: SafetyMode = { ...ON, nftLock: true, nftLockDelay: 3 * DAY };
+  const OFF_HELD: SafetyMode = { ...HELD, enabled: false };
+  const ask = (mode: SafetyMode, f: Partial<SafetyFacts> = {}) => review('unlockNfts', { mode, ...f });
+  const applyIt = (mode: SafetyMode, f: Partial<SafetyFacts> = {}) => review('apply', { mode, ...f }, { change: 'nftUnlock' });
+  const tokenLog = (eventName: 'HolderUnlockRequested' | 'HolderUnlocked', holder: Hex, at?: number, address: Hex = NFT) =>
+    ({
+      address,
+      topics: encodeEventTopics({ abi: POSITION_HOLD_ABI as Abi, eventName, args: { holder } } as never),
+      data: at === undefined ? '0x' : encodeAbiParameters([{ type: 'uint256' }], [BigInt(at)]),
+    }) as unknown as Log;
+
+  it('takes its dates from the contract that will apply it', () => {
+    const hold = { ownLock: true, delay: 3 * DAY, unlockAt: 100, unlockLapsesAt: 200, vault: 'free' as const };
+    const atVault = { at: 500, lapsesAt: 700 };
+    expect(toMode({ enabled: true }, hold, atVault)).toMatchObject({ nftUnlockAt: 500, nftUnlockLapsesAt: 700, nftLockDelay: 3 * DAY });
+    expect(toMode({ enabled: false }, hold, atVault)).toMatchObject({ nftUnlockAt: 100, nftUnlockLapsesAt: 200 });
+    // One asked at the token contract before the mode was turned on is not listed.
+    expect(toMode({ enabled: true }, hold, { at: 0, lapsesAt: 0 })).toMatchObject({ nftUnlockAt: 0, nftUnlockLapsesAt: 0 });
+  });
+  it('is listed with its own last date, and only while the tokens carry their lock', () => {
+    const waiting = { ...HELD, nftUnlockAt: NOW, nftUnlockLapsesAt: NOW + 7 * DAY };
+    expect(pendingChanges(waiting)).toEqual([{ change: 'nftUnlock', at: NOW, lapsesAt: NOW + 7 * DAY }]);
+    expect(pendingChanges({ ...waiting, nftLock: false })).toEqual([]);
+  });
+  it('goes to the vault while protected mode is on, and to the token contract while it is off', () => {
+    const auth = directAuth(ME);
+    expect(reviewSteps(ask(HELD))).toMatchObject([{ to: 'vault', functionName: 'protect', args: [replacementCall('requestPositionUnlock', [auth])] }]);
+    expect(reviewSteps(applyIt(HELD))).toMatchObject([{ to: 'vault', functionName: 'protect', args: [protectionCall('applyChange', [10, ZERO, auth])] }]);
+    expect(reviewSteps(ask(OFF_HELD))).toMatchObject([{ to: 'positionNft', functionName: 'requestUnlock', args: [] }]);
+    const [apply] = reviewSteps(applyIt(OFF_HELD));
+    expect(stepCall(apply!, LIVE, VAULT)).toMatchObject({ address: NFT, functionName: 'executeUnlock', args: [ME] });
+  });
+  it('is refused without a lock, while the account’s state holds the tokens, while one waits, and in a cool-down', () => {
+    expect(safetyBlockers(ask(HELD), copy)).toEqual([]);
+    expect(safetyBlockers(ask(OFF_HELD), copy)).toEqual([]);
+    expect(safetyBlockers(ask({ ...HELD, nftLock: false }), copy)).toEqual(['safety.nftsNoOwnLock']);
+    expect(safetyBlockers(ask({ ...HELD, locked: true, nftVault: 'holds' }), copy)).toEqual(['safety.nftsHeldByAccount']);
+    expect(safetyBlockers(ask({ ...HELD, nftUnlockAt: CLOCK + DAY, nftUnlockLapsesAt: CLOCK + 3 * DAY }), copy)[0]).toMatch(/^safety.nftsUnlockPending/);
+    expect(safetyBlockers(ask({ ...HELD, nftUnlockAt: CLOCK - 3 * DAY, nftUnlockLapsesAt: CLOCK - DAY }), copy)).toEqual([]);
+    expect(safetyBlockers(ask({ ...HELD, cooldownUntil: CLOCK + DAY }), copy)[0]).toMatch(/^safety.cooldown/);
+  });
+  it('a pause closes it at the vault, not at the token contract', () => {
+    const due = { nftUnlockAt: CLOCK - DAY, nftUnlockLapsesAt: CLOCK + DAY };
+    expect(safetyBlockers(ask(HELD, { paused: true }), copy)).toEqual(['safety.paused']);
+    expect(safetyBlockers(applyIt({ ...HELD, ...due }, { paused: true }), copy)).toEqual(['safety.paused']);
+    expect(safetyBlockers(ask(OFF_HELD, { paused: true }), copy)).toEqual([]);
+    expect(safetyBlockers(applyIt({ ...OFF_HELD, ...due }, { paused: true }), copy)).toEqual([]);
+  });
+  it('the review states the wait and the time to apply it by the rule that holds', () => {
+    const values = (mode: SafetyMode) => safetyReceipt(ask(mode), copy).rows.map((x) => (x.value.kind === 'text' ? x.value.text : x.value.kind));
+    expect(values(HELD)).toEqual(['safety.afterDelay:{"delay":"2 days"}', 'safety.withinAfterWait:{"span":"2 days"}']);
+    expect(values(OFF_HELD)).toEqual(['safety.afterDelay:{"delay":"3 days"}', 'safety.withinAfterWait:{"span":"7 days"}']);
+    expect(values({ ...OFF_HELD, nftLockDelay: 0 })).toEqual(['safety.atOnce']);
+    expect(safetyReceipt(ask(HELD), copy).consequences).toContain('safety.unlockLockAgain');
+    expect(safetyReceipt(ask(OFF_HELD), copy).consequences).toEqual(expect.arrayContaining(['safety.unlockNftsWaits', 'safety.unlockNftsAnyone']));
+    expect(safetyReceipt(review('apply', { mode: { ...HELD, pendingDisableAt: NOW } }, { change: 'disable' }), copy).consequences).toContain('safety.applyDisableNfts');
+  });
+  it('is measured from the contract that recorded it, for this wallet only', () => {
+    const asked = eventLog('ProtectionSettingRequested', { action: 10 }, { types: [{ type: 'uint256' }, { type: 'uint64' }, { type: 'address' }], values: [0n, BigInt(NOW), ME] }, VAULT);
+    const at = [{ status: 'done', label: `safety.legNftsUnlockRequested:{"at":"${formatUtc(NOW)}"}` }];
+    expect(measureSafety(ask(HELD), [asked], LIVE, copy)).toEqual(at);
+    expect(measureSafety(ask(OFF_HELD), [tokenLog('HolderUnlockRequested', ME, NOW)], LIVE, copy)).toEqual(at);
+    expect(measureSafety(ask(OFF_HELD), [tokenLog('HolderUnlocked', ME)], LIVE, copy)).toEqual([{ status: 'done', label: 'safety.legNftsFree' }]);
+    expect(measureSafety(ask(OFF_HELD), [tokenLog('HolderUnlockRequested', OTHER, NOW)], LIVE, copy)[0]?.status).toBe('unknown');
+    for (const mode of [HELD, OFF_HELD]) {
+      expect(measureSafety(applyIt(mode), [tokenLog('HolderUnlocked', ME)], LIVE, copy)).toEqual([{ status: 'done', label: 'safety.legNftsFree' }]);
+      expect(measureSafety(applyIt(mode), [tokenLog('HolderUnlocked', ME, undefined, OTHER)], LIVE, copy)[0]?.status).toBe('unknown');
+    }
   });
 });
 
@@ -213,18 +342,18 @@ describe('safetyReceipt', () => {
 describe('sendSafetySteps and safetyLogs', () => {
   const H1 = ('0x' + '1'.repeat(64)) as Hex;
   const H2 = ('0x' + '2'.repeat(64)) as Hex;
-  const lowered = eventLog('ProtectionSettingApplied', { action: 2 }, { types: [{ type: 'uint256' }], values: [2n * BigInt(DAY)] }, VAULT);
-  const cosignOff = eventLog('SettingChangeApplied', { account: ME, kind: 4 }, { types: [], values: [] });
-  const finalize = review('finalize', { mode: { ...ON, delaySeconds: 5 * DAY, pendingDelay: 2 * DAY, pendingDelayAt: NOW - 1, requireCosign: true, pendingCosignOffAt: NOW - 1 } }, { due: ['lowerDelay', 'cosignOff'] });
+  const posture = eventLog('ProtectionApplied', { account: ME }, { types: [{ type: 'bool' }, { type: 'bool' }, { type: 'bool' }, { type: 'uint32' }], values: [true, false, false, 2 * DAY] });
+  const nftsLocked = eventLog('ProtectNftsSet', { account: ME }, { types: [{ type: 'bool' }], values: [true] });
+  const turnOn = review('enable', {}, { draft: { delaySeconds: 2 * DAY, protectNfts: true } });
   const label = (i: number) => `step ${i + 1}`;
 
   it('measures the vault step and the Diamond step together', async () => {
-    const sent = await sendSafetySteps(2, async (i) => (i === 0 ? H1 : H2), async () => ({ ok: true, logs: [lowered] }), label, 'reverted', 'unread');
+    const sent = await sendSafetySteps(2, async (i) => (i === 0 ? H1 : H2), async () => ({ ok: true, logs: [posture] }), label, 'reverted', 'unread');
     expect(sent).toMatchObject({ hash: H2, stopped: null });
-    const legs = measureSafety(finalize, safetyLogs(sent.landed, { transactionHash: H2, logs: [cosignOff] }), DIAMOND, copy);
+    const legs = measureSafety(turnOn, safetyLogs(sent.landed, { transactionHash: H2, logs: [nftsLocked] }), DIAMOND, copy);
     expect(legs.map((l) => l.status)).toEqual(['done', 'done']);
     // The last receipt alone (the old measurement) misses the vault step.
-    expect(measureSafety(finalize, [cosignOff], DIAMOND, copy).map((l) => l.status)).toEqual(['not-done', 'done']);
+    expect(measureSafety(turnOn, [nftsLocked], DIAMOND, copy).map((l) => l.status)).toEqual(['unknown']);
   });
 
   it('a later step that cannot be sent leaves the landed one measured, and says which step stopped', async () => {
@@ -234,7 +363,7 @@ describe('sendSafetySteps and safetyLogs', () => {
         if (i === 1) throw new Error('user rejected');
         return H1;
       },
-      async () => ({ ok: true, logs: [lowered] }),
+      async () => ({ ok: true, logs: [posture] }),
       label,
       'reverted',
       'unread',
@@ -242,24 +371,24 @@ describe('sendSafetySteps and safetyLogs', () => {
     expect(sent.hash).toBe(H1);
     expect(sent.stopped).toMatchObject({ status: 'not-done', label: 'step 2' });
     // The tracker follows H1: its logs are counted once.
-    const logs = safetyLogs(sent.landed, { transactionHash: H1, logs: [lowered] });
+    const logs = safetyLogs(sent.landed, { transactionHash: H1, logs: [posture] });
     expect(logs).toHaveLength(1);
-    expect(measureSafety(finalize, logs, DIAMOND, copy).map((l) => l.status)).toEqual(['done', 'not-done']);
+    expect(measureSafety(turnOn, logs, DIAMOND, copy).map((l) => l.status)).toEqual(['done', 'unknown']);
   });
 
   it('a last step that reverts after an earlier one landed is a partial action, never one that changed nothing (Codex #3489 r17)', async () => {
     const sent = await sendSafetySteps(
       2,
       async (i) => (i === 0 ? H1 : H2),
-      async (hash) => (hash === H1 ? { ok: true, logs: [lowered] } : { ok: false, logs: [] }),
+      async (hash) => (hash === H1 ? { ok: true, logs: [posture] } : { ok: false, logs: [] }),
       label,
       'reverted',
       'unread',
     );
     expect(sent.hash).toBe(H1);
     expect(sent.stopped).toMatchObject({ status: 'not-done', label: 'step 2', reason: 'reverted' });
-    const logs = safetyLogs(sent.landed, { transactionHash: H1, logs: [lowered] });
-    expect(measureSafety(finalize, logs, DIAMOND, copy).map((l) => l.status)).toEqual(['done', 'not-done']);
+    const logs = safetyLogs(sent.landed, { transactionHash: H1, logs: [posture] });
+    expect(measureSafety(turnOn, logs, DIAMOND, copy).map((l) => l.status)).toEqual(['done', 'unknown']);
   });
 
   it('a receipt that cannot be read is followed, not failed, and no later step is sent (Codex #3489 r18)', async () => {
@@ -272,7 +401,7 @@ describe('sendSafetySteps and safetyLogs', () => {
       },
       async (hash) => {
         if (hash === H2) throw new Error('timed out');
-        return { ok: true, logs: [lowered] };
+        return { ok: true, logs: [posture] };
       },
       label,
       'reverted',
@@ -290,18 +419,18 @@ describe('sendSafetySteps and safetyLogs', () => {
       async (i) => (i === 0 ? H1 : H2),
       async (hash) => {
         if (hash === H2) throw new Error('timed out');
-        return { ok: true, logs: [lowered] };
+        return { ok: true, logs: [posture] };
       },
       label,
       'reverted',
       'unread',
     );
     // The tracker later reads H2 as reverted: the earlier step is measured.
-    const legs = landedBeforeOutcome(finalize, sent, DIAMOND, copy);
-    expect(legs.map((l) => l.status)).toEqual(['done', 'not-done', 'not-done']);
+    const legs = landedBeforeOutcome(turnOn, sent, DIAMOND, copy);
+    expect(legs.map((l) => l.status)).toEqual(['done', 'unknown', 'not-done']);
     expect(legs[2]).toMatchObject({ label: 'step 3', reason: 'unread' });
-    expect(landedBeforeOutcome(finalize, null, DIAMOND, copy)).toEqual([]);
-    expect(landedBeforeOutcome(finalize, { hash: H1, landed: [], stopped: null }, DIAMOND, copy)).toEqual([]);
+    expect(landedBeforeOutcome(turnOn, null, DIAMOND, copy)).toEqual([]);
+    expect(landedBeforeOutcome(turnOn, { hash: H1, landed: [], stopped: null }, DIAMOND, copy)).toEqual([]);
   });
 
   it('a failure before anything landed is still the action failing', async () => {
@@ -322,13 +451,13 @@ describe('measureSafety: vault step landed, platform apply did not', () => {
     const legs = measureSafety(review('lock', { mode: ON }), [locked], DIAMOND, copy);
     expect(legs.map((l) => [l.status, l.label])).toEqual([
       ['done', 'safety.legLocked'],
-      ['not-done', 'safety.legPlatform'],
+      ['unknown', 'safety.legPlatform'],
     ]);
   });
   it('a switch-on in the vault is done, with the platform side stated as pending', () => {
     const on = eventLog('ProtectionEnabled', {}, { types: [{ type: 'uint32' }, { type: 'address' }], values: [2 * DAY, ME] }, VAULT);
     const legs = measureSafety(review('enable'), [on], DIAMOND, copy);
-    expect(legs.map((l) => l.status)).toEqual(['done', 'not-done']);
+    expect(legs.map((l) => l.status)).toEqual(['done', 'unknown']);
     expect(legs[1]).toMatchObject({ reason: 'safety.platformPending' });
   });
   it('a switch-on that also created the vault is measured from the vault the Diamond names (Codex #3489 r13)', () => {
@@ -342,10 +471,10 @@ describe('measureSafety: vault step landed, platform apply did not', () => {
       }) as unknown as Log;
     const on = { ...eventLog('ProtectionEnabled', {}, { types: [{ type: 'uint32' }, { type: 'address' }], values: [2 * DAY, ME] }, VAULT), address: NEW_VAULT } as Log;
     const legs = measureSafety(review('enable', { vault: null }), [createdBy(ME), on], DIAMOND, copy);
-    expect(legs.map((l) => l.status)).toEqual(['done', 'not-done']);
+    expect(legs.map((l) => l.status)).toEqual(['done', 'unknown']);
     expect(legs[1]).toMatchObject({ reason: 'safety.platformPending' });
     // Another account's creation names no vault of this account's.
-    expect(measureSafety(review('enable', { vault: null }), [createdBy(OTHER), on], DIAMOND, copy)[0]?.status).toBe('not-done');
+    expect(measureSafety(review('enable', { vault: null }), [createdBy(OTHER), on], DIAMOND, copy)[0]?.status).toBe('unknown');
   });
 });
 
@@ -373,10 +502,10 @@ describe('the recovery address (#3246 part 2)', () => {
 
   it('is one vault write: the owner asks directly, the recovery wallet’s signature proves it', () => {
     const p = proof();
-    const [step] = safetySteps('recovery', ME, VAULT, null, [], p);
+    const [step] = safetySteps('recovery', ME, VAULT, null, null, p);
     expect(step?.to).toBe('vault');
     expect(step?.args).toEqual([recoveryCall(p, ME)]);
-    expect(safetySteps('recovery', ME, VAULT, null, [], null)).toEqual([]);
+    expect(safetySteps('recovery', ME, VAULT, null, null, null)).toEqual([]);
   });
 
   it('refuses an answer for another account or vault, a lapsed one, and the address already in force', () => {
@@ -399,7 +528,7 @@ describe('the recovery address (#3246 part 2)', () => {
     const legs = measureSafety(review('recovery', {}, { proof: proof() }), [asked], DIAMOND, copy);
     expect(legs[0]?.status).toBe('done');
     expect(legs[0]?.label.toLowerCase()).toContain(NEW);
-    expect(measureSafety(review('recovery', {}, { proof: proof() }), [], DIAMOND, copy)[0]?.status).toBe('not-done');
+    expect(measureSafety(review('recovery', {}, { proof: proof() }), [], DIAMOND, copy)[0]?.status).toBe('unknown');
   });
 
   it('the receipt names the address, when it comes into force, what it replaces and what it is for', () => {
@@ -433,6 +562,6 @@ describe('the recovery address (#3246 part 2)', () => {
     expect(r.consequences).toContain('recovery.cancelLeavesNone');
     const gone = eventLog('RecoveryAddressCancelled', { recovery: NEW }, { types: [{ type: 'address' }], values: [ME] }, VAULT);
     expect(measureSafety(review('recoveryCancel'), [gone], DIAMOND, copy)[0]?.status).toBe('done');
-    expect(measureSafety(review('recoveryCancel'), [], DIAMOND, copy)[0]?.status).toBe('not-done');
+    expect(measureSafety(review('recoveryCancel'), [], DIAMOND, copy)[0]?.status).toBe('unknown');
   });
 });

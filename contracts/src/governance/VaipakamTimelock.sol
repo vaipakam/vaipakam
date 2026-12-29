@@ -5,6 +5,15 @@ pragma solidity ^0.8.29;
 import {TimelockController} from "@openzeppelin/contracts/governance/TimelockController.sol";
 import {IAccessControl} from "@openzeppelin/contracts/access/IAccessControl.sol";
 import {EnumerableSet} from "@openzeppelin/contracts/utils/structs/EnumerableSet.sol";
+import {LibChangeLapse} from "../libraries/LibChangeLapse.sol";
+
+/// @dev The three stop reads of the Diamond {VaipakamTimelock.isRestartCall}
+///      makes. Declared here so the timelock imports no platform code.
+interface IPauseStates {
+    function pauseState() external view returns (bool paused_, uint64 epoch);
+    function assetPauseState(address asset) external view returns (bool paused_, uint64 count);
+    function featureStopState(uint8 feature, address subject) external view returns (bool restartable, uint64 stops);
+}
 
 /**
  * @title  VaipakamTimelock
@@ -43,10 +52,13 @@ import {EnumerableSet} from "@openzeppelin/contracts/utils/structs/EnumerableSet
  *         - an operation whose every call is on the fixed restart list
  *           ({isRestartCall}): (target, selector) pairs, the target being
  *           the Diamond fixed at deploy ({RESTART_TARGET}) and the
- *           selectors fixed in code ({restartSelectors}). Each lifts a pause
- *           in a fixed direction, so the selector alone shows what the call
- *           does; a setter taking the new value as an argument can never be
- *           on the list. No operation can add to it;
+ *           selectors fixed in code ({restartSelectors}). Each lifts one
+ *           NAMED pause and only that: the call carries the pause's count,
+ *           the Diamond refuses it once a newer pause has moved the count,
+ *           and it qualifies only while that pause is in force when it is
+ *           queued, so an unpause can't be queued ahead of a later pause.
+ *           The unpauses that name no pause wait the standard delay. No
+ *           operation can add to the list;
  *         - an urgent fix: an operation whose exact id an urgent approver
  *           (the pause multisig) approved before it was scheduled
  *           ({approveUrgent}). The approval is spent by that scheduling. An
@@ -56,12 +68,30 @@ import {EnumerableSet} from "@openzeppelin/contracts/utils/structs/EnumerableSet
  *         ({DelayBelowRequired}). A lower delay is never the default: the
  *         restart list is closed, and an urgent approval names one id.
  *
- *         One OZ behaviour is kept and stated here rather than changed:
- *         an operation has no expiry. Once ready it stays executable by
- *         any executor (anyone, with the open executor) until it is run
- *         or cancelled. A scheduled-then-forgotten operation is therefore
- *         a standing authorisation — cancel what will not be run, and
- *         watch {getPendingProposals} for stale entries.
+ *         Every operation lapses {OPERATION_LIFETIME} after it is ready.
+ *         Until then any executor (anyone, with the open executor) may run
+ *         it; afterwards nobody can, and it reads as not queued: the same
+ *         operation may be queued again, with a full wait and no cancel
+ *         first. So a queued and forgotten operation is never a standing
+ *         authorisation. The rule is {LibChangeLapse}, shared by every
+ *         contract that holds waiting changes. A lapsed operation stays
+ *         listed until it is cancelled or queued again.
+ *         {getPendingProposals} states when each one lapses.
+ *
+ *         An operation counts only under the right it was queued under. When
+ *         the wallet that queued it loses PROPOSER_ROLE, everything it left
+ *         waiting is void for good: it can't be executed ({OperationVoid}),
+ *         also not after the same wallet is granted the role again. An
+ *         operation that itself takes the role away still runs to its end,
+ *         because the check is made once, before the first call. A void
+ *         operation leaves the list of waiting ones through {clearVoid}, and
+ *         the same change can be queued again with a new salt.
+ *
+ *         The roles this timelock can't run without always keep a holder:
+ *         the last proposer, canceller, executor or role administrator
+ *         can't be revoked and can't give its role up ({LastRoleHolder}),
+ *         and only the timelock itself may administer roles
+ *         ({OutsideAdminRefused}).
  *
  * @dev Every public scheduling / cancellation / execution path is
  *      overridden to push or swap-pop a `bytes32 activeProposalIds`
@@ -93,13 +123,36 @@ contract VaipakamTimelock is TimelockController {
     /// @param id        OZ's keccak256 hash identifier for the op.
     /// @param eta       Earliest execution timestamp (Unix seconds);
     ///        0 indicates the operation is no longer pending (defensive).
-    /// @param ready     `true` once `block.timestamp >= eta` AND the
-    ///        operation has not been executed.
+    /// @param ready     `true` when it could be executed now: `eta` has come
+    ///        and `lapsesAt` has not passed, it is not void, and the operation
+    ///        it waits for, if any, has been executed.
+    /// @param void_     `true` when the wallet that queued it no longer holds
+    ///        the grant it was queued under, so it can never be executed.
+    /// @param predecessor The operation that must be executed first; zero for
+    ///        none. One that is void, lapsed or cancelled keeps this one
+    ///        waiting.
+    /// @param lapsesAt  Last timestamp it can be executed at. After it the
+    ///        row stays until the operation is cancelled or queued again.
     struct PendingProposal {
         bytes32 id;
         uint256 eta;
         bool ready;
+        bool void_;
+        bytes32 predecessor;
+        uint256 lapsesAt;
     }
+
+    /// @dev Who queued an operation and under which grant of
+    ///      {PROPOSER_ROLE}, with what it waits for.
+    struct QueuedUnder {
+        address proposer;
+        uint32 grant;
+        bytes32 predecessor;
+    }
+
+    /// @dev Written by every schedule, kept until the operation is executed
+    ///      or cancelled.
+    mapping(bytes32 => QueuedUnder) private _queuedUnder;
 
     /// @notice IDs of proposals currently queued (scheduled, not yet
     ///         executed or cancelled). Order is preserved up to
@@ -141,10 +194,16 @@ contract VaipakamTimelock is TimelockController {
     ///      and never below {getMinDelay}.
     uint256 private _standardDelay;
 
-    /// @notice The highest {standardDelay} may ever be. A cap keeps
+    /// @notice The highest {standardDelay} may ever be, and the longest wait
+    ///         any one operation may be queued with. A cap keeps
     ///         `block.timestamp + delay` from overflowing, which would make
-    ///         every operation but a restart impossible to schedule.
+    ///         every operation but a restart impossible to schedule, and a
+    ///         mistyped wait from sitting in the queue for years.
     uint256 public constant MAX_STANDARD_DELAY = 30 days;
+
+    /// @notice How long an operation can be executed once it is ready. After
+    ///         that it has lapsed ({hasLapsed}).
+    uint256 public constant OPERATION_LIFETIME = LibChangeLapse.LIFETIME;
 
     /// @notice How long an urgent approval stays usable after it is given.
     ///         An urgent fix is scheduled promptly; an approval left unused
@@ -162,9 +221,11 @@ contract VaipakamTimelock is TimelockController {
         uint32 grant;
     }
 
-    /// @dev How many times each account has been granted
-    ///      {URGENT_APPROVER_ROLE}. Bumped on every new grant.
-    mapping(address => uint32) private _approverGrant;
+    /// @dev How many times each account has been granted a role whose holder
+    ///      leaves something waiting: {PROPOSER_ROLE} (a queued operation)
+    ///      and {URGENT_APPROVER_ROLE} (an approval). Bumped on every new
+    ///      grant, never reset, so what an earlier grant left stays void.
+    mapping(bytes32 => mapping(address => uint32)) private _grantCount;
 
     /// @dev Every account that holds {URGENT_APPROVER_ROLE} now (#4273).
     ///      Kept beside the role so the launch check can read the holders
@@ -182,8 +243,15 @@ contract VaipakamTimelock is TimelockController {
     /// @notice The standard delay changed.
     event StandardDelayChange(uint256 oldDuration, uint256 newDuration);
 
-    /// @notice `approver` approved operation `id` as an urgent fix.
-    event UrgentApproved(bytes32 indexed id, address indexed approver);
+    /// @notice `approver` approved operation `id` as an urgent fix. Its calls
+    ///         are in the {UrgentCallApproved} events beside this one.
+    event UrgentApproved(bytes32 indexed id, address indexed approver, bytes32 predecessor, bytes32 salt);
+
+    /// @notice Call `index` of the operation `id` just approved as urgent, so
+    ///         what was approved can be read before it is queued.
+    event UrgentCallApproved(
+        bytes32 indexed id, uint256 indexed index, address target, uint256 value, bytes data
+    );
 
     /// @notice `approver` withdrew the urgent approval of operation `id`
     ///         before it was scheduled.
@@ -192,6 +260,21 @@ contract VaipakamTimelock is TimelockController {
     /// @notice Operation `id` was scheduled at the restart delay on an urgent
     ///         approval, which it spent.
     event UrgentApprovalSpent(bytes32 indexed id);
+
+    /// @dev An operation was scheduled with a wait above
+    ///      {MAX_STANDARD_DELAY}.
+    error DelayAboveMax(bytes32 id, uint256 requested, uint256 max);
+
+    /// @dev Operation `id` could be executed until `lapsedAt` and no longer.
+    error OperationLapsed(bytes32 id, uint256 lapsedAt);
+
+    /// @dev `account` is the only holder of `role`, which this timelock
+    ///      can't run without. Grant it to another account first.
+    error LastRoleHolder(bytes32 role, address account);
+
+    /// @dev Only the timelock itself may hold DEFAULT_ADMIN_ROLE: any other
+    ///      holder could change every role with no wait.
+    error OutsideAdminRefused(address account);
 
     /// @dev An operation was scheduled below the delay it needs.
     error DelayBelowRequired(bytes32 id, uint256 requested, uint256 required);
@@ -217,6 +300,19 @@ contract VaipakamTimelock is TimelockController {
     /// @dev The operation was already scheduled, so an approval could never
     ///      apply to it.
     error UrgentApprovalForScheduledOperation(bytes32 id);
+
+    /// @notice Operation `id` can't be executed: `proposer`, who queued it,
+    ///         no longer holds the grant of the proposer role it was queued
+    ///         under. The change must be queued again, with a new salt while
+    ///         this one hasn't lapsed.
+    error OperationVoid(bytes32 id, address proposer);
+
+    /// @notice {clearVoid} was asked for an operation that is not a listed,
+    ///         void one.
+    error OperationNotVoid(bytes32 id);
+
+    /// @notice A void operation left the list of waiting ones.
+    event VoidOperationCleared(bytes32 indexed id, address indexed proposer);
 
     /// @notice For each queued single-call operation that revokes
     ///         CANCELLER_ROLE on this timelock, the account it removes. That
@@ -256,6 +352,13 @@ contract VaipakamTimelock is TimelockController {
     ///      veto to nobody while the deploy log read as if a canceller
     ///      existed.
     error ZeroCanceller();
+
+    /// @dev A zero address in the `urgentApprovers` list.
+    error ZeroUrgentApprover();
+
+    /// @dev How many accounts hold each of the roles this timelock can't run
+    ///      without ({_isVitalRole}); AccessControl keeps no count.
+    mapping(bytes32 => uint256) private _vitalHolders;
 
     /**
      * @param minDelay   The restart delay ({getMinDelay}), and permanently
@@ -307,7 +410,7 @@ contract VaipakamTimelock is TimelockController {
         }
         _setRoleAdmin(URGENT_APPROVER_ROLE, DEFAULT_ADMIN_ROLE);
         for (uint256 i = 0; i < urgentApprovers.length; ++i) {
-            if (urgentApprovers[i] == address(0)) revert ZeroCanceller();
+            if (urgentApprovers[i] == address(0)) revert ZeroUrgentApprover();
             _grantRole(URGENT_APPROVER_ROLE, urgentApprovers[i]);
         }
     }
@@ -338,16 +441,51 @@ contract VaipakamTimelock is TimelockController {
     /// @notice Approve the exact operation `id` as an urgent fix, so it may
     ///         be scheduled at the restart delay. Only an urgent approver,
     ///         and only before the operation is scheduled; scheduling spends
-    ///         the approval. `id` is {hashOperation} or {hashOperationBatch}
-    ///         of the operation, salt included, so it names one change.
-    ///         The approval is bound to its approver and lapses after
-    ///         {URGENT_APPROVAL_WINDOW}; approving again restarts the window.
-    function approveUrgent(bytes32 id) external onlyRole(URGENT_APPROVER_ROLE) {
+    ///         the approval. The approver passes the operation itself, as
+    ///         {schedule} takes it, so the approval states on chain what it
+    ///         approves. The approval is bound to its approver and lapses
+    ///         after {URGENT_APPROVAL_WINDOW}; approving again restarts the
+    ///         window.
+    /// @return id {hashOperation} of the operation, salt included, so it names
+    ///         one change.
+    function approveUrgent(
+        address target,
+        uint256 value,
+        bytes calldata data,
+        bytes32 predecessor,
+        bytes32 salt
+    ) external onlyRole(URGENT_APPROVER_ROLE) returns (bytes32 id) {
+        id = hashOperation(target, value, data, predecessor, salt);
+        _approveUrgent(id, predecessor, salt);
+        emit UrgentCallApproved(id, 0, target, value, data);
+    }
+
+    /// @notice {approveUrgent} for a batch, as {scheduleBatch} takes it.
+    /// @return id {hashOperationBatch} of the operation.
+    function approveUrgentBatch(
+        address[] calldata targets,
+        uint256[] calldata values,
+        bytes[] calldata payloads,
+        bytes32 predecessor,
+        bytes32 salt
+    ) external onlyRole(URGENT_APPROVER_ROLE) returns (bytes32 id) {
+        if (targets.length != values.length || targets.length != payloads.length) {
+            revert TimelockInvalidOperationLength(targets.length, payloads.length, values.length);
+        }
+        id = hashOperationBatch(targets, values, payloads, predecessor, salt);
+        _approveUrgent(id, predecessor, salt);
+        for (uint256 i = 0; i < targets.length; ++i) {
+            emit UrgentCallApproved(id, i, targets[i], values[i], payloads[i]);
+        }
+    }
+
+    /// @dev Records the approval and announces it.
+    function _approveUrgent(bytes32 id, bytes32 predecessor, bytes32 salt) private {
         if (isOperation(id)) revert UrgentApprovalForScheduledOperation(id);
         address approver = _msgSender();
         _urgentApproved[id] =
-            UrgentApproval({approver: approver, approvedAt: uint64(block.timestamp), grant: _approverGrant[approver]});
-        emit UrgentApproved(id, approver);
+            UrgentApproval({approver: approver, approvedAt: uint64(block.timestamp), grant: _grantCount[URGENT_APPROVER_ROLE][approver]});
+        emit UrgentApproved(id, approver, predecessor, salt);
     }
 
     /// @notice Withdraw an urgent approval nobody has used yet, lapsed or
@@ -365,10 +503,7 @@ contract VaipakamTimelock is TimelockController {
     function isUrgentApproved(bytes32 id) public view returns (bool) {
         UrgentApproval memory a = _urgentApproved[id];
         if (a.approver == address(0)) return false;
-        if (!hasRole(URGENT_APPROVER_ROLE, a.approver)) return false;
-        // Revoked and granted again since: the approval belongs to the old
-        // grant, so a rotation never revives it.
-        if (a.grant != _approverGrant[a.approver]) return false;
+        if (!_holdsGrant(URGENT_APPROVER_ROLE, a.approver, a.grant)) return false;
         return block.timestamp <= uint256(a.approvedAt) + URGENT_APPROVAL_WINDOW;
     }
 
@@ -390,28 +525,67 @@ contract VaipakamTimelock is TimelockController {
 
     /// @notice The selectors on the restart list, each called on
     ///         {RESTART_TARGET}. Fixed in code: the whole-platform unpause
-    ///         (`unpause()`, `unpauseIfPauseEpoch(uint64)`) and the per-asset
-    ///         unpause (`unpauseAsset(address)`). Each lifts a pause and only
-    ///         that, whatever its argument. The deploy refuses a Diamond that
-    ///         does not route every one of them.
+    ///         that names its pause (`unpauseIfPauseEpoch(uint64)`) and the
+    ///         per-asset one
+    ///         (`unpauseAssetIfPauseCount(address,uint64,bytes32)`, which
+    ///         carries the lift's notice), and the restart of one stopped
+    ///         feature that ran before
+    ///         (`restartFeature(uint8,address,uint64)`).
+    ///         Each lifts the stop it names and only that. The deploy refuses
+    ///         a Diamond that does not route every one of them.
     function restartSelectors() external pure returns (bytes4[] memory sels) {
         sels = new bytes4[](3);
-        sels[0] = SEL_UNPAUSE;
-        sels[1] = SEL_UNPAUSE_ASSET;
-        sels[2] = SEL_UNPAUSE_IF_EPOCH;
+        sels[0] = SEL_UNPAUSE_IF_EPOCH;
+        sels[1] = SEL_UNPAUSE_ASSET_IF_COUNT;
+        sels[2] = SEL_RESTART_FEATURE;
     }
 
-    /// @notice Whether one call is on the fixed restart list: a restart
+    /// @notice The reads {isRestartCall} makes on {RESTART_TARGET} to learn
+    ///         whether the named pause is in force. The deploy refuses a
+    ///         Diamond that does not route them.
+    function restartReadSelectors() external pure returns (bytes4[] memory sels) {
+        sels = new bytes4[](3);
+        sels[0] = IPauseStates.pauseState.selector;
+        sels[1] = IPauseStates.assetPauseState.selector;
+        sels[2] = IPauseStates.featureStopState.selector;
+    }
+
+    /// @notice Whether one call is on the fixed restart list NOW: a restart
     ///         selector ({restartSelectors}) called on {RESTART_TARGET}, with
     ///         the exact calldata length and no value, so a padded or
-    ///         value-carrying call is not a restart.
+    ///         value-carrying call is not a restart, and naming a pause that
+    ///         is in force under that very count. A count nobody has reached
+    ///         yet, a pause already lifted and an unreadable answer are not
+    ///         restarts, so such a call waits the standard delay.
     function isRestartCall(address target, uint256 value, bytes calldata data) public view returns (bool) {
         if (target == address(0) || target != RESTART_TARGET) return false;
         if (value != 0 || data.length < 4) return false;
         bytes4 sel = bytes4(data[:4]);
-        if (data.length == 4) return sel == SEL_UNPAUSE;
-        if (data.length == 36) return sel == SEL_UNPAUSE_ASSET || sel == SEL_UNPAUSE_IF_EPOCH;
+        if (data.length == 36 && sel == SEL_UNPAUSE_IF_EPOCH) {
+            return _inForce(abi.encodeCall(IPauseStates.pauseState, ()), uint256(bytes32(data[4:36])));
+        }
+        if (data.length == 100 && sel == SEL_UNPAUSE_ASSET_IF_COUNT) {
+            // Forwarded as it stands: a word that is no address makes the
+            // read refuse.
+            return _inForce(
+                abi.encodePacked(IPauseStates.assetPauseState.selector, data[4:36]), uint256(bytes32(data[36:68]))
+            );
+        }
+        if (data.length == 100 && sel == SEL_RESTART_FEATURE) {
+            return _inForce(
+                abi.encodePacked(IPauseStates.featureStopState.selector, data[4:68]), uint256(bytes32(data[68:100]))
+            );
+        }
         return false;
+    }
+
+    /// @dev Whether {RESTART_TARGET} answers `read` with (paused = true,
+    ///      count = `named`). Any other answer is no.
+    function _inForce(bytes memory read, uint256 named) private view returns (bool) {
+        (bool ok, bytes memory ret) = RESTART_TARGET.staticcall(read);
+        if (!ok || ret.length != 64) return false;
+        (uint256 paused_, uint256 count) = abi.decode(ret, (uint256, uint256));
+        return paused_ == 1 && count == named;
     }
 
     /// @notice The wait operation `id` needs, given its calls: the restart
@@ -432,15 +606,18 @@ contract VaipakamTimelock is TimelockController {
         return getMinDelay();
     }
 
-    bytes4 private constant SEL_UNPAUSE = bytes4(keccak256("unpause()"));
-    bytes4 private constant SEL_UNPAUSE_ASSET = bytes4(keccak256("unpauseAsset(address)"));
     bytes4 private constant SEL_UNPAUSE_IF_EPOCH = bytes4(keccak256("unpauseIfPauseEpoch(uint64)"));
+    bytes4 private constant SEL_UNPAUSE_ASSET_IF_COUNT =
+        bytes4(keccak256("unpauseAssetIfPauseCount(address,uint64,bytes32)"));
+    bytes4 private constant SEL_RESTART_FEATURE = bytes4(keccak256("restartFeature(uint8,address,uint64)"));
 
-    /// @dev Refuses `delay` below what `id` needs, and spends any urgent
+    /// @dev Refuses `delay` below what `id` needs or above
+    ///      {MAX_STANDARD_DELAY}, and spends any urgent
     ///      approval recorded for `id` (a lapsed one is cleared too: the
     ///      operation is now scheduled, so it could never apply again).
     function _requireDelay(bytes32 id, uint256 delay, uint256 required) private {
         if (delay < required) revert DelayBelowRequired(id, delay, required);
+        if (delay > MAX_STANDARD_DELAY) revert DelayAboveMax(id, delay, MAX_STANDARD_DELAY);
         if (_urgentApproved[id].approver != address(0)) {
             bool live = isUrgentApproved(id);
             delete _urgentApproved[id];
@@ -450,6 +627,8 @@ contract VaipakamTimelock is TimelockController {
 
     /// @dev Keeps the proposer and the urgent approver apart: one party alone
     ///      must never be able to schedule a change at the restart delay.
+    ///      Refuses any role administrator but the timelock itself, and
+    ///      counts the holders of the roles that must never be empty.
     function _grantRole(bytes32 role, address account) internal virtual override returns (bool) {
         if (role == PROPOSER_ROLE && hasRole(URGENT_APPROVER_ROLE, account)) {
             revert ProposerCannotApproveUrgent(account);
@@ -457,20 +636,95 @@ contract VaipakamTimelock is TimelockController {
         if (role == URGENT_APPROVER_ROLE && hasRole(PROPOSER_ROLE, account)) {
             revert ProposerCannotApproveUrgent(account);
         }
+        if (role == DEFAULT_ADMIN_ROLE && account != address(this)) revert OutsideAdminRefused(account);
         bool granted = super._grantRole(role, account);
-        if (granted && role == URGENT_APPROVER_ROLE) {
-            ++_approverGrant[account];
-            _urgentApprovers.add(account);
-        }
+        if (granted && _isVitalRole(role)) ++_vitalHolders[role];
+        if (granted && (role == PROPOSER_ROLE || role == URGENT_APPROVER_ROLE)) ++_grantCount[role][account];
+        if (granted && role == URGENT_APPROVER_ROLE) _urgentApprovers.add(account);
         return granted;
     }
 
-    /// @dev Keeps {getUrgentApprovers} in step with the role: a revoke or a
-    ///      renounce removes the holder.
+    /// @dev Whether `account` holds `role` under the same grant as when it
+    ///      left something waiting. Revoked and granted again since: what it
+    ///      left belongs to the old grant, so a rotation never revives it.
+    function _holdsGrant(bytes32 role, address account, uint32 grant) private view returns (bool) {
+        return hasRole(role, account) && _grantCount[role][account] == grant;
+    }
+
+    /// @notice Whether waiting operation `id` can never be executed because
+    ///         the wallet that queued it no longer holds {PROPOSER_ROLE}
+    ///         under the grant it was queued under. False for an operation
+    ///         that is unknown, executed or cancelled. OpenZeppelin's own
+    ///         state reads ({getOperationState}, {isOperationReady}) know
+    ///         nothing of this and keep reporting the wait alone.
+    function isOperationVoid(bytes32 id) public view returns (bool) {
+        QueuedUnder memory q = _queuedUnder[id];
+        return q.proposer != address(0) && !_holdsGrant(PROPOSER_ROLE, q.proposer, q.grant);
+    }
+
+    /// @notice Who queued waiting operation `id`; zero when it is unknown,
+    ///         executed or cancelled.
+    function queuedBy(bytes32 id) external view returns (address) {
+        return _queuedUnder[id].proposer;
+    }
+
+    /// @notice Take a void operation off the list of waiting ones. Anyone may
+    ///         call it: nothing can execute the operation any more. Its id
+    ///         stays used until the operation lapses, so the same change is
+    ///         queued with a new salt (or with the same one after a
+    ///         canceller has cancelled this one).
+    function clearVoid(bytes32 id) external {
+        if (!isOperationVoid(id) || _activeIdIndexPlus1[id] == 0) revert OperationNotVoid(id);
+        _removeActive(id);
+        emit VoidOperationCleared(id, _queuedUnder[id].proposer);
+    }
+
+    /// @dev Refuses a void operation, then a lapsed one (which OZ would report
+    ///      as an unexpected state). Asked once, before the first call: an
+    ///      operation that takes its own proposer's role away must be able to
+    ///      finish.
+    function _requireRunnable(bytes32 id) private view {
+        if (isOperationVoid(id)) revert OperationVoid(id, _queuedUnder[id].proposer);
+        if (hasLapsed(id)) revert OperationLapsed(id, lapsesAt(id));
+    }
+
+    /// @dev Records under which right `id` was queued and lists it.
+    function _recordQueued(bytes32 id, bytes32 predecessor) private {
+        address proposer = _msgSender();
+        _queuedUnder[id] = QueuedUnder({
+            proposer: proposer,
+            grant: _grantCount[PROPOSER_ROLE][proposer],
+            predecessor: predecessor
+        });
+        _addActive(id);
+    }
+
+    /// @dev Drops everything kept for `id`, executed or cancelled.
+    function _forget(bytes32 id) private {
+        _removeActive(id);
+        delete _queuedUnder[id];
+        delete _cancellerRemovalTarget[id];
+    }
+
+    /// @dev The one place a role is taken away, by a revoke or a renounce.
+    ///      Keeps {getUrgentApprovers} in step, and refuses to take the last
+    ///      holder of a role this timelock can't run without: with no
+    ///      proposer, executor or administrator the platform's root would be
+    ///      frozen for good, and with no canceller the veto would be gone.
     function _revokeRole(bytes32 role, address account) internal virtual override returns (bool) {
+        if (_isVitalRole(role) && hasRole(role, account)) {
+            if (_vitalHolders[role] == 1) revert LastRoleHolder(role, account);
+            --_vitalHolders[role];
+        }
         bool revoked = super._revokeRole(role, account);
         if (revoked && role == URGENT_APPROVER_ROLE) _urgentApprovers.remove(account);
         return revoked;
+    }
+
+    /// @dev The roles this timelock can't run without. The open executor
+    ///      (`address(0)`) is a holder like any other.
+    function _isVitalRole(bytes32 role) private pure returns (bool) {
+        return role == PROPOSER_ROLE || role == CANCELLER_ROLE || role == EXECUTOR_ROLE || role == DEFAULT_ADMIN_ROLE;
     }
 
     /// @inheritdoc TimelockController
@@ -480,6 +734,35 @@ contract VaipakamTimelock is TimelockController {
         if (newDelay < MIN_DELAY_FLOOR) revert DelayBelowFloor(newDelay, MIN_DELAY_FLOOR);
         if (newDelay > _standardDelay) revert RestartDelayAboveStandard(newDelay, _standardDelay);
         super.updateDelay(newDelay);
+    }
+
+    // ─── The end of an operation ─────────────────────────────────────────
+
+    /// @notice Last timestamp operation `id` can be executed at; 0 when it was
+    ///         never queued, was executed, or was cancelled before it lapsed.
+    function lapsesAt(bytes32 id) public view returns (uint256) {
+        uint256 eta = getTimestamp(id);
+        return eta <= DONE ? 0 : LibChangeLapse.lapsesAt(eta);
+    }
+
+    /// @notice Whether operation `id` was queued and can no longer be executed
+    ///         because its time ran out.
+    function hasLapsed(bytes32 id) public view returns (bool) {
+        uint256 eta = getTimestamp(id);
+        return eta > DONE && LibChangeLapse.lapsed(eta);
+    }
+
+    /// @dev OZ's mark for an executed operation (`DONE_TIMESTAMP`, private
+    ///      there).
+    uint256 private constant DONE = 1;
+
+    /// @inheritdoc TimelockController
+    /// @dev A lapsed operation reads `Unset`, as if it was never queued: it
+    ///      can't run, and it can be queued again. Every path that schedules
+    ///      or executes reads the state here.
+    function getOperationState(bytes32 id) public view virtual override returns (OperationState) {
+        OperationState state = super.getOperationState(id);
+        return state == OperationState.Ready && hasLapsed(id) ? OperationState.Unset : state;
     }
 
     // ─── Override hooks ──────────────────────────────────────────────────
@@ -503,7 +786,7 @@ contract VaipakamTimelock is TimelockController {
             isUrgentApproved(id) || isRestartCall(target, value, data) ? getMinDelay() : _standardDelay
         );
         super.schedule(target, value, data, predecessor, salt, delay);
-        _addActive(id);
+        _recordQueued(id, predecessor);
         address removed = _cancellerRemoved(target, value, data);
         if (removed != address(0)) _cancellerRemovalTarget[id] = removed;
     }
@@ -525,25 +808,30 @@ contract VaipakamTimelock is TimelockController {
         bytes32 id = hashOperationBatch(targets, values, payloads, predecessor, salt);
         _requireDelay(id, delay, requiredDelay(id, targets, values, payloads));
         super.scheduleBatch(targets, values, payloads, predecessor, salt, delay);
-        _addActive(id);
+        _recordQueued(id, predecessor);
     }
 
     /// @inheritdoc TimelockController
     /// @dev The canceller an operation removes cannot cancel it unless it
     ///      is also a proposer; everyone else keeps OZ's CANCELLER_ROLE rule.
-    function cancel(bytes32 id) public virtual override {
+    ///      Cancelling a lapsed operation only takes it off the list: it can't
+    ///      run in either case.
+    function cancel(bytes32 id) public virtual override onlyRole(CANCELLER_ROLE) {
         address removed = _cancellerRemovalTarget[id];
-        if (removed != address(0)) {
-            if (_msgSender() == removed && !hasRole(PROPOSER_ROLE, removed)) {
-                revert CancellerRemovalNotCancellable(id);
-            }
-            delete _cancellerRemovalTarget[id];
+        if (removed != address(0) && _msgSender() == removed && !hasRole(PROPOSER_ROLE, removed)) {
+            revert CancellerRemovalNotCancellable(id);
         }
-        super.cancel(id);
-        _removeActive(id);
+        if (hasLapsed(id) && _activeIdIndexPlus1[id] != 0) {
+            emit Cancelled(id);
+        } else {
+            super.cancel(id);
+        }
+        _forget(id);
     }
 
     /// @inheritdoc TimelockController
+    /// @dev A void operation is refused first, whatever its wait
+    ///      ({OperationVoid}).
     function execute(
         address target,
         uint256 value,
@@ -551,13 +839,14 @@ contract VaipakamTimelock is TimelockController {
         bytes32 predecessor,
         bytes32 salt
     ) public payable virtual override {
-        super.execute(target, value, payload, predecessor, salt);
         bytes32 id = hashOperation(target, value, payload, predecessor, salt);
-        _removeActive(id);
-        delete _cancellerRemovalTarget[id];
+        _requireRunnable(id);
+        super.execute(target, value, payload, predecessor, salt);
+        _forget(id);
     }
 
     /// @inheritdoc TimelockController
+    /// @dev As {execute}.
     function executeBatch(
         address[] calldata targets,
         uint256[] calldata values,
@@ -565,8 +854,10 @@ contract VaipakamTimelock is TimelockController {
         bytes32 predecessor,
         bytes32 salt
     ) public payable virtual override {
+        bytes32 id = hashOperationBatch(targets, values, payloads, predecessor, salt);
+        _requireRunnable(id);
         super.executeBatch(targets, values, payloads, predecessor, salt);
-        _removeActive(hashOperationBatch(targets, values, payloads, predecessor, salt));
+        _forget(id);
     }
 
     /// @dev Counts the call AFTER it completes, so while a call is running
@@ -616,7 +907,8 @@ contract VaipakamTimelock is TimelockController {
 
     // ─── Public read surface ─────────────────────────────────────────────
 
-    /// @notice `windowDays` must be in `[1, 100]`.
+    /// @notice A page of {getPendingProposals} may hold at most
+    ///         {MAX_PAGE_LIMIT} rows.
     error LimitTooLarge(uint256 requested, uint256 max);
 
     uint32 public constant MAX_PAGE_LIMIT = 100;
@@ -630,7 +922,7 @@ contract VaipakamTimelock is TimelockController {
     /// @notice Paginated snapshot of every currently-queued proposal.
     ///         Page size capped at {MAX_PAGE_LIMIT} (= 100).
     /// @dev    Each row carries the OZ id + eta (earliest-execution
-    ///         timestamp) + a derived `ready` flag. Per D8 the
+    ///         timestamp) + when it lapses + a derived `ready` flag. Per D8 the
     ///         payload field is intentionally omitted — the frontend
     ///         decodes target+value+data from the `CallScheduled` /
     ///         `CallScheduledBatch` event indexed off-chain. This
@@ -656,10 +948,15 @@ contract VaipakamTimelock is TimelockController {
         for (uint256 i = 0; i < size; i++) {
             bytes32 id = _activeProposalIds[offset + i];
             uint256 eta = getTimestamp(id);
+            bool void_ = isOperationVoid(id);
+            bytes32 predecessor = _queuedUnder[id].predecessor;
             page[i] = PendingProposal({
                 id: id,
                 eta: eta,
-                ready: eta != 0 && block.timestamp >= eta && !isOperationDone(id)
+                ready: !void_ && isOperationReady(id) && (predecessor == bytes32(0) || isOperationDone(predecessor)),
+                void_: void_,
+                predecessor: predecessor,
+                lapsesAt: lapsesAt(id)
             });
         }
     }

@@ -253,6 +253,8 @@ The curated refreshes refuse a Diamond from before this change
 refresh. The keeper pass for `releaseParkedHeldLeg` is a recorded gap and
 ships disarmed.
 
+**The position while a payment waits.** What waits belongs to the lender position's holder. So while `parkedHeldCount` is above zero the position can't be sold, listed, taken over or lent against: the exit verdict, the advance and the one step where a lender position changes hands ask one read (`LibLenderSide.waitingRefusal` / `requireNothingWaiting`) and refuse with `HeldLenderLegsParked`. Anyone releases the payment, the holder claims it, and the routes are open again.
+
 ## 11. Every leg carries its terms (#3268, seam first)
 
 Ruling of 2026-12-07 (design note

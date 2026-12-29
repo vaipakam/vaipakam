@@ -49,7 +49,7 @@ export function vaultPayNote(a: VaultPayAvailability, copy: Pick<CopyAccess, 'te
 export async function readVaultPayFacts(c: PublicClient, diamond: Hex, loanId: bigint, payer: Hex, asset: Hex, blockNumber?: bigint): Promise<VaultPayFacts> {
   const at = blockNumber === undefined ? {} : { blockNumber };
   const [blocker, holding, free, ready] = await Promise.all([
-    answerOrNull(c.readContract({ address: diamond, abi: OUTFLOW, functionName: 'holderStepBlocker', args: [loanId, payer], ...at }) as Promise<readonly [number | bigint, bigint]>),
+    answerOrNull(c.readContract({ address: diamond, abi: OUTFLOW, functionName: 'holderStepBlockerFor', args: [loanId, payer, payer], ...at }) as Promise<readonly [number | bigint, bigint]>),
     answerOrNull(c.readContract({ address: diamond, abi: DEPOSITORY, functionName: 'getDepositoryHolding', args: [payer, asset, 0n], ...at }) as Promise<bigint>),
     answerOrNull(c.readContract({ address: diamond, abi: DEPOSITORY, functionName: 'freeHolding', args: [payer, 0, asset, 0n], ...at }) as Promise<bigint>),
     answerOrNull(c.readContract({ address: diamond, abi: READY, functionName: 'readySpendable', args: [payer, asset], ...at }) as Promise<bigint>),

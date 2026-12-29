@@ -102,10 +102,22 @@ library LibBasketOfferCreate {
         LibAssetKind.requireFungible(params.lendingAsset);
         LibFacet.requireAssetNotPaused(params.lendingAsset);
 
-        // The legs: the switch, the shape, each leg's price, pause and terms.
-        BasketFacet(address(this)).requireBasketLegsAdmitted(
-            legs, params.lendingAsset, params.offerType == LibVaipakam.OfferType.Lender
-        );
+        // A lender's listing of an open basket loan's position
+        // (`saleVehicleCreate`, set by `EarlyWithdrawalFacet` around its own
+        // create, as for a single loan) opens no basket: its legs name the
+        // loan's assets with no amount, and the loan holds them already. So
+        // the admission of a new basket (the switch, the price, the tier, the
+        // amounts) is not asked again, and a lender's exit never waits for
+        // the switch. The pause of each asset is.
+        bool sale = LibVaipakam.storageSlot().saleVehicleCreate;
+        if (sale) {
+            for (uint256 i; i < legs.length; ++i) LibFacet.requireAssetNotPaused(legs[i].asset);
+        } else {
+            // The legs: the switch, the shape, each leg's price, pause and terms.
+            BasketFacet(address(this)).requireBasketLegsAdmitted(
+                legs, params.lendingAsset, params.offerType == LibVaipakam.OfferType.Lender
+            );
+        }
 
         LibOfferCreate._writeOfferPrincipalFields(offer, creator, params);
         offer.durationDays = termDays; // #4734 — the term {LibDueBy.createTerm} gave
@@ -120,7 +132,7 @@ library LibBasketOfferCreate {
 
         if (!params.creatorRiskAndTermsConsent) revert IVaipakamErrors.RiskAndTermsConsentRequired();
 
-        if (LibVaipakam.cfgRiskAccessGateEnabled()) {
+        if (LibVaipakam.cfgRiskAccessGateEnabled() && !sale) {
             LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
             for (uint256 i; i < legs.length; ++i) {
                 LibRiskAccess.assertActorMayTransact(
@@ -181,11 +193,12 @@ library LibBasketOfferCreate {
             LibFacet.crossFacetCall(
                 abi.encodeCall(
                     EncumbranceMutateFacet.createOfferPrincipalLien,
-                    (offerId, creator, params.lendingAsset, params.amountMax == 0 ? params.amount : params.amountMax, false)
+                    (offerId, creator, LibVaipakam.AssetType.ERC20, params.lendingAsset, 0, params.amountMax == 0 ? params.amount : params.amountMax, false)
                 ),
                 bytes4(0)
             );
-        } else {
+        } else if (!LibVaipakam.storageSlot().saleVehicleCreate) {
+            // A sale listing pledges nothing: the loan's own lien holds the legs.
             LibEncumbrance.lienOfferBasket(offerId, creator, legs);
         }
         OfferBookFacet(address(this)).openOfferOnBook(offerId, route, params.rateFarFromAverageAcknowledged);

@@ -17,7 +17,7 @@
  *     the lender's claim (#4537 C4)
  *   - `claimAsBorrower(loanId)` — borrower collateral/buffer + swap surplus
  *   - `claimInteractionRewards()` — pending interaction-reward VPFI
- *   - `withdrawVPFIFromVault(amount)` — free (unencumbered) vault VPFI
+ *   - `withdrawVPFIFromVault(amount, recipient)` — free (unencumbered) vault VPFI
  * Lender-intent capital and payroll salary are a documented follow-up
  * (no app read surface yet).
  */
@@ -135,6 +135,9 @@ export interface BuildClaimAllInput {
   rewardsPending: bigint;
   /** Free (unencumbered) vault VPFI withdrawable now (18-dec). */
   vpfiFree: bigint;
+  /** Who the vault-VPFI withdrawal pays, as the screen shows it; null while
+   *  unread (the card then blocks that leg, and it does not encode). */
+  vpfiPayee: `0x${string}` | null;
   /** Translatable label strings. Defaults to the English source so
    *  existing callers / tests keep working unchanged. */
   labels?: ClaimAllLabels;
@@ -151,11 +154,14 @@ export function buildClaimAllItems({
   loans,
   rewardsPending,
   vpfiFree,
+  vpfiPayee,
   labels = copySource.claimAll,
 }: BuildClaimAllInput): ClaimAllItem[] {
   const items: ClaimAllItem[] = [];
 
   for (const loan of loans) {
+    // Nothing to claim until a waiting payment is released on the loan page.
+    if (loan.claim.waitingOnly) continue;
     const isRental = loan.assetType !== AssetType.ERC20;
     const noun = isRental ? labels.rentalNoun : labels.loanNoun;
     if (loan.role === 'lender' && loan.claim.slicesOnly) {
@@ -238,7 +244,7 @@ export function buildClaimAllItems({
       // Pull the WHOLE free (unencumbered) balance — the amount the
       // snapshot reports as withdrawable. Encumbered VPFI stays put.
       functionName: 'withdrawVPFIFromVault',
-      args: [vpfiFree],
+      args: vpfiPayee ? [vpfiFree, vpfiPayee, vpfiFree] : [vpfiFree],
       label: labels.vaultVpfiLabel(formatTokenAmount(vpfiFree, VPFI_DECIMALS)),
       // Opt-in: withdrawing parked VPFI lowers the fee-discount tier.
       defaultSelected: false,

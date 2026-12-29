@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibTestSettingsVersion} from "./LibTestSettingsVersion.sol";
 import {LibTestTiming} from "./LibTestTiming.sol";
 
 interface IAcceptSignerVaultFactory {
@@ -10,12 +11,14 @@ interface IAcceptSignerVaultFactory {
 interface IAcceptSignerBeacon {
     function PROXY_INIT_CODE_HASH() external view returns (bytes32);
 }
+import {LibTestNftSend} from "./LibTestNftSend.sol";
 import {Vm} from "forge-std/Vm.sol";
 import {LibVaipakam} from "../../src/libraries/LibVaipakam.sol";
 import {LibAcceptTerms} from "../../src/libraries/LibAcceptTerms.sol";
 import {OfferAcceptFacet} from "../../src/facets/OfferAcceptFacet.sol";
 import {OfferCancelFacet} from "../../src/facets/OfferCancelFacet.sol";
 import {LoanFacet} from "../../src/facets/LoanFacet.sol";
+import {LoanClockFacet} from "../../src/facets/LoanClockFacet.sol";
 import {OracleFacet} from "../../src/facets/OracleFacet.sol";
 import {RiskAccessFacet} from "../../src/facets/RiskAccessFacet.sol";
 
@@ -80,6 +83,7 @@ library LibAcceptTestSigner {
             : o.interestRateBps;
         t.durationDays = o.durationDays;
         t.dueBy = o.dueBy; // #4734
+        t.settingsVersion = LibTestSettingsVersion.present(diamond, acceptor); // VLT-752
         t.tokenId = o.tokenId;
         t.collateralTokenId = o.collateralTokenId;
         t.quantity = o.quantity;
@@ -109,7 +113,7 @@ library LibAcceptTestSigner {
 
     /// @notice #951 v2 (bind-to-live) — build `AcceptTerms` for a lender-sale
     ///         vehicle accept. A sale-vehicle buyer binds principal / collateral /
-    ///         duration against the LIVE linked loan, NOT the offer snapshot (the
+    ///         duration / due date against the LIVE linked loan, NOT the offer snapshot (the
     ///         offer's `amount`/`durationDays` are display-only and its
     ///         `collateralAmount` is 0), so this overrides those three fields from
     ///         `s.loans[linkedLoanId]`. This mirrors what the frontend must sign
@@ -127,6 +131,12 @@ library LibAcceptTestSigner {
         t.amount = loan.principal;
         t.collateralAmount = loan.collateralAmount;
         t.durationDays = loan.durationDays;
+        // The loan's due date by its clock. A Diamond or a loan with no
+        // deadline read has had no pause, so its start plus its days is it.
+        t.dueBy = uint64(uint256(loan.startTime) + uint256(loan.durationDays) * 1 days);
+        try LoanClockFacet(diamond).getLoanDeadlines(linkedLoanId) returns (uint256, uint256, uint256 dueAt, uint256) {
+            t.dueBy = uint64(dueAt);
+        } catch {}
     }
 
     /// @notice #1347 — build `AcceptTerms` with the acceptor's per-party Full
@@ -158,9 +168,14 @@ library LibAcceptTestSigner {
     ) internal returns (uint256) {
         LibAcceptTerms.AcceptTerms memory t =
             buildFullTerms(diamond, acceptor, offerId, true, maxCStar, allowDowngrade);
+        giveStake(diamond, t);
         bytes memory sig = sign(diamond, t, pk);
-        vm.prank(acceptor);
-        return OfferAcceptFacet(diamond).acceptOffer(offerId, t, sig);
+        return abi.decode(
+            LibTestSettingsVersion.send(
+                diamond, acceptor, abi.encodeCall(OfferAcceptFacet.acceptOffer, (offerId, t, sig))
+            ),
+            (uint256)
+        );
     }
 
     /// @dev The diamond's `currentRiskTermsHash`, read DEFENSIVELY: minimal-cut
@@ -194,6 +209,21 @@ library LibAcceptTestSigner {
         bytes32 d = LibAcceptTerms.digestFor(t, vaultOf(diamond, t.acceptor));
         (uint8 v, bytes32 r, bytes32 s) = vm.sign(pk, d);
         return abi.encodePacked(r, s, v);
+    }
+
+    /// @notice An NFT the acceptor of `t` gives (pledged, or rented out) is
+    ///         sent to its vault first, as its wallet sends it. A test that
+    ///         calls `acceptOffer` itself calls this before.
+    function giveStake(address diamond, LibAcceptTerms.AcceptTerms memory t) internal {
+        (address asset, uint256 tokenId, uint256 amount) = LibAcceptTerms.stake(t);
+        LibTestNftSend.give(
+            diamond,
+            t.acceptor,
+            LibVaipakam.AssetType(t.offerType == 0 ? t.collateralAssetType : t.assetType),
+            asset,
+            tokenId,
+            amount
+        );
     }
 
     /// @notice `owner`'s vault on `diamond`, existing or predicted.
@@ -243,9 +273,14 @@ library LibAcceptTestSigner {
     ) internal returns (uint256) {
         LibAcceptTerms.AcceptTerms memory t =
             buildTerms(diamond, acceptor, offerId, consent, linkedLoanId);
+        giveStake(diamond, t);
         bytes memory sig = sign(diamond, t, pk);
-        vm.prank(acceptor);
-        return OfferAcceptFacet(diamond).acceptOffer(offerId, t, sig);
+        return abi.decode(
+            LibTestSettingsVersion.send(
+                diamond, acceptor, abi.encodeCall(OfferAcceptFacet.acceptOffer, (offerId, t, sig))
+            ),
+            (uint256)
+        );
     }
 
     /// @notice #3682 — sign + accept naming `integrator` in the accept terms.
@@ -255,9 +290,14 @@ library LibAcceptTestSigner {
     {
         LibAcceptTerms.AcceptTerms memory t = buildTerms(diamond, acceptor, offerId, true, 0);
         t.integrator = integrator;
+        giveStake(diamond, t);
         bytes memory sig = sign(diamond, t, pk);
-        vm.prank(acceptor);
-        return OfferAcceptFacet(diamond).acceptOffer(offerId, t, sig);
+        return abi.decode(
+            LibTestSettingsVersion.send(
+                diamond, acceptor, abi.encodeCall(OfferAcceptFacet.acceptOffer, (offerId, t, sig))
+            ),
+            (uint256)
+        );
     }
 
     function _ack(address diamond, address leg) private view returns (address) {

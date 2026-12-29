@@ -64,7 +64,7 @@ export async function run() {
   // figure below is derived FROM the stamps, never from today's defaults.
   const fees = await liveFees();
   const liveMinHf = await read(ABIS.risk, 'getMinHealthFactor');
-  expectEq('A2.3', 'the treasury fee bps is STAMPED per loan, at the live configured value', loan.treasuryFeeBpsAtInit, fees.treasuryFeeBps);
+  expectEq('A2.3', 'the treasury fee bps is STAMPED per loan, at the live configured value', loan.treasuryFeeBps, fees.treasuryFeeBps);
   expectEq('A2.4', 'the loan-initiation fee bps is STAMPED per loan, at the live configured value', loan.loanInitiationFeeBpsAtInit, lifStampBps(loan.durationDays, fees));
   expectEq('A2.5', 'the minimum health factor is STAMPED per loan, at the live configured floor', loan.minHealthFactorAtInit, liveMinHf);
 
@@ -114,11 +114,11 @@ export async function run() {
   const afterRepay = await snapshot(tokens, holders);
   const treasuryCut = afterRepay['lending.treasury'] - beforeRepay['lending.treasury'];
   expectEq('A2.10', 'the treasury takes its stamped share of the INTEREST and nothing of the principal',
-    treasuryCut, (interest * BigInt(loan.treasuryFeeBpsAtInit)) / 10_000n, `gas=${repayReceipt.gasUsed} at the stamped ${loan.treasuryFeeBpsAtInit}bps`);
+    treasuryCut, (interest * BigInt(loan.treasuryFeeBps)) / 10_000n, `gas=${repayReceipt.gasUsed} at the stamped ${loan.treasuryFeeBps}bps`);
   const lenderCredit = afterRepay['lending.lenderVault'] - beforeRepay['lending.lenderVault'];
   expectEq('A2.11', 'the lender is credited principal plus the interest net of the treasury\'s stamped share, into their vault',
     lenderCredit, PRINCIPAL + interest - treasuryCut);
-  const interestCut = (interest * BigInt(loan.treasuryFeeBpsAtInit)) / 10_000n;
+  const interestCut = (interest * BigInt(loan.treasuryFeeBps)) / 10_000n;
   expectLedger('A2.11b', 'the repay moves exactly: principal + interest from the borrower\'s wallet, the interest net of the treasury\'s stamped share and all the principal to the lender\'s vault, that share to the treasury — and no collateral',
     beforeRepay, afterRepay, {
       'lending.borrowerEOA': -(PRINCIPAL + interest),

@@ -92,8 +92,7 @@ export function useClaimPayoutText(
   ];
   // #4537 C4 (Codex #4824 r6) — the lender's recorded basket slices, read
   // the same way (at most three legs).
-  const lenderSlices = loan?.claim.lenderSlices;
-  const sliceList = Array.isArray(lenderSlices) ? lenderSlices : [];
+  const sliceList = loan?.claim.lenderSlices ?? [];
   const sliceMeta = [
     useTokenMeta(sliceList[0]?.asset),
     useTokenMeta(sliceList[1]?.asset),
@@ -133,11 +132,14 @@ export function useClaimPayoutText(
   let note: string | undefined;
   let provisional = false;
   if (isRental) {
+    const again = loan.claim.claimAgain || loan.claim.waitingOnly;
     what = rentalPayoutWhat({
       role: loan.role,
       base,
       held,
       nft: `NFT ${shortAddress(loan.lendingAsset)} #${loan.tokenId}`,
+      nftOwed: loan.claim.hasRentalNftReturn,
+      again,
       labels,
     });
     why = loan.role === 'lender' ? labels.whyRentalEnded : labels.whyRentalClosed;
@@ -147,8 +149,20 @@ export function useClaimPayoutText(
     const slices = sliceList
       .map((sl, i) => laneAmount(sl.amount, sliceMeta[i] ?? { isError: true }, fmt))
       .filter((l): l is LaneAmount => l !== null);
-    what = basketSlicesWhat(slices, lenderSlices === 'unread', labels);
+    what = basketSlicesWhat(slices, labels);
     why = labels.whyBasketSlicesKept;
+  } else if (loan.role === 'lender' && loan.claim.claimAgain) {
+    // The claim ran and a token refused a part of it: only what is left is
+    // named, never the loan's whole payout again.
+    what = joinLanes([
+      held ? labels.heldFor(amountPhrase(held, labels)) : null,
+      ...sliceList.map((sl, i) =>
+        labels.basketSlice(
+          amountPhrase(laneAmount(sl.amount, sliceMeta[i] ?? { isError: true }, fmt) ?? { kind: 'unreadable' }, labels),
+        ),
+      ),
+    ]);
+    why = labels.whyClaimAgain;
   } else if (loan.role === 'lender') {
     const kind = properClose ? 'proper' : loan.status === 'fallback_pending' ? 'fallback' : 'default';
     // #2440 — a fungible claim a close-out recorded at ZERO (the token
@@ -158,11 +172,9 @@ export function useClaimPayoutText(
     const slices = sliceList
       .map((sl, i) => laneAmount(sl.amount, sliceMeta[i] ?? { isError: true }, fmt))
       .filter((l): l is LaneAmount => l !== null);
-    const slicesUnread = lenderSlices === 'unread';
-    const hasSlices = slices.length > 0 || slicesUnread;
+    const hasSlices = slices.length > 0;
     what = lenderPayoutWhat({
       slices,
-      slicesUnread,
       kind,
       base,
       recordedZero,
@@ -249,6 +261,21 @@ export function useClaimPayoutText(
         : labels.whyRepaidBorrower;
   }
 
+  if (loan.role === 'lender' && loan.claim.claimAgain) why = labels.whyClaimAgain;
+  if (loan.claim.waitingOnly) {
+    what = labels.waitingPaymentsWhat(loan.claim.waitingPayments);
+    why = labels.whyWaitingPayments;
+  } else if (loan.claim.finalPaymentWaits || loan.claim.waitingPayments > 0) {
+    // Neither figure above includes a payment that still waits with its payer
+    // as more than what was recorded when it was refused.
+    const waiting = [
+      loan.claim.finalPaymentWaits ? labels.finalPaymentWaits : null,
+      loan.claim.waitingPayments > 0 ? labels.waitingPaymentsBeside(loan.claim.waitingPayments) : null,
+    ].filter((l): l is string => l !== null);
+    note = [note, ...waiting].filter(Boolean).join(' ');
+    provisional = true;
+  }
+
   return { what, why, note, provisional };
 }
 
@@ -320,6 +347,10 @@ export function rentalPayoutWhat(args: {
   base: LaneAmount | null;
   held: LaneAmount | null;
   nft: string;
+  /** The lent NFT is still to come back (always so before the first claim). */
+  nftOwed?: boolean;
+  /** The claim ran before: its fees were paid, only what is left is named. */
+  again?: boolean;
   labels: RowLabels;
 }): string {
   const { labels } = args;
@@ -328,10 +359,12 @@ export function rentalPayoutWhat(args: {
       ? capitalizeFirst(labels.bufferBack(amountPhrase(args.base, labels)))
       : labels.prepaidBufferBack;
   }
+  const heldLane = args.held ? labels.heldFor(amountPhrase(args.held, labels)) : null;
+  if (args.again) return joinLanes([args.nftOwed ? labels.nftBack(args.nft) : null, heldLane]);
   const main = args.base
     ? labels.feesNftBack(amountPhrase(args.base, labels), args.nft)
     : labels.rentalFeesNftBack(args.nft);
-  return joinLanes([main, args.held ? labels.heldFor(amountPhrase(args.held, labels)) : null]);
+  return joinLanes([main, heldLane]);
 }
 
 /** The lender's payout (#2373 r4/r5). Pure, so the rule is tested rather
@@ -350,8 +383,6 @@ export function lenderPayoutWhat(args: {
   /** #4537 C4 (Codex #4824 r6) — the lender's recorded basket slices, one
    *  lane per leg; the claim moves them beside its row. */
   slices?: LaneAmount[];
-  /** The record says slices remain but their amounts could not be read. */
-  slicesUnread?: boolean;
   /** A proper close with no amount named: principal + interest, described. */
   principalPlusInterest: string | null;
   /** Describes the collateral when the claim names nothing. */
@@ -389,7 +420,6 @@ export function lenderPayoutWhat(args: {
   const besides = [
     heldLane,
     ...(args.slices ?? []).map((sl) => labels.basketSlice(amountPhrase(sl, labels))),
-    args.slicesUnread ? labels.basketSlicesUnread : null,
   ].filter((l): l is string => Boolean(l));
   if (named) return labels.recoveredFromDefault(named, besides.length > 0 ? ` + ${besides.join(' + ')}` : '');
   if (unnamedAmount || besides.length > 0) return joinLanes([unnamedAmount, ...besides]);
@@ -398,12 +428,9 @@ export function lenderPayoutWhat(args: {
 }
 
 /** #4537 C4 (Codex #4824 r7) — basket collateral still recorded for the
- *  lender's side after its claim ran, one lane per leg, or the stated
- *  unknown when the amounts could not be read. Pure. */
-export function basketSlicesWhat(slices: LaneAmount[], unread: boolean, labels: RowLabels): string {
-  const lanes = slices.map((sl) => labels.basketSlice(amountPhrase(sl, labels)));
-  if (unread || lanes.length === 0) lanes.push(labels.basketSlicesUnread);
-  return joinLanes(lanes);
+ *  lender's side after its claim ran, one lane per leg. Pure. */
+export function basketSlicesWhat(slices: LaneAmount[], labels: RowLabels): string {
+  return joinLanes(slices.map((sl) => labels.basketSlice(amountPhrase(sl, labels))));
 }
 
 /** The borrower's payout as ONE list of lanes (#2373 r3/r5). Pure. Every

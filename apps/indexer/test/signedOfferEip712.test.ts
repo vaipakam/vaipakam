@@ -29,7 +29,7 @@ import {
   type Hex,
 } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
-import { NO_COLLECTION, NO_RATE_LINK, NO_STAMP_BOUND, NO_DUE_BY, NO_TAKER_LIST } from '@vaipakam/lib/signedOfferWire';
+import { NO_COLLECTION, NO_RATE_LINK, NO_STAMP_BOUND, NO_DUE_BY, NO_PRICE_LIMIT, NO_TAKER_LIST } from '@vaipakam/lib/signedOfferWire';
 import {
   SIGNED_OFFER_TYPES,
   SIGNED_OFFER_FIELD_NAMES,
@@ -136,6 +136,10 @@ function makeOrder(overrides: Partial<SignedOrderWire> = {}): SignedOrderWire {
     ...NO_STAMP_BOUND,
     ...NO_DUE_BY,
     ...NO_TAKER_LIST,
+    ...NO_PRICE_LIMIT,
+    settingsVersion: '0',
+    lendingAssetIlliquid: false,
+    collateralAssetIlliquid: false,
     ...overrides,
   };
 }
@@ -150,7 +154,7 @@ describe('signedOfferEip712 — hash agreement with LibSignedOffer.sol', () => {
       SIGNED_OFFER_TYPES.SignedOffer.map((f) => `${f.type} ${f.name}`).join(',') +
       ')';
     expect(derived).toBe(CONTRACT_TYPE_STRING);
-    expect(SIGNED_OFFER_FIELD_NAMES.length).toBe(55);
+    expect(SIGNED_OFFER_FIELD_NAMES.length).toBe(61);
   });
 
   it('orderHashOf equals a manually-assembled keccak256(abi.encode(typehash, ...fields))', () => {

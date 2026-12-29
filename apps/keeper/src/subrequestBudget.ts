@@ -35,17 +35,22 @@ export interface SubrequestBudget {
   spent(): number;
   /** True once a request was refused for want of budget. */
   exhausted(): boolean;
+  /** Raise the limit by `more`, once: a second call changes nothing. For an
+   *  attempt known to need a stated number of requests beyond the pass's
+   *  ordinary one (a basket loan's legs, #4537 D2). */
+  allow(more: number): void;
   /** `fetch`, charged against the budget. */
   fetch: typeof fetch;
 }
 
 export function createSubrequestBudget(
-  limit: number,
+  base: number,
   /** The fetch actually called. Defaults to the global one; tests and the
    *  bench inject theirs. Read at call time, so a mock installed after the
    *  budget is created is still the one used. */
   inner?: typeof fetch,
 ): SubrequestBudget {
+  let limit = base;
   let spent = 0;
   let refused = false;
   const charged = ((input: RequestInfo | URL, init?: RequestInit) => {
@@ -57,7 +62,12 @@ export function createSubrequestBudget(
     return (inner ?? globalThis.fetch)(input, init);
   }) as typeof fetch;
   return {
-    limit,
+    get limit() {
+      return limit;
+    },
+    allow: (more) => {
+      if (limit === base) limit = base + more;
+    },
     spent: () => spent,
     exhausted: () => refused,
     fetch: charged,

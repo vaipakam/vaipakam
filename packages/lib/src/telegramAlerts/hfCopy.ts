@@ -40,6 +40,9 @@ type Catalogue = {
    *  by `formatAlertBody` since templated string interpolation in TS
    *  worker without i18next is fine to handcode. */
   alertBody: (chain: string, loanId: number, hf: string, link: string) => string;
+  /** Added when the figure rests on one price source, which a liquidation may
+   *  rest on too. */
+  onePriceSource: string;
   /** Push notification titles (short — Telegram doesn't use them, but
    *  Push surfaces title + body separately). */
   pushTitleCritical: string;
@@ -56,6 +59,7 @@ const CAT: Record<Locale, Catalogue> = {
     bandTagCritical: '🚨 CRITICAL',
     alertBody: (chain, loanId, hf, link) =>
       `Vaipakam loan on ${chain} (loan #${loanId}) has HF ${hf}. Liquidation triggers at HF < 1.00. Review the position: ${link}`,
+    onePriceSource: 'This HF rests on one price source, because the second one has no recent reading. A liquidation can go ahead on that one source.',
     pushTitleCritical: 'Vaipakam liquidation imminent',
     pushTitleNormal: 'Vaipakam HF alert',
     handshakeExpired:
@@ -69,6 +73,7 @@ const CAT: Record<Locale, Catalogue> = {
     bandTagCritical: '🚨 CRÍTICO',
     alertBody: (chain, loanId, hf, link) =>
       `El préstamo Vaipakam en ${chain} (préstamo #${loanId}) tiene HF ${hf}. La liquidación se activa con HF < 1.00. Revisa la posición: ${link}`,
+    onePriceSource: 'Este HF se basa en una sola fuente de precios, porque la segunda no tiene una lectura reciente. Una liquidación puede realizarse con esa única fuente.',
     pushTitleCritical: 'Liquidación de Vaipakam inminente',
     pushTitleNormal: 'Alerta HF de Vaipakam',
     handshakeExpired:
@@ -82,6 +87,7 @@ const CAT: Record<Locale, Catalogue> = {
     bandTagCritical: '🚨 CRITIQUE',
     alertBody: (chain, loanId, hf, link) =>
       `Le prêt Vaipakam sur ${chain} (prêt #${loanId}) a un HF de ${hf}. La liquidation se déclenche à HF < 1,00. Consultez la position : ${link}`,
+    onePriceSource: "Ce HF repose sur une seule source de prix, car la seconde n'a pas de relevé récent. Une liquidation peut avoir lieu sur cette seule source.",
     pushTitleCritical: 'Liquidation Vaipakam imminente',
     pushTitleNormal: 'Alerte HF Vaipakam',
     handshakeExpired:
@@ -95,6 +101,7 @@ const CAT: Record<Locale, Catalogue> = {
     bandTagCritical: '🚨 KRITISCH',
     alertBody: (chain, loanId, hf, link) =>
       `Vaipakam-Kredit auf ${chain} (Kredit #${loanId}) hat HF ${hf}. Liquidation wird ausgelöst bei HF < 1,00. Position prüfen: ${link}`,
+    onePriceSource: 'Dieser HF beruht auf einer einzigen Preisquelle, da die zweite keinen aktuellen Wert liefert. Eine Liquidation kann auf dieser einen Quelle erfolgen.',
     pushTitleCritical: 'Vaipakam-Liquidation steht unmittelbar bevor',
     pushTitleNormal: 'Vaipakam HF-Warnung',
     handshakeExpired:
@@ -108,6 +115,7 @@ const CAT: Record<Locale, Catalogue> = {
     bandTagCritical: '🚨 緊急',
     alertBody: (chain, loanId, hf, link) =>
       `${chain} のVaipakamローン (ローン #${loanId}) のHFは ${hf} です。HF < 1.00 で清算が発動します。ポジションを確認: ${link}`,
+    onePriceSource: 'もう一方の価格情報源に最近の値がないため、このHFは1つの価格情報源に基づいています。清算はその1つの情報源だけで実行されることがあります。',
     pushTitleCritical: 'Vaipakam の清算が間近です',
     pushTitleNormal: 'Vaipakam HFアラート',
     handshakeExpired:
@@ -121,6 +129,7 @@ const CAT: Record<Locale, Catalogue> = {
     bandTagCritical: '🚨 紧急',
     alertBody: (chain, loanId, hf, link) =>
       `${chain} 上的 Vaipakam 贷款 (贷款 #${loanId}) 的 HF 为 ${hf}。HF < 1.00 时触发清算。查看持仓:${link}`,
+    onePriceSource: '由于第二个价格来源没有最近的读数,此 HF 仅基于一个价格来源。清算可以仅凭该来源进行。',
     pushTitleCritical: 'Vaipakam 清算迫在眉睫',
     pushTitleNormal: 'Vaipakam HF 警报',
     handshakeExpired:
@@ -134,6 +143,7 @@ const CAT: Record<Locale, Catalogue> = {
     bandTagCritical: '🚨 긴급',
     alertBody: (chain, loanId, hf, link) =>
       `${chain} 의 Vaipakam 대출 (대출 #${loanId}) HF가 ${hf} 입니다. HF < 1.00 에서 청산이 발동됩니다. 포지션 확인: ${link}`,
+    onePriceSource: '두 번째 가격 출처에 최근 값이 없어 이 HF는 하나의 가격 출처만을 기준으로 합니다. 청산은 그 하나의 출처만으로도 진행될 수 있습니다.',
     pushTitleCritical: 'Vaipakam 청산 임박',
     pushTitleNormal: 'Vaipakam HF 경보',
     handshakeExpired:
@@ -147,6 +157,7 @@ const CAT: Record<Locale, Catalogue> = {
     bandTagCritical: '🚨 गंभीर',
     alertBody: (chain, loanId, hf, link) =>
       `${chain} पर Vaipakam लोन (लोन #${loanId}) का HF ${hf} है। HF < 1.00 पर लिक्विडेशन ट्रिगर होता है। पोजीशन देखें: ${link}`,
+    onePriceSource: 'यह HF केवल एक मूल्य स्रोत पर आधारित है, क्योंकि दूसरे स्रोत का कोई हालिया मूल्य नहीं है। लिक्विडेशन उसी एक स्रोत पर हो सकता है।',
     pushTitleCritical: 'Vaipakam लिक्विडेशन निकट है',
     pushTitleNormal: 'Vaipakam HF अलर्ट',
     handshakeExpired:
@@ -160,6 +171,7 @@ const CAT: Record<Locale, Catalogue> = {
     bandTagCritical: '🚨 அவசரம்',
     alertBody: (chain, loanId, hf, link) =>
       `${chain} இல் உள்ள Vaipakam கடன் (கடன் #${loanId}) க்கு HF ${hf}. HF < 1.00 இல் நிலுவைத் தீர்ப்பு (liquidation) தொடங்கும். பொசிஷனைப் பார்க்க: ${link}`,
+    onePriceSource: 'இரண்டாவது விலை மூலத்தில் சமீபத்திய மதிப்பு இல்லாததால், இந்த HF ஒரே ஒரு விலை மூலத்தை அடிப்படையாகக் கொண்டது. அந்த ஒரு மூலத்தை வைத்தே கலைப்பு நடக்கலாம்.',
     pushTitleCritical: 'Vaipakam நிலுவைத் தீர்ப்பு நெருங்குகிறது',
     pushTitleNormal: 'Vaipakam HF எச்சரிக்கை',
     handshakeExpired:
@@ -173,6 +185,7 @@ const CAT: Record<Locale, Catalogue> = {
     bandTagCritical: '🚨 حرج',
     alertBody: (chain, loanId, hf, link) =>
       `قرض Vaipakam على ${chain} (قرض رقم ${loanId}) لديه HF ${hf}. تُفعَّل التصفية عند HF < 1.00. راجع المركز: ${link}`,
+    onePriceSource: 'يعتمد HF هذا على مصدر سعر واحد، لأن المصدر الثاني ليس لديه قراءة حديثة. ويمكن أن تتم التصفية بناءً على هذا المصدر وحده.',
     pushTitleCritical: 'تصفية Vaipakam وشيكة',
     pushTitleNormal: 'تنبيه HF من Vaipakam',
     handshakeExpired:
@@ -191,6 +204,7 @@ export function formatAlert(
     chainName: string;
     loanId: number;
     hf: number;
+    onePriceSource?: boolean;
     frontendOrigin: string;
   },
 ): string {
@@ -201,7 +215,8 @@ export function formatAlert(
       : band === 'alert'
         ? c.bandTagAlert
         : c.bandTagWarn;
-  return `${tag}: ${c.alertBody(opts.chainName, opts.loanId, opts.hf.toFixed(3), appLink(opts.frontendOrigin, `/loans/${opts.loanId}`))}`;
+  const body = `${tag}: ${c.alertBody(opts.chainName, opts.loanId, opts.hf.toFixed(3), appLink(opts.frontendOrigin, `/loans/${opts.loanId}`))}`;
+  return opts.onePriceSource ? `${body}\n${c.onePriceSource}` : body;
 }
 
 export function pushTitle(

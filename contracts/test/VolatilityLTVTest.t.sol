@@ -51,7 +51,7 @@ contract VolatilityLTVTest is SetupTest, IVaipakamErrors {
         mockOraclePrice(mockCollateralERC20, 1e8, 8);
 
         // Create a baseline loan: principal=1000, collateral=1800, $1 each
-        // → LTV = 5555 bps, HF = 1.53e18 (both well below thresholds).
+        // → LTV = 5556 bps, HF = 1.53e18 (both well below thresholds).
         loanId = _createLoan(1000 ether, 1800 ether);
     }
 
@@ -118,10 +118,10 @@ contract VolatilityLTVTest is SetupTest, IVaipakamErrors {
 
     // ─── LTV branch: boundary around 11000 bps ──────────────────────────────
 
-    /// @dev Baseline sanity: LTV=5555, HF=1.53e18 → NOT collapsed.
+    /// @dev Baseline sanity: LTV=5556, HF=1.53e18 → NOT collapsed.
     function testHealthyLoanNotCollapsed() public view {
         assertFalse(RiskFacet(address(diamond)).isCollateralValueCollapsed(loanId));
-        assertEq(RiskFacet(address(diamond)).calculateLTV(loanId), 5555);
+        assertEq(RiskFacet(address(diamond)).calculateLTV(loanId), 5556);
     }
 
     /// @dev LTV exactly at 11000 bps. The predicate uses strict `>` on LTV,

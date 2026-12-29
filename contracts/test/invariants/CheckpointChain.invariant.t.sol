@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 import {Test, console2} from "forge-std/Test.sol";
 import {SetupTest} from "../SetupTest.t.sol";
 import {SaleFloorFacet} from "../../src/facets/SaleFloorFacet.sol";
+import {PriceRecordFacet} from "../../src/facets/PriceRecordFacet.sol";
 import {OracleFacet} from "../../src/facets/OracleFacet.sol";
 import {LibVaipakam} from "../../src/libraries/LibVaipakam.sol";
 import {LibTestPriceGuard} from "../helpers/LibTestPriceGuard.sol";
@@ -79,7 +80,7 @@ contract CheckpointChainHandler is Test {
         uint256 hour = block.timestamp / 1 hours;
         if (ghostCheckpoint8[hour] != 0) overwriteAttempts++;
         vm.prank(caller);
-        SaleFloorFacet(diamond).checkpointHourlyPrices(a);
+        PriceRecordFacet(diamond).checkpointHourlyPrices(a);
         if (ghostCheckpoint8[hour] == 0 && colPrice8 != 0) {
             ghostCheckpoint8[hour] = colPrice8;
             checkpointsTaken++;
@@ -139,6 +140,7 @@ contract CheckpointChainInvariant is SetupTest, ICheckpointChainPrices {
         l.id = LOAN;
         l.collateralAsset = mockCollateralERC20;
         l.principalAsset = mockERC20;
+        l.collateralAmount = PLEDGED;
         TestMutatorFacet(address(diamond)).setLoan(LOAN, l);
         handler = new CheckpointChainHandler(address(diamond), this, mockCollateralERC20, mockERC20, START8);
         targetContract(address(handler));
@@ -173,7 +175,7 @@ contract CheckpointChainInvariant is SetupTest, ICheckpointChainPrices {
     ///         independent record says the pair is calm, otherwise the cap.
     function invariant_TightOnlyWhenCalmAgainstBothHours() public view {
         SaleFloorFacet.SaleFloor memory f =
-            SaleFloorFacet(address(diamond)).saleFloorBps(LOAN, PLEDGED, DEBT);
+            SaleFloorFacet(address(diamond)).saleFloorBps(LOAN, DEBT);
         uint256 cap = LibVaipakam.cfgMaxLiquidationSlippageBps();
         LibVaipakam.SaleFloorConfig memory c = SaleFloorFacet(address(diamond)).getSaleFloorConfig();
         uint256 tight = c.tier3Bps < cap ? c.tier3Bps : cap;
@@ -196,7 +198,7 @@ contract CheckpointChainInvariant is SetupTest, ICheckpointChainPrices {
         for (uint256 back; back <= 3 && back <= hour; ++back) {
             uint256 h = hour - back;
             uint256 g = handler.ghostCheckpoint8(h);
-            uint256 onChain = SaleFloorFacet(address(diamond)).getHourlyPriceCheckpoint(mockCollateralERC20, h);
+            uint256 onChain = PriceRecordFacet(address(diamond)).getHourlyPriceCheckpoint(mockCollateralERC20, h);
             assertEq(onChain, g * 1e10, "an hour's checkpoint differs from the first price taken in it");
         }
     }
@@ -204,7 +206,7 @@ contract CheckpointChainInvariant is SetupTest, ICheckpointChainPrices {
     /// @notice 4: the market half is one rule for both kinds of swap.
     function invariant_SwapAndSaleShareTheMarketRule() public view {
         SaleFloorFacet.SaleFloor memory sale =
-            SaleFloorFacet(address(diamond)).saleFloorBps(LOAN, PLEDGED, DEBT);
+            SaleFloorFacet(address(diamond)).saleFloorBps(LOAN, DEBT);
         SaleFloorFacet.SaleFloor memory swap =
             SaleFloorFacet(address(diamond)).swapFloorBps(mockCollateralERC20, mockERC20);
         assertEq(sale.bps, swap.bps, "sale and swap floors differ");

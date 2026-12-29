@@ -295,6 +295,16 @@
             "name": "inKind",
             "type": "bool",
             "internalType": "bool"
+          },
+          {
+            "name": "positionTokenId",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "positionPrincipal",
+            "type": "uint256",
+            "internalType": "uint256"
           }
         ]
       },
@@ -376,6 +386,16 @@
             "name": "inKind",
             "type": "bool",
             "internalType": "bool"
+          },
+          {
+            "name": "positionTokenId",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "positionPrincipal",
+            "type": "uint256",
+            "internalType": "uint256"
           }
         ]
       }
@@ -745,28 +765,12 @@
         "internalType": "address"
       },
       {
-        "name": "lenderHolder",
-        "type": "address",
-        "internalType": "address"
-      },
-      {
         "name": "interestGross",
         "type": "uint256",
         "internalType": "uint256"
       }
     ],
-    "outputs": [
-      {
-        "name": "holderShare",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "sellersGross",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
+    "outputs": [],
     "stateMutability": "nonpayable"
   },
   {

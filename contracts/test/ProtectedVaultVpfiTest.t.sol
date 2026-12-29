@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {VaultReplacement} from "../src/vault/VaultReplacement.sol";
+import {Vm} from "forge-std/Vm.sol";
 import {SetupTest} from "./SetupTest.t.sol";
 import {VaultProtection} from "../src/vault/VaultProtection.sol";
 import {VaultProtectionBase} from "../src/vault/VaultProtectionBase.sol";
@@ -76,12 +78,12 @@ contract ProtectedVaultVpfiTest is SetupTest {
         assertEq(_depo().withdrawableNow(alice, K20, address(vpfi), 0), 100 ether);
 
         vm.prank(alice);
-        _f().withdrawVPFIFromVault(40 ether);
+        _f().withdrawVPFIFromVault(40 ether, alice, 40 ether);
         assertEq(_depo().getDepositoryHolding(alice, address(vpfi), 0), 60 ether);
 
         // The ordinary withdrawal takes staked VPFI too.
         vm.prank(alice);
-        _depo().withdrawFromVault(alice, K20, address(vpfi), 0, 60 ether, alice);
+        _depo().withdrawFromVault(alice, K20, address(vpfi), 0, 60 ether, alice, 60 ether);
         assertEq(vpfi.balanceOf(alice), 100_000 ether);
         assertEq(_depo().getDepositoryHolding(alice, address(vpfi), 0), 0);
     }
@@ -97,26 +99,47 @@ contract ProtectedVaultVpfiTest is SetupTest {
         vm.prank(s1);
         vm.expectRevert(abi.encodeWithSelector(VaultProtectionBase.BadNominee.selector, s2));
         aliceVault.protect(
-            abi.encodeCall(VaultProtection.replacement, (uint8(1), s2, LibTestProtection.direct(s1)))
+            abi.encodeCall(VaultReplacement.replacement, (uint8(1), s2, LibTestProtection.direct(s1)))
         );
         LibTestProtection.propose(address(diamond), alice, s1, nominee);
         LibTestProtection.approve(address(diamond), alice, s2, nominee);
         vm.warp(block.timestamp + DELAY);
-        LibTestProtection.finalizeReplacement(address(diamond), alice);
+        LibTestProtection.completeReplacement(address(diamond), alice);
 
         // The retired wallet cannot unstake (it lost every right over the
         // account), and a signer cannot be the nominee (no wallet both
         // manages and co-signs).
         vm.prank(alice);
         vm.expectRevert(abi.encodeWithSelector(LibProtectedAccount.NotAccountManager.selector, alice, alice));
-        _f().withdrawVPFIFromVault(1 ether);
+        _f().withdrawVPFIFromVault(1 ether, alice, 1 ether);
 
         vm.prank(nominee);
-        uint256 id = _depo().withdrawFromVault(alice, K20, address(vpfi), 0, 100 ether, nominee);
+        uint256 id = _depo().withdrawFromVault(alice, K20, address(vpfi), 0, 100 ether, nominee, 100 ether);
         assertTrue(id != 0);
         vm.warp(block.timestamp + DELAY);
         VaultPayoutFacet(address(diamond)).releasePayout(id);
         assertEq(vpfi.balanceOf(nominee), 100 ether);
+    }
+
+    /// A withdrawal that only joins the queue is stated as queued, by the queue
+    /// itself: no movement is stated, and the paid one is stated by the vault
+    /// when it leaves.
+    function testQueuedVpfiWithdrawalStatesNoPayment() public {
+        vm.prank(alice);
+        _f().depositVPFIToVault(100 ether);
+        LibTestProtection.enable(address(diamond), alice, DELAY);
+        vm.recordLogs();
+        vm.prank(alice);
+        _f().withdrawVPFIFromVault(40 ether, alice, 40 ether);
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        uint256 queued;
+        for (uint256 i; i < logs.length; ++i) {
+            bytes32 topic = logs[i].topics[0];
+            assertTrue(topic != keccak256("VPFIWithdrawnFromVault(address,uint256,uint256)"), "stated as withdrawn");
+            assertTrue(logs[i].emitter != address(vpfi), "no token moved");
+            if (topic == LibProtectedAccount.PayoutQueued.selector) ++queued;
+        }
+        assertEq(queued, 1, "stated once as queued");
     }
 
     /// A withdrawal the owner asks for ends paid, queued or refused, never
@@ -130,18 +153,18 @@ contract ProtectedVaultVpfiTest is SetupTest {
         uint256 first;
         for (uint256 i; i < 16; ++i) {
             vm.prank(alice);
-            uint256 id = _depo().withdrawFromVault(alice, K20, address(vpfi), 0, 1 ether, alice);
+            uint256 id = _depo().withdrawFromVault(alice, K20, address(vpfi), 0, 1 ether, alice, 1 ether);
             if (i == 0) first = id;
         }
         vm.prank(alice);
         vm.expectRevert(abi.encodeWithSelector(LibProtectedAccount.TooManyPendingRows.selector, uint256(16)));
-        _f().withdrawVPFIFromVault(1 ether);
+        _f().withdrawVPFIFromVault(1 ether, alice, 1 ether);
 
         vm.warp(block.timestamp + DELAY);
         VaultPayoutFacet(address(diamond)).releasePayout(first);
         uint256 walletBefore = vpfi.balanceOf(alice);
         vm.prank(alice);
-        _f().withdrawVPFIFromVault(1 ether);
+        _f().withdrawVPFIFromVault(1 ether, alice, 1 ether);
         // Queued, not paid now and not held.
         assertEq(vpfi.balanceOf(alice), walletBefore, "queued behind the delay");
         assertEq(_depo().getDepositoryHolding(alice, address(vpfi), 0), 100 ether - 17 ether, "debited when asked");

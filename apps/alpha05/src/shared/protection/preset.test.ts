@@ -3,6 +3,7 @@ import { idleChangeWaits, meets, presetMet, stepsToward, STRONG_DEFAULT_IDLE_SEC
 import { waitingChanges, waitingComplete, type ReadyPosture } from './presetRead';
 import type { DestinationFacts } from './destinations';
 import VaultABI from '@vaipakam/contracts/abis/VaipakamVaultImplementation.json';
+import VaultProtectionReadsABI from '@vaipakam/contracts/abis/VaultProtectionReads.json';
 import { NO_VAULT_PENDING as NONE, VAULT_PENDING_VIEWS, type SafetyFacts } from './safety';
 import type { SignerFacts } from './signers';
 
@@ -185,10 +186,10 @@ describe('waitingChanges', () => {
   it('covers every vault view that reports a waiting operation', () => {
     // A view whose output carries a date or a pending value is a waiting
     // operation; each must be named where it is read.
-    const views = (VaultABI as { type: string; name?: string; stateMutability?: string; outputs?: { name: string }[] }[])
+    const views = ([...VaultABI, ...VaultProtectionReadsABI] as { type: string; name?: string; stateMutability?: string; outputs?: { name: string }[] }[])
       .filter((e) => e.type === 'function' && e.stateMutability === 'view')
       .filter((e) => (e.outputs ?? []).some((o) => /^pending|readyAt$|runnableAt$|pendingAt$/i.test(o.name) || /^(allowlist|signers)$/.test(o.name) && /pending/i.test(e.name ?? '')))
       .map((e) => e.name);
-    expect(views.sort()).toEqual(Object.keys(VAULT_PENDING_VIEWS).sort());
+    expect([...new Set(views)].sort()).toEqual(Object.keys(VAULT_PENDING_VIEWS).sort());
   });
 });

@@ -81,7 +81,9 @@ describe('readyBlockers', () => {
   it('refuses an idle change while locked, paused, out of range, the same, or already waiting', () => {
     const set = { action: 'setIdle', idle: 3 * DAY } as const;
     expect(first(review(set, { mode: { enabled: true, locked: true, retired: false, delaySeconds: DAY } }))).toBe('ready.locked');
-    expect(first(review(set, { paused: true }))).toBe('ready.paused');
+    // Shortening the period goes through in a pause; ending it doesn't.
+    expect(first(review(set, { paused: true }))).toBeNull();
+    expect(first(review({ action: 'setIdle', idle: 0 }, { paused: true }))).toBe('ready.paused');
     expect(first(review({ action: 'setIdle', idle: 31 * DAY }))).toMatch(/^ready.outOfRange/);
     expect(first(review({ action: 'setIdle', idle: 7 * DAY }))).toBe('ready.idleSame');
     expect(first(review(set, { pendingIdle: { seconds: 3 * DAY, at: NOW + DAY } }))).toMatch(/^ready.idleAsked/);
@@ -168,11 +170,29 @@ describe('measureReady', () => {
     expect(measureReady(review({ action: 'setIdle', idle: 0 }), [asked], DIAMOND, copy, amt)[0].label).toMatch(/^ready.legIdleOffAsked/);
   });
 
+  it('takes the change this step made, not an earlier one it recorded on the way', () => {
+    const earlier = log('ReadyIdlePeriodSet', { account: ME }, encodeAbiParameters([{ type: 'uint32' }, { type: 'uint64' }], [9 * DAY, BigInt(NOW)]));
+    const asked = log('ReadyIdlePeriodChangeRequested', { account: ME }, encodeAbiParameters([{ type: 'uint32' }, { type: 'uint64' }], [0, BigInt(NOW + DAY)]));
+    expect(measureReady(review({ action: 'setIdle', idle: 0 }), [earlier, asked], DIAMOND, copy, amt)[0].label).toMatch(/^ready.legIdleOffAsked/);
+  });
+
+  it('cancels a waiting change of the period, also in a pause, and only while it waits', () => {
+    const step = { action: 'cancelIdle' } as const;
+    const waiting = { pendingIdle: { seconds: 0, at: NOW + DAY } };
+    expect(readyCall(step, ME, DIAMOND)).toMatchObject({ functionName: 'cancelReadyIdleChange', args: [ME] });
+    expect(first(review(step, { ...waiting, paused: true }))).toBeNull();
+    expect(first(review(step))).toBe('ready.noIdleChange');
+    expect(first(review(step, { pendingIdle: { seconds: 0, at: NOW - 1 } }))).toBe('ready.noIdleChange');
+    const gone = log('ReadyIdlePeriodChangeCancelled', { account: ME }, encodeAbiParameters([{ type: 'uint32' }, { type: 'address' }, { type: 'uint64' }], [0, ME, BigInt(NOW)]));
+    expect(measureReady(review(step, waiting), [gone], DIAMOND, copy, amt)[0]).toEqual({ status: 'done', label: 'ready.legIdleCancelled' });
+    expect(measureReady(review(step, waiting), [], DIAMOND, copy, amt)[0].status).toBe('unknown');
+  });
+
   it('reads the release for this account and asset only', () => {
     const data = encodeAbiParameters([{ type: 'uint8' }, { type: 'uint256' }, { type: 'uint64' }], [READY_TO_PROTECTED, 7n, BigInt(NOW)]);
     const mine = log('ReadyMoved', { account: ME, asset: ASSET }, data);
     expect(measureReady(review({ action: 'release', asset: ASSET }), [mine], DIAMOND, copy, amt)[0]).toMatchObject({ status: 'done', label: 'ready.legReleased:{"amount":"7"}' });
     const theirs = log('ReadyMoved', { account: OTHER, asset: ASSET }, data);
-    expect(measureReady(review({ action: 'release', asset: ASSET }), [theirs], DIAMOND, copy, amt)[0].status).toBe('not-done');
+    expect(measureReady(review({ action: 'release', asset: ASSET }), [theirs], DIAMOND, copy, amt)[0].status).toBe('unknown');
   });
 });

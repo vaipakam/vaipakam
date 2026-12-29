@@ -1,3 +1,4 @@
+import { useFlowScope } from '../../shared/tx/flowKey';
 import { useRef, useState } from 'react';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { SupportedChain } from '../../chain/chains';
@@ -11,7 +12,7 @@ import { repayVerdict } from '../../shared/eligibility/repay';
 import { takeBackVerdict } from '../../shared/eligibility/takeBack';
 import { unknownVerdict } from '../../shared/eligibility/types';
 import { isLiveStatus, loanStatusName } from '../../shared/positions/model';
-import { holdsASide, type LoanView, type Role } from '../../shared/positions/loanView';
+import { holdsASide, isBasketLoan, type LoanView, type Role } from '../../shared/positions/loanView';
 import type { TokenMetaMap } from '../../shared/reads/tokens';
 import { PartialRepay, partialKey } from '../../shared/repay/PartialRepay';
 import { RepayLoan, repayKey } from '../../shared/repay/RepayLoan';
@@ -73,19 +74,20 @@ export function LoanActions({ loanId, view: v, role, own, chain, meta }: LoanAct
     heading.current?.focus({ preventScroll: true });
     heading.current?.scrollIntoView({ block: 'start' });
   };
-  const key = repayKey(loanId);
+  const flowScope = useFlowScope();
+  const key = repayKey(flowScope, loanId);
   const entry = useTxEntry(key);
   const [open, setOpen] = useStoredValue<boolean>(`${key}:open`);
-  const pKey = partialKey(loanId);
+  const pKey = partialKey(flowScope, loanId);
   const pEntry = useTxEntry(pKey);
   const [pOpen, setPOpen] = useStoredValue<boolean>(`${pKey}:open`);
-  const aKey = addCollateralKey(loanId);
+  const aKey = addCollateralKey(flowScope, loanId);
   const aEntry = useTxEntry(aKey);
   const [aOpen, setAOpen] = useStoredValue<boolean>(`${aKey}:open`);
-  const tKey = takeBackKey(loanId);
+  const tKey = takeBackKey(flowScope, loanId);
   const tEntry = useTxEntry(tKey);
   const [tOpen, setTOpen] = useStoredValue<boolean>(`${tKey}:open`);
-  const cKey = closeRentalKey(loanId);
+  const cKey = closeRentalKey(flowScope, loanId);
   const cEntry = useTxEntry(cKey);
   const [cOpen, setCOpen] = useStoredValue<boolean>(`${cKey}:open`);
   const nowMs = useNow();
@@ -120,9 +122,10 @@ export function LoanActions({ loanId, view: v, role, own, chain, meta }: LoanAct
             recordedLender: l.lender,
             lenderHolder: v.holders.lender,
             graceEnd: v.deadlines?.graceEnd ?? null,
+            repayWindow: v.repayWindow,
             chainNow: v.chainNow,
             borrowerLock: v.borrowerLock,
-            orderByAnyone: v.orderByAnyone,
+            orderGivesWay: v.orderGivesWay.full,
           },
           own.account,
           copy,
@@ -138,9 +141,10 @@ export function LoanActions({ loanId, view: v, role, own, chain, meta }: LoanAct
             allowsPartialRepay: l.allowsPartialRepay,
             borrowerHolder: v.holders.borrower,
             graceEnd: v.deadlines?.graceEnd ?? null,
+            repayWindow: v.repayWindow,
             chainNow: v.chainNow,
             borrowerLock: v.borrowerLock,
-            orderByAnyone: v.orderByAnyone,
+            orderGivesWay: v.orderGivesWay.part,
             refinanceLive: v.refinanceLive,
           },
           own.account,
@@ -153,7 +157,7 @@ export function LoanActions({ loanId, view: v, role, own, chain, meta }: LoanAct
       assetType: l.assetType,
       borrowerHolder: v.holders.borrower,
       borrowerLock: v.borrowerLock,
-      orderByAnyone: v.orderByAnyone,
+      orderGivesWay: v.orderGivesWay.part,
       collateralAssetType: l.collateralAssetType,
       collateralAsset: l.collateralAsset,
     },
@@ -168,10 +172,12 @@ export function LoanActions({ loanId, view: v, role, own, chain, meta }: LoanAct
       paused: v.paused,
       borrowerHolder: v.holders.borrower,
       borrowerLock: v.borrowerLock,
+      orderGivesWay: v.orderGivesWay.back,
       refinanceLive: v.refinanceLive,
       collateralAsset: l.collateralAsset,
       collateralLiquid: v.collateralLiquidNow,
       maxWithdrawable: v.maxWithdrawable,
+      hold: v.takeBackHold,
     },
     own.account,
     copy,
@@ -179,6 +185,11 @@ export function LoanActions({ loanId, view: v, role, own, chain, meta }: LoanAct
   );
   const borrower = role?.borrower === true;
   const erc20 = l.assetType === 0;
+  // A basket loan's collateral moves asset by asset, in its own card; the two
+  // actions here name a single collateral token it does not have.
+  const oneCollateral = erc20 && !isBasketLoan(l);
+  const offersAdd = borrower && oneCollateral && add.state === 'open';
+  const offersTake = borrower && oneCollateral && take.state === 'open';
   const rentClose =
     v.chainNow === null
       ? unknownVerdict(text('rentClose.unread'))
@@ -188,9 +199,9 @@ export function LoanActions({ loanId, view: v, role, own, chain, meta }: LoanAct
   const takeCode = take.refusals[0]?.code;
   // A hold both actions share is said once, by the action above, in words
   // that name both, so the withdrawal's closed reason is never left unsaid.
-  const refinanceBoth = takeCode === 'RefinanceRequestOpen' && partialCode === 'RefinanceRequestLive';
+  const refinanceBoth = oneCollateral && takeCode === 'RefinanceRequestOpen' && partialCode === 'RefinanceRequestLive';
   const addNote =
-    !borrower || !erc20 || add.state === 'open' ? null : add.state === 'unknown' ? (
+    !borrower || !oneCollateral || add.state === 'open' ? null : add.state === 'unknown' ? (
       <p className="tier-a" data-testid="add-collateral-refusal">
         {text('addColl.unknown')}
       </p>
@@ -200,7 +211,7 @@ export function LoanActions({ loanId, view: v, role, own, chain, meta }: LoanAct
       </p>
     ) : null;
   const takeNote =
-    !borrower || !erc20 || take.state === 'open' ? null : take.state === 'unknown' ? (
+    !borrower || !oneCollateral || take.state === 'open' ? null : take.state === 'unknown' ? (
       <p className="tier-a" data-testid="take-back-refusal">
         {text('takeBack.unknown')}
       </p>
@@ -273,7 +284,7 @@ export function LoanActions({ loanId, view: v, role, own, chain, meta }: LoanAct
               {text('payer.confirmFirst')}
             </p>
           )}
-          {((!lenderOnly && verdict.state === 'open') || (borrower && partial.state === 'open') || (borrower && add.state === 'open') || (borrower && take.state === 'open')) && (
+          {((!lenderOnly && verdict.state === 'open') || (borrower && partial.state === 'open') || offersAdd || offersTake) && (
             <div className="position-action-row">
               {!lenderOnly && verdict.state === 'open' && (
                 <button type="button" className="btn btn-primary" onClick={() => navigateAction(() => setOpen(true))} disabled={!payerClear} data-testid="repay-open">
@@ -285,17 +296,27 @@ export function LoanActions({ loanId, view: v, role, own, chain, meta }: LoanAct
                   {text('partial.action')}
                 </button>
               )}
-              {borrower && add.state === 'open' && (
+              {offersAdd && (
                 <button type="button" className="btn" onClick={() => navigateAction(() => setAOpen(true))} data-testid="add-collateral-open">
                   {text('addColl.action')}
                 </button>
               )}
-              {borrower && take.state === 'open' && (
+              {offersTake && (
                 <button type="button" className="btn" onClick={() => navigateAction(() => setTOpen(true))} data-testid="take-back-open">
                   {text('takeBack.action')}
                 </button>
               )}
             </div>
+          )}
+          {!lenderOnly && verdict.state === 'open' && v.repayWindow === 'waitsForPrice' && (
+            <p className="tier-a" data-testid="repay-waits-for-price">
+              {text('repay.waitsForPrice')}
+            </p>
+          )}
+          {!lenderOnly && verdict.state === 'open' && v.repayWindow === 'fullOnly' && (
+            <p className="tier-a" data-testid="repay-full-only">
+              {text('repay.fullOnly')}
+            </p>
           )}
           {!lenderOnly && verdict.state !== 'open' && (
             <p className={verdict.state === 'unknown' ? 'tier-a' : 'tier-b'} data-testid="repay-refusal" data-code={verdict.refusals[0]?.code}>

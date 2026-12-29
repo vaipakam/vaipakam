@@ -55,7 +55,7 @@ export async function setBalance(address: string, wei: bigint): Promise<void> {
 }
 
 /** Advance chain time and mine a block so view functions see it.
- *  This is what makes cancel cooldowns (300 s), maturities, and grace
+ *  This is what makes cancel waits (5 s), maturities, and grace
  *  windows testable in seconds. */
 export async function increaseTime(seconds: number): Promise<void> {
   await control.increaseTime(seconds);

@@ -107,8 +107,9 @@ export interface RefinancePayoff {
   maxAmount: bigint;
   nonce: bigint;
   deadline: bigint;
-  /** Permit2 has already spent that nonce: the permit can no longer pay. */
-  nonceSpent: boolean;
+  /** Permit2 has already spent that nonce: the permit can no longer pay.
+   *  Null when that could not be read. */
+  nonceSpent: boolean | null;
 }
 
 /** Read the payoff now and at `by`, and the permit attached to `offerId`
@@ -137,6 +138,7 @@ export async function readRefinancePayoff(
     bigint,
     bigint,
     boolean,
+    boolean,
   ];
   return {
     asset: r[0],
@@ -148,7 +150,7 @@ export async function readRefinancePayoff(
     maxAmount: r[6],
     nonce: r[7],
     deadline: r[8],
-    nonceSpent: r[9],
+    nonceSpent: r[10] ? r[9] : null,
   };
 }
 
@@ -258,11 +260,12 @@ export function permitNeeded(bound: bigint): boolean {
  *  `permitNeeded`):
  *  - `missing`: none attached, or attached by another wallet;
  *  - `spent`: Permit2 has already used its nonce;
+ *  - `unread`: whether it has could not be read, so nothing is promised;
  *  - `expired`: its deadline has passed;
  *  - `lapsesEarly`: it expires before the request's last fillable moment;
  *  - `short`: it allows less than the wallet's share can reach by then.
  *  `chainNow` is the latest block's time. */
-export type PermitProblem = 'missing' | 'spent' | 'expired' | 'lapsesEarly' | 'short';
+export type PermitProblem = 'missing' | 'spent' | 'unread' | 'expired' | 'lapsesEarly' | 'short';
 
 export function permitProblem(
   p: RefinancePayoff,
@@ -279,7 +282,7 @@ export function permitProblem(
   if (chainNow > p.deadline) return 'expired';
   if (p.deadline < lastFillable) return 'lapsesEarly';
   if (p.maxAmount < bound) return 'short';
-  return null;
+  return p.nonceSpent === null ? 'unread' : null;
 }
 
 // EIP-712 types for Permit2's `permitWitnessTransferFrom` with the

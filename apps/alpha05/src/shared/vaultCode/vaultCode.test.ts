@@ -153,8 +153,8 @@ describe('pinRefusals', () => {
 describe('pinCall', () => {
   const where = { account: ACCOUNT, vault: VAULT, beacon: BEACON_AT };
   it('sends a keep and an update through the Diamond, signed', () => {
-    expect(pinCall('pin', where, DIAMOND, 3, '0x01', EXP)).toMatchObject({ address: DIAMOND, functionName: 'pinVaultVersion', args: [3n, EXP, '0x01'] });
-    expect(pinCall('update', where, DIAMOND, 4, '0x01', EXP)).toMatchObject({ address: DIAMOND, functionName: 'pinVaultVersion', args: [4n, EXP, '0x01'] });
+    expect(pinCall('pin', where, DIAMOND, 3, '0x01', EXP)).toMatchObject({ address: DIAMOND, functionName: 'pinVaultVersion', args: [ACCOUNT, 3n, EXP, '0x01'] });
+    expect(pinCall('update', where, DIAMOND, 4, '0x01', EXP)).toMatchObject({ address: DIAMOND, functionName: 'pinVaultVersion', args: [ACCOUNT, 4n, EXP, '0x01'] });
   });
   it('sends a follow through the Diamond for the account', () => {
     expect(pinCall('unpin', where, DIAMOND, 0, '0x01', EXP)).toMatchObject({ address: DIAMOND, functionName: 'unpinVaultVersion', args: [ACCOUNT, EXP, '0x01'] });

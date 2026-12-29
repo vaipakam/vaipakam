@@ -11,12 +11,6 @@ pragma solidity ^0.8.29;
  *         the claim reach them without compiling the host.
  */
 interface IBasketInKindHost {
-    /// @notice Put back the leg a liquidation or default could not sell:
-    ///         `received` of it is on the Diamond (of `amount` taken out of
-    ///         the stored borrower's vault for the sale). It goes back to that
-    ///         vault under the leg's lien, and the leg records what arrived.
-    function returnUnsoldLeg(uint256 loanId, uint256 legIndex, uint256 amount, uint256 received) external;
-
     /// @notice What is left of basket loan `loanId`'s legs once a closing
     ///         sale is booked (`lenderPaid` to the lender's side, `feePaid` to
     ///         the treasury). With no `failedAsset` the debt was covered and
@@ -50,20 +44,25 @@ interface IBasketInKindHost {
     ///         in-kind close-out (a flagged holder then) to the borrower
     ///         position holder's vault, which the borrower claim has just
     ///         screened and checked, before that claim retires the position
-    ///         token. Each release event names that holder, read from the
+    ///         token. A rest whose token refuses the move stays recorded under
+    ///         the lien and the claim keeps the position token for a later
+    ///         one. Each release event names that holder, read from the
     ///         token, never the account that ran the claim.
     /// @return released How many legs' rests were released.
-    function releaseHeldRest(uint256 loanId) external returns (uint256 released);
+    /// @return left     How many rests are still recorded.
+    function releaseHeldRest(uint256 loanId) external returns (uint256 released, uint256 left);
 
     /// @notice The order a closing sale walks basket loan `loanId`'s legs,
     ///         at the leg amounts `amounts` (stored leg order): priced legs
-    ///         first, by deepest close-out tier, ties to the larger oracle
+    ///         first, by deepest effective close-out tier
+    ///         (`OracleFacet.getEffectiveCloseOutLiquidityTier`), ties to the larger oracle
     ///         value in the lending asset, then to the lower index; a leg that
     ///         has lost its price (a missing feed, a zero price, unreadable
     ///         decimals) last, never sold (BasketCollateralDesign 3.3). The
     ///         price is classified by the in-kind split's own rule
     ///         (`LibBasketInKind.legRate`): a price the guard does not vouch
-    ///         for refuses by name.
+    ///         for refuses by name. A leg with an amount of 0 is read for
+    ///         nothing: its tier is stated as 0 and it is never unpriced.
     /// @return ord      The leg indexes in sale order.
     /// @return tiers    Each leg's close-out tier, by leg index.
     /// @return unpriced Bit `i` set when leg `i` has no price.

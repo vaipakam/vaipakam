@@ -85,6 +85,12 @@
  *   class "gap"             a liveness step with no keeper yet; `issue` is the
  *                           card that builds it. Recorded gaps pass, because
  *                           the failure this prevents is an UNRECORDED one.
+ *                           `holds` (optional) names the setter of the switch
+ *                           that lets users start what the missing step must
+ *                           finish, e.g. "setBasketsEnabled(bool)": while the
+ *                           row is a gap, no desired deployment file
+ *                           (contracts/deployments/*.desired.json) may set
+ *                           that switch to anything but false.
  *   class "user"            called by the party it serves (its own offer, its
  *                           own vault, its own claim, its own signature); `why`
  *                           says which party, and why no keeper is owed.
@@ -94,6 +100,23 @@
  *                           (a signature, a pin consumed by the caller). `gate`
  *                           says how. These rows are claims a reviewer audits;
  *                           extend the rules rather than add to them.
+ *
+ * A row may also carry, whatever its class:
+ *
+ *   closeOutPrice "closeOut" | "ownProtection"
+ *                           the step may rest on the primary price alone while
+ *                           an announced silence of the cross-check source is
+ *                           open. The marks must equal the two lists in
+ *                           src/libraries/LibCloseOutRead.sol, function name
+ *                           for function name, so an entry is never added to
+ *                           one alone. `closeOutEntry` names the guarded
+ *                           entry the list holds when the step reaches its
+ *                           price reads through another function.
+ *   savesPrice true         the step stores a price for later readers. It must
+ *                           carry `nonReentrant` or `onlyBetweenSteps` (which
+ *                           does nothing while another step runs): the price
+ *                           reads then see it as the outermost entry and give
+ *                           it the ordinary answer, whoever called it.
  *
  * ── What a main network needs on ────────────────────────────────────────
  *
@@ -160,8 +183,12 @@ import { BUILD_OUT_DIR, loadOneJobBuild } from './check-measured-delivery.mjs';
 
 export const LEDGER_FILE = join(CONTRACTS_DIR, 'permissionless-steps.json');
 export const KEEPER_SRC = join(REPO_ROOT, 'apps', 'keeper', 'src');
+export const CLOSE_OUT_READ_LIB = join(CONTRACTS_DIR, 'src', 'libraries', 'LibCloseOutRead.sol');
 export const PASS_SCHEDULE = join(KEEPER_SRC, 'passSchedule.ts');
 export const KEEPER_ENV = join(KEEPER_SRC, 'env.ts');
+
+/** The two lists of LibCloseOutRead a row's `closeOutPrice` may name. */
+export const CLOSE_OUT_LISTS = ['closeOut', 'ownProtection'];
 
 export const CLASSES = {
   keeper: ['pass', 'flag', 'evidence'],
@@ -603,6 +630,12 @@ export function rowProblems(steps) {
       continue;
     }
     for (const f of need) if (row[f] === undefined || row[f] === '') problems.push(`${key}: class "${row.class}" needs \`${f}\``);
+    if (row.closeOutPrice !== undefined && !CLOSE_OUT_LISTS.includes(row.closeOutPrice)) problems.push(`${key}: \`closeOutPrice\` must be one of ${CLOSE_OUT_LISTS.join(', ')}`);
+    if (row.closeOutEntry !== undefined && row.closeOutPrice === undefined) problems.push(`${key}: \`closeOutEntry\` needs \`closeOutPrice\``);
+    if (row.savesPrice !== undefined && row.savesPrice !== true) problems.push(`${key}: \`savesPrice\` must be true or absent`);
+    if (row.savesPrice && row.closeOutPrice !== undefined) problems.push(`${key}: a step that saves a price may not rest on the primary alone (\`savesPrice\` with \`closeOutPrice\`)`);
+    if (row.holds !== undefined && row.class !== 'gap') problems.push(`${key}: \`holds\` belongs to a "gap" row: a backed step holds no switch`);
+    else if (row.holds !== undefined && !/^\w+\(bool\)$/.test(String(row.holds))) problems.push(`${key}: \`holds\` must name a switch's setter, as setX(bool)`);
     for (const f of ['pr', 'issue']) if (row[f] !== undefined && !/^#\d+$/.test(String(row[f]))) problems.push(`${key}: \`${f}\` must read #<number>`);
     problems.push(...launchProblems(key, row));
   }
@@ -613,6 +646,29 @@ export function rowProblems(steps) {
     if (!first) byFlag.set(row.flag, { key, row });
     else if (first.row.reason !== row.reason || first.row.feature !== row.feature) {
       problems.push(`${key}: ${row.flag} has another launch reason on ${first.key}; a flag has one`);
+    }
+  }
+  return problems;
+}
+
+/**
+ * Desired deployment files that switch on what a recorded gap holds. Pure.
+ * `files` is `[{ name, text }]`. Anything but an explicit false is refused, so
+ * a value this check cannot read never passes as "off".
+ */
+export function heldSwitchProblems(steps, files) {
+  const held = new Map();
+  for (const [key, row] of Object.entries(steps)) {
+    if (row.class === 'gap' && row.holds) held.set(row.holds, [...(held.get(row.holds) ?? []), `${key} (${row.issue})`]);
+  }
+  if (held.size === 0) return [];
+  const problems = [];
+  for (const { name, text } of files) {
+    for (const s of JSON.parse(text).settings ?? []) {
+      const by = held.get(s.setter);
+      if (by && String(s.value) !== 'false') {
+        problems.push(`${name}: ${s.setter} is set to ${JSON.stringify(s.value)}, and no keeper backs ${by.join(', ')} yet — keep the switch off, or back the step first`);
+      }
     }
   }
   return problems;
@@ -698,7 +754,8 @@ export function flagProblems(steps, flags, known, parents) {
     const at = `flags.required.${f}`;
     problems.push(...needProblems(at, row));
     if (typeof row.what !== 'string' || !row.what) problems.push(`${at}: \`what\` must say what the step does`);
-    if (row.parent !== parents.get(f)) problems.push(`${at}: \`parent\` must be ${parents.get(f) ?? 'absent'}, the flag of the pass this is a step of`);
+    const parent = parentFlag(parents, f);
+    if (row.parent !== parent) problems.push(`${at}: \`parent\` must be ${parent ?? 'absent'}, the flag of the pass this is a step of`);
     if (Object.values(steps).some((s) => s.flag === f)) problems.push(`${at}: a row carries this flag; state its launch need there`);
   }
   const required = launchFlags(steps, flags);
@@ -725,10 +782,12 @@ export function flagProblems(steps, flags, known, parents) {
 }
 
 /**
- * Step flag → the flag of the pass it sits in, from the keeper's own code: a
- * `subStepArmed(env, '<pass>', ..., '<STEP>')` in a file where
- * `passIsArmed(env, '<pass>', '<PASS FLAG>')` gates the pass. A pass gated by
- * the keeper's master flag alone gives its steps no parent. Pure.
+ * Step flag → the passes it arms a step in, each with that pass's own flag,
+ * from the keeper's own code: a `subStepArmed(env, '<pass>', ..., '<STEP>')` in
+ * a file where `passIsArmed(env, '<pass>', '<PASS FLAG>')` gates the pass. A
+ * pass gated by the keeper's master flag alone has no flag of its own
+ * (undefined). One flag may arm a step in several passes, as the servicing of
+ * basket loans does. Pure.
  */
 export function stepParents(keeperFiles) {
   const out = new Map();
@@ -736,10 +795,21 @@ export function stepParents(keeperFiles) {
     const code = stripComments(text);
     const passFlag = new Map([...code.matchAll(/\bpassIsArmed\(\s*\w+,\s*'(\w+)',\s*'([A-Z0-9_]+)'/g)].map((m) => [m[1], m[2]]));
     for (const m of code.matchAll(/\bsubStepArmed\(\s*\w+,\s*'(\w+)',\s*'[^']*',\s*'([A-Z0-9_]+)'/g)) {
-      if (passFlag.has(m[1])) out.set(m[2], passFlag.get(m[1]));
+      if (!out.has(m[2])) out.set(m[2], new Map());
+      out.get(m[2]).set(m[1], passFlag.get(m[1]));
     }
   }
   return out;
+}
+
+/** The flag of the pass a step sits in: of `pass` where the step is one of that
+ *  pass's, else of the one pass it is in (a row may name the slot another
+ *  pass runs in). Undefined where that pass has no flag of its own. Pure. */
+export function parentFlag(parents, flag, pass) {
+  const homes = parents.get(flag);
+  if (!homes) return undefined;
+  if (homes.has(pass)) return homes.get(pass);
+  return homes.size === 1 ? [...homes.values()][0] : undefined;
 }
 
 /** {@link launchFlags}, {@link launchGaps}, {@link stepParents} and the `needsOneOf` flags of this checkout. */
@@ -764,11 +834,61 @@ export function coverageProblems(entries, steps) {
     if (row.class === 'init' && !e.modifiers.some((m) => m === 'initializer' || m === 'reinitializer')) {
       problems.push(`${key}: class "init" needs an initializer or reinitializer modifier, and the function carries neither`);
     }
+    if (row.savesPrice && !e.modifiers.some((m) => m === 'nonReentrant' || m === 'onlyBetweenSteps')) {
+      problems.push(`${key}: the step saves a price and carries neither nonReentrant nor onlyBetweenSteps, so its reads would follow whichever entry called it`);
+    }
   }
   for (const key of Object.keys(steps).sort()) {
     if (open.has(key)) continue;
     if (gated.has(key)) problems.push(`${key}: the row is stale — the function is caller-gated (${gated.get(key).gate}); remove the row`);
     else problems.push(`${key}: the row names no state-changing entry point of a shipped contract — remove or rename it`);
+  }
+  return problems;
+}
+
+const functionName = (key) => key.slice(key.indexOf('.') + 1, key.indexOf('('));
+
+/**
+ * The function names in each list of LibCloseOutRead: the constants its
+ * `closeOut` and `ownProtection` compare the entry with, resolved to the
+ * signatures those constants hash. Pure over the source text.
+ *
+ * @returns {{lists: Record<string, Set<string>>, problems: string[]}}
+ */
+export function closeOutLists(source) {
+  const text = stripComments(source);
+  const problems = [];
+  const names = new Map();
+  for (const m of text.matchAll(/bytes4 internal constant (\w+)\s*=\s*bytes4\(\s*keccak256\(\s*"(\w+)\(/g)) names.set(m[1], m[2]);
+  const lists = {};
+  const used = new Set();
+  for (const list of CLOSE_OUT_LISTS) {
+    lists[list] = new Set();
+    const body = text.match(new RegExp(`function ${list}\\(bytes4 s\\)[^{]*\\{\\s*return ([^;]*);\\s*\\}`))?.[1];
+    const terms = body?.split('||').map((x) => x.trim()) ?? [];
+    if (!terms.length) problems.push(`LibCloseOutRead.${list}: not one \`return s == A || s == B ...\` this check can read`);
+    for (const term of terms) {
+      const name = term.match(/^s == (\w+)$/)?.[1];
+      if (!name || !names.has(name)) {
+        problems.push(`LibCloseOutRead.${list}: cannot read \`${term}\` as \`s == <a selector constant>\``);
+        continue;
+      }
+      used.add(name);
+      lists[list].add(names.get(name));
+    }
+  }
+  for (const [name, fn] of names) if (!used.has(name)) problems.push(`LibCloseOutRead.${name} (${fn}) is on neither list`);
+  return { lists, problems };
+}
+
+/** Problems with the rows' `closeOutPrice` marks against LibCloseOutRead's lists. Pure. */
+export function closeOutPriceProblems(steps, source) {
+  const { lists, problems } = closeOutLists(source);
+  for (const list of CLOSE_OUT_LISTS) {
+    const marked = new Map();
+    for (const [key, row] of Object.entries(steps)) if (row?.closeOutPrice === list) marked.set(row.closeOutEntry ?? functionName(key), key);
+    for (const [name, key] of marked) if (!lists[list].has(name)) problems.push(`${key}: marked \`closeOutPrice: ${list}\`, and LibCloseOutRead.${list} does not hold ${name}`);
+    for (const name of lists[list]) if (!marked.has(name)) problems.push(`LibCloseOutRead.${list} holds ${name}, and no ledger row is marked \`closeOutPrice: ${list}\` for it`);
   }
   return problems;
 }
@@ -854,7 +974,7 @@ export function keeperProblems(steps, { passes, flags, keeperFiles, read }) {
   const parents = stepParents(keeperFiles);
   const backed = new Set(['keeper', 'keeper-pending', 'service']);
   for (const [key, row] of Object.entries(steps)) {
-    const name = key.slice(key.indexOf('.') + 1, key.indexOf('('));
+    const name = functionName(key);
     if (row.class === 'alternative') {
       if (!backed.has(steps[row.of]?.class)) problems.push(`${key}: \`of\` must name a keeper, keeper-pending or service row, and ${row.of} is ${steps[row.of] ? `a "${steps[row.of].class}" row` : 'not a row'}`);
       continue;
@@ -862,8 +982,9 @@ export function keeperProblems(steps, { passes, flags, keeperFiles, read }) {
     if (row.class === 'keeper' || row.class === 'service') {
       if (row.class === 'keeper') {
         if (!passes.has(row.pass)) problems.push(`${key}: pass "${row.pass}" is not in apps/keeper/src/passSchedule.ts`);
-        if (row.parent !== parents.get(row.flag)) {
-          problems.push(`${key}: ${parents.has(row.flag) ? `${row.flag} arms a step of a pass gated by ${parents.get(row.flag)}; name it as \`parent\`` : `\`parent\` ${row.parent} is not the flag of a pass ${row.flag} is a step of`}`);
+        const parent = parentFlag(parents, row.flag, row.pass);
+        if (row.parent !== parent) {
+          problems.push(`${key}: ${parent ? `${row.flag} arms a step of a pass gated by ${parent}; name it as \`parent\`` : `\`parent\` ${row.parent} is not the flag of a pass ${row.flag} is a step of`}`);
         }
         if (!flags.has(row.flag)) problems.push(`${key}: flag ${row.flag} is not a keeper configuration key (apps/keeper/src/env.ts PLAIN_VAR_KEYS)`);
       }
@@ -875,6 +996,13 @@ export function keeperProblems(steps, { passes, flags, keeperFiles, read }) {
     }
   }
   return problems;
+}
+
+/** Every desired deployment file, by name. */
+export function desiredFiles(dir = join(CONTRACTS_DIR, 'deployments')) {
+  return readdirSync(dir)
+    .filter((f) => f.endsWith('.desired.json'))
+    .map((name) => ({ name, text: readFileSync(join(dir, name), 'utf8') }));
 }
 
 function readIfPresent(p) {
@@ -920,10 +1048,12 @@ export function main(argv = process.argv.slice(2)) {
     return 1;
   }
   const problems = rowProblems(steps);
+  problems.push(...closeOutPriceProblems(steps, readFileSync(CLOSE_OUT_READ_LIB, 'utf8')));
   const flags = envKeys(readFileSync(KEEPER_ENV, 'utf8'));
   const keeperFiles = sourceFiles(KEEPER_SRC);
   problems.push(...keeperProblems(steps, { passes: passNames(readFileSync(PASS_SCHEDULE, 'utf8')), flags, keeperFiles, read: readIfPresent }));
   problems.push(...flagProblems(steps, flagRows, flags, stepParents(keeperFiles)));
+  problems.push(...heldSwitchProblems(steps, desiredFiles()));
   let summary = '';
   if (!ledgerOnly) {
     const { units, problems: buildProblems } = loadOneJobBuild(outDir);

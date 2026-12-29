@@ -46,8 +46,8 @@ async function soldLoan(sc: ReturnType<typeof scenario>): Promise<{ loanId: bigi
   const [, , , claims] = await sc.read<Ledger>('getInterestLedger', [loanId]);
   const mine = claims.find((c) => c.seller.toLowerCase() === sc.address('lender').toLowerCase());
   expect(mine).toBeDefined();
-  const { treasuryFeeBpsAtInit } = await sc.read<{ treasuryFeeBpsAtInit: bigint }>('getLoanDetails', [loanId]);
-  const fee = BigInt(treasuryFeeBpsAtInit) === 0n ? 100n : BigInt(treasuryFeeBpsAtInit);
+  const { treasuryFeeBps } = await sc.read<{ treasuryFeeBps: bigint }>('getLoanDetails', [loanId]);
+  const fee = BigInt(treasuryFeeBps) === 0n ? 100n : BigInt(treasuryFeeBps);
   return { loanId, gross: mine!.grossOwed, net: (mine!.grossOwed * (10_000n - fee)) / 10_000n };
 }
 
@@ -174,7 +174,7 @@ test('when the index fails, a sold loan is found from the chain and its interest
   const wallet = () => sc.pub.readContract({ address: WETH, abi: erc20Abi, functionName: 'balanceOf', args: [seller] });
   const before = await free();
   const walletBefore = await wallet();
-  const held = await sc.read<bigint>('getSellerInterestHeld', [loanId, seller, WETH]);
+  const [held] = await sc.read<readonly [bigint, bigint]>('getSellerInterestHeld', [loanId, seller, WETH]);
   expect(held).toBeGreaterThan(0n);
   // Paid net of the fee; the per-second figure may differ by rounding only.
   expect(held > net ? held - net : net - held).toBeLessThanOrEqual(2n);

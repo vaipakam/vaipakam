@@ -16,7 +16,8 @@
  */
 import type { PairIdStruct } from '../abi/contractStructs';
 import { decodeErrorResult, type Abi, type AbiItem, type PublicClient } from 'viem';
-import { ConfigFacetABI, DIAMOND_ABI_VIEM, RiskAccessFacetABI, RiskPreviewFacetABI } from '@vaipakam/contracts/abis';
+import { AdminFacetABI, ConfigFacetABI, DIAMOND_ABI_VIEM, RiskAccessFacetABI, RiskPreviewFacetABI, VaultFactoryFacetABI } from '@vaipakam/contracts/abis';
+import { readRecordOrAbsent } from '../protection/signers';
 import { extractRevertData } from '@vaipakam/lib/revertData';
 
 type Hex = `0x${string}`;
@@ -24,6 +25,8 @@ type Hex = `0x${string}`;
 const RISK_ACCESS = RiskAccessFacetABI as Abi;
 const RISK_PREVIEW = RiskPreviewFacetABI as Abi;
 const CONFIG = ConfigFacetABI as Abi;
+const FACTORY = VaultFactoryFacetABI as Abi;
+const ADMIN = AdminFacetABI as Abi;
 
 /** `LibVaipakam.RiskAccessLevel`, by enum position. */
 export const RISK_LEVELS = ['blue-chip', 'liquid', 'any'] as const;
@@ -120,6 +123,8 @@ export interface RiskStatus {
   unlockAt: bigint;
   /** The protocol's waiting period for a raise or an agreement, seconds. */
   cooldown: bigint;
+  /** The wait of a higher level alone: none for a new vault's first choice. */
+  raiseWait: bigint;
   /** The wallet's level-change counter and the risk-terms version, which a
    *  raise names so it is refused, changing nothing, if either moved. */
   nonce: bigint;
@@ -174,8 +179,9 @@ export function riskPlan(s: RiskStatus): RiskPlan {
 
 /** When a step taken now would count: at once, or after the waiting period
  *  (from the block that records it, so this is an estimate until then). */
-export function effectiveAfter(s: Pick<RiskStatus, 'cooldown' | 'chainNow'>): bigint | null {
-  return s.cooldown === 0n ? null : s.chainNow + s.cooldown;
+export function effectiveAfter(s: Pick<RiskStatus, 'need' | 'cooldown' | 'raiseWait' | 'chainNow'>): bigint | null {
+  const wait = s.need === 'tier' ? s.raiseWait : s.cooldown;
+  return wait === 0n ? null : s.chainNow + wait;
 }
 
 /** The function a plan sends, with its arguments. */
@@ -219,13 +225,35 @@ export function pairFrom(raw: Record<string, unknown>): RiskPair {
   };
 }
 
+/** The bit `firstChoicesTaken` holds for the risk level. */
+const LEVEL_TAKEN = 16;
+
+/**
+ * Whether a higher level chosen now is a new vault's first choice, which
+ * applies at once: once per vault, while nothing was ever kept in it or
+ * opened from it, and never on a locked account or while the platform is
+ * paused.
+ */
+export async function readFirstLevel(c: PublicClient, diamond: Hex, account: Hex, blockNumber: bigint): Promise<boolean> {
+  const read = <T>(abi: Abi, functionName: string, args: readonly unknown[]) => c.readContract({ address: diamond, abi, functionName, args, blockNumber }) as Promise<T>;
+  const [isNew, taken, paused, rec] = await Promise.all([
+    read<boolean>(FACTORY, 'isNewVault', [account]),
+    read<number>(FACTORY, 'firstChoicesTaken', [account]),
+    read<boolean>(ADMIN, 'paused', []),
+    readRecordOrAbsent(c, diamond, account, blockNumber),
+  ]);
+  if (!isNew || (Number(taken) & LEVEL_TAKEN) !== 0 || paused) return false;
+  // A lock that could not be read promises nothing: the wait is stated.
+  return rec === 'absent' || (rec !== null && !rec.record.locked);
+}
+
 /** Every figure the step stands on, from one block. */
 export async function readRiskStatus(c: PublicClient, diamond: Hex, account: Hex, need: RiskNeed, source: PairSource, blockNumber?: bigint): Promise<RiskStatus> {
   const block = await c.getBlock(blockNumber === undefined ? { blockTag: 'latest' } : { blockNumber });
   const at = { blockNumber: block.number };
   const read = <T>(abi: Abi, functionName: string, args: readonly unknown[] = []) => c.readContract({ address: diamond, abi, functionName, args, ...at }) as Promise<T>;
   const pair = source.kind === 'pair' ? source.pair : pairFrom(await read<Record<string, unknown>>(RISK_PREVIEW, 'acceptMidTierAckPair', [source.offerId]));
-  const [gateOn, required, held, effective, tierVersion, termsVersion, unlockAt, cooldown, nonce] = await Promise.all([
+  const [gateOn, required, held, effective, tierVersion, termsVersion, unlockAt, cooldown, nonce, first] = await Promise.all([
     read<boolean>(CONFIG, 'getRiskAccessGateEnabled'),
     read<number>(RISK_ACCESS, 'pairRequiredRiskLevel', [pair]),
     read<number>(RISK_ACCESS, 'getVaultRiskTier', [account]),
@@ -235,6 +263,7 @@ export async function readRiskStatus(c: PublicClient, diamond: Hex, account: Hex
     read<bigint>(RISK_ACCESS, 'getRiskTierUnlockAt', [account]),
     read<bigint>(RISK_ACCESS, 'getRiskAccessUnlockCooldown'),
     read<bigint>(RISK_ACCESS, 'getRiskTierMutationNonce', [account]),
+    readFirstLevel(c, diamond, account, block.number),
   ]);
   let pending = false;
   let inEffect = false;
@@ -260,6 +289,7 @@ export async function readRiskStatus(c: PublicClient, diamond: Hex, account: Hex
     stale: Number(held) > 0 && tierVersion < termsVersion,
     unlockAt,
     cooldown,
+    raiseWait: first ? 0n : cooldown,
     nonce,
     termsVersion,
     pending,
@@ -283,6 +313,8 @@ export interface RiskSettings {
   stale: boolean;
   unlockAt: bigint;
   cooldown: bigint;
+  /** The wait of a higher level alone: none for a new vault's first choice. */
+  raiseWait: bigint;
   nonce: bigint;
   termsVersion: bigint;
   /** The strict-mode switch as the wallet last set it. */
@@ -298,7 +330,7 @@ export async function readRiskSettings(c: PublicClient, diamond: Hex, account: H
   const block = await c.getBlock(blockNumber === undefined ? { blockTag: 'latest' } : { blockNumber });
   const at = { blockNumber: block.number };
   const read = <T>(abi: Abi, functionName: string, args: readonly unknown[] = []) => c.readContract({ address: diamond, abi, functionName, args, ...at }) as Promise<T>;
-  const [gateOn, held, effective, tierVersion, termsVersion, unlockAt, cooldown, nonce, strict, strictUntil] = await Promise.all([
+  const [gateOn, held, effective, tierVersion, termsVersion, unlockAt, cooldown, nonce, strict, strictUntil, first] = await Promise.all([
     read<boolean>(CONFIG, 'getRiskAccessGateEnabled'),
     read<number>(RISK_ACCESS, 'getVaultRiskTier', [account]),
     read<number>(RISK_ACCESS, 'getEffectiveRiskTier', [account]),
@@ -309,6 +341,7 @@ export async function readRiskSettings(c: PublicClient, diamond: Hex, account: H
     read<bigint>(RISK_ACCESS, 'getRiskTierMutationNonce', [account]),
     read<boolean>(RISK_ACCESS, 'getRiskStrictMode', [account]),
     read<bigint>(RISK_ACCESS, 'getStrictModeStrictUntil', [account]),
+    readFirstLevel(c, diamond, account, block.number),
   ]);
   return {
     gateOn,
@@ -317,6 +350,7 @@ export async function readRiskSettings(c: PublicClient, diamond: Hex, account: H
     stale: Number(held) > 0 && tierVersion < termsVersion,
     unlockAt,
     cooldown,
+    raiseWait: first ? 0n : cooldown,
     nonce,
     termsVersion,
     strict,

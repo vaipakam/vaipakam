@@ -76,6 +76,7 @@ import {BasketSlotMatchFacet} from "../src/facets/BasketSlotMatchFacet.sol";
 import {BasketSaleFacet} from "../src/facets/BasketSaleFacet.sol";
 import {BasketLiquidationFacet} from "../src/facets/BasketLiquidationFacet.sol";
 import {BasketReduceFacet} from "../src/facets/BasketReduceFacet.sol";
+import {BasketReduceSaleFacet} from "../src/facets/BasketReduceSaleFacet.sol";
 import {BasketOpenSaleFacet} from "../src/facets/BasketOpenSaleFacet.sol";
 import {BasketOpenStepFacet} from "../src/facets/BasketOpenStepFacet.sol";
 import {BasketHolderStepFacet} from "../src/facets/BasketHolderStepFacet.sol";
@@ -95,7 +96,17 @@ import {SwapToRepayFacet} from "../src/facets/SwapToRepayFacet.sol";
 import {SwapToRepayPartialFacet} from "../src/facets/SwapToRepayPartialFacet.sol";
 import {SwapToRepayIntentFacet} from "../src/facets/SwapToRepayIntentFacet.sol";
 import {GraceSaleFacet} from "../src/facets/GraceSaleFacet.sol";
+import {GraceNftSaleFacet} from "../src/facets/GraceNftSaleFacet.sol";
 import {GraceSaleQuoteFacet} from "../src/facets/GraceSaleQuoteFacet.sol";
+import {LastSaleFacet} from "../src/facets/LastSaleFacet.sol";
+import {ClaimPartsFacet} from "../src/facets/ClaimPartsFacet.sol";
+import {LastSaleViewFacet} from "../src/facets/LastSaleViewFacet.sol";
+import {SafetyStepFacet} from "../src/facets/SafetyStepFacet.sol";
+import {LoanTermsFacet} from "../src/facets/LoanTermsFacet.sol";
+import {LoanChangeFacet} from "../src/facets/LoanChangeFacet.sol";
+import {SharedTopUpFacet} from "../src/facets/SharedTopUpFacet.sol";
+import {ReserveRefillFacet} from "../src/facets/ReserveRefillFacet.sol";
+import {StandingInstructionStepFacet} from "../src/facets/StandingInstructionStepFacet.sol";
 import {IntentConfigFacet} from "../src/facets/IntentConfigFacet.sol";
 import {VPFIDiscountAccumulatorFacet} from "../src/facets/VPFIDiscountAccumulatorFacet.sol";
 import {MirrorTierReceiverFacet} from "../src/facets/MirrorTierReceiverFacet.sol";
@@ -119,6 +130,9 @@ import {VaultPayoutFacet} from "../src/facets/VaultPayoutFacet.sol";
 import {VaultDepositoryFacet} from "../src/facets/VaultDepositoryFacet.sol";
 import {OfferBookFacet} from "../src/facets/OfferBookFacet.sol";
 import {SaleFloorFacet} from "../src/facets/SaleFloorFacet.sol";
+import {LoanFiguresFacet} from "../src/facets/LoanFiguresFacet.sol";
+import {LiquidationFormFacet} from "../src/facets/LiquidationFormFacet.sol";
+import {PriceRecordFacet} from "../src/facets/PriceRecordFacet.sol";
 import {LoanClockFacet} from "../src/facets/LoanClockFacet.sol";
 import {MarketLedgerFacet} from "../src/facets/MarketLedgerFacet.sol";
 import {InstantMarketFacet} from "../src/facets/InstantMarketFacet.sol";
@@ -143,6 +157,7 @@ import {LenderCashOutFacet} from "../src/facets/LenderCashOutFacet.sol";
 import {PositionWorthFacet} from "../src/facets/PositionWorthFacet.sol";
 import {FallbackMatchLegFacet} from "../src/facets/FallbackMatchLegFacet.sol";
 import {OutflowLimitFacet} from "../src/facets/OutflowLimitFacet.sol";
+import {OutflowLimitViewFacet} from "../src/facets/OutflowLimitViewFacet.sol";
 import {SwapToRepaySettleFacet} from "../src/facets/SwapToRepaySettleFacet.sol";
 import {CollateralSwapFacet} from "../src/facets/CollateralSwapFacet.sol";
 import {CollateralSwapCheckFacet} from "../src/facets/CollateralSwapCheckFacet.sol";
@@ -150,6 +165,7 @@ import {TreasuryParkFacet} from "../src/facets/TreasuryParkFacet.sol";
 import {ConfidenceTierFacet} from "../src/facets/ConfidenceTierFacet.sol";
 import {ConfidenceReadingFacet} from "../src/facets/ConfidenceReadingFacet.sol";
 import {LenderAdvanceFacet} from "../src/facets/LenderAdvanceFacet.sol";
+import {LenderAdvanceRuleFacet} from "../src/facets/LenderAdvanceRuleFacet.sol";
 import {LenderSideFacet} from "../src/facets/LenderSideFacet.sol";
 import {SaleAdmissionFacet} from "../src/facets/SaleAdmissionFacet.sol";
 import {IntentPreviewFacet} from "../src/facets/IntentPreviewFacet.sol";
@@ -192,6 +208,7 @@ import {NumeraireValueFacet} from "../src/facets/NumeraireValueFacet.sol";
 import {NotificationFeeFacet} from "../src/facets/NotificationFeeFacet.sol";
 import {SaleExitVerdictFacet} from "../src/facets/SaleExitVerdictFacet.sol";
 import {SellerClaimFacet} from "../src/facets/SellerClaimFacet.sol";
+import {LenderRecoveryFacet} from "../src/facets/LenderRecoveryFacet.sol";
 import {RefinancePayoffFacet} from "../src/facets/RefinancePayoffFacet.sol";
 import {ForcedSaleFacet} from "../src/facets/ForcedSaleFacet.sol";
 import {ForcedSalePreviewFacet} from "../src/facets/ForcedSalePreviewFacet.sol";
@@ -532,7 +549,43 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
     // offer's fill, split off CollectionOfferFacet (selectors move by Replace).
     // 186 -> 187: MatchPreviewFacet (#4734), the offer-to-offer match
     // preview, split off OfferMatchFacet (the selector moves by Replace).
-    uint256 public constant EXPECTED_FACETS = 187;
+    // 187 -> 188: SharedTopUpFacet (#4534), the shared top-up. All its
+    // selectors are new (Adds); refreshed together with
+    // StandingInstructionFacet, which self-calls it.
+    // 188 -> 189: ReserveRefillFacet (#4534 step 3b), the reserve refill. All
+    // its selectors are new (Adds); refreshed together with
+    // StandingInstructionFacet, which self-calls it.
+    // 189 -> 190: StandingInstructionStepFacet, the per-loan steps split off
+    // StandingInstructionFacet (EIP-170). Refreshed together with it.
+    // 190 -> 191: BasketReduceSaleFacet (#4537), the basket liquidation's
+    // reducing sale, split off BasketSaleFacet (the selector moves by
+    // Replace). Refreshed together with BasketSaleFacet, BasketReduceFacet
+    // and BasketLiquidationFacet.
+    // 190 -> 191: LastSaleFacet (#3640), the last sale of a loan whose price
+    // source ended.
+    // 191 -> 192: LastSaleViewFacet, every question about a loan's last resort (#3640).
+    // 192 -> 193: SafetyStepFacet (#4973), the signed safety steps. Refreshed
+    // together with VaultRepayFacet, AddCollateralFacet and ClaimFacet.
+    // 193 -> 194: LoanTermsFacet, the one step that gives an open loan new terms (#4192).
+    // 194 -> 195: LoanChangeFacet, a change of an open loan's terms both sides agree to (#4192).
+    // 195 -> 196: ReserveRefillFacet (#4534), the refill of a collateral reserve.
+    // 196 -> 197: ClaimPartsFacet, a loan side's money: what is held for the borrower side, and either side's claim paid part by part.
+    // 197 -> 198: LenderAdvanceRuleFacet (#3760), an advance's one admission rule, split off LenderAdvanceFacet
+    // (EIP-170). Refreshed together with it.
+    // 198 -> 199: OutflowLimitViewFacet, the withdrawal limit's reads, split off
+    // OutflowLimitFacet (EIP-170). Refreshed together with it.
+    // 199 -> 200: PriceRecordFacet, the hourly price checkpoints and the day record.
+    // Refreshed together with SaleFloorFacet, OfferPriceGuardFacet and every facet inlining `LibPairCalm`.
+    // 200 -> 201: LoanFiguresFacet, the settings of the loan figures, checked as one set.
+    // Refreshed together with ConfigFacet, which its first five functions left.
+    // 201 -> 202: LiquidationFormFacet, the one decision of what a liquidation does to a loan, and the one booking of a part sale.
+    // Refreshed together with every liquidation route that reads it.
+    // 202 -> 203: LenderRecoveryFacet, what a loan's lender side recovered, divided between the holder and the past sellers, split off SellerClaimFacet (EIP-170).
+    // Refreshed together with SellerClaimFacet, SettlementLegFacet, LenderSideFacet, ClaimFacet and BasketInKindFacet.
+    // 203 -> 204: GraceNftSaleFacet (#3334), the purchase of an overdue loan's NFT
+    // at the Diamond. Refreshed together with NFTPrepayAutoListFacet,
+    // PrepayListingFacet and NFTPrepayListingAtomicFacet.
+    uint256 public constant EXPECTED_FACETS = 204;
 
     /// @notice #1566 slice 3 - the target Diamond predates the fill lock; see
     ///         {_requireSlice3Diamond}.
@@ -761,12 +814,12 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
     ///      So crossing the boundary in place is refused while any ERC-20 loan
     ///      is open (`Active` or `FallbackPending`): close those loans, or
     ///      cross by fresh deploy. A Diamond that already routes
-    ///      `newLoanInitLtvCapBps` is past the boundary and is not walked. The
+    ///      `newLoanFigures` is past the boundary and is not walked. The
     ///      walk and the manual-pause requirement follow
     ///      {_requireNoOpenLoanAcrossInterestLedger}, for the same reasons.
     function _requireNoOpenLoanAcrossCollateralPledge(address diamond) internal view {
         if (
-            IDiamondLoupe(diamond).facetAddress(CollateralConcentrationFacet.newLoanInitLtvCapBps.selector)
+            IDiamondLoupe(diamond).facetAddress(CollateralConcentrationFacet.newLoanFigures.selector)
                 != address(0)
         ) return;
         (bool manual,,,) = LibPausable.decodePausableSlot(vm.load(diamond, LibPausable.PAUSABLE_STORAGE_POSITION));
@@ -1499,7 +1552,7 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
         // deploy-verify phase exact-matches this value against the live
         // `facetAddresses().length`, so a stale count fails verify. Read the
         // live count rather than `items.length` (which excludes the
-        // construction-time `diamondCutFacet` and any non-routed map entry).
+        // construction-time `diamondCutFacet`).
         Deployments.writeUint(".facetCount", loupe.facetAddresses().length);
         // #2092 item 1 — the chain now runs this checkout's layout.
         StorageLayoutRecord.record(diamond);
@@ -1970,6 +2023,57 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
             "matchPreviewFacet",
             ArtifactDeploy.deploy(type(MatchPreviewFacet).name),
             _getMatchPreviewSelectors()
+        );
+        // #4534 - the shared top-up (VLT-159).
+        items[187] = Item(
+            "sharedTopUpFacet", ArtifactDeploy.deploy(type(SharedTopUpFacet).name), _getSharedTopUpSelectors()
+        );
+        // #4534 step 3b - the reserve refill (VLT-168).
+        items[188] = Item(
+            "reserveRefillFacet", ArtifactDeploy.deploy(type(ReserveRefillFacet).name), _getReserveRefillSelectors()
+        );
+        items[189] = Item(
+            "standingInstructionStepFacet", ArtifactDeploy.deploy(type(StandingInstructionStepFacet).name), _getStandingInstructionStepSelectors()
+        );
+        // #4537 — the basket liquidation's reducing sale.
+        items[190] = Item(
+            "basketReduceSaleFacet",
+            ArtifactDeploy.deploy(type(BasketReduceSaleFacet).name),
+            _getBasketReduceSaleSelectors()
+        );
+        // #3640 — the last sale of a loan whose price source ended.
+        items[191] = Item("lastSaleFacet", ArtifactDeploy.deploy(type(LastSaleFacet).name), _getLastSaleSelectors());
+        items[192] = Item("lastSaleViewFacet", ArtifactDeploy.deploy(type(LastSaleViewFacet).name), _getLastSaleViewSelectors());
+        // #4973 — the signed safety steps.
+        items[193] =
+            Item("safetyStepFacet", ArtifactDeploy.deploy(type(SafetyStepFacet).name), _getSafetyStepSelectors());
+        items[194] = Item("loanTermsFacet", ArtifactDeploy.deploy(type(LoanTermsFacet).name), _getLoanTermsSelectors());
+        items[195] = Item("loanChangeFacet", ArtifactDeploy.deploy(type(LoanChangeFacet).name), _getLoanChangeSelectors());
+        items[196] = Item("claimPartsFacet", ArtifactDeploy.deploy(type(ClaimPartsFacet).name), _getClaimPartsSelectors());
+        items[197] = Item(
+            "lenderAdvanceRuleFacet",
+            ArtifactDeploy.deploy(type(LenderAdvanceRuleFacet).name),
+            _getLenderAdvanceRuleSelectors()
+        );
+        items[198] = Item(
+            "outflowLimitViewFacet",
+            ArtifactDeploy.deploy(type(OutflowLimitViewFacet).name),
+            _getOutflowLimitViewSelectors()
+        );
+        items[199] = Item(
+            "priceRecordFacet", ArtifactDeploy.deploy(type(PriceRecordFacet).name), _getPriceRecordSelectors()
+        );
+        items[202] = Item(
+            "lenderRecoveryFacet", ArtifactDeploy.deploy(type(LenderRecoveryFacet).name), _getLenderRecoverySelectors()
+        );
+        items[201] = Item(
+            "liquidationFormFacet", ArtifactDeploy.deploy(type(LiquidationFormFacet).name), _getLiquidationFormSelectors()
+        );
+        items[200] = Item(
+            "loanFiguresFacet", ArtifactDeploy.deploy(type(LoanFiguresFacet).name), _getLoanFiguresSelectors()
+        );
+        items[203] = Item(
+            "graceNftSaleFacet", ArtifactDeploy.deploy(type(GraceNftSaleFacet).name), _getGraceNftSaleSelectors()
         );
         items[26] = Item("rewardReporterFacet", ArtifactDeploy.deploy(type(RewardReporterFacet).name), _getRewardReporterSelectors());
         // #1222 M3 B3 — `getChainRecycledLedger` /
@@ -2772,14 +2876,10 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
     ///         selector routed to one of this run's implementations is
     ///         current, and every other selector is stale. Two exceptions:
     ///         - `diamondCut` is installed by the Diamond's constructor,
-    ///           outside every `cuts[]` list, and is never stale. On THIS
-    ///           Diamond the exception is unreachable: the constructor maps
-    ///           the selector without registering a facet address, so
-    ///           `facets()` never lists it (a mutation removing the exception
-    ///           leaves every test green for that reason). It stays because
-    ///           removing `diamondCut` would end the Diamond's upgradability
-    ///           for good, and a loupe that did enumerate it must not make
-    ///           that one step away;
+    ///           outside every `cuts[]` list, and is never stale. The loupe
+    ///           lists it like any other facet, so without this exception the
+    ///           sweep would remove it and end the Diamond's upgradability
+    ///           for good;
     ///         - a CURRENT selector found off this run's implementations
     ///           means the cut did not land as built. That is a refusal, not
     ///           a removal, because removing it would unroute a live function.

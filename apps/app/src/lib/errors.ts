@@ -281,3 +281,21 @@ export function isPlainDecimal(value: string): boolean {
 export function isPositiveDecimal(value: string): boolean {
   return isPlainDecimal(value) && Number(value) > 0;
 }
+
+/**
+ * Did the node fail to give any answer: not reached, rate-limited, or broken
+ * on its own side? A contract's refusal is an answer, and so is anything this
+ * does not recognise (a call that could not be built, for one): both are
+ * `false`, so a step that goes on without an answer goes on for nothing else.
+ */
+export function isNodeFailure(err: unknown): boolean {
+  let node: unknown = err;
+  for (let depth = 0; node != null && depth < 8; depth += 1) {
+    if (typeof node !== 'object') return false;
+    const o = node as { name?: unknown; cause?: unknown };
+    if (o.name === EXECUTION_REVERTED_NAME) return false;
+    if (typeof o.name === 'string' && NODE_FAILURE_NAMES.has(o.name)) return true;
+    node = o.cause;
+  }
+  return false;
+}

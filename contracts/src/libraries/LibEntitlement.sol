@@ -206,6 +206,16 @@ library LibEntitlement {
         return proRataInterestSeconds(loan.principal, loan.interestRateBps, effectiveSeconds);
     }
 
+    /// @notice `loan`'s gross interest from its interest clock's start to
+    ///         `nowTime` alone, with no full-term minimum: the days that have
+    ///         passed, whatever the loan's terms ask of an early close.
+    function elapsedInterest(LibVaipakam.Loan storage loan, uint256 nowTime) internal view returns (uint256) {
+        uint256 accrualStart = _accrualStart(loan);
+        return proRataInterestSeconds(
+            loan.principal, loan.interestRateBps, nowTime > accrualStart ? nowTime - accrualStart : 0
+        );
+    }
+
     /// @notice #408/#410/#413 — convenience wrapper that subtracts
     ///         `loan.interestSettled` (saturating at 0) from the gross
     ///         floor returned by `settlementInterest`. Use this from
@@ -262,78 +272,22 @@ library LibEntitlement {
     }
 
     /// @notice Applies the treasury cut to an interest-like amount, using the
-    ///         fee BPS the loan was ORIGINATED under.
-    /// @param loan           The loan whose treasury cut is being settled — its
-    ///                       `treasuryFeeBpsAtInit` snapshot (via
-    ///                       {LibVaipakam.effectiveTreasuryFeeBps}) sets the rate.
+    ///         share the loan's own record carries ({LibLoanFees}).
+    /// @param loan           The loan whose treasury cut is being settled; its
+    ///                       `treasuryFeeBps` sets the rate.
     /// @param interestAmount The interest-like amount to split.
     /// @return treasuryShare treasury's cut.
     /// @return lenderShare   the remainder the lender keeps.
-    /// @dev #957 (#921 item 6): reads the per-loan snapshot, NOT the live
-    ///      `cfgTreasuryFeeBps()`, so a mid-loan governance retune never
-    ///      changes an open loan's settlement economics vs. the signed
-    ///      receipt. `view`, not `pure`: the snapshot resolver touches
-    ///      storage. A `0` snapshot (pre-#957 loan) resolves to the FROZEN
-    ///      `LEGACY_TREASURY_FEE_BPS`, NOT the live knob — see
-    ///      {LibVaipakam.effectiveTreasuryFeeBps}, which explains why:
-    ///      falling through to the live knob would have repriced every
-    ///      pre-#957 open loan when #1352 bumped the default, which is the
-    ///      retroactive change the snapshot exists to prevent. (This line
-    ///      said "falls back to the live knob" until #1614; it described
-    ///      the opposite of the code, on the one path where the difference
-    ///      is a grandfathered loan's economics.)
+    /// @dev #957 (#921 item 6): reads the loan's record, not the setting, so a
+    ///      change of the setting never touches an open loan's settlement.
     function splitTreasury(
         LibVaipakam.Loan storage loan,
         uint256 interestAmount
     ) internal view returns (uint256 treasuryShare, uint256 lenderShare) {
         treasuryShare =
-            (interestAmount * LibVaipakam.effectiveTreasuryFeeBps(loan)) /
+            (interestAmount * loan.treasuryFeeBps) /
             LibVaipakam.BASIS_POINTS;
         lenderShare = interestAmount - treasuryShare;
-    }
-
-    /// @notice Dynamic liquidator incentive in bps — `cfgMaxLiquidationSlippageBps`
-    ///         (6%) minus realized slippage, capped at `cfgMaxLiquidatorIncentiveBps`
-    ///         (3%) and any per-asset `liqBonusBps` ceiling.
-    /// @dev    #1010 (L-h): shared by the single-route / split-route HF
-    ///         liquidation paths AND the time-based-default swap path so all
-    ///         three pay the SAME keeper incentive. Returns bps only; the caller
-    ///         multiplies by `proceeds`. Kept as an `internal view` helper (one
-    ///         audit surface for the incentive curve) — the surrounding
-    ///         waterfall stays inline in each facet to respect the EIP-170
-    ///         ceiling (a memory-struct-returning distributor inflates each
-    ///         god-facet past 24,576 B).
-    /// @param loan             The loan: its collateral asset (for the
-    ///                         per-asset cap) and, #3534, the protocol cap it
-    ///                         originated under.
-    /// @param proceeds         Actual swap proceeds.
-    /// @param expectedProceeds Oracle-derived expected proceeds.
-    function liquidatorIncentiveBps(
-        LibVaipakam.Loan storage loan,
-        uint256 proceeds,
-        uint256 expectedProceeds
-    ) internal view returns (uint256 incentiveBps) {
-        uint256 maxSlippageBps = LibVaipakam.cfgMaxLiquidationSlippageBps();
-        uint256 realizedSlippageBps;
-        if (proceeds < expectedProceeds && expectedProceeds != 0) {
-            realizedSlippageBps =
-                ((expectedProceeds - proceeds) * LibVaipakam.BASIS_POINTS) / expectedProceeds;
-            if (realizedSlippageBps > maxSlippageBps) realizedSlippageBps = maxSlippageBps;
-        }
-        incentiveBps = maxSlippageBps - realizedSlippageBps;
-        uint256 capBps = maxIncentiveBps(loan);
-        if (incentiveBps > capBps) incentiveBps = capBps;
-    }
-
-    /// @notice The largest incentive rate a caller can earn on `loan`: the
-    ///         protocol's cap, lowered by the collateral's own ceiling when
-    ///         one is set.
-    /// @dev    #3534 — the protocol cap is the loan's own, stamped at
-    ///         origination.
-    function maxIncentiveBps(LibVaipakam.Loan storage loan) internal view returns (uint256 bps) {
-        bps = LibVaipakam.effectiveMaxLiquidatorIncentiveBps(loan);
-        uint256 assetCap = LibVaipakam.storageSlot().assetRiskParams[LibLoanCollateral.asset(loan)].liqBonusBps;
-        if (assetCap != 0 && bps > assetCap) bps = assetCap;
     }
 
     /// @notice #2796 — a partial liquidation's split of its proceeds into
@@ -348,7 +302,7 @@ library LibEntitlement {
     ///         rounding.
     /// @param proceeds  `P`: what the slice raised.
     /// @param bonusBps  `b`: the keeper's execution-quality rate
-    ///                  ({liquidatorIncentiveBps}).
+    ///                  ({LibLoanFees.rewardBps}).
     /// @param feeBps    `f`: the handling-fee rate.
     function chargesOnRepaid(uint256 proceeds, uint256 bonusBps, uint256 feeBps)
         internal

@@ -54,7 +54,7 @@ contract LibAcceptTermsTest is Test {
         a.deadline = type(uint256).max;
     }
 
-    /// The terms are the header plus the 36 `Accept` fields, and the struct
+    /// The terms are the header plus the 37 `Accept` fields, and the struct
     /// hash is the vault's rule over them (`LibVaultCommitmentTypes`).
     function test_terms_areTheKindsWords() public view {
         LibAcceptTerms.AcceptTerms memory a = _terms();
@@ -104,6 +104,8 @@ contract LibAcceptTermsTest is Test {
         assertEq(_nthField(T.ACCEPT_TYPE, 27), "bytes32 parallelSaleOrderHash");
         assertEq(_nthField(T.ACCEPT_TYPE, 32), "bytes32 riskTermsHash");
         assertEq(_nthField(T.ACCEPT_TYPE, 39), "uint16 maxLiqDiscountBps");
+        assertEq(_nthField(T.ACCEPT_TYPE, 40), "uint64 dueBy");
+        assertEq(_nthField(T.ACCEPT_TYPE, 41), "uint64 settingsVersion"); // VLT-752
     }
 
     /// A borrower accepting an ERC-20 loan sets aside its collateral; an NFT
@@ -163,8 +165,12 @@ contract LibAcceptTermsTest is Test {
         assertTrue(T.ACCEPT_TYPEHASH != T.OFFER_POST_TYPEHASH);
         assertTrue(T.ACCEPT_TYPEHASH != T.TAKEOVER_POST_TYPEHASH);
         assertTrue(T.ACCEPT_TYPEHASH != T.SET_ASIDE_TYPEHASH);
-        assertEq(T.heldClass(T.KIND_ACCEPT), 3, "an accept holds for the collateral lien");
-        assertEq(T.heldClass(T.KIND_OFFER_POST), 0);
+        // Word 7 of an acceptance's terms is the offer's side.
+        uint256[23] memory words;
+        assertEq(T.heldClass(T.KIND_ACCEPT, abi.encode(words)), 3, "a borrower's acceptance holds for the collateral lien");
+        words[7] = 1;
+        assertEq(T.heldClass(T.KIND_ACCEPT, abi.encode(words)), 0, "a lender's holds for none");
+        assertEq(T.heldClass(T.KIND_OFFER_POST, abi.encode(words)), 0);
     }
 
     function _word(bytes memory t, uint256 i) private pure returns (uint256 w) {

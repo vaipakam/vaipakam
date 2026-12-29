@@ -15,7 +15,8 @@ the constants in `contracts/src/libraries/LibVaipakam.sol`.
 ## How range guards protect the protocol
 
 Every governance-tunable numeric parameter on the Diamond is bounded
-by a compiled-in `[min, max]` window. The setter rejects any write
+by a compiled-in `[min, max]` window, apart from the few named under
+[Settings with no fixed range](#settings-with-no-fixed-range). The setter rejects any write
 outside the window with a structured `ParameterOutOfRange(name, value,
 min, max)` revert. The point of the guard is **defense against admin
 or governance compromise** — even if a multisig is taken over, the
@@ -39,47 +40,78 @@ returns the _effective_ value (default OR stored, whichever applies).
 
 ## Fees and protocol economics
 
+### When a fee change applies
+
+Every fee is set on `FeeLevelsFacet` and follows one rule
+(`LibFeeLevels`):
+
+- A change that can make any payer pay more is a **rise**. It is
+  announced (`FeeRiseAnnounced`, with its date) and applies **30 days
+  later**, by itself. A mixed change (one part up, another down) is a
+  rise and waits whole.
+- Any other change is a **cut** and applies at once
+  (`FeeLevelChanged`). A cut made while a rise waits withdraws the rise
+  (`FeeRiseDropped`). Announcing another rise starts the 30 days again.
+- The wait comes on top of the timelock, whichever route carries the
+  call. A cut goes the ordinary way, never the urgent one.
+- Before the Diamond is first opened nothing waits, so the launch
+  settings apply as they are written. A test network waits one hour.
+
+`getFeeLevels()` reads every fee: what is in force, its bounds, and what
+waits with its date. `getAssetRewardCap(asset)` reads one asset's own
+limit on the caller's reward.
+
+| Fee | Setter | Default | Bounds |
+| --- | --- | --- | --- |
+| Opening fee: first-period rate, first period, yearly rate, limit per year | `setLoanInitiationFee` | 0.2%, 30 days, 0.8%, 1.2% | 0.3%, 7 to 90 days, 1.2%, 1.8% |
+| Platform's share of interest | `setTreasuryFeeBps` | 10% | twice the interest floor to 15% |
+| Handling fee of a forced sale | `setLiquidationHandlingFeeBps` | 2% | 3% |
+| Caller's reward: base, most | `setCallerReward` | 6%, 3% | 10%, 4% |
+| One asset's own limit on that reward | `setAssetRewardCapBps` | none | the most in force |
+| In-kind close-out: lender's extra, platform's part | `setFallbackSplit` | 3%, 2% | 5%, 3% |
+| Internal match fee, each side | `setInternalMatchFeeBps` | 1.5% | 3% |
+| Paid notifications | `setNotificationFee` | 0.5 VPFI | 0.1 to 5 VPFI |
+| VPFI discount table: four discounts, four starts | `setVpfiDiscountTable` | see below | 90% per tier |
+| Invited borrower's reduction | `setInvitedReductionBps` | 10% | 30% |
+| Platform's part of a flash loan's fee | `setFlashPlatformShareBps` | 0% | the interest share in force |
+
+**A loan keeps the fees it opened with.** They are written on the loan
+when it opens (`LibLoanFees`), and no setting changes them afterwards.
+One event lowers them: when the lender's side is **sold**, each figure
+becomes the lower of the loan's own and the one in force
+(`LoanFeesLoweredAtSale`). `saleFees(loanId)` reads both.
+
 ### Treasury fee on lender interest
 
-Default 10% of accrued lender
-interest goes to treasury (the #3649 fee levels, owner decision
-2026-11-17; it was 2% under the
-rev-8 fee freeze, #1352, and 1% before that). Range: 0% – `MAX_FEE_BPS`, and **`MAX_FEE_BPS` is 50%, not
-the 10% this document previously claimed**. Read the guard for what
-it is: a sanity cap that stops a fat-fingered denomination, not a
-promise that governance can never take the majority of a lender's
-interest. At the ceiling a compromised admin takes exactly half of
-accrued interest on every loan settled after the write — the
-timelock, not the range guard, is what makes that survivable. Zero
-is a valid setting; it turns the cut off entirely.
-
-Note the fee is resolved per loan from the rate **stamped at
-initiation**, and a loan opened before the freeze keeps the legacy 1%
-— a knob change never re-prices an open loan.
+Default 10% of accrued lender interest goes to treasury (the #3649 fee
+levels, owner decision 2026-11-17), at most 15%. The least is twice the
+interest floor of the treasury's split, so that the floor is always
+covered.
 
 ### Loan-initiation fee
 
 Charged once when the offer is accepted, at a rate set by the loan's
-agreed term (#4226, replacing the #3649 rule). Three settings, set
+agreed term (#4226, replacing the #3649 rule). Four settings, set
 together through one knob,
 `FeeLevelsFacet.setLoanInitiationFee(firstPeriodBps, firstPeriodDays,
-yearlyBps)` (`ADMIN_ROLE`, so the Timelock after handover), which emits
-`LoanInitiationFeeSet` with the caller and the old and new values.
-`getLoanInitiationFee` reads the three in force and their limits. Until
-the first write the defaults apply:
+yearlyBps, yearlyLimitBps)` (`ADMIN_ROLE`, so the Timelock after
+handover). `getLoanInitiationFee` reads the four in force and their
+limits; an announced rise is in `getFeeLevels()`. Until the first write the defaults apply:
 
-- first-period rate — default 0.2% of principal, bounded 0% – 0.5%;
+- first-period rate — default 0.2% of principal, bounded 0% – 0.3%;
 - first period — default 30 days, bounded 7 – 90;
-- yearly rate — default 0.8%, bounded 0% – 2%.
+- yearly rate — default 0.8%, bounded 0% – 1.2%;
+- limit per year of term — default 1.2%, bounded 0% – 1.8%.
 
-Zero is a valid rate for either rate. A term up to the first period
+Zero is a valid rate. A term up to the first period
 pays the first-period rate by the day (rate × term ÷ first period); a
 longer term pays the first-period rate plus the yearly rate by the day
 for each day past the first period (yearly rate × days past ÷ 365).
-There is no step at the boundary, and the amount is rounded down. At
-the widest settings the fee at the longest term the platform admits
-(`MAX_OFFER_DURATION_DAYS_CEIL`, 4,385 days) is about 24.5%, inside
-the 50% fee ceiling.
+A fee that would come out above the limit per year of term, by the day,
+is the limit instead. There is no step at the boundary, and the amount is
+rounded down. At the widest settings the fee at the longest term the
+platform admits (`MAX_OFFER_DURATION_DAYS_CEIL`, 4,385 days) is about
+21.6%, inside the 50% fee ceiling.
 
 A loan stamps its rate at origination, so a write re-prices no open
 loan. The one later charge is an **extension**: it pays the fee at
@@ -87,7 +119,7 @@ the new total term less the fee already paid for, on the principal
 outstanding, under the settings in force at the extension (after the
 borrower's hold-tier discount; `quoteExtensionFee` reads it). A
 signed order's initiation-fee cap is compared with the rate at its
-term rounded up, so raising any of the three can make a standing
+term rounded up, so a rise can make a standing
 signed order unfillable until the fee comes back down.
 
 **It is charged in the LENDING ASSET, not in VPFI.** #1352 moved the
@@ -124,8 +156,8 @@ another, and each is a rate of `C`, rounded down:
 |---|---|---|---|
 | Matcher (a third party that made the fill) | 20% | 0 – 30% | `FeeLevelsFacet.setLifMatcherFeeBps` (`LifMatcherFeeBpsSet`) |
 | Named integrator (an entry's own rate stays inside it) | 20% | 0 – 30% | `IntegratorFacet.setIntegratorDefaultRate` (`IntegratorDefaultRateSet`) |
-| Inviter, during the referral period | 10% | 0 – 30% | `ReferralFacet.setReferralRates` (second value; `ReferralRatesSet`) |
-| Invited borrower's reduction (not a slice: what is not charged) | 10% | 0 – 30% | `ReferralFacet.setReferralRates` (first value) |
+| Inviter, during the referral period | 10% | 0 – 30% | `ReferralFacet.setInviterShareBps` (`InviterShareSet`) |
+| Invited borrower's reduction (not a slice: what is not charged) | 10% | 0 – 30% | `FeeLevelsFacet.setInvitedReductionBps` (a smaller reduction is a rise) |
 | Referral period | 180 days | 30 – 365 days | `ReferralFacet.setReferralPeriodDays` (`ReferralPeriodSet`) |
 | Treasury's part of the remainder (the reserve takes the rest) | 50% | 25 – 75% | `FeeLevelsFacet.setTreasuryFeeSplit` (`TreasuryFeeSplitSet`, with the interest floor) |
 
@@ -162,7 +194,9 @@ or invited fill.
 ### VPFI tier discount thresholds + tier discount BPS
 
 (4 values
-each). Configures the time-weighted VPFI staking tier system that
+each, set together with `FeeLevelsFacet.setVpfiDiscountTable`; a start is
+a whole number of millionths of a VPFI). A smaller discount or a later
+start is a rise and waits. Configures the time-weighted VPFI staking tier system that
 discounts the loan-initiation fee. Thresholds must be strictly
 monotonic; discount BPS each ≤ `MAX_DISCOUNT_BPS` (90%) and
 non-decreasing across tiers. Setter rejects non-monotone or
@@ -182,76 +216,60 @@ the **post-mutation** vault balance on every change, so an unstake
 takes effect immediately across every open loan's average rather
 than at the next balance change.
 
-### Liquidation handling fee + max slippage + max liquidator incentive
+### Handling fee and caller's reward of a forced sale; the most slippage
 
-(3 values, set together via `setLiquidationConfig`). Each
-bounded by its own `MAX_*_BPS` cap. The `liqBonusBps` per asset (set
-via `updateRiskParams`) cannot exceed the chain-level
-`maxLiquidatorIncentiveBps` — the latter is the hard ceiling.
+The handling fee (`setLiquidationHandlingFeeBps`) and the caller's reward
+(`setCallerReward`: the base the slippage is taken from, and the most it
+pays) are fees and follow the rule at the top of this section. One
+asset's own lower limit on the reward is `setAssetRewardCapBps`. A loan
+uses the figures it recorded when it opened, for every asset it pledged
+the lowest limit among them.
 
-### Graduated partial-liquidation sizing (#395)
+The most slippage a forced sale may take is no fee. It is set with
+`ConfigFacet.setMaxLiquidationSlippageBps` and applies at once.
 
-(3 values, set together via `AdminFacet.setPartialLiquidationSizing` —
-hosted on `AdminFacet` rather than `ConfigFacet` because the latter is at
-the EIP-170 ceiling, same as the #633 kill-switches). These bound how much
-collateral a single *intentional* partial liquidation
-(`RiskFacet.triggerPartialLiquidation`) may sell, so a routine partial sizes
-itself to "as much as needed" and can't over-liquidate the borrower. Each
-parameter accepts `0` to reset to its library default, and any non-zero
-value is range-checked, so the reads are trusted unconditionally.
+### How a liquidation ends a loan: part sale or full close
 
-- **`partialLiqTargetHfCeilingBps`** — the upper health-factor a *routine*
-  partial may leave the borrower at, in BPS of `HF_SCALE` (default `12_000`
-  = HF 1.20). A partial that lands the borrower above this — i.e. it sold
-  more than needed — reverts `PartialOverLiquidates`, unless an escalation
-  case below applies. Bounded `[10_500, 15_000]` (HF 1.05–1.50) so it always
-  sits strictly above the HF-1.00 restore floor.
-- **`partialLiqDeepUnderwaterHfBps`** — the health factor at/below which the
-  ceiling is **waived** so a keeper may delever aggressively to restore
-  solvency, in BPS of `HF_SCALE` (default `9_500` = HF 0.95). Bounded
-  `[8_000, 9_900]` (HF 0.80–0.99), always strictly below the restore floor.
-- **`liquidationDustFloorNumeraire`** — governs dust handling. **Default `0`
-  = DISABLED** (there is no universally-correct default because the active
-  oracle numeraire can be rotated away from USD, so a hard-coded value would
-  mis-classify ordinary loans as dust on a non-USD deployment — governance
-  sets an explicit floor *in the active numeraire* to switch it on). When set
-  (`> 0`) it does two things: (1) **waives** the over-liquidation ceiling for
-  a position that was **already** dust-sized at entry (its pre-partial debt OR
-  collateral below the floor) so a genuinely-tiny loan isn't blocked from
-  clearing — keyed on *entry* size, not the manufacturable residual, so a
-  keeper can't self-waive by over-liquidating; and (2) **prevents** a routine
-  partial from leaving a *fresh* dust position out of a non-dust loan (both
-  residual debt AND collateral below the floor) — that reverts
-  `PartialLeavesDust` and the keeper must use full liquidation. **Units:
-  a `1e18`-scaled numeraire value** (#2419), the scale
-  `RiskFacet._computeNumeraireValues` returns — `$1k == 1_000e18`. It was
-  whole units (`$1k == 1_000`) before #2419; a floor stored on that scale is
-  below the minimum below, so it reads as `0`, no floor (dust handling off),
-  in both the sizing reader and `getPartialLiquidationSizing`, until it is
-  set again on the new scale. A nonzero floor is bounded to `[1e18, 100_000e18]` (1 to
-  100,000 numeraire units): the cap so a misconfigured floor can't turn every
-  routine partial into a full close, the minimum so an old-scale value is
-  refused (`InvalidPartialLiqSizing`) instead of silently accepted. The
-  numeraire is fixed at deploy (#3272), so the floor's unit never changes
-  under it. **Setting a nonzero floor both widens (the pre-existing-dust
-  waiver) AND narrows (the leave-fresh-dust prevention) what a keeper may do —
-  it is not a harmless one-way knob — and `0` is the explicit disable path.**
-  Plan for keeper partials to start reverting `PartialLeavesDust` (and require
-  full liquidation) on small loans once a floor is set.
+(`LoanFiguresFacet.setClosingFigures(closingLineBps, closingTargetBps,
+verySmallDebt)`, `ADMIN_ROLE`; read with `getLoanFigureSettings`.) The
+contract decides, before anything is sold, whether a liquidation sells part
+of the collateral and leaves the loan open or closes it whole. No caller
+chooses. `LiquidationFormFacet.liquidationForm(loanId)` shows the decision and
+its reason. `0` restores a default.
 
-The over-liquidation **ceiling** and **deep-underwater** thresholds default to
-sensible values and are active on a fresh deploy with no operator action; the
-**dust floor defaults to `0` (disabled)** and is opt-in (set it in the active
-numeraire to switch dust handling on). The whole guardrail governs only *how
-much* collateral a partial sells (via HF/value bounds) — never how the loan is
-priced — and leaves full liquidation (`triggerLiquidation`) unchanged as the
-alternative.
+- **Closing line** (default `9_500` = health 0.95, range 0.92 to 0.98). At or
+  above it and under a health of 1, a part sale brings the loan back. Below
+  it, the loan is closed whole.
+- **Target of a part sale** (default `10_500` = health 1.05, range 1.02 to
+  1.20). A part sale that would end below it is undone.
+- **Very small debt** (whole units of the numeraire; default 1,000, on
+  Ethereum 5,000; range 100 to 10,000). A loan this small, or one a part sale
+  would leave this small, is closed whole.
+
+A loan records its closing line and target when it opens, so a change binds
+new loans only. The setter refuses figures under which a loan at its closing
+line could hold too little to pay what it owes (`ClosingLineTooLow`).
+
+### Liquidation lines, starting caps and the lending limit
+
+(`LoanFiguresFacet`, `ADMIN_ROLE`. Each `0` restores its default. A loan
+records its line and its cap when it opens.)
+
+| Setter | What it sets | Range | Default |
+|---|---|---|---|
+| `setTierLiquidationLtvBps(t1, t2, t3)` | liquidation line per tier, not falling with depth | 65-80% / 75-85% / 80-88% | 75% / 80% / 85% |
+| `setTierLtvParams(...)` | most a tier's starting cap may ever be, and what is taken off other platforms' figure | ceiling up to 75%, haircut up to 10 points | 55% / 69% / 75% |
+| `setCapLimits(margin, leastCap)` | how far a cap lies under its tier's line; the least cap of a loan with no tier | 5-30 points; 10-40% | 10 points; 20% |
+| `setLendingLimit(limitX100)` | most principal open priced loans may owe in one asset, as a multiple of its proven size | 1x to 20x, never above the exposure limit | 5x |
+
+No cap may stand above its tier's line less the margin: a setter that would
+bring that about is refused (`CapAboveLineLessMargin`).
 
 ### Loan-admission HF floor (#394)
 
 (`RiskFacet.setMinHealthFactor(uint256)` / `getMinHealthFactor()`,
 `RISK_ADMIN_ROLE`.) The minimum Health Factor a **new** loan must clear at
-admission in the standard (non-depth-tiered) regime. Defaults to `1.5e18`
+admission where its two assets do not both have a depth tier. Defaults to `1.5e18`
 (the `MIN_HEALTH_FACTOR` library default) when the on-chain override is unset
 (`0`); range-bounded `[1.2e18, 2.0e18]`. This is the protocol's per-deploy
 risk-appetite dial — tighten it in a volatile regime, loosen it for a
@@ -274,8 +292,8 @@ Three properties keep it safe:
   against `minHealthFactorAtInit`. So a borrower already below their
   admission floor may repay in part while staying under that floor. Do not
   read the snapshot as a floor every post-admission action re-asserts.
-- **Branch-aware.** The dial moves only the non-tiered admission floor. The
-  depth-tiered regime keeps its `1.0` not-born-liquidatable floor, and the
+- **Branch-aware.** The dial moves only the non-tiered admission floor. A loan
+  with a tier keeps its `1.0` not-born-liquidatable floor, and the
   liquidation trigger (`HF < 1.0`) is untouched in both regimes — so because
   the dial is bounded `≥ 1.2`, no retune can make an open loan liquidatable.
 - **Discoverable.** Surfaced in the protocol console catalogue (Risk
@@ -394,7 +412,9 @@ above the normal liquidation threshold to be meaningful. `rentalBufferBps`
 `getEffectiveGraceSeconds` / `getGraceSlotBounds` — T-044)
 
 The window between a loan's `endTime` and the moment the loan
-becomes default-able is duration-tiered. Short loans get short grace;
+becomes default-able is duration-tiered. A change applies to loans
+opened after it: each schedule has a number, a loan records the one
+in force when it opened, and `getGraceSchedule(number)` reads its rows. Short loans get short grace;
 long loans get longer grace. The schedule is a **fixed 6-slot
 positional table** — admin can edit the values inside each slot but
 cannot add or remove rows.
@@ -445,8 +465,8 @@ Setter validation:
   bounds) or `GraceBucketsInvalid` (shape errors —
   `wrong-count` / `catchall-not-zero` / `not-monotonic`).
 
-`clearGraceBuckets` reverts the storage to empty; the contract
-falls back to the compile-time defaults above. Useful as an
+`clearGraceBuckets` puts the defaults above in force again for
+loans opened from then on; open loans keep their own schedule. Useful as an
 emergency rollback if a bad schedule was pushed by mistake.
 
 ### Per-asset risk parameters
@@ -480,7 +500,7 @@ Per-loan-side notification tariff billed at the first paid-tier
 notification. **Recycling M1 (#1346): a flat native-VPFI quantity** —
 the stored value IS the VPFI wei amount billed, not a numeraire figure
 converted through an oracle. Range:
-`[MIN_NOTIFICATION_FEE_FLOOR, MAX_NOTIFICATION_FEE_CEIL]` — 0.1 to 50
+0.1 to 5
 VPFI. Zero means "use library default" (0.5 VPFI). Setter:
 `setNotificationFee(uint256)` (VPFI wei). Governance-tunable so a
 market shift in Push Protocol fees can be passed through without
@@ -523,6 +543,20 @@ window the watcher records while the manual pause is in force neither
 waits for a cooldown nor starts one. `autoPauseAvailableAt()` reports
 when the next window may open.
 
+### Timed asset pauses per cooldown (`setAssetAutoPauseCeiling`)
+
+How many timed pauses of single assets the watcher may open in one auto-pause
+cooldown period (above), all assets together. Range **[1, 10]**, default
+**3**; zero means use the default. Set by the admin role, which is the
+Timelock after handover. Past the ceiling the watcher's call is refused; the
+pause wallet can still pause any asset. One asset's own next window also
+waits a full cooldown after its last one's stated end. A window opened under
+that asset's standing pause, or under the manual pause of the platform, takes
+no place. The last place of a period is kept for a price signal: a pause for
+fast withdrawals may use one place fewer, so at **1** only a price signal can
+pause an asset. `assetAutoPauseLimits(asset)` reports the ceiling in force and how many
+places are used.
+
 ## Oracle stack
 
 **Every setting in this section is a price-guard entry, not a Diamond
@@ -535,17 +569,25 @@ Each setting below is one `PriceGuard.Kind` entry, changed in two steps:
   proposes it with `proposeChange(kind, subject, value)`;
 - anyone applies it with `executeChange(kind, subject)` once the guard's
   delay has passed: 7 to 14 days on a production chain (7 by default),
-  zero allowed on a testnet, where a change applies at once.
+  zero allowed on a testnet, where a change applies at once. It can be
+  applied for 14 days from then; after that it has lapsed, reads as no
+  pending change, and is proposed again.
 
-The guardian (the Pauser Safe) may cancel a pending change. Against a
-secondary source it has two levers (#3537). It, or the owner, may **mute** a
-source at once: a muted source stops approving prices but still refuses a
+A change of the guard's owner ends every change still waiting, a source
+removal included. So before the handover to the Timelock, apply or cancel
+everything that waits: `waitingChanges()` must read 0. A change that lapsed
+counts there until it is cancelled or proposed again.
+
+The guardian (the Pauser Safe) may cancel a pending change. A secondary
+source can be stopped in two ways (#3537). The guardian or the owner may
+**mute** a source at once: a muted source stops approving prices but still refuses a
 price it contradicts, so a mute can only refuse more prices. Use it against
 a source that is approving a wrong price. **Removing** a source also drops
-its refusals, so a removal waits a fixed 48 hours after it is proposed, on
-every chain, testnets included. The source is muted from the proposal on,
-anyone may execute the removal once the wait ends, and the owner or the
-guardian may cancel it first. Use it for a source that is broken and
+its refusals, so only the owner proposes a removal, and it waits a fixed 48
+hours after that on every chain, testnets included. The source is muted from
+the proposal on, anyone may execute the removal once the wait ends, for 14
+days (after that the removal has lapsed and the source stays muted), and the
+owner or the guardian may cancel it first. Use it for a source that is broken and
 refusing good prices. Turning a muted or removed source back on waits the
 guard's own delay. The guard is not upgradeable, so a chain deployed before
 #3537 keeps the older single lever, an instant stop that also drops the
@@ -676,8 +718,12 @@ grace end that falls inside an outage, or inside the hour after it, moves to
 the end of that hour, so no loan can be defaulted, charged a late fee for
 that time, or auto-listed until then. Repayment stays open throughout. A
 periodic-interest settlement and a swap to repay need a price, so they wait
-for the same hour. The feed is read live and nothing is recorded, so only
-the latest outage counts. This raises the cost of a wrong address: a feed
+for the same hour. The platform keeps its own record of every outage
+(`SequencerOutageRecord`, #4455), so an earlier outage, and one the previous
+feed told of, still count. A feed change is refused while rounds of the
+outgoing feed are not recorded yet; the steps are in
+[`docs/ops/GovernanceRunbook.md`](https://github.com/vaipakam/vaipakam/blob/main/docs/ops/GovernanceRunbook.md#changing-the-sequencer-feed-base-arbitrum-op-mainnet).
+This raises the cost of a wrong address: a feed
 reporting the sequencer down holds every default as well as every price,
 and a missing feed on an L2 lets defaults land on borrowers who could not
 send a transaction. The guard is not upgradeable, so this reaches a chain at
@@ -1041,52 +1087,15 @@ optional:
   a Full loan pay `C*` for a discount the settlement paths would not
   yet honour, and arms an uncapped loan-side reward. The loan-side cap
   (#1353) and the settlement sweep across the repayment paths (#1354,
-  #1383) are live — but the RECOVERY paths are not: time-based default,
-  liquidation, split liquidation and partial liquidation each take the
-  ordinary cut from recovered lender interest without honouring the
-  stamp — five entry points in all: time-based default, liquidation,
-  DISCOUNTED liquidation (separately gated, beside the ordinary one),
-  split liquidation, and partial liquidation (which leaves the loan
-  Active, and which additionally pays the lender share to the STORED
-  lender with no claim record — so on a transferred position the
-  previous lender keeps the proceeds themselves, not merely the
-  discount). The periodic-interest auto-liquidation leg is NOT one of
-  them — an earlier revision of this note counted it as a sixth; it
-  deducts a handling fee on swap PROCEEDS and charges no lender
-  interest fee at all, so the bump has nothing to reduce there. The collateral
-  prepay-SALE terminals were listed here too and are also REMOVED: they
-  do pay a raw treasury leg with no eligibility call, but that leg is an
-  ADDITIVE consideration item funded from the sale price — the lender
-  receives principal plus interest GROSS and the BORROWER's residual
-  bears the fee — so there is no lender discount to deliver, and
-  applying the bump would subsidise the borrower. And refinance is a further
-  concern: it honours the stamp but resolves it against the STORED
-  lender, so a transferred position can have the previous lender's
-  vault fund the buyer's discount.
-  The frozen §F2 rule — `VpfiAbsorptionDistributionFormulaRedesign.md`,
-  not `TokenomicsTechSpec` — is "at every lender-yield settlement", so
-  that is a divergence rather than a scope boundary, and it is a
-  **blocker** until it is closed or explicitly superseded — **except for
-  one part, which no supersession reaches.** Partial liquidation does
-  not merely skip the discount: it credits the lender share to the
-  STORED lender and writes no claim record, so on a transferred
-  position the previous lender keeps the principal and interest and the
-  current holder has nothing to claim against. That is misrouted money,
-  not a fee discount, so a decision that recovered interest is out of
-  F2 scope does not excuse it. Do not enable the switch until
-  `triggerPartialLiquidation` pays or parks for the current
-  position-NFT holder, whatever has been superseded. Do not read
-  the #1383 family as covering it, and do not read PR-6 (#1354) as
-  discharging it. Do not read the deploy assertions as bearing on it
-  either: the only one touching this flag pins it OFF on a fresh
-  deploy, and observes no settlement path at all. What the test corpus
-  DOES cover is the source behaviour of the paths already swept —
-  `VPFIDiscountFacetTest` drives Full-stamped repay and partial-repay
-  settlements and asserts the exact treasury discount, and
-  `SwapToRepayFacetTest` covers the swap terminal. What no automated
-  check can establish is that a PARTICULAR deployed Diamond routes that
-  bytecode, and no test covers the recovery paths or refinance at all —
-  which is why they are open. The setter checks only the chain role, so
+  #1383) are live, and so are the recovery paths and refinance (#1947):
+  default, liquidation, discounted and split liquidation and the part sale
+  of a liquidation all ask for the discount of the lender position's
+  current holder. The collateral prepay-SALE terminals are not among them:
+  their treasury leg is an ADDITIVE consideration item funded from the sale
+  price, so there is no lender discount to deliver. Automated tests cover
+  the source behaviour. What no automated check can establish is that a
+  PARTICULAR deployed Diamond routes that bytecode. The setter checks only
+  the chain role, so
   the deployment side of this precondition is a manual readback.
 
 Disabling is always allowed, from any chain role.
@@ -1220,11 +1229,10 @@ deploy scripts turn it on.
   check the switch and could return `Ok` for a match that would revert.
   An integration should read `getPartialFillEnabled` (or the preview's
   code) before it submits a match.
-- **While on:** a ranged offer can be filled across several matches,
-  and an offer nobody has filled yet cannot be cancelled in the first
-  5 minutes after it is created (unless it has expired). The cooldown
-  stops a cancel being slipped in ahead of a match that is already
-  pending.
+- **While on:** a ranged offer can be filled across several matches.
+  Whether it is on or off, an offer nobody has filled yet cannot be
+  cancelled in the first 5 seconds after it is created (unless it has
+  expired), so it cannot be posted and cancelled in one transaction.
 - **Getter:** `ConfigFacet.getPartialFillEnabled() -> bool`
   (also a field of `getProtocolConfigBundle`).
 - **Setter:** `ConfigFacet.setPartialFillEnabled(bool)` (`ADMIN_ROLE`;
@@ -1595,6 +1603,8 @@ inbound delivery rejects a missing handler as `UnknownChannel`.
 - **channel registration** (`registerChannel`) — binds a channelId to
   the local domain contract that handles its inbound messages, in both
   directions. Without it that contract cannot send and cannot receive.
+  A registered handler can be cleared only while its channel is closed or
+  the messenger is paused (`HandlerChangeWhileOpen`).
 - **channel peer per (channel, remote chain)** (`setChannelPeer`) — the
   counterpart domain contract on the remote chain, passed to the local
   handler as the inbound `sourceSender`.
@@ -1681,27 +1691,38 @@ equivalent recovery.** `_ccipReceive` resolves `handlerOf[channelId]` at
 delivery time and the envelope names no intended handler, so a message
 dispatched while the old handler was registered is forwarded — with its
 tokens — to the replacement if it lands after the re-registration.
-Nothing rejects it; on the wire it is a valid message for that channel.
+The messenger can't tell; on the wire it is a valid message for that channel.
 This gap cannot be closed the way the peer's was: the originator works
 because it is a fact the sender knows about ITSELF, whereas the
 destination's handler is remote state the sender cannot know, and a
-per-channel epoch would face the same problem across two chains. Quiesce
-the channel, let in-flight deliveries land on the old handler, then
-clear and re-register.
+per-channel epoch would face the same problem across two chains. So the
+order is: close the channel on the networks that send here
+(`closeChannel`), let what is on its way land on the old handler, close
+the channel here, clear the handler, register the new one, then open the
+channel everywhere. The contract refuses a change of handler while the
+channel is open; it can't check that the deliveries have landed.
 
-**Upgrading an already-deployed messenger requires a migration call.**
-The one-channel-per-peer rule is enforced through a reverse index added
-by this change, which starts EMPTY on an existing proxy while the
-forward map is fully populated. Call `backfillChannelPeerIndex` with the
-configured `(channelId, remoteChainId)` pairs **atomically as part of
-the upgrade** (`upgradeToAndCall`), never as a follow-up transaction —
-until it runs the invariant is not in force. The pair list is the
-operator's responsibility and cannot be validated by the contract:
-mappings are not enumerable, so derive it from that proxy's
-`ChannelPeerSet` event log rather than from memory. A pair omitted from
-the list stays un-indexed and its peer keeps the hole open. The call
-reverts on a pair with no configured peer, so a stale entry fails loudly
-rather than being skipped.
+**Upgrading the messenger's code.** The new code's router and message
+version are compared with the present ones, and different ones are taken
+only while the messenger is paused (`UpgradeNeedsPause`). Another router
+would refuse every delivery, and another message version what the other
+networks still send, so such a change is made on every network during one
+stop.
+
+### Closing one lane or one channel
+
+`CcipMessenger.closeLane(chainId)` stops everything to and from one other
+network, `closeChannel(channelId)` stops one purpose on every network, and
+`VpfiPoolRateGovernor.closeLane(selector)` stops VPFI moving to and from
+one network through the token pool. The guardian (the Pauser Safe) or the
+owner closes, with no wait. Only the owner (the timelock) opens, and names
+the count of the closing it ends (`laneClosing`, `channelClosing`), so an
+opening decided for one closing never ends a later one. A closed lane or
+channel refuses sends before a token or a fee is taken; CCIP keeps refused
+deliveries, and they can be run again once open. A closed token lane also
+refuses new rate limits until it is opened. The steps are in the
+operations file `docs/ops/GovernanceRunbook.md`, "Shutting one network
+off".
 
 A misconfigured selector, remote messenger or channel registration
 surfaces as an undelivered or rejected message. Note that CCIP's transport security is operated by
@@ -1756,7 +1777,9 @@ accept" behaviour; #3042 retired the keeper route, so the matcher is
 the only automated route left).
 
 - **Getter:** `AdminFacet.getAutoRefinanceEnabled() -> bool`
-- **Setter:** `AdminFacet.setAutoRefinanceEnabled(bool)`
+- **Setter:** `AdminFacet.setAutoRefinanceEnabled(bool)`. The pause
+  wallet may turn it off at once; only the admin turns it on (see "Who may
+  stop and start").
 - **What `false` blocks** (reverts `AutoRefinanceDisabled`):
   - the **range-order matcher** filling a refinance-tagged borrower
     offer — `matchOffers` / `matchIntent` refuse the pair at admission
@@ -1833,7 +1856,9 @@ inner entry directly.
 Master flag for the in-place loan extension.
 
 - **Getter:** `AdminFacet.getAutoExtendEnabled() -> bool`
-- **Setter:** `AdminFacet.setAutoExtendEnabled(bool)`
+- **Setter:** `AdminFacet.setAutoExtendEnabled(bool)`. The pause wallet
+  may turn it off at once; only the admin turns it on (see "Who may stop and
+  start").
 - **What `false` blocks:** every automated extension. Since #3934 (K3)
   `AutoLifecycleFacet.extendLoanInPlace(loanId)` is open to anyone, with
   the rate and term set by rule; a run by anyone other than the
@@ -1858,11 +1883,11 @@ Master flag for the in-place loan extension.
 ### Independence from per-user consent
 
 The two flags are independent of each other and of the per-user
-consents. Each emits a `Set` event carrying the new value, so the flip
-history is reconstructible from the logs without a state migration —
-but the parameter is NOT `indexed` (`event AutoExtendEnabledSet(bool
-enabled)`), so a consumer must fetch the events and decode them; it
-cannot filter by value at the RPC. (A third flag, `cfgAutoLendEnabled`,
+consents. Each emits a `Set` event carrying the new value, how many times
+it has been stopped and who set it (`event AutoExtendEnabledSet(bool
+enabled, uint64 stops, address indexed by)`), so the flip history is
+reconstructible from the logs. A consumer can filter by who acted, not by
+value. (A third flag, `cfgAutoLendEnabled`,
 was removed in #3691; Auto-lend is governed by the standing-intent
 switch above.)
 
@@ -1898,6 +1923,28 @@ after handover.
 > feature. Do not pattern-match these onto the `cfgAuto*Enabled` /
 > `discountPathEnabled` flags, where `false` = off and `true` = on. Here
 > `true` = paused.
+
+### Who may stop and start
+
+The four switches here and the two `cfgAuto*Enabled` flags share one rule
+(#3824):
+
+- **Stop:** the pause wallet (`PAUSER_ROLE`) or the admin, at once.
+- **Start:** the admin only. After the handover that is the Timelock, with
+  the standard wait of 7 days. A feature that never ran starts only this way.
+- **Restart** of a feature that ran before:
+  `AdminFacet.restartFeature(feature, subject, stops)`, admin only. It names
+  the stop it ends by its count, so a restart decided for an earlier stop
+  does nothing after a later one. It is on the Timelock's fixed restart list
+  and waits 48 hours.
+- **Read:** `AdminFacet.featureStopState(feature, subject)` gives whether a
+  restart is possible and the count to name. `subject` is the adapter for the
+  swap-venue switch and zero for every other one. `feature` is, in order:
+  0 keepers, 1 swap venue, 2 external aggregators, 3 peer-protocol reads,
+  4 automatic extension, 5 automatic refinance.
+
+A stop reaches new use only. Repaying, adding collateral, claiming and
+withdrawing read none of these switches.
 
 ### `keepersPaused` — global keeper pause
 
@@ -1959,19 +2006,18 @@ after handover.
   after the setter to confirm the switch took effect.
 - **Setter:** `AdminFacet.setPeerLtvReadsPaused(bool value)` → emits
   `PeerLtvReadsPausedSet`. The setter also **invalidates the tier-LTV
-  cache** (zeroes `tierLtvCache[t].lastRefreshedAt` for every tier) on
-  every toggle, so an unpause can't re-trust a stale (possibly compromised)
-  cached reading.
+  cache** (zeroes `tierLtvCache[t].lastRefreshedAt` for every tier) when
+  the pause ends, so an unpause can't re-trust a reading from before it.
 - **What `true` blocks:** the optional reads of peer lending protocols used
-  to refine the depth-tiered collateral limits. While paused,
-  `effectiveTierMaxInitLtvBps` falls back to `cfgTierMaxInitLtvBps`, so a
-  compromised external data source cannot influence risk parameters.
+  to refine the depth-tiered collateral limits. While paused, a
+  tier's limit is the lower of `cfgTierMaxInitLtvBps` and the last reading
+  recorded, however old. So pausing never raises a limit, and a compromised
+  external data source cannot raise one either.
 
-  **That fallback is the governance-set cap only where governance has
-  set one.** `cfgTier{1,2,3}MaxInitLtvBps` treat a stored `0` as "use the
+  **The first of those two is the governance-set cap only where governance
+  has set one.** `cfgTier{1,2,3}MaxInitLtvBps` treat a stored `0` as "use the
   library default" (50% / 60% / 65%), so on a fresh or partly-configured
-  deployment pausing falls back to the library value, not to an operator
-  decision. Before relying on this switch as a containment measure,
+  deployment it is the library value, not an operator decision. Before relying on this switch as a containment measure,
   verify each tier cap is a nonzero override.
 - **When to flip on:** a peer protocol's on-chain LTV reads look
   manipulated or unreliable.
@@ -1994,6 +2040,10 @@ after handover.
   so re-activating is a single `disabled = false` flip with no reshuffle.
 - **When to flip on:** a DEX/aggregator venue is compromised or temporarily
   illiquid and you want it sidelined instantly.
+- **Before you do:** `AdminFacet.swapVenuesOn()` says how many venues are on.
+  With the best venue off, a large sale may fail on the others and end in
+  kind sooner. A venue stop gives borrowers no extra time. Stopping the last
+  venue is one decision with the platform pause (Incident Runbook §3.7).
 
 Each flip is reversible at zero cost beyond gas. None of these levers
 touches user funds or per-user consent state.
@@ -2026,10 +2076,10 @@ Read together through `getDepthTierConfigBundle`.
 - **Trade sizes** (`setLiquidityTierSizes`: the floor and tiers 1 to 3) —
   in PAD × 1e6 units. Defaults **5,000 / 50,000 / 500,000 / 5,000,000
   PAD**. The effective values must rise from the floor to tier 3, and each
-  must be at least **1,000 PAD**; `0` resets a field.
+  must be within **[1,000, 100,000,000 PAD]**; `0` resets a field.
 - **Default starting loan-to-value per tier** (`setTierMaxInitLtvBps`) —
   defaults **50% / 60% / 65%**, rising from tier 1 to 3, each at most
-  **82%**. Used while no usable reading from other platforms exists
+  **75%**. Used while no usable reading from other platforms exists
   (#3547); the tier's own ceiling (`setTierLtvParams`) bounds the result.
 
 ### Internal-match liquidation (`internalMatchEnabled` and its tunables)
@@ -2038,9 +2088,6 @@ Read together through `getInternalMatchConfigBundle`.
 
 - **`internalMatchEnabled`** — master switch. Default **off**. Turn it on
   per chain once matcher automation runs there.
-- **`externalLiquidationPriorityWindowBps`** — the band past a loan's
-  liquidation line where only an internal match may close it; past the
-  band, anyone may liquidate. Default **2%**; range **[0, 5%]**.
 - **`internalMatchIncentivePerLegBps`** — the matcher's fee per leg, the
   real rate. Default **1.5%**; range **[0, 3%]**, and `0` is a fee of zero
   rather than a reset (#4131). `internalMatchIncentiveSet` says whether the
@@ -2131,15 +2178,42 @@ VLT-036). Set by ADMIN with `setClaimRunEnabled`; off at every fresh deploy.
 Off refuses granting an allowance and refuses every run; withdrawing an
 allowance and the holder's own collection stay open either way.
 
-### VPFI fee-discount price (`weiPerVpfi`, `ethPriceAsset`)
+### Repay-with-collateral order: lowest health factor (`setIntentMinCommitHF`)
 
-Read together through `getVPFIDiscountConfig`. `weiPerVpfi` is the ETH
-wei one VPFI is valued at when a fee discount is taken in VPFI
-(`setVPFIDiscountRate`); `ethPriceAsset` is the token the ETH price is read
-through (`setVPFIDiscountETHPriceAsset`, WETH on mainnet). Either at zero
-turns off paying a discount in VPFI only: an eligible lender's holding
-discount (and any Full-tariff discount) is then taken off the fee in the
-lending asset instead (`directReductionYieldFee`).
+The lowest health factor at which a borrower may place a
+repay-with-collateral order. It protects the lender: a loan already close to
+its liquidation line cannot wait on an order. Default **1.2**; range
+**[1.0, 2.0]**; `0` resets to the default. Below 1.0 a loan that can already
+be liquidated could be held on an order; far above 2.0 healthy borrowers
+could no longer use the feature.
+
+### Treasury conversion: when it may run (`setTreasuryConvertThresholds`)
+
+A fee token held by the treasury may be converted once its value reaches the
+threshold or the longest wait since the last conversion has passed, whichever
+comes first. Read through `getTreasuryConvertConfig`.
+
+- **Value** — default **10,000** units of the pricing currency; range
+  **[100, 10,000,000]**; `0` resets to the default.
+- **Longest wait** — default **30 days**; range **[1, 365 days]**; `0`
+  resets to the default.
+
+### Settings with no fixed range
+
+These have no coded range, each for a stated reason. They change only by
+ADMIN, which the Timelock holds after the handover, so every change waits in
+public first.
+
+- **Most of a token converted in one call**
+  (`setTreasuryConvertMaxTranche`) — in the token's own units, which differ
+  by token, so no one number fits. `0` means no limit: the whole balance.
+  Each conversion is still held to the oracle price less the allowed
+  slippage, whatever its size.
+- **Most of a token in one buyback order** (`setBuybackMaxTranche`) — in the
+  token's own units, for the same reason. `0` means no limit.
+- **Wait before anyone may cancel an unfilled repay-with-collateral order**
+  (`setIntentCancelGraceSeconds`) — `0` resets to the default. Its limit
+  comes with #5021.
 
 ## Operational policy summary
 

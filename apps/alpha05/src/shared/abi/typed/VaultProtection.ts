@@ -43,6 +43,71 @@ export default [
   },
   {
     "type": "function",
+    "name": "APPLY_CHANGE_TYPEHASH",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "CHANGE_CLAIM",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint8",
+        "internalType": "uint8"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "CHANGE_DESTINATION_ADD",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint8",
+        "internalType": "uint8"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "CHANGE_SIGNER_ADD",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint8",
+        "internalType": "uint8"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "CHANGE_SIGNER_REMOVE",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint8",
+        "internalType": "uint8"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "CLAWBACK_TYPEHASH",
     "inputs": [],
     "outputs": [
@@ -134,6 +199,19 @@ export default [
   },
   {
     "type": "function",
+    "name": "OWN_LIMITS",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "POSITION_MOVE_CANCEL_TYPEHASH",
     "inputs": [],
     "outputs": [
@@ -174,6 +252,19 @@ export default [
   {
     "type": "function",
     "name": "PURPOSE_ALLOWLIST_CANCEL",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint8",
+        "internalType": "uint8"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "PURPOSE_APPLY",
     "inputs": [],
     "outputs": [
       {
@@ -381,6 +472,19 @@ export default [
   },
   {
     "type": "function",
+    "name": "REPLACEMENT",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "REPLACEMENT_TYPEHASH",
     "inputs": [],
     "outputs": [
@@ -408,6 +512,19 @@ export default [
   {
     "type": "function",
     "name": "REPLACE_CANCEL",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint8",
+        "internalType": "uint8"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "REPLACE_COMPLETE",
     "inputs": [],
     "outputs": [
       {
@@ -512,6 +629,32 @@ export default [
   {
     "type": "function",
     "name": "SETTINGS_ENABLE",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint8",
+        "internalType": "uint8"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "SETTINGS_POSITION_UNLOCK",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint8",
+        "internalType": "uint8"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "SETTINGS_REPLACE_DELAY",
     "inputs": [],
     "outputs": [
       {
@@ -667,10 +810,15 @@ export default [
   },
   {
     "type": "function",
-    "name": "addAllowlisted",
+    "name": "applyChange",
     "inputs": [
       {
-        "name": "destination",
+        "name": "kind",
+        "type": "uint8",
+        "internalType": "uint8"
+      },
+      {
+        "name": "who",
         "type": "address",
         "internalType": "address"
       },
@@ -708,41 +856,6 @@ export default [
         "name": "purpose",
         "type": "uint8",
         "internalType": "uint8"
-      }
-    ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
-    "name": "cancelAllowlisted",
-    "inputs": [
-      {
-        "name": "destination",
-        "type": "address",
-        "internalType": "address"
-      },
-      {
-        "name": "auth",
-        "type": "tuple",
-        "internalType": "struct VaultProtectionBase.Auth",
-        "components": [
-          {
-            "name": "key",
-            "type": "address",
-            "internalType": "address"
-          },
-          {
-            "name": "expiry",
-            "type": "uint64",
-            "internalType": "uint64"
-          },
-          {
-            "name": "sig",
-            "type": "bytes",
-            "internalType": "bytes"
-          }
-        ]
       }
     ],
     "outputs": [],
@@ -833,46 +946,6 @@ export default [
   },
   {
     "type": "function",
-    "name": "finalizeAllowlisted",
-    "inputs": [
-      {
-        "name": "destination",
-        "type": "address",
-        "internalType": "address"
-      }
-    ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
-    "name": "finalizeReplacement",
-    "inputs": [],
-    "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
-    "name": "finalizeSettings",
-    "inputs": [],
-    "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
-    "name": "finalizeSigner",
-    "inputs": [
-      {
-        "name": "who",
-        "type": "address",
-        "internalType": "address"
-      }
-    ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
     "name": "lock",
     "inputs": [
       {
@@ -909,81 +982,6 @@ export default [
         "name": "by",
         "type": "address",
         "internalType": "address"
-      }
-    ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
-    "name": "removeAllowlisted",
-    "inputs": [
-      {
-        "name": "destination",
-        "type": "address",
-        "internalType": "address"
-      },
-      {
-        "name": "auth",
-        "type": "tuple",
-        "internalType": "struct VaultProtectionBase.Auth",
-        "components": [
-          {
-            "name": "key",
-            "type": "address",
-            "internalType": "address"
-          },
-          {
-            "name": "expiry",
-            "type": "uint64",
-            "internalType": "uint64"
-          },
-          {
-            "name": "sig",
-            "type": "bytes",
-            "internalType": "bytes"
-          }
-        ]
-      }
-    ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
-    "name": "replacement",
-    "inputs": [
-      {
-        "name": "action",
-        "type": "uint8",
-        "internalType": "uint8"
-      },
-      {
-        "name": "nominee",
-        "type": "address",
-        "internalType": "address"
-      },
-      {
-        "name": "auth",
-        "type": "tuple",
-        "internalType": "struct VaultProtectionBase.Auth",
-        "components": [
-          {
-            "name": "key",
-            "type": "address",
-            "internalType": "address"
-          },
-          {
-            "name": "expiry",
-            "type": "uint64",
-            "internalType": "uint64"
-          },
-          {
-            "name": "sig",
-            "type": "bytes",
-            "internalType": "bytes"
-          }
-        ]
       }
     ],
     "outputs": [],
@@ -1095,46 +1093,6 @@ export default [
       },
       {
         "name": "who",
-        "type": "address",
-        "internalType": "address"
-      },
-      {
-        "name": "auth",
-        "type": "tuple",
-        "internalType": "struct VaultProtectionBase.Auth",
-        "components": [
-          {
-            "name": "key",
-            "type": "address",
-            "internalType": "address"
-          },
-          {
-            "name": "expiry",
-            "type": "uint64",
-            "internalType": "uint64"
-          },
-          {
-            "name": "sig",
-            "type": "bytes",
-            "internalType": "bytes"
-          }
-        ]
-      }
-    ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
-    "name": "verifyDestination",
-    "inputs": [
-      {
-        "name": "account",
-        "type": "address",
-        "internalType": "address"
-      },
-      {
-        "name": "diamond",
         "type": "address",
         "internalType": "address"
       },

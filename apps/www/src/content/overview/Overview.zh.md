@@ -69,7 +69,7 @@ Interest = 1,000 USDC × 8% × (30 / 365) = ~6.58 USDC
 
 可能出现两类问题，protocol 会自动处理。
 
-**Loan 期间 collateral price 暴跌。** Vaipakam 会跟踪每笔 loan 的 **Health Factor**，这是一个将 collateral value 与 debt 进行比较的 single number。如果它跌破 1.0，任何人 - 是的，任何人，包括路过的 bot - 都可以调用 **Liquidate**。Protocol 会通过最多四个 DEX aggregators（0x、1inch、Uniswap、Balancer）route collateral，选择最佳 fill，偿还你应得的金额，给 liquidator 一小笔 bonus，并将剩余部分返还给 borrower。
+**Loan 期间 collateral price 暴跌。** Vaipakam 会跟踪每笔 loan 的 **Health Factor**，这是一个将 collateral value 与 debt 进行比较的 single number。如果它跌破 1.0，任何人 - 是的，任何人，包括路过的 bot - 都可以调用 **Liquidate**。Protocol 会通过最多三个 DEX aggregators（0x、1inch、Uniswap）route collateral，选择最佳 fill，偿还你应得的金额，给 liquidator 一小笔 bonus，并将剩余部分返还给 borrower。
 
 **Borrower 在 due date 后消失。** 在可配置的 **grace period** 结束后，任何人都可以调用 **Default**。短期 loan 的 grace period 可能是一小时，year-long loan 则可能是两周。之后会运行同一条 liquidation path。
 

@@ -2,15 +2,18 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibLoanFees} from "./LibLoanFees.sol";
 import {LibTerms} from "./LibTerms.sol";
 import {LibAdvance} from "./LibAdvance.sol";
 import {LibProtectedAccount} from "./LibProtectedAccount.sol";
 import {LibPositionNFT} from "./LibPositionNFT.sol";
+import {LibUserLoans} from "./LibUserLoans.sol";
 import {LibVaipakam} from "./LibVaipakam.sol";
 import {LibPositionTokenId} from "./LibPositionTokenId.sol";
 import {LibRevert} from "./LibRevert.sol";
 import {LibInterestLedger} from "./LibInterestLedger.sol";
 import {LibLenderSide} from "./LibLenderSide.sol";
+import {LibLoanLien} from "./LibLoanLien.sol";
 import {LibMetricsHooks} from "./LibMetricsHooks.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {VaipakamNFTFacet} from "../facets/VaipakamNFTFacet.sol";
@@ -51,27 +54,34 @@ library LibLoan {
         // already refuses at its own entry; this holds it at the one place
         // the stored lender changes hands.
         LibAdvance.requireUnlocked(s, loanId);
+        // A payment still waiting in a payer's vault belongs to the lender
+        // side as it stands: it is released to the seller before the position
+        // changes hands. The exit verdict states it for every route; held
+        // here too, because a listing may complete after a payment waited.
+        LibLenderSide.requireNothingWaiting(s, loanId);
         // An aggregator adapter holds only the lender positions its own slot
         // opens: no sale or takeover hands it one (its share price counts its
         // whole vault holding, which is right only for its own positions).
         if (s.isAggregatorAdapter[newLender]) revert IVaipakamErrors.PositionToAggregatorAdapter(newLender);
         LibVaipakam.Loan storage loan = s.loans[loanId];
         _requirePositionMayLeave(loan.lenderTokenId);
+        // The exiting holder's sale instruction ends with the position.
+        delete s.saleInstruction[loanId];
         // Both sale routes have moved the held balance into the buyer's vault
         // by now, so a parked share the seller is paid comes from there.
         LibInterestLedger.recordSale(s, loan, seller, newLender);
+        // PLT-133: from here the loan carries the lower of its own fees and
+        // today's, for everything not yet paid. Interest already paid was
+        // settled above at the figures it was charged.
+        LibLoanFees.lowerAtSale(loan);
         // What is held for the position now sits in the incoming lender's
         // vault, a sale's own credit included: all of it under the held
         // reservation there, whichever route moved it.
         LibLenderSide.reserveHeld(s, loanId, newLender);
-        // #998 S10 Class B NOTE — the dedicated active-held reservation is NOT
-        // migrated here: the sale callers withdraw `priorHeld` from the OLD
-        // lender's vault BEFORE calling this helper, so the reservation must be
-        // moved off the old lender EARLIER (before
-        // that withdrawal) or the withdraw's free-balance guard reverts
-        // (Codex #1122-rework fresh-round P2). Each sale caller does that; the
-        // consolidation path migrates via `rekeyLienToHolder` at step 5 (also
-        // before its held move).
+        // What was held before the sale was already moved, with its
+        // reservation, by the sale routes' one step
+        // ({LibLenderSide.moveHeldAtSale}) while `loan.lender` still named
+        // the outgoing lender; a consolidation moves it in its own step.
         address diamond = address(this);
 
         (bool success, bytes memory data) = diamond.call(
@@ -117,7 +127,7 @@ library LibLoan {
         // above serves NFT-keyed discovery; the dashboard and history views
         // walk `userLoanIds`, so the buyer must also receive the REAL loan id
         // there or the acquired position is absent from every list view.
-        _indexLoanForHolder(s, loan.lender, newLender, loan.borrower, loanId);
+        _indexLoanForHolder(s, newLender, loanId);
         // Item 25's notification-policy half, decided as "each holder pays
         // separately": the flag is reset so the incoming lender cannot consume
         // notification service funded by the seller's VPFI tariff, and is
@@ -129,6 +139,9 @@ library LibLoan {
 
         loan.lender = newLender;
         loan.lenderTokenId = newTokenId;
+        // The borrower's vault records which position token its collateral is
+        // pledged to: it follows the position here, for every sale route.
+        LibLoanLien.follow(loanId);
     }
 
     /// @dev Moves `loanIdByPositionTokenId` from a superseded position token to
@@ -146,110 +159,12 @@ library LibLoan {
         if (newTokenId != 0) s.loanIdByPositionTokenId[newTokenId] = loanId;
     }
 
-    /// @dev Appends `loanId` to the INCOMING holder's `userLoanIds` with O(1)
-    ///      dedup via `userLoanIndexed` — item 25 forbids reusing the
-    ///      consolidation path's linear lifetime-array scan, whose gas grows
-    ///      with the buyer's history and can turn a funded-looking fill into a
-    ///      seller-burning revert.
-    ///
-    ///      The map is trusted only for loans in the exact regime
-    ///      (`loanHolderIndexExact`, stamped at creation alongside the
-    ///      original parties' pushes). For those, every CURRENT holder's bit
-    ///      is faithful by induction — creation stamped both parties, and
-    ///      every migration stamps its acquirer — so a false bit on the
-    ///      incoming holder genuinely means "not in the array" and a bare
-    ///      push is correct.
-    ///
-    ///      Grandfathered loans (created before the map shipped) admit no
-    ///      such O(1) inference (Codex #1818 r3 P2): original parties sit in
-    ///      the array unstamped, while a holder who acquired through a
-    ///      pre-map migration is in NEITHER — that absence is the item-25
-    ///      bug itself. An earlier revision stamped the outgoing holder on
-    ///      the assumption "indexed by construction", which records false
-    ///      membership for exactly those pre-map acquirers and turns their
-    ///      later reacquisition into a permanent absence (the dedup skips
-    ///      an append the array never received). Instead, every migration
-    ///      of a grandfathered loan establishes the incoming holder's and
-    ///      the counterparty's membership by scan and stamps them
-    ///      truthfully. The loan is deliberately NOT promoted to the exact
-    ///      regime afterwards: a FORMER pre-map holder is still ambiguous
-    ///      (maybe original-and-present, maybe acquirer-and-absent), and a
-    ///      promoted flag would hand their reacquisition to the bare-push
-    ///      path — a duplicate row for originals, the mirror image of the
-    ///      absence this fixes. The stamp makes each user's scan a one-time
-    ///      cost: once stamped, every later encounter is the O(1) bit read.
-    ///      The scan item 25 forbids is the unbounded per-fill one; this one
-    ///      amortizes to once per (user, legacy loan) pair, and the legacy
-    ///      population is closed.
-    ///
-    ///      Also marks a first-time buyer as a seen protocol user — the
-    ///      creation path does this for original parties, and item 25 requires
-    ///      it of migration.
-    function _indexLoanForHolder(
-        LibVaipakam.Storage storage s,
-        address, // outgoing — deliberately no write here (see above)
-        address incoming,
-        address counterparty,
-        uint256 loanId
-    ) private {
+    /// @dev Lists the loan for the INCOMING holder, and marks a first-time
+    ///      buyer as a seen protocol user, as creation does for the original
+    ///      parties.
+    function _indexLoanForHolder(LibVaipakam.Storage storage s, address incoming, uint256 loanId) private {
         LibMetricsHooks.markUserSeen(s, incoming);
-        if (!s.loanHolderIndexExact[loanId]) {
-            _establishMembership(s, incoming, loanId);
-            _establishMembership(s, counterparty, loanId);
-            return;
-        }
-        if (s.userLoanIndexed[incoming][loanId]) return;
-        s.userLoanIndexed[incoming][loanId] = true;
-        s.userLoanIds[incoming].push(loanId);
-    }
-
-    /// @dev Hard ceiling on the legacy membership scan (Codex #1818 r4 P2).
-    ///      An UNBOUNDED repair scan re-creates on the legacy corner exactly
-    ///      the failure item 25 forbids: a party with a long-enough lifetime
-    ///      array makes the fill run out of gas, the revert rolls back the
-    ///      stamp, and every retry repeats the full scan — the position is
-    ///      unmigratable. 1,024 cold reads is ≈2.2M gas, comfortably inside
-    ///      a fill; no account on the CLOSED pre-map population approaches
-    ///      it, so in practice the cap never binds.
-    uint256 private constant MAX_LEGACY_MEMBERSHIP_SCAN = 1024;
-
-    /// @dev Grandfathered-loan repair: make `userLoanIndexed[user][loanId]`
-    ///      faithful by scanning the lifetime array once, appending only on
-    ///      genuine absence. Each user pays this at most once per legacy
-    ///      loan (the stamp makes every later encounter an O(1) bit read);
-    ///      the exact regime never calls this.
-    ///
-    ///      The scan walks BACKWARDS and stops at the cap: a legacy party's
-    ///      entry for this loan is either their creation-time append or a
-    ///      repair append, both of which sit within the pre-map population's
-    ///      modest history. If the entry is genuinely deeper than the cap,
-    ///      the append below records a DUPLICATE row — chosen deliberately
-    ///      over the unbounded scan's alternative, an out-of-gas revert that
-    ///      leaves the position permanently unmigratable. A duplicate is a
-    ///      cosmetic double-listing on one legacy corner; a bricked fill is
-    ///      a loss.
-    function _establishMembership(
-        LibVaipakam.Storage storage s,
-        address user,
-        uint256 loanId
-    ) private {
-        if (s.userLoanIndexed[user][loanId]) return;
-        uint256[] storage ids = s.userLoanIds[user];
-        uint256 n = ids.length;
-        uint256 floor = n > MAX_LEGACY_MEMBERSHIP_SCAN
-            ? n - MAX_LEGACY_MEMBERSHIP_SCAN
-            : 0;
-        for (uint256 i = n; i > floor; ) {
-            unchecked {
-                --i;
-            }
-            if (ids[i] == loanId) {
-                s.userLoanIndexed[user][loanId] = true;
-                return;
-            }
-        }
-        s.userLoanIndexed[user][loanId] = true;
-        s.userLoanIds[user].push(loanId);
+        LibUserLoans.add(s, incoming, loanId);
     }
 
     /// @dev #3205 (#3318 Codex r6) — the ONE check that a position may change
@@ -334,7 +249,7 @@ library LibLoan {
         // always false and the paid-notification flag silently travelled to
         // every incoming borrower — the exact free-ride the each-holder-pays
         // policy exists to refuse.
-        _indexLoanForHolder(s, previousBorrower, newBorrower, loan.lender, loanId);
+        _indexLoanForHolder(s, newBorrower, loanId);
         if (newBorrower != previousBorrower) loan.borrowerNotifBilled = false;
         // #3722 — taking over an obligation counts as the incoming wallet's
         // first loan as borrower: it can no longer bind an inviter.

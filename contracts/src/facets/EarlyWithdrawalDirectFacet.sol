@@ -2,21 +2,23 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibSalePayment} from "../libraries/LibSalePayment.sol";
+import {LoanClockFacet} from "./LoanClockFacet.sol";
 import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
 import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
 import {LibOfferPriceGuard} from "../libraries/LibOfferPriceGuard.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibOpeningAssets} from "../libraries/LibOpeningAssets.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
+import {LibBasketSaleTerms} from "../libraries/LibBasketSaleTerms.sol";
 import {LibTiming} from "../libraries/LibTiming.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {LibEntitlement} from "../libraries/LibEntitlement.sol";
-import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
 import {LibCompliance} from "../libraries/LibCompliance.sol";
-import {LibRiskAccess} from "../libraries/LibRiskAccess.sol";
+import {LibLenderSide} from "../libraries/LibLenderSide.sol";
 import {LibLoan} from "../libraries/LibLoan.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
 import {LibDelivery} from "../libraries/LibDelivery.sol";
-import {LibVaultArrival} from "../libraries/LibVaultArrival.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 import {LibMetricsHooks} from "../libraries/LibMetricsHooks.sol";
@@ -32,6 +34,7 @@ import {EncumbranceMutateFacet} from "./EncumbranceMutateFacet.sol";
 import {ProfileFacet} from "./ProfileFacet.sol";
 import {LenderIntentFacet} from "./LenderIntentFacet.sol";
 import {SaleExitVerdictFacet} from "./SaleExitVerdictFacet.sol";
+import {RiskAccessFacet} from "./RiskAccessFacet.sol";
 
 /**
  * @title EarlyWithdrawalDirectFacet
@@ -139,15 +142,6 @@ contract EarlyWithdrawalDirectFacet is
     ///         revert data whichever path refused the fill.
     error OfferExpired(uint256 offerId, uint64 expiresAt);
 
-    /// @notice The loan being sold has a live Preclose Option-3 offset offer on
-    ///         it. Cancel the offset to reopen this route — completing it
-    ///         settles the loan instead, leaving no position to sell. Mirrors
-    ///         `EarlyWithdrawalFacet.OffsetActiveOnLoan` (same name, no args ⇒
-    ///         same EVM selector), declared here rather than shared because the
-    ///         #1780 split left the two sale hosts as separate contracts — the
-    ///         same reason `OfferExpired` above is declared twice.
-    error OffsetActiveOnLoan();
-
     /// @notice #1912 (#1503 items 7 + 8) — the standing buy offer's authored
     ///         terms disagree with the position it is being spent on, so
     ///         filling it would migrate the buyer into a loan they did not
@@ -213,7 +207,7 @@ contract EarlyWithdrawalDirectFacet is
     ///         `OfferAcceptFacet.SaleLoanPastMaturity` (same name, no args ⇒ same
     ///         EVM selector), declared here rather than shared because the #1780
     ///         split left the two sale hosts as separate contracts — the same
-    ///         reason `OfferExpired` / `OffsetActiveOnLoan` are declared twice.
+    ///         reason `OfferExpired` is declared twice.
     error SaleLoanPastMaturity();
 
     /// @notice #1922 (#1503 item 6) — the seller's reviewed economics, carried by
@@ -247,33 +241,6 @@ contract EarlyWithdrawalDirectFacet is
     ///         of `SaleAdmissionFacet.quoteSellerBounds` (`maxHeld`) is this ceiling.
     error SaleHeldAboveReviewed(uint256 held, uint256 reviewedMax);
 
-
-    /// @dev #671 phase 2 (Codex #729 r4) — the buyer-side progressive-risk gate
-    ///      for the direct Option-1 loan sale. Kept in its own frame so the
-    ///      PairId locals + classification chain do not add to the already-deep
-    ///      `sellLoanViaBuyOffer` stack (viaIR stack ceiling). Standing-consent
-    ///      semantics — the buy offer carries no #662 acknowledgement for this
-    ///      loan's assets. Behind the off-by-default master switch.
-    function _assertBuyerRiskAccess(
-        LibVaipakam.Storage storage s,
-        LibVaipakam.Loan storage loan,
-        address buyer
-    ) private view {
-        if (!LibVaipakam.cfgRiskAccessGateEnabled()) return;
-        LibRiskAccess.assertActorMayTransact(
-            s,
-            buyer,
-            LibRiskAccess.PairId({
-                lendAsset: loan.principalAsset,
-                lendType: loan.assetType,
-                lendTokenId: loan.tokenId,
-                collAsset: LibLoanCollateral.asset(loan),
-                collType: LibLoanCollateral.assetType(loan),
-                collTokenId: LibLoanCollateral.tokenId(loan),
-                prepayAsset: loan.prepayAsset
-            })
-        );
-    }
 
     /**
      * @notice Sell an active loan's lender side into a standing lender ("buy")
@@ -488,12 +455,15 @@ contract EarlyWithdrawalDirectFacet is
 
         uint256 toLiam = loan.principal - shortfall;
         // #3629 — the seller's net is credited to the seller's OWN vault as
-        // free balance, never paid to a wallet. #2440 — measured there: the
-        // `minSellerNet` the seller reviewed is checked against what actually
-        // arrived, never a figure a token shrank on the way.
+        // free balance, never paid to a wallet. #2440 — measured there and
+        // refused unless the whole net arrived; the `minSellerNet` the seller
+        // reviewed is checked against what actually arrived too.
         {
-            uint256 credited = LibFacet.creditOwnVault(loan.principalAsset, seller, toLiam);
+            uint256 credited = LibFacet.creditOwnVaultExact(loan.principalAsset, seller, toLiam);
             if (credited < b.minSellerNet) revert SaleNetBelowReviewed(credited, b.minSellerNet);
+            emit LibSalePayment.LenderSalePaymentDivided(
+                loanId, seller, buyOffer.creator, loan.principalAsset, loan.principal, shortfall, credited
+            );
         }
         LibFacet.depositForNewLender(
             loan.principalAsset,
@@ -543,49 +513,9 @@ contract EarlyWithdrawalDirectFacet is
                 bytes4(0)
             );
         }
-        // #998 S10 Class B (Codex fresh-round P2) — migrate the dedicated
-        // active-held reservation off the OLD lender NOW, BEFORE the `priorHeld`
-        // withdrawal below: `vaultWithdrawERC20` subtracts `encumbered[oldLender]`,
-        // so a still-locked active-held reservation would revert a clean/de-listed
-        // holder's sale. Moves the aggregate old → buyer (reads the old lender from
-        // the live loan, still un-migrated here); covers every asset. No-op when
-        // nothing was parked.
-        LibEncumbrance.migrateActiveHeld(loanId, buyOffer.creator);
-
-        // Migrate only the pre-existing heldForLender from old lender's vault to new lender's.
-        // priorHeld was snapshotted before any shortfall deposits in this transaction.
-        if (priorHeld > 0) {
-            address payAsset = loan.assetType == LibVaipakam.AssetType.ERC20
-                ? loan.principalAsset
-                : loan.prepayAsset;
-            // #597 Codex #672 P1 — withdraw the held from the STORED `loan.lender`,
-            // NOT `msg.sender`. The held was deposited into `loan.lender`'s vault
-            // at accrual and the #597 reservation (released just above) is keyed
-            // there too. After a plain lender-NFT transfer (pre-consolidation),
-            // `msg.sender` (the current NFT owner accepted by
-            // `requireLenderNftOwner`) ≠ `loan.lender`; sourcing from `msg.sender`
-            // would migrate the caller's OWN VPFI and leave the stored lender's
-            // released-but-not-moved held unencumbered + drainable. In the common
-            // sell-your-own-loan case `msg.sender == loan.lender` so this is
-            // unchanged. (`completeLoanSale` already uses `originalLender`.)
-            //
-            // #597 Codex #672 P2 — the stored `loan.lender` may have been
-            // sanctions-flagged after a plain lender-NFT transfer; they are
-            // LOSING custody (their held VPFI is pushed OUT to the new lender),
-            // so the Tier-1 vault gate must not brick this Tier-2 sale for the
-            // unflagged seller. Open the address-scoped exemption around ONLY
-            // this from-side withdrawal (same primitive as the #594 consolidation
-            // move). The host is `nonReentrant`; cleared immediately after.
-            // #2440 — both hops of the held migration are refused unless all
-            // of it arrived, so `heldForLender` keeps naming exactly what the
-            // buyer's vault holds.
-            s.consolidationMoveFromUser = loan.lender;
-            LibVaultOutflow.toDiamondExact(loan.lender, payAsset, priorHeld, loanId, OutflowReason.SALE);
-            s.consolidationMoveFromUser = address(0);
-            address newVault = LibFacet.getOrCreateVault(buyOffer.creator);
-            // T-051 — the arrival ticks the new lender's tracked holding.
-            LibVaultArrival.heldExact(buyOffer.creator, newVault, payAsset, priorHeld);
-        }
+        // What was held for the position before this sale follows it, with its
+        // reservation. `priorHeld` was read before any shortfall was booked.
+        LibLenderSide.moveHeldAtSale(s, loan, buyOffer.creator, priorHeld);
 
         // #1123 — fail-closed position-movement gate BEFORE the burn/mint
         // migration: a registered-flagged current lender holder (or buyer) can't
@@ -595,17 +525,8 @@ contract EarlyWithdrawalDirectFacet is
         // #1123 — the movement gate for this direct sale ran BEFORE the buyer's
         // vault operations above (block-both; see the comment at the principal
         // pull). No second gate needed here.
-        // #1817 (Codex #1819 r1 P1) — snapshot the STORED lender before the
-        // migration rewrites `loan.lender`: the held VPFI was withdrawn from
-        // THEIR vault above (the #672 P1 rule), so theirs is the accumulator
-        // the restamp below must refresh. After a plain lender-NFT transfer
-        // (pre-consolidation) `msg.sender` is the current NFT holder, whose
-        // vault this sale did not touch.
-        address storedLender = loan.lender;
         // Migrate lender position: burn old NFT + mint new LoanInitiated NFT
         // for Noah, update loan.lender and loan.lenderTokenId in one place.
-        // (#998 S10 Class B — `migrateLenderPosition` carries the dedicated
-        // active-held reservation to the buyer internally.)
         LibLoan.migrateLenderPosition(loanId, buyOffer.creator, seller);
 
 
@@ -740,30 +661,11 @@ contract EarlyWithdrawalDirectFacet is
         if (s.collectionOffer[buyOfferId].set.kind != LibVaipakam.CollateralSetKind.None) {
             revert IVaipakamErrors.CollectionParentNotFillable(buyOfferId);
         }
-        // #1503 design item 21 — and note this is a DIFFERENT question from the
-        // line above, which is why the gap survived review: that one asks "is the
-        // OFFER I am consuming an offset vehicle" (`offsetOfferToLoanId[offerId]`),
-        // this one asks "does the LOAN I am selling have a live offset on it"
-        // (`loanToOffsetOfferId[loanId]`). Same mapping family, opposite subject;
-        // the first reads like the second at a glance.
-        //
-        // The listing sibling has refused this since #1001 (S3, Codex #1070) for
-        // the same reason, which applies at least as sharply here: a sale is a
-        // second SETTLEMENT of a loan that already has one in flight, and the two
-        // would race. Note what this is NOT — a bare transfer of the lender NFT
-        // stays allowed on purpose, because the offset locks only the borrower
-        // position and `_completeOffsetImpl` re-anchors to whoever holds the
-        // lender side when it settles. Ownership changing is fine; a second
-        // settlement is not.
-        //
-        // The direct sale is the sharper case because it settles inside a single
-        // transaction — there is no listing window during which anyone could
-        // notice the offset and cancel.
-        //
-        // Every other mutator of this class already guards it: `PrecloseFacet`
-        // (a second offset), `PrepayListingFacet`, and `createLoanSaleOffer`.
-        // #1841 — the loan-side refusal (`loanToOffsetOfferId[loanId]`) is the
-        // sale-exit verdict's, checked at the top of this function.
+        // The line above asks whether the OFFER consumed here is an offset
+        // vehicle. Whether the LOAN sold here carries the borrower's own
+        // offset (`loanToOffsetOfferId[loanId]`) is a different question, and
+        // no refusal: that offset settles the loan only at its acceptance and
+        // pays whoever holds the lender position then.
         // T-407-C (#566) Codex P2 — the loan sale consumes the buy offer
         // in full, so it must be a clean SINGLE-VALUE, UNFILLED offer:
         //   • Ranged (effective amountMax > amount): the offer pre-vaults
@@ -790,11 +692,10 @@ contract EarlyWithdrawalDirectFacet is
         // Enforce same asset types as original loan (README General Rules: lending, collateral, prepay)
         if (buyOffer.lendingAsset != loan.principalAsset)
             revert InvalidSaleOffer();
-        if (LibLoanCollateral.asset(buyOffer) != LibLoanCollateral.asset(loan))
-            revert InvalidSaleOffer();
-        if (LibLoanCollateral.assetType(buyOffer) != LibLoanCollateral.assetType(loan))
-            revert InvalidSaleOffer();
+        _requireCollateralFits(buyOffer, loan);
         if (buyOffer.prepayAsset != loan.prepayAsset) revert InvalidSaleOffer();
+        // The buyer agreed to the standing of each asset the loan was opened on.
+        LibOpeningAssets.requireRecordsMatch(loan, buyOffer.principalLiquidity, buyOffer.collateralLiquidity);
 
         // #1912 (#1503 items 7 + 8) — BUYER-side term binding. Everything above
         // this point, and the borrower-favourability block below, protects
@@ -868,10 +769,6 @@ contract EarlyWithdrawalDirectFacet is
         // `OfferAcceptFacet` pulls the borrower's collateral by exactly that id,
         // and its acceptance binding already enforces it as
         // `OfferTermsMismatch(11)` on the ordinary origination path.
-        if (LibLoanCollateral.tokenId(buyOffer) != LibLoanCollateral.tokenId(loan))
-            revert SaleOfferTermsDisagree(4);
-        if (LibLoanCollateral.quantity(buyOffer) != LibLoanCollateral.quantity(loan))
-            revert SaleOfferTermsDisagree(5);
         if (buyOffer.tokenId != loan.tokenId)
             revert SaleOfferTermsDisagree(6);
         if (buyOffer.quantity != loan.quantity)
@@ -913,8 +810,9 @@ contract EarlyWithdrawalDirectFacet is
                 revert SaleExposureExceedsAuthoredDuration(
                     liveRemainingSecs, authoredSecs
                 );
-            if (LibLoanCollateral.amount(buyOffer) > LibLoanCollateral.amount(loan))
-                revert InvalidSaleOffer();
+            // The offer's maker didn't pick this loan either: its last day,
+            // grace included, is held to the offer's term.
+            LoanClockFacet(address(this)).requireStandingBuyerEnd(loan.id, block.timestamp + authoredSecs);
         }
 
         // #1921 (#1503 item 5) — resolve the loan's CURRENT borrower once. The
@@ -951,7 +849,7 @@ contract EarlyWithdrawalDirectFacet is
         // consent, or gone stale after a terms bump) could still step into an
         // illiquid- or mid-tier-backed live loan. Extracted to a helper so the
         // PairId locals do not add to this function's (already deep) stack frame.
-        _assertBuyerRiskAccess(s, loan, buyOffer.creator);
+        RiskAccessFacet(address(this)).requireActorMayTakePosition(buyOffer.creator, loanId);
 
         // ── Net settlement (README Section 9, Option 1) ────────────────────
         // Noah's principal is the only inflow. #1209 (owner decision
@@ -1001,6 +899,29 @@ contract EarlyWithdrawalDirectFacet is
         if (LibVaipakam.positionMovePartyBlocked(buyOffer.creator)) {
             revert LibVaipakam.SanctionedAddress(buyOffer.creator);
         }
+    }
+
+    /// @dev Whether the loan's collateral is what the buy offer asks for. A
+    ///      single collateral: the same asset, kind, token and quantity, and
+    ///      at least the amount the offer requires. A basket (#4537): the offer
+    ///      is a lender's basket offer that names every asset the loan holds,
+    ///      each opened at no more than the offer's cap; it states no amounts,
+    ///      because the caps against the live debt are the sale admission's own
+    ///      check. An offer of one kind never buys a loan of the other.
+    function _requireCollateralFits(LibVaipakam.Offer storage buyOffer, LibVaipakam.Loan storage loan) private view {
+        bool basket = LibLoanCollateral.isBasket(loan);
+        if (LibLoanCollateral.isBasket(buyOffer) != basket) revert InvalidSaleOffer();
+        if (basket) {
+            LibBasketSaleTerms.requireOffered(loan, LibLoanCollateral.offerBasketLegs(buyOffer.id));
+            return;
+        }
+        LibLoanCollateral.Single memory want = LibLoanCollateral.single(buyOffer);
+        LibLoanCollateral.Single memory held = LibLoanCollateral.single(loan);
+        if (want.asset != held.asset || want.assetType != held.assetType || want.amount > held.amount) {
+            revert InvalidSaleOffer();
+        }
+        if (want.tokenId != held.tokenId) revert SaleOfferTermsDisagree(4);
+        if (want.quantity != held.quantity) revert SaleOfferTermsDisagree(5);
     }
 
     /// @dev #1067 — reward transfer self-call; the O(1) transfer body lives

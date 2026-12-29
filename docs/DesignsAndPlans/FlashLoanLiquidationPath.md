@@ -105,20 +105,22 @@ Signature:
 ```solidity
 function triggerLiquidationDiscounted(
     uint256 loanId,
-    address recipient,
-    bytes calldata extraData
+    uint256 maxDebt,
+    uint256 minCollateral
 ) external nonReentrant whenNotPaused;
 ```
 
 Parameters:
 - `loanId` — the loan to liquidate.
-- `recipient` — where the seized collateral lands. Usually
-  `msg.sender`; passing a different address enables MEV-bot
-  patterns where the bot calls from a relay address but routes
-  proceeds elsewhere.
-- `extraData` — opaque; passed through to a post-seizure callback
-  if the caller is using flash-loan + same-tx unwind. The caller
-  encodes whatever they need.
+- `maxDebt`: the most the caller pays. The debt grows every second.
+- `minCollateral`: the least collateral the caller takes for it.
+
+Both limits are held against the figures sized in the same call, before
+anything moves (`DiscountedDebtAboveLimit`,
+`DiscountedCollateralBelowLimit`). The seized collateral always goes to
+`msg.sender`, the wallet that paid the debt (#3205). An earlier version of
+this section named a free recipient and a reserved callback argument; neither
+exists.
 
 Pre-checks (identical to `triggerLiquidation` for parity):
 - Sanctions Tier-1 (`LibVaipakam._assertNotSanctioned(msg.sender)`).
@@ -221,9 +223,7 @@ on HF < liquidation_threshold detected:
                    (read from previewDiscountedLiquidation inside the
                    same transaction, #2697 — never estimated off-chain)
                 b. approve diamond for totalDebt, cleared after the call
-                c. diamond.triggerLiquidationDiscounted(loanId, bot, "")
-                   (refused inside the internal-match priority window,
-                   #2734; the preview names that status first)
+                c. diamond.triggerLiquidationDiscounted(loanId, debt, minCollateral)
                 d. sell the previewed seizure → principal through one
                    of the Diamond's registered, enabled swap adapters
                    (#2734), the quote built for exactly that amount with

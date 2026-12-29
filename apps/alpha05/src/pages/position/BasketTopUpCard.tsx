@@ -1,3 +1,4 @@
+import { type FlowScope, flowKey, useFlowScope } from '../../shared/tx/flowKey';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useConfig } from 'wagmi';
 import { Link } from 'react-router-dom';
@@ -52,14 +53,15 @@ import { shortAddress } from '../../shared/ui/format';
 type Hex = `0x${string}`;
 
 /** The store key the basket top-up on one loan keeps its state under. */
-export function basketTopUpKey(loanId: bigint): string {
-  return `position.basketTopUp.${loanId.toString()}`;
+export function basketTopUpKey(scope: FlowScope, loanId: bigint): string {
+  return flowKey('position.basketTopUp', scope, loanId);
 }
 
 /** Whether a step on the loan is chosen or in flight, so the page keeps the
  *  card on screen until the reader closes the finish card. */
 export function useBasketTopUpHeld(loanId: bigint): boolean {
-  const key = basketTopUpKey(loanId);
+  const flowScope = useFlowScope();
+  const key = basketTopUpKey(flowScope, loanId);
   const entry = useTxEntry(key);
   const [action] = useStoredValue<TopUpAction>(`${key}:action`);
   return action !== null || holdsFlow(entry.phase);
@@ -107,7 +109,8 @@ function words(meta: TokenMetaMap | null, format: ReturnType<typeof useCopy>['fo
 export function BasketTopUpCard({ loanId, chain, own, borrowerHolder, active, lendingAsset }: BasketTopUpCardProps) {
   const { text } = useCopy();
   const diamond = chain.diamondAddress as Hex;
-  const key = basketTopUpKey(loanId);
+  const flowScope = useFlowScope();
+  const key = basketTopUpKey(flowScope, loanId);
   const wallet = own.account;
   const holds = borrowerHolder !== null && borrowerHolder.toLowerCase() === wallet.toLowerCase();
   const read = useOwnRead(
@@ -167,7 +170,7 @@ function Facts({ data, meta }: { data: BasketTopUpRead; meta: TokenMetaMap | nul
   const leg = f.reserveLeg as Hex | null;
   const runNow = runNowText(data, leg, w, copy);
   return (
-    <dl className="position-facts-list" data-testid="basket-topup-facts">
+    <dl className="facts" data-testid="basket-topup-facts">
       <dt>{text('basketTopUp.factLegs')}</dt>
       <dd>
         <ul>
@@ -293,12 +296,12 @@ function StepInput({
     <form className="partial-form" onSubmit={submit} noValidate data-testid={`basket-topup-form-${action}`}>
       <h3>{text(ACTION_KEY[action])}</h3>
       {action === 'leg' && (
-        <fieldset className="field">
+        <fieldset className="choice-group">
           <legend>{text('basketTopUp.pickLegLabel')}</legend>
           {steps.legChoices.map((l) => (
-            <label key={l.asset}>
-              <input type="radio" name="basket-topup-leg" checked={first.toLowerCase() === l.asset.toLowerCase()} onChange={() => setFirst(l.asset)} data-testid="basket-topup-leg-choice" />{' '}
-              {w.symbol(l.asset as Hex)}
+            <label className="choice" key={l.asset}>
+              <input type="radio" name="basket-topup-leg" checked={first.toLowerCase() === l.asset.toLowerCase()} onChange={() => setFirst(l.asset)} data-testid="basket-topup-leg-choice" />
+              <span>{w.symbol(l.asset as Hex)}</span>
             </label>
           ))}
           <p className="tier-b">{text('basketTopUp.pickLegHint')}</p>
@@ -366,7 +369,8 @@ function TopUpFlow({
   const diamond = chain.diamondAddress as Hex;
   const account = own.account;
   const identity = reviewIdentity(own);
-  const flowKey = basketTopUpKey(loanId);
+  const flowScope = useFlowScope();
+  const flowKey = basketTopUpKey(flowScope, loanId);
   const [review, setReview] = useStoredValue<TopUpReview>(`${flowKey}:review`);
   const [loadError, setLoadError] = useState<string | null>(null);
   const setStep = useTxNote(flowKey);

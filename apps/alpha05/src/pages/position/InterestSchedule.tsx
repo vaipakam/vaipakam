@@ -31,7 +31,7 @@ export function InterestSchedule({ view: v, meta }: { view: LoanView; meta: Toke
   const cadence = l.periodicInterestCadence;
   // The switch and the pause are stated even when the period itself could
   // not be read: a switch that is off is disclosed whatever else is unknown.
-  const state: SettlementState = settlementState(s, v.periodicOn, v.paused, v.chainNow);
+  const state: SettlementState = settlementState(s, v.periodicOn, v.paused, v.chainNow, v.deadlines?.maturity ?? null);
   const pauseCredit = v.deadlines?.pauseCredit ?? 0n;
 
   const settleValue = (): string | null => {
@@ -42,6 +42,8 @@ export function InterestSchedule({ view: v, meta }: { view: LoanView; meta: Toke
         return text('schedule.settlePaused');
       case 'due':
         return text('schedule.settleOpen');
+      case 'with-loan':
+        return text('schedule.settleWithLoan');
       case 'held':
         return text('schedule.settleHeld');
       case 'running':
@@ -61,7 +63,7 @@ export function InterestSchedule({ view: v, meta }: { view: LoanView; meta: Toke
       <StateNote state={state} amount={amount} />
       {state.kind !== 'off' && <p className="tier-b">{text(l.allowsPartialRepay ? 'schedule.payByPartial' : 'schedule.noPartial')}</p>}
       {pauseCredit > 0n && <p className="tier-a">{text('schedule.pausedStretch')}</p>}
-      {state.kind !== 'off' && state.kind !== 'paused' && <p className="tier-b">{text('schedule.keeper')}</p>}
+      {state.kind !== 'off' && state.kind !== 'paused' && state.kind !== 'with-loan' && <p className="tier-b">{text('schedule.keeper')}</p>}
       {v.chainNow !== null && <p className="tier-b">{format('schedule.chainTime', { time: formatUtc(Number(v.chainNow)) })}</p>}
     </div>
   );
@@ -106,6 +108,8 @@ function StateNote({ state, amount }: { state: SettlementState; amount: (x: bigi
       return <p className="tier-b">{text('schedule.timeUnread')}</p>;
     case 'period-unread':
       return null;
+    case 'with-loan':
+      return <p className="tier-a">{format('schedule.withLoan', { amount: amount(state.shortfall), time: formatUtc(Number(state.dueAt)) })}</p>;
     case 'held':
       return <p className="tier-a">{text('schedule.held')}</p>;
     case 'running':

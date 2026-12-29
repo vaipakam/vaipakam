@@ -35,9 +35,11 @@ import { useOwnRead } from "../reads/useOwnRead";
 import { allowanceSteps } from "../tx/approval";
 import { allowanceMoved, approvalFlow } from "../tx/approvalFlow";
 import { cleanUpLeg } from "../tx/cleanUp";
-import { nftApproval } from "../tx/nftApproval";
-import { operatorApproval } from "../tx/operatorApproval";
-import type { LegOutcome } from "../tx/outcome";
+import { depositRouteOf, type NftStake } from "../nft/nftStake";
+import { checkSend } from "../nft/nftSendCall";
+import { readCommitVault } from "../post/vaultCommit";
+import { nftSend } from "../tx/nftSend";
+import { missing, type LegOutcome } from "../tx/outcome";
 import { askAfter, askThrough } from "../tx/simulate";
 import {
   holdsFlow,
@@ -121,11 +123,12 @@ interface DepositProps {
  * chooses the asset (a suggested token or test collection, or a pasted
  * address, whose standard its contract claims) and the amount, token id or
  * quantity; the review states what leaves the wallet, into which vault, the
- * approval and every consequence. The wallet approves exactly what the
- * deposit needs (an ERC-20 amount, one ERC-721 token, or an ERC-1155
- * collection for this deposit alone, taken back after it), the deposit is
- * sent only after the protocol's dry run passes with the approval in place,
- * and an approval it made is put back if the deposit does not go through.
+ * approval and every consequence. For an ERC-20 the wallet approves exactly
+ * the amount, the deposit is sent only after the protocol's dry run passes
+ * with the approval in place, and an approval it made is put back if the
+ * deposit does not go through. An NFT is approved to nobody (#4988): the
+ * wallet sends it to its own vault, once the vault exists and a dry run of
+ * the send passes.
  * The finish card states what the protocol credited and what left the
  * wallet, from the transaction's own logs.
  */
@@ -500,29 +503,11 @@ function DepositFlow({
   const [loadError, setLoadError] = useState<string | null>(null);
   const setStep = useTxNote(flowKey);
   /** The approval this flow made and has not yet seen used or put back. */
-  const approvalLeft = useRef<
-    | {
-        kind: "erc20";
-        token: Hex;
-        prior: bigint;
-        amount: bigint;
-        since: bigint | null;
-      }
-    | {
-        kind: "erc721";
-        token: Hex;
-        tokenId: bigint;
-        prior: Hex | null;
-        since: bigint;
-      }
-    | null
-  >(null);
-  /** An ERC-1155 operator approval granted for this deposit alone: taken
-   *  back on every ending, the deposit's success included. */
-  const grantLeft = useRef<{
+  const approvalLeft = useRef<{
     token: Hex;
-    tokenId: bigint;
-    since: bigint;
+    prior: bigint;
+    amount: bigint;
+    since: bigint | null;
   } | null>(null);
   const counter = useRef<{ n: number; total: number }>({ n: 0, total: 0 });
 
@@ -537,41 +522,6 @@ function DepositFlow({
     exactAmount: exact,
     setStep,
   });
-  const tokenApproval = (asset: Hex, tokenId: bigint) =>
-    nftApproval(
-      {
-        own,
-        config,
-        chainId: chain.chainId,
-        diamond,
-        copy,
-        tokenName: format("asset.nft", {
-          asset: assetName(asset, meta),
-          id: String(tokenId),
-        }),
-        setStep,
-      },
-      asset,
-      tokenId,
-    );
-  const operator = (
-    asset: Hex,
-    tokenId: bigint,
-    say?: (what: string) => void,
-  ) =>
-    operatorApproval(
-      {
-        own,
-        config,
-        chainId: chain.chainId,
-        diamond,
-        copy,
-        collection: assetName(asset, meta),
-        setStep: (what) => (what === null || !say ? setStep(what) : say(what)),
-      },
-      asset,
-      tokenId,
-    );
   const say = (what: string) =>
     setStep(
       format("flow.stepOf", {
@@ -588,7 +538,6 @@ function DepositFlow({
     const d = r.draft;
     counter.current = { n: 0, total: depositPromptCount(r, "sign") };
     approvalLeft.current = null;
-    grantLeft.current = null;
     // Read again first, so a route closed since the review stops before any
     // prompt; the nonce is one Permit2 has not burned for this wallet.
     const now = await own
@@ -651,6 +600,39 @@ function DepositFlow({
     }
   };
 
+  /** An NFT's deposit is the owner's own send of it. The send is dry-run
+   *  before the first prompt, and again once a vault the flow had to create
+   *  is there; the vault exists before the token leaves the wallet. */
+  const sendNft = async (r: DepositReview, stake: NftStake): Promise<Hex> => {
+    counter.current = { n: 0, total: depositPromptCount(r) };
+    const token = depositName(r, meta, copy);
+    const io = nftSend({
+      own,
+      config,
+      chainId: chain.chainId,
+      diamond,
+      copy,
+      tokenName: token,
+      say,
+    });
+    const check = async (at: NftStake, vault: Hex) => {
+      const { transfer } = await checkSend(own, diamond, at, vault, null, null);
+      if (transfer.kind === "refused")
+        throw stopped("DepositStopped", format("nftSend.refused", { reason: transfer.reason }));
+      if (transfer.kind === "unread")
+        throw stopped("DepositStopped", format("nftSend.checkUnread", { reason: transfer.reason }));
+    };
+    if (stake.vault === null)
+      await check(stake, (await own.read((c) => readCommitVault(c, diamond, account))).value);
+    const { vault, since } = await io.ready(stake, depositRouteOf);
+    await check({ ...stake, vault, blockNumber: since }, vault);
+    try {
+      return await io.submit(stake, vault, null);
+    } catch (e) {
+      throw stoppedSend("DepositStopped", e, (reason) => reason);
+    }
+  };
+
   const tx = useTrackedTx({
     key: flowKey,
     chainId: chain.chainId,
@@ -660,84 +642,38 @@ function DepositFlow({
       if (!review) throw new Error("no deposit under review");
       const r = review;
       if (depositRoute(r, chosenRoute) === "sign") return sendSigned(r);
+      const h = r.holding;
+      if (h.kind === "nft") return sendNft(r, h.stake);
       const d = r.draft;
       counter.current = { n: 0, total: depositPromptCount(r) };
       approvalLeft.current = null;
-      grantLeft.current = null;
 
       // 1. The approval, read again first so a change since the review stops
       //    before any prompt, and a stop puts back exactly what was there.
       // The block the approval landed in: the dry run is asked of a source
       // that has reached it, never one that has not seen the approval yet.
       let approvedAt: bigint | null = null;
-      const h = r.holding;
-      if (h.kind === "erc721") {
-        const ap = tokenApproval(d.asset, d.tokenId);
-        const now = await ap.read();
-        const needed = !(
-          now.approvedForAll ||
-          (now.approved !== null &&
-            now.approved.toLowerCase() === diamond.toLowerCase())
-        );
-        if ((needed ? 1 : 0) !== h.approvalSteps) throw allowanceMoved(copy);
-        if (needed) {
-          say(
-            format("nftApproval.step", {
-              token: format("asset.nft", {
-                asset: assetName(d.asset, meta),
-                id: String(d.tokenId),
-              }),
-            }),
-          );
-          const since = await ap.approve(now.approved);
-          approvedAt = since;
-          approvalLeft.current = {
-            kind: "erc721",
-            token: d.asset,
-            tokenId: d.tokenId,
-            prior: now.approved,
-            since,
-          };
-        }
-      } else if (h.kind === "erc1155") {
-        const ap = operator(d.asset, d.tokenId, say);
-        const now = await ap.read();
-        if ((now.approvedForAll ? 0 : 2) !== h.approvalSteps)
-          throw allowanceMoved(copy);
-        if (!now.approvedForAll) {
-          say(
-            format("operatorApproval.step", {
-              collection: assetName(d.asset, meta),
-            }),
-          );
-          const since = await ap.grant();
-          approvedAt = since;
-          grantLeft.current = { token: d.asset, tokenId: d.tokenId, since };
-        }
-      } else {
-        const io = allowanceIo(d.asset, (v, i, of) =>
-          say(
-            of === 2 && i === 0
-              ? text("approval.stepZero")
-              : format("approval.step", { amount: exact(d.asset, v) }),
-          ),
-        );
-        const prior = await readAllowance(d.asset);
-        if (prior !== h.allowance) throw allowanceMoved(copy);
-        const steps =
-          prior >= d.amount ? [] : await allowanceSteps(io, prior, d.amount);
-        if (steps.length !== h.approvalSteps) throw allowanceMoved(copy);
-        if (steps.length > 0) {
-          const since = await approveExactly(io, d.asset, d.amount, prior);
-          approvedAt = since;
-          approvalLeft.current = {
-            kind: "erc20",
-            token: d.asset,
-            prior,
-            amount: d.amount,
-            since,
-          };
-        }
+      const io = allowanceIo(d.asset, (v, i, of) =>
+        say(
+          of === 2 && i === 0
+            ? text("approval.stepZero")
+            : format("approval.step", { amount: exact(d.asset, v) }),
+        ),
+      );
+      const prior = await readAllowance(d.asset);
+      if (prior !== h.allowance) throw allowanceMoved(copy);
+      const steps =
+        prior >= d.amount ? [] : await allowanceSteps(io, prior, d.amount);
+      if (steps.length !== h.approvalSteps) throw allowanceMoved(copy);
+      if (steps.length > 0) {
+        const since = await approveExactly(io, d.asset, d.amount, prior);
+        approvedAt = since;
+        approvalLeft.current = {
+          token: d.asset,
+          prior,
+          amount: d.amount,
+          since,
+        };
       }
 
       // What was approved is put back by the tracker, on every ending.
@@ -774,18 +710,11 @@ function DepositFlow({
       }
     },
     // A sent deposit that did not take effect used none of the approval.
-    approvalStands: () => approvalLeft.current !== null || grantLeft.current !== null,
+    approvalStands: () => approvalLeft.current !== null,
     unwind: async () => {
       const left = approvalLeft.current;
       approvalLeft.current = null;
       if (!left) return null;
-      if (left.kind === "erc721") {
-        const after = await tokenApproval(left.token, left.tokenId).putBack(
-          left.prior,
-          left.since,
-        );
-        return cleanUpLeg(after, text("nftApproval.legBack"));
-      }
       const after = await putBack(
         left.token,
         left.prior,
@@ -797,26 +726,6 @@ function DepositFlow({
         format("approval.legBack", { amount: exact(left.token, left.prior) }),
       );
     },
-    release: async () => {
-      const left = grantLeft.current;
-      grantLeft.current = null;
-      if (!left) return null;
-      const after = await operator(left.token, left.tokenId, say).revoke(
-        left.since,
-      );
-      return cleanUpLeg(
-        after,
-        format("operatorApproval.leg", {
-          collection: assetName(left.token, meta),
-        }),
-      );
-    },
-    held: () =>
-      grantLeft.current
-        ? format("operatorApproval.pendingNote", {
-            collection: assetName(grantLeft.current.token, meta),
-          })
-        : null,
     measure: async (receipt, at) =>
       review
         ? measure(
@@ -837,8 +746,7 @@ function DepositFlow({
   ): LegOutcome[] => {
     const d = r.draft;
     const legs: LegOutcome[] = [];
-    // A deposit that took effect used the approval it made (an ERC-721
-    // transfer clears its own approval).
+    // A deposit that took effect used the approval it made.
     approvalLeft.current = null;
     const name = depositName(r, meta, copy);
     // The signed route's entry names the deposit with its own event.
@@ -853,18 +761,14 @@ function DepositFlow({
     });
     const want = d.standard === "erc721" ? 1n : d.amount;
     if (credited === null)
-      legs.push({
-        status: "not-done",
-        label: creditLabel,
-        reason: text("vaultDeposit.notCredited"),
-      });
+      legs.push(missing(creditLabel, text("vaultDeposit.notCredited")));
     else if (credited === want)
       legs.push({ status: "done", label: creditLabel });
     else
       legs.push({
-        status: "not-done",
+        status: "done",
         label: creditLabel,
-        reason: format("vaultDeposit.creditedOther", {
+        note: format("vaultDeposit.creditedOther", {
           amount: credited.toString(),
           expected: want.toString(),
         }),
@@ -886,11 +790,7 @@ function DepositFlow({
       legs.push(
         tokenMoved(logs, d.asset, d.tokenId, account, vault)
           ? { status: "done", label: movedLabel }
-          : {
-              status: "not-done",
-              label: movedLabel,
-              reason: text("vaultDeposit.notMoved"),
-            },
+          : missing(movedLabel, text("vaultDeposit.notMoved")),
       );
     else if (d.standard === "erc1155") {
       const units = quantityMoved(logs, d.asset, d.tokenId, account, vault);
@@ -898,7 +798,7 @@ function DepositFlow({
         units === d.amount
           ? { status: "done", label: movedLabel }
           : {
-              status: units === 0n ? "not-done" : "unknown",
+              status: "unknown",
               label: movedLabel,
               reason: format("vaultDeposit.movedOther", {
                 amount: units.toString(),
@@ -1019,7 +919,7 @@ function DepositFlow({
     const what = depositChanged(review, next, copy, route);
     if (current()) setReview(next);
     if (what !== null) return { kind: "changed", what };
-    const blockers = depositBlockers(next, account, copy, shortText(next));
+    const blockers = depositBlockers(next, copy, shortText(next));
     if (blockers.length > 0)
       return {
         kind: "refused",
@@ -1041,7 +941,7 @@ function DepositFlow({
   };
 
   const blockers = review
-    ? depositBlockers(review, account, copy, shortText(review))
+    ? depositBlockers(review, copy, shortText(review))
     : [];
   const gate = review
     ? {

@@ -18,16 +18,17 @@ import { erc20Abi, type Abi, type PublicClient } from 'viem';
 import { LoanClockFacetABI, LoanFacetABI, RefinanceFacetABI } from '@vaipakam/contracts/abis';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { CopyAccess } from '../copy/useCopy';
-import { repayVerdict, STATUS_FALLBACK_PENDING } from '../eligibility/repay';
+import { repayVerdict, STATUS_FALLBACK_PENDING, type RepayWindow } from '../eligibility/repay';
 import type { Verdict } from '../eligibility/types';
 import type { LoanDetails } from '../positions/loanView';
 import { allowanceSteps } from '../tx/approval';
 import { putBackPrompts } from './approvalCap';
 import { tokenAcceptsApproval } from '../offers/reads';
 import { readPayoff, readPayoffAt, type Payoff } from './payoff';
-import { readBorrowerRoute, readLiveHolderOrNull } from '../positions/positionNft';
+import { ORDER_STEP, readBorrowerRoute, readLiveHolderOrNull, type OrderAsk } from '../positions/positionNft';
 import { answerOrNull } from '../reads/answer';
 import { readVaultPayFacts, vaultPayNote } from '../vault/vaultPay';
+import { readRepayWindow, fullCap } from './window';
 
 type Hex = `0x${string}`;
 
@@ -48,6 +49,9 @@ export interface RepayReview {
   /** Effective end of the grace period (the loan clock); null when unread
    *  or when the loan is in fallback (a repayment then cures it). */
   graceEnd: bigint | null;
+  /** Whether the protocol takes a repayment now, by its own answer; null
+   *  when unread. */
+  repayWindow: RepayWindow | null;
   /** The effective due date (the loan clock); null when unread or in
    *  fallback. Grace runs from here to `graceEnd`. */
   maturity: bigint | null;
@@ -55,9 +59,9 @@ export interface RepayReview {
   /** #4245 — whether the pending swap-to-repay order can no longer fill;
    *  null when none is pending or unread. */
   swapOrderDead: boolean | null;
-  /** Whether the pending order is one anyone posted in the grace period,
-   *  which the repayment takes down; null when none is pending or unread. */
-  orderByAnyone: boolean | null;
+  /** Whether the pending order comes down for this step (true) or refuses it
+   *  (false); null when none is pending or it was not read. */
+  orderGivesWay: boolean | null;
   /** The refinance request recorded for this loan: its offer id (0n when
    *  none was ever recorded) and whether it still stands by the protocol's
    *  own rule (`getRefinanceRequest`'s `live`: not cancelled, taken,
@@ -89,26 +93,28 @@ export interface RepayReview {
 
 /** The loan's own facts: one connection, read together. Shared with the
  *  partial repayment's review, which reads the same loan. */
-export async function readLoanFacts(c: PublicClient, diamond: Hex, loanId: bigint, blockNumber?: bigint) {
+export async function readLoanFacts(c: PublicClient, diamond: Hex, loanId: bigint, ask: Omit<OrderAsk, 'loanId'>, blockNumber?: bigint) {
   const loan = (await c.readContract({ address: diamond, abi: LOAN, functionName: 'getLoanDetails', args: [loanId], blockNumber })) as LoanDetails;
-  const [lenderHolder, borrowerHolder, dates, borrowerRoute, refinance] = await Promise.all([
+  const [lenderHolder, borrowerHolder, dates, borrowerRoute, refinance, repayWindow] = await Promise.all([
     readLiveHolderOrNull(c, diamond, loan.lenderTokenId, blockNumber),
     readLiveHolderOrNull(c, diamond, loan.borrowerTokenId, blockNumber),
     loan.status === STATUS_FALLBACK_PENDING
       ? null
       : answerOrNull(c.readContract({ address: diamond, abi: LOAN_CLOCK, functionName: 'getLoanDeadlines', args: [loanId], blockNumber }) as Promise<readonly [bigint, bigint, bigint, bigint]>),
-    readBorrowerRoute(c, diamond, loan.borrowerTokenId, loanId, blockNumber),
+    readBorrowerRoute(c, diamond, loan.borrowerTokenId, { loanId, ...ask }, blockNumber),
     answerOrNull(c.readContract({ address: diamond, abi: REFINANCE, functionName: 'getRefinanceRequest', args: [loanId], blockNumber }) as Promise<readonly [bigint, boolean]>),
+    readRepayWindow(c, diamond, loanId, blockNumber),
   ]);
   return {
     loan,
     lenderHolder,
     borrowerHolder,
     graceEnd: dates ? dates[3] : null,
+    repayWindow,
     maturity: dates ? dates[2] : null,
     borrowerLock: borrowerRoute.lock,
     swapOrderDead: borrowerRoute.swapOrderDead,
-    orderByAnyone: borrowerRoute.orderByAnyone,
+    orderGivesWay: borrowerRoute.orderGivesWay,
     refinance: refinance ? { offerId: refinance[0], live: refinance[1] } : null,
   };
 }
@@ -130,9 +136,9 @@ export async function readRepayReview(
 ): Promise<RepayReview> {
   const account = own.account;
   const r = <T>(fn: (c: PublicClient) => Promise<T>) => own.read(fn).then((x) => x.value);
-  const facts = await r((c) => readLoanFacts(c, diamond, loanId));
+  const facts = await r((c) => readLoanFacts(c, diamond, loanId, { step: ORDER_STEP.RepaidInFull, by: account }));
   const { loan } = facts;
-  const cap = facts.graceEnd;
+  const cap = fullCap(facts);
   const payoff = await r(async (c): Promise<Payoff> => {
     const fresh = await readPayoff(c, diamond, loanId, cap);
     if (keepBy === null) return fresh;
@@ -166,10 +172,11 @@ export async function readRepayReview(
       recordedLender: loan.lender,
       lenderHolder: facts.lenderHolder,
       graceEnd: facts.graceEnd,
+      repayWindow: facts.repayWindow,
       chainNow: payoff.chainNow,
       borrowerLock: facts.borrowerLock,
       swapOrderDead: facts.swapOrderDead,
-      orderByAnyone: facts.orderByAnyone,
+      orderGivesWay: facts.orderGivesWay,
     },
     account,
     copy,
@@ -182,10 +189,11 @@ export async function readRepayReview(
     lenderHolder: facts.lenderHolder,
     borrowerHolder: facts.borrowerHolder,
     graceEnd: facts.graceEnd,
+    repayWindow: facts.repayWindow,
     maturity: facts.maturity,
     borrowerLock: facts.borrowerLock,
     swapOrderDead: facts.swapOrderDead,
-    orderByAnyone: facts.orderByAnyone,
+    orderGivesWay: facts.orderGivesWay,
     refinance: facts.refinance,
     payoff,
     capped,
@@ -253,7 +261,7 @@ export function changedBetween(a: RepayReview, b: RepayReview, copy: Pick<CopyAc
     a.borrowerHolder !== b.borrowerHolder ||
     a.borrowerLock !== b.borrowerLock ||
     a.swapOrderDead !== b.swapOrderDead ||
-    a.orderByAnyone !== b.orderByAnyone ||
+    a.orderGivesWay !== b.orderGivesWay ||
     dateSooner(a.graceEnd, b.graceEnd) ||
     dateSooner(a.maturity, b.maturity) ||
     a.refinance?.offerId !== b.refinance?.offerId ||
@@ -265,7 +273,7 @@ export function changedBetween(a: RepayReview, b: RepayReview, copy: Pick<CopyAc
   if (a.source === 'vault') {
     if (a.loan.borrower !== b.loan.borrower || !sameVaultPay(a.vault, b.vault, b.payoff.now)) return text('vaultPay.changed');
   } else if (a.allowance !== b.allowance || a.approvalSteps !== b.approvalSteps || a.balance < a.payoff.now !== b.balance < b.payoff.now) return text('repay.changedFunds');
-  if (a.verdict.state !== b.verdict.state || a.verdict.refusals[0]?.code !== b.verdict.refusals[0]?.code) return text('repay.changedVerdict');
+  if (a.repayWindow !== b.repayWindow || a.verdict.state !== b.verdict.state || a.verdict.refusals[0]?.code !== b.verdict.refusals[0]?.code) return text('repay.changedVerdict');
   return null;
 }
 

@@ -56,6 +56,9 @@ contract InstantFillFacet {
     /// @notice The source's price is above the borrower's highest accepted
     ///         rate.
     error InstantRateAboveLimit(uint256 rateBps, uint256 maxRateBps);
+    /// @notice What is still wanted is less than the least this lender offer
+    ///         lends in one loan.
+    error InstantBelowOfferLeast(uint256 wanted, uint256 least);
     /// @notice The offer is not a source for this request: not an ERC-20
     ///         lender offer on this pair, or its interest is owed for the full
     ///         term (an instant-market loan carries interest by time).
@@ -148,12 +151,11 @@ contract InstantFillFacet {
         s.instantTakerActive = true;
         s.instantRateFarAck = r.rateFarFromAverageAcknowledged;
         // The match core, hosted once on OfferMatchFacet; no matcher, so no
-        // match share is paid. The borrower side's collateral is the floor,
-        // so the match locks exactly the share drawn above.
+        // match share is paid. The borrower side states exactly the
+        // share drawn above and is one whole fill, so the match locks it all.
         res.loanId = OfferMatchFacet(address(this)).matchCoreValues(
             lenderSide,
             borrowerSide,
-            res.collateral,
             address(0),
             isSlot ? LibVaipakam.LoanSource.Slot : LibVaipakam.LoanSource.BookMatch,
             isSlot ? bytes32(uint256(r.source.slot)) : bytes32(r.source.offerId)
@@ -311,6 +313,10 @@ contract InstantFillFacet {
             uint256 left = cap > o.amountFilled ? cap - o.amountFilled : 0;
             amount = left < r.remaining ? left : r.remaining;
             if (amount == 0) revert InstantNothingToFill();
+            // The offer lends no less than its least amount, so one asked for
+            // less is not a source of this fill: said here, before the match
+            // would refuse it, so the preview skips it as the fill does.
+            if (amount < o.amount) revert InstantBelowOfferLeast(amount, o.amount);
         }
     }
 

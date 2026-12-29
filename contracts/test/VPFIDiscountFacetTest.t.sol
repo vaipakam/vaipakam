@@ -3,6 +3,7 @@ pragma solidity ^0.8.29;
 
 import {LibTestOutflow} from "./helpers/LibTestOutflow.sol";
 import {LibPositionNFT} from "../src/libraries/LibPositionNFT.sol";
+import {LibTestStorageSlots} from "./helpers/LibTestStorageSlots.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
 import {SetupTest} from "./SetupTest.t.sol";
 import {Vm} from "forge-std/Vm.sol";
@@ -46,13 +47,12 @@ import {LibTestVaultBeacon} from "./helpers/LibTestVaultBeacon.sol";
 import {LibTestGuard} from "./helpers/LibTestGuard.sol";
 import {LibTestListingExecutor} from "./helpers/LibTestListingExecutor.sol";
 import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
+import {LibTestFees} from "./helpers/LibTestFees.sol";
 
 /// @title VPFIDiscountFacetTest
 /// @notice Exercises the borrower VPFI discount mechanism end-to-end
 ///         (docs/TokenomicsTechSpec.md):
 ///          - depositVPFIToVault / withdrawVPFIFromVault (encumbrance-aware)
-///          - the discount price-anchor config (setVPFIDiscountRate /
-///            setVPFIDiscountETHPriceAsset)
 ///          - OfferAcceptFacet.acceptOffer hold-tier LIF discount gated by
 ///            the platform-level VPFI-discount consent flag (happy +
 ///            fallback branches)
@@ -66,20 +66,9 @@ contract VPFIDiscountFacetTest is SetupTest {
     // References to `vpfiDiscountFacet` below resolve to the inherited
     // SetupTest field.
     VPFIToken internal vpfiToken;
-    ERC20Mock internal weth; // ETH price-reference asset
 
-    // Discount price anchor: 1 VPFI = 0.001 ETH → 1e15 wei per VPFI (18 dec).
-    // Seeds `setVPFIDiscountRate` so the fee-discount conversion chain has a
-    // non-zero VPFI price (the issuer fixed-rate sale was removed in #687-A).
-    uint256 internal constant RATE_WEI_PER_VPFI = 1e15;
     // Diamond VPFI reserve seeded for interaction rewards.
     uint256 internal constant DIAMOND_VPFI_RESERVE = 200_000 ether;
-
-    // Price constants for the conversion chain. mockERC20 is the lending
-    // asset (already priced in SetupTest at $1 with 8 decimals). WETH is
-    // set to $2000 with 8 decimals so the USD→ETH leg produces a sane,
-    // non-zero feeWei under default fuzz inputs.
-    uint256 internal constant ETH_USD_PRICE = 2000e8;
 
     address internal treasuryRecipient;
 
@@ -94,11 +83,12 @@ contract VPFIDiscountFacetTest is SetupTest {
         uint256 amount,
         address recipient
     );
-    event VPFIYieldFeeDiscountApplied(
+    event LenderInterestFeeLowered(
         uint256 indexed loanId,
-        address indexed lender,
-        address indexed lendingAsset,
-        uint256 vpfiDeducted
+        address indexed holder,
+        address asset,
+        uint256 fullFee,
+        uint256 loweredBy
     );
 
     function setUp() public {
@@ -133,19 +123,6 @@ contract VPFIDiscountFacetTest is SetupTest {
         // #229 — VPFIDiscountFacet is now cut by `SetupTest.setupHelper()`.
         // The prior local `new VPFIDiscountFacet()` + local diamondCut
         // here would double-cut the same selectors and revert. Dropped.
-
-        // Configure the discount price anchor + ETH reference asset.
-        weth = new ERC20Mock("Wrapped Ether", "WETH", 18);
-        _facet().setVPFIDiscountRate(RATE_WEI_PER_VPFI);
-        _facet().setVPFIDiscountETHPriceAsset(address(weth));
-
-        // Mock the WETH oracle feed. SetupTest already mocks mockERC20 at
-        // $1/8dec; we overlay a WETH feed at $2000/8dec.
-        vm.mockCall(
-            LibTestPriceGuard.guardOf(address(diamond)),
-            abi.encodeWithSelector(OracleFacet.getAssetPrice.selector, address(weth)),
-            abi.encode(ETH_USD_PRICE, uint8(8))
-        );
     }
 
     // ─── Shorthand ───────────────────────────────────────────────────────────
@@ -329,7 +306,7 @@ contract VPFIDiscountFacetTest is SetupTest {
                 borrower
             )
         );
-        _facet().withdrawVPFIFromVault(staked);
+        _facet().withdrawVPFIFromVault(staked, borrower, staked);
     }
 
     // ─── RL-2 — VaultVpfiDebited observability event ─────────────────────────
@@ -350,7 +327,7 @@ contract VPFIDiscountFacetTest is SetupTest {
         vm.expectEmit(true, false, false, true, address(diamond));
         emit VaultVpfiDebited(borrower, unstake, borrower);
         vm.prank(borrower);
-        _facet().withdrawVPFIFromVault(unstake);
+        _facet().withdrawVPFIFromVault(unstake, borrower, unstake);
     }
 
     /// @notice The debit event is VPFI-only by design: a plain ERC-20 vault
@@ -413,11 +390,11 @@ contract VPFIDiscountFacetTest is SetupTest {
                 free
             )
         );
-        _facet().withdrawVPFIFromVault(free + 1 ether);
+        _facet().withdrawVPFIFromVault(free + 1 ether, borrower, free + 1 ether);
 
         // Unstaking exactly the free balance succeeds.
         vm.prank(borrower);
-        _facet().withdrawVPFIFromVault(free);
+        _facet().withdrawVPFIFromVault(free, borrower, free);
         assertEq(
             vpfiToken.balanceOf(_buyerVault(borrower)),
             encumbered,
@@ -436,7 +413,7 @@ contract VPFIDiscountFacetTest is SetupTest {
         _facet().depositVPFIToVault(staked);
 
         vm.prank(borrower);
-        _facet().withdrawVPFIFromVault(staked);
+        _facet().withdrawVPFIFromVault(staked, borrower, staked);
         assertEq(vpfiToken.balanceOf(_buyerVault(borrower)), 0);
     }
 
@@ -588,11 +565,9 @@ contract VPFIDiscountFacetTest is SetupTest {
             500 ether
         );
 
-        // A withdrawal's event shows the record left, not the holding.
-        vm.expectEmit(true, false, false, true, address(diamond));
-        emit VPFIDiscountFacet.VPFIWithdrawnFromVault(borrower, 200 ether, 300 ether);
+        // A withdrawal takes the record down, not the holding shown.
         vm.prank(borrower);
-        _facet().withdrawVPFIFromVault(200 ether);
+        _facet().withdrawVPFIFromVault(200 ether, borrower, 200 ether);
 
         // Holding below the record: the smaller of the two shows.
         vm.mockCall(
@@ -639,8 +614,8 @@ contract VPFIDiscountFacetTest is SetupTest {
         // then the 99/1 treasury/matcher split.
         (, , uint256 dBorrower) = _facet().getVPFIDiscountTier(borrower);
         assertEq(dBorrower, 1000, "tier 1 hold discount = 10%");
-        uint256 baseLif = (principal * LibVaipakam.LOAN_INITIATION_FEE_BPS) /
-            10_000;
+        // The default fee for 30 days is held to its yearly limit, 1.2%.
+        uint256 baseLif = (principal * 120 * 30) / (365 * 10_000);
         uint256 discountedLif = (baseLif * (10_000 - dBorrower)) / 10_000;
         // #4226 — the borrower accepts, so it made the fill: a party to the
         // loan is paid no matcher slice and the treasury leg is the whole
@@ -713,10 +688,11 @@ contract VPFIDiscountFacetTest is SetupTest {
 
         _signAndAcceptOffer(borrower, borrowerPk, offerId);
 
-        // Fee = 0.2% of principal for a 30-day loan flows into treasury in
+        // The default fee for 30 days, held to its yearly limit of 1.2% (9.86
+        // on 10,000), flows into treasury in
         // the lending asset. The borrower accepts, so it made the fill and
         // no matcher slice is paid (#4226: nothing goes to a party).
-        uint256 expectedFee = (principal * 20) / 10_000;
+        uint256 expectedFee = (principal * 120 * 30) / (365 * 10_000);
         assertEq(
             IERC20(mockERC20).balanceOf(treasuryRecipient) - treasuryErc20Before,
             expectedFee,
@@ -749,6 +725,11 @@ contract VPFIDiscountFacetTest is SetupTest {
             ),
             abi.encode(LibVaipakam.LiquidityStatus.Illiquid)
         );
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.liquidityAnswer.selector, mockERC20),
+            abi.encode(LibVaipakam.LiquidityStatus.Illiquid, address(0))
+        );
         // Collateral flag also needs consent; we already pass true below.
 
         uint256 principal = 10_000 ether;
@@ -775,108 +756,13 @@ contract VPFIDiscountFacetTest is SetupTest {
         );
     }
 
-    // ─── emitYieldFeeDiscountApplied access control ──────────────────────────
-
-    function testEmitYieldFeeDiscountAppliedRevertsWhenCalledDirectly() public {
-        vm.prank(address(0xBEEF));
-        vm.expectRevert(IVaipakamErrors.UnauthorizedCrossFacetCall.selector);
-        _facet().emitYieldFeeDiscountApplied(
-            1,
-            address(this),
-            mockERC20,
-            1 ether
-        );
-    }
-
     // ─── Lender Yield Fee Discount (Tokenomics §6) ───────────────────────────
-
-    /// @notice Happy path: lender has consent + funded vault → on full
-    ///         repayment the 1% treasury cut is paid in VPFI from the
-    ///         lender's vault, and the lender keeps 100% of interest in
-    ///         the lending asset.
-    function testRepayAppliesLenderYieldFeeDiscount() public {
-        uint256 principal = 10_000 ether;
-
-        // Lender funds vault via the sanctioned deposit path BEFORE the
-        // offer is accepted — this is the only path that wires the lender
-        // into `rollupUserDiscount`, which stamps their current tier so
-        // it applies for the full loan window. Raw `transfer(vault, …)`
-        // bypasses the rollup entirely and (correctly) yields a zero
-        // time-weighted average at settlement.
-        vpfiToken.transfer(lender, 5_000 ether);
-        vm.startPrank(lender);
-        vpfiToken.approve(address(diamond), 5_000 ether);
-        _facet().depositVPFIToVault(5_000 ether);
-        _facet().setVPFIDiscountConsent(true);
-        vm.stopPrank();
-        // T-087 Sub 1.B — elapse the min-history gate so the lender's
-        // EFFECTIVE_TIER releases before the loan opens.
-        vm.warp(block.timestamp + 4 days);
-
-        uint256 offerId = _createLenderErc20Offer(principal);
-
-        // Borrower accepts normally (no borrower discount).
-        _approveAndAcceptForLoan(offerId, principal);
-        uint256 loanId = 1;
-
-        address lenderVault = VaultFactoryFacet(address(diamond))
-            .getOrCreateUserVault(lender);
-
-        // Advance past the full loan duration so interest fully accrues.
-        vm.warp(block.timestamp + 30 days);
-
-        // Borrower pre-approves the repay amount (principal + interest).
-        // interestRateBps = 500 (5%), duration 30d → interest ≈ principal
-        // * 500 * 30 / (365 * 10000) ≈ 0.4% of principal. Approve the
-        // full principal + a generous interest pad.
-        uint256 approvalPad = principal + (principal / 10);
-        ERC20Mock(mockERC20).mint(borrower, approvalPad);
-        vm.prank(borrower);
-        IERC20(mockERC20).approve(address(diamond), approvalPad);
-
-        uint256 treasuryERC20Before = IERC20(mockERC20).balanceOf(
-            treasuryRecipient
-        );
-        uint256 treasuryVpfiBefore = vpfiToken.balanceOf(treasuryRecipient);
-        uint256 lenderVaultBefore = IERC20(mockERC20).balanceOf(lenderVault);
-        uint256 lenderVpfiBefore = vpfiToken.balanceOf(lenderVault);
-
-        vm.prank(borrower);
-        RepayFacet(address(diamond)).repayLoan(loanId);
-
-        // Treasury did NOT receive any lending-asset yield-fee cut.
-        assertEq(
-            IERC20(mockERC20).balanceOf(treasuryRecipient),
-            treasuryERC20Before,
-            "treasury ERC20 untouched on lender discount path"
-        );
-        // Treasury DID receive VPFI (exact amount matches vault debit).
-        uint256 treasuryVpfiDelta = vpfiToken.balanceOf(treasuryRecipient) -
-            treasuryVpfiBefore;
-        uint256 lenderVpfiDelta = lenderVpfiBefore -
-            vpfiToken.balanceOf(lenderVault);
-        assertGt(treasuryVpfiDelta, 0, "treasury got VPFI");
-        assertEq(
-            treasuryVpfiDelta,
-            lenderVpfiDelta,
-            "VPFI conserved: lender vault delta == treasury delta"
-        );
-        // Lender vault received principal + full interest (no haircut).
-        uint256 lenderVaultDelta = IERC20(mockERC20).balanceOf(lenderVault) -
-            lenderVaultBefore;
-        assertGe(
-            lenderVaultDelta,
-            principal,
-            "lender vault at least principal"
-        );
-    }
 
     /// @notice #1352 (Codex P2) — the lender yield-fee discount is clamped at
     ///         the uniform 50% ceiling (`MAX_FEE_DISCOUNT_BPS`), even when
     ///         governance configures a tier discount above it (the setter
     ///         permits up to `MAX_DISCOUNT_BPS = 9000`). Differential proof
-    ///         over the direct-reduction path (peg unset, so both loans take
-    ///         the SAME settlement branch): two identical loans by the same
+    ///         over the settlement: two identical loans by the same
     ///         tier-4 lender — one with the tier-4 discount set to exactly 50%,
     ///         one set to 90% — must leave the SAME lending-asset yield fee in
     ///         the treasury. Without the clamp the 90% loan would let the
@@ -896,19 +782,12 @@ contract VPFIDiscountFacetTest is SetupTest {
         vm.stopPrank();
         vm.warp(block.timestamp + 4 days); // clear min-history gate
 
-        // Force the DIRECT-REDUCTION branch (E-1 #1203): with the VPFI price
-        // peg unset, `tryApplyYieldFee` fails and settlement reduces the
-        // lending-asset treasury cut by the (clamped) tier bps. This keeps both
-        // loans on one path, so the treasury delta is a clean, monotonic proxy
-        // for the applied discount.
-        _facet().setVPFIDiscountRate(0);
-
         // ── Loan A: tier-4 discount = exactly 50% (the clamp boundary) ──
-        ConfigFacet(address(diamond)).setVpfiTierDiscountBps(1000, 1500, 2000, 5000);
+        LibTestFees.setTierDiscounts(address(diamond), 1000, 1500, 2000, 5000);
         uint256 treasuryFeeA = _openRepayAndMeasureTreasuryYieldFee(principal, 1);
 
         // ── Loan B: tier-4 discount = 90% (above the clamp) ──
-        ConfigFacet(address(diamond)).setVpfiTierDiscountBps(1000, 1500, 2000, 9000);
+        LibTestFees.setTierDiscounts(address(diamond), 1000, 1500, 2000, 9000);
         uint256 treasuryFeeB = _openRepayAndMeasureTreasuryYieldFee(principal, 2);
 
         assertGt(treasuryFeeA, 0, "clamp test: treasury collected the un-discounted half");
@@ -989,17 +868,13 @@ contract VPFIDiscountFacetTest is SetupTest {
         );
     }
 
-    // ─── E-1 (#1203) — direct-reduction delivery when no VPFI price source ────
+    // ─── E-1 (#1203) — the discount lowers the fee in its own asset ────
 
-    /// @notice Full loan setup with a consenting, tiered lender BUT no VPFI
-    ///         price source configured: the hold-tier discount is delivered as
-    ///         a direct reduction of the lending-asset treasury fee — treasury
+    /// @notice A consenting, tiered lender: the hold-tier discount lowers the
+    ///         treasury's fee in the lending asset — treasury
     ///         gets `fullFee × (1 − effBps)`, the lender keeps the difference,
     ///         and NO VPFI moves.
-    function testRepayDirectReductionWhenNoPriceSource() public {
-        // Unset the price source seeded in setUp → direct-reduction regime.
-        _facet().setVPFIDiscountRate(0);
-
+    function testRepayLowersTheFeeInTheLendingAsset() public {
         uint256 principal = 10_000 ether;
 
         // Lender funds vault via the sanctioned deposit (wires the rollup) +
@@ -1017,7 +892,7 @@ contract VPFIDiscountFacetTest is SetupTest {
         uint256 loanId = 1;
 
         // The lender holds 5,000 VPFI steadily from before the loan through
-        // settlement (no VPFI moves on the direct path), past the min-history
+        // settlement (no VPFI moves), past the min-history
         // gate, so the effective settlement discount equals the raw tier bps.
         (, , uint256 effBps) = _facet().getVPFIDiscountTier(lender);
         assertGt(effBps, 0, "lender should hold a non-zero tier");
@@ -1036,8 +911,10 @@ contract VPFIDiscountFacetTest is SetupTest {
         uint256 lenderVpfiBefore = vpfiToken.balanceOf(lenderVault);
         uint256 borrowerBefore = IERC20(mockERC20).balanceOf(borrower);
 
+        vm.recordLogs();
         vm.prank(borrower);
         RepayFacet(address(diamond)).repayLoan(loanId);
+        (address asset, uint256 statedFull, uint256 loweredBy) = _feeLowered(vm.getRecordedLogs(), loanId, lender);
 
         // Fee base = interest (+ any late fee) = what the borrower paid over
         // principal; the discount is a treasury→lender reallocation, so the
@@ -1057,6 +934,9 @@ contract VPFIDiscountFacetTest is SetupTest {
             expectedTreasury,
             "treasury got the tier-reduced lending-asset fee"
         );
+        assertEq(asset, mockERC20, "stated in the asset the fee is taken in");
+        assertEq(statedFull, fullFee, "stated full fee");
+        assertEq(loweredBy, reduction, "stated reduction");
         // And strictly less than the undiscounted fee, but non-zero.
         assertLt(expectedTreasury, fullFee, "fee is reduced");
         assertGt(expectedTreasury, 0, "fee not fully waived (partial reduction)");
@@ -1073,11 +953,9 @@ contract VPFIDiscountFacetTest is SetupTest {
         );
     }
 
-    /// @notice No price source + lender has NOT consented → the full
-    ///         lending-asset treasury fee is charged (direct-reduction inert).
-    function testRepayFullFeeWhenConsentOffNoPriceSource() public {
-        _facet().setVPFIDiscountRate(0);
-
+    /// @notice The lender has NOT consented → the full
+    ///         lending-asset treasury fee is charged (no discount).
+    function testRepayFullFeeWhenConsentOff() public {
         uint256 principal = 10_000 ether;
         // Lender holds a tier but never consents.
         vpfiToken.transfer(lender, 5_000 ether);
@@ -1100,8 +978,10 @@ contract VPFIDiscountFacetTest is SetupTest {
         uint256 treasuryErc20Before = IERC20(mockERC20).balanceOf(treasuryRecipient);
         uint256 borrowerBefore = IERC20(mockERC20).balanceOf(borrower);
 
+        vm.recordLogs();
         vm.prank(borrower);
         RepayFacet(address(diamond)).repayLoan(loanId);
+        assertEq(_feeLoweredCount(vm.getRecordedLogs(), loanId), 0, "nothing lowered, nothing stated");
 
         uint256 feeBase = (borrowerBefore -
             IERC20(mockERC20).balanceOf(borrower)) - principal;
@@ -1113,11 +993,9 @@ contract VPFIDiscountFacetTest is SetupTest {
         );
     }
 
-    /// @notice No price source + consent but ZERO vaulted VPFI (tier 0) → the
-    ///         full fee is charged (direct-reduction returns 0 on tier 0).
-    function testRepayFullFeeWhenTierZeroNoPriceSource() public {
-        _facet().setVPFIDiscountRate(0);
-
+    /// @notice Consent but ZERO vaulted VPFI (tier 0) → the
+    ///         full fee is charged (tier 0 lowers nothing).
+    function testRepayFullFeeWhenTierZero() public {
         uint256 principal = 10_000 ether;
         uint256 offerId = _createLenderErc20Offer(principal);
         _approveAndAcceptForLoan(offerId, principal);
@@ -1136,8 +1014,10 @@ contract VPFIDiscountFacetTest is SetupTest {
         uint256 treasuryErc20Before = IERC20(mockERC20).balanceOf(treasuryRecipient);
         uint256 borrowerBefore = IERC20(mockERC20).balanceOf(borrower);
 
+        vm.recordLogs();
         vm.prank(borrower);
         RepayFacet(address(diamond)).repayLoan(loanId);
+        assertEq(_feeLoweredCount(vm.getRecordedLogs(), loanId), 0, "nothing lowered, nothing stated");
 
         uint256 feeBase = (borrowerBefore -
             IERC20(mockERC20).balanceOf(borrower)) - principal;
@@ -1408,9 +1288,8 @@ contract VPFIDiscountFacetTest is SetupTest {
     // Formula section F2: at every lender-yield settlement the treasury cut is
     // discounted by d = min(d_hold + d_tariff, 5000), where d_hold is the
     // consent-gated hold-tier discount and d_tariff = (lenderMode == Full) ?
-    // 1000 : 0. These tests drive the peg-unset DIRECT-REDUCTION path (the
-    // Phase-1 delivery mode), where the treasury delta at repay is a clean,
-    // exact proxy for the applied d. Each test first measures the undiscounted
+    // 1000 : 0. The treasury delta at repay is the exact proxy for
+    // the applied d. Each test first measures the undiscounted
     // baseFee from a reference loan (consent off, no stamp) and asserts the
     // treated loan collects baseFee - baseFee*d/BPS -- the exact integer order
     // directReductionYieldFee uses.
@@ -1526,11 +1405,9 @@ contract VPFIDiscountFacetTest is SetupTest {
     }
 
     /// @notice #1383 — a Full-stamped lender settled through `repayPartial` now
-    ///         receives the +10% yield-fee discount (peg unset → direct
-    ///         reduction of the treasury cut), which the path ignored before.
+    ///         receives the +10% yield-fee discount, which the path ignored before.
     function testSettlementSweep_RepayPartial_LenderFull_TenPercentOff() public {
-        _facet().setVPFIDiscountRate(0); // direct-reduction regime
-        ConfigFacet(address(diamond)).setVpfiTierDiscountBps(1000, 1500, 2000, 2400);
+        LibTestFees.setTierDiscounts(address(diamond), 1000, 1500, 2000, 2400);
 
         uint256 base = _openStampPartialRepayTreasuryFee(
             1,
@@ -1597,10 +1474,9 @@ contract VPFIDiscountFacetTest is SetupTest {
     /// @notice #1383 part B3 — a Full-stamped lender closing early through
     ///         `precloseDirect` still receives the +10% yield-fee discount after
     ///         the path was switched to the shared resolve host. Regression
-    ///         guard for the host conversion (peg unset -> direct reduction).
+    ///         guard for the host conversion.
     function testSettlementSweep_PrecloseDirect_LenderFull_TenPercentOff() public {
-        _facet().setVPFIDiscountRate(0); // direct-reduction regime
-        ConfigFacet(address(diamond)).setVpfiTierDiscountBps(1000, 1500, 2000, 2400);
+        LibTestFees.setTierDiscounts(address(diamond), 1000, 1500, 2000, 2400);
 
         uint256 base = _openStampPrecloseTreasuryFee(
             1,
@@ -1670,9 +1546,24 @@ contract VPFIDiscountFacetTest is SetupTest {
             o.creator = borrower;
             o.offerType = LibVaipakam.OfferType.Borrower;
             o.accepted = true;
+            {
+                // The loan was opened from it: the same collateral.
+                LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(loanId);
+                o.collateralAssetType = l.collateralAssetType;
+                o.collateralAsset = l.collateralAsset;
+                o.collateralTokenId = l.collateralTokenId;
+                o.collateralQuantity = l.collateralQuantity;
+            }
             TestMutatorFacet(address(diamond)).setOffer(saleOfferId, o);
             TestMutatorFacet(address(diamond)).setOfferIdToLoanId(saleOfferId, loanId);
             TestMutatorFacet(address(diamond)).setOfferPrepayListingExecutorRaw(saleOfferId, executor);
+            vm.store(
+                address(diamond), LibTestStorageSlots.offerPrepayListingOrderHash(saleOfferId), keccak256("listed")
+            );
+            TestMutatorFacet(address(diamond)).lockNFTRaw(
+                LoanFacet(address(diamond)).getLoanDetails(loanId).borrowerTokenId,
+                LibPositionNFT.RouteReason.OfferSaleListing
+            );
             vm.prank(executor);
             PrepayListingFacet(address(diamond)).recordOfferSaleProceeds(
                 saleOfferId, mockERC20, proceeds
@@ -1699,14 +1590,13 @@ contract VPFIDiscountFacetTest is SetupTest {
     uint256 private constant _SALE_EXTRA = 7 ether;
 
     /// @notice #2876 — a collateral sale gives the lender holder the same
-    ///         yield-fee discount a repayment would (Full lender, direct
-    ///         reduction: 10% off the treasury's cut, paid to the lender), and
+    ///         yield-fee discount a repayment would (Full lender:
+    ///         10% off the treasury's cut, paid to the lender), and
     ///         the two listing types split one sale identically. The discount
     ///         moves value between the treasury and the lender only: the
     ///         borrower holder's remainder is the same with or without it.
     function testSale_LenderYieldFeeDiscount_BothRoutesSplitAlike() public {
-        _facet().setVPFIDiscountRate(0); // direct-reduction regime
-        ConfigFacet(address(diamond)).setVpfiTierDiscountBps(1000, 1500, 2000, 2400);
+        LibTestFees.setTierDiscounts(address(diamond), 1000, 1500, 2000, 2400);
 
         (uint256 baseFee, uint256 baseLender, uint256 baseHolder) =
             _openStampSale(1, LibVaipakam.FeeEntitlementMode.None, false);
@@ -1803,8 +1693,7 @@ contract VPFIDiscountFacetTest is SetupTest {
     ///         hold-discount consent still earns the +10% yield-fee discount --
     ///         the Full opt-in is itself the consent (section F2/F3).
     function testSettlementSweep_LenderFullNoConsent_TenPercentOff() public {
-        _facet().setVPFIDiscountRate(0); // direct-reduction regime
-        ConfigFacet(address(diamond)).setVpfiTierDiscountBps(1000, 1500, 2000, 2400);
+        LibTestFees.setTierDiscounts(address(diamond), 1000, 1500, 2000, 2400);
 
         // Reference: no consent, no stamp -> undiscounted 2% treasury fee.
         uint256 baseFee = _openStampRepayTreasuryFee(
@@ -1825,8 +1714,7 @@ contract VPFIDiscountFacetTest is SetupTest {
 
     /// @notice Full lender + consenting tier-2 hold (15%) => 25% off (F2).
     function testSettlementSweep_LenderFullTier2_TwentyFivePercentOff() public {
-        _facet().setVPFIDiscountRate(0);
-        ConfigFacet(address(diamond)).setVpfiTierDiscountBps(1000, 1500, 2000, 2400);
+        LibTestFees.setTierDiscounts(address(diamond), 1000, 1500, 2000, 2400);
 
         uint256 baseFee = _openStampRepayTreasuryFee(
             1,
@@ -1845,8 +1733,7 @@ contract VPFIDiscountFacetTest is SetupTest {
 
     /// @notice Full lender + consenting tier-4 hold (24%) => 34% off (F2).
     function testSettlementSweep_LenderFullTier4_ThirtyFourPercentOff() public {
-        _facet().setVPFIDiscountRate(0);
-        ConfigFacet(address(diamond)).setVpfiTierDiscountBps(1000, 1500, 2000, 2400);
+        LibTestFees.setTierDiscounts(address(diamond), 1000, 1500, 2000, 2400);
 
         uint256 baseFee = _openStampRepayTreasuryFee(
             1,
@@ -1867,9 +1754,8 @@ contract VPFIDiscountFacetTest is SetupTest {
     ///         whose hold discount is already 50% stays at 50% after +10%
     ///         (F2 min(d_hold + d_tariff, 5000)).
     function testSettlementSweep_LenderFullClampedAtFiftyPercent() public {
-        _facet().setVPFIDiscountRate(0);
         // Tier-4 hold discount = 50% (the clamp boundary).
-        ConfigFacet(address(diamond)).setVpfiTierDiscountBps(1000, 1500, 2000, 5000);
+        LibTestFees.setTierDiscounts(address(diamond), 1000, 1500, 2000, 5000);
 
         uint256 baseFee = _openStampRepayTreasuryFee(
             1,
@@ -1890,8 +1776,7 @@ contract VPFIDiscountFacetTest is SetupTest {
     ///         yield-fee discount -- only the lender's own hold + own Full count
     ///         (F2 "borrower mode never appears in lender d").
     function testSettlementSweep_BorrowerFullDoesNotDiscountLenderFee() public {
-        _facet().setVPFIDiscountRate(0);
-        ConfigFacet(address(diamond)).setVpfiTierDiscountBps(1000, 1500, 2000, 2400);
+        LibTestFees.setTierDiscounts(address(diamond), 1000, 1500, 2000, 2400);
 
         uint256 baseFee = _openStampRepayTreasuryFee(
             1,
@@ -1914,8 +1799,7 @@ contract VPFIDiscountFacetTest is SetupTest {
     ///         tier-2 lender) -- this card changes nothing until a loan is
     ///         Full-stamped.
     function testSettlementSweep_DarkNoStampMatchesHoldOnly() public {
-        _facet().setVPFIDiscountRate(0);
-        ConfigFacet(address(diamond)).setVpfiTierDiscountBps(1000, 1500, 2000, 2400);
+        LibTestFees.setTierDiscounts(address(diamond), 1000, 1500, 2000, 2400);
 
         uint256 baseFee = _openStampRepayTreasuryFee(
             1,
@@ -1932,15 +1816,10 @@ contract VPFIDiscountFacetTest is SetupTest {
         assertEq(fee, _discountedFee(baseFee, 1500), "no stamp -> hold-only 15% (dark)");
     }
 
-    /// @notice #1354 Codex r1 P2 — a Full lender with NO hold consent must
-    ///         receive the +10% via the no-token-move direct-reduction path
-    ///         even when the VPFI price peg IS set, and their vault must NEVER
-    ///         be debited. Models the unsolicited-transfer victim: the current
-    ///         `loan.lender` holds VPFI but never consented, so the
-    ///         VPFI-payment path (which would debit them) must not fire.
-    function testSettlementSweep_FullNoConsentPegSet_NoVaultDebit() public {
-        // Peg stays SET (setUp seeds it) — VPFI-payment mode is configured.
-        ConfigFacet(address(diamond)).setVpfiTierDiscountBps(1000, 1500, 2000, 2400);
+    /// @notice A Full lender is never worse off for having consented: with no
+    ///         VPFI held the hold part is zero and the paid +10% still counts.
+    function testSettlementSweep_FullConsentNoVpfi_StillGetsBump() public {
+        LibTestFees.setTierDiscounts(address(diamond), 1000, 1500, 2000, 2400);
 
         // Reference: no consent, no stamp -> undiscounted 2% treasury fee.
         uint256 baseFee = _openStampRepayTreasuryFee(
@@ -1949,53 +1828,7 @@ contract VPFIDiscountFacetTest is SetupTest {
             LibVaipakam.FeeEntitlementMode.None
         );
 
-        // Fund the lender's vault with VPFI but do NOT consent — a party who
-        // could be VPFI-debited if the guard were missing.
-        vpfiToken.transfer(lender, 5_000 ether);
-        vm.startPrank(lender);
-        vpfiToken.approve(address(diamond), 5_000 ether);
-        _facet().depositVPFIToVault(5_000 ether);
-        vm.stopPrank();
-
-        address lenderVault = VaultFactoryFacet(address(diamond)).getUserVaultAddress(lender);
-        uint256 vaultVpfiBefore = vpfiToken.balanceOf(lenderVault);
-
-        uint256 fee = _openStampRepayTreasuryFee(
-            2,
-            LibVaipakam.FeeEntitlementMode.Full,
-            LibVaipakam.FeeEntitlementMode.None
-        );
-
-        // +10% delivered via direct-reduction (treasury keeps 90% of the fee)...
-        assertEq(fee, _discountedFee(baseFee, 1000), "Full-no-consent peg-set -> 10% via direct-reduction");
-        // ...and NO VPFI left the non-consenting lender's vault.
-        assertEq(
-            vpfiToken.balanceOf(lenderVault),
-            vaultVpfiBefore,
-            "non-consenting lender vault must not be VPFI-debited"
-        );
-    }
-
-    /// @notice #1354 Codex r2 P2 — a Full lender must never be WORSE off for
-    ///         having consent. With the peg SET and consent ON but too little
-    ///         free VPFI to pay the discounted yield fee, the VPFI-payment
-    ///         attempt fails; the paid +10% Full tariff slice must still be
-    ///         delivered via the no-token-move direct-reduction fallback (the
-    ///         VPFI-contingent hold slice is dropped, which is correct in
-    ///         peg-set mode).
-    function testSettlementSweep_FullConsentPegSet_InsufficientVpfi_StillGetsBump() public {
-        // Peg stays SET (setUp seeds it).
-        ConfigFacet(address(diamond)).setVpfiTierDiscountBps(1000, 1500, 2000, 2400);
-
-        // Reference: no consent, no stamp -> undiscounted 2% treasury fee.
-        uint256 baseFee = _openStampRepayTreasuryFee(
-            1,
-            LibVaipakam.FeeEntitlementMode.None,
-            LibVaipakam.FeeEntitlementMode.None
-        );
-
-        // Lender CONSENTS but holds ZERO VPFI -> VPFI-payment cannot run, and
-        // the hold tier is 0 (no stake). Only the paid Full slice remains.
+        // Lender CONSENTS but holds ZERO VPFI -> the hold tier is 0. Only the paid Full slice remains.
         vm.prank(lender);
         _facet().setVPFIDiscountConsent(true);
 
@@ -2005,23 +1838,18 @@ contract VPFIDiscountFacetTest is SetupTest {
             LibVaipakam.FeeEntitlementMode.None
         );
 
-        // +10% Full slice delivered via direct-reduction despite consent + peg.
+        // +10% Full slice delivered.
         assertEq(
             fee,
             _discountedFee(baseFee, 1000),
-            "consenting Full lender w/o free VPFI still gets the paid +10%"
+            "consenting Full lender without VPFI still gets the paid +10%"
         );
     }
 
-    /// @notice #1354 Codex r3 P2 — a consenting Full lender with unsolicited
-    ///         VPFI DUST in the vault (raw balance passes but protocol-tracked
-    ///         balance is 0) must NOT revert settlement on the
-    ///         `prevTracked - vpfiRequired` underflow. The VPFI-payment attempt
-    ///         bails on the tracked-coverage guard and the paid +10% is
-    ///         delivered via the direct-reduction fallback instead.
-    function testSettlementSweep_FullConsentPegSet_UntrackedDust_NoRevert() public {
-        // Peg stays SET (setUp seeds it).
-        ConfigFacet(address(diamond)).setVpfiTierDiscountBps(1000, 1500, 2000, 2400);
+    /// @notice VPFI someone sent straight into the vault, never deposited, gives
+    ///         no hold discount: only the paid +10% counts.
+    function testSettlementSweep_FullConsentUntrackedVpfi_OnlyTheBump() public {
+        LibTestFees.setTierDiscounts(address(diamond), 1000, 1500, 2000, 2400);
 
         // Reference: no consent, no stamp -> undiscounted 2% treasury fee.
         uint256 baseFee = _openStampRepayTreasuryFee(
@@ -2031,15 +1859,14 @@ contract VPFIDiscountFacetTest is SetupTest {
         );
 
         // Lender CONSENTS; seed the vault with raw VPFI dust sent DIRECTLY to
-        // the vault (bypassing depositVPFIToVault), so raw `balanceOf` is high
-        // while `protocolTrackedVaultBalance` stays 0 — the exact underflow
-        // pre-condition (`vaultBal >= vpfiRequired` but `prevTracked == 0`).
+        // the vault (bypassing depositVPFIToVault): raw `balanceOf` is high
+        // while `protocolTrackedVaultBalance` stays 0.
         vm.prank(lender);
         _facet().setVPFIDiscountConsent(true);
         address lenderVault = _buyerVault(lender);
-        vpfiToken.transfer(lenderVault, 50_000 ether); // untracked dust >> vpfiRequired
+        vpfiToken.transfer(lenderVault, 50_000 ether);
 
-        // Full stamp -> eligible. Must NOT revert; +10% via direct-reduction.
+        // Full stamp -> eligible for the +10% only.
         uint256 fee = _openStampRepayTreasuryFee(
             2,
             LibVaipakam.FeeEntitlementMode.Full,
@@ -2048,8 +1875,80 @@ contract VPFIDiscountFacetTest is SetupTest {
         assertEq(
             fee,
             _discountedFee(baseFee, 1000),
-            "untracked-dust Full lender falls back to +10%, no underflow revert"
+            "untracked VPFI gives no hold discount"
         );
+    }
+
+    // ─── The discount moves no VPFI, on any route ─────────────────────────────
+
+    /// @dev Only the Diamond itself may ask for the lowered fee.
+    function testResolveLenderYieldFeeRefusesADirectCaller() public {
+        vm.expectRevert(IVaipakamErrors.UnauthorizedCrossFacetCall.selector);
+        _facet().resolveLenderYieldFeeFor(1, lender, 1 ether, 0.1 ether);
+    }
+
+    /// @notice A lender's discount never depends on VPFI being movable: with the
+    ///         token paused, four routes settle, each at the lowered fee and
+    ///         each stating it, and the lender's vault keeps its VPFI.
+    function testVpfiPausedStopsNoSettlement() public {
+        LibTestFees.setTierDiscounts(address(diamond), 1000, 1500, 2000, 2400);
+        LibVaipakam.FeeEntitlementMode none = LibVaipakam.FeeEntitlementMode.None;
+        uint256 repayFull = _openStampRepayTreasuryFee(1, none, none);
+        uint256 partialFull = _openStampPartialRepayTreasuryFee(2, none);
+        uint256 precloseFull = _openStampPrecloseTreasuryFee(3, none);
+        (uint256 saleFull,,) = _openStampSale(4, none, false);
+
+        _stakeLenderConsent(2_000 ether); // tier 2, 15%
+        vpfiToken.pause();
+        uint256 held = vpfiToken.balanceOf(_buyerVault(lender));
+
+        vm.recordLogs();
+        assertEq(_openStampRepayTreasuryFee(5, none, none), _discountedFee(repayFull, 1500), "repayment");
+        _assertStated(5, repayFull);
+        assertEq(_openStampPartialRepayTreasuryFee(6, none), _discountedFee(partialFull, 1500), "part repayment");
+        _assertStated(6, partialFull);
+        assertEq(_openStampPrecloseTreasuryFee(7, none), _discountedFee(precloseFull, 1500), "early close");
+        _assertStated(7, precloseFull);
+        (uint256 saleFee,,) = _openStampSale(8, none, false);
+        assertEq(saleFee, _discountedFee(saleFull, 1500), "collateral sale");
+        _assertStated(8, saleFull);
+
+        assertEq(vpfiToken.balanceOf(_buyerVault(lender)), held, "no VPFI left the vault");
+    }
+
+    /// @dev The logs since the last call state exactly one lowering of `full`
+    ///      on `loanId`, by the 15% the routes above are run at.
+    function _assertStated(uint256 loanId, uint256 full) private {
+        (address asset, uint256 statedFull, uint256 loweredBy) =
+            _feeLowered(vm.getRecordedLogs(), loanId, lender);
+        assertEq(asset, mockERC20, "asset");
+        assertEq(statedFull, full, "full fee");
+        assertEq(loweredBy, full - _discountedFee(full, 1500), "lowered by");
+        vm.recordLogs();
+    }
+
+    function _feeLowered(Vm.Log[] memory logs, uint256 loanId, address holder)
+        private
+        view
+        returns (address asset, uint256 fullFee, uint256 loweredBy)
+    {
+        uint256 found;
+        for (uint256 i = 0; i < logs.length; i++) {
+            if (!_isFeeLowered(logs[i], loanId)) continue;
+            found++;
+            assertEq(address(uint160(uint256(logs[i].topics[2]))), holder, "names the holder");
+            (asset, fullFee, loweredBy) = abi.decode(logs[i].data, (address, uint256, uint256));
+        }
+        assertEq(found, 1, "the lowering is stated once");
+    }
+
+    function _feeLoweredCount(Vm.Log[] memory logs, uint256 loanId) private view returns (uint256 n) {
+        for (uint256 i = 0; i < logs.length; i++) if (_isFeeLowered(logs[i], loanId)) n++;
+    }
+
+    function _isFeeLowered(Vm.Log memory log, uint256 loanId) private view returns (bool) {
+        return log.emitter == address(diamond) && log.topics.length == 3
+            && log.topics[0] == LenderInterestFeeLowered.selector && uint256(log.topics[1]) == loanId;
     }
 
     /// @dev The settlement completes the borrower position's

@@ -11,9 +11,9 @@
  *
  * NOT DATED: a health factor below a level has no "due since" on chain, so
  * (the design ruling on #4428 part 2, which covers every condition step) it
- * is offered as soon as the protocol's own preview (`previewExit`) says a run
- * is due, only to the borrower position holder who owns the instruction, and
- * is never called late. A skip the preview reports is its reason, with no
+ * is offered as soon as the protocol's own preview, asked as a close-out
+ * would read it, says a run is due, only to the borrower position holder who
+ * owns the instruction, and is never called late. A skip the preview reports is its reason, with no
  * button; a reduction inside its interval says when it may run again.
  *
  * The sale needs a route, so it is quoted once, for the exact amount the
@@ -24,21 +24,23 @@
  * block's time plus five minutes. The caller is paid nothing: the wallet pays
  * the gas, and what the sale leaves belongs to the borrower position.
  */
-import { formatUnits, parseEventLogs, type Abi, type Log, type PublicClient } from 'viem';
+import { formatUnits, parseEventLogs, type Abi, type ContractFunctionReturnType, type Log, type PublicClient } from 'viem';
 import { BorrowingFacetABI, ExitInstructionFacetABI, ExitInstructionSettingsFacetABI, LoanFacetABI } from '@vaipakam/contracts/abis';
 import type { AdapterCall } from '@vaipakam/lib/swapRoutes';
 import type { NoQuoteReason, RoutePosture } from '@vaipakam/lib/routeBuilder';
 import type { OwnStateClient } from '../../chain/ownRail';
+import type settingsTyped from '../abi/typed/ExitInstructionSettingsFacet';
 import type { CopyAccess, CopyKey } from '../copy/useCopy';
 import { refusalFromError } from '../eligibility/refusal';
 import type { Refusal } from '../eligibility/types';
 import type { LoanDetails } from '../positions/loanView';
 import { ASSET_ERC20, LOAN_STATUS_ACTIVE } from '../positions/model';
+import { askCloseOut, closeOutRefusal, type CloseOutReading } from '../reads/closeOut';
 import type { Receipt, ReceiptRow } from '../receipt/types';
 import { askThrough } from '../tx/simulate';
-import type { LegOutcome } from '../tx/outcome';
+import { missing, type LegOutcome } from '../tx/outcome';
 import { noRouteWords, quoteSale } from './review';
-import { parkedLegs, skipText, vpfiFeeLegs } from './standing';
+import { parkedLegs, skipText } from './standing';
 import { readSenderBar, senderBarText, type SenderBar } from './sender';
 
 type Hex = `0x${string}`;
@@ -59,7 +61,8 @@ export const INSTRUCTION_EXIT = 4;
  *  own `VALID_FOR_SEC`). */
 export const VALID_FOR_SEC = 300n;
 
-/** The protocol's own preview of a run now (`previewExit`). */
+/** The protocol's own preview of a run now: what a single asset's preview
+ *  and a basket's both say. */
 export interface ExitPreview {
   set: boolean;
   due: boolean;
@@ -68,17 +71,28 @@ export interface ExitPreview {
    *  principal closes the loan instead. */
   form: number;
   healthFactor: bigint;
-  collateralToSell: bigint;
-  minProceeds: bigint;
-  debtToPay: bigint;
   /** The calm rule's answer: 0 calm, 1 a checkpoint missing, 2 moving. */
   calm: number;
   waitOff: boolean;
-  targetUsed: bigint;
-  targetIsLtvCap: boolean;
   toleranceBps: number;
   /** A reduction's next allowed time (0 when none waits). */
   notBefore: bigint;
+  /** The run would rest on one price source: the second one's announced
+   *  silence is open. With the wait on, the run skips instead. */
+  onePriceSource: boolean;
+  /** The one sale the run makes; null for a loan with several collateral
+   *  assets, which sells each by its own plan and is not sent from here. */
+  sale: ExitSale | null;
+  /** Why the run would be refused now, where the preview says so (a basket's
+   *  does); null otherwise. */
+  refusal: Refusal | null;
+}
+
+export interface ExitSale {
+  collateralToSell: bigint;
+  minProceeds: bigint;
+  debtToPay: bigint;
+  targetUsed: bigint;
 }
 
 /** What one block says about this loan's exit instruction. */
@@ -102,26 +116,16 @@ export interface ExitRead {
   active: boolean;
 }
 
-type RawSettings = { form: number | bigint; levelHf: bigint | number };
-
-function toPreview(raw: unknown): ExitPreview {
-  const v = raw as Record<string, unknown>;
-  return {
-    set: Boolean(v.set),
-    due: Boolean(v.due),
-    skip: Number(v.skip),
-    form: Number(v.form),
-    healthFactor: BigInt(v.healthFactor as bigint),
-    collateralToSell: BigInt(v.collateralToSell as bigint),
-    minProceeds: BigInt(v.minProceeds as bigint),
-    debtToPay: BigInt(v.debtToPay as bigint),
-    calm: Number(v.calm),
-    waitOff: Boolean(v.waitOff),
-    targetUsed: BigInt(v.targetUsed as bigint),
-    targetIsLtvCap: Boolean(v.targetIsLtvCap),
-    toleranceBps: Number(v.toleranceBps),
-    notBefore: BigInt(v.notBefore as bigint),
-  };
+/** The preview by the view the loan's own type picked. */
+export function toPreview(r: CloseOutReading<'ExitPlan'>): ExitPreview {
+  const { set, due, skip, form, healthFactor, calm, waitOff, toleranceBps, notBefore, onePriceSource } = r.value;
+  const both = { set, due, skip, form, healthFactor, calm, waitOff, toleranceBps, notBefore, onePriceSource };
+  if (r.view === 'previewBasketExit') {
+    const { refusal } = r.value;
+    return { ...both, sale: null, refusal: refusal === '0x' ? null : refusalFromError(closeOutRefusal(r.view, refusal)) };
+  }
+  const { collateralToSell, minProceeds, debtToPay, targetUsed } = r.value;
+  return { ...both, sale: { collateralToSell, minProceeds, debtToPay, targetUsed }, refusal: null };
 }
 
 /** Reads the preview, the instruction in force, the loan and the block's
@@ -132,7 +136,7 @@ export async function readExit(c: PublicClient, diamond: Hex, loanId: bigint, bl
   const [loan, borrowingId, raw, chainNow] = await Promise.all([
     read<LoanDetails>(LOAN, 'getLoanDetails', [loanId]),
     read<bigint>(BORROWING, 'borrowingOf', [loanId]),
-    read<unknown>(EXIT, 'previewExit', [loanId]),
+    askCloseOut(c, diamond, 'ExitPlan', loanId, at),
     c.getBlock({ blockNumber: at }).then(
       (b) => b.timestamp,
       () => null,
@@ -142,10 +146,10 @@ export async function readExit(c: PublicClient, diamond: Hex, loanId: bigint, bl
   let inForceForm: number = EXIT_FORM.None;
   let levelHf = 0n;
   if (borrowingId !== 0n) {
-    const i = await read<{ owner: Hex; inForce: RawSettings }>(EXIT_SETTINGS, 'getExitInstruction', [borrowingId]);
+    const i = await read<ContractFunctionReturnType<typeof settingsTyped, 'view', 'getExitInstruction'>>(EXIT_SETTINGS, 'getExitInstruction', [borrowingId]);
     if (BigInt(i.owner) !== 0n) owner = i.owner;
-    inForceForm = Number(i.inForce.form);
-    levelHf = BigInt(i.inForce.levelHf);
+    inForceForm = i.inForce.form;
+    levelHf = i.inForce.levelHf;
   }
   return {
     loanId,
@@ -172,7 +176,11 @@ export type ExitOffer =
   /** Below the level, but a reduction ran inside its interval. */
   | { step: 'exitWaiting'; notBefore: bigint }
   /** Due, but the loan cannot be sold through a swap. */
-  | { step: 'exitNotSwappable' };
+  | { step: 'exitNotSwappable' }
+  /** Due on a loan with several collateral assets: not sent from here. */
+  | { step: 'exitBasket' }
+  /** The run would be refused now, with the protocol's reason. */
+  | { step: 'exitRefused'; refusal: Refusal };
 
 const same = (a: Hex | null, b: Hex) => a !== null && a.toLowerCase() === b.toLowerCase();
 
@@ -196,18 +204,26 @@ export function exitOffer(r: ExitRead, who: { account: Hex; borrowerHolder: Hex 
   if (!v.set || !r.active || exitFunction(r.inForceForm) === null) return null;
   if (!same(who.borrowerHolder, who.account) || !same(r.owner, who.account)) return null;
   if (v.due) {
-    if (v.collateralToSell === 0n) return null;
+    if (v.sale === null) return { step: 'exitBasket' };
+    if (v.sale.collateralToSell === 0n) return null;
     return r.swappable ? { step: 'exit', form: r.inForceForm } : { step: 'exitNotSwappable' };
   }
   if (v.skip !== 0) return { step: 'exitSkipped', reason: v.skip };
+  // As the protocol's own `due`: a figure of zero is no reading to act on.
   const below = v.healthFactor !== 0n && v.healthFactor < r.levelHf;
+  if (below && v.refusal !== null) return { step: 'exitRefused', refusal: v.refusal };
   if (below && r.chainNow !== null && v.notBefore > r.chainNow) return { step: 'exitWaiting', notBefore: v.notBefore };
   return null;
 }
 
+/** What the one sale takes; 0 where the run is not one sale. */
+function exitSells(r: ExitRead): bigint {
+  return r.preview.sale?.collateralToSell ?? 0n;
+}
+
 /** Whether a fresh read still has the run due, in the form reviewed. */
 export function exitStillDue(r: ExitRead, form: number): boolean {
-  return r.active && r.preview.set && r.preview.due && r.preview.collateralToSell > 0n && r.swappable && r.inForceForm === form;
+  return r.active && r.preview.set && r.preview.due && exitSells(r) > 0n && r.swappable && r.inForceForm === form;
 }
 
 /** The route the run is sent with, for exactly `sell` of the collateral. */
@@ -257,7 +273,7 @@ export async function readExitReview(own: OwnStateClient, diamond: Hex, loanId: 
       return { read: at, bar: await readSenderBar(c, diamond, own.account, at.block) };
     })
     .then((x) => x.value);
-  const sell = read.preview.collateralToSell;
+  const sell = exitSells(read);
   let quote: ExitQuote;
   // Only a found route is kept: a venue that did not answer is asked again.
   if (prior !== null && prior.route === 'found' && prior.sell === sell && prior.form === form) quote = prior;
@@ -305,6 +321,7 @@ const CALM_NOW: Record<number, CopyKey> = { 0: 'runYourself.calmNowCalm', 1: 'ru
 export function exitReceipt(r: ExitReview, copy: Copy): Receipt {
   const { text, format } = copy;
   const v = r.read.preview;
+  const sale = v.sale;
   // What the preview plans now, and what the call sent can do. Only runExit
   // always closes: runReduce works its plan out again when it lands, so it may
   // close the loan or leave it open whatever this read planned.
@@ -319,20 +336,25 @@ export function exitReceipt(r: ExitReview, copy: Copy): Receipt {
       value: { kind: 'text', text: format('runYourself.healthValue', { now: healthText(v.healthFactor), level: healthText(r.read.levelHf) }) },
       binding: false,
     },
-    { label: text('runYourself.rowExitSell'), value: { kind: 'amount', asset: r.read.collateralAsset, amount: v.collateralToSell }, binding: false },
-    { label: text('runYourself.rowExitLeast'), value: { kind: 'amount', asset: r.read.principalAsset, amount: v.minProceeds }, binding: false },
-    { label: text(closes ? 'runYourself.rowExitDebt' : 'runYourself.rowExitRepay'), value: { kind: 'amount', asset: r.read.principalAsset, amount: v.debtToPay }, binding: false },
+    ...(sale === null
+      ? []
+      : [
+        { label: text('runYourself.rowExitSell'), value: { kind: 'amount' as const, asset: r.read.collateralAsset, amount: sale.collateralToSell }, binding: false },
+        { label: text('runYourself.rowExitLeast'), value: { kind: 'amount' as const, asset: r.read.principalAsset, amount: sale.minProceeds }, binding: false },
+        { label: text(closes ? 'runYourself.rowExitDebt' : 'runYourself.rowExitRepay'), value: { kind: 'amount' as const, asset: r.read.principalAsset, amount: sale.debtToPay }, binding: false },
+      ]),
     { label: text('runYourself.rowTolerance'), value: { kind: 'text', text: format('runYourself.toleranceValue', { pct: (v.toleranceBps / 100).toFixed(2) }) }, binding: false },
   ];
-  if (!closes)
+  if (!closes && sale !== null)
     rows.push({
       label: text('runYourself.rowTarget'),
-      value: { kind: 'text', text: format(v.targetIsLtvCap ? 'runYourself.targetLtvCap' : 'runYourself.targetValue', { hf: healthText(v.targetUsed) }) },
+      value: { kind: 'text', text: format('runYourself.targetValue', { hf: healthText(sale.targetUsed) }) },
       binding: false,
     });
   rows.push(
     { label: text('runYourself.rowCalm'), value: { kind: 'text', text: text(v.waitOff ? 'runYourself.calmOff' : 'runYourself.calmOn') }, binding: false },
     { label: text('runYourself.rowCalmNow'), value: { kind: 'text', text: text(CALM_NOW[v.calm] ?? 'runYourself.calmNowUnknown') }, binding: false },
+    ...(v.onePriceSource ? [{ label: text('runYourself.rowPriceSource'), value: { kind: 'text' as const, text: text('runYourself.onePriceSource') }, binding: false }] : []),
     { label: text('runYourself.rowWho'), value: { kind: 'text', text: text('runYourself.anyone') }, binding: false },
     { label: text('runYourself.rowBonus'), value: { kind: 'text', text: text('runYourself.bonusNone') }, binding: false },
     { label: text('runYourself.rowGas'), value: { kind: 'text', text: text('runYourself.gasYours') }, binding: false },
@@ -341,7 +363,6 @@ export function exitReceipt(r: ExitReview, copy: Copy): Receipt {
     text('runYourself.loseExitSale'),
     text(sendsClose ? 'runYourself.loseExitClose' : closes ? 'runYourself.loseExitReduceCloses' : 'runYourself.loseExitReduce'),
     text('runYourself.loseExitDeadline'),
-    text('runYourself.loseVpfiFee'),
     text('runYourself.loseRunnerFirst'),
     text('runYourself.loseGasLost'),
   ];
@@ -388,9 +409,10 @@ export function measureExit(r: ExitReview, logs: readonly Log[], diamond: Hex, a
         { status: 'done', label: format('runYourself.legExitHealth', { before: healthText(BigInt(a.hfBefore as bigint)), after: healthText(BigInt(a.hfAfter as bigint)) }) },
       );
     } else if (e.eventName === 'StandingInstructionSkipped' && Number(a.instruction) === INSTRUCTION_EXIT) {
-      legs.push({ status: 'not-done', label: format('runYourself.legSkipped', { id: id.toString() }), reason: skipText(Number(a.reason), copy) });
+      legs.push({ status: 'not-done', label: format('runYourself.legSkipped', { id: id.toString() }), reason: skipText(Number(a.reason), copy), proof: 'stated' });
     }
+    if (a.onePriceSource === true) legs.push({ status: 'done', label: format('runYourself.legOnePriceSource', { id: id.toString() }) });
   }
-  if (legs.length === 0) return [{ status: 'not-done', label: format(r.form === EXIT_FORM.Close ? 'runYourself.titleExitClose' : 'runYourself.titleExitReduce', { id: id.toString() }), reason: text('runYourself.notRun') }];
-  return [...legs, ...parkedLegs(own, amount, copy), ...vpfiFeeLegs(own, copy)];
+  if (legs.length === 0) return [missing(format(r.form === EXIT_FORM.Close ? 'runYourself.titleExitClose' : 'runYourself.titleExitReduce', { id: id.toString() }), text('runYourself.notRun'))];
+  return [...legs, ...parkedLegs(own, amount, copy)];
 }

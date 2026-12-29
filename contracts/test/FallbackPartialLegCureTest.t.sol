@@ -518,7 +518,7 @@ contract FallbackPartialLegCureTest is CustodyInvariantBase {
         );
         assertEq(paid, interest, "the leg paid the cure's interest");
         assertEq(_plLoan(a).principal, 0, "and all the principal");
-        (,,,,, bool active,) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(a);
+        (,,,,, bool active) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(a);
         assertFalse(active, "the snapshot is retired");
         (uint256 row, uint256 legacy) = _plCustody(a);
         assertEq(row, 0, "the custody row returned to the pledge");
@@ -880,7 +880,7 @@ contract FallbackPartialLegCureTest is CustodyInvariantBase {
         w.interestNow = _plLoan(a).useFullTermInterest
             ? _plProRata(w.principal0, block.timestamp - _plLoan(a).startTime)
             : RepayFacet(address(diamond)).calculateRepaymentAmount(a) - w.principal0;
-        (, w.treasurySlice0,,, w.treasuryDue0,,) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(a);
+        (, w.treasurySlice0,,, w.treasuryDue0,) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(a);
         w.row0 = _plRow(a);
     }
 
@@ -913,7 +913,7 @@ contract FallbackPartialLegCureTest is CustodyInvariantBase {
         // netted against the borrower's due (#4127, design correction
         // 2026-12-01). So the borrower's slice gains nothing from the cut.
         (uint256 l1, uint256 t1, uint256 b1) = _plSlices(a);
-        (,,,, uint256 treasuryDue1,,) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(a);
+        (,,,, uint256 treasuryDue1,) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(a);
         assertEq(
             treasuryDue1,
             Math.min((w.treasuryDue0 * w.n) / w.row0, (w.treasuryDue0 * due1) / w.due0),
@@ -1170,11 +1170,11 @@ contract FallbackPartialLegCureTest is CustodyInvariantBase {
     }
 
     function _plSlices(uint256 loanId) internal view returns (uint256 l, uint256 t, uint256 b) {
-        (l, t, b,,,,) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(loanId);
+        (l, t, b,,,) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(loanId);
     }
 
     function _plDue(uint256 loanId) internal view returns (uint256 due) {
-        (,,, due,,,) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(loanId);
+        (,,, due,,) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(loanId);
     }
 
     function _plSnapshotTotal(uint256 loanId) internal view returns (uint256) {

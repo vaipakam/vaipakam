@@ -11,12 +11,14 @@ pragma solidity ^0.8.29;
  *         or early) is credited the same way for its lender share: it pays
  *         only the rent owed then and refunds the rest, so it is servicing,
  *         never a holder step. The step that releases the
- *         lien {credit}s the amount for (owner, asset) in transient storage;
- *         the holder-step guard {consume}s it for the outflow that follows in
- *         the same transaction. A draw with no such credit is no draw from a
+ *         lien {open}s the pass for (owner, asset) in transient storage; the
+ *         holder-step guard {consume}s it for the outflow that follows, and
+ *         the same step {close}s it once that outflow has run, so whatever
+ *         the outflow did not use (a delivery the token refused, a payer the
+ *         guard does not judge) ends with the step. A draw with no such credit is no draw from a
  *         lien, and the guard treats it as any other holder step.
- * @dev    Transient: a credit never outlives its transaction, so it cannot
- *         be saved up. It names no loan: what it proves is that the amount
+ * @dev    A pass never outlives the step it was opened for: every {open} is
+ *         paired with a {close} around one delivery, in one function. It names no loan: what it proves is that the amount
  *         was under a lien for a lender side a moment ago, which is all the
  *         exemption rests on.
  */
@@ -26,16 +28,24 @@ library LibLienDraw {
 
     /// @notice Record that `amount` of `asset` in `owner`'s vault just left
     ///         a lien that committed it to a loan's lender side.
-    function credit(address owner, address asset, uint256 amount) internal {
-        if (amount == 0) return;
+    /// @return before What stood open already, to hand to {close}.
+    function open(address owner, address asset, uint256 amount) internal returns (uint256 before) {
+        before = available(owner, asset);
+        if (amount == 0) return before;
         bytes32 k = _key(owner, asset);
-        uint256 v;
-        assembly ("memory-safe") {
-            v := tload(k)
-        }
-        v += amount;
+        uint256 v = before + amount;
         assembly ("memory-safe") {
             tstore(k, v)
+        }
+    }
+
+    /// @notice End the pass {open} gave: what the delivery left of it is taken
+    ///         back, down to the `before` that {open} returned.
+    function close(address owner, address asset, uint256 before) internal {
+        if (available(owner, asset) <= before) return;
+        bytes32 k = _key(owner, asset);
+        assembly ("memory-safe") {
+            tstore(k, before)
         }
     }
 

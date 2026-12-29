@@ -1047,7 +1047,7 @@ when adding new collateral assets.
 
 Liquidation swaps now fail over across a registered list of
 `ISwapAdapter` contracts. Production registers four: `ZeroExAdapter`,
-`OneInchAdapter`, `UniV3Adapter`, `BalancerV2Adapter`. The chain
+`OneInchAdapter`, `UniV3Adapter`. The chain
 is priority-ordered; the failover library iterates and commits on
 the first adapter to return proceeds at least equal to the oracle-
 derived `minOutputAmount`.
@@ -1061,7 +1061,7 @@ derived `minOutputAmount`.
 
 **Required pre-mainnet**: at least one adapter registered. A diamond
 with zero adapters reverts every liquidation. Recommended: register
-all four production adapters in `[ZeroEx, OneInch, UniV3, Balancer]`
+all three production adapters in `[ZeroEx, OneInch, UniV3]`
 order at deploy time.
 
 ### 9.2 Phase 7b.1 multi-venue liquidity OR-logic (`AdminFacet`)

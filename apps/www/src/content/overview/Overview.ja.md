@@ -115,7 +115,7 @@ WETHが相手自身のvaultへ戻ります。これでloanはcloseされます�
 **Health Factor**を追跡します。これはcollateral valueとdebtを比較する
 1つの数値です。これが1.0を下回ると、誰でも — そう、通りすがりのbot
 であっても — **Liquidate**をcallできます。Protocolはcollateralを最大
-4つのDEX aggregators（0x、1inch、Uniswap、Balancer）へrouteし、best
+3つのDEX aggregators（0x、1inch、Uniswap）へrouteし、best
 fillを取り、あなたにowed amountを支払い、liquidatorに小さなbonusを
 与え、残りがあればborrowerへ返します。
 

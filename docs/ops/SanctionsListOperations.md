@@ -34,3 +34,24 @@ Each runs with its own key and units beside the keeper. The update is
 computed offline by `packages/contracts/scripts/ofac-sanctions-diff.mjs`.
 See `ops/sanctions/` for setup, and `ConfigureSanctionsOracle.s.sol` for
 pointing a Diamond at a list.
+
+## Stopping an adder
+
+When an adder lists addresses that OFAC's publication does not hold, or
+its key may be exposed:
+
+1. From a remover (the governance Safe), call
+   `SanctionsList.stopAdder(<adder>)`. It acts at once, with no delay. The
+   owner may call it too, but on a mainnet the owner is the Timelock, so
+   only the remover is quick. Operators get an alert (`AdderStopped`).
+2. Stop the adder service on its host.
+3. Compare the list with the current publication
+   (`packages/contracts/scripts/ofac-sanctions-diff.mjs`). The remover
+   delists wrongly listed addresses, and applies new publications itself
+   until an adder is appointed again.
+4. Appointing an adder again (`setAdder(<adder>, true)`) is the owner's
+   alone, so on a mainnet it waits out the Timelock.
+
+Screening goes on throughout. `SanctionsDelistingTimelock` is a remover
+too, but it can't stop an adder: the only change it makes on the list is a
+delisting.

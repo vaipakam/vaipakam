@@ -1,13 +1,14 @@
 /**
  * #4226 — the loan opening fee's RULE, as the contracts apply it
  * (`LibInitiationFee`). The fee depends on the agreed term of the loan,
- * under three settings the Diamond reports through
+ * under four settings the Diamond reports through
  * `FeeLevelsFacet.getLoanInitiationFee`:
  *
  * - a term up to `firstPeriodDays` (n) pays the first-period rate (r1) by
  *   the day: r1 × term / n;
  * - a longer term pays r1 plus the yearly rate (y) by the day after the
- *   first period: r1 + y × (term − n) / 365.
+ *   first period: r1 + y × (term − n) / 365;
+ * - never more than the yearly limit (l) by the day: l × term / 365.
  *
  * The rate is a fraction of one basis point (`num / den`); the fee on a
  * principal is `principal × num / (den × 10_000)`, rounded down, exactly as
@@ -19,7 +20,7 @@
  * not yet known rather than a guessed rate.
  */
 
-/** The three settings in force, defaults already resolved by the contract. */
+/** The four settings in force, defaults already resolved by the contract. */
 export interface LifTerms {
   /** The rate a loan of the whole first period pays, bps. */
   firstPeriodBps: number;
@@ -27,6 +28,8 @@ export interface LifTerms {
   firstPeriodDays: number;
   /** The yearly rate added by the day after the first period, bps. */
   yearlyBps: number;
+  /** The most the fee may be for a year of term, by the day, bps. */
+  yearlyLimitBps: number;
 }
 
 const BASIS_POINTS = 10_000n;
@@ -40,8 +43,9 @@ export function lifRateFraction(terms: LifTerms, termDays: number): { num: bigin
   const n = BigInt(terms.firstPeriodDays);
   const y = BigInt(terms.yearlyBps);
   const year = BigInt(LIF_YEAR_DAYS);
-  if (t <= n) return { num: r1 * t, den: n };
-  return { num: r1 * year + y * (t - n), den: year };
+  const rate = t <= n ? { num: r1 * t, den: n } : { num: r1 * year + y * (t - n), den: year };
+  const limitNum = BigInt(terms.yearlyLimitBps) * t;
+  return rate.num * year > limitNum * rate.den ? { num: limitNum, den: year } : rate;
 }
 
 /** The rate in whole basis points, rounded up (what a fee cap must admit). */
@@ -87,6 +91,7 @@ export function sameLifTerms(a: LifTerms | null, b: LifTerms | null): boolean {
   return (
     a.firstPeriodBps === b.firstPeriodBps &&
     a.firstPeriodDays === b.firstPeriodDays &&
-    a.yearlyBps === b.yearlyBps
+    a.yearlyBps === b.yearlyBps &&
+    a.yearlyLimitBps === b.yearlyLimitBps
   );
 }

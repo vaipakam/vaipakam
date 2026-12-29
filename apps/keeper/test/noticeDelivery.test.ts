@@ -43,7 +43,7 @@ describe('the health-factor band', () => {
   it.each(UNDELIVERED)('stays unrecorded while %s, then is told once', async (_label, outcome) => {
     const db = sharedDb();
     const c = channel(outcome);
-    const look = (hf: number) => alertOnBand(db, c, USER, CHAIN, 7, hf);
+    const look = (hf: number) => alertOnBand(db, c, USER, CHAIN, 7, hf, async () => false);
     await look(1.2);
     c.outcome = { telegram: 'sent', push: 'off' };
     await look(1.2);
@@ -55,8 +55,8 @@ describe('the health-factor band', () => {
   it('says nothing late once the loan recovered', async () => {
     const db = sharedDb();
     const c = channel({ telegram: 'off', push: 'off' });
-    await alertOnBand(db, c, USER, CHAIN, 7, 1.2);
-    await alertOnBand(db, c, USER, CHAIN, 7, 2);
+    await alertOnBand(db, c, USER, CHAIN, 7, 1.2, async () => false);
+    await alertOnBand(db, c, USER, CHAIN, 7, 2, async () => false);
     expect(c.sent).toHaveLength(1);
   });
 });

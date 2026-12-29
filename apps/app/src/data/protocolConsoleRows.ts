@@ -53,12 +53,15 @@ export type RowFormat =
   | 'yesNo'
   /** #3606 — a trade size in the pricing anchor, PAD units times 1e6. */
   | 'padSize'
-  /** #3606 — a VPFI price in ETH wei per whole VPFI. */
-  | 'ethPerVpfi';
+  /** A multiple in hundredths (500 = 5 times). */
+  | 'timesX100';
 
-/** The values with a row of their own; the tier table and the grace
- *  schedule are lists, rendered on their own after the sections. */
-export type ConsoleValueKey = Exclude<keyof ProtocolKnobValues, 'tierThresholds' | 'tierDiscountBps' | 'graceBuckets'>;
+/** The values with a row of their own; the tier table, the grace
+ *  schedule and the waiting fee rises are lists, rendered on their own after the sections. */
+export type ConsoleValueKey = Exclude<
+  keyof ProtocolKnobValues,
+  'tierThresholds' | 'tierDiscountBps' | 'graceBuckets' | 'waitingFeeRises'
+>;
 
 export interface ConsoleRow {
   key: ConsoleValueKey;
@@ -146,6 +149,7 @@ export const CONSOLE_SECTIONS: readonly ConsoleSection[] = [
       // #4226 — the opening fee's other two settings, effective values.
       { key: 'lifFirstPeriodDays', label: 'lifFirstPeriod', hint: 'lifFirstPeriodHint', format: 'days' },
       { key: 'lifYearlyBps', label: 'lifYearlyRate', hint: 'lifYearlyRateHint', format: 'bps' },
+      { key: 'lifYearlyLimitBps', label: 'lifYearlyLimit', hint: 'lifYearlyLimitHint', format: 'bps' },
       { key: 'liquidationHandlingFeeBps', label: 'liquidationHandlingFee', format: 'bps' },
       { key: 'lifMatcherFeeBps', label: 'matcherFee', hint: 'matcherFeeHint', format: 'bps' },
       { key: 'notificationFeeVpfi', label: 'notificationFee', hint: 'notificationFeeHint', format: 'vpfiAmount' },
@@ -185,35 +189,28 @@ export const CONSOLE_SECTIONS: readonly ConsoleSection[] = [
       { key: 'tier1MaxInitLtvBps', label: 'tier1MaxInitLtv', hint: 'tierMaxInitLtvHint', format: 'bps' },
       { key: 'tier2MaxInitLtvBps', label: 'tier2MaxInitLtv', format: 'bps' },
       { key: 'tier3MaxInitLtvBps', label: 'tier3MaxInitLtv', format: 'bps' },
+      { key: 'tier1LiquidationLtvBps', label: 'tier1LiquidationLtv', hint: 'tierLiquidationLtvHint', format: 'bps' },
+      { key: 'tier2LiquidationLtvBps', label: 'tier2LiquidationLtv', format: 'bps' },
+      { key: 'tier3LiquidationLtvBps', label: 'tier3LiquidationLtv', format: 'bps' },
+      { key: 'capLineMarginBps', label: 'capLineMargin', hint: 'capLineMarginHint', format: 'bps' },
+      { key: 'leastCapBps', label: 'leastCap', hint: 'leastCapHint', format: 'bps' },
+      { key: 'lendingLimitX100', label: 'lendingLimit', hint: 'lendingLimitHint', format: 'timesX100' },
     ],
   },
   {
-    // #2680 — graduated partial-liquidation sizing (#395) and the
-    // liquidator discount per liquidity tier, each read as one part of a
+    // How a liquidation ends a loan opened now, and the liquidator discount per liquidity tier, each read as one part of a
     // multi-part answer.
     id: 'pc-liquidation',
     heading: 'liquidationHeading',
     rows: [
-      { key: 'partialLiqTargetHfCeilingBps', label: 'partialLiqCeiling', hint: 'partialLiqCeilingHint', format: 'hfBps' },
-      { key: 'partialLiqDeepUnderwaterHfBps', label: 'partialLiqDeep', hint: 'partialLiqDeepHint', format: 'hfBps' },
-      {
-        key: 'partialLiqDustFloorNumeraire',
-        label: 'partialLiqDustFloor',
-        hint: 'partialLiqDustFloorHint',
-        format: 'numeraireAmount',
-        zeroMeans: 'partialLiqDustFloorOff',
-      },
+      { key: 'closingLineBps', label: 'closingLine', hint: 'closingLineHint', format: 'hfBps' },
+      { key: 'closingTargetBps', label: 'closingTarget', hint: 'closingTargetHint', format: 'hfBps' },
+      { key: 'verySmallDebt', label: 'verySmallDebt', hint: 'verySmallDebtHint', format: 'numeraireAmount' },
       { key: 'tier1LiqDiscountBps', label: 'liqDiscountTier1', hint: 'liqDiscountHint', format: 'bps' },
       { key: 'tier2LiqDiscountBps', label: 'liqDiscountTier2', format: 'bps' },
       { key: 'tier3LiqDiscountBps', label: 'liqDiscountTier3', format: 'bps' },
       // #3606 — internal-match liquidation.
       { key: 'internalMatchEnabled', label: 'internalMatch', hint: 'internalMatchHint', format: 'flag' },
-      {
-        key: 'externalLiquidationPriorityWindowBps',
-        label: 'internalMatchWindow',
-        hint: 'internalMatchWindowHint',
-        format: 'bps',
-      },
       { key: 'internalMatchIncentivePerLegBps', label: 'internalMatchFee', hint: 'internalMatchFeeHint', format: 'bps' },
       { key: 'internalMatchIncentiveSet', label: 'internalMatchFeeSet', format: 'yesNo' },
     ],
@@ -327,8 +324,7 @@ export const CONSOLE_SECTIONS: readonly ConsoleSection[] = [
     ],
   },
   {
-    // #3606 — the VPFI fee tariff, the fee discount's price and the
-    // rewards settings with a single protocol-wide value.
+    // #3606 — the VPFI fee tariff and the rewards settings with a single protocol-wide value.
     id: 'pc-rewards',
     heading: 'rewardsHeading',
     rows: [
@@ -349,19 +345,6 @@ export const CONSOLE_SECTIONS: readonly ConsoleSection[] = [
         hint: 'lapseScheduleVersionHint',
         format: 'count',
         zeroMeans: 'lapseScheduleNone',
-      },
-      {
-        key: 'vpfiDiscountWeiPerVpfi',
-        label: 'discountVpfiPrice',
-        hint: 'discountVpfiPriceHint',
-        format: 'ethPerVpfi',
-        zeroMeans: 'discountVpfiPriceUnset',
-      },
-      {
-        key: 'vpfiDiscountEthPriceAsset',
-        label: 'discountEthPriceAsset',
-        format: 'address',
-        zeroMeans: 'discountVpfiPriceUnset',
       },
     ],
   },
@@ -406,6 +389,7 @@ export const RENDERED_KEYS: ReadonlySet<keyof ProtocolKnobValues> = new Set<keyo
   'tierThresholds',
   'tierDiscountBps',
   'graceBuckets',
+  'waitingFeeRises',
 ]);
 
 /**
@@ -430,4 +414,60 @@ export function readNotBefore(value: string, nowSec: number): NotBeforeReading {
   if (!Number.isSafeInteger(at) || at > MAX_DATE_SEC) return { kind: 'unreadable' };
   if (at === 0) return { kind: 'none' };
   return at <= nowSec ? { kind: 'passed', at } : { kind: 'ahead', at, inSec: at - nowSec };
+}
+
+/** One figure of an announced fee rise, with both values written out. */
+export interface FeeRiseRow {
+  id: string;
+  label: ConsoleCopyKey;
+  format: 'bps' | 'days' | 'vpfiAmount';
+  inForce: string;
+  announced: string;
+  effectiveAt: number;
+}
+
+const FEE_RISE_PARTS: Readonly<Record<string, Pick<FeeRiseRow, 'label' | 'format'>>> = {
+  'OpeningFee.firstPeriodBps': { label: 'loanInitiationFee', format: 'bps' },
+  'OpeningFee.firstPeriodDays': { label: 'lifFirstPeriod', format: 'days' },
+  'OpeningFee.yearlyBps': { label: 'lifYearlyRate', format: 'bps' },
+  'OpeningFee.yearlyLimitBps': { label: 'lifYearlyLimit', format: 'bps' },
+  'InterestShare.shareBps': { label: 'treasuryFee', format: 'bps' },
+  'HandlingFee.feeBps': { label: 'liquidationHandlingFee', format: 'bps' },
+  'CallerReward.baseBps': { label: 'feeRiseRewardBase', format: 'bps' },
+  'CallerReward.mostBps': { label: 'maxIncentive', format: 'bps' },
+  'FallbackSplit.lenderBps': { label: 'feeRiseInKindLender', format: 'bps' },
+  'FallbackSplit.treasuryBps': { label: 'feeRiseInKindPlatform', format: 'bps' },
+  'MatchFee.feeBps': { label: 'internalMatchFee', format: 'bps' },
+  'NotificationFee.vpfi': { label: 'notificationFee', format: 'vpfiAmount' },
+  'DiscountTable.tier1DiscountBps': { label: 'feeRiseTier1Discount', format: 'bps' },
+  'DiscountTable.tier2DiscountBps': { label: 'feeRiseTier2Discount', format: 'bps' },
+  'DiscountTable.tier3DiscountBps': { label: 'feeRiseTier3Discount', format: 'bps' },
+  'DiscountTable.tier4DiscountBps': { label: 'feeRiseTier4Discount', format: 'bps' },
+  'DiscountTable.tier1Vpfi': { label: 'feeRiseTier1Holding', format: 'vpfiAmount' },
+  'DiscountTable.tier2Vpfi': { label: 'feeRiseTier2Holding', format: 'vpfiAmount' },
+  'DiscountTable.tier3Vpfi': { label: 'feeRiseTier3Holding', format: 'vpfiAmount' },
+  'DiscountTable.tier4Vpfi': { label: 'feeRiseTier4Holding', format: 'vpfiAmount' },
+  'InvitedReduction.reductionBps': { label: 'feeRiseInvitedReduction', format: 'bps' },
+  'FlashPlatformShare.shareBps': { label: 'feeRiseFlashShare', format: 'bps' },
+};
+
+/** The figures the announced rises change, leaving out those a rise keeps as
+ *  they are; empty when none waits, `null` when the source did not report
+ *  the list or sent a fee this page has no name for. */
+export function readFeeRises(v: unknown): readonly FeeRiseRow[] | null {
+  if (!Array.isArray(v)) return null;
+  const rows: FeeRiseRow[] = [];
+  for (const r of v as unknown[]) {
+    if (typeof r !== 'object' || r === null) return null;
+    const { fee, part, inForce, announced, effectiveAt } = r as Record<string, unknown>;
+    if ([fee, part, inForce, announced, effectiveAt].some((x) => typeof x !== 'string')) return null;
+    if (![inForce, announced, effectiveAt].every((x) => /^\d+$/.test(x as string))) return null;
+    const id = `${String(fee)}.${String(part)}`;
+    const named = Object.hasOwn(FEE_RISE_PARTS, id) ? FEE_RISE_PARTS[id] : undefined;
+    const at = Number(effectiveAt);
+    if (named === undefined || !Number.isSafeInteger(at)) return null;
+    if (inForce === announced) continue;
+    rows.push({ id, ...named, inForce: inForce as string, announced: announced as string, effectiveAt: at });
+  }
+  return rows;
 }

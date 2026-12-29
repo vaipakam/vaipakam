@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
-import {OracleFacet} from "./OracleFacet.sol";
+import {LibRentSplit} from "../libraries/LibRentSplit.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
-import {LibGraceSale} from "../libraries/LibGraceSale.sol";
+import {LibLiveOrder} from "../libraries/LibLiveOrder.sol";
 import {LibLenderSide} from "../libraries/LibLenderSide.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {SwapToRepayIntentFacet} from "./SwapToRepayIntentFacet.sol";
@@ -22,7 +22,6 @@ import {LibPeriodicInterest} from "../libraries/LibPeriodicInterest.sol";
 import {LibInterestPayment} from "../libraries/LibInterestPayment.sol";
 import {LibSwap} from "../libraries/LibSwap.sol";
 import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
-import {VPFIDiscountFacet} from "./VPFIDiscountFacet.sol";
 import {LibVPFIDiscount} from "../libraries/LibVPFIDiscount.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 import {DiamondPausable} from "../libraries/LibPausable.sol";
@@ -249,39 +248,7 @@ contract RepayPeriodicFacet is DiamondReentrancyGuard, DiamondPausable, IVaipaka
         uint256 dayFee = loan.principal; // Daily rental fee
         if (dayFee > loan.prepayAmount) revert InsufficientPrepay();
 
-        (uint256 treasuryShare, uint256 lenderShare) = LibEntitlement.splitTreasury(
-            loan,
-            dayFee
-        );
-
-        // #1383 — honor the lender Full/hold discount (§F2 / #1354) for the
-        // CURRENT lender-NFT holder (the periodic payout already routes to
-        // `ownerOf(lenderTokenId)`, not the stale `loan.lender`). Resolved via
-        // the `VPFIDiscountFacet` host so the delivery bytecode stays off this
-        // facet; the shift is treasury→lender. Dark until `feeEntitlementEnabled`.
-        // Gated on an INLINED eligibility read so the ineligible/dark case never
-        // routes to the host (no cross-facet dependency for unstamped loans).
-        if (treasuryShare > 0) {
-            address settlingLender = LibPositionNFT.ownerOf(loan.lenderTokenId);
-            if (LibVPFIDiscount.lenderYieldFeeEligible(loan, settlingLender)) {
-                bytes memory ret = LibFacet.crossFacetCallReturn(
-                    abi.encodeWithSelector(
-                        VPFIDiscountFacet.resolveLenderYieldFeeFor.selector,
-                        loanId,
-                        settlingLender,
-                        dayFee,
-                        treasuryShare
-                    ),
-                    bytes4(0)
-                );
-                (uint256 lenderExtra, uint256 newTreasury, ) =
-                    abi.decode(ret, (uint256, uint256, uint256));
-                if (lenderExtra > 0) {
-                    lenderShare += lenderExtra;
-                    treasuryShare = newTreasury;
-                }
-            }
-        }
+        (uint256 treasuryShare, uint256 lenderShare) = LibRentSplit.split(loan, dayFee);
 
         // The day's rent leaves the rental's lien before it leaves the vault.
         LibRentLien.set(loanId, loan.prepayAmount + loan.bufferAmount - dayFee);
@@ -304,10 +271,9 @@ contract RepayPeriodicFacet is DiamondReentrancyGuard, DiamondPausable, IVaipaka
             bytes4(0)
         );
 
-        // #1383 — a yield-fee discount can drive `treasuryShare` to 0 on the
-        // VPFI-payment path; the fee leg skips a zero amount. #2440 — the
+        // The fee leg skips a zero amount. #2440 — the
         // treasury accrues what reached it.
-        LibFacet.treasuryShareOrPark(1, loan.borrower, loan.prepayAsset, treasuryShare); // #3396
+        LibFacet.treasuryShareOrPark(1, loan.borrower, loanId, loan.prepayAsset, treasuryShare); // #3396
 
         // Pass-2 D1 (#1188) — do NOT decrement `durationDays`. The term tuple
         // (`startTime + durationDays`) is the FIXED maturity every default/
@@ -467,7 +433,7 @@ contract RepayPeriodicFacet is DiamondReentrancyGuard, DiamondPausable, IVaipaka
     /// @return periodEndAt Timestamp of the next/current period boundary
     ///         (`lastPeriodicInterestSettledAt + intervalDays * 1 days`).
     ///         Zero when cadence is None.
-    /// @return graceEndsAt `periodEndAt + gracePeriod(intervalDays)`,
+    /// @return graceEndsAt `periodEndAt + the period's grace`,
     ///         moved to the end of the latest sequencer outage's recovery
     ///         window when it falls inside it (#4455): the earliest moment
     ///         a permissionless settler call is allowed. Zero when cadence
@@ -482,10 +448,13 @@ contract RepayPeriodicFacet is DiamondReentrancyGuard, DiamondPausable, IVaipaka
     ///         ({LibPeriodicInterest.periodShortfall}): `expected -
     ///         paidByBorrower`, plus any earlier period of the segment still
     ///         short.
-    /// @return canSettleNow True iff `block.timestamp >= graceEndsAt`
-    ///         AND the loan is `Active` AND cadence is non-None — i.e.
-    ///         a permissionless settler call would clear the
-    ///         {PeriodicSettleNotDue} guard right now.
+    /// @return canSettleNow True iff a permissionless settler call would
+    ///         clear its opening guards right now: the platform is not paused
+    ///         and {LibPeriodicInterest.settleRefusal}, which the entry
+    ///         reverts with, is empty (periodic interest switched on, the loan
+    ///         `Active` on a cadence, `block.timestamp >= graceEndsAt`, the
+    ///         period covered or with a sale of its own). The other figures
+    ///         are reported either way.
     function previewPeriodicSettle(uint256 loanId)
         external
         view
@@ -511,9 +480,7 @@ contract RepayPeriodicFacet is DiamondReentrancyGuard, DiamondPausable, IVaipaka
             LibPeriodicInterest.periodStartAt(loan),
             periodEndAt
         );
-        canSettleNow =
-            loan.status == LibVaipakam.LoanStatus.Active &&
-            block.timestamp >= graceEndsAt;
+        canSettleNow = LibPeriodicInterest.entryRefusal(loan, loanId).length == 0;
     }
 
     /// @notice What `RepayFacet.repayPartial(loanId, partialAmount)` would do
@@ -534,17 +501,19 @@ contract RepayPeriodicFacet is DiamondReentrancyGuard, DiamondPausable, IVaipaka
     /// @param  loanId        The loan.
     /// @param  partialAmount The principal (ERC-20) or the days (rental) the
     ///         payment would retire.
+    /// @param  payer         Who would pay. It decides only whether a live
+    ///         order of the holder's own refuses the payment while the platform
+    ///         is paused ({LibLiveOrder}).
     /// @return p The preview; `p.refusal` is the ABI-encoded error the entry
     ///         would raise, empty when none, and every figure is zero when it
     ///         is not empty.
-    function previewPartialRepay(uint256 loanId, uint256 partialAmount)
+    function previewPartialRepay(uint256 loanId, uint256 partialAmount, address payer)
         external
         view
         returns (PartialRepayPreview memory p)
     {
         LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
-        // #3334 — the entry takes an order by anyone down rather than refuse.
-        if (LibGraceSale.intentBlocksRepay(loanId)) {
+        if (LibLiveOrder.stops(loanId, LibLiveOrder.OrderEnd.RepaidInPart, payer)) {
             p.refusal = abi.encodeWithSelector(IntentPending.selector, loanId);
             return p;
         }
@@ -559,7 +528,7 @@ contract RepayPeriodicFacet is DiamondReentrancyGuard, DiamondPausable, IVaipaka
         // renter's vault at the holder's choice, so the holder-step guard
         // judges it: refused under a lock, waiting while newly held.
         if (loan.assetType != LibVaipakam.AssetType.ERC20) {
-            p.refusal = LibHolderStepGuard.refusal(loanId, loan.borrower);
+            p.refusal = LibHolderStepGuard.refusal(loanId, loan.borrower, payer);
             if (p.refusal.length != 0) return p;
         }
         if (loan.assetType == LibVaipakam.AssetType.ERC20) {
@@ -616,9 +585,8 @@ contract RepayPeriodicFacet is DiamondReentrancyGuard, DiamondPausable, IVaipaka
         nonReentrant
         returns (uint256 paid)
     {
-        // #3334 — a keeper-posted grace-period sale at the floor is torn down
-        // by a repayment or cure; any other live order still refuses.
-        LibGraceSale.clearAnyoneOrderOrRequireNoIntent(loanId);
+        // A live order on the collateral gives way or refuses ({LibLiveOrder}).
+        LibLiveOrder.makeWay(loanId, LibLiveOrder.OrderEnd.InterestPaid, msg.sender);
         LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
         if (loan.status != LibVaipakam.LoanStatus.Active) revert LoanNotActive();
         if (loan.assetType != LibVaipakam.AssetType.ERC20) revert InterestPaymentNotErc20Loan();
@@ -710,11 +678,9 @@ contract RepayPeriodicFacet is DiamondReentrancyGuard, DiamondPausable, IVaipaka
         LibSwap.AdapterCall[] calldata adapterCalls
     ) external nonReentrant whenNotPaused {
         LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
-        // The one precondition, shared with the basket entry (#4537 C3).
-        (uint256 boundary, uint256 shortfall) = LibPeriodicInterest.requireSettleDue(loan, loanId);
-        // Tier-1 sanctions gate. Settler may receive a value bonus on
-        // the auto-liquidate path; mirror the {triggerLiquidation}
-        // policy.
+        // The one opening, shared with the basket entry (#4537 C3).
+        (uint256 boundary, uint256 shortfall) = LibPeriodicInterest.openSettlement(loan, loanId);
+        // The caller may earn a reward on a sale: a flagged wallet may not.
         LibVaipakam.assertRecipientNotBarred(msg.sender);
 
         if (shortfall == 0) {
@@ -729,10 +695,6 @@ contract RepayPeriodicFacet is DiamondReentrancyGuard, DiamondPausable, IVaipaka
         if (adapterCalls.length == 0) {
             revert IVaipakamErrors.PeriodicSettleSwapPathRequired(loanId, shortfall);
         }
-        // #4003 — a sale reads prices; a good sequencer read here also
-        // records the end of an unreadable-sequencer episode. The sale's own
-        // reads still refuse while prices are not vouched for.
-        OracleFacet(address(this)).sequencerHealthyRecording();
         _autoLiquidatePeriodShortfall(loan, loanId, shortfall, boundary, sellAmount, adapterCalls);
     }
 
@@ -772,7 +734,7 @@ contract RepayPeriodicFacet is DiamondReentrancyGuard, DiamondPausable, IVaipaka
         // transferred side to its current NFT holder BEFORE the collateral sale +
         // lender payout, so the collateral lien / reward entry / VPFI checkpoint
         // follow the holder and the proceeds route to the current lender holder
-        // (mirrors triggerPartialLiquidation). Cross-facet (Tier2 skip-not-block);
+        // (mirrors a liquidation's part sale). Cross-facet (Tier2 skip-not-block);
         // the just-stamp path has no payout, so it is intentionally NOT wired.
         LibFacet.crossFacetCall(
             abi.encodeWithSelector(
@@ -792,6 +754,7 @@ contract RepayPeriodicFacet is DiamondReentrancyGuard, DiamondPausable, IVaipaka
                     (
                         loanId,
                         ForcedSaleFacet.ForcedSaleKind.PeriodicSettlement,
+                        0,
                         sellAmount,
                         adapterCalls,
                         new LibSwap.SplitCall[](0),

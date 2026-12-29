@@ -6,9 +6,11 @@ import {BorrowingFacet} from "../../src/facets/BorrowingFacet.sol";
 import {LibTestAutoExtendChargeCut} from "../helpers/LibTestAutoExtendChargeCut.sol";
 import {LibTestProtectedCut} from "../helpers/LibTestProtectedCut.sol";
 import {LibTestTermsCut} from "../helpers/LibTestTermsCut.sol";
+import {LibTestLoanClockCut} from "../helpers/LibTestLoanClockCut.sol";
 import {LibTestAcceptTermsCut} from "../helpers/LibTestAcceptTermsCut.sol";
 import {LibTestLoanOpenRecordCut} from "../helpers/LibTestLoanOpenRecordCut.sol"; // #3851
 import {LibTestCadenceAdmissionCut} from "../helpers/LibTestCadenceAdmissionCut.sol"; // #4475
+import {LibTestLiquidationFormCut} from "../helpers/LibTestLiquidationFormCut.sol";
 import {LibTestRateLinkCut} from "../helpers/LibTestRateLinkCut.sol";
 import {LibTestClaimViewCut} from "../helpers/LibTestClaimViewCut.sol";
 import {LibTestPositionNFT} from "../helpers/LibTestPositionNFT.sol";
@@ -35,6 +37,7 @@ import {EarlyWithdrawalDirectFacet} from "../../src/facets/EarlyWithdrawalDirect
 import {EarlyWithdrawalFacet} from "../../src/facets/EarlyWithdrawalFacet.sol";
 import {SaleExitVerdictFacet} from "../../src/facets/SaleExitVerdictFacet.sol";
 import {SellerClaimFacet} from "../../src/facets/SellerClaimFacet.sol";
+import {LenderRecoveryFacet} from "../../src/facets/LenderRecoveryFacet.sol";
 import {RiskPreviewFacet} from "../../src/facets/RiskPreviewFacet.sol";
 import {SaleAdmissionFacet} from "../../src/facets/SaleAdmissionFacet.sol";
 import {LenderIntentFacet} from "../../src/facets/LenderIntentFacet.sol";
@@ -63,9 +66,11 @@ import {NumeraireConfigFacet} from "../../src/facets/NumeraireConfigFacet.sol";
 import {FeeLevelsFacet} from "../../src/facets/FeeLevelsFacet.sol";
 import {BorrowingFacet} from "../../src/facets/BorrowingFacet.sol";
 import {ConfigFacet} from "../../src/facets/ConfigFacet.sol";
+import {LibTestLoanFiguresCut} from "../helpers/LibTestLoanFiguresCut.sol";
 import {CollateralConcentrationFacet} from "../../src/facets/CollateralConcentrationFacet.sol";
 import {CollateralLienFacet} from "../../src/facets/CollateralLienFacet.sol";
 import {StandingInstructionFacet} from "../../src/facets/StandingInstructionFacet.sol";
+import {StandingInstructionStepFacet} from "../../src/facets/StandingInstructionStepFacet.sol";
 import {SaleFloorFacet} from "../../src/facets/SaleFloorFacet.sol";
 import {HelperTest} from "../HelperTest.sol";
 import {MockSwapAdapter} from "../mocks/MockSwapAdapter.sol";
@@ -197,8 +202,8 @@ contract InvariantBase is Test {
         );
 
         ProfileFacet(address(diamond)).setTradeAllowance("US", "US", true);
-        RiskFacet(address(diamond)).updateRiskParams(mockUsdc, 8000, 300);
-        RiskFacet(address(diamond)).updateRiskParams(mockWeth, 8000, 300);
+        RiskFacet(address(diamond)).updateRiskParams(mockUsdc, 8000);
+        RiskFacet(address(diamond)).updateRiskParams(mockWeth, 8000);
 
         _mockOracle();
 
@@ -227,7 +232,7 @@ contract InvariantBase is Test {
         TestMutatorFacet mutatorFacet = new TestMutatorFacet();
         MetricsFacet metricsFacet = MetricsFacet(ArtifactDeploy.deploy(type(MetricsFacet).name));
 
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](54);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](56);
         cuts[0] = IDiamondCut.FacetCut({facetAddress: address(offerCreateFacet), action: IDiamondCut.FacetCutAction.Add, functionSelectors: helperTest.getOfferCreateFacetSelectors()});
         cuts[17] = IDiamondCut.FacetCut({
             facetAddress: address(offerAcceptFacet),
@@ -385,6 +390,11 @@ contract InvariantBase is Test {
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getSaleExitVerdictFacetSelectors()
         });
+        cuts[55] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(LenderRecoveryFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getLenderRecoveryFacetSelectors()
+        });
         cuts[34] = IDiamondCut.FacetCut({
             facetAddress: ArtifactDeploy.deploy(type(SellerClaimFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
@@ -512,9 +522,19 @@ contract InvariantBase is Test {
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getBorrowingFacetSelectors()
         });
+        // The standing instructions' per-loan steps, split off
+        // StandingInstructionFacet (EIP-170).
+        cuts[54] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(StandingInstructionStepFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getStandingInstructionStepFacetSelectors()
+        });
         cuts = LibTestSplit3902Cut.withEarlyWithdrawalSettle(cuts); // #3902 split
         cuts = LibTestAutoExtendChargeCut.withAutoExtendCharge(cuts); // extension charge split
         cuts = LibTestCadenceAdmissionCut.withCadenceHost(cuts); // #4475
+        cuts = LibTestLiquidationFormCut.withLiquidationForm(cuts);
+        cuts = LibTestLoanFiguresCut.withLoanFigures(cuts, helperTest.getLoanFiguresFacetSelectors());
+        cuts = LibTestLoanClockCut.withLoanClock(cuts);
         IDiamondCut(address(diamond)).diamondCut(
             LibTestLoanOpenRecordCut.withLoanOpenRecordHost(LibTestAcceptTermsCut.withAcceptTermsHost(
                 LibTestClaimViewCut.withClaimView(LibTestRateLinkCut.withRateLinkHost(LibTestTermsCut.withTermsHost(LibTestProtectedCut.withProtected(cuts))))
@@ -556,6 +576,11 @@ contract InvariantBase is Test {
             address(diamond),
             abi.encodeWithSelector(OracleFacet.checkLiquidity.selector, asset),
             abi.encode(status)
+        );
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.liquidityAnswer.selector, asset),
+            abi.encode(status, address(0))
         );
         vm.mockCall(
             address(diamond),

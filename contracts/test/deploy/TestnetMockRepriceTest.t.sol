@@ -326,6 +326,11 @@ contract TestnetMockRepriceTest is TestnetMockOracleRig, RepriceTestnetMock {
             abi.encodeWithSelector(OracleFacet.checkLiquidity.selector, address(tLIQ)),
             abi.encode(LibVaipakam.LiquidityStatus.Illiquid)
         );
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.liquidityAnswer.selector, address(tLIQ)),
+            abi.encode(LibVaipakam.LiquidityStatus.Illiquid, address(0))
+        );
         vm.expectRevert(
             bytes(
                 "RepriceTestnetMock: the asset reads Illiquid after a coherent reprice - a depth, band or configuration limit, not a rehearsal state"

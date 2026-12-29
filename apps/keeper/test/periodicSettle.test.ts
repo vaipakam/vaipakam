@@ -10,6 +10,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { armHeldFence } from './helpers/epochFence';
 import {
+  ContractFunctionRevertedError,
   decodeFunctionData,
   keccak256,
   type Abi,
@@ -18,7 +19,7 @@ import {
   type PublicClient,
   type WalletClient,
 } from 'viem';
-import { RepayPeriodicFacetABI } from '@vaipakam/contracts/abis';
+import { BasketFacetABI, RepayPeriodicFacetABI } from '@vaipakam/contracts/abis';
 import { LEFT_TO_LIQUIDATOR, READS_PAST_CUTOFF, type GraceLoan } from '../src/closeOut';
 import { PastRunDeadline } from '../src/batchRead';
 import {
@@ -31,6 +32,7 @@ import {
 } from '../src/periodicSettle';
 import type { ServerOrchestrationResult } from '../src/serverQuotes';
 import { PREPARED_FEES_84532 } from './helpers/preparedFees';
+import { withCloseOutReads, type ViewRead } from './helpers/closeOutAnswers';
 
 beforeEach(() => armHeldFence());
 
@@ -69,6 +71,8 @@ function revertWith(errorName: string): Error {
 }
 
 interface Scene {
+  /** #4537: what getLoanCollateral answers (default: single). */
+  collateralKind?: 'single' | 'basket' | 'unrouted' | 'unread';
   /** The plan as read on each call, in order (the last one repeats). */
   plans?: ForcedSalePlan[];
   loan?: GraceLoan;
@@ -91,35 +95,42 @@ function harness(scene: Scene) {
   const planBlocks: (bigint | undefined)[] = [];
   let planReads = 0;
   const plans = scene.plans ?? [NO_SALE];
+  const read = async (args: { functionName: string; args?: readonly unknown[]; blockNumber?: bigint }) => {
+    switch (args.functionName) {
+      case 'getLoanDetails':
+        return scene.loan ?? LIQUID;
+      case 'getLoanCollateral':
+        // #4537: a single loan unless the scene says otherwise.
+        if (scene.collateralKind === 'unrouted')
+          throw new ContractFunctionRevertedError({ abi: BasketFacetABI as Abi, data: '0xa9ad62f8', functionName: 'getLoanCollateral' });
+        if (scene.collateralKind === 'unread') throw new Error('rpc down');
+        return [scene.collateralKind === 'basket' ? 1 : 0, [{ asset: (scene.loan ?? LIQUID).collateralAsset }]];
+      case 'calculateHealthFactor':
+        return scene.hf ?? 2n * 10n ** 18n;
+      case 'isLoanDefaultable':
+        return scene.defaultable ?? false;
+      case 'previewForcedSale': {
+        expect(args.args).toEqual([LOAN_ID, FORCED_SALE_KIND_PERIODIC]);
+        planBlocks.push(args.blockNumber);
+        const p = plans[Math.min(planReads, plans.length - 1)];
+        planReads += 1;
+        return p;
+      }
+      default:
+        throw new Error(`unexpected read ${args.functionName}`);
+    }
+  };
   const client = {
     getBlockNumber: () => (scene.hangBlock ? new Promise<bigint>(() => {}) : Promise.resolve(100n)),
     getTransactionCount: async (args: { blockTag: string }) =>
       args.blockTag === 'pending' ? 7 + (scene.unmined ?? 0) : 7,
-    readContract: async (args: { functionName: string; args?: readonly unknown[]; blockNumber?: bigint }) => {
-      switch (args.functionName) {
-        case 'getLoanDetails':
-          return scene.loan ?? LIQUID;
-        case 'calculateHealthFactor':
-          return scene.hf ?? 2n * 10n ** 18n;
-        case 'isLoanDefaultable':
-          return scene.defaultable ?? false;
-        case 'previewForcedSale': {
-          expect(args.args).toEqual([LOAN_ID, FORCED_SALE_KIND_PERIODIC]);
-          planBlocks.push(args.blockNumber);
-          const p = plans[Math.min(planReads, plans.length - 1)];
-          planReads += 1;
-          return p;
-        }
-        default:
-          throw new Error(`unexpected read ${args.functionName}`);
-      }
-    },
-    simulateContract: async (args: { functionName: string; args: readonly unknown[]; blockNumber?: bigint }) => {
+    readContract: read,
+    simulateContract: withCloseOutReads(read as ViewRead, async (args: { functionName: string; args: readonly unknown[]; blockNumber?: bigint }) => {
       expect(args.functionName).toBe('settlePeriodicInterest');
       simulations.push({ args: args.args, blockNumber: args.blockNumber });
       if (scene.simulateRevert) throw revertWith(scene.simulateRevert);
       return {};
-    },
+    }),
   } as unknown as PublicClient;
   const wallet = {
     account: { address: KEEPER, type: 'local', signTransaction: async () => SIGNED },
@@ -141,6 +152,7 @@ function harness(scene: Scene) {
     chainId: 84532,
     notAfterMs: Number.MAX_SAFE_INTEGER,
     readCutoff: scene.readCutoff ?? Number.POSITIVE_INFINITY,
+    basket: null,
     buildRoute: async (_loan, sell) => {
       quotedFor.push(sell);
       const n = scene.calls ?? 1;
@@ -156,6 +168,8 @@ function harness(scene: Scene) {
   };
   return { deps, writes, quotedFor, simulations, planBlocks };
 }
+
+const ZERO_ADDR = '0x0000000000000000000000000000000000000000';
 
 describe('attemptPeriodicSettle', () => {
   it('gives up on reads still in flight at the read cutoff, before any send (#3069)', async () => {
@@ -272,6 +286,29 @@ describe('attemptPeriodicSettle', () => {
     expect(out.kind === 'skipped' && out.reason).toMatch(/^not-swappable/);
     expect(h.quotedFor).toEqual([]);
     expect(h.writes).toEqual([]);
+  });
+
+  // #4537 D1: a basket loan's collateral is in its legs, not in the single
+  // field, so the single-collateral sale must not be quoted for it.
+  it('skips a basket loan before any quote or send while basket servicing is off', async () => {
+    const h = harness({ plans: [SALE], loan: { ...LIQUID, collateralAsset: ZERO_ADDR }, collateralKind: 'basket' });
+    const out = await attemptPeriodicSettle(h.deps, LOAN_ID);
+    expect(out.kind === 'skipped' && out.reason).toMatch(/^basket-no-route \(periodic interest sale:/);
+    expect(h.quotedFor).toEqual([]);
+    expect(h.writes).toEqual([]);
+  });
+
+  it('skips as unread when the collateral kind cannot be read, never as single collateral', async () => {
+    const h = harness({ plans: [SALE], collateralKind: 'unread' });
+    const out = await attemptPeriodicSettle(h.deps, LOAN_ID);
+    expect(out.kind === 'skipped' && out.reason).toMatch(/^basket-check-unread/);
+    expect(h.writes).toEqual([]);
+  });
+
+  it('acts on a loan naming its collateral on a Diamond with no basket view', async () => {
+    const h = harness({ plans: [SALE], calls: 2, collateralKind: 'unrouted' });
+    const out = await attemptPeriodicSettle(h.deps, LOAN_ID);
+    expect(out).toMatchObject({ kind: 'submitted', path: 'sale' });
   });
 });
 

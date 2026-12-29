@@ -37,7 +37,7 @@ const ZERO = '0x0000000000000000000000000000000000000000';
 const BPS_1E18 = 10n ** 14n;
 
 /** `IRateReference.SeriesState`. */
-export const SERIES_STATE = { None: 0, Pending: 1, Live: 2, Cancelled: 3 } as const;
+export const SERIES_STATE = { None: 0, Pending: 1, Live: 2, Cancelled: 3, Replaced: 4 } as const;
 /** `IRateReference.Unusual`, as the curve names it. */
 export const UNUSUAL_NAMES = ['not-known', 'calm', 'unusual'] as const;
 export type UnusualName = (typeof UNUSUAL_NAMES)[number];

@@ -27,12 +27,13 @@
  *     the adoption page's gates (oracle, signature, clean wallet) would
  *     otherwise hide where the contract allows it.
  *
- * Approvals: the Diamond pulls the deposit, so an ERC-20 needs an allowance
- * (the shared `ensureAllowance`), an ERC-721 an approval of that token and an
- * ERC-1155 an operator approval. Each is read first and requested only when
- * missing. A deposit never asks for the Terms (PLT-071, #4242); the live
- * sanctions screen and the balance check run BEFORE any approval, so a
- * deposit that cannot succeed never leaves an approval standing.
+ * How an asset enters: an ERC-20 is pulled by the Diamond, on an allowance
+ * (the shared `ensureAllowance`) that is read first and requested only when
+ * missing. An NFT is never pulled and never approved: the wallet sends it to
+ * its own vault itself (`nftSend.ts`), which needs the vault to exist, so a
+ * wallet without one creates it first. A deposit never asks for the Terms (PLT-071, #4242); the live
+ * sanctions screen and the balance check run BEFORE any approval or send, so
+ * a deposit that cannot succeed never leaves an approval standing.
  */
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -53,7 +54,8 @@ import { useActiveChain } from '../chain/useActiveChain';
 import { DIAMOND_ABI_VIEM, useDiamondWrite } from '../contracts/diamond';
 import { ensureAllowance } from '../contracts/erc20';
 import { type ApprovalFlow, withApprovals } from '../contracts/approvalFlow';
-import { ensureNftApproval, ensureNftTokenApproval } from '../contracts/nft';
+import { ensureOwnVault, sendNftToVault } from '../contracts/nftSend';
+import type { NftStandard } from '../contracts/nft';
 import { captureTxError } from '../lib/errors';
 import { parseExactUnits, shortAddress } from '../lib/format';
 import { checkOpeningStep } from '../contracts/openingChecks';
@@ -64,9 +66,10 @@ import { DisownUntracked } from './DisownUntracked';
 import { FirstDepositProtectionOffer } from './ProtectionOffer';
 import { offerProtectionAtDeposit } from '../data/protectionPrompt';
 import { ASSET_KIND, ownFundingVerdict, type AssetKind } from '../data/protectedAccount';
-import { useOwnWithdrawal, withdrawalOutcome, withdrawalSendable } from '../data/ownWithdrawal';
+import { useOwnWithdrawal, withdrawalOutcome, withdrawalPayee, withdrawalSendable } from '../data/ownWithdrawal';
 import { withdrawalDoneText, withdrawalNotes, withdrawalRefusalText } from '../lib/withdrawalText';
 import { beginFlow } from '../chainOnly/walletReads';
+import { wouldArriveShort } from '../data/leastArrives';
 
 const NFT_HOLDING_ABI = [
   {
@@ -132,6 +135,12 @@ export function DepositoryCard({ account }: { account?: `0x${string}` } = {}) {
   const [asset, setAsset] = useState('');
   const [tokenId, setTokenId] = useState('');
   const [amount, setAmount] = useState('');
+  // The least that has to arrive, as the owner typed or agreed to it, and
+  // what the last trial run said would arrive. Both belong to one exact
+  // withdrawal (`withdrawKey`): another amount or asset starts again at the
+  // whole amount.
+  const [leastFor, setLeastFor] = useState<{ key: string; text: string } | null>(null);
+  const [shortFor, setShortFor] = useState<{ key: string; delivered: bigint } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
@@ -199,6 +208,12 @@ export function DepositoryCard({ account }: { account?: `0x${string}` } = {}) {
         ? 'invalid'
         : parseExactUnits(amount, dec);
   const amt = typeof parsed === 'bigint' && parsed > 0n ? parsed : null;
+  const withdrawKey = `${walletChain?.chainId ?? ''}|${owner ?? ''}|${kind}|${tokenAddr ?? ''}|${id.toString()}|${amt?.toString() ?? ''}`;
+  const leastText = leastFor?.key === withdrawKey ? leastFor.text : '';
+  const leastParsed =
+    kind !== ASSET_KIND.ERC20 || leastText.trim() === '' ? amt : dec === undefined ? 'invalid' : parseExactUnits(leastText, dec);
+  const least = typeof leastParsed === 'bigint' && amt !== null && leastParsed > 0n && leastParsed <= amt ? leastParsed : null;
+  const short = shortFor?.key === withdrawKey ? shortFor.delivered : null;
   // Offered from FRESH reads only: a balance whose last refresh failed is not
   // offered (React Query keeps the old figure beside the error).
   const balanceFresh = free.data !== undefined && !free.isError;
@@ -213,13 +228,15 @@ export function DepositoryCard({ account }: { account?: `0x${string}` } = {}) {
   const protectionKnown = record !== undefined && record !== null;
   const protectedOn = record?.enabled === true;
   const refusal = withdrawalRefusalText(plan);
+  // The emergency exit's own entry takes no least amount.
+  const escape = 'viaEscape' in plan && plan.viaEscape;
   const ready = Boolean(address && tokenAddr && idOk && amt !== null && !busy);
   // The connected wallet's own account was moved to a new wallet: the
   // contract refuses this wallet's deposits and withdrawals, so neither is
   // offered, and the card names the wallet that manages the account now.
   const funding = ownFundingVerdict(protection.data, protection.isError);
   const retiredSelf = !managed && funding.kind === 'retired';
-  const canWithdraw = ready && withdrawalSendable(plan) && balanceFresh && amt !== null && amt <= free.data!.free;
+  const canWithdraw = ready && withdrawalSendable(plan) && balanceFresh && amt !== null && amt <= free.data!.free && (escape || least !== null);
   // A deposit is offered only once protection is read, so the card can say
   // whose the deposited asset becomes.
   const canDeposit = ready && protectionKnown && !retiredSelf;
@@ -274,31 +291,56 @@ export function DepositoryCard({ account }: { account?: `0x${string}` } = {}) {
       pulls: [],
       also: () => assertWalletHolds(publicClient, kind, tokenAddr, id, address, amt),
     });
-    if (kind === ASSET_KIND.ERC20) {
-      await ensureAllowance({ flow, publicClient, walletClient, token: tokenAddr, owner: address, spender: diamond, amount: amt });
-    } else if (kind === ASSET_KIND.ERC721) {
-      // One module sends every NFT approval, and in the copy records it
-      // against the step (#4730), so a step the read-again refuses leaves no
-      // approval in force unsaid. Only a successful run lets the deposit go on.
-      await ensureNftTokenApproval({ flow, publicClient, walletClient, contract: tokenAddr, owner: address, spender: diamond, tokenId: id });
-    } else {
-      await ensureNftApproval({ flow, publicClient, walletClient, contract: tokenAddr, owner: address, operator: diamond });
+    if (kind !== ASSET_KIND.ERC20) {
+      const vault = await ensureOwnVault({ flow, write, publicClient, diamond, owner: address });
+      await sendNftToVault({
+        flow,
+        write,
+        publicClient,
+        chainId: walletChain.chainId,
+        diamond,
+        owner: address,
+        vault,
+        nft: { contract: tokenAddr, standard: kind as NftStandard, tokenId: id, quantity: amt },
+        commitment: null,
+      });
+      return d.depositDone;
     }
+    await ensureAllowance({ flow, publicClient, walletClient, token: tokenAddr, owner: address, spender: diamond, amount: amt });
     await write(flow, 'depositToVault', [kind, tokenAddr, id, amt]);
     return d.depositDone;
   }
 
-  async function withdraw(): Promise<string> {
+  /** Take out `amt`, of which at least `leastArrives` has to arrive. */
+  async function withdraw(leastArrives: bigint | null = least): Promise<string> {
     const flow = beginFlow();
-    if (!address || !owner || !tokenAddr || amt === null) throw new Error(copy.errors.walletConnectFirst);
+    if (!publicClient || !walletChain || !address || !owner || !tokenAddr || amt === null) {
+      throw new Error(copy.errors.walletConnectFirst);
+    }
+    // Read again: the payee signed below is the one the card shows, or
+    // nothing is sent.
     const sent = await confirm();
+    const recipient = withdrawalPayee(sent, address);
+    if (recipient === null) throw new Error(copy.withdrawal.changed);
     if ('viaEscape' in sent && sent.viaEscape) {
-      const { receipt } = await write(flow, 'escapeWithdraw', [kind, tokenAddr, id, amt]);
+      const { receipt } = await write(flow, 'escapeWithdraw', [kind, tokenAddr, id, amt, recipient]);
       return withdrawalDoneText(withdrawalOutcome(receipt.logs, owner, address, sent));
     }
-    // Paid to the connected wallet: the owner, or the controller of a
-    // retired account (always an allowed recipient).
-    const { receipt } = await write(flow, 'withdrawFromVault', [owner, kind, tokenAddr, id, amt, address]);
+    // Paid to the connected wallet (the owner, or the controller of a retired
+    // account, always an allowed recipient) unless a recovery address applies.
+    if (leastArrives === null) throw new Error(d.leastInvalid);
+    const args = [owner, kind, tokenAddr, id, amt, recipient, leastArrives] as const;
+    const trial = await wouldArriveShort(
+      publicClient,
+      { diamond: walletChain.diamondAddress, account: address },
+      { functionName: 'withdrawFromVault', args },
+    );
+    if (trial !== null) {
+      setShortFor({ key: withdrawKey, delivered: trial.delivered });
+      throw new Error(trial.delivered > 0n ? d.shortStopped : d.shortNothing);
+    }
+    const { receipt } = await write(flow, 'withdrawFromVault', args);
+    setShortFor(null);
     return withdrawalDoneText(withdrawalOutcome(receipt.logs, owner, address, sent));
   }
 
@@ -366,7 +408,27 @@ export function DepositoryCard({ account }: { account?: `0x${string}` } = {}) {
           {parsed === 'too-precise' ? <span className="field-hint">{d.tooPrecise}</span> : null}
         </div>
       ) : null}
+      {!managed && kind !== ASSET_KIND.ERC20 ? (
+        <p className="muted">{firstDeposit ? d.nftSendFirstNote : d.nftSendNote}</p>
+      ) : null}
       {rawUnits ? <p className="muted">{d.rawUnitsNote}</p> : null}
+      {kind === ASSET_KIND.ERC20 && amt !== null && !escape ? (
+        <details>
+          <summary>{d.leastSummary}</summary>
+          <div className="field">
+            <label htmlFor="dep-least">{d.leastLabel}</label>
+            <input
+              id="dep-least"
+              className="input"
+              inputMode="decimal"
+              value={leastText}
+              placeholder={formatUnits(amt, dec ?? 0)}
+              onChange={(e) => setLeastFor({ key: withdrawKey, text: e.target.value })}
+            />
+            <span className="field-hint">{least === null ? d.leastInvalid : d.leastHint}</span>
+          </div>
+        </details>
+      ) : null}
       {kind === ASSET_KIND.ERC20 && decimals.isError ? (
         // A failed read is not a token without decimals: no amount can be
         // checked until it succeeds, so the card says so and offers a retry.
@@ -428,13 +490,29 @@ export function DepositoryCard({ account }: { account?: `0x${string}` } = {}) {
       {!managed && !retiredSelf && protectionKnown && offerProtectionAtDeposit({ isFirstDeposit: firstDeposit, protectionOn: protectedOn }) ? (
         <FirstDepositProtectionOffer />
       ) : null}
+      {short !== null && short > 0n && amt !== null && dec !== undefined && !escape ? (
+        <div className="banner banner-warn" role="status">
+          <span className="banner-body">{d.shortNote(formatUnits(amt, dec), formatUnits(short, dec))}</span>{' '}
+          <button
+            type="button"
+            className="btn btn-secondary"
+            disabled={!canWithdraw}
+            onClick={() => {
+              setLeastFor({ key: withdrawKey, text: formatUnits(short, dec) });
+              void run(() => withdraw(short));
+            }}
+          >
+            {d.shortAgree(formatUnits(short, dec))}
+          </button>
+        </div>
+      ) : null}
       <div className="cluster">
         {!managed ? (
           <button type="button" className="btn btn-primary" disabled={!canDeposit} onClick={() => void withApprovals({ setError, setBusy }, (flow) => run(() => deposit(flow)))}>
             {d.deposit}
           </button>
         ) : null}
-        <button type="button" className="btn btn-secondary" disabled={!canWithdraw} onClick={() => run(withdraw)}>
+        <button type="button" className="btn btn-secondary" disabled={!canWithdraw} onClick={() => run(() => withdraw())}>
           {plan.kind === 'queued' ? d.withdrawQueue : plan.kind === 'recovery' ? d.withdrawRecovery : d.withdraw}
         </button>
       </div>

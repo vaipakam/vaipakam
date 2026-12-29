@@ -6,7 +6,7 @@ import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 import {LibReadyBalance} from "../libraries/LibReadyBalance.sol";
 import {LibDepositoryLedger} from "../libraries/LibDepositoryLedger.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
-import {DiamondPausable} from "../libraries/LibPausable.sol";
+import {DiamondPausable, LibPausable} from "../libraries/LibPausable.sol";
 
 /// @dev The deposit route on VaultFactoryFacet (a self-call).
 interface IReadyDepositRoute {
@@ -44,6 +44,11 @@ contract ReadyBalanceFacet is DiamondReentrancyGuard, DiamondPausable {
 
     /// @notice Ready moved for `account` in `asset`. `at` is when the move
     ///         took effect (for a folded top-up, the time it began to count).
+    ///         What ended with no step (it lapsed, or a lock or another end
+    ///         of the protection epoch took it) is reported as
+    ///         `ReadyToProtected` by the first step that finds it, with the
+    ///         time it ended. What the vault no longer held for the account is
+    ///         reported with that step's own time.
     event ReadyMoved(
         address indexed account, address indexed asset, Direction direction, uint256 amount, uint64 at
     );
@@ -51,22 +56,41 @@ contract ReadyBalanceFacet is DiamondReentrancyGuard, DiamondPausable {
     ///         `liveAt` unless cancelled or voided by a lock, a switch-off or
     ///         a replacement first. Replaces any pending top-up of `asset`.
     event ReadyTopUpRequested(address indexed account, address indexed asset, uint256 amount, uint64 liveAt);
-    /// @notice A pending top-up was cancelled by `by` (the account or a
-    ///         signer).
-    event ReadyTopUpCancelled(address indexed account, address indexed asset, uint256 amount, address by);
-    /// @notice The idle period now in force (0 = no expiry).
-    event ReadyIdlePeriodSet(address indexed account, uint32 idle);
+    /// @notice A pending top-up ended at `at`, before it counted: `by` (the
+    ///         account or a signer) cancelled it, the account replaced it,
+    ///         or, with `by` zero, it ended with the protection epoch (a
+    ///         lock, a switch-off, a new wallet).
+    event ReadyTopUpCancelled(
+        address indexed account, address indexed asset, uint256 amount, address by, uint64 at
+    );
+    /// @notice The idle period in force since `at` (0 = no expiry). A change
+    ///         that waited is reported by the first step after it came to
+    ///         count.
+    event ReadyIdlePeriodSet(address indexed account, uint32 idle, uint64 at);
     /// @notice A lengthening or switch-off of the idle period was asked; it
-    ///         applies at `liveAt`.
+    ///         applies at `liveAt`, or later if the delay is raised before
+    ///         then ({getReadySettings} says when).
     event ReadyIdlePeriodChangeRequested(address indexed account, uint32 idle, uint64 liveAt);
+    /// @notice The waiting change to `idle` ended at `at`, before it applied:
+    ///         `by` (the account or a signer) cancelled it, the account
+    ///         replaced it, or, with `by` zero, it ended with the protection
+    ///         epoch (a lock, a switch-off, a new wallet).
+    event ReadyIdlePeriodChangeCancelled(address indexed account, uint32 idle, address by, uint64 at);
     /// @notice `asset`'s Ready counts until `until` while an idle period is
     ///         set (a top-up, a spend or an owner extension set it).
     event ReadyUntilSet(address indexed account, address indexed asset, uint64 until);
 
     error ReadyAmountZero();
     error ReadyExceedsFree(uint256 requested, uint256 available);
+    /// @notice More was to be moved back than is Ready.
+    error ReadyReleaseTooLarge(uint256 requested, uint256 ready);
+    /// @notice None of `asset` is Ready now, so there is nothing to keep.
+    error ReadyNothingCounts(address asset);
     error ReadyNoPendingTopUp();
-    error ReadyNotOwner(address account, address caller);
+    /// @notice No change of the idle period waits.
+    error ReadyNoPendingIdleChange();
+    /// @notice Only the wallet that manages the account's vault may do this.
+    error ReadyNotOwner(address manager, address caller);
     error ReadyNotOwnerOrSigner(address account, address caller);
 
     /// @notice One asset's Ready, as the app shows it.
@@ -91,7 +115,7 @@ contract ReadyBalanceFacet is DiamondReentrancyGuard, DiamondPausable {
         LibReadyBalance.State memory st = _requireOwnerOpen(msg.sender);
         IReadyDepositRoute(address(this)).vaultDepositERC20(msg.sender, asset, amount);
         LibDepositoryLedger.credit(msg.sender, asset, 0, amount);
-        _fold(msg.sender, asset, st.epoch);
+        _fold(msg.sender, asset, st);
         LibVaipakam.ReadyAsset storage x = LibVaipakam.storageSlot().readyAsset[msg.sender][asset];
         x.amount += amount;
         emit ReadyMoved(msg.sender, asset, Direction.WalletToReady, amount, uint64(block.timestamp));
@@ -105,68 +129,97 @@ contract ReadyBalanceFacet is DiamondReentrancyGuard, DiamondPausable {
     function requestReadyTopUp(address asset, uint256 amount) external nonReentrant whenNotPaused {
         if (amount == 0) revert ReadyAmountZero();
         LibReadyBalance.State memory st = _requireOwnerOpen(msg.sender);
-        _fold(msg.sender, asset, st.epoch);
+        _fold(msg.sender, asset, st);
         LibVaipakam.ReadyAsset storage x = LibVaipakam.storageSlot().readyAsset[msg.sender][asset];
         uint256 freeBal = LibReadyBalance.own(msg.sender, asset);
-        uint256 room = freeBal > x.amount ? freeBal - x.amount : 0;
+        _trim(msg.sender, asset, freeBal);
+        uint256 room = freeBal - x.amount;
         if (amount > room) revert ReadyExceedsFree(amount, room);
-        if (x.pending != 0) emit ReadyTopUpCancelled(msg.sender, asset, x.pending, msg.sender);
-        uint64 liveAt = uint64(block.timestamp) + st.core.delay;
+        if (x.pending != 0) {
+            emit ReadyTopUpCancelled(msg.sender, asset, x.pending, msg.sender, uint64(block.timestamp));
+        }
         x.pending = amount;
-        x.pendingAt = liveAt;
-        x.pendingEpoch = st.epoch;
-        emit ReadyTopUpRequested(msg.sender, asset, amount, liveAt);
+        x.pendingAskedAt = uint64(block.timestamp);
+        x.pendingWait = st.core.delay;
+        emit ReadyTopUpRequested(msg.sender, asset, amount, uint64(block.timestamp) + st.core.delay);
     }
 
     /// @notice Cancel `account`'s pending top-up of `asset`, before it
     ///         counts. The account or any of its active signers.
     function cancelReadyTopUp(address account, address asset) external nonReentrant {
-        _requireOwnerOrSigner(account);
+        _fold(account, asset, _requireOwnerOrSigner(account));
         LibVaipakam.ReadyAsset storage x = LibVaipakam.storageSlot().readyAsset[account][asset];
-        if (x.pending == 0 || block.timestamp >= x.pendingAt) revert ReadyNoPendingTopUp();
         uint256 amount = x.pending;
+        if (amount == 0) revert ReadyNoPendingTopUp();
         x.pending = 0;
-        x.pendingAt = 0;
-        emit ReadyTopUpCancelled(account, asset, amount, msg.sender);
+        x.pendingAskedAt = 0;
+        x.pendingWait = 0;
+        emit ReadyTopUpCancelled(account, asset, amount, msg.sender, uint64(block.timestamp));
     }
 
     /// @notice Move `amount` of `account`'s Ready in `asset` back to its
     ///         Protected balance at once (`type(uint256).max` for all of it).
     ///         The account or any of its active signers: it only tightens.
+    ///         More than is Ready is refused. Where what was named had ended
+    ///         already, this records the end.
     function releaseReady(address account, address asset, uint256 amount) external nonReentrant {
-        _requireOwnerOrSigner(account);
-        LibReadyBalance.State memory st = LibReadyBalance.state(account);
-        _fold(account, asset, st.epoch);
-        LibVaipakam.ReadyAsset storage x = LibVaipakam.storageSlot().readyAsset[account][asset];
-        if (amount > x.amount) amount = x.amount;
+        LibReadyBalance.State memory st = _requireOwnerOrSigner(account);
         if (amount == 0) revert ReadyAmountZero();
-        x.amount -= amount;
+        uint256 ended = _fold(account, asset, st);
+        // What the vault no longer covers is not Ready any more, so the
+        // amount released comes off what the account is shown.
+        ended += _trim(account, asset, LibReadyBalance.own(account, asset));
+        LibVaipakam.ReadyAsset storage x = LibVaipakam.storageSlot().readyAsset[account][asset];
+        uint256 ready = x.amount;
+        bool all = amount == type(uint256).max;
+        // What ended has gone back already, and is recorded: done.
+        if (ready == 0 && ended != 0 && (all || amount <= ended)) return;
+        if (all) amount = ready;
+        if (amount == 0) revert ReadyAmountZero();
+        if (amount > ready) revert ReadyReleaseTooLarge(amount, ready);
+        x.amount = ready - amount;
         emit ReadyMoved(account, asset, Direction.ReadyToProtected, amount, uint64(block.timestamp));
     }
 
     /// @notice Set your idle period: 0 for no expiry, else 1–30 days. Turning
-    ///         it on or shortening it applies at once; lengthening it or
-    ///         turning it off waits your protected delay.
-    function setReadyIdlePeriod(uint32 idle) external nonReentrant whenNotPaused {
+    ///         it on or shortening it applies at once, also while the platform
+    ///         is paused; lengthening it or turning it off waits your
+    ///         protected delay, and is refused in a pause.
+    function setReadyIdlePeriod(uint32 idle) external nonReentrant {
         if (idle != 0 && (idle < LibReadyBalance.MIN_IDLE || idle > LibReadyBalance.MAX_IDLE)) {
-            revert LibReadyBalance.ReadyIdleOutOfRange(idle);
+            revert LibReadyBalance.ReadyIdleOutOfRange(idle, LibReadyBalance.MIN_IDLE, LibReadyBalance.MAX_IDLE);
         }
         LibReadyBalance.State memory st = _requireOwnerOpen(msg.sender);
-        LibReadyBalance.settleIdle(msg.sender, st.epoch);
+        _recordIdle(msg.sender, LibReadyBalance.settleIdle(msg.sender, st));
         LibVaipakam.ReadyAccount storage a = LibVaipakam.storageSlot().readyAccount[msg.sender];
+        uint64 nowTs = uint64(block.timestamp);
+        if (a.pendingIdleAskedAt != 0) {
+            emit ReadyIdlePeriodChangeCancelled(msg.sender, a.pendingIdle, msg.sender, nowTs);
+        }
         uint32 cur = a.idle;
         if (idle != 0 && (cur == 0 || idle <= cur)) {
-            a.idle = idle;
-            a.pendingIdleSet = false;
-            emit ReadyIdlePeriodSet(msg.sender, idle);
+            LibReadyBalance.shortenIdle(msg.sender, idle);
+            emit ReadyIdlePeriodSet(msg.sender, idle, nowTs);
             return;
         }
-        uint64 liveAt = uint64(block.timestamp) + st.core.delay;
+        LibPausable.requireNotPaused();
         a.pendingIdle = idle;
-        a.pendingIdleAt = liveAt;
+        a.pendingIdleAskedAt = nowTs;
+        a.pendingIdleWait = st.core.delay;
         a.pendingEpoch = st.epoch;
-        a.pendingIdleSet = true;
-        emit ReadyIdlePeriodChangeRequested(msg.sender, idle, liveAt);
+        emit ReadyIdlePeriodChangeRequested(msg.sender, idle, nowTs + st.core.delay);
+    }
+
+    /// @notice Cancel `account`'s waiting change of the idle period, before
+    ///         it applies: the period in force stays. The account or any of
+    ///         its active signers, also while the platform is paused.
+    function cancelReadyIdleChange(address account) external nonReentrant {
+        LibReadyBalance.State memory st = _requireOwnerOrSigner(account);
+        LibReadyBalance.settleIdle(account, st);
+        LibVaipakam.ReadyAccount storage a = LibVaipakam.storageSlot().readyAccount[account];
+        if (a.pendingIdleAskedAt == 0) revert ReadyNoPendingIdleChange();
+        emit ReadyIdlePeriodChangeCancelled(account, a.pendingIdle, msg.sender, uint64(block.timestamp));
+        LibReadyBalance.clearIdleChange(a);
     }
 
     /// @notice Keep your Ready in `asset` counting until `until`, at most 30
@@ -174,14 +227,14 @@ contract ReadyBalanceFacet is DiamondReentrancyGuard, DiamondPausable {
     ///         revive Ready that has already expired.
     function extendReadyUntil(address asset, uint64 until) external nonReentrant whenNotPaused {
         if (until <= block.timestamp || until > block.timestamp + LibReadyBalance.MAX_IDLE) {
-            revert LibReadyBalance.ReadyUntilOutOfRange(until);
+            revert LibReadyBalance.ReadyUntilOutOfRange(
+                until, block.timestamp, block.timestamp + LibReadyBalance.MAX_IDLE
+            );
         }
         LibReadyBalance.State memory st = _requireOwnerOpen(msg.sender);
-        if (LibReadyBalance.assetStatus(msg.sender, asset, st) != LibReadyBalance.Status.Counts) {
-            revert LibReadyBalance.ReadyUntilOutOfRange(until);
-        }
-        _fold(msg.sender, asset, st.epoch);
+        _fold(msg.sender, asset, st);
         LibVaipakam.ReadyAsset storage x = LibVaipakam.storageSlot().readyAsset[msg.sender][asset];
+        if (x.amount == 0) revert ReadyNothingCounts(asset);
         if (until > x.extendedUntil) x.extendedUntil = until;
         emit ReadyUntilSet(msg.sender, asset, LibReadyBalance.untilOf(msg.sender, asset));
     }
@@ -203,10 +256,26 @@ contract ReadyBalanceFacet is DiamondReentrancyGuard, DiamondPausable {
         // site has already debited that ledger for this same amount.
         uint256 ready = LibReadyBalance.effective(account, asset, LibReadyBalance.free(account, asset), st);
         if (ready < amount) revert LibReadyBalance.ReadyBalanceShort(account, asset, ready, amount);
-        _fold(account, asset, st.epoch);
+        _fold(account, asset, st);
         LibVaipakam.storageSlot().readyAsset[account][asset].amount -= amount;
         emit ReadyMoved(account, asset, Direction.Spent, amount, uint64(block.timestamp));
         _touch(account, asset);
+    }
+
+    /// @notice Lower `account`'s Ready in `asset` to what the depository
+    ///         ledger records as its own, just before more arrives, so money that arrives later never fills up a Ready
+    ///         balance the vault no longer covered.
+    /// @dev    `address(this)` only: `LibDepositoryLedger.credit`, the one
+    ///         place the own balance rises, calls it first. An account whose
+    ///         Ready counts as zero in any case (protection off, locked,
+    ///         moved to a new wallet) is left alone: this never stops an
+    ///         arrival. A move that still waits is not touched.
+    function trimReady(address account, address asset) external {
+        if (msg.sender != address(this)) revert LibReadyBalance.ReadyHostInternalOnly();
+        LibReadyBalance.State memory st = LibReadyBalance.state(account);
+        if (st.core.retired || !st.core.enabled || st.core.locked) return;
+        _fold(account, asset, st);
+        _trim(account, asset, LibDepositoryLedger.holding(account, asset, 0));
     }
 
     // ─── Views ───────────────────────────────────────────────────────────
@@ -225,9 +294,9 @@ contract ReadyBalanceFacet is DiamondReentrancyGuard, DiamondPausable {
         LibVaipakam.ReadyAsset storage x = LibVaipakam.storageSlot().readyAsset[account][asset];
         v.free = LibReadyBalance.own(account, asset);
         v.stored = x.epoch == st.epoch ? x.amount : 0;
-        if (x.pending != 0 && x.pendingEpoch == st.epoch) {
+        if (x.pending != 0 && x.epoch == st.epoch) {
             v.pending = x.pending;
-            v.pendingAt = x.pendingAt;
+            v.pendingAt = LibReadyBalance.topUpAt(account, asset, st);
         }
         v.status = LibReadyBalance.assetStatus(account, asset, st);
         v.effective = LibReadyBalance.effective(account, asset, v.free, st);
@@ -242,10 +311,11 @@ contract ReadyBalanceFacet is DiamondReentrancyGuard, DiamondPausable {
     {
         LibReadyBalance.State memory st = LibReadyBalance.state(account);
         LibVaipakam.ReadyAccount storage a = LibVaipakam.storageSlot().readyAccount[account];
-        idle = LibReadyBalance.idleNow(a, st.epoch);
-        if (a.pendingIdleSet && a.pendingEpoch == st.epoch && block.timestamp < a.pendingIdleAt) {
+        LibReadyBalance.Terms memory t = LibReadyBalance.terms(account, st);
+        idle = t.idle;
+        if (a.pendingIdleAskedAt != 0 && a.pendingEpoch == st.epoch && t.appliedAt == 0) {
             pendingIdle = a.pendingIdle;
-            pendingIdleAt = a.pendingIdleAt;
+            pendingIdleAt = LibReadyBalance.idleChangeAt(account, st);
             pendingIdleSet = true;
         }
     }
@@ -257,10 +327,35 @@ contract ReadyBalanceFacet is DiamondReentrancyGuard, DiamondPausable {
 
     // ─── Internals ───────────────────────────────────────────────────────
 
-    /// @dev Fold a matured top-up (reported as a move) and re-stamp.
-    function _fold(address account, address asset, uint64 epoch) private {
-        (uint256 folded, uint64 at) = LibReadyBalance.settle(account, asset, epoch);
-        if (folded != 0) emit ReadyMoved(account, asset, Direction.ProtectedToReady, folded, at);
+    /// @dev Bring the record up to date and report, each with the time it
+    ///      happened, everything that took effect with no step: a change of
+    ///      the period, a top-up that has waited or that ended waiting, and
+    ///      what stopped counting. Returns how much that is.
+    function _fold(address account, address asset, LibReadyBalance.State memory st) private returns (uint256) {
+        (LibReadyBalance.Figure memory f, LibReadyBalance.IdleOutcome memory o) =
+            LibReadyBalance.settle(account, asset, st);
+        _recordIdle(account, o);
+        if (f.older != 0) emit ReadyMoved(account, asset, Direction.ReadyToProtected, f.older, f.olderAt);
+        if (f.ripened != 0) emit ReadyMoved(account, asset, Direction.ProtectedToReady, f.ripened, f.ripenedAt);
+        if (f.lapsed != 0) emit ReadyMoved(account, asset, Direction.ReadyToProtected, f.lapsed, f.lapsedAt);
+        if (f.dropped != 0) emit ReadyTopUpCancelled(account, asset, f.dropped, address(0), f.endedAt);
+        return f.older + f.lapsed;
+    }
+
+    function _recordIdle(address account, LibReadyBalance.IdleOutcome memory o) private {
+        if (o.appliedAt != 0) emit ReadyIdlePeriodSet(account, o.idle, o.appliedAt);
+        if (o.endedAt != 0) emit ReadyIdlePeriodChangeCancelled(account, o.idle, address(0), o.endedAt);
+    }
+
+    /// @dev Lower the stored amount to `cover`, what of the token is the
+    ///      account's own, and report what fell away. Runs after {_fold}.
+    function _trim(address account, address asset, uint256 cover) private returns (uint256 gone) {
+        LibVaipakam.ReadyAsset storage x = LibVaipakam.storageSlot().readyAsset[account][asset];
+        uint256 stored = x.amount;
+        if (stored <= cover) return 0;
+        gone = stored - cover;
+        x.amount = cover;
+        emit ReadyMoved(account, asset, Direction.ReadyToProtected, gone, uint64(block.timestamp));
     }
 
     /// @dev A top-up or a spend restarts the idle clock.
@@ -276,13 +371,13 @@ contract ReadyBalanceFacet is DiamondReentrancyGuard, DiamondPausable {
         st = LibReadyBalance.state(account);
         if (st.core.retired) revert LibProtectedAccount.AccountRetired(account);
         if (!st.core.enabled) revert LibProtectedAccount.ProtectedModeOff(account);
-        if (st.core.manager != account) revert ReadyNotOwner(account, account);
+        if (st.core.manager != account) revert ReadyNotOwner(st.core.manager, account);
         if (st.core.locked) revert LibProtectedAccount.ProtectedVaultLocked(account);
     }
 
-    function _requireOwnerOrSigner(address account) private view {
-        LibProtectedAccount.Core memory c = LibProtectedAccount.core(account);
-        if (!c.enabled) revert LibProtectedAccount.ProtectedModeOff(account);
+    function _requireOwnerOrSigner(address account) private view returns (LibReadyBalance.State memory st) {
+        st = LibReadyBalance.state(account);
+        if (!st.core.enabled) revert LibProtectedAccount.ProtectedModeOff(account);
         if (msg.sender != account && !LibProtectedAccount.isSigner(account, msg.sender)) {
             revert ReadyNotOwnerOrSigner(account, msg.sender);
         }

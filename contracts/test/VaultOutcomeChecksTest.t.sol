@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {IVaultListingLockers} from "../src/interfaces/IVaultListingLockers.sol";
 import {LibTestVaultEndpoints} from "./helpers/LibTestVaultEndpoints.sol";
 import {SetupTest} from "./SetupTest.t.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
@@ -82,11 +83,19 @@ contract RegistrarProbeFacet {
     }
 }
 
+/// @dev Seaport's domain separator here. Not zero, so a digest that leaves it
+///      out is seen.
+bytes32 constant TEST_DOMAIN_SEPARATOR = keccak256("test domain");
+
 /// @dev A Seaport stand-in for the hash: Seaport's own view is what the vault
 ///      asks; here it is any fixed function of the terms.
 contract MockSeaportHasher {
     function getOrderHash(OrderComponents calldata c) external pure returns (bytes32) {
         return keccak256(abi.encode(c));
+    }
+
+    function information() external pure returns (string memory, bytes32, address) {
+        return ("1.6", TEST_DOMAIN_SEPARATOR, address(0));
     }
 }
 
@@ -175,6 +184,12 @@ contract VaultOutcomeChecksTest is SetupTest {
         IDiamondCut(address(diamond)).diamondCut(cut, address(0), "");
     }
 
+    /// @dev What Seaport asks a contract signer about: the order's EIP-712
+    ///      digest, not its hash.
+    function _asked(bytes32 orderHash) internal pure returns (bytes32) {
+        return keccak256(abi.encodePacked(hex"1901", TEST_DOMAIN_SEPARATOR, orderHash));
+    }
+
     // ─── ERC-1271 scope ──────────────────────────────────────────────────
 
     /// @notice The vault takes no hash from the Diamond: it hashes the order
@@ -193,12 +208,14 @@ contract VaultOutcomeChecksTest is SetupTest {
 
         // The token asking about the registered hash itself is refused too.
         vm.prank(address(ptoken));
-        assertEq(VaipakamVaultImplementation(vault).isValidSignature(h, ""), bytes4(0xffffffff), "only Seaport is answered");
-        // Seaport is answered for it; the 1inch protocol is not.
+        assertEq(VaipakamVaultImplementation(vault).isValidSignature(_asked(h), ""), bytes4(0xffffffff), "only Seaport is answered");
+        // Seaport is answered for its digest, and refused the plain hash; the 1inch protocol is not.
         vm.prank(address(seaport));
-        assertEq(VaipakamVaultImplementation(vault).isValidSignature(h, ""), bytes4(0x1626ba7e), "Seaport is answered");
+        assertEq(VaipakamVaultImplementation(vault).isValidSignature(_asked(h), ""), bytes4(0x1626ba7e), "Seaport is answered");
+        vm.prank(address(seaport));
+        assertEq(VaipakamVaultImplementation(vault).isValidSignature(h, ""), bytes4(0xffffffff), "not for the plain hash");
         vm.prank(address(lop));
-        assertEq(VaipakamVaultImplementation(vault).isValidSignature(h, ""), bytes4(0xffffffff), "not the other protocol");
+        assertEq(VaipakamVaultImplementation(vault).isValidSignature(_asked(h), ""), bytes4(0xffffffff), "not the other protocol");
         assertEq(ptoken.allowance(vault, stranger), 0, "no allowance arose");
     }
 
@@ -212,17 +229,17 @@ contract VaultOutcomeChecksTest is SetupTest {
         bytes32 limitHash = RegistrarProbeFacet(address(diamond)).probeRegisterLimit(vault, _limit(vault));
         VaipakamVaultImplementation v = VaipakamVaultImplementation(vault);
         vm.prank(address(seaport));
-        assertEq(v.isValidSignature(seaportHash, ""), bytes4(0x1626ba7e), "before the pause");
+        assertEq(v.isValidSignature(_asked(seaportHash), ""), bytes4(0x1626ba7e), "before the pause");
 
         AdminFacet(address(diamond)).pause();
         vm.prank(address(seaport));
-        assertEq(v.isValidSignature(seaportHash, ""), bytes4(0xffffffff), "a listing is unsigned in a pause");
+        assertEq(v.isValidSignature(_asked(seaportHash), ""), bytes4(0xffffffff), "a listing is unsigned in a pause");
         vm.prank(address(lop));
         assertEq(v.isValidSignature(limitHash, ""), bytes4(0xffffffff), "an order is unsigned in a pause");
 
         AdminFacet(address(diamond)).unpause();
         vm.prank(address(seaport));
-        assertEq(v.isValidSignature(seaportHash, ""), bytes4(0x1626ba7e), "back after the pause");
+        assertEq(v.isValidSignature(_asked(seaportHash), ""), bytes4(0x1626ba7e), "back after the pause");
         vm.prank(address(lop));
         assertEq(v.isValidSignature(limitHash, ""), bytes4(0x1626ba7e));
     }
@@ -237,7 +254,7 @@ contract VaultOutcomeChecksTest is SetupTest {
 
         // An escrow offerer must be this vault's escrow for the named key.
         bytes32 key = keccak256("k");
-        c = _listing(VaipakamVaultImplementation(vault).listingEscrowAddress(key));
+        c = _listing(IVaultListingLockers(vault).listingEscrowAddress(key));
         vm.expectRevert(abi.encodeWithSelector(VaipakamVaultImplementation.OrderNotThisVaults.selector, c.offerer));
         RegistrarProbeFacet(address(diamond)).probeRegisterSeaport(vault, c, keccak256("other"));
         RegistrarProbeFacet(address(diamond)).probeRegisterSeaport(vault, c, key);
@@ -277,15 +294,15 @@ contract VaultOutcomeChecksTest is SetupTest {
         VaultOutflowTypes.VaultEndpoints memory e = LibTestVaultBeacon.endpointsOf(address(diamond));
         address coll = address(new ERC1155Mock());
         vm.prank(address(diamond));
-        address escrow = VaipakamVaultImplementation(vault).openListingEscrow(key, coll, e.conduit);
+        address escrow = IVaultListingLockers(vault).openListingEscrow(key, coll, 1, e.conduit);
         bytes32 h = RegistrarProbeFacet(address(diamond)).probeRegisterSeaport(vault, _listing(escrow), key);
 
         vm.prank(address(seaport));
-        assertEq(ListingEscrow(escrow).isValidSignature(h, ""), bytes4(0x1626ba7e), "Seaport, through the escrow");
+        assertEq(ListingEscrow(escrow).isValidSignature(_asked(h), ""), bytes4(0x1626ba7e), "Seaport, through the escrow");
         vm.prank(address(ptoken));
-        assertEq(ListingEscrow(escrow).isValidSignature(h, ""), bytes4(0xffffffff), "anyone else is refused");
+        assertEq(ListingEscrow(escrow).isValidSignature(_asked(h), ""), bytes4(0xffffffff), "anyone else is refused");
         vm.prank(address(lop));
-        assertEq(ListingEscrow(escrow).isValidSignature(h, ""), bytes4(0xffffffff), "the other protocol too");
+        assertEq(ListingEscrow(escrow).isValidSignature(_asked(h), ""), bytes4(0xffffffff), "the other protocol too");
     }
 
     // ─── swapOut ─────────────────────────────────────────────────────────
@@ -423,7 +440,7 @@ contract VaultOutcomeChecksTest is SetupTest {
 
         address coll = address(new ERC1155Mock());
         vm.prank(address(diamond));
-        VaipakamVaultImplementation(vault).openListingEscrow(keccak256("old"), coll, oldConduit);
+        IVaultListingLockers(vault).openListingEscrow(keccak256("old"), coll, 1, oldConduit);
 
         c.conduitKey = keccak256("rogue");
         vm.expectRevert(abi.encodeWithSelector(VaipakamVaultImplementation.OrderConduitRefused.selector, c.conduitKey));
@@ -433,7 +450,7 @@ contract VaultOutcomeChecksTest is SetupTest {
         vm.expectRevert(
             abi.encodeWithSelector(VaipakamVaultImplementation.GrantRefused.selector, VaultOutflowTypes.GrantClass.Conduit, rogue)
         );
-        VaipakamVaultImplementation(vault).openListingEscrow(keccak256("rogue"), coll, rogue);
+        IVaultListingLockers(vault).openListingEscrow(keccak256("rogue"), coll, 1, rogue);
     }
 
     /// @notice Vault code whose earlier lists are out of order, repeat an

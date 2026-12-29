@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {OutflowLimitViewFacet} from "../src/facets/OutflowLimitViewFacet.sol";
+import {IOutflowLimitConfig} from "../src/interfaces/IOutflowLimitConfig.sol";
+import {LibTestOutflowLimit} from "./helpers/LibTestOutflowLimit.sol";
+import {OutflowLimitFacet} from "../src/facets/OutflowLimitFacet.sol";
+import {LibVaultLienTypes} from "../src/vault/LibVaultLienTypes.sol";
 import {OracleFacet} from "../src/facets/OracleFacet.sol";
 import {RiskFacet} from "../src/facets/RiskFacet.sol";
 import {SetupTest} from "./SetupTest.t.sol";
@@ -16,10 +21,16 @@ import {VaultDepositoryFacet} from "../src/facets/VaultDepositoryFacet.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
+import {MockSanctionsList} from "./mocks/MockSanctionsList.sol";
+import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
+import {ClaimFacet} from "../src/facets/ClaimFacet.sol";
+import {SettlementLegFacet} from "../src/facets/SettlementLegFacet.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
 import {LibProtectedAccount} from "../src/libraries/LibProtectedAccount.sol";
 import {ConsolidationFacet} from "../src/facets/ConsolidationFacet.sol";
+import {ITreasuryFeeHost} from "../src/interfaces/ITreasuryFeeHost.sol";
+import {Vm} from "forge-std/Vm.sol";
 import {VaultOutflowFacet} from "../src/facets/VaultOutflowFacet.sol";
 import {SwapToRepayFacet} from "../src/facets/SwapToRepayFacet.sol";
 import {SwapToRepayPartialFacet} from "../src/facets/SwapToRepayPartialFacet.sol";
@@ -31,6 +42,8 @@ import {LibListingEscrow} from "../src/libraries/LibListingEscrow.sol";
 import {LibWithdrawalDelay} from "../src/libraries/LibWithdrawalDelay.sol";
 import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 import {LibTestGuard} from "./helpers/LibTestGuard.sol";
+import {LibTestStorageSlots} from "./helpers/LibTestStorageSlots.sol";
+import {VaipakamVaultImplementation} from "../src/VaipakamVaultImplementation.sol";
 import {ReadyBalanceFacet} from "../src/facets/ReadyBalanceFacet.sol";
 import {LibReadyBalance} from "../src/libraries/LibReadyBalance.sol";
 import {StandingInstructionFacet} from "../src/facets/StandingInstructionFacet.sol";
@@ -39,6 +52,9 @@ import {IPriceGuard} from "../src/interfaces/IPriceGuard.sol";
 import {LibTestPriceGuard} from "./helpers/LibTestPriceGuard.sol";
 import {RepayPeriodicFacet} from "../src/facets/RepayPeriodicFacet.sol";
 import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
+import {StandingInstructionPlanFacet} from "../src/facets/StandingInstructionPlanFacet.sol";
+import {LibBorrowing} from "../src/libraries/LibBorrowing.sol";
+import {LibVaultCommitmentTypes} from "../src/vault/LibVaultCommitmentTypes.sol";
 
 /// @title VaultRepayTest
 /// @notice #4211 — repaying a loan (in full or in part) and adding
@@ -177,6 +193,54 @@ contract VaultRepayTest is SetupTest {
         assertEq(IERC20(mockERC20).balanceOf(treasury), walletTreasury, "treasury paid the same");
         assertEq(IERC20(mockERC20).balanceOf(borrower), walletBefore, "no wallet outflow");
         assertEq(_own(borrower, mockERC20), own0, "the vault paid exactly the amount due");
+    }
+
+    /// @dev How often the recorded logs name loan `id` on its `kind` share: at the split, and at a treasury movement out of a
+    ///      vault. A log that names another loan fails here.
+    function _feeNamesLoan(uint256 id, ITreasuryFeeHost.FeeKind kind) internal returns (uint256 splits, uint256 moves) {
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        for (uint256 i; i < logs.length; ++i) {
+            if (logs[i].topics.length == 0) continue;
+            if (logs[i].topics[0] == ITreasuryFeeHost.TreasuryFeeSplit.selector) {
+                assertEq(uint256(logs[i].topics[1]), id, "the split names the loan");
+                assertEq(uint256(logs[i].topics[3]), uint256(kind), "the split names the fee");
+                ++splits;
+            } else if (logs[i].topics[0] == VaultOutflowFacet.VaultOutflow.selector) {
+                (,,,, VaultOutflowTypes.OutflowClass class_, uint8 reason, uint256 ref) = abi.decode(
+                    logs[i].data, (uint256, uint256, uint256, address, VaultOutflowTypes.OutflowClass, uint8, uint256)
+                );
+                if (class_ != VaultOutflowTypes.OutflowClass.Treasury) continue;
+                assertEq(ref, id, "the movement names the loan");
+                assertEq(reason, OutflowReason.FEE, "the movement names its reason");
+                ++moves;
+            }
+        }
+    }
+
+    /// @notice A repayment from the payer's vault leaves it as one payment;
+    ///         the treasury's share of it names the loan where it is split.
+    function test_fullFromVault_treasuryShareNamesTheLoan() public {
+        vm.warp(block.timestamp + 30 days);
+        _addToVault(borrower, mockERC20, _due());
+        vm.recordLogs();
+        vm.prank(borrower);
+        VaultRepayFacet(address(diamond)).repayLoanFromVault(loanId);
+        (uint256 splits, uint256 moves) = _feeNamesLoan(loanId, ITreasuryFeeHost.FeeKind.Interest);
+        assertEq(splits, 1, "one split");
+        assertEq(moves, 0, "the share left the vault with the payment");
+    }
+
+    /// @notice The same share paid from a wallet names its loan at the split.
+    function test_fullFromWallet_treasuryShareNamesTheLoan() public {
+        vm.warp(block.timestamp + 30 days);
+        vm.startPrank(borrower);
+        IERC20(mockERC20).approve(address(diamond), type(uint256).max);
+        vm.recordLogs();
+        RepayFacet(address(diamond)).repayLoan(loanId);
+        vm.stopPrank();
+        (uint256 splits, uint256 moves) = _feeNamesLoan(loanId, ITreasuryFeeHost.FeeKind.Interest);
+        assertEq(splits, 1, "one split");
+        assertEq(moves, 0, "no vault paid it");
     }
 
     /// @dev Tokens sent straight to the vault are not the payer's own
@@ -405,6 +469,138 @@ contract VaultRepayTest is SetupTest {
         return 2;
     }
 
+    // ─── A listed borrower ────────────────────────────────────────────
+
+    /// @dev Puts `who` on the platform's list.
+    function _list(address who) internal returns (MockSanctionsList m) {
+        m = new MockSanctionsList();
+        ProfileFacet(address(diamond)).setSanctionsOracle(address(m));
+        m.setFlagged(who, true);
+    }
+
+    /// @dev The vault of a listed `who` answers no ordinary step: the
+    ///      exemption a payment opened is closed again.
+    function _assertVaultClosed(address who) internal {
+        vm.expectRevert(abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, who));
+        VaultFactoryFacet(address(diamond)).getOrCreateUserVault(who);
+    }
+
+    /// @dev A listed borrower repays in full from the vault: both legs are
+    ///      delivered, not set aside, what is left stays in the vault, and
+    ///      neither it nor the released collateral can leave.
+    function test_listedBorrower_fullFromVault() public {
+        vm.warp(block.timestamp + 30 days);
+        uint256 due = _due();
+        uint256 own0 = _own(borrower, mockERC20);
+        _addToVault(borrower, mockERC20, due);
+        address lenderVault = _vault(lender);
+        uint256 lender0 = IERC20(mockERC20).balanceOf(lenderVault);
+        uint256 treasury0 = IERC20(mockERC20).balanceOf(treasury_());
+        uint256 wallet0 = IERC20(mockERC20).balanceOf(borrower);
+        uint256 collateral0 = IERC20(mockCollateralERC20).balanceOf(_vault(borrower));
+        _list(borrower);
+
+        vm.prank(borrower);
+        VaultRepayFacet(address(diamond)).repayLoanFromVault(loanId);
+
+        assertEq(uint8(_loan().status), uint8(LibVaipakam.LoanStatus.Repaid), "repaid");
+        assertEq(
+            IERC20(mockERC20).balanceOf(lenderVault) - lender0 + IERC20(mockERC20).balanceOf(treasury_()) - treasury0,
+            due,
+            "all of it reached the lender side and the treasury"
+        );
+        assertEq(SettlementLegFacet(address(diamond)).getParkedLenderLeg(loanId).amount, 0, "nothing set aside");
+        assertEq(_own(borrower, mockERC20), own0, "the rest stays the borrower's, in the vault");
+        assertEq(IERC20(mockERC20).balanceOf(borrower), wallet0, "nothing reached the wallet");
+        assertEq(IERC20(mockCollateralERC20).balanceOf(_vault(borrower)), collateral0, "collateral stays in the vault");
+
+        _assertVaultClosed(borrower);
+        vm.startPrank(borrower);
+        vm.expectPartialRevert(LibVaipakam.SanctionedAddress.selector);
+        VaultDepositoryFacet(address(diamond)).withdrawFromVault(
+            borrower, uint8(LibVaipakam.AssetType.ERC20), mockERC20, 0, 1 ether, borrower, 1 ether
+        );
+        vm.expectPartialRevert(LibVaipakam.SanctionedAddress.selector);
+        ClaimFacet(address(diamond)).claimAsBorrower(loanId);
+        vm.stopPrank();
+    }
+
+    /// @dev A listed borrower repays a part from the vault; the loan falls as
+    ///      from a wallet and the collateral stays where it is.
+    function test_listedBorrower_partialFromVault() public {
+        vm.warp(block.timestamp + 20 days);
+        uint256 own0 = _own(borrower, mockERC20);
+        uint256 collateral0 = _loan().collateralAmount;
+        uint256 treasury0 = IERC20(mockERC20).balanceOf(treasury_());
+        uint256 lender0 = IERC20(mockERC20).balanceOf(_vault(lender));
+        _list(borrower);
+
+        vm.prank(borrower);
+        VaultRepayFacet(address(diamond)).repayPartialFromVault(loanId, 200 ether);
+
+        assertEq(_loan().principal, 800 ether, "part applied");
+        assertEq(_loan().collateralAmount, collateral0, "collateral unchanged");
+        assertEq(
+            IERC20(mockERC20).balanceOf(_vault(lender)) - lender0 + IERC20(mockERC20).balanceOf(treasury_()) - treasury0,
+            own0 - _own(borrower, mockERC20),
+            "all that left the vault reached the lender side and the treasury"
+        );
+        _assertVaultClosed(borrower);
+    }
+
+    /// @dev Only the borrower's own step pays from the vault: nobody else can
+    ///      spend a listed borrower's balance, and a listed stranger pays
+    ///      nothing from theirs.
+    function test_listedBorrower_othersCannotPayFromAVault() public {
+        address friend = makeAddr("friend");
+        _addToVault(friend, mockERC20, _due());
+        _addToVault(borrower, mockERC20, _due());
+        MockSanctionsList m = _list(borrower);
+        uint256 own0 = _own(borrower, mockERC20);
+
+        for (uint256 i; i < 2; ++i) {
+            vm.startPrank(friend);
+            vm.expectRevert(IVaipakamErrors.NotNFTOwner.selector);
+            VaultRepayFacet(address(diamond)).repayLoanFromVault(loanId);
+            vm.expectRevert(IVaipakamErrors.NotNFTOwner.selector);
+            VaultRepayFacet(address(diamond)).repayPartialFromVault(loanId, 200 ether);
+            vm.stopPrank();
+            m.setFlagged(friend, true);
+        }
+        assertEq(_own(borrower, mockERC20), own0, "the borrower's balance is untouched");
+    }
+
+    /// @dev A list that cannot be read never stops a repayment from the
+    ///      vault, in part or in full.
+    function test_unreadableList_repaysFromVault() public {
+        _addToVault(borrower, mockERC20, _due());
+        MockSanctionsList m = new MockSanctionsList();
+        ProfileFacet(address(diamond)).setSanctionsOracle(address(m));
+        m.setRevertOnRead(true);
+
+        vm.startPrank(borrower);
+        VaultRepayFacet(address(diamond)).repayPartialFromVault(loanId, 200 ether);
+        assertEq(_loan().principal, 800 ether, "part applied");
+        VaultRepayFacet(address(diamond)).repayLoanFromVault(loanId);
+        vm.stopPrank();
+        assertEq(uint8(_loan().status), uint8(LibVaipakam.LoanStatus.Repaid), "repaid");
+        assertEq(SettlementLegFacet(address(diamond)).getParkedLenderLeg(loanId).amount, 0, "nothing set aside");
+    }
+
+    /// @dev Being listed shortens no wait and opens no lock.
+    function test_listedBorrower_waitAndLockStand() public {
+        _addToVault(borrower, mockERC20, _due());
+        vm.prank(borrower);
+        LibTestPositionNFT.core(address(diamond)).lock();
+        _list(borrower);
+        vm.startPrank(borrower);
+        vm.expectRevert(abi.encodeWithSelector(LibProtectedAccount.PositionNftsLocked.selector, borrower));
+        VaultRepayFacet(address(diamond)).repayLoanFromVault(loanId);
+        vm.expectRevert(abi.encodeWithSelector(LibProtectedAccount.PositionNftsLocked.selector, borrower));
+        VaultRepayFacet(address(diamond)).repayPartialFromVault(loanId, 200 ether);
+        vm.stopPrank();
+    }
+
     // ─── Part repayment ───────────────────────────────────────────────
 
     /// @custom:spec VLT-156 extra
@@ -488,7 +684,7 @@ contract VaultRepayTest is SetupTest {
         // The added balance waits like any other; the wait is not under test.
         vm.warp(block.timestamp + 1 days);
 
-        bytes memory refusal = RepayPeriodicFacet(address(diamond)).previewPartialRepay(loanId, part).refusal;
+        bytes memory refusal = RepayPeriodicFacet(address(diamond)).previewPartialRepay(loanId, part, address(this)).refusal;
         LibVaipakam.Loan memory before = _loan();
         uint256 dueBefore = _due();
         uint256 heldBefore = IERC20(mockCollateralERC20).balanceOf(_vault(borrower));
@@ -625,7 +821,7 @@ contract VaultRepayTest is SetupTest {
             vm.mockCallRevert(address(diamond), abi.encodeWithSelector(OracleFacet.getAssetPrice.selector), err);
             vm.mockCallRevert(address(diamond), abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector), err);
             vm.expectEmit(true, true, false, true, address(diamond));
-            emit AddCollateralFacet.CollateralAdded(loanId, borrower, 100 ether, before + 100 ether, 0, 0);
+            emit AddCollateralFacet.CollateralAdded(loanId, borrower, 100 ether, before + 100 ether, 0, 0, false);
             vm.prank(borrower);
             AddCollateralFacet(address(diamond)).addCollateralFromVault(loanId, 100 ether);
             assertEq(_loan().collateralAmount, before + 100 ether);
@@ -795,8 +991,14 @@ contract VaultRepayTest is SetupTest {
         uint256 rental = _createRental();
         vm.prank(borrower);
         LibTestPositionNFT.core(address(diamond)).lock();
+        vm.recordLogs();
         vm.prank(borrower);
         RepayFacet(address(diamond)).repayLoan(rental);
+        // The treasury's part of the rent leaves the renter's vault by itself.
+        (uint256 splits, uint256 moves) = _feeNamesLoan(rental, ITreasuryFeeHost.FeeKind.Interest);
+        // A rental's share is the treasury's whole: no part feeds the reserve.
+        assertEq(splits, 0, "not split with the reserve");
+        assertEq(moves, 1, "one movement out of the vault");
         assertEq(
             uint8(LoanFacet(address(diamond)).getLoanDetails(rental).status),
             uint8(LibVaipakam.LoanStatus.Repaid),
@@ -811,8 +1013,14 @@ contract VaultRepayTest is SetupTest {
         uint256 rental = _createRental();
         vm.prank(borrower);
         LibTestPositionNFT.core(address(diamond)).lock();
+        vm.recordLogs();
         vm.prank(borrower);
         PrecloseFacet(address(diamond)).precloseDirect(rental);
+        // The treasury's part of the rent leaves the renter's vault by itself.
+        (uint256 splits, uint256 moves) = _feeNamesLoan(rental, ITreasuryFeeHost.FeeKind.Interest);
+        // A rental's share is the treasury's whole: no part feeds the reserve.
+        assertEq(splits, 0, "not split with the reserve");
+        assertEq(moves, 1, "one movement out of the vault");
         assertEq(
             uint8(LoanFacet(address(diamond)).getLoanDetails(rental).status),
             uint8(LibVaipakam.LoanStatus.Repaid),
@@ -860,7 +1068,7 @@ contract VaultRepayTest is SetupTest {
         if (!ok) err = ret;
     }
 
-    function _hostGrant(address user, address asset, uint256 tokenId, VaultOutflowTypes.GrantClass class_, uint256 ref)
+    function _hostGrant(address user, address asset, uint256 tokenId, uint8 lienClass, uint256 ref)
         internal
         returns (bytes memory err)
     {
@@ -870,7 +1078,8 @@ contract VaultRepayTest is SetupTest {
             tokenId: tokenId,
             amount: 1,
             spender: makeAddr("conduit"),
-            class_: class_,
+            class_: VaultOutflowTypes.GrantClass.Conduit,
+            lienClass: lienClass,
             ref: ref
         });
         LibTestGuard.hold(address(diamond));
@@ -951,7 +1160,7 @@ contract VaultRepayTest is SetupTest {
         );
         err = _hostOutflow(borrower, VaultOutflowTypes.OutflowClass.DiamondTransient, 0, 0, OutflowReason.RECYCLE);
         assertEq(err.length, 0, "the recycle bucket concerns no loan");
-        err = _hostGrant(borrower, mockNft721, 1, VaultOutflowTypes.GrantClass.Conduit, 0);
+        err = _hostGrant(borrower, mockNft721, 1, LibVaultLienTypes.COLLATERAL, 0);
         assertEq(
             err,
             abi.encodeWithSelector(IVaipakamErrors.GrantLoanUnnamed.selector, uint8(VaultOutflowTypes.GrantClass.Conduit)),
@@ -961,8 +1170,8 @@ contract VaultRepayTest is SetupTest {
 
     /// @dev The listing of an NFT collateral by its prepay route opens a
     ///      conduit grant over the loan's collateral: a holder step by shape,
-    ///      so it waits while newly held. A grant over another NFT (an
-    ///      offer's pre-loan listing) names no loan.
+    ///      so it waits while newly held. A grant over an offer's own
+    ///      stake (its pre-loan listing) names no loan, whatever its number.
     function test_shape_listingGrantOverTheCollateral_waits() public {
         uint256 id2 = _createSecondLoan();
         LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(id2);
@@ -971,16 +1180,26 @@ contract VaultRepayTest is SetupTest {
         l.collateralTokenId = 7;
         TestMutatorFacet(address(diamond)).setLoan(id2, l);
 
-        bytes memory err = _hostGrant(borrower, mockNft721, 7, VaultOutflowTypes.GrantClass.Conduit, id2);
+        bytes memory err = _hostGrant(borrower, mockNft721, 7, LibVaultLienTypes.COLLATERAL, id2);
         assertEq(err, _newlyHeld(id2), "the loan's collateral: waits");
-        err = _hostGrant(borrower, mockNft721, 8, VaultOutflowTypes.GrantClass.Conduit, id2);
-        assertFalse(_isNewlyHeld(err), "another NFT: not this loan's");
+        err = _hostGrant(borrower, mockNft721, 7, LibVaultLienTypes.OFFER_PRINCIPAL, id2);
+        assertFalse(_isNewlyHeld(err), "an offer of the same number: not this loan's");
 
         vm.warp(_opensAt(id2));
         vm.prank(borrower);
         LibTestPositionNFT.core(address(diamond)).lock();
-        err = _hostGrant(borrower, mockNft721, 7, VaultOutflowTypes.GrantClass.Conduit, id2);
+        err = _hostGrant(borrower, mockNft721, 7, LibVaultLienTypes.COLLATERAL, id2);
         assertEq(err, abi.encodeWithSelector(LibProtectedAccount.PositionNftsLocked.selector, borrower), "lock refuses");
+    }
+
+    /// @dev A listing grant names its offer. A basket loan may carry the same
+    ///      number, and it never holds an NFT, so the grant is not its step.
+    function test_shape_listingGrantUnderABasketLoansNumber_isNotItsStep() public {
+        uint256 id2 = _createSecondLoan();
+        vm.store(address(diamond), LibTestStorageSlots.loanBasketLegsLength(id2), bytes32(uint256(2)));
+        bytes memory err = _hostGrant(borrower, mockNft721, 7, LibVaultLienTypes.OFFER_PRINCIPAL, id2);
+        // The holder rule let it pass; the policy then asks for the offer's lien.
+        assertEq(bytes4(err), VaultOutflowFacet.LienDoesNotCover.selector, "reached the lien check");
     }
 
     /// @dev An ERC-1155 collateral lot into its listing locker under the
@@ -1019,46 +1238,301 @@ contract VaultRepayTest is SetupTest {
 
     // ─── The governed delay (S1) ──────────────────────────────────────
 
-    /// @dev Without protected mode, the wait is the governed delay: 24 hours
-    ///      by default, settable by the admin between 12 and 72 hours, read
-    ///      through one getter the guard shares.
-    function test_delay_governedWithinBounds_andRead() public {
-        VaultOutflowFacet host = VaultOutflowFacet(address(diamond));
-        assertEq(host.withdrawalDelayOf(borrower), 24 hours, "the default");
-        vm.expectRevert(abi.encodeWithSelector(IVaipakamErrors.WithdrawalDelayOutOfRange.selector, 12 hours - 1));
-        host.setWithdrawalDelay(12 hours - 1);
-        vm.expectRevert(abi.encodeWithSelector(IVaipakamErrors.WithdrawalDelayOutOfRange.selector, 72 hours + 1));
-        host.setWithdrawalDelay(72 hours + 1);
-        vm.prank(borrower);
-        vm.expectRevert();
-        host.setWithdrawalDelay(48 hours);
+    /// @dev Without protected mode, the wait is the delay in the withdrawal
+    ///      settings contract: the one figure the guard, the getter and the
+    ///      settings view all give, held between 12 and 72 hours.
+    function test_delay_isTheSettingsContractsFigure_everywhere() public {
+        OutflowLimitFacet host = OutflowLimitFacet(address(diamond));
+        assertEq(host.withdrawalDelayOf(borrower), 24 hours, "the usual figure");
 
-        host.setWithdrawalDelay(48 hours);
-        assertEq(host.withdrawalDelayOf(borrower), 48 hours, "the governed value");
+        LibTestOutflowLimit.setDelay(address(diamond), 48 hours);
+        assertEq(host.withdrawalDelayOf(borrower), 48 hours, "the figure as it stands");
+        (, IOutflowLimitConfig.Limits memory l) = OutflowLimitViewFacet(address(diamond)).outflowLimits();
+        assertEq(l.delay, 48 hours, "the settings view gives the same");
         uint256 id2 = _createSecondLoan();
-        assertEq(_opensAt(id2), block.timestamp + 48 hours, "the guard waits the same value");
+        assertEq(_opensAt(id2), vm.getBlockTimestamp() + 48 hours, "the guard waits the same");
+
+        LibTestOutflowLimit.setDelay(address(diamond), 1 hours);
+        assertEq(host.withdrawalDelayOf(borrower), 12 hours, "never under 12 hours");
+        LibTestOutflowLimit.setDelay(address(diamond), 400 hours);
+        assertEq(host.withdrawalDelayOf(borrower), 72 hours, "never over 72 hours");
+
+        LibTestOutflowLimit.setDelay(address(diamond), 48 hours);
         LibTestProtection.enable(address(diamond), borrower, 3 days);
         assertEq(host.withdrawalDelayOf(borrower), 3 days, "the account's own delay when in force");
-        assertEq(LibWithdrawalDelay.MIN_DELAY, 12 hours);
     }
 
-    /// @dev Each change of the governed delay is announced with the new
-    ///      value, and both bounds are accepted.
-    function test_delay_setterAnnouncesTheValue_atBothBounds() public {
-        VaultOutflowFacet host = VaultOutflowFacet(address(diamond));
-        vm.expectEmit(true, true, true, true, address(diamond));
-        emit VaultOutflowFacet.WithdrawalDelaySet(12 hours);
-        host.setWithdrawalDelay(12 hours);
-        assertEq(host.withdrawalDelayOf(borrower), 12 hours, "the lower bound");
-        vm.expectEmit(true, true, true, true, address(diamond));
-        emit VaultOutflowFacet.WithdrawalDelaySet(72 hours);
-        host.setWithdrawalDelay(72 hours);
-        assertEq(host.withdrawalDelayOf(borrower), 72 hours, "the upper bound");
+    /// @dev With no settings contract named the wait is 24 hours; with one
+    ///      that does not answer it is the longest, never none.
+    function test_delay_settingsMissingOrSilent() public {
+        OutflowLimitFacet host = OutflowLimitFacet(address(diamond));
+        LibTestOutflowLimit.point(address(diamond), address(0));
+        assertEq(host.withdrawalDelayOf(borrower), 24 hours, "none named");
+        LibTestOutflowLimit.point(address(diamond), address(mockERC20));
+        assertEq(host.withdrawalDelayOf(borrower), 72 hours, "one that does not answer");
+        uint256 id2 = _createSecondLoan();
+        assertEq(_opensAt(id2), vm.getBlockTimestamp() + 72 hours, "the guard waits the longest");
+    }
+
+    /// @dev The Diamond keeps no second copy of the delay to set.
+    function test_delay_hasNoSetterOnTheDiamond() public {
+        (bool ok, bytes memory err) =
+            address(diamond).call(abi.encodeWithSignature("setWithdrawalDelay(uint256)", uint256(48 hours)));
+        assertFalse(ok);
+        assertEq(bytes4(err), bytes4(keccak256("FunctionDoesNotExist()")));
     }
 
     function treasury_() internal view returns (address t) {
         (bool ok, bytes memory r) = address(diamond).staticcall(abi.encodeWithSignature("getTreasury()"));
         require(ok, "treasury");
         t = abi.decode(r, (address));
+    }
+
+    // ─── #4534 — a collateral reserve funded from the vault ───────────
+
+    /// @dev A `Reserve` commitment of the borrower's, signed, for the
+    ///      collateral reserve of the loan's borrowing (named by the loan).
+    function _reserveProof(uint256 borrowingId, uint256 lid, uint256 amount)
+        internal
+        returns (LibVaultCommitmentTypes.VaultProof memory)
+    {
+        return LibTestOfferPost.signedReserve(
+            address(diamond), borrower, borrowerPk, mockCollateralERC20, amount, borrowingId, lid, 1
+        );
+    }
+
+    function _fundFromVault(uint256 amount) internal returns (uint256 b) {
+        LibVaultCommitmentTypes.VaultProof memory proof = _reserveProof(0, loanId, amount);
+        vm.prank(borrower);
+        b = StandingInstructionFacet(address(diamond)).fundCollateralReserveFromVault(0, loanId, amount, proof);
+    }
+
+    function _collReserve(uint256 b) internal view returns (uint256) {
+        return StandingInstructionPlanFacet(address(diamond)).getBorrowingReserve(b, borrower).collateralReserve;
+    }
+
+    /// @dev The owner's own balance joins the borrowing's collateral reserve
+    ///      where it lies: no wallet movement, no vault movement, the own
+    ///      balance falls by the amount, one event names the source.
+    function test_reserveFromVault_reservesOwnBalanceInPlace() public {
+        _addToVault(borrower, mockCollateralERC20, 500 ether);
+        uint256 walletBefore = IERC20(mockCollateralERC20).balanceOf(borrower);
+        uint256 vaultBefore = IERC20(mockCollateralERC20).balanceOf(_vault(borrower));
+
+        LibVaultCommitmentTypes.VaultProof memory proof = _reserveProof(0, loanId, 300 ether);
+        vm.expectEmit(false, true, false, true, address(diamond));
+        emit StandingInstructionFacet.BorrowingReserveFundedFromVault(
+            0, borrower, 1, mockCollateralERC20, 300 ether, 300 ether
+        );
+        vm.prank(borrower);
+        uint256 b = StandingInstructionFacet(address(diamond)).fundCollateralReserveFromVault(0, loanId, 300 ether, proof);
+
+        assertEq(_collReserve(b), 300 ether, "reserved");
+        assertEq(_own(borrower, mockCollateralERC20), 200 ether, "own balance fell by the amount");
+        assertEq(IERC20(mockCollateralERC20).balanceOf(borrower), walletBefore, "no wallet movement");
+        assertEq(IERC20(mockCollateralERC20).balanceOf(_vault(borrower)), vaultBefore, "stayed in the vault");
+    }
+
+    /// @dev Withdrawing the reserve returns it to the owner's own balance, so
+    ///      it can be reserved again (the move between borrowings is these
+    ///      two steps): nothing is lost or created on the round trip.
+    function test_reserveFromVault_roundTripKeepsTheOwnBalance() public {
+        _addToVault(borrower, mockCollateralERC20, 500 ether);
+        uint256 b = _fundFromVault(500 ether);
+        assertEq(_own(borrower, mockCollateralERC20), 0, "all reserved");
+
+        vm.prank(borrower);
+        StandingInstructionFacet(address(diamond)).withdrawBorrowingReserve(borrower, b, 1, 500 ether);
+        assertEq(_collReserve(b), 0, "reserve released");
+        assertEq(_own(borrower, mockCollateralERC20), 500 ether, "own balance back");
+
+        _fundFromVault(200 ether);
+        assertEq(_collReserve(b), 200 ether, "reserved again");
+        assertEq(_own(borrower, mockCollateralERC20), 300 ether, "own balance 300");
+    }
+
+    /// @dev Only the owner's own balance pays: the loan's collateral and an
+    ///      amount above the own balance are refused, and nothing is reserved.
+    function test_reserveFromVault_aboveOwnBalanceRefused() public {
+        _addToVault(borrower, mockCollateralERC20, 100 ether);
+        LibVaultCommitmentTypes.VaultProof memory proof = _reserveProof(0, loanId, 100 ether + 1);
+        vm.prank(borrower);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                LibOwnSpend.VaultOwnBalanceShort.selector, borrower, mockCollateralERC20, 100 ether, 100 ether + 1
+            )
+        );
+        StandingInstructionFacet(address(diamond)).fundCollateralReserveFromVault(0, loanId, 100 ether + 1, proof);
+        assertEq(_own(borrower, mockCollateralERC20), 100 ether, "own balance unchanged");
+    }
+
+    /// @dev A locked account reserves nothing from its vault; funding from
+    ///      the wallet stays open (VLT-422, VLT-423).
+    function test_reserveFromVault_lockedRefused_walletStaysOpen() public {
+        _addToVault(borrower, mockCollateralERC20, 100 ether);
+        vm.prank(borrower);
+        LibTestPositionNFT.core(address(diamond)).lock();
+        LibVaultCommitmentTypes.VaultProof memory proof = _reserveProof(0, loanId, 100 ether);
+        vm.prank(borrower);
+        vm.expectRevert(abi.encodeWithSelector(LibProtectedAccount.PositionNftsLocked.selector, borrower));
+        StandingInstructionFacet(address(diamond)).fundCollateralReserveFromVault(0, loanId, 100 ether, proof);
+
+        ERC20Mock(mockCollateralERC20).mint(borrower, 100 ether);
+        vm.startPrank(borrower);
+        IERC20(mockCollateralERC20).approve(address(diamond), 100 ether);
+        uint256 b = LibTestOfferPost.fundBorrowingReserve(address(diamond), 0, loanId, 1, 100 ether);
+        vm.stopPrank();
+        assertEq(_collReserve(b), 100 ether, "funded from the wallet");
+        assertEq(_own(borrower, mockCollateralERC20), 100 ether, "the own balance untouched");
+    }
+
+    /// @dev A protected account reserves only from its Ready balance.
+    function test_reserveFromVault_protected_onlyFromReady() public {
+        _addToVault(borrower, mockCollateralERC20, 500 ether); // Protected, not Ready
+        LibTestProtection.enable(address(diamond), borrower, 3 days);
+        vm.startPrank(borrower);
+        IERC20(mockCollateralERC20).approve(address(diamond), 300 ether);
+        ReadyBalanceFacet(address(diamond)).depositToReady(mockCollateralERC20, 300 ether);
+        vm.stopPrank();
+
+        LibVaultCommitmentTypes.VaultProof memory proof = _reserveProof(0, loanId, 301 ether);
+        vm.prank(borrower);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                LibReadyBalance.ReadyBalanceShort.selector, borrower, mockCollateralERC20, 300 ether, 301 ether
+            )
+        );
+        StandingInstructionFacet(address(diamond)).fundCollateralReserveFromVault(0, loanId, 301 ether, proof);
+
+        uint256 b = _fundFromVault(300 ether);
+        assertEq(_collReserve(b), 300 ether, "the Ready amount reserved");
+        assertEq(ReadyBalanceFacet(address(diamond)).readySpendable(borrower, mockCollateralERC20), 0, "Ready spent");
+    }
+
+    /// @dev VLT-321 on a protected account, Ready nil: the Protected
+    ///      balance never reaches the reserve at once, so nothing is
+    ///      reserved and the Protected balance is untouched.
+    function test_reserveFromVault_protected_readyNilRefused() public {
+        _addToVault(borrower, mockCollateralERC20, 500 ether); // all Protected
+        LibTestProtection.enable(address(diamond), borrower, 3 days);
+        LibVaultCommitmentTypes.VaultProof memory proof = _reserveProof(0, loanId, 1 ether);
+        vm.prank(borrower);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                LibReadyBalance.ReadyBalanceShort.selector, borrower, mockCollateralERC20, 0, 1 ether
+            )
+        );
+        StandingInstructionFacet(address(diamond)).fundCollateralReserveFromVault(0, loanId, 1 ether, proof);
+        assertEq(_own(borrower, mockCollateralERC20), 500 ether, "Protected balance untouched");
+    }
+
+    /// @dev VLT-321, Ready covers part: the step does not top the rest up
+    ///      from the Protected balance; it is refused whole, and the part
+    ///      Ready covers can then be reserved alone.
+    function test_reserveFromVault_protected_readyCoversPart() public {
+        _addToVault(borrower, mockCollateralERC20, 500 ether);
+        LibTestProtection.enable(address(diamond), borrower, 3 days);
+        vm.startPrank(borrower);
+        IERC20(mockCollateralERC20).approve(address(diamond), 60 ether);
+        ReadyBalanceFacet(address(diamond)).depositToReady(mockCollateralERC20, 60 ether);
+        vm.stopPrank();
+
+        LibVaultCommitmentTypes.VaultProof memory proof = _reserveProof(0, loanId, 100 ether);
+        vm.prank(borrower);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                LibReadyBalance.ReadyBalanceShort.selector, borrower, mockCollateralERC20, 60 ether, 100 ether
+            )
+        );
+        StandingInstructionFacet(address(diamond)).fundCollateralReserveFromVault(0, loanId, 100 ether, proof);
+        assertEq(ReadyBalanceFacet(address(diamond)).readySpendable(borrower, mockCollateralERC20), 60 ether, "Ready kept");
+
+        uint256 b = _fundFromVault(60 ether);
+        assertEq(_collReserve(b), 60 ether, "the covered part reserved");
+        assertEq(_own(borrower, mockCollateralERC20), 500 ether, "Protected balance untouched");
+    }
+
+    /// @dev VLT-321 / VLT-325, a move into Ready: it counts only once the
+    ///      account's delay has passed. The instant before, the moved amount
+    ///      is not Ready and the step is refused; at the instant it counts,
+    ///      it is reserved.
+    function test_reserveFromVault_protected_moveCountsOnlyAfterTheDelay() public {
+        _addToVault(borrower, mockCollateralERC20, 500 ether);
+        LibTestProtection.enable(address(diamond), borrower, 3 days);
+        vm.prank(borrower);
+        ReadyBalanceFacet(address(diamond)).requestReadyTopUp(mockCollateralERC20, 200 ether);
+        uint64 liveAt = ReadyBalanceFacet(address(diamond)).getReadyBalance(borrower, mockCollateralERC20).pendingAt;
+
+        vm.warp(liveAt - 1);
+        LibVaultCommitmentTypes.VaultProof memory proof = _reserveProof(0, loanId, 200 ether);
+        vm.prank(borrower);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                LibReadyBalance.ReadyBalanceShort.selector, borrower, mockCollateralERC20, 0, 200 ether
+            )
+        );
+        StandingInstructionFacet(address(diamond)).fundCollateralReserveFromVault(0, loanId, 200 ether, proof);
+
+        vm.warp(liveAt);
+        uint256 b = _fundFromVault(200 ether);
+        assertEq(_collReserve(b), 200 ether, "reserved once the move counts");
+        assertEq(_own(borrower, mockCollateralERC20), 300 ether, "the moved amount left the own balance");
+    }
+
+    /// @dev A Permit2 proof pulls from the wallet, so it is refused by name.
+    function test_reserveFromVault_permitProofRefused() public {
+        _addToVault(borrower, mockCollateralERC20, 100 ether);
+        LibVaultCommitmentTypes.VaultProof memory proof;
+        proof.proof = LibVaultCommitmentTypes.PROOF_PERMIT;
+        vm.prank(borrower);
+        vm.expectRevert(StandingInstructionFacet.ReserveFromVaultTakesNoPermit.selector);
+        StandingInstructionFacet(address(diamond)).fundCollateralReserveFromVault(0, loanId, 100 ether, proof);
+    }
+
+    /// @dev A loan of the borrowing whose collateral lies in another vault
+    ///      (the borrower side moved, not consolidated) refuses vault
+    ///      funding by name: the reserve would sit in a vault the loan's
+    ///      lien is not in. The wallet route stays open to the holder.
+    function test_reserveFromVault_collateralInAnotherVaultRefused() public {
+        (address newHolder, uint256 newHolderPk) = makeAddrAndKey("newHolder");
+        LibTestPositionNFT.move(address(diamond), _loan().borrowerTokenId, newHolder);
+        _addToVault(newHolder, mockCollateralERC20, 100 ether);
+
+        LibVaultCommitmentTypes.VaultProof memory proof = LibTestOfferPost.signedReserve(
+            address(diamond), newHolder, newHolderPk, mockCollateralERC20, 100 ether, 0, loanId, 1
+        );
+        vm.prank(newHolder);
+        vm.expectRevert(
+            abi.encodeWithSelector(IVaipakamErrors.CollateralNotInCallersVault.selector, loanId, borrower)
+        );
+        StandingInstructionFacet(address(diamond)).fundCollateralReserveFromVault(0, loanId, 100 ether, proof);
+        assertEq(_own(newHolder, mockCollateralERC20), 100 ether, "own balance untouched");
+
+        // The wallet route is unaffected.
+        ERC20Mock(mockCollateralERC20).mint(newHolder, 100 ether);
+        vm.prank(newHolder);
+        IERC20(mockCollateralERC20).approve(address(diamond), 100 ether);
+        proof = LibTestOfferPost.signedReserve(
+            address(diamond), newHolder, newHolderPk, mockCollateralERC20, 100 ether, 0, loanId, 1
+        );
+        vm.prank(newHolder);
+        uint256 b = StandingInstructionFacet(address(diamond)).fundBorrowingReserve(0, loanId, 1, 100 ether, proof);
+        assertEq(
+            StandingInstructionPlanFacet(address(diamond)).getBorrowingReserve(b, newHolder).collateralReserve,
+            100 ether,
+            "wallet funding reserved"
+        );
+    }
+
+    /// @dev Only the borrowing's owner funds it; a stranger's own balance
+    ///      never joins another's borrowing.
+    function test_reserveFromVault_notOwnerRefused() public {
+        _addToVault(borrower, mockCollateralERC20, 100 ether);
+        uint256 b = _fundFromVault(100 ether);
+        _addToVault(lender, mockCollateralERC20, 100 ether);
+        LibVaultCommitmentTypes.VaultProof memory proof;
+        vm.prank(lender);
+        vm.expectRevert(abi.encodeWithSelector(LibBorrowing.BorrowingNotOwner.selector, b, lender));
+        StandingInstructionFacet(address(diamond)).fundCollateralReserveFromVault(b, 0, 100 ether, proof);
     }
 }

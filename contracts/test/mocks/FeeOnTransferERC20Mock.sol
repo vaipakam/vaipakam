@@ -26,6 +26,12 @@ contract FeeOnTransferERC20Mock is ERC20Mock {
     ///         Appended after the fields above, so an etch keeps every slot.
     bool public feeOnTop;
 
+    /// @notice When set, only transfers INTO this address are charged, so a
+    ///         test can make one payee's part arrive short while every other
+    ///         delivery of the same payment is whole. Appended last, so an
+    ///         etch keeps every slot.
+    address public chargedReceiver;
+
     constructor(string memory name, string memory symbol, uint8 decimals_)
         ERC20Mock(name, symbol, decimals_)
     {}
@@ -38,6 +44,10 @@ contract FeeOnTransferERC20Mock is ERC20Mock {
         chargedSender = v;
     }
 
+    function setChargedReceiver(address v) external {
+        chargedReceiver = v;
+    }
+
     function setFeeOnTop(bool v) external {
         feeOnTop = v;
     }
@@ -46,6 +56,7 @@ contract FeeOnTransferERC20Mock is ERC20Mock {
         if (
             from == address(0) || to == address(0) || feeBps == 0
                 || (chargedSender != address(0) && from != chargedSender)
+                || (chargedReceiver != address(0) && to != chargedReceiver)
         ) {
             super._update(from, to, value);
             return;

@@ -403,7 +403,7 @@ export function pinCall(action: PinAction, f: { account: Hex; vault: Hex; beacon
     case 'pin':
     case 'update':
       if (target === null || signature === null || expiry === null) throw new Error('a pin needs its version, expiry and signature');
-      return { address: diamond, abi: DEPOSITORY, functionName: 'pinVaultVersion', args: [BigInt(target), expiry, signature] };
+      return { address: diamond, abi: DEPOSITORY, functionName: 'pinVaultVersion', args: [f.account, BigInt(target), expiry, signature] };
     case 'unpin':
       if (signature === null || expiry === null) throw new Error('an unpin needs its expiry and signature');
       return { address: diamond, abi: DEPOSITORY, functionName: 'unpinVaultVersion', args: [f.account, expiry, signature] };

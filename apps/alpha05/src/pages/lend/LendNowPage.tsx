@@ -1,3 +1,5 @@
+import { flowKey, type FlowScope, useFlowScope } from '../../shared/tx/flowKey';
+import { SkippedCollateral } from '../../shared/offers/SkippedCollateral';
 import { useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { formatUnits, getAddress, isAddress, parseUnits } from 'viem';
@@ -54,10 +56,10 @@ const KEY = 'lend.now';
 /** The store key one pick's own flow keeps its review and tracker under. A
  *  slot pick's key names the slot, so a later pick of the same request
  *  through another slot never reuses a review read for the first. */
-export function lendNowFlowKey(p: LendPick): string {
+export function lendNowFlowKey(scope: FlowScope, p: LendPick): string {
   return p.source.kind === 'wallet'
-    ? `${KEY}.accept.${p.offerId.toString()}`
-    : `${KEY}.slot.${p.offerId.toString()}.${p.source.collateral.toLowerCase()}.${p.source.slot}`;
+    ? flowKey(`${KEY}.accept`, scope, p.offerId)
+    : flowKey(`${KEY}.slot`, scope, `${p.offerId.toString()}.${p.source.collateral.toLowerCase()}.${p.source.slot}`);
 }
 
 /** The lender's picks, with the wallet and network they were made under
@@ -78,6 +80,9 @@ interface Sending {
    *  nothing in it is opened or advanced: its picks name requests and
    *  transactions on that network only. */
   identity: string;
+  /** What each pick's flow key names beside the pick: where the batch was
+   *  started, whatever is connected now. */
+  scope: FlowScope;
   picks: LendPick[];
   /** The pick whose own flow is open now; `picks.length` once every pick
    *  was offered or the lender stopped. */
@@ -131,6 +136,7 @@ export function LendNowPage() {
   const connected = status === 'connected';
   const chain = getSupportedChain(chainId);
   const own = useOwnStateClient();
+  const flowScope = useFlowScope();
   const terms = useTerms();
   const termsGate = useTermsGate(`${KEY}.terms`, chain, own);
   const world = useWorldRail();
@@ -160,9 +166,9 @@ export function LendNowPage() {
    *  same request through the same source opens a new review instead of
    *  showing the earlier outcome. A tracker still in flight is never
    *  touched (the reset is refused for it). */
-  const clearFinished = (ps: readonly LendPick[]) => {
+  const clearFinished = (scope: FlowScope, ps: readonly LendPick[]) => {
     for (const p of ps) {
-      const key = lendNowFlowKey(p);
+      const key = lendNowFlowKey(scope, p);
       const phase = txStore.get(key).phase;
       if (phase.kind === 'idle' || inFlight(phase) || phase.kind === 'receipt-unknown') continue;
       txStore.update(key, (e) => ({ ...e, phase: transition(e.phase, { type: 'reset' }), frozen: null, submission: null, note: null }));
@@ -227,8 +233,8 @@ export function LendNowPage() {
 
   const begin = () => {
     if (identity === null || unaccounted.length > 0 || outside.length > 0) return;
-    clearFinished(chosen);
-    setSending({ identity, picks: chosen, at: 0, stopped: false });
+    clearFinished(flowScope, chosen);
+    setSending({ identity, scope: flowScope, picks: chosen, at: 0, stopped: false });
   };
   const start = () => {
     if (terms.data?.kind === 'needed') {
@@ -242,7 +248,7 @@ export function LendNowPage() {
     setSending((s) => {
       if (s === null) return s;
       const pick = s.picks[s.at];
-      const results = pick !== undefined && last !== undefined ? { ...s.results, [lendNowFlowKey(pick)]: last } : s.results;
+      const results = pick !== undefined && last !== undefined ? { ...s.results, [lendNowFlowKey(s.scope, pick)]: last } : s.results;
       return { ...s, at: s.at + 1, results };
     });
   const stop = () => setSending((s) => (s === null ? s : { ...s, at: s.picks.length, stopped: true }));
@@ -254,7 +260,7 @@ export function LendNowPage() {
       return { ...s, open: undefined, results };
     });
   const finish = () => {
-    if (sending !== null) clearFinished(sending.picks);
+    if (sending !== null) clearFinished(sending.scope, sending.picks);
     setSending(null);
     setPicks(null);
     read.refetch();
@@ -267,21 +273,21 @@ export function LendNowPage() {
   // Each pick's phase as the results state it: the one stored as its flow
   // closed, else its live tracker (a pick left open by "Stop").
   const livePhase = (p: LendPick): TxPhase => {
-    const key = lendNowFlowKey(p);
+    const key = lendNowFlowKey(sending?.scope ?? flowScope, p);
     return sending?.results?.[key] ?? entries.find(([k]) => k === key)?.[1].phase ?? { kind: 'idle' };
   };
-  const reopened = sending !== null && after && sending.open !== undefined ? (sending.picks.find((p) => lendNowFlowKey(p) === sending.open) ?? null) : null;
+  const reopened = sending !== null && after && sending.open !== undefined ? (sending.picks.find((p) => lendNowFlowKey(sending.scope, p) === sending.open) ?? null) : null;
   // Done drops the batch, and with it the only way back to a flow still out.
-  const anyOut = sending !== null && sending.picks.some((p) => sending.results?.[lendNowFlowKey(p)] === undefined && outstanding(livePhase(p)));
+  const anyOut = sending !== null && sending.picks.some((p) => sending.results?.[lendNowFlowKey(sending.scope, p)] === undefined && outstanding(livePhase(p)));
   const stillOut = after && anyOut;
   const busy = sending !== null;
 
   /** A pick's own flow: the wallet-funded accept or the slot fill. */
   const flowFor = (p: LendPick, c: NonNullable<typeof chain>, o: NonNullable<typeof own>, onClose: (last?: TxPhase) => void) =>
     p.source.kind === 'wallet' ? (
-      <AcceptOffer key={lendNowFlowKey(p)} flowKey={lendNowFlowKey(p)} source={storedSource(p.offerId)} chain={c} own={o} meta={meta} terms={terms.data} onClose={onClose} />
+      <AcceptOffer key={lendNowFlowKey(flowScope, p)} flowKey={lendNowFlowKey(flowScope, p)} source={storedSource(p.offerId)} chain={c} own={o} meta={meta} terms={terms.data} onClose={onClose} />
     ) : (
-      <SlotFill key={lendNowFlowKey(p)} flowKey={lendNowFlowKey(p)} offerId={p.offerId} collateral={p.source.collateral} slot={p.source.slot} chain={c} own={o} onClose={onClose} />
+      <SlotFill key={lendNowFlowKey(flowScope, p)} flowKey={lendNowFlowKey(flowScope, p)} offerId={p.offerId} collateral={p.source.collateral} slot={p.source.slot} chain={c} own={o} onClose={onClose} />
     );
 
   return (
@@ -437,6 +443,7 @@ export function LendNowPage() {
               })}
             </p>
           )}
+          {data && <SkippedCollateral skipped={data.skipped} />}
           {data && data.rows.length === 0 && chain !== null && (
             <p className="tier-b">
               {ids.data?.source === 'index' ? <NoneFound chainId={chain.chainId}>{text('lendNow.none')}</NoneFound> : text('lendNow.none')}
@@ -568,7 +575,7 @@ export function LendNowPage() {
           {chain && own && reopened !== null && <div data-testid="lend-now-reopened">{flowFor(reopened, chain, own, closeReopened)}</div>}
           <ul>
             {sending.picks.map((p) => (
-              <PickResult key={lendNowFlowKey(p)} pick={p} last={sending.results?.[lendNowFlowKey(p)] ?? null} onOpen={reopened === null ? () => reopen(lendNowFlowKey(p)) : null} />
+              <PickResult key={lendNowFlowKey(sending.scope, p)} scope={sending.scope} pick={p} last={sending.results?.[lendNowFlowKey(sending.scope, p)] ?? null} onOpen={reopened === null ? () => reopen(lendNowFlowKey(sending.scope, p)) : null} />
             ))}
           </ul>
           {chain &&
@@ -601,9 +608,9 @@ export function LendNowPage() {
 /** One pick's result: the phase stored as its flow closed, else its own
  *  flow's live tracker. A transaction that may still run is never stated
  *  as sent or not sent; while its tracker holds it, it can be reopened. */
-function PickResult({ pick, last, onOpen }: { pick: LendPick; last: TxPhase | null; onOpen: (() => void) | null }) {
+function PickResult({ scope, pick, last, onOpen }: { scope: FlowScope; pick: LendPick; last: TxPhase | null; onOpen: (() => void) | null }) {
   const { text, format } = useCopy();
-  const entry = useTxEntry(lendNowFlowKey(pick));
+  const entry = useTxEntry(lendNowFlowKey(scope, pick));
   const phase = last ?? entry.phase;
   const id = pick.offerId.toString();
   const follow =

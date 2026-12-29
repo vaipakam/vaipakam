@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {VaultLimit} from "./vault/VaultLimit.sol";
 import {ERC165Upgradeable} from "@openzeppelin/contracts-upgradeable/utils/introspection/ERC165Upgradeable.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
@@ -11,6 +12,7 @@ import {IERC1155} from "@openzeppelin/contracts/token/ERC1155/IERC1155.sol";
 import {IERC1155Receiver} from "@openzeppelin/contracts/token/ERC1155/IERC1155Receiver.sol";
 import {IERC165} from "@openzeppelin/contracts/utils/introspection/IERC165.sol";
 import {ERC1967Utils} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Utils.sol";
+import {VaultProtectionReads} from "./vault/VaultProtectionReads.sol";
 import {LibVaultProtectionStorage} from "./vault/LibVaultProtectionStorage.sol";
 
 /// @dev The one Diamond read a vault makes: whether an address is a Vaipakam
@@ -21,11 +23,15 @@ interface IVaultRegistryView {
 import {IERC4907} from "./interfaces/IERC4907.sol";
 import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
 import {VaultOutflowTypes} from "./vault/VaultOutflowTypes.sol";
-import {ListingEscrow} from "./vault/ListingEscrow.sol";
+import {VaultListingLockers} from "./vault/VaultListingLockers.sol";
+import {LibVaultLockersStorage} from "./vault/LibVaultLockersStorage.sol";
+import {LibVaultCommitmentsStorage} from "./vault/LibVaultCommitmentsStorage.sol";
 import {OrderComponents, ISeaportOrderHash} from "./seaport/ISeaportOrderHash.sol";
 import {IOrderMixin} from "@1inch/limit-order-protocol/contracts/interfaces/IOrderMixin.sol";
 import {AddressLib, Address as LopAddress} from "@1inch/solidity-utils/contracts/libraries/AddressLib.sol";
 import {VaultLedger} from "./vault/VaultLedger.sol";
+import {VaultOutsideCalls} from "./vault/VaultOutsideCalls.sol";
+import {VaultNftArrival} from "./vault/VaultNftArrival.sol";
 import {IVaultCodeSet} from "./vault/IVaultCodeSet.sol";
 
 /// @dev The one PositionNFT read a vault makes: who holds a position now.
@@ -107,19 +113,36 @@ contract VaipakamVaultImplementation is ERC165Upgradeable {
     address public immutable PRICE_GUARD;
     /// @notice #3379 B2 — the protected-mode code this vault delegatecalls.
     address public immutable PROTECTION;
+    /// @notice #4230 — the vault's own line of the withdrawal limit
+    ///         (`VaultLimit`), which this vault delegatecalls inside every
+    ///         payment to its owner's wallet, a listed address or its recovery
+    ///         address.
+    address public immutable LIMIT;
     /// @notice #3379 B3 — the balance-record code this vault delegatecalls
     ///         (`VaultLedger`). Read once, at construction, from the code set
-    ///         (`VaultCodeSet`) that created it with the other two, so the
-    ///         three always come from one build and no deploy can omit one.
+    ///         (`VaultCodeSet`) that created it with `COMMITMENTS`, so the two
+    ///         always come from one build and no deploy can omit one.
     address public immutable LEDGER;
     /// @notice The swap and flash-loan bodies this vault delegatecalls
-    ///         (`VaultOutsideCalls`, #3431 / #3748), from the code set like
-    ///         `LEDGER`.
+    ///         (`VaultOutsideCalls`, #3431 / #3748). Created by this code's own
+    ///         constructor, so it is this build's and nothing can be passed
+    ///         in for it.
     address public immutable OUTSIDE_CALLS;
+
+    /// @notice The reads of the protected record that no fund step of this
+    ///         code needs, created by this code's constructor. They answer at
+    ///         the vault's own address ({fallback}).
+    address public immutable PROTECTION_READS;
     /// @notice #3379 B3 part 2 — the commitments code this vault delegatecalls
-    ///         (`VaultCommitments`), which also hosts the NFT receive hooks.
-    ///         From the code set like `LEDGER`.
+    ///         (`VaultCommitments`). From the code set like `LEDGER`.
     address public immutable COMMITMENTS;
+    /// @notice The NFT receive hooks this vault delegatecalls
+    ///         (`VaultNftArrival`), created by this code's constructor.
+    address public immutable NFT_ARRIVAL;
+
+    /// @notice The code of this vault's listing lockers (`VaultListingLockers`),
+    ///         run by delegatecall and created by this constructor.
+    address public immutable LISTING_LOCKERS;
     address public immutable PRIOR_PRICE_GUARD_0;
     address public immutable PRIOR_PRICE_GUARD_1;
     address public immutable PRIOR_CONDUIT_0;
@@ -262,12 +285,16 @@ contract VaipakamVaultImplementation is ERC165Upgradeable {
      *      immutables of the CODE, so every vault running this version reads
      *      the same contracts, and no Diamond write can redirect them.
      *      #3379 B3 part 2c-2 — `codeSet` is the `VaultCodeSet` deployed
-     *      beside this code, from the same build: the three code contracts
-     *      this vault delegatecalls are read from it once, here.
+     *      beside this code, from the same build: the balance-record and
+     *      commitments code are read from it once, here. The outside-calls
+     *      code is created here.
      * @custom:oz-upgrades-unsafe-allow constructor
      */
     constructor(address positionNft, VaultOutflowTypes.VaultEndpoints memory e, address codeSet) {
         _disableInitializers();
+        // Every fee a vault pays goes here, and nothing can change it later.
+        // The other endpoints may be zero: a network may lack them.
+        if (e.treasury == address(0)) revert TreasuryZero();
         POSITION_NFT = positionNft;
         TREASURY = e.treasury;
         SEAPORT = e.seaport;
@@ -276,16 +303,21 @@ contract VaipakamVaultImplementation is ERC165Upgradeable {
         CONDUIT_KEY = e.conduitKey;
         PRICE_GUARD = e.priceGuard;
         PROTECTION = e.protection;
-        // #3379 B3 part 2c-2 — the three code contracts come from one code
-        // set, deployed beside this code; a set missing any refuses.
+        LIMIT = e.limit;
+        // #3379 B3 part 2c-2 — the two large code contracts come from one
+        // code set, deployed beside this code; a set missing either refuses.
+        // The small ones are created here: the set's creation code has no
+        // room for them (EIP-3860), and this code's has.
         address ledger = IVaultCodeSet(codeSet).LEDGER();
-        address outsideCalls = IVaultCodeSet(codeSet).OUTSIDE_CALLS();
         address commitments = IVaultCodeSet(codeSet).COMMITMENTS();
-        if (ledger.code.length == 0 || outsideCalls.code.length == 0 || commitments.code.length == 0) {
+        if (ledger.code.length == 0 || commitments.code.length == 0) {
             revert VaultCodeSetIncomplete(codeSet);
         }
         LEDGER = ledger;
-        OUTSIDE_CALLS = outsideCalls;
+        OUTSIDE_CALLS = address(new VaultOutsideCalls());
+        PROTECTION_READS = address(new VaultProtectionReads());
+        NFT_ARRIVAL = address(new VaultNftArrival());
+        LISTING_LOCKERS = address(new VaultListingLockers());
         COMMITMENTS = commitments;
         _requirePriorEndpoints(e);
         PRIOR_PRICE_GUARD_0 = e.priorPriceGuards[0];
@@ -352,6 +384,7 @@ contract VaipakamVaultImplementation is ERC165Upgradeable {
             conduitKey: CONDUIT_KEY,
             priceGuard: PRICE_GUARD,
             protection: PROTECTION,
+            limit: LIMIT,
             priorPriceGuards: [PRIOR_PRICE_GUARD_0, PRIOR_PRICE_GUARD_1],
             priorConduits: [PRIOR_CONDUIT_0, PRIOR_CONDUIT_1],
             priorConduitKeys: [PRIOR_CONDUIT_KEY_0, PRIOR_CONDUIT_KEY_1]
@@ -410,49 +443,6 @@ contract VaipakamVaultImplementation is ERC165Upgradeable {
     // }
 
 
-    /**
-     * @notice Deposits an ERC-721 NFT into this vault.
-     * @dev Safe transfer from caller. Callable by owner.
-     * @param nftContract The NFT contract address.
-     * @param tokenId The token ID.
-     */
-    // forge-lint: disable-next-line(mixed-case-function)
-    function depositERC721(
-        address nftContract,
-        uint256 tokenId
-    ) external onlyDiamond {
-        IERC721(nftContract).safeTransferFrom(
-            msg.sender,
-            address(this),
-            tokenId
-        );
-    }
-
-
-    /**
-     * @notice Deposits ERC-1155 tokens into this vault.
-     * @dev Safe transfer from caller. Callable by owner.
-     * @param nftContract The NFT contract address.
-     * @param tokenId The token ID.
-     * @param amount The amount to deposit.
-     */
-    // forge-lint: disable-next-line(mixed-case-function)
-    function depositERC1155(
-        address nftContract,
-        uint256 tokenId,
-        uint256 amount
-    ) external onlyDiamond {
-        IERC1155(nftContract).safeTransferFrom(
-            msg.sender,
-            address(this),
-            tokenId,
-            amount,
-            ""
-        );
-    }
-
-
-
     // ─── T-086 step 7 — Seaport prepay-listing narrow entries ───────────
 
 
@@ -475,8 +465,10 @@ contract VaipakamVaultImplementation is ERC165Upgradeable {
     ///      construction are out of order, repeated, repeat the current entry,
     ///      or leave a conduit without its key.
     error PriorEndpointsInvalid();
+    /// @dev The vault code was built without a treasury to pay fees to.
+    error TreasuryZero();
     /// @notice #3379 B3 part 2c-2 — the code set named at construction does
-    ///         not hold all three code contracts.
+    ///         not hold both code contracts.
     error VaultCodeSetIncomplete(address codeSet);
     /// @dev #3431 — the protocol this order needs is not set in this code.
     error OrderProtocolUnset();
@@ -514,12 +506,21 @@ contract VaipakamVaultImplementation is ERC165Upgradeable {
         address seaport = SEAPORT;
         if (seaport == address(0)) revert OrderProtocolUnset();
         address offerer = c.offerer;
-        if (escrowKey == bytes32(0) ? offerer != address(this) : offerer != listingEscrowAddress(escrowKey)) {
-            revert OrderNotThisVaults(offerer);
-        }
+        // Asked through this vault's own entry, which the lockers' code answers.
+        if (
+            offerer
+                != (
+                    escrowKey == bytes32(0)
+                        ? address(this)
+                        : VaultListingLockers(address(this)).listingEscrowAddress(escrowKey)
+                )
+        ) revert OrderNotThisVaults(offerer);
         if (!isAcceptedConduitKey(c.conduitKey)) revert OrderConduitRefused(c.conduitKey);
         orderHash = ISeaportOrderHash(seaport).getOrderHash(c);
-        _recordOrder(orderHash, seaport);
+        // Seaport asks a contract signer about the EIP-712 digest of the order,
+        // never about the order hash (`SignatureVerification`, Seaport 1.6).
+        (, bytes32 domainSeparator,) = ISeaportOrderHash(seaport).information();
+        _recordOrder(orderHash, keccak256(abi.encodePacked(hex"1901", domainSeparator, orderHash)), seaport);
     }
 
     /**
@@ -539,22 +540,29 @@ contract VaipakamVaultImplementation is ERC165Upgradeable {
         address maker = AddressLib.get(o.maker);
         if (maker != address(this)) revert OrderNotThisVaults(maker);
         orderHash = IOrderMixin(lop).hashOrder(o);
-        _recordOrder(orderHash, lop);
+        // The 1inch protocol's order hash is already the digest it asks about.
+        _recordOrder(orderHash, orderHash, lop);
     }
 
-    function _recordOrder(bytes32 orderHash, address verifier) private {
+    /// @dev The one place an order of this vault becomes answerable.
+    /// @param orderHash The order's id: what the Diamond stores and revokes by.
+    /// @param asked     What `verifier` will ask {isValidSignature} about.
+    /// @param verifier  The one protocol answered for it.
+    function _recordOrder(bytes32 orderHash, bytes32 asked, address verifier) private {
         if (orderHash == bytes32(0)) revert ZeroOrderHash();
+        _orderAskedAs[asked] = orderHash;
         _orderVerifier[orderHash] = verifier;
         emit OrderHashRegistered(orderHash, verifier);
     }
 
     /**
-     * @notice Clear an order hash so the
-     *         vault's ERC-1271 stops returning the magic value
-     *         for `orderHash` (sign-time verifications for any
-     *         subsequent Seaport fill of this order will then
-     *         fail). Idempotent: clearing an already-cleared hash
+     * @notice Clear an order hash so the vault's ERC-1271 stops answering
+     *         for that order. Idempotent: clearing an already-cleared hash
      *         is a no-op.
+     * @dev    This ends the vault's signature, not by itself every fill: an
+     *         order somebody registered with `Seaport.validate()` before is
+     *         never asked about again. What refuses such an order is its zone,
+     *         the listing executor, whose record every cancel clears too.
      * @dev    Diamond-gated. Called by every cancel path
      *         (borrower cancel + permissionless grace-expired)
      *         and by the executor-finalize callback after a
@@ -603,6 +611,7 @@ contract VaipakamVaultImplementation is ERC165Upgradeable {
         uint256 tokenId;
         uint256 amount;
         address spender;
+        uint8 lienClass;
         uint256 ref;
     }
     OpenGrant private _openGrant;
@@ -615,10 +624,6 @@ contract VaipakamVaultImplementation is ERC165Upgradeable {
     ///      of the transaction, after which anyone may close a leftover grant.
     bool private transient _grantOpenedThisTx;
 
-    /// @dev #3205 part 2 — the listing escrows this vault created, by address:
-    ///      the listing key each one serves (0 = not one of this vault's).
-    mapping(address => bytes32) private _escrowKey;
-
     /// @dev #3431 — the order hashes this vault computed from terms it was
     ///      given, each with the one protocol whose ERC-1271 query it answers
     ///      (Seaport or the 1inch order protocol). 0 = not one of its orders.
@@ -628,61 +633,12 @@ contract VaipakamVaultImplementation is ERC165Upgradeable {
     ///      Written once, at initialize.
     address private creationOwner;
 
-    event ListingEscrowOpened(bytes32 indexed key, address indexed escrow, address asset, address conduit);
-    event ListingEscrowClosed(bytes32 indexed key, address indexed escrow, uint256 returned);
-
-    /**
-     * @notice The address of this vault's escrow for listing `key` (deployed
-     *         or not). A listing order names it as offerer before it exists.
-     */
-    function listingEscrowAddress(bytes32 key) public view returns (address) {
-        return address(
-            uint160(
-                uint256(
-                    keccak256(
-                        abi.encodePacked(bytes1(0xff), address(this), key, keccak256(type(ListingEscrow).creationCode))
-                    )
-                )
-            )
-        );
-    }
-
-    /**
-     * @notice Create (once per key) the escrow for listing `key` and approve
-     *         `conduit` on it for `asset`. The lot moves in afterwards through
-     *         {transferOut} (class ListingEscrow).
-     */
-    function openListingEscrow(bytes32 key, address asset, address conduit)
-        external
-        onlyDiamond
-        returns (address escrow)
-    {
-        if (key == bytes32(0)) revert ZeroOutflow();
-        // The escrow's conduit approval is a spender right the vault causes,
-        // so it passes the same spender rule as every grant.
-        _requireSpender(VaultOutflowTypes.GrantClass.Conduit, conduit);
-        escrow = listingEscrowAddress(key);
-        if (escrow.code.length == 0) {
-            escrow = address(new ListingEscrow{salt: key}());
-        }
-        _escrowKey[escrow] = key;
-        ListingEscrow(escrow).approve(asset, conduit);
-        emit ListingEscrowOpened(key, escrow, asset, conduit);
-    }
-
-    /// @notice Bring back whatever escrow `key` still holds of `asset` /
-    ///         `tokenId` and revoke its approval (a cancel, an expiry, a
-    ///         teardown; after a fill it returns nothing).
-    function closeListingEscrow(bytes32 key, address asset, uint256 tokenId)
-        external
-        onlyDiamond
-        returns (uint256 returned)
-    {
-        address escrow = listingEscrowAddress(key);
-        if (_escrowKey[escrow] != key) return 0;
-        returned = ListingEscrow(escrow).close(asset, tokenId);
-        emit ListingEscrowClosed(key, escrow, returned);
-    }
+    /// @dev What a protocol asks {isValidSignature} about => the order hash it
+    ///      stands for: Seaport asks about the order's EIP-712 digest, the
+    ///      1inch protocol about the order hash itself. Never cleared: an
+    ///      entry answers nothing without its order's `_orderVerifier`, which
+    ///      a revoke deletes, so a revoke needs only the order hash.
+    mapping(bytes32 => bytes32) private _orderAskedAs;
 
     /**
      * @notice Move one asset out of this vault (#3205 part 2, §3.1). The ONLY
@@ -696,8 +652,27 @@ contract VaipakamVaultImplementation is ERC165Upgradeable {
     function transferOut(VaultOutflowTypes.Outflow calldata o) external onlyDiamond {
         _requireIdle();
         if (o.amount == 0 || o.to == address(0)) revert ZeroOutflow();
+        // A listing's lot goes into its own locker by the lockers' code, which
+        // checks the locker, measures what arrived and records it.
+        if (o.class_ == VaultOutflowTypes.OutflowClass.ListingEscrow) {
+            _run(LISTING_LOCKERS, abi.encodeCall(VaultListingLockers.moveLotIn, (o)));
+            return;
+        }
         if (!_destinationAllowed(o)) revert OutflowDestinationRefused(o.class_, o.to);
-        _requireOwnFree(o);
+        _requireOwnerPayment(o);
+        // #4534 — a payment to the recovery address (an escape or a
+        // clawback) ends every refill rule the owner signed before it.
+        if (o.class_ == VaultOutflowTypes.OutflowClass.Recovery) {
+            (bool ok, bytes memory ret) = LEDGER.delegatecall(abi.encodeCall(VaultLedger.noteRecoveryOut, ()));
+            if (!ok) {
+                assembly ("memory-safe") {
+                    revert(add(ret, 0x20), mload(ret))
+                }
+            }
+        }
+        if (o.kind != VaultOutflowTypes.AssetKind.ERC20) {
+            LibVaultCommitmentsStorage.noteExit(o.asset, o.tokenId);
+        }
         if (o.kind == VaultOutflowTypes.AssetKind.ERC20) {
             IERC20(o.asset).safeTransfer(o.to, o.amount);
         } else if (o.kind == VaultOutflowTypes.AssetKind.ERC721) {
@@ -706,6 +681,16 @@ contract VaipakamVaultImplementation is ERC165Upgradeable {
             IERC1155(o.asset).safeTransferFrom(address(this), o.to, o.tokenId, o.amount, "");
         }
         emit VaultTransferOut(o.class_, o.asset, o.to, o.tokenId, o.amount, o.ref);
+    }
+
+    /// @notice Take something somebody sent to one of this vault's listing
+    ///         lockers into this vault; see
+    ///         `VaultListingLockers.takeOutOfLocker`. Only the owner wallet, and
+    ///         refused while anything else has a claim on this vault's
+    ///         balances: an open allowance, a sale or a loan within one call.
+    function takeOutOfLocker(address, VaultOutflowTypes.AssetKind, address, uint256) external returns (uint256) {
+        _requireIdle();
+        _return(_delegate(LISTING_LOCKERS, msg.data));
     }
 
     /**
@@ -720,11 +705,12 @@ contract VaipakamVaultImplementation is ERC165Upgradeable {
         _requireIdle();
         if (g.kind == VaultOutflowTypes.AssetKind.ERC1155) revert GrantRefused(g.class_, g.spender);
         _requireSpender(g.class_, g.spender);
-        _openGrant = OpenGrant({kind: g.kind, asset: g.asset, tokenId: g.tokenId, amount: g.amount, spender: g.spender, ref: g.ref});
+        _openGrant = OpenGrant({kind: g.kind, asset: g.asset, tokenId: g.tokenId, amount: g.amount, spender: g.spender, lienClass: g.lienClass, ref: g.ref});
         _grantOpenedThisTx = true;
         if (g.kind == VaultOutflowTypes.AssetKind.ERC20) {
             IERC20(g.asset).forceApprove(g.spender, g.amount);
         } else {
+            LibVaultCommitmentsStorage.noteExit(g.asset, g.tokenId);
             IERC721(g.asset).approve(g.spender, g.tokenId);
         }
         emit VaultGrantOpened(g.asset, g.spender, g.tokenId, g.amount, g.ref);
@@ -869,10 +855,10 @@ contract VaipakamVaultImplementation is ERC165Upgradeable {
     function openGrant()
         external
         view
-        returns (address asset, address spender, uint256 tokenId, uint256 amount, uint256 ref)
+        returns (address asset, address spender, uint256 tokenId, uint256 amount, uint8 lienClass, uint256 ref)
     {
         OpenGrant storage g = _openGrant;
-        return (g.asset, g.spender, g.tokenId, g.amount, g.ref);
+        return (g.asset, g.spender, g.tokenId, g.amount, g.lienClass, g.ref);
     }
 
     /// @dev Layer 2 (§3.3): whether `o.to` is a destination `o.class_` may
@@ -917,11 +903,6 @@ contract VaipakamVaultImplementation is ERC165Upgradeable {
         // a plain transfer to an adapter is never a destination.
         if (c == VaultOutflowTypes.OutflowClass.SwapAdapter) return false;
         if (c == VaultOutflowTypes.OutflowClass.DiamondTransient) return o.to == diamond;
-        // An escrow this vault created for the listing the outflow names
-        // (`positionToken` carries the listing key for this class).
-        if (c == VaultOutflowTypes.OutflowClass.ListingEscrow) {
-            return o.positionToken != 0 && _escrowKey[o.to] == bytes32(o.positionToken);
-        }
         if (
             c == VaultOutflowTypes.OutflowClass.ClaimCustody || c == VaultOutflowTypes.OutflowClass.PrincipalToBorrower
                 || c == VaultOutflowTypes.OutflowClass.MatchedCounterparty
@@ -1016,24 +997,53 @@ contract VaipakamVaultImplementation is ERC165Upgradeable {
         return _delegate(LEDGER, data);
     }
 
-    /// @dev #3379 B3 — an outflow to the owner (its wallet, an allowlisted
-    ///      address or its recovery address) takes only what this vault's own
-    ///      balance record shows as free. The rule is `VaultLedger.requireOwnerFree`,
-    ///      run here by delegatecall. The Diamond's own check is the tighter
-    ///      one (it also keeps queued payouts back); this one holds when the
-    ///      Diamond's does not.
-    function _requireOwnFree(VaultOutflowTypes.Outflow calldata o) private {
+    /**
+     * @notice #4230 — run one step of, or read, this vault's own line of the
+     *         withdrawal limit: this vault delegatecalls its fixed
+     *         `VaultLimit` code with `data`. That code authorizes every step
+     *         itself; the owner and each signer may end a waiting withdrawal
+     *         here directly.
+     */
+    function limit(bytes calldata data) external returns (bytes memory) {
+        return _delegate(_limitCode(), data);
+    }
+
+    /// @dev This vault code has no withdrawal limit to ask: no payment to a
+    ///      wallet is made.
+    error LimitUnset();
+
+    function _limitCode() private view returns (address code) {
+        code = LIMIT;
+        if (code.code.length == 0) revert LimitUnset();
+    }
+
+    /// @dev An outflow to the owner (its wallet, an allowlisted address or its
+    ///      recovery address) is checked twice here, by delegatecall, on this
+    ///      vault's own records. #3379 B3: it takes only what the balance
+    ///      record shows as free (`VaultLedger.requireOwnerFree`; the Diamond's
+    ///      own check is the tighter one, it also keeps queued payouts back).
+    ///      #4230: the vault's own line of the withdrawal limit lets it go
+    ///      (`VaultLimit.limitPay`; `o.ref` is the waiting withdrawal it pays,
+    ///      0 for none). Both hold when the Diamond's do not.
+    function _requireOwnerPayment(VaultOutflowTypes.Outflow calldata o) private {
         VaultOutflowTypes.OutflowClass c = o.class_;
         if (
             c != VaultOutflowTypes.OutflowClass.Owner && c != VaultOutflowTypes.OutflowClass.OwnerAllowlisted
                 && c != VaultOutflowTypes.OutflowClass.Recovery
         ) return;
-        (bool ok, bytes memory ret) = LEDGER.delegatecall(
+        bool erc20 = o.kind == VaultOutflowTypes.AssetKind.ERC20;
+        _run(LEDGER, abi.encodeCall(VaultLedger.requireOwnerFree, (erc20, o.asset, o.tokenId, o.amount)));
+        _run(
+            _limitCode(),
             abi.encodeCall(
-                VaultLedger.requireOwnerFree,
-                (o.kind == VaultOutflowTypes.AssetKind.ERC20, o.asset, o.tokenId, o.amount)
+                VaultLimit.limitPay,
+                (o.ref, c == VaultOutflowTypes.OutflowClass.Recovery, erc20, o.asset, o.tokenId, o.amount, o.to)
             )
         );
+    }
+
+    function _run(address code, bytes memory data) private {
+        (bool ok, bytes memory ret) = code.delegatecall(data);
         if (!ok) {
             assembly ("memory-safe") {
                 revert(add(ret, 0x20), mload(ret))
@@ -1107,6 +1117,34 @@ contract VaipakamVaultImplementation is ERC165Upgradeable {
         return (LibVaultProtectionStorage.positionMoveOpen(l), LibVaultProtectionStorage.positionMovePending(l));
     }
 
+    /**
+     * @notice What this vault says about its account's position tokens, for
+     *         the token contract, which asks it at every plain move, approval,
+     *         unlock and shorter lock delay and keeps no list of the cases.
+     * @dev    The shape is fixed for good: every version of the vault code
+     *         answers it as here, because a pinned vault runs older code and
+     *         the token contract never changes. A version without it freezes
+     *         its vaults' plain moves.
+     * @return servedDiamond The Diamond this vault serves.
+     * @return createdFor    The account it was created for.
+     * @return decides       The unlock is asked here, not at the token
+     *                       contract: protected mode is on, or the account is
+     *                       held.
+     * @return held          The tokens make no plain move: the account is
+     *                       locked, protected mode or not, or was replaced or
+     *                       recovered.
+     * @return lockCount     How many locks this vault has taken; only rises.
+     */
+    function positionLockState()
+        external
+        view
+        returns (address servedDiamond, address createdFor, bool decides, bool held, uint64 lockCount)
+    {
+        LibVaultProtectionStorage.Layout storage l = LibVaultProtectionStorage.layout();
+        held = l.locked || l.retired || l.recovered;
+        return (diamond, creationOwner, l.enabled || held, held, l.lockCount);
+    }
+
     /// @notice Codex #3489 r5 — how many locks the protection record has taken
     ///         (every lock call counts). The Diamond applies a lock's platform
     ///         effects once per count.
@@ -1128,70 +1166,6 @@ contract VaipakamVaultImplementation is ERC165Upgradeable {
         return LibVaultProtectionStorage.layout().signersEmptied;
     }
 
-    /// @notice One allowlist entry (#3415 `verified` included).
-    ///         A pending addition voided by a lock, a replacement or a
-    ///         switch-off (an earlier epoch) reads as not pending (Codex #3489
-    ///         r3), so every reader sees what the vault would act on.
-    function allowEntry(address destination) external view returns (LibVaultProtectionStorage.Entry memory e) {
-        LibVaultProtectionStorage.Layout storage l = LibVaultProtectionStorage.layout();
-        e = l.allow[destination];
-        if (!e.active && e.epoch != l.epoch) e.readyAt = 0;
-    }
-
-    /// @notice One signer's record. A pending addition or removal voided by
-    ///         a lock, a replacement or a switch-off (an earlier epoch) reads
-    ///         as not pending (Codex #3489 r3): the vault refuses to cancel or
-    ///         finalize it, and a fresh request may be made.
-    function signerEntry(address who) external view returns (LibVaultProtectionStorage.Signer memory s) {
-        LibVaultProtectionStorage.Layout storage l = LibVaultProtectionStorage.layout();
-        s = l.signer[who];
-        if (s.epoch != l.epoch) {
-            s.addAt = 0;
-            s.removeAt = 0;
-            if (!s.active) s.accepted = false;
-        }
-    }
-
-    /// @notice The open replacement proposal.
-    function replacementProposal()
-        external
-        view
-        returns (address nominee, address proposedBy, uint64 readyAt, uint32 round)
-    {
-        LibVaultProtectionStorage.Layout storage l = LibVaultProtectionStorage.layout();
-        return (l.nominee, l.proposedBy, l.readyAt, l.round);
-    }
-
-    /// @notice The allowlist and signer additions pending now (the current
-    ///         epoch; one voided by a lock, a replacement or a switch-off is
-    ///         not listed). Each entry's timing is in {allowEntry} /
-    ///         {signerEntry}.
-    function pendingAdditions() external view returns (address[] memory allowlist, address[] memory signers) {
-        LibVaultProtectionStorage.Layout storage l = LibVaultProtectionStorage.layout();
-        return (l.pendingAllow[l.epoch], l.pendingSigners[l.epoch]);
-    }
-
-    /// @notice The pending setting changes and when the lock began (0 = none).
-    function protectionPending()
-        external
-        view
-        returns (uint32 pendingDelay, uint64 pendingDelayAt, uint64 pendingUnlockAt, uint64 pendingDisableAt, uint64 lockedAt)
-    {
-        LibVaultProtectionStorage.Layout storage l = LibVaultProtectionStorage.layout();
-        return (l.pendingDelay, l.pendingDelayAt, l.pendingUnlockAt, l.pendingDisableAt, l.lockedAt);
-    }
-
-    /// @notice The open replacement's approvals by active signers now, and
-    ///         the majority it needs.
-    function replacementTally() external view returns (uint256 approvals, uint256 threshold) {
-        LibVaultProtectionStorage.Layout storage l = LibVaultProtectionStorage.layout();
-        uint256 n = l.signers.length;
-        for (uint256 i; i < n; ++i) {
-            if (l.approved[l.round][l.signers[i]]) ++approvals;
-        }
-        threshold = n / 2 + 1;
-    }
-
     /// @notice #3246 part 2 — the recovery address and the recovered state:
     ///         the address in force now (0 = none), a pending setting or
     ///         change still waiting and when it comes into force, and whether
@@ -1208,48 +1182,15 @@ contract VaipakamVaultImplementation is ERC165Upgradeable {
         return (inForce, pending, pendingAt, l.recovered, l.recoveredAt);
     }
 
-    /// @notice #3756 — the recovery claim (`RecoveryClaimDesign.md` 4.6), in
-    ///         one read: the setting in force (allowed, wait), a pending
-    ///         switch-on or shortening still waiting (its wait and time; 0 =
-    ///         none), the open claim (who asked, when, the earliest run, the
-    ///         lapse; `requestedAt` 0 = none open) and the end of the pause on a
-    ///         new request.
-    function protectionRecoveryClaim()
-        external
-        view
-        returns (
-            bool allowed,
-            uint32 wait,
-            uint32 pendingWait,
-            uint64 pendingAt,
-            address claimBy,
-            uint64 requestedAt,
-            uint64 runnableAt,
-            uint64 lapsesAt,
-            uint64 pauseUntil
-        )
-    {
-        LibVaultProtectionStorage.Layout storage l = LibVaultProtectionStorage.layout();
-        (allowed, wait) = LibVaultProtectionStorage.claimSetting(l);
-        (pendingWait, pendingAt) = LibVaultProtectionStorage.claimSettingPending(l);
-        requestedAt = LibVaultProtectionStorage.claimOpen(l);
-        if (requestedAt != 0) {
-            claimBy = l.claimBy;
-            runnableAt = l.claimRunnableAt;
-            lapsesAt = l.claimLapsesAt;
-        }
-        pauseUntil = l.claimPauseUntil;
-    }
-
     /// @notice `key`'s next signature nonce for `purpose`.
     function protectionNonce(address key, uint8 purpose) external view returns (uint256) {
         return LibVaultProtectionStorage.layout().nonces[key][purpose];
     }
 
-    /// @dev Whether the protected record locks owner-class outflows now.
+    /// @dev Whether a lock holds owner-class outflows now, protection on or
+    ///      off (VLT-710).
     function _protectedLocked() private view returns (bool) {
-        LibVaultProtectionStorage.Layout storage l = LibVaultProtectionStorage.layout();
-        return l.enabled && l.locked;
+        return LibVaultProtectionStorage.layout().locked;
     }
 
     /// @notice #3393 — the address of `owner`'s vault: CREATE2 by the
@@ -1294,7 +1235,10 @@ contract VaipakamVaultImplementation is ERC165Upgradeable {
      *         vault makes: a Seaport listing whose offerer is this vault or
      *         one of its listing escrows, and (#1566 S3e) the 1inch
      *         swap-to-repay order whose maker is this vault.
-     * @dev    #3431 — valid only for a hash this vault computed itself from
+     * @dev    `hash` is what the asking protocol signs over: for Seaport the
+     *         EIP-712 digest of the order (its plain order hash is refused),
+     *         for the 1inch protocol the order hash.
+     *         #3431 — valid only for a hash this vault computed itself from
      *         the order's terms ({registerSeaportOrder} /
      *         {registerLimitOrder}), and only when the protocol it was hashed
      *         for is the one asking: Seaport directly, or one of this vault's
@@ -1310,13 +1254,13 @@ contract VaipakamVaultImplementation is ERC165Upgradeable {
         view
         returns (bytes4)
     {
-        address verifier = _orderVerifier[hash];
+        address verifier = _orderVerifier[_orderAskedAs[hash]];
         if (verifier == address(0)) return 0xffffffff;
         // VLT-066: while the platform is paused every order reads as unsigned,
         // so no order this vault made can fill during the pause, whether or not
         // its fill calls the platform. An unreadable pause reads as paused.
         if (_platformPaused()) return 0xffffffff;
-        if (msg.sender == verifier || (verifier == SEAPORT && _escrowKey[msg.sender] != bytes32(0))) {
+        if (msg.sender == verifier || (verifier == SEAPORT && LibVaultLockersStorage.isLocker(msg.sender))) {
             return 0x1626ba7e;
         }
         return 0xffffffff;
@@ -1560,17 +1504,19 @@ contract VaipakamVaultImplementation is ERC165Upgradeable {
     // the Diamond's vault registry says which addresses are vaults. Any
     // other operator means the NFT was pushed in directly by a third party;
     // we revert so the transfer fails atomically (no orphan asset, no
-    // off-ledger balance). The owner's own send is refused like any other: an
-    // NFT enters through a deposit or a post. `VaultCommitments` hosts the
-    // receive hooks and asks this rule for every sender. ERC-20 cannot be gated this way (no
+    // off-ledger balance). The owner's own send is not in this rule:
+    // `VaultCommitments`, which hosts the receive hooks, books it itself and
+    // asks this rule for every other sender. ERC-20 cannot be gated this way (no
     // callback) — frontend warning + operational sweep are the controls
     // there.
 
-    /// @notice Whether `operator` may deliver an NFT into this vault.
+    /// @notice Whether `operator` may deliver an NFT into this vault inside
+    ///         a step of the platform. The owner's own send is accepted beside
+    ///         this rule (VLT-161).
     function acceptsNftFrom(address operator) external view returns (bool) {
         if (operator == diamond || operator == address(this)) return true;
         // #3205 part 2 — one of this vault's own listing escrows returning a lot.
-        if (_escrowKey[operator] != bytes32(0)) return true;
+        if (LibVaultLockersStorage.isLocker(operator)) return true;
         // Fail closed: a Diamond that cannot answer (no registry route)
         // accepts nothing beyond its own and the vault's own deliveries.
         try IVaultRegistryView(diamond).getVaultOwner(operator) returns (address user) {
@@ -1580,13 +1526,20 @@ contract VaipakamVaultImplementation is ERC165Upgradeable {
         }
     }
     /**
-     * @notice #3379 B3 part 2 — every selector this code does not carry runs
-     *         in `VaultCommitments` by delegatecall: the commitment steps and
-     *         the NFT receive hooks. That code authorizes each step itself, and
-     *         refuses anything it does not carry.
+     * @notice Every selector this code does not carry runs by delegatecall in
+     *         `VaultProtectionReads` where it is one of that code's reads,
+     *         in `VaultNftArrival` where it is an NFT receive hook or the read
+     *         of a send, in `VaultListingLockers` where it is a step or read of
+     *         a listing's locker, and in `VaultCommitments` otherwise: the commitment
+     *         steps. That code authorizes each step itself, and refuses
+     *         anything it does not carry.
      */
     fallback() external {
-        address code = COMMITMENTS;
+        address code = _isProtectionRead(msg.sig)
+            ? PROTECTION_READS
+            : _isNftArrival(msg.sig)
+                ? NFT_ARRIVAL
+                : _isListingLocker(msg.sig) ? LISTING_LOCKERS : COMMITMENTS;
         // Uses memory past the free pointer as scratch only and ends the call,
         // which the memory-safety rule permits.
         assembly ("memory-safe") {
@@ -1597,6 +1550,36 @@ contract VaipakamVaultImplementation is ERC165Upgradeable {
             if iszero(ok) { revert(p, returndatasize()) }
             return(p, returndatasize())
         }
+    }
+
+    /// @dev The hooks and the read {VaultNftArrival} carries.
+    function _isNftArrival(bytes4 sel) private pure returns (bool) {
+        return sel == VaultNftArrival.onERC721Received.selector || sel == VaultNftArrival.onERC1155Received.selector
+            || sel == VaultNftArrival.onERC1155BatchReceived.selector || sel == VaultNftArrival.nftSendOf.selector;
+    }
+
+    /// @dev The steps and reads {VaultListingLockers} carries, without the
+    ///      two this vault's own entries run ({transferOut}, {takeOutOfLocker}).
+    function _isListingLocker(bytes4 sel) private pure returns (bool) {
+        return sel == VaultListingLockers.listingEscrowAddress.selector
+            || sel == VaultListingLockers.openListingEscrow.selector
+            || sel == VaultListingLockers.closeListingEscrow.selector
+            || sel == VaultListingLockers.bringBackLot.selector || sel == VaultListingLockers.listingLot.selector
+            || sel == VaultListingLockers.lotHeld.selector || sel == VaultListingLockers.unitsHeld.selector
+            || sel == VaultListingLockers.lockerSubject.selector;
+    }
+
+    /// @dev The reads {VaultProtectionReads} carries.
+    function _isProtectionRead(bytes4 sel) private pure returns (bool) {
+        return sel == VaultProtectionReads.allowEntry.selector || sel == VaultProtectionReads.signerEntry.selector
+            || sel == VaultProtectionReads.replacementProposal.selector
+            || sel == VaultProtectionReads.replacementTally.selector
+            || sel == VaultProtectionReads.pendingAdditions.selector
+            || sel == VaultProtectionReads.protectionPending.selector
+            || sel == VaultProtectionReads.changeAskedAt.selector
+            || sel == VaultProtectionReads.changeDates.selector
+            || sel == VaultProtectionReads.protectionRecoveryClaim.selector
+            || sel == VaultProtectionReads.settingsRecord.selector;
     }
 
     // Supports interface for ERC165
@@ -1619,5 +1602,5 @@ contract VaipakamVaultImplementation is ERC165Upgradeable {
     ///      for ~50 uint256-sized fields (or proportionally fewer
     ///      mappings / arrays / larger structs); sized conservatively.
     // forge-lint: disable-next-line(mixed-case-variable)
-    uint256[41] private __gap;
+    uint256[42] private __gap;
 }

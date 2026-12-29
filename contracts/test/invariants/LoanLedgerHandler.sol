@@ -1010,7 +1010,7 @@ contract LoanLedgerHandler is Test {
         if (lenderClaimed && !b.lenderSettledChecked) {
             b.lenderSettledChecked = true;
             rentalChecks++;
-            uint256 bps = _loan(loanId).treasuryFeeBpsAtInit;
+            uint256 bps = _loan(loanId).treasuryFeeBps;
             // Each payment (a daily deduction, or the close) floors its own treasury share, and
             // a sum of floors is at most the floor of the sum and at most one wei a payment
             // below it. A rental makes at most `termDays` payments.

@@ -20,7 +20,8 @@
  *       `replaced`   asked for again while an earlier request was waiting,
  *                    which the new one takes the place of;
  *       `cancelled`  a waiting change cancelled by a key that may cancel it;
- *       `removed`    a waiting change dropped by another step (a lock, a
+ *       `removed`    a waiting change that ended with nobody cancelling it: not
+ *                    applied in time, or dropped by another step (a lock, a
  *                    replacement, a clawback, protected mode switched off);
  *       `completed`  the step took effect;
  *   - `subject`     the address the step is about, where the event names one;
@@ -66,6 +67,10 @@ export const PROTECTION_STEP_KINDS = Object.freeze([
   'protectionOff',
   'protectionOn',
   'unlock',
+  'positionUnlock',
+  'ownLimit',
+  'trustedAdd',
+  'trustedRemove',
   'lock',
   'cosignOff',
   'recoveryAddress',
@@ -230,6 +235,14 @@ export function protectionStepAddresses(step) {
 const SETTINGS_DELAY = 2;
 const SETTINGS_DISABLE = 3;
 const SETTINGS_UNLOCK = 4;
+const SETTINGS_POSITION_UNLOCK = 10;
+/** The kinds a request and its cancel name by `action`. */
+const SETTING_KINDS = Object.freeze({
+  [SETTINGS_DELAY]: 'delayLower',
+  [SETTINGS_DISABLE]: 'protectionOff',
+  [SETTINGS_UNLOCK]: 'unlock',
+  [SETTINGS_POSITION_UNLOCK]: 'positionUnlock',
+});
 /** `SettingChange*.kind` for the co-sign switch-off (ProtectedAccountFacet `CHANGE_COSIGN_OFF`). */
 const CHANGE_COSIGN_OFF = 4;
 /** `RecoveryClaimEnded.reason` (VaultProtectionBase `CLAIM_END_*`): the ones a
@@ -249,7 +262,7 @@ const TRIGGER_RECOVERY_CLAIM = 3;
  * list so the test can walk it and the readers can subscribe to it.
  */
 export const PROTECTION_STEP_EVENTS = Object.freeze([
-  // The vault's own events (VaultProtection / VaultRecovery).
+  // The vault's own events (VaultProtection, VaultOwnLimits, VaultReplacement, VaultRecovery).
   'SignerAddRequested',
   'SignerRemoveRequested',
   'SignerChangeCancelled',
@@ -265,6 +278,11 @@ export const PROTECTION_STEP_EVENTS = Object.freeze([
   'ProtectionDisabled',
   'ProtectionEnabled',
   'VaultLocked',
+  'OwnLimitTightened',
+  'OwnLimitLoosening',
+  'OwnLimitCancelled',
+  'TrustedAddressNamed',
+  'TrustedAddressRemoved',
   'RecoveryAddressRequested',
   'RecoveryAddressCancelled',
   'RecoveryAddressCleared',
@@ -295,6 +313,7 @@ export const PROTECTION_STEP_EVENTS = Object.freeze([
   'ReadyTopUpCancelled',
   'ReadyMoved',
   'ReadyIdlePeriodChangeRequested',
+  'ReadyIdlePeriodChangeCancelled',
   'ReadyIdlePeriodSet',
   'ExitInstructionChangeQueued',
   'ExitInstructionChangeCancelled',
@@ -316,6 +335,7 @@ export const PROTECTION_STEP_EVENTS = Object.freeze([
 export const PROTECTION_EVENTS_NOT_STEPS = Object.freeze({
   SignerAccepted: 'the nominee accepting its own nomination; the addition it is part of has its own request and completion',
   ReplacementApproved: 'one approval toward a replacement; the replacement is scheduled (a step) once the approvals are in',
+  LockPlatformSideWaiting: 'part of a lock, which is its own step (VaultLocked); it says the platform still has to end the waiting payouts and changes it holds, which anyone may send',
   DestinationVerified: 'a check that a destination can receive; it changes no protection',
   NonceBurned: "a key retiring one of its own signature nonces; it changes no protection",
 });
@@ -423,6 +443,14 @@ export function protectionStepUntil(v) {
   return { label: /** @type {'claimLapses' | 'newClaimFrom' | 'cooldownEnds'} */ (label), at };
 }
 
+/** The end of a waiting change: `by` cancelled it, or nobody did (the zero
+ *  address) and it ended by itself: not applied in time, or ended by a lock,
+ *  a switch-off or a new wallet. */
+function ended(kind, a, rest) {
+  const by = addr(a.by);
+  return { kind, phase: by === null ? 'removed' : 'cancelled', by, ...rest };
+}
+
 /** The step for a waiting-change event whose time is `at`. */
 function waiting(kind, at, rest) {
   return { kind, phase: 'requested', effectiveAt: time(at), ...rest };
@@ -447,7 +475,7 @@ function stepOf(eventName, a) {
       return waiting('signerRemove', a.readyAt, { account, subject: addr(a.signer), by: addr(a.by) });
     case 'SignerChangeCancelled':
       // The cancel names the signer but not which way the change went.
-      return { kind: 'signerChange', phase: 'cancelled', account, subject: addr(a.signer), by: addr(a.by) };
+      return ended('signerChange', a, { account, subject: addr(a.signer) });
     case 'SignerAdded':
       return { kind: 'signerAdd', phase: 'completed', account, subject: addr(a.signer) };
     case 'SignerRemoved':
@@ -456,7 +484,7 @@ function stepOf(eventName, a) {
     case 'AllowlistAddRequested':
       return waiting('allowlistAdd', a.readyAt, { account, subject: addr(a.destination), by: addr(a.by) });
     case 'AllowlistAddCancelled':
-      return { kind: 'allowlistAdd', phase: 'cancelled', account, subject: addr(a.destination), by: addr(a.by) };
+      return ended('allowlistAdd', a, { account, subject: addr(a.destination) });
     case 'AllowlistAdded':
       return { kind: 'allowlistAdd', phase: 'completed', account, subject: addr(a.destination) };
     case 'AllowlistRemoved':
@@ -464,16 +492,13 @@ function stepOf(eventName, a) {
     // ── Delay, switch-off, unlock, lock ───────────────────────────────
     case 'ProtectionSettingRequested': {
       const action = small(a.action);
-      if (action === SETTINGS_DELAY) return waiting('delayLower', a.at, { account, value: dec(a.value), by: addr(a.by) });
-      if (action === SETTINGS_DISABLE) return waiting('protectionOff', a.at, { account, by: addr(a.by) });
-      if (action === SETTINGS_UNLOCK) return waiting('unlock', a.at, { account, by: addr(a.by) });
-      return null;
+      const kind = SETTING_KINDS[action] ?? null;
+      if (kind === null) return null;
+      return waiting(kind, a.at, { account, ...(kind === 'delayLower' ? { value: dec(a.value) } : {}), by: addr(a.by) });
     }
     case 'ProtectionSettingCancelled': {
-      const action = small(a.action);
-      const kind =
-        action === SETTINGS_DELAY ? 'delayLower' : action === SETTINGS_DISABLE ? 'protectionOff' : action === SETTINGS_UNLOCK ? 'unlock' : null;
-      return kind === null ? null : { kind, phase: 'cancelled', account, by: addr(a.by) };
+      const kind = SETTING_KINDS[small(a.action)] ?? null;
+      return kind === null ? null : ended(kind, a, { account });
     }
     case 'ProtectionSettingApplied': {
       const action = small(a.action);
@@ -481,6 +506,7 @@ function stepOf(eventName, a) {
       // record this same event, so it states the delay set, not a lowering.
       if (action === SETTINGS_DELAY) return { kind: 'delaySet', phase: 'completed', account, value: dec(a.value) };
       if (action === SETTINGS_UNLOCK) return { kind: 'unlock', phase: 'completed', account };
+      if (action === SETTINGS_POSITION_UNLOCK) return { kind: 'positionUnlock', phase: 'completed', account };
       return null;
     }
     case 'ProtectionDisabled':
@@ -489,6 +515,17 @@ function stepOf(eventName, a) {
       return { kind: 'protectionOn', phase: 'completed', account, value: dec(a.delay), by: addr(a.by) };
     case 'VaultLocked':
       return { kind: 'lock', phase: 'completed', account, by: addr(a.by) };
+    // ── The owner's own withdrawal limit and trusted addresses ────────
+    case 'OwnLimitTightened':
+      return { kind: 'ownLimit', phase: 'completed', account, by: addr(a.by) };
+    case 'OwnLimitLoosening':
+      return waiting('ownLimit', a.from, { account, by: addr(a.by) });
+    case 'OwnLimitCancelled':
+      return ended('ownLimit', a, { account });
+    case 'TrustedAddressNamed':
+      return waiting('trustedAdd', a.from, { account, subject: addr(a.who), by: addr(a.by) });
+    case 'TrustedAddressRemoved':
+      return { kind: 'trustedRemove', phase: 'completed', account, subject: addr(a.who), by: addr(a.by) };
     // ── The recovery address ──────────────────────────────────────────
     case 'RecoveryAddressRequested':
       return waiting('recoveryAddress', a.at, { account, subject: addr(a.recovery), by: addr(a.by) });
@@ -504,7 +541,7 @@ function stepOf(eventName, a) {
     case 'RecoveryClaimSettingRequested':
       return waiting('claimSetting', a.at, { account, value: dec(a.wait), by: addr(a.by) });
     case 'RecoveryClaimSettingCancelled':
-      return { kind: 'claimSetting', phase: 'cancelled', account, by: addr(a.by) };
+      return ended('claimSetting', a, { account });
     case 'RecoveryClaimSettingChanged':
       return a.allowed === true
         ? { kind: 'claimSetting', phase: 'completed', account, value: dec(a.wait) }
@@ -579,13 +616,13 @@ function stepOf(eventName, a) {
     case 'SettingChangeRequested':
       return small(a.kind) === CHANGE_COSIGN_OFF ? waiting('cosignOff', a.effectiveAt, { account }) : null;
     case 'SettingChangeCancelled':
-      return small(a.kind) === CHANGE_COSIGN_OFF ? { kind: 'cosignOff', phase: 'cancelled', account, by: addr(a.by) } : null;
+      return small(a.kind) === CHANGE_COSIGN_OFF ? ended('cosignOff', a, { account }) : null;
     case 'SettingChangeApplied':
       return small(a.kind) === CHANGE_COSIGN_OFF ? { kind: 'cosignOff', phase: 'completed', account } : null;
     case 'ReadyTopUpRequested':
       return waiting('readyTopUp', a.liveAt, { account, subject: addr(a.asset), value: dec(a.amount), by: account });
     case 'ReadyTopUpCancelled':
-      return { kind: 'readyTopUp', phase: 'cancelled', account, subject: addr(a.asset), value: dec(a.amount), by: addr(a.by) };
+      return ended('readyTopUp', a, { account, subject: addr(a.asset), value: dec(a.amount) });
     case 'ReadyMoved':
       // A matured top-up folded into Ready completes the top-up (#4890). The
       // other directions are the owner's own moves and spends, not a step.
@@ -594,6 +631,8 @@ function stepOf(eventName, a) {
         : null;
     case 'ReadyIdlePeriodChangeRequested':
       return waiting('readyIdle', a.liveAt, { account, value: dec(a.idle), by: account });
+    case 'ReadyIdlePeriodChangeCancelled':
+      return ended('readyIdle', a, { account, value: dec(a.idle) });
     case 'ReadyIdlePeriodSet':
       // A shortening applies at once and a lengthening after its wait, both
       // recorded by this event, so it states the period set.

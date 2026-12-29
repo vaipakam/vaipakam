@@ -33,7 +33,7 @@
  */
 import type { Abi, PublicClient } from 'viem';
 import { encodeAbiParameters, erc20Abi, keccak256 } from 'viem';
-import { LenderIntentViewFacetABI, LoanFacetABI, MetricsFacetABI, OfferCancelFacetABI, VaultDepositoryFacetABI, VaultFactoryFacetABI, VaipakamVaultImplementationABI } from '@vaipakam/contracts/abis';
+import { LenderIntentViewFacetABI, LoanFacetABI, MetricsFacetABI, OfferCancelFacetABI, VaultDepositoryFacetABI, VaultFactoryFacetABI, VaultListingLockersABI } from '@vaipakam/contracts/abis';
 import { answerOrNull } from '../reads/answer';
 import { NFT_ABI, readStandard, type Standard } from '../nft/nft';
 
@@ -45,7 +45,7 @@ const INTENT = LenderIntentViewFacetABI as Abi;
 const LOAN = LoanFacetABI as Abi;
 const METRICS = MetricsFacetABI as Abi;
 const OFFER = OfferCancelFacetABI as Abi;
-const VAULT = VaipakamVaultImplementationABI as Abi;
+const LOCKERS = VaultListingLockersABI as Abi;
 const ZERO = '0x0000000000000000000000000000000000000000';
 
 /** The protocol's `AssetType` positions. */
@@ -362,7 +362,7 @@ async function readHoldingRow(
     const mine = lots.filter((l) => l.tokenId === s.tokenId && l.asset.toLowerCase() === s.asset.toLowerCase());
     const each = await Promise.all(
       mine.map(async (l) => {
-        const locker = (await view(vault, VAULT, 'listingEscrowAddress', [l.key])) as Hex | null;
+        const locker = (await view(vault, LOCKERS, 'listingEscrowAddress', [l.key])) as Hex | null;
         return locker === null ? null : ((await view(s.asset, NFT_ABI as Abi, 'balanceOf', [locker, s.tokenId])) as bigint | null);
       }),
     );

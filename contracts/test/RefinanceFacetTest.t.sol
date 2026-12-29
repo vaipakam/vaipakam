@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
+import {FeeOnTransferERC20Mock} from "./mocks/FeeOnTransferERC20Mock.sol";
+import {LibTestLienRecord} from "./helpers/LibTestLienRecord.sol";
 import {Vm} from "forge-std/Vm.sol";
 import {SetupTest} from "./SetupTest.t.sol";
 import {AdminFacet} from "../src/facets/AdminFacet.sol";
@@ -138,12 +141,12 @@ contract RefinanceFacetTest is SetupTest {
     uint256 internal constant OLD_RATE_BPS = 500;
     uint256 internal constant NEW_RATE_BPS = 400;
     /// @dev The fee constants the fixture loan is born under: the treasury's
-    ///      cut on interest and a 0.2% opening fee for a 30-day loan. A
+    ///      cut on interest and an opening fee of 1.20% a year for 30 days. A
     ///      third-party matcher takes a 20% slice of the fee charged; on a
     ///      direct accept the accepting party made the fill and, being a party
     ///      to the loan, is paid no slice (#4226).
     uint256 internal constant TREASURY_FEE_BPS = 1000; // #3649
-    uint256 internal constant LIF_BPS = 20;
+    uint256 internal constant LIF = (P * 120 * 30) / (365 * 10_000);
     uint256 internal constant MATCHER_BPS = 2000;
 
     address internal newLender;
@@ -301,7 +304,7 @@ contract RefinanceFacetTest is SetupTest {
     function test_NetPrincipalPaysOldLender_BorrowerPaysOnlyTheDifference() public {
         vm.warp(block.timestamp + 15 days);
         (uint256 interest, uint256 treasuryFee, uint256 lenderDue) = _expectedSettlement(15 days);
-        uint256 lif = (P * LIF_BPS) / 10_000;
+        uint256 lif = LIF;
         uint256 net = P - lif;
 
         uint256 oldLenderVaultBefore = _bal(_vault(lender));
@@ -397,7 +400,7 @@ contract RefinanceFacetTest is SetupTest {
     ///         bound the refinance request carries: at the bound it opens.
     function test_4475_refinanceAtTheBoundOpens() public {
         (uint16 line, uint16 discount) =
-            CollateralConcentrationFacet(address(diamond)).getOpeningStamp(mockCollateralERC20);
+            CollateralConcentrationFacet(address(diamond)).getOpeningStamp(mockCollateralERC20, mockERC20);
         _requestWithBound(line, discount);
         uint256 newLoanId = _accept();
         LibVaipakam.Loan memory ln = LoanFacet(address(diamond)).getLoanDetails(newLoanId);
@@ -409,7 +412,7 @@ contract RefinanceFacetTest is SetupTest {
     ///         whole refinance; the old loan stays open.
     function test_4475_refinanceLineOneStepBelowTheBoundIsRefused() public {
         (uint16 line, uint16 discount) =
-            CollateralConcentrationFacet(address(diamond)).getOpeningStamp(mockCollateralERC20);
+            CollateralConcentrationFacet(address(diamond)).getOpeningStamp(mockCollateralERC20, mockERC20);
         _requestWithBound(line + 1, discount);
         _acceptExpectingRevert(
             abi.encodeWithSelector(LibCollateralStamp.OpeningStampBelowBound.selector, line, line + 1, discount, discount)
@@ -426,6 +429,7 @@ contract RefinanceFacetTest is SetupTest {
     ///         REPLACEMENT loan the accept opens (not the old one).
     function test_3682_integratorSettlementNamesTheReplacementLoan() public {
         address integ = makeAddr("integrator");
+        VaultFactoryFacet(address(diamond)).getOrCreateUserVault(makeAddr("integPayout"));
         IntegratorFacet(address(diamond)).setIntegrator(integ, makeAddr("integPayout"), 0, "Acme", new address[](0));
         vm.warp(vm.getBlockTimestamp() + 1 days); // past the cancel cooldown
         vm.prank(borrower);
@@ -459,7 +463,7 @@ contract RefinanceFacetTest is SetupTest {
     function test_PermitCoversOnlyTheDifference() public {
         vm.warp(block.timestamp + 15 days);
         (uint256 interest, , ) = _expectedSettlement(15 days);
-        uint256 difference = interest + (P * LIF_BPS) / 10_000;
+        uint256 difference = interest + LIF;
 
         RefinancePayoffPermitHelper.attachCapped(
             address(diamond), borrower, mockERC20, taggedOfferId, difference - 1
@@ -495,7 +499,7 @@ contract RefinanceFacetTest is SetupTest {
             uint8(LibVaipakam.LoanStatus.Repaid),
             "old loan Repaid"
         );
-        (, , , , , address signerAfter, uint256 maxAfter, , , ) = RefinancePayoffFacet(address(diamond))
+        (, , , , , address signerAfter, uint256 maxAfter, , , ,) = RefinancePayoffFacet(address(diamond))
             .getRefinancePayoff(oldLoanId, taggedOfferId, 0);
         assertEq(signerAfter, address(0), "the permit is spent");
         assertEq(maxAfter, 0, "nothing stays authorised");
@@ -531,7 +535,7 @@ contract RefinanceFacetTest is SetupTest {
     function test_GraceWindow_CompletesAndPaysTheLateFee() public {
         LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(oldLoanId);
         vm.warp(uint256(l.startTime) + uint256(l.durationDays) * 1 days + 3 days);
-        uint256 net = P - (P * LIF_BPS) / 10_000;
+        uint256 net = P - LIF;
         uint256 oldLenderVaultBefore = _bal(_vault(lender));
 
         vm.recordLogs();
@@ -546,11 +550,35 @@ contract RefinanceFacetTest is SetupTest {
         assertEq(b, claim - net, "borrower pays the rest of the due, late fee included");
     }
 
+    // ─── The hour after a pause ───────────────────────────────────────
+
+    /// @notice PLT-128 — a refinance request does not wait the hour after a
+    ///         pause: it completes the moment the pause ends.
+    function test_refinanceFillsInsideTheHourAfterAPause() public {
+        AdminFacet(address(diamond)).pause();
+        vm.warp(vm.getBlockTimestamp() + 10 minutes);
+        AdminFacet(address(diamond)).unpause();
+        uint256 endedAt = vm.getBlockTimestamp();
+        uint256 newLoanId = _accept();
+        assertEq(vm.getBlockTimestamp(), endedAt, "no wait at all");
+        assertEq(
+            uint8(LoanFacet(address(diamond)).getLoanDetails(oldLoanId).status),
+            uint8(LibVaipakam.LoanStatus.Repaid),
+            "the old loan is paid"
+        );
+        assertEq(
+            uint8(LoanFacet(address(diamond)).getLoanDetails(newLoanId).status),
+            uint8(LibVaipakam.LoanStatus.Active)
+        );
+    }
+
     // ─── Collateral ───────────────────────────────────────────────────
 
     /// @notice A carry-over refinance keeps the collateral under one lien.
     function test_CarryOver_CollateralStaysLockedOnce() public {
-        _accept();
+        uint256 newLoanId = _accept();
+        LibTestLienRecord.follows(address(diamond), newLoanId);
+        assertEq(LibTestLienRecord.row(address(diamond), oldLoanId).class_, 0, "the old loan's row ended");
         assertEq(
             MetricsFacet(address(diamond)).getEncumbered(borrower, mockCollateralERC20, 0),
             COLLATERAL,
@@ -598,7 +626,7 @@ contract RefinanceFacetTest is SetupTest {
         uint256 walletBefore = _owned(borrower, mockCollateralERC20);
         uint256 oldLenderVaultBefore = _bal(_vault(lender));
 
-        _accept();
+        LibTestLienRecord.follows(address(diamond), _accept());
 
         assertEq(
             _owned(borrower, mockCollateralERC20) - walletBefore,
@@ -612,6 +640,56 @@ contract RefinanceFacetTest is SetupTest {
         );
         (, uint256 claim, ) = ClaimViewFacet(address(diamond)).getClaimableAmount(oldLoanId, true);
         assertEq(_bal(_vault(lender)) - oldLenderVaultBefore, claim, "old lender paid the due");
+    }
+
+    /// @notice Old collateral that would arrive short refuses the refinance:
+    ///         the holder's own step never closes the old loan on less than it
+    ///         held.
+    function test_FreshPledge_ShortReturnOfOldCollateral_Refused() public {
+        vm.warp(block.timestamp + 5 minutes + 1);
+        vm.prank(borrower);
+        OfferCancelFacet(address(diamond)).cancelOffer(taggedOfferId);
+        // The borrower side changes hands: its collateral has to travel.
+        address holder = makeAddr("newBorrowerSide");
+        uint256 token = LoanFacet(address(diamond)).getLoanDetails(oldLoanId).borrowerTokenId;
+        LibTestPositionNFT.waitOutCooldown(address(diamond), token);
+        LibTestPositionNFT.move(address(diamond), token, holder);
+        address holderVault = _vault(holder);
+        ERC20Mock(mockCollateralERC20).mint(holder, 2 * COLLATERAL);
+        ERC20Mock(mockERC20).mint(holder, P);
+        vm.startPrank(holder);
+        ERC20(mockCollateralERC20).approve(holderVault, type(uint256).max);
+        ERC20(mockCollateralERC20).approve(address(diamond), type(uint256).max);
+        vm.stopPrank();
+        // The limits belong to who holds the position, so the new holder sets
+        // their own.
+        vm.prank(holder);
+        AutoLifecycleSettingsFacet(address(diamond)).setAutoRefinanceCaps(
+            oldLoanId, true, 600, uint64(block.timestamp + 365 days)
+        );
+        // The poster acts as the offer's creator itself.
+        vm.prank(holder);
+        taggedOfferId = LibTestOfferPost.poster().createOffer(address(diamond),
+            _params(LibVaipakam.OfferType.Borrower, NEW_RATE_BPS, COLLATERAL + 1 ether, oldLoanId),
+            type(uint64).max
+        );
+        RefinancePayoffPermitHelper.attach(address(diamond), holder, mockERC20, taggedOfferId);
+        // From now on the token keeps 1% of what leaves the old vault.
+        address oldVault = _vault(borrower);
+        vm.etch(mockCollateralERC20, vm.getDeployedCode("FeeOnTransferERC20Mock.sol:FeeOnTransferERC20Mock"));
+        FeeOnTransferERC20Mock(mockCollateralERC20).setFeeBps(100);
+        FeeOnTransferERC20Mock(mockCollateralERC20).setChargedSender(oldVault);
+
+        _acceptExpectingRevert(
+            abi.encodeWithSelector(
+                IVaipakamErrors.TokenDeliveryShort.selector, mockCollateralERC20, COLLATERAL, COLLATERAL * 99 / 100
+            )
+        );
+        assertEq(
+            uint8(LoanFacet(address(diamond)).getLoanDetails(oldLoanId).status),
+            uint8(LibVaipakam.LoanStatus.Active),
+            "the old loan is as it was"
+        );
     }
 
     // ─── Sanctions: the old lender is closed out, never bricks the refinance ──
@@ -671,7 +749,7 @@ contract RefinanceFacetTest is SetupTest {
         AdminFacet(address(diamond)).setAutoRefinanceEnabled(true);
         vm.warp(block.timestamp + 15 days);
         (uint256 interest, , uint256 lenderDue) = _expectedSettlement(15 days);
-        uint256 lif = (P * LIF_BPS) / 10_000;
+        uint256 lif = LIF;
 
         address standing = _provisionFundedActor("refiStandingLender", mockERC20, P);
         vm.prank(standing);
@@ -724,9 +802,10 @@ contract RefinanceFacetTest is SetupTest {
     ///         completes, and 0.9 still refuses.
     function test_TieredOn_HFFloorRelaxedToOne() public {
         TestMutatorFacet(address(diamond)).setDepthTieredLtvEnabledRaw(true);
+        // Both the pledged and the lent asset stand in the highest tier.
         vm.mockCall(
             address(diamond),
-            abi.encodeWithSelector(OracleFacet.getEffectiveLiquidityTier.selector, mockCollateralERC20),
+            abi.encodeWithSelector(OracleFacet.getEffectiveLiquidityTier.selector),
             abi.encode(uint8(3))
         );
         vm.mockCall(
@@ -791,7 +870,7 @@ contract RefinanceFacetTest is SetupTest {
         );
         uint256 walletBefore = _bal(borrower);
         _signAndAcceptOffer(newLender, newLenderPk, plain);
-        assertEq(_bal(borrower) - walletBefore, P - (P * LIF_BPS) / 10_000, "net principal delivered");
+        assertEq(_bal(borrower) - walletBefore, P - LIF, "net principal delivered");
         assertEq(
             uint8(LoanFacet(address(diamond)).getLoanDetails(oldLoanId).status),
             uint8(LibVaipakam.LoanStatus.Active),
@@ -862,7 +941,7 @@ contract RefinanceFacetTest is SetupTest {
         view
         returns (uint256 payoffNow, uint256 payoffAtGraceEnd, uint256 shareNow, uint256 shareAtGraceEnd)
     {
-        (, payoffNow, payoffAtGraceEnd, shareNow, shareAtGraceEnd, , , , , ) = RefinancePayoffFacet(address(diamond))
+        (, payoffNow, payoffAtGraceEnd, shareNow, shareAtGraceEnd, , , , , ,) = RefinancePayoffFacet(address(diamond))
             .getRefinancePayoff(oldLoanId, taggedOfferId, type(uint256).max);
     }
 
@@ -883,14 +962,14 @@ contract RefinanceFacetTest is SetupTest {
     ///         figure and the pull.
     function test_1558_walletShare_isThePayoffLessTheNetPrincipal() public {
         vm.warp(block.timestamp + 15 days);
-        uint256 net = P - (P * LIF_BPS) / 10_000;
+        uint256 net = P - LIF;
         (uint256 payoffNow, uint256 payoffEnd, uint256 shareNow, uint256 shareEnd) = _payoff();
         assertEq(shareNow, payoffNow - net, "share now = payoff less the net principal");
         assertEq(shareEnd, payoffEnd - net, "share at grace end = payoff then less the net principal");
         assertGt(shareEnd, shareNow, "the share grows with the payoff");
         // A request about to be posted (no stored offer) is sized as one for
         // the outstanding principal, which is what the fixture request asks.
-        (, , , uint256 unpostedShare, , , , , , ) = RefinancePayoffFacet(address(diamond))
+        (, , , uint256 unpostedShare, , , , , , ,) = RefinancePayoffFacet(address(diamond))
             .getRefinancePayoff(oldLoanId, 0, 0);
         assertEq(unpostedShare, shareNow, "an unposted request is sized for the outstanding principal");
 
@@ -968,7 +1047,7 @@ contract RefinanceFacetTest is SetupTest {
             address(diamond), borrowerPk, mockERC20, oldLoanId, taggedOfferId,
             shareEnd, nonce, block.timestamp + 1 days
         );
-        (, , , , , , , , , bool spentBefore) = RefinancePayoffFacet(address(diamond))
+        (, , , , , , , , , bool spentBefore,) = RefinancePayoffFacet(address(diamond))
             .getRefinancePayoff(oldLoanId, taggedOfferId, type(uint256).max);
         assertFalse(spentBefore, "the nonce is live while the permit is attached");
 
@@ -1013,12 +1092,12 @@ contract RefinanceFacetTest is SetupTest {
     function test_1558_by_isTheNamedMoment() public {
         (, , , uint256 graceEnd) = LoanClockFacet(address(diamond)).getLoanDeadlines(oldLoanId);
         uint256 mid = graceEnd - 1 days;
-        (, , , uint256 shareNow_, uint256 shareMid, , , , , ) = RefinancePayoffFacet(address(diamond))
+        (, , , uint256 shareNow_, uint256 shareMid, , , , , ,) = RefinancePayoffFacet(address(diamond))
             .getRefinancePayoff(oldLoanId, taggedOfferId, mid);
-        (, , , , uint256 sharePast, , , , , ) = RefinancePayoffFacet(address(diamond))
+        (, , , , uint256 sharePast, , , , , ,) = RefinancePayoffFacet(address(diamond))
             .getRefinancePayoff(oldLoanId, taggedOfferId, 0);
         assertEq(sharePast, shareNow_, "a moment already past reads today's share");
-        (, , , , uint256 shareLate, , , , , ) = RefinancePayoffFacet(address(diamond))
+        (, , , , uint256 shareLate, , , , , ,) = RefinancePayoffFacet(address(diamond))
             .getRefinancePayoff(oldLoanId, taggedOfferId, graceEnd + 30 days);
         (, , , uint256 shareEnd) = _payoff();
         assertEq(shareLate, shareEnd, "past the grace end reads the grace end");
@@ -1026,5 +1105,39 @@ contract RefinanceFacetTest is SetupTest {
         vm.warp(mid);
         (, , uint256 shareThen, ) = _payoff();
         assertEq(shareThen, shareMid, "the figure is what a refinance at that moment pays");
+    }
+
+    /// @dev The refinance names who is owed the old loan's payoff, the holder
+    ///      of its lender position, and beside it the lender its record names.
+    function test_refinanced_namesThePositionsHolderAndTheStoredLender() public {
+        uint256 lenderToken = LoanFacet(address(diamond)).getLoanDetails(oldLoanId).lenderTokenId;
+        address holder = makeAddr("oldLenderHolder");
+        LibTestPositionNFT.move(address(diamond), lenderToken, holder);
+        vm.recordLogs();
+        _accept();
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        uint256 seen;
+        for (uint256 i; i < logs.length; ++i) {
+            if (logs[i].topics[0] != RefinanceFacet.LoanRefinanced.selector) continue;
+            ++seen;
+            (address oldLender,,, address stored) = abi.decode(logs[i].data, (address, address, uint8, address));
+            assertEq(oldLender, holder, "the holder is owed the payoff");
+            assertEq(stored, LoanFacet(address(diamond)).getLoanDetails(oldLoanId).lender, "the record's lender");
+        }
+        assertEq(seen, 1);
+    }
+
+    /// @dev When Permit2 gives no answer, the read says so instead of saying
+    ///      the nonce is unspent.
+    function test_payoffRead_saysWhenTheNonceCannotBeRead() public {
+        (,,,,,,,,,, bool known) =
+            RefinancePayoffFacet(address(diamond)).getRefinancePayoff(oldLoanId, taggedOfferId, 0);
+        vm.etch(LibPermit2.PERMIT2, "");
+        (,,,,, address signer,,,, bool spent, bool knownAfter) =
+            RefinancePayoffFacet(address(diamond)).getRefinancePayoff(oldLoanId, taggedOfferId, 0);
+        assertTrue(signer != address(0), "fixture-live: a permit is attached");
+        assertTrue(known, "read before");
+        assertFalse(knownAfter, "not readable now");
+        assertFalse(spent, "and the other answer says nothing");
     }
 }

@@ -49,6 +49,7 @@ import {
 const KNOWN_KEYS: readonly string[] = [
   // localStorage
   'app.mode',
+  'vaipakam.settingsShown.v1.',
   'app.theme',
   'app.powerSurfaceNoteDismissed',
   'app.deskHowItWorksSeen',
@@ -306,6 +307,7 @@ describe('storage-prefix coverage', () => {
     // remembers it was collapsed, so later visits open it closed.
     'src/pages/Desk.tsx': ['app.deskHowItWorksSeen'],
     'src/data/alerts.ts': ['app.alerts.'],
+    'src/contracts/settingsVersion.ts': ['vaipakam.settingsShown.v1.'],
     // #3836 — the request a wallet has not answered yet, until it is.
     'src/data/alertRequest.ts': ['vaipakam.alerts.pendingRequest.'],
     'src/lib/notifSeen.ts': ['app.notif.lastseen.'],

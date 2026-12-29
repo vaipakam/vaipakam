@@ -2,10 +2,13 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibLoanFees} from "../libraries/LibLoanFees.sol";
 import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
 import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
 import {LibBasketSlot} from "../libraries/LibBasketSlot.sol";
+import {LibLiveOrder} from "../libraries/LibLiveOrder.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibFallbackGate} from "../libraries/LibFallbackGate.sol";
 import {LibCollateralStamp} from "../libraries/LibCollateralStamp.sol";
 import {LibConsolidation} from "../libraries/LibConsolidation.sol";
 import {LibVaultArrival} from "../libraries/LibVaultArrival.sol";
@@ -86,10 +89,9 @@ contract CollateralSwapFacet is DiamondReentrancyGuard, DiamondPausable, IVaipak
         uint256 adapterUsed
     );
 
-    /// @notice Every route in the caller's list failed or was refused.
+    /// @notice Every route in the caller's list failed, was refused, or sold
+    ///         only part of the collateral.
     error CollateralSwapAllRoutesFailed();
-    /// @notice The route sold only part of the collateral.
-    error CollateralSwapPartialFill(uint256 spent, uint256 offered);
     /// @notice The preview's run, unwound with what it found. Never raised by
     ///         {swapCollateral}.
     ///         `liquidationLtvBps` and `liqDiscountBps` are the stamps the new
@@ -146,15 +148,21 @@ contract CollateralSwapFacet is DiamondReentrancyGuard, DiamondPausable, IVaipak
         // under the holder-sale reason the holder-step guard judges: it waits
         // while the borrower side is newly held and is refused under a lock.
         LibVaultOutflow.toDiamondExact(loan.borrower, oldAsset, oldAmount, loanId, OutflowReason.HOLDER_SALE);
-        (bool success, uint256 out, uint256 adapterUsed, uint256 spent) = LibSwap.swapWithFailoverUpTo(
+        // A loan holds one collateral asset, so the whole of the old one has to
+        // sell. A route that sells only part is a failed route, and the next
+        // one is tried.
+        (bool success, uint256 out, uint256 adapterUsed) = LibSwap.swapWithFailover(
             loanId, oldAsset, newAsset, oldAmount, floor, address(this), adapterCalls
         );
         if (!success) revert CollateralSwapAllRoutesFailed();
-        if (spent != oldAmount) revert CollateralSwapPartialFill(spent, oldAmount);
-        LibVaultArrival.heldExact(loan.borrower, LibFacet.getOrCreateVault(loan.borrower), newAsset, out);
+        LibVaultArrival.heldExact(loan.borrower, LibFacet.vaultOf(loan.borrower), newAsset, out);
 
         _rebase(loan, loanId, newAsset, out, lender, slot, bound);
         CollateralSwapCheckFacet(address(this)).requireSwapAdmissible(loanId, slotMaxLtvBps);
+        // #3538 — a record of failed sales is about the collateral that was
+        // offered. It ends here when the loan is well on the new asset, by the
+        // one rule every step that raises health asks.
+        LibFallbackGate.endIfRecovered(loanId);
 
         emit CollateralSwapped(
             loanId, msg.sender, lender, loan.borrower, oldAsset, oldAmount, newAsset, out, slot, adapterUsed
@@ -184,7 +192,8 @@ contract CollateralSwapFacet is DiamondReentrancyGuard, DiamondPausable, IVaipak
         _rebase(loan, loanId, newAsset, amountOut, lender, slot, LibCollateralStamp.none());
         uint256 ltv = RiskFacet(address(this)).calculateLTV(loanId);
         uint256 hf = RiskFacet(address(this)).calculateHealthFactor(loanId);
-        (uint256 cap,,,) = CollateralConcentrationFacet(address(this)).newLoanInitLtvCapBps(newAsset);
+        uint256 cap =
+            CollateralConcentrationFacet(address(this)).newLoanFigures(newAsset, loan.principalAsset).capBps;
         bytes memory refusal;
         try CollateralSwapCheckFacet(address(this)).requireSwapAdmissible(loanId, slotMaxLtvBps) {}
         catch (bytes memory r) {
@@ -202,6 +211,11 @@ contract CollateralSwapFacet is DiamondReentrancyGuard, DiamondPausable, IVaipak
         private
         returns (address lender, uint256 slotMaxLtvBps)
     {
+        // An order past its last moment comes down first, so the collateral can
+        // follow the position; a live one is refused by the checks below.
+        if (!LibLiveOrder.stops(loanId, LibLiveOrder.OrderEnd.CollateralSwapped, caller)) {
+            LibLiveOrder.makeWay(loanId, LibLiveOrder.OrderEnd.CollateralSwapped, caller);
+        }
         LibConsolidation.consolidateToHolder(loanId, false, LibConsolidation.Ctx.Tier1Strict);
         return CollateralSwapCheckFacet(address(this)).requireSwapOpen(loanId, caller, newAsset, slot);
     }
@@ -230,21 +244,24 @@ contract CollateralSwapFacet is DiamondReentrancyGuard, DiamondPausable, IVaipak
         // short old asset does not, since on that side this is a release.
         CollateralConcentrationFacet(address(this)).requireExposureRoom(newAsset, amount);
         LibLoanCollateral.replaceAsset(loan, newAsset, amount);
+        LibLoanFees.replaceAssetLimit(loan, newAsset);
         LibFacet.crossFacetCall(
             abi.encodeWithSelector(CollateralLienFacet.recreateCollateralLien.selector, loanId), bytes4(0)
         );
+        // The new collateral's stamp first: the vault's row records the
+        // loan-to-value limit it carries.
+        LibCollateralStamp.stamp(loan, LibVaipakam.LiquidityStatus.Liquid, false, bound);
         // #3379 B3 part 2c-3c — state the loan to the borrower's vault on the
-        // new row.
+        // new row, with the interest already owed on it.
         LibFacet.crossFacetCall(
             abi.encodeWithSelector(CollateralLienFacet.stateCollateralTerms.selector, loanId), bytes4(0)
         );
-        LibCollateralStamp.stamp(loan, LibVaipakam.LiquidityStatus.Liquid, false, bound);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         if (s.intentOrigin[loanId].owner != address(0)) {
             LibFacet.crossFacetCall(
                 abi.encodeWithSelector(LenderIntentFacet.releaseIntentExposure.selector, loanId), bytes4(0)
             );
-            LibIntentFill.recordSlotLoan(s, loanId, lender, loan.principalAsset, newAsset, slot, loan.principal);
+            LibIntentFill.joinSlot(s, loanId, lender, loan.principalAsset, newAsset, slot, loan.principal);
         }
     }
 

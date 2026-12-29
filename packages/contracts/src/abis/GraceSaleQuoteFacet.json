@@ -89,6 +89,11 @@
             "name": "namedTakerRefused",
             "type": "bool",
             "internalType": "bool"
+          },
+          {
+            "name": "priceWaits",
+            "type": "bool",
+            "internalType": "bool"
           }
         ]
       }

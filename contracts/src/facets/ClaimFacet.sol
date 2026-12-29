@@ -4,11 +4,9 @@ pragma solidity ^0.8.29;
 
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
-import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
+import {LibBorrowerCollateralClaim} from "../libraries/LibBorrowerCollateralClaim.sol";
 import {LibLenderSide} from "../libraries/LibLenderSide.sol";
-import {LibInterestLedger} from "../libraries/LibInterestLedger.sol";
-import {LibLifecycle} from "../libraries/LibLifecycle.sol";
-import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
+import {LibVaultLedger} from "../libraries/LibVaultLedger.sol";
 import {LibAuth} from "../libraries/LibAuth.sol";
 import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
 import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
@@ -16,23 +14,24 @@ import {LibFacet} from "../libraries/LibFacet.sol";
 import {LibSanctionedLock} from "../libraries/LibSanctionedLock.sol";
 import {LibCloseoutFreeze} from "../libraries/LibCloseoutFreeze.sol";
 import {LibAccessControl, DiamondAccessControl} from "../libraries/LibAccessControl.sol";
-import {LenderIntentFacet} from "./LenderIntentFacet.sol";
 import {InteractionRewardsFacet} from "./InteractionRewardsFacet.sol";
-import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
-import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
+import {LibReentrancyGuard, DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 import {DiamondPausable, LibPausable} from "../libraries/LibPausable.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
-import {VaipakamNFTFacet} from "./VaipakamNFTFacet.sol";
-import {VaultFactoryFacet} from "./VaultFactoryFacet.sol";
 import {EncumbranceMutateFacet} from "./EncumbranceMutateFacet.sol";
-import {CollateralLienFacet} from "./CollateralLienFacet.sol";
-import {RiskMatchLiquidationFacet} from "./RiskMatchLiquidationFacet.sol";
 import {LibSwap} from "../libraries/LibSwap.sol";
 import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 import {FallbackCustodyFacet} from "./FallbackCustodyFacet.sol";
-import {SellerClaimFacet} from "./SellerClaimFacet.sol";
-import {SettlementLegFacet} from "./SettlementLegFacet.sol";
+import {IClaimPartsHost, ClaimRun} from "../interfaces/IClaimPartsHost.sol";
 import {IBasketInKindHost} from "../interfaces/IBasketInKindHost.sol";
+import {LibLegAttempt} from "../libraries/LibLegAttempt.sol";
+import {LibLifecycle} from "../libraries/LibLifecycle.sol";
+import {LibRevert} from "../libraries/LibRevert.sol";
+import {ClaimPartsFacet} from "./ClaimPartsFacet.sol";
+import {LenderIntentFacet} from "./LenderIntentFacet.sol";
+import {LenderRecoveryFacet} from "./LenderRecoveryFacet.sol";
+import {SettlementLegFacet} from "./SettlementLegFacet.sol";
+import {VaipakamNFTFacet} from "./VaipakamNFTFacet.sol";
 
 /**
  * @title ClaimFacet
@@ -57,8 +56,7 @@ import {IBasketInKindHost} from "../interfaces/IBasketInKindHost.sol";
  *      without cutting that one leaves the selectors unrouted, and every
  *      FallbackPending lender claim reverts `FunctionDoesNotExist`. Since S2b the fallback custody rests
  *      in the borrower's vault under the lien, not in the Diamond: this
- *      facet never moves it itself, and keeps only the retry bookkeeping
- *      (`retryAttempted`, {ClaimRetryExecuted}).
+ *      facet never moves it itself.
  */
 contract ClaimFacet is
     DiamondReentrancyGuard,
@@ -143,17 +141,6 @@ contract ClaimFacet is
     /// @custom:event-category state-change/loan-mutation
     event LoanSettled(uint256 indexed loanId);
 
-    /// @notice Emitted when a claim-time liquidation retry runs.
-    /// @param loanId The loan under claim.
-    /// @param succeeded True if the retry swap cleared the 6% slippage gate.
-    /// @param proceeds Principal-asset proceeds received on success, 0 on failure.
-    /// @custom:event-category informational/claim
-    event ClaimRetryExecuted(
-        uint256 indexed loanId,
-        bool succeeded,
-        uint256 proceeds
-    );
-
     // ─── Errors ───────────────────────────────────────────────────────────────
 
     // NotNFTOwner inherited from IVaipakamErrors
@@ -182,7 +169,7 @@ contract ClaimFacet is
         // distributed as recorded by the original liquidation. Phase
         // 7a default behaviour for lenders who don't bring quotes.
         LibSwap.AdapterCall[] memory empty = new LibSwap.AdapterCall[](0);
-        _claimAsLenderImpl(loanId, empty, msg.sender);
+        _claimAsLenderImpl(loanId, 0, empty, msg.sender);
     }
 
     /**
@@ -196,18 +183,24 @@ contract ClaimFacet is
      *
      *         Behaviour identical to {claimAsLender} when the loan is
      *         Repaid / Defaulted (retryCalls ignored). For a
-     *         `FallbackPending` loan the library iterates the try-list,
-     *         commits on first success, and rewrites the lender +
-     *         borrower claims to principal-asset proceeds. Total
-     *         failure leaves the recorded collateral split intact and
-     *         transitions the loan terminally to Defaulted.
+     *         `FallbackPending` loan the call sells, or it is undone
+     *         whole: the first route that fills commits, and the lender
+     *         and borrower claims become the sale's proceeds; when none
+     *         fills, it reverts
+     *         ({FallbackCustodyFacet.FallbackSaleNotFilled}) and the
+     *         loan stays as it was. Claim without routes to take the
+     *         split in kind instead.
      * @param loanId      Resolved loan id.
-     * @param retryCalls  Caller-ranked AdapterCall[] for the retry swap.
-     *                    Empty array is equivalent to the no-retry
-     *                    variant.
+     * @param collateralAmount The collateral the routes were quoted for: an
+     *                    amount in the range `previewForcedSale(loanId,
+     *                    FallbackRetry)` states. Anything else is refused by
+     *                    name. Read only when routes are given.
+     * @param retryCalls  Caller-ranked AdapterCall[] for the sale. An empty
+     *                    array is the same as {claimAsLender}.
      */
     function claimAsLenderWithRetry(
         uint256 loanId,
+        uint256 collateralAmount,
         LibSwap.AdapterCall[] calldata retryCalls
     ) external nonReentrant whenNotPaused {
         // Forward calldata-typed array as memory through the impl by
@@ -221,7 +214,7 @@ contract ClaimFacet is
                 data: retryCalls[i].data
             });
         }
-        _claimAsLenderImpl(loanId, copied, msg.sender);
+        _claimAsLenderImpl(loanId, collateralAmount, copied, msg.sender);
     }
 
     // ─── #3629 — mid-loan claims of held payments ────────────────────────────
@@ -248,6 +241,12 @@ contract ClaimFacet is
         _stampFrozenClaimants(loanId);
         (uint256 amount, address asset) = LibLenderSide.takeHeld(s, loanId, loan);
         if (amount == 0) revert NothingToClaim();
+        // #3379 B3 part 2c-3b — paid out, not renewed: the funding vault
+        // counts the principal in it as back, so no later renewal can count
+        // it again (no-op where that vault keeps no record of the loan).
+        if (loan.assetType == LibVaipakam.AssetType.ERC20) {
+            LibVaultLedger.lienReturnPaid(loan.lender, asset, loanId, amount);
+        }
         LibSanctionedLock.beginMoveOut(s, loan.lender);
         uint256 paid = LibVaultOutflow.toPositionHolder(
             loan.lender, LibVaultOutflow.ERC20, asset, 0, amount, loanId, loan.lenderTokenId, OutflowReason.CLAIM
@@ -274,7 +273,7 @@ contract ClaimFacet is
         _stampFrozenClaimants(loanId);
         uint256 paid = abi.decode(
             LibFacet.crossFacetCallReturn(
-                abi.encodeCall(EncumbranceMutateFacet.payHeldBorrowerExtra, (loanId, msg.sender)), bytes4(0)
+                abi.encodeCall(IClaimPartsHost.payHeldBorrowerShares, (loanId, false)), bytes4(0)
             ),
             (uint256)
         );
@@ -293,6 +292,7 @@ contract ClaimFacet is
 
     function _claimAsLenderImpl(
         uint256 loanId,
+        uint256 collateralAmount,
         LibSwap.AdapterCall[] memory retryCalls,
         address claimant
     ) internal {
@@ -326,23 +326,25 @@ contract ClaimFacet is
         // (RiskMatchLiquidationFacet._settleFallbackOrTransitionPostMatch),
         // which the current lender-position holder withdraws here. The
         // FallbackPending-only block below is skipped for InternalMatched
-        // (no claim-time retry/auto-dispatch), so this falls straight through
+        // (no claim-time retry), so this falls straight through
         // to the standard claim-record payout.
         // #941 — the status set is {LibCloseoutFreeze.lenderClaimableStatus},
         // the rule the dashboard's claimables view reads too.
         if (!LibCloseoutFreeze.lenderClaimableStatus(loan.status)) revert InvalidLoanStatus();
 
-        // Already-claimed guard FIRST. A successful claim burns the
-        // lender position NFT, so on a double-claim attempt
+        // Already-claimed guard FIRST. A successful claim retires
+        // the lender position NFT, so on a double-claim attempt
         // `requireLenderNftOwner` below would revert
-        // `ERC721NonexistentToken` on the burned token — this guard
+        // `PositionClosed` on the retired token — this guard
         // must run before it so the caller sees the precise
         // `AlreadyClaimed()` error. (`claim` is a storage pointer; a
         // claim-time full match REWRITES the record with the matched
         // proceeds (#585) — the pointer reflects that fresh value when
         // the payout reads it below.)
         LibVaipakam.ClaimInfo storage claim = s.lenderClaims[loanId];
-        if (claim.claimed) revert AlreadyClaimed();
+        // A claim the token of one part refused stays open for that part
+        // ({ClaimPartsFacet}), so what closes it is the side being finished.
+        if (claim.claimed && LibCloseoutFreeze.lenderSideDone(s, loanId, loan)) revert AlreadyClaimed();
 
         // #998 S10 (#1006) — fail-closed release of sanctioned-LOCKED proceeds.
         // If this lender side was frozen at close-out because the intended
@@ -381,15 +383,9 @@ contract ClaimFacet is
             }
         }
 
-        // EC-007 — verify lender position-NFT ownership BEFORE the
-        // claim-time fallback resolution. `_resolveFallbackIfActive`
-        // runs the internal-match auto-dispatch, which pays the 1%
-        // matcher bonus to `msg.sender`. Gating ownership here keeps
-        // `claimAsLender` / `claimAsLenderWithRetry` lender-owner-only,
-        // so a third party cannot call the claim entry point purely to
-        // trigger the match and skim the matcher incentive. (Without
-        // this, the `fullyResolved` early-return path below would
-        // bypass the post-resolution ownership check entirely.)
+        // EC-007 — the claimant's right to the lender position is asked BEFORE
+        // the claim-time fallback resolution, so nobody else can call the
+        // claim entry to move the loan on.
         LibAuth.requirePositionManager(loan.lenderTokenId, claimant);
 
         // README §7 lines 147–151: if this loan fell back to the claim-time
@@ -398,25 +394,9 @@ contract ClaimFacet is
         // leaves them as the collateral split recorded by the fallback. Once
         // resolved, the loan is terminally Defaulted (no further cure).
         if (loan.status == LibVaipakam.LoanStatus.FallbackPending) {
-            // #585 — the return value (fully-resolved) is intentionally
-            // discarded. A full claim-time internal match now RECORDS the
-            // matched proceeds as a lender claim (it no longer deletes the
-            // record), so we always fall through to the standard payout
-            // below, which pays `msg.sender` (the verified NFT owner /
-            // matcher), burns the lender NFT, and settles. The old early
-            // `return` existed only to dodge a `NothingToClaim()` revert on
-            // the then-deleted record — no longer a risk. The status-gated
-            // blocks below (FallbackPending → Defaulted force, Defaulted
-            // lien-fold) naturally no-op once the loan is `InternalMatched`.
-            _resolveFallbackIfActive(loanId, loan, retryCalls);
-            // EC-003 Phase 3 — the auto-dispatch inside
-            // `_resolveFallbackIfActive` may have transitioned the
-            // loan to `InternalMatched` (on a full match). Only force
-            // the FallbackPending → Defaulted terminal when the loan
-            // is STILL FallbackPending (i.e., auto-dispatch didn't
-            // fire, OR partial-match left a residual). The Defaulted
-            // transition's allow-list edge from FallbackPending stays
-            // unchanged.
+            _resolveFallbackIfActive(loanId, loan, collateralAmount, retryCalls);
+            // A sale ends the loan inside the resolution; the split in kind
+            // leaves it FallbackPending, and it ends here.
             if (loan.status == LibVaipakam.LoanStatus.FallbackPending) {
                 // #1132 (S10 central enforcement) — route through the terminalize
                 // host. Both holders were already stamped at the top of this claim
@@ -457,261 +437,27 @@ contract ClaimFacet is
             // transferred the position away — the drain.
             //
             // round-9 P1 — gate on Defaulted, NOT FallbackPending. A
-            // claim-time RETRY SUCCESS inside `_resolveFallbackIfActive`
+            // claim-time SALE inside `_resolveFallbackIfActive`
             // drives the loan straight to Defaulted (leaving an
             // empty/claimed borrower row + a dangling top-up lien); the
             // old FallbackPending-only gate skipped this path, stranding
             // the top-up. The Defaulted gate covers both the no-cure
-            // transition above AND the retry-success terminal.
+            // transition above AND the claim-time sale.
             //
-            // Guard: only fold when there is no conflicting DIFFERENT-asset
-            // claim already present (a non-zero retry-swap principal
-            // surplus — `_distributeRetryProceeds`). Overwriting that with
-            // the collateral total was the round-6 clobber bug; in that
-            // retry-surplus + top-up case the top-up is instead paid out
-            // as a second asset by `claimAsBorrower` (round-8). round-7 P1:
-            // read the amount ONLY from an ACTIVE lien — `releaseCollateralLien`
-            // zeroes the aggregate + the per-loan amount on release, but a
-            // never-reactivated released row must not be folded. ERC20-only.
-            if (loan.status == LibVaipakam.LoanStatus.Defaulted) {
-                LibVaipakam.ClaimInfo storage bClaim = s.borrowerClaims[loanId];
-                LibVaipakam.Encumbrance storage lienRow = s.loanCollateralLien[loanId];
-                uint256 owedCollateral = lienRow.released ? 0 : lienRow.amount;
-                if (
-                    owedCollateral > 0 &&
-                    (bClaim.amount == 0 || bClaim.asset == LibLoanCollateral.asset(loan))
-                ) {
-                    bClaim.asset = LibLoanCollateral.asset(loan);
-                    bClaim.amount = owedCollateral;
-                    bClaim.assetType = LibVaipakam.AssetType.ERC20;
-                    bClaim.tokenId = 0;
-                    bClaim.quantity = 0;
-                    bClaim.claimed = false;
-                }
-            }
+            // What a second try's sale leaves over is not this claim: it is
+            // held for the borrower side in its own store
+            // (`LibForcedSaleBook.bookTerminal`), and `claimAsBorrower` pays
+            // both. What counts, and what does not, is
+            // {LibBorrowerCollateralClaim}'s rule.
+            if (loan.status == LibVaipakam.LoanStatus.Defaulted) LibBorrowerCollateralClaim.record(loanId);
         }
 
+        // The claim itself, part by part: a leg that waits with its payer, the
+        // past sellers' and an advance's part, then the holder's, each paid
+        // or kept on its own, and the loan settled once both sides are done.
         // The resolution above can record a claimant the check at the top did
-        // not see (a claim-time match or retry re-reads the holder). It is
-        // checked again below, by the one final taker
-        // ({LibLenderSide.markFinalClaimed}), before anything is paid.
-
-        // #3669 — a lender leg the token refused at settlement waits, liened,
-        // in the payer's vault. Move it to the lender side's vault before the
-        // payout; while the token still refuses, this reverts and the claim
-        // stays open for a later retry. No-op when nothing is parked. It runs
-        // AFTER the claim-time fallback resolution (#3268) so a lender share
-        // the retry distribution parked in this same claim is moved too,
-        // rather than leaving the payout to read a vault that does not hold it.
-        LibFacet.crossFacetCall(
-            abi.encodeWithSelector(SettlementLegFacet.releaseParkedLeg.selector, loanId),
-            InvalidLoanStatus.selector
-        );
-
-        // #4537 C4 - a basket closed in kind keeps the lender's slice of each
-        // leg under the lien as the claim's in-kind part. The same claim moves
-        // every slice to the lender side's vault; a leg whose token refuses
-        // stays recorded (BasketSliceKept) and the lender token is kept for a
-        // later {BasketInKindFacet.claimBasketSlices}.
-        bool slicesLeft;
-        if (s.loanBasketLien[loanId].split && !s.loanBasketLien[loanId].released) {
-            bytes memory ret = LibFacet.crossFacetCallReturn(
-                abi.encodeCall(IBasketInKindHost.handOverLenderSlices, (loanId)),
-                InvalidLoanStatus.selector
-            );
-            (, uint256 left) = abi.decode(ret, (uint256, uint256));
-            slicesLeft = left != 0;
-        }
-
-        // Claimable if a close-out recorded a claim, or heldForLender funds, or an NFT rental to
-        // return, or an NFT collateral claim (for ERC-20 loans defaulting into NFT collateral).
-        // `claim` + the already-claimed guard were resolved at the top
-        // of this function; re-read nothing here.
-        //
-        // #2440 — a RECORDED claim is keyed on its asset, not its amount. A
-        // forced close-out books what arrived, so a token that delivered
-        // nothing leaves a written claim of zero; the claim must still run, or
-        // the lender NFT, the intent release and the settle below could never
-        // happen. Only a claim no close-out wrote (asset unset) is nothing to
-        // claim. {LibCloseoutFreeze.lenderSideOpen} is the same rule the borrower's claim reads.
-        if (!LibCloseoutFreeze.lenderSideOpen(s, loanId, loan)) revert NothingToClaim();
-
-        // Lender position-NFT ownership was already verified at the top
-        // of this function (before the claim-time fallback resolution).
-
-        // #1209 — split the final lender claim with the past sellers of this
-        // position before the holder is paid: the holder's principal first,
-        // then each seller's earned-unpaid interest oldest first, then the
-        // holder takes the rest ({SellerClaimFacet}). The sellers' part leaves
-        // the row and its reservation here, so the payout below pays the holder
-        // only what remains. Idempotent: a seller who claimed first already ran
-        // it, and the list is then empty.
-        if (s.sellerInterestClaims[loanId].length != 0) {
-            LibFacet.crossFacetCall(
-                abi.encodeCall(SellerClaimFacet.resolveSellerClaims, (loanId)),
-                bytes4(0)
-            );
-        }
-
-        // Mark claimed before transfer to prevent re-entrancy. #3760 — an
-        // advance still open closes here, and what is set aside for it moves
-        // to the slot owner first.
-        LibLenderSide.markFinalClaimed(s, loanId);
-
-        // #393 v1-b — if this loan was opened via `matchIntent`, release the
-        // originating lender intent's live-principal cap: the principal is now
-        // returning to the lender's control, so it frees up. Routed to
-        // LenderIntentFacet (the heavy triple-mapping decrement sits behind one
-        // cross-facet boundary, not inlined into every transition facet — RiskFacet
-        // is at the EIP-170 edge). Keyed off the per-loan ORIGINATING intent, so a
-        // sold lender position still releases the original owner's counter. Gated
-        // on the cheap per-loan origin check so a non-intent loan skips the hop
-        // entirely (no wasted gas, no LenderIntentFacet-routing dependency).
-        if (s.intentOrigin[loanId].owner != address(0)) {
-            LibFacet.crossFacetCall(
-                abi.encodeWithSelector(
-                    LenderIntentFacet.releaseIntentExposure.selector, loanId
-                ),
-                bytes4(0)
-            );
-        }
-
-        // #998 S10 Class B — release any active-loan held reservation (dedicated
-        // ledger) before the held withdraw folds `heldForLender` into this claim,
-        // so the vault-withdraw guard sees the parked funds as free. Idempotent
-        // no-op when no Class B share was parked on this loan.
-        LibEncumbrance.releaseActiveHeld(loanId, loan.lender);
-        // #954 (§2.2) — release the per-loan frozen-VPFI tier exclusion this
-        // loan's lender leg bumped (transferred-and-sanctioned holder case),
-        // decrementing `frozenVpfiOwedByVault[loan.lender]` by EXACTLY what was
-        // added. No-op for every loan that never bumped (the common close).
-        LibCloseoutFreeze.releaseLenderFrozenVpfi(s, loanId, loan.lender);
-
-        // #821 (Codex #832 r7 P2) — the payout below WITHDRAWS from the stored
-        // `loan.lender`'s vault to the (already-screened) current claimer. For an
-        // NFT-rental / non-ERC-20 loan the close-out doesn't consolidate the
-        // stored field, so a LEGITIMATE pre-flag transfer can leave `loan.lender`
-        // stale-and-later-flagged; arm the from-side move-out exemption so that
-        // doesn't brick the clean current holder's claim (the stored party is
-        // losing custody, not receiving). Pinned to the exact `loan.lender`.
-        LibSanctionedLock.beginMoveOut(s, loan.lender);
-
-        // Transfer claimable assets from lender's vault to claimant (if any)
-        if (claim.assetType == LibVaipakam.AssetType.ERC20) {
-            if (claim.amount > 0) {
-                LibVaultOutflow.toPositionHolder(loan.lender, LibVaultOutflow.ERC20, claim.asset, 0, claim.amount, loanId, loan.lenderTokenId, OutflowReason.CLAIM);
-            }
-        } else if (claim.assetType == LibVaipakam.AssetType.ERC721) {
-            LibVaultOutflow.toPositionHolder(loan.lender, LibVaultOutflow.ERC721, claim.asset, claim.tokenId, 1, loanId, loan.lenderTokenId, OutflowReason.CLAIM);
-        } else if (claim.assetType == LibVaipakam.AssetType.ERC1155) {
-            LibVaultOutflow.toPositionHolder(loan.lender, LibVaultOutflow.ERC1155, claim.asset, claim.tokenId, claim.quantity, loanId, loan.lenderTokenId, OutflowReason.CLAIM);
-        }
-
-        // If heldForLender funds exist from prior preclose top-ups, withdraw those too.
-        // These are in the payment asset (principalAsset for ERC20, prepayAsset for NFT).
-        uint256 held = s.heldForLender[loanId];
-        if (held > 0) {
-            address payAsset = loan.assetType == LibVaipakam.AssetType.ERC20
-                ? loan.principalAsset
-                : loan.prepayAsset;
-            LibVaultOutflow.toPositionHolder(loan.lender, LibVaultOutflow.ERC20, payAsset, 0, held, loanId, loan.lenderTokenId, OutflowReason.CLAIM);
-        }
-
-        // For NFT rentals: return the vaulted rental NFT to the lender
-        if (loan.assetType == LibVaipakam.AssetType.ERC721) {
-            LibVaultOutflow.toPositionHolder(loan.lender, LibVaultOutflow.ERC721, loan.principalAsset, loan.tokenId, 1, loanId, loan.lenderTokenId, OutflowReason.CLAIM);
-        } else if (loan.assetType == LibVaipakam.AssetType.ERC1155) {
-            LibVaultOutflow.toPositionHolder(loan.lender, LibVaultOutflow.ERC1155, loan.principalAsset, loan.tokenId, loan.quantity, loanId, loan.lenderTokenId, OutflowReason.CLAIM);
-        }
-        LibSanctionedLock.endMoveOut(s);
-
-        // Update lender's NFT to "Loan Closed" before burning (per README)
-        LibFacet.crossFacetCall(
-            abi.encodeWithSelector(
-                VaipakamNFTFacet.updateNFTStatus.selector,
-                loan.lenderTokenId,
-                loanId,
-                LibVaipakam.LoanPositionStatus.LoanClosed
-            ),
-            NFTStatusUpdateFailed.selector
-        );
-
-        // Burn the lender's NFT, unless a basket slice is still recorded for
-        // it (#4537 C4): the token is what a later slice claim is asked by.
-        if (!slicesLeft) {
-            LibFacet.crossFacetCall(
-                abi.encodeWithSelector(VaipakamNFTFacet.retirePosition.selector, loan.lenderTokenId),
-                NFTBurnFailed.selector
-            );
-        }
-
-        // If borrower already claimed or has nothing to claim, settle the loan.
-        LibVaipakam.ClaimInfo storage borrowerClaim = s.borrowerClaims[loanId];
-        // #954 (§2.4) — a full swap-to-repay that consumes ALL collateral and
-        // freezes ONLY a principal surplus leaves `borrowerClaim.amount == 0`,
-        // so without the surplus conjunct a lender-first claim would flip
-        // `borrowerHasNothing` true and SETTLE the loan — after which the
-        // delisted holder hits `InvalidLoanStatus` in `claimAsBorrower` and can
-        // never withdraw the frozen surplus. Keep the loan un-Settled while a
-        // pending (unclaimed) surplus row exists, so `claimAsBorrower` stays
-        // reachable to pay it out.
-        // #2795 — {LibCloseoutFreeze.borrowerSideOpen} is that rule, per lane:
-        // a collateral row a terminal wrote claimed (nothing left of the
-        // collateral) no longer settles the loan over a surplus row held
-        // earlier in the loan (a periodic forced sale's extra).
-        // #4537 C4 (Codex #4861 r1) - a basket slice the token refused stays
-        // recorded for the lender (`BasketInKindFacet.claimBasketSlices`), so
-        // the lender side is not done and the loan does not settle over it;
-        // the last slice's move settles it.
-        bool willSettle = !slicesLeft && !LibCloseoutFreeze.borrowerSideOpen(s, loanId);
-        // The borrower never ran a claim and never will: no collateral row
-        // with an amount or an NFT, and no surplus row paid out by a claim.
-        // (A claim that paid only a surplus lane leaves `amount == 0` but
-        // marks the surplus row claimed, and has already burned the NFT.)
-        bool borrowerHasNothing = willSettle &&
-            borrowerClaim.amount == 0 &&
-            borrowerClaim.assetType == LibVaipakam.AssetType.ERC20 &&
-            !s.borrowerSurplusClaims[loanId].claimed;
-
-        emit LenderFundsClaimed(
-            loanId,
-            claimant,
-            claim.asset,
-            claim.amount,
-            // §3.11 — newBothClaimed signals "loan is about to settle and
-            // NFTs are about to burn" rather than the literal "borrower
-            // flag flipped". When the borrower has nothing to claim
-            // (illiquid default, NFT rental terminal, etc.) the
-            // borrowerClaim.claimed flag stays false but the loan still
-            // settles immediately on the lender claim.
-            willSettle
-        );
-
-        if (willSettle) {
-            // #585 P2 (Codex round-2) — a ZERO-residual internal match leaves
-            // the borrower with no claim row, so the borrower would never run
-            // `claimAsBorrower` (it reverts `NothingToClaim` before settle,
-            // `InvalidLoanStatus` after), leaving a transferable borrower
-            // position NFT pointing at a Settled loan. Burn it here as part of
-            // the lender-driven settle. Gated on `borrowerHasNothing` (so a
-            // borrower who DID claim — over-collateralized residual — already
-            // burned their own NFT) and on the InternalMatched terminal (other
-            // "borrower has nothing" terminals keep their existing behaviour).
-            if (
-                borrowerHasNothing &&
-                loan.status == LibVaipakam.LoanStatus.InternalMatched
-            ) {
-                LibFacet.crossFacetCall(
-                    abi.encodeWithSelector(
-                        VaipakamNFTFacet.retirePosition.selector,
-                        loan.borrowerTokenId
-                    ),
-                    NFTBurnFailed.selector
-                );
-            }
-            LibLifecycle.transitionFromAny(loan, LibVaipakam.LoanStatus.Settled);
-            emit LoanSettled(loanId);
-        }
+        // not see; the payout asks again before anything is paid.
+        _payLenderClaim(loanId, claimant);
     }
 
     /**
@@ -771,10 +517,6 @@ contract ClaimFacet is
             if (claim.claimed) revert AlreadyClaimed();
             revert NothingToClaim();
         }
-        // Whether the collateral lane itself has something to pay (an empty
-        // or unwritten row is skipped, never withdrawn at zero).
-        bool payCollateral = LibCloseoutFreeze.collateralLaneOpen(claim);
-
         // #998 S10 (#1006) — fail-closed release of sanctioned-LOCKED borrower
         // proceeds (surplus / liened collateral / residual). Mirror of the
         // lender gate: if this borrower side was frozen at close-out on an
@@ -802,295 +544,193 @@ contract ClaimFacet is
                 LibSanctionedLock.clearFrozenClaimant(s, loanId, false);
             }
         }
-        // #954 (Codex #981 P2) — the borrower surplus row (a frozen swap
-        // surplus, or #2795 a periodic forced sale's held extra) is a further
-        // lane in the principal asset, paid below on its own flag.
-        LibVaipakam.ClaimInfo storage surplusClaim = s.borrowerSurplusClaims[loanId];
-        uint256 surplusAmt = surplusClaim.claimed ? 0 : surplusClaim.amount;
-
         // Verify caller owns the borrower's Vaipakam position NFT
         LibAuth.requirePositionManager(loan.borrowerTokenId, claimant);
 
-        // Mark claimed before transfer to prevent re-entrancy
-        claim.claimed = true;
+        // Each part is paid or kept on its own: the collateral, collateral
+        // under the loan's lien the row does not name, money held from a sale
+        // wherever it waits, and a basket's rest.
+        _payBorrowerClaim(loanId, claimant);
+    }
 
-        // #569 round-8 P2 (#578) — capture a liened collateral amount that
-        // the single `borrowerClaims` row CANNOT carry because it is paying
-        // a DIFFERENT asset (the rare FallbackPending non-curing top-up +
-        // lender-retry-success principal-surplus combination: the claim row
-        // holds the principal surplus, but a collateral top-up is still
-        // liened in `loan.borrower`'s vault). Without paying it out here it
-        // would be released by the release-on-burn safety net and left for a
-        // transferred-away stored borrower to drain. The lien is the source
-        // of truth for owed collateral, so claimAsBorrower pays it out as a
-        // SECOND asset below. Captured BEFORE the release zeroes it. ERC20-
-        // only; skipped in the common case where the claim already IS the
-        // liened collateral (`lr.asset == claim.asset`).
-        LibVaipakam.Encumbrance storage lr = s.loanCollateralLien[loanId];
-        address extraLienedAsset;
-        uint256 extraLienedAmt;
-        // A lien that backs a parked lender leg (#3669) is the lender side's
-        // collateral, never the borrower's: it is neither paid here nor
-        // released (the release below leaves it in place).
-        if (
-            !lr.released && lr.amount > 0 && lr.asset != claim.asset
-                && !s.parkedLenderLeg[loanId].collateralLien
-        ) {
-            extraLienedAsset = lr.asset;
-            extraLienedAmt = lr.amount;
+    /// @dev The lender side's claim once it is screened and authorized. In
+    ///      order: the leg that waits with its payer, the past sellers' part,
+    ///      an advance's, then the holder's parts, each paid or kept on its
+    ///      own, and a basket's slices.
+    function _payLenderClaim(uint256 loanId, address claimant) private {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.Loan storage loan = s.loans[loanId];
+        address waiting = _bringParkedLegs(s, loanId);
+        // Past sellers' parts of what has arrived leave the claim and a
+        // basket's slices before the holder is paid from either. Held money
+        // was shared when it arrived.
+        if (s.sellerInterestClaims[loanId].length != 0) {
+            LibFacet.crossFacetCall(abi.encodeCall(LenderRecoveryFacet.resolveSellerClaims, (loanId)), bytes4(0));
         }
+        // A recorded claim is keyed on its asset, not its amount: a forced
+        // close-out that received nothing still leaves a claim that closes the
+        // position.
+        if (!LibCloseoutFreeze.lenderSideOpen(s, loanId, loan)) revert NothingToClaim();
+        LibLenderSide.prepareFinalClaim(s, loanId);
+        // A loan opened through a standing intent frees that intent's room as
+        // its proceeds go back to the lender's control.
+        if (s.intentOrigin[loanId].owner != address(0)) {
+            LibFacet.crossFacetCall(abi.encodeCall(LenderIntentFacet.releaseIntentExposure, (loanId)), bytes4(0));
+        }
+        LibCloseoutFreeze.releaseLenderFrozenVpfi(s, loanId, loan.lender);
+        // A claim that names nothing to move is closed with this run.
+        LibVaipakam.ClaimInfo storage row = s.lenderClaims[loanId];
+        address rowAsset = row.asset;
+        if (!row.claimed && row.amount == 0 && row.assetType == LibVaipakam.AssetType.ERC20) {
+            LibLenderSide.consumeFinal(s, loanId);
+        }
+        ClaimRun memory r = _payParts(loanId, true, claimant);
+        if (waiting != address(0)) r.refused = waiting;
+        if (LibCloseoutFreeze.basketSlicesOpen(s, loanId)) {
+            (uint256 moved, uint256 left) = abi.decode(
+                LibFacet.crossFacetCallReturn(
+                    abi.encodeCall(IBasketInKindHost.handOverLenderSlices, (loanId)), bytes4(0)
+                ),
+                (uint256, uint256)
+            );
+            r.paid += moved;
+            if (left != 0 && r.refused == address(0)) r.refused = _firstLeft(loanId, true);
+        }
+        if (r.refused != address(0) && r.paid == 0) revert ClaimPartsFacet.ClaimPartsRefused(loanId, r.refused);
+        bool settles = _closeIfDone(s, loanId, loan, true);
+        emit LenderFundsClaimed(loanId, claimant, rowAsset, r.rowPaid, settles);
+        if (settles) _settle(loan, loanId);
+    }
 
-        // #569 Codex #572 round-4 P2 — release the collateral lien
-        // ATOMICALLY here, immediately before the claim withdrawal,
-        // rather than at the proper-close terminal. Proper-close paths
-        // (RepayFacet, PrecloseFacet direct, SwapToRepayFacet) leave the
-        // borrower's collateral in `loan.borrower`'s vault as this claim
-        // row; releasing the lien at the terminal would let the stored
-        // borrower (when the borrower-position NFT has been transferred
-        // to a different claimant) drain that collateral via
-        // `withdrawVPFIFromVault` between the terminal and this claim.
-        // Holding the lien until the claim closes the window: the
-        // release + withdraw are one atomic step driven by the rightful
-        // NFT-owner claimant, and the guard would otherwise block this
-        // withdraw while the lien is live. Idempotent + ERC20-only
-        // (D-1): a no-op on default/liquidation paths (already released)
-        // and on NFT-collateral claims (never liened).
-        LibFacet.crossFacetCall(
-            abi.encodeWithSelector(
-                CollateralLienFacet.releaseCollateralLien.selector,
-                loanId
-            ),
-            bytes4(0)
-        );
-
-        // #661 — release the VPFI borrower-surplus reservation (mirror of the
-        // lender release above) immediately BEFORE the withdraw, so the unstake
-        // free-balance guard sees the surplus as free. Keyed off the per-loan
-        // record under the asset it was reserved with → a no-op for every loan
-        // that never reserved a surplus (non-VPFI, or no liquid-default surplus).
-        LibEncumbrance.releaseBorrowerProceeds(loanId, loan.borrower);
-        // #954 (§2.2) — release the per-loan frozen-VPFI tier exclusion this
-        // loan's surplus bumped (transferred-and-sanctioned holder case) BEFORE
-        // the surplus withdraw + restamp below, so the re-stamp sees the
-        // corrected frozen counter alongside the reduced tracked balance.
-        // No-op for every loan that never bumped.
+    /// @dev The borrower side's claim once it is screened and authorized: the
+    ///      collateral, money held from a sale wherever it waits, and a
+    ///      basket's rest, each paid or kept on its own.
+    function _payBorrowerClaim(uint256 loanId, address claimant) private {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.Loan storage loan = s.loans[loanId];
         LibCloseoutFreeze.releaseBorrowerFrozenVpfi(s, loanId, loan.borrower);
-
-        // #821 (Codex #832 r7 P2) — the payout below WITHDRAWS from the stored
-        // `loan.borrower`'s vault to the (already-screened) current claimer. As
-        // with the lender claim, an NFT-rental / non-ERC-20 loan isn't
-        // consolidated, so a legitimate pre-flag transfer can leave `loan.borrower`
-        // stale-and-later-flagged; arm the from-side move-out exemption so the
-        // clean current holder's claim isn't bricked (the stored party is losing
-        // custody). Pinned to the exact `loan.borrower`; covers the restamp below.
-        LibSanctionedLock.beginMoveOut(s, loan.borrower);
-
-        // Transfer claimable collateral from borrower's vault to claimant
-        // (skipped when the collateral lane was already claimed, #2795).
-        if (payCollateral) _payCollateralLane(loan.borrower, claim, loanId, loan.borrowerTokenId);
-
-        // #569 round-8 P2 (#578) — pay out the liened collateral the claim
-        // row couldn't carry (captured above). The lien was released just
-        // above, so the guard permits this withdraw; routing it to the
-        // rightful NFT-owner claimant closes the transferred-position drain
-        // where the release-on-burn safety net would otherwise free it to the stored
-        // borrower. Common case: extraLienedAmt == 0 (claim IS the liened
-        // collateral) → no-op.
-        if (extraLienedAmt > 0) {
-            LibVaultOutflow.toPositionHolder(loan.borrower, LibVaultOutflow.ERC20, extraLienedAsset, 0, extraLienedAmt, loanId, loan.borrowerTokenId, OutflowReason.CLAIM);
-        }
-
-        // #954 (Codex #981 P2) — pay out the frozen swap-surplus principal. It was
-        // parked in `loan.borrower`'s vault for the current holder because the
-        // holder was sanctioned when `swapToRepayFull` closed; `msg.sender` is the
-        // now-delisted, sanctions-screened current NFT holder. Marked claimed
-        // BEFORE the withdraw (reentrancy) and run inside the move-out exemption
-        // armed above; its VPFI reservation (if any) was released at
-        // `releaseBorrowerProceeds` above, so the unstake guard permits it.
-        if (surplusAmt > 0) {
-            surplusClaim.claimed = true;
-            LibVaultOutflow.toPositionHolder(loan.borrower, LibVaultOutflow.ERC20, surplusClaim.asset, 0, surplusAmt, loanId, loan.borrowerTokenId, OutflowReason.CLAIM);
-            // #954 (§2.3) — surface the frozen-surplus lane as its OWN event so
-            // indexers / dashboards can distinguish the principal-surplus payout
-            // from the collateral `BorrowerFundsClaimed` below (a claim can owe
-            // BOTH lanes in different assets).
-            emit BorrowerSurplusClaimed(
-                loanId, claimant, surplusClaim.asset, surplusAmt
+        LibVaipakam.ClaimInfo storage row = s.borrowerClaims[loanId];
+        ClaimRun memory r = _payParts(loanId, false, claimant);
+        if (LibCloseoutFreeze.basketRestHeldOpen(s, loanId)) {
+            (uint256 released, uint256 left) = abi.decode(
+                LibFacet.crossFacetCallReturn(abi.encodeCall(IBasketInKindHost.releaseHeldRest, (loanId)), bytes4(0)),
+                (uint256, uint256)
             );
+            r.paid += released;
+            if (left != 0 && r.refused == address(0)) r.refused = _firstLeft(loanId, false);
         }
+        if (r.refused != address(0) && r.paid == 0) revert ClaimPartsFacet.ClaimPartsRefused(loanId, r.refused);
+        // A row that names nothing is closed with the claim.
+        if (!LibCloseoutFreeze.collateralLaneOpen(row)) row.claimed = true;
+        bool settles = _closeIfDone(s, loanId, loan, false);
+        emit BorrowerFundsClaimed(loanId, claimant, row.asset, r.rowPaid, settles);
+        if (settles) _settle(loan, loanId);
+    }
 
-        LibSanctionedLock.endMoveOut(s);
+    /// @notice Close `loanId`'s lender position, and settle the loan, if
+    ///         nothing is left to pay on it. No-op otherwise. Self-call only:
+    ///         `BasketInKindFacet` runs it once a slice is out.
+    /// @param loanId The loan.
+    function closeLenderSideIfDone(uint256 loanId) external {
+        if (msg.sender != address(this)) revert UnauthorizedCrossFacetCall();
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.Loan storage loan = s.loans[loanId];
+        if (s.lenderClaims[loanId].claimed && _closeIfDone(s, loanId, loan, true)) _settle(loan, loanId);
+    }
 
-        // #4537 C4 (Codex #4824 r3) - a basket's borrower rest held at an
-        // in-kind close-out goes with this claim, before the token retires.
-        if (LibLoanCollateral.isBasket(loan)) {
-            LibFacet.crossFacetCall(
-                abi.encodeCall(IBasketInKindHost.releaseHeldRest, (loanId)), InvalidLoanStatus.selector
-            );
+    /// @dev The lender leg that waits with its payer, brought to the lender
+    ///      side's vault. While its token refuses, or an open-loan record still
+    ///      waits with a payer, the claim goes ahead with what has arrived:
+    ///      past sellers and an advance take their part of that first, as they
+    ///      do of what waits when it arrives (`LenderRecoveryFacet`,
+    ///      `LenderSideFacet`).
+    /// @return refused The asset still waiting, if any.
+    function _bringParkedLegs(LibVaipakam.Storage storage s, uint256 loanId) private returns (address refused) {
+        if (s.parkedHeldCount[loanId] != 0) {
+            LibVaipakam.Loan storage loan = s.loans[loanId];
+            refused = loan.assetType == LibVaipakam.AssetType.ERC20 ? loan.principalAsset : loan.prepayAsset;
         }
+        LibVaipakam.ParkedLeg memory leg = s.parkedLenderLeg[loanId];
+        if (leg.payer == address(0)) return refused;
+        (bool ok, bytes memory ret) =
+            LibLegAttempt.attempt(abi.encodeCall(SettlementLegFacet.releaseParkedLeg, (loanId)));
+        if (ok) return refused;
+        LibLegAttempt.requireRefused(
+            LibLegAttempt.vaultHolds(leg.payer, uint8(leg.assetType), leg.asset, leg.tokenId, leg.amount, false, loanId),
+            ret
+        );
+        return leg.asset;
+    }
 
-        // Update borrower's NFT to "Loan Closed" before burning (per README)
+    /// @dev The holder's own parts, paid by `ClaimPartsFacet`.
+    function _payParts(uint256 loanId, bool lenderSide, address claimant) private returns (ClaimRun memory) {
+        return abi.decode(
+            LibFacet.crossFacetCallReturn(
+                abi.encodeCall(IClaimPartsHost.payClaimParts, (loanId, lenderSide, claimant)), bytes4(0)
+            ),
+            (ClaimRun)
+        );
+    }
+
+    /// @dev The first part still recorded for the side.
+    function _firstLeft(uint256 loanId, bool lenderSide) private view returns (address) {
+        return IClaimPartsHost(address(this)).getClaimParts(loanId, lenderSide)[0].asset;
+    }
+
+    /// @dev Once nothing is left for the side: its token reads Loan Closed and
+    ///      retires.
+    /// @return settles Whether the other side is done too.
+    function _closeIfDone(LibVaipakam.Storage storage s, uint256 loanId, LibVaipakam.Loan storage loan, bool lenderSide)
+        private
+        returns (bool settles)
+    {
+        bool lenderDone = LibCloseoutFreeze.lenderSideDone(s, loanId, loan);
+        bool borrowerDone = !LibCloseoutFreeze.borrowerSideOpen(s, loanId);
+        if (!(lenderSide ? lenderDone : borrowerDone)) return false;
+        uint256 token = lenderSide ? loan.lenderTokenId : loan.borrowerTokenId;
         LibFacet.crossFacetCall(
-            abi.encodeWithSelector(
-                VaipakamNFTFacet.updateNFTStatus.selector,
-                loan.borrowerTokenId,
-                loanId,
-                LibVaipakam.LoanPositionStatus.LoanClosed
+            abi.encodeCall(
+                VaipakamNFTFacet.updateNFTStatus, (token, loanId, LibVaipakam.LoanPositionStatus.LoanClosed)
             ),
             NFTStatusUpdateFailed.selector
         );
+        LibFacet.crossFacetCall(abi.encodeCall(VaipakamNFTFacet.retirePosition, (token)), NFTBurnFailed.selector);
+        return lenderDone && borrowerDone;
+    }
 
-        // Burn the borrower's NFT
-        LibFacet.crossFacetCall(
-            abi.encodeWithSelector(VaipakamNFTFacet.retirePosition.selector, loan.borrowerTokenId),
-            NFTBurnFailed.selector
-        );
-
-        // If lender already claimed or truly has nothing to claim, settle the loan.
-        // Must check heldForLender, NFT rental returns, and NFT collateral claims.
-        // #2440 — "has nothing" is {LibCloseoutFreeze.lenderSideOpen}'s rule, the one the
-        // lender's own claim reads: a written claim of zero (a forced close-out
-        // that received nothing) still has to run, so it keeps the loan open.
-        // #4537 C4 (Codex #4861 r1) - nor while a basket lender slice is still
-        // recorded: the last slice's move settles the loan.
-        bool willSettle = (s.lenderClaims[loanId].claimed || !LibCloseoutFreeze.lenderSideOpen(s, loanId, loan))
-            && !LibCloseoutFreeze.basketSlicesOpen(s, loanId);
-        // #585 — for an InternalMatched loan the lender side is now closed
-        // through the standard lender claim path: the match records the
-        // matched proceeds as a `lenderClaims` row owed to the current
-        // lender-position holder (`claimAsLender` accepts InternalMatched).
-        // So the natural settle predicate above composes correctly — a
-        // borrower claim settles the loan only once the lender has claimed
-        // or genuinely has nothing. The #577
-        // unconditional `willSettle = false` override (which deferred the
-        // close until this lender-side lifecycle existed) is therefore
-        // removed: keeping it would now wrongly strand a fully-claimed loan
-        // in InternalMatched.
-        emit BorrowerFundsClaimed(
-            loanId,
-            claimant,
-            claim.asset,
-            payCollateral ? claim.amount : 0,
-            // §3.11 — newBothClaimed signals "loan is about to settle"
-            // (NFTs about to burn) — see LenderFundsClaimed for rationale.
-            willSettle
-        );
-
-        if (willSettle) {
-            LibLifecycle.transitionFromAny(loan, LibVaipakam.LoanStatus.Settled);
-            emit LoanSettled(loanId);
-        }
+    function _settle(LibVaipakam.Loan storage loan, uint256 loanId) private {
+        LibLifecycle.transitionFromAny(loan, LibVaipakam.LoanStatus.Settled);
+        emit LoanSettled(loanId);
     }
 
     // ─── Internal Helpers ─────────────────────────────────────────────────────
 
-    /// @dev Pay the borrower claim's collateral lane (ERC-20, ERC-721 or
-    ///      ERC-1155) from `vaultOwner`'s vault to the VAULT of the verified
-    ///      borrower-position holder (#3205 part 2: a claim pays the holder's
-    ///      vault, from which the holder withdraws). Split out of {claimAsBorrower} so the
-    ///      claim can skip a lane that was already claimed (#2795).
-    function _payCollateralLane(
-        address vaultOwner,
-        LibVaipakam.ClaimInfo storage claim,
-        uint256 loanId,
-        uint256 borrowerTokenId
-    ) private {
-        if (claim.assetType == LibVaipakam.AssetType.ERC20) {
-            LibVaultOutflow.toPositionHolder(vaultOwner, LibVaultOutflow.ERC20, claim.asset, 0, claim.amount, loanId, borrowerTokenId, OutflowReason.CLAIM);
-        } else if (claim.assetType == LibVaipakam.AssetType.ERC721) {
-            LibVaultOutflow.toPositionHolder(vaultOwner, LibVaultOutflow.ERC721, claim.asset, claim.tokenId, 1, loanId, borrowerTokenId, OutflowReason.CLAIM);
-        } else if (claim.assetType == LibVaipakam.AssetType.ERC1155) {
-            LibVaultOutflow.toPositionHolder(vaultOwner, LibVaultOutflow.ERC1155, claim.asset, claim.tokenId, claim.quantity, loanId, borrowerTokenId, OutflowReason.CLAIM);
-        }
-    }
-
-    /// @dev Resolves a pending fallback snapshot at claim time. When
-    ///      `retryCalls` is non-empty and no retry has yet been tried,
-    ///      we run the swap one more time through the Phase-7a adapter
-    ///      failover chain under the same 6% slippage gate used at
-    ///      liquidation time. On success: the fallback custody (held in
-    ///      loan.borrower's vault under the lien since entry, #1566 S2b)
-    ///      is pulled and converted to principal-asset proceeds and split
-    ///      per README §7 (lender due first, then 2% treasury, surplus
-    ///      to borrower); claims are rewritten accordingly. On failure
-    ///      (empty try-list or all adapters reverted; the host has put
-    ///      the custody back): the pre-recorded collateral split is moved
-    ///      out of the borrower's vault, the treasury slice to the
-    ///      treasury, the lender slice into the stored lender's vault, and
-    ///      the borrower residual stays in place under the lien.
-    /// @dev Returns `true` when a claim-time internal match FULLY resolved
-    ///      the loan (transitioned it to `InternalMatched`). Returns `false`
-    ///      for the partial-match, no-match, and retry-swap paths.
-    ///      #585 — the caller now DISCARDS this value: a full match records
-    ///      the matched proceeds as a lender claim (it no longer deletes the
-    ///      record), so every path falls through to the standard claim-record
-    ///      payout. The bool is retained only as a status signal for any
-    ///      future caller; it no longer gates control flow in
-    ///      `_claimAsLenderImpl`.
+    /// @dev Resolves a pending fallback snapshot at claim time. A claim that
+    ///      brings routes sells, or is undone whole: the sale runs through
+    ///      {FallbackCustodyFacet.retryFallbackSwap}, sized and limited by the
+    ///      one forced-sale plan (`LibForcedSalePlan`), and its proceeds are
+    ///      booked as at every forced sale that ends a loan. A claim without
+    ///      routes takes the split in kind the record states: the treasury
+    ///      slice goes to the treasury, the lender slice into the stored
+    ///      lender's vault, and the borrower residual stays in place under the
+    ///      lien.
     function _resolveFallbackIfActive(
         uint256 loanId,
         LibVaipakam.Loan storage loan,
+        uint256 collateralAmount,
         LibSwap.AdapterCall[] memory retryCalls
-    ) internal returns (bool fullyResolved) {
+    ) internal {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.FallbackSnapshot storage snap = s.fallbackSnapshot[loanId];
-        if (!snap.active) return false;
+        if (!snap.active) return;
 
-        // EC-003 Phase 3 / EC-007 — internal-match-first at claim time.
-        // The candidate pool grows between keeper-tick and lender-claim
-        // (fresh Active counterparties, freshly-failed FallbackPending
-        // loans), so this is the safety net for keeper outages + the
-        // race between keeper scan and lender claim.
-        //
-        // The auto-dispatch may:
-        //   - FULLY match the loan → it transitions FallbackPending →
-        //     InternalMatched, `snap.active` is cleared, the lender is
-        //     paid in the principal asset by the match settlement, and
-        //     (#585) the matched proceeds are RECORDED as a lender claim.
-        //     We detect this below by re-reading `snap.active` and return
-        //     `true`; the caller discards it and falls through to pay the
-        //     just-recorded claim to the verified NFT owner.
-        //   - PARTIALLY match the loan → it stays FallbackPending, the
-        //     snapshot is scaled to the residual, `snap.active` STAYS
-        //     true. We must NOT return — we fall through to the
-        //     distribution path so the (scaled) residual is paid out.
-        //   - not match at all → `snap.active` unchanged; same
-        //     fall-through.
-        //
-        // EC-003 Phase 3 (#21) — `msg.sender` is threaded as the
-        // explicit `matcher`. `_claimAsLenderImpl` has already verified
-        // it owns the lender position NFT (EC-007 hoisted that check
-        // ahead of this call), so the lender who triggers their own
-        // claim-time rescue is the matcher and earns the 1% bonus.
-        RiskMatchLiquidationFacet(address(this)).attemptInternalMatchAutoDispatch(loanId, msg.sender);
-        // EC-007 — a full match consumed the snapshot and (#585) recorded
-        // the matched proceeds as a lender claim. Report it as fully
-        // resolved; the caller discards this and falls through to pay the
-        // recorded claim. (Pre-#585 this returned early to dodge a
-        // `NothingToClaim()` revert on the then-deleted record — no longer
-        // a risk now that the record is written.)
-        if (!snap.active) return true;
-
-        bool retrySucceeded;
-        uint256 proceeds;
         // #591 / #1566 S2b — a topped-up FallbackPending loan's vault holds two
         // things under one lien: the fallback custody (the snapshot, counted by
-        // the custody row) and the AddCollateral top-up. The retry swap
-        // ({FallbackCustodyFacet.retryFallbackSwap}) sells ONLY the custody
-        // row, so the top-up stays liened, owed to the borrower, and is
-        // resolved by the Defaulted fold. A retry that fails puts the row back
-        // into the vault before it returns. No top-up guard needed.
-        if (
-            retryCalls.length > 0 &&
-            !snap.retryAttempted
-        ) {
-            snap.retryAttempted = true;
-            (retrySucceeded, proceeds) = _retryFallbackSwap(loanId, retryCalls);
-            emit ClaimRetryExecuted(loanId, retrySucceeded, proceeds);
-        }
-
-        if (retrySucceeded) {
-            _distributeRetryProceeds(loanId, proceeds);
+        // the custody row) and the AddCollateral top-up. The sale draws ONLY on
+        // the custody row, so the top-up stays liened, owed to the borrower,
+        // and is resolved by the Defaulted fold.
+        if (retryCalls.length > 0) {
+            _retryFallbackSwap(loanId, collateralAmount, retryCalls);
         } else {
             // The lender slice goes into the STORED lender's vault, where the
             // lender claim's payout withdraws it to the verified NFT owner.
@@ -1102,40 +742,27 @@ contract ClaimFacet is
             );
         }
         snap.active = false;
-        // Partial-match / no-match / retry-swap: the (scaled) residual is
-        // now recorded in the lender claim records — the caller must run
-        // the normal claim-record payout.
-        return false;
     }
 
-    /// @dev #1566 S2b: the claim-time retry swap lives in
+    /// @dev #1566 S2b: the claim-time sale lives in
     ///      {FallbackCustodyFacet.retryFallbackSwap}, the one fallback-custody
     ///      host. It sells ONLY the custody row, pulled out of
     ///      `loan.borrower`'s vault with its delivery checked, never a
-    ///      FallbackPending top-up. On failure it RESTORES the row before
-    ///      returning (tokens back into the vault, row re-credited, lien
-    ///      raised back), so a caller that returns without disposing leaves the custody exactly
-    ///      where it was. A legacy (Diamond-held) row reverts
-    ///      `FallbackCustodyNotVaultHeld`. A thin self-call: the try-list is
-    ///      ABI-encoded across the Diamond-internal boundary and the host's
-    ///      non-empty revert bytes bubble verbatim (an empty one surfaces
-    ///      as `bytes4(0)`). `retryAttempted` and {ClaimRetryExecuted} stay
-    ///      in this facet; the proceeds distribution runs on the host too
-    ///      ({FallbackCustodyFacet.distributeRetryProceeds}).
+    ///      FallbackPending top-up. A legacy (Diamond-held) row reverts
+    ///      `FallbackCustodyNotVaultHeld`. A thin self-call: the host checks
+    ///      the quoted amount against the plan, sells, divides and books the
+    ///      proceeds, or reverts, and its non-empty revert bytes bubble
+    ///      verbatim (an empty one surfaces as `bytes4(0)`).
     function _retryFallbackSwap(
         uint256 loanId,
+        uint256 collateralAmount,
         LibSwap.AdapterCall[] memory retryCalls
-    ) internal returns (bool ok, uint256 proceeds) {
-        (ok, proceeds) = abi.decode(
-            LibFacet.crossFacetCallReturn(
-                abi.encodeWithSelector(
-                    FallbackCustodyFacet.retryFallbackSwap.selector,
-                    loanId,
-                    retryCalls
-                ),
-                bytes4(0)
+    ) internal {
+        LibFacet.crossFacetCall(
+            abi.encodeCall(
+                FallbackCustodyFacet.retryFallbackSwap, (loanId, collateralAmount, retryCalls, msg.sender)
             ),
-            (bool, uint256)
+            bytes4(0)
         );
     }
 
@@ -1160,15 +787,6 @@ contract ClaimFacet is
                 bytes4(0)
             ),
             (uint256, uint256, uint256)
-        );
-    }
-
-    /// @dev #3760 — the retry's distribution runs on the fallback host
-    ///      ({FallbackCustodyFacet.distributeRetryProceeds}), beside the retry
-    ///      swap it follows, so this facet keeps only the stamp and the event.
-    function _distributeRetryProceeds(uint256 loanId, uint256 proceeds) private {
-        LibFacet.crossFacetCall(
-            abi.encodeCall(FallbackCustodyFacet.distributeRetryProceeds, (loanId, proceeds)), bytes4(0)
         );
     }
 
@@ -1263,9 +881,9 @@ contract ClaimFacet is
     ///         collection once the loan is repaid. It pays exactly what the
     ///         holder's own claim pays, into the holder's own vault. Granting
     ///         needs the switch on and no pause, and is the manager of the
-    ///         side's current holder's step; the allowance names that holder
-    ///         and the token's transfer count, so it lapses when the token
-    ///         moves. Withdrawing is open at any time to the manager of the
+    ///         side's current holder's step; the allowance names that holder,
+    ///         the token and its transfer count, so it lapses when the token
+    ///         moves or another takes its place. Withdrawing is open at any time to the manager of the
     ///         holder it names.
     /// @param loanId The loan.
     /// @param borrowerSide True for the borrower's side.
@@ -1282,8 +900,12 @@ contract ClaimFacet is
             uint256 token = borrowerSide ? loan.borrowerTokenId : loan.lenderTokenId;
             LibAuth.requirePositionManager(token);
             holder = LibPositionNFT.ownerOf(token);
+            // The runs this allows are somebody else's steps, which make no
+            // vault (VLT-034), so the holder's is made here.
+            LibFacet.vaultOf(holder);
             c.holder = holder;
             c.transferCount = uint96(LibPositionNFT.transferCountOf(token));
+            c.tokenId = token;
         } else {
             holder = c.holder;
             if (holder == address(0) || msg.sender != LibProtectedAccount.manager(holder)) {
@@ -1319,6 +941,31 @@ contract ClaimFacet is
     /// @custom:preview getClaimRunConsent
     function runClaim(uint256 loanId, bool borrowerSide) external nonReentrant whenNotPaused {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        if (!_consentInForce(s, loanId, borrowerSide)) revert ClaimRunNotAllowed(loanId, borrowerSide);
+        address holder = s.claimRunConsent[loanId][borrowerSide].holder;
+        // The step is the holder's own claim, whoever runs it.
+        LibReentrancyGuard.actFor(LibProtectedAccount.manager(holder));
+        _runClaim(loanId, borrowerSide, holder, msg.sender);
+    }
+
+    /// @notice #4973 — a repaid loan's side collection that `holder`'s manager
+    ///         asked for in a signed message, sent by `runner`. The same claim
+    ///         as {runClaim}, with the message in place of the allowance.
+    /// @dev    Self-only: `SafetyStepFacet` has checked the message, that its
+    ///         signer manages `holder` and that `holder` holds the position,
+    ///         and holds the guard.
+    function runSignedClaim(uint256 loanId, bool borrowerSide, address holder, address runner)
+        external
+        whenNotPaused
+    {
+        if (msg.sender != address(this)) revert UnauthorizedCrossFacetCall();
+        _runClaim(loanId, borrowerSide, holder, runner);
+    }
+
+    /// @dev The one body of a collection run by another. Uses up an allowance
+    ///      left for the side.
+    function _runClaim(uint256 loanId, bool borrowerSide, address holder, address runner) private {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         // VLT-046: one refusal for a switch that is off, a loan not repaid
         // (a default, a liquidation and a fallback, whose claim-time match
         // pays its caller, stay the holder's own claim) and no allowance.
@@ -1326,18 +973,16 @@ contract ClaimFacet is
             !s.cfgClaimRunEnabled
             || s.loans[loanId].status != LibVaipakam.LoanStatus.Repaid
             || s.fallbackSnapshot[loanId].active
-            || !_consentInForce(s, loanId, borrowerSide)
         ) revert ClaimRunNotAllowed(loanId, borrowerSide);
-        address holder = s.claimRunConsent[loanId][borrowerSide].holder;
         delete s.claimRunConsent[loanId][borrowerSide];
-        // PLT-060: the caller and the holder are each screened; the claim
+        // PLT-060: the runner and the holder are each screened; the claim
         // screens the holder's manager it runs for.
-        LibVaipakam._assertNotSanctioned(msg.sender);
+        LibVaipakam._assertNotSanctioned(runner);
         LibVaipakam._assertNotSanctioned(holder);
         address claimant = LibProtectedAccount.manager(holder);
         if (borrowerSide) _claimAsBorrowerImpl(loanId, claimant);
-        else _claimAsLenderImpl(loanId, new LibSwap.AdapterCall[](0), claimant);
-        emit ClaimRunFor(loanId, borrowerSide, holder, msg.sender);
+        else _claimAsLenderImpl(loanId, 0, new LibSwap.AdapterCall[](0), claimant);
+        emit ClaimRunFor(loanId, borrowerSide, holder, runner);
     }
 
     function _consentInForce(LibVaipakam.Storage storage s, uint256 loanId, bool borrowerSide)
@@ -1349,7 +994,7 @@ contract ClaimFacet is
         if (c.holder == address(0)) return false;
         LibVaipakam.Loan storage loan = s.loans[loanId];
         uint256 token = borrowerSide ? loan.borrowerTokenId : loan.lenderTokenId;
-        return LibPositionNFT.holderOrZero(token) == c.holder
+        return token == c.tokenId && LibPositionNFT.holderOrZero(token) == c.holder
             && LibPositionNFT.transferCountOf(token) == c.transferCount;
     }
 }

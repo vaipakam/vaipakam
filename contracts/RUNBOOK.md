@@ -112,24 +112,10 @@ CCIP_GUARDIAN=             # incident-response guardian; default unset → skipp
 CCIP_RATE_CAPACITY=        # per-lane token-bucket capacity; default 50,000 VPFI
 CCIP_RATE_REFILL=          # per-lane refill rate, VPFI/s; default ~5.8 VPFI/s
 CCIP_DEST_GAS_LIMIT=       # CCIP message dest-gas limit; default 1,000,000
-# VPFI fee-discount price config — read by ConfigureVPFIBuy.s.sol.
-# #884: that script no longer runs at launch. DiamondConfigSpell skips it
-# unless CONFIGURE_VPFI_PEG=1, because the Phase-1 posture is peg-UNSET.
-# BOTH vars below are mandatory only for a deliberate opt-in peg run: the
-# script reads them with vm.envUint / vm.envAddress and reverts before
-# broadcast if either is unset.
-VPFI_BUY_WEI_PER_VPFI=     # discount price anchor, wei per VPFI
-<CHAIN>_VPFI_DISCOUNT_ETH_PRICE_ASSET=
-                           # the chain's canonical WETH token address
-                           # (a token, NOT an oracle feed). The prefix
-                           # is the script's own per-chain prefix, e.g.
-                           # BASE_, BASE_SEPOLIA_, ARBITRUM_, BNB_.
-#
 # #687-A: VPFI_BUY_PAYMENT_TOKEN and VPFI_BUY_REFUND_TIMEOUT were
 # documented here. Both are dead — neither appears anywhere in
 # contracts/script/ or contracts/src/. Do not set them; nothing reads
-# them. Note VPFI_BUY_WEI_PER_VPFI above is a DIFFERENT var and IS
-# live, despite the shared prefix.
+# them.
 CHAIN_ID=                  # override block.chainid (rarely needed)
 ```
 
@@ -329,31 +315,9 @@ Per chain, via timelock-originated txs:
      "function selector not found" revert. REMOVED rather than marked
      historical: this runbook states every step below it is a hard
      prerequisite, so a step that cannot be performed does not belong in
-     it at all. The surviving fee-discount price config is
-     `ConfigureVPFIBuy.s.sol` (contract name retained deliberately), which
-     reads `VPFI_BUY_WEI_PER_VPFI` — that env var is live and is NOT part
-     of the removed sale. -->
-- `VPFIDiscountFacet` fee-discount price config — see
-  `contracts/script/ConfigureVPFIBuy.s.sol`. **#884: this is NOT a launch
-  step.** The Phase-1 posture is peg-UNSET, because pricing VPFI moves the
-  lender hold discount off direct reduction onto the VPFI-payment path —
-  a different product. `DiamondConfigSpell` runs it only under
-  `CONFIGURE_VPFI_PEG=1`, and the deploy wrappers force that off unless
-  `--configure-vpfi-peg` is passed for that run. When you do opt in, it
-  sets the VPFI price anchor (`VPFI_BUY_WEI_PER_VPFI`) plus the chain's
-  ETH reference asset (`<CHAIN>_VPFI_DISCOUNT_ETH_PRICE_ASSET`; both
-  mandatory for that run — see §1's env block). Unlike the removed canonical-only sale, the discount applies
-  wherever a loan can be opened, so both must be set on every chain the
-  protocol runs on or `LibVPFIDiscount._feeAssetWeiToVpfi` returns
-  `(false, 0)` and no discount resolves.
-
-  The per-chain keys use the chain's env prefix from
-  `Deployments.envPrefix()`, the one map every deploy and configure
-  script shares (`ETHEREUM_`, `BASE_`, `POLYGON_`, `ARBITRUM_`,
-  `OPTIMISM_`, and the testnet prefixes), e.g.
-  `POLYGON_VPFI_DISCOUNT_ETH_PRICE_ASSET`. Before #1721 this script and
-  `ConfigureOracle` each kept their own map, and the oracle's had no
-  Arbitrum, Optimism or Polygon mainnet entry.
+     it at all. -->
+- The VPFI fee discount needs no price and no setting: it lowers a fee in
+  the asset the fee is taken in.
 
 Every `ConfigFacet` / `AdminFacet` setter emits an event. Capture all event
 receipts in `deployments/<network>/initial-config.json` for audit trail.

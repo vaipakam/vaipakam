@@ -62,7 +62,7 @@ import {
 } from './claimVerdictCache';
 import { readPositionHolderOn } from '../contracts/positionNft';
 import { borrowerClaimableStatus, readBasketRestHeld } from './basketRestHeld';
-import { readBasketSlices } from './basketSlices';
+import { CLAIM_PART, readClaimParts, readFinalLegWaits, readWaitingLeg, type ClaimPartLeft } from './claimParts';
 
 const REFRESH_MS = 30_000;
 
@@ -217,6 +217,8 @@ export interface ClaimDetail {
    *  loan's `principalAsset`, or `prepayAsset` for a rental). Null when there
    *  are none, or when a rental's prepay asset could not be read. */
   heldAsset: string | null;
+  /** The lent NFT itself is still to come back to the lender (a part the
+   *  chain lists as unpaid). */
   hasRentalNftReturn: boolean;
   /** #2373 r2 — the borrower's frozen swap-to-repay surplus, a SEPARATE lane
    *  in the principal asset that `claimAsBorrower` pays alongside the
@@ -239,21 +241,30 @@ export interface ClaimDetail {
    *  Empty on the lender side and on a loan that is not a basket. */
   heldRest: { asset: string; amount: bigint }[];
   /** #4537 C4 (Codex #4824 r6) — the lender's basket slices an in-kind
-   *  close-out recorded for this claim (`basketSlicesRecorded`): each leg's
-   *  record less the rest held for the borrower's side, one entry per leg
-   *  with an amount. `claimAsLender` moves them to the lender holder's vault
-   *  beside the claim row, so a zero-amount row still pays these. `'unread'`
-   *  when the record says slices remain but their amounts could not be read
-   *  (the payout states that instead of a figure). Empty on the borrower
-   *  side, once the lender claim has run, and on a loan that is not a
-   *  basket. */
-  lenderSlices: { asset: string; amount: bigint }[] | 'unread';
+   *  close-out recorded for this claim, one entry per leg still unpaid
+   *  (`getClaimParts`). `claimAsLender` moves them to the lender holder's
+   *  vault beside the claim row, so a zero-amount row still pays these. Empty
+   *  on the borrower side and on a loan that is not a basket. */
+  lenderSlices: { asset: string; amount: bigint }[];
   /** #4537 C4 (Codex #4824 r7) — the lender claim already ran, and the only
    *  thing still owed to the lender's side is the basket collateral a token
    *  refused (`BasketSliceKept`). The listing keeps the loan for it; the
-   *  action is `claimBasketSlices`, never `claimAsLender` (which the
-   *  contract refuses once claimed). Always false on the borrower side. */
+   *  action is `claimBasketSlices`. Always false on the borrower side. */
   slicesOnly: boolean;
+  /** The lender claim already ran and a token refused another part of it (the
+   *  held money or the lent NFT). The same `claimAsLender` runs again for
+   *  what is left. Always false on the borrower side. */
+  claimAgain: boolean;
+  /** How many payments made while the loan was open still wait in their
+   *  payer's vault because the lending token refused them. The claim does not
+   *  bring them; each is released on its own from the loan page. */
+  waitingPayments: number;
+  /** Nothing can be claimed until one of `waitingPayments` is released: no
+   *  claim is offered, the loan page's release is. */
+  waitingOnly: boolean;
+  /** The loan's last payment still waits in its payer's vault. The claim
+   *  brings it, and what it is worth to the holder is settled only then. */
+  finalPaymentWaits: boolean;
   /** #2374 — what the loan owed when it defaulted. `none` unless this is a
    *  defaulted or fallback-pending lender claim on an ERC-20 loan with a
    *  record. */
@@ -346,7 +357,6 @@ export async function probeClaim(
     const tokenId = res.tokenId ?? res[4] ?? 0n;
     const quantity = res.quantity ?? res[5] ?? 0n;
     const heldForLender = res.heldForLender ?? res[6] ?? 0n;
-    const hasRentalNftReturn = res.hasRentalNftReturn ?? res[7] ?? false;
 
     // #2373 r2 — the frozen swap-to-repay surplus. A claim can consist of
     // ONLY this lane (a full swap-to-repay that consumed all the collateral
@@ -418,28 +428,31 @@ export async function probeClaim(
       heldRest = read;
     }
 
-    // #4537 C4 (Codex #4824 r6) — the lender's basket slices the same
-    // close-out recorded. The lender claim moves them, so they belong to the
-    // claim's payout while that claim is still open; a basket closed in kind
-    // before any leg sold has a zero claim row and these as its whole payout.
-    // r7 — a slice whose token refused stays recorded AFTER the claim ran
-    // (the claim row is marked claimed, the lender token kept), so the record
-    // is read whatever the row says: the loan stays listed for it, with the
-    // retry as its action.
-    let lenderSlices: { asset: string; amount: bigint }[] | 'unread' = [];
-    let slicesRecorded = false;
-    if (
-      isLender &&
-      loan.assetType === AssetType.ERC20 &&
-      (loan.status === 'defaulted' || loan.status === 'liquidated')
-    ) {
-      const read = await readBasketSlices(publicClient, diamond, loan.loanId);
-      if (read === 'unconfirmed') return UNCONFIRMED;
-      if (read.recorded) {
-        slicesRecorded = true;
-        lenderSlices = read.legs ?? 'unread';
-      }
+    // What is still unpaid of the lender's claim, as the chain lists it: a
+    // part a token refused stays there after the claim's row was paid, and
+    // the loan stays listed for it. A basket closed in kind before any leg
+    // sold has a zero claim row and its slices as the whole payout.
+    // Payments the lending token refused earlier wait with their payer and
+    // are named beside the claim, since the claim does not bring the first
+    // kind and settles the amount of the second.
+    let parts: ClaimPartLeft[] = [];
+    let waitingPayments = 0;
+    let finalPaymentWaits = false;
+    if (isLender) {
+      const [left, waiting, final] = await Promise.all([
+        readClaimParts(publicClient, diamond, loan.loanId, true),
+        readWaitingLeg(publicClient, diamond, loan.loanId),
+        readFinalLegWaits(publicClient, diamond, loan.loanId),
+      ]);
+      if (left === 'unconfirmed' || waiting === 'unconfirmed' || final === 'unconfirmed') return UNCONFIRMED;
+      parts = left;
+      waitingPayments = waiting.count;
+      finalPaymentWaits = final;
     }
+    const lenderSlices = parts
+      .filter((p) => p.part === CLAIM_PART.LenderSlice)
+      .map(({ asset, amount }) => ({ asset, amount }));
+    const hasRentalNftReturn = parts.some((p) => p.part === CLAIM_PART.RentalAsset);
 
     // #2373 r5 — the asset held proceeds are paid in. An ERC-20 loan's is
     // the lending asset already on the row; a rental's is its prepay asset,
@@ -507,14 +520,20 @@ export async function probeClaim(
     // keeps the borrower side open for it (`LibCloseoutFreeze`).
     const borrowerOtherLaneOpen = !isLender && (surplus !== null || heldRest.length > 0);
     const collateralLaneOpen = !claimed;
-    // #4537 C4 (Codex #4824 r7) — refused basket slices after the lender
-    // claim ran: a lane of their own, collected by `claimBasketSlices`.
-    const slicesOnly = isLender && claimed && slicesRecorded;
-    return (collateralLaneOpen && actionable) || borrowerOtherLaneOpen || slicesOnly
+    // Parts a token refused stay owed after the lender claim ran. Refused
+    // basket slices alone are collected by `claimBasketSlices`; any other part
+    // by the same claim again.
+    const partsLeft = isLender && claimed && parts.length > 0;
+    const slicesOnly = partsLeft && lenderSlices.length === parts.length;
+    const claimAgain = partsLeft && !slicesOnly;
+    const claimOpen = (collateralLaneOpen && actionable) || borrowerOtherLaneOpen || partsLeft;
+    const waitingOnly = !claimOpen && waitingPayments > 0;
+    return claimOpen || waitingOnly
       ? claimable({
           ...loan,
           claim: {
             asset:
+              !claimAgain &&
               typeof claimAsset === 'string' &&
               claimAsset !== '0x0000000000000000000000000000000000000000'
                 ? claimAsset
@@ -531,6 +550,10 @@ export async function probeClaim(
             heldRest,
             lenderSlices,
             slicesOnly,
+            claimAgain,
+            waitingPayments,
+            waitingOnly,
+            finalPaymentWaits,
             owedAtDefault,
             owedAtInternalMatch,
           },

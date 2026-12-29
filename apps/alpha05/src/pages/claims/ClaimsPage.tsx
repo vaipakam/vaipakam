@@ -9,6 +9,7 @@ import { useCopy } from '../../shared/copy/useCopy';
 import { WhyLink } from '../../shared/help/WhyLink';
 import { useTokenMeta } from '../../shared/reads/tokens';
 import { reviewIdentity } from '../../shared/ui/ActionFlow';
+import { SendPayoutStep } from '../../shared/protection/SendPayoutStep';
 import { PayoutQueue } from '../../shared/protection/PayoutQueue';
 import { SellerClaims } from '../../shared/claims/SellerClaims';
 import { KeptAmounts } from '../../shared/claims/KeptAmounts';
@@ -56,7 +57,7 @@ export function ClaimsPage() {
   const { book, payouts, claims } = useLoanClaims();
   const rows = claims.data?.rows ?? [];
   // A collected payout leaves the list on the next read (its position token
-  // is burnt), but its claim flow must stay reachable until the reader closes
+  // is retired), but its claim flow must stay reachable until the reader closes
   // its finish card, also after leaving the page and coming back. So every
   // claim flow the store holds for this wallet and network that the list no
   // longer shows is drawn from the store's own record of it.
@@ -76,6 +77,7 @@ export function ClaimsPage() {
       {served && book.chain && own && (
         <>
           <FrozenNotice state={frozen} />
+          <SendPayoutStep own={own} chain={book.chain} />
           <ReadyToClaim claims={claims} bookFailed={book.read.state === 'failed'} frozen={frozen} account={own.account} />
           <ClaimAll own={own} chain={book.chain} payouts={payouts} payoutsFailed={book.read.state === 'failed' && payouts === null} frozen={frozen} />
           <section className="home-section" aria-labelledby="claims-loans">

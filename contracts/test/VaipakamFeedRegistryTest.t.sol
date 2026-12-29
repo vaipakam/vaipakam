@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 import {Test} from "forge-std/Test.sol";
+import {LibChangeLapse} from "../src/libraries/LibChangeLapse.sol";
 import {VaipakamFeedRegistry} from "../src/oracle/VaipakamFeedRegistry.sol";
 
 /// @dev A Chainlink feed stand-in with a description, decimals and a
@@ -151,7 +153,7 @@ contract VaipakamFeedRegistryTest is Test {
         VaipakamFeedRegistry.Change[] memory cs = _change(link, USD, address(0), address(linkUsd), "LINK / USD");
         vm.prank(BOT);
         uint256 id = reg.propose(cs, DIR, DIR_DATE);
-        (,,, uint64 executableAt,,,,) = reg.proposals(id);
+        (,,, uint64 executableAt,,,,,) = reg.proposals(id);
         vm.warp(executableAt - 1);
         vm.prank(SAFE);
         reg.veto(id);
@@ -258,9 +260,41 @@ contract VaipakamFeedRegistryTest is Test {
 
     /// A round that lands after its heartbeat is late, not dead: up to the
     /// grace the feed still counts as live.
+    /// @notice A feed is registered only if the price guard can read it: a
+    ///         round identifier of another type, or an answer carried over
+    ///         from another round, is refused here as it is there.
+    function test_AFeedThePriceGuardCouldNotReadIsRefused() public {
+        VaipakamFeedRegistry.Change[] memory cs = _change(link, USD, address(0), address(linkUsd), "LINK / USD");
+        bytes[] memory bad = new bytes[](2);
+        bad[0] = abi.encode(uint256(1) << 80, int256(2000e8), block.timestamp, block.timestamp, uint256(1) << 80);
+        bad[1] = abi.encode(uint256(2), int256(2000e8), block.timestamp, block.timestamp, uint256(1));
+        for (uint256 i; i < bad.length; ++i) {
+            vm.mockCall(address(linkUsd), abi.encodeWithSignature("latestRoundData()"), bad[i]);
+            vm.prank(BOT);
+            vm.expectRevert(abi.encodeWithSelector(VaipakamFeedRegistry.FeedNotLive.selector, 0, address(linkUsd)));
+            reg.propose(cs, DIR, DIR_DATE);
+        }
+    }
+
     function test_FeedLatePastItsHeartbeatWithinTheGraceIsLive() public {
         linkUsd.set(2000e8, block.timestamp - 86400 - reg.LIVENESS_GRACE());
         VaipakamFeedRegistry.Change[] memory cs = _change(link, USD, address(0), address(linkUsd), "LINK / USD");
+        vm.prank(BOT);
+        reg.propose(cs, DIR, DIR_DATE);
+    }
+
+    /// A stated heartbeat is above nil and at most 24 hours.
+    function test_HeartbeatIsAtMostADay() public {
+        VaipakamFeedRegistry.Change[] memory cs = _change(link, USD, address(0), address(linkUsd), "LINK / USD");
+        cs[0].heartbeat = 24 hours + 1;
+        vm.prank(BOT);
+        vm.expectRevert(abi.encodeWithSelector(VaipakamFeedRegistry.HeartbeatInvalid.selector, 0, 24 hours + 1));
+        reg.propose(cs, DIR, DIR_DATE);
+        cs[0].heartbeat = 0;
+        vm.prank(BOT);
+        vm.expectRevert(abi.encodeWithSelector(VaipakamFeedRegistry.HeartbeatInvalid.selector, 0, 0));
+        reg.propose(cs, DIR, DIR_DATE);
+        cs[0].heartbeat = 24 hours;
         vm.prank(BOT);
         reg.propose(cs, DIR, DIR_DATE);
     }
@@ -310,11 +344,107 @@ contract VaipakamFeedRegistryTest is Test {
         linkUsd.set(2000e8, block.timestamp);
         reg.execute(a, first);
         vm.expectRevert(
-            abi.encodeWithSelector(
-                VaipakamFeedRegistry.ExpectedFeedMismatch.selector, 0, address(0), address(linkUsd)
-            )
+            abi.encodeWithSelector(VaipakamFeedRegistry.ChangedSinceProposed.selector, 0, 1, 2)
         );
         reg.execute(b, first);
+    }
+
+    // ─── A proposal is open for a stated time, and only to an unchanged pair ───
+
+    function _state(uint256 id) internal view returns (VaipakamFeedRegistry.State st) {
+        (,,,,, st,,,) = reg.proposals(id);
+    }
+
+    function test_AProposalLapsesFourteenDaysAfterItsWait() public {
+        VaipakamFeedRegistry.Change[] memory cs = _change(link, USD, address(0), address(linkUsd), "LINK / USD");
+        vm.startPrank(BOT);
+        uint256 a = reg.propose(cs, DIR, DIR_DATE);
+        vm.stopPrank();
+        uint256 end = block.timestamp + reg.DEFAULT_DELAY() + LibChangeLapse.LIFETIME;
+        assertEq(reg.lapsesAt(a), end, "known from the start");
+        assertEq(reg.lapsesAt(a + 1), 0, "never made");
+        // A delay altered while it waits leaves its end where it was.
+        vm.startPrank(OWNER);
+        reg.setDelay(reg.DEFAULT_DELAY() + 1 days);
+        assertEq(reg.lapsesAt(a), end);
+        reg.setDelay(reg.DEFAULT_DELAY());
+        vm.stopPrank();
+        vm.warp(end + 1);
+        linkUsd.set(2000e8, block.timestamp);
+        assertEq(uint8(_state(a)), uint8(VaipakamFeedRegistry.State.Lapsed));
+        assertEq(reg.lapsesAt(a), end, "still answered after it passed");
+        vm.expectRevert(abi.encodeWithSelector(LibChangeLapse.ChangeLapsed.selector, end));
+        reg.execute(a, cs);
+
+        // Proposed again it waits again, and its last second still counts.
+        vm.prank(BOT);
+        uint256 b = reg.propose(cs, DIR, DIR_DATE);
+        vm.warp(block.timestamp + reg.DEFAULT_DELAY() + LibChangeLapse.LIFETIME);
+        linkUsd.set(2000e8, block.timestamp);
+        assertEq(uint8(_state(b)), uint8(VaipakamFeedRegistry.State.Pending));
+        reg.execute(b, cs);
+        assertEq(reg.getFeed(link, USD), address(linkUsd));
+        assertEq(uint8(_state(b)), uint8(VaipakamFeedRegistry.State.Executed));
+        assertEq(reg.lapsesAt(b), 0, "applied");
+    }
+
+    /// A change of the same feed (its heartbeat) counts as a change of the
+    /// pair, so a proposal made before it no longer applies.
+    function test_AProposalOlderThanThePairsLastChangeIsRefused_SameFeed() public {
+        _proposeAndExecute(_change(link, USD, address(0), address(linkUsd), "LINK / USD"));
+        VaipakamFeedRegistry.Change[] memory old =
+            _change(link, USD, address(linkUsd), address(linkUsd), "LINK / USD");
+        vm.prank(BOT);
+        uint256 a = reg.propose(old, DIR, DIR_DATE);
+        VaipakamFeedRegistry.Change[] memory newer =
+            _change(link, USD, address(linkUsd), address(linkUsd), "LINK / USD");
+        newer[0].heartbeat = 3600;
+        _proposeAndExecute(newer);
+        assertEq(reg.changedAtEpoch(link, USD, VaipakamFeedRegistry.EntryKind.Price), 3);
+        vm.expectRevert(abi.encodeWithSelector(VaipakamFeedRegistry.ChangedSinceProposed.selector, 0, 2, 3));
+        reg.execute(a, old);
+        assertEq(reg.entry(link, USD).heartbeat, 3600);
+    }
+
+    /// The pair went back to having no feed: the older proposal to add one
+    /// still names what it replaces correctly, and is refused all the same.
+    function test_AProposalOlderThanThePairsLastChangeIsRefused_Removed() public {
+        VaipakamFeedRegistry.Change[] memory cs = _change(link, USD, address(0), address(linkUsd), "LINK / USD");
+        vm.prank(BOT);
+        uint256 a = reg.propose(cs, DIR, DIR_DATE);
+        assertEq(reg.changedAtEpoch(link, USD, VaipakamFeedRegistry.EntryKind.Price), 0);
+        _proposeAndExecute(cs);
+        _proposeAndExecute(_change(link, USD, address(linkUsd), address(0), ""));
+        assertEq(reg.getFeed(link, USD), address(0));
+        linkUsd.set(2000e8, block.timestamp);
+        vm.expectRevert(abi.encodeWithSelector(VaipakamFeedRegistry.ChangedSinceProposed.selector, 0, 1, 3));
+        reg.execute(a, cs);
+    }
+
+    /// A proposal that names the wrong feed as the one it replaces.
+    function test_AProposalNamingAnotherFeedThanThePairsIsRefused() public {
+        VaipakamFeedRegistry.Change[] memory cs = _change(link, USD, address(1), address(linkUsd), "LINK / USD");
+        vm.prank(BOT);
+        uint256 a = reg.propose(cs, DIR, DIR_DATE);
+        vm.warp(block.timestamp + reg.DEFAULT_DELAY());
+        linkUsd.set(2000e8, block.timestamp);
+        vm.expectRevert(
+            abi.encodeWithSelector(VaipakamFeedRegistry.ExpectedFeedMismatch.selector, 0, address(1), address(0))
+        );
+        reg.execute(a, cs);
+    }
+
+    /// Another pair's change leaves a waiting proposal alone.
+    function test_AChangeOfAnotherPairLeavesAProposalOpen() public {
+        VaipakamFeedRegistry.Change[] memory cs = _change(link, USD, address(0), address(linkUsd), "LINK / USD");
+        vm.prank(BOT);
+        uint256 a = reg.propose(cs, DIR, DIR_DATE);
+        address uni = address(new RegistryTokenStub());
+        RegistryFeedStub uniUsd = new RegistryFeedStub("UNI / USD", 8);
+        _proposeAndExecute(_change(uni, USD, address(0), address(uniUsd), "UNI / USD"));
+        linkUsd.set(2000e8, block.timestamp);
+        reg.execute(a, cs);
+        assertEq(reg.getFeed(link, USD), address(linkUsd));
     }
 
     /// @dev #2745 - the base symbol of a registered pair is the asset's
@@ -333,10 +463,20 @@ contract VaipakamFeedRegistryTest is Test {
         assertEq(reg.pairBase(tok, USD), bytes32("Calculated A / B"));
 
         address tok2 = address(new RegistryTokenStub());
-        string memory longPair = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456 / USD"; // 33-byte base
-        RegistryFeedStub longFeed = new RegistryFeedStub(longPair, 8);
-        _proposeAndExecute(_change(tok2, USD, address(0), address(longFeed), longPair));
-        assertEq(reg.pairBase(tok2, USD), bytes32(0), "a base longer than a word reads as none");
+        string memory longest = "ABCDEFGHIJKLMNOPQRSTUVWXYZ01234 / USD"; // 31-byte base
+        RegistryFeedStub longFeed = new RegistryFeedStub(longest, 8);
+        _proposeAndExecute(_change(tok2, USD, address(0), address(longFeed), longest));
+        assertEq(reg.pairBase(tok2, USD), bytes32("ABCDEFGHIJKLMNOPQRSTUVWXYZ01234"));
+
+        // One more and the readers could not carry the name: refused when
+        // proposed, never registered without one.
+        string memory tooLong = "ABCDEFGHIJKLMNOPQRSTUVWXYZ012345 / USD";
+        RegistryFeedStub tooLongFeed = new RegistryFeedStub(tooLong, 8);
+        address tok3 = address(new RegistryTokenStub());
+        VaipakamFeedRegistry.Change[] memory cs = _change(tok3, USD, address(0), address(tooLongFeed), tooLong);
+        vm.prank(BOT);
+        vm.expectRevert(abi.encodeWithSelector(VaipakamFeedRegistry.BaseSymbolTooLong.selector, 0, tooLong));
+        reg.propose(cs, DIR, DIR_DATE);
     }
 
     function test_PairBase_ClearsWithTheEntry() public {
@@ -373,41 +513,46 @@ contract VaipakamFeedRegistryTest is Test {
         reg.execute(id, cs);
     }
 
-    function test_ProposerCannotReplaceOrRemoveAnOwnerPlacedHighEntry() public {
+    /// @dev One owner-only entry makes every change of the token the owner's,
+    ///      in every quote; asked when a change is proposed and again when it
+    ///      is applied.
+    function test_ProposerCannotChangeATokenWithAnOwnerPlacedHighEntry() public {
+        // Proposed while the token still had no entry.
+        RegistryFeedStub linkEth = new RegistryFeedStub("LINK / ETH", 8);
+        linkEth.set(2000e8, block.timestamp);
+        VaipakamFeedRegistry.Change[] memory otherQuote =
+            _change(link, ETH, address(0), address(linkEth), "LINK / ETH");
+        vm.prank(BOT);
+        uint256 early = reg.propose(otherQuote, DIR, DIR_DATE);
+
         VaipakamFeedRegistry.Change[] memory add = _change(link, USD, address(0), address(linkUsd), "LINK / USD");
         add[0].category = VaipakamFeedRegistry.Category.High;
         vm.prank(OWNER);
         uint256 id = reg.propose(add, DIR, DIR_DATE);
         vm.warp(block.timestamp + reg.DEFAULT_DELAY());
-        linkUsd.set(2000e8, block.timestamp);
+        linkUsd.set(2000e8, vm.getBlockTimestamp());
+        linkEth.set(2000e8, vm.getBlockTimestamp());
         reg.execute(id, add);
+        assertEq(reg.ownerOnlyEntries(link), 1);
 
-        // A removal by the proposer.
+        bytes memory refusal = abi.encodeWithSelector(VaipakamFeedRegistry.TokenNeedsOwner.selector, 0, link);
+        vm.expectRevert(refusal);
+        reg.execute(early, otherQuote);
+
+        // A removal, a replacement re-labelled into its own scope, and an
+        // entry in another quote.
         VaipakamFeedRegistry.Change[] memory rm = _change(link, USD, address(linkUsd), address(0), "");
-        vm.prank(BOT);
-        uint256 rmId = reg.propose(rm, DIR, DIR_DATE);
-        // A replacement by the proposer, re-labelled into its own scope.
         RegistryFeedStub other = new RegistryFeedStub("LINK / USD", 8);
+        other.set(2000e8, vm.getBlockTimestamp());
         VaipakamFeedRegistry.Change[] memory rp = _change(link, USD, address(linkUsd), address(other), "LINK / USD");
-        other.set(2000e8, block.timestamp);
-        vm.prank(BOT);
-        uint256 rpId = reg.propose(rp, DIR, DIR_DATE);
-
-        vm.warp(block.timestamp + reg.DEFAULT_DELAY());
-        linkUsd.set(2000e8, block.timestamp);
-        other.set(2000e8, block.timestamp);
-        vm.expectRevert(
-            abi.encodeWithSelector(
-                VaipakamFeedRegistry.CategoryNeedsOwner.selector, 0, VaipakamFeedRegistry.Category.High
-            )
-        );
-        reg.execute(rmId, rm);
-        vm.expectRevert(
-            abi.encodeWithSelector(
-                VaipakamFeedRegistry.CategoryNeedsOwner.selector, 0, VaipakamFeedRegistry.Category.High
-            )
-        );
-        reg.execute(rpId, rp);
+        vm.startPrank(BOT);
+        vm.expectRevert(refusal);
+        reg.propose(rm, DIR, DIR_DATE);
+        vm.expectRevert(refusal);
+        reg.propose(rp, DIR, DIR_DATE);
+        vm.expectRevert(refusal);
+        reg.propose(otherQuote, DIR, DIR_DATE);
+        vm.stopPrank();
         assertEq(reg.getFeed(link, USD), address(linkUsd), "the owner's entry stands");
 
         // The owner may remove it.
@@ -416,6 +561,12 @@ contract VaipakamFeedRegistryTest is Test {
         vm.warp(block.timestamp + reg.DEFAULT_DELAY());
         reg.execute(ownerRm, rm);
         assertEq(reg.getFeed(link, USD), address(0));
+
+        // With it gone the token is within a proposer's reach again.
+        assertEq(reg.ownerOnlyEntries(link), 0);
+        linkEth.set(2000e8, vm.getBlockTimestamp());
+        vm.prank(BOT);
+        reg.propose(otherQuote, DIR, DIR_DATE);
     }
 
     function test_ReappointingAProposerDoesNotReviveItsVoidedProposals() public {
@@ -435,6 +586,272 @@ contract VaipakamFeedRegistryTest is Test {
         // A fresh proposal after reappointment waits the full delay again.
         _proposeAndExecute(cs);
         assertEq(reg.getFeed(link, USD), address(linkUsd));
+    }
+
+    /// @dev The key that may veto a change is never one appointed to propose it,
+    ///      whichever of the two roles is given first.
+    /// @custom:spec PRC-220 unit
+    function test_TheGuardianIsNeverAProposer() public {
+        vm.startPrank(OWNER);
+        vm.expectRevert(abi.encodeWithSelector(VaipakamFeedRegistry.GuardianCannotPropose.selector, SAFE));
+        reg.setProposer(SAFE, true);
+        assertFalse(reg.isProposer(SAFE));
+
+        vm.expectRevert(abi.encodeWithSelector(VaipakamFeedRegistry.GuardianCannotPropose.selector, BOT));
+        reg.setGuardian(BOT);
+        assertEq(reg.guardian(), SAFE);
+
+        // Once the key gives up one role it may take the other.
+        reg.setProposer(BOT, false);
+        reg.setGuardian(BOT);
+        assertEq(reg.guardian(), BOT);
+        reg.setProposer(SAFE, true);
+        assertTrue(reg.isProposer(SAFE));
+        vm.stopPrank();
+    }
+
+    /// @dev The count follows a replacement across the line in both
+    ///      directions, and a rate entry counts.
+    function test_OwnerOnlyCountFollowsEveryWrite() public {
+        VaipakamFeedRegistry.Change[] memory cs = _change(link, USD, address(0), address(linkUsd), "LINK / USD");
+        _ownerApply(cs);
+        assertEq(reg.ownerOnlyEntries(link), 0, "low");
+        cs[0].expectedFeed = address(linkUsd);
+        cs[0].category = VaipakamFeedRegistry.Category.New;
+        _ownerApply(cs);
+        assertEq(reg.ownerOnlyEntries(link), 1, "raised");
+        _ownerApply(cs);
+        assertEq(reg.ownerOnlyEntries(link), 1, "kept");
+        address under = address(new RegistryTokenStub());
+        RegistryFeedStub rate = new RegistryFeedStub("wstETH-stETH Exchange Rate", 18);
+        rate.set(1.2e18, vm.getBlockTimestamp());
+        VaipakamFeedRegistry.Change[] memory rc = _rateChange(link, under, address(0), address(rate));
+        vm.prank(OWNER);
+        uint256 id = reg.propose(rc, DIR, DIR_DATE);
+        vm.warp(vm.getBlockTimestamp() + reg.DEFAULT_DELAY());
+        rate.set(1.2e18, vm.getBlockTimestamp());
+        reg.execute(id, rc);
+        linkUsd.set(2000e8, vm.getBlockTimestamp());
+        assertEq(reg.ownerOnlyEntries(link), 2, "a rate");
+        cs[0].category = VaipakamFeedRegistry.Category.Medium;
+        _ownerApply(cs);
+        assertEq(reg.ownerOnlyEntries(link), 1, "lowered");
+        vm.prank(BOT);
+        vm.expectRevert(abi.encodeWithSelector(VaipakamFeedRegistry.TokenNeedsOwner.selector, 0, link));
+        reg.propose(cs, DIR, DIR_DATE);
+        VaipakamFeedRegistry.Change[] memory rm = _rateChange(link, under, address(rate), address(0));
+        _ownerApply(rm);
+        assertEq(reg.ownerOnlyEntries(link), 0, "removed");
+    }
+
+    function _ownerApply(VaipakamFeedRegistry.Change[] memory cs) internal {
+        vm.prank(OWNER);
+        uint256 id = reg.propose(cs, DIR, DIR_DATE);
+        vm.warp(vm.getBlockTimestamp() + reg.DEFAULT_DELAY());
+        linkUsd.set(2000e8, vm.getBlockTimestamp());
+        reg.execute(id, cs);
+    }
+
+    function test_AProposersReplacementKeepsThePairName() public {
+        _proposeAndExecute(_change(link, USD, address(0), address(linkUsd), "LINK / USD"));
+        RegistryFeedStub other = new RegistryFeedStub("OTHER / USD", 8);
+        other.set(2000e8, block.timestamp);
+        VaipakamFeedRegistry.Change[] memory cs = _change(link, USD, address(linkUsd), address(other), "OTHER / USD");
+        vm.prank(BOT);
+        vm.expectRevert(abi.encodeWithSelector(VaipakamFeedRegistry.PairNameNeedsOwner.selector, 0));
+        reg.propose(cs, DIR, DIR_DATE);
+        vm.prank(OWNER);
+        reg.propose(cs, DIR, DIR_DATE);
+    }
+
+    function test_AProposalNamesItsDirectoryFile_OnAProductionChain() public {
+        VaipakamFeedRegistry.Change[] memory cs = _change(link, USD, address(0), address(linkUsd), "LINK / USD");
+        vm.startPrank(OWNER);
+        vm.expectRevert(VaipakamFeedRegistry.DirectoryNotNamed.selector);
+        reg.propose(cs, bytes32(0), DIR_DATE);
+        vm.expectRevert(VaipakamFeedRegistry.DirectoryNotNamed.selector);
+        reg.propose(cs, DIR, 0);
+        vm.stopPrank();
+
+        vm.chainId(84532);
+        VaipakamFeedRegistry t = new VaipakamFeedRegistry(OWNER, SAFE);
+        vm.prank(OWNER);
+        t.propose(cs, bytes32(0), 0);
+    }
+
+    function test_TheTwoReadQuotesKeepTheirSymbols() public {
+        vm.startPrank(OWNER);
+        vm.expectRevert(abi.encodeWithSelector(VaipakamFeedRegistry.QuoteSymbolFixed.selector, USD));
+        reg.setQuoteSymbol(USD, "EUR");
+        vm.expectRevert(abi.encodeWithSelector(VaipakamFeedRegistry.QuoteSymbolFixed.selector, ETH));
+        reg.setQuoteSymbol(ETH, "");
+        reg.setQuoteSymbol(address(978), "EUR");
+        vm.stopPrank();
+        assertEq(reg.quoteSymbol(USD), "USD");
+        assertEq(reg.quoteSymbol(address(978)), "EUR");
+    }
+
+    // ─── A proposer can be stopped at once, and has few places ───────────
+
+    function _proposeOne(address by) internal returns (uint256 id) {
+        VaipakamFeedRegistry.Change[] memory cs = _change(link, USD, address(0), address(linkUsd), "LINK / USD");
+        vm.prank(by);
+        id = reg.propose(cs, DIR, DIR_DATE);
+    }
+
+    function _assertState(uint256 id, VaipakamFeedRegistry.State want) internal view {
+        assertEq(uint8(_state(id)), uint8(want));
+    }
+
+    /// @dev The guardian and the owner may each switch a proposer off; all it
+    ///      had waiting is void, and being appointed again revives nothing.
+    function test_StoppingAProposerVoidsAllItHasWaiting() public {
+        address[2] memory by = [SAFE, OWNER];
+        for (uint256 i; i < by.length; ++i) {
+            uint256 a = _proposeOne(BOT);
+            uint256 b = _proposeOne(BOT);
+            uint256 mine = _proposeOne(OWNER);
+
+            vm.expectEmit(address(reg));
+            emit VaipakamFeedRegistry.AuthorityLapsed(BOT, uint64(i + 1));
+            vm.expectEmit(address(reg));
+            emit VaipakamFeedRegistry.ProposerSet(BOT, false);
+            vm.expectEmit(address(reg));
+            emit VaipakamFeedRegistry.ProposerStopped(BOT, by[i]);
+            vm.prank(by[i]);
+            reg.stopProposer(BOT);
+
+            assertFalse(reg.isProposer(BOT));
+            assertEq(reg.waitingProposals(BOT).length, 0);
+            _assertState(a, VaipakamFeedRegistry.State.Void);
+            _assertState(b, VaipakamFeedRegistry.State.Void);
+            _assertState(mine, VaipakamFeedRegistry.State.Pending);
+            VaipakamFeedRegistry.Change[] memory cs =
+                _change(link, USD, address(0), address(linkUsd), "LINK / USD");
+            vm.prank(BOT);
+            vm.expectRevert(abi.encodeWithSelector(VaipakamFeedRegistry.NotProposer.selector, BOT));
+            reg.propose(cs, DIR, DIR_DATE);
+
+            vm.prank(OWNER);
+            reg.setProposer(BOT, true);
+            _assertState(a, VaipakamFeedRegistry.State.Void);
+            uint256 snap = vm.snapshotState();
+            vm.warp(vm.getBlockTimestamp() + reg.DEFAULT_DELAY());
+            linkUsd.set(2000e8, vm.getBlockTimestamp());
+            vm.expectRevert(abi.encodeWithSelector(VaipakamFeedRegistry.ProposerRemoved.selector, a, BOT));
+            reg.execute(a, cs);
+            vm.revertToState(snap);
+        }
+    }
+
+    function test_WhoMayStopAProposerAndWhomItNeverReaches() public {
+        address[2] memory no = [address(0xBAD), BOT];
+        for (uint256 i; i < no.length; ++i) {
+            vm.prank(no[i]);
+            vm.expectRevert(abi.encodeWithSelector(VaipakamFeedRegistry.NotGuardianOrOwner.selector, no[i]));
+            reg.stopProposer(BOT);
+        }
+        // The guardian appoints nobody.
+        vm.prank(SAFE);
+        vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, SAFE));
+        reg.setProposer(address(0xB0B), true);
+
+        // Never the owner, not even one that is an appointed proposer too.
+        uint256 mine = _proposeOne(OWNER);
+        vm.prank(OWNER);
+        reg.setProposer(OWNER, true);
+        vm.startPrank(SAFE);
+        vm.expectRevert(abi.encodeWithSelector(VaipakamFeedRegistry.OwnerNotStoppable.selector, OWNER));
+        reg.stopProposer(OWNER);
+        _assertState(mine, VaipakamFeedRegistry.State.Pending);
+
+        // And only a key that is a proposer.
+        vm.expectRevert(abi.encodeWithSelector(VaipakamFeedRegistry.NotProposer.selector, SAFE));
+        reg.stopProposer(SAFE);
+        vm.stopPrank();
+    }
+
+    function _fill() internal returns (uint256[4] memory ids) {
+        for (uint256 i; i < 4; ++i) ids[i] = _proposeOne(BOT);
+        assertEq(reg.waitingProposals(BOT).length, reg.MAX_WAITING());
+        _assertFull();
+    }
+
+    function _assertFull() internal {
+        VaipakamFeedRegistry.Change[] memory cs = _change(link, USD, address(0), address(linkUsd), "LINK / USD");
+        vm.prank(BOT);
+        vm.expectRevert(abi.encodeWithSelector(VaipakamFeedRegistry.TooManyWaiting.selector, BOT, 4));
+        reg.propose(cs, DIR, DIR_DATE);
+    }
+
+    /// @dev A fifth waiting proposal is refused, and taken again once one of
+    ///      the four ended in any way; one end frees one place.
+    function test_AProposerHasAtMostFourWaiting_EachEndFreesAPlace() public {
+        uint256[4] memory ids = _fill();
+        // The owner is not counted, and another key has places of its own.
+        for (uint256 i; i < 5; ++i) _proposeOne(OWNER);
+        assertEq(reg.waitingProposals(OWNER).length, 0);
+        vm.prank(OWNER);
+        reg.setProposer(address(0xB0B), true);
+        _proposeOne(address(0xB0B));
+        _assertFull();
+
+        vm.prank(BOT);
+        reg.withdraw(ids[1]);
+        _proposeOne(BOT);
+        _assertFull();
+
+        vm.prank(SAFE);
+        reg.veto(ids[0]);
+        uint256 kept = _proposeOne(BOT);
+        _assertFull();
+        assertEq(reg.waitingProposals(BOT).length, 4);
+
+        // Applied.
+        vm.warp(vm.getBlockTimestamp() + reg.DEFAULT_DELAY());
+        linkUsd.set(2000e8, vm.getBlockTimestamp());
+        VaipakamFeedRegistry.Change[] memory cs = _change(link, USD, address(0), address(linkUsd), "LINK / USD");
+        reg.execute(ids[2], cs);
+        _proposeOne(BOT);
+        _assertFull();
+
+        // Void: all four places at once.
+        vm.prank(SAFE);
+        reg.stopProposer(BOT);
+        vm.prank(OWNER);
+        reg.setProposer(BOT, true);
+        _assertState(kept, VaipakamFeedRegistry.State.Void);
+        _fill();
+
+        // Lapsed: the same.
+        vm.warp(vm.getBlockTimestamp() + reg.DEFAULT_DELAY() + LibChangeLapse.LIFETIME + 1);
+        linkUsd.set(2000e8, vm.getBlockTimestamp());
+        assertEq(reg.waitingProposals(BOT).length, 0);
+        _fill();
+    }
+
+    function test_AListIsVetoedInOneCall_PassingOverWhatNoLongerWaits() public {
+        uint256 a = _proposeOne(BOT);
+        uint256 b = _proposeOne(BOT);
+        uint256 c = _proposeOne(BOT);
+        uint256[] memory ids = new uint256[](4);
+        (ids[0], ids[1], ids[2], ids[3]) = (a, b, 99, c);
+        vm.prank(BOT);
+        reg.withdraw(b);
+
+        vm.prank(BOT);
+        vm.expectRevert(abi.encodeWithSelector(VaipakamFeedRegistry.NotGuardianOrOwner.selector, BOT));
+        reg.vetoMany(ids);
+        vm.expectEmit(address(reg));
+        emit VaipakamFeedRegistry.ProposalVetoed(a, SAFE);
+        vm.expectEmit(address(reg));
+        emit VaipakamFeedRegistry.ProposalVetoed(c, SAFE);
+        vm.prank(SAFE);
+        reg.vetoMany(ids);
+        _assertState(a, VaipakamFeedRegistry.State.Vetoed);
+        _assertState(b, VaipakamFeedRegistry.State.Withdrawn);
+        _assertState(c, VaipakamFeedRegistry.State.Vetoed);
+        _assertState(99, VaipakamFeedRegistry.State.None);
     }
 
     function test_SettingAnEnabledProposerAgainVoidsNothing() public {
@@ -467,6 +884,7 @@ contract VaipakamFeedRegistryTest is Test {
         reg.acceptOwnership();
         assertEq(reg.owner(), OWNER, "ownership is back");
         assertEq(reg.authGeneration(OWNER), 1, "its departure is counted");
+        _assertState(id, VaipakamFeedRegistry.State.Void);
 
         vm.warp(block.timestamp + reg.DEFAULT_DELAY());
         linkUsd.set(2000e8, block.timestamp);
@@ -562,7 +980,14 @@ contract VaipakamFeedRegistryTest is Test {
         // e2: add; e3: replace; e4: remove; e5: add again.
         _proposeAndExecute(_change(link, USD, address(0), address(linkUsd), "LINK / USD"));
         RegistryFeedStub successor = new RegistryFeedStub("LINK2 / USD", 8);
-        _proposeAndExecute(_change(link, USD, address(linkUsd), address(successor), "LINK2 / USD"));
+        // A new pair name is the owner's.
+        VaipakamFeedRegistry.Change[] memory rename =
+            _change(link, USD, address(linkUsd), address(successor), "LINK2 / USD");
+        vm.prank(OWNER);
+        uint256 id = reg.propose(rename, DIR, DIR_DATE);
+        vm.warp(vm.getBlockTimestamp() + reg.DEFAULT_DELAY());
+        successor.set(2000e8, vm.getBlockTimestamp());
+        reg.execute(id, rename);
         _proposeAndExecute(_change(link, USD, address(successor), address(0), ""));
         RegistryFeedStub third = new RegistryFeedStub("LINK3 / USD", 8);
         _proposeAndExecute(_change(link, USD, address(0), address(third), "LINK3 / USD"));

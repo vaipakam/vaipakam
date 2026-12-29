@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { isOverdue, NOT_OFFERED_PASSES, NOT_OFFERED_STEPS, OFFERED, overdueAt, OVERDUE_MARGIN_SEC, LATER, ON_PLAN } from './steps';
+import { isOverdue, NOT_OFFERED_PASSES, NOT_OFFERED_STEPS, OFFERED, overdueAt, OVERDUE_MARGIN_SEC, LATER, ON_OWN_CARD, ON_PLAN } from './steps';
 
 const root = new URL('../../../../../', import.meta.url);
 const ledger = JSON.parse(readFileSync(new URL('contracts/permissionless-steps.json', root), 'utf8')) as {
@@ -33,7 +33,7 @@ describe('#4428 — the step list matches the ledger', () => {
   it('places every keeper-backed row: offered, offered on the plan, later, or not offered with a reason', () => {
     const offered = new Set([...Object.values(OFFERED), ...Object.values(ON_PLAN)].map((s) => s.signature));
     const unplaced = keeperRows
-      .filter(([sig, r]) => !offered.has(sig) && !(sig in LATER) && !(bare(sig) in NOT_OFFERED_STEPS) && !(r.pass! in NOT_OFFERED_PASSES))
+      .filter(([sig, r]) => !offered.has(sig) && !(sig in LATER) && !(sig in ON_OWN_CARD) && !(bare(sig) in NOT_OFFERED_STEPS) && !(r.pass! in NOT_OFFERED_PASSES))
       .map(([sig]) => sig);
     expect(unplaced).toEqual([]);
   });
@@ -44,7 +44,7 @@ describe('#4428 — the step list matches the ledger', () => {
       expect(ledger.steps[s.signature]!.class).toBe('keeper');
       expect(ledger.steps[s.signature]!.pass).toBe(s.pass);
     }
-    for (const [sig, pass] of Object.entries(LATER)) {
+    for (const [sig, pass] of Object.entries({ ...LATER, ...ON_OWN_CARD })) {
       expect(ledger.steps[sig], sig).toBeDefined();
       expect(ledger.steps[sig]!.pass).toBe(pass);
     }
@@ -58,7 +58,7 @@ describe('#4428 — the step list matches the ledger', () => {
   });
 
   it('never marks a pass not offered while one of its steps is offered', () => {
-    const offeredPasses = [...Object.values(OFFERED).map((s) => s.pass), ...Object.values(ON_PLAN).map((s) => s.pass), ...Object.values(LATER)];
+    const offeredPasses = [...Object.values(OFFERED).map((s) => s.pass), ...Object.values(ON_PLAN).map((s) => s.pass), ...Object.values(LATER), ...Object.values(ON_OWN_CARD)];
     expect(offeredPasses.filter((p) => p in NOT_OFFERED_PASSES)).toEqual([]);
   });
 

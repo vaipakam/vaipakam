@@ -3,11 +3,11 @@
 # breaks: releasing a loan's lien leaves its amount in the vault's liened figure
 --- a/contracts/src/libraries/LibEncumbrance.sol
 +++ b/contracts/src/libraries/LibEncumbrance.sol
-@@ -172,7 +172,6 @@ library LibEncumbrance {
-         // release lifts it, and that release deletes the parked row first.
-         // Every other release, the borrower claim's included, leaves it.
-         if (s.parkedLenderLeg[loanId].collateralLien) return;
--        _row(lien.user, LibVaultLienTypes.COLLATERAL, loanId, lien.asset, lien.tokenId, lien.amount, false);
+@@ -172,7 +172,6 @@
+         // left under it: a full draw alone leaves the row standing.
+         uint256[] memory left = new uint256[](1);
+         left[0] = lien.amount;
+-        LibVaultLedger.lienEnd(lien.user, loanId, left);
          _unpledge(loanId, lien.asset, lien.assetType, lien.amount);
          lien.released = true;
          // #569 round-7 P1 — zero the per-loan amount on release so a

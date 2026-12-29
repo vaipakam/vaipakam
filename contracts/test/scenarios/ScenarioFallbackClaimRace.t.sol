@@ -189,11 +189,12 @@ contract ScenarioFallbackClaimRaceTest is Test {
         address borrower = base.borrowerAt(2);
         uint256 borrowerPk = base.borrowerPkAt(2);
 
-        uint256 offerId = _createLenderOffer(lender, 2_000 ether, 20 ether, 60, 1000);
+        // 5 of the collateral is worth 10,000: inside what the asset may back.
+        uint256 offerId = _createLenderOffer(lender, 500 ether, 5 ether, 60, 1000);
         uint256 loanId = _acceptAsBorrower(borrower, borrowerPk, offerId);
 
         vm.prank(borrower);
-        RepayFacet(diamond).repayPartial(loanId, 500 ether);
+        RepayFacet(diamond).repayPartial(loanId, 125 ether);
 
         LibVaipakam.Loan memory L = LoanFacet(diamond).getLoanDetails(loanId);
         assertEq(uint256(L.status), uint256(LibVaipakam.LoanStatus.Active), "partial closed loan");

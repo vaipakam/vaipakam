@@ -68,7 +68,7 @@
 // Gated by KEEPER_ENABLED + PRICE_CHECKPOINT_ENABLED. Ships disarmed.
 
 import { decodeEventLog, isAddress, parseAbi, type Abi, type Address, type Hex, type Log, type PublicClient } from 'viem';
-import { LenderIntentViewFacetABI, OfferPriceGuardFacetABI, OracleFacetABI, SaleFloorFacetABI } from '@vaipakam/contracts/abis';
+import { LenderIntentViewFacetABI, OfferPriceGuardFacetABI, OracleFacetABI, PriceRecordFacetABI, SaleFloorFacetABI } from '@vaipakam/contracts/abis';
 import type { ChainConfig, Env } from './env';
 import { getChainConfigs } from './env';
 import { buildKeeperContext, passIsArmed, subStepArmed, type KeeperContext } from './keeper';
@@ -85,7 +85,7 @@ import { StepSender } from './stepSender';
 import { snapshotAssets } from './dailyOracleSnapshot';
 import { readClient } from './providers';
 
-export const ABI = [...(LenderIntentViewFacetABI as Abi), ...(SaleFloorFacetABI as Abi), ...(OracleFacetABI as Abi), ...(OfferPriceGuardFacetABI as Abi)] as Abi;
+export const ABI = [...(LenderIntentViewFacetABI as Abi), ...(PriceRecordFacetABI as Abi), ...(SaleFloorFacetABI as Abi), ...(OracleFacetABI as Abi), ...(OfferPriceGuardFacetABI as Abi)] as Abi;
 
 /** Twice an hour: the first run writes the hour, the second retries what it
  *  left. Scheduled FROM this constant (passSchedule.ts). */
@@ -173,7 +173,8 @@ export interface CheckpointDeps {
 export interface GuardCandidate {
   offerId: bigint;
   lendingAsset: string;
-  collateralAsset: string;
+  /** One asset, or a basket offer's legs (#4537). */
+  collateralAssets: readonly string[];
 }
 
 export async function runPriceCheckpoint(env: Env, tick: PassTick): Promise<void> {
@@ -257,7 +258,12 @@ export async function trackedPairAssets(env: Env, chainId: number): Promise<Addr
        WHERE chain_id = ?1 AND status = 'active' AND asset_type = 0 AND collateral_asset_type = 0
      UNION
      SELECT collateral_asset AS asset FROM loans
-       WHERE chain_id = ?1 AND status = 'active' AND asset_type = 0 AND collateral_asset_type = 0`,
+       WHERE chain_id = ?1 AND status = 'active' AND asset_type = 0 AND collateral_asset_type = 0
+     UNION
+     -- A basket loan's collateral is in its legs (#4537).
+     SELECT g.asset AS asset FROM collateral_legs g
+       JOIN loans l ON l.chain_id = g.chain_id AND l.loan_id = g.holder_id
+       WHERE g.chain_id = ?1 AND g.holder_kind = 'loan' AND l.status = 'active' AND l.asset_type = 0`,
   )
     .bind(chainId)
     .all<{ asset: string }>();
@@ -272,18 +278,25 @@ export async function trackedPairAssets(env: Env, chainId: number): Promise<Addr
  */
 export async function openGuardCandidates(env: Env, chainId: number, nowSec: number): Promise<GuardCandidate[]> {
   const rows = await env.DB.prepare(
-    `SELECT offer_id, lending_asset, collateral_asset FROM offers
-       WHERE chain_id = ?1 AND status = 'active' AND is_stub = 0
-         AND asset_type = 0 AND collateral_asset_type = 0
-         AND (expires_at = 0 OR expires_at > ?2)`,
+    `SELECT o.offer_id, o.lending_asset, COALESCE(g.asset, o.collateral_asset) AS collateral_asset
+       FROM offers o
+       LEFT JOIN collateral_legs g
+         ON g.chain_id = o.chain_id AND g.holder_kind = 'offer' AND g.holder_id = o.offer_id
+       WHERE o.chain_id = ?1 AND o.status = 'active' AND o.is_stub = 0
+         AND o.asset_type = 0 AND o.collateral_asset_type = 0
+         AND (o.expires_at = 0 OR o.expires_at > ?2)`,
   )
     .bind(chainId, nowSec)
     .all<{ offer_id: number | string; lending_asset: string; collateral_asset: string }>();
-  return (rows.results ?? []).map((r) => ({
-    offerId: BigInt(r.offer_id),
-    lendingAsset: r.lending_asset,
-    collateralAsset: r.collateral_asset,
-  }));
+  // One row per leg for a basket offer, one row for every other.
+  const byOffer = new Map<string, { offerId: bigint; lendingAsset: string; collateralAssets: string[] }>();
+  for (const r of rows.results ?? []) {
+    const key = String(r.offer_id);
+    const held = byOffer.get(key);
+    if (held !== undefined) held.collateralAssets.push(r.collateral_asset);
+    else byOffer.set(key, { offerId: BigInt(r.offer_id), lendingAsset: r.lending_asset, collateralAssets: [r.collateral_asset] });
+  }
+  return [...byOffer.values()];
 }
 
 /** Whether a `getOfferPriceGuard` result is a guard a fill reads: a limit is
@@ -581,7 +594,10 @@ async function readGuardAssets(
     if (g === undefined) unread += 1;
     else if (g) {
       guarded += 1;
-      out.push(o.lendingAsset, o.collateralAsset);
+      out.push(o.lendingAsset);
+      // #4537: a basket offer's single collateral field is empty (its legs
+      // live in their own record), so there is no single asset to checkpoint.
+      for (const a of o.collateralAssets) if (!/^0x0{40}$/i.test(a)) out.push(a);
     }
   }
   report.guardedOffers = guarded;

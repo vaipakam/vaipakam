@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { NO_RISES } from '../fees/waitingRises';
 import { decodeFunctionData, encodeEventTopics, encodeAbiParameters, type Abi, type Log } from 'viem';
 import { LendingBalanceFacetABI } from '@vaipakam/contracts/abis';
 import { autoLendDraft, INTENT, setupCall, setupSteps, type ParsedAutoLend } from './autoLend';
@@ -192,7 +193,7 @@ describe('the setup review: the signed renewal limit beside the re-lend setting 
       {
         draft: autoLendDraft(USDC, WETH, { ...parsed, renewal }, false, 0, preset),
         identity: 'x', readAt: 0, handover: true, rates: [], base: null, minFill: 1n, blocks: [], approvalSteps: 0, posture: 'open', risk: null,
-        roll: relend ? 'allowed' : 'not-allowed', ltvCap: null, calm: null, instantRecord: null, instantCleared: false, verdict: { kind: 'ok' },
+        roll: relend ? 'allowed' : 'not-allowed', ltvCap: null, calm: null, rises: NO_RISES, instantRecord: null, instantCleared: false, verdict: { kind: 'ok' },
         preset: { relend: ready, instant: 'available', roll: 'running' },
         effective: effectivePreset(preset, ready, 'available'),
         facts: { chainNow: 0n, minTermsAgeSec: 0n, unlent: 0n, lent: 0n, vaultSpendable: 0n, priority: false },
@@ -204,7 +205,7 @@ describe('the setup review: the signed renewal limit beside the re-lend setting 
   };
   const value = (r: ReturnType<typeof review>, label: string) => r.rows.find((x) => x.label === label)?.value;
 
-  it('states a limit of 0 as none allowed and re-lending as on, with the note that only re-lending decides now', () => {
+  it('states a limit of 0 beside re-lending on, with the note that the vault applies the limit', () => {
     const r = review(NO_RENEWAL, true);
     expect(value(r, 'autoLend.rowRenewCeiling')).toEqual({ kind: 'text', text: 'autoLend.renewNone' });
     expect(value(r, 'autoLend.rowRelend')).toEqual({ kind: 'text', text: 'autoLend.relendOn' });

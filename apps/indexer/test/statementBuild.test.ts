@@ -117,9 +117,6 @@ const WHEN_ARGS: Record<string, Record<string, unknown>> = {
   'CollateralConsolidated.lenderSide': { isLenderSide: true },
   'ReferralShareSettled.share': { outcome: 0 },
   'StagingDelivered.amount': { venue: 2 },
-  'FallbackCustodyMoved.retrySold': { move: FALLBACK_MOVE.RetryPulled },
-  'ClaimRetryExecuted.lender': { succeeded: true },
-  'ClaimRetryExecuted.borrower': { succeeded: true },
   'LoanSettlementBreakdown.lateFee': { interest: '5' },
   'LoanSettlementBreakdown.lateFeeOnly': { interest: '0' },
   'PaymentCreditedToVault.fromAnotherWallet': { amount: '500' },
@@ -201,6 +198,8 @@ function fixtureArgs(rule: RowRule): { args: Record<string, unknown>; parties: R
       }
     }
   });
+  // A field read one item at a time is a list of one here.
+  for (const f of rule.each ?? []) args[f] = [args[f]];
   return { args, parties };
 }
 
@@ -714,21 +713,15 @@ describe('statement rows: review round 2 (#4106)', () => {
     expect(buildLoanView(input(BUYER, events), 1).sellerClaim).toEqual({ grossOwed: '18', grossPaid: '10', paidAtClose: [], open: true, incomplete: false });
     expect(buildLoanView(input(OTHER, events), 1).sellerClaim).toEqual({ grossOwed: '5', grossPaid: '5', paidAtClose: [], open: false, incomplete: false });
   });
-
-  it('states a partial liquidation\'s bonus as a receipt for its liquidator, with no amount', () => {
-    const LIQ = '0x' + 'c5'.repeat(20);
-    const e = ev('LoanPartiallyLiquidated', { liquidator: LIQ, fractionBps: '2000', swappedCollateral: '100', proceeds: '90', principalRepaid: '80', interestRepaid: '5', hfAfter: '0' });
-    const row = buildStatement(input(LIQ, [e])).rows.find((r) => r.rule === 'LoanPartiallyLiquidated.liquidatorBonus')!;
-    expect(row).toMatchObject({ kind: 'Keeper bonus received', direction: 'in', amount: null, asset: USDC });
-  });
 });
 
 describe('statement rows: review round 3 (#4106)', () => {
-  it('names the debt a terminal forced sale settled as a gap, and keeps the lender’s stated receipt', () => {
-    const e = ev('ForcedSaleSettled', { kind: 2, debt: '1100', need: '1100', collateralSold: '9', proceeds: '1200', lenderPaid: '1080', handlingFee: '10', keeperBonus: '5', borrowerExtra: '85', collateralUnsold: '0', covered: true, keeper: BUYER });
+  it('states the debt a terminal forced sale settled, and the lender’s receipt with the treasury’s part as its fee', () => {
+    const e = ev('ForcedSaleSettled', { kind: 2, debt: '1100', need: '1100', collateralSold: '9', proceeds: '1200', lenderPaid: '1080', treasuryInterest: '20', handlingFee: '10', keeperBonus: '5', borrowerExtra: '85', collateralUnsold: '0', covered: true, keeper: BUYER });
     const debt = buildStatement(input(BORROWER, [e])).rows.find((r) => r.kind === 'Debt settled from sale proceeds')!;
-    expect(debt.amount).toBeNull();
-    expect(buildStatement(input(LENDER, [e])).rows.find((r) => r.rule === 'ForcedSaleSettled.lenderPaid')!.amount).toBe('1080');
+    expect(debt.amount).toBe('1100');
+    const got = buildStatement(input(LENDER, [e])).rows.find((r) => r.rule === 'ForcedSaleSettled.lenderPaid')!;
+    expect([got.amount, got.fee]).toEqual(['1100', '20']);
   });
 
   it('takes in-kind seller payouts off a fallback hand-over to the lender, and only in that asset', () => {
@@ -849,16 +842,52 @@ describe('statement rows: review round 4 (#4106)', () => {
   });
 });
 
-describe('statement rows: review round 5 (#4106)', () => {
-  it('shows the surplus a partial swap-to-repay holds for the borrower', () => {
-    const tx = '0x' + '51'.repeat(32);
-    const events = [
-      ev('LoanInterestPaid', { asset: USDC, gross: '10' }, { tx }),
-      ev('SwapToRepayPartialExecuted', { borrower: BORROWER, collateralIn: '3', principalOut: '150', partialPrincipal: '100' }, { tx }),
-    ];
-    const extra = buildStatement(input(BORROWER, events)).rows.filter((r) => r.rule === 'SwapToRepayPartialExecuted.surplus');
-    expect(extra.map((r) => [r.kind, r.direction, r.amount])).toEqual([['Extra returned', 'in', '40']]);
+describe('statement rows: the last sale (#3640)', () => {
+  const tx = '0x' + '64'.repeat(32);
+  const bought = (over: Record<string, unknown> = {}) => [
+    ev('LoanInterestPaid', { asset: USDC, gross: '10' }, { tx }),
+    ev(
+      'LastSaleBought',
+      {
+        buyer: BUYER, payAsset: USDC, paid: '1100', lenderPaid: '1009', treasuryPaid: '1', borrowerHeld: '90',
+        lotAssets: [WETH, PREPAY], lots: ['7', '20'], received: ['7', '19'], ...over,
+      },
+      { tx },
+    ),
+  ];
+  const rows = (w: string, e = bought()) => buildStatement(input(w, e)).rows.map((r) => [r.kind, r.direction, r.amount, r.asset]);
+
+  it('states each asset of the lot as its own row, and the parts of the price once', () => {
+    expect(rows(BUYER)).toEqual([
+      ['Collateral bought', 'in', '7', WETH],
+      ['Collateral bought', 'in', '19', PREPAY],
+      ['Price paid for collateral', 'out', '1100', USDC],
+    ]);
+    // The sale's interest is inside the debt it settled, never a row beside it.
+    expect(rows(BORROWER)).toEqual([
+      ['Collateral sold', 'out', '7', WETH],
+      ['Collateral sold', 'out', '20', PREPAY],
+      ['Debt settled from sale proceeds', 'out', '1010', USDC],
+      ['Extra returned', 'in', '90', USDC],
+    ]);
+    expect(rows(LENDER)).toEqual([['Liquidation or default proceeds received', 'in', '1009', USDC]]);
   });
+
+  it('pairs no amount with an asset when the lists differ in length', () => {
+    expect(rows(BORROWER, bought({ lots: ['7'] })).filter((r) => r[0] === 'Collateral sold')).toEqual([]);
+  });
+
+  it('states what an unsold lot handed over, in place of the default’s unstated amount', () => {
+    const e = [
+      ev('LastResortInKind', { silentAsset: WETH, lotAsset: WETH, lot: '7' }, { tx }),
+      ev('LoanDefaulted', { fallbackConsentFromBoth: true }, { tx }),
+    ];
+    expect(rows(BORROWER, e)).toEqual([['Collateral handed over', 'out', '7', WETH]]);
+    expect(rows(LENDER, e)).toEqual([['Collateral received instead', 'in', '7', WETH]]);
+  });
+});
+
+describe('statement rows: review round 5 (#4106)', () => {
 
   it('lists a rental partial repayment as a named gap for both sides', () => {
     const rental = { openings: new Map([[1, opening({ assetType: 1 })]]) };
@@ -871,26 +900,16 @@ describe('statement rows: review round 5 (#4106)', () => {
     expect(buildStatement(input(LENDER, e)).rows.map((r) => [r.rule, r.amount])).toEqual([['PartialRepaid.amountRepaid', '3']]);
   });
 
-  it('lists a successful fallback retry: the collateral sold and the proceeds as named gaps', () => {
+  it('states a fallback retry that sold through its settlement, like any other forced sale', () => {
     const tx = '0x' + '52'.repeat(32);
-    const ok = [
+    const events = [
       ev('FallbackCustodyMoved', { move: FALLBACK_MOVE.RetryPulled, asset: WETH, amount: '7', counterparty: LENDER }, { tx }),
-      ev('ClaimRetryExecuted', { succeeded: true, proceeds: '500' }, { tx }),
+      ev('ForcedSaleSettled', { kind: 4, debt: '450', need: '460', collateralSold: '7', proceeds: '500', lenderPaid: '440', treasuryInterest: '10', handlingFee: '10', keeperBonus: '0', borrowerExtra: '40', collateralUnsold: '0', covered: true, keeper: LENDER }, { tx }),
     ];
-    expect(buildStatement(input(BORROWER, ok)).rows.map((r) => [r.kind, r.amount])).toEqual([
-      ['Collateral sold', '7'],
-      ['Extra returned', null],
-    ]);
-    expect(buildStatement(input(LENDER, ok)).rows.map((r) => [r.kind, r.amount])).toEqual([['Liquidation or default proceeds received', null]]);
-    // A failed retry restores the collateral and moves nothing.
-    const failedTx = '0x' + '53'.repeat(32);
-    const failed = [
-      ev('FallbackCustodyMoved', { move: FALLBACK_MOVE.RetryPulled, asset: WETH, amount: '7' }, { tx: failedTx }),
-      ev('FallbackCustodyMoved', { move: FALLBACK_MOVE.RetryRestored, asset: WETH, amount: '7' }, { tx: failedTx }),
-      ev('ClaimRetryExecuted', { succeeded: false, proceeds: '0' }, { tx: failedTx }),
-    ];
-    expect(buildStatement(input(BORROWER, failed)).rows).toEqual([]);
-    expect(buildStatement(input(LENDER, failed)).rows).toEqual([]);
+    const rows = buildStatement(input(BORROWER, events)).rows;
+    expect(rows.filter((r) => r.kind === 'Collateral sold').map((r) => r.amount)).toEqual(['7']);
+    expect(rows.filter((r) => r.kind === 'Debt settled from sale proceeds').map((r) => r.amount)).toEqual(['450']);
+    expect(buildStatement(input(LENDER, events)).rows.map((r) => [r.kind, r.amount])).toEqual([['Liquidation or default proceeds received', '450']]);
   });
 
   it('lists the principal an offset completion returns as a named gap', () => {
@@ -980,14 +999,10 @@ describe('statement rows: review round 6 (#4106)', () => {
 });
 
 describe('statement rows: review round 7 (#4106)', () => {
-  it('lists a full swap-to-repay surplus as a named gap on both routes', () => {
-    for (const e of [
-      ev('SwapToRepayExecuted', { borrower: BORROWER, collateralIn: '3', principalOut: '1500' }),
-      ev('SwapToRepayIntentFilled', { consumed: '3', delivered: '1500', residualToBorrowerVault: '0' }),
-    ]) {
-      const extra = buildStatement(input(BORROWER, [e])).rows.filter((r) => r.kind === 'Extra returned');
-      expect(extra.map((r) => [r.amount, r.valueReason])).toEqual([[null, 'amount not stated']]);
-    }
+  it('lists a filled swap-to-repay order’s surplus as a named gap', () => {
+    const e = ev('SwapToRepayIntentFilled', { consumed: '3', delivered: '1500', residualToBorrowerVault: '0' });
+    const extra = buildStatement(input(BORROWER, [e])).rows.filter((r) => r.kind === 'Extra returned');
+    expect(extra.map((r) => [r.amount, r.valueReason])).toEqual([[null, 'amount not stated']]);
   });
 
   it('names the unstated treasury share on a daily rental receipt', () => {
@@ -1097,10 +1112,12 @@ describe('statement rows: review round 9 (#4106)', () => {
     expect(buildStatement(input(LENDER, [outflow(3, BUYER)])).rows).toEqual([]);
   });
 
-  it('lists a partial liquidation’s handling fee and bonus as the borrower’s sale cost', () => {
-    const e = ev('LoanPartiallyLiquidated', { liquidator: BUYER, fractionBps: '2000', swappedCollateral: '1', proceeds: '600', principalRepaid: '500', interestRepaid: '40', hfAfter: '0' });
+  it('lists a part sale’s handling fee and bonus as the borrower’s sale cost', () => {
+    const e = ev('PartSaleSettled', { keeper: BUYER, proceeds: '600', principalRepaid: '500', interestPaid: '40', lateFee: '0', treasuryCut: '4', handlingFee: '48', keeperBonus: '12' });
     const cost = buildStatement(input(BORROWER, [e])).rows.filter((r) => r.kind === 'Sale handling fee and keeper bonus paid');
     expect(cost.map((r) => [r.direction, r.amount])).toEqual([['out', '60']]);
+    const bonus = buildStatement(input(BUYER, [e])).rows.map((r) => [r.kind, r.amount]);
+    expect(bonus).toEqual([['Keeper bonus received', '12']]);
   });
 
   it('builds a statement over many loans in linear time', () => {
@@ -1381,7 +1398,7 @@ describe('statement rows: a refused treasury share at a collateral sale (#4106 f
   it('states the parked share as part of the debt paid and its fee', () => {
     const tx = '0x' + '74'.repeat(32);
     const events = [
-      ev('TreasuryShareParked', { owner: BORROWER, asset: USDC, amount: '10' }, { tx, loanId: null }),
+      ev('TreasuryShareParked', { loanId: '1', owner: BORROWER, asset: USDC, amount: '10' }, { tx, loanId: null }),
       ev('CollateralSaleProceedsSplit', { asset: USDC, proceeds: '150', lenderAmount: '100', treasuryAmount: '0', borrowerAmount: '40', lender: LENDER, borrower: BORROWER }, { tx }),
       // Its later release is no new charge.
       ev('TreasuryShareReleased', { owner: BORROWER, asset: USDC, amount: '10', accrued: '10' }, { tx: '0x' + '75'.repeat(32), loanId: null, block: 200 }),
@@ -1397,9 +1414,9 @@ describe('statement rows: a refused treasury share at a collateral sale (#4106 f
     const tx = '0x' + '77'.repeat(32);
     const events = [
       // A repayment of loan 2 parks 7 and states itself, then loan 1's sale parks 3.
-      ev('TreasuryShareParked', { owner: BORROWER, asset: USDC, amount: '7' }, { tx, loanId: null }),
+      ev('TreasuryShareParked', { loanId: '2', owner: BORROWER, asset: USDC, amount: '7' }, { tx, loanId: null }),
       ev('LoanSettlementBreakdown', { asset: USDC }, { tx, loanId: 2 }),
-      ev('TreasuryShareParked', { owner: BORROWER, asset: USDC, amount: '3' }, { tx, loanId: null }),
+      ev('TreasuryShareParked', { loanId: '1', owner: BORROWER, asset: USDC, amount: '3' }, { tx, loanId: null }),
       ev('CollateralSaleProceedsSplit', { asset: USDC, proceeds: '150', lenderAmount: '100', treasuryAmount: '0', borrowerAmount: '47', lender: LENDER, borrower: BORROWER }, { tx }),
     ];
     const debt = buildStatement(input(BORROWER, events)).rows.find((r) => r.rule === 'CollateralSaleProceedsSplit.debt');
@@ -1451,12 +1468,25 @@ describe('statement rows: review round 18 (#4106)', () => {
     expect(buildStatement(input(BORROWER, e)).rows.find((r) => r.direction === 'out')!.note).toBeNull();
   });
 
-  it('states the principal a full swap-to-repay repaid as an outgoing gap for the borrower', () => {
-    for (const kind of ['SwapToRepayExecuted', 'SwapToRepayIntentFilled']) {
-      const e = [ev(kind, { borrower: BORROWER, collateralIn: '5', principalOut: '110', consumed: '5', delivered: '110' })];
-      const rows = buildStatement(input(BORROWER, e), VPFI).rows.filter((r) => r.kind === 'Principal repaid by collateral swap');
-      expect(rows.map((r) => [r.direction, r.amount, r.valueReason])).toEqual([['out', null, 'amount not stated']]);
-    }
+  it('states the principal a filled swap-to-repay order repaid as an outgoing gap for the borrower', () => {
+    const e = [ev('SwapToRepayIntentFilled', { borrower: BORROWER, consumed: '5', delivered: '110' })];
+    const rows = buildStatement(input(BORROWER, e), VPFI).rows.filter((r) => r.kind === 'Principal repaid by collateral swap');
+    expect(rows.map((r) => [r.direction, r.amount, r.valueReason])).toEqual([['out', null, 'amount not stated']]);
+  });
+
+  it('states every figure of a swap-to-repay, its interest once', () => {
+    const tx = '0x' + '5b'.repeat(32);
+    const interest = ev('LoanInterestPaid', { asset: USDC, gross: '10' }, { tx });
+    const settled = ev('SwapToRepaySettled', { closed: true, proceeds: '150', principal: '100', interest: '10', lateFee: '2', lenderPaid: '109', treasuryDue: '1', treasuryReceived: '1', borrowerSurplus: '40' }, { tx });
+    const events = [interest, settled, ev('SwapToRepayExecuted', { borrower: BORROWER, collateralIn: '3', principalOut: '150' }, { tx })];
+    const pick = (w: string, e = events) => buildStatement(input(w, e)).rows.map((r) => [r.kind, r.direction, r.amount]);
+    expect(pick(BORROWER)).toEqual([
+      ['Principal repaid', 'out', '100'],
+      ['Interest paid', 'out', '10'],
+      ['Extra returned', 'in', '40'],
+      ['Collateral sold', 'out', '3'],
+    ]);
+    expect(pick(LENDER, [settled])).toEqual([['Principal returned', 'in', '100'], ['Interest received', 'in', '10']]);
   });
 });
 
@@ -1530,6 +1560,7 @@ describe('statement rows: review round 20 (#4106)', () => {
     const LIQ = '0x' + 'e1'.repeat(20);
     const events = [
       ev('LoanInterestPaid', { asset: USDC, gross: '10' }, { tx }),
+      ev('PartSaleSettled', { keeper: LIQ, proceeds: '120', principalRepaid: '100', interestPaid: '10', lateFee: '0', treasuryCut: '1', handlingFee: '5', keeperBonus: '5' }, { tx }),
       ev('LoanPartiallyLiquidated', { liquidator: LIQ, fractionBps: '2000', swappedCollateral: '1', proceeds: '120', principalRepaid: '100', interestRepaid: '10', hfAfter: '0' }, { tx }),
       // The lender then sells: 20 held earlier is released to it.
       ev('SellerInterestPaid', { seller: LENDER, asset: USDC, gross: '20', net: '20', credited: '20' }, { tx }),
@@ -1537,8 +1568,8 @@ describe('statement rows: review round 20 (#4106)', () => {
     ];
     const got = buildStatement(input(LENDER, events)).rows.filter((r) => r.direction === 'in' && r.asset === USDC);
     expect(got.map((r) => [r.rule, r.amount])).toEqual([
-      ['LoanInterestPaid.gross', '10'],
-      ['LoanPartiallyLiquidated.principalRepaid', '100'],
+      ['PartSaleSettled.principalRepaid', '100'],
+      ['PartSaleSettled.interestPaid', '10'],
     ]);
   });
   it('states a terminal seller-claim close on its own net basis, apart from the gross paid while open', () => {
@@ -1556,19 +1587,18 @@ describe('statement rows: review round 20 (#4106)', () => {
     });
   });
 
-  it('states a listed sale’s rate shortfall for both parties, with the amount as a gap', () => {
-    const e = [ev('LoanSaleCompleted', { originalLender: LENDER, newLender: BUYER })];
-    const pick = (w: string) =>
-      buildStatement(input(w, e)).rows.filter((r) => r.rule === 'LoanSaleCompleted.shortfall').map((r) => [r.kind, r.direction, r.amount]);
-    expect(pick(LENDER)).toEqual([['Sale shortfall paid', 'out', null]]);
-    expect(pick(BUYER)).toEqual([['Sale shortfall received', 'in', null]]);
+  it('states a sale’s price and what the seller owed the buyer from it, for both parties and both routes', () => {
+    const divided = ev('LenderSalePaymentDivided', { seller: LENDER, buyer: BUYER, asset: USDC, price: '100', toBuyer: '7', toSeller: '93' });
+    for (const sale of [
+      ev('LoanSaleCompleted', { originalLender: LENDER, newLender: BUYER }),
+      ev('LoanSold', { originalLender: LENDER, newLender: BUYER, shortfallPaid: '7' }),
+    ]) {
+      const pick = (w: string) => buildStatement(input(w, [divided, sale])).rows.map((r) => [r.kind, r.direction, r.amount]);
+      expect(pick(LENDER)).toEqual([['Lender position sold', 'in', '100'], ['Sale shortfall paid', 'out', '7']]);
+      expect(pick(BUYER)).toEqual([['Lender position bought', 'out', '100'], ['Sale shortfall received', 'in', '7']]);
+    }
   });
 
-  it('states a direct sale’s rate shortfall as the buyer’s receipt too', () => {
-    const e = [ev('LoanSold', { originalLender: LENDER, newLender: BUYER, shortfallPaid: '7' })];
-    const got = buildStatement(input(BUYER, e)).rows.filter((r) => r.rule === 'LoanSold.shortfallPaid');
-    expect(got.map((r) => [r.kind, r.direction, r.amount])).toEqual([['Sale shortfall received', 'in', '7']]);
-  });
 });
 
 describe('statement rows: review round 22 (#4106)', () => {
@@ -1964,14 +1994,14 @@ describe('statement rows: basket swap-to-repay (#4537 C3b)', () => {
 });
 
 describe('statement rows: basket sales (#4537 part E)', () => {
-  it('states a basket reduce’s interest once: from LoanInterestPaid when it is in the same transaction', () => {
+  it('states a part sale’s interest once, from the settlement, when LoanInterestPaid is in the same transaction', () => {
     const tx = '0x' + '4'.repeat(64);
-    const reduce = ev('BasketReduceSettled', { slice: '1', need: '300', proceeds: '310', principalRepaid: '200', interestPaid: '40', lateFee: '5', lenderPaid: '240', handlingFee: '4', keeperBonus: '6', keeper: BUYER, asset: USDC }, { tx });
-    const alone = buildStatement(input(LENDER, [reduce])).rows.filter((r) => r.rule === 'BasketReduceSettled.interestPaid');
-    // The lender's part is 240 of the 245 repaid: the other 5 is the treasury's share.
+    const interest = ev('LoanInterestPaid', { asset: USDC, gross: '45' }, { tx });
+    const sale = ev('PartSaleSettled', { slice: '1', need: '300', proceeds: '260', principalRepaid: '200', interestPaid: '40', lateFee: '5', lenderPaid: '240', treasuryCut: '5', handlingFee: '4', keeperBonus: '6', keeper: BUYER }, { tx });
+    const alone = buildStatement(input(LENDER, [sale])).rows.filter((r) => r.rule === 'PartSaleSettled.interestPaid');
     expect(alone.map((r) => [r.amount, r.fee, r.feeReason])).toEqual([['45', '5', null]]);
-    const withPaid = buildStatement(input(LENDER, [ev('LoanInterestPaid', { asset: USDC, gross: '45' }, { tx }), reduce])).rows;
-    expect(withPaid.filter((r) => r.rule === 'BasketReduceSettled.interestPaid')).toHaveLength(0);
+    const withPaid = buildStatement(input(LENDER, [interest, sale])).rows;
+    expect(withPaid.filter((r) => r.kind === 'Interest received').map((r) => [r.rule, r.amount])).toEqual([['PartSaleSettled.interestPaid', '45']]);
   });
 
   it('states the debt a terminal basket sale settled as the lender’s receipt plus the treasury’s interest cut, and the lender’s receipt as the same figure with that cut as its fee', () => {
@@ -2014,11 +2044,6 @@ describe('statement rows: basket sales (#4537 part E)', () => {
     expect(total(BORROWER)).toEqual([['out', '50']]);
   });
 
-  it('states what a leg lost on the way out and back when its sale did not happen, and nothing when it came back whole', () => {
-    const rows = (returned: string) => buildStatement(input(BORROWER, [ev('BasketLegUnsold', { asset: WETH, amount: '100', returned })])).rows;
-    expect(rows('96').map((r) => [r.rule, r.direction, r.kind, r.amount])).toEqual([['BasketLegUnsold.lost', 'out', 'Collateral lost in transfer', '4']]);
-    expect(rows('100')).toHaveLength(0);
-  });
 
   it('charges a lender slice and a treasury share to the record borrower’s vault after the borrower token moved (Codex #4824 r6)', () => {
     // The borrower position changed hands before the close-out: the moves

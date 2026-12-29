@@ -39,7 +39,6 @@ import {
   decodeFunctionData,
   encodeAbiParameters,
   keccak256,
-  parseAbi,
   parseAbiItem,
   toHex,
   type Abi,
@@ -47,19 +46,6 @@ import {
   type Hex,
   type PublicClient,
 } from 'viem';
-
-/** The parts of `VaipakamTimelock`'s interface this reader uses. They are
- *  OpenZeppelin's `TimelockController` shapes plus the pending list. The
- *  package test pins them to the committed ABI. */
-export const GOVERNANCE_TIMELOCK_READ_ABI = parseAbi([
-  'function getPendingProposalsCount() view returns (uint256)',
-  'function getPendingProposals(uint32 offset, uint32 limit) view returns ((bytes32 id, uint256 eta, bool ready)[] page)',
-  'function getMinDelay() view returns (uint256)',
-  'function MIN_DELAY_FLOOR() view returns (uint256)',
-  'function standardDelay() view returns (uint256)',
-  'function STANDARD_DELAY_FLOOR() view returns (uint256)',
-  'function isOperationDone(bytes32 id) view returns (bool)',
-]);
 
 export const CALL_SCHEDULED_EVENT = parseAbiItem(
   'event CallScheduled(bytes32 indexed id, uint256 indexed index, address target, uint256 value, bytes data, bytes32 predecessor, uint256 delay)',
@@ -82,11 +68,6 @@ export type QueuedOperationDetails =
       /** Single-call `schedule`, or a `scheduleBatch` of these calls. */
       form: 'single' | 'batch';
       calls: GovernanceCall[];
-      predecessor: Hex;
-      /** Whether the predecessor has run, read at the queue's block: the
-       *  timelock refuses to run this operation until it has. `null` when
-       *  there is no predecessor (it is zero). */
-      predecessorDone: boolean | null;
       salt: Hex;
       /** The delay it was scheduled with, in seconds. */
       delay: bigint;
@@ -110,8 +91,24 @@ export interface QueuedOperation {
   id: Hex;
   /** Earliest execution time, unix seconds, as the timelock stores it. */
   eta: bigint;
-  /** The timelock's own answer: the delay has passed and it has not run. */
+  /** The timelock's own answer: it could run now. Its wait is over, it is
+   *  neither void nor lapsed, and the operation it waits for, if any, has
+   *  run. */
   ready: boolean;
+  /** The timelock's own answer: the wallet that queued it no longer holds
+   *  the right it was queued under, so it can never run. */
+  isVoid: boolean;
+  /** The operation that must run first; `null` for none. */
+  predecessor: Hex | null;
+  /** Whether that operation has run, read at the queue's block. `null` when
+   *  there is none. */
+  predecessorDone: boolean | null;
+  /** The last moment it can run, unix seconds. After it the timelock refuses
+   *  to run the operation, which stays listed until it is cancelled or
+   *  queued again. */
+  lapsesAt: bigint;
+  /** Whether that moment had passed at the block the queue was read at. */
+  lapsed: boolean;
   details: QueuedOperationDetails;
 }
 
@@ -128,6 +125,10 @@ export interface GovernanceQueue {
 }
 
 export interface ReadGovernanceQueueOptions {
+  /** The compiled `VaipakamTimelock` ABI (`@vaipakam/contracts/abis`). It is
+   *  the only statement of the timelock's reads, so a changed row shape can
+   *  never be decoded by an older copy of it. */
+  timelockAbi: Abi;
   /** Widest `eth_getLogs` range the endpoint allows, in blocks, both ends
    *  included (the RPC proxy's `RPC_PROXY_MAX_LOG_RANGE_BLOCKS`). */
   maxLogRange: number;
@@ -209,7 +210,7 @@ function prove(id: Hex, logs: ScheduledLog[], salt: Hex): QueuedOperationDetails
   const predecessor = sorted[0].predecessor;
   if (sorted.some((l) => l.predecessor !== predecessor || l.delay !== sorted[0].delay)) return null;
   const calls = sorted.map((l) => l.call);
-  const base = { calls, predecessor, predecessorDone: null, salt, delay: sorted[0].delay, scheduledBlock: sorted[0].block, scheduledTx: sorted[0].tx } as const;
+  const base = { calls, salt, delay: sorted[0].delay, scheduledBlock: sorted[0].block, scheduledTx: sorted[0].tx } as const;
   if (calls.length === 1 && hashOperation(calls[0], predecessor, salt) === id) return { kind: 'proved', form: 'single', ...base };
   if (hashOperationBatch(calls, predecessor, salt) === id) return { kind: 'proved', form: 'batch', ...base };
   return null;
@@ -348,6 +349,16 @@ async function detailsFor(
   return { kind: 'unknown', reason: sawUnproved ? 'unproved' : 'not-found', searched };
 }
 
+/** One row of `getPendingProposals`, by the contract's own field names. */
+interface PendingRow {
+  id: Hex;
+  eta: bigint;
+  ready: boolean;
+  void_: boolean;
+  predecessor: Hex;
+  lapsesAt: bigint;
+}
+
 /** Read the governance timelock's queue at one block, each operation's
  *  action proved against its stored id or stated as unknown. */
 export async function readGovernanceQueue(
@@ -369,7 +380,7 @@ export async function readGovernanceQueue(
       | 'isOperationDone',
     args?: readonly unknown[],
   ) =>
-    client.readContract({ address: timelock, abi: GOVERNANCE_TIMELOCK_READ_ABI, functionName, args, blockNumber } as never) as Promise<T>;
+    client.readContract({ address: timelock, abi: opts.timelockAbi, functionName, args, blockNumber } as never) as Promise<T>;
 
   // Both waits (#3828) are read like every other value: a failed read fails
   // the whole read, which the caller states, never a guessed wait.
@@ -382,9 +393,9 @@ export async function readGovernanceQueue(
   ]);
   const standard = { current: standardDelay, floor: standardFloor };
   const pageSize = opts.pageSize ?? 50;
-  const pending: { id: Hex; eta: bigint; ready: boolean }[] = [];
+  const pending: PendingRow[] = [];
   for (let offset = 0; BigInt(offset) < count; offset += pageSize) {
-    const page = await read<readonly { id: Hex; eta: bigint; ready: boolean }[]>('getPendingProposals', [offset, pageSize]);
+    const page = await read<readonly PendingRow[]>('getPendingProposals', [offset, pageSize]);
     pending.push(...page);
     if (page.length < pageSize) break;
   }
@@ -394,10 +405,9 @@ export async function readGovernanceQueue(
     const details = await detailsFor(client, timelock, op, { restart: { current: minDelay, floor }, standard }, blockNumber, opts);
     // The timelock runs an operation only after its predecessor has run, so
     // an elapsed delay alone does not make it runnable.
-    if (details.kind === 'proved' && details.predecessor !== ZERO32) {
-      details.predecessorDone = await read<boolean>('isOperationDone', [details.predecessor]);
-    }
-    operations.push({ ...op, details });
+    const predecessor = op.predecessor === ZERO32 ? null : op.predecessor;
+    const predecessorDone = predecessor === null ? null : await read<boolean>('isOperationDone', [predecessor]);
+    operations.push({ id: op.id, eta: op.eta, ready: op.ready, isVoid: op.void_, predecessor, predecessorDone, lapsesAt: op.lapsesAt, lapsed: latest.timestamp > op.lapsesAt, details });
   }
   // Soonest first: the change that can run next leads.
   operations.sort((a, b) => (a.eta < b.eta ? -1 : a.eta > b.eta ? 1 : 0));
@@ -418,7 +428,6 @@ const ROLE_NAMES = [
   'PAUSER_ROLE',
   'UNPAUSER_ROLE',
   'KYC_ADMIN_ROLE',
-  'ORACLE_ADMIN_ROLE',
   'RISK_ADMIN_ROLE',
   'VAULT_ADMIN_ROLE',
   'WATCHER_ROLE',
@@ -428,6 +437,7 @@ const ROLE_NAMES = [
   'PROPOSER_ROLE',
   'EXECUTOR_ROLE',
   'CANCELLER_ROLE',
+  'URGENT_APPROVER_ROLE',
 ] as const;
 
 const ROLE_BY_HASH: ReadonlyMap<string, string> = new Map<string, string>([
@@ -457,6 +467,11 @@ export interface DescribedArg {
   value: string;
 }
 
+/** The features a stop turns off at once and a queued call starts again, in
+ *  the order of the contract's `FeatureSwitch` (append only there). */
+export const FEATURE_SWITCHES = ['keepers', 'swap-venue', 'aggregator-adapters', 'peer-ltv-reads', 'auto-extend', 'auto-refinance'] as const;
+export type FeatureSwitch = (typeof FEATURE_SWITCHES)[number];
+
 /** What one call will do, in data a surface can put into its own words. */
 export interface DescribedCall {
   target: Address;
@@ -475,9 +490,22 @@ export interface DescribedCall {
   action:
     | { kind: 'diamond-cut'; add: number; replace: number; remove: number; facets: number; init: Address }
     | { kind: 'role'; change: 'grant' | 'revoke' | 'renounce'; role: string; account: Address }
-    | { kind: 'delay'; newDelay: bigint }
+    /** The timelock's two waits. `restart` is the short one, which lifting a
+     *  pause then in force and an approved urgent fix may use; `standard` is
+     *  the one every other change waits. */
+    | { kind: 'delay'; wait: 'standard' | 'restart'; newDelay: bigint }
     | { kind: 'pause' }
-    | { kind: 'unpause' }
+    /** `pause` is the number of the one pause it lifts: it does nothing
+     *  if any other pause is in force. Null for a plain unpause, which lifts
+     *  whichever pause is in force when it runs. `asset` is set when it lifts
+     *  one asset's pause, null for the whole contract. */
+    | { kind: 'unpause'; pause: bigint | null; asset: Address | null }
+    /** Starts one stopped feature again. `subject` is the sale venue for
+     *  `swap-venue`, null for a switch that covers the whole feature.
+     *  `stops` ties it to one stop: a later stop makes it refuse. */
+    | { kind: 'restart-feature'; feature: FeatureSwitch; subject: Address | null; stops: bigint }
+    /** Ends the network's Closing state; `closing` ties it to one closing. */
+    | { kind: 'reopen-network'; closing: bigint }
     | { kind: 'ownership'; newOwner: Address }
     | { kind: 'upgrade'; implementation: Address }
     | { kind: 'call' }
@@ -543,11 +571,29 @@ function actionOf(fn: string, a: readonly unknown[]): DescribedCall['action'] {
       };
     }
     case 'updateDelay':
-      return { kind: 'delay', newDelay: a[0] as bigint };
+      return { kind: 'delay', wait: 'restart', newDelay: a[0] as bigint };
+    case 'updateStandardDelay':
+      return { kind: 'delay', wait: 'standard', newDelay: a[0] as bigint };
     case 'pause':
       return { kind: 'pause' };
     case 'unpause':
-      return { kind: 'unpause' };
+      return { kind: 'unpause', pause: null, asset: null };
+    case 'unpauseIfPauseEpoch':
+    case 'unpauseIfPauseCount':
+      return { kind: 'unpause', pause: a[0] as bigint, asset: null };
+    case 'unpauseAsset':
+      return { kind: 'unpause', pause: null, asset: a[0] as Address };
+    case 'unpauseAssetIfPauseCount':
+      return { kind: 'unpause', pause: a[1] as bigint, asset: a[0] as Address };
+    case 'restartFeature': {
+      // A member this build doesn't know stays a plain call, with its number.
+      const feature = FEATURE_SWITCHES[Number(a[0])];
+      if (!feature) return { kind: 'call' };
+      const subject = a[1] as Address;
+      return { kind: 'restart-feature', feature, subject: /^0x0{40}$/i.test(subject) ? null : subject, stops: a[2] as bigint };
+    }
+    case 'reopenNetworkIfClosingCount':
+      return { kind: 'reopen-network', closing: a[0] as bigint };
     case 'transferOwnership':
       return { kind: 'ownership', newOwner: a[0] as Address };
     case 'upgradeTo':
@@ -557,6 +603,15 @@ function actionOf(fn: string, a: readonly unknown[]): DescribedCall['action'] {
       return { kind: 'call' };
   }
 }
+
+const FEATURE_WORDS: Readonly<Record<FeatureSwitch, string>> = {
+  keepers: 'the keepers acting for users',
+  'swap-venue': 'the sale venue',
+  'aggregator-adapters': 'the adapters of outside lending products',
+  'peer-ltv-reads': 'the readings of outside lending limits',
+  'auto-extend': 'automatic extension',
+  'auto-refinance': 'automatic refinancing',
+};
 
 /** One English line for an ops alert. Surfaces with their own copy (the
  *  app's locales) phrase `action` themselves instead. */
@@ -577,11 +632,17 @@ function actionSentence(d: DescribedCall): string {
     case 'role':
       return `${a.change === 'grant' ? 'Grants' : a.change === 'revoke' ? 'Revokes' : 'Renounces'} ${a.role} ${a.change === 'grant' ? 'to' : 'from'} ${a.account} on ${where}.`;
     case 'delay':
-      return `Sets the timelock's minimum delay to ${a.newDelay.toString()} seconds.`;
+      return a.wait === 'standard'
+        ? `Sets the timelock's standard wait, for every change that may not use the short one, to ${a.newDelay.toString()} seconds.`
+        : `Sets the timelock's short wait, for lifting a pause then in force, starting a stopped feature again and an approved urgent fix only, to ${a.newDelay.toString()} seconds.`;
     case 'pause':
       return `Pauses ${where}.`;
     case 'unpause':
-      return `Unpauses ${where}.`;
+      return `Unpauses ${a.asset ? `the asset ${a.asset} on ` : ''}${where}${a.pause === null ? ', whichever pause is in force when it runs' : `, only while pause number ${a.pause.toString()} is the one in force`}.`;
+    case 'restart-feature':
+      return `Starts ${FEATURE_WORDS[a.feature]}${a.subject ? ` ${a.subject}` : ''} again on ${where}, only while stop number ${a.stops.toString()} is the latest one.`;
+    case 'reopen-network':
+      return `Reopens the network on ${where} for new business, only while closing number ${a.closing.toString()} is the latest one.`;
     case 'ownership':
       return /^0x0{40}$/i.test(a.newOwner)
         ? `Calls transferOwnership with the zero address on ${where}: on a two-step owner this cancels a pending handover.`

@@ -47,7 +47,7 @@ contract ServiceCapacityArmingTest is SetupTest {
     event CapacityDepositEpochArchived(uint64 indexed epoch, address indexed token, address indexed newToken, address escrow, uint256 total);
     event CapacityDepositMigrated(uint8 indexed role, address indexed operator, uint64 indexed epoch, address token, uint256 amount);
     event CapacityCurveSet(uint8 indexed role, uint256 freeTier, uint256 freeRatePerSec, uint256 bondAt4x, uint256 classCost, uint64 epoch);
-    event CapacityDepositParked(uint8 indexed role, address indexed operator, uint64 indexed rotationEpoch, uint256 requested, uint256 parkedRequest);
+    event CapacityDepositParked(uint8 indexed role, address indexed operator, uint64 indexed rotationEpoch, uint256 requested, uint256 parkedRequest, uint256 postBalance, uint256 eligibleAfter);
     event CapacityDepositArmed(
         uint8 indexed role, address indexed operator, uint64 indexed rotationEpoch, address token, uint256 armed, uint256 balance, uint256 eligibleAfter
     );
@@ -513,7 +513,7 @@ contract ServiceCapacityArmingTest is SetupTest {
         ProfileFacet(address(diamond)).setSanctionsOracle(address(m));
         m.setFlagged(op, true);
         vm.expectEmit(true, true, true, true, address(diamond));
-        emit CapacityDepositParked(SOLVER, op, 0, 50e18, 50e18);
+        emit CapacityDepositParked(SOLVER, op, 0, 50e18, 50e18, 50e18, 50e18);
         vm.prank(op);
         (uint8 status, uint256 paid) = _f().withdrawArchivedCapacityDeposit(SOLVER, 0);
         assertEq(status, LibServiceCapacity.STATUS_PARKED);

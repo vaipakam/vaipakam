@@ -3,11 +3,20 @@ pragma solidity ^0.8.29;
 
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibRevert} from "../libraries/LibRevert.sol";
+import {LibLegAttempt} from "../libraries/LibLegAttempt.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
+import {LibCollateralInVault} from "../libraries/LibCollateralInVault.sol";
+import {IForcedPullHost} from "../interfaces/IForcedPullHost.sol";
+import {LibSanctionedLock} from "../libraries/LibSanctionedLock.sol";
+import {IOfferListingHost} from "../libraries/LibOfferListing.sol";
+import {IBasketLienHost} from "../interfaces/IBasketLienHost.sol";
 import {LibAuth} from "../libraries/LibAuth.sol";
 import {LibConsolidation} from "../libraries/LibConsolidation.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 import {DiamondPausable} from "../libraries/LibPausable.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
 
 /**
@@ -29,6 +38,7 @@ import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
  *         {ConsolidationNotAllowed}.
  */
 contract ConsolidationFacet is
+    IForcedPullHost,
     DiamondReentrancyGuard,
     DiamondPausable,
     IVaipakamErrors
@@ -37,8 +47,23 @@ contract ConsolidationFacet is
     ///      other than the Diamond itself (a cross-facet call).
     error OnlyDiamondInternal();
 
-    /// @notice #658 — internal-only EAGER consolidation entry for close-out
-    ///         hosts. `LibConsolidation.consolidateToHolder` is an `internal`
+    /// @notice A closing step went on without moving a side to its holder: the
+    ///         move failed and the side's assets are whole in `stored`'s vault,
+    ///         which the step reads and the claims later pay `holder` from.
+    /// @param loanId       The loan.
+    /// @param isLenderSide true for the lender side, false for the borrower's.
+    /// @param stored       The recorded party whose vault still holds the side.
+    /// @param holder       The current holder of the side's position token.
+    /// @param reason       The failure's error selector, 0 when it named none.
+    /// @custom:event-category informational/settlement
+    event PositionSideStayed(
+        uint256 indexed loanId, bool isLenderSide, address indexed stored, address indexed holder, bytes4 reason
+    );
+
+    /// @notice #658 — internal-only consolidation of one side, for a step its
+    ///         holder makes: a token that refuses the holder's vault stops the
+    ///         step. A step that must go on uses {consolidateSideOrStay} or
+    ///         {eagerConsolidateBothSides}. `LibConsolidation.consolidateToHolder` is an `internal`
     ///         library fn that INLINES its whole orchestrator into each caller;
     ///         size-constrained facets (RiskFacet sits ~347 bytes under EIP-170;
     ///         PrecloseFacet ~1,194) can't absorb that. They instead call this
@@ -63,24 +88,113 @@ contract ConsolidationFacet is
         );
     }
 
-    /// @notice #658 — internal-only EAGER consolidation of BOTH sides in one
-    ///         cross-facet call. Lets a both-side close-out host (the liquidation
-    ///         family) trigger borrower + lender consolidation with a single
-    ///         `crossFacetCall`, halving the call-site bytecode in the
-    ///         size-constrained caller (vs. two `eagerConsolidateToHolder`
-    ///         calls). Same internal-only gate + `Tier2CloseOut` semantics.
+    /// @notice Internal-only consolidation of both sides, for every step that
+    ///         closes, sells from or pays a loan. A move that fails doesn't
+    ///         stop the step while the side is whole where it stands: it stays
+    ///         there (see {consolidateSideOrStay}).
     function eagerConsolidateBothSides(uint256 loanId) external {
         if (msg.sender != address(this)) revert OnlyDiamondInternal();
-        LibConsolidation.consolidateToHolder(
-            loanId,
-            /* isLenderSide */ false,
-            LibConsolidation.Ctx.Tier2CloseOut
+        _moveOrStay(loanId, /* isLenderSide */ false);
+        _moveOrStay(loanId, /* isLenderSide */ true);
+    }
+
+    /// @notice {eagerConsolidateBothSides} for one side.
+    /// @dev    A side moves whole or not at all, since one lien names one
+    ///         vault. When the move fails and the side's assets are whole in
+    ///         the stored owner's vault, whatever the failure was, the side
+    ///         stays there and the step goes on from that vault, as it does
+    ///         for a holder the consolidation skips: the claims pay the holder
+    ///         from there, and {PositionSideStayed} says why. The failure
+    ///         surfaces when the assets are not whole there, when the attempt
+    ///         was short of gas, when a route is missing, and for the refusals
+    ///         {LibLegAttempt.attempt} never takes for a token's.
+    function consolidateSideOrStay(uint256 loanId, bool isLenderSide) external {
+        if (msg.sender != address(this)) revert OnlyDiamondInternal();
+        _moveOrStay(loanId, isLenderSide);
+    }
+
+    /// @dev {consolidateSideOrStay}. A side that stands with its holder has
+    ///      nothing to move, so it needs no attempt and none of its gas.
+    function _moveOrStay(uint256 loanId, bool isLenderSide) private {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.Loan storage loan = s.loans[loanId];
+        address stored = isLenderSide ? loan.lender : loan.borrower;
+        address holder = LibPositionNFT.holderOrZero(isLenderSide ? loan.lenderTokenId : loan.borrowerTokenId);
+        if (holder == stored) {
+            LibConsolidation.consolidateToHolder(loanId, isLenderSide, LibConsolidation.Ctx.Tier2CloseOut);
+            return;
+        }
+        // A listing that sells nothing any more ends on its own, so a move
+        // that fails doesn't bring it back. If ending it fails, the move
+        // tries it again and that answer counts.
+        if (!isLenderSide && s.offerPrepayListingOrderHash[uint96(loan.offerId)] != bytes32(0)) {
+            LibLegAttempt.attempt(
+                abi.encodeCall(IOfferListingHost.endOfferListingUnlessLive, (uint96(loan.offerId)))
+            );
+        }
+        bytes memory move = abi.encodeCall(this.eagerConsolidateToHolder, (loanId, isLenderSide));
+        bool ok;
+        bytes memory ret;
+        if (isLenderSide) {
+            (ok, ret) = LibLegAttempt.attempt(move);
+            if (!ok) {
+                // Only held money moves here: without any, no token refused.
+                uint256 held = s.heldForLender[loanId];
+                if (held == 0) LibRevert.bubbleOnFailureTyped(false, ret, bytes4(0));
+                LibLegAttempt.requireTokenRefused(stored, loan.principalAsset, held, ret);
+            }
+        } else if (LibLoanCollateral.isBasket(loan)) {
+            // Each leg is its own attempt on the basket lien host, which
+            // names the one that refused.
+            (ok, ret) = address(this).call(move);
+            // selector + (uint256 loanId, address asset)
+            if (!ok && (ret.length != 68 || bytes4(ret) != IBasketLienHost.BasketLegMoveRefused.selector)) {
+                LibRevert.bubbleOnFailureTyped(false, ret, bytes4(0));
+            }
+        } else {
+            (ok, ret) = LibLegAttempt.attempt(move);
+            if (!ok) LibLegAttempt.requireRefused(_borrowerSideInVault(s, loan, loanId), ret);
+        }
+        if (!ok) emit PositionSideStayed(loanId, isLenderSide, stored, holder, bytes4(ret));
+    }
+
+    /// @inheritdoc IForcedPullHost
+    function pullForSaleOrRefused(uint256 loanId, address asset, uint256 amount, uint8 reason)
+        external
+        returns (bool ok, uint256 received)
+    {
+        if (msg.sender != address(this)) revert OnlyDiamondInternal();
+        bytes memory ret;
+        (ok, ret) = LibLegAttempt.attempt(abi.encodeCall(this.pullForSale, (loanId, asset, amount, reason)));
+        if (ok) return (true, abi.decode(ret, (uint256)));
+        LibLegAttempt.requireTokenRefused(
+            LibVaipakam.storageSlot().loans[loanId].borrower, asset, amount, ret
         );
-        LibConsolidation.consolidateToHolder(
-            loanId,
-            /* isLenderSide */ true,
-            LibConsolidation.Ctx.Tier2CloseOut
-        );
+    }
+
+    /// @inheritdoc IForcedPullHost
+    function pullForSale(uint256 loanId, address asset, uint256 amount, uint8 reason)
+        external
+        returns (uint256 received)
+    {
+        if (msg.sender != address(this)) revert OnlyDiamondInternal();
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        return LibSanctionedLock.pullToDiamond(s, s.loans[loanId].borrower, asset, amount, loanId, reason);
+    }
+
+    /// @dev Whether the stored borrower's vault really holds everything a
+    ///      consolidation of that side moves: the collateral, and any extra of
+    ///      an earlier forced sale kept there for the claim.
+    function _borrowerSideInVault(LibVaipakam.Storage storage s, LibVaipakam.Loan storage loan, uint256 loanId)
+        private
+        view
+        returns (bool)
+    {
+        address vault = s.userVaipakamVaults[loan.borrower];
+        if (!LibCollateralInVault.whole(vault, loan)) return false;
+        LibVaipakam.ClaimInfo storage extra = s.borrowerSurplusClaims[loanId];
+        if (extra.claimed || extra.amount == 0) return true;
+        return IERC20(extra.asset).balanceOf(vault) >= extra.amount;
     }
 
     /// @notice #3760 — internal-only STRICT consolidation for an entry that

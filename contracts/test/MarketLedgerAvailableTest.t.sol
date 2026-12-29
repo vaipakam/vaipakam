@@ -12,9 +12,11 @@ import {DefaultedFacet} from "../src/facets/DefaultedFacet.sol";
 import {OracleFacet} from "../src/facets/OracleFacet.sol";
 import {ConsolidationFacet} from "../src/facets/ConsolidationFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
+import {LibGraceSchedule} from "../src/libraries/LibGraceSchedule.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
 import {defaultAdapterCalls} from "./helpers/AdapterCallHelpers.sol";
 import {defaultQuote} from "./helpers/ForcedSaleQuote.sol";
+import {LibTestStorageSlots} from "./helpers/LibTestStorageSlots.sol";
 
 /**
  * @title  MarketLedgerAvailableTest
@@ -132,7 +134,7 @@ contract MarketLedgerAvailableTest is MarketLedgerBase {
         assertEq(_available(), 2000 ether, "room restored");
         // Capital side: withdraw to 50 of capital.
         vm.prank(lender);
-        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, 1950 ether);
+        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, 1950 ether, lender, 1950 ether);
         assertEq(_available(), 0, "50 of capital is below the smallest fill");
         _fund(50 ether);
         assertEq(_available(), MIN_FILL, "exactly the smallest fill counts");
@@ -228,11 +230,16 @@ contract MarketLedgerAvailableTest is MarketLedgerBase {
         _set(mockCollateralERC20, 0, 5000 ether, false);
         _fund(2000 ether);
         uint256 loanId = _fill(_postBorrower(_newBorrower("b-d"), false));
-        vm.warp(block.timestamp + uint256(MAX_DURATION) * 1 days + LibVaipakam.gracePeriod(MAX_DURATION) + 1);
+        vm.warp(block.timestamp + uint256(MAX_DURATION) * 1 days + LibGraceSchedule.period(MAX_DURATION, 0) + 1);
         vm.mockCall(
             address(diamond),
             abi.encodeWithSelector(OracleFacet.checkLiquidity.selector, mockCollateralERC20),
             abi.encode(LibVaipakam.LiquidityStatus.Illiquid)
+        );
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.liquidityAnswer.selector, mockCollateralERC20),
+            abi.encode(LibVaipakam.LiquidityStatus.Illiquid, address(0))
         );
         uint256 sellQuote = defaultQuote(address(diamond), loanId);
         DefaultedFacet(address(diamond)).triggerDefault(loanId, sellQuote, defaultAdapterCalls());
@@ -277,11 +284,8 @@ contract MarketLedgerAvailableTest is MarketLedgerBase {
         (, , uint256 liveBefore) = _slot();
         assertEq(liveBefore, PRINCIPAL, "the slot holds the loan");
 
-        // intentOrigin is field 259 of the namespaced Storage; its owner word
-        // is the first slot of the mapping value (layout.golden.json).
-        bytes32 base = keccak256(abi.encode(uint256(keccak256("vaipakam.storage")) - 1))
-            & ~bytes32(uint256(0xff));
-        bytes32 ownerSlot = keccak256(abi.encode(loanId, uint256(base) + 259));
+        // The origin's owner word, the first slot of `intentOrigin[loanId]`.
+        bytes32 ownerSlot = LibTestStorageSlots.intentOrigin(loanId);
         assertTrue(vm.load(address(diamond), ownerSlot) != bytes32(0), "origin recorded before");
         vm.store(address(diamond), ownerSlot, bytes32(0));
 

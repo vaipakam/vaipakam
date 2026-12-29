@@ -459,6 +459,7 @@ export const KIND_KEYS: Readonly<Record<string, string>> = {
   'Match incentive received': 'matchIncentiveReceived',
   'Matcher fee received': 'matcherFeeReceived',
   'Notification fee paid': 'notificationFeePaid',
+  'Price paid for collateral': 'pricePaidForCollateral',
   'Offer’s set-aside amount received as its token’s holder': 'offerSetAsideReceived',
   'Offer’s set-aside amount sent to its token’s holder': 'offerSetAsideSent',
   'Opening fee paid': 'openingFeePaid',
@@ -478,7 +479,6 @@ export const KIND_KEYS: Readonly<Record<string, string>> = {
   'Sale shortfall received': 'saleShortfallReceived',
   'Seller interest received': 'sellerInterestReceived',
   'Sent from the vault to another wallet': 'sentToAnotherWallet',
-  'Treasury fee paid in VPFI': 'treasuryFeePaidInVpfi',
 };
 
 /** Each value reason to its copy key. */

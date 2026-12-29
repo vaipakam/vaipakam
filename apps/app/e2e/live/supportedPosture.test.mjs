@@ -37,7 +37,7 @@ const LOAN22 = {
   startTime: 1_790_964_520n,
   durationDays: 29n,
   interestAccrualStart: 1_790_964_520n,
-  treasuryFeeBpsAtInit: 200,
+  treasuryFeeBps: 200,
 };
 
 describe('supportedPosture — the declaration is complete', () => {

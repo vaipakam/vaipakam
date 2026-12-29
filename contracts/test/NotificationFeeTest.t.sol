@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {VaultDepositoryFacet} from "../src/facets/VaultDepositoryFacet.sol";
 import {SetupTest} from "./SetupTest.t.sol";
+import {LibTestProtection} from "./helpers/LibTestProtection.sol";
+import {ReadyBalanceFacet} from "../src/facets/ReadyBalanceFacet.sol";
 import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
 import {ArtifactDeploy} from "../script/lib/ArtifactDeploy.sol";
 
@@ -22,16 +25,24 @@ import {LibVpfiRecycle} from "../src/libraries/LibVpfiRecycle.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
+import {VaipakamNFTFacet} from "../src/facets/VaipakamNFTFacet.sol";
+import {PositionNFT} from "../src/PositionNFT.sol";
+import {LibProtectedAccount} from "../src/libraries/LibProtectedAccount.sol";
+import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
+import {LibTestProtection} from "./helpers/LibTestProtection.sol";
 import {LibNotificationFee} from "../src/libraries/LibNotificationFee.sol";
 import {NotificationFeeFacet} from "../src/facets/NotificationFeeFacet.sol";
 import {MockSanctionsList} from "./mocks/MockSanctionsList.sol";
 import {LibTestVaultBeacon} from "./helpers/LibTestVaultBeacon.sol";
+import {LibTestFees} from "./helpers/LibTestFees.sol";
+import {FeeLevelsFacet} from "../src/facets/FeeLevelsFacet.sol";
+import {LibFeeLevels} from "../src/libraries/LibFeeLevels.sol";
 
 /**
  * @title NotificationFeeTest
  * @notice T-032 + Recycling M1 (#1346) — coverage for
  *         `NotificationFeeFacet.markNotifBilled` + the `LibNotificationFee` library
- *         + the `ConfigFacet.setNotificationFee` setter.
+ *         + the `FeeLevelsFacet.setNotificationFee` setter.
  *
  * M1 re-shapes the tariff (see `LibNotificationFee` /
  * `VpfiRecyclingBalanceGovernorDesign.md` §4.1):
@@ -57,7 +68,10 @@ contract NotificationFeeTest is SetupTest {
 
     // #2721 — the cap both parties consent to in setUp. It covers the
     // default tariff and the 3 VPFI the configured-fee test sets.
-    uint256 internal constant CONSENT_CAP = 5e18; // 5 VPFI
+    uint256 internal constant CONSENT_CAP = 4e18; // 4 VPFI
+
+    /// @dev Position tokens the scaffold has minted.
+    mapping(uint256 => bool) internal _minted;
 
     function setUp() public {
         setupHelper();
@@ -123,10 +137,46 @@ contract NotificationFeeTest is SetupTest {
         loan.interestRateBps = 500;
         loan.durationDays = 30;
         loan.status = status;
+        loan.lenderTokenId = _positionToken(loanId, true);
+        loan.borrowerTokenId = _positionToken(loanId, false);
         TestMutatorFacet(address(diamond)).setLoan(loanId, loan);
         if (loanId > 0) {
             TestMutatorFacet(address(diamond)).setNextLoanId(loanId);
         }
+    }
+
+    /// @dev The position token of one side of `loanId`, minted once: the side
+    ///      billed is the token's present holder.
+    function _positionToken(uint256 loanId, bool lenderSide) internal returns (uint256 tokenId) {
+        tokenId = 1_000 + 2 * loanId + (lenderSide ? 0 : 1);
+        if (_minted[tokenId]) return tokenId;
+        _minted[tokenId] = true;
+        vm.prank(address(diamond));
+        VaipakamNFTFacet(address(diamond)).mintNFT(
+            lenderSide ? lender : borrower,
+            tokenId,
+            0,
+            loanId,
+            lenderSide,
+            LibVaipakam.LoanPositionStatus.LoanInitiated
+        );
+    }
+
+    /// @dev Pass a side's position token to `to`, who opens a vault holding
+    ///      `stake` VPFI first.
+    function _passPosition(address from, address to, uint256 tokenId, uint256 stake) internal {
+        vpfiToken.transfer(to, stake);
+        vm.startPrank(to);
+        vpfiToken.approve(address(diamond), type(uint256).max);
+        VPFIDiscountFacet(address(diamond)).depositVPFIToVault(stake);
+        vm.stopPrank();
+        PositionNFT core = LibTestPositionNFT.core(address(diamond));
+        // The last change moved the token's state: it waits past that block and
+        // the stated time before it moves.
+        vm.roll(vm.getBlockNumber() + 1);
+        vm.warp(vm.getBlockTimestamp() + 1 hours);
+        vm.prank(from);
+        core.transferFrom(from, to, tokenId);
     }
 
     // ─── Happy-path bills — custody re-route + recycle credit ────────────
@@ -344,6 +394,7 @@ contract NotificationFeeTest is SetupTest {
         uint256 lenderVaultBalance = vpfiToken.balanceOf(lenderVault);
         vm.prank(lender);
         VPFIDiscountFacet(address(diamond)).withdrawVPFIFromVault(
+            lenderVaultBalance, lender,
             lenderVaultBalance
         );
 
@@ -359,7 +410,7 @@ contract NotificationFeeTest is SetupTest {
     function test_markNotifBilled_ChargesExactConfiguredFlatTariff() public {
         _scaffoldLoan(1);
         // Governance sets a distinct flat tariff (VPFI wei).
-        ConfigFacet(address(diamond)).setNotificationFee(3e18); // 3 VPFI
+        LibTestFees.setNotificationFee(address(diamond), 3e18); // 3 VPFI
 
         address lenderVault = VaultFactoryFacet(address(diamond))
             .getOrCreateUserVault(lender);
@@ -394,15 +445,15 @@ contract NotificationFeeTest is SetupTest {
     // ─── Governance bounds on setNotificationFee ──────────────────────
 
     function test_setNotificationFee_AcceptsValidValue() public {
-        ConfigFacet(address(diamond)).setNotificationFee(5e18); // 5 VPFI
+        LibTestFees.setNotificationFee(address(diamond), 5e18); // 5 VPFI
         (uint256 feeVpfi, ) = ConfigFacet(address(diamond))
             .getNotificationFeeConfig();
         assertEq(feeVpfi, 5e18, "tariff updated");
     }
 
     function test_setNotificationFee_ZeroResetsToDefault() public {
-        ConfigFacet(address(diamond)).setNotificationFee(5e18);
-        ConfigFacet(address(diamond)).setNotificationFee(0);
+        LibTestFees.setNotificationFee(address(diamond), 5e18);
+        LibTestFees.setNotificationFee(address(diamond), 0);
         (uint256 feeVpfi, ) = ConfigFacet(address(diamond))
             .getNotificationFeeConfig();
         assertEq(
@@ -416,26 +467,30 @@ contract NotificationFeeTest is SetupTest {
         // Floor = 1e17 (0.1 VPFI); 5e16 (0.05 VPFI) is below floor.
         vm.expectRevert(
             abi.encodeWithSelector(
-                ConfigFacet.InvalidNotificationFee.selector,
+                FeeLevelsFacet.FeeOutOfRange.selector,
+                LibFeeLevels.Fee.NotificationFee,
+                0,
                 uint256(5e16),
                 LibVaipakam.MIN_NOTIFICATION_FEE_FLOOR,
                 LibVaipakam.MAX_NOTIFICATION_FEE_CEIL
             )
         );
-        ConfigFacet(address(diamond)).setNotificationFee(5e16);
+        LibTestFees.setNotificationFee(address(diamond), 5e16);
     }
 
     function test_setNotificationFee_RevertsAboveCeiling() public {
-        // Ceiling = 50e18 (50 VPFI); 60e18 is above ceiling.
+        // Ceiling = 5e18 (5 VPFI); 6e18 is above ceiling.
         vm.expectRevert(
             abi.encodeWithSelector(
-                ConfigFacet.InvalidNotificationFee.selector,
-                uint256(60e18),
+                FeeLevelsFacet.FeeOutOfRange.selector,
+                LibFeeLevels.Fee.NotificationFee,
+                0,
+                uint256(6e18),
                 LibVaipakam.MIN_NOTIFICATION_FEE_FLOOR,
                 LibVaipakam.MAX_NOTIFICATION_FEE_CEIL
             )
         );
-        ConfigFacet(address(diamond)).setNotificationFee(60e18);
+        LibTestFees.setNotificationFee(address(diamond), 6e18);
     }
 
     // ─── Accrual counter ─────────────────────────────────────────────────
@@ -494,14 +549,14 @@ contract NotificationFeeTest is SetupTest {
     ///      lower fee is not consent to a later, higher one.
     function test_markNotifBilled_RefusesFeeAboveConsentedCap() public {
         _scaffoldLoan(1);
-        ConfigFacet(address(diamond)).setNotificationFee(6e18);
+        LibTestFees.setNotificationFee(address(diamond), 5e18);
 
         vm.prank(billerBot);
         vm.expectRevert(
             abi.encodeWithSelector(
                 LibNotificationFee.NotificationFeeNotConsented.selector,
                 lender,
-                uint256(6e18),
+                uint256(5e18),
                 CONSENT_CAP
             )
         );
@@ -511,7 +566,7 @@ contract NotificationFeeTest is SetupTest {
     /// @dev A fee exactly at the cap is within the consent.
     function test_markNotifBilled_BillsAtExactlyTheConsentedCap() public {
         _scaffoldLoan(1);
-        ConfigFacet(address(diamond)).setNotificationFee(CONSENT_CAP);
+        LibTestFees.setNotificationFee(address(diamond), CONSENT_CAP);
         address lenderVault = VaultFactoryFacet(address(diamond))
             .getOrCreateUserVault(lender);
         uint256 vaultBefore = vpfiToken.balanceOf(lenderVault);
@@ -520,6 +575,53 @@ contract NotificationFeeTest is SetupTest {
         NotificationFeeFacet(address(diamond)).markNotifBilled(1, true);
 
         assertEq(vaultBefore - vpfiToken.balanceOf(lenderVault), CONSENT_CAP, "billed the cap");
+    }
+
+    /// @dev The side billed is the position token's present holder: who holds
+    ///      it now consents and pays, and who sold it does neither.
+    function test_markNotifBilled_BillsThePresentHolder_eachSide() public {
+        for (uint256 i; i < 2; ++i) {
+            bool lenderSide = i == 0;
+            address seller = lenderSide ? lender : borrower;
+            address holder = makeAddr(lenderSide ? "newLender" : "newBorrower");
+            _scaffoldLoan(1);
+            _passPosition(seller, holder, _positionToken(1, lenderSide), 10e18);
+
+            // The seller's own consent, still on record, covers nobody else.
+            vm.prank(billerBot);
+            vm.expectRevert(
+                abi.encodeWithSelector(
+                    LibNotificationFee.NotificationFeeNotConsented.selector, holder, EXPECTED_VPFI_AMOUNT, uint256(0)
+                )
+            );
+            NotificationFeeFacet(address(diamond)).markNotifBilled(1, lenderSide);
+
+            vm.prank(holder);
+            NotificationFeeFacet(address(diamond)).setNotificationFeeConsent(CONSENT_CAP);
+            address sellerVault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(seller);
+            address holderVault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(holder);
+            uint256 sellerBefore = vpfiToken.balanceOf(sellerVault);
+            vm.prank(billerBot);
+            NotificationFeeFacet(address(diamond)).markNotifBilled(1, lenderSide);
+            assertEq(vpfiToken.balanceOf(sellerVault), sellerBefore, "who sold the position pays nothing");
+            assertEq(vpfiToken.balanceOf(holderVault), 10e18 - EXPECTED_VPFI_AMOUNT, "the present holder pays");
+        }
+    }
+
+    /// @dev A locked account's cap may go down, never up.
+    function test_setNotificationFeeConsent_lockedAccountOnlyLowers() public {
+        LibTestProtection.hold(address(diamond), lender, true);
+        vm.prank(lender);
+        vm.expectRevert(abi.encodeWithSelector(LibProtectedAccount.ProtectedVaultLocked.selector, lender));
+        NotificationFeeFacet(address(diamond)).setNotificationFeeConsent(CONSENT_CAP + 1);
+
+        vm.startPrank(lender);
+        NotificationFeeFacet(address(diamond)).setNotificationFeeConsent(CONSENT_CAP);
+        NotificationFeeFacet(address(diamond)).setNotificationFeeConsent(1e18);
+        NotificationFeeFacet(address(diamond)).setNotificationFeeConsent(0);
+        vm.stopPrank();
+        (uint256 cap,) = NotificationFeeFacet(address(diamond)).getNotificationFeeConsent(lender);
+        assertEq(cap, 0, "revoked while locked");
     }
 
     /// @dev A closed loan's parties cannot be billed, consent or not.
@@ -684,10 +786,10 @@ contract NotificationFeeTest is SetupTest {
     }
 
     function test_getNotificationFeeConsent_ReportsACapBelowTheCurrentFee() public {
-        ConfigFacet(address(diamond)).setNotificationFee(6e18);
+        LibTestFees.setNotificationFee(address(diamond), 5e18);
         (uint256 cap, bool covers) = NotificationFeeFacet(address(diamond)).getNotificationFeeConsent(lender);
         assertEq(cap, CONSENT_CAP, "cap as set");
-        assertFalse(covers, "5 VPFI does not cover a 6 VPFI fee");
+        assertFalse(covers, "4 VPFI does not cover a 5 VPFI fee");
     }
 
     function test_setNotificationFeeConsent_RefusesACapAboveTheCeiling() public {
@@ -714,5 +816,32 @@ contract NotificationFeeTest is SetupTest {
         NotificationFeeFacet(address(diamond)).setNotificationFeeConsent(0);
         (uint256 cap, ) = NotificationFeeFacet(address(diamond)).getNotificationFeeConsent(lender);
         assertEq(cap, 0, "revoked while paused");
+    }
+
+    // ─── What the vault says is the owner's follows the payment ───
+
+    function test_markNotifBilled_LowersWhatTheVaultShowsAsTheOwners() public {
+        _scaffoldLoan(1);
+        vm.prank(billerBot);
+        NotificationFeeFacet(address(diamond)).markNotifBilled(1, true);
+        assertEq(
+            VaultDepositoryFacet(address(diamond)).getDepositoryHolding(lender, address(vpfiToken), 0),
+            50e18 - EXPECTED_VPFI_AMOUNT,
+            "what is left is what is shown"
+        );
+    }
+
+    /// @dev A fee, not a purchase: a protected account's fee is paid without
+    ///      any Ready balance, and Ready stays as it is.
+    function test_markNotifBilled_ProtectedPayer_PaysWithoutReady() public {
+        _scaffoldLoan(1);
+        LibTestProtection.enable(address(diamond), lender, 2 days);
+        vm.prank(billerBot);
+        NotificationFeeFacet(address(diamond)).markNotifBilled(1, true);
+        assertEq(
+            VaultDepositoryFacet(address(diamond)).getDepositoryHolding(lender, address(vpfiToken), 0),
+            50e18 - EXPECTED_VPFI_AMOUNT
+        );
+        assertEq(ReadyBalanceFacet(address(diamond)).readySpendable(lender, address(vpfiToken)), 0);
     }
 }

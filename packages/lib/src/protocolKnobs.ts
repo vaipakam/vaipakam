@@ -256,20 +256,83 @@ export type LabelledKnobGetter =
       readonly host: keyof DeploymentFacets;
       readonly key: string;
       readonly setterEvents: readonly [string, ...string[]];
+    }
+  /** `getFeeLevels`: every fee with any announced rise. Published under
+   *  `key` as one record for each part of each WAITING rise (fee, part, the
+   *  figure in force, the announced one, and when it applies); an empty list
+   *  means no rise waits. The figures in force are published by name
+   *  elsewhere. */
+  | {
+      readonly kind: 'feeRises';
+      readonly getter: string;
+      readonly host: keyof DeploymentFacets;
+      readonly key: string;
+      readonly setterEvents: readonly [string, ...string[]];
     };
 
+/** The events that change a fee figure, or the change waiting on it. A rise
+ *  applies on its announced date and nothing is written on that day, so a
+ *  reader that keeps a copy also asks {@link nextFeeRiseAt}. */
+export const FEE_LEVEL_EVENTS = ['FeeLevelChanged', 'FeeRiseAnnounced', 'FeeRiseDropped'] as const;
+
+/** The fees `getFeeLevels` reports, in the contract's own order
+ *  (`LibFeeLevels.Fee`), each with the name of its parts. The enum's last
+ *  member, an asset's own limit on the caller's reward, is per asset and is
+ *  not in that list. */
+export const FEE_LEVELS = [
+  { fee: 'OpeningFee', parts: ['firstPeriodBps', 'firstPeriodDays', 'yearlyBps', 'yearlyLimitBps'] },
+  { fee: 'InterestShare', parts: ['shareBps'] },
+  { fee: 'HandlingFee', parts: ['feeBps'] },
+  { fee: 'CallerReward', parts: ['baseBps', 'mostBps'] },
+  { fee: 'FallbackSplit', parts: ['lenderBps', 'treasuryBps'] },
+  { fee: 'MatchFee', parts: ['feeBps'] },
+  { fee: 'NotificationFee', parts: ['vpfi'] },
+  {
+    fee: 'DiscountTable',
+    parts: [
+      'tier1DiscountBps',
+      'tier2DiscountBps',
+      'tier3DiscountBps',
+      'tier4DiscountBps',
+      'tier1Vpfi',
+      'tier2Vpfi',
+      'tier3Vpfi',
+      'tier4Vpfi',
+    ],
+  },
+  { fee: 'InvitedReduction', parts: ['reductionBps'] },
+  { fee: 'FlashPlatformShare', parts: ['shareBps'] },
+] as const satisfies readonly { readonly fee: string; readonly parts: readonly string[] }[];
+
 export const LABELLED_KNOB_GETTERS = [
-  // Graduated partial-liquidation sizing (#395).
+  // The loan figures beside the per-tier table: the least margin between a
+  // cap and its line, the least cap, the lending limit, and how a
+  // liquidation closes a loan opened now.
   {
     kind: 'tuple',
-    getter: 'getPartialLiquidationSizing',
-    host: 'adminFacet',
+    getter: 'getLoanFigureSettings',
+    host: 'loanFiguresFacet',
     fields: {
-      targetHfCeilingBps: 'partialLiqTargetHfCeilingBps',
-      deepUnderwaterHfBps: 'partialLiqDeepUnderwaterHfBps',
-      dustFloorNumeraire: 'partialLiqDustFloorNumeraire',
+      capLineMarginBps: 'capLineMarginBps',
+      leastCapBps: 'leastCapBps',
+      lendingLimitX100: 'lendingLimitX100',
+      closingLineBps: 'closingLineBps',
+      closingTargetBps: 'closingTargetBps',
+      verySmallDebt: 'verySmallDebt',
     },
-    setterEvents: ['PartialLiquidationSizingSet'],
+    setterEvents: ['CapLimitsSet', 'LendingLimitSet', 'ClosingFiguresSet'],
+  },
+  // Each tier's liquidation line.
+  {
+    kind: 'tuple',
+    getter: 'getTierLiquidationLtvBps',
+    host: 'loanFiguresFacet',
+    fields: {
+      tier1: 'tier1LiquidationLtvBps',
+      tier2: 'tier2LiquidationLtvBps',
+      tier3: 'tier3LiquidationLtvBps',
+    },
+    setterEvents: ['TierLiquidationLtvBpsSet'],
   },
   // The per-tier liquidator discount, effective values.
   {
@@ -291,12 +354,13 @@ export const LABELLED_KNOB_GETTERS = [
     host: 'configFacet',
     fields: { feeVpfi1e18: 'notificationFeeVpfi' },
     notPublished: { feesAccrued: 'a running total of fees billed, not a setting' },
-    setterEvents: ['NotificationFeeSet'],
+    setterEvents: [...FEE_LEVEL_EVENTS],
   },
   // #4226 — the opening fee's settings, effective values (the defaults
   // when governance has set none): a loan up to `firstPeriodDays` pays the
   // first-period rate by the day; a longer one pays it plus `yearlyBps` a
-  // year by the day after the first period. Published so a reader can state
+  // year by the day after the first period, and never more than
+  // `yearlyLimitBps` for each year of the term. Published so a reader can state
   // the fee for any term, not only the first-period rate.
   {
     kind: 'tuple',
@@ -305,6 +369,7 @@ export const LABELLED_KNOB_GETTERS = [
     fields: {
       firstPeriodDays: 'lifFirstPeriodDays',
       yearlyBps: 'lifYearlyBps',
+      yearlyLimitBps: 'lifYearlyLimitBps',
     },
     notPublished: {
       firstPeriodBps: 'the first-period rate, already published as the config bundle\'s loanInitiationFeeBps',
@@ -312,8 +377,17 @@ export const LABELLED_KNOB_GETTERS = [
       minFirstPeriodDays: 'a bound fixed in code, not a setting',
       maxFirstPeriodDays: 'a bound fixed in code, not a setting',
       maxYearlyBps: 'a bound fixed in code, not a setting',
+      maxYearlyLimitBps: 'a bound fixed in code, not a setting',
     },
-    setterEvents: ['LoanInitiationFeeSet'],
+    setterEvents: [...FEE_LEVEL_EVENTS],
+  },
+  // Every announced rise of a fee that has not applied yet, with its date.
+  {
+    kind: 'feeRises',
+    getter: 'getFeeLevels',
+    host: 'feeLevelsFacet',
+    key: 'waitingFeeRises',
+    setterEvents: [...FEE_LEVEL_EVENTS],
   },
   // #3606 — the full fee tariff. `enabled` is the switch AS IT ACTS: on
   // only while the stored switch is on AND this is the canonical VPFI chain,
@@ -337,11 +411,10 @@ export const LABELLED_KNOB_GETTERS = [
     host: 'configFacet',
     fields: {
       enabled: 'internalMatchEnabled',
-      externalLiquidationPriorityWindowBps: 'externalLiquidationPriorityWindowBps',
       internalMatchIncentivePerLegBps: 'internalMatchIncentivePerLegBps',
       internalMatchIncentiveSet: 'internalMatchIncentiveSet',
     },
-    setterEvents: ['InternalMatchEnabledSet', 'InternalMatchConfigSet'],
+    setterEvents: ['InternalMatchEnabledSet', ...FEE_LEVEL_EVENTS],
   },
   // #3606 — the depth-tiered loan-to-value rule: its switch, the liquidity
   // probe's slippage, the TWAP guard, the trade sizes each tier is measured
@@ -371,15 +444,6 @@ export const LABELLED_KNOB_GETTERS = [
       'TierMaxInitLtvBpsSet',
     ],
   },
-  // #3606 — the fee discount's VPFI price and the asset its ETH price is
-  // read from.
-  {
-    kind: 'tuple',
-    getter: 'getVPFIDiscountConfig',
-    host: 'vpfiDiscountFacet',
-    fields: { weiPerVpfi: 'vpfiDiscountWeiPerVpfi', ethPriceAsset: 'vpfiDiscountEthPriceAsset' },
-    setterEvents: ['VPFIDiscountConfigUpdated'],
-  },
   // #3606 — the cross-chain reward reporter.
   {
     kind: 'tuple',
@@ -396,14 +460,15 @@ export const LABELLED_KNOB_GETTERS = [
     },
     setterEvents: ['RewardReporterConfigUpdated'],
   },
-  // The loan-default grace schedule. An empty list means none is set and
-  // the compile-time default schedule applies.
+  // The grace schedule a loan opened now gets. Each loan keeps the schedule
+  // it opened with, so this is never a statement about an open loan. An
+  // empty list means none is set and the built-in schedule applies.
   {
     kind: 'structList',
     getter: 'getGraceBuckets',
     host: 'configFacet',
     key: 'graceBuckets',
-    setterEvents: ['GraceBucketsUpdated'],
+    setterEvents: ['GraceScheduleSet'],
   },
 ] as const satisfies readonly LabelledKnobGetter[];
 
@@ -421,7 +486,7 @@ export const PROTOCOL_KNOB_SETTER_EVENTS: ReadonlySet<string> = new Set([
 
 type FieldKeys<G> = G extends { readonly fields: infer F } ? F[keyof F] : never;
 type LabelledTupleKey = FieldKeys<(typeof LABELLED_KNOB_GETTERS)[number]>;
-type LabelledListKey = Extract<(typeof LABELLED_KNOB_GETTERS)[number], { kind: 'structList' }>['key'];
+type LabelledListKey = Extract<(typeof LABELLED_KNOB_GETTERS)[number], { kind: 'structList' | 'feeRises' }>['key'];
 
 /** Every published setting's name, as a type, so a consumer can prove at
  *  compile time that it declares each one. */
@@ -617,6 +682,10 @@ function publishLabelled(
     }
     return out;
   }
+  if (g.kind === 'feeRises') {
+    const rises = waitingFeeRises(answer);
+    return rises === null ? null : { [g.key]: rises };
+  }
   const fields = structListFieldNames(abi, g.getter);
   if (fields === null || !Array.isArray(answer)) return null;
   const list: ProtocolKnobRecord[] = [];
@@ -631,6 +700,46 @@ function publishLabelled(
     list.push(record);
   }
   return { [g.key]: list };
+}
+
+/** `getFeeLevels`' answer as one record per part of each waiting rise, or
+ *  `null` when it is not of the shape {@link FEE_LEVELS} describes (a fee or
+ *  a part this build does not know), so a figure is never put under another
+ *  fee's name. */
+function waitingFeeRises(answer: unknown): ProtocolKnobRecord[] | null {
+  if (!Array.isArray(answer) || answer.length !== FEE_LEVELS.length) return null;
+  const out: ProtocolKnobRecord[] = [];
+  for (const [i, { fee, parts }] of FEE_LEVELS.entries()) {
+    const v = answer[i] as { fee?: unknown; inForce?: unknown; waiting?: unknown; effectiveAt?: unknown };
+    const at = toKnobValue(v?.effectiveAt);
+    if (Number(v?.fee) !== i || at === null || !Array.isArray(v.inForce) || !Array.isArray(v.waiting)) return null;
+    if (v.inForce.length !== parts.length) return null;
+    if (at === '0') continue;
+    if (v.waiting.length !== parts.length) return null;
+    for (const [p, part] of parts.entries()) {
+      const inForce = toKnobValue(v.inForce[p]);
+      const announced = toKnobValue(v.waiting[p]);
+      if (inForce === null || announced === null) return null;
+      out.push({ fee, part, inForce, announced, effectiveAt: at });
+    }
+  }
+  return out;
+}
+
+/**
+ * When the earliest announced fee rise in a stored copy of the settings
+ * applies (unix seconds), or `null` when none waits or the copy does not
+ * say. From that moment the copy's fee figures are out of date although no
+ * event was emitted, so its keeper must read again and must not serve it as
+ * current.
+ */
+export function nextFeeRiseAt(values: Readonly<Record<string, unknown>> | null | undefined): number | null {
+  const rises = values?.waitingFeeRises;
+  if (!Array.isArray(rises)) return null;
+  const at = rises
+    .map((x) => Number((x as { effectiveAt?: unknown } | null)?.effectiveAt))
+    .filter((n) => Number.isSafeInteger(n) && n > 0);
+  return at.length === 0 ? null : Math.min(...at);
 }
 
 /** The field names of a getter's single list-of-structs output, from the

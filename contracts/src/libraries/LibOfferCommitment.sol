@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibSettingsVersion} from "./LibSettingsVersion.sol";
 import {LibVaipakam} from "./LibVaipakam.sol";
 import {LibOfferCreate} from "./LibOfferCreate.sol";
 import {LibVaultLedger} from "./LibVaultLedger.sol";
@@ -89,6 +90,7 @@ library LibOfferCommitment {
     ) internal {
         (uint8 kind, bytes memory t, address asset, bool liened) =
             terms(offerId, takeoverLoanId, params, proof.nonce, proof.deadline);
+        LibSettingsVersion.requireNamed(creator); // VLT-752
         IVaultCommitmentsOpen(LibVaultLedger.vaultOf(creator)).openCommitted(
             kind, t, liened ? LT.OFFER_PRINCIPAL : LT.NONE, offerId, proof.proof, proof.sig
         );

@@ -50,6 +50,10 @@ interface IVaipakamErrors {
     error NFTRenterUpdateFailed();
     error NFTTransferFailed();
     error VaultResolutionFailed();
+    /// @notice VLT-034 — `payee` has no vault yet, and a payment never makes
+    ///         one for them. `payee` makes it with a step of their own, or
+    ///         anyone makes it with `getOrCreateUserVault`.
+    error PayeeHasNoVault(address payee);
     error VaultWithdrawFailed();
     error VaultDepositFailed();
     error VaultTransferFailed();
@@ -75,11 +79,12 @@ interface IVaipakamErrors {
     ///         custody holds for someone else, so the move is refused in every
     ///         flow.
     error TokenOverDebit(address token, uint256 sent, uint256 debited);
-    /// @dev Stuck-token recovery: caller passed an `amount` greater
-    ///      than `max(0, balanceOf(vault, token) - tracked)`. The
+    /// @dev Stuck-token recovery: caller asked for `requested`, more
+    ///      than the `untracked` the vault holds outside its records
+    ///      (`max(0, balanceOf(vault, token) - tracked)`). The
     ///      cap is the load-bearing safety property — recovery can
     ///      never reach into protocol-tracked collateral / claims.
-    error RecoveryAmountExceedsUnsolicited();
+    error RecoveryAmountExceedsUnsolicited(uint256 requested, uint256 untracked);
     /// @dev Stuck-token recovery: zero-amount call.
     error RecoveryAmountZero();
     /// @dev Stuck-token recovery: caller-supplied deadline already
@@ -156,9 +161,6 @@ interface IVaipakamErrors {
     /// @notice #4211 — a vault grant named no loan or offer (`ref` 0).
     ///         Should be impossible.
     error GrantLoanUnnamed(uint8 class_);
-    /// @notice #4211 — the every-account withdrawal delay asked is outside
-    ///         12 to 72 hours.
-    error WithdrawalDelayOutOfRange(uint256 delay);
     /// @notice #594 — a standalone consolidation was attempted on a position in
     ///         an excluded live state (e.g. FallbackPending, a live prepay
     ///         listing, or a live swap-to-repay intent). Eager hooks skip these
@@ -199,15 +201,19 @@ interface IVaipakamErrors {
     /// @notice Depth-tiered LTV (Piece B): the loan's init-LTV exceeds the
     ///         cap for the collateral's effective liquidity tier
     ///         (`min(assetRiskParams.loanInitMaxLtvBps, tierMaxInitLtvBps[
-    ///         effectiveTier])`). Only thrown while `depthTieredLtvEnabled`;
-    ///         a Tier-0 (illiquid / untierable) collateral makes the cap
-    ///         `0`, so any positive LTV reverts this.
+    ///         figureTier])`, {LibLoanFigures}). Only thrown while
+    ///         `depthTieredLtvEnabled`.
     error InitLtvAboveTier(uint256 ltv, uint256 tierCapBps);
     /// @notice #4164 (PRC-540) — the step would take the value pledged in
     ///         `asset` past its exposure limit. `roomLeft` is how much more of
     ///         `asset` may be pledged now and `pledging` what the step adds,
     ///         both in the asset's own units.
     error ExposureLimitReached(address asset, uint256 roomLeft, uint256 pledging);
+    /// @notice PRC-663 — the loan would take the principal owed in `asset`
+    ///         over the open priced loans past its lending limit. `roomLeft`
+    ///         is how much more of `asset` may be lent now and `lending` what
+    ///         the step adds, both in the asset's own units.
+    error LendingLimitReached(address asset, uint256 roomLeft, uint256 lending);
     /// @notice #4399 (PRC-636) — new exposure in `asset` is stopped: its
     ///         pledged total is short (a release once took more than it
     ///         held), so the limit reads it as full until the record is
@@ -437,6 +443,17 @@ interface IVaipakamErrors {
     /// @param expected The transition count the caller expected.
     /// @param live     The current transition count.
     error PauseEpochMoved(uint64 expected, uint64 live);
+    /// @notice `AdminFacet.unpauseAssetIfPauseCount` found the asset's pause
+    ///         count moved: it was paused again in between, and this unpause
+    ///         must not clear that.
+    /// @param asset    The asset.
+    /// @param expected The pause count the caller expected.
+    /// @param live     The current pause count.
+    error AssetPauseCountMoved(address asset, uint64 expected, uint64 live);
+    /// @notice An unpause was called on a platform that was never opened.
+    ///         The first opening is {AdminFacet.launch}, which asks the
+    ///         readiness gate.
+    error NotLaunched();
     /// @notice #945 (Codex #2686 r9 P1) — {AdminFacet.launch} was called on
     ///         a Diamond that has already been live once. A launch is the
     ///         first unpause only; lifting a later pause is incident
@@ -1260,7 +1277,7 @@ interface IVaipakamErrors {
     /// @notice `settlePeriodicInterest` was called before the period's
     ///         grace window expired. Settler must wait until
     ///         `lastPeriodicInterestSettledAt + intervalDays(cadence) +
-    ///         gracePeriod(intervalDays)` before retrying.
+    ///         the period's grace` before retrying.
     /// @param loanId Loan identifier.
     /// @param dueAt Period boundary (inclusive of grace).
     /// @param graceEndsAt Earliest timestamp at which settle is allowed.
@@ -1270,6 +1287,13 @@ interface IVaipakamErrors {
     ///         either the cadence is None (terminal-only repayment) or
     ///         the loan isn't in `Active` status.
     error PeriodicSettleNotApplicable(uint256 loanId);
+
+    /// @notice The current period's own grace would end on or after the
+    ///         loan's due date, so its interest has no sale of its own: it is
+    ///         paid with the loan.
+    /// @param loanId    Loan identifier.
+    /// @param shortfall What the period is short, in the lending asset.
+    error PeriodicInterestDueWithLoan(uint256 loanId, uint256 shortfall);
 
     /// @notice Auto-liquidate path required a swap, but the settler
     ///         provided an empty `adapterCalls` list. Settle reverts
@@ -2000,6 +2024,14 @@ interface IVaipakamErrors {
     ///         21 refinanceTargetLoanId · 22 parallelSaleOrderHash ·
     ///         23 periodicInterestCadence · 24 linkedLoanId · 25 dueBy.
     error OfferTermsMismatch(uint8 field);
+
+    /// @notice The buyer of a listed loan signs the loan's due date
+    ///         (`AcceptTerms.dueBy`), and the loan is due on another day now:
+    ///         read it again and sign the date it has.
+    /// @param  loanId      The listed loan.
+    /// @param  signedDueAt The date the buyer signed.
+    /// @param  dueAt       The loan's due date now.
+    error SaleLoanDueDateDiffers(uint256 loanId, uint256 signedDueAt, uint256 dueAt);
     /// @notice `terms.acceptor` was not the account whose funds move on this
     ///         accept (the direct caller, or the resolved signed-offer
     ///         acceptor) — the digest is bound to one account by design.
@@ -2016,11 +2048,18 @@ interface IVaipakamErrors {
     ///         only once each record has reached the held store. Release each
     ///         with {SettlementLegFacet.releaseParkedHeldLeg}. Raised by the
     ///         one final-claim step ({LibLenderSide.markFinalClaimed}), so
-    ///         every terminal of the lender side waits alike.
+    ///         every terminal of the lender side waits alike. The position's
+    ///         sale, takeover and advance ask it too: what waits belongs to
+    ///         the holder, who receives it before the position changes hands
+    ///         or is lent against.
     error HeldLenderLegsParked(uint256 loanId, uint256 count);
     /// @notice #3396 — a parked leg's lien would take `owner`'s liened figure
     ///         in `asset` (`liened` now, plus `amount`) above what the vault
     ///         holds (`holding`). Every park checks the free balance first, so
     ///         this marks a sizing fault; the step is refused and moves nothing.
     error ParkedLegOverLiened(address owner, address asset, uint256 amount, uint256 liened, uint256 holding);
+
+    /// @notice A tier's reference list names `asset` twice; each reference
+    ///         asset counts once.
+    error DuplicateTierReferenceAsset(uint8 tier, address asset);
 }

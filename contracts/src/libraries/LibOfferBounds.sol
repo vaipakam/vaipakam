@@ -97,15 +97,6 @@ library LibOfferBounds {
         }
 
         if (isLender) {
-            // Tiered tier-0 no-borrow: a lender offer against effective-tier-0
-            // collateral can never fill — loan-init rejects any positive LTV
-            // when `effectiveTierMaxInitLtvBps(0) == 0`. `LibRiskMath` returns a
-            // finite HF-derived floor for a liquid tier-0 asset (the LTV-cap
-            // clamp is skipped when the cap is 0), so we must reject explicitly
-            // here to keep create/mutate parity with init admission.
-            if (noBorrowCollateral(collateralAsset)) {
-                return (false, BoundsFail.CollateralBelowFloor);
-            }
             uint256 floor = LibRiskMath.minCollateralForLending(
                 amountMax,
                 lendingAsset,
@@ -116,9 +107,6 @@ library LibOfferBounds {
             }
         } else {
             if (skipCeiling) return (true, BoundsFail.None); // sale vehicle
-            if (noBorrowCollateral(collateralAsset)) {
-                return (false, BoundsFail.LendingAboveCeiling);
-            }
             uint256 ceiling = LibRiskMath.maxLendingForCollateral(
                 borrowerCollMax,
                 lendingAsset,
@@ -160,9 +148,7 @@ library LibOfferBounds {
         );
         if (ok) return;
         if (fail == BoundsFail.CollateralBelowFloor) {
-            // Re-derive the floor for the revert payload. For a tiered tier-0
-            // reject the finite HF floor is shown (the collateral is below the
-            // effective admission bound either way).
+            // Re-derive the floor for the revert payload.
             uint256 floor = LibRiskMath.minCollateralForLending(
                 amountMax,
                 lendingAsset,
@@ -170,45 +156,12 @@ library LibOfferBounds {
             );
             revert MinCollateralBelowFloor(collateralAmount, floor);
         } else {
-            // Tiered tier-0 reject surfaces ceiling 0 (no borrow); otherwise the
-            // HF/LTV-derived ceiling.
-            uint256 ceiling = noBorrowCollateral(collateralAsset)
-                ? 0
-                : LibRiskMath.maxLendingForCollateral(
-                    borrowerCollMax,
-                    lendingAsset,
-                    collateralAsset
-                );
-            revert MaxLendingAboveCeiling(amountMax, ceiling);
-        }
-    }
-
-    /// @dev True when the collateral admits NO new borrow at loan-init, so an
-    ///      offer against it can never become a loan and must be rejected
-    ///      fail-fast at create/mutate. Mirrors `LibNewLoanRisk.requireAdmissible`,
-    ///      whose effective cap is `min(per-asset ceiling, tier cap)` in the
-    ///      depth-tiered regime: an effective tier-0 collateral
-    ///      (`effectiveTierMaxInitLtvBps == 0`) admits no borrow there.
-    ///      `LibRiskMath`'s LTV clamp skips a `capBps == 0` and returns a finite
-    ///      HF-derived bound, so without this guard create/mutate would admit
-    ///      offers acceptance always rejects (Codex #1101 P2).
-    ///      An asset with no per-asset ceiling is NOT a no-borrow collateral
-    ///      (#2696): an unset row means no extra ceiling
-    ///      ({LibVaipakam.assetInitLtvCeilingBps}), and the per-asset setter
-    ///      cannot write a zero ceiling, so the per-asset row never yields a
-    ///      no-borrow cap.
-    /// @dev `internal` (not `private`) so the non-reverting intent preview
-    ///      (`LibOfferMatch.previewIntent`) can mirror the SAME no-borrow guard
-    ///      in its lean slice check — closing the preview-vs-materialize
-    ///      divergence for tier-0 collateral (#1104). Enabled by the
-    ///      RiskAccessFacet→RiskPreviewFacet split's freed EIP-170 headroom.
-    function noBorrowCollateral(address collateralAsset) internal view returns (bool) {
-        if (LibVaipakam.cfgDepthTieredLtvEnabled()) {
-            uint8 tier = OracleFacet(address(this)).getEffectiveLiquidityTier(
+            uint256 ceiling = LibRiskMath.maxLendingForCollateral(
+                borrowerCollMax,
+                lendingAsset,
                 collateralAsset
             );
-            if (LibVaipakam.effectiveTierMaxInitLtvBps(tier) == 0) return true;
+            revert MaxLendingAboveCeiling(amountMax, ceiling);
         }
-        return false;
     }
 }

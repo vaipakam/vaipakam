@@ -24,9 +24,6 @@ export interface SwitchSpec {
   /** #3606 — the setting is a number, not a flag: zero means off and any
    *  other value on (the claim horizon: zero is dark). */
   nonZeroOn?: boolean;
-  /** #3606 — the switch is not an on / off flag but a value the settings
-   *  list writes out; the switch row points there. */
-  shownAs?: readonly SettingKey[];
 }
 
 export const SWITCHES: readonly SwitchSpec[] = [
@@ -47,7 +44,6 @@ export const SWITCHES: readonly SwitchSpec[] = [
   { id: 'keepersPaused', cls: '4', setting: 'keepersPaused', trueBlocks: true },
   { id: 'keeperReward', cls: '4', setting: 'keeperRewardEnabled' },
   { id: 'riskAccessGate', cls: 'other', setting: 'riskAccessGateEnabled' },
-  { id: 'discountPriceSource', cls: 'other', shownAs: ['vpfiDiscountWeiPerVpfi', 'vpfiDiscountEthPriceAsset'] },
   { id: 'cutoverArming', cls: 'other' },
   { id: 'horizon', cls: 'other', setting: 'rewardClaimHorizonDays', nonZeroOn: true },
 ];
@@ -64,13 +60,10 @@ export type SwitchState =
   | 'unanswered'
   /** The settings readers do not publish it yet. */
   | 'notRead'
-  /** #3606 — a value, not a flag: written out in the settings list. */
-  | 'inSettings'
   /** Neither source answered. */
   | 'unknown';
 
 export function switchState(sw: SwitchSpec, values: SettingValues | null): SwitchState {
-  if (sw.shownAs) return 'inSettings';
   if (!sw.setting) return 'notRead';
   if (values === null) return 'unknown';
   const v = values[sw.setting];

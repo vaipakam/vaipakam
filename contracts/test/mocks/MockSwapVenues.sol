@@ -111,66 +111,77 @@ contract MockUniV3SwapRouter {
     }
 }
 
-/**
- * @title Mock Balancer V2 Vault for BalancerV2Adapter tests.
- *
- * Mirrors the `swap(SingleSwap, FundManagement, limit, deadline)`
- * signature. Pulls `amount` of `assetIn` from `funds.sender`, pays
- * `amount * rateBps / 10000` of `assetOut` to `funds.recipient`.
- * Enforces `amountCalculated >= limit` for GIVEN_IN.
- */
-contract MockBalancerV2Vault {
+/// @dev `SwapRouter02` reduced to the one call the adapter makes: no deadline,
+///      so another selector, and an `amountIn` of zero means "what this router
+///      holds", as the real one reads it. `keepBps` leaves part of the input
+///      with the payer, as a pool that runs out of liquidity does.
+contract MockUniV3SwapRouter02 {
     using SafeERC20 for IERC20;
 
-    enum SwapKind { GIVEN_IN, GIVEN_OUT }
-
-    struct SingleSwap {
-        bytes32 poolId;
-        SwapKind kind;
-        address assetIn;
-        address assetOut;
-        uint256 amount;
-        bytes userData;
+    struct ExactInputSingleParams {
+        address tokenIn;
+        address tokenOut;
+        uint24 fee;
+        address recipient;
+        uint256 amountIn;
+        uint256 amountOutMinimum;
+        uint160 sqrtPriceLimitX96;
     }
 
-    struct FundManagement {
-        address sender;
-        bool fromInternalBalance;
-        address payable recipient;
-        bool toInternalBalance;
+    uint256 public keepBps;
+
+    function setKeep(uint256 bps) external {
+        keepBps = bps;
     }
 
-    uint256 public rateBps = 10_000;
-    bool public revertNext;
-
-    function setRate(uint256 bps) external {
-        rateBps = bps;
-    }
-
-    function setRevert(bool v) external {
-        revertNext = v;
-    }
-
-    function swap(
-        SingleSwap memory singleSwap,
-        FundManagement memory funds,
-        uint256 limit,
-        uint256 /* deadline */
-    ) external payable returns (uint256 amountCalculated) {
-        if (revertNext) {
-            revertNext = false;
-            revert("MockBalancerV2Vault: forced revert");
+    function exactInputSingle(ExactInputSingleParams calldata params) external payable returns (uint256 amountOut) {
+        if (params.amountIn == 0) {
+            amountOut = IERC20(params.tokenIn).balanceOf(address(this));
+        } else {
+            amountOut = params.amountIn - (params.amountIn * keepBps) / 10_000;
+            IERC20(params.tokenIn).safeTransferFrom(msg.sender, address(this), amountOut);
         }
-        IERC20(singleSwap.assetIn).safeTransferFrom(
-            funds.sender,
-            address(this),
-            singleSwap.amount
-        );
-        amountCalculated = (singleSwap.amount * rateBps) / 10_000;
-        require(amountCalculated >= limit, "BAL#507");
-        IERC20(singleSwap.assetOut).safeTransfer(
-            funds.recipient,
-            amountCalculated
-        );
+        require(amountOut >= params.amountOutMinimum, "Too little received");
+        IERC20(params.tokenOut).safeTransfer(params.recipient, amountOut);
+    }
+}
+
+/// @dev 0x's AllowanceHolder reduced to what an allowance-holder quote does:
+///      `exec` is the contract the taker approves AND calls; it lets
+///      `operator` draw up to `amount` of the caller's `token` for this one
+///      call and forwards `data` to `target`.
+contract MockAllowanceHolder {
+    mapping(address operator => mapping(address owner => mapping(address token => uint256))) internal _allowed;
+
+    function exec(address operator, address token, uint256 amount, address payable target, bytes calldata data)
+        external
+        returns (bytes memory result)
+    {
+        _allowed[operator][msg.sender][token] = amount;
+        bool ok;
+        (ok, result) = target.call(data);
+        require(ok, "settler failed");
+        _allowed[operator][msg.sender][token] = 0;
+    }
+
+    function transferFrom(address token, address owner, address to, uint256 amount) external returns (bool) {
+        _allowed[msg.sender][owner][token] -= amount;
+        return IERC20(token).transferFrom(owner, to, amount);
+    }
+}
+
+/// @dev A 0x Settler: draws the input through the AllowanceHolder and pays
+///      the taker. It holds no allowance of its own.
+contract MockSettler {
+    function settle(
+        MockAllowanceHolder holder,
+        IERC20 input,
+        IERC20 output,
+        address taker,
+        uint256 amountIn,
+        uint256 amountOut
+    ) external {
+        holder.transferFrom(address(input), taker, address(this), amountIn);
+        output.transfer(taker, amountOut);
     }
 }

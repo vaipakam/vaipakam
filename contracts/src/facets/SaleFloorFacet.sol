@@ -8,8 +8,6 @@ import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {LibNumeraireValue} from "../libraries/LibNumeraireValue.sol";
 import {OracleFacet} from "./OracleFacet.sol";
 import {LibPairCalm} from "../libraries/LibPairCalm.sol";
-import {LibPriceGuard} from "../libraries/LibPriceGuard.sol";
-import {IPriceGuard} from "../interfaces/IPriceGuard.sol";
 import {BasketFacet} from "./BasketFacet.sol";
 import {IBasketHealth} from "../interfaces/IBasketHealth.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
@@ -18,8 +16,8 @@ import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
  * @title SaleFloorFacet
  * @author Vaipakam Developer Team
  * @notice #3359 — the one rule for how much a forced sale of collateral may
- *         lose to the market (its slippage floor), and the hourly price
- *         checkpoints that rule reads.
+ *         lose to the market (its slippage floor). The hourly price
+ *         checkpoints it reads are recorded by `PriceRecordFacet`.
  *
  *         Every forced sale used to accept up to the full
  *         `cfgMaxLiquidationSlippageBps` (6%) on every asset. That leaves
@@ -28,7 +26,7 @@ import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
  *         rule here tightens the floor only where the sale is safe to
  *         tighten (owner decision 2026-11-08, "Balanced"):
  *         - the collateral's tier: the higher of the effective tier the
- *           loan recorded at its opening (`liqDiscountTierAtInit`, PRC-620)
+ *           loan recorded at its opening (`loanOpeningRecord.tier`, PRC-620)
  *           and the effective tier of that moment, with depth read as a
  *           close-out reads it (OracleFacet.getEffectiveCloseOutLiquidityTier,
  *           PRC-514, PRC-522). Tier 3 ($5M at <=2% impact) 2.5%, tier 2
@@ -55,10 +53,8 @@ import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
  *         and RiskFacet's partial liquidation. Treasury conversions
  *         (TreasuryFacet.convertTreasuryAsset, #3414) read the same market
  *         rule without the cushion ({swapFloorBps}), so every
- *         protocol-initiated swap has one slippage rule. The checkpoint writer is
- *         permissionless (it stores only the oracle's own reading, first
- *         caller per asset per hour) and is backed by a keeper pass that
- *         ships disarmed; until it runs, every sale uses the full cap.
+ *         protocol-initiated swap has one slippage rule. While nobody
+ *         records checkpoints, every sale uses the full cap.
  */
 contract SaleFloorFacet is DiamondAccessControl {
     /// @notice Why a sale got the floor it got.
@@ -101,18 +97,6 @@ contract SaleFloorFacet is DiamondAccessControl {
         bool fromRecord;
     }
 
-    /// @notice An hourly price checkpoint was recorded, read at price
-    ///         version (`guardEpoch`, `registryEpoch`) of the guard `guard`.
-    /// @custom:event-category informational/config
-    event HourlyPriceCheckpointed(
-        address indexed asset,
-        uint256 indexed hourIndex,
-        uint256 price1e18,
-        address guard,
-        uint64 guardEpoch,
-        uint64 registryEpoch
-    );
-
     /// @notice Governance changed the forced-sale floor settings. Every
     ///         figure is the one now in effect (a default where unset).
     /// @custom:event-category state-change/risk-config
@@ -124,70 +108,15 @@ contract SaleFloorFacet is DiamondAccessControl {
         uint16 cushionBps
     );
 
-    // ─── Checkpoints ─────────────────────────────────────────────────────
-
-    /// @notice Record each asset's oracle price for the current UTC hour,
-    ///         with the price version it was read at (#3437).
-    /// @dev    Anyone may call. The first caller in an hour sets that hour's
-    ///         checkpoint; later calls in the same hour skip it. A price that
-    ///         cannot be read (stale, divergent, missing) is skipped, so the
-    ///         hour stays open for a later caller and a batch never fails on
-    ///         one asset. The stored figure is the oracle's own reading
-    ///         ({OracleFacet.getAssetPrice}), scaled to 1e18; a caller
-    ///         chooses only WHEN in the hour it is taken, and the calm test
-    ///         compares against two hours so no single timing choice decides it.
-    ///         With no reachable guard nothing can be priced, so nothing is
-    ///         recorded.
-    /// @param  assets The assets to checkpoint.
-    function checkpointHourlyPrices(address[] calldata assets) external {
-        (bool hasGuard, IPriceGuard g) = LibPriceGuard.tryGuard();
-        if (!hasGuard) return;
-        (uint64 ge, uint64 re) = g.priceVersion();
-        mapping(address => mapping(uint256 => LibVaipakam.HourlyPriceCheckpoint)) storage book =
-            LibVaipakam.storageSlot().hourlyPriceCheckpoint;
-        uint256 hour = block.timestamp / 1 hours;
-        for (uint256 i; i < assets.length; ++i) {
-            address asset = assets[i];
-            if (asset == address(0) || book[asset][hour].price1e18 != 0) continue;
-            (bool ok, uint256 p) = LibPairCalm.price1e18(asset);
-            if (!ok || p > type(uint128).max) continue;
-            // safe: bounded just above.
-            // forge-lint: disable-next-line(unsafe-typecast)
-            book[asset][hour] = LibVaipakam.HourlyPriceCheckpoint({
-                price1e18: uint128(p),
-                guardEpoch: ge,
-                registryEpoch: re,
-                guard: address(g)
-            });
-            emit HourlyPriceCheckpointed(asset, hour, p, address(g), ge, re);
-        }
-    }
-
-    /// @notice The checkpoint for `asset` in UTC hour `hourIndex`
-    ///         (`timestamp / 3600`), 1e18-scaled; 0 = none recorded.
-    function getHourlyPriceCheckpoint(address asset, uint256 hourIndex) external view returns (uint256) {
-        return LibVaipakam.storageSlot().hourlyPriceCheckpoint[asset][hourIndex].price1e18;
-    }
-
-    /// @notice The price version `asset`'s checkpoint in UTC hour
-    ///         `hourIndex` was read at, and the guard that read it (#3437);
-    ///         all zero when none was recorded.
-    function getHourlyPriceCheckpointVersion(address asset, uint256 hourIndex)
-        external
-        view
-        returns (address guard, uint64 guardEpoch, uint64 registryEpoch)
-    {
-        LibVaipakam.HourlyPriceCheckpoint storage c =
-            LibVaipakam.storageSlot().hourlyPriceCheckpoint[asset][hourIndex];
-        return (c.guard, c.guardEpoch, c.registryEpoch);
-    }
-
     // ─── The rule ────────────────────────────────────────────────────────
 
     /**
-     * @notice The slippage floor for a forced sale of `collateralAmount` of
-     *         loan `loanId`'s collateral against a debt of `debt` in its
-     *         principal asset.
+     * @notice The slippage floor for a forced sale of loan `loanId`'s
+     *         collateral, whole or in part, against a debt of `debt` in its
+     *         principal asset. The cover it asks for is the loan's WHOLE
+     *         pledge against that debt, read from the loan here: a sale of a
+     *         part is judged by all that stands behind the loan, and no
+     *         caller can hand over another amount (PRC-650).
      * @dev    The tier is the higher of the effective tier the loan recorded
      *         at its opening and the effective tier of that moment (#4422,
      *         PRC-650): the floor reads the record itself from the loan, so
@@ -198,18 +127,19 @@ contract SaleFloorFacet is DiamondAccessControl {
      *         forced sale adds the cushion on top.
      * @return f The floor, the tiers read and the reason.
      */
-    function saleFloorBps(uint256 loanId, uint256 collateralAmount, uint256 debt)
+    function saleFloorBps(uint256 loanId, uint256 debt)
         external
         view
         returns (SaleFloor memory f)
     {
-        LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.Loan storage loan = s.loans[loanId];
         address collateralAsset = LibLoanCollateral.asset(loan);
         address principalAsset = loan.principalAsset;
         uint256 tightBps;
         uint256 pC;
         uint256 pP;
-        (f, tightBps, pC, pP) = _marketFloor(collateralAsset, principalAsset, loan.liqDiscountTierAtInit);
+        (f, tightBps, pC, pP) = _marketFloor(collateralAsset, principalAsset, s.loanOpeningRecord[loanId].tier);
         if (f.reason != FloorReason.Tight) return f;
 
         // Cushion: the collateral's value in the numeraire against the
@@ -220,7 +150,7 @@ contract SaleFloorFacet is DiamondAccessControl {
             f.reason = FloorReason.Unpriced;
             return f;
         }
-        uint256 colValue = Math.mulDiv(collateralAmount, pC, 10 ** dC);
+        uint256 colValue = Math.mulDiv(LibLoanCollateral.amount(loan), pC, 10 ** dC);
         uint256 debtValue = Math.mulDiv(debt, pP, 10 ** dP, Math.Rounding.Ceil);
         if (
             debtValue == 0 ||
@@ -329,7 +259,9 @@ contract SaleFloorFacet is DiamondAccessControl {
      * @notice Set the forced-sale floor settings. Pass 0 for any field to
      *         restore its default.
      * @dev    ADMIN_ROLE-only (the Timelock after handover). Each tier figure
-     *         must lie in [{SALE_FLOOR_TIER_BPS_MIN}, the slippage cap], and
+     *         must lie in [{SALE_FLOOR_TIER_BPS_MIN}, the slippage cap] on
+     *         the values in force ({LibVaipakam-requireSaleFloorWithinCap};
+     *         the cap's own setter asks the same rule), and
      *         the figures must not loosen as depth grows (tier 3 <= tier 2 <=
      *         tier 1). The calm bound lies in [0.5%, 10%], the cushion in
      *         [105%, 200%]. A sale already in flight is not affected; the
@@ -365,6 +297,7 @@ contract SaleFloorFacet is DiamondAccessControl {
             calmMoveBps: calmMoveBps,
             cushionBps: cushionBps
         });
+        LibVaipakam.requireSaleFloorWithinCap();
         LibVaipakam.SaleFloorConfig memory c = LibVaipakam.cfgSaleFloor();
         if (c.tier3Bps > c.tier2Bps || c.tier2Bps > c.tier1Bps) {
             revert IVaipakamErrors.ParameterOutOfRange(

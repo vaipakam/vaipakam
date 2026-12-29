@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibLiveOrder} from "./LibLiveOrder.sol";
 import {LibVaipakam} from "./LibVaipakam.sol";
 import {LibLoanCollateral} from "./LibLoanCollateral.sol";
 import {LibLoanClock} from "./LibLoanClock.sol";
 import {LibPositionNFT} from "./LibPositionNFT.sol";
 import {LibRefinanceRequest} from "./LibRefinanceRequest.sol";
 import {LibPeriodicInterest} from "./LibPeriodicInterest.sol";
-import {OracleFacet} from "../facets/OracleFacet.sol";
 
 /**
  * @title  LibAutoRefinanceCheck
@@ -149,7 +149,7 @@ library LibAutoRefinanceCheck {
     ///         match-EXECUTION invariant set during the fill (the dust-close
     ///         flip), not an admission precondition (preview runs pre-accept).
     ///         Mirrors, in order: target Active; no live swap-to-repay intent
-    ///         (`assertNoLiveIntentCommit`); auto-refinance kill-switch ON
+    ///         ({LibLiveOrder}); auto-refinance kill-switch ON
     ///         (a matched fill completes through
     ///         `RefinanceFacet.refinanceLoanFromMatch`, which the
     ///         `cfgAutoRefinanceEnabled` gate always governs — #2349); period-settlement
@@ -186,23 +186,15 @@ library LibAutoRefinanceCheck {
         if (
             block.timestamp > LibLoanClock.graceEnd(oldLoan)
         ) return false;
-        // No live swap-to-repay intent commit on the target (mirror
-        // `LibVaipakam.assertNoLiveIntentCommit`).
-        if (s.intentCommits[oldLoanId].orderHash != bytes32(0)) return false;
+        // No live order on the target's collateral that refuses the refinance.
+        if (LibLiveOrder.stops(oldLoanId, LibLiveOrder.OrderEnd.Refinanced, address(0))) return false;
         // A matched fill finishes through `refinanceLoanFromMatch`, an automated
         // route the auto-refinance kill-switch always gates (#2349 — unlike a
         // lender's direct accept, which it never gates).
         if (!s.protocolCfg.cfgAutoRefinanceEnabled) return false;
         // Period-settlement must be current (not overdue past grace).
-        if (
-            oldLoan.periodicInterestCadence !=
-            LibVaipakam.PeriodicInterestCadence.None
-        ) {
-            if (
-                block.timestamp >=
-                LibPeriodicInterest.settleAllowedFromAt(oldLoan)
-            ) return false;
-        }
+        (bool overdue,) = LibPeriodicInterest.periodOverdue(oldLoan);
+        if (overdue) return false;
         // AON single-value: amount == amountMax == target outstanding principal.
         uint256 effMax = offer.amountMax == 0 ? offer.amount : offer.amountMax;
         if (offer.amount != effMax) return false;
@@ -249,19 +241,6 @@ library LibAutoRefinanceCheck {
                 LibLoanCollateral.tokenId(offer),
                 LibLoanCollateral.quantity(offer)
             )
-        ) return false;
-        // #595 round-2/3 — the atomic refinance runs the new loan's
-        // post-refinance calculateLTV / calculateHealthFactor, which reject any
-        // loan whose principal OR collateral liquidity isn't Liquid. Reject a
-        // carry-over target with a non-liquid principal or collateral up front so
-        // preview never admits a match the atomic path would revert (a manually
-        // enrolled loan can carry illiquid ERC20 / NFT collateral, and either
-        // asset can lose its liquidity/depth after origination).
-        if (
-            OracleFacet(address(this)).checkLiquidity(cAsset) !=
-            LibVaipakam.LiquidityStatus.Liquid ||
-            OracleFacet(address(this)).checkLiquidity(offer.lendingAsset) !=
-            LibVaipakam.LiquidityStatus.Liquid
         ) return false;
         // STRICT same-key retag must be possible — mirror
         // `rekeyCollateralLienOnRefinance`'s success key against the replacement

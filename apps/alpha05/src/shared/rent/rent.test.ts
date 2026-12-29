@@ -43,6 +43,7 @@ function review(over: Partial<RentReview> = {}): RentReview {
     identity: 'w',
     offerId: 7n,
     offer: listing(),
+    counterparty: { holder: (over.offer ?? listing()).creator, creator: (over.offer ?? listing()).creator },
     state: 'open',
     preview: { effectivePrincipal: 2_000_000n, interestRateBps: 0n, collateralAmount: 0n, lifEstimate: 0n, collateralResidualRefund: 0n, error: 'None', referralCut: 0n },
     linkedLoanId: 0n,
@@ -53,6 +54,7 @@ function review(over: Partial<RentReview> = {}): RentReview {
     listingBufferBps: 500n,
     todayBufferBps: 700n,
     vault: ZERO,
+    renterRecord: 'kept',
     funds: { balance: 100_000_000n, allowance: 0n },
     approvalSteps: 1,
     gate: 0,
@@ -141,5 +143,15 @@ describe('rentReceipt', () => {
     expect(receipt.rows.find((x) => x.label === 'rent.rowBuffer')).toMatchObject({ value: { text: 'rent.bufferToday' }, binding: false });
     expect(receipt.rows.find((x) => x.label === 'rent.rowRule')?.value).toMatchObject({ text: 'rent.ruleFullTerm' });
     expect(receipt.consequences).toContain('rent.loseBufferToday');
+  });
+});
+
+describe('the collection’s record of the renter (#5062)', () => {
+  it('is a line of the review, never a block, and a new answer reads as a change', () => {
+    const seen = review({ renterRecord: 'kept' });
+    const gone = review({ renterRecord: 'none' });
+    expect(rentReceipt(gone, null, copy).rows.find((x) => x.label === 'renterRecord.row')?.value).toMatchObject({ text: 'renterRecord.renterNone' });
+    expect(rentBlockers(gone, null, copy)).toEqual(rentBlockers(seen, null, copy));
+    expect(rentChangedBetween(seen, gone, copy)).toBe('renterRecord.changed');
   });
 });

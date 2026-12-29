@@ -109,7 +109,7 @@ function DiscountFacts({ r, lender }: { r: LenderDiscountRead; lender: Hex }) {
         {isAdvanced && (
           <Fact
             label={text('position.rowDiscountDelivery')}
-            value={r.mode === null ? null : text(r.mode === 'vpfi' ? 'consent.lendVpfi' : 'consent.lendDirect')}
+            value={text('consent.lendDirect')}
             unknown={unknown}
           />
         )}

@@ -23,7 +23,7 @@ import {
   type VaultCommitment,
   type VaultProof,
 } from '@vaipakam/lib/offerPostCommitment';
-import { reserveCommitment, type ReserveFund } from '@vaipakam/lib/vaultFundingCommitment';
+import { reserveCommitment, reserveRefillCommitment, type ReserveFund, type ReserveRefillSet } from '@vaipakam/lib/vaultFundingCommitment';
 import { assertFiguresReadThroughWallet, type ReadGeneration } from '../chainOnly/walletReads';
 
 export interface SignFundingInput {
@@ -38,7 +38,8 @@ export interface SignFundingInput {
   deadline: bigint;
 }
 
-async function signCommitment(input: SignFundingInput, c: VaultCommitment): Promise<VaultProof> {
+/** Sign `c` in the vault's domain, as every proof of kind 1 is. */
+export async function signCommitment(input: SignFundingInput, c: VaultCommitment): Promise<VaultProof> {
   const td = signatureProofTypedData(c, input.chainId, input.vault);
   assertFiguresReadThroughWallet(input.walletClient, input.flow);
   const sig = (await input.walletClient.signTypedData({
@@ -51,4 +52,10 @@ async function signCommitment(input: SignFundingInput, c: VaultCommitment): Prom
 /** Sign the `Reserve` commitment for `fund` (proof kind 1). */
 export function signReserveProof(input: SignFundingInput, fund: ReserveFund): Promise<VaultProof> {
   return signCommitment(input, reserveCommitment(fund, { nonce: randomCommitmentNonce(), deadline: input.deadline }));
+}
+
+/** Sign the `ReserveRefill` commitment for `set` (proof kind 1): the rule
+ *  `setRefillRule` records. It sets nothing aside (#4534 step 3b). */
+export function signRefillProof(input: SignFundingInput, set: ReserveRefillSet): Promise<VaultProof> {
+  return signCommitment(input, reserveRefillCommitment(set, { nonce: randomCommitmentNonce(), deadline: input.deadline }));
 }

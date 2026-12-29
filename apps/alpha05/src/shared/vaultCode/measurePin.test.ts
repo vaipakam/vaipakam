@@ -39,7 +39,7 @@ describe('measurePin', () => {
     expect(measurePin(review('pin'), [log('VaultVersionPinned', { vault: VAULT, id: 3n })], copy)).toEqual([{ status: 'done', label: 'vaultCode.legPinned:{"version":"3"}' }]);
   });
   it('reports nothing done when the record shows no change', () => {
-    expect(measurePin(review('pin'), [], copy)[0]).toMatchObject({ status: 'not-done', reason: 'vaultCode.legNone' });
+    expect(measurePin(review('pin'), [], copy)[0]).toMatchObject({ status: 'unknown', reason: 'vaultCode.legNone' });
   });
   it('reports a lapse on an apply as not done, with its reason', () => {
     const f = facts({ pendingPin: { target: 2, executableAt: 500 } });

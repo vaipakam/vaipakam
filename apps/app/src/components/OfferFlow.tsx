@@ -52,6 +52,7 @@ import {
   useAcceptTermsSigning,
   useAcceptorCeilingRecheck,
 } from '../contracts/useAcceptTerms';
+import { MakeHolderVault } from './MakeHolderVault';
 import { SimulationPreview } from './SimulationPreview';
 import { CollateralPrecheck } from './CollateralPrecheck';
 import { SelectMenu } from './SelectMenu';
@@ -139,6 +140,9 @@ import {
   readOpeningStamp,
   stampBoundToSign,
 } from '../contracts/openingStamp';
+import { rateFieldsOf, type RateSource } from '../contracts/fillRate';
+import { useFillRateReview } from '../contracts/useFillRateReview';
+import { LinkedRateNote } from './LinkedRateNote';
 import { TokenScreenBanner } from './TokenScreenBanner';
 import {
   cadenceText,
@@ -749,6 +753,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
           saleData.matured,
           saleData.settlementFits,
           saleData.selfBuyBlocked,
+          saleData.exitOfferOpen,
         ].join(':')
       : null;
 
@@ -812,12 +817,29 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
         functionName: 'getOffer',
         args: [BigInt(selected!.offerId)],
       })) as Record<string, unknown>;
-      return lifecycleFromOffer(o, BigInt(linkedLoan.data!));
+      return {
+        terms: lifecycleFromOffer(o, BigInt(linkedLoan.data!)),
+        rate: rateFieldsOf(o as unknown as RateSource),
+      };
     },
   });
   const lifecycle: LifecycleTerms | undefined = offerLifecycle.isError
     ? undefined
-    : offerLifecycle.data;
+    : offerLifecycle.data?.terms;
+  // The rate the loan would open at. A rate-linked offer's typed rate is only
+  // its maker's limit, so the review shows the live rate and the acceptor
+  // signs that one (`fillRate.ts`); the indexer row does not carry the link.
+  const fillRate = useFillRateReview(
+    offerLifecycle.isError ? null : (offerLifecycle.data?.rate ?? null),
+    reviewTerm?.termDays,
+  );
+  const reviewRateBps: number | undefined = !selected
+    ? undefined
+    : fillRate.linked
+      ? fillRate.rateBps === undefined
+        ? undefined
+        : Number(fillRate.rateBps)
+      : offerRateBps(selected);
   const lifecycleKnown = mode !== 'accept' || lifecycle !== undefined;
 
   const lockedAmount = useMemo(() => {
@@ -1170,9 +1192,10 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
                 collateralAsset: selected.collateralAsset,
               }),
               collateralAsset: selected.collateralAsset,
+              lendingAsset: selected.lendingAsset,
             }
           : null
-        : { binds: postStampBinds, collateralAsset: form.collateralAsset },
+        : { binds: postStampBinds, collateralAsset: form.collateralAsset, lendingAsset: form.lendingAsset },
     // The LIVE answer decides whether a stamp is recorded, as it does in
     // the signers: the indexer's stored flag stays in the disclosure's
     // union above, but an offer posted against collateral that is liquid
@@ -1386,10 +1409,12 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
             whenThisEnds: copy.offerFlow.receipts.buyWhenEnds(dueStr, grace.label),
           };
         }
+        // No figures until the rate the loan would open at is known.
+        if (reviewRateBps === undefined) return null;
         const principal = offerPrincipal(selected);
         const interest = fullTermInterest(
           principal,
-          offerRateBps(selected),
+          reviewRateBps,
           reviewTerm.termDays,
         );
         const principalStr = `${formatTokenAmountExact(principal, lending.decimals)} ${lending.symbol}`;
@@ -1514,6 +1539,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
     refinanceInfo,
     lifecycle,
     reviewTerm,
+    reviewRateBps,
   ]);
 
   const isOwnSelectedOffer =
@@ -1707,6 +1733,8 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
     // #4734 — a dated request's term shortening by a day withdraws a
     // consent given against the longer term.
     reviewTerm?.termDays,
+    // A rate-linked offer's rate moving withdraws a consent given at the old one.
+    reviewRateBps,
     reviewAssertions,
     // #4475 — new figures withdraw a consent given against the old ones.
     openingStamp.stamp?.liquidationLtvBps,
@@ -1748,6 +1776,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
     linkedLoanKnown &&
     // #2725 — every lifecycle term the signature binds has been read and shown.
     lifecycleKnown &&
+    (mode !== 'accept' || reviewRateBps !== undefined) &&
     // #4475 — the opening stamp a borrower's signature binds has been read
     // and shown (or none is bound).
     openingStamp.known &&
@@ -1926,6 +1955,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
           publicClient,
           walletChain.diamondAddress,
           form.collateralAsset as Address,
+          form.lendingAsset as Address,
         ),
     }).catch((err: unknown) => {
       // Shown again with the current liquidity and figures.
@@ -2153,7 +2183,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
       }
       // #2725 — the lifecycle terms the review listed; without them there is
       // nothing reviewed to compare the signature against.
-      if (!lifecycle || !reviewTerm) {
+      if (!lifecycle || !reviewTerm || reviewRateBps === undefined) {
         throw new Error(copy.match.termsChanged);
       }
       const reviewedAcceptTerms: ReviewedAcceptTerms = {
@@ -2165,7 +2195,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
         collateralAmount: saleReviewed
           ? saleReviewed.collateralAmount
           : BigInt(selected.collateralAmount),
-        interestRateBps: BigInt(offerRateBps(selected)),
+        interestRateBps: BigInt(reviewRateBps),
         // #4734 (Codex #4884 r2) — the term the receipt SHOWED, captured with
         // it, never resolved again here: the signer compares it with the
         // term at the chain's clock and refuses before the wallet prompt
@@ -2213,6 +2243,11 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
         }
         if (!fresh.settlementFits) {
           throw new Error(copy.match.saleSettlementExceedsPayment);
+        }
+        // An exit offer posted during the review can end the loan early, and
+        // the review did not say so.
+        if (fresh.exitOfferOpen && !(saleData?.kind === 'sale' && saleData.exitOfferOpen)) {
+          throw new Error(copy.match.termsChanged);
         }
       }
       // #2523 — the offset review's gates also ran on a cached read, and the
@@ -2316,6 +2351,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
         void queryClient.invalidateQueries({ queryKey: ['offerSaleReview'] });
         void queryClient.invalidateQueries({ queryKey: ['offerLinkedLoan'] });
         void queryClient.invalidateQueries({ queryKey: ['offerLifecycle'] });
+        void queryClient.invalidateQueries({ queryKey: ['fillRate'] });
         // #4475 — a stamp refusal: re-read the liquidity and the figures.
         void queryClient.invalidateQueries({ queryKey: ['legLiquidity'] });
         void queryClient.invalidateQueries({ queryKey: ['openingStamp'] });
@@ -2977,6 +3013,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
               <div className="banner banner-info">
                 <span className="banner-body">
                   {copy.match.saleVehicleBanner(linkedLoan.data ?? '')}
+                  {saleData?.kind === 'sale' && saleData.exitOfferOpen ? ` ${copy.match.saleExitOfferOpen}` : null}
                 </span>
               </div>
             ) : saleReview.isError ? (
@@ -3182,6 +3219,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
                 </p>
               )
             ) : null}
+            {mode === 'accept' ? <LinkedRateNote review={fillRate} /> : null}
             <OpeningStampList review={openingStamp} />
             {receipt ? (
               <SimulationPreview tx={simTx} result={preSign.result} />
@@ -3260,6 +3298,9 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
                   // consent is keyed on, so it is withdrawn on its own.
                 }}
               />
+            ) : null}
+            {mode === 'accept' && selected && !submitting && submitError === copy.errors.acceptBlocked.payeeHasNoVault ? (
+              <MakeHolderVault offerId={BigInt(selected.offerId)} />
             ) : null}
             <ReviewFooter
               consent={consent}
@@ -3365,6 +3406,9 @@ type SaleReview =
        *  ownerOf(borrowerTokenId)`), so signing must be blocked with a
        *  plain reason instead of letting a doomed accept mine. */
       selfBuyBlocked: boolean;
+      /** The borrower has an exit offer open on this loan: whoever takes it
+       *  closes the loan and pays the position's holder then. */
+      exitOfferOpen: boolean;
       buyerInterest: bigint;
     };
 
@@ -3393,9 +3437,15 @@ async function readSaleReviewLive(
   loanId: string,
   buyer: `0x${string}` | undefined,
 ): Promise<SaleReview> {
-  const [live, block] = await Promise.all([
+  const [live, block, exitOfferId] = await Promise.all([
     readLoanLive(client, diamondAddress, BigInt(loanId)),
     client.getBlock({ blockTag: 'latest' }),
+    client.readContract({
+      address: diamondAddress,
+      abi: DIAMOND_ABI_VIEM,
+      functionName: 'getLoanOffsetOffer',
+      args: [BigInt(loanId)],
+    }) as Promise<bigint>,
   ]);
   if (live.lender.toLowerCase() !== offer.creator.toLowerCase()) {
     return { kind: 'other' };
@@ -3428,6 +3478,7 @@ async function readSaleReviewLive(
     selfBuyBlocked:
       buyer !== undefined &&
       currentBorrower.toLowerCase() === buyer.toLowerCase(),
+    exitOfferOpen: exitOfferId !== 0n,
     buyerInterest: saleBuyerRemainingInterest(live, saleRateBps, block.timestamp),
   };
 }

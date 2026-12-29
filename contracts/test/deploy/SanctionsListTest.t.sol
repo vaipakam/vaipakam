@@ -93,6 +93,65 @@ contract SanctionsListTest is Test {
         list.applyUpdate(v, add, remove, h, pub, 0, 0);
     }
 
+    // ── What an adder's key is bounded to ─────────────────────────────
+
+    /// A remover or the owner stops an adder at once; only the owner
+    /// appoints one.
+    function test_StopAdder_ByRemoverOrOwner_OnlyTheOwnerAppoints() public {
+        for (uint256 i; i < 2; ++i) {
+            address who = i == 0 ? stranger : bot;
+            vm.prank(who);
+            vm.expectRevert(abi.encodeWithSelector(SanctionsList.NotStopper.selector, who));
+            list.stopAdder(bot);
+        }
+        vm.expectEmit(address(list));
+        emit AdderSet(bot, false);
+        vm.expectEmit(address(list));
+        emit SanctionsList.AdderStopped(bot, safe);
+        vm.prank(safe);
+        list.stopAdder(bot);
+        vm.prank(bot);
+        vm.expectRevert(abi.encodeWithSelector(SanctionsList.NotUpdater.selector, bot));
+        list.applyUpdate(0, _arr(a), _none(), H1, 20261015, 0, 0);
+        vm.startPrank(safe);
+        vm.expectRevert(abi.encodeWithSelector(SanctionsList.NotAdder.selector, bot));
+        list.stopAdder(bot);
+        vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, safe));
+        list.setAdder(bot, true);
+        // Screening goes on: the remover applies the publication itself.
+        list.applyUpdate(0, _arr(a), _none(), H1, 20261015, 0, 0);
+        vm.stopPrank();
+        vm.startPrank(admin);
+        list.setAdder(bot, true);
+        list.stopAdder(bot);
+        vm.stopPrank();
+        assertFalse(list.isAdder(bot));
+    }
+
+    /// An adder may not declare any number it likes outstanding; a remover
+    /// may, and the adder can then still finish that publication.
+    function test_Adder_DeclaresNoMoreDelistingsThanItsCap() public {
+        assertEq(list.adderDeclaredDelistingCap(), 100);
+        vm.startPrank(bot);
+        vm.expectRevert(abi.encodeWithSelector(SanctionsList.AdderDeclaredDelistingsExceeded.selector, 101, 100));
+        list.applyUpdate(0, _arr(a), _none(), H1, 20261015, 0, 101);
+        list.applyUpdate(0, _arr(a), _none(), H1, 20261015, 0, 100);
+        vm.stopPrank();
+        vm.prank(safe);
+        list.applyUpdate(1, _none(), _none(), H2, 20261016, 1, 101);
+        vm.prank(bot);
+        list.applyUpdate(2, _arr(b), _none(), H2, 20261016, 0, 101);
+        assertEq(list.pendingDelistings(), 101);
+
+        vm.startPrank(admin);
+        vm.expectRevert(abi.encodeWithSelector(SanctionsList.AdderDeclaredDelistingCapOutOfRange.selector, 9));
+        list.setAdderDeclaredDelistingCap(9);
+        vm.expectRevert(abi.encodeWithSelector(SanctionsList.AdderDeclaredDelistingCapOutOfRange.selector, 1001));
+        list.setAdderDeclaredDelistingCap(1001);
+        list.setAdderDeclaredDelistingCap(1000);
+        vm.stopPrank();
+    }
+
     // ── Construction ──────────────────────────────────────────────────
 
     function test_Constructor_RecordsOwnerAndSecondary() public view {

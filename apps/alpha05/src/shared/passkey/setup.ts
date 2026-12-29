@@ -112,18 +112,32 @@ export async function deployAccount(args: {
   return check.ok ? { kind: 'ready' } : { kind: 'refused', refusal: check.refusal };
 }
 
+/** What the chain says of the accounts a passkey signature can belong to:
+ *  `absent` only when every candidate was read and has no code, `not-ours`
+ *  when code is there that the account check refuses, `unreadable` when a
+ *  candidate could not be read and no other one matched. */
+export type FoundAccount =
+  | { kind: 'match'; account: Address; plan: AccountPlan }
+  | { kind: 'absent' }
+  | { kind: 'not-ours'; why: AccountRefusal['why'] }
+  | { kind: 'unreadable' };
+
 /** The account a passkey signature belongs to on this network, read from the
- *  chain; null when no candidate passes. */
+ *  chain. A match on any candidate wins. */
 export async function findAccount(
   client: Pick<PublicClient, 'getCode' | 'getStorageAt' | 'readContract'>,
   assertion: PasskeyAssertion,
-): Promise<{ account: Address; plan: AccountPlan } | null> {
+): Promise<FoundAccount> {
+  let answer: FoundAccount = { kind: 'absent' };
   for (const plan of candidatePlans(assertion)) {
     const account = accountAddress(plan);
     const check = await checkAccount(client, account, plan);
-    if (check.ok) return { account, plan };
+    if (check.ok) return { kind: 'match', account, plan };
+    const why = check.refusal.why;
+    if (why === 'unreadable') answer = { kind: 'unreadable' };
+    else if (why !== 'no-account' && answer.kind === 'absent') answer = { kind: 'not-ours', why };
   }
-  return null;
+  return answer;
 }
 
 /** Why a second signer or recovery address is refused (C11). */

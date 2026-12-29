@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {VaultListingLockers} from "../src/vault/VaultListingLockers.sol";
+import {IVaultListingLockers} from "../src/interfaces/IVaultListingLockers.sol";
+import {LibChangeLapse} from "../src/libraries/LibChangeLapse.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
 import {VaultProtection} from "../src/vault/VaultProtection.sol";
 import {LibTestProtection} from "./helpers/LibTestProtection.sol";
@@ -19,17 +22,19 @@ import {ProtectedAccountFacet} from "../src/facets/ProtectedAccountFacet.sol";
 import {VaultPayoutFacet} from "../src/facets/VaultPayoutFacet.sol";
 import {VaultDepositoryFacet} from "../src/facets/VaultDepositoryFacet.sol";
 import {VaipakamVaultImplementation} from "../src/VaipakamVaultImplementation.sol";
+import {OwnerEpoch} from "../src/governance/OwnerEpoch.sol";
 import {VaultBeacon} from "../src/VaultBeacon.sol";
 import {LibProtectedAccount} from "../src/libraries/LibProtectedAccount.sol";
 import {HelperTest} from "./HelperTest.sol";
 import {LibTestVaultEndpoints} from "./helpers/LibTestVaultEndpoints.sol";
+import {VaultOutflowTypes} from "../src/vault/VaultOutflowTypes.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {ArtifactDeploy} from "../script/lib/ArtifactDeploy.sol";
 import {MockERC1271Wallet} from "./mocks/MockERC1271Wallet.sol";
 
 /// @dev A second vault version: the same code and layout, plus a marker.
 contract VaultImplV2Marker is VaipakamVaultImplementation {
-    constructor(address codeSet) VaipakamVaultImplementation(address(0), LibTestVaultEndpoints.none(), codeSet) {}
+    constructor(VaultOutflowTypes.VaultEndpoints memory e, address codeSet) VaipakamVaultImplementation(address(0), e, codeSet) {}
 
     function versionMarker() external pure returns (uint256) {
         return 2;
@@ -38,7 +43,7 @@ contract VaultImplV2Marker is VaipakamVaultImplementation {
 
 /// @dev A third version, so a pin can differ from the current one.
 contract VaultImplV3Marker is VaipakamVaultImplementation {
-    constructor(address codeSet) VaipakamVaultImplementation(address(0), LibTestVaultEndpoints.none(), codeSet) {}
+    constructor(VaultOutflowTypes.VaultEndpoints memory e, address codeSet) VaipakamVaultImplementation(address(0), e, codeSet) {}
 
     function versionMarker() external pure returns (uint256) {
         return 3;
@@ -91,6 +96,13 @@ contract VaultBeaconTest is Test {
     address vaultA;
     address vaultB;
 
+    /// @dev Every version of the vault code keeps the endpoints of the one in
+    ///      place, its pause record included: the registry refuses another
+    ///      record.
+    function _endpoints() internal view returns (VaultOutflowTypes.VaultEndpoints memory) {
+        return LibTestVaultBeacon.endpointsOf(address(diamond));
+    }
+
     function setUp() public {
         alice = vm.addr(ALICE_KEY);
         bob = vm.addr(BOB_KEY);
@@ -115,8 +127,8 @@ contract VaultBeaconTest is Test {
         LibTestPositionNFT.install(address(diamond), address(this));
         beacon.setGuardian(guardian);
 
-        v2 = address(new VaultImplV2Marker(LibTestVaultEndpoints.codeSet()));
-        v3 = address(new VaultImplV3Marker(LibTestVaultEndpoints.codeSet()));
+        v2 = address(new VaultImplV2Marker(_endpoints(), LibTestVaultEndpoints.codeSet()));
+        v3 = address(new VaultImplV3Marker(_endpoints(), LibTestVaultEndpoints.codeSet()));
         beacon.registerVersion(v2); // id 2
         beacon.registerVersion(v3); // id 3
         // Both have been visible a full code delay, so they may be pinned
@@ -163,7 +175,7 @@ contract VaultBeaconTest is Test {
     function _pinAlice(uint256 id) internal {
         bytes memory sig = _sign(ALICE_KEY, beacon.pinChangeDigest(vaultA, id, EXP));
         vm.prank(alice);
-        VaultDepositoryFacet(address(diamond)).pinVaultVersion(id, EXP, sig);
+        VaultDepositoryFacet(address(diamond)).pinVaultVersion(alice, id, EXP, sig);
     }
 
     function _unpinAlice() internal {
@@ -182,6 +194,32 @@ contract VaultBeaconTest is Test {
         assertEq(_marker(vaultA), 2, "vault A runs version 2");
         assertEq(_marker(vaultB), 2, "vault B runs version 2");
         assertEq(beacon.resolvedVersionOf(vaultA), 2);
+    }
+
+    /// What the old owner proposed is void once the new one has accepted.
+    function test_aChangeOfOwnerVoidsThePendingProposal() public {
+        address newOwner = makeAddr("newOwner");
+        beacon.proposeCurrentVersion(2);
+        beacon.transferOwnership(newOwner);
+        assertEq(beacon.waitingChanges(), 1, "the offer alone voids nothing");
+        vm.prank(newOwner);
+        beacon.acceptOwnership();
+        (VaultBeacon.ProposalKind kind,,, uint64 at) = beacon.pendingProposal();
+        assertEq(uint8(kind), uint8(VaultBeacon.ProposalKind.None));
+        assertEq(at, 0);
+        assertEq(beacon.waitingChanges(), 0);
+        skip(7 days);
+        vm.expectRevert(abi.encodeWithSelector(OwnerEpoch.ChangeFromEarlierOwner.selector, uint64(1), uint64(2)));
+        beacon.executeCurrentVersion();
+        vm.prank(guardian);
+        vm.expectRevert(VaultBeacon.NoProposal.selector);
+        beacon.cancelProposal();
+        vm.prank(newOwner);
+        beacon.proposeCurrentVersion(2); // it stands in nobody's way
+        skip(7 days);
+        beacon.executeCurrentVersion();
+        assertEq(beacon.currentVersionId(), 2);
+        assertEq(beacon.waitingChanges(), 0);
     }
 
     /// A proposal cannot execute before MIN_CODE_DELAY, nor after a cancel.
@@ -263,7 +301,7 @@ contract VaultBeaconTest is Test {
     /// version, propose a revoke (of a non-current version and of the current
     /// one with a successor), with nothing changed afterwards.
     function _refusedGovernanceSteps(address who) internal {
-        address v4 = address(new VaultImplV2Marker(LibTestVaultEndpoints.codeSet()));
+        address v4 = address(new VaultImplV2Marker(_endpoints(), LibTestVaultEndpoints.codeSet()));
         bytes memory notOwner = abi.encodeWithSignature("OwnableUnauthorizedAccount(address)", who);
         vm.startPrank(who);
         vm.expectRevert(notOwner);
@@ -350,7 +388,7 @@ contract VaultBeaconTest is Test {
         address nobody = makeAddr("noVaultYet");
         vm.prank(nobody);
         vm.expectRevert(abi.encodeWithSelector(VaultDepositoryFacet.NoVaultToPin.selector, nobody));
-        VaultDepositoryFacet(address(diamond)).pinVaultVersion(3, EXP, "");
+        VaultDepositoryFacet(address(diamond)).pinVaultVersion(nobody, 3, EXP, "");
     }
 
     /// Revoking the current version needs a live successor, which becomes current.
@@ -371,7 +409,7 @@ contract VaultBeaconTest is Test {
     /// only onto a security version that patches the revoked one and has
     /// been registered a full code delay (#3536).
     function test_guardianRevokeOnlyWhilePaused_andOnlyOntoASeasonedPatch() public {
-        uint256 fix = beacon.registerSecurityVersion(address(new VaultImplV2Marker(LibTestVaultEndpoints.codeSet())), 1, NOTE);
+        uint256 fix = beacon.registerSecurityVersion(address(new VaultImplV2Marker(_endpoints(), LibTestVaultEndpoints.codeSet())), 1, NOTE);
 
         vm.prank(guardian);
         vm.expectRevert(VaultBeacon.NotPaused.selector);
@@ -412,7 +450,7 @@ contract VaultBeaconTest is Test {
     /// ends with the revoke, by event, and a new proposal can open at once.
     /// @custom:spec VLT-224 extra
     function test_guardianRevokeEndsAWaitingProposalNamingTheVersion() public {
-        uint256 fix = beacon.registerSecurityVersion(address(new VaultImplV2Marker(LibTestVaultEndpoints.codeSet())), 3, NOTE);
+        uint256 fix = beacon.registerSecurityVersion(address(new VaultImplV2Marker(_endpoints(), LibTestVaultEndpoints.codeSet())), 3, NOTE);
         beacon.proposeCurrentVersion(3);
         AdminFacet(address(diamond)).pause();
         vm.warp(block.timestamp + beacon.MIN_CODE_DELAY());
@@ -429,7 +467,7 @@ contract VaultBeaconTest is Test {
     /// names as successor ends with the revoke (that version is current now).
     /// @custom:spec VLT-224 extra
     function test_guardianRevokeEndsAWaitingProposalForItsSuccessor() public {
-        uint256 fix = beacon.registerSecurityVersion(address(new VaultImplV2Marker(LibTestVaultEndpoints.codeSet())), 1, NOTE);
+        uint256 fix = beacon.registerSecurityVersion(address(new VaultImplV2Marker(_endpoints(), LibTestVaultEndpoints.codeSet())), 1, NOTE);
         beacon.proposeCurrentVersion(fix);
         AdminFacet(address(diamond)).pause();
         vm.warp(block.timestamp + beacon.MIN_CODE_DELAY());
@@ -442,7 +480,7 @@ contract VaultBeaconTest is Test {
 
     /// A waiting proposal that names neither version stays.
     function test_guardianRevokeKeepsAnUnrelatedWaitingProposal() public {
-        uint256 fix = beacon.registerSecurityVersion(address(new VaultImplV2Marker(LibTestVaultEndpoints.codeSet())), 1, NOTE);
+        uint256 fix = beacon.registerSecurityVersion(address(new VaultImplV2Marker(_endpoints(), LibTestVaultEndpoints.codeSet())), 1, NOTE);
         beacon.proposeCurrentVersion(3);
         AdminFacet(address(diamond)).pause();
         vm.warp(block.timestamp + beacon.MIN_CODE_DELAY());
@@ -460,21 +498,21 @@ contract VaultBeaconTest is Test {
     /// the code delay ago is refused with the time from which it can be
     /// pinned, and nothing changes; from that time the pin is accepted.
     function test_pinToATooNewVersion_refusedWithItsUsableTime() public {
-        address v4 = address(new VaultImplV3Marker(LibTestVaultEndpoints.codeSet()));
+        address v4 = address(new VaultImplV3Marker(_endpoints(), LibTestVaultEndpoints.codeSet()));
         uint256 id4 = beacon.registerVersion(v4);
         uint256 usableAt = beacon.versionUsableAt(id4);
         uint256 nonceBefore = beacon.nonces(vaultA);
         bytes memory sig = _sign(ALICE_KEY, beacon.pinChangeDigest(vaultA, id4, EXP));
         vm.prank(alice);
         vm.expectRevert(abi.encodeWithSelector(VaultBeacon.VersionTooNew.selector, id4, usableAt));
-        VaultDepositoryFacet(address(diamond)).pinVaultVersion(id4, EXP, sig);
+        VaultDepositoryFacet(address(diamond)).pinVaultVersion(alice, id4, EXP, sig);
         assertEq(beacon.nonces(vaultA), nonceBefore, "nothing changes: the signature is not spent");
         assertEq(beacon.pinnedVersion(vaultA), 0, "no pin");
 
         vm.warp(usableAt - 1);
         vm.prank(alice);
         vm.expectRevert(abi.encodeWithSelector(VaultBeacon.VersionTooNew.selector, id4, usableAt));
-        VaultDepositoryFacet(address(diamond)).pinVaultVersion(id4, EXP, sig);
+        VaultDepositoryFacet(address(diamond)).pinVaultVersion(alice, id4, EXP, sig);
 
         vm.warp(usableAt);
         _pinAlice(id4);
@@ -487,7 +525,7 @@ contract VaultBeaconTest is Test {
     /// short proposal) run it sooner.
     function test_noVersionBecomesCurrentBeforeItHasBeenVisibleACodeDelay() public {
         vm.warp(block.timestamp + 30 days);
-        address v4 = address(new VaultImplV3Marker(LibTestVaultEndpoints.codeSet()));
+        address v4 = address(new VaultImplV3Marker(_endpoints(), LibTestVaultEndpoints.codeSet()));
         uint256 id4 = beacon.registerSecurityVersion(v4, 1, NOTE);
         uint256 usableAt = beacon.versionUsableAt(id4);
         assertEq(usableAt, block.timestamp + beacon.MIN_CODE_DELAY());
@@ -513,7 +551,7 @@ contract VaultBeaconTest is Test {
     /// A security version records what it patches and its review note; a
     /// feature version records neither.
     function test_securityVersionRecordsItsLineage() public {
-        address impl = address(new VaultImplV2Marker(LibTestVaultEndpoints.codeSet()));
+        address impl = address(new VaultImplV2Marker(_endpoints(), LibTestVaultEndpoints.codeSet()));
         vm.expectRevert(VaultBeacon.NoReviewNote.selector);
         beacon.registerSecurityVersion(impl, 3, bytes32(0));
         vm.expectRevert(abi.encodeWithSelector(VaultBeacon.VersionNotLive.selector, uint256(9)));
@@ -523,7 +561,7 @@ contract VaultBeaconTest is Test {
         beacon.registerSecurityVersion(impl, 3, NOTE);
 
         vm.expectEmit(true, true, false, true, address(beacon));
-        emit VaultBeacon.VaultVersionRegistered(4, impl, VaultBeacon.VersionClass.Security, 3, NOTE);
+        emit VaultBeacon.VaultVersionRegistered(4, impl, VaultBeacon.VersionClass.Security, 3, NOTE, impl.codehash);
         uint256 fix = beacon.registerSecurityVersion(impl, 3, NOTE);
         (VaultBeacon.VersionClass c, uint256 patches, bytes32 note, uint256 succ, uint256 at) =
             beacon.versionLineage(fix);
@@ -543,7 +581,7 @@ contract VaultBeaconTest is Test {
     /// untouched. The proposal carries the successor's lineage.
     function test_revokedPinFollowsItsPatch_andKeepsThePinnedFeatures() public {
         _pinAlice(3);
-        uint256 fix = beacon.registerSecurityVersion(address(new VaultImplV2Marker(LibTestVaultEndpoints.codeSet())), 3, NOTE);
+        uint256 fix = beacon.registerSecurityVersion(address(new VaultImplV2Marker(_endpoints(), LibTestVaultEndpoints.codeSet())), 3, NOTE);
         vm.expectEmit(true, true, false, true, address(beacon));
         emit VaultBeacon.VaultRevokeProposed(
             3, fix, block.timestamp + beacon.MIN_CODE_DELAY(), VaultBeacon.VersionClass.Security, 3, NOTE
@@ -581,9 +619,9 @@ contract VaultBeaconTest is Test {
     /// to the live one.
     function test_revokedPinFollowsAChainOfPatches() public {
         _pinAlice(3);
-        uint256 fix1 = beacon.registerSecurityVersion(address(new VaultImplV2Marker(LibTestVaultEndpoints.codeSet())), 3, NOTE);
+        uint256 fix1 = beacon.registerSecurityVersion(address(new VaultImplV2Marker(_endpoints(), LibTestVaultEndpoints.codeSet())), 3, NOTE);
         _revoke(3, fix1);
-        uint256 fix2 = beacon.registerSecurityVersion(address(new VaultImplV2Marker(LibTestVaultEndpoints.codeSet())), fix1, NOTE);
+        uint256 fix2 = beacon.registerSecurityVersion(address(new VaultImplV2Marker(_endpoints(), LibTestVaultEndpoints.codeSet())), fix1, NOTE);
         _revoke(fix1, fix2);
         assertEq(beacon.resolvedVersionOf(vaultA), fix2);
         // Revoked with no successor named: the pin falls back to current.
@@ -608,7 +646,7 @@ contract VaultBeaconTest is Test {
         vm.expectRevert(abi.encodeWithSelector(VaultBeacon.AlreadyRegistered.selector, v2));
         beacon.registerVersion(v2);
 
-        address v4 = address(new VaultImplV2Marker(LibTestVaultEndpoints.codeSet()));
+        address v4 = address(new VaultImplV2Marker(_endpoints(), LibTestVaultEndpoints.codeSet()));
         vm.prank(stranger);
         vm.expectRevert(abi.encodeWithSignature("OwnableUnauthorizedAccount(address)", stranger));
         beacon.registerVersion(v4);
@@ -650,7 +688,7 @@ contract VaultBeaconTest is Test {
         bytes memory wrong = _sign(BOB_KEY, beacon.pinChangeDigest(vaultA, 3, EXP));
         vm.prank(alice);
         vm.expectRevert(abi.encodeWithSelector(VaultBeacon.InvalidSignature.selector, vaultA, alice));
-        VaultDepositoryFacet(address(diamond)).pinVaultVersion(3, EXP, wrong);
+        VaultDepositoryFacet(address(diamond)).pinVaultVersion(alice, 3, EXP, wrong);
     }
 
     /// The Diamond itself cannot pin without the owner's signature, and a
@@ -706,6 +744,15 @@ contract VaultBeaconTest is Test {
         LibTestProtection.enable(address(diamond), alice, LibProtectedAccount.MIN_DELAY);
     }
 
+    /// @dev Protected, with `id` pinned. The mode comes first: a marker
+    ///      version names no Diamond, so its vault takes no protection step.
+    function _protectAndPin(uint256 id) internal {
+        _protectAlice();
+        _pinAlice(id);
+        vm.warp(vm.getBlockTimestamp() + beacon.pinDelay(vaultA));
+        beacon.executePin(vaultA);
+    }
+
     /// Under protected mode a first pin, a re-pin and an unpin each wait the
     /// delay, can be cancelled, and are refused while the account is locked.
     function test_protectedPinChangesWaitTheDelay_canBeCancelled_refusedWhileLocked() public {
@@ -746,7 +793,7 @@ contract VaultBeaconTest is Test {
         bytes memory sig = _sign(ALICE_KEY, beacon.pinChangeDigest(vaultA, 2, EXP));
         vm.prank(alice);
         vm.expectRevert(abi.encodeWithSelector(LibProtectedAccount.ProtectedVaultLocked.selector, alice));
-        VaultDepositoryFacet(address(diamond)).pinVaultVersion(2, EXP, sig);
+        VaultDepositoryFacet(address(diamond)).pinVaultVersion(alice, 2, EXP, sig);
     }
 
     /// #3522 seam 4 (in #3489): pin authority follows the vault's owner
@@ -776,7 +823,7 @@ contract VaultBeaconTest is Test {
 
         LibTestProtection.propose(address(diamond), alice, alice, bob);
         vm.warp(vm.getBlockTimestamp() + LibProtectedAccount.MIN_DELAY);
-        LibTestProtection.finalizeReplacement(address(diamond), alice);
+        LibTestProtection.completeReplacement(address(diamond), alice);
         vm.warp(vm.getBlockTimestamp() + LibProtectedAccount.MIN_DELAY + 1); // past the cool-down
         (, pinAt) = beacon.pendingPinOf(vaultA);
         (, delayAt) = beacon.pendingPinDelayOf(vaultA);
@@ -806,6 +853,17 @@ contract VaultBeaconTest is Test {
         vm.warp(vm.getBlockTimestamp() + beacon.pinDelay(vaultA));
         beacon.executePin(vaultA);
         assertEq(beacon.pinnedVersion(vaultA), 0, "the controller unpinned");
+
+        // And it can pin again; the retired wallet cannot.
+        vm.prank(alice);
+        vm.expectRevert();
+        VaultDepositoryFacet(address(diamond)).pinVaultVersion(alice, 1, EXP, "");
+        bytes memory again = _sign(BOB_KEY, beacon.pinChangeDigest(vaultA, 1, EXP));
+        vm.prank(bob);
+        VaultDepositoryFacet(address(diamond)).pinVaultVersion(alice, 1, EXP, again);
+        vm.warp(vm.getBlockTimestamp() + beacon.pinDelay(vaultA));
+        beacon.executePin(vaultA);
+        assertEq(beacon.pinnedVersion(vaultA), 1, "the controller pinned");
     }
 
     /// Codex #3489 r8 — applyProtection compares the vault's delay with the
@@ -995,7 +1053,7 @@ contract VaultBeaconTest is Test {
         (, uint256 pinAt) = beacon.pendingPinOf(vaultA);
         assertGt(pinAt, 0, "a pin change is pending");
         vm.warp(t0 + LibProtectedAccount.MIN_DELAY);
-        LibTestProtection.finalizeSettings(address(diamond), alice);
+        LibTestProtection.applySettings(address(diamond), alice);
         (, uint256 after_) = beacon.pendingPinOf(vaultA);
         assertEq(after_, 0, "the switch-off cancelled it at the beacon");
 
@@ -1019,7 +1077,7 @@ contract VaultBeaconTest is Test {
         assertGt(lowerAt, 0, "a lowering is pending");
 
         vm.warp(t0 + LibProtectedAccount.MIN_DELAY);
-        LibTestProtection.finalizeSettings(address(diamond), alice);
+        LibTestProtection.applySettings(address(diamond), alice);
         (, uint256 after_) = beacon.pendingPinDelayOf(vaultA);
         assertEq(after_, 0, "the switch-off voided the lowering");
 
@@ -1095,10 +1153,588 @@ contract VaultBeaconTest is Test {
         vm.expectEmit(true, true, true, true, address(beacon));
         emit VaultBeacon.VaultPinCancelled(vaultA, 3, address(beacon));
         vm.prank(alice);
-        VaultDepositoryFacet(address(diamond)).pinVaultVersion(2, EXP, sig);
+        VaultDepositoryFacet(address(diamond)).pinVaultVersion(alice, 2, EXP, sig);
         (target, at) = beacon.pendingPinOf(vaultA);
         assertEq(target, 2, "the new ask waits in its place");
         assertGt(at, 0);
+    }
+
+    /// A waiting removal ends when the pin it removes is revoked with no patch
+    /// to follow; a waiting change of that pin goes on as a first pin.
+    /// @custom:spec VLT-233 extra
+    function test_aRevokedPin_endsAWaitingRemoval_andAWaitingChangeGoesOn() public {
+        _protectAndPin(3);
+        _unpinAlice();
+        beacon.proposeRevoke(3, 0);
+        vm.warp(vm.getBlockTimestamp() + beacon.MIN_CODE_DELAY());
+        beacon.executeRevoke();
+        (, uint256 at) = beacon.pendingPinOf(vaultA);
+        assertEq(at, 0, "the removal reads as none");
+        vm.prank(address(diamond));
+        vm.expectRevert(abi.encodeWithSelector(VaultBeacon.NoPinChange.selector, vaultA));
+        beacon.cancelPin(vaultA, EXP, "");
+        vm.expectEmit(true, true, true, true, address(beacon));
+        emit VaultBeacon.VaultPinCancelled(vaultA, 0, address(beacon));
+        beacon.executePin(vaultA);
+        // A change of the pin asked now waits and applies as a first pin.
+        _pinAlice(2);
+        vm.warp(vm.getBlockTimestamp() + beacon.pinDelay(vaultA));
+        beacon.executePin(vaultA);
+        assertEq(beacon.pinnedVersion(vaultA), 2);
+    }
+
+    /// While the revoked pin still runs a patch of its own version, a waiting
+    /// removal keeps its meaning and applies.
+    function test_aRevokedPinThatFollowsAPatch_keepsItsWaitingRemoval() public {
+        _protectAndPin(3);
+        address patch = address(new VaultImplV3Marker(_endpoints(), LibTestVaultEndpoints.codeSet()));
+        uint256 id = beacon.registerSecurityVersion(patch, 3, NOTE);
+        vm.warp(vm.getBlockTimestamp() + beacon.MIN_CODE_DELAY());
+        _unpinAlice();
+        beacon.proposeRevoke(3, id);
+        vm.warp(vm.getBlockTimestamp() + beacon.MIN_CODE_DELAY());
+        beacon.executeRevoke();
+        assertEq(beacon.resolvedVersionOf(vaultA), id, "the pin follows its patch");
+        (, uint256 at) = beacon.pendingPinOf(vaultA);
+        assertGt(at, 0, "the removal still waits to apply");
+        beacon.executePin(vaultA);
+        assertEq(beacon.pinnedVersion(vaultA), 0);
+        assertEq(beacon.resolvedVersionOf(vaultA), 1);
+    }
+
+    /// @dev The three owner-signed steps at the beacon, each refused with `err`.
+    function _refusesEveryPinStep(uint256 key, bytes memory err) internal {
+        uint256 d = beacon.pinDelay(vaultA);
+        uint256[3] memory delays = [d - 1, d, d + 1];
+        for (uint256 i; i < 3; ++i) {
+            bytes memory sig = _sign(key, beacon.pinDelayDigest(vaultA, delays[i], EXP));
+            vm.expectRevert(err);
+            beacon.setPinDelay(vaultA, delays[i], EXP, sig);
+        }
+        // The platform's own word for the vault changes nothing.
+        bytes memory pin = _sign(key, beacon.pinChangeDigest(vaultA, 2, EXP));
+        vm.prank(address(diamond));
+        vm.expectRevert(err);
+        beacon.requestPin(vaultA, 2, EXP, pin);
+        bytes memory unpin = _sign(key, beacon.pinChangeDigest(vaultA, 0, EXP));
+        vm.prank(address(diamond));
+        vm.expectRevert(err);
+        beacon.requestUnpin(vaultA, EXP, unpin);
+        assertEq(beacon.pinDelay(vaultA), d);
+    }
+
+    /// While the vault is locked no pin change and no change of the pin delay
+    /// is asked or applied, a raise included; a cancel stays open, and the
+    /// vault goes on running.
+    /// @custom:spec VLT-233 extra
+    function test_aLockedVaultTakesNoPinChangeAndNoDelayChange() public {
+        _protectAlice();
+        uint256 d = beacon.pinDelay(vaultA);
+        _pinAlice(3);
+        beacon.setPinDelay(vaultA, d - 1, EXP, _sign(ALICE_KEY, beacon.pinDelayDigest(vaultA, d - 1, EXP)));
+        vm.warp(vm.getBlockTimestamp() + d);
+        // The vault answers that it is locked while both still wait here.
+        _answerProtection(true, 0);
+        bytes memory locked = abi.encodeWithSelector(VaultBeacon.VaultIsLocked.selector, vaultA);
+        vm.expectRevert(locked);
+        beacon.executePin(vaultA);
+        vm.expectRevert(locked);
+        beacon.executePinDelay(vaultA);
+        assertEq(beacon.resolvedVersionOf(vaultA), 1, "it runs what it ran");
+
+        beacon.cancelPin(vaultA, EXP, _sign(ALICE_KEY, beacon.cancelPinDigest(vaultA, EXP)));
+        (, uint256 at) = beacon.pendingPinOf(vaultA);
+        assertEq(at, 0);
+        assertEq(_lowering(), 0, "one cancel ends both");
+        _refusesEveryPinStep(ALICE_KEY, locked);
+        vm.clearMockedCalls();
+        _pinAlice(3); // open again once it is not locked
+    }
+
+    /// The same through a real lock of the vault, which ends what waited.
+    function test_aRealLock_refusesEveryPinStep() public {
+        _protectAlice();
+        LibTestProtection.lock(address(diamond), alice, alice);
+        _refusesEveryPinStep(ALICE_KEY, abi.encodeWithSelector(VaultBeacon.VaultIsLocked.selector, vaultA));
+    }
+
+    /// In a new owner's cool-down the same steps are refused, with the time it
+    /// ends; from that second they are open.
+    /// @custom:spec VLT-233 extra
+    function test_aCoolingVaultTakesNoPinChange_untilItEnds() public {
+        _protectAlice();
+        LibTestProtection.propose(address(diamond), alice, alice, bob);
+        vm.warp(vm.getBlockTimestamp() + LibProtectedAccount.MIN_DELAY);
+        LibTestProtection.completeReplacement(address(diamond), alice);
+        uint256 until = vm.getBlockTimestamp() + LibProtectedAccount.MIN_DELAY;
+        _refusesEveryPinStep(BOB_KEY, abi.encodeWithSelector(VaultBeacon.VaultCoolingDown.selector, vaultA, until));
+        vm.warp(until - 1);
+        _refusesEveryPinStep(BOB_KEY, abi.encodeWithSelector(VaultBeacon.VaultCoolingDown.selector, vaultA, until));
+        vm.warp(until);
+        bytes memory sig = _sign(BOB_KEY, beacon.pinChangeDigest(vaultA, 2, EXP));
+        vm.prank(bob);
+        VaultDepositoryFacet(address(diamond)).pinVaultVersion(alice, 2, EXP, sig);
+        (uint256 target,) = beacon.pendingPinOf(vaultA);
+        assertEq(target, 2, "the replacement owner pins");
+    }
+
+    /// A vault whose posture cannot be read takes no pin change, and still runs.
+    function test_anUnreadableVaultTakesNoPinChange_andStillRuns() public {
+        _protectAlice();
+        _pinAlice(3);
+        vm.warp(vm.getBlockTimestamp() + beacon.pinDelay(vaultA));
+        bytes4 read = VaipakamVaultImplementation.protectionState.selector;
+        vm.mockCall(vaultA, abi.encodeWithSelector(read), "");
+        vm.expectRevert();
+        beacon.executePin(vaultA);
+        vm.mockCallRevert(vaultA, abi.encodeWithSelector(read), "x");
+        vm.expectRevert();
+        beacon.executePin(vaultA);
+        (address first,) = beacon.versionOf(1);
+        vm.prank(vaultA);
+        assertEq(beacon.implementation(), first);
+    }
+
+    /// The answer to a vault's own call never asks the vault anything.
+    function test_implementationAsksTheVaultNothing() public {
+        _pinAlice(3);
+        vm.expectCall(vaultA, "", 0);
+        vm.prank(vaultA);
+        assertEq(beacon.implementation(), v3);
+    }
+
+    function _answerProtection(bool locked, uint64 cooldownUntil) internal {
+        vm.mockCall(
+            vaultA,
+            abi.encodeWithSelector(VaipakamVaultImplementation.protectionState.selector),
+            abi.encode(true, locked, uint32(2 days), cooldownUntil, address(0), new address[](0), new address[](0))
+        );
+    }
+
+    /// A signer ends a waiting shorter pin delay, alone or with a waiting pin,
+    /// through the account's one cancel; a stranger ends nothing.
+    /// @custom:spec VLT-233 extra
+    function test_aSignerCancelsAWaitingShorterPinDelay() public {
+        _protectAlice();
+        LibTestProtection.addSigner(address(diamond), alice, alice, bob, LibProtectedAccount.MIN_DELAY);
+        uint256 d = beacon.pinDelay(vaultA);
+        for (uint256 i; i < 2; ++i) {
+            if (i == 1) _pinAlice(3);
+            beacon.setPinDelay(vaultA, d - 1, EXP, _sign(ALICE_KEY, beacon.pinDelayDigest(vaultA, d - 1, EXP)));
+            vm.prank(stranger);
+            vm.expectRevert();
+            ProtectedAccountFacet(address(diamond)).cancelSettingChange(alice, 6);
+            vm.expectEmit(true, true, true, true, address(beacon));
+            emit VaultBeacon.VaultPinDelayLowerCancelled(vaultA, d - 1, address(diamond));
+            vm.prank(bob);
+            ProtectedAccountFacet(address(diamond)).cancelSettingChange(alice, 6);
+            assertEq(_lowering(), 0);
+            (, uint256 at) = beacon.pendingPinOf(vaultA);
+            assertEq(at, 0);
+        }
+        vm.prank(bob);
+        vm.expectRevert(LibProtectedAccount.ChangeNotRequested.selector);
+        ProtectedAccountFacet(address(diamond)).cancelSettingChange(alice, 6);
+    }
+
+    /// A pin delay above the platform's cap is its owner's own choice: for the
+    /// wallet that replaces that owner the cap counts instead, until it sets
+    /// its own.
+    function test_aDelayAboveTheCapCountsOnlyForTheOwnerWhoSetIt() public {
+        _protectAlice();
+        uint256 cap = beacon.MAX_DIAMOND_PIN_DELAY();
+        beacon.setPinDelay(vaultA, 30 days, EXP, _sign(ALICE_KEY, beacon.pinDelayDigest(vaultA, 30 days, EXP)));
+        assertEq(beacon.pinDelay(vaultA), 30 days);
+        LibTestProtection.propose(address(diamond), alice, alice, bob);
+        vm.warp(vm.getBlockTimestamp() + LibProtectedAccount.MIN_DELAY);
+        LibTestProtection.completeReplacement(address(diamond), alice);
+        assertEq(beacon.pinDelay(vaultA), cap, "the cap, not the old owner's figure");
+        vm.warp(vm.getBlockTimestamp() + LibProtectedAccount.MIN_DELAY);
+
+        bytes memory sig = _sign(BOB_KEY, beacon.pinChangeDigest(vaultA, 2, EXP));
+        vm.prank(bob);
+        VaultDepositoryFacet(address(diamond)).pinVaultVersion(alice, 2, EXP, sig);
+        (, uint256 at) = beacon.pendingPinOf(vaultA);
+        assertEq(at, vm.getBlockTimestamp() + cap);
+
+        bytes memory raise = _sign(BOB_KEY, beacon.pinDelayDigest(vaultA, 10 days, EXP));
+        vm.expectEmit(true, true, true, true, address(beacon));
+        emit VaultBeacon.VaultPinDelaySet(vaultA, cap, 10 days);
+        beacon.setPinDelay(vaultA, 10 days, EXP, raise);
+        assertEq(beacon.pinDelay(vaultA), 10 days, "its own figure counts");
+    }
+
+    /// A shorter delay asked while another waits takes its place, and the one
+    /// it ends is recorded.
+    function test_aSecondLoweringRecordsTheOneItEnds() public {
+        beacon.setPinDelay(vaultA, 5 days, EXP, _sign(ALICE_KEY, beacon.pinDelayDigest(vaultA, 5 days, EXP)));
+        beacon.setPinDelay(vaultA, 3 days, EXP, _sign(ALICE_KEY, beacon.pinDelayDigest(vaultA, 3 days, EXP)));
+        bytes memory sig = _sign(ALICE_KEY, beacon.pinDelayDigest(vaultA, 1 days, EXP));
+        vm.expectEmit(true, true, true, true, address(beacon));
+        emit VaultBeacon.VaultPinDelayLowerCancelled(vaultA, 3 days, address(this));
+        beacon.setPinDelay(vaultA, 1 days, EXP, sig);
+        (uint256 delay,) = beacon.pendingPinDelayOf(vaultA);
+        assertEq(delay, 1 days);
+    }
+
+    // ─── A version is the code it was registered with ────────────────────
+
+    /// Each place a version is about to run compares its code with what was
+    /// registered.
+    function test_changedCodeIsRefusedWhereverAVersionIsAboutToRun() public {
+        bytes32 was = v3.codehash;
+        assertEq(beacon.versionCodeHash(3), was);
+        assertEq(beacon.versionCodeHash(99), bytes32(0));
+        _protectAlice();
+        _pinAlice(3);
+        vm.warp(vm.getBlockTimestamp() + beacon.pinDelay(vaultA));
+        bytes memory code = v3.code;
+        vm.etch(v3, v2.code);
+        bytes memory changed =
+            abi.encodeWithSelector(VaultBeacon.VersionCodeChanged.selector, uint256(3), was, v2.codehash);
+        vm.expectRevert(changed);
+        beacon.executePin(vaultA);
+        bytes memory sig = _sign(BOB_KEY, beacon.pinChangeDigest(vaultB, 3, EXP));
+        vm.prank(bob);
+        vm.expectRevert(changed);
+        VaultDepositoryFacet(address(diamond)).pinVaultVersion(bob, 3, EXP, sig);
+        // Made current.
+        beacon.proposeCurrentVersion(3);
+        vm.warp(vm.getBlockTimestamp() + beacon.MIN_CODE_DELAY());
+        vm.expectRevert(changed);
+        beacon.executeCurrentVersion();
+        beacon.cancelProposal();
+        // Named to follow the current one.
+        beacon.proposeRevoke(1, 3);
+        vm.warp(vm.getBlockTimestamp() + beacon.MIN_CODE_DELAY());
+        vm.expectRevert(changed);
+        beacon.executeRevoke();
+        vm.etch(v3, code);
+        beacon.executeRevoke();
+        assertEq(beacon.currentVersionId(), 3);
+    }
+
+    function test_aDelegatedWalletIsNotRegistered() public {
+        address wallet = makeAddr("delegated wallet");
+        vm.etch(wallet, abi.encodePacked(hex"ef0100", v2));
+        vm.expectRevert(abi.encodeWithSelector(VaultBeacon.DelegatedWallet.selector, wallet));
+        beacon.registerVersion(wallet);
+    }
+
+    // ─── A proposal lapses ───────────────────────────────────────────────
+
+    /// A proposal applies until fourteen days after its wait, that second
+    /// included; then it reads as none, and a new one takes the slot.
+    function test_aProposalLapses() public {
+        for (uint256 i; i < 2; ++i) {
+            if (i == 0) beacon.proposeCurrentVersion(3);
+            else beacon.proposeRevoke(2, 0);
+            (VaultBeacon.ProposalKind kind, uint64 id,, uint64 at) = beacon.pendingProposal();
+            uint256 last = uint256(at) + LibChangeLapse.LIFETIME;
+            assertEq(beacon.proposalLapsesAt(), last);
+            vm.warp(last);
+            uint256 snap = vm.snapshotState();
+            if (i == 0) beacon.executeCurrentVersion();
+            else beacon.executeRevoke();
+            assertEq(beacon.proposalLapsesAt(), 0);
+            vm.revertToState(snap);
+
+            vm.warp(last + 1);
+            bytes memory lapsed = abi.encodeWithSelector(LibChangeLapse.ChangeLapsed.selector, last);
+            vm.expectRevert(lapsed);
+            if (i == 0) beacon.executeCurrentVersion();
+            else beacon.executeRevoke();
+            (VaultBeacon.ProposalKind none,,, uint64 none_) = beacon.pendingProposal();
+            assertEq(uint8(none), 0);
+            assertEq(none_, 0);
+            assertEq(beacon.proposalLapsesAt(), 0);
+            // It counts as waiting until it is cancelled or replaced, so the
+            // handover can be made to go on by either.
+            assertEq(beacon.waitingChanges(), 1);
+            snap = vm.snapshotState();
+            beacon.cancelProposal();
+            assertEq(beacon.waitingChanges(), 0);
+            vm.expectRevert(VaultBeacon.NoProposal.selector);
+            beacon.cancelProposal();
+            vm.revertToState(snap);
+            vm.expectEmit(true, true, true, true, address(beacon));
+            emit VaultBeacon.VaultCodeProposalCancelled(uint8(kind), id, address(beacon));
+            beacon.proposeCurrentVersion(2);
+            assertEq(beacon.waitingChanges(), 1, "the new one alone");
+            beacon.cancelProposal();
+            assertEq(beacon.waitingChanges(), 0);
+        }
+        assertEq(beacon.currentVersionId(), 1);
+    }
+
+    /// VLT-224: a waiting revoke that names nothing to follow its version ends
+    /// when the guardian's revoke makes that version the current one.
+    /// @custom:spec VLT-224 extra
+    function test_guardianRevokeEndsAWaitingRevokeOfTheVersionItMakesCurrent() public {
+        uint256 fix = beacon.registerSecurityVersion(address(new VaultImplV2Marker(_endpoints(), LibTestVaultEndpoints.codeSet())), 1, NOTE);
+        beacon.proposeRevoke(fix, 0);
+        AdminFacet(address(diamond)).pause();
+        vm.warp(vm.getBlockTimestamp() + beacon.MIN_CODE_DELAY());
+        vm.expectEmit(true, true, true, true, address(beacon));
+        emit VaultBeacon.VaultCodeProposalCancelled(uint8(VaultBeacon.ProposalKind.Revoke), fix, guardian);
+        vm.prank(guardian);
+        beacon.guardianRevokeVersion(1, fix);
+        beacon.proposeCurrentVersion(3); // the slot is free
+    }
+
+    /// The same waiting revoke stays when the version is not made current.
+    function test_guardianRevokeKeepsAWaitingRevokeThatStillApplies() public {
+        uint256 fix = beacon.registerSecurityVersion(address(new VaultImplV2Marker(_endpoints(), LibTestVaultEndpoints.codeSet())), 3, NOTE);
+        beacon.proposeRevoke(fix, 0);
+        AdminFacet(address(diamond)).pause();
+        vm.warp(vm.getBlockTimestamp() + beacon.MIN_CODE_DELAY());
+        vm.prank(guardian);
+        beacon.guardianRevokeVersion(3, fix);
+        beacon.executeRevoke();
+        (, VaultBeacon.VersionStatus status) = beacon.versionOf(fix);
+        assertEq(uint8(status), uint8(VaultBeacon.VersionStatus.Revoked));
+    }
+
+    function _patch(uint256 target) internal returns (uint256) {
+        return beacon.registerSecurityVersion(
+            address(new VaultImplV2Marker(_endpoints(), LibTestVaultEndpoints.codeSet())), target, NOTE
+        );
+    }
+
+    /// Nine versions withdrawn in a row, the ninth by the guardian: no revoke
+    /// is refused for the length of the line, and a pin to the first lands on
+    /// the tenth.
+    function test_nineRevokesInARow_theOldestPinLandsOnTheTenth() public {
+        _pinAlice(3);
+        uint256 at = 3;
+        for (uint256 i; i < 8; ++i) {
+            uint256 next = _patch(at);
+            assertEq(beacon.patchesInto(at), i);
+            _revoke(at, next);
+            at = next;
+        }
+        uint256 tenth = _patch(at);
+        AdminFacet(address(diamond)).pause();
+        vm.warp(vm.getBlockTimestamp() + beacon.MIN_CODE_DELAY());
+        vm.prank(guardian);
+        beacon.guardianRevokeVersion(at, tenth);
+        assertEq(beacon.patchesInto(tenth), 9);
+        assertEq(beacon.resolvedVersionOf(vaultA), tenth);
+    }
+
+    /// A pin follows the longest line it may; one patch more and the vault
+    /// runs the current version, with the revoke still accepted.
+    function test_pastTheLongestLine_theVaultRunsTheCurrentVersion() public {
+        _pinAlice(3);
+        uint256 max = beacon.MAX_SUCCESSOR_HOPS();
+        uint256 at = 3;
+        for (uint256 i; i < max; ++i) {
+            uint256 next = _patch(at);
+            _revoke(at, next);
+            at = next;
+        }
+        assertEq(beacon.resolvedVersionOf(vaultA), at);
+        uint256 last = _patch(at);
+        _revoke(at, last);
+        assertEq(beacon.patchesInto(last), max + 1);
+        assertEq(beacon.resolvedVersionOf(vaultA), 1);
+    }
+
+    /// What waited when the vault was locked never resumes, though the
+    /// platform's own void has not run: after the unlock it reads as none,
+    /// changes nothing when applied, cannot be cancelled and blocks no new ask.
+    /// @custom:spec VLT-233 extra
+    function test_whatWaitedBeforeALockNeverResumes() public {
+        _protectAlice();
+        uint256 d = beacon.pinDelay(vaultA);
+        _pinAlice(3);
+        beacon.setPinDelay(vaultA, d - 1, EXP, _sign(ALICE_KEY, beacon.pinDelayDigest(vaultA, d - 1, EXP)));
+        uint64 epoch = VaipakamVaultImplementation(vaultA).protectionEpoch();
+        vm.mockCall(
+            vaultA,
+            abi.encodeWithSelector(VaipakamVaultImplementation.protectionEpoch.selector),
+            abi.encode(epoch + 1)
+        );
+        (, uint256 at) = beacon.pendingPinOf(vaultA);
+        assertEq(at, 0);
+        assertEq(_lowering(), 0);
+        vm.prank(address(diamond));
+        vm.expectRevert(abi.encodeWithSelector(VaultBeacon.NoPinChange.selector, vaultA));
+        beacon.cancelPin(vaultA, 0, "");
+        vm.warp(vm.getBlockTimestamp() + d);
+
+        uint256 snap = vm.snapshotState();
+        vm.expectEmit(true, true, true, true, address(beacon));
+        emit VaultBeacon.VaultPinCancelled(vaultA, 3, address(beacon));
+        beacon.executePin(vaultA);
+        vm.expectEmit(true, true, true, true, address(beacon));
+        emit VaultBeacon.VaultPinDelayLowerCancelled(vaultA, d - 1, address(beacon));
+        beacon.executePinDelay(vaultA);
+        assertEq(beacon.pinnedVersion(vaultA), 0, "not pinned");
+        assertEq(beacon.pinDelay(vaultA), d, "not lowered");
+        vm.revertToState(snap);
+
+        _pinAlice(2);
+        beacon.setPinDelay(vaultA, d - 2, EXP, _sign(ALICE_KEY, beacon.pinDelayDigest(vaultA, d - 2, EXP)));
+        vm.warp(vm.getBlockTimestamp() + d);
+        beacon.executePin(vaultA);
+        beacon.executePinDelay(vaultA);
+        assertEq(beacon.pinnedVersion(vaultA), 2);
+        assertEq(beacon.pinDelay(vaultA), d - 2);
+    }
+
+    /// @dev A pin to 3 and a shorter delay wait for `vaultA`, and the
+    ///      platform's own void does nothing from here on.
+    function _askWithNoPlatformVoid() internal returns (uint256 d) {
+        _protectAlice();
+        d = beacon.pinDelay(vaultA);
+        _pinAlice(3);
+        beacon.setPinDelay(vaultA, d - 1, EXP, _sign(ALICE_KEY, beacon.pinDelayDigest(vaultA, d - 1, EXP)));
+        vm.mockCall(address(beacon), abi.encodeWithSelector(VaultBeacon.voidPending.selector, vaultA), "");
+    }
+
+    /// @dev Both rows are dead: read as none before anyone clears them, and
+    ///      applying each changes nothing but the row, by an event that says it
+    ///      was dropped.
+    function _assertBothDead(uint256 d) internal {
+        (, uint256 at) = beacon.pendingPinOf(vaultA);
+        assertEq(at, 0, "the pin reads as none");
+        assertEq(_lowering(), 0, "the shorter delay reads as none");
+        vm.warp(vm.getBlockTimestamp() + d);
+        uint256 snap = vm.snapshotState();
+        uint256 pinned = beacon.pinnedVersion(vaultA);
+        uint256 nonce = beacon.nonces(vaultA);
+        vm.expectEmit(true, true, true, true, address(beacon));
+        emit VaultBeacon.VaultPinCancelled(vaultA, 3, address(beacon));
+        beacon.executePin(vaultA);
+        vm.expectEmit(true, true, true, true, address(beacon));
+        emit VaultBeacon.VaultPinDelayLowerCancelled(vaultA, d - 1, address(beacon));
+        beacon.executePinDelay(vaultA);
+        assertEq(beacon.pinnedVersion(vaultA), pinned);
+        assertEq(beacon.pinDelay(vaultA), d);
+        assertEq(beacon.nonces(vaultA), nonce);
+        vm.revertToState(snap);
+    }
+
+    /// @dev A new ask takes the dead rows' places at once.
+    function _assertNewAskWorks(uint256 key, address owner, uint256 d) internal {
+        bytes memory sig = _sign(key, beacon.pinChangeDigest(vaultA, 2, EXP));
+        vm.prank(owner);
+        VaultDepositoryFacet(address(diamond)).pinVaultVersion(alice, 2, EXP, sig);
+        beacon.setPinDelay(vaultA, d - 2, EXP, _sign(key, beacon.pinDelayDigest(vaultA, d - 2, EXP)));
+        vm.warp(vm.getBlockTimestamp() + d);
+        beacon.executePin(vaultA);
+        beacon.executePinDelay(vaultA);
+        assertEq(beacon.pinnedVersion(vaultA), 2);
+        assertEq(beacon.pinDelay(vaultA), d - 2);
+    }
+
+    /// @custom:spec VLT-233 extra
+    function test_aLockEndsWhatWaits_withoutThePlatform() public {
+        uint256 d = _askWithNoPlatformVoid();
+        LibTestProtection.lock(address(diamond), alice, alice);
+        _assertBothDead(d);
+        LibTestProtection.requestUnlock(address(diamond), alice, alice);
+        vm.warp(vm.getBlockTimestamp() + LibProtectedAccount.MIN_DELAY);
+        LibTestProtection.applySettings(address(diamond), alice);
+        _assertBothDead(d);
+        _assertNewAskWorks(ALICE_KEY, alice, d);
+    }
+
+    /// @custom:spec VLT-233 extra
+    function test_aReplacementEndsWhatWaits_withoutThePlatform() public {
+        uint256 d = _askWithNoPlatformVoid();
+        LibTestProtection.propose(address(diamond), alice, alice, bob);
+        vm.warp(vm.getBlockTimestamp() + LibProtectedAccount.MIN_DELAY);
+        LibTestProtection.completeReplacement(address(diamond), alice);
+        _assertBothDead(d);
+        vm.warp(vm.getBlockTimestamp() + LibProtectedAccount.MIN_DELAY);
+        _assertNewAskWorks(BOB_KEY, bob, d);
+    }
+
+    /// @custom:spec VLT-233 extra
+    function test_aSwitchOffEndsWhatWaits_withoutThePlatform() public {
+        uint256 d = _askWithNoPlatformVoid();
+        LibTestProtection.requestDisable(address(diamond), alice, alice);
+        vm.warp(vm.getBlockTimestamp() + LibProtectedAccount.MIN_DELAY);
+        LibTestProtection.applySettings(address(diamond), alice);
+        _assertBothDead(d);
+        _assertNewAskWorks(ALICE_KEY, alice, d);
+    }
+
+    /// An epoch that cannot be read never counts as the same: nothing applies.
+    function test_anUnreadableEpochAppliesNothing() public {
+        uint256 d = _askWithNoPlatformVoid();
+        vm.warp(vm.getBlockTimestamp() + d);
+        bytes4 read = VaipakamVaultImplementation.protectionEpoch.selector;
+        for (uint256 i; i < 2; ++i) {
+            if (i == 0) vm.mockCall(vaultA, abi.encodeWithSelector(read), "");
+            else vm.mockCallRevert(vaultA, abi.encodeWithSelector(read), "x");
+            vm.expectRevert();
+            beacon.executePin(vaultA);
+            vm.expectRevert();
+            beacon.executePinDelay(vaultA);
+        }
+        assertEq(beacon.pinnedVersion(vaultA), 0);
+        assertEq(beacon.pinDelay(vaultA), d);
+    }
+
+    /// The same by the real steps: ask, lock, unlock, wait.
+    function test_askLockUnlockWait_appliesNothing_andANewAskWorks() public {
+        _protectAlice();
+        uint256 d = beacon.pinDelay(vaultA);
+        _pinAlice(3);
+        LibTestProtection.lock(address(diamond), alice, alice);
+        LibTestProtection.requestUnlock(address(diamond), alice, alice);
+        vm.warp(vm.getBlockTimestamp() + LibProtectedAccount.MIN_DELAY);
+        LibTestProtection.applySettings(address(diamond), alice);
+        vm.warp(vm.getBlockTimestamp() + d);
+        vm.expectRevert(abi.encodeWithSelector(VaultBeacon.NoPinChange.selector, vaultA));
+        beacon.executePin(vaultA);
+        _pinAlice(2);
+        vm.warp(vm.getBlockTimestamp() + d);
+        beacon.executePin(vaultA);
+        assertEq(beacon.pinnedVersion(vaultA), 2);
+    }
+
+    /// The platform's own steps only tighten, so they stay open while the
+    /// vault is locked: its void, its cancel and its capped raise.
+    function test_thePlatformsTighteningStepsStayOpenUnderALock() public {
+        _protectAndPin(2);
+        _pinAlice(3);
+        _answerProtection(true, 0);
+        vm.startPrank(address(diamond));
+        beacon.cancelPin(vaultA, 0, "");
+        beacon.voidPending(vaultA);
+        vm.expectRevert(abi.encodeWithSelector(VaultBeacon.DelayNotHigher.selector, uint256(2 days), uint256(2 days)));
+        beacon.raisePinDelay(vaultA, 2 days);
+        vm.stopPrank();
+        vm.mockCall(
+            vaultB,
+            abi.encodeWithSelector(VaipakamVaultImplementation.protectionState.selector),
+            abi.encode(true, true, uint32(2 days), uint64(0), address(0), new address[](0), new address[](0))
+        );
+        vm.prank(address(diamond));
+        beacon.raisePinDelay(vaultB, 2 days);
+        assertEq(beacon.pinDelay(vaultB), 2 days);
+    }
+
+    function _lowering() internal view returns (uint256 at) {
+        (, at) = beacon.pendingPinDelayOf(vaultA);
+    }
+
+    /// A raise, or an equal figure, that ends a waiting lowering records it.
+    function test_aRaiseRecordsTheLoweringItEnds() public {
+        uint256[2] memory next = [uint256(3 days), uint256(5 days)];
+        beacon.setPinDelay(vaultA, 3 days, EXP, _sign(ALICE_KEY, beacon.pinDelayDigest(vaultA, 3 days, EXP)));
+        for (uint256 i; i < 2; ++i) {
+            beacon.setPinDelay(vaultA, 1 days, EXP, _sign(ALICE_KEY, beacon.pinDelayDigest(vaultA, 1 days, EXP)));
+            bytes memory sig = _sign(ALICE_KEY, beacon.pinDelayDigest(vaultA, next[i], EXP));
+            vm.expectEmit(true, true, true, true, address(beacon));
+            emit VaultBeacon.VaultPinDelayLowerCancelled(vaultA, 1 days, address(this));
+            beacon.setPinDelay(vaultA, next[i], EXP, sig);
+            assertEq(_lowering(), 0);
+        }
     }
 
     // ─── The vault itself ────────────────────────────────────────────────
@@ -1108,8 +1744,8 @@ contract VaultBeaconTest is Test {
         for (uint256 id = 1; id <= 3; ++id) {
             if (id != 1) _setCurrent(id);
             vm.prank(alice);
-            vm.expectRevert(VaipakamVaultImplementation.NotAuthorized.selector);
-            VaipakamVaultImplementation(vaultA).closeListingEscrow(bytes32(uint256(1)), address(token), 0);
+            vm.expectRevert(abi.encodeWithSelector(VaultListingLockers.LockersNotDiamond.selector, alice));
+            IVaultListingLockers(vaultA).closeListingEscrow(bytes32(uint256(1)));
         }
         assertEq(VaipakamVaultImplementation(vaultA).vaultOwner(), alice);
     }

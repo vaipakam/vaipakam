@@ -22,7 +22,9 @@
 import type { Abi, PublicClient } from 'viem';
 import { zeroAddress as ZERO_ADDRESS } from 'viem';
 import { SignedOfferFacetABI, VaultDepositoryFacetABI } from '@vaipakam/contracts/abis';
-import { refusalFromError } from '../eligibility/refusal';
+import { copy } from '../../content/copy';
+import { refusalFromError, stopped } from '../eligibility/refusal';
+import { readOpeningClass, type AssetClass } from '../offers/assets';
 import { readTreasuryFeeBps } from '../offers/reads';
 import { lifRateBpsUp, readLifTerms, type LifTerms } from '../offers/initiationFee';
 import { isContractAnswer } from '../reads/answer';
@@ -36,7 +38,7 @@ import { figured, textValue } from '../receipt/types';
 import { IndexerUnavailable, type IndexerPoster } from '../reads/world/indexerClient';
 import { lapseText, orderSentence, type AmountWords } from './cancelSigned';
 import { bookAnswer, nonceAboveFloor, orderHashOf, signedStake, type BookAnswer, type SignedOrderWire } from './signedOrder';
-import { NO_COLLECTION, NO_RATE_LINK, NO_DUE_BY, NO_TAKER_LIST } from '@vaipakam/lib/signedOfferWire';
+import { NO_COLLECTION, NO_RATE_LINK, NO_DUE_BY, NO_PRICE_LIMIT, NO_TAKER_LIST } from '@vaipakam/lib/signedOfferWire';
 import { boundFromStamp, readStampBasis, stampRows, type StampBasis } from '../risk/openingStamp';
 import { loanRiskKey } from '../risk/keyRisks';
 import { isPrivateOrder, namesList, namesTaker } from './privateLink';
@@ -72,17 +74,31 @@ export interface SignTerms {
    *  with no market price, which records neither figure). null for a
    *  lender's order. Read by the one rule every route shares. */
   stampBasis: StampBasis | null;
+  /** Whether the token lent and the collateral count as liquid for a loan
+   *  opened now. The order signs both, and a fill is refused unless each
+   *  still stands as signed. */
+  standing: { lending: AssetClass; collateral: AssetClass };
+  /** The version of the signer's own vault settings, shown to them before
+   *  they sign (`shownSettingsVersion`): the order lapses once something
+   *  loosens the vault after that. */
+  settingsVersion: bigint;
 }
 
-/** `borrowerPair` is the pair of a borrower's order, whose collateral's
- *  opening stamp is read now (#4475); null for a lender's order. */
+/** What {@link readSignTerms} reads: everything the order signs but the
+ *  settings version, which is read where the user can be told of it. */
+export type SignTermsRead = Omit<SignTerms, 'settingsVersion'>;
+
+/** Reads what the order signs beside its terms. A borrower's order also
+ *  signs the stamp its collateral has now (#4475). */
 export async function readSignTerms(
   c: PublicClient,
   diamond: Hex,
   account: Hex,
-  borrowerPair: { lending: Hex; collateral: Hex } | null = null,
-): Promise<SignTerms> {
-  const [treasuryFeeBps, lif, cancelFloor, stampBasis] = await Promise.all([
+  side: PostDraft['side'],
+  pair: { lending: Hex; collateral: Hex },
+): Promise<SignTermsRead> {
+  const classes = Promise.all([readOpeningClass(c, diamond, pair.lending), readOpeningClass(c, diamond, pair.collateral)]);
+  const [treasuryFeeBps, lif, cancelFloor, [lending, collateral], stampBasis] = await Promise.all([
     readTreasuryFeeBps(c, diamond),
     readLifTerms(c, diamond),
     (c.readContract({ address: diamond, abi: SIGNED_OFFER, functionName: 'signedOfferCancelFloor', args: [account] }) as Promise<bigint>).catch(
@@ -93,11 +109,12 @@ export async function readSignTerms(
         throw e;
       },
     ),
+    classes,
     // Collateral with no market price records neither figure at opening, so
     // its order signs no bound and its review says the line does not apply.
-    borrowerPair === null ? Promise.resolve(null) : readStampBasis(c, diamond, borrowerPair.lending, borrowerPair.collateral),
+    side === 'borrower' ? classes.then((read) => readStampBasis(c, diamond, pair.lending, pair.collateral, read)) : null,
   ]);
-  return { treasuryFeeBps, lif, cancelFloor, stampBasis };
+  return { treasuryFeeBps, lif, cancelFloor, stampBasis, standing: { lending, collateral } };
 }
 
 const NO_LIST = { wallets: [], opensAt: 0n } as const;
@@ -176,6 +193,9 @@ export function signedOrderFrom(
   if (list.opensAt !== 0n && list.opensAt >= draft.expiresAt) throw new Error('a private order’s list opens before it lapses');
   if (openToAllAt !== 0n && openToAllAt >= draft.expiresAt) throw new Error('a private order opens to any wallet before it lapses');
   if (pair.leg.kind !== 'erc20') throw new Error('a signed order takes token collateral only');
+  // A price the protocol can't use now leaves a token's standing unknown, so
+  // no order is signed on it.
+  if (terms.standing.lending === 'distrusted' || terms.standing.collateral === 'distrusted') throw stopped('PriceNotUsable', copy.signNew.standingUnread.text);
   if (draft.expiresAt === 0n) throw new Error('a signed order needs an expiry');
   if (parsed.fillMode !== 'aon' || parsed.amount !== parsed.amountMax || parsed.collateralFloor !== parsed.collateral) {
     throw new Error('a signed order is one size, all or none');
@@ -249,6 +269,11 @@ export function signedOrderFrom(
     minLiquidationLtvBps: String(p.minLiquidationLtvBps),
     maxLiqDiscountBps: String(p.maxLiqDiscountBps),
     ...NO_DUE_BY,
+    // This app signs no price-move limit on an order.
+    ...NO_PRICE_LIMIT,
+    settingsVersion: String(terms.settingsVersion),
+    lendingAssetIlliquid: terms.standing.lending === 'illiquid',
+    collateralAssetIlliquid: terms.standing.collateral === 'illiquid',
   };
 }
 
@@ -410,6 +435,17 @@ export function signNewReceipt(d: SignDraft, r: SignReview, amount: AmountWords,
       : []),
     { label: text('signNew.rowLapses'), value: { kind: 'text', text: lapseText(d.order, copy) }, binding: true },
     { label: text('signNew.rowFills'), value: { kind: 'text', text: text('signNew.fillsWhole') }, binding: true },
+    {
+      label: text('signNew.rowStanding'),
+      value: {
+        kind: 'text',
+        text: format('signNew.standing', {
+          lending: text(d.order.lendingAssetIlliquid ? 'signNew.illiquid' : 'signNew.liquid'),
+          collateral: text(d.order.collateralAssetIlliquid ? 'signNew.illiquid' : 'signNew.liquid'),
+        }),
+      },
+      binding: true,
+    },
     // #4475 — a borrower's order: the two figures a loan fixes at opening,
     // as the order signs them. A lender fills it later, so the classes that
     // decide what the figures do are the fill's, not today's.
@@ -436,6 +472,8 @@ export function signNewReceipt(d: SignDraft, r: SignReview, amount: AmountWords,
   const consequences: ReceiptText[] = [
     text('signNew.checksAtFill'),
     text('signNew.feeCapsNote'),
+    ...(d.order.lendingAssetIlliquid || d.order.collateralAssetIlliquid ? [text('signNew.unpricedNote')] : []),
+    text('signNew.loosenedNote'),
     text('signedOrders.onlyWay'),
     text('signNew.network'),
     ...(isPrivateOrder(d.order)

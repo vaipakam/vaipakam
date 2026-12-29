@@ -22,12 +22,27 @@ contract MockOutflowLimitConfig is IOutflowLimitConfig {
             platformRefill: 1 hours,
             nftCap: type(uint64).max,
             nftRefill: 1 hours,
-            numeraire: bytes32("usd")
+            numeraire: bytes32("usd"),
+            lastWait: 48 hours
         });
     }
 
     function limits() external view returns (Limits memory) {
         return _l;
+    }
+
+    function trustedMost() external pure returns (uint64) {
+        return 5;
+    }
+
+    mapping(address => UnitRoom) private _u;
+
+    function unitRoom(address asset) external view returns (UnitRoom memory) {
+        return _u[asset];
+    }
+
+    function setUnitRoom(address asset, UnitRoom calldata u) external {
+        _u[asset] = u;
     }
 
     function set(Limits calldata l) external {

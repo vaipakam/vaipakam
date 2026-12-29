@@ -7,7 +7,6 @@ import {UUPSUpgradeable} from "@openzeppelin/contracts/proxy/utils/UUPSUpgradeab
 import {OwnableUpgradeable} from "@openzeppelin/contracts-upgradeable/access/OwnableUpgradeable.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
-import {IERC721Receiver} from "@openzeppelin/contracts/token/ERC721/IERC721Receiver.sol";
 import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
 import {IPositionNFTSource} from "./interfaces/IPositionNFTSource.sol";
 import {LibVaipakam} from "./libraries/LibVaipakam.sol";
@@ -57,11 +56,22 @@ interface IVaipakamIntentSurface {
         T.VaultProof calldata proof
     ) external;
 
-    function getUserVault(address user) external returns (address);
+    function getOrCreateUserVault(address user) external returns (address);
 
     function getUserVaultAddress(address user) external view returns (address);
 
-    function withdrawLendingBalance(address account, address lendingAsset, uint256 amount) external;
+    /// @dev #5003 — `outcome` 0 = paid now, 1 = queued as payout `payoutId`,
+    ///      2 = kept free in the vault.
+    function withdrawLendingBalance(
+        address account,
+        address lendingAsset,
+        uint256 amount,
+        address recipient,
+        uint256 leastArrives
+    ) external returns (uint8 outcome, uint256 payoutId);
+
+    /// @dev #5003 — how much of a lending balance would be paid at once.
+    function lendingBalancePayableNow(address account, address lendingAsset) external view returns (uint256);
 
     function getLendingBalance(address owner, address lendingAsset) external view returns (uint256);
 
@@ -83,6 +93,7 @@ interface IVaipakamIntentSurface {
 
     function claimAsLenderWithRetry(
         uint256 loanId,
+        uint256 collateralAmount,
         LibSwap.AdapterCall[] calldata retryCalls
     ) external;
 
@@ -95,9 +106,9 @@ interface IVaipakamIntentSurface {
         uint256 fillAmount
     ) external returns (uint256 loanId);
 
-    function rollIntentLoan(uint256 loanId) external;
+    function rollIntentLoan(uint256 loanId) external returns (uint256 setAside);
 
-    function recommitHeldToIntent(uint256 loanId) external;
+    function recommitHeldToIntent(uint256 loanId) external returns (uint256 setAside);
 
     function getLenderIntent(
         address owner,
@@ -191,8 +202,10 @@ interface IVaipakamIntentSurface {
  *         already reflects collected + auto-rolled interest) + live principal
  *         marked at FACE minus a per-asset `haircutBps`; accrued-but-unpaid
  *         interest is excluded until a roll realizes it into idle.
- *         `maxWithdraw`/`maxRedeem` are capped to **idle** (capital out on live
- *         loans is illiquid until it repays).
+ *         `maxWithdraw`/`maxRedeem` are capped to what can be paid in one
+ *         transaction ({availableAssets}): capital out on live loans is
+ *         illiquid until it repays, and idle capital past the platform's
+ *         withdrawal limit waits ({requestWithdrawal}).
  *
  *         UUPS-upgradeable; owner = the Diamond. Routine upgrades are
  *         aggregator-pull (the factory's `upgradeAggregatorAdapter`); a
@@ -202,8 +215,7 @@ interface IVaipakamIntentSurface {
 contract AggregatorAdapterImplementation is
     ERC4626Upgradeable,
     OwnableUpgradeable,
-    UUPSUpgradeable,
-    IERC721Receiver
+    UUPSUpgradeable
 {
     using SafeERC20 for IERC20;
 
@@ -233,6 +245,9 @@ contract AggregatorAdapterImplementation is
     ///         adapter is what lets every value-moving path screen the REAL
     ///         principal (#626 round-2 P1).
     address public keeper;
+    /// @dev How many commitments this adapter has made for its own vault: the
+    ///      part of each one's number that keeps it from repeating.
+    uint256 private _commitCount;
 
     /// @notice Raised on a share transfer between non-zero holders (shares are
     ///         non-transferable to preserve the E1 single-principal property).
@@ -251,6 +266,10 @@ contract AggregatorAdapterImplementation is
     /// @notice Raised when a withdraw/redeem caller, owner, or receiver isn't
     ///         the authorized principal (no approved-spender exit).
     error WithdrawNotPrincipal();
+    /// @notice #5003 — part of the withdrawal would wait in the platform's
+    ///         payout queue, so it cannot be paid in this transaction:
+    ///         {requestWithdrawal} queues it.
+    error WithdrawalWaits();
     /// @notice Raised when a match/roll forwarder caller is neither the
     ///         designated keeper nor the authorized principal.
     error NotKeeperOrPrincipal();
@@ -270,10 +289,6 @@ contract AggregatorAdapterImplementation is
     ///         the lender-of-record on (a foreign position NFT dumped on it).
     error NotAdapterLoan();
 
-    /// @notice Raised when a safe-transferred ERC721 isn't this adapter's own
-    ///         lender-position mint from the Diamond (#626 round-8 P2).
-    error UnexpectedNFT();
-
     /// @notice Raised when `matchLoan`'s counterparty offer was posted by the
     ///         adapter's own principal — a self-trade the protocol forbids
     ///         (#626 round-9 P2).
@@ -289,6 +304,10 @@ contract AggregatorAdapterImplementation is
     ///         stay put, so protocol NFTs are never sweepable (#626 round-9 P2).
     error CannotSweepProtocolNFT();
 
+    /// @notice #5003 — the principal took `assets` out of the lending balance:
+    ///         on this contract now (`payoutId` 0), or waiting as the
+    ///         platform's queued payout `payoutId`.
+    event WithdrawalRequested(uint256 assets, uint256 payoutId);
     /// @notice The governance haircut was updated.
     event HaircutBpsSet(uint16 oldBps, uint16 newBps);
     /// @notice The principal wound the standing intent down (cancel + keeper off).
@@ -351,8 +370,7 @@ contract AggregatorAdapterImplementation is
             diamondAddress == address(0) ||
             principal == address(0) ||
             lendingAsset == address(0) ||
-            collateralAsset_ == address(0) ||
-            keeper_ == address(0)
+            collateralAsset_ == address(0)
         ) revert ZeroAddress();
         if (haircutBps_ > MAX_HAIRCUT_BPS) revert HaircutTooHigh();
 
@@ -364,7 +382,7 @@ contract AggregatorAdapterImplementation is
         authorizedPrincipal = principal;
         collateralAsset = collateralAsset_;
         haircutBps = haircutBps_;
-        keeper = keeper_;
+        _assignKeeper(keeper_);
 
         // Register the standing intent as ourselves, KEEPER-GATED. We grant NO
         // Diamond-level keeper authority: matching + auto-roll run ONLY through
@@ -448,15 +466,31 @@ contract AggregatorAdapterImplementation is
         return held + raw + riskAdjustedLive;
     }
 
-    /// @notice Idle (immediately withdrawable) capital: the adapter's lending
+    /// @notice Idle (un-lent) capital: the adapter's lending
     ///         balance in its asset (#3811), which only its one slot lends.
     function idleAssets() public view returns (uint256) {
         return IVaipakamIntentSurface(diamond).getLendingBalance(address(this), asset());
     }
 
+    /// @notice #5003 — what a withdrawal could pay in one transaction now:
+    ///         the asset already on this contract, plus the part of the idle
+    ///         balance the platform pays at once. The platform's withdrawal
+    ///         limit can make a larger amount wait: {requestWithdrawal} queues
+    ///         it, and once it is released it is on this contract.
+    function availableAssets() public view returns (uint256) {
+        uint256 raw = IERC20(asset()).balanceOf(address(this));
+        try IVaipakamIntentSurface(diamond).lendingBalancePayableNow(address(this), asset()) returns (uint256 now_) {
+            return raw + now_;
+        } catch {
+            // A limit the platform cannot read pays nothing from the balance.
+            return raw;
+        }
+    }
+
     /// @inheritdoc ERC4626Upgradeable
-    /// @dev Capped to idle — capital out on live loans is illiquid until it
-    ///      repays + rolls back to idle.
+    /// @dev Capped to {availableAssets} — capital out on live loans is
+    ///      illiquid until it repays + rolls back to idle, and idle capital
+    ///      past the platform's withdrawal limit waits.
     function maxWithdraw(address owner)
         public
         view
@@ -464,21 +498,21 @@ contract AggregatorAdapterImplementation is
         returns (uint256)
     {
         // #626 round-5/6 P2 — mirror the conditions under which `_withdraw`
-        // reverts (sanctioned principal funds-out screen; global Diamond pause
-        // freezing `withdrawLendingBalance`), so routers don't read a
-        // non-zero availability that would then revert.
+        // reverts (the sanctioned principal's funds-out screen here; a pause
+        // and the withdrawal limit in {availableAssets}), so routers don't
+        // read a non-zero availability that would then revert.
         if (_withdrawalsBlocked()) return 0;
         uint256 byShares = super.maxWithdraw(owner);
-        uint256 idle = idleAssets();
-        return byShares < idle ? byShares : idle;
+        uint256 available = availableAssets();
+        return byShares < available ? byShares : available;
     }
 
     /// @inheritdoc ERC4626Upgradeable
     function maxRedeem(address owner) public view override returns (uint256) {
         if (_withdrawalsBlocked()) return 0;
         uint256 byShares = super.maxRedeem(owner);
-        uint256 idleShares = convertToShares(idleAssets()); // rounds down
-        return byShares < idleShares ? byShares : idleShares;
+        uint256 availableShares = convertToShares(availableAssets()); // rounds down
+        return byShares < availableShares ? byShares : availableShares;
     }
 
     /// @inheritdoc ERC4626Upgradeable
@@ -576,33 +610,57 @@ contract AggregatorAdapterImplementation is
     ///      lending balance under the adapter's own `LendingBalance`
     ///      commitment: the adapter owns its vault, so it authorizes the
     ///      commitment there and sends the add with the call proof, in this
-    ///      transaction. No renewal: the adapter re-adds what its loans return
-    ///      itself. `tolerant`: a refused add (or no vault yet) leaves the
+    ///      transaction. Renewals open without bound or end date: the adapter's
+    ///      own keeper or principal runs its rolls and re-commits
+    ///      (`rollLoan`, `recommitHeld`), and the vault renews only what a
+    ///      loan its balance funded returned. `tolerant`: a refused add (or no vault yet) leaves the
     ///      tokens here, sweepable, instead of reverting; an authorization
     ///      left unused names only this one-off commitment and ends with the
     ///      transaction.
     function _addCommitted(IVaipakamIntentSurface d, address lend, uint256 amount, bool tolerant) private {
-        address v = tolerant ? d.getUserVaultAddress(address(this)) : d.getUserVault(address(this));
+        address v = tolerant ? d.getUserVaultAddress(address(this)) : d.getOrCreateUserVault(address(this));
         if (v == address(0)) return;
-        uint256 nonce = uint256(keccak256(abi.encode(block.number, lend, amount, gasleft())));
+        // The count never repeats, so two equal adds never share a commitment.
+        uint256 nonce = uint256(keccak256(abi.encode(block.number, lend, amount, ++_commitCount)));
         IAdapterVaultCommit(v).authorize(
             T.structHash(
                 T.KIND_LENDING_BALANCE,
-                abi.encode(nonce, block.timestamp, lend, uint256(0), amount, uint256(0), false, uint64(0))
+                abi.encode(nonce, block.timestamp, lend, uint256(0), amount, type(uint256).max, true, type(uint64).max)
             )
         );
         T.VaultProof memory proof =
             T.VaultProof({proof: T.PROOF_CALL, nonce: nonce, deadline: block.timestamp, sig: ""});
         if (!tolerant) {
-            d.addLendingBalance(lend, amount, 0, false, 0, proof);
+            d.addLendingBalance(lend, amount, type(uint256).max, true, type(uint64).max, proof);
             return;
         }
-        try d.addLendingBalance(lend, amount, 0, false, 0, proof) {} catch {}
+        try d.addLendingBalance(lend, amount, type(uint256).max, true, type(uint64).max, proof) {} catch {}
     }
 
-    /// @dev Pull the un-lent capital back from the intent (Diamond -> this),
-    ///      then burn + transfer to the receiver via OZ. `maxWithdraw` already
-    ///      bounds `assets` to idle, so the pull always covers the transfer.
+    /// @notice #5003 — Principal-only: take `assets` of the idle balance out
+    ///         of the lending balance to this contract, waiting in the
+    ///         platform's payout queue where the withdrawal limit asks for it.
+    ///         No share is burned and NAV is unchanged: the amount counts
+    ///         while it waits in the adapter's vault and once it is here. When
+    ///         it is released (anyone may release a payout past its time) it
+    ///         is part of {availableAssets}, and {withdraw} or {redeem} pays
+    ///         it out. It is no longer lent meanwhile.
+    /// @return payoutId The queued payout's id, 0 when it arrived at once.
+    function requestWithdrawal(uint256 assets) external returns (uint256 payoutId) {
+        if (msg.sender != authorizedPrincipal) revert NotAuthorizedPrincipal();
+        _screenPrincipalForExit();
+        // No least is asked for: what arrives is counted by this contract's
+        // own balance, and a waiting payout it could not lower or cancel would
+        // be stuck if the token came to charge on transfer.
+        (, payoutId) = IVaipakamIntentSurface(diamond).withdrawLendingBalance(address(this), asset(), assets, address(this), 0);
+        emit WithdrawalRequested(assets, payoutId);
+    }
+
+    /// @dev Pay from the asset already on this contract first, then pull the
+    ///      rest of the un-lent capital back from the intent (Diamond ->
+    ///      this), then burn + transfer to the receiver via OZ. `maxWithdraw`
+    ///      already bounds `assets` to what is paid at once, so the pull
+    ///      covers the transfer; one that would wait reverts whole.
     function _withdraw(
         address caller,
         address receiver,
@@ -629,7 +687,15 @@ contract AggregatorAdapterImplementation is
         _screenPrincipalForExit();
         // The adapter is its balance's own account, so it withdraws its own
         // capital (`account` = this adapter, which manages itself).
-        IVaipakamIntentSurface(diamond).withdrawLendingBalance(address(this), asset(), assets);
+        uint256 raw = IERC20(asset()).balanceOf(address(this));
+        if (assets > raw) {
+            // The receiver is paid exactly `assets`, so all of the rest has
+            // to arrive.
+            (uint8 outcome,) = IVaipakamIntentSurface(diamond).withdrawLendingBalance(
+                address(this), asset(), assets - raw, address(this), assets - raw
+            );
+            if (outcome != 0) revert WithdrawalWaits();
+        }
         super._withdraw(caller, receiver, owner, assets, shares);
     }
 
@@ -676,11 +742,19 @@ contract AggregatorAdapterImplementation is
     ///         stopped address is refused.
     function setKeeper(address newKeeper) external {
         if (msg.sender != authorizedPrincipal) revert NotAuthorizedPrincipal();
+        address previous = keeper;
+        _assignKeeper(newKeeper);
+        emit KeeperSet(previous, newKeeper);
+    }
+
+    /// @dev The one rule for who may be the keeper, at set-up and on a later
+    ///      change: a real address that governance has not stopped. A stop that
+    ///      comes later is asked at every step the keeper sends
+    ///      ({_onlyKeeperOrPrincipal}).
+    function _assignKeeper(address newKeeper) private {
         if (newKeeper == address(0)) revert ZeroAddress();
         if (IVaipakamIntentSurface(diamond).isKeeperStopped(newKeeper)) revert KeeperStopped(newKeeper);
-        address previous = keeper;
         keeper = newKeeper;
-        emit KeeperSet(previous, newKeeper);
     }
 
     /// @dev Tier-1 screen on the REAL aggregator. Routing match/roll through the
@@ -775,12 +849,14 @@ contract AggregatorAdapterImplementation is
     ///         proceeds into the intent). Same principal-screen as `matchLoan` —
     ///         re-committing proceeds is new lending, so a sanctioned aggregator
     ///         cannot keep compounding through the clean adapter.
-    function rollLoan(uint256 loanId) external {
+    /// @return setAside What went into the lending balance (the Diamond's
+    ///         figure); the rest stays free in the adapter's vault.
+    function rollLoan(uint256 loanId) external returns (uint256 setAside) {
         _onlyKeeperOrPrincipal();
         _screenCaller(); // #626 round-6 P2 — screen the keeper, not just the principal
         _screenPrincipal();
         _requireUpToDate();
-        IVaipakamIntentSurface(diamond).rollIntentLoan(loanId);
+        return IVaipakamIntentSurface(diamond).rollIntentLoan(loanId);
     }
 
     /// @notice Keeper/principal: re-commit what is held for an OPEN adapter
@@ -789,12 +865,13 @@ contract AggregatorAdapterImplementation is
     ///         loan runs on. Same gates as {rollLoan}: re-committing is new
     ///         lending. Moves nothing out of the adapter's vault, so NAV is
     ///         unchanged (the held part is counted at face before and after).
-    function recommitHeld(uint256 loanId) external {
+    /// @return setAside What went into the lending balance, as {rollLoan}.
+    function recommitHeld(uint256 loanId) external returns (uint256 setAside) {
         _onlyKeeperOrPrincipal();
         _screenCaller();
         _screenPrincipal();
         _requireUpToDate();
-        IVaipakamIntentSurface(diamond).recommitHeldToIntent(loanId);
+        return IVaipakamIntentSurface(diamond).recommitHeldToIntent(loanId);
     }
 
     // ─── Principal wind-down + recovery (#626 Codex P1/P2) ──────────────────
@@ -828,8 +905,11 @@ contract AggregatorAdapterImplementation is
     ///           `FallbackPending` loan with an EMPTY retry list finalizes the
     ///           fallback distribution, forfeiting a viable swap-retry recovery;
     ///           letting the keeper supply retry calls (and barring randoms from
-    ///           force-finalizing) preserves it. Pass an empty array for a clean
-    ///           Repaid/Defaulted claim.
+    ///           force-finalizing) preserves it. `collateralAmount` is the amount
+    ///           those routes were quoted for (`previewForcedSale`, kind
+    ///           `FallbackRetry`). A call with routes sells or
+    ///           reverts whole. Pass 0 and an empty array to take the
+    ///           collateral, or for a clean Repaid/Defaulted claim.
     ///         - round-3 P2 + round-1/2: the re-fund is gated by the SAME checks
     ///           as `rollLoan` (real-principal sanctions + mandatory-floor) AND
     ///           best-effort (`try`/`catch` for wound-down / paused). If any
@@ -838,6 +918,7 @@ contract AggregatorAdapterImplementation is
     ///           executes (recovery is never blocked).
     function claimAndCompound(
         uint256 loanId,
+        uint256 collateralAmount,
         LibSwap.AdapterCall[] calldata retryCalls
     ) external {
         _onlyKeeperOrPrincipal();
@@ -854,7 +935,7 @@ contract AggregatorAdapterImplementation is
         // money; the one holder-claim rule withdraws exactly that credit here
         // (the lending asset, and in-kind collateral, which then sits in the
         // adapter for {sweepToPrincipal}) and measures what arrived.
-        uint256 recovered = LibHolderClaim.claimAsLender(diamond, loanId, retryCalls).principal;
+        uint256 recovered = LibHolderClaim.claimAsLender(diamond, loanId, collateralAmount, retryCalls).principal;
         if (recovered > 0) {
             // Re-commit is new lending — apply the SAME gates as `rollLoan`
             // (real-principal sanctions + mandatory-floor + #626 round-7 P2: the
@@ -907,8 +988,9 @@ contract AggregatorAdapterImplementation is
     }
 
     /// @notice Principal-only: recover a FOREIGN ERC721 that landed on the adapter
-    ///         via a non-safe `transferFrom` (which never triggers
-    ///         {onERC721Received}, so the safe-transfer reject can't catch it).
+    ///         via a non-safe `transferFrom`. A safe transfer here is refused:
+    ///         the adapter answers no receiver question, and its own lender
+    ///         positions are minted to it without one.
     /// @dev    #626 round-9 P2 — the adapter is ERC20-on-ERC20 with no NFT use, so
     ///         any ERC721 here is unwanted. Vaipakam PROTOCOL NFTs (the position-
     ///         NFT facet, `nft == diamond`) are NOT sweepable: the adapter's own
@@ -947,29 +1029,6 @@ contract AggregatorAdapterImplementation is
             uint8(LibVaipakam.RewardDelivery.Vault)
         );
         LibHolderClaim.withdrawCredit(d, uint8(LibVaipakam.AssetType.ERC20), vpfi, 0, before);
-    }
-
-    // ─── ERC721 receiver (#626 Codex P1) ────────────────────────────────────
-
-    /// @notice The adapter is the Vaipakam lender, so `matchIntent` mints it a
-    ///         lender-position NFT via `_safeMint` — which requires this hook.
-    ///         Without it, every fill reverts and capital can never be lent.
-    /// @dev    #626 round-8 P2 — accept ONLY the Diamond's mint of this adapter's
-    ///         own lender-position NFT (`msg.sender == diamond` — the position NFT
-    ///         is a Diamond facet — AND `from == address(0)`, i.e. a fresh mint,
-    ///         not a holder→adapter transfer). The adapter is ERC20-on-ERC20 only
-    ///         and has no NFT sweep, so any other safe-transferred ERC721 (incl. a
-    ///         foreign lender-position NFT, which `claimAndCompound` would reject
-    ///         with `NotAdapterLoan`) would be permanently stuck. Reject it.
-    function onERC721Received(
-        address,
-        address from,
-        uint256,
-        bytes calldata
-    ) external view override returns (bytes4) {
-        // #3205 — the PositionNFT core mints, so it is the caller here.
-        if (from != address(0) || msg.sender != IPositionNFTSource(diamond).positionNFT()) revert UnexpectedNFT();
-        return IERC721Receiver.onERC721Received.selector;
     }
 
     /// @dev #3205 — a Vaipakam position NFT: the PositionNFT core the Diamond
@@ -1048,17 +1107,14 @@ contract AggregatorAdapterImplementation is
         if (_belowMandatoryFloor()) revert AdapterUpgradeRequired();
     }
 
-    /// @dev True when a withdraw/redeem would revert on the Diamond side, so
-    ///      `maxWithdraw`/`maxRedeem` advertise 0 (#626 round-5/6 P2):
-    ///      - principal sanctioned (`_withdraw` runs the funds-out screen), or
-    ///      - Diamond globally paused (`withdrawLendingBalance` is
-    ///        `whenNotPaused`). Idle capital is still illiquid until unpause.
+    /// @dev True when every withdraw/redeem would revert, so
+    ///      `maxWithdraw`/`maxRedeem` advertise 0 (#626 round-5/6 P2): the
+    ///      principal is flagged (`_withdraw` runs the funds-out screen). A
+    ///      pause is not one: what is on this contract still leaves, and
+    ///      {availableAssets} counts none of the lending balance until the
+    ///      escape opens.
     function _withdrawalsBlocked() private view returns (bool) {
-        IVaipakamIntentSurface d = IVaipakamIntentSurface(diamond);
-        if (d.isSanctionedAddress(authorizedPrincipal) || d.paused()) {
-            return true;
-        }
-        return false;
+        return IVaipakamIntentSurface(diamond).isSanctionedAddress(authorizedPrincipal);
     }
 
     /// @dev Tier-1 screen on the CALLER of a new-lending forwarder (#626 round-6

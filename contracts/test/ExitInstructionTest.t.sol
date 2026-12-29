@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibTestProtection} from "./helpers/LibTestProtection.sol";
 import {SetupTest} from "./SetupTest.t.sol";
 import {Vm} from "forge-std/Vm.sol";
 import {ExitInstructionSettingsFacet} from "../src/facets/ExitInstructionSettingsFacet.sol";
@@ -411,13 +412,12 @@ contract ExitInstructionTest is SetupTest {
 
     // ─── 7 — reduce ──────────────────────────────────────────────────
 
-    function test_7_reduceReachesTheHigherOfTargetAndCap() public {
+    function test_7_reduceReachesTheTarget() public {
         _scaffold(true);
         _set(REDUCE, LEVEL, 1.25e18, 0, false);
         _fall();
         ExitInstructionFacet.ExitPreview memory pv = _x().previewExit(LOAN);
-        // The cap's health factor is 0.85 / 0.80 = 1.0625, below 1.25.
-        assertFalse(pv.targetIsLtvCap, "the holder's target applies");
+        assertEq(pv.targetUsed, 1.25e18, "the holder's target");
         assertEq(pv.form, REDUCE);
         adapter1.setOutputMultiplierBps(6800);
         uint256 hfBefore = _hf();
@@ -435,27 +435,28 @@ contract ExitInstructionTest is SetupTest {
         _x().runReduce(LOAN, _routes(1), type(uint64).max);
     }
 
-    function test_7_reduceUsesTheCapWhenItIsHigher() public {
+    /// @dev A reduction aims at the holder's own target. With an opening
+    ///      limit of 70% and a target of 1.15 (a loan-to-value of 73.9%), the
+    ///      loan ends at its target and above the opening limit.
+    function test_7_reduceAimsAtTheHoldersTargetAlone() public {
         _scaffold(true);
-        // A lower opening cap, 70%: its health factor 0.85/0.70 = 1.214 sits
-        // above a target of 1.21... the target must clear the level by the
-        // margin, so use level 1.1 and target 1.15.
         TestMutatorFacet(address(diamond)).setLoan(LOAN, _withCap(7000));
         _set(REDUCE, 1.1e18, 1.15e18, 0, false);
         _price(address(collateralAsset), 0.64e8); // HF ~ 1.088
         LibTestCalmPair.checkpoint(address(diamond), address(collateralAsset), address(principalAsset));
         ExitInstructionFacet.ExitPreview memory pv = _x().previewExit(LOAN);
-        assertTrue(pv.targetIsLtvCap, "the opening cap applies");
+        assertEq(pv.targetUsed, 1.15e18, "the holder's target");
         adapter1.setOutputMultiplierBps(6400);
         vm.prank(runner);
         _x().runReduce(LOAN, _routes(1), type(uint64).max);
-        assertLe(RiskFacet(address(diamond)).calculateLTV(LOAN), 7000, "back inside the opening cap");
+        assertGe(_hf(), 1.15e18, "target reached");
+        assertGt(RiskFacet(address(diamond)).calculateLTV(LOAN), 7000, "the opening limit is not asked for");
     }
 
     /// @dev Whole-unit tokens: the route floors the oracle conversion and the
     ///      tolerance in token units, so the sale must be sized against those
     ///      rounded figures, not the continuous ones. A route that delivers
-    ///      just its floor still ends back inside the opening cap.
+    ///      just its floor still reaches the target.
     /// @dev A loan of 1,000 principal against 2,000 collateral, opening limit
     ///      `cap`, in tokens with `pDec` and `cDec` decimals.
     function _unitLoan(uint8 pDec, uint8 cDec, uint16 cap) internal {
@@ -501,11 +502,10 @@ contract ExitInstructionTest is SetupTest {
         adapter1.setOutputMultiplierBps(9900);
         vm.prank(runner);
         _x().runReduce(LOAN, _routes(1), type(uint64).max);
-        assertLe(RiskFacet(address(diamond)).calculateLTV(LOAN), 7000, "back inside the opening cap");
+        assertGe(_hf(), 1.15e18, "target reached");
     }
 
-    /// @dev Whole units again, with the holder's target above the opening
-    ///      limit's health factor: a route delivering about its floor still
+    /// @dev Whole units again, at a higher target: a route delivering about its floor still
     ///      reaches the target.
     function test_7_reduceReachesTheTargetInWholeUnits() public {
         _wholeUnitLoan(8000);
@@ -538,7 +538,7 @@ contract ExitInstructionTest is SetupTest {
     }
 
     /// @dev Coarse units: the conservative bound asks for the whole debt, yet
-    ///      a smaller sale reaches both bounds, so the loan stays open.
+    ///      a smaller sale reaches the target, so the loan stays open.
     function test_7_reduceStaysPartialWhenTheBoundAsksForAll() public {
         _unitLoanOf(0, 0, 8000, 7, 7);
         _price(address(collateralAsset), 2e8);
@@ -551,9 +551,8 @@ contract ExitInstructionTest is SetupTest {
         assertEq(pv.collateralToSell, 4, "the least sale");
     }
 
-    /// @dev An opening limit at or above the keep (no per-asset ceiling)
-    ///      does not stop a reduction the target can reach.
-    function test_7_reduceRunsUnderANonbindingCap() public {
+    /// @dev No per-asset opening limit: the reduction runs to its target.
+    function test_7_reduceRunsWithoutAnOpeningLimit() public {
         _unitLoan(18, 18, 10_000);
         _set(REDUCE, LEVEL, 1.3e18, 100, false);
         _fall();
@@ -666,7 +665,7 @@ contract ExitInstructionTest is SetupTest {
         assertEq(pv.collateralToSell, 8, "the least sale");
     }
 
-    function test_7_reduceHoldsTheCapInWholeUnits() public {
+    function test_7_reduceReachesALowTargetInWholeUnits() public {
         _wholeUnitLoan(7000);
         _set(REDUCE, 1.1e18, 1.15e18, 100, false);
         _price(address(collateralAsset), 0.64e8);
@@ -678,15 +677,14 @@ contract ExitInstructionTest is SetupTest {
         adapter1.setOutputMultiplierBps(6336);
         vm.prank(runner);
         _x().runReduce(LOAN, _routes(1), type(uint64).max);
-        assertLe(RiskFacet(address(diamond)).calculateLTV(LOAN), 7000, "back inside the opening cap");
+        assertGe(_hf(), 1.15e18, "target reached");
     }
 
     /// @dev Past the due date, inside grace, the partial route takes the late
     ///      fee on the principal it retires out of the same proceeds, so the
     ///      sizing must count it: 1,000 principal against 1,280 collateral,
-    ///      opening limit 70%, tolerance 1%, a route delivering its floor.
-    ///      Sized as if all proceeds after interest retired principal, the
-    ///      loan lands just above the limit and the route refuses the sale.
+    ///      target 1.15, tolerance 1%, a route delivering its floor. The
+    ///      loan still ends at its target.
     function _reduceAfterDueDate(uint256 lateBy) internal {
         _unitLoanOf(18, 18, 7000, 1_000, 1_280);
         // Set while healthy (collateral at 1.10), then the price falls to par.
@@ -709,7 +707,7 @@ contract ExitInstructionTest is SetupTest {
         LibVaipakam.Loan memory after_ = _loan();
         assertEq(uint256(after_.status), uint256(LibVaipakam.LoanStatus.Active), "stays open");
         assertEq(after_.collateralAmount, l.collateralAmount - pv.collateralToSell, "sold the planned amount");
-        assertLe(RiskFacet(address(diamond)).calculateLTV(LOAN), 7000, "back inside the opening cap");
+        assertGe(_hf(), 1.15e18, "target reached");
 
         // The route charged the late fee on the principal it retired.
         Vm.Log[] memory logs = vm.getRecordedLogs();
@@ -890,6 +888,101 @@ contract ExitInstructionTest is SetupTest {
         );
         vm.prank(runner);
         _x().runExit(LOAN, _routes(1), type(uint64).max);
+    }
+
+    /// @dev The exit a replaced wallet set is skipped when anyone runs it,
+    ///      with no lock on the account.
+    /// @custom:spec VLT-455 extra
+    function test_11_replacedAccount_exitOfTheOldWalletIsSkipped() public {
+        _scaffold(false);
+        _set(CLOSE, LEVEL, 0, 0, false);
+        _fall();
+        LibTestProtection.mockReplaced(address(diamond), borrowerEoa, makeAddr("newController"));
+        vm.expectEmit(address(diamond));
+        emit ExitInstructionFacet.StandingInstructionSkipped(
+            LOAN, 4, LibStandingInstructions.SKIP_ACCOUNT_LOCKED, 0, runner
+        );
+        vm.prank(runner);
+        _x().runExit(LOAN, _routes(1), type(uint64).max);
+        assertEq(uint8(_loan().status), uint8(LibVaipakam.LoanStatus.Active), "nothing sold");
+    }
+
+    /// @dev A lock of the position tokens alone holds the exit too: it is
+    ///      skipped by name, no raise is taken, and it runs after the unlock.
+    function test_11_tokensLockedAlone_skipped_thenRunsAfterTheUnlock() public {
+        _scaffold(false);
+        _set(CLOSE, LEVEL, 0, 0, false);
+        uint256 open = vm.snapshotState();
+        vm.prank(borrowerEoa);
+        LibTestPositionNFT.core(address(diamond)).lock();
+        // No delay is set on this account; the raise is refused all the same.
+        vm.prank(borrowerEoa);
+        vm.expectRevert(abi.encodeWithSelector(LibProtectedAccount.PositionNftsLocked.selector, borrowerEoa));
+        _xs().setExitInstruction(0, LOAN, ExitInstructionSettingsFacet.ExitInput(CLOSE, false, 0, LEVEL + 1, 0));
+        _set(CLOSE, LEVEL - 1, 0, 0, false);
+        vm.revertToState(open);
+
+        _fall();
+        adapter1.setOutputMultiplierBps(6800);
+        open = vm.snapshotState();
+        vm.prank(borrowerEoa);
+        LibTestPositionNFT.core(address(diamond)).lock();
+        assertEq(_x().previewExit(LOAN).skip, LibStandingInstructions.SKIP_ACCOUNT_LOCKED, "the view says why");
+        vm.expectEmit(address(diamond));
+        emit ExitInstructionFacet.StandingInstructionSkipped(
+            LOAN, 4, LibStandingInstructions.SKIP_ACCOUNT_LOCKED, 0, runner
+        );
+        vm.prank(runner);
+        _x().runExit(LOAN, _routes(1), type(uint64).max);
+        assertEq(uint256(_loan().status), uint256(LibVaipakam.LoanStatus.Active), "nothing sold");
+
+        // The sale itself refuses too, whatever the skip list says.
+        vm.prank(address(diamond));
+        vm.expectRevert(abi.encodeWithSelector(LibProtectedAccount.PositionNftsLocked.selector, borrowerEoa));
+        SwapToRepayFacet(address(diamond)).swapToRepayFullByInstruction(
+            LOAN, borrowerEoa, _routes(1), 100, type(uint64).max
+        );
+
+        vm.revertToState(open);
+        vm.prank(runner);
+        _x().runExit(LOAN, _routes(1), type(uint64).max);
+        assertEq(uint256(_loan().status), uint256(LibVaipakam.LoanStatus.Repaid), "it runs with the account open");
+    }
+
+    /// @dev Under a lock a loan joins no borrowing that has an instruction
+    ///      on, whether the account is protected or not; with none on it does.
+    function test_11_gatherUnderTokensLock_onlyIntoABorrowingWithNothingOn() public {
+        _scaffold(true);
+        _set(CLOSE, LEVEL, 0, 100, false);
+        _scaffoldSecond();
+        uint256 b = _b();
+        vm.prank(borrowerEoa);
+        LibTestPositionNFT.core(address(diamond)).lock();
+        vm.prank(borrowerEoa);
+        vm.expectRevert(abi.encodeWithSelector(LibProtectedAccount.PositionNftsLocked.selector, borrowerEoa));
+        BorrowingFacet(address(diamond)).gather(b, LOAN2);
+        vm.prank(borrowerEoa);
+        _xs().clearExitInstruction(b);
+        vm.prank(borrowerEoa);
+        BorrowingFacet(address(diamond)).gather(b, LOAN2);
+        assertEq(BorrowingFacet(address(diamond)).borrowingOf(LOAN2), b, "joined a borrowing with nothing on");
+    }
+
+    /// @dev A standing instruction alone is enough to refuse the gather.
+    function test_11_gatherUnderALock_countsTheStandingInstructions() public {
+        _scaffold(true);
+        vm.prank(borrowerEoa);
+        uint256 b = BorrowingFacet(address(diamond)).openBorrowing(LOAN);
+        vm.prank(borrowerEoa);
+        StandingInstructionFacet(address(diamond)).setStandingInstructions(
+            b, 0, StandingInstructionFacet.InstructionInput(0, 0, false, true, 0)
+        );
+        _scaffoldSecond();
+        _lockState(true, 1);
+        _apply();
+        vm.prank(borrowerEoa);
+        vm.expectRevert(abi.encodeWithSelector(LibProtectedAccount.ProtectedVaultLocked.selector, borrowerEoa));
+        BorrowingFacet(address(diamond)).gather(b, LOAN2);
     }
 
     // ─── 11b — a lock holds what is waiting (protected accounts) ─────
@@ -1112,11 +1205,14 @@ contract ExitInstructionTest is SetupTest {
     // makes the gather wait, whether or not the destination carries an
     // exit instruction, and a gather that only tightens is immediate.
 
+    /// @dev One last date for every set of limits: a later one would loosen.
+    uint64 internal constant LAST_DATE = 4_000_000_000;
+
     /// @dev Renewal limits on `loanId`'s borrowing (opened at first use).
     function _caps(uint256 loanId, uint16 maxRateBps) internal {
         vm.prank(borrowerEoa);
         AutoLifecycleSettingsFacet(address(diamond)).setAutoExtendBorrowerCaps(
-            0, loanId, true, 0, maxRateBps, uint64(vm.getBlockTimestamp() + 365 days), 0
+            0, loanId, true, 0, maxRateBps, LAST_DATE, 0
         );
     }
 
@@ -1514,8 +1610,8 @@ contract ExitInstructionTest is SetupTest {
         _scaffold(false);
         _set(CLOSE, LEVEL, 0, 0, false);
         _fall();
-        AdminFacet(address(diamond)).pauseAsset(address(principalAsset));
-        AdminFacet(address(diamond)).pauseAsset(address(collateralAsset));
+        AdminFacet(address(diamond)).pauseAsset(address(principalAsset), LibVaipakam.AssetPauseGround.HostileTokenCode, bytes32(0));
+        AdminFacet(address(diamond)).pauseAsset(address(collateralAsset), LibVaipakam.AssetPauseGround.HostileTokenCode, bytes32(0));
 
         ExitInstructionFacet.ExitPreview memory pv = _x().previewExit(LOAN);
         assertEq(pv.skip, 0, "no skip under a per-asset pause");
@@ -1618,6 +1714,28 @@ contract ExitInstructionTest is SetupTest {
         }
     }
 
+    /// @dev The least tolerance never stands above the manual route's cap,
+    ///      whichever of the two is set, and the default stated is the one a
+    ///      holder gets: never above that cap.
+    function test_config_leastToleranceStaysWithinTheCap() public {
+        ConfigFacet cfg = ConfigFacet(address(diamond));
+        cfg.setMaxSwapToRepaySlippageBps(80);
+        ExitInstructionSettingsFacet.ExitConfigView memory v = _xs().getExitInstructionConfig();
+        assertEq(v.toleranceMaxBps, 80);
+        assertEq(v.toleranceDefaultBps, 80, "the default follows the cap down");
+
+        vm.expectRevert(ExitInstructionSettingsFacet.ExitInstructionConfigInvalid.selector);
+        _xs().setExitInstructionConfig(LibVaipakam.ExitInstructionConfig(1.05e18, 1.5e18, 81));
+        _xs().setExitInstructionConfig(LibVaipakam.ExitInstructionConfig(1.05e18, 1.5e18, 80));
+
+        vm.expectRevert(abi.encodeWithSelector(ConfigFacet.SlippageBelowExitTolerance.selector, 79, 80));
+        cfg.setMaxSwapToRepaySlippageBps(79);
+        cfg.setMaxSwapToRepaySlippageBps(0); // the default cap
+        v = _xs().getExitInstructionConfig();
+        assertEq(v.toleranceMinBps, 80);
+        assertEq(v.toleranceDefaultBps, 100, "the coded default again");
+    }
+
     /// @dev A close run is announced with the loan and its holder.
     function test_run_closeIsAnnounced() public {
         _scaffold(false);
@@ -1625,7 +1743,9 @@ contract ExitInstructionTest is SetupTest {
         _fall();
         adapter1.setOutputMultiplierBps(6800);
         vm.expectEmit(true, true, false, false, address(diamond));
-        emit ExitInstructionFacet.ExitInstructionRun(LOAN, borrowerEoa, 0, 0, 0, 0, 0, 0, 0, address(0), false, 0);
+        emit ExitInstructionFacet.ExitInstructionRun(
+            LOAN, borrowerEoa, 0, 0, 0, 0, 0, 0, 0, address(0), false, 0, false
+        );
         vm.prank(runner);
         _x().runExit(LOAN, _routes(1), type(uint64).max);
     }
@@ -1638,7 +1758,7 @@ contract ExitInstructionTest is SetupTest {
         adapter1.setOutputMultiplierBps(6800);
         vm.expectEmit(true, true, false, false, address(diamond));
         emit ExitInstructionFacet.ExitReductionRun(
-            LOAN, borrowerEoa, 0, 0, 0, 0, false, 0, 0, 0, address(0), false, 0
+            LOAN, borrowerEoa, 0, 0, 0, 0, 0, 0, 0, address(0), false, 0, false
         );
         vm.prank(runner);
         _x().runReduce(LOAN, _routes(1), type(uint64).max);

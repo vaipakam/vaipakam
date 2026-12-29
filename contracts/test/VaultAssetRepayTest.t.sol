@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {VaultRepayFacet} from "../src/facets/VaultRepayFacet.sol";
 import {SetupTest} from "./SetupTest.t.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibOwnSpend} from "../src/libraries/LibOwnSpend.sol";
@@ -234,7 +235,7 @@ contract VaultAssetRepayTest is SetupTest {
     function test_part_reducesPrincipal_leftoverToTheVault() public {
         vm.warp(vm.getBlockTimestamp() + 30 days);
         RepayPeriodicFacet.PartialRepayPreview memory pp =
-            RepayPeriodicFacet(address(diamond)).previewPartialRepay(loanId, 200 ether);
+            RepayPeriodicFacet(address(diamond)).previewPartialRepay(loanId, 200 ether, address(this));
         assertEq(pp.refusal.length, 0, "a part repayment is open");
         uint256 sell = pp.payerTotal + 10 ether;
         _addToVault(borrower, payTok, sell);
@@ -384,18 +385,24 @@ contract VaultAssetRepayTest is SetupTest {
         assertEq(uint8(_loan(loanId).status), uint8(LibVaipakam.LoanStatus.Repaid), "repaid from the wallet");
     }
 
-    /// @dev The full branch's preview names the refusal the step raises on an
-    ///      ended loan (InvalidLoanStatus) and on an Active loan past its grace
-    ///      end, never an empty refusal over a zero amount.
-    function test_fullPreview_matchesTheStep_endedAndPastGrace() public {
+    /// @dev The full branch's preview agrees with the step: past the grace end
+    ///      an Active loan is still repaid whole (row 68), and on an ended
+    ///      loan both name InvalidLoanStatus, never an empty refusal over a
+    ///      zero amount.
+    function test_fullPreview_matchesTheStep_pastGraceAndEnded() public {
         uint256 sell = 2000 ether;
         _addToVault(borrower, payTok, sell);
         uint256 t0 = vm.getBlockTimestamp();
         (,,, uint256 graceEnd) = LoanClockFacet(address(diamond)).getLoanDeadlines(loanId);
         vm.warp(graceEnd + 1);
-        bytes memory late = abi.encodeWithSelector(RepayFacet.RepaymentPastGracePeriod.selector);
-        assertEq(_previewFull(sell), late, "past grace: the preview names it");
-        _repayExpecting(borrower, _req(loanId, payTok, sell, 0, true, 0), late);
+        assertEq(_previewFull(sell), "", "past grace: open in full");
+        LibSwap.AdapterCall[] memory calls = _calls();
+        VaultAssetRepayFacet.SaleRepay memory r = _req(loanId, payTok, sell, 0, true, 0);
+        uint256 snap = vm.snapshotState();
+        vm.prank(borrower);
+        VaultAssetRepayFacet(address(diamond)).repayWithVaultAsset(r, calls);
+        assertEq(uint8(_loan(loanId).status), uint8(LibVaipakam.LoanStatus.Repaid), "past grace: repaid from a sale");
+        vm.revertToState(snap);
 
         vm.warp(t0);
         vm.startPrank(borrower);
@@ -731,6 +738,47 @@ contract VaultAssetRepayTest is SetupTest {
     }
 
     function _basis() internal pure returns (ITreasuryFeeHost.FeeBasis memory b) {}
+
+    /// @dev A repayment out of a replaced account's vault stays closed: its
+    ///      new wallet and the old one are both refused, by the free balance
+    ///      and by a sale of another token, and the account has no Ready
+    ///      balance to spend. The new wallet repays the loan from its own
+    ///      wallet, as anyone may.
+    /// @custom:spec VLT-455 extra
+    function test_replacedAccount_itsVaultPaysNoRepayment() public {
+        _addToVault(borrower, payTok, 2000 ether);
+        _addToVault(borrower, mockERC20, 2000 ether);
+        uint256 own = _own(borrower, mockERC20);
+        address nominee = makeAddr("replacementWallet");
+        VaultFactoryFacet(address(diamond)).getOrCreateUserVault(nominee);
+        LibTestProtection.replaceOwner(address(diamond), borrower, nominee, 2 days);
+
+        assertEq(ReadyBalanceFacet(address(diamond)).readySpendable(borrower, payTok), 0, "no Ready balance");
+        assertEq(ReadyBalanceFacet(address(diamond)).readySpendable(borrower, mockERC20), 0, "in either token");
+        VaultAssetRepayFacet.SaleRepay memory r = _req(loanId, payTok, 2000 ether, 0, true, 0);
+        LibSwap.AdapterCall[] memory calls = _calls();
+        address[2] memory who = [nominee, borrower];
+        for (uint256 i; i < 2; ++i) {
+            vm.prank(who[i]);
+            vm.expectRevert();
+            VaultRepayFacet(address(diamond)).repayLoanFromVault(loanId);
+            vm.prank(who[i]);
+            vm.expectRevert();
+            VaultAssetRepayFacet(address(diamond)).repayWithVaultAsset(r, calls);
+        }
+        assertEq(_own(borrower, payTok), 2000 ether, "nothing left the account's vault");
+        assertEq(_own(borrower, mockERC20), own, "in either token");
+        assertEq(uint8(_loan(loanId).status), uint8(LibVaipakam.LoanStatus.Active), "the loan is open");
+
+        uint256 due = _due(loanId);
+        ERC20Mock(mockERC20).mint(nominee, due);
+        vm.prank(nominee);
+        ERC20Mock(mockERC20).approve(address(diamond), due);
+        vm.prank(nominee);
+        RepayFacet(address(diamond)).repayLoan(loanId);
+        assertEq(uint8(_loan(loanId).status), uint8(LibVaipakam.LoanStatus.Repaid), "repaid from the new wallet's own funds");
+        assertGe(_own(borrower, mockERC20), own, "not from the account's");
+    }
 }
 
 /// @dev Run as the Diamond's swap-attempt host (vm.mockFunction): reports a

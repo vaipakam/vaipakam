@@ -2,7 +2,7 @@ import { decodeFunctionData, encodeEventTopics, encodeAbiParameters, getAddress,
 import { describe, expect, it } from 'vitest';
 import { VaultProtectionABI } from '@vaipakam/contracts/abis';
 import { PROTECTED } from './safety';
-import { measureSigner, nomineeState, signerBlockers, signerCall, type SignerFacts, type SignerMode, type SignerReview } from './signers';
+import { measureSigner, removalState, signerBlockers, signerCall, type SignerFacts, type SignerMode, type SignerReview } from './signers';
 
 type Hex = `0x${string}`;
 const ME = '0x00000000000000000000000000000000000000e1' as Hex;
@@ -37,14 +37,19 @@ function review(action: SignerReview['action'], over: Partial<SignerFacts> = {},
   return { identity: 'me', action, signer, facts: facts(over), dryRun: null, readAt: Date.now() };
 }
 
+const active = (removeAt = 0, signer: Hex = SIGNER) => ({ signer, removeAt, lapsesAt: removeAt === 0 ? 0 : removeAt + 2 * DAY });
+const asked = (maturesAt: number, accepted: boolean) => ({ signer: SIGNER, maturesAt, lapsesAt: maturesAt + 2 * DAY, accepted });
+/** What the vault reports for a request that was not applied in time. */
+const LAPSED = { signer: SIGNER, maturesAt: 0, lapsesAt: 0, accepted: false };
+
 const first = (r: SignerReview) => signerBlockers(r, copy)[0] ?? null;
 
-describe('nomineeState', () => {
-  it('waits before maturity, is ready for one further delay, then lapses', () => {
-    const p = { signer: SIGNER, maturesAt: NOW, accepted: false };
-    expect(nomineeState(p, DAY, NOW - 1)).toBe('waiting');
-    expect(nomineeState(p, DAY, NOW + DAY)).toBe('ready');
-    expect(nomineeState(p, DAY, NOW + DAY + 1)).toBe('expired');
+describe('removalState', () => {
+  it('waits, can be carried out until its last date, then reads as not asked', () => {
+    const p = { signer: SIGNER, removeAt: NOW, lapsesAt: NOW + DAY };
+    expect([NOW - 1, NOW, NOW + DAY, NOW + DAY + 1].map((at) => removalState(p, at))).toEqual(['waiting', 'ready', 'ready', null]);
+    expect(removalState(p, null)).toBe('unknown');
+    expect(removalState(active(), NOW)).toBeNull();
   });
 });
 
@@ -63,8 +68,8 @@ describe('signerCall', () => {
     expect(inner('remove')).toMatchObject({ functionName: 'signerChange', args: [3, s, { key: getAddress(ME) }] });
     expect(inner('cancelAdd')).toMatchObject({ functionName: 'signerChange', args: [4, s, { key: getAddress(ME) }] });
     expect(inner('cancelRemove')).toMatchObject({ functionName: 'signerChange', args: [4, s, { key: getAddress(ME) }] });
-    expect(inner('applyAdd')).toMatchObject({ functionName: 'finalizeSigner', args: [s] });
-    expect(inner('applyRemove')).toMatchObject({ functionName: 'finalizeSigner', args: [s] });
+    expect(inner('applyAdd')).toMatchObject({ functionName: 'applyChange', args: [7, s, { key: getAddress(ME) }] });
+    expect(inner('applyRemove')).toMatchObject({ functionName: 'applyChange', args: [8, s, { key: getAddress(ME) }] });
   });
   it('keeps the co-sign switch on the Diamond, and has no vault write without a vault', () => {
     expect(signerCall('cosignOn', ME, ME, ME, VAULT, DIAMOND)).toMatchObject({ address: DIAMOND, functionName: 'setRequireCosign', args: [ME, true] });
@@ -74,54 +79,64 @@ describe('signerCall', () => {
 });
 
 describe('signerBlockers', () => {
-  it('lets a saved wallet be asked, and refuses itself, a signer, a waiting or lapsed request and a full account', () => {
+  it('lets a saved wallet be asked, and refuses itself, a signer, a waiting request and a full account', () => {
     expect(first(review('add'))).toBeNull();
     expect(first(review('add', {}, ME))).toBe('signer.isSelf');
-    expect(first(review('add', { signers: [{ signer: SIGNER, removeAt: 0 }] }))).toBe('signer.alreadySigner');
-    expect(first(review('add', { pending: [{ signer: SIGNER, maturesAt: NOW + DAY, accepted: false }] }))).toMatch(/^signer.alreadyWaiting/);
-    // A lapsed request still blocks a new one until it is cancelled.
-    expect(first(review('add', { pending: [{ signer: SIGNER, maturesAt: NOW - 5 * DAY, accepted: false }] }))).toBe('signer.lapsedCancelFirst');
-    const five = Array.from({ length: 5 }, (_, i) => ({ signer: `0x${String(i + 1).padStart(40, '0')}` as Hex, removeAt: 0 }));
+    expect(first(review('add', { signers: [active(0)] }))).toBe('signer.alreadySigner');
+    expect(first(review('add', { pending: [asked(NOW + DAY, false)] }))).toMatch(/^signer.alreadyWaiting/);
+    // A lapsed request can be asked again at once, and has nothing to cancel or accept.
+    expect(first(review('add', { pending: [LAPSED] }))).toBeNull();
+    expect(first(review('cancelAdd', { pending: [LAPSED] }))).toBe('signer.expired');
+    expect(first(review('accept', { pending: [LAPSED] }))).toBe('signer.expired');
+    const five = Array.from({ length: 5 }, (_, i) => active(0, `0x${String(i + 1).padStart(40, '0')}` as Hex));
     expect(first(review('add', { signers: five }))).toMatch(/^signer.full/);
   });
 
   it('closes loosening changes while locked, in a cool-down and during a pause, but keeps cancelling open', () => {
     expect(first(review('add', { mode: { ...ON, locked: true } }))).toBe('signer.locked');
-    expect(first(review('remove', { signers: [{ signer: SIGNER, removeAt: 0 }], mode: { ...ON, cooldownUntil: NOW + DAY } }))).toMatch(/^safety.cooldown/);
+    expect(first(review('remove', { signers: [active(0)], mode: { ...ON, cooldownUntil: NOW + DAY } }))).toMatch(/^safety.cooldown/);
+    expect(first(review('applyAdd', { pending: [asked(NOW - DAY, true)], mode: { ...ON, locked: true } }))).toBe('signer.locked');
+    expect(first(review('applyRemove', { signers: [active(NOW - DAY)], mode: { ...ON, cooldownUntil: NOW + DAY } }))).toMatch(/^safety.cooldown/);
+    // The original wallet applies nothing for an account it no longer manages.
+    expect(first(review('applyAdd', { pending: [asked(NOW - DAY, true)], mode: { ...ON, retired: true } }))).toBe('safety.retired');
     expect(first(review('add', { paused: true }))).toBe('signer.paused');
-    expect(first(review('cancelAdd', { paused: true, pending: [{ signer: SIGNER, maturesAt: NOW, accepted: false }] }))).toBeNull();
+    expect(first(review('cancelAdd', { paused: true, pending: [asked(NOW, false)] }))).toBeNull();
   });
 
   it('makes a wallet a signer only after its wait, within the window, once it accepted', () => {
-    const p = (maturesAt: number, accepted: boolean) => ({ pending: [{ signer: SIGNER, maturesAt, accepted }] });
+    const p = (maturesAt: number, accepted: boolean) => ({ pending: [asked(maturesAt, accepted)] });
     expect(first(review('applyAdd', p(NOW + DAY, true)))).toMatch(/^signer.notYet/);
     expect(first(review('applyAdd', p(NOW - DAY, false)))).toBe('signer.notAccepted');
-    expect(first(review('applyAdd', p(NOW - 3 * DAY, true)))).toMatch(/^signer.expired/);
+    expect(first(review('applyAdd', { pending: [LAPSED] }))).toBe('signer.expired');
     expect(first(review('applyAdd', p(NOW - DAY, true)))).toBeNull();
   });
 
   it('lets only the asked wallet accept, once', () => {
     expect(first(review('accept', { pending: [] }))).toBe('signer.notNominated');
-    expect(first(review('accept', { pending: [{ signer: SIGNER, maturesAt: NOW + DAY, accepted: true }] }))).toBe('signer.alreadyAccepted');
-    expect(first(review('accept', { pending: [{ signer: SIGNER, maturesAt: NOW + DAY, accepted: false }] }))).toBeNull();
+    expect(first(review('accept', { pending: [asked(NOW + DAY, true)] }))).toBe('signer.alreadyAccepted');
+    expect(first(review('accept', { pending: [asked(NOW + DAY, false)] }))).toBeNull();
   });
 
   it('removes a signer only after its own wait', () => {
-    expect(first(review('remove', { signers: [{ signer: OTHER, removeAt: 0 }] }))).toBe('signer.notSigner');
-    expect(first(review('remove', { signers: [{ signer: SIGNER, removeAt: NOW + DAY }] }))).toMatch(/^signer.alreadyRemoving/);
-    expect(first(review('applyRemove', { signers: [{ signer: SIGNER, removeAt: NOW + DAY }] }))).toMatch(/^signer.removeNotYet/);
-    expect(first(review('applyRemove', { signers: [{ signer: SIGNER, removeAt: NOW - 1 }] }))).toBeNull();
-    expect(first(review('cancelRemove', { signers: [{ signer: SIGNER, removeAt: 0 }] }))).toBe('signer.notRemoving');
+    expect(first(review('remove', { signers: [active(0, OTHER)] }))).toBe('signer.notSigner');
+    expect(first(review('remove', { signers: [active(NOW + DAY)] }))).toMatch(/^signer.alreadyRemoving/);
+    expect(first(review('applyRemove', { signers: [active(NOW + DAY)] }))).toMatch(/^signer.removeNotYet/);
+    expect(first(review('applyRemove', { signers: [active(NOW - 1)] }))).toBeNull();
+    // Not carried out in time: it stays a signer, and its removal can be asked again.
+    const late = { signers: [active(NOW - 3 * DAY)] };
+    expect(first(review('remove', late))).toBeNull();
+    expect(first(review('applyRemove', late))).toBe('signer.notRemoving');
+    expect(first(review('cancelRemove', { signers: [active(0)] }))).toBe('signer.notRemoving');
   });
 
   it('requires a co-sign only with a signer, and switches it off only once', () => {
     expect(first(review('cosignOn', {}, ME))).toBe('signer.cosignNeedsSigner');
-    expect(first(review('cosignOn', { signers: [{ signer: SIGNER, removeAt: 0 }] }, ME))).toBeNull();
+    expect(first(review('cosignOn', { signers: [active(0)] }, ME))).toBeNull();
     expect(first(review('cosignOff', {}, ME))).toBe('signer.cosignAlreadyOff');
     expect(first(review('cosignOff', { mode: { ...ON, requireCosign: true, pendingCosignOffAt: NOW + DAY } }, ME))).toMatch(/^signer.cosignOffAsked/);
     // Asking again to require it while a switch-off waits keeps it on.
     expect(
-      first(review('cosignOn', { signers: [{ signer: SIGNER, removeAt: 0 }], mode: { ...ON, requireCosign: true, pendingCosignOffAt: NOW + DAY } }, ME)),
+      first(review('cosignOn', { signers: [active(0)], mode: { ...ON, requireCosign: true, pendingCosignOffAt: NOW + DAY } }, ME)),
     ).toBeNull();
   });
 
@@ -131,7 +146,7 @@ describe('signerBlockers', () => {
   });
 
   it('keeps a retired account’s nominee able to accept, and its original wallet from managing', () => {
-    const retired = { mode: { ...ON, retired: true }, pending: [{ signer: SIGNER, maturesAt: NOW + DAY, accepted: false }] };
+    const retired = { mode: { ...ON, retired: true }, pending: [asked(NOW + DAY, false)] };
     expect(first(review('accept', retired))).toBeNull();
     expect(first(review('add', { mode: { ...ON, retired: true } }, OTHER))).toBe('safety.retired');
   });
@@ -148,14 +163,14 @@ describe('measureSigner', () => {
     const asked = vaultLog('SignerAddRequested', { signer: SIGNER }, encodeAbiParameters([{ type: 'uint64' }, { type: 'address' }], [at, ME]));
     expect(measureSigner(review('add'), [asked], DIAMOND, copy)[0]).toMatchObject({ status: 'done' });
     const elsewhere = vaultLog('SignerAddRequested', { signer: OTHER }, encodeAbiParameters([{ type: 'uint64' }, { type: 'address' }], [at, ME]));
-    expect(measureSigner(review('add'), [elsewhere], DIAMOND, copy)[0]).toMatchObject({ status: 'not-done' });
+    expect(measureSigner(review('add'), [elsewhere], DIAMOND, copy)[0]).toMatchObject({ status: 'unknown' });
   });
 
   it('states the co-sign ended when the last signer leaves, from the rule, before the platform clears its flag', () => {
     const removed = vaultLog('SignerRemoved', { signer: SIGNER });
-    const last = review('applyRemove', { mode: { ...ON, requireCosign: true }, signers: [{ signer: SIGNER, removeAt: NOW }] });
+    const last = review('applyRemove', { mode: { ...ON, requireCosign: true }, signers: [active(NOW)] });
     expect(measureSigner(last, [removed], DIAMOND, copy).map((l) => l.label)).toContain('signer.legCosignOff');
-    const notLast = review('applyRemove', { mode: { ...ON, requireCosign: true }, signers: [{ signer: SIGNER, removeAt: NOW }, { signer: OTHER, removeAt: 0 }] });
+    const notLast = review('applyRemove', { mode: { ...ON, requireCosign: true }, signers: [active(NOW), active(0, OTHER)] });
     expect(measureSigner(notLast, [removed], DIAMOND, copy).map((l) => l.label)).not.toContain('signer.legCosignOff');
   });
 

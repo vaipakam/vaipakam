@@ -11,6 +11,9 @@ import {LibEncumbrance} from "./LibEncumbrance.sol";
 import {LibFacet} from "./LibFacet.sol";
 import {LibMetricsHooks} from "./LibMetricsHooks.sol";
 import {LibIntentTerms} from "./LibIntentTerms.sol";
+import {LibOfferMatch} from "./LibOfferMatch.sol";
+import {LibOfferPriceGuard} from "./LibOfferPriceGuard.sol";
+import {LibRevert} from "./LibRevert.sol";
 import {LibOfferMatchExecute} from "./LibOfferMatchExecute.sol";
 import {OfferCreateFacet} from "../facets/OfferCreateFacet.sol";
 import {VaipakamNFTFacet} from "../facets/VaipakamNFTFacet.sol";
@@ -64,7 +67,6 @@ library LibIntentFill {
     ///         enforced — refuse rather than open a loan blind to the bound.
     error LenderIntentCollateralUnresolvable();
 
-    /// @dev The slot exists and its terms have stood the minimum age (#3443).
     /// @notice A slot's effective floor for a loan of `termDays` on
     ///         `asset`: its typed floor, or with a market link (#3635 A) the
     ///         higher of that and the linked rate. Refused by name while the
@@ -83,23 +85,81 @@ library LibIntentFill {
         }
     }
 
-    function requireSlotLive(LibVaipakam.LenderIntent memory intent, address lender) internal view {
+    /// @notice Whether the slot may be drawn at all, in the one order every
+    ///         route asks it: the fill switch, the slot is on, its terms have
+    ///         stood the minimum age, its owner may open a commitment. The
+    ///         fills refuse with it ({requireSlotLive}); the preview reports it.
+    /// @return code    `Ok`, or the first refusal.
+    /// @return refusal With `LenderCannotOpen`, the account rule's own error.
+    function slotLive(LibVaipakam.LenderIntent memory intent, address lender)
+        internal
+        view
+        returns (LibOfferMatch.IntentError code, bytes memory refusal)
+    {
         // The standing-intent fill switch stops every route that draws a
         // lending balance through a slot (a match, an instant borrow, a takeover), here, once.
         if (!LibVaipakam.storageSlot().protocolCfg.lenderIntentEnabled) {
-            revert LibOfferMatchExecute.FunctionDisabled(4);
+            return (LibOfferMatch.IntentError.IntentDisabled, refusal);
         }
-        if (!intent.active) revert LenderIntentInactive();
-        LibTiming.requireIntentAged(lender, intent.termsSetAt);
+        if (!intent.active) return (LibOfferMatch.IntentError.Inactive, refusal);
+        if (!LibTiming.termsAged(intent.termsSetAt)) return (LibOfferMatch.IntentError.TermsTooFresh, refusal);
         // A slot fill becomes a new loan commitment of its owner, so an
         // owner who may not open one (a locked, retired or recovered
         // account) has no live slot, on every route that draws one.
-        LibProtectedAccount.requireCanOpen(lender);
+        refusal = LibProtectedAccount.openRefusal(lender);
+        if (refusal.length != 0) code = LibOfferMatch.IntentError.LenderCannotOpen;
     }
 
-    /// @dev The fill-level admission: smallest fill, exposure, longest term,
-    ///      lend-until, lifecycle terms, the calm-price check, and the
-    ///      collateral the slot's LTV limit requires for `fillAmount`.
+    /// @notice {slotLive}, refusing with the check's own error.
+    function requireSlotLive(LibVaipakam.LenderIntent memory intent, address lender) internal view {
+        (LibOfferMatch.IntentError code, bytes memory refusal) = slotLive(intent, lender);
+        if (code == LibOfferMatch.IntentError.Ok) return;
+        if (code == LibOfferMatch.IntentError.IntentDisabled) revert LibOfferMatchExecute.FunctionDisabled(4);
+        if (code == LibOfferMatch.IntentError.Inactive) revert LenderIntentInactive();
+        if (code == LibOfferMatch.IntentError.TermsTooFresh) LibTiming.requireIntentAged(lender, intent.termsSetAt);
+        LibRevert.bubble(refusal);
+    }
+
+    /// @notice The fill-level admission, in the one order every route asks
+    ///         it: the terms every slot shares ({termsVerdict}), the pair calm,
+    ///         and the collateral the slot's loan-to-value limit requires.
+    /// @return code    `Ok`, or the first refusal.
+    /// @return reqColl With `Ok`, the collateral that limit requires.
+    function fillVerdict(
+        LibVaipakam.Storage storage s,
+        LibVaipakam.LenderIntent memory intent,
+        address lender,
+        address lendingAsset,
+        address collateralAsset,
+        uint8 slot,
+        uint256 durationDays,
+        bool useFullTermInterest,
+        bool allowsPartialRepay,
+        uint256 fillAmount
+    ) internal view returns (LibOfferMatch.IntentError code, uint256 reqColl) {
+        code = termsVerdict(
+            s, intent, lender, lendingAsset, collateralAsset, slot,
+            durationDays, useFullTermInterest, allowsPartialRepay, fillAmount
+        );
+        if (code != LibOfferMatch.IntentError.Ok) return (code, 0);
+        // The calm-price check (on unless the slot's owner switched it off):
+        // no fill while the pair moved past the calm bound in the last two
+        // hours, a checkpoint is missing, or a price cannot be read.
+        LibOfferPriceGuard.Status calm = OfferPriceGuardFacet(address(this)).intentCalmStatus(
+            lender, lendingAsset, collateralAsset, slot
+        );
+        if (calm == LibOfferPriceGuard.Status.NoCheckpoint) return (LibOfferMatch.IntentError.PairNoCheckpoint, 0);
+        if (calm == LibOfferPriceGuard.Status.NotCalm) return (LibOfferMatch.IntentError.PairNotCalm, 0);
+        if (calm == LibOfferPriceGuard.Status.Unpriced) return (LibOfferMatch.IntentError.PairUnpriced, 0);
+        reqColl = LibRiskMath.minCollateralForLtvCap(
+            fillAmount, lendingAsset, collateralAsset, intent.maxInitLtvBps
+        );
+        if (reqColl == 0 || reqColl == type(uint256).max) {
+            return (LibOfferMatch.IntentError.CollateralUnresolvable, 0);
+        }
+    }
+
+    /// @notice {fillVerdict}, refusing with the check's own error.
     /// @return reqColl The collateral the slot's init-LTV ceiling requires.
     function admitFill(
         LibVaipakam.Storage storage s,
@@ -113,25 +173,58 @@ library LibIntentFill {
         bool allowsPartialRepay,
         uint256 fillAmount
     ) internal view returns (uint256 reqColl) {
-        admitTerms(
+        LibOfferMatch.IntentError code;
+        (code, reqColl) = fillVerdict(
             s, intent, lender, lendingAsset, collateralAsset, slot,
             durationDays, useFullTermInterest, allowsPartialRepay, fillAmount
         );
-        // The calm-price check (on unless the slot's owner switched it off):
-        // no fill while the pair moved past the calm bound in the last two
-        // hours, a checkpoint is missing, or a price cannot be read.
+        if (code == LibOfferMatch.IntentError.Ok) return reqColl;
+        _refuseTerms(code, intent, durationDays);
+        // Only the pair and the collateral are left; the pair's host names its
+        // own refusal and passes a calm pair.
         OfferPriceGuardFacet(address(this)).requireIntentPairCalm(lender, lendingAsset, collateralAsset, slot);
-        reqColl = LibRiskMath.minCollateralForLtvCap(
-            fillAmount, lendingAsset, collateralAsset, intent.maxInitLtvBps
-        );
-        if (reqColl == 0 || reqColl == type(uint256).max) revert LenderIntentCollateralUnresolvable();
+        revert LenderIntentCollateralUnresolvable();
     }
 
-    /// @dev The fill-level admission every slot shares, pair or basket:
-    ///      smallest fill, exposure (the slot's live principal under its key,
-    ///      `collateralAsset` zero for a basket slot), longest term,
-    ///      lend-until and lifecycle terms. The price checks are the
-    ///      caller's: one pair, or each leg of a basket.
+    /// @notice The fill-level terms every slot shares, pair or basket:
+    ///         smallest fill, exposure (the slot's live principal under its
+    ///         key, `collateralAsset` zero for a basket slot), longest term,
+    ///         lend-until and lifecycle terms. The price checks are the
+    ///         caller's: one pair, or each leg of a basket.
+    /// @return `Ok`, or the first refusal.
+    function termsVerdict(
+        LibVaipakam.Storage storage s,
+        LibVaipakam.LenderIntent memory intent,
+        address lender,
+        address lendingAsset,
+        address collateralAsset,
+        uint8 slot,
+        uint256 durationDays,
+        bool useFullTermInterest,
+        bool allowsPartialRepay,
+        uint256 fillAmount
+    ) internal view returns (LibOfferMatch.IntentError) {
+        if (fillAmount == 0 || fillAmount < intent.minFillAmount) return LibOfferMatch.IntentError.BelowMinFill;
+        // The slot's live principal is the outstanding principal of the loans
+        // it holds (#3714), so the exposure cap bounds what is out now.
+        if (
+            s.lenderIntentLivePrincipal[lender][lendingAsset][collateralAsset][slot] + fillAmount
+                > intent.maxExposure
+        ) return LibOfferMatch.IntentError.ExposureExceeded;
+        if (durationDays > intent.maxDurationDays) return LibOfferMatch.IntentError.DurationTooLong;
+        (bool fits,) = LibIntentTerms.fitsLendUntil(intent, durationDays);
+        if (!fits) return LibOfferMatch.IntentError.PastLendUntil;
+        LibIntentTerms.Lifecycle verdict = LibIntentTerms.lifecycleVerdict(
+            intent.acceptsProRata, useFullTermInterest, allowsPartialRepay
+        );
+        if (verdict == LibIntentTerms.Lifecycle.FullTermRequired) return LibOfferMatch.IntentError.FullTermRequired;
+        if (verdict == LibIntentTerms.Lifecycle.PartialRepayNotAllowed) {
+            return LibOfferMatch.IntentError.PartialRepayNotAllowed;
+        }
+        return LibOfferMatch.IntentError.Ok;
+    }
+
+    /// @notice {termsVerdict}, refusing with the check's own error.
     function admitTerms(
         LibVaipakam.Storage storage s,
         LibVaipakam.LenderIntent memory intent,
@@ -144,25 +237,31 @@ library LibIntentFill {
         bool allowsPartialRepay,
         uint256 fillAmount
     ) internal view {
-        if (fillAmount == 0 || fillAmount < intent.minFillAmount) revert LenderIntentFillBelowMin();
-        // The slot's live principal is the outstanding principal of the loans
-        // it holds (#3714), so the exposure cap bounds what is out now.
-        if (
-            s.lenderIntentLivePrincipal[lender][lendingAsset][collateralAsset][slot] + fillAmount
-                > intent.maxExposure
-        ) revert LenderIntentExposureExceeded();
-        if (durationDays > intent.maxDurationDays) revert LenderIntentDurationTooLong();
-        {
-            (bool fits, uint256 maturity) = LibIntentTerms.fitsLendUntil(intent, durationDays);
-            if (!fits) revert LenderIntentPastLendUntil(maturity, intent.lendUntil);
-        }
-        LibIntentTerms.Lifecycle verdict = LibIntentTerms.lifecycleVerdict(
-            intent.acceptsProRata, useFullTermInterest, allowsPartialRepay
+        _refuseTerms(
+            termsVerdict(
+                s, intent, lender, lendingAsset, collateralAsset, slot,
+                durationDays, useFullTermInterest, allowsPartialRepay, fillAmount
+            ),
+            intent,
+            durationDays
         );
-        if (verdict == LibIntentTerms.Lifecycle.FullTermRequired) revert LenderIntentFullTermRequired();
-        if (verdict == LibIntentTerms.Lifecycle.PartialRepayNotAllowed) {
-            revert LenderIntentPartialRepayNotAllowed();
+    }
+
+    /// @dev Raise the error of a {termsVerdict} refusal; any other code passes.
+    function _refuseTerms(
+        LibOfferMatch.IntentError code,
+        LibVaipakam.LenderIntent memory intent,
+        uint256 durationDays
+    ) private view {
+        if (code == LibOfferMatch.IntentError.BelowMinFill) revert LenderIntentFillBelowMin();
+        if (code == LibOfferMatch.IntentError.ExposureExceeded) revert LenderIntentExposureExceeded();
+        if (code == LibOfferMatch.IntentError.DurationTooLong) revert LenderIntentDurationTooLong();
+        if (code == LibOfferMatch.IntentError.PastLendUntil) {
+            (, uint256 maturity) = LibIntentTerms.fitsLendUntil(intent, durationDays);
+            revert LenderIntentPastLendUntil(maturity, intent.lendUntil);
         }
+        if (code == LibOfferMatch.IntentError.FullTermRequired) revert LenderIntentFullTermRequired();
+        if (code == LibOfferMatch.IntentError.PartialRepayNotAllowed) revert LenderIntentPartialRepayNotAllowed();
     }
 
     /// @dev Build the slot's lender side for this fill as a value (#3851):
@@ -173,7 +272,11 @@ library LibIntentFill {
     ///      Nothing rests on the book: the principal stays under the owner's
     ///      lending-balance lien until the match core draws it, in the step
     ///      that delivers it.
-    function slotLenderValue(
+    ///      Every check of the creation rule runs in this step and nothing is
+    ///      written, so the preview runs the same step.
+    /// @return value   The lender side, when `refusal` is empty.
+    /// @return refusal The step's own error, byte for byte.
+    function trySlotLenderValue(
         address lender,
         address lendingAsset,
         address collateralAsset,
@@ -184,7 +287,7 @@ library LibIntentFill {
         uint256 durationDays,
         bool useFullTermInterest,
         bool allowsPartialRepay
-    ) internal returns (LibVaipakam.Offer memory) {
+    ) internal view returns (LibVaipakam.Offer memory value, bytes memory refusal) {
         LibVaipakam.CreateOfferParams memory p;
         p.offerType = LibVaipakam.OfferType.Lender;
         p.lendingAsset = lendingAsset;
@@ -204,18 +307,43 @@ library LibIntentFill {
         p.periodicInterestCadence = LibVaipakam.PeriodicInterestCadence.None;
         p.useFullTermInterest = useFullTermInterest;
         p.allowsPartialRepay = allowsPartialRepay;
-        {
-            // #3635 A — the side carries the slot's market link, so the
-            // match core reads the slot's effective floor for this fill's
-            // term. The band was checked on the slot's floor when the slot
-            // was set; this side is that write, not a new one.
-            LibVaipakam.LenderIntent storage intent =
-                LibVaipakam.storageSlot().lenderIntent[lender][lendingAsset][collateralAsset][slot];
-            p.linkKind = intent.linkKind;
-            p.linkMarginBps = intent.linkMarginBps;
-            p.rateFarFromAverageAcknowledged = true;
+        LibVaipakam.LenderIntent storage intent =
+            LibVaipakam.storageSlot().lenderIntent[lender][lendingAsset][collateralAsset][slot];
+        // #3635 A — the side carries the slot's market link, so the match core
+        // reads the slot's effective floor for this fill's term. The band was
+        // checked on the slot's floor when the slot was set; this side is that
+        // write, not a new one.
+        p.linkKind = intent.linkKind;
+        p.linkMarginBps = intent.linkMarginBps;
+        p.rateFarFromAverageAcknowledged = true;
+        (value, refusal) = _tryBuildValue(p, lender);
+        if (refusal.length == 0) {
+            // What the owner agreed to when the slot was set, not what the
+            // assets are at this fill; loan creation compares the two.
+            value.principalLiquidity = intent.lendingLiquidity;
+            value.collateralLiquidity = intent.collateralLiquidity;
         }
-        return buildValue(p, lender);
+    }
+
+    /// @dev {trySlotLenderValue}, refusing with the step's own error.
+    function slotLenderValue(
+        address lender,
+        address lendingAsset,
+        address collateralAsset,
+        uint8 slot,
+        uint256 fillAmount,
+        uint256 reqColl,
+        uint256 minRateBps,
+        uint256 durationDays,
+        bool useFullTermInterest,
+        bool allowsPartialRepay
+    ) internal view returns (LibVaipakam.Offer memory value) {
+        bytes memory refusal;
+        (value, refusal) = trySlotLenderValue(
+            lender, lendingAsset, collateralAsset, slot, fillAmount, reqColl,
+            minRateBps, durationDays, useFullTermInterest, allowsPartialRepay
+        );
+        if (refusal.length != 0) LibRevert.bubble(refusal);
     }
 
     /// @dev Check and build a side that never rests on the book, through the
@@ -223,18 +351,48 @@ library LibIntentFill {
     ///      (`OfferCreateFacet.buildOfferValue`). Bubbles the inner revert.
     function buildValue(LibVaipakam.CreateOfferParams memory params, address creator)
         internal
-        returns (LibVaipakam.Offer memory)
+        view
+        returns (LibVaipakam.Offer memory value)
     {
-        return abi.decode(
-            LibFacet.crossFacetCallReturn(
-                abi.encodeCall(OfferCreateFacet.buildOfferValue, (creator, params)),
-                IVaipakamErrors.CrossFacetCallFailed.selector
-            ),
-            (LibVaipakam.Offer)
-        );
+        bytes memory refusal;
+        (value, refusal) = _tryBuildValue(params, creator);
+        if (refusal.length != 0) LibRevert.bubble(refusal);
     }
 
-    /// @dev Record the loan's slot origin after the match: the origin key (so
+    /// @dev {buildValue}, handing the host's refusal back instead of raising
+    ///      it. A failure that names no reason is not a refusal: it reverts.
+    function _tryBuildValue(LibVaipakam.CreateOfferParams memory params, address creator)
+        private
+        view
+        returns (LibVaipakam.Offer memory value, bytes memory refusal)
+    {
+        (bool ok, bytes memory ret) =
+            LibFacet.tryCrossFacetView(abi.encodeCall(OfferCreateFacet.buildOfferValue, (creator, params)));
+        if (!ok) return (value, ret);
+        value = abi.decode(ret, (LibVaipakam.Offer));
+    }
+
+    /// @dev A slot lends: state how long the lent money had waited (#4163),
+    ///      then {joinSlot}. The event goes first, while the waiting time is
+    ///      still the one before this fill.
+    function recordSlotLoan(
+        LibVaipakam.Storage storage s,
+        uint256 loanId,
+        address lender,
+        address lendingAsset,
+        address collateralAsset,
+        uint8 slot,
+        uint256 amount
+    ) internal {
+        emit LibLendingBalance.SlotFillWaitingSince(
+            loanId, lender, lendingAsset, collateralAsset, slot,
+            LibLendingBalance.fillWaitingSince(lender, lendingAsset, collateralAsset, slot)
+        );
+        joinSlot(s, loanId, lender, lendingAsset, collateralAsset, slot, amount);
+    }
+
+    /// @dev The loan joins the slot, lending nothing new (a collateral swap
+    ///      calls it alone). Record the loan's slot origin: the origin key (so
     ///      the release survives a lender-position sale), the roll-discovery
     ///      entry, and, on the ledger's one host
     ///      (`MarketLedgerFacet.onSlotFilled`), the slot's live principal, the
@@ -242,7 +400,7 @@ library LibIntentFill {
     ///      shares (#3714). `amount` is the loan's principal as it joins the
     ///      slot; the live principal follows the outstanding principal from
     ///      then on.
-    function recordSlotLoan(
+    function joinSlot(
         LibVaipakam.Storage storage s,
         uint256 loanId,
         address lender,
@@ -259,12 +417,6 @@ library LibIntentFill {
             slot: slot
         });
         LibVaipakam.addIntentLoan(loanId);
-        // #4163 — every slot fill (instant fill, intent match, takeover)
-        // states how long the lent money had waited.
-        emit LibLendingBalance.SlotFillWaitingSince(
-            loanId, lender, lendingAsset, collateralAsset, slot,
-            LibLendingBalance.fillWaitingSince(lender, lendingAsset, collateralAsset, slot)
-        );
         LibFacet.crossFacetCall(
             abi.encodeWithSelector(MarketLedgerFacet.onSlotFilled.selector, loanId),
             IVaipakamErrors.CrossFacetCallFailed.selector

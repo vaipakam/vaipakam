@@ -22,6 +22,8 @@ import {ZeroExProxyMock} from "./mocks/ZeroExProxyMock.sol";
 import {IZeroExProxy} from "../src/interfaces/IZeroExProxy.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
+import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
+import {MockSanctionsList} from "./mocks/MockSanctionsList.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 import {defaultQuote} from "./helpers/ForcedSaleQuote.sol";
 import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
@@ -210,9 +212,37 @@ contract FallbackCureTest is SetupTest, IVaipakamErrors {
         (uint256 row, ) = FallbackCustodyFacet(address(diamond)).getFallbackCustody(loanId);
         assertEq(row, 0, "the custody row returned to the pledge");
         // Snapshot wiped so neither side can pull against a stale split.
-        (, , , , , bool active, ) =
+        (, , , , , bool active) =
             ClaimViewFacet(address(diamond)).getFallbackSnapshot(loanId);
         assertFalse(active, "fallback snapshot cleared by the cure-repay");
+    }
+
+    /// @dev #3779: a flagged outsider can't end the fallback state by paying the
+    ///      loan in full. The loan, its snapshot and the payer's money stay.
+    function test_3779_flaggedOutsiderCannotCureByRepaying() public {
+        address outsider = makeAddr("flaggedOutsider");
+        ERC20Mock(mockERC20).mint(outsider, 10 * PRINCIPAL);
+        MockSanctionsList list = new MockSanctionsList();
+        list.setFlagged(outsider, true);
+        vm.prank(owner);
+        ProfileFacet(address(diamond)).setSanctionsOracle(address(list));
+
+        vm.startPrank(outsider);
+        ERC20Mock(mockERC20).approve(address(diamond), type(uint256).max);
+        vm.expectRevert(abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, outsider));
+        RepayFacet(address(diamond)).repayLoan(loanId);
+        vm.stopPrank();
+
+        assertEq(uint8(_loanStatus()), uint8(LibVaipakam.LoanStatus.FallbackPending), "still in the fallback state");
+        (, , , , , bool active) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(loanId);
+        assertTrue(active, "the split stands");
+        assertEq(ERC20Mock(mockERC20).balanceOf(outsider), 10 * PRINCIPAL, "nothing left the outsider");
+
+        // The same payment from an outsider that is not listed goes through.
+        list.setFlagged(outsider, false);
+        vm.prank(outsider);
+        RepayFacet(address(diamond)).repayLoan(loanId);
+        assertEq(uint8(_loanStatus()), uint8(LibVaipakam.LoanStatus.Repaid), "a clean outsider's payment ends it");
     }
 
     /// @dev #998 S10 (#1006, Codex r1 P2) — the addCollateral cure abandons the
@@ -421,12 +451,10 @@ contract FallbackCureTest is SetupTest, IVaipakamErrors {
             uint256 borrowerCollateral,
             uint256 lenderPrincipalDue,
             uint256 treasuryPrincipalDue,
-            bool active,
-            bool retryAttempted
+            bool active
         ) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(loanId);
 
         assertTrue(active, "snapshot active while in FallbackPending");
-        assertFalse(retryAttempted, "no retry yet");
         // The three-way split must always sum to the borrower's collateral
         // entering the fallback path — the lender + treasury slices are
         // capped against available collateral, so this is the load-bearing
@@ -459,12 +487,10 @@ contract FallbackCureTest is SetupTest, IVaipakamErrors {
             uint256 borrowerCollateral,
             uint256 lenderPrincipalDue,
             uint256 treasuryPrincipalDue,
-            bool active,
-            bool retryAttempted
+            bool active
         ) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(loanId);
 
         assertFalse(active, "snapshot cleared on cure");
-        assertFalse(retryAttempted);
         assertEq(lenderCollateral, 0);
         assertEq(treasuryCollateral, 0);
         assertEq(borrowerCollateral, 0);
@@ -482,12 +508,10 @@ contract FallbackCureTest is SetupTest, IVaipakamErrors {
             ,
             ,
             ,
-            bool active,
-            bool retryAttempted
+            bool active
         ) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(9_999_999);
 
         assertFalse(active, "no snapshot for unknown loan");
-        assertFalse(retryAttempted);
     }
 
     // ─── #2374 — the owed-at-default record across the fallback ──────────

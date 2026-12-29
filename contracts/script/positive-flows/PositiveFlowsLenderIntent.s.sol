@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {NamedSettings} from "../lib/NamedSettings.sol";
 import {console} from "forge-std/console.sol";
 import {LenderIntentViewFacet} from "../../src/facets/LenderIntentViewFacet.sol";
 import {PositiveFlowsStaged} from "./PositiveFlowsStaged.sol";
@@ -15,7 +16,7 @@ import {IntentPreviewFacet} from "../../src/facets/IntentPreviewFacet.sol";
 import {LendingBalanceFacet} from "../../src/facets/LendingBalanceFacet.sol";
 import {MetricsFacet} from "../../src/facets/MetricsFacet.sol";
 import {ConfigFacet} from "../../src/facets/ConfigFacet.sol";
-import {SaleFloorFacet} from "../../src/facets/SaleFloorFacet.sol";
+import {PriceRecordFacet} from "../../src/facets/PriceRecordFacet.sol";
 import {LoanFacet} from "../../src/facets/LoanFacet.sol";
 import {ClaimFacet} from "../../src/facets/ClaimFacet.sol";
 import {ClaimViewFacet} from "../../src/facets/ClaimViewFacet.sol";
@@ -120,7 +121,7 @@ contract PositiveFlowsLenderIntent is PositiveFlowsStaged {
         assets[0] = address(usdc);
         assets[1] = address(weth);
         Signers.start(deployerSigner);
-        SaleFloorFacet(diamond).checkpointHourlyPrices(assets);
+        PriceRecordFacet(diamond).checkpointHourlyPrices(assets);
         vm.stopBroadcast();
         _nextStepNotBefore((block.timestamp / 1 hours + 1) * 1 hours + 1 minutes);
     }
@@ -165,7 +166,7 @@ contract PositiveFlowsLenderIntent is PositiveFlowsStaged {
         // slot's one loan runs on.
         uint256 walletBefore = usdc.balanceOf(lender);
         vm.startBroadcast(lenderKey);
-        LendingBalanceFacet(diamond).withdrawLendingBalance(lender, address(usdc), MAX_EXPOSURE - LOAN_AMOUNT);
+        LendingBalanceFacet(diamond).withdrawLendingBalance(lender, address(usdc), MAX_EXPOSURE - LOAN_AMOUNT, lender, MAX_EXPOSURE - LOAN_AMOUNT);
         vm.stopBroadcast();
         require(
             usdc.balanceOf(lender) - walletBefore == MAX_EXPOSURE - LOAN_AMOUNT,
@@ -220,7 +221,7 @@ contract PositiveFlowsLenderIntent is PositiveFlowsStaged {
         // Wind down: pause, withdraw everything, and the borrower claims.
         vm.startBroadcast(lenderKey);
         LenderIntentFacet(diamond).cancelLenderIntent(address(usdc), address(weth), 0);
-        LendingBalanceFacet(diamond).withdrawLendingBalance(lender, address(usdc), proceeds);
+        LendingBalanceFacet(diamond).withdrawLendingBalance(lender, address(usdc), proceeds, lender, proceeds);
         vm.stopBroadcast();
         require(usdc.balanceOf(lender) - walletBefore == proceeds, "PF-074: the rolled balance should be withdrawable");
         vm.startBroadcast(borrowerKey);
@@ -267,8 +268,20 @@ contract PositiveFlowsLenderIntent is PositiveFlowsStaged {
         uint256 capitalBefore = _intentCapital();
         vm.startBroadcast(lenderKey);
         usdc.approve(diamond, amount);
-        LendingBalanceFacet(diamond).addLendingBalance(
-            address(usdc), amount, 0, false, 0, OfferPostCommit.lendingBalanceProof(lenderKey, diamond, address(usdc), amount)
+        NamedSettings.send(
+            diamond,
+            vm.addr(lenderKey),
+            abi.encodeCall(
+                LendingBalanceFacet.addLendingBalance,
+                (
+                    address(usdc),
+                    amount,
+                    0,
+                    false,
+                    0,
+                    OfferPostCommit.lendingBalanceProof(lenderKey, diamond, address(usdc), amount)
+                )
+            )
         );
         vm.stopBroadcast();
         uint256 fromWallet = walletBefore - usdc.balanceOf(lender);

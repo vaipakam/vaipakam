@@ -18,6 +18,7 @@
  * Shared by every service that reads the books: the indexer, and the keeper's
  * count of a wallet's open commitments (#4944 r3).
  */
+import { SIGNED_OFFER_ADDED_FIELDS } from './signedOfferWire.mjs';
 
 /** Seconds in one whole day, as `LibDueBy` counts. */
 export const DAY_SECONDS_SQL = 86400;
@@ -61,18 +62,21 @@ export function storedTakeableSql(p: string, at: string): string {
   return `(COALESCE(${p}due_by, 0) = 0 OR ${storedTermAtSql(p, at)} >= COALESCE(${p}min_term_days, 0))`;
 }
 
+/** The field that marks an order in the shape this release signs. */
+const SHAPE_FIELD = SIGNED_OFFER_ADDED_FIELDS[SIGNED_OFFER_ADDED_FIELDS.length - 1];
+
 /** Whether a `signed_offers` row is an order in the shape this release signs.
- *  `min_term_days` is written only by the current route (migration 0165), so
- *  NULL marks an order stored by an earlier release: its signature is over
- *  the older order, the contract can never accept it, and
- *  `parseStoredOrderJson` refuses it. The release being replaced can still
- *  write one between the migrations and the publish, after 0164 has cleared
- *  the rest. Part of the publication rule, so every read that applies that
+ *  `order_json` is the canonical text of the signed struct, so an order
+ *  without the last field this release added was stored by an earlier one:
+ *  its signature is over the older order, the contract can never accept it,
+ *  and `parseStoredOrderJson` refuses it. The release being replaced can
+ *  still write one between the migrations and the publish, after 0176 has
+ *  cleared the rest. Part of the publication rule, so every read that applies that
  *  rule leaves such a row out. The archive restore recognises the same row
  *  from its order (`previousSignedOfferRowProblem`, `signedOfferWire.mjs`).
  *  `table` is a literal from the calling module. */
 export function signedOfferCurrentSql(table: string): string {
-  return `${table}.min_term_days IS NOT NULL`;
+  return `(instr(${table}.order_json, '"${SHAPE_FIELD}":') > 0)`;
 }
 
 /** Whether a `signed_offers` row is inside both of its limits at `at`: the

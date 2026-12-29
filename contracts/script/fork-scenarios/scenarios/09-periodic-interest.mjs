@@ -180,12 +180,12 @@ async function runPeriodic(initial) {
   const toTreasury = afterAuto['lending.treasury'] - beforeAuto['lending.treasury'];
   const toLender = afterAuto['lending.lenderEOA'] - beforeAuto['lending.lenderEOA'] + (afterAuto['lending.lenderVault'] - beforeAuto['lending.lenderVault']);
   const toBorrower = afterAuto['lending.borrowerVault'] - beforeAuto['lending.borrowerVault'];
-  const [handlingFeeBps] = await read(ABIS.config, 'getLiquidationConfig');
-  const settlerBps = await dynamicIncentiveBps(MOCKS.liquidToken, lending, sold, proceeds);
+  const handlingFeeBps = BigInt(autoLoan.liquidationHandlingFeeBps);
+  const settlerBps = await dynamicIncentiveBps(autoLoan, MOCKS.liquidToken, lending, sold, proceeds);
   // The shortfall is the whole debt and all of it is interest, so the
   // treasury's stamped share of interest applies to it as to any interest paid.
   const w = forcedCloseWaterfall({
-    proceeds, incentiveBps: settlerBps, handlingBps: handlingFeeBps, treasuryFeeBps: autoPos.treasuryFeeBpsAtInit,
+    proceeds, incentiveBps: settlerBps, handlingBps: handlingFeeBps, treasuryFeeBps: autoPos.treasuryFeeBps,
     principal: 0n, interest: shortfallDue, fee: 0n,
   });
   // The collateral leg too: exactly `sold` goes from the borrower's vault to
@@ -271,7 +271,7 @@ async function runPeriodic(initial) {
     // settled by a sale (that sale paid a handling charge, not the interest
     // fee), so it is recorded rather than asserted.
     observe('A9.16b', 'the treasury\'s share at the close of an auto-settled loan, against the stamped fee on the interest charged at the close',
-      `treasury=${f18(toTreasuryOnClose)} stampedFeeOnRemainingInterest=${f18((interestDue * BigInt(settled.treasuryFeeBpsAtInit)) / 10_000n)} (${settled.treasuryFeeBpsAtInit}bps of ${f18(interestDue)})`);
+      `treasury=${f18(toTreasuryOnClose)} stampedFeeOnRemainingInterest=${f18((interestDue * BigInt(settled.treasuryFeeBps)) / 10_000n)} (${settled.treasuryFeeBps}bps of ${f18(interestDue)})`);
     await expectPosition('A9.16c', 'the close changes the position to Repaid, on the loan and both position NFTs; the settled-interest record and the rest stand as they were',
       loanId, closePos, { status: STATUS.Repaid, ...bothNfts(NFT_STATUS.LoanRepaid) });
   }
@@ -305,7 +305,7 @@ async function runPeriodic(initial) {
   const accrualStart = BigInt(secondLoan.interestAccrualStart || secondLoan.startTime);
   // #3169 — interest accrued to the second.
   const payInterest = perSecondInterest(secondLoan.principal, secondLoan.interestRateBps, payAt - accrualStart);
-  const payCut = (payInterest * BigInt(secondLoan.treasuryFeeBpsAtInit)) / 10_000n;
+  const payCut = (payInterest * BigInt(secondLoan.treasuryFeeBps)) / 10_000n;
   expectLedger('A9.13', 'the voluntary period payment costs exactly the interest accrued to now plus the minimum principal reduction, to the lender\'s vault, the treasury fee on the interest only',
     beforePay, afterPayBal, {
       'lending.borrowerEOA': -(payInterest + part),

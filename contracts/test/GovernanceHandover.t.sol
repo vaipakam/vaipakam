@@ -19,7 +19,7 @@ import {HelperTest} from "./HelperTest.sol";
 import {
     CrossChainGuardianHarness,
     OwnableERC20Stub,
-    PlainOwnable2StepHarness,
+    GuardianOnlyHarness,
     ChainlinkStyleOwnable2StepHarness,
     TokenAdminRegistryStub
 } from "./mocks/GovernanceHarnesses.sol";
@@ -53,10 +53,10 @@ contract GovernanceHandoverTest is Test {
     CrossChainGuardianHarness internal oappB; // stand-in for a 2nd cross-chain contract
     OwnableERC20Stub internal vpfiToken; // stand-in for VPFIToken (Ownable2Step)
     // The three authority shapes the runbook's step-6 readbacks must cover and
-    // this harness did not (Codex #1941 r4-r6): a target with no guardian, a
-    // target whose pending owner CANNOT be read, and the CCT administrator —
+    // this harness did not (Codex #1941 r4-r6): a target with a
+    // guardian but no pause, a target whose pending owner CANNOT be read, and the CCT administrator —
     // a separate two-step transfer on a different contract.
-    PlainOwnable2StepHarness internal rateGovernor;
+    GuardianOnlyHarness internal rateGovernor;
     ChainlinkStyleOwnable2StepHarness internal tokenPool;
     TokenAdminRegistryStub internal cctRegistry;
 
@@ -71,7 +71,7 @@ contract GovernanceHandoverTest is Test {
         diamond = _deployMinDiamond();
 
         // Initialize AccessControl so DEFAULT_ADMIN + ADMIN + PAUSER +
-        // ORACLE_ADMIN + RISK_ADMIN + KYC_ADMIN + VAULT_ADMIN all land
+        // RISK_ADMIN + KYC_ADMIN + VAULT_ADMIN all land
         // on the deployer initially (matching the real deploy flow).
         AccessControlFacet(address(diamond)).initializeAccessControl();
         AdminFacet(address(diamond)).unpause();
@@ -83,7 +83,7 @@ contract GovernanceHandoverTest is Test {
         oappA = _deployOappHarness(deployer);
         oappB = _deployOappHarness(deployer);
         vpfiToken = new OwnableERC20Stub(deployer);
-        rateGovernor = new PlainOwnable2StepHarness(deployer);
+        rateGovernor = new GuardianOnlyHarness(deployer);
         tokenPool = new ChainlinkStyleOwnable2StepHarness(deployer);
         cctRegistry = new TokenAdminRegistryStub();
         cctRegistry.seed(address(vpfiToken), deployer);
@@ -123,11 +123,10 @@ contract GovernanceHandoverTest is Test {
         // UNPAUSER_ROLE goes to the Timelock per the asymmetric pause
         // split: pause stays on the fast-key Pauser Safe, unpause waits
         // out the review window.
-        bytes32[6] memory timelockRoles = [
+        bytes32[5] memory timelockRoles = [
             LibAccessControl.ADMIN_ROLE,
             LibAccessControl.UNPAUSER_ROLE,
             LibAccessControl.KYC_ADMIN_ROLE,
-            LibAccessControl.ORACLE_ADMIN_ROLE,
             LibAccessControl.RISK_ADMIN_ROLE,
             LibAccessControl.VAULT_ADMIN_ROLE
         ];
@@ -152,6 +151,7 @@ contract GovernanceHandoverTest is Test {
         oappB.setGuardian(guardianSafe);
         oappB.transferOwnership(address(timelock));
         vpfiToken.transferOwnership(address(timelock));
+        rateGovernor.setGuardian(guardianSafe);
         rateGovernor.transferOwnership(address(timelock));
         tokenPool.transferOwnership(address(timelock));
         cctRegistry.transferAdminRole(address(vpfiToken), address(timelock));
@@ -218,7 +218,6 @@ contract GovernanceHandoverTest is Test {
         AccessControlFacet ac = AccessControlFacet(address(diamond));
         assertTrue(ac.hasRole(LibAccessControl.DEFAULT_ADMIN_ROLE, address(timelock)));
         assertTrue(ac.hasRole(LibAccessControl.ADMIN_ROLE, address(timelock)));
-        assertTrue(ac.hasRole(LibAccessControl.ORACLE_ADMIN_ROLE, address(timelock)));
         assertTrue(ac.hasRole(LibAccessControl.RISK_ADMIN_ROLE, address(timelock)));
         assertTrue(ac.hasRole(LibAccessControl.VAULT_ADMIN_ROLE, address(timelock)));
         assertTrue(ac.hasRole(LibAccessControl.UNPAUSER_ROLE, address(timelock)));
@@ -230,7 +229,6 @@ contract GovernanceHandoverTest is Test {
         AccessControlFacet ac = AccessControlFacet(address(diamond));
         assertFalse(ac.hasRole(LibAccessControl.DEFAULT_ADMIN_ROLE, deployer));
         assertFalse(ac.hasRole(LibAccessControl.ADMIN_ROLE, deployer));
-        assertFalse(ac.hasRole(LibAccessControl.ORACLE_ADMIN_ROLE, deployer));
         assertFalse(ac.hasRole(LibAccessControl.RISK_ADMIN_ROLE, deployer));
         assertFalse(ac.hasRole(LibAccessControl.VAULT_ADMIN_ROLE, deployer));
         assertFalse(ac.hasRole(LibAccessControl.PAUSER_ROLE, deployer));

@@ -35,7 +35,7 @@ function transfer(token: Hex, from: Hex, to: Hex, value: bigint): Log {
 describe('what an acceptance opened', () => {
   it('reads the loan from the Diamond’s own log for this offer and borrower', () => {
     const logs = [loanInitiated(3n, 7n, BORROWER, WETH), loanInitiated(4n, 8n, BORROWER), loanInitiated(5n, 7n, BORROWER)];
-    expect(openedLoan(logs, DIAMOND, 7n, BORROWER)).toEqual({ loanId: 5n, principal: 2n, collateralAmount: 5n });
+    expect(openedLoan(logs, DIAMOND, 7n, BORROWER)).toEqual({ loanId: 5n, borrowerHolder: BORROWER, principal: 2n, collateralAmount: 5n });
     expect(openedLoan(logs, DIAMOND, 7n, LENDER)).toBeNull();
     expect(openedLoan([], DIAMOND, 7n, BORROWER)).toBeNull();
   });
@@ -79,6 +79,6 @@ describe('what an acceptance opened', () => {
   it('calls a leg done only at the expected figure', () => {
     expect(legVerdict(5n, 5n)).toBe('done');
     expect(legVerdict(4n, 5n)).toBe('unknown');
-    expect(legVerdict(0n, 5n)).toBe('not-done');
+    expect(legVerdict(0n, 5n)).toBe('unknown');
   });
 });

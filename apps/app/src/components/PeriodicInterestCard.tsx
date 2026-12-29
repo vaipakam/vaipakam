@@ -68,6 +68,8 @@ export function periodicRouteText(route: PeriodicSettleRoute, role: Role): strin
         : role === 'lender'
           ? t.routeSaleLender
           : t.routeSaleViewer;
+    case 'withLoan':
+      return t.routeWithLoan;
     case 'off':
       return t.routeOff;
     case 'paused':
@@ -191,7 +193,7 @@ export function PeriodicInterestCard({
           {/* Whether settlement runs is stated before the period is due
               too (Codex #3030 r1): the sale warning below holds only while
               it does. */}
-          {view.settlement !== 'live' ? (
+          {view.settlement !== 'live' && !view.paidWithLoan ? (
             <div
               className="banner banner-info"
               role="status"
@@ -200,7 +202,10 @@ export function PeriodicInterestCard({
               <span className="banner-body">{periodicRouteText(view.settlement, role)}</span>
             </div>
           ) : null}
-          {view.settlement === 'off' ? (
+          {view.paidWithLoan ? (
+            // No sale is run for this period whatever settlement does.
+            <p className="muted">{t.payWithLoan}</p>
+          ) : view.settlement === 'off' ? (
             // Switched off, no sale can follow a short period, so only the
             // part that still holds is said.
             role === 'borrower' ? (

@@ -1,19 +1,24 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibStandingInstructions} from "../libraries/LibStandingInstructions.sol";
+import {LibFeeLevels} from "../libraries/LibFeeLevels.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibGraceSchedule} from "../libraries/LibGraceSchedule.sol";
 import {LibAuth} from "../libraries/LibAuth.sol";
 import {LibAccessControl, DiamondAccessControl} from "../libraries/LibAccessControl.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {LibTiming} from "../libraries/LibTiming.sol";
-import {LibFeeFloor} from "../libraries/LibFeeFloor.sol";
 import {LibPoolRange} from "../libraries/LibPoolRange.sol";
+import {LibSettingRange} from "../libraries/LibSettingRange.sol";
 
 /**
  * @title ConfigFacet
  * @author Vaipakam Developer Team
- * @notice Admin-configurable protocol parameters: fees, VPFI discount
- *         tier table, liquidation-path risk knobs, rental prepay buffer,
+ * @notice Admin-configurable protocol parameters: liquidation-path risk
+ *         knobs, rental prepay buffer and the rest that is not a fee. Every
+ *         fee is set in {FeeLevelsFacet}; the getters here that report one
+ *         read the figure in force from {LibFeeLevels}.
  * @dev Every setter is ADMIN_ROLE-gated (routed through the 48h
  *      Timelock post-handover) and writes into
  *      {LibVaipakam.Storage.protocolCfg}. A stored zero means "use the
@@ -24,64 +29,38 @@ import {LibPoolRange} from "../libraries/LibPoolRange.sol";
  *      renders in hints / tooltips.
  *
  *      Deliberately out of scope (not tunable): tokenomics supply caps
- *      (`VPFI_*_CAP`, `VPFI_INITIAL_MINT`), `MIN_HEALTH_FACTOR`, and
- *      the fallback 3%/2% settlement split. Those carry strong invariants
- *      in the settlement math and would require a coordinated migration
+ *      (`VPFI_*_CAP`, `VPFI_INITIAL_MINT`), and `MIN_HEALTH_FACTOR`.
+ *      Those carry strong invariants in the settlement math and would require a coordinated migration
  *      to change safely.
  */
 contract ConfigFacet is DiamondAccessControl {
     /// ─── Errors ─────────────────────────────────────────────────────
-    error InvalidFeeBps(uint256 bps, uint256 maxAllowed);
     /// @notice #4083 walk-bound ruling: at this band and probe slippage a
     ///         0.05% pool's whole reach needs `reads` reads, more than one
     ///         pool's walk may make (`ceiling`), so a reading could not read
     ///         such a pool whole. Lower the band or the slippage bound.
     error ReadReachPastCeiling(uint256 bandBps, uint256 slippageBps, uint256 reads, uint256 ceiling);
     error InvalidSlippageBps(uint256 bps, uint256 maxAllowed);
-    error InvalidIncentiveBps(uint256 bps, uint256 maxAllowed);
+    /// @notice The collateral-sale cap for a holder's own repayment would fall
+    ///         below `leastToleranceBps`, the least tolerance an exit
+    ///         instruction must allow. Lower that setting first.
+    error SlippageBelowExitTolerance(uint256 bps, uint256 leastToleranceBps);
     error InvalidVolatilityLtvBps(uint256 bps);
     error InvalidRentalBufferBps(uint256 bps);
-    error NonMonotoneTierThresholds(uint256 t1, uint256 t2, uint256 t3, uint256 t4);
-    error NonMonotoneTierDiscounts(uint256 t1, uint256 t2, uint256 t3, uint256 t4);
-    error DiscountBpsTooHigh(uint256 bps, uint256 maxAllowed);
-    error FallbackSplitTooHigh(uint256 lenderBonusBps, uint256 treasuryBps, uint256 maxPerPartyBps);
-    error FallbackSplitCombinedTooHigh(uint256 combinedBps, uint256 maxCombinedBps);
     // ── Depth-tiered LTV (Piece B) ──────────────────────────────────────
     error NonMonotoneTierSizes(uint256 floorPad, uint256 t1Pad, uint256 t2Pad, uint256 t3Pad);
-    error TierSizeTooSmall(uint256 provided, uint256 minPad);
-    error NonMonotoneTierLtvBps(uint256 t1, uint256 t2, uint256 t3);
-    error TierLtvBpsTooHigh(uint256 provided, uint256 maxAllowed);
     error PaaListInvalid(string reason);
-    // ── Treasury conversion (T-600) ─────────────────────────────────────
-    /// @notice The treasury-conversion target list failed validation.
-    ///         `reason` is one of: "empty", "too-many", "zero-asset",
-    ///         "duplicate-asset", "bps-not-10000".
-    error InvalidTreasuryConvertTargets(string reason);
 
     /// ─── Events ─────────────────────────────────────────────────────
+    /// @notice The largest slippage a forced sale accepts changed.
     /// @custom:event-category informational/config
-    /// @notice #4226 — the treasury's share of interest changed, from the old
-    ///         share in force to the new one (defaults resolved).
-    event TreasuryFeeBpsSet(address indexed by, uint256 oldBps, uint256 newBps);
-    /// @custom:event-category informational/config
-    event LiquidationConfigSet(
-        uint16 handlingFeeBps,
-        uint16 maxSlippageBps,
-        uint16 maxIncentiveBps
-    );
+    event MaxLiquidationSlippageBpsSet(uint16 maxSlippageBps);
     /// @notice T-090 — Emitted when `setMaxSwapToRepaySlippageBps` updates
     ///         the borrower-initiated swap-to-repay slippage ceiling.
     /// @custom:event-category informational/config
     event MaxSwapToRepaySlippageBpsSet(uint16 maxSlippageBps);
     /// @custom:event-category informational/config
     event RiskConfigSet(uint16 volatilityLtvThresholdBps, uint16 rentalBufferBps);
-    /// @custom:event-category informational/config
-    /// @custom:event-category informational/config
-    event VpfiTierThresholdsSet(uint256 t1, uint256 t2, uint256 t3, uint256 t4);
-    /// @custom:event-category informational/config
-    event VpfiTierDiscountsSet(uint16 t1, uint16 t2, uint16 t3, uint16 t4);
-    /// @custom:event-category informational/config
-    event FallbackSplitSet(uint16 lenderBonusBps, uint16 treasuryBps);
     // ── Matching kill-switch setter event ───────────────────────────────
     // The range master flags and their events were retired in #2812
     // (ranged offers are always on); `partialFillEnabled` is the one
@@ -92,7 +71,11 @@ contract ConfigFacet is DiamondAccessControl {
 
     // ── T-044 — admin-configurable loan-default grace schedule ──────────
     /// @custom:event-category informational/config
-    event GraceBucketsUpdated(uint256 bucketCount);
+    /// @notice The grace schedule a loan opened from now on records. An open
+    ///         loan keeps the one it recorded.
+    /// @param number The schedule's number; 0 is the one in the code.
+    /// @param rows   Its rows.
+    event GraceScheduleSet(uint32 indexed number, LibVaipakam.GraceBucket[] rows);
 
     /// @notice #956 (#921 item 5) — emitted when the per-asset minimum
     ///         partial-repayment floor changes.
@@ -111,45 +94,20 @@ contract ConfigFacet is DiamondAccessControl {
     // will sit far below these, but admin has headroom for emergency knobs.
     //
     // ─── Operator reference (read in CHANGELOG / runbook before tuning) ───
-    //   MAX_FEE_BPS       = 5_000 (50%) — ceiling for treasuryFeeBps,
-    //                        liquidationHandlingFeeBps,
-    //                        and rentalBufferBps. Any value above this
-    //                        reverts InvalidFeeBps / InvalidRentalBufferBps.
     //   MAX_SLIPPAGE_BPS  = 2_500 (25%) — ceiling for maxLiquidationSlippageBps
     //                        (default 600 = 6%). Raising this beyond its cap
     //                        would silently admit MEV-grade slippage on 0x
     //                        swaps; the cap is the hard stop.
-    //   MAX_INCENTIVE_BPS = 2_000 (20%) — ceiling for maxLiquidatorIncentiveBps
-    //                        (default 300 = 3%). Values above this would
-    //                        over-reward keepers relative to the collateral
-    //                        value; 20% is the absolute incident-response
-    //                        maximum and even that should never be used
-    //                        casually.
-    //   MAX_DISCOUNT_BPS  = 9_000 (90%) — per-tier ceiling for the VPFI
-    //                        discount BPS (T1..T4). Effective discounts
-    //                        must stay monotone non-decreasing; see
-    //                        {setVpfiTierDiscountBps}.
+    //   The ceilings of every fee are in {LibFeeLevels}.
     // ──────────────────────────────────────────────────────────────────────
-    uint16 private constant MAX_FEE_BPS = 5_000;            // 50%
     uint16 private constant MAX_SLIPPAGE_BPS = 2_500;       // 25%
-    uint16 private constant MAX_INCENTIVE_BPS = 2_000;      // 20%
-    uint16 private constant MAX_DISCOUNT_BPS = 9_000;       // 90%
     // Gap #4 from the 2026-05-14 bounds audit
     // (`docs/internal/ConfigKnobBoundsAudit-2026-05-14.md`):
-    // tightened from the shared `MAX_FEE_BPS` (50%) ceiling to a
-    // dedicated 20% ceiling for the NFT-rental prepay buffer.
+    // a dedicated 20% ceiling for the NFT-rental prepay buffer.
     // Default is 500 bps (5%); 20% gives realistic upward governance
     // flex (4× the default) without permitting a 10× spike that
     // would economically punish renters.
     uint16 private constant MAX_RENTAL_BUFFER_BPS = 2_000;  // 20%
-    // Fallback-split bounds: each party capped at 10% of principal, combined
-    // (lender bonus + treasury) at 15%. These keep the borrower's remainder
-    // meaningful even under the most adverse governance setting — a
-    // theoretical abuse where a vote set both to 50% each would wipe out
-    // the borrower's collateral recovery right, which is exactly the kind
-    // of hostile-governance scenario the timelock + cap combo is for.
-    uint16 private constant MAX_FALLBACK_BPS = 1_000;       // 10% per party
-    uint16 private constant MAX_FALLBACK_COMBINED_BPS = 1_500; // 15% combined
     // T-086 step 6 — `cfgPrepayListingBufferBps` ceiling. Default at
     // first config write is expected to be 200 bps (2%, per design
     // doc §10.2). A 10% ceiling keeps governance flex generous (5×
@@ -164,27 +122,6 @@ contract ConfigFacet is DiamondAccessControl {
     uint256 private constant MAX_PAA_ASSETS = 8;
 
     /// ─── Setters ────────────────────────────────────────────────────
-
-    /**
-     * @notice Set the treasury's share of lender interest.
-     * @param treasuryFeeBps The share (defaults to 1000 ≡ 10%; #3649, owner
-     *                       decision 2026-11-17). Pass `0` to reset it to the
-     *                       default. At most {MAX_FEE_BPS}, and at least
-     *                       twice the interest floor in force (the half rule,
-     *                       `ShortfallReserveDesign` section 8).
-     * @dev ADMIN_ROLE-only. #4226 — the opening fee's rate is no longer set
-     *      here: `FeeLevelsFacet.setLoanInitiationFee` sets all three of its
-     *      settings, so each setting has one writer.
-     */
-    function setTreasuryFeeBps(uint16 treasuryFeeBps) external onlyRole(LibAccessControl.ADMIN_ROLE) {
-        if (treasuryFeeBps > MAX_FEE_BPS) revert InvalidFeeBps(treasuryFeeBps, MAX_FEE_BPS);
-        uint256 oldBps = LibVaipakam.cfgTreasuryFeeBps();
-        LibVaipakam.storageSlot().protocolCfg.treasuryFeeBps = treasuryFeeBps;
-        (, uint256 interestFloor) = LibFeeFloor.settings();
-        uint256 share = LibVaipakam.cfgTreasuryFeeBps();
-        if (share < 2 * interestFloor) revert InvalidFeeBps(share, 2 * interestFloor);
-        emit TreasuryFeeBpsSet(msg.sender, oldBps, share);
-    }
 
     // #3722 — `setLifMatcherFeeBps` (and its `LifMatcherFeeBpsSet` event)
     // moved to FeeLevelsFacet, beside the other fee slices it is checked
@@ -279,39 +216,14 @@ contract ConfigFacet is DiamondAccessControl {
     error InvalidPrepayListingDutchGraceMarginSec(uint32 marginSec, uint32 maxAllowed);
 
     /**
-     * @notice Set the Dutch B-cond-3b "decays to floor too late"
-     *         safe-margin in seconds. Read by the auto-list-at-floor
-     *         path's `autoListAtFloorOnGrace` B-cond-3b gate as
-     *         `t_safe = gracePeriodEnd - safeMargin`, where
-     *         `safeMargin` saturates to `graceDuration / 2` on loans
-     *         whose grace is shorter than this configured value
-     *         (defense-in-depth, see design doc §18.5 B-cond-3b).
-     * @dev    ADMIN_ROLE-gated. Bounded at set time by
-     *         `MIN_LOAN_GRACE_PERIOD - 60` so a misset can't pin
-     *         `t_safe` outside the grace window for ANY loan whose
-     *         grace meets the protocol minimum. The on-chain saturating
-     *         guard inside B-cond-3b is the runtime fallback for
-     *         legacy loans whose grace is shorter than the configured
-     *         margin.
-     *
-     *         Storage value `0` is NOT a "disabled" sentinel: the
-     *         B-cond-3b read in {LibAutoList.b_cond_3b_dutchReachesFloorTooLate}
-     *         applies a 3600-second (1 hour) protocol default when
-     *         the stored value is zero (Codex round-12 P2 #3 follow-
-     *         up — added so fresh deploys do not silently collapse
-     *         `t_safe` to `gracePeriodEnd`, leaving a Dutch listing
-     *         decaying to floor only in the final tick of grace
-     *         silently passing the gate). Operators wanting a
-     *         non-default margin set this knob explicitly; setting
-     *         it back to zero RESTORES the 3600-second protocol
-     *         default at the next read. There is no on-chain knob
-     *         that disables the safe-margin gate; B-cond-3b always
-     *         enforces at least the 3600-second margin floor.
-     * @param newMarginSec New margin in seconds, ≤
-     *                     `MIN_LOAN_GRACE_PERIOD - 60`. Stored on
+     * @notice Set how long before the end of the grace period a loan's NFT sale
+     *         (#3334, {LibNftSale}) reaches its end price, in seconds. A grace
+     *         period no longer than this uses half of itself instead.
+     * @dev    ADMIN_ROLE-gated, and at most `MIN_LOAN_GRACE_PERIOD - 60`. Zero
+     *         means the default of one hour, not "no margin". Read when a sale
+     *         starts, so a change never moves a sale already running.
+     * @param newMarginSec New margin in seconds, stored on
      *                     `Storage.cfgPrepayListingDutchGraceMarginSec`.
-     *                     `0` resolves to the 3600-second protocol
-     *                     default at the {LibAutoList} read site.
      */
     function setPrepayListingDutchGraceMarginSec(uint32 newMarginSec)
         external
@@ -335,18 +247,12 @@ contract ConfigFacet is DiamondAccessControl {
     event PrepayListingAutoListConduitKeySet(bytes32 newConduitKey);
 
     /**
-     * @notice Set the default Seaport conduit key the permissionless
-     *         `autoListAtFloorOnGrace` path posts under for Case A
-     *         (no existing listing) fresh posts. Case B rotation
-     *         inherits the conduit / conduit-key from the existing
-     *         listing's `OrderContext`, not this default.
-     * @dev    ADMIN_ROLE-gated. Default storage value `bytes32(0)`
-     *         means the auto-list facet refuses Case A until governance
-     *         has explicitly configured it (one-time post-deploy
-     *         step). The configured value MUST resolve to a conduit
-     *         address that the executor's `approvedConduits`
-     *         allow-list contains, otherwise the auto-list post
-     *         reverts `ConduitNotApproved` at `recordOrder` time.
+     * @notice Set the Seaport conduit key an NFT sale's own orders are posted
+     *         under (`autoListAtFloorOnGrace`, #3334).
+     * @dev    ADMIN_ROLE-gated. While it is `bytes32(0)`, or names a conduit
+     *         the executor's `approvedConduits` does not hold, a sale still
+     *         starts and sells here; it only has no marketplace order
+     *         (`AutoListConduitNotConfigured`).
      */
     function setPrepayListingAutoListConduitKey(bytes32 newConduitKey)
         external
@@ -354,270 +260,6 @@ contract ConfigFacet is DiamondAccessControl {
     {
         LibVaipakam.storageSlot().cfgPrepayListingAutoListConduitKey = newConduitKey;
         emit PrepayListingAutoListConduitKeySet(newConduitKey);
-    }
-
-    // ── Treasury conversion (T-600) knobs ───────────────────────────────
-
-    /// @notice Emitted when the treasury-conversion target allocation is
-    ///         replaced. `count` is the new target-list length.
-    /// @custom:event-category informational/config
-    event TreasuryConvertTargetsSet(uint256 count);
-    /// @notice Emitted when the treasury-conversion eligibility thresholds change.
-    /// @custom:event-category informational/config
-    event TreasuryConvertThresholdsSet(uint256 usdThreshold, uint32 maxIntervalDays);
-
-    /**
-     * @notice Replace the treasury-conversion target allocation.
-     * @dev ADMIN_ROLE-only (Timelock post-handover). This single atomic
-     *      setter expresses add / remove / reweight — pass the complete
-     *      desired list each time. Validation (every write, so the
-     *      sum-to-10000 invariant can never be transiently broken):
-     *        - 1 .. MAX_TREASURY_CONVERT_TARGETS entries,
-     *        - no zero `asset`, no duplicate `asset`,
-     *        - the `bps` of all entries sum to exactly 10000.
-     *      Order matters: the FINAL entry absorbs `convertTreasuryAsset`'s
-     *      integer-division rounding dust.
-     * @param targets The complete `(asset, bps)` allocation list.
-     */
-    function setTreasuryConvertTargets(LibVaipakam.TreasuryConvertTarget[] calldata targets)
-        external
-        onlyRole(LibAccessControl.ADMIN_ROLE)
-    {
-        uint256 n = targets.length;
-        if (n == 0) revert InvalidTreasuryConvertTargets("empty");
-        if (n > LibVaipakam.MAX_TREASURY_CONVERT_TARGETS) {
-            revert InvalidTreasuryConvertTargets("too-many");
-        }
-        uint256 sum;
-        for (uint256 i = 0; i < n; ++i) {
-            if (targets[i].asset == address(0)) {
-                revert InvalidTreasuryConvertTargets("zero-asset");
-            }
-            for (uint256 j = i + 1; j < n; ++j) {
-                if (targets[i].asset == targets[j].asset) {
-                    revert InvalidTreasuryConvertTargets("duplicate-asset");
-                }
-            }
-            sum += targets[i].bps;
-        }
-        if (sum != LibVaipakam.BASIS_POINTS) {
-            revert InvalidTreasuryConvertTargets("bps-not-10000");
-        }
-
-        LibVaipakam.TreasuryConvertTarget[] storage stored =
-            LibVaipakam.storageSlot().treasuryConvertTargets;
-        // Atomic replace — clear, then re-push the new list.
-        while (stored.length > 0) stored.pop();
-        for (uint256 i = 0; i < n; ++i) {
-            stored.push(targets[i]);
-        }
-        emit TreasuryConvertTargetsSet(n);
-    }
-
-    /**
-     * @notice Set the treasury-conversion eligibility thresholds.
-     * @dev ADMIN_ROLE-only. A conversion becomes eligible when EITHER the
-     *      input balance's numeraire value clears `usdThreshold` OR the
-     *      time since the last conversion exceeds `maxIntervalDays` —
-     *      whichever fires first. Pass `0` for either to reset it to the
-     *      library default.
-     * @param usdThreshold Per-token numeraire-value (1e18) threshold. 0 ⇒ $10k.
-     * @param maxIntervalDays Max days between conversions. 0 ⇒ 30.
-     */
-    function setTreasuryConvertThresholds(uint256 usdThreshold, uint32 maxIntervalDays)
-        external
-        onlyRole(LibAccessControl.ADMIN_ROLE)
-    {
-        LibVaipakam.ProtocolConfig storage c = LibVaipakam.storageSlot().protocolCfg;
-        c.treasuryConvertUsdThreshold = usdThreshold;
-        c.treasuryConvertMaxIntervalDays = maxIntervalDays;
-        emit TreasuryConvertThresholdsSet(usdThreshold, maxIntervalDays);
-    }
-
-    /**
-     * @notice Effective treasury-conversion config — the configured
-     *         target-allocation list plus the eligibility thresholds.
-     * @return targets The `(asset, bps)` target list (empty until set).
-     * @return usdThreshold Effective numeraire-value eligibility threshold.
-     * @return maxIntervalDays Effective max days between conversions.
-     * @return lastConversionAt Unix timestamp of the last conversion (0 ⇒ never).
-     */
-    function getTreasuryConvertConfig()
-        external
-        view
-        returns (
-            LibVaipakam.TreasuryConvertTarget[] memory targets,
-            uint256 usdThreshold,
-            uint256 maxIntervalDays,
-            uint256 lastConversionAt
-        )
-    {
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        targets = s.treasuryConvertTargets;
-        usdThreshold = LibVaipakam.cfgTreasuryConvertUsdThreshold();
-        maxIntervalDays = LibVaipakam.cfgTreasuryConvertMaxIntervalDays();
-        lastConversionAt = s.treasuryLastConversionAt;
-    }
-
-    /// @notice Emitted on every change to the partial-liquidation close-factor cap.
-    /// @custom:event-category informational/config
-    event MaxPartialLiquidationCloseFactorBpsSet(uint16 newBps);
-
-    /// @notice Partial-liquidation close-factor cap was set above 100%.
-    /// @dev A fraction > 10_000 BPS has no semantic meaning — partial
-    ///      liquidation can never swap more than the loan's remaining
-    ///      collateral. Hard-rejected at the setter so the storage value
-    ///      can be trusted unconditionally at
-    ///      `RiskFacet.triggerPartialLiquidation`.
-    error InvalidPartialLiqCloseFactorBps(uint256 bps);
-
-    /**
-     * @notice Set the per-call close-factor ceiling for partial liquidations.
-     * @dev    ADMIN_ROLE-only. Used by `RiskFacet.triggerPartialLiquidation`
-     *         to bound how aggressive a single partial swap may be.
-     *
-     *         Pass `0` to reset to the library default
-     *         (`MAX_PARTIAL_LIQUIDATION_CLOSE_FACTOR_BPS_DEFAULT` = 10_000 =
-     *         100%, i.e. no governance-imposed cap; the keeper still
-     *         picks the smallest fraction that restores HF≥1). Pass any
-     *         value in `(0, 10_000]` to tighten — e.g. 5_000 for Aave-
-     *         style "max 50% per call". Values > 10_000 are rejected
-     *         (a partial above 100% of remaining collateral is not a
-     *         partial).
-     * @param  newBps New close-factor cap in BPS (0 = reset to default).
-     */
-    function setMaxPartialLiquidationCloseFactorBps(uint16 newBps)
-        external
-        onlyRole(LibAccessControl.ADMIN_ROLE)
-    {
-        if (newBps > uint16(LibVaipakam.BASIS_POINTS)) {
-            revert InvalidPartialLiqCloseFactorBps(newBps);
-        }
-        LibVaipakam.storageSlot().protocolCfg.maxPartialLiquidationCloseFactorBps = newBps;
-        emit MaxPartialLiquidationCloseFactorBpsSet(newBps);
-    }
-
-    /// @notice Emitted whenever the per-tier LTV governance ceilings and
-    ///         haircuts are updated via `setTierLtvParams`. Off-chain
-    ///         monitoring watches this so a governance change is publicly
-    ///         observable.
-    /// @custom:event-category informational/config
-    event TierLtvParamsSet(
-        uint16 tier1CeilBps, uint16 tier1HaircutBps,
-        uint16 tier2CeilBps, uint16 tier2HaircutBps,
-        uint16 tier3CeilBps, uint16 tier3HaircutBps
-    );
-
-    /// @notice Per-tier LTV params validation errors.
-    error TierLtvCeilZero(uint8 tier);
-    error TierLtvCeilTooHigh(uint8 tier, uint16 ceilBps, uint256 maxBps);
-    error TierLtvHaircutTooHigh(uint8 tier, uint16 haircutBps);
-    error TierLtvCeilsNonMonotonic(uint16 tier1CeilBps, uint16 tier2CeilBps, uint16 tier3CeilBps);
-
-    /// @notice Max haircut governance may configure (10pp = 1000 BPS).
-    ///         A haircut larger than that would push the autonomous
-    ///         cache so far below the peer reading that the gate becomes
-    ///         vacuous; bounded here so a misfire can't lock borrowers
-    ///         out via accidentally aggressive haircuts.
-    uint16 internal constant TIER_LTV_HAIRCUT_CEIL_BPS = 1_000;
-
-    /**
-     * @notice Set every tier's GOVERNANCE CEILING and peer haircut
-     *         atomically. Phase 7 of AutonomousLtvAndOracleFallback.md,
-     *         reshaped by #3547.
-     *
-     * @dev    ADMIN_ROLE-only — TimelockController post-handover, so
-     *         48h-gated. Atomic for all three tiers so the cross-tier
-     *         ordering is never half-updated.
-     *
-     *         #3547 (owner decision 2026-11-11) — the ceiling is the most
-     *         a tier's init LTV may ever be: a fresh peer reading replaces
-     *         the tier default (`setTierMaxInitLtvBps`), lower or higher,
-     *         and the result is clipped to this ceiling at every read
-     *         (`LibVaipakam.effectiveTierMaxInitLtvBps`), so a lowered
-     *         ceiling binds the next loan with no cache refresh. There is
-     *         no floor: a peer reading below the old box floor is used.
-     *
-     *         Validation:
-     *           - For each tier: `0 < ceil <= MAX_TIER_INIT_LTV_BPS_CEIL`
-     *             (82%), the hard ceiling on every tier-LTV setter.
-     *           - Haircut <= 1_000 BPS (10pp) per tier.
-     *           - Ceilings non-decreasing by tier: `T1 <= T2 <= T3`
-     *             (deeper liquidity never gets a lower ceiling).
-     *
-     *         Defaults (library constants used until governance
-     *         overrides): ceilings 55% / 69% / 82%; haircuts 0 / 0 / 5pp.
-     *
-     *         A tier's `TierLtvParams` slot is "configured" iff its
-     *         `ceilBps` is non-zero, which the `0 < ceil` check keeps true
-     *         after any call.
-     */
-    function setTierLtvParams(
-        uint16 tier1CeilBps, uint16 tier1HaircutBps,
-        uint16 tier2CeilBps, uint16 tier2HaircutBps,
-        uint16 tier3CeilBps, uint16 tier3HaircutBps
-    ) external onlyRole(LibAccessControl.ADMIN_ROLE) {
-        _checkTierLtvParams(1, tier1CeilBps, tier1HaircutBps);
-        _checkTierLtvParams(2, tier2CeilBps, tier2HaircutBps);
-        _checkTierLtvParams(3, tier3CeilBps, tier3HaircutBps);
-        if (tier1CeilBps > tier2CeilBps || tier2CeilBps > tier3CeilBps) {
-            revert TierLtvCeilsNonMonotonic(tier1CeilBps, tier2CeilBps, tier3CeilBps);
-        }
-
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        s.tierLtvParams[1] = LibVaipakam.TierLtvParams({
-            retiredFloorBps: 0,
-            ceilBps: tier1CeilBps,
-            haircutBps: tier1HaircutBps
-        });
-        s.tierLtvParams[2] = LibVaipakam.TierLtvParams({
-            retiredFloorBps: 0,
-            ceilBps: tier2CeilBps,
-            haircutBps: tier2HaircutBps
-        });
-        s.tierLtvParams[3] = LibVaipakam.TierLtvParams({
-            retiredFloorBps: 0,
-            ceilBps: tier3CeilBps,
-            haircutBps: tier3HaircutBps
-        });
-
-        emit TierLtvParamsSet(
-            tier1CeilBps, tier1HaircutBps,
-            tier2CeilBps, tier2HaircutBps,
-            tier3CeilBps, tier3HaircutBps
-        );
-    }
-
-    /// @dev One tier's bounds for {setTierLtvParams}.
-    function _checkTierLtvParams(uint8 tier, uint16 ceilBps, uint16 haircutBps) private pure {
-        if (ceilBps == 0) revert TierLtvCeilZero(tier);
-        if (ceilBps > LibVaipakam.MAX_TIER_INIT_LTV_BPS_CEIL) {
-            revert TierLtvCeilTooHigh(tier, ceilBps, LibVaipakam.MAX_TIER_INIT_LTV_BPS_CEIL);
-        }
-        if (haircutBps > TIER_LTV_HAIRCUT_CEIL_BPS) revert TierLtvHaircutTooHigh(tier, haircutBps);
-    }
-
-    /// @notice Read every tier's effective governance ceiling and peer
-    ///         haircut (governance override if set, library default
-    ///         otherwise), for the protocol console and the audit
-    ///         package's per-chain verification step. The tier DEFAULTS
-    ///         are in {getDepthTierConfigBundle}; the value a loan uses
-    ///         now is `OracleFacet.getEffectiveTierMaxInitLtvBps`.
-    function getTierLtvParams()
-        external
-        view
-        returns (
-            uint16 tier1CeilBps, uint16 tier1HaircutBps,
-            uint16 tier2CeilBps, uint16 tier2HaircutBps,
-            uint16 tier3CeilBps, uint16 tier3HaircutBps
-        )
-    {
-        tier1CeilBps = LibVaipakam.tierLtvCeilBps(1);
-        tier1HaircutBps = LibVaipakam.tierLtvHaircutBps(1);
-        tier2CeilBps = LibVaipakam.tierLtvCeilBps(2);
-        tier2HaircutBps = LibVaipakam.tierLtvHaircutBps(2);
-        tier3CeilBps = LibVaipakam.tierLtvCeilBps(3);
-        tier3HaircutBps = LibVaipakam.tierLtvHaircutBps(3);
     }
 
     /// @notice Emitted on every change to the auto-pause window.
@@ -688,19 +330,9 @@ contract ConfigFacet is DiamondAccessControl {
         external
         onlyRole(LibAccessControl.ADMIN_ROLE)
     {
-        if (
-            cap != 0 &&
-            (cap < LibVaipakam.MAX_OPEN_OFFERS_PER_WALLET_FLOOR ||
-                cap > LibVaipakam.MAX_OPEN_OFFERS_PER_WALLET_CEIL)
-        ) {
-            revert IVaipakamErrors.ParameterOutOfRange(
-                // forge-lint: disable-next-line(unsafe-typecast)
-                bytes32("maxOpenOffersPerWallet"),
-                cap,
-                LibVaipakam.MAX_OPEN_OFFERS_PER_WALLET_FLOOR,
-                LibVaipakam.MAX_OPEN_OFFERS_PER_WALLET_CEIL
-            );
-        }
+        LibSettingRange.requireInOrDefault(
+            "maxOpenOffersPerWallet", cap, LibVaipakam.MAX_OPEN_OFFERS_PER_WALLET_FLOOR, LibVaipakam.MAX_OPEN_OFFERS_PER_WALLET_CEIL
+        );
         LibVaipakam.storageSlot().maxOpenOffersPerWallet = cap;
         emit MaxOpenOffersPerWalletSet(LibVaipakam.cfgMaxOpenOffersPerWallet());
     }
@@ -749,71 +381,6 @@ contract ConfigFacet is DiamondAccessControl {
         }
         LibVaipakam.storageSlot().protocolCfg.maxOfferDurationDays = newDays;
         emit MaxOfferDurationDaysSet(newDays);
-    }
-
-    /// @notice T-032 — emitted on every change to the per-loan-side
-    ///         notification fee. The value is a flat VPFI QUANTITY in wei
-    ///         (1e18-scaled), NOT a numeraire figure: #1346 made this a
-    ///         native-VPFI tariff with no oracle step and no numeraire
-    ///         linkage. This notice
-    ///         said "value in numeraire-units" until #1349.
-    /// @dev    #1934 — the parameter was named `newFeeNumeraire1e18` until
-    ///         the rename; the event signature and topic hash do not include
-    ///         argument names, so positional and topic-based decoding are
-    ///         unchanged.
-    /// @param  newFeeVpfi1e18 The new fee, a VPFI quantity in wei.
-    /// @custom:event-category informational/config
-    event NotificationFeeSet(uint256 newFeeVpfi1e18);
-    /// @notice T-032 — passed fee outside the [floor, ceil] bounds.
-    error InvalidNotificationFee(
-        uint256 provided,
-        uint256 floor,
-        uint256 ceil
-    );
-
-    /**
-     * @notice Update the per-loan-side notification tariff, a flat amount
-     *         in **native VPFI wei** (1e18 scaled). Billed from the user's
-     *         vault on the FIRST PaidPush-tier notification fired by the
-     *         off-chain watcher.
-     * @dev ADMIN_ROLE-only. Bounded inside
-     *      `[MIN_NOTIFICATION_FEE_FLOOR, MAX_NOTIFICATION_FEE_CEIL]`
-     *      (0.1 – 50 VPFI). Floor prevents a misfire that sets the tariff
-     *      to ~zero and starves the Push channel; ceiling caps the
-     *      worst-case user bill if governance misfires upward. Pass
-     *      exactly 0 to reset to the library default
-     *      `NOTIFICATION_FEE_DEFAULT` (0.5 VPFI = `5e17`).
-     *
-     *      Recycling M1 (#1346): the tariff is a flat native-VPFI quantity
-     *      — NOT a numeraire figure. There is no oracle conversion and no
-     *      `VPFI_PER_ETH_FIXED_PHASE1` peg; the stored value IS the VPFI
-     *      amount billed (the §14.2 conversion class is forbidden at
-     *      launch). It has no numeraire linkage: it is a VPFI quantity,
-     *      never a fiat-denominated value. The billed tariff moves into Diamond
-     *      custody and credits the recycle bucket
-     *      (`RecycleSource.NotificationFee`), never routed to treasury.
-     * @param newFeeVpfi1e18 New per-loan-side tariff in native VPFI wei;
-     *                  pass 0 to reset to the default.
-     */
-    function setNotificationFee(uint256 newFeeVpfi1e18)
-        external
-        onlyRole(LibAccessControl.ADMIN_ROLE)
-    {
-        if (
-            newFeeVpfi1e18 != 0 &&
-            (
-                newFeeVpfi1e18 < LibVaipakam.MIN_NOTIFICATION_FEE_FLOOR ||
-                newFeeVpfi1e18 > LibVaipakam.MAX_NOTIFICATION_FEE_CEIL
-            )
-        ) {
-            revert InvalidNotificationFee(
-                newFeeVpfi1e18,
-                LibVaipakam.MIN_NOTIFICATION_FEE_FLOOR,
-                LibVaipakam.MAX_NOTIFICATION_FEE_CEIL
-            );
-        }
-        LibVaipakam.storageSlot().protocolCfg.notificationFee = newFeeVpfi1e18;
-        emit NotificationFeeSet(newFeeVpfi1e18);
     }
 
     /// @notice Emitted when the recycling governor's platform margin changes.
@@ -1102,18 +669,9 @@ contract ConfigFacet is DiamondAccessControl {
         external
         onlyRole(LibAccessControl.ADMIN_ROLE)
     {
-        if (
-            horizonDays != 0 &&
-            (horizonDays < LibVaipakam.REWARD_CLAIM_HORIZON_MIN_DAYS ||
-                horizonDays > LibVaipakam.REWARD_CLAIM_HORIZON_MAX_DAYS)
-        ) {
-            revert IVaipakamErrors.ParameterOutOfRange(
-                "rewardClaimHorizonDays",
-                horizonDays,
-                LibVaipakam.REWARD_CLAIM_HORIZON_MIN_DAYS,
-                LibVaipakam.REWARD_CLAIM_HORIZON_MAX_DAYS
-            );
-        }
+        LibSettingRange.requireInOrDefault(
+            "rewardClaimHorizonDays", horizonDays, LibVaipakam.REWARD_CLAIM_HORIZON_MIN_DAYS, LibVaipakam.REWARD_CLAIM_HORIZON_MAX_DAYS
+        );
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         if (horizonDays != 0) {
             // EVERY (re)configuration advances the horizon epoch so the
@@ -1138,20 +696,22 @@ contract ConfigFacet is DiamondAccessControl {
         return LibVaipakam.storageSlot().rewardClaimHorizonDays;
     }
 
-    /// @notice Governor PR-3a (#1217) — the recycle bucket's live ledger
-    ///         balance (a slice of the Diamond's own VPFI balance; see
-    ///         {LibVpfiRecycle}). Transparency read for #1218 metrics and
-    ///         operator monitoring.
+    /// @notice The recycle bucket's live ledger figure (#1217): a label on
+    ///         VPFI the protocol holds, not a balance of its own. The tokens
+    ///         rest in the reward custody holder's recycled row once reward
+    ///         custody is active, and in the Diamond before that; the pledge
+    ///         and earmark figures are separate reads.
     /// @return VPFI wei currently labelled as recycled reward runway.
     function getRecycleBucket() external view returns (uint256) {
         return LibVaipakam.storageSlot().recycleBucket;
     }
 
-    /// @notice Governor PR-3a (#1217) — VPFI wei credited to the recycle
-    ///         bucket on schedule day `dayId` (the `credited[D]` series the
-    ///         PR-3b trailing absorption average `Ā[D]` reads).
-    /// @param  dayId Interaction-reward schedule day index (0 collects
-    ///         pre-launch credits).
+    /// @notice VPFI wei credited to the recycle bucket on schedule day
+    ///         `dayId` (#1217): the series the trailing absorption average
+    ///         reads. Credits made before the schedule started are in no
+    ///         day; {InteractionRewardsLensFacet-getRecycledCreditedPreLaunch}
+    ///         gives them (#1504).
+    /// @param  dayId Interaction-reward schedule day index.
     /// @return VPFI wei credited on that day.
     function getRecycledCreditedByDay(uint256 dayId)
         external
@@ -1200,40 +760,32 @@ contract ConfigFacet is DiamondAccessControl {
         view
         returns (uint256 feeVpfi1e18, uint256 feesAccrued)
     {
-        feeVpfi1e18 = LibVaipakam.cfgNotificationFee();
+        feeVpfi1e18 = LibFeeLevels.notificationFee();
         feesAccrued = LibVaipakam.storageSlot().notificationFeesAccrued;
     }
 
     /**
-     * @notice Update the liquidation-path risk knobs atomically.
-     * @param handlingFeeBps Treasury cut on successful DEX liquidation (default 200 ≡ 2%).
-     * @param maxSlippageBps Ceiling on 0x slippage before falling back (default 600 ≡ 6%).
-     * @param maxIncentiveBps Cap on dynamic liquidator incentive (default 300 ≡ 3%).
-     * @dev ADMIN_ROLE-only. Pass `0` to reset any individual field.
+     * @notice Set the largest slippage a forced sale accepts before the
+     *         close-out goes in kind (default 600 = 6%, at most 25%). `0`
+     *         restores the default. The fees of a forced sale are set in
+     *         `FeeLevelsFacet`.
+     * @dev ADMIN_ROLE-only.
      */
-    function setLiquidationConfig(
-        uint16 handlingFeeBps,
-        uint16 maxSlippageBps,
-        uint16 maxIncentiveBps
-    ) external onlyRole(LibAccessControl.ADMIN_ROLE) {
-        if (handlingFeeBps > MAX_FEE_BPS) revert InvalidFeeBps(handlingFeeBps, MAX_FEE_BPS);
+    function setMaxLiquidationSlippageBps(uint16 maxSlippageBps) external onlyRole(LibAccessControl.ADMIN_ROLE) {
         if (maxSlippageBps > MAX_SLIPPAGE_BPS) revert InvalidSlippageBps(maxSlippageBps, MAX_SLIPPAGE_BPS);
-        if (maxIncentiveBps > MAX_INCENTIVE_BPS) revert InvalidIncentiveBps(maxIncentiveBps, MAX_INCENTIVE_BPS);
-        LibVaipakam.ProtocolConfig storage c = LibVaipakam.storageSlot().protocolCfg;
-        c.liquidationHandlingFeeBps = handlingFeeBps;
-        c.maxLiquidationSlippageBps = maxSlippageBps;
-        c.maxLiquidatorIncentiveBps = maxIncentiveBps;
-        emit LiquidationConfigSet(handlingFeeBps, maxSlippageBps, maxIncentiveBps);
+        LibVaipakam.storageSlot().protocolCfg.maxLiquidationSlippageBps = maxSlippageBps;
+        LibVaipakam.requireSaleFloorWithinCap();
+        emit MaxLiquidationSlippageBpsSet(maxSlippageBps);
     }
 
     /**
      * @notice T-090 — Set the borrower-initiated swap-to-repay slippage
-     *         ceiling (BPS). Sibling to `setLiquidationConfig`'s
-     *         `maxSlippageBps`. Pass `0` to reset to the protocol default
+     *         ceiling (BPS). Sibling to
+     *         {setMaxLiquidationSlippageBps}. Pass `0` to reset to the protocol default
      *         (`MAX_SWAP_TO_REPAY_SLIPPAGE_BPS` = 300 = 3%).
      * @dev ADMIN_ROLE-only. Bounded by `MAX_SLIPPAGE_BPS` (2500 = 25%) —
-     *      the same upper bound that guards `setLiquidationConfig`'s
-     *      slippage knob. The default (300 = 3%) is intentionally tighter
+     *      the same upper bound that guards
+     *      {setMaxLiquidationSlippageBps}. The default (300 = 3%) is intentionally tighter
      *      than the liquidation cap (600 = 6%) because the borrower is
      *      not on an adversarial clock and can wait for better price
      *      action. Operators tuning above the default should consider
@@ -1246,7 +798,12 @@ contract ConfigFacet is DiamondAccessControl {
         onlyRole(LibAccessControl.ADMIN_ROLE)
     {
         if (maxSlippageBps > MAX_SLIPPAGE_BPS) revert InvalidSlippageBps(maxSlippageBps, MAX_SLIPPAGE_BPS);
-        LibVaipakam.storageSlot().protocolCfg.maxSwapToRepaySlippageBps = maxSlippageBps;
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        // The cap is also the most an exit instruction may allow, so it stays
+        // at or above the least one must.
+        uint16 least = LibStandingInstructions.exitToleranceLeast(s.exitInstructionCfg.toleranceMinBps);
+        if (maxSlippageBps != 0 && maxSlippageBps < least) revert SlippageBelowExitTolerance(maxSlippageBps, least);
+        s.protocolCfg.maxSwapToRepaySlippageBps = maxSlippageBps;
         emit MaxSwapToRepaySlippageBpsSet(maxSlippageBps);
     }
 
@@ -1284,133 +841,6 @@ contract ConfigFacet is DiamondAccessControl {
     }
 
     // #687-B: setStakingApr was removed with the 5% VPFI staking yield.
-
-    /**
-     * @notice Update all four VPFI discount tier thresholds atomically.
-     * @param t1 T1 minimum (default 100e18). Must be strictly less than `t2`.
-     * @param t2 T2 minimum (default 1_000e18). Must be strictly less than `t3`.
-     * @param t3 T3 minimum (default 5_000e18). Must be ≤ `t4`.
-     * @param t4 T4 minimum-exclusive threshold (default 20_000e18).
-     * @dev ADMIN_ROLE-only. Pass `0` in any slot to reset that slot to
-     *      its default (and the monotonicity check is evaluated on the
-     *      RESOLVED effective values, not the raw zero inputs).
-     */
-    function setVpfiTierThresholds(uint256 t1, uint256 t2, uint256 t3, uint256 t4)
-        external
-        onlyRole(LibAccessControl.ADMIN_ROLE)
-    {
-        uint256 e1 = t1 == 0 ? LibVaipakam.VPFI_TIER1_MIN : t1;
-        uint256 e2 = t2 == 0 ? LibVaipakam.VPFI_TIER2_MIN : t2;
-        uint256 e3 = t3 == 0 ? LibVaipakam.VPFI_TIER3_MIN : t3;
-        uint256 e4 = t4 == 0 ? LibVaipakam.VPFI_TIER4_THRESHOLD : t4;
-        if (!(e1 < e2 && e2 < e3 && e3 <= e4)) {
-            revert NonMonotoneTierThresholds(e1, e2, e3, e4);
-        }
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        LibVaipakam.ProtocolConfig storage c = s.protocolCfg;
-        c.vpfiTier1Min = t1;
-        c.vpfiTier2Min = t2;
-        c.vpfiTier3Min = t3;
-        c.vpfiTier4Threshold = t4;
-        _bumpTierTableVersion(s);
-        emit VpfiTierThresholdsSet(t1, t2, t3, t4);
-    }
-
-    /**
-     * @notice Update all four VPFI discount tier BPS atomically.
-     * @param t1 T1 discount (default 1000 ≡ 10%).
-     * @param t2 T2 discount (default 1500 ≡ 15%).
-     * @param t3 T3 discount (default 2000 ≡ 20%).
-     * @param t4 T4 discount (default 2400 ≡ 24%).
-     * @dev ADMIN_ROLE-only. Pass `0` to reset a slot. Effective values
-     *      (override or default) must be monotone non-decreasing across
-     *      tiers — T4 ≥ T3 ≥ T2 ≥ T1 — otherwise a higher-balance user
-     *      could receive a smaller discount than a lower-balance one.
-     *      Each BPS is capped at {MAX_DISCOUNT_BPS} (90%).
-     */
-    function setVpfiTierDiscountBps(uint16 t1, uint16 t2, uint16 t3, uint16 t4)
-        external
-        onlyRole(LibAccessControl.ADMIN_ROLE)
-    {
-        if (t1 > MAX_DISCOUNT_BPS) revert DiscountBpsTooHigh(t1, MAX_DISCOUNT_BPS);
-        if (t2 > MAX_DISCOUNT_BPS) revert DiscountBpsTooHigh(t2, MAX_DISCOUNT_BPS);
-        if (t3 > MAX_DISCOUNT_BPS) revert DiscountBpsTooHigh(t3, MAX_DISCOUNT_BPS);
-        if (t4 > MAX_DISCOUNT_BPS) revert DiscountBpsTooHigh(t4, MAX_DISCOUNT_BPS);
-        uint16 e1 = t1 == 0 ? uint16(LibVaipakam.VPFI_TIER1_DISCOUNT_BPS) : t1;
-        uint16 e2 = t2 == 0 ? uint16(LibVaipakam.VPFI_TIER2_DISCOUNT_BPS) : t2;
-        uint16 e3 = t3 == 0 ? uint16(LibVaipakam.VPFI_TIER3_DISCOUNT_BPS) : t3;
-        uint16 e4 = t4 == 0 ? uint16(LibVaipakam.VPFI_TIER4_DISCOUNT_BPS) : t4;
-        if (!(e1 <= e2 && e2 <= e3 && e3 <= e4)) {
-            revert NonMonotoneTierDiscounts(e1, e2, e3, e4);
-        }
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        LibVaipakam.ProtocolConfig storage c = s.protocolCfg;
-        c.vpfiTier1DiscountBps = t1;
-        c.vpfiTier2DiscountBps = t2;
-        c.vpfiTier3DiscountBps = t3;
-        c.vpfiTier4DiscountBps = t4;
-        _bumpTierTableVersion(s);
-        emit VpfiTierDiscountsSet(t1, t2, t3, t4);
-    }
-
-    /// @dev T-087 Sub 1.C round-2 P1 — single shared helper for the
-    ///      tier-table-version bump + emit. Carving the
-    ///      bump-emit pair into a private function rather than
-    ///      duplicating the two statements in both setters keeps
-    ///      `ConfigFacet` under the EIP-170 24,576-byte ceiling
-    ///      (every additional emit inlines ~30 bytes per call
-    ///      site). Both `setVpfiTierThresholds` and
-    ///      `setVpfiTierDiscountBps` call this AFTER updating their
-    ///      respective fields so the new version is associated
-    ///      with the post-mutation table state.
-    function _bumpTierTableVersion(LibVaipakam.Storage storage s) private {
-        unchecked { s.tierTableVersion += 1; }
-        emit TierTableVersionBumped(s.tierTableVersion);
-    }
-
-    /**
-     * @notice Update the fallback-path settlement split (README §7).
-     * @param lenderBonusBps Lender bonus share on the fallback path, in
-     *        BPS of principal. Default 300 ≡ 3%. Pass `0` to reset.
-     * @param treasuryBps    Treasury share on the fallback path, in BPS
-     *        of principal. Default 200 ≡ 2%. Pass `0` to reset.
-     * @dev ADMIN_ROLE-only. Each leg is capped at {MAX_FALLBACK_BPS}
-     *      (10%); combined at {MAX_FALLBACK_COMBINED_BPS} (15%). The
-     *      borrower's residual equity must stay meaningful even under
-     *      the most adverse governance setting.
-     *
-     *      Prospective semantics: `LoanFacet.initiateLoan` snapshots the
-     *      effective values at creation time onto `Loan.fallbackLender
-     *      BonusBpsAtInit` / `fallbackTreasuryBpsAtInit`, and
-     *      `LibFallback.computeFallbackEntitlements` reads from the
-     *      snapshot — governance changes never retroactively alter the
-     *      dual-consent offer contract.
-     */
-    function setFallbackSplit(uint16 lenderBonusBps, uint16 treasuryBps)
-        external
-        onlyRole(LibAccessControl.ADMIN_ROLE)
-    {
-        // Resolve zero-as-default for the bounds check so the monotonicity
-        // and combined-cap rules apply to what callers WILL see, not to
-        // the raw zero input.
-        uint16 e1 = lenderBonusBps == 0
-            ? uint16(LibVaipakam.FALLBACK_LENDER_BONUS_BPS)
-            : lenderBonusBps;
-        uint16 e2 = treasuryBps == 0
-            ? uint16(LibVaipakam.FALLBACK_TREASURY_BPS)
-            : treasuryBps;
-        if (e1 > MAX_FALLBACK_BPS || e2 > MAX_FALLBACK_BPS) {
-            revert FallbackSplitTooHigh(e1, e2, MAX_FALLBACK_BPS);
-        }
-        uint256 combined = uint256(e1) + uint256(e2);
-        if (combined > MAX_FALLBACK_COMBINED_BPS) {
-            revert FallbackSplitCombinedTooHigh(combined, MAX_FALLBACK_COMBINED_BPS);
-        }
-        LibVaipakam.ProtocolConfig storage c = LibVaipakam.storageSlot().protocolCfg;
-        c.fallbackLenderBonusBps = lenderBonusBps;
-        c.fallbackTreasuryBps = treasuryBps;
-        emit FallbackSplitSet(lenderBonusBps, treasuryBps);
-    }
 
     /// ─── Matching kill-switch ───────────────────────────────────────
     /// Ranged offers are always on: every Phase 2 offer is canonically a
@@ -1454,8 +884,6 @@ contract ConfigFacet is DiamondAccessControl {
     /// @custom:event-category informational/config
     event LiquidityTierSizesSet(uint64 floorPad, uint64 tier1Pad, uint64 tier2Pad, uint64 tier3Pad);
     /// @custom:event-category informational/config
-    event TierMaxInitLtvBpsSet(uint16 tier1, uint16 tier2, uint16 tier3);
-    /// @custom:event-category informational/config
     event PaaAssetsSet(uint256 count);
 
     /// @notice Master kill-switch for the depth-tiered init-LTV cap.
@@ -1481,7 +909,9 @@ contract ConfigFacet is DiamondAccessControl {
     event RiskAccessGateEnabledSet(bool enabled);
 
     /// @notice Master kill-switch for the #671 progressive risk-access gate.
-    ///         Default `false` — every gate site (create / accept / match /
+    ///         On a mainnet the deploy turns it on and the launch check refuses
+    ///         it off (PRC-529, PRC-661); elsewhere the default is `false`, and
+    ///         every gate site (create / accept / match /
     ///         refinance / obligation-transfer) no-ops, so the protocol behaves
     ///         exactly as before. Flip on per chain ONLY after that chain's
     ///         liquidity census, mirroring the {setDepthTieredLtvEnabled}
@@ -1658,20 +1088,9 @@ contract ConfigFacet is DiamondAccessControl {
         external
         onlyRole(LibAccessControl.ADMIN_ROLE)
     {
-        if (
-            newBps != 0 &&
-            (
-                uint256(newBps) < LibVaipakam.MIN_LIQUIDITY_SLIPPAGE_BPS ||
-                uint256(newBps) > LibVaipakam.MAX_LIQUIDITY_SLIPPAGE_BPS
-            )
-        ) {
-            revert IVaipakamErrors.ParameterOutOfRange(
-                "liquiditySlippageBps",
-                uint256(newBps),
-                LibVaipakam.MIN_LIQUIDITY_SLIPPAGE_BPS,
-                LibVaipakam.MAX_LIQUIDITY_SLIPPAGE_BPS
-            );
-        }
+        LibSettingRange.requireInOrDefault(
+            "liquiditySlippageBps", newBps, LibVaipakam.MIN_LIQUIDITY_SLIPPAGE_BPS, LibVaipakam.MAX_LIQUIDITY_SLIPPAGE_BPS
+        );
         LibVaipakam.storageSlot().protocolCfg.liquiditySlippageBps = newBps;
         _requireReadReach();
         emit LiquiditySlippageBpsSet(newBps);
@@ -1689,34 +1108,12 @@ contract ConfigFacet is DiamondAccessControl {
         external
         onlyRole(LibAccessControl.ADMIN_ROLE)
     {
-        if (
-            windowSec != 0 &&
-            (
-                uint256(windowSec) < LibVaipakam.MIN_TWAP_WINDOW_SEC ||
-                uint256(windowSec) > LibVaipakam.MAX_TWAP_WINDOW_SEC
-            )
-        ) {
-            revert IVaipakamErrors.ParameterOutOfRange(
-                "twapWindowSec",
-                uint256(windowSec),
-                LibVaipakam.MIN_TWAP_WINDOW_SEC,
-                LibVaipakam.MAX_TWAP_WINDOW_SEC
-            );
-        }
-        if (
-            consistencyBps != 0 &&
-            (
-                uint256(consistencyBps) < LibVaipakam.MIN_TWAP_CONSISTENCY_BPS ||
-                uint256(consistencyBps) > LibVaipakam.MAX_TWAP_CONSISTENCY_BPS
-            )
-        ) {
-            revert IVaipakamErrors.ParameterOutOfRange(
-                "twapConsistencyBps",
-                uint256(consistencyBps),
-                LibVaipakam.MIN_TWAP_CONSISTENCY_BPS,
-                LibVaipakam.MAX_TWAP_CONSISTENCY_BPS
-            );
-        }
+        LibSettingRange.requireInOrDefault(
+            "twapWindowSec", windowSec, LibVaipakam.MIN_TWAP_WINDOW_SEC, LibVaipakam.MAX_TWAP_WINDOW_SEC
+        );
+        LibSettingRange.requireInOrDefault(
+            "twapConsistencyBps", consistencyBps, LibVaipakam.MIN_TWAP_CONSISTENCY_BPS, LibVaipakam.MAX_TWAP_CONSISTENCY_BPS
+        );
         LibVaipakam.ProtocolConfig storage c = LibVaipakam.storageSlot().protocolCfg;
         c.twapWindowSec = windowSec;
         c.twapConsistencyBps = consistencyBps;
@@ -1743,9 +1140,11 @@ contract ConfigFacet is DiamondAccessControl {
     ///         see {LibVaipakam.effectivePadSymbol}). Any field `0` ⇒ its
     ///         library default (5k / 50k / 500k / 5M PAD). On the
     ///         *effective* (post-default) values the setter enforces
-    ///         `floor ≤ tier1 ≤ tier2 ≤ tier3` and each ≥
-    ///         `MIN_TIER_SIZE_PAD` (1,000 PAD) — so an all-zero call is
-    ///         a clean "reset to defaults".
+    ///         `floor < tier1 < tier2 < tier3` (PRM-060: two equal sizes
+    ///         would prove two tiers with one trade) and each from
+    ///         `MIN_TIER_SIZE_PAD` (1,000 PAD) to `MAX_TIER_SIZE_PAD`
+    ///         (100,000,000 PAD, #5058) — so an all-zero call is a clean
+    ///         "reset to defaults".
     function setLiquidityTierSizes(
         uint64 floorPad,
         uint64 tier1Pad,
@@ -1756,9 +1155,10 @@ contract ConfigFacet is DiamondAccessControl {
         uint256 t1 = tier1Pad == 0 ? LibVaipakam.TIER1_SIZE_PAD_DEFAULT : uint256(tier1Pad);
         uint256 t2 = tier2Pad == 0 ? LibVaipakam.TIER2_SIZE_PAD_DEFAULT : uint256(tier2Pad);
         uint256 t3 = tier3Pad == 0 ? LibVaipakam.TIER3_SIZE_PAD_DEFAULT : uint256(tier3Pad);
-        uint256 minPad = LibVaipakam.MIN_TIER_SIZE_PAD;
-        if (f < minPad) revert TierSizeTooSmall(f, minPad);
-        if (!(f <= t1 && t1 <= t2 && t2 <= t3)) revert NonMonotoneTierSizes(f, t1, t2, t3);
+        if (!(f < t1 && t1 < t2 && t2 < t3)) revert NonMonotoneTierSizes(f, t1, t2, t3);
+        // The sizes rise, so the two ends bound all four.
+        LibSettingRange.requireIn("floorSizePad", f, LibVaipakam.MIN_TIER_SIZE_PAD, LibVaipakam.MAX_TIER_SIZE_PAD);
+        LibSettingRange.requireIn("tier3SizePad", t3, LibVaipakam.MIN_TIER_SIZE_PAD, LibVaipakam.MAX_TIER_SIZE_PAD);
         LibVaipakam.ProtocolConfig storage c = LibVaipakam.storageSlot().protocolCfg;
         c.floorSizePad = floorPad;
         c.tier1SizePad = tier1Pad;
@@ -1767,148 +1167,19 @@ contract ConfigFacet is DiamondAccessControl {
         emit LiquidityTierSizesSet(floorPad, tier1Pad, tier2Pad, tier3Pad);
     }
 
-    /// @notice Set each tier's DEFAULT init-LTV (bps). Any field `0`
-    ///         ⇒ its library default (5000 / 6000 / 6500). On the
-    ///         *effective* values: `tier1 ≤ tier2 ≤ tier3` and each ≤
-    ///         `MAX_TIER_INIT_LTV_BPS_CEIL` (8200 ≡ 82%). When
-    ///         `depthTieredLtvEnabled`, loan-init caps the LTV at
-    ///         `min(assetRiskParams.loanInitMaxLtvBps,
-    ///         effectiveTierMaxInitLtvBps(effectiveTier))`.
-    ///
-    ///         #3547 (owner decision 2026-11-11) — the default applies
-    ///         while there is no usable peer reading (none yet, paused, or
-    ///         over 14 days old); a usable reading replaces it, lower or
-    ///         higher. Either way the tier's governance ceiling
-    ///         (`setTierLtvParams`) bounds the result, so a default set
-    ///         above the ceiling reads as the ceiling.
-    function setTierMaxInitLtvBps(uint16 tier1, uint16 tier2, uint16 tier3)
-        external
-        onlyRole(LibAccessControl.ADMIN_ROLE)
-    {
-        uint256 t1 = tier1 == 0 ? LibVaipakam.TIER1_MAX_INIT_LTV_BPS_DEFAULT : uint256(tier1);
-        uint256 t2 = tier2 == 0 ? LibVaipakam.TIER2_MAX_INIT_LTV_BPS_DEFAULT : uint256(tier2);
-        uint256 t3 = tier3 == 0 ? LibVaipakam.TIER3_MAX_INIT_LTV_BPS_DEFAULT : uint256(tier3);
-        uint256 ceil = LibVaipakam.MAX_TIER_INIT_LTV_BPS_CEIL;
-        if (t1 > ceil) revert TierLtvBpsTooHigh(t1, ceil);
-        if (t2 > ceil) revert TierLtvBpsTooHigh(t2, ceil);
-        if (t3 > ceil) revert TierLtvBpsTooHigh(t3, ceil);
-        if (!(t1 <= t2 && t2 <= t3)) revert NonMonotoneTierLtvBps(t1, t2, t3);
-        LibVaipakam.ProtocolConfig storage c = LibVaipakam.storageSlot().protocolCfg;
-        c.tier1MaxInitLtvBps = tier1;
-        c.tier2MaxInitLtvBps = tier2;
-        c.tier3MaxInitLtvBps = tier3;
-        emit TierMaxInitLtvBpsSet(tier1, tier2, tier3);
-    }
-
-    /// @notice Emitted on every change to the per-tier LIQUIDATION
-    ///         threshold (the LTV at which a loan with that tier's
-    ///         collateral becomes liquidatable). PR2 of the
-    ///         internal-match work — see `InternalLiquidationLedger.md`
-    ///         §0. Off-chain monitoring watches this so a governance
-    ///         change to liquidation gates is publicly observable.
-    /// @custom:event-category informational/config
-    event TierLiquidationLtvBpsSet(uint16 tier1, uint16 tier2, uint16 tier3);
-
-    /// @notice Bound + monotonic-ordering errors for the per-tier
-    ///         liquidation-threshold setter.
-    error TierLiquidationLtvBpsTooHigh(uint256 provided, uint256 maxAllowed);
-    error TierLiquidationLtvBpsTooLow(uint256 provided, uint256 minAllowed);
-    error NonMonotoneTierLiquidationLtvBps(uint256 t1, uint256 t2, uint256 t3);
-
-    /// @notice Set the per-tier LIQUIDATION threshold (bps) atomically
-    ///         for all three liquidity tiers. PR2 of the internal-match
-    ///         work — replaces the retired per-asset
-    ///         `RiskParams.liqThresholdBps`. Each `0` ⇒ library default
-    ///         (8000 / 8500 / 9000 = 80% / 85% / 90%; Tier 1 the most
-    ///         conservative — post-#999 gradient flip).
-    /// @dev    ADMIN_ROLE-only (TimelockController post-handover).
-    ///         Validation:
-    ///           - Each tier value (after default-resolution) lies in
-    ///             `[MIN_TIER_LIQUIDATION_LTV_BPS, MAX_TIER_LIQUIDATION_LTV_BPS]`
-    ///             (i.e. 50% ≤ value ≤ 95%). Floor 50% prevents an
-    ///             accidental "always liquidatable" misconfig; ceiling
-    ///             95% preserves the ≥5% LTV bad-debt buffer below
-    ///             100% at the most permissive setting.
-    ///           - Cross-tier monotonic: `T1 ≤ T2 ≤ T3` (deeper-
-    ///             liquidity tier tolerates higher pre-liquidation LTV;
-    ///             tier 1 = thinnest = lowest threshold). (#999)
-    ///         New loans snapshot the effective value at `initiateLoan`
-    ///         onto `Loan.liquidationLtvBpsAtInit`; existing loans
-    ///         keep their original snapshot — admin tunes apply
-    ///         prospectively only.
-    function setTierLiquidationLtvBps(uint16 tier1, uint16 tier2, uint16 tier3)
-        external
-        onlyRole(LibAccessControl.ADMIN_ROLE)
-    {
-        uint256 t1 = tier1 == 0 ? uint256(LibVaipakam.DEFAULT_TIER1_LIQUIDATION_LTV_BPS) : uint256(tier1);
-        uint256 t2 = tier2 == 0 ? uint256(LibVaipakam.DEFAULT_TIER2_LIQUIDATION_LTV_BPS) : uint256(tier2);
-        uint256 t3 = tier3 == 0 ? uint256(LibVaipakam.DEFAULT_TIER3_LIQUIDATION_LTV_BPS) : uint256(tier3);
-        uint256 floor = uint256(LibVaipakam.MIN_TIER_LIQUIDATION_LTV_BPS);
-        uint256 ceil = uint256(LibVaipakam.MAX_TIER_LIQUIDATION_LTV_BPS);
-        if (t1 < floor) revert TierLiquidationLtvBpsTooLow(t1, floor);
-        if (t2 < floor) revert TierLiquidationLtvBpsTooLow(t2, floor);
-        if (t3 < floor) revert TierLiquidationLtvBpsTooLow(t3, floor);
-        if (t1 > ceil) revert TierLiquidationLtvBpsTooHigh(t1, ceil);
-        if (t2 > ceil) revert TierLiquidationLtvBpsTooHigh(t2, ceil);
-        if (t3 > ceil) revert TierLiquidationLtvBpsTooHigh(t3, ceil);
-        // #999 (S1) — cross-tier monotonic: the DEEPER-liquidity tier tolerates
-        // the HIGHER pre-liquidation LTV, i.e. T1 ≤ T2 ≤ T3 (tier 1 = thinnest =
-        // lowest/tightest threshold, tier 3 = deepest = highest). Pre-#999 this
-        // enforced the inverted `T1 ≥ T2 ≥ T3`.
-        if (!(t1 <= t2 && t2 <= t3)) revert NonMonotoneTierLiquidationLtvBps(t1, t2, t3);
-        LibVaipakam.ProtocolConfig storage c = LibVaipakam.storageSlot().protocolCfg;
-        c.tier1LiquidationLtvBps = tier1;
-        c.tier2LiquidationLtvBps = tier2;
-        c.tier3LiquidationLtvBps = tier3;
-        emit TierLiquidationLtvBpsSet(tier1, tier2, tier3);
-    }
-
-    /// @notice Get the effective per-tier LIQUIDATION threshold (bps)
-    ///         — override OR library default — for each of the three
-    ///         liquidity tiers. Frontend reads this to render the
-    ///         "liquidation at LTV X%" disclosure per loan after
-    ///         resolving the asset's tier via
-    ///         `OracleFacet.getEffectiveLiquidityTier`.
-    function getTierLiquidationLtvBps()
-        external
-        view
-        returns (uint256 tier1, uint256 tier2, uint256 tier3)
-    {
-        tier1 = LibVaipakam.cfgTier1LiquidationLtvBps();
-        tier2 = LibVaipakam.cfgTier2LiquidationLtvBps();
-        tier3 = LibVaipakam.cfgTier3LiquidationLtvBps();
-    }
-
     // ─── Internal-liquidation match path (B.2) — config surface ────────
 
     /// @notice Emitted when the internal-match master kill-switch is
     ///         flipped. While `enabled == false`, the matching entry
-    ///         point reverts `InternalMatchDisabled` (PR4+), the
-    ///         match-eligible view returns empty, and the external-
-    ///         path priority-window gate short-circuits (external
-    ///         liquidation stays callable across the full LTV range).
+    ///         point reverts `InternalMatchDisabled`.
     /// @custom:event-category informational/config
     event InternalMatchEnabledSet(bool enabled);
-
-    /// @notice Emitted when either of the two internal-match tunables
-    ///         (`externalLiquidationPriorityWindowBps`,
-    ///         `internalMatchIncentivePerLegBps`) is updated.
-    /// @custom:event-category informational/config
-    event InternalMatchConfigSet(
-        uint16 externalLiquidationPriorityWindowBps,
-        uint16 internalMatchIncentivePerLegBps
-    );
-
-    /// @notice Setter-range errors for the internal-match config.
-    error InternalMatchWindowAboveCap(uint256 provided, uint256 maxAllowed);
-    error InternalMatchIncentiveAboveCap(uint256 provided, uint256 maxAllowed);
 
     /// @notice Flip the internal-liquidation match path's master
     ///         kill-switch. Default `false` on a fresh deploy.
     /// @dev    ADMIN_ROLE-only (TimelockController post-handover).
     ///         Per chain — enable on chains where matcher-bot infra
-    ///         is live + active-loan volume justifies the priority
-    ///         window. See InternalLiquidationLedger.md §9.2.
+    ///         is live. See InternalLiquidationLedger.md §9.2.
     function setInternalMatchEnabled(bool enabled)
         external
         onlyRole(LibAccessControl.ADMIN_ROLE)
@@ -1918,60 +1189,9 @@ contract ConfigFacet is DiamondAccessControl {
     }
 
 
-    /// @notice Set the two internal-match tunables atomically.
-    /// @dev    ADMIN_ROLE-only (TimelockController post-handover).
-    ///         Each `0` ⇒ library default. Range bounds:
-    ///         - `externalLiquidationPriorityWindowBps` ∈
-    ///           `[MIN_EXTERNAL_LIQUIDATION_PRIORITY_WINDOW_BPS,
-    ///             MAX_EXTERNAL_LIQUIDATION_PRIORITY_WINDOW_BPS]`
-    ///           (0 – 500 BPS, i.e. 0% – 5% LTV). Floor 0 lets
-    ///           governance collapse the priority window without
-    ///           toggling the kill-switch; ceiling 5% preserves the
-    ///           bad-debt buffer above each tier's liquidation
-    ///           threshold (worst-case absolute external floor =
-    ///           tier-3 max 95% + 5% window = 100%, still bounded).
-    ///         - `internalMatchIncentivePerLegBps` — the matcher's fee
-    ///           per leg, the REAL rate: 0 to 300 BPS, every value
-    ///           including 0 (#4131, design ruling 2026-12-01). It is
-    ///           NOT the 0 ⇒ default convention: 0 sets a fee of
-    ///           exactly zero, which runs matches with no fee while
-    ///           leaving the path on. Storage holds the rate plus one,
-    ///           so a stored 0 means never set (the 150 BPS default);
-    ///           the event and the getter carry the real rate.
-    function setInternalMatchConfig(
-        uint16 externalLiquidationPriorityWindowBps_,
-        uint16 internalMatchIncentivePerLegBps_
-    ) external onlyRole(LibAccessControl.ADMIN_ROLE) {
-        uint256 window = externalLiquidationPriorityWindowBps_ == 0
-            ? uint256(LibVaipakam.DEFAULT_EXTERNAL_LIQUIDATION_PRIORITY_WINDOW_BPS)
-            : uint256(externalLiquidationPriorityWindowBps_);
-        uint256 incentive = uint256(internalMatchIncentivePerLegBps_);
-        if (window > uint256(LibVaipakam.MAX_EXTERNAL_LIQUIDATION_PRIORITY_WINDOW_BPS)) {
-            revert InternalMatchWindowAboveCap(
-                window,
-                uint256(LibVaipakam.MAX_EXTERNAL_LIQUIDATION_PRIORITY_WINDOW_BPS)
-            );
-        }
-        if (incentive > uint256(LibVaipakam.MAX_INTERNAL_MATCH_INCENTIVE_BPS_PER_LEG)) {
-            revert InternalMatchIncentiveAboveCap(
-                incentive,
-                uint256(LibVaipakam.MAX_INTERNAL_MATCH_INCENTIVE_BPS_PER_LEG)
-            );
-        }
-        LibVaipakam.ProtocolConfig storage c = LibVaipakam.storageSlot().protocolCfg;
-        c.externalLiquidationPriorityWindowBps = externalLiquidationPriorityWindowBps_;
-        c.internalMatchIncentivePerLegBps = internalMatchIncentivePerLegBps_ + 1;
-        emit InternalMatchConfigSet(
-            externalLiquidationPriorityWindowBps_,
-            internalMatchIncentivePerLegBps_
-        );
-    }
-
     /// @notice One-call effective-values bundle for the internal-match
-    ///         path. Frontend renders the priority-window disclosure
-    ///         + bot dashboard against this.
+    ///         path, for the apps and the matcher bots.
     /// @return enabled The kill-switch.
-    /// @return externalLiquidationPriorityWindowBps The priority window.
     /// @return internalMatchIncentivePerLegBps The fee rate a leg charges
     ///         now, the real rate (0 is a fee of zero).
     /// @return internalMatchIncentiveSet Whether that rate was set by the
@@ -1982,15 +1202,13 @@ contract ConfigFacet is DiamondAccessControl {
         view
         returns (
             bool enabled,
-            uint256 externalLiquidationPriorityWindowBps,
             uint256 internalMatchIncentivePerLegBps,
             bool internalMatchIncentiveSet
         )
     {
         enabled = LibVaipakam.cfgInternalMatchEnabled();
-        externalLiquidationPriorityWindowBps = LibVaipakam.cfgExternalLiquidationPriorityWindowBps();
-        internalMatchIncentivePerLegBps = LibVaipakam.cfgInternalMatchIncentivePerLegBps();
-        internalMatchIncentiveSet = LibVaipakam.storageSlot().protocolCfg.internalMatchIncentivePerLegBps != 0;
+        (internalMatchIncentivePerLegBps,,, internalMatchIncentiveSet) =
+            LibFeeLevels.view_(LibFeeLevels.Fee.MatchFee, address(0));
     }
 
     /// @notice Replace the PAA list — the per-chain "predominantly
@@ -2089,7 +1307,7 @@ contract ConfigFacet is DiamondAccessControl {
         LibVaipakam.RiskParams storage p = LibVaipakam.storageSlot().assetRiskParams[asset];
         return LibVaipakam.AssetRiskParamsView({
             loanInitMaxLtvBps: p.loanInitMaxLtvBps,
-            liqBonusBps: p.liqBonusBps,
+            liqBonusBps: LibFeeLevels.assetRewardCapBps(asset),
             minPartialBps: p.minPartialBps
         });
     }
@@ -2102,8 +1320,8 @@ contract ConfigFacet is DiamondAccessControl {
         view
         returns (uint256 treasuryFeeBps, uint256 loanInitiationFeeBps)
     {
-        treasuryFeeBps = LibVaipakam.cfgTreasuryFeeBps();
-        loanInitiationFeeBps = LibVaipakam.cfgLoanInitiationFeeBps();
+        treasuryFeeBps = LibFeeLevels.interestShareBps();
+        (loanInitiationFeeBps,,,) = LibFeeLevels.openingFee();
     }
 
     function getLiquidationConfig()
@@ -2111,9 +1329,9 @@ contract ConfigFacet is DiamondAccessControl {
         view
         returns (uint256 handlingFeeBps, uint256 maxSlippageBps, uint256 maxIncentiveBps)
     {
-        handlingFeeBps = LibVaipakam.cfgLiquidationHandlingFeeBps();
+        handlingFeeBps = LibFeeLevels.handlingFeeBps();
         maxSlippageBps = LibVaipakam.cfgMaxLiquidationSlippageBps();
-        maxIncentiveBps = LibVaipakam.cfgMaxLiquidatorIncentiveBps();
+        (, maxIncentiveBps) = LibFeeLevels.callerReward();
     }
 
     function getRiskConfig()
@@ -2130,13 +1348,14 @@ contract ConfigFacet is DiamondAccessControl {
     ///         treasury slice. Added for the protocol console knob
     ///         schema, which expects per-knob single-value getters.
     function getTreasuryFeeBps() external view returns (uint256) {
-        return LibVaipakam.cfgTreasuryFeeBps();
+        return LibFeeLevels.interestShareBps();
     }
 
     /// @notice Single-field getter for the loan-initiation fee.
     ///         Companion of {getTreasuryFeeBps}; same rationale.
     function getLoanInitiationFeeBps() external view returns (uint256) {
-        return LibVaipakam.cfgLoanInitiationFeeBps();
+        (uint256 firstPeriodBps,,,) = LibFeeLevels.openingFee();
+        return firstPeriodBps;
     }
 
     /// @notice The matcher's slice of the initiation fee charged, in basis
@@ -2162,8 +1381,7 @@ contract ConfigFacet is DiamondAccessControl {
         view
         returns (uint256 lenderBonusBps, uint256 treasuryBps)
     {
-        lenderBonusBps = LibVaipakam.cfgFallbackLenderBonusBps();
-        treasuryBps = LibVaipakam.cfgFallbackTreasuryBps();
+        return LibFeeLevels.fallbackSplit();
     }
 
     function getVpfiTierThresholds()
@@ -2171,7 +1389,7 @@ contract ConfigFacet is DiamondAccessControl {
         view
         returns (uint256 t1, uint256 t2, uint256 t3, uint256 t4)
     {
-        return LibVaipakam.cfgVpfiTierThresholds();
+        return LibFeeLevels.tierThresholds();
     }
 
     function getVpfiTierDiscountBps()
@@ -2179,10 +1397,10 @@ contract ConfigFacet is DiamondAccessControl {
         view
         returns (uint256 t1, uint256 t2, uint256 t3, uint256 t4)
     {
-        t1 = LibVaipakam.cfgVpfiTierDiscountBps(1);
-        t2 = LibVaipakam.cfgVpfiTierDiscountBps(2);
-        t3 = LibVaipakam.cfgVpfiTierDiscountBps(3);
-        t4 = LibVaipakam.cfgVpfiTierDiscountBps(4);
+        t1 = LibFeeLevels.tierDiscountBps(1);
+        t2 = LibFeeLevels.tierDiscountBps(2);
+        t3 = LibFeeLevels.tierDiscountBps(3);
+        t4 = LibFeeLevels.tierDiscountBps(4);
     }
 
     /// ─── Depth-tiered LTV (Piece B) — getters ───────────────────────
@@ -2282,20 +1500,20 @@ contract ConfigFacet is DiamondAccessControl {
             uint256 maxOfferDurationDays
         )
     {
-        treasuryFeeBps = LibVaipakam.cfgTreasuryFeeBps();
-        loanInitiationFeeBps = LibVaipakam.cfgLoanInitiationFeeBps();
-        liquidationHandlingFeeBps = LibVaipakam.cfgLiquidationHandlingFeeBps();
+        treasuryFeeBps = LibFeeLevels.interestShareBps();
+        (loanInitiationFeeBps,,,) = LibFeeLevels.openingFee();
+        liquidationHandlingFeeBps = LibFeeLevels.handlingFeeBps();
         maxLiquidationSlippageBps = LibVaipakam.cfgMaxLiquidationSlippageBps();
-        maxLiquidatorIncentiveBps = LibVaipakam.cfgMaxLiquidatorIncentiveBps();
+        (, maxLiquidatorIncentiveBps) = LibFeeLevels.callerReward();
         volatilityLtvThresholdBps = LibVaipakam.cfgVolatilityLtvThresholdBps();
         rentalBufferBps = LibVaipakam.cfgRentalBufferBps();
-        (uint256 a, uint256 b, uint256 c, uint256 d) = LibVaipakam.cfgVpfiTierThresholds();
+        (uint256 a, uint256 b, uint256 c, uint256 d) = LibFeeLevels.tierThresholds();
         tierThresholds = [a, b, c, d];
         tierDiscountBps = [
-            LibVaipakam.cfgVpfiTierDiscountBps(1),
-            LibVaipakam.cfgVpfiTierDiscountBps(2),
-            LibVaipakam.cfgVpfiTierDiscountBps(3),
-            LibVaipakam.cfgVpfiTierDiscountBps(4)
+            LibFeeLevels.tierDiscountBps(1),
+            LibFeeLevels.tierDiscountBps(2),
+            LibFeeLevels.tierDiscountBps(3),
+            LibFeeLevels.tierDiscountBps(4)
         ];
         partialFillEnabled = LibVaipakam.storageSlot().protocolCfg.partialFillEnabled;
         lifMatcherFeeBps = LibVaipakam.cfgLifMatcherFeeBps();
@@ -2316,9 +1534,15 @@ contract ConfigFacet is DiamondAccessControl {
     ///         contract. For governance-mutable values (treasury fee,
     ///         tier thresholds, ...) use
     ///         {getProtocolConfigBundle}.
-    /// @return minHealthFactor       1e18-scaled HF floor at loan
-    ///                               initiation and after partial-
-    ///                               withdrawal / cure / refinance.
+    /// @return minHealthFactor       1e18-scaled HF floor as set: what a
+    ///                               new loan is held to when it has no
+    ///                               tier, or while the tier caps are off.
+    /// @return tieredAdmissionHealthFactor The HF floor a new loan WITH a
+    ///                               tier is held to now: 1e18 while the
+    ///                               tier caps are on (the cap is the
+    ///                               buffer then), else `minHealthFactor`.
+    ///                               An open loan keeps the floor it
+    ///                               recorded when it opened.
     /// @return vpfiInteractionPoolCap Hard cap on the interaction-
     ///                               rewards pool (69M VPFI = 30%).
     /// @return maxInteractionClaimDays Per-tx upper bound on the days
@@ -2332,17 +1556,15 @@ contract ConfigFacet is DiamondAccessControl {
         view
         returns (
             uint256 minHealthFactor,
+            uint256 tieredAdmissionHealthFactor,
             uint256 vpfiInteractionPoolCap,
             uint256 maxInteractionClaimDays
         )
     {
         return (
-            // #394 Lever A (Codex #647 P2) — the LIVE admission HF floor (the
-            // runtime knob, default 1.5e18), NOT the raw constant, so the
-            // frontend config bundle + market-rate min-collateral math track a
-            // governance retune instead of silently quoting the stale 1.5.
-            // This makes the function `view` (was `pure`).
+            // Both floors as they stand now (#394), never the raw constant.
             LibVaipakam.minHealthFactor(),
+            LibVaipakam.admissionHealthFactorFloor(1),
             LibVaipakam.VPFI_INTERACTION_POOL_CAP,
             LibVaipakam.MAX_INTERACTION_CLAIM_DAYS
         );
@@ -2436,31 +1658,18 @@ contract ConfigFacet is DiamondAccessControl {
                 );
             }
         }
-        // Atomic replace. Solidity-0.8 storage-array writes from
-        // calldata-iter pop+push are the safe primitive.
-        LibVaipakam.GraceBucket[] storage dst = LibVaipakam
-            .storageSlot()
-            .graceBuckets;
-        while (dst.length > 0) dst.pop();
-        for (uint256 i = 0; i < n; i++) {
-            dst.push(buckets[i]);
-        }
-        emit GraceBucketsUpdated(n);
+        emit GraceScheduleSet(LibGraceSchedule.set(buckets), buckets);
     }
 
     /**
-     * @notice Drop the configured schedule, reverting to the compile-
-     *         time defaults baked into `LibVaipakam.gracePeriod()`.
-     * @dev ADMIN_ROLE-only. Useful as an emergency rollback if a bad
-     *      schedule was pushed by mistake — the defaults are always
-     *      safe and well-tested.
+     * @notice Put the schedule in the code, number 0, in force again for
+     *         loans opened from now on.
+     * @dev ADMIN_ROLE-only. Open loans keep the schedule they recorded, and a
+     *      schedule set later takes a number never used before.
      */
     function clearGraceBuckets() external onlyRole(LibAccessControl.ADMIN_ROLE) {
-        LibVaipakam.GraceBucket[] storage dst = LibVaipakam
-            .storageSlot()
-            .graceBuckets;
-        while (dst.length > 0) dst.pop();
-        emit GraceBucketsUpdated(0);
+        LibGraceSchedule.reset();
+        emit GraceScheduleSet(0, LibGraceSchedule.rows(0));
     }
 
     /// @notice The late-fee schedule every loan pays past its due date, in
@@ -2475,32 +1684,44 @@ contract ConfigFacet is DiamondAccessControl {
     }
 
     /**
-     * @notice Read the current grace-bucket schedule.
-     * @return buckets The configured array. Empty when the protocol is
-     *         using the compile-time defaults — caller can detect this
-     *         via `buckets.length == 0`.
+     * @notice The schedule in force now for loans opened from now on.
+     * @return buckets Its rows, or an empty array when it is the one in the
+     *         code (number 0; its rows are `getGraceSchedule(0)`).
      */
     function getGraceBuckets()
         external
         view
         returns (LibVaipakam.GraceBucket[] memory buckets)
     {
-        return LibVaipakam.getGraceBucketsConfigured();
+        uint32 number = LibGraceSchedule.current();
+        if (number != 0) buckets = LibGraceSchedule.rows(number);
+    }
+
+    /// @notice The rows of grace schedule `number`, the one a loan names in
+    ///         its opening record. Refuses a number never set.
+    function getGraceSchedule(uint32 number) external view returns (LibVaipakam.GraceBucket[] memory rows) {
+        return LibGraceSchedule.rows(number);
+    }
+
+    /// @notice What a loan of `durationDays` opened now would record: the
+    ///         number of its grace schedule, and the grace that schedule
+    ///         gives its term, in seconds.
+    function getOpeningGrace(uint256 durationDays) external view returns (uint32 number, uint256 graceSeconds) {
+        number = LibGraceSchedule.current();
+        graceSeconds = LibGraceSchedule.period(durationDays, number);
     }
 
     /**
-     * @notice Convenience view exposing the current effective grace
-     *         period for a given duration. Reads through the same
-     *         path DefaultedFacet uses, so the admin console can
-     *         display "what would happen for a 90-day loan" without
-     *         re-implementing the lookup logic.
-     * @param durationDays Loan duration in days.
-     * @return graceSeconds Effective grace, in seconds.
+     * @notice The grace of a loan opened NOW with the given term. It does not
+     *         answer for an open loan, which keeps the schedule it opened
+     *         with: read that loan's dates from `getLoanDeadlines`.
+     * @param durationDays The term, in days.
+     * @return graceSeconds The grace, in seconds.
      */
     function getEffectiveGraceSeconds(
         uint256 durationDays
     ) external view returns (uint256 graceSeconds) {
-        return LibVaipakam.gracePeriod(durationDays);
+        return LibGraceSchedule.period(durationDays, LibGraceSchedule.current());
     }
 
     /**
@@ -2546,21 +1767,6 @@ contract ConfigFacet is DiamondAccessControl {
     // Bounds match docs/DesignsAndPlans/CrossChainRewardSystem.md §5.
     // Sub 1.A ships the setters + bounds + events; consumption lands in
     // Sub 1.B onward.
-
-    /// @notice T-087 Sub 1.C round-2 P1 — emitted every time
-    ///         `s.tierTableVersion` is incremented on Base
-    ///         (governance threshold or BPS change). Sub 2 (CCIP
-    ///         wiring) listens for this event and fires the
-    ///         eager `VersionBumped` CCIP broadcast that raises
-    ///         every mirror's `s.currentTierTableVersion`,
-    ///         immediately invalidating every cached entry until
-    ///         the per-user sweep catches up (design round-9 P1
-    ///         #7 + round-10 P1 #1). Until Sub 2 lands, mirrors
-    ///         have no cached entries (the inbound handler isn't
-    ///         wired yet) so the gap is benign in practice — but
-    ///         the event lands now so Sub 2 has its concrete
-    ///         trigger point.
-    event TierTableVersionBumped(uint16 newVersion);
 
     event TwaRecentDaysSet(uint8 newValue);
     event TwaWindowDaysSet(uint8 newValue);

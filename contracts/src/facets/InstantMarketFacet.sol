@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibSettingsVersion} from "../libraries/LibSettingsVersion.sol";
 import {LibBasketSlot} from "../libraries/LibBasketSlot.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibTerms} from "../libraries/LibTerms.sol";
 import {LibPriceCache} from "../libraries/LibPriceCache.sol";
 import {LibTiming} from "../libraries/LibTiming.sol";
 import {LibRiskAccess} from "../libraries/LibRiskAccess.sol";
@@ -43,8 +45,8 @@ import {LibFacet} from "../libraries/LibFacet.sol";
  *         Fixed-rate loans only for now: floating loans arrive with the
  *         reference rate (#3337), and the request's kind is refused until then.
  * @dev    Behind a master switch, off by default, and limited to pairs whose
- *         two assets are both blue-chip (`LibRiskAccess._isBlueChip`: the
- *         numeraire basket or liquidity tier 3). Refreshed together with
+ *         two assets are both admitted by the first level (`LibRiskAccess._isFirstLevel`,
+ *         PRC-661). Refreshed together with
  *         InstantFillFacet.
  */
 contract InstantMarketFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessControl {
@@ -217,7 +219,7 @@ contract InstantMarketFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
 
     /// @notice The instant market is switched off.
     error InstantMarketDisabled();
-    /// @notice A pair asset is not blue-chip; the instant market serves only
+    /// @notice A pair asset is not in the first level; the instant market serves only
     ///         pairs whose two assets are.
     error InstantPairNotEligible(address lendingAsset, address collateralAsset);
     /// @notice The kind of loan asked for is not available yet.
@@ -321,8 +323,8 @@ contract InstantMarketFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
     ///         clears all three.
     /// @dev   The slot must be active and take interest by time
     ///        (`acceptsProRata`), and must not be limited to authorized
-    ///        solvers. Turning a consent ON needs the market on, a blue-chip
-    ///        pair and an unflagged owner; turning one off is always open. A
+    ///        solvers. Turning a consent ON needs the market on, a pair
+    ///        of the first level and an unflagged owner; turning one off is always open. A
     ///        borrower fill waits the same minimum age from this call as from
     ///        the slot's terms (#3443).
     function setInstantSlot(
@@ -341,7 +343,7 @@ contract InstantMarketFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
         if (fills || renewal || takeover) {
             if (!riskAndTermsConsent) revert IVaipakamErrors.RiskAndTermsConsentRequired();
             if (!s.instantCfg.enabled) revert InstantMarketDisabled();
-            LibVaipakam.assertMayOpenScreen(msg.sender);
+            LibTerms.requireSettingForOpening(msg.sender, true);
             LibProtectedAccount.requireCanOpen(msg.sender);
             _requireEligiblePair(lendingAsset, collateralAsset);
             LibVaipakam.LenderIntent storage intent =
@@ -395,6 +397,9 @@ contract InstantMarketFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
         // #4537 — the instant market lends against one collateral asset.
         LibBasketSlot.requirePairKey(req.collateralAsset);
         LibTiming.requireDeadline(req.validUntil);
+        // VLT-752 — asked once here, by name: inside a fill it would only
+        // read as a source skipped.
+        LibSettingsVersion.requireNamed(msg.sender);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         _requireRequest(s, req, sources, msg.sender);
         // #3987 — one price per asset for the whole borrow.
@@ -468,7 +473,8 @@ contract InstantMarketFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
     ///         source it refuses is reported as skipped with the fill's own
     ///         error. What it does NOT cover, so the borrow may still differ:
     ///         the loan checks the match core runs when a fill opens its loan
-    ///         (health factor, loan-to-value, risk access, the counterparty's
+    ///         (health factor, loan-to-value, what the assets are against what
+    ///         the source agreed to, risk access, the counterparty's
     ///         screens, the ageing and price-move rules); a fill they refuse
     ///         is skipped by the borrow and the rest proceed. Those checks
     ///         also see what earlier fills of the same borrow did, which the
@@ -654,7 +660,7 @@ contract InstantMarketFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
 
     /// @notice #3761 — whether the instant market is on, and whether
     ///         `lendingAsset` lent against `collateralAsset` is a pair it
-    ///         serves: two different assets, both blue-chip. The same rule
+    ///         serves: two different assets, both in the first level. The same rule
     ///         {setInstantSlot} and {borrowInstant} enforce, so an app can say
     ///         ahead of time whether a lend form may offer instant borrowing,
     ///         instead of reading a refused write.
@@ -784,10 +790,10 @@ contract InstantMarketFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
     }
 
     /// @dev The one statement of the instant market's pair rule: two
-    ///      different assets, both blue-chip.
+    ///      different assets, both in the first level.
     function _pairEligible(address lendingAsset, address collateralAsset) private view returns (bool) {
         return lendingAsset != collateralAsset
-            && LibRiskAccess._isBlueChip(lendingAsset)
-            && LibRiskAccess._isBlueChip(collateralAsset);
+            && LibRiskAccess._isFirstLevel(lendingAsset)
+            && LibRiskAccess._isFirstLevel(collateralAsset);
     }
 }

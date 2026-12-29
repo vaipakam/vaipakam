@@ -11,8 +11,11 @@
  *  - `grace` — the grace-default pass (#2483). A past-grace loan ABOVE the
  *    line: quote a sale of only the collateral its debt needs (#2796, the
  *    contract's `previewForcedSale(loanId, TimeBasedDefault)` range) and
- *    send a `sale`, or an `other` ending (an illiquid or rental in-kind
- *    close, an internal match).
+ *    send a `sale`, a `record` (every route failed and the chain only writes
+ *    that down; with one real route when every venue declined), or an `other`
+ *    ending (an illiquid or rental in-kind close, an internal match). A
+ *    settlement in kind, once the chain opens one, is sent only while its own
+ *    switch is on.
  *  - `in-kind` — the HF liquidator's no-route fallback (#2487). A past-grace
  *    loan BELOW the line, for which no venue quoted at any size. Sent with
  *    an empty try-list, and only when the preview shows a terminal no-swap
@@ -23,6 +26,11 @@
  *    route, or nobody's yet: a liquid loan whose LTV has not collapsed
  *    reverts `NoEnabledSwapRoute` with an empty list, and the preview says
  *    `unknown`.
+ *
+ * WHAT A CALL MAY BE SENT AS is the shared library's one rule
+ * (`judgeCloseOut` in `@vaipakam/lib/routeBuilder`), asked by both roles here
+ * and by the liquidator's full liquidation ({@link judgeFullLiquidation}).
+ * No file of this app decides on a fallback ending itself.
  *
  * Everything else is the same for both roles, and lives here once: a send
  * still pending from an earlier run holds this one, the sale interlock
@@ -63,18 +71,18 @@ import {
   DefaultedFacetABI,
   DiamondLoupeFacetABI,
   LoanFacetABI,
-  RiskFacetABI,
 } from '@vaipakam/contracts/abis';
 import { classifyHfReadFailure, hasNoHealthFactorByDesign } from './hfRevert';
+import { revertSelector } from './callErrors';
+import { readPriceWait, type PriceWait } from './lastSale';
 import { describeFailure } from '@vaipakam/lib/errorDescription';
 import {
-  FORCED_SALE_KIND,
   forcedSaleQuoteAccepted,
   forcedSaleQuoteAmount,
-  previewCloseOutDetail,
-  readForcedSalePlan,
+  judgeCloseOut,
+  settlementStaysClosed,
   type CloseOutPreview,
-  type CloseOutPreviewDetail,
+  type CloseOutVerdict,
 } from '@vaipakam/lib/routeBuilder';
 import {
   BOUNDED_LISTING_SELECTOR,
@@ -84,18 +92,22 @@ import {
 } from '@vaipakam/lib/saleHold';
 import type { AdapterCall } from '@vaipakam/lib/swapRoutes';
 import { HF_LIQUIDATION_THRESHOLD } from './hfLine';
+import { readCloseOutSale, readOneAsCloseOut } from './closeOutRead';
+import { heldWithoutRoute, saleHeld, venueHold, type HeldSale, type VenueHold } from './failedSale';
+import type { SaleHolds } from './saleHold';
 import type { ServerOrchestrationResult } from './serverQuotes';
 import { keeperTxPending, sendInSubmissionSlot } from './keeperSend';
-import { PastRunDeadline, readPhaseClient } from './batchRead';
+import { PastRunDeadline, readPhaseClient, type BatchResult } from './batchRead';
 import { boundedCall } from './passReader';
 import { positionNftForDiamond } from './positionNft';
 import { gateOf, openingHead, withAttempt } from './attempt';
 import type { KeeperContext } from './keeper';
+import { basketSkipReason, collateralClass } from './basketGuard';
+import { judgeBasketStep, type BasketEnding, type BasketRoutes } from './basketSale';
 
 const DEFAULTED_ABI: Abi = DefaultedFacetABI as Abi;
 const LOUPE_ABI: Abi = DiamondLoupeFacetABI as Abi;
 const LOAN_ABI: Abi = LoanFacetABI as Abi;
-const RISK_ABI: Abi = RiskFacetABI as Abi;
 
 /** LibVaipakam.AssetType.ERC20. */
 const ASSET_TYPE_ERC20 = 0;
@@ -118,7 +130,8 @@ export type GraceDefaultOutcome =
   // `preview` is the ending the chain showed — `sale` is the only one that
   // swaps — and `calls` is the try-list sent, which an `other` ending (an
   // internal match, an in-kind close) may not use at all.
-  | { kind: 'submitted'; tx: string; preview: CloseOutPreview; calls: number; sellAmount: bigint }
+  // `basket` is what a basket loan's default was judged to do (#4537 D2).
+  | { kind: 'submitted'; tx: string; preview: CloseOutPreview; calls: number; sellAmount: bigint; basket?: string }
   // The signed transaction went to the RPC and no answer came back: it may
   // be in the mempool or may never have arrived. `tx` is its hash, computed
   // locally from the signed bytes, so an operator can look it up; the
@@ -129,12 +142,14 @@ export type GraceDefaultOutcome =
       preview: CloseOutPreview;
       calls: number;
       sellAmount: bigint;
+      basket?: string;
       reason: string;
     }
-  | { kind: 'skipped'; reason: string };
+  | Skipped;
 
-/** An attempt that sends nothing, and why. */
-export type Skipped = { kind: 'skipped'; reason: string };
+/** An attempt that sends nothing, and why; `held` when it is a due sale
+ *  waiting on a venue (`failedSale.ts`). */
+export type Skipped = { kind: 'skipped'; reason: string; held?: HeldSale };
 
 /** The skip reason for an attempt whose reads the run's read cutoff ended. */
 export const READS_PAST_CUTOFF = 'reads-past-cutoff (the run reached its read cutoff before this attempt finished reading; tried again on a later visit)';
@@ -179,11 +194,19 @@ export interface GraceDefaultDeps {
   readCutoff: number;
   /** The client and wallet over an attempt's client (`attempt.ts`). */
   over?: KeeperContext['over'];
+  /** Whether the `grace` role may send a settlement in kind once the shared
+   *  rule allows one. Off, such a loan is skipped with the reason. */
+  settleInKind: boolean;
   /** Builds the try-list for a sale of `sellAmount` of the loan's
    *  collateral, reading through `reads` (the attempt's client) and making no
    *  request (RPC or quote) at or after `cutoff`, its read cutoff. The `in-kind` role never calls it: it sends an
    *  empty list by definition. */
   buildRoute: (loan: GraceLoan, sellAmount: bigint, cutoff: number, reads: PublicClient) => Promise<ServerOrchestrationResult>;
+  /** Quotes a basket loan's legs, or null while basket servicing is switched
+   *  off, when such a loan is passed over and alerted. */
+  basket: BasketRoutes | null;
+  /** How long a failing sale has been held for a silent venue. */
+  holds: SaleHolds;
 }
 
 /** The grace-default pass's attempt: {@link attemptCloseOut} as `grace`. */
@@ -206,35 +229,37 @@ export function attemptCloseOut(
 }
 
 async function closeOutOn(deps: GraceDefaultDeps, loanId: bigint, role: CloseOutRole): Promise<GraceDefaultOutcome> {
-  const judged = await readsBy(deps.readCutoff, deps.client, (reads) => judgeCloseOut(deps, reads, loanId, role));
+  const judged = await readsBy(deps.readCutoff, deps.client, (reads) => decideCloseOut(deps, reads, loanId, role));
   if (judged.kind === 'skipped') return judged;
-  const { data, preview, calls, sellAmount } = judged;
+  const { data, preview, calls, sellAmount, basket } = judged;
+  const what = { preview, calls, sellAmount, ...(basket !== undefined ? { basket } : {}) };
   // Prepared, signed and broadcast in the account's submission slot (#2486),
   // so no other pass's send on this chain can take the same nonce. A
   // broadcast whose answer was lost is reported as such, with its hash.
   const sent = await sendInSubmissionSlot(deps.wallet, deps.chainId, deps.notAfterMs, deps.diamond, data);
   return sent.kind === 'submitted'
-    ? { kind: 'submitted', tx: sent.tx, preview, calls, sellAmount }
-    : { kind: 'unconfirmed', tx: sent.tx, preview, calls, sellAmount, reason: sent.reason };
+    ? { kind: 'submitted', tx: sent.tx, ...what }
+    : { kind: 'unconfirmed', tx: sent.tx, ...what, reason: sent.reason };
 }
 
-/** A close-out the reads judged sendable: the call, and what it was judged on. */
-interface JudgedCloseOut {
+/** A close-out the reads found sendable: the call, and what it was judged on. */
+interface SendableCloseOut {
   kind: 'send';
   data: Hex;
   preview: CloseOutPreview;
   calls: number;
   sellAmount: bigint;
+  basket?: string;
 }
 
 /** The attempt's read phase: interlock, route, preview, final gate. Every
  *  read goes through `client`, the cutoff-bound one `readsBy` gives. */
-async function judgeCloseOut(
+async function decideCloseOut(
   deps: GraceDefaultDeps,
   client: PublicClient,
   loanId: bigint,
   role: CloseOutRole,
-): Promise<JudgedCloseOut | Skipped> {
+): Promise<SendableCloseOut | Skipped> {
   const { wallet, diamond } = deps;
   const keeper = wallet.account?.address;
   if (!keeper) return { kind: 'skipped', reason: 'no-keeper-account' };
@@ -251,12 +276,56 @@ async function judgeCloseOut(
   // The owner rule, first on an early read so a loan that is plainly the
   // other pass's costs nothing more, then again at the gate's block.
   const hf = await hfStanding(client, diamond, loanId);
-  if (typeof hf === 'object') return { kind: 'skipped', reason: `hf-unread:${hf.unread}` };
+  if (typeof hf === 'object') return { kind: 'skipped', reason: noStanding(hf) };
   const notOurs = ownerVerdict(role, hf);
   if (notOurs !== null) return { kind: 'skipped', reason: notOurs };
 
   const sale = await saleVerdict(client, diamond, loanId, loan.lenderTokenId, keeper);
   if (sale !== null) return { kind: 'skipped', reason: sale };
+
+  // #4537: the loan is this role's and its close-out is due. A basket loan
+  // names no single collateral to quote or close in kind; its default is the
+  // basket one, sized and judged leg by leg (`basketSale.ts`) under the same
+  // owner rule and sale interlock.
+  const cls = await collateralClass(client, diamond, loanId, loan);
+  if (cls.kind === 'basket' && role === 'grace' && deps.basket !== null) {
+    const judged = await judgeBasketStep(
+      {
+        client,
+        keeper,
+        diamond,
+        routes: deps.basket,
+        holds: deps.holds,
+        readCutoff: deps.readCutoff,
+        // The rule below has asked it at the same block.
+        saleHold: async () => null,
+        gate: async (gate, block) => {
+          const [late, sale] = await Promise.all([
+            hfStanding(gate, diamond, loanId, block),
+            saleVerdict(gate, diamond, loanId, loan.lenderTokenId, keeper, block),
+          ]);
+          if (typeof late === 'object') return noStanding(late);
+          return ownerVerdict(role, late) ?? sale;
+        },
+      },
+      { loanId, principalAsset: loan.principalAsset, legs: cls.legs },
+      { step: 'default' },
+    );
+    if (judged.kind === 'skipped') return judged;
+    if (judged.ending === 'in-kind' && judged.afterFailedSale && !deps.settleInKind) {
+      return { kind: 'skipped', reason: `${judged.note}: ${SETTLE_IN_KIND_OFF}` };
+    }
+    return {
+      kind: 'send',
+      data: judged.data,
+      preview: BASKET_PREVIEW[judged.ending],
+      calls: judged.routes,
+      sellAmount: 0n,
+      basket: judged.note,
+    };
+  }
+  const passedOver = basketSkipReason(cls, role === 'grace' ? 'past-grace default' : 'in-kind close');
+  if (passedOver !== null) return { kind: 'skipped', reason: passedOver };
 
   // A swap is possible only between two ERC-20s; every other shape sends
   // the empty list, and the contract takes its in-kind or rental branch or
@@ -272,18 +341,19 @@ async function judgeCloseOut(
   // plan; whether it then sells is the plan's answer.
   const readsPlan = role === 'grace' && swappable;
   let planSells = false;
+  let route: ServerOrchestrationResult | null = null;
   if (readsPlan) {
     // The contract sizes the sale; the quote is built for an amount inside
     // the range it accepts. A plan that sells nothing is a default by
     // another route, sent with 0 and the empty list for the gate's preview
     // to judge.
-    const plan = await readForcedSalePlan({ client, diamond, loanId, kind: FORCED_SALE_KIND.TimeBasedDefault });
+    const plan = await readCloseOutSale(client, diamond, loanId, 'DefaultSale');
     const quoted = forcedSaleQuoteAmount(plan);
     if (quoted !== null) {
       planSells = true;
       sellAmount = quoted;
-      const route = await deps.buildRoute(loan, sellAmount, deps.readCutoff, client);
-      calls = route.calls;
+      route = await deps.buildRoute(loan, sellAmount, deps.readCutoff, client);
+      calls = callsOf(route);
       if (route.failed.length > 0) routeNote = ` (failed: ${route.failed.join(',')})`;
     }
   }
@@ -301,18 +371,32 @@ async function judgeCloseOut(
   //
   // An empty list still previews: a liquid loan reverts, an illiquid or
   // collapsed one takes the in-kind branch, and only the chain knows which.
+  const venues = venueHold({ loanId, kind: 'default', holds: deps.holds, quotes: route === null ? [] : [route] });
   const gate = gateOf(client);
   const gateBlock = await gate.getBlockNumber({ cacheTime: 0 });
-  const [lateHf, lateSale, live, detail, latePlan] = await Promise.all([
+  const saleAtGate = saleVerdict(gate, diamond, loanId, loan.lenderTokenId, keeper, gateBlock);
+  const [lateHf, lateSale, live, judged, latePlan] = await Promise.all([
     hfStanding(gate, diamond, loanId, gateBlock),
-    saleVerdict(gate, diamond, loanId, loan.lenderTokenId, keeper, gateBlock),
+    saleAtGate,
     readLoan(gate, diamond, loanId, gateBlock),
-    previewCloseOutDetail({ client: gate, diamond, account: keeper, loanId, sellAmount, calls, blockNumber: gateBlock }),
+    judgeCloseOut({
+      client: gate,
+      diamond,
+      account: keeper,
+      loanId,
+      sellAmount,
+      calls,
+      blockNumber: gateBlock,
+      intent: role === 'grace' ? 'sale-first' : 'no-sale-close',
+      notHeard: venues.notHeard,
+      silence: venues.silence,
+      saleHold: () => saleAtGate,
+    }),
     readsPlan
-      ? readForcedSalePlan({ client: gate, diamond, loanId, kind: FORCED_SALE_KIND.TimeBasedDefault, blockNumber: gateBlock })
+      ? readCloseOutSale(gate, diamond, loanId, 'DefaultSale', gateBlock)
       : Promise.resolve(null),
   ]);
-  if (typeof lateHf === 'object') return { kind: 'skipped', reason: `gate:hf-unread:${lateHf.unread}` };
+  if (typeof lateHf === 'object') return { kind: 'skipped', reason: `gate:${noStanding(lateHf)}` };
   const lateNotOurs = ownerVerdict(role, lateHf);
   if (lateNotOurs !== null) return { kind: 'skipped', reason: `gate:${lateNotOurs}` };
   if (lateSale !== null) return { kind: 'skipped', reason: `gate:${lateSale}` };
@@ -341,8 +425,25 @@ async function judgeCloseOut(
     };
   }
 
-  const refusal = previewVerdict(role, detail, calls.length, routeNote);
-  if (refusal !== null) return { kind: 'skipped', reason: refusal };
+  const { verdict, detail } = judged;
+  const step = 'past-grace default';
+  const trial = `preview=${detail.preview} calls=${calls.length}${routeNote}`;
+  if (FAILING.has(detail.preview)) await venues.saleFailed();
+  // A sale due and no route at all: an internal match could still have closed
+  // it, and the preview shows none did.
+  if (route !== null && calls.length === 0 && detail.preview === 'unknown') {
+    return { kind: 'skipped', ...heldWithoutRoute(step, `no venue quoted sell=${sellAmount}${routeNote}`, [route]) };
+  }
+  // With the switch off, a call that could settle the loan is not sent. One
+  // that would only record a failure can still land after the opening time, so
+  // it goes only while the chain is known to stay closed. A sale held for a
+  // silent venue is no different: its hold would end in no send.
+  const failedSale =
+    verdict.act === 'send' ? verdict.as === 'in-kind' || verdict.as === 'record' : verdict.act === 'wait' && verdict.lacks === 'venues';
+  if (failedSale && !deps.settleInKind && !settlementStaysClosed(judged.gate)) {
+    return { kind: 'skipped', reason: `${trial}: ${SETTLE_IN_KIND_OFF}` };
+  }
+  if (verdict.act !== 'send') return { kind: 'skipped', ...notSent(step, trial, verdict, venues) };
   return {
     kind: 'send',
     data: encodeFunctionData({ abi: DEFAULTED_ABI, functionName: 'triggerDefault', args: [loanId, sellAmount, calls] }),
@@ -352,34 +453,102 @@ async function judgeCloseOut(
   };
 }
 
+/** A basket ending in the words the close-out outcomes use. */
+const BASKET_PREVIEW: Record<BasketEnding, CloseOutPreview> = {
+  sold: 'sale',
+  stamped: 'other',
+  deferred: 'deferred',
+  'in-kind': 'other',
+};
+
 /** Null when the loan is this role's to close; otherwise the reason not to. */
 function ownerVerdict(role: CloseOutRole, hf: 'above' | 'under-water' | 'none'): string | null {
   if (role === 'grace') return hf === 'under-water' ? LEFT_TO_LIQUIDATOR : null;
   return hf === 'under-water' ? null : LEFT_TO_GRACE_DEFAULT;
 }
 
-/** Null when the preview shows an ending this role may send; otherwise the
- *  reason not to. */
-function previewVerdict(
-  role: CloseOutRole,
-  detail: CloseOutPreviewDetail,
-  calls: number,
-  routeNote: string,
-): string | null {
-  const { preview } = detail;
-  if (preview === 'fallback') return `preview=fallback calls=${calls}${routeNote}`;
-  // eth_simulateV1 unsupported, or the call reverts — e.g. a liquid loan
-  // with no quotable venue (`NoEnabledSwapRoute`).
-  if (preview === 'unknown') return `preview=unknown calls=${calls}${routeNote}`;
-  if (role === 'grace') return null;
-  // In-kind: a terminal close with no swap, and nothing an internal match
-  // did. A match is the liquidator's ordinary `triggerLiquidation` route,
-  // not a no-route fallback; a `sale` cannot follow an empty list, and is
-  // refused here should a node ever report one.
-  if (preview !== 'other') return `preview=${preview} (in-kind expects a no-swap close)`;
-  if (detail.internalMatch) return 'preview=internal-match (left to triggerLiquidation)';
-  if (!detail.defaulted) return 'preview=not-terminal (no LoanDefaulted for this loan)';
-  return null;
+/** Why the grace pass left a loan the shared rule would settle in kind. */
+export const SETTLE_IN_KIND_OFF = 'this call could settle the loan in kind, and this pass does not send that (GRACE_SETTLE_IN_KIND_ENABLED is not true)';
+
+/** The trials of a sale no route completed. One that could not be read says
+ *  nothing of the sale. */
+const FAILING: ReadonlySet<CloseOutPreview> = new Set(['deferred', 'fallback']);
+
+/** The routes a close-out of `route`'s sale carries: what the venues quoted,
+ *  or one real route when none did, so that a sale nobody would make is tried
+ *  and its failure recorded. */
+function callsOf(route: Pick<ServerOrchestrationResult, 'calls' | 'bareRoute'>): readonly AdapterCall[] {
+  return route.calls.length === 0 && route.bareRoute ? [route.bareRoute] : route.calls;
+}
+
+/** The skip for a verdict that sends nothing; one held for a silent venue
+ *  carries what operators are told. */
+function notSent(
+  step: string,
+  trial: string,
+  verdict: Exclude<CloseOutVerdict, { act: 'send' }>,
+  venues: VenueHold,
+): { reason: string; held?: HeldSale } {
+  if (verdict.act === 'wait' && verdict.lacks === 'venues') {
+    return { reason: saleHeld(step, `${trial}: ${verdict.reason}`), held: venues.held() };
+  }
+  return { reason: `${trial}: ${verdict.reason}` };
+}
+
+/** What a full liquidation may do now: send these routes, or not and why. */
+export type FullLiquidation =
+  | { send: true; preview: CloseOutPreview; calls: readonly AdapterCall[] }
+  | { send: false; reason: string; held?: HeldSale };
+
+/**
+ * Whether the liquidator may send `triggerLiquidation` for the loan's full
+ * sale, and with which routes.
+ *
+ * The liquidator settles a loan in kind without a switch, but only when the
+ * shared rule allows that ending. A loan under water is not held back by a
+ * trial run the node could not show while the call is known to only record a
+ * failure: whether it reverts is the send's own gas estimate to say. A venue
+ * that gave no word holds a failing sale here too, for the shorter time of a
+ * loan under its line (`failedSale.ts`).
+ */
+export async function judgeFullLiquidation(deps: {
+  client: PublicClient;
+  diamond: Address;
+  account: Address;
+  loanId: bigint;
+  lenderTokenId: bigint;
+  sellAmount: bigint;
+  route: ServerOrchestrationResult;
+  holds: SaleHolds;
+}): Promise<FullLiquidation> {
+  const { diamond, account, loanId, route, sellAmount } = deps;
+  const step = 'health-factor liquidation';
+  const calls = callsOf(route);
+  if (calls.length === 0) {
+    const why = `no venue quoted sell=${sellAmount} (failed: ${route.failed.join(',') || 'none listed'})`;
+    return { send: false, ...heldWithoutRoute(step, why, [route]) };
+  }
+  const venues = venueHold({ loanId, kind: 'liquidation', holds: deps.holds, quotes: [route] });
+  const gate = gateOf(deps.client);
+  const blockNumber = await gate.getBlockNumber({ cacheTime: 0 });
+  const { verdict, detail } = await judgeCloseOut({
+    client: gate,
+    diamond,
+    account,
+    loanId,
+    step: 'triggerLiquidation',
+    sellAmount,
+    calls,
+    blockNumber,
+    intent: 'sale-first',
+    notHeard: venues.notHeard,
+    silence: venues.silence,
+    saleHold: () => saleVerdict(gate, diamond, loanId, deps.lenderTokenId, account, blockNumber),
+    sendUnread: true,
+  });
+  if (FAILING.has(detail.preview)) await venues.saleFailed();
+  if (verdict.act === 'send') return { send: true, preview: detail.preview, calls };
+  return { send: false, ...notSent(step, `preview=${detail.preview} calls=${calls.length}`, verdict, venues) };
 }
 
 export async function readLoan(
@@ -399,7 +568,7 @@ export async function readLoan(
 
 /** Null when the sale state permits a close-out; otherwise the reason not
  *  to send. A probe that throws is a reason too — never a pass. */
-async function saleVerdict(
+export async function saleVerdict(
   client: PublicClient,
   diamond: Address,
   loanId: bigint,
@@ -436,13 +605,42 @@ async function saleVerdict(
  *
  *  `none`: the loan has no health factor, so no liquidation can take it and
  *  the due-date passes may. That is a loan whose assets were not priced when
- *  it opened, or one with no collateral of its own.
+ *  it opened, one with no collateral of its own, or one whose price source has
+ *  ended and whose default now needs no price (`lastSale.ts`).
+ *
+ *  `waits`: an asset of it has no price a close-out may use, and the chain
+ *  closes it by nothing until that changes. A wait, not a fault.
+ *
+ *  Read as the liquidation itself would read it (`closeOutRead.ts`), so a price
+ *  resting on one source while a close-out may go ahead on it is an answer.
  *
  *  Every other refusal is `unread`: a price the contract does not vouch for
  *  now (stale, diverging, waiting for a cross-check, or no feed, which only a
  *  loan priced when it opened and whose feed was removed since answers) says nothing about which
  *  side of the line the loan is on, so it is never taken as healthy. */
-export type HfStanding = 'above' | 'under-water' | 'none' | { unread: string };
+export type HfStanding = 'above' | 'under-water' | 'none' | { unread: string } | { waits: string };
+
+/** Why a loan with no standing to act on is left, in a pass's own line. */
+export function noStanding(hf: { unread: string } | { waits: string }): string {
+  return 'waits' in hf ? `price-wait: ${hf.waits}` : `hf-unread:${hf.unread}`;
+}
+
+/** Where a health read puts the loan, or its refusal, which only what the loan
+ *  waits for can place ({@link standingAfterRefusal}). One rule for a single
+ *  read and for a batch (`priceWaits.ts`). Pure. */
+export function standingOfHealth(r: BatchResult): HfStanding | { refused: unknown } {
+  if (r.status === 'success') return (r.result as bigint) < HF_LIQUIDATION_THRESHOLD ? 'under-water' : 'above';
+  if (hasNoHealthFactorByDesign(classifyHfReadFailure(r.error))) return 'none';
+  // Only a refusal can be a price wait; a read that never ran says nothing.
+  return revertSelector(r.error) === undefined ? { unread: describeFailure(r.error) } : { refused: r.error };
+}
+
+/** The standing of a loan whose health read was refused, by what it waits
+ *  for. Pure. */
+export function standingAfterRefusal(refused: unknown, wait: PriceWait | null): HfStanding {
+  if (wait === null) return { unread: describeFailure(refused) };
+  return wait.closes ? 'none' : { waits: wait.why };
+}
 
 export async function hfStanding(
   client: PublicClient,
@@ -450,19 +648,13 @@ export async function hfStanding(
   loanId: bigint,
   blockNumber?: bigint,
 ): Promise<HfStanding> {
-  try {
-    const hf = (await client.readContract({
-      address: diamond,
-      abi: RISK_ABI,
-      functionName: 'calculateHealthFactor',
-      args: [loanId],
-      blockNumber,
-    })) as bigint;
-    return hf < HF_LIQUIDATION_THRESHOLD ? 'under-water' : 'above';
-  } catch (err) {
-    if (hasNoHealthFactorByDesign(classifyHfReadFailure(err))) return 'none';
-    return { unread: describeFailure(err) };
-  }
+  const read = await readOneAsCloseOut(client, diamond, { id: loanId, kind: 'HealthFactor' }, blockNumber).then(
+    (result): BatchResult => ({ status: 'success', result }),
+    (error: unknown): BatchResult => ({ status: 'failure', error }),
+  );
+  const standing = standingOfHealth(read);
+  if (typeof standing !== 'object' || !('refused' in standing)) return standing;
+  return standingAfterRefusal(standing.refused, await readPriceWait(client, diamond, loanId, blockNumber));
 }
 
 export const LEFT_TO_LIQUIDATOR = 'hf-liquidatable (left to the liquidator)';

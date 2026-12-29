@@ -13,6 +13,8 @@ import {LibDepositoryLedger} from "../libraries/LibDepositoryLedger.sol";
 import {LibReadyBalance} from "../libraries/LibReadyBalance.sol";
 import {LibOfferRefund} from "../libraries/LibOfferRefund.sol";
 import {LibSignedOffer} from "../libraries/LibSignedOffer.sol";
+import {LibOfferPriceGuard} from "../libraries/LibOfferPriceGuard.sol";
+import {LibSettingsVersion} from "../libraries/LibSettingsVersion.sol";
 import {DiamondPausable} from "../libraries/LibPausable.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {VaultFactoryFacet} from "./VaultFactoryFacet.sol";
@@ -89,20 +91,20 @@ contract OfferMaterializeFacet is DiamondPausable, IVaipakamErrors {
     ///         cross-facet call site under viaIR's stack ceiling). The
     ///         signer's stake is already free vault balance.
     /// @param creator The offer signer (on-behalf-of). @param params Terms.
-    /// @param full    #1949 — the maker's Full opt-in carried on the signed artifact
-    ///                (whole order or the slice's pro-rata share).
+    /// @param signed  What the maker signed beside the terms: the Full opt-in (#1949)
+    ///                for this fill, the price limit and the settings version.
     /// @return offerId The materialized on-chain offer id.
     function createSignedOfferVault(
         address creator,
         LibVaipakam.CreateOfferParams calldata params,
-        LibSignedOffer.MakerFull calldata full
+        LibSignedOffer.MakerSigned calldata signed
     ) external whenNotPaused returns (uint256 offerId) {
         if (msg.sender != address(this)) {
             revert UnauthorizedCrossFacetCall();
         }
         ISignatureTransfer.PermitTransferFrom memory emptyPermit;
         return _materializeSignedOffer(
-            creator, params, SignedFunding.VaultBacked, emptyPermit, bytes32(0), "", full, Source.Signed
+            creator, params, SignedFunding.VaultBacked, emptyPermit, bytes32(0), "", signed, Source.Signed
         );
     }
 
@@ -117,19 +119,19 @@ contract OfferMaterializeFacet is DiamondPausable, IVaipakamErrors {
     ///         purpose-bound escrow, never the lender's depository balance, so
     ///         the depository ledger is not drawn.
     /// @param lender The collection offer's lender. @param params The slice.
-    /// @param full   The lender's Full opt-in on the parent, per loan.
+    /// @param signed The Full opt-in on the parent, per loan, and its limits.
     /// @return offerId The slice offer id.
     function createCollectionSlice(
         address lender,
         LibVaipakam.CreateOfferParams calldata params,
-        LibSignedOffer.MakerFull calldata full
+        LibSignedOffer.MakerSigned calldata signed
     ) external whenNotPaused returns (uint256 offerId) {
         if (msg.sender != address(this)) {
             revert UnauthorizedCrossFacetCall();
         }
         ISignatureTransfer.PermitTransferFrom memory emptyPermit;
         return _materializeSignedOffer(
-            lender, params, SignedFunding.VaultBacked, emptyPermit, bytes32(0), "", full, Source.CollectionParent
+            lender, params, SignedFunding.VaultBacked, emptyPermit, bytes32(0), "", signed, Source.CollectionParent
         );
     }
 
@@ -144,14 +146,14 @@ contract OfferMaterializeFacet is DiamondPausable, IVaipakamErrors {
     function createSignedCollectionSlice(
         address signer,
         LibVaipakam.CreateOfferParams calldata params,
-        LibSignedOffer.MakerFull calldata full
+        LibSignedOffer.MakerSigned calldata signed
     ) external whenNotPaused returns (uint256 offerId) {
         if (msg.sender != address(this)) {
             revert UnauthorizedCrossFacetCall();
         }
         ISignatureTransfer.PermitTransferFrom memory emptyPermit;
         return _materializeSignedOffer(
-            signer, params, SignedFunding.VaultBacked, emptyPermit, bytes32(0), "", full, Source.SignedCollection
+            signer, params, SignedFunding.VaultBacked, emptyPermit, bytes32(0), "", signed, Source.SignedCollection
         );
     }
 
@@ -160,7 +162,8 @@ contract OfferMaterializeFacet is DiamondPausable, IVaipakamErrors {
     /// @param permit    Permit2 struct the signer signed.
     /// @param witness   The SignedOffer hash bound as the Permit2 witness.
     /// @param permitSig The Permit2 witness signature.
-    /// @param full      #1949 — the maker's Full opt-in carried on the signed artifact.
+    /// @param signed    The Full opt-in (#1949), the price limit and the settings
+    ///                  version the maker signed beside the terms.
     /// @return offerId  The materialized on-chain offer id.
     function createSignedOfferWallet(
         address creator,
@@ -168,13 +171,13 @@ contract OfferMaterializeFacet is DiamondPausable, IVaipakamErrors {
         ISignatureTransfer.PermitTransferFrom calldata permit,
         bytes32 witness,
         bytes calldata permitSig,
-        LibSignedOffer.MakerFull calldata full
+        LibSignedOffer.MakerSigned calldata signed
     ) external whenNotPaused returns (uint256 offerId) {
         if (msg.sender != address(this)) {
             revert UnauthorizedCrossFacetCall();
         }
         return _materializeSignedOffer(
-            creator, params, SignedFunding.WalletWitness, permit, witness, permitSig, full, Source.Signed
+            creator, params, SignedFunding.WalletWitness, permit, witness, permitSig, signed, Source.Signed
         );
     }
 
@@ -191,7 +194,7 @@ contract OfferMaterializeFacet is DiamondPausable, IVaipakamErrors {
         ISignatureTransfer.PermitTransferFrom memory permit,
         bytes32 witness,
         bytes memory permitSig,
-        LibSignedOffer.MakerFull memory full,
+        LibSignedOffer.MakerSigned memory signed,
         Source source
     ) private returns (uint256 offerId) {
         // v0.5 supported shapes: ERC-20 Lender-principal offer, or
@@ -204,9 +207,29 @@ contract OfferMaterializeFacet is DiamondPausable, IVaipakamErrors {
             revert SignedOfferUnsupportedShape();
         }
 
+        // What the maker signed must still hold. A collection's parent was
+        // posted, not signed: its slice adds nothing to the lender's vault and
+        // names no version.
+        if (source != Source.CollectionParent) {
+            LibSettingsVersion.requireSigned(creator, signed.limits.settingsVersion); // VLT-752
+            LibOfferPriceGuard.requireSignedForm(
+                signed.limits.maxPriceMoveBps,
+                signed.limits.refCollateralPrice1e18,
+                signed.limits.refPrincipalPrice1e18,
+                source == Source.Signed // both assets ERC-20, checked above
+            );
+        }
+
         address vault;
         (offerId, vault) = LibOfferCreate.setup(creator, params);
-        _applyMakerFull(offerId, full); // #1949
+        _applyMakerFull(offerId, signed); // #1949
+        {
+            // The loan is compared with what the maker agreed to, not with
+            // the standings read as its offer is written for this fill.
+            LibVaipakam.Offer storage made = LibVaipakam.storageSlot().offers[offerId];
+            made.principalLiquidity = signed.limits.lendingAgreed;
+            made.collateralLiquidity = signed.limits.collateralAgreed;
+        }
         uint256 amount = LibOfferCreate.creatorPullAmount(offerId, params);
 
         if (fundingMode == SignedFunding.VaultBacked) {
@@ -263,6 +286,15 @@ contract OfferMaterializeFacet is DiamondPausable, IVaipakamErrors {
         // then the Diamond opens the lien's row itself.
         LibOfferCreate.lienCreatorStake(creator, offerId, params, false);
         LibOfferCreate.finish(creator, offerId, params, LibOfferAdmission.Route.SignedMaterialize);
+        // #3358 — the limit the maker signed, measured from the prices it
+        // signed; loan creation refuses the fill where it does not stand.
+        LibOfferPriceGuard.recordSigned(
+            LibVaipakam.storageSlot(),
+            offerId,
+            signed.limits.maxPriceMoveBps,
+            signed.limits.refCollateralPrice1e18,
+            signed.limits.refPrincipalPrice1e18
+        );
     }
 
     /// @notice #1949 — the same event `ProfileFacet.setOfferCreatorFullTariff`
@@ -286,7 +318,7 @@ contract OfferMaterializeFacet is DiamondPausable, IVaipakamErrors {
     ///      of one rule. A slice's
     ///      pro-rata ceiling rounds UP, so a vetted non-zero ceiling never
     ///      arrives here as zero.
-    function _applyMakerFull(uint256 offerId, LibSignedOffer.MakerFull memory full) private {
+    function _applyMakerFull(uint256 offerId, LibSignedOffer.MakerSigned memory full) private {
         if (!full.full) return;
         LibVaipakam.Offer storage o = LibVaipakam.storageSlot().offers[offerId];
         o.creatorFull = true;

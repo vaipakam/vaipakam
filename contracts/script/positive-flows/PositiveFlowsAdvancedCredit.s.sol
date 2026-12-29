@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {NamedSettings} from "../lib/NamedSettings.sol";
 import {console} from "forge-std/console.sol";
 import {PositiveFlowsStaged} from "./PositiveFlowsStaged.sol";
 import {Signers} from "../lib/Signers.sol";
@@ -132,7 +133,12 @@ contract PositiveFlowsAdvancedCredit is PositiveFlowsStaged {
         bytes memory _sig1 = LibAcceptTestSigner.sign(diamond, _t1, borrowerKey);
         vm.startBroadcast(borrowerKey);
         weth.approve(diamond, COLLATERAL_AMOUNT);
-        uint256 loanId = OfferAcceptFacet(diamond).acceptOffer(offerId, _t1, _sig1);
+        uint256 loanId = abi.decode(
+            NamedSettings.send(
+                diamond, _t1.acceptor, abi.encodeCall(OfferAcceptFacet.acceptOffer, (offerId, _t1, _sig1))
+            ),
+            (uint256)
+        );
         vm.stopBroadcast();
         console.log("Loan initiated:", loanId);
 
@@ -777,7 +783,12 @@ contract PositiveFlowsAdvancedCredit is PositiveFlowsStaged {
         bytes memory _sig6 = LibAcceptTestSigner.sign(diamond, _t6, aliceKey);
         vm.startBroadcast(aliceKey);
         weth.approve(diamond, COLLATERAL_AMOUNT);
-        uint256 loanL1 = OfferAcceptFacet(diamond).acceptOffer(lenderOfferId, _t6, _sig6);
+        uint256 loanL1 = abi.decode(
+            NamedSettings.send(
+                diamond, _t6.acceptor, abi.encodeCall(OfferAcceptFacet.acceptOffer, (lenderOfferId, _t6, _sig6))
+            ),
+            (uint256)
+        );
         vm.stopBroadcast();
         console.log("L1 (Liam -> Alice) initiated:", loanL1);
 
@@ -897,7 +908,12 @@ contract PositiveFlowsAdvancedCredit is PositiveFlowsStaged {
         bytes memory _sig7 = LibAcceptTestSigner.sign(diamond, _t7, aliceKey);
         vm.startBroadcast(aliceKey);
         weth.approve(diamond, COLLATERAL_AMOUNT);
-        uint256 loanL1 = OfferAcceptFacet(diamond).acceptOffer(lenderOfferId, _t7, _sig7);
+        uint256 loanL1 = abi.decode(
+            NamedSettings.send(
+                diamond, _t7.acceptor, abi.encodeCall(OfferAcceptFacet.acceptOffer, (lenderOfferId, _t7, _sig7))
+            ),
+            (uint256)
+        );
         vm.stopBroadcast();
         console.log("L1 (Liam -> Alice) initiated:", loanL1);
 
@@ -941,7 +957,12 @@ contract PositiveFlowsAdvancedCredit is PositiveFlowsStaged {
         bytes memory _sig8 = LibAcceptTestSigner.sign(diamond, _t8, charlieKey);
         vm.startBroadcast(charlieKey);
         weth.approve(diamond, COLLATERAL_AMOUNT);
-        uint256 newLoanId = OfferAcceptFacet(diamond).acceptOffer(offsetOfferId, _t8, _sig8);
+        uint256 newLoanId = abi.decode(
+            NamedSettings.send(
+                diamond, _t8.acceptor, abi.encodeCall(OfferAcceptFacet.acceptOffer, (offsetOfferId, _t8, _sig8))
+            ),
+            (uint256)
+        );
         vm.stopBroadcast();
         console.log("Charlie accepted -> new loanId:", newLoanId);
 
@@ -1236,7 +1257,9 @@ contract PositiveFlowsAdvancedCredit is PositiveFlowsStaged {
         vm.stopBroadcast();
 
         vm.startBroadcast(lenderKey);
-        OfferAcceptFacet(diamond).acceptOffer(saleOfferId, _ts26, _ssig26);
+        NamedSettings.send(
+                diamond, _ts26.acceptor, abi.encodeCall(OfferAcceptFacet.acceptOffer, (saleOfferId, _ts26, _ssig26))
+            );
         vm.stopBroadcast();
         require(
             LoanFacet(diamond).getLoanDetails(loanId).lender == vm.addr(lenderKey),

@@ -1,9 +1,8 @@
 /**
- * apps/keeper — the send shape shared by the keeper's previewed sends: the
- * close-out (`closeOut.ts`) and the internal-match liquidation
- * (`matchLiquidation.ts`).
+ * apps/keeper — the send shape shared by the keeper's previewed sends, the
+ * close-out's (`closeOut.ts`) among them.
  *
- * Both decide on a preview and then send one transaction whose outcome the
+ * Each decides on a preview and then sends one transaction whose outcome the
  * log must state truthfully. Two things make that possible, and they live
  * here once:
  *

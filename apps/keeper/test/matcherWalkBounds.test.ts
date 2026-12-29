@@ -69,19 +69,26 @@ describe('groupByCreator', () => {
 describe('intentProbeVerdict', () => {
   it('reads only the low-end refusals as below the window, and every other refusal as too big', () => {
     expect(intentProbeVerdict(null)).toBe('unread');
-    expect(intentProbeVerdict({ ok: true, intentError: 0, matchError: 0 })).toBe('ok');
+    expect(intentProbeVerdict({ ok: true, intentError: 0, matchError: 0, refusal: '' })).toBe('ok');
     // Low end: BelowMinFill, CollateralUnresolvable (rounds to zero),
-    // SliceCollateralBelowFloor, SliceBelowMinOfferValue (#3242), and AmountNoOverlap (below the borrower's minimum).
-    for (const intentError of [9, 14, 18, 23]) {
-      expect(intentProbeVerdict({ ok: false, intentError, matchError: 0 })).toBe('belowWindow');
+    // and AmountNoOverlap (below the borrower's minimum).
+    for (const intentError of [9, 14]) {
+      expect(intentProbeVerdict({ ok: false, intentError, matchError: 0, refusal: '' })).toBe('belowWindow');
     }
-    expect(intentProbeVerdict({ ok: false, intentError: 0, matchError: 4 })).toBe('belowWindow');
+    expect(intentProbeVerdict({ ok: false, intentError: 0, matchError: 4, refusal: '' })).toBe('belowWindow');
+    // The lender side refused by a size floor (#3242), and by any other rule.
+    for (const refusal of ['MinCollateralBelowFloor', 'OfferBelowMinimumValue']) {
+      expect(intentProbeVerdict({ ok: false, intentError: 34, matchError: 0, refusal })).toBe('belowWindow');
+    }
+    for (const refusal of ['AssetPaused', null]) {
+      expect(intentProbeVerdict({ ok: false, intentError: 34, matchError: 0, refusal })).toBe('tooBig');
+    }
     // Collateral, the risk gate, the accept gate (KYC tier), capacity: too big.
-    expect(intentProbeVerdict({ ok: false, intentError: 0, matchError: 6 })).toBe('tooBig');
-    expect(intentProbeVerdict({ ok: false, intentError: 0, matchError: 9 })).toBe('tooBig');
-    expect(intentProbeVerdict({ ok: false, intentError: 20, matchError: 0 })).toBe('tooBig');
-    expect(intentProbeVerdict({ ok: false, intentError: 22, matchError: 0 })).toBe('tooBig');
-    expect(intentProbeVerdict({ ok: false, intentError: 0, matchError: 0 })).toBe('tooBig');
+    expect(intentProbeVerdict({ ok: false, intentError: 0, matchError: 6, refusal: '' })).toBe('tooBig');
+    expect(intentProbeVerdict({ ok: false, intentError: 0, matchError: 9, refusal: '' })).toBe('tooBig');
+    expect(intentProbeVerdict({ ok: false, intentError: 20, matchError: 0, refusal: '' })).toBe('tooBig');
+    expect(intentProbeVerdict({ ok: false, intentError: 22, matchError: 0, refusal: '' })).toBe('tooBig');
+    expect(intentProbeVerdict({ ok: false, intentError: 0, matchError: 0, refusal: '' })).toBe('tooBig');
   });
 });
 
@@ -154,10 +161,10 @@ describe('searchIntentFill', () => {
         sent.push(fill);
         const p =
           fill > 700n
-            ? { ok: false, intentError: 0, matchError: 6 }
+            ? { ok: false, intentError: 0, matchError: 6, refusal: '' }
             : fill > 200n
-              ? { ok: false, intentError: 20, matchError: 0 }
-              : { ok: true, intentError: 0, matchError: 0 };
+              ? { ok: false, intentError: 20, matchError: 0, refusal: '' }
+              : { ok: true, intentError: 0, matchError: 0, refusal: '' };
         return { verdict: intentProbeVerdict(p), preview: fill };
       },
       20,

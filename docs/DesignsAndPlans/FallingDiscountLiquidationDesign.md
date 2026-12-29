@@ -12,7 +12,7 @@ A discount that starts small and rises lets buyers compete on time. The first bu
 
 ## 2. What is built today
 
-- One entry, `triggerLiquidationDiscounted(loanId, extraData)`. Gates, in order: the buyer is not flagged; the route's switch is on; the loan is active; the sequencer is healthy; the health factor is below 1; the loan is outside the internal match priority window; the loan has a tier (a loan with no tier is refused).
+- One entry, `triggerLiquidationDiscounted(loanId, extraData)`. Gates, in order: the buyer is not flagged; the route's switch is on; the loan is active; the sequencer is healthy; the health factor is below 1; the loan has a tier (a loan with no tier is refused).
 - The discount is `loan.liqDiscountBpsAtInit`, read through `LibDiscountedLiquidation.discountFor`. Nothing after the loan's start moves it.
 - Seizure: the collateral worth the debt at the price guard's price, times one plus the discount, capped at the collateral pledged. The rest stays in the borrower's vault as the borrower's claim.
 - The lender is paid the whole debt in the lending asset. The treasury takes its ordinary share of the interest. There is no handling fee.
@@ -39,7 +39,7 @@ With the defaults (start 1%, ten steps of 30 seconds) a loan with a 7.7% cap rea
 
 **Counted time.** Time in which no buy could run for a reason outside the loan does not count. Time the platform was paused does not count. Neither does the whole of a sequencer outage window: the time the sequencer was down and the recovery period after it (one hour today), during which the sequencer gate of section 2 still refuses every buy. That recovery period is longer than the longest episode, so counting it would hand the cap to the first buyer after every outage. An episode opened before an outage continues, when buys are allowed again, from the step it had reached. The loan clock already moves due dates past the same window, and the episode reads its time from that one library (`LibLoanClock`), never from its own arithmetic. That library knows the latest outage only, so an episode that spans two outages counts the first one; an episode lasts minutes, and the result is bounded by the cap.
 
-The clock does run in three states where a buy refuses: while a loan asset is paused, while the price guard's price for the pair is stale or distrusted, and while the loan sits in the priority window (section 5). None of these keeps a log the clock could subtract. So a buyer who arrives after such a state may find a higher step than competition would have set, never above the cap. The app and the preview say when a buy would refuse and why.
+The clock does run in two states where a buy refuses: while a loan asset is paused, and while the price guard's price for the pair is stale or distrusted. Neither of these keeps a log the clock could subtract. So a buyer who arrives after such a state may find a higher step than competition would have set, never above the cap. The app and the preview say when a buy would refuse and why.
 
 **The end.** An episode ends when the loan closes by any route. While the loan stays open and may be liquidated, the episode stays, and after its last step the discount is the cap for as long as it takes. Every route that raises the health factor (a repayment, added collateral, a part sale, a cure) ends the episode itself when it leaves the health factor at 1 or above. A price recovery runs no route, so for that case anyone may clear the episode once the health factor is back at 1 or above, and the keeper's pass does. The next fall then starts at the start discount again. What remains: if the price recovers and falls again before anyone clears, the old episode is still open and may stand at the cap, which is today's fixed route. A clear on a loan that may still be liquidated is refused, so nobody can restart the price to stall a sale.
 
@@ -58,10 +58,9 @@ Steps are counted by time, never by block, because block times differ by network
 
 The settings are admin-set at first and move to governance with the other settings. The cap is not a setting of this feature: it stays the loan's own stamped tier discount.
 
-## 5. The priority window and internal match
+## 5. Internal match
 
-- **Priority window.** While a loan's loan-to-value sits in the internal match priority window, no route that sells or seizes its collateral outside the platform may run. The opening of an episode and every buy ask the same one rule (`LibInternalMatchPriority.requireOutside`). So no episode exists while the window holds a loan, and the clock starts only when outside buyers are allowed at all. If the loan falls back into the window during an episode, buys refuse while it is there and the clock keeps running: that state follows the loan's own price, and a clock that stopped on it could be held by moving the price.
-- **Internal match.** A match may settle the loan at any time, in or out of an episode, and ends the episode like any close. A match costs the borrower its per-leg fee; the start discount is below that fee and the cap is above it, so neither route is always the cheaper one and neither waits for the other.
+- **Internal match.** A match may settle the loan at any time its caller names it, in or out of an episode, and ends the episode like any close. A match costs the borrower its per-leg fee; the start discount is below that fee and the cap is above it, so neither route is always the cheaper one and neither waits for the other.
 - **The ordinary sale, the part sale and the split route** stay open throughout. A part sale that brings the health factor back to 1 makes buys refuse and lets the episode be cleared.
 
 ## 6. Buyers waiting each other out
@@ -80,7 +79,7 @@ A buyer cannot gain by opening an episode early: opening needs the loan to be li
 - `LibDiscountedLiquidation`: `currentDiscount(loanId, loan)` returns the step, the discount and the cap; it is the one rule the entry and the preview read.
 - One new storage row per loan, the episode, and three settings with their switch.
 - The entry gains the two buyer limits; the fixed signature is retired, with no second entry kept.
-- `openDiscountEpisode(loanId)`, permissionless, with the gates of section 2 and the priority window rule; it moves no funds. It refuses when an episode is already open.
+- `openDiscountEpisode(loanId)`, permissionless, with the gates of section 2; it moves no funds. It refuses when an episode is already open.
 - `clearDiscountEpisode(loanId)`, permissionless, refused while the health factor is below 1.
 - Events: episode opened (start time, start discount, cap, duration, steps), episode cleared, episode ended by a route, and the settlement event states the step, the discount paid, the cap and the price guard's price the seizure was sized at.
 - The preview returns the same figures and the time of the next step.

@@ -10,8 +10,8 @@ import {ITellor} from "../src/interfaces/ITellor.sol";
 import {IApi3ServerV1} from "../src/interfaces/IApi3ServerV1.sol";
 import {IDIAOracleV2} from "../src/interfaces/IDIAOracleV2.sol";
 import {FeedRegistryInterface} from "@vaipakam-vendor/chainlink/FeedRegistryInterface.sol";
-import {PerSecondUtilisationRateReader, IUtilisationMarket} from "../src/oracle/reference/PerSecondUtilisationRateReader.sol";
-import {AnnualRayRateReader} from "../src/oracle/reference/AnnualRayRateReader.sol";
+import {UtilisationIndexReader, IUtilisationMarket} from "../src/oracle/reference/UtilisationIndexReader.sol";
+import {RayIndexReader, IReserveMarket} from "../src/oracle/reference/RayIndexReader.sol";
 import {Erc4626RateReader} from "../src/oracle/rate/Erc4626RateReader.sol";
 import {MockChainlinkAggregator} from "./mocks/MockChainlinkAggregator.sol";
 import {MisbehavingPriceSource, ScriptedReplySource} from "./mocks/MisbehavingPriceSource.sol";
@@ -102,6 +102,16 @@ contract PriceGuardSourceShapeTest is Test {
         _assertNoInformation(0);
     }
 
+    /// @notice "Nothing found" is the oracle's own valid answer, not a failed
+    ///         read: the source has no reading, as when it was set.
+    function test_TellorWithNothingFoundHasNoReading() public {
+        api3.reply(API3_SEL, _api3Good());
+        tellor.reply(TELLOR_SEL, abi.encode(false, bytes(""), uint256(0)));
+        assertEq(uint8(_reading(0)), uint8(PriceGuardState.SecondaryReading.NoReading), "asked, nothing held");
+        assertEq(uint8(_reading(1)), uint8(PriceGuardState.SecondaryReading.Agree));
+        assertEq(_priceOf(), 20e8, "the price stands");
+    }
+
     // ─── API3 ────────────────────────────────────────────────────────────
 
     function test_Api3InEveryBadShapeIsNoInformation() public {
@@ -169,61 +179,99 @@ contract PriceGuardSourceShapeTest is Test {
         g.proposeChange(kind, subject, bytes32(uint256(uint160(address(t)))));
     }
 
-    // ─── Rate readers ────────────────────────────────────────────────────
+    // ─── Index readers ───────────────────────────────────────────────────
 
-    function test_TheUtilisationReaderReadsEveryBadShapeAsNoRate() public {
-        PerSecondUtilisationRateReader reader = new PerSecondUtilisationRateReader();
-        ScriptedReplySource market = new ScriptedReplySource();
-        address token = makeAddr("token");
-        market.reply(IUtilisationMarket.baseToken.selector, abi.encode(token));
-        market.reply(IUtilisationMarket.getUtilization.selector, abi.encode(uint256(5e17)));
-        market.reply(IUtilisationMarket.getBorrowRate.selector, abi.encode(uint64(1e9)));
-        (bool ok, uint256 r) = reader.readRate(token, address(market), bytes32(0));
-        assertTrue(ok);
-        assertEq(r, 1e9 * 365 days);
-
-        bytes[] memory bad = new bytes[](3);
-        bad[0] = hex"0000";
-        bad[1] = abi.encode(uint256(1) << 70, uint256(0));
-        bad[2] = abi.encode(uint256(1) << 70);
-        for (uint256 i; i < bad.length; ++i) {
-            market.reply(IUtilisationMarket.getBorrowRate.selector, bad[i]);
-            (ok,) = reader.readRate(token, address(market), bytes32(0));
-            assertFalse(ok, "a bad shape is no rate");
-        }
-        market.huge(IUtilisationMarket.getBorrowRate.selector, 20_000);
-        (ok,) = reader.readRate(token, address(market), bytes32(0));
-        assertFalse(ok, "a huge reply is no rate");
-        market.fail(IUtilisationMarket.getBorrowRate.selector);
-        (ok,) = reader.readRate(token, address(market), bytes32(0));
-        assertFalse(ok, "a revert is no rate");
-        // A base token word that is not an address.
-        market.reply(IUtilisationMarket.getBorrowRate.selector, abi.encode(uint64(1e9)));
-        market.reply(IUtilisationMarket.baseToken.selector, abi.encode(uint256(1) << 200));
-        (ok,) = reader.readRate(token, address(market), bytes32(0));
-        assertFalse(ok, "a bad address word is no rate");
+    /// @dev The shape-2 market's totals: `index` booked at `at`.
+    function _totals(uint256 index, uint256 at) internal pure returns (bytes memory) {
+        return abi.encode(uint256(1e15), index, uint256(0), uint256(0), uint256(2e6), uint256(1e6), at, uint256(0));
     }
 
-    function test_TheAnnualRayReaderCopiesOnlyTheWordsItReads() public {
-        AnnualRayRateReader reader = new AnnualRayRateReader();
+    function test_TheUtilisationReaderReadsEveryBadShapeAsNoIndex() public {
+        vm.warp(1_800_000_000);
+        UtilisationIndexReader reader = new UtilisationIndexReader();
         ScriptedReplySource market = new ScriptedReplySource();
-        bytes4 sel = bytes4(keccak256("getReserveData(address)"));
-        uint256[15] memory record;
-        record[4] = 5e25;
-        market.reply(sel, abi.encode(record));
-        (bool ok, uint256 r) = reader.readRate(asset, address(market), bytes32(0));
+        address token = makeAddr("token");
+        bytes memory good = _totals(2e15, block.timestamp - 100);
+        market.reply(IUtilisationMarket.baseToken.selector, abi.encode(token));
+        market.reply(IUtilisationMarket.totalsBasic.selector, good);
+        market.reply(IUtilisationMarket.getUtilization.selector, abi.encode(uint256(5e17)));
+        market.reply(IUtilisationMarket.getBorrowRate.selector, abi.encode(uint64(1e9)));
+        (bool ok, uint256 i) = reader.readIndex(token, address(market), bytes32(0));
         assertTrue(ok);
-        assertEq(r, 5e16);
-        market.reply(sel, abi.encode(uint256(1), uint256(2), uint256(3), uint256(4)));
-        (ok,) = reader.readRate(asset, address(market), bytes32(0));
-        assertFalse(ok, "a short record is no rate");
-        market.fail(sel);
-        (ok,) = reader.readRate(asset, address(market), bytes32(0));
-        assertFalse(ok, "a revert is no rate");
-        // A huge record is read up to the rate's word only: no rate in it.
+        assertEq(i, 2e15 + 2e15 * 1e9 * 100 / 1e18);
+        market.reply(IUtilisationMarket.totalBorrow.selector, abi.encode(1e6 * i / 1e15));
+        assertTrue(reader.confirmsIndex(token, address(market), bytes32(0), i));
+
+        bytes4[4] memory asked = [
+            IUtilisationMarket.getBorrowRate.selector,
+            IUtilisationMarket.totalsBasic.selector,
+            IUtilisationMarket.getUtilization.selector,
+            IUtilisationMarket.baseToken.selector
+        ];
+        bytes[4] memory answers = [abi.encode(uint64(1e9)), good, abi.encode(uint256(5e17)), abi.encode(token)];
+        for (uint256 k; k < 4; ++k) {
+            market.reply(asked[k], hex"0000");
+            (ok,) = reader.readIndex(token, address(market), bytes32(0));
+            assertFalse(ok, "a short reply is no index");
+            market.huge(asked[k], 20_000);
+            (ok,) = reader.readIndex(token, address(market), bytes32(0));
+            assertFalse(ok, "a huge reply is no index");
+            market.fail(asked[k]);
+            (ok,) = reader.readIndex(token, address(market), bytes32(0));
+            assertFalse(ok, "a revert is no index");
+            market.reply(asked[k], answers[k]);
+        }
+        // Words out of range: a rate above 64 bits, a token above 160, an
+        // index below its start or above 64 bits, a booking in the future.
+        market.reply(IUtilisationMarket.getBorrowRate.selector, abi.encode(uint256(1) << 70));
+        (ok,) = reader.readIndex(token, address(market), bytes32(0));
+        assertFalse(ok);
+        market.reply(IUtilisationMarket.getBorrowRate.selector, answers[0]);
+        bytes[3] memory bad =
+            [_totals(1e14, 1), _totals(uint256(1) << 64, 1), _totals(2e15, block.timestamp + 1)];
+        for (uint256 k; k < 3; ++k) {
+            market.reply(IUtilisationMarket.totalsBasic.selector, bad[k]);
+            (ok,) = reader.readIndex(token, address(market), bytes32(0));
+            assertFalse(ok);
+            assertFalse(reader.confirmsIndex(token, address(market), bytes32(0), i));
+        }
+        market.reply(IUtilisationMarket.totalsBasic.selector, good);
+        market.reply(IUtilisationMarket.baseToken.selector, abi.encode(uint256(1) << 200));
+        (ok,) = reader.readIndex(token, address(market), bytes32(0));
+        assertFalse(ok);
+        market.fail(IUtilisationMarket.totalBorrow.selector);
+        assertFalse(reader.confirmsIndex(token, address(market), bytes32(0), i), "no second answer, not borne out");
+    }
+
+    function test_TheRayReaderReadsEveryBadShapeAsNoIndex() public {
+        RayIndexReader reader = new RayIndexReader();
+        ScriptedReplySource market = new ScriptedReplySource();
+        bytes4 sel = IReserveMarket.getReserveNormalizedVariableDebt.selector;
+        bytes4 record_ = bytes4(keccak256("getReserveData(address)"));
+        market.reply(sel, abi.encode(uint256(1.1e27)));
+        (bool ok, uint256 i) = reader.readIndex(asset, address(market), bytes32(0));
+        assertTrue(ok);
+        assertEq(i, 1.1e27);
+        uint256[15] memory record;
+        record[3] = 1.09e27;
+        market.reply(record_, abi.encode(record));
+        assertTrue(reader.confirmsIndex(asset, address(market), bytes32(0), i));
+        market.reply(record_, abi.encode(uint256(1), uint256(2), uint256(3)));
+        assertFalse(reader.confirmsIndex(asset, address(market), bytes32(0), i), "a short record");
+        market.huge(record_, 20_000);
+        assertFalse(reader.confirmsIndex(asset, address(market), bytes32(0), i), "no index in a huge empty record");
+        market.fail(record_);
+        assertFalse(reader.confirmsIndex(asset, address(market), bytes32(0), i));
+
+        market.reply(sel, hex"0000");
+        (ok,) = reader.readIndex(asset, address(market), bytes32(0));
+        assertFalse(ok, "a short reply");
         market.huge(sel, 20_000);
-        (ok,) = reader.readRate(asset, address(market), bytes32(0));
-        assertFalse(ok, "a huge record with a zero rate word is no rate");
+        (ok,) = reader.readIndex(asset, address(market), bytes32(0));
+        assertFalse(ok, "a huge reply");
+        market.fail(sel);
+        (ok,) = reader.readIndex(asset, address(market), bytes32(0));
+        assertFalse(ok, "a revert");
     }
 
     function test_TheVaultReaderRefusesEveryBadShapeByName() public {

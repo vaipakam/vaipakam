@@ -177,6 +177,7 @@ import {
 } from './offerRoutes';
 import { handleLoopClosure, handleRewardsClaimed } from './rewardRoutes';
 import { handleTermsWallet } from './termsRoutes';
+import { handleAssetPauses } from './assetPauses';
 import { handleLoansDueOn } from './dueOnDate';
 import { BACKING_SNAPSHOT_COST, captureBackingSnapshot, handleRecyclingSeries } from './recycleRoutes';
 import {
@@ -764,6 +765,15 @@ const worker = {
     // T-078 — resolve the Secrets Store RPC bindings once, at the
     // boundary; every route handler receives the plain resolved env.
     const resolved = await resolveEnv(env);
+
+    // ─── /assets/pauses ─────────────────────────────────────────
+    // #3978 — the per-asset pauses in force on one network, each with its
+    // ground and notice hash, and the record of pauses, notices and lifts.
+    if (url.pathname === '/assets/pauses') {
+      if (req.method === 'OPTIONS') return handleOffersPreflight();
+      if (req.method === 'GET') return handleAssetPauses(req, resolved);
+      return new Response('Not found', { status: 404 });
+    }
 
     // ─── /config/:chainId ───────────────────────────────────────
     // RPC read-diet PR B — display protocol-config snapshot (public,

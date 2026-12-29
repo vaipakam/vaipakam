@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LoanClockFacet} from "./LoanClockFacet.sol";
 import {LibBasketSlot} from "../libraries/LibBasketSlot.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibTerms} from "../libraries/LibTerms.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibDepositoryLedger} from "../libraries/LibDepositoryLedger.sol";
+import {InstantMarketFacet} from "./InstantMarketFacet.sol";
 import {LibTiming} from "../libraries/LibTiming.sol";
+import {LibFacet} from "../libraries/LibFacet.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 import {DiamondPausable} from "../libraries/LibPausable.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
@@ -14,6 +18,7 @@ import {SaleExitVerdictFacet} from "./SaleExitVerdictFacet.sol";
 import {EarlyWithdrawalDirectFacet} from "./EarlyWithdrawalDirectFacet.sol";
 import {InstantTakeoverFacet} from "./InstantTakeoverFacet.sol";
 import {LenderAdvanceFacet} from "./LenderAdvanceFacet.sol";
+import {LenderAdvanceRuleFacet} from "./LenderAdvanceRuleFacet.sol";
 import {LibAdvance} from "../libraries/LibAdvance.sol";
 import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 import {LibIntentFill} from "../libraries/LibIntentFill.sol";
@@ -85,12 +90,13 @@ contract LenderCashOutFacet is DiamondReentrancyGuard, DiamondPausable {
         bytes reason;
     }
 
-    /// @notice The route that already stands on a position and excludes the
-    ///         others (§3: one open route per position).
+    /// @notice The lender's own route that already stands on a position and
+    ///         excludes the others (§3: one open route per position). The
+    ///         borrower's offset is not one: it excludes nothing here and is
+    ///         stated in {CashOptions.offsetOfferId}.
     enum OpenRoute {
         None,
         Listing,
-        Offset,
         Advance
     }
 
@@ -118,6 +124,14 @@ contract LenderCashOutFacet is DiamondReentrancyGuard, DiamondPausable {
     ///                        slot is chosen: 85% of the outstanding principal.
     ///                        A slot's own share and rate lower it; read
     ///                        `previewAdvance` for a figure a slot would pay.
+    /// @param dueAt           The loan's due date.
+    /// @param graceEndsAt     The last day of its grace period: how long the
+    ///                        loan can stay open without a sale, and what a
+    ///                        standing buyer's terms are held against.
+    /// @param offsetOfferId   The borrower's open offset offer on the loan, or
+    ///                        0. It closes the loan when it is taken and pays
+    ///                        whoever holds the position then, so a buyer can
+    ///                        be paid off early.
     struct CashOptions {
         uint256 loanId;
         address holder;
@@ -128,6 +142,9 @@ contract LenderCashOutFacet is DiamondReentrancyGuard, DiamondPausable {
         SourceKind[] sourceKinds;
         uint256 maxSellPrincipal;
         uint256 advanceCeiling;
+        uint256 dueAt;
+        uint256 graceEndsAt;
+        uint256 offsetOfferId;
     }
 
     /// @notice At most this many sources per call (§4).
@@ -219,21 +236,30 @@ contract LenderCashOutFacet is DiamondReentrancyGuard, DiamondPausable {
         o.sellNow = ChoiceVerdict(direct.length == 0, direct);
         o.sellAtMyPrice = ChoiceVerdict(listing.length == 0, listing);
         SaleExitVerdictFacet.SaleRefusal[] memory adv =
-            LenderAdvanceFacet(address(this)).advanceRefusals(loanId, caller, amount);
+            LenderAdvanceRuleFacet(address(this)).advanceRefusals(loanId, caller, amount);
         o.borrowAgainstIt = ChoiceVerdict(adv.length == 0, adv);
 
         if (LibAdvance.locked(s, loanId)) o.openRoute = OpenRoute.Advance;
         else if (s.loanToSaleOfferId[loanId] != 0) o.openRoute = OpenRoute.Listing;
-        else if (s.loanToOffsetOfferId[loanId] != 0) o.openRoute = OpenRoute.Offset;
+        o.offsetOfferId = s.loanToOffsetOfferId[loanId];
 
         // The kinds of source the holder may name: a standing buy offer, a
         // buying slot, and a takeover slot where the instant market runs.
-        o.sourceKinds = new SourceKind[](s.instantCfg.enabled ? 3 : 2);
+        // A basket loan (#4537) is sold to a buy offer only: a slot is priced
+        // on one pair.
+        uint256 kinds = LibLoanCollateral.isBasket(loan) ? 1 : (s.instantCfg.enabled ? 3 : 2);
+        o.sourceKinds = new SourceKind[](kinds);
         o.sourceKinds[0] = SourceKind.BuyOffer;
-        o.sourceKinds[1] = SourceKind.BuyingSlot;
-        if (s.instantCfg.enabled) o.sourceKinds[2] = SourceKind.TakeoverSlot;
+        if (kinds > 1) o.sourceKinds[1] = SourceKind.BuyingSlot;
+        if (kinds > 2) o.sourceKinds[2] = SourceKind.TakeoverSlot;
         o.maxSellPrincipal = loan.principal;
         o.advanceCeiling = (loan.principal * LenderAdvanceFacet(address(this)).ADVANCE_MAX_SHARE_BPS()) / 10_000;
+        (o.dueAt, o.graceEndsAt) = _loanEnd(loanId);
+    }
+
+    /// @dev The loan's due date and the end of its grace period, by the clock.
+    function _loanEnd(uint256 loanId) private view returns (uint256 dueAt, uint256 graceEndsAt) {
+        (dueAt, graceEndsAt,) = LoanClockFacet(address(this)).standingBuyerEnd(loanId, block.timestamp);
     }
 
     // ─── Sell now ───────────────────────────────────────────────────────
@@ -336,20 +362,27 @@ contract LenderCashOutFacet is DiamondReentrancyGuard, DiamondPausable {
      * @notice Give or withdraw a slot's consent to buy existing loans at a
      *         price. Separate from the instant market's takeover consent.
      *         Cleared whenever the slot's terms are set again.
+     * @dev    A slot kept for authorized solvers can't give it: anyone may
+     *         sell into a buying slot.
+     * @param  validUntil The last time this transaction may run.
      */
-    function setBuyingSlot(address lendingAsset, address collateralAsset, uint8 slot, bool consent)
-        external
-        nonReentrant
-        whenNotPaused
-    {
+    function setBuyingSlot(
+        address lendingAsset,
+        address collateralAsset,
+        uint8 slot,
+        bool consent,
+        uint64 validUntil
+    ) external nonReentrant whenNotPaused {
         LibBasketSlot.requirePairKey(collateralAsset);
+        LibTiming.requireDeadline(validUntil);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         if (consent) {
-            LibVaipakam.assertMayOpenScreen(msg.sender);
+            LibTerms.requireSettingForOpening(msg.sender, true);
             LibProtectedAccount.requireCanOpen(msg.sender);
-            if (!s.lenderIntent[msg.sender][lendingAsset][collateralAsset][slot].active) {
-                revert LibIntentFill.LenderIntentInactive();
-            }
+            LibVaipakam.LenderIntent storage intent =
+                s.lenderIntent[msg.sender][lendingAsset][collateralAsset][slot];
+            if (!intent.active) revert LibIntentFill.LenderIntentInactive();
+            if (intent.requiresKeeperAuth) revert InstantMarketFacet.InstantSlotSolverOnly();
         }
         s.buyingSlot[msg.sender][lendingAsset][collateralAsset][slot] =
             LibVaipakam.BuyingSlot({consent: consent, setAt: uint64(block.timestamp)});
@@ -406,7 +439,16 @@ contract LenderCashOutFacet is DiamondReentrancyGuard, DiamondPausable {
                 || priceBps > LibVaipakam.BASIS_POINTS || validUntil <= block.timestamp || earliest >= validUntil
                 || validUntil > block.timestamp + LibSaleInstruction.MAX_LIFETIME
         ) revert LibSaleInstruction.SaleInstructionInvalid(uint8(kind), priceBps, earliest, validUntil);
+        // #4537 — a basket loan is not sold to a buying slot, so an
+        // instruction that could never run is refused where it is set.
+        if (LibLoanCollateral.isBasket(s.loans[loanId])) revert LibLoanCollateral.BasketNotSupported(msg.sig);
+        // The run is a sale: refused on a closing network, never asked the
+        // Terms. Clearing the instruction asks nothing.
+        LibTerms.requireSettingForSale(msg.sender, true);
         LibSaleInstruction.requireHolderFree(holder);
+        // The sale is somebody else's step, which makes no vault for the
+        // seller it pays (VLT-034), so the holder's is made here.
+        LibFacet.vaultOf(holder);
         s.saleInstruction[loanId] = LibVaipakam.SaleInstruction({
             holder: holder,
             kind: kind,
@@ -595,15 +637,18 @@ contract LenderCashOutFacet is DiamondReentrancyGuard, DiamondPausable {
     ///                       measures what arrives. The holder's earned
     ///                       interest is not in it: it stays a seller claim on
     ///                       the loan, paid as the borrower pays interest.
+    /// @return dueAt         The loan's due date.
+    /// @return graceEndsAt   The last day of its grace period.
     function previewTakeover(uint256 loanId, address caller, address incoming, uint8 slot)
         external
         view
-        returns (bool accepted, bytes memory refusal, uint256 principalPaid)
+        returns (bool accepted, bytes memory refusal, uint256 principalPaid, uint256 dueAt, uint256 graceEndsAt)
     {
+        (dueAt, graceEndsAt) = _loanEnd(loanId);
         try InstantTakeoverFacet(address(this)).requireTakeoverAdmissible(loanId, caller, incoming, slot) returns (uint256 principal) {
-            return (true, "", principal);
+            return (true, "", principal, dueAt, graceEndsAt);
         } catch (bytes memory reason) {
-            return (false, reason, 0);
+            return (false, reason, 0, dueAt, graceEndsAt);
         }
     }
 
@@ -613,16 +658,19 @@ contract LenderCashOutFacet is DiamondReentrancyGuard, DiamondPausable {
     ///         the deadline, the pause and the seller's least. Under the
     ///         holder's instruction the price is the holder's own. A token
     ///         that charges on transfer delivers
-    ///         less than the price; the sale measures what arrives.
+    ///         less than the price; the sale measures what arrives. Also
+    ///         states the loan's due date and the last day of its grace
+    ///         period, the two dates the slot's terms are held against.
     function previewSellToSlot(uint256 loanId, address caller, address incoming, uint8 slot)
         external
         view
-        returns (bool accepted, bytes memory refusal, uint256 price)
+        returns (bool accepted, bytes memory refusal, uint256 price, uint256 dueAt, uint256 graceEndsAt)
     {
+        (dueAt, graceEndsAt) = _loanEnd(loanId);
         try InstantTakeoverFacet(address(this)).requireSellToSlotAdmissible(loanId, caller, incoming, slot) returns (uint256 p) {
-            return (true, "", p);
+            return (true, "", p, dueAt, graceEndsAt);
         } catch (bytes memory reason) {
-            return (false, reason, 0);
+            return (false, reason, 0, dueAt, graceEndsAt);
         }
     }
 

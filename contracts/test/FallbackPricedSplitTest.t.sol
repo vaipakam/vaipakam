@@ -11,6 +11,7 @@ import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
 import {SetupTest} from "./SetupTest.t.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibFallback} from "../src/libraries/LibFallback.sol";
+import {LibNumeraireValue} from "../src/libraries/LibNumeraireValue.sol";
 import {ClaimFacet} from "../src/facets/ClaimFacet.sol";
 import {ClaimViewFacet} from "../src/facets/ClaimViewFacet.sol";
 import {OracleFacet} from "../src/facets/OracleFacet.sol";
@@ -24,16 +25,10 @@ import {LibTestPriceGuard} from "./helpers/LibTestPriceGuard.sol";
 
 /**
  * @title  FallbackPricedSplitTest
- * @notice #1281 item 027. The fallback split takes its oracle availability
- *         from the price reads, never from the size of a converted amount,
- *         and sizes the lender's slice as the collateral NEEDED to cover the
- *         lender's due (rounded up, lender first).
- *
- *         Before: a lender due whose collateral equivalent rounded down to
- *         zero read as an oracle failure, so a fully priced loan sent the
- *         whole collateral to the lender and emitted the oracle-unavailable
- *         event; and a floored slice could be worth up to one collateral unit
- *         less than the due at the very price it was sized at.
+ * @notice #1281 item 027, #5020. The fallback split is done at a price the
+ *         guard vouches for or not at all, whatever the size of a converted
+ *         amount, and sizes the lender's slice as the collateral NEEDED to
+ *         cover the lender's due (rounded up, lender first).
  *
  * @dev    Every expected figure is computed here from the loan's terms and
  *         the mocked prices, never read back from the split under test. The
@@ -95,47 +90,34 @@ contract FallbackPricedSplitTest is SetupTest {
     }
 
     /// @dev Enters the fallback at `collateralPrice` (principal at par) and
-    ///      returns the snapshot's three slices plus whether the
-    ///      oracle-unavailable event was emitted.
+    ///      returns the snapshot's three slices.
     function _enterAt(uint256 collateralPrice)
         internal
-        returns (uint256 lc, uint256 tc, uint256 bc, bool unavailableEmitted)
+        returns (uint256 lc, uint256 tc, uint256 bc)
     {
         _seed();
         mockOraclePrice(mockERC20, PAR, 8);
         mockOraclePrice(mockCollateralERC20, collateralPrice, 8);
-        vm.recordLogs();
         _enterFallbackViaProducer(LOAN);
-        unavailableEmitted = _emitted(vm.getRecordedLogs());
         uint256 due;
-        (lc, tc, bc, due, , , ) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(LOAN);
+        (lc, tc, bc, due, , ) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(LOAN);
         assertEq(due, DUE, "fixture-live: the due is principal plus the 3% bonus");
     }
 
-    function _emitted(Vm.Log[] memory logs) internal pure returns (bool) {
-        bytes32 topic = FallbackCustodyFacet.LiquidationFallbackOracleUnavailable.selector;
-        for (uint256 i; i < logs.length; ++i) {
-            if (logs[i].topics.length > 0 && logs[i].topics[0] == topic) return true;
-        }
-        return false;
-    }
-
-    // ── availability comes from the price reads ─────────────────────────
+    // ── a small slice is still a split ──────────────────────────────────
 
     /// @notice A priced loan whose lender due is worth less than one unit of
-    ///         collateral is a fair-value split, not the oracle-unavailable
-    ///         branch: the lender takes the one unit that covers the due, the
-    ///         borrower keeps the rest. The pre-fix code read the zero floored
-    ///         slice as an oracle failure and handed the lender all 1,000.
-    function test_pricedSliceBelowOneUnit_isASplit_notOracleUnavailable() public {
+    ///         collateral is a fair-value split like any other: the lender
+    ///         takes the one unit that covers the due, the borrower keeps the
+    ///         rest.
+    function test_pricedSliceBelowOneUnit_isASplit() public {
         // 1 collateral token (1e18 units) at 1e30 / 1e8 = $1e22, so one unit
         // is worth $1e4 and the $1,030 due is ~0.1 unit: floor 0, ceil 1.
         uint256 price = 1e30;
         uint256 exact = (DUE * PAR) / price;
         assertEq(exact, 0, "fixture-live: the floored equivalent is zero");
 
-        (uint256 lc, uint256 tc, uint256 bc, bool unavailable) = _enterAt(price);
-        assertFalse(unavailable, "a priced split emits no oracle-unavailable event");
+        (uint256 lc, uint256 tc, uint256 bc) = _enterAt(price);
         assertEq(lc, 1, "the lender takes the one unit that covers the due");
         assertEq(tc, (TREASURY_DUE * PAR) / price, "the treasury slice rounds down (to zero here)");
         assertEq(bc, COLLATERAL - lc - tc, "the borrower keeps the rest");
@@ -150,25 +132,75 @@ contract FallbackPricedSplitTest is SetupTest {
         assertEq(ceiled, floored + 1, "fixture-live: the conversion has a remainder");
         assertLt((floored * price) / PAR, DUE, "fixture-live: a floored slice falls short of the due");
 
-        (uint256 lc, uint256 tc, uint256 bc, bool unavailable) = _enterAt(price);
-        assertFalse(unavailable, "priced");
+        (uint256 lc, uint256 tc, uint256 bc) = _enterAt(price);
         assertEq(lc, ceiled, "the lender slice is the collateral needed, rounded up");
         assertGe((lc * price) / PAR, DUE, "and it is worth at least the due at the entry price");
         assertEq(tc, (TREASURY_DUE * PAR) / price, "the treasury slice rounds down");
         assertEq(bc, COLLATERAL - lc - tc, "the borrower takes the remainder");
     }
 
-    /// @notice A genuinely unpriced leg still takes the full-collateral branch
-    ///         and says so. The price read fails with a missing feed, and the
-    ///         real `OracleFacet.getAssetPriceStatus` classifies it.
-    function test_unpricedLeg_isTheFullCollateralBranch() public {
+    /// @notice An asset whose settings name no source is refused by name: the
+    ///         entry moves nothing, and the same entry goes through once the
+    ///         asset has a price (#5020). The price read fails with a missing
+    ///         source, and the real `OracleFacet.getAssetPriceStatus`
+    ///         classifies it.
+    /// @custom:spec PRC-018 functional
+    function test_missingCollateralPrice_refusesTheSplit() public {
         _seed();
         mockOraclePrice(mockERC20, PAR, 8);
         _priceRevertsWith(mockCollateralERC20, OracleFacet.NoPriceFeed.selector);
-        _assertFullCollateralBranch();
+        _assertEntryRefusedWith(_missing(mockCollateralERC20));
     }
 
-    // ── #666: a distrusted price refuses, a missing one does not ────────
+    /// @notice The same for the lending asset.
+    function test_missingPrincipalPrice_refusesTheSplit() public {
+        _seed();
+        mockOraclePrice(mockCollateralERC20, PAR, 8);
+        _priceRevertsWith(mockERC20, OracleFacet.NoPriceFeed.selector);
+        _assertEntryRefusedWith(_missing(mockERC20));
+    }
+
+    /// @notice A token whose `decimals()` cannot be read is a failed read, not
+    ///         a missing source: refused by that name, on either asset.
+    function test_unreadableDecimals_refuseTheSplit() public {
+        _seed();
+        mockOraclePrice(mockERC20, PAR, 8);
+        mockOraclePrice(mockCollateralERC20, PAR, 8);
+        address[2] memory tokens = [mockCollateralERC20, mockERC20];
+        for (uint256 i; i < 2; ++i) {
+            uint256 snap = vm.snapshotState();
+            vm.mockCallRevert(tokens[i], abi.encodeWithSignature("decimals()"), "");
+            _assertEntryRefusedWith(
+                abi.encodeWithSelector(LibNumeraireValue.TokenDecimalsUnreadable.selector, tokens[i])
+            );
+            vm.revertToState(snap);
+            vm.mockCall(tokens[i], abi.encodeWithSignature("decimals()"), abi.encode(uint8(18)));
+        }
+    }
+
+    /// @notice {LibFallback.tryOracleRate} tells its three answers apart: a
+    ///         price, none, and a refusal for each failed read.
+    function test_rateRead_threeAnswers() public {
+        LibFallbackRateHarness h = new LibFallbackRateHarness();
+        mockOraclePrice(mockERC20, PAR, 8);
+        mockOraclePrice(mockCollateralERC20, 2 * PAR, 8);
+        assertTrue(h.priced(address(diamond), mockCollateralERC20, mockERC20), "a price");
+
+        vm.mockCallRevert(mockCollateralERC20, abi.encodeWithSignature("decimals()"), "");
+        vm.expectRevert(
+            abi.encodeWithSelector(LibNumeraireValue.TokenDecimalsUnreadable.selector, mockCollateralERC20)
+        );
+        h.priced(address(diamond), mockCollateralERC20, mockERC20);
+
+        _priceRevertsWith(mockCollateralERC20, OracleFacet.StalePriceData.selector);
+        vm.expectRevert(OracleFacet.StalePriceData.selector);
+        h.priced(address(diamond), mockCollateralERC20, mockERC20);
+
+        _priceRevertsWith(mockCollateralERC20, OracleFacet.NoPriceFeed.selector);
+        assertFalse(h.priced(address(diamond), mockCollateralERC20, mockERC20), "none");
+    }
+
+    // ── #666: a distrusted price refuses by its own error ───────────────
 
     /// @notice A leg whose price exists but which every responding secondary
     ///         oracle disagrees with is DISTRUSTED, not missing: the fallback
@@ -211,17 +243,16 @@ contract FallbackPricedSplitTest is SetupTest {
         _assertEntryRefusedWith(crossCheck);
     }
 
-    /// @notice A leg with NO price decides the split whatever the other leg
-    ///         says: the pair cannot be priced either way, so a distrusted
-    ///         price on the other leg does not hold up the full-collateral
-    ///         branch the missing price already calls for.
+    /// @notice Where one asset has no source and the other's price is
+    ///         distrusted, the refusal names the missing one: that is the one
+    ///         waiting alone does not bring back.
     ///         "No price" is only {NoPriceFeed}, the guard's settings naming
     ///         no source (#4003): a stale answer is a distrusted price, below.
-    function test_missingPriceWins_overADistrustedOtherLeg() public {
+    function test_missingPrice_isNamedBeforeADistrustedOne() public {
         _seed();
         _priceRevertsWith(mockERC20, OracleFacet.OraclePriceDivergence.selector);
         _priceRevertsWith(mockCollateralERC20, OracleFacet.NoPriceFeed.selector);
-        _assertFullCollateralBranch();
+        _assertEntryRefusedWith(_missing(mockCollateralERC20));
     }
 
     /// @notice A stale answer is a DISTRUSTED price, never "no price"
@@ -246,15 +277,8 @@ contract FallbackPricedSplitTest is SetupTest {
         );
     }
 
-    function _assertFullCollateralBranch() internal {
-        vm.recordLogs();
-        _enterFallbackViaProducer(LOAN);
-        bool unavailable = _emitted(vm.getRecordedLogs());
-        (uint256 lc, uint256 tc, uint256 bc, , , , ) =
-            ClaimViewFacet(address(diamond)).getFallbackSnapshot(LOAN);
-        assertTrue(unavailable, "the oracle-unavailable event is emitted");
-        assertEq(lc, COLLATERAL, "the lender takes the whole collateral");
-        assertEq(tc + bc, 0, "treasury and borrower take nothing");
+    function _missing(address asset) internal pure returns (bytes memory) {
+        return abi.encodeWithSelector(LibFallback.CloseOutPriceMissing.selector, asset);
     }
 
     /// @dev Drives the producer's steps by hand so the revert can be expected
@@ -265,20 +289,17 @@ contract FallbackPricedSplitTest is SetupTest {
     }
 
     function _assertEntryRefusedWith(bytes memory refusal) internal {
-        LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(LOAN);
-        vm.startPrank(address(diamond));
-        CollateralLienFacet(address(diamond)).releaseCollateralLien(LOAN);
-        LibTestOutflow.withdrawERC20(address(diamond), l.borrower, l.collateralAsset, address(diamond), l.collateralAmount);
+        _ensureCollateralLien(LOAN);
+        vm.prank(address(diamond));
         vm.expectRevert(refusal);
         FallbackCustodyFacet(address(diamond)).enterFallback(LOAN);
-        vm.stopPrank();
 
         assertEq(
             uint8(LoanFacet(address(diamond)).getLoanDetails(LOAN).status),
             uint8(LibVaipakam.LoanStatus.Active),
             "the refused entry left the loan Active"
         );
-        (uint256 lc, uint256 tc, uint256 bc, , , bool active, ) =
+        (uint256 lc, uint256 tc, uint256 bc, , , bool active) =
             ClaimViewFacet(address(diamond)).getFallbackSnapshot(LOAN);
         assertFalse(active, "no fallback snapshot was written");
         assertEq(lc + tc + bc, 0, "and no split was recorded");
@@ -287,6 +308,10 @@ contract FallbackPricedSplitTest is SetupTest {
 
 /// @dev Exposes the pure conversions of {LibFallback} to the fuzzer.
 contract LibFallbackRateHarness {
+    function priced(address diamond, address collateral, address principal) external view returns (bool ok) {
+        (ok,) = LibFallback.tryOracleRate(diamond, collateral, principal);
+    }
+
     function toCollateral(uint256 num, uint256 den, uint256 x, bool up) external pure returns (uint256) {
         return LibFallback.toCollateral(
             LibFallback.Rate({num: num, den: den}), x, up ? Math.Rounding.Ceil : Math.Rounding.Floor

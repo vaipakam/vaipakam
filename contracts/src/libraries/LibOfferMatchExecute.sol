@@ -80,7 +80,16 @@ library LibOfferMatchExecute {
     /// @custom:event-category state-change/offer-mutation
     event OfferClosed(uint256 indexed offerId, OfferCloseReason reason);
 
+    /// @notice One of the two offers is on the wrong side: a match takes a
+    ///         lender's offer first and a borrower's second.
     error InvalidOfferType();
+    /// @notice No offer is stored under this id.
+    error MatchOfferNotFound(uint256 offerId);
+    /// @notice The match core refused with a verdict that has no error of its
+    ///         own (`LibOfferMatch.MatchError`, by its number).
+    error MatchRefused(uint8 verdict);
+    /// @notice The accept of the matched offer stopped and gave no reason.
+    error MatchAcceptFailed();
     error OfferAlreadyAccepted();
     error FunctionDisabled(uint8 whichFlag);
     error AssetMismatch();
@@ -92,7 +101,9 @@ library LibOfferMatchExecute {
     ///         would carry; see `LibOfferMatch.MatchError.LifecycleTermsMismatch`.
     error LifecycleTermsMismatch();
     error MatchHFTooLow();
-    error VaultWithdrawFailed();
+    /// @notice The matched loan's loan-to-value would be above what the
+    ///         collateral's liquidity tier allows.
+    error MatchLtvAboveTier();
     /// @notice #576 — a refinance-tagged offer was passed to `matchOffers`.
     ///         Refinance-tagged offers carry a collateral carry-over contract
     ///         that only the direct accept-and-refinance path can honour
@@ -103,6 +114,9 @@ library LibOfferMatchExecute {
     ///         range matcher; it is a full, all-or-nothing transfer accepted only
     ///         through the direct `acceptOffer` path. See LenderSaleVehicleRedesign.md.
     error SaleVehicleNotMatchable();
+    /// @notice The offers are for an NFT rental. A match opens loans of ERC-20
+    ///         tokens only; a rental offer is accepted directly.
+    error RentalNotMatchable();
     /// @notice #1001 (S3, Codex #1070) — a linked Preclose Option-3 offset offer
     ///         (`offsetOfferToLoanId[lenderOfferId] != 0`) cannot be filled
     ///         through the matcher; it must settle via the direct `acceptOffer` →
@@ -161,26 +175,15 @@ library LibOfferMatchExecute {
     ///         the LIF split all resolve to the original external caller.
     /// @param lenderOfferId    The lender (lend) offer being matched.
     /// @param borrowerOfferId  The borrower (borrow) offer being matched.
-    /// @param borrowerCollFloor A hard floor for the borrower collateral on this
-    ///         match, forwarded into `previewMatch` so the floor is applied at
-    ///         BOTH the lock and the HF/LTV gate (no post-hoc clamp). `0`
-    ///         (matchOffers + the signed-LENDER direction) is a no-op,
-    ///         byte-identical to the prior behaviour. Set non-zero ONLY by the
-    ///         signed-BORROWER slice path, where the signer committed a
-    ///         constant-ratio collateral for this fill that the engine's
-    ///         single-value branch would otherwise refund away — see
-    ///         `matchSignedOffer`. The slice pulls exactly this amount, so the
-    ///         borrower-side refund nets to zero; clamping UP is always HF-safe.
     /// @return loanId          The newly initiated loan.
     function executeMatch(
         uint256 lenderOfferId,
-        uint256 borrowerOfferId,
-        uint256 borrowerCollFloor
+        uint256 borrowerOfferId
     )
         internal
         returns (uint256 loanId)
     {
-        return executeMatchFor(lenderOfferId, borrowerOfferId, borrowerCollFloor, msg.sender);
+        return executeMatchFor(lenderOfferId, borrowerOfferId, msg.sender);
     }
 
     /// @notice {executeMatch} with the matcher named instead of taken from
@@ -197,7 +200,6 @@ library LibOfferMatchExecute {
     function executeMatchFor(
         uint256 lenderOfferId,
         uint256 borrowerOfferId,
-        uint256 borrowerCollFloor,
         address matcher
     )
         internal
@@ -207,13 +209,13 @@ library LibOfferMatchExecute {
         // value built in the call, so it is refused by name here; the loaded
         // core then reads each record once and refuses an id with no record,
         // so an unknown id never passes as a value.
-        if (lenderOfferId == 0 || borrowerOfferId == 0) revert InvalidOfferType();
+        if (lenderOfferId == 0 || borrowerOfferId == 0) revert MatchOfferNotFound(0);
         LibVaipakam.Offer memory L;
         L.id = lenderOfferId;
         LibVaipakam.Offer memory B;
         B.id = borrowerOfferId;
         return executeMatchLoaded(
-            L, B, borrowerCollFloor, matcher, LibVaipakam.LoanSource.BookMatch, bytes32(lenderOfferId)
+            L, B, matcher, LibVaipakam.LoanSource.BookMatch, bytes32(lenderOfferId)
         );
     }
 
@@ -226,7 +228,6 @@ library LibOfferMatchExecute {
     function executeMatchLoaded(
         LibVaipakam.Offer memory L,
         LibVaipakam.Offer memory B,
-        uint256 borrowerCollFloor,
         address matcher,
         LibVaipakam.LoanSource kind,
         bytes32 ref
@@ -238,7 +239,7 @@ library LibOfferMatchExecute {
         // library ({requireStoredMatchable}) and run on the accept-terms host,
         // a Diamond-only view self-call, for the match facet's EIP-170 room.
         OfferAcceptTermsFacet(address(this)).requireStoredMatchable(L.id, B.id);
-        return executeMatchValues(L, B, borrowerCollFloor, matcher, kind, ref);
+        return executeMatchValues(L, B, matcher, kind, ref);
     }
 
     /// @dev A stored offer as a value; an id with no stored offer is refused.
@@ -248,7 +249,7 @@ library LibOfferMatchExecute {
         returns (LibVaipakam.Offer memory o)
     {
         o = s.offers[offerId];
-        if (o.id != offerId) revert InvalidOfferType();
+        if (o.id != offerId) revert MatchOfferNotFound(offerId);
     }
 
     /// @notice The refusals keyed by a stored offer's id, which a value built
@@ -353,7 +354,6 @@ library LibOfferMatchExecute {
     function executeMatchValues(
         LibVaipakam.Offer memory L,
         LibVaipakam.Offer memory B,
-        uint256 borrowerCollFloor,
         address matcher,
         LibVaipakam.LoanSource kind,
         bytes32 ref
@@ -365,7 +365,7 @@ library LibOfferMatchExecute {
         // #4734 — the preview sets a due-by request's term to the whole days
         // left now ({LibDueBy}), in `B` itself, so the accept and the loan
         // below carry that term.
-        LibOfferMatch.MatchResult memory mr = LibOfferMatch.previewMatchValues(L, B, borrowerCollFloor);
+        LibOfferMatch.MatchResult memory mr = LibOfferMatch.previewMatchValues(L, B);
         if (mr.errorCode != LibOfferMatch.MatchError.Ok) _revertMatchError(mr, L, B);
 
         _assertMatchCreatorsRiskAccess(L, B);
@@ -394,7 +394,9 @@ library LibOfferMatchExecute {
             // #4475 — a match accepts the borrower side `B`, whose own bound
             // loan creation applies; the fill carries none.
             boundMinLiquidationLtvBps: 0,
-            boundMaxLiqDiscountBps: 0
+            boundMaxLiqDiscountBps: 0,
+            lenderLendingLiquidity: L.principalLiquidity,
+            lenderCollateralLiquidity: L.collateralLiquidity
         });
 
         // T-407-C (#566) — release this fill's principal from its hold BEFORE
@@ -432,7 +434,7 @@ library LibOfferMatchExecute {
                     /* acceptorRiskAndTermsConsent */ true,
                     fill
                 ),
-                VaultWithdrawFailed.selector
+                MatchAcceptFailed.selector
             ),
             (uint256)
         );
@@ -443,13 +445,14 @@ library LibOfferMatchExecute {
         // let a fee drawn in the collateral asset spend the loan's collateral.
         // By now the loan's lien covers `reqCollateral`. A stored borrower
         // offer's lien shrinks by the fill (the rest is released at its
-        // close); a built borrower side's whole fill lien is released, which
+        // close), and one over an NFT, which one fill takes whole, is released;
+        // a built borrower side's whole fill lien is released, which
         // frees exactly what the loan did not take.
         if (B.id != 0) {
             LibFacet.crossFacetCall(
-                abi.encodeWithSelector(
-                    EncumbranceMutateFacet.decrementOfferPrincipalLien.selector, B.id, mr.reqCollateral
-                ),
+                LibLoanCollateral.assetTypeMem(B) == LibVaipakam.AssetType.ERC20
+                    ? abi.encodeCall(EncumbranceMutateFacet.decrementOfferPrincipalLien, (B.id, mr.reqCollateral))
+                    : abi.encodeCall(EncumbranceMutateFacet.releaseOfferPrincipalLien, (B.id)),
                 bytes4(0)
             );
             if (!s.protocolCfg.partialFillEnabled) _closeSingleFillBorrower(s, B.id, mr.reqCollateral);
@@ -498,13 +501,16 @@ library LibOfferMatchExecute {
         if (e == LibOfferMatch.MatchError.DurationMismatch) revert DurationMismatch();
         if (e == LibOfferMatch.MatchError.LifecycleTermsMismatch) revert LifecycleTermsMismatch();
         if (e == LibOfferMatch.MatchError.HFTooLow) revert MatchHFTooLow();
+        if (e == LibOfferMatch.MatchError.LtvAboveTier) revert MatchLtvAboveTier();
         // #194 — same party on both sides: the SAME typed error the
-        // direct-accept path returns, with the colliding creator.
-        if (e == LibOfferMatch.MatchError.SelfTrade) revert OfferAcceptFacet.SelfTradeForbidden(L.creator);
+        // direct-accept path returns, with the wallet found on both.
+        if (e == LibOfferMatch.MatchError.SelfTrade) {
+            revert OfferAcceptFacet.SelfTradeForbidden(LibOfferRefund.sharedPartyOf(L, B));
+        }
         // #3443 — name the offer whose terms are too fresh, lender first.
         if (e == LibOfferMatch.MatchError.TermsTooFresh) {
-            LibTiming.requireTermsAged(L.id, L.termsSetAt);
-            LibTiming.requireTermsAged(B.id, B.termsSetAt);
+            LibTiming.requireOfferAged(L.id, L.termsSetAt, L.refinanceTargetLoanId);
+            LibTiming.requireOfferAged(B.id, B.termsSetAt, B.refinanceTargetLoanId);
         }
         // #195 — the expired side (lender first when both lapsed).
         if (e == LibOfferMatch.MatchError.OfferExpired) {
@@ -524,7 +530,9 @@ library LibOfferMatchExecute {
         if (e == LibOfferMatch.MatchError.RefinanceCarryOverCollateralShortfall) {
             revert RefinanceCarryOverCollateralShortfall();
         }
-        revert InvalidOfferType();
+        if (e == LibOfferMatch.MatchError.WrongOfferType) revert InvalidOfferType();
+        if (e == LibOfferMatch.MatchError.RentalNotMatchable) revert RentalNotMatchable();
+        revert MatchRefused(uint8(e));
     }
 
     /// @dev The collateral a borrower side posted: its ceiling for a ranged

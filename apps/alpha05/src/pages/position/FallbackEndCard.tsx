@@ -1,3 +1,4 @@
+import { type FlowScope, flowKey, useFlowScope } from '../../shared/tx/flowKey';
 import { useEffect, useRef, useState } from 'react';
 import { useConfig } from 'wagmi';
 import type { OwnStateClient } from '../../chain/ownRail';
@@ -35,15 +36,16 @@ import { isOverdue } from '../../shared/runYourself/steps';
 type Hex = `0x${string}`;
 
 /** The store key the finish on one loan keeps its state under. */
-export function finishKey(loanId: bigint): string {
-  return `position.fallbackFinish.${loanId.toString()}`;
+export function finishKey(scope: FlowScope, loanId: bigint): string {
+  return flowKey('position.fallbackFinish', scope, loanId);
 }
 
 /** Whether a finish on the loan is open or in flight: the page keeps the
  *  card through its outcome, though the loan has left fallback by then. */
 export function useFallbackFinishHeld(loanId: bigint): boolean {
-  const entry = useTxEntry(finishKey(loanId));
-  const [open] = useStoredValue<boolean>(`${finishKey(loanId)}:open`);
+  const flowScope = useFlowScope();
+  const entry = useTxEntry(finishKey(flowScope, loanId));
+  const [open] = useStoredValue<boolean>(`${finishKey(flowScope, loanId)}:open`);
   return open === true || holdsFlow(entry.phase);
 }
 
@@ -69,7 +71,8 @@ export function FallbackEndCard({ loanId, chain, own, meta, collateralAsset, len
   const { text } = useCopy();
   const diamond = chain.diamondAddress as Hex;
   const read = useOwnRead(['position', 'fallbackEnd', diamond, loanId.toString()], (c) => readFallbackEnd(c, diamond, loanId), { perBlock: true });
-  const [, setOpen] = useStoredValue<boolean>(`${finishKey(loanId)}:open`);
+  const flowScope = useFlowScope();
+  const [, setOpen] = useStoredValue<boolean>(`${finishKey(flowScope, loanId)}:open`);
   // A finish under way keeps its panel through its outcome, even once the
   // loan has left fallback and the date reads as none.
   const held = useFallbackFinishHeld(loanId);
@@ -161,7 +164,8 @@ function FinishFlow({
   const diamond = chain.diamondAddress as Hex;
   const account = own.account;
   const identity = reviewIdentity(own);
-  const flowKey = finishKey(loanId);
+  const flowScope = useFlowScope();
+  const flowKey = finishKey(flowScope, loanId);
   const [review, setReview] = useStoredValue<FinishReview>(`${flowKey}:review`);
   const [loadError, setLoadError] = useState<string | null>(null);
   const setStep = useTxNote(flowKey);

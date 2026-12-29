@@ -119,41 +119,6 @@
   },
   {
     "type": "function",
-    "name": "triggerPartialLiquidation",
-    "inputs": [
-      {
-        "name": "loanId",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "fractionBps",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "adapterCalls",
-        "type": "tuple[]",
-        "internalType": "struct LibSwap.AdapterCall[]",
-        "components": [
-          {
-            "name": "adapterIdx",
-            "type": "uint256",
-            "internalType": "uint256"
-          },
-          {
-            "name": "data",
-            "type": "bytes",
-            "internalType": "bytes"
-          }
-        ]
-      }
-    ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
     "name": "updateRiskParams",
     "inputs": [
       {
@@ -163,11 +128,6 @@
       },
       {
         "name": "loanInitMaxLtvBps",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "liqBonusBps",
         "type": "uint256",
         "internalType": "uint256"
       }

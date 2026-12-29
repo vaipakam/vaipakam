@@ -20,6 +20,7 @@ function status(over: Partial<RiskStatus> = {}): RiskStatus {
     stale: false,
     unlockAt: 0n,
     cooldown: 0n,
+    raiseWait: 0n,
     nonce: 4n,
     termsVersion: 2n,
     pending: false,
@@ -104,7 +105,10 @@ describe('the call a plan sends', () => {
 describe('what the step says', () => {
   it('states when it counts: at once, or after the waiting period', () => {
     expect(effectiveAfter(status())).toBeNull();
-    expect(effectiveAfter(status({ cooldown: 86_400n }))).toBe(87_400n);
+    expect(effectiveAfter(status({ cooldown: 86_400n, raiseWait: 86_400n }))).toBe(87_400n);
+    // A new vault's first higher level counts at once; an agreement still waits.
+    expect(effectiveAfter(status({ cooldown: 86_400n, raiseWait: 0n }))).toBeNull();
+    expect(effectiveAfter(status({ need: 'pair-consent', cooldown: 86_400n, raiseWait: 0n }))).toBe(87_400n);
   });
   it('says the level change reaches every pair up to it, and that no funds move', () => {
     const r = riskReceipt({ kind: 'raise', level: 1 }, status(), copy, { chain: 'Base Sepolia', pairLabel: 'P', readAt: 1 });

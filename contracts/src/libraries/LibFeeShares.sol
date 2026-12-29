@@ -41,7 +41,7 @@ library LibFeeShares {
     ///         or under {LibVaipakam.FEE_SLICES_SUM_BPS_MAX}. Called by
     ///         `FeeLevelsFacet.setLifMatcherFeeBps`,
     ///         `IntegratorFacet.setIntegratorDefaultRate` and
-    ///         `ReferralFacet.setReferralRates` after their writes.
+    ///         `ReferralFacet.setInviterShareBps` after their writes.
     function requireSlicesFit() internal view {
         uint256 matcherBps = LibVaipakam.cfgLifMatcherFeeBps();
         uint256 integratorBps = LibIntegrator.sliceBps();

@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import type { NftStake } from '../nft/nftStake';
+import { NO_RISES } from '../fees/waitingRises';
 import { createParams, ZERO } from './postModel';
 import { changedBetween, needsFarConfirmation, sentParams, judgeDryRun, judgeLimit, needsApproval, readLtv, promptCount, postBlockers, postRiskNeed, type PostRateBand, type PostReview } from './postReview';
 import { postReceipt } from './postReceipt';
@@ -59,8 +61,9 @@ function review(over: Partial<PostReview> = {}): PostReview {
     periodGraceSeconds: null,
     tariff: null,
     guardPriced: null,
-    lif: { firstPeriodBps: 20n, firstPeriodDays: 30n, yearlyBps: 50n },
+    lif: { firstPeriodBps: 20n, firstPeriodDays: 30n, yearlyBps: 50n, yearlyLimitBps: 300n },
     protocolShareBps: null,
+    rises: NO_RISES,
     vault: ZERO,
     holding: { kind: 'erc20', funds: { balance: 10_000n, allowance: 0n }, approvalSteps: 1 },
     transfer: { kind: 'not-asked' },
@@ -130,7 +133,7 @@ describe('changedBetween', () => {
   it('names what moved, and nothing when nothing did', () => {
     expect(changedBetween(review(), review({ readAt: 2 }), copy)).toBeNull();
     expect(changedBetween(review(), review({ verdict: { kind: 'ok' } }), copy)).toBe('request.changedVerdict');
-    expect(changedBetween(review(), review({ lif: { firstPeriodBps: 20n, firstPeriodDays: 30n, yearlyBps: 60n } }), copy)).toBe('request.changedConfig');
+    expect(changedBetween(review(), review({ lif: { firstPeriodBps: 20n, firstPeriodDays: 30n, yearlyBps: 60n, yearlyLimitBps: 300n } }), copy)).toBe('request.changedConfig');
     expect(changedBetween(review(), review({ holding: { kind: 'erc20', funds: { balance: 10_000n, allowance: 0n }, approvalSteps: 2 } }), copy)).toBe('accept.changedFunds');
   });
 });
@@ -172,115 +175,103 @@ describe('postReceipt', () => {
   });
 });
 
-/** A review of a request locking ERC-721 token #7, as the wallet stands on it. */
-function nftReview(state: { owner: Hex | null; approved?: Hex | null; forAll?: boolean }, over: Partial<PostReview> = {}): PostReview {
+/** Where the pledged NFT stands: one in the wallet, which has a vault. */
+function stake(over: Partial<NftStake> = {}): NftStake {
+  return {
+    asset: collateral,
+    standard: 'erc721',
+    tokenId: 7n,
+    quantity: 1n,
+    account,
+    exists: true,
+    inWallet: 1n,
+    vault: other,
+    inVault: 0n,
+    protection: { enabled: false, locked: false, delaySeconds: 0, requireCosign: false, retired: false, controller: ZERO },
+    blockNumber: 1n,
+    ...over,
+  };
+}
+
+/** A review of a request locking that NFT, as the wallet stands on it. */
+function nftReview(at: Partial<NftStake> = {}, over: Partial<PostReview> = {}): PostReview {
   const base = review();
-  const leg = { kind: 'erc721' as const, tokenId: 7n };
-  const parsed = { ...base.draft.parsed, collateral: 1n, collateralFloor: 1n };
+  const st = stake(at);
+  const leg = st.standard === 'erc721' ? { kind: 'erc721' as const, tokenId: st.tokenId } : { kind: 'erc1155' as const, tokenId: st.tokenId, quantity: st.quantity };
+  const parsed = { ...base.draft.parsed, collateral: st.quantity, collateralFloor: st.quantity };
   const draft = { ...base.draft, parsed, pair: { lending, collateral, leg } };
   return {
     ...base,
     draft,
     params: createParams(parsed, draft.pair, draft.expiresAt, draft.side),
+    verdict: { kind: 'ok' },
     collateralClass: 'illiquid',
     risk: { ...base.risk, direct: { kind: 'unpriced' } },
-    holding: { kind: 'erc721', tokenId: 7n, state: { owner: state.owner, approved: state.approved ?? null, approvedForAll: state.forAll ?? false, blockNumber: 1n } },
+    holding: { kind: 'nft', stake: st },
+    transfer: { kind: 'moves', blockNumber: 1n },
     ...over,
   };
 }
+const refused = { verdict: { kind: 'refused' as const, code: 'X', reason: 'r' } };
 
 describe('an ERC-721 collateral (NFT-13)', () => {
-  it('needs one approval prompt unless the token or the collection already lets the protocol move it', () => {
-    expect(needsApproval(nftReview({ owner: account }))).toBe(true);
-    expect(promptCount(nftReview({ owner: account }))).toBe(3);
-    expect(needsApproval(nftReview({ owner: account, approved: diamond }))).toBe(false);
-    expect(needsApproval(nftReview({ owner: account, forAll: true }))).toBe(false);
-    expect(promptCount(nftReview({ owner: account, forAll: true }))).toBe(2);
+  it('approves nothing: the send and the request, with a vault to create first when there is none', () => {
+    expect(needsApproval(nftReview())).toBe(false);
+    expect(promptCount(nftReview())).toBe(2);
+    expect(promptCount(nftReview({ vault: null }))).toBe(3);
+    expect(promptCount(nftReview({ inWallet: 0n, inVault: 1n }))).toBe(2);
   });
-  it('names a token that does not exist or that another wallet holds, and keeps the pull refusal it explains out', () => {
-    const refused = { verdict: { kind: 'refused' as const, code: 'X', reason: 'r' } };
-    expect(postBlockers(nftReview({ owner: null }, refused), null, copy)).toEqual(['request.blockNoToken']);
-    expect(postBlockers(nftReview({ owner: other }, refused), null, copy)).toEqual(['request.blockNotHeld']);
-    expect(postBlockers(nftReview({ owner: account }, refused), null, copy)).toEqual(['request.blockRefused']);
-    expect(postBlockers(nftReview({ owner: account }), null, copy)).toEqual([]);
+  it('names a token that does not exist, and one neither the wallet nor its vault has', () => {
+    expect(postBlockers(nftReview({ exists: false, inWallet: 0n }), null, copy)).toEqual(['nftSend.blockNoToken']);
+    expect(postBlockers(nftReview({ inWallet: 0n }), null, copy)).toEqual(['nftSend.blockNotHeld']);
+    expect(postBlockers(nftReview({}, refused), null, copy)).toEqual(['request.blockRefused']);
+    expect(postBlockers(nftReview(), null, copy)).toEqual([]);
   });
-  it('#3433: refuses a token whose test move failed, saying who moved it, and builds nothing', () => {
-    const by = (who: 'protocol' | 'holder') => ({ transfer: { kind: 'refused' as const, by: who, reason: 'blocked', blockNumber: 1n } });
-    expect(postBlockers(nftReview({ owner: account }, by('holder')), null, copy)).toEqual(['request.blockTransferHolder']);
-    expect(postBlockers(nftReview({ owner: account, approved: diamond }, by('protocol')), null, copy)).toEqual(['request.blockTransferProtocol']);
-    expect(postBlockers(nftReview({ owner: account }, { transfer: { kind: 'moves', by: 'holder', blockNumber: 1n } }), null, copy)).toEqual([]);
-    expect(postBlockers(nftReview({ owner: account }, { transfer: { kind: 'unread', reason: 'down' } }), null, copy)).toEqual([]);
+  it('#3433: refuses a token whose test send failed, and builds nothing', () => {
+    expect(postBlockers(nftReview({}, { transfer: { kind: 'refused', reason: 'blocked', blockNumber: 1n } }), null, copy)).toEqual(['nftSend.blockTransfer']);
+    expect(postBlockers(nftReview({}, { transfer: { kind: 'unread', reason: 'down' } }), null, copy)).toEqual([]);
   });
-  it('names a move of the token or its approval between reads', () => {
-    expect(changedBetween(nftReview({ owner: account }), nftReview({ owner: account }), copy)).toBeNull();
-    expect(changedBetween(nftReview({ owner: account }), nftReview({ owner: other }), copy)).toBe('request.changedToken');
-    expect(changedBetween(nftReview({ owner: account }), nftReview({ owner: account, approved: diamond }), copy)).toBe('request.changedToken');
+  it('names a move of the token between reads', () => {
+    expect(changedBetween(nftReview(), nftReview(), copy)).toBeNull();
+    expect(changedBetween(nftReview(), nftReview({ inWallet: 0n }), copy)).toBe('request.changedToken');
+    expect(changedBetween(nftReview(), nftReview({ inWallet: 0n, inVault: 1n }), copy)).toBe('request.changedToken');
   });
-  it('locks the token by name with a one-token approval row, and states the in-kind default', () => {
-    const receipt = postReceipt(nftReview({ owner: account }), null, copy);
+  it('locks the token by name, says how it gets to the vault and where it rests on a stop, and states the in-kind default', () => {
+    const receipt = postReceipt(nftReview(), null, copy);
     const lock = receipt.rows.find((x) => x.label === 'request.rowLock');
     expect(lock?.value).toEqual({ kind: 'text', text: 'asset.nft' });
     expect(lock?.movesOut).toBe(true);
-    const approval = receipt.rows.find((x) => x.label === 'accept.rowApproval');
-    expect(approval?.value).toEqual({ kind: 'text', text: 'request.approvalToken' });
+    expect(receipt.rows.find((x) => x.label === 'nftSend.rowLabel')?.value).toEqual({ kind: 'text', text: 'nftSend.row' });
+    expect(receipt.rows.some((x) => x.label === 'accept.rowApproval')).toBe(false);
+    expect(receipt.consequences).toContain('nftSend.afterStop');
     expect(receipt.consequences).toContain('accept.loseIlliquidCollateral');
-    expect(receipt.prompts).toBe(3);
+    expect(receipt.prompts).toBe(2);
   });
 });
 
-/** A review of a request locking `quantity` of ERC-1155 token #7. */
-function multiReview(state: { balance: bigint; forAll?: boolean }, quantity = 3n, over: Partial<PostReview> = {}): PostReview {
-  const base = review();
-  const leg = { kind: 'erc1155' as const, tokenId: 7n, quantity };
-  const parsed = { ...base.draft.parsed, collateral: quantity, collateralFloor: quantity };
-  const draft = { ...base.draft, parsed, pair: { lending, collateral, leg } };
-  return {
-    ...base,
-    draft,
-    params: createParams(parsed, draft.pair, draft.expiresAt, draft.side),
-    collateralClass: 'illiquid',
-    risk: { ...base.risk, direct: { kind: 'unpriced' } },
-    holding: { kind: 'erc1155', tokenId: 7n, quantity, state: { balance: state.balance, approvedForAll: state.forAll ?? false, blockNumber: 1n } },
-    ...over,
-  };
-}
-
 describe('an ERC-1155 collateral (NFT-13)', () => {
+  const multi = (at: Partial<NftStake>, over: Partial<PostReview> = {}) => nftReview({ standard: 'erc1155', quantity: 3n, ...at }, over);
   it('posts the token, its id and its quantity, with no fungible amount', () => {
-    const p = multiReview({ balance: 5n }).params;
+    const p = multi({ inWallet: 5n }).params;
     expect(p.collateralAssetType).toBe(2);
     expect(p.collateralTokenId).toBe(7n);
     expect(p.collateralQuantity).toBe(3n);
     expect(p.collateralAmount).toBe(0n);
   });
-  it('needs the grant and the revoke, two prompts, unless the collection is already approved (then left alone)', () => {
-    expect(needsApproval(multiReview({ balance: 5n }))).toBe(true);
-    expect(promptCount(multiReview({ balance: 5n }))).toBe(4);
-    expect(needsApproval(multiReview({ balance: 5n, forAll: true }))).toBe(false);
-    expect(promptCount(multiReview({ balance: 5n, forAll: true }))).toBe(2);
+  it('takes the whole quantity from one place, and names it when neither has enough', () => {
+    expect(postBlockers(multi({ inWallet: 2n, inVault: 2n }), null, copy)).toEqual(['nftSend.blockUnits']);
+    expect(postBlockers(multi({ inWallet: 3n }), null, copy)).toEqual([]);
+    expect(postBlockers(multi({ inWallet: 0n, inVault: 3n }), null, copy)).toEqual([]);
   });
-  it('names a wallet holding too few, and keeps the pull refusal it explains out', () => {
-    const refused = { verdict: { kind: 'refused' as const, code: 'X', reason: 'r' } };
-    expect(postBlockers(multiReview({ balance: 2n }, 3n, refused), null, copy)).toEqual(['request.blockUnits']);
-    expect(postBlockers(multiReview({ balance: 3n }, 3n, refused), null, copy)).toEqual(['request.blockRefused']);
-    expect(postBlockers(multiReview({ balance: 3n }), null, copy)).toEqual([]);
+  it('names a balance that no longer covers the quantity, and not one that still does', () => {
+    expect(changedBetween(multi({ inWallet: 5n }), multi({ inWallet: 4n }), copy)).toBeNull();
+    expect(changedBetween(multi({ inWallet: 5n }), multi({ inWallet: 1n }), copy)).toBe('request.changedToken');
   });
-  it('names a move of the balance or the approval between reads', () => {
-    expect(changedBetween(multiReview({ balance: 5n }), multiReview({ balance: 5n }), copy)).toBeNull();
-    expect(changedBetween(multiReview({ balance: 5n }), multiReview({ balance: 1n }), copy)).toBe('request.changedToken');
-    expect(changedBetween(multiReview({ balance: 1n }), multiReview({ balance: 2n }), copy)).toBe('request.changedToken');
-    expect(changedBetween(multiReview({ balance: 5n }), multiReview({ balance: 5n, forAll: true }), copy)).toBe('request.changedToken');
-  });
-  it('locks the quantity by name with a collection-wide approval row that says it is taken back', () => {
-    const receipt = postReceipt(multiReview({ balance: 5n }), null, copy);
+  it('locks the quantity by name, with nothing approved', () => {
+    const receipt = postReceipt(multi({ inWallet: 5n }), null, copy);
     expect(receipt.rows.find((x) => x.label === 'request.rowLock')?.value).toEqual({ kind: 'text', text: 'asset.nft1155' });
-    expect(receipt.rows.find((x) => x.label === 'accept.rowApproval')?.value).toEqual({ kind: 'text', text: 'request.approvalOperator' });
-    const already = postReceipt(multiReview({ balance: 5n, forAll: true }), null, copy);
-    expect(already.rows.find((x) => x.label === 'accept.rowApproval')?.value).toEqual({ kind: 'text', text: 'request.approvalOperatorEnough' });
-    expect(receipt.prompts).toBe(4);
-  });
-  it("classes the token's missing-operator error as the approval's to clear", () => {
-    expect(judgeDryRun({ kind: 'reverted', error: revertWith('0xe237d922') }, false)).toEqual({ kind: 'needs-approval' });
+    expect(receipt.rows.find((x) => x.label === 'nftSend.rowLabel')?.value).toEqual({ kind: 'text', text: 'nftSend.row' });
+    expect(receipt.prompts).toBe(2);
   });
 });
 

@@ -90,6 +90,6 @@ describe('the record', () => {
   it('measures an agreement, a withdrawal, and a record that names none', () => {
     expect(measureConsent([consentLog(ME, 0n, VPFI)], DIAMOND, ME, { kind: 'agree', cap: VPFI }, copy)).toEqual([{ status: 'done', label: 'paidPush.legAgreed:1' }]);
     expect(measureConsent([consentLog(ME, VPFI, 0n)], DIAMOND, ME, { kind: 'withdraw' }, copy)).toEqual([{ status: 'done', label: 'paidPush.legWithdrawn' }]);
-    expect(measureConsent([], DIAMOND, ME, { kind: 'withdraw' }, copy)).toEqual([{ status: 'not-done', label: 'paidPush.withdrawTitle', reason: 'paidPush.notRecorded' }]);
+    expect(measureConsent([], DIAMOND, ME, { kind: 'withdraw' }, copy)).toEqual([{ status: 'unknown', label: 'paidPush.withdrawTitle', reason: 'paidPush.notRecorded' }]);
   });
 });

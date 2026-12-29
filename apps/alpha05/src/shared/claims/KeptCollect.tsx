@@ -1,3 +1,4 @@
+import { type FlowScope, flowKey, useFlowScope } from '../tx/flowKey';
 import { useEffect, useRef, useState } from 'react';
 import { useConfig } from 'wagmi';
 import type { SupportedChain } from '../../chain/chains';
@@ -30,14 +31,15 @@ export function keptSuffix(line: KeptLine, managed: Hex | null): string {
 }
 
 /** The store key one line's collection keeps its state under. */
-export function keptKey(line: KeptLine, managed: Hex | null): string {
-  return `${KEPT_KEY_PREFIX}${keptSuffix(line, managed)}`;
+export function keptKey(scope: FlowScope, line: KeptLine, managed: Hex | null): string {
+  return flowKey(KEPT_KEY_PREFIX.slice(0, -1), scope, keptSuffix(line, managed));
 }
 
 /** Whether the collection of a line is open or in flight, so a page keeps
  *  its panel on screen until the reader closes the finish card. */
 export function useKeptHeld(line: KeptLine, managed: Hex | null): { held: boolean; setOpen: (v: boolean | null) => void } {
-  const key = keptKey(line, managed);
+  const flowScope = useFlowScope();
+  const key = keptKey(flowScope, line, managed);
   const entry = useTxEntry(key);
   const [open, setOpen] = useStoredValue<boolean>(`${key}:open`);
   return { held: open === true || holdsFlow(entry.phase), setOpen };
@@ -83,7 +85,8 @@ export function KeptCollect({ line, managed, chain, own, meta, onClose }: { line
   /** Whose it is. */
   const holder = managed ?? account;
   const identity = reviewIdentity(own);
-  const flowKey = keptKey(line, managed);
+  const flowScope = useFlowScope();
+  const flowKey = keptKey(flowScope, line, managed);
   const [review, setReview] = useStoredValue<KeptReview>(`${flowKey}:review`);
   const [loadError, setLoadError] = useState<string | null>(null);
   const setStep = useTxNote(flowKey);

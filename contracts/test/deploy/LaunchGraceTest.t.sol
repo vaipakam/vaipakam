@@ -7,15 +7,18 @@ import {LaunchSettings} from "../../script/lib/LaunchSettings.sol";
 import {ArtifactDeploy} from "../../script/lib/ArtifactDeploy.sol";
 import {ConfigFacet} from "../../src/facets/ConfigFacet.sol";
 import {LibVaipakam} from "../../src/libraries/LibVaipakam.sol";
+import {LibGraceSchedule} from "../../src/libraries/LibGraceSchedule.sol";
 
 /// @dev The two grace reads {LaunchGrace} makes, answered by the protocol's
-///      own rule (`LibVaipakam.gracePeriod`) over rows a test writes, so the
+///      own rule ({LibGraceSchedule}) over rows a test writes, so the
 ///      comparison runs against the real lookup.
 contract LaunchGraceStubDiamond {
     bool public readable = true;
 
     function setRows(uint256[] memory maxDays, uint256[] memory graceSeconds) external {
-        LibVaipakam.GraceBucket[] storage b = LibVaipakam.storageSlot().graceBuckets;
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        s.graceScheduleCurrent = 1;
+        LibVaipakam.GraceBucket[] storage b = s.graceSchedules[1];
         while (b.length != 0) b.pop();
         for (uint256 i; i < maxDays.length; ++i) {
             b.push(LibVaipakam.GraceBucket({maxDurationDays: maxDays[i], graceSeconds: graceSeconds[i]}));
@@ -28,11 +31,12 @@ contract LaunchGraceStubDiamond {
 
     function getGraceBuckets() external view returns (LibVaipakam.GraceBucket[] memory) {
         require(readable, "FunctionDoesNotExist");
-        return LibVaipakam.getGraceBucketsConfigured();
+        uint32 number = LibGraceSchedule.current();
+        return number == 0 ? new LibVaipakam.GraceBucket[](0) : LibGraceSchedule.rows(number);
     }
 
     function getEffectiveGraceSeconds(uint256 durationDays) external view returns (uint256) {
-        return LibVaipakam.gracePeriod(durationDays);
+        return LibGraceSchedule.period(durationDays, LibGraceSchedule.current());
     }
 }
 

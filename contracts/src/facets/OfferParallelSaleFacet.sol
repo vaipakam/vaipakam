@@ -2,13 +2,17 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {OfferAcceptFacet} from "./OfferAcceptFacet.sol";
 import {LibListingEscrow} from "../libraries/LibListingEscrow.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibGraceSchedule} from "../libraries/LibGraceSchedule.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 import {LibAuth} from "../libraries/LibAuth.sol";
 import {LibEntitlement} from "../libraries/LibEntitlement.sol";
 import {LibPrepayOrder} from "../libraries/LibPrepayOrder.sol";
+import {LibHolderStepGuard} from "../libraries/LibHolderStepGuard.sol";
+import {IOfferListingHost, LibOfferListing} from "../libraries/LibOfferListing.sol";
 import {LibPrepayCleanup} from "../libraries/LibPrepayCleanup.sol";
 import {LibPrepayListingWiring} from "../libraries/LibPrepayListingWiring.sol";
 import {ConsolidationFacet} from "./ConsolidationFacet.sol";
@@ -19,7 +23,6 @@ import {IListingExecutorRecorder} from "../seaport/IListingExecutorRecorder.sol"
 import {VaipakamVaultImplementation} from "../VaipakamVaultImplementation.sol";
 import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
-import {LibOfferRefund} from "../libraries/LibOfferRefund.sol";
 import {
     FeeLeg,
     MAX_FEE_LEGS,
@@ -50,7 +53,8 @@ import {
 contract OfferParallelSaleFacet is
     DiamondReentrancyGuard,
     DiamondPausable,
-    IVaipakamErrors
+    IVaipakamErrors,
+    IOfferListingHost
 {
     // ─── Events ────────────────────────────────────────────────────────
 
@@ -60,6 +64,7 @@ contract OfferParallelSaleFacet is
     ///         JSON to OpenSea's `v2/orders` endpoint + render the
     ///         "this offer has a parallel OpenSea listing live at floor
     ///         $X" banner.
+    /// @param  borrower The holder of the offer's token, who posted it.
     /// @custom:event-category state-change/offer-mutation
     event PostParallelSaleListing(
         uint96 indexed offerId,
@@ -73,11 +78,12 @@ contract OfferParallelSaleFacet is
         FeeLeg[] feeLegs
     );
 
-    /// @notice §19.7f — emitted when the borrower non-destructively
-    ///         releases the parallel-sale binding (offer stays alive;
-    ///         only the executor + vault bindings are torn down).
-    ///         Indexer breadcrumb so the dapp can re-render the offer
-    ///         card without the parallel listing.
+    /// @notice §19.7f — an offer's collateral sale listing was ended by
+    ///         {releaseParallelSaleLock}; the offer, and any loan opened from
+    ///         it, stays as it is.
+    /// @param  borrower The holder of the position the listing was on (the
+    ///                  offer's token, or the loan's borrower token), whoever
+    ///                  sent the call.
     /// @custom:event-category state-change/offer-mutation
     event ParallelSaleLockReleased(uint96 indexed offerId, address indexed borrower);
 
@@ -233,6 +239,9 @@ contract OfferParallelSaleFacet is
         // `_validatePostParallelSale`.)
         LibVaipakam._assertNotSanctioned(msg.sender);
         LibPrepayListingWiring.assertListingAuthorized(msg.sender, feeLegs);
+        // A listing whose position moved is ended here, so the holder's own
+        // starts clean; a live one refuses below.
+        LibOfferListing.endUnlessLive(offerId);
         _validatePostParallelSale(offerId, askPrice, conduitKey, feeLegs);
 
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
@@ -271,7 +280,7 @@ contract OfferParallelSaleFacet is
 
         emit PostParallelSaleListing(
             offerId,
-            offer.creator,
+            msg.sender, // the offer token's holder ({LibAuth.requireOfferHolder})
             orderHash,
             askPrice,
             loc.executor,
@@ -282,8 +291,8 @@ contract OfferParallelSaleFacet is
         );
     }
 
-    /// @notice §19.7f — borrower-only non-destructive unwind of the
-    ///         parallel-sale listing. Clears the executor + vault
+    /// @notice §19.7f — end the parallel-sale listing: a live one by its
+    ///         seller, one whose position moved by anyone. Clears the executor + vault
     ///         bindings + the 3 diamond mirror slots WITHOUT touching
     ///         `offerCancelled` / `accepted` / `offerConsumedBySale`
     ///         (the offer itself stays alive — only the parallel-sale
@@ -304,38 +313,20 @@ contract OfferParallelSaleFacet is
         whenNotPaused
     {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        LibVaipakam.Offer storage offer = s.offers[uint256(offerId)];
 
-        // Codex round-9 P2 #2 + round-10 P2 — authorize EXACTLY ONE
-        // party based on the offer's state:
-        //   - Pre-acceptance: only the manager of the offer token's holder
-        //     (#3744: the offer's value follows its token). No loan exists
-        //     yet.
-        //   - Post-acceptance: ONLY the CURRENT borrower-position NFT
-        //     holder. The original creator no longer owns the economic
-        //     position (transferable NFT); leaving them authorized
-        //     would let them clear a listing the current holder
-        //     cannot recreate.
-        // Mirrors the loan-keyed prepay-listing's cancel-authority
-        // posture exactly (no dual-auth window).
-        bool callerAuthorized;
-        if (!offer.accepted) {
-            // #3744 — the holder's manager, as `OfferCancelFacet` allows.
-            callerAuthorized = offer.creator != address(0) && LibAuth.managesOfferHolder(offer);
-        } else {
-            uint256 loanId = s.offerIdToLoanId[uint256(offerId)];
-            if (loanId != 0) {
-                uint256 borrowerTokenId = s.loans[loanId].borrowerTokenId;
-                if (borrowerTokenId != 0) {
-                    // A retired token (prior terminal) reads 0: no one is
-                    // authorized, and the revert below applies.
-                    address currentHolder = LibPositionNFT.holderOrZero(borrowerTokenId);
-                    callerAuthorized =
-                        currentHolder != address(0) && LibProtectedAccount.manager(currentHolder) == msg.sender;
-                }
-            }
+        // A live listing is its seller's to end: the manager of the wallet
+        // holding the position it stands on, the offer's token before a loan
+        // and the borrower's after ({LibOfferListing}). One whose position has
+        // moved, closed or been replaced sells nothing, and anyone may end it.
+        (uint256 tokenId,) = LibOfferListing.positionOf(offerId);
+        address holder = tokenId == 0 ? address(0) : LibPositionNFT.holderOrZero(tokenId);
+        if (s.offerPrepayListingOrderHash[offerId] == bytes32(0) || LibOfferListing.isLive(offerId)) {
+            if (holder == address(0) || LibProtectedAccount.manager(holder) != msg.sender) revert NotOfferHolder();
         }
-        if (!callerAuthorized) revert NotOfferHolder();
+
+        // Nothing is listed, so nothing is released: no record of a release
+        // that did not happen, and no collateral moved on its account.
+        if (s.offerPrepayListingOrderHash[offerId] == bytes32(0)) return;
 
         LibPrepayCleanup.clearOfferListing(offerId);
 
@@ -355,9 +346,9 @@ contract OfferParallelSaleFacet is
         // reverts (a vault withdrawal, a non-standard NFT transfer), a
         // bubbling call would roll the clear back with it and leave the
         // collateral listed against a stale fill. So a failed move is
-        // recorded and the release stands. Safe to swallow because the only
-        // party able to make it fail — the caller, by gas or otherwise — is
-        // the holder themselves, nothing is lost, and the same move stays
+        // recorded and the release stands. Safe to swallow because
+        // nothing is lost: whoever calls, a failed move leaves the collateral
+        // where it was under its lien, and the same move stays
         // available standalone (`consolidateCollateralToHolder`) now that the
         // listing no longer excludes it.
         uint256 saleLoanId = s.offerIdToLoanId[uint256(offerId)];
@@ -374,7 +365,57 @@ contract OfferParallelSaleFacet is
             }
         }
 
-        emit ParallelSaleLockReleased(offerId, msg.sender);
+        emit ParallelSaleLockReleased(offerId, holder);
+    }
+
+    /// @notice A loan opened from `offerId`, which has a listing recorded: a
+    ///         live listing moves to the loan's borrower token, and one that is
+    ///         not live ends here ({LibOfferListing.bindToLoan}).
+    /// @dev    Diamond-only: `LoanFacet` calls it once the loan's position
+    ///         tokens are recorded, and only for an offer with a listing.
+    function bindOfferListingToLoan(uint96 offerId, uint256 loanId) external {
+        if (msg.sender != address(this)) revert UnauthorizedCrossFacetCall();
+        LibOfferListing.bindToLoan(offerId, loanId);
+    }
+
+    /// @inheritdoc IOfferListingHost
+    /// @dev    Diamond-only: a consolidation of the loan's borrower side calls
+    ///         it when a listing is recorded ({LibConsolidation}).
+    function endOfferListingUnlessLive(uint96 offerId) external {
+        if (msg.sender != address(this)) revert UnauthorizedCrossFacetCall();
+        LibOfferListing.endUnlessLive(offerId);
+    }
+
+    /// @notice An offer's collateral sale listing as it stands.
+    /// @return orderHash The recorded order (0 = no listing).
+    /// @return live      Whether it still stands: the position it was posted
+    ///                   for has not moved, closed or been replaced, and its
+    ///                   holder has not been locked since.
+    /// @return seller    The wallet the proceeds belong to while it is live (0
+    ///                   otherwise).
+    /// @return loanId    The loan opened from the offer (0 = none yet).
+    /// @return fillable  Whether a buyer can fill it now: live, and no wait or
+    ///                   lock of the loan's borrower side stands in the way.
+    /// @return opensAt   When the wait of a borrower side newly held ends (0
+    ///                   when none applies): the listing stands meanwhile.
+    function offerListing(uint96 offerId)
+        external
+        view
+        returns (bytes32 orderHash, bool live, address seller, uint256 loanId, bool fillable, uint256 opensAt)
+    {
+        orderHash = LibVaipakam.storageSlot().offerPrepayListingOrderHash[offerId];
+        live = LibOfferListing.isLive(offerId);
+        if (live) (seller, loanId) = LibOfferListing.requireLive(offerId);
+        else (, loanId) = LibOfferListing.positionOf(offerId);
+        fillable = live;
+        if (live && loanId != 0) {
+            uint8 code;
+            (code, opensAt) = LibHolderStepGuard.blockerViaHost(
+                loanId, LibVaipakam.storageSlot().loans[loanId].borrower
+            );
+            fillable = code == LibHolderStepGuard.OPEN;
+            if (fillable) opensAt = 0;
+        }
     }
 
     // ─── #1144 (S10 Invariant B): syncPrepaySaleOffer ───────────────────
@@ -448,18 +489,10 @@ contract OfferParallelSaleFacet is
     /// @dev The parties the fill of `offerId`'s listing pays, which the sync
     ///      screens: the seller-signed fee-leg recipients the pinned executor
     ///      recorded (value recipients in BOTH scenarios), then the sale's own.
-    ///      - Scenario A (pre-loan): the offer creator and, where it is someone
-    ///        else, the holder of the offer's token, who receives the proceeds
-    ///        (#3744): the two `assertOfferFillNotSanctioned` screens at fill.
-    ///        ONLY pre-loan (Codex #1146-r2 P2):
-    ///        once accepted the creator is no longer a live recipient, so
-    ///        screening it would let a stale original-seller marker cancel a
-    ///        clean current holder's sale.
-    ///      - Scenario B (accepted): the LIVE borrower-position holder, whom
-    ///        `PrepayListingFacet._settleLoanFromParallelSale` screens (the
-    ///        lender's share goes to a claim row, #2876). `_ownerOfRaw` returns
-    ///        address(0) for a burned token, so this stays non-reverting if the
-    ///        loan has since terminalized.
+    ///      - the holder of the position the listing stands on: the offer's
+    ///        token before a loan, the borrower's after. The fill screens the
+    ///        same wallet (`requireOfferListingLive`, the settlement). A retired
+    ///        token reads address(0), so this never reverts.
     function _offerListingParties(
         LibVaipakam.Storage storage s,
         uint96 offerId,
@@ -470,26 +503,15 @@ contract OfferParallelSaleFacet is
         if (pinnedExecutor != address(0)) {
             legs = IListingExecutorRecorder(pinnedExecutor).offerFeeLegs(orderHash);
         }
-        uint256 loanId = s.offerIdToLoanId[uint256(offerId)];
-        address party;
-        address holder;
-        if (loanId == 0) {
-            LibVaipakam.Offer storage offer = s.offers[uint256(offerId)];
-            party = offer.creator;
-            holder = LibOfferRefund.holder(offer);
-        } else {
-            party = LibPositionNFT.holderOrZero(s.loans[loanId].borrowerTokenId);
-            holder = party;
-        }
-        parties = new address[](legs.length + (holder == party ? 1 : 2));
+        (uint256 tokenId,) = LibOfferListing.positionOf(offerId);
+        parties = new address[](legs.length + 1);
         for (uint256 i = 0; i < legs.length; ) {
             parties[i] = legs[i].recipient;
             unchecked {
                 ++i;
             }
         }
-        parties[legs.length] = party;
-        if (holder != party) parties[legs.length + 1] = holder;
+        parties[legs.length] = tokenId == 0 ? address(0) : LibPositionNFT.holderOrZero(tokenId);
     }
 
     /// @dev Register `who`'s live sanctions status into the committed registry
@@ -538,6 +560,9 @@ contract OfferParallelSaleFacet is
         if (offer.accepted) revert OfferTerminal(offerId);
         if (s.offerCancelled[uint256(offerId)]) revert OfferTerminal(offerId);
         if (s.offerConsumedBySale[uint256(offerId)]) revert OfferTerminal(offerId);
+        // An offer past its last date opens no loan, so its collateral is not
+        // put on sale under it either.
+        if (LibVaipakam.isOfferExpired(offer)) revert OfferAcceptFacet.OfferExpired(offerId, offer.expiresAt);
 
         // ── Already-listed gate ───────────────────────────────────
         bytes32 existing = s.offerPrepayListingOrderHash[offerId];
@@ -673,16 +698,18 @@ contract OfferParallelSaleFacet is
         // fills past the boundary are refused).
         // Codex round-6 P2 #1 — keep-listing-live + the post-grace
         // block (round-5 P1 #2) means fills can still happen up to
-        // `graceEnd = startTime + durationDays*1d + gracePeriod(durationDays)`.
+        // `graceEnd = startTime + durationDays*1d + grace`.
         // For pro-rata loans, `accruedInterestToTime` at graceEnd
-        // equals proRataInterest over `(durationDays + graceDays)`,
+        // equals the pro-rata interest over the term plus the grace,
         // which exceeds my prior `durationDays`-only hedge. Hedge the
         // worst-case grace-window interest too. Cap at the same
         // structural max (NFT loans are 365 days max via T-034 cadence
         // rules; grace adds typically a few weeks; total stays well
         // bounded).
-        uint256 graceDays = LibVaipakam.gracePeriod(offer.durationDays) / 1 days;
-        uint256 hedgeDays = offer.durationDays + graceDays;
+        // No loan yet, so the schedule in force now: the one a loan opened
+        // from this offer today would record. The floor asked at the fill
+        // reads the loan's own.
+        uint256 grace = LibGraceSchedule.period(offer.durationDays, LibGraceSchedule.current());
         // Codex round-5 P2 #2 — borrower offers can be accepted (and
         // matched) at a rate up to `offer.interestRateBpsMax`, NOT
         // just `offer.interestRateBps`. The pre-loan floor MUST hedge
@@ -696,11 +723,13 @@ contract OfferParallelSaleFacet is
         uint256 worstCaseRateBps = offer.interestRateBpsMax == 0
             ? offer.interestRateBps
             : offer.interestRateBpsMax;
-        uint256 interest = LibEntitlement.proRataInterest(
-            offer.amount, worstCaseRateBps, hedgeDays
+        // In seconds: a grace period need not be whole days, and the fill
+        // counts interest to the second.
+        uint256 interest = LibEntitlement.proRataInterestSeconds(
+            offer.amount, worstCaseRateBps, offer.durationDays * 1 days + grace
         );
         uint256 lateFeeHedge = (offer.amount
-            * LibVaipakam.lateFeeBpsAt(0, LibVaipakam.gracePeriod(offer.durationDays)))
+            * LibVaipakam.lateFeeBpsAt(0, grace))
             / LibVaipakam.BASIS_POINTS;
         uint256 floor = (
             (offer.amount + interest + lateFeeHedge)
@@ -774,6 +803,10 @@ contract OfferParallelSaleFacet is
         orderHash = _registerOfferOrder(offer, offerId, ctx, feeLegs, loc);
 
         // ── Effects (3 mirror-slot writes per §19.5 + §19.7d) ─────
+        // The listing belongs to this holder of the offer's token
+        // ({LibOfferListing}): the route keeps the token's transfer count, and
+        // the listing the holder's lock generation.
+        LibOfferListing.open(offerId);
         offer.parallelSaleOrderHash = orderHash;
         s.offerPrepayListingOrderHash[offerId] = orderHash;
         s.offerPrepayListingExecutor[offerId] = loc.executor;

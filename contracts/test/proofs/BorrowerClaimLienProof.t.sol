@@ -12,11 +12,11 @@ import {LibEncumbrance} from "../../src/libraries/LibEncumbrance.sol";
  *         released lien arms no claim.
  *
  *         What replaced the once-only property. "No claim row is paid
- *         twice" does NOT hold as a property of the claim row: three steps
- *         (the backstop absorb and the defaulted fold in ClaimFacet, the
- *         fallback custody's defaulted fold) write `claimed = false` again
- *         on a borrower row after a terminal, re-arming it from the loan's
- *         live collateral lien. The bound on what a borrower claim pays is
+ *         twice" does NOT hold as a property of the claim row: for a
+ *         loan that ended Defaulted, ClaimFacet and FallbackCustodyFacet
+ *         write `claimed = false` again on the borrower row
+ *         (`LibBorrowerCollateralClaim.record`), re-arming it from the
+ *         loan's live collateral lien. The bound on what a borrower claim pays is
  *         therefore the lien, and this proof holds the lien half. Giving the
  *         claim row one writer is refactor work.
  *
@@ -28,8 +28,8 @@ import {LibEncumbrance} from "../../src/libraries/LibEncumbrance.sol";
  *           a decrement changes nothing: no figure, no total, no row field.
  *         - RELEASED ARMS NOTHING: a released row reads zero both ways a
  *           claim step can read it (`released ? 0 : amount`, and `amount`
- *           alone), so the re-arm rule computes nothing to arm. That every
- *           re-arm site uses that rule, guarded by `> 0`, and sets the
+ *           alone), so the re-arm rule computes nothing to arm. That the one
+ *           re-arm uses that rule, arms nothing at zero and sets the
  *           claim's amount to it is held by a static check in
  *           `run-proofs.sh`.
  *         - PAYS AT MOST ITS LIEN: the release check shows that after the

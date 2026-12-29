@@ -118,7 +118,7 @@ describe('claim and withdraw (#3631)', () => {
   });
 
   it('reads a claim from its own key, never from a withdrawal kept under it', () => {
-    const key = loanClaimKey(12n, 'borrower');
+    const key = loanClaimKey({ chainId: 84532, diamond: WETH, account: null }, 12n, 'borrower');
     expect(parseLoanClaimKey(key)).toEqual({ loanId: 12n, side: 'borrower' });
     expect(parseLoanClaimKey(`${key}:withdraw:0`)).toBeNull();
     expect(parseLoanClaimKey('claim.seller.3')).toBeNull();
@@ -147,13 +147,13 @@ describe('how the total reads a payout', () => {
     expect(readyState(row({}), 'closed', ME)).toBe('closed');
   });
   it('is unknown for an unread claim, contingent in fallback, and otherwise the rule’s own answer', () => {
-    const read = { claim: { claimed: false, basket: null } as never };
+    const read = { claim: { claimed: false, parts: [], waits: null } as never };
     expect(readyState(row({ claim: null }), 'open', ME)).toBe('unknown');
     expect(readyState(row({ ...read, loan: { status: 4 } as never }), 'open', ME)).toBe('contingent');
     expect(readyState(row(read), 'open', ME)).toBe('open');
   });
   it('never counts a payout another account holds, even one this wallet manages', () => {
-    const read = { claim: { claimed: false, basket: null } as never };
+    const read = { claim: { claimed: false, parts: [], waits: null } as never };
     expect(readyState(row({ ...read, holder: VAULT }), 'open', ME)).toBe('closed');
     expect(readyState(row({ ...read, holder: ME.toUpperCase().replace('0X', '0x') as Hex }), 'open', ME)).toBe('open');
   });

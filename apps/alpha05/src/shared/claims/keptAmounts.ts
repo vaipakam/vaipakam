@@ -18,13 +18,12 @@
  * its trust tier.
  */
 import { getAddress, isAddress, parseEventLogs, type Abi, type Log, type PublicClient } from 'viem';
-import { OfferCancelFacetABI, PositionNFTABI, VaultOutflowFacetABI } from '@vaipakam/contracts/abis';
+import { OfferCancelFacetABI, PositionNFTABI } from '@vaipakam/contracts/abis';
 import type { CopyAccess } from '../copy/useCopy';
 import { closed, OPEN, unknownVerdict, type Refusal, type Verdict } from '../eligibility/types';
 import { positionNftForDiamond } from '../positions/positionNft';
 import { forReader } from '../protection/managedCopy';
 import type { Acting } from '../protection/manager';
-import { OFFER_HOLDER } from '../protection/payout';
 import { answerOrNull } from '../reads/answer';
 import { IndexerUnavailable, type IndexerClient } from '../reads/world/indexerClient';
 import { frozenRefusal, type FrozenState } from '../sanctions/posture';
@@ -32,7 +31,6 @@ import { frozenRefusal, type FrozenState } from '../sanctions/posture';
 type Hex = `0x${string}`;
 
 export const OFFER_CANCEL = OfferCancelFacetABI as Abi;
-const OUTFLOW = VaultOutflowFacetABI as Abi;
 const NFT = PositionNFTABI as Abi;
 
 /** ERC-20, ERC-721, ERC-1155, as `collectOfferRefund` takes them. */
@@ -202,19 +200,20 @@ type Args = Record<string, unknown>;
 /**
  * What the transaction collected for the line into `holder`'s vault: null
  * when the protocol recorded no collection of it. `amount` is what arrived,
- * as the vault movement measured it (a token that charges on a transfer
- * delivers less than what was set apart); null when no movement was found.
+ * as the vault measured it (a token that charges on a transfer delivers less
+ * than what was set apart); null when the record states none.
  */
 export function collectedFrom(logs: readonly Log[], diamond: Hex, line: KeptLine, holder: Hex): { amount: bigint | null } | null {
   const own = logs.filter((l) => l.address.toLowerCase() === diamond.toLowerCase());
-  const same = (a: Args) => String(a.asset).toLowerCase() === line.asset.toLowerCase() && BigInt(String(a.tokenId ?? 0)) === line.tokenId;
-  const said = (parseEventLogs({ abi: OFFER_CANCEL, logs: [...own], eventName: 'OfferRefundCollected', strict: false }) as unknown as { args: Args }[]).some(
-    ({ args: a }) => BigInt(String(a.positionToken ?? -1)) === line.positionToken && String(a.holder).toLowerCase() === holder.toLowerCase() && same(a),
-  );
-  if (!said) return null;
-  // A collection's movement names no offer (`ref` 0): its own class is.
-  const moved = (parseEventLogs({ abi: OUTFLOW, logs: [...own], eventName: 'VaultOutflow', strict: false }) as unknown as { args: Args }[])
+  const hit = (parseEventLogs({ abi: OFFER_CANCEL, logs: [...own], eventName: 'OfferRefundCollected', strict: false }) as unknown as { args: Args }[])
     .map((e) => e.args)
-    .filter((a) => Number(a.class_) === OFFER_HOLDER && BigInt(String(a.ref ?? 0)) === 0n && same(a));
-  return { amount: moved.length === 0 ? null : moved.reduce((t, a) => t + BigInt(String(a.delivered ?? 0)), 0n) };
+    .find(
+      (a) =>
+        BigInt(String(a.positionToken ?? -1)) === line.positionToken &&
+        String(a.holder).toLowerCase() === holder.toLowerCase() &&
+        String(a.asset).toLowerCase() === line.asset.toLowerCase() &&
+        BigInt(String(a.tokenId ?? 0)) === line.tokenId,
+    );
+  if (hit === undefined) return null;
+  return { amount: typeof hit.received === 'bigint' ? hit.received : null };
 }

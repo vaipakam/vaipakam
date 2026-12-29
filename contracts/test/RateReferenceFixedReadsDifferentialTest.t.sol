@@ -34,7 +34,7 @@ contract RateReferenceFixedReadsDifferentialTest is Test {
 
     function setUp() public {
         vm.chainId(31337);
-        now_ = 1_800_000_000;
+        now_ = 1_800_000_000 - 1 hours;
         vm.warp(now_);
         rr = new RateReference(owner, address(0x6A2D), 0);
         for (uint256 i; i < 5; ++i) {
@@ -55,10 +55,22 @@ contract RateReferenceFixedReadsDifferentialTest is Test {
         c.ceilingBps = 10_000;
     }
 
-    function _open(uint256 n, uint16 step) internal {
+    function _propose(uint256 n, uint16 step) internal {
         vm.prank(owner);
         rr.proposeSeries(ASSET, _cfg(n, step));
+    }
+
+    function _execute() internal {
         rr.executeChange(IRateReference.Kind.OpenSeries, bytes32(uint256(uint160(ASSET))));
+    }
+
+    /// @dev An update, with every source booking its interest in the same
+    ///      moment, so a reading is exactly the rate it was given.
+    function _update() internal {
+        rr.update(ASSET);
+        for (uint256 i; i < 5; ++i) {
+            src[i].book(ASSET);
+        }
     }
 
     function _setAll(uint256 r) internal {
@@ -99,13 +111,20 @@ contract RateReferenceFixedReadsDifferentialTest is Test {
     }
 
     function test_FixedRateReadsMatchTheRecordedFigures() public {
-        _open(4, 50);
+        // The first figure is measured by the update after the proposal, so
+        // each series is proposed an hour before the recorded history opens it.
+        _propose(4, 50);
+        now_ += 1 hours;
+        vm.warp(now_);
+        _update();
+        _execute();
         for (uint256 h = 1; h <= 24 * 100; ++h) {
             if (h == 24 * 10) _setAll(6 * PCT);
             if (h == 24 * 25) _setAll(45 * PCT / 10);
             if (h == 24 * 40) _setAll(9 * PCT); // far from the averages: unusual
             if (h == 24 * 55) _setAll(55 * PCT / 10);
-            if (h == 24 * 70) _open(5, 100); // a new series over the live one
+            if (h == 24 * 70 - 1) _propose(5, 100);
+            if (h == 24 * 70) _execute(); // a new series over the live one
             if (h == 24 * 85 + 5) {
                 // A two-hour gap with no update: held time.
                 now_ += 2 hours;
@@ -113,7 +132,7 @@ contract RateReferenceFixedReadsDifferentialTest is Test {
             }
             now_ += 1 hours;
             vm.warp(now_);
-            rr.update(ASSET);
+            _update();
             if (h == 24 * 45) _readAll();
         }
         _readAll();

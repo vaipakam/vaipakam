@@ -51,7 +51,6 @@ export function EarlyRepayOptionsCard({
   refinancePending,
   refinanceCheck = 'settled',
   refinanceEligible,
-  saleListingHeld,
   saleCompletionPending,
   saleHoldChecking,
 }: {
@@ -66,12 +65,6 @@ export function EarlyRepayOptionsCard({
    *  handover, offset and refinance cards back, so their rows say why
    *  instead of jumping to a card that is not there. */
   refinanceCheck?: RefinanceCheck;
-  /** A lender-sale listing (live or ended-but-not-cleaned) holds the
-   *  OFFSET path on-chain (#1503 PR-A: offsetWithNewOffer reverts
-   *  SaleListingActiveOnLoan) — the offset row must say so instead of
-   *  jumping to a hidden card. Repay and direct close-early are never
-   *  held by a listing. */
-  saleListingHeld?: boolean;
   /** An ACCEPTED sale awaiting completion pauses the settlement rows
    *  (repay / partial / close-early / transfer / refinance) — the
    *  buyer's funds are committed and settling now would strand the
@@ -167,20 +160,9 @@ export function EarlyRepayOptionsCard({
       title: o.offset,
       desc: o.offsetDesc,
       cost: o.offsetCost,
-      // The listing hold lands HERE (Codex #1511 r2):
-      // offsetWithNewOffer reverts SaleListingActiveOnLoan while a
-      // listing is linked — the offset card is hidden then, so the
-      // row must say why instead of jumping to nothing.
-      // The completion pause outranks the live-listing explanation
-      // (Codex #1511 r6): offsetHeldBySale says repay/close stay
-      // open, which is false during the accepted window.
       unavailable:
         completionPause ??
-        (saleListingHeld
-          ? o.offsetHeldBySale
-          : pastDueHint
-            ? copy.offset.onlyBeforeDue
-            : refinanceHold),
+        (pastDueHint ? copy.offset.onlyBeforeDue : refinanceHold),
       target: 'offset-card',
     },
     {

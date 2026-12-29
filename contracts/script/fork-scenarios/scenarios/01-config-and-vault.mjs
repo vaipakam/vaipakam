@@ -68,5 +68,5 @@ export async function run() {
   // The Diamond's own routing table, against what the artifact claims.
   const live = await read(ABIS.loupe, 'facetAddresses');
   observe('A1.6', 'live facet count from the Diamond loupe',
-    `facetAddresses()=${live.length} (diamondCutFacet is installed by the constructor and sits outside this enumeration)`);
+    `facetAddresses()=${live.length} (diamondCutFacet, which the constructor installs, included)`);
 }

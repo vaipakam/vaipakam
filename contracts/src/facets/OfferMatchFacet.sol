@@ -96,6 +96,61 @@ contract OfferMatchFacet is DiamondReentrancyGuard, DiamondPausable {
         whenNotPaused
         returns (uint256 loanId)
     {
+        return _matchOffers(lenderOfferId, borrowerOfferId);
+    }
+
+    /// @notice What a screen showed for the loan a match would open.
+    /// @param principal    The amount lent.
+    /// @param rateBps      The yearly rate.
+    /// @param collateral   The collateral locked, in the token's own units.
+    /// @param durationDays The term, in days.
+    struct ShownLoan {
+        uint256 principal;
+        uint256 rateBps;
+        uint256 collateral;
+        uint256 durationDays;
+    }
+
+    /// @notice The match would open a loan other than the one shown. Nothing
+    ///         moved and both offers are as they were.
+    /// @param shown  What the caller agreed to.
+    /// @param actual What the match would have opened.
+    error MatchDiffersFromShown(ShownLoan shown, ShownLoan actual);
+
+    /// @notice {matchOffers}, held to what the caller saw: "take the rest" of
+    ///         a partly filled request posts an offer and then runs this with
+    ///         that offer's id and the figures on the screen. When another
+    ///         match took a part in between, or anything else changed the
+    ///         loan, it does not run and the posted offer stays open.
+    /// @dev    The comparison reads the loan that was opened, not a preview of
+    ///         it, so it cannot say anything the loan's own record does not.
+    /// @param lenderOfferId   The lender offer by its id.
+    /// @param borrowerOfferId The borrower offer by its id.
+    /// @param shown           The loan the caller agreed to, exactly.
+    /// @return loanId         The newly initiated loan.
+    function matchOffersAsShown(uint256 lenderOfferId, uint256 borrowerOfferId, ShownLoan calldata shown)
+        external
+        nonReentrant
+        whenNotPaused
+        returns (uint256 loanId)
+    {
+        loanId = _matchOffers(lenderOfferId, borrowerOfferId);
+        LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
+        ShownLoan memory actual = ShownLoan({
+            principal: loan.principal,
+            rateBps: loan.interestRateBps,
+            collateral: LibLoanCollateral.amount(loan),
+            durationDays: loan.durationDays
+        });
+        if (
+            actual.principal != shown.principal || actual.rateBps != shown.rateBps
+                || actual.collateral != shown.collateral || actual.durationDays != shown.durationDays
+        ) revert MatchDiffersFromShown(shown, actual);
+    }
+
+    /// @dev The one body of both match entries, which hold the guard and the
+    ///      pause check.
+    function _matchOffers(uint256 lenderOfferId, uint256 borrowerOfferId) private returns (uint256 loanId) {
         // #494 Card A — Tier-1 sanctions gate on the matcher.
         // matchOffers pays the matcher a 1% LIF kickback (per the
         // range-orders design); paying a sanctioned matcher is the
@@ -112,9 +167,7 @@ contract OfferMatchFacet is DiamondReentrancyGuard, DiamondPausable {
 
         // #3987 — one price per asset for the whole match.
         LibPriceCache.warmPair(s.offers[lenderOfferId].lendingAsset, LibLoanCollateral.asset(s.offers[lenderOfferId]));
-        // No borrower collateral floor: two on-chain offers each accepted
-        // their own single-value / ranged collateral semantics at create time.
-        loanId = LibOfferMatchExecute.executeMatch(lenderOfferId, borrowerOfferId, 0);
+        loanId = LibOfferMatchExecute.executeMatch(lenderOfferId, borrowerOfferId);
         // #1219 — one fill, charged LAST (a refused charge reverts the match whole)
         // to the actor the route names for the matcher (`LibServiceCapacity.routeActor`
         // — the same rule {previewMatch} checks, #2459 r4), so the preview reports it
@@ -135,20 +188,16 @@ contract OfferMatchFacet is DiamondReentrancyGuard, DiamondPausable {
     ///         itself.
     /// @param lenderOfferId     The lender offer (a slot, collection or source slice).
     /// @param borrowerOfferId   The borrower offer it is paired with.
-    /// @param borrowerCollFloor The least collateral the match may lock from the
-    ///                          borrower offer (0 for none; the instant market
-    ///                          passes the share it drew for this fill).
     /// @param matcher           The match-share recipient: the outer entry's
     ///                          caller, or zero for none (the instant market).
     /// @return loanId           The newly initiated loan.
     function matchCoreInternal(
         uint256 lenderOfferId,
         uint256 borrowerOfferId,
-        uint256 borrowerCollFloor,
         address matcher
     ) external returns (uint256 loanId) {
         if (msg.sender != address(this)) revert MatchCoreOnlyDiamondInternal(msg.sender);
-        loanId = LibOfferMatchExecute.executeMatchFor(lenderOfferId, borrowerOfferId, borrowerCollFloor, matcher);
+        loanId = LibOfferMatchExecute.executeMatchFor(lenderOfferId, borrowerOfferId, matcher);
     }
 
     /// @notice The match core for a fill that builds one side in the call
@@ -163,7 +212,6 @@ contract OfferMatchFacet is DiamondReentrancyGuard, DiamondPausable {
     ///         gates left to the calling entry.
     /// @param L       The lender side.
     /// @param B       The borrower side.
-    /// @param borrowerCollFloor The least collateral the match may lock.
     /// @param matcher The match-share recipient, or zero for none.
     /// @param kind    The loan's source kind ({LibVaipakam.LoanSource}).
     /// @param ref     The source's reference, as the kind defines it.
@@ -171,13 +219,12 @@ contract OfferMatchFacet is DiamondReentrancyGuard, DiamondPausable {
     function matchCoreValues(
         LibVaipakam.Offer calldata L,
         LibVaipakam.Offer calldata B,
-        uint256 borrowerCollFloor,
         address matcher,
         LibVaipakam.LoanSource kind,
         bytes32 ref
     ) external returns (uint256 loanId) {
         if (msg.sender != address(this)) revert MatchCoreOnlyDiamondInternal(msg.sender);
-        loanId = LibOfferMatchExecute.executeMatchLoaded(L, B, borrowerCollFloor, matcher, kind, ref);
+        loanId = LibOfferMatchExecute.executeMatchLoaded(L, B, matcher, kind, ref);
     }
 
     /// @notice {matchCoreInternal} was called by anyone but the Diamond itself.

@@ -52,7 +52,7 @@ export async function run() {
     const quoted = await read(ABIS.repay, 'calculateRepaymentAmount', [loanId]);
     const payoff = Array.isArray(quoted) ? quoted[0] : quoted;
     const interestDue = payoff - loan.principal;
-    const interestCut = (interestDue * BigInt(loan.treasuryFeeBpsAtInit)) / 10_000n;
+    const interestCut = (interestDue * BigInt(loan.treasuryFeeBps)) / 10_000n;
     // "Only what the debt needs", computed INDEPENDENTLY from live prices: the
     // least collateral whose worst-case proceeds — the oracle value less the
     // borrower-facing swap-to-repay slippage cap — cover the payoff.
@@ -191,7 +191,7 @@ export async function run() {
     const psAt = BigInt((await pub.getBlock({ blockNumber: receipt.blockNumber })).timestamp);
     // #3169 — interest accrued to the second.
     const psInterest = perSecondInterest(loanBefore.principal, loanBefore.interestRateBps, psAt - BigInt(loanBefore.startTime));
-    const psCut = (psInterest * BigInt(loanBefore.treasuryFeeBpsAtInit)) / 10_000n;
+    const psCut = (psInterest * BigInt(loanBefore.treasuryFeeBps)) / 10_000n;
     check('A11.8', 'a partial swap sells exactly 0.1 collateral, reduces principal by the proceeds net of accrued interest, and the loan stays Active',
       String(loanAfter.status) === '0' && loanBefore.principal - loanAfter.principal === psProceeds - psInterest,
       `gas=${receipt.gasUsed} principal ${f18(loanBefore.principal)} -> ${f18(loanAfter.principal)} proceeds=${f18(psProceeds)} interest=${f18(psInterest)}`);

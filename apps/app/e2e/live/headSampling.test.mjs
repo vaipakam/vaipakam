@@ -177,7 +177,7 @@ describe('the head sample waits for the readings in flight', () => {
   it('pins the pre-render simulation to a head the card cannot predate', () => {
     // Not to `pageHead` — that is the round-57 fix keeping the round-58
     // defect, and the two identifiers differ by one word.
-    const decl = between(src, 'const defaultableBefore =', 'const matchBefore =');
+    const decl = between(src, 'const defaultableBefore =', 'const card = await readForcedCloseCard(page);');
     expect(decl).toContain('headBefore');
     expect(decl).not.toContain('pageHead ===');
   });
@@ -384,16 +384,15 @@ describe('the head sample waits for the readings in flight', () => {
     // announcements themselves would make this permanently false and
     // silently retire three protocol arms.
     expect(mod).toContain("body.includes('eth_call')");
-    // And the gate is actually consumed by both stability reads — with no
+    // And the gate is actually consumed by the stability read — with no
     // global shortcut past it, which is the round-90 finding.
-    const both = between(src, 'const floorSound =', 'const attemptedResults =');
+    const both = between(src, 'const floorSound =', 'const scanComplete =');
     // #2369 — given exactly the endpoints the floor in use covers, so an
     // endpoint first reached after the floor was taken cannot ride on a
     // pre-navigation height that floor never included.
     expect(both).toContain('floorEstablishedFor(page, pageProviderFloor.covered)');
     expect(both).not.toMatch(/pageNav > 0n \|\|/);
     expect(both).toMatch(/defaultableStable =\s*\n?\s*floorSound &&/);
-    expect(both).toMatch(/internalMatchStable =\s*\n?\s*floorSound &&/);
   });
 
   // ROUND 85 P2 — the interior of the bracket is READ, not inferred from
@@ -401,25 +400,17 @@ describe('the head sample waits for the readings in flight', () => {
   // can round-trip inside the window.
   it('checks the protocol answer held at every block of the span', () => {
     expect(at('async function stableAcross(')).toBeGreaterThan(-1);
-    const both = between(src, 'const defaultableStable =', 'const attemptedResults =');
+    const both = between(src, 'const defaultableStable =', 'const scanComplete =');
     // Reformatted in round 105 when the extent callback was added, so this
     // pins the arguments rather than a one-line call shape.
     expect(both).toContain('pinnedDefaultable');
-    expect(both).toContain('pinnedMatch');
-    expect((both.match(/stableAcross\(/g) ?? []).length, 'both arms scan the span').toBe(2);
+    expect((both.match(/stableAcross\(/g) ?? []).length, 'the arm scans the span').toBe(1);
     expect(both).toContain('headBefore');
     expect(both).toContain('pinnedBlock');
-    // ROUND 105 P2 — and both arms record how far they actually got, so the
+    // ROUND 105 P2 — and the arm records how far it actually got, so the
     // report states the extent it established instead of projecting the
     // whole interval from a non-null verdict.
-    expect((both.match(/noteProbed/g) ?? []).length, 'both arms record extent').toBe(2);
-  });
-
-  it('brackets the settlement-route read the same way', () => {
-    // Both pre-render probes answer questions about the same render, so a
-    // fix applied to one of them is this PR's most repeated finding.
-    const decl = between(src, 'const matchBefore =', 'const card = await readForcedCloseCard(page);');
-    expect(decl).toContain('headBefore');
+    expect((both.match(/noteProbed/g) ?? []).length, 'the arm records extent').toBe(1);
   });
 
   // AMENDED IN ROUND 58, and the guard earned its place by failing.

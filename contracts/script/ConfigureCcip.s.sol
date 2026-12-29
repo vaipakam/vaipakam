@@ -19,6 +19,7 @@ import {VpfiPoolRateGovernor} from "../src/crosschain/VpfiPoolRateGovernor.sol";
 import {VpfiPoolRateBounds} from "../src/crosschain/VpfiPoolRateBounds.sol";
 import {VaipakamRewardMessenger} from "../src/crosschain/VaipakamRewardMessenger.sol";
 import {GuardianPausable} from "../src/crosschain/GuardianPausable.sol";
+import {GuardianRole} from "../src/crosschain/GuardianRole.sol";
 import {Deployments} from "./lib/Deployments.sol";
 import {Signers, Signer} from "./lib/Signers.sol";
 import {LibInteractionRewards} from "../src/libraries/LibInteractionRewards.sol";
@@ -525,25 +526,14 @@ contract ConfigureCcip is Script {
     }
 
     /// @dev Set the guardian — the detect-to-freeze fast lever — on every
-    ///      cross-chain `GuardianPausable` contract on this chain.
-    ///      Skipped when `CCIP_GUARDIAN` is unset (the guardian can
-    ///      always be set later, owner-only).
-    ///
-    ///      Coverage map per chain class:
-    ///        - Canonical (Base): `CcipMessenger`, `VaipakamRewardMessenger`.
-    ///          The canonical VPFI ERC-20 (`VPFIToken`) does NOT extend
-    ///          `GuardianPausable` — it's the long-lived OFT token, paused via
-    ///          its own AccessControl path, not the cross-chain guardian. The
-    ///          rate governor (`VpfiPoolRateGovernor`) is the
-    ///          rate-limit admin only — no runtime send/receive path
-    ///          of its own, no `GuardianPausable` inheritance (see
-    ///          ADR-0004's "*VpfiPoolRateGovernor exception*" note).
-    ///        - Mirrors: `CcipMessenger`, `VaipakamRewardMessenger`, plus the
-    ///          mirror VPFI ERC-20 (`VPFIMirrorToken`), which DOES extend
-    ///          `GuardianPausable`. Pre-#200 the mirror token was
-    ///          left to the operator's memory; #200 wires it here.
-    ///      (#687-A removed the `VpfiBuyAdapter`/`VpfiBuyReceiver` from this
-    ///      coverage map along with the cross-chain VPFI sale.)
+    ///      cross-chain contract on this chain that carries one:
+    ///        - every chain: `CcipMessenger`, `VaipakamRewardMessenger`, and
+    ///          the rate governor, whose guardian closes one token lane;
+    ///        - canonical (Base): `BuybackRemittanceReceiver`,
+    ///          `VpfiReturnReceiver`, and the canonical `VPFIToken` while the
+    ///          admin still owns it;
+    ///        - mirrors: `VPFIMirrorToken`, `RewardRemittanceReceiver`,
+    ///          `VpfiReturnSender`.
     function _setGuardians(Ctx memory c) internal {
         // #857 — REQUIRE the guardian on every entrypoint, not just the
         // deploy-{mainnet,testnet}.sh wrappers. Previously an unset CCIP_GUARDIAN
@@ -560,6 +550,7 @@ contract ConfigureCcip is Script {
         );
         GuardianPausable(c.messenger).setGuardian(c.guardian);
         GuardianPausable(c.rewardMessenger).setGuardian(c.guardian);
+        GuardianRole(c.rateGovernor).setGuardian(c.guardian);
         if (!c.canonical) {
             // #200 — mirror-only: `VPFIMirrorToken` extends
             // `GuardianPausable` for the same incident-response
@@ -573,7 +564,7 @@ contract ConfigureCcip is Script {
             // GuardianPausable; same fast-pause on the repatriation send leg.
             GuardianPausable(c.localReturnHandler).setGuardian(c.guardian);
             console.log(
-                "Guardian set on messenger / reward / mirrorToken / rewardReceiver / returnSender:",
+                "Guardian set on messenger / reward / rateGovernor / mirrorToken / rewardReceiver / returnSender:",
                 c.guardian
             );
         } else {
@@ -587,7 +578,7 @@ contract ConfigureCcip is Script {
             // inbound leg.
             GuardianPausable(c.localReturnHandler).setGuardian(c.guardian);
             console.log(
-                "Guardian set on messenger / reward / buybackReceiver / returnReceiver:",
+                "Guardian set on messenger / reward / rateGovernor / buybackReceiver / returnReceiver:",
                 c.guardian
             );
             // #937 — the canonical `VPFIToken` is GuardianPausable too, so
@@ -648,6 +639,15 @@ contract ConfigureCcip is Script {
                     laneAdd(selector, _remotePool(cid), _remoteToken(cid), c.rateCapacity, c.rateRefill)
                 );
                 console.log("  pool lane added -> chain", cid);
+            }
+
+            // A lane closed in an incident stays closed: a re-run of the
+            // wiring is not the decision to open it.
+            (bool closed, uint64 count) = VpfiPoolRateGovernor(c.rateGovernor).laneClosing(selector);
+            if (closed) {
+                console.log("  pool lane CLOSED, limits left at zero -> chain", cid);
+                console.log("    it opens through openLane, naming closing", count);
+                continue;
             }
 
             // Idempotent: re-asserts the limits on every run.

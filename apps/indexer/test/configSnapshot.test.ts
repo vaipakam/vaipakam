@@ -8,7 +8,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { encodeAbiParameters, type Hex, type PublicClient } from 'viem';
-import { ContractFunctionRevertedError } from 'viem';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
 import { getDeployment } from '@vaipakam/contracts/deployments';
 import {
@@ -80,7 +79,6 @@ const PRE_2812_BUNDLE_DATA = `${encodeAbiParameters(
 const BUILD_CONFIG_FACET = getDeployment(84532)!.facets.configFacet!;
 
 function refreshHarness(opts?: {
-  graceRead?: () => Promise<unknown>;
   /** #2808 — the pause-log read; defaults to a never-paused chain. */
   pauseRead?: () => Promise<unknown>;
   /** What the loupe reports as the getters' host; defaults to this build's. */
@@ -114,11 +112,6 @@ function refreshHarness(opts?: {
         return opts?.loupeHost ? opts.loupeHost() : BUILD_CONFIG_FACET;
       }
       reads.push(args.functionName);
-      // #1213 PR 2 — the grace-bucket read rides the same refresh; the
-      // retail default is an empty array (compile-time schedule).
-      if (args.functionName === 'getGraceBuckets') {
-        return opts?.graceRead ? opts.graceRead() : ([] as const);
-      }
       if (args.functionName === 'getPauseIntervals') {
         return opts?.pauseRead ? opts.pauseRead() : ([[], 0n] as const);
       }
@@ -131,11 +124,11 @@ function refreshHarness(opts?: {
     db
       .prepare(
         `SELECT source_block AS sb, updated_at AS ua, bundle_json AS bj,
-                grace_buckets_json AS gb, pause_intervals_json AS pl
+                pause_intervals_json AS pl
          FROM protocol_config WHERE chain_id = 84532`,
       )
       .get() as
-      | { sb: number; ua: number; bj: string; gb: string | null; pl: string | null }
+      | { sb: number; ua: number; bj: string; pl: string | null }
       | undefined;
   return { db, env, client, reads, row };
 }
@@ -147,14 +140,13 @@ const SERVED_RPC = 'http://127.0.0.1:9';
 describe('configSnapshot', () => {
   it('matches every governance setter shape (representatives)', () => {
     for (const name of [
-      'TreasuryFeeBpsSet',
+      'FeeLevelChanged',
       'RiskConfigSet',
       'MaxOfferDurationDaysSet',
       'PartialFillEnabledSet',
       'SanctionsOracleSet',
-      'GraceBucketsUpdated',
+      'GraceScheduleSet',
       'AssetMinPartialBpsUpdated',
-      'TierTableVersionBumped',
       // Codex #2683 r5 — a cut can change any getter's code.
       'DiamondCut',
     ]) {
@@ -235,7 +227,7 @@ describe('configSnapshot', () => {
       chainId: 84532,
       client: h.client,
       diamond: DIAMOND,
-      scannedEventNames: ['OfferCreated', 'TreasuryFeeBpsSet'],
+      scannedEventNames: ['OfferCreated', 'FeeLevelChanged'],
       blockNumber: 100n, // far behind…
       headBlock: 1_000n, // …the head → historic read, skip the eth_calls
     });
@@ -261,7 +253,7 @@ describe('configSnapshot', () => {
       chainId: 84532,
       client: h.client,
       diamond: DIAMOND,
-      scannedEventNames: ['TreasuryFeeBpsSet'],
+      scannedEventNames: ['FeeLevelChanged'],
       blockNumber: 100n,
       headBlock: 1_000n,
     });
@@ -273,7 +265,7 @@ describe('configSnapshot', () => {
       chainId: 84532,
       client: h.client,
       diamond: DIAMOND,
-      scannedEventNames: ['TreasuryFeeBpsSet'],
+      scannedEventNames: ['FeeLevelChanged'],
       blockNumber: 80n,
       headBlock: 1_000n,
     });
@@ -334,7 +326,7 @@ describe('configSnapshot', () => {
       chainId: 84532,
       client: h.client,
       diamond: DIAMOND,
-      scannedEventNames: ['TreasuryFeeBpsSet'],
+      scannedEventNames: ['FeeLevelChanged'],
       blockNumber: 100n,
       headBlock: 110n,
     });
@@ -345,7 +337,7 @@ describe('configSnapshot', () => {
       chainId: 84532,
       client: h.client,
       diamond: DIAMOND,
-      scannedEventNames: ['TreasuryFeeBpsSet'],
+      scannedEventNames: ['FeeLevelChanged'],
       blockNumber: 100n,
       headBlock: 1_000n,
     });
@@ -364,7 +356,6 @@ describe('configSnapshot', () => {
       headBlock: 110n,
     });
     expect(h.reads.sort()).toEqual([
-      'getGraceBuckets',
       'getPauseIntervals',
       'getProtocolConfigBundle',
     ]);
@@ -411,7 +402,7 @@ describe('configSnapshot', () => {
     expect(stored.b).toBeNull();
     expect(stored.r).toMatch(/answered 21 words.*describes 19 words/);
     // The rest of the row is captured as usual.
-    expect(h.row()).toMatchObject({ sb: 100, pl: '[]', gb: '[]' });
+    expect(h.row()).toMatchObject({ sb: 100, pl: '[]' });
     // The route serves the reason and no figures.
     const body = (await (
       await handleConfigSnapshot(84532, { DB: h.env.DB, RPC_BASE_SEPOLIA: SERVED_RPC } as unknown as Env)
@@ -426,7 +417,7 @@ describe('configSnapshot', () => {
       chainId: 84532,
       client: refreshHarness().client,
       diamond: DIAMOND,
-      scannedEventNames: ['TreasuryFeeBpsSet'],
+      scannedEventNames: ['FeeLevelChanged'],
       blockNumber: 101n,
       headBlock: 110n,
     });
@@ -464,172 +455,55 @@ describe('configSnapshot', () => {
     });
   }
 
-  it("treats the Diamond's FunctionDoesNotExist revert as a definitive empty bucket set (Codex #1298 r4)", async () => {
-    // A pre-getter diamond's fallback reverts `FunctionDoesNotExist()`
-    // (selector 0xa9ad62f8). That must store '[]' — getter and setter
-    // ship in the same facet cut, so no getter ⇒ no buckets — NOT fall
-    // into the transient branch, which would leave the column NULL and
-    // re-force the three config reads on every near-head scan forever.
-    const h = refreshHarness({
-      graceRead: async () => {
-        throw new ContractFunctionRevertedError({ abi: [], data: '0xa9ad62f8', functionName: 'getGraceBuckets' });
-      },
-    });
-    await maybeRefreshProtocolConfig({
-      env: h.env,
-      chainId: 84532,
-      client: h.client,
-      diamond: DIAMOND,
-      scannedEventNames: [],
-      blockNumber: 100n,
-      headBlock: 110n,
-    });
-    expect(h.row()?.gb).toBe('[]');
-  });
+  describe('an announced fee rise applies by the clock, with no event', () => {
+    const now = () => Math.floor(Date.now() / 1000);
+    const seedRise = (h: ReturnType<typeof refreshHarness>, appliesAt: number) =>
+      h.db
+        .prepare(
+          `INSERT INTO protocol_config
+             (chain_id, bundle_json, knob_values_json, pause_intervals_json, source_block, updated_at)
+           VALUES (84532, '[]', ?, '[]', 50, ?)`,
+        )
+        .run(
+          JSON.stringify({ values: { waitingFeeRises: RISE(appliesAt) }, unreported: [] }),
+          now(),
+        );
+    const RISE = (appliesAt: number) => [{ fee: '1', value: '300', effectiveAt: String(appliesAt) }];
+    const refresh = (h: ReturnType<typeof refreshHarness>) =>
+      maybeRefreshProtocolConfig({
+        env: h.env, chainId: 84532, client: h.client, diamond: DIAMOND,
+        scannedEventNames: [], blockNumber: 100n, headBlock: 110n,
+      });
 
-  it('does not read an error’s wording as a missing function', async () => {
-    const h = refreshHarness({
-      graceRead: async () => {
-        throw new Error('gateway error: function not found');
-      },
+    it('re-reads a fresh row once a rise it lists has applied, not before', async () => {
+      const waiting = refreshHarness();
+      seedRise(waiting, now() + 3_600);
+      await refresh(waiting);
+      expect(waiting.reads).toEqual([]);
+      const applied = refreshHarness();
+      seedRise(applied, now() - 1);
+      await refresh(applied);
+      expect(applied.reads).toContain('getProtocolConfigBundle');
     });
-    await maybeRefreshProtocolConfig({
-      env: h.env,
-      chainId: 84532,
-      client: h.client,
-      diamond: DIAMOND,
-      scannedEventNames: [],
-      blockNumber: 100n,
-      headBlock: 110n,
-    });
-    expect(h.row()?.gb).toBeNull();
-  });
 
-  it('preserves a snapshotted bucket set through a transient grace-read failure', async () => {
-    // Codex #1298 r3: a transient RPC hiccup must not clobber real
-    // governance buckets back to defaults — COALESCE keeps the column.
-    const h = refreshHarness({
-      graceRead: async () => {
-        throw new Error('HTTP request failed: 503');
-      },
+    it('serves the row as stale between the rise and the next read', async () => {
+      const h = refreshHarness();
+      seedRise(h, now() - 1);
+      const served = async () =>
+        (await (
+          await handleConfigSnapshot(84532, { DB: h.env.DB, RPC_BASE_SEPOLIA: SERVED_RPC } as unknown as Env)
+        ).json()) as { stale?: boolean; updatedAt: number };
+      expect(await served()).toMatchObject({ stale: true, updatedAt: 0 });
+      h.db
+        .prepare(`UPDATE protocol_config SET knob_values_json = ?`)
+        .run(JSON.stringify({ values: { waitingFeeRises: RISE(now() + 3_600) }, unreported: [] }));
+      expect(await served()).not.toHaveProperty('stale');
     });
-    h.db
-      .prepare(
-        `INSERT INTO protocol_config (chain_id, bundle_json, grace_buckets_json, source_block, updated_at)
-         VALUES (84532, '[]', '[{"maxDurationDays":"0","graceSeconds":"3888000"}]', 50, 0)`,
-      )
-      .run();
-    await maybeRefreshProtocolConfig({
-      env: h.env,
-      chainId: 84532,
-      client: h.client,
-      diamond: DIAMOND,
-      scannedEventNames: [],
-      blockNumber: 100n,
-      headBlock: 110n,
-    });
-    // Bundle/flags refreshed (the isolated grace failure never sinks
-    // them), buckets preserved.
-    expect(h.row()).toMatchObject({
-      sb: 100,
-      gb: '[{"maxDurationDays":"0","graceSeconds":"3888000"}]',
-    });
-  });
-
-  it('invalidates (not preserves) stored buckets when the grace read fails ON a GraceBucketsUpdated scan (Codex #1298 r5)', async () => {
-    // The scan proves the buckets CHANGED; a transient read failure must
-    // not keep the pre-change schedule looking current — force the
-    // column to NULL so the sweep defers and the unpopulated-column
-    // force-refresh retries next tick.
-    const h = refreshHarness({
-      graceRead: async () => {
-        throw new Error('HTTP request failed: 503');
-      },
-    });
-    h.db
-      .prepare(
-        `INSERT INTO protocol_config (chain_id, bundle_json, grace_buckets_json, source_block, updated_at)
-         VALUES (84532, '[]', '[{"maxDurationDays":"0","graceSeconds":"3888000"}]', 50, 0)`,
-      )
-      .run();
-    await maybeRefreshProtocolConfig({
-      env: h.env,
-      chainId: 84532,
-      client: h.client,
-      diamond: DIAMOND,
-      scannedEventNames: ['GraceBucketsUpdated'],
-      blockNumber: 100n,
-      headBlock: 110n,
-    });
-    expect(h.row()).toMatchObject({ sb: 100, gb: null });
-  });
-
-  it('clears stored buckets when a CATCH-UP scan carries GraceBucketsUpdated (Codex #1298 r6)', async () => {
-    // The stale-mark path only zeroed updated_at; the later near-head
-    // retry no longer carries the event, so a transient grace failure
-    // there would COALESCE-resurrect the pre-change schedule as fresh.
-    // Clearing to NULL here keeps the sweep deferred until a successful
-    // read lands.
-    const h = refreshHarness();
-    h.db
-      .prepare(
-        `INSERT INTO protocol_config (chain_id, bundle_json, grace_buckets_json, source_block, updated_at)
-         VALUES (84532, '[]', '[{"maxDurationDays":"0","graceSeconds":"3888000"}]', 50, ?)`,
-      )
-      .run(Math.floor(Date.now() / 1000));
-    await maybeRefreshProtocolConfig({
-      env: h.env,
-      chainId: 84532,
-      client: h.client,
-      diamond: DIAMOND,
-      scannedEventNames: ['GraceBucketsUpdated'],
-      blockNumber: 100n, // far behind…
-      headBlock: 1_000n, // …the head → stale-mark, no reads
-    });
-    expect(h.reads).toEqual([]);
-    expect(h.row()).toMatchObject({ ua: 0, gb: null });
-    // Codex #2822 r1 — an overlapping scan below the mark reads the schedule
-    // as it stood before the change; it must not restore it as current.
-    await maybeRefreshProtocolConfig({
-      env: h.env,
-      chainId: 84532,
-      client: h.client,
-      diamond: DIAMOND,
-      scannedEventNames: [],
-      blockNumber: 90n,
-      headBlock: 95n,
-    });
-    expect(h.reads).toContain('getGraceBuckets');
-    expect(h.row()).toMatchObject({ sb: 90, ua: 0, gb: null });
-  });
-
-  it('force-refreshes a populated row whose grace column is still NULL (Codex #1298 r3)', async () => {
-    const h = refreshHarness();
-    // Fresh pre-0039 row: updated_at is current, so the event/backstop
-    // gates would skip — the NULL grace column alone must trigger.
-    h.db
-      .prepare(
-        `INSERT INTO protocol_config (chain_id, bundle_json, source_block, updated_at)
-         VALUES (84532, '[]', 50, ?)`,
-      )
-      .run(Math.floor(Date.now() / 1000));
-    await maybeRefreshProtocolConfig({
-      env: h.env,
-      chainId: 84532,
-      client: h.client,
-      diamond: DIAMOND,
-      scannedEventNames: [],
-      blockNumber: 100n,
-      headBlock: 110n,
-    });
-    expect(h.reads).toContain('getGraceBuckets');
-    expect(h.row()?.gb).toBe('[]'); // populated — the force stops firing
   });
 
   /**
    * #2808 — the pause-interval log the loan clock reads, snapshotted beside
-   * the grace schedule under the same discipline: refreshed on the pause
-   * events, definitive '[]' from a Diamond without the loan clock, kept
+   * the bundle: refreshed on the pause events, definitive '[]' from a Diamond without the loan clock, kept
    * through a transient failure, cleared when the failure is on a scan that
    * proves the log changed.
    */
@@ -639,9 +513,9 @@ describe('configSnapshot', () => {
       h.db
         .prepare(
           `INSERT INTO protocol_config
-             (chain_id, bundle_json, grace_buckets_json, pause_intervals_json,
+             (chain_id, bundle_json, pause_intervals_json,
               source_block, updated_at)
-           VALUES (84532, '[]', '[]', ?, 50, ?)`,
+           VALUES (84532, '[]', ?, 50, ?)`,
         )
         .run(pl, ua);
     const refresh = (h: ReturnType<typeof refreshHarness>, events: string[], head = 110n) =>
@@ -660,7 +534,7 @@ describe('configSnapshot', () => {
       for (const n of ['Paused', 'Unpaused', 'AutoPaused', 'PauseIntervalClosed']) {
         expect(isPauseEventName(n), n).toBe(true);
       }
-      for (const n of ['TreasuryFeeBpsSet', 'LoanRepaid', 'AssetPauseEnabled']) {
+      for (const n of ['FeeLevelChanged', 'LoanRepaid', 'AssetPauseEnabled']) {
         expect(isPauseEventName(n), n).toBe(false);
       }
     });
@@ -761,7 +635,7 @@ describe('configSnapshot', () => {
       });
       seed(h, '[]', fresh());
       // The mark is for a fee change; the log stays populated.
-      await refresh(h, ['TreasuryFeeBpsSet'], 1_000n);
+      await refresh(h, ['FeeLevelChanged'], 1_000n);
       expect(h.row()).toMatchObject({ ua: 0, pl: '[]' });
       await maybeRefreshProtocolConfig({
         env: h.env,
@@ -1021,8 +895,8 @@ describe('configSnapshot', () => {
         tier2LiqDiscountBps: '600',
         tier3LiqDiscountBps: '500',
       });
-      // Hosted on AdminFacet, whose address the loupe did not answer here.
-      expect(stored.unreported).toContain('partialLiqTargetHfCeilingBps');
+      // Hosted on another facet, whose address the loupe did not answer here.
+      expect(stored.unreported).toContain('closingTargetBps');
       const other = refreshHarness({
         multicall: multicallAnswering({
           facetAddress: '0x00000000000000000000000000000000000000ee',

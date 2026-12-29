@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {IERC1155} from "@openzeppelin/contracts/token/ERC1155/IERC1155.sol";
+import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {LibVaipakam} from "./LibVaipakam.sol";
+import {LibListingEscrow} from "./LibListingEscrow.sol";
+import {LibGasRefusal} from "./LibGasRefusal.sol";
 import {LibPriceGuard} from "./LibPriceGuard.sol";
 import {LibTierRecord} from "./LibTierRecord.sol";
 import {LibRevert} from "./LibRevert.sol";
@@ -29,6 +35,8 @@ library LibLegAttempt {
     ///         cannot make a deliverable leg park.
     uint256 internal constant ATTEMPT_GAS =
         (LibPriceGuard.SELF_READ_GAS * 64) / 63 + LibPriceGuard.CALL_OVERHEAD_GAS + 400_000;
+    /// @dev `VaipakamDiamond.FunctionDoesNotExist()`: no facet hosts the call.
+    bytes4 private constant FUNCTION_DOES_NOT_EXIST = 0xa9ad62f8;
     /// @dev The CALL's own cost that the 63/64 rule applies after.
     uint256 private constant CALL_OVERHEAD_GAS = 20_000;
 
@@ -70,6 +78,46 @@ library LibLegAttempt {
             || sel == LibProtectedAccount.PositionNftsLocked.selector
             || sel == IVaipakamErrors.OutflowLoanUnnamed.selector
             || sel == IVaipakamErrors.GrantLoanUnnamed.selector;
+    }
+
+    /// @dev A failed attempt to move `amount` of `asset` out of `owner`'s vault
+    ///      counts as the token's own refusal only when the route exists, the
+    ///      attempt was not short of gas, and the vault still holds the whole
+    ///      amount. Anything else surfaces as it is. The one test of the basket
+    ///      moves a token may refuse (a leg's pull for a forced sale, a lender
+    ///      slice, a borrower rest, a leg brought to a new holder).
+    function requireTokenRefused(address owner, address asset, uint256 amount, bytes memory ret) internal view {
+        address vault = LibVaipakam.storageSlot().userVaipakamVaults[owner];
+        requireRefused(vault != address(0) && IERC20(asset).balanceOf(vault) >= amount, ret);
+    }
+
+    /// @dev The same test for a caller that read for itself whether the vault
+    ///      still holds everything the attempt would have moved (`held`).
+    function requireRefused(bool held, bytes memory ret) internal pure {
+        if (!held || (ret.length >= 4 && bytes4(ret) == FUNCTION_DOES_NOT_EXIST) || LibGasRefusal.isNamed(ret)) {
+            LibRevert.bubbleOnFailureTyped(false, ret, IVaipakamErrors.VaultTransferFailed.selector);
+        }
+    }
+
+    /// @dev Whether `owner`'s vault still holds `amount` of an asset of `kind`
+    ///      (the outflow kinds: 0 ERC-20, 1 ERC-721, 2 ERC-1155), for
+    ///      {requireRefused} on a leg of any kind. A multi-unit lot in the
+    ///      vault's own locker of a listing of loan `ref` (of offer `ref` where
+    ///      `offerKeyed`) counts as held.
+    function vaultHolds(
+        address owner,
+        uint8 kind,
+        address asset,
+        uint256 tokenId,
+        uint256 amount,
+        bool offerKeyed,
+        uint256 ref
+    ) internal view returns (bool) {
+        address vault = LibVaipakam.storageSlot().userVaipakamVaults[owner];
+        if (kind == 0) return IERC20(asset).balanceOf(vault) >= amount;
+        if (kind == 1) return IERC721(asset).ownerOf(tokenId) == vault;
+        return IERC1155(asset).balanceOf(vault, tokenId)
+            + LibListingEscrow.heldFor(vault, offerKeyed, ref, asset, tokenId) >= amount;
     }
 
     /// @dev #3396 PK-1 — the one classifier for a leg held in `owner`'s own

@@ -22,7 +22,7 @@ import { readTerms, termsUrl, type TermsState } from '../terms/terms';
 import { allowanceSteps } from '../tx/approval';
 import { allowanceMoved, approvalFlow } from '../tx/approvalFlow';
 import { cleanUpLeg } from '../tx/cleanUp';
-import type { LegOutcome } from '../tx/outcome';
+import { missing, type LegOutcome } from '../tx/outcome';
 import { askAfter } from '../tx/simulate';
 import { readValidUntil } from '../tx/deadline';
 import { ApprovalWindowChoice, useApprovalWindow } from '../tx/ApprovalWindow';
@@ -186,7 +186,7 @@ export function RequestToRent({ draft, chain, own, meta, terms, onEdit, onClose 
         setOfferId(id);
         legs.push({ status: 'done', label: format('rentRequest.legRequest', { id: id.toString() }) });
       } else {
-        legs.push({ status: 'not-done', label: text('rentRequest.legNoRequest'), reason: text('rentRequest.noRequest') });
+        legs.push(missing(text('rentRequest.legNoRequest'), text('rentRequest.noRequest')));
       }
       // The payment token's own Transfer logs, from this wallet to its vault,
       // for exactly the rent and buffer.

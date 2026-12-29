@@ -120,7 +120,7 @@ FACETS=(
   "RiskMatchLiquidationFacet" # triggerInternalMatchLiquidation — moved here from RiskFacet in the #66 EIP-170 split
   "ForcedSalePreviewFacet"   # #2796 / #3205 — previewForcedSale (the sale-size range triggerLiquidation accepts) and previewDiscountedLiquidation
   "LoanFacet"         # getLoanDetails
-  "OfferCreateFacet"  # createOffer / getUserVault
+  "OfferCreateFacet"  # createOffer
   "OfferAcceptFacet"  # acceptOffer / acceptOfferInternal
   "OfferCancelFacet"  # getOffer (offer hydration in offerMatcher detector — moved from OfferFacet in EIP-170 split)
   "OfferMatchFacet"   # matchOffers — current home of the matcher write selector after the facet split

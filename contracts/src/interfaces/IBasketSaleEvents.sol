@@ -69,9 +69,12 @@ interface IBasketSaleEvents {
 
     /// @notice What was left of one leg after a step that closed the loan
     ///         went, in kind and released from the lien, to `to`'s vault (the
-    ///         borrower position holder's).
+    ///         borrower position holder's): `amount` left the leg record and
+    ///         `arrived` is what that vault holds of it, measured.
     /// @custom:event-category informational/liquidation
-    event BasketLegReturned(uint256 indexed loanId, address indexed asset, uint256 amount, address indexed to);
+    event BasketLegReturned(
+        uint256 indexed loanId, address indexed asset, uint256 amount, uint256 arrived, address indexed to
+    );
 
     /// @notice A basket sale's division: what the leg sales raised in all,
     ///         what the lender side received, the handling fee, the
@@ -111,11 +114,14 @@ interface IBasketSaleEvents {
     /// @param principalPaid   The principal retired.
     /// @param interestPaid    The interest and late fee paid.
     /// @param lenderPaid      Held for the lender position.
-    /// @param treasuryShare   To the treasury.
+    /// @param treasuryShare   The treasury's part, as due.
     /// @param borrowerSurplus Held for the borrower position.
     /// @param holder          The borrower position's holder it ran for (the
     ///                        caller on a swap-to-repay; on an exit run, the
     ///                        instruction's holder, whoever called).
+    /// @param treasuryReceived What of `treasuryShare` reached the treasury
+    ///                        now: 0 when the token refused it and it waits in
+    ///                        the borrower's vault (`TreasuryShareParked`).
     /// @custom:event-category state-change/loan-mutation
     event BasketRepaySettled(
         uint256 indexed loanId,
@@ -126,16 +132,9 @@ interface IBasketSaleEvents {
         uint256 lenderPaid,
         uint256 treasuryShare,
         uint256 borrowerSurplus,
-        address indexed holder
+        address indexed holder,
+        uint256 treasuryReceived
     );
-
-    /// @notice #4537 C4 — every sale route for leg `asset` failed on a
-    ///         liquidation or a default, so the loan goes to the in-kind
-    ///         close-out. The `amount` taken out for the sale went back to the
-    ///         stored borrower's vault under the lien; `returned` is what
-    ///         arrived there (measured), and the leg records that.
-    /// @custom:event-category informational/liquidation
-    event BasketLegUnsold(uint256 indexed loanId, address indexed asset, uint256 amount, uint256 returned);
 
     /// @notice #4537 C4 — basket loan `loanId` was closed out in kind after
     ///         leg `failedAsset` could not be sold. What the legs sold before
@@ -190,11 +189,12 @@ interface IBasketSaleEvents {
     event BasketSliceKept(uint256 indexed loanId, address indexed asset, uint256 amount);
 
     /// @notice #4537 C4 — leg `asset`'s borrower rest (`amount`) could not be
-    ///         released at the in-kind close-out because the borrower
-    ///         position's holder (`holder`) is flagged. It stays in the stored
-    ///         borrower's vault, under the lien, for the
-    ///         borrower position holder's `ClaimFacet.claimAsBorrower` once
-    ///         the flag clears.
+    ///         released at the close-out, because the borrower position's
+    ///         holder (`holder`) is flagged or the token refused the move to
+    ///         that holder's vault. It stays in the stored borrower's vault,
+    ///         under the lien, for the borrower position holder's
+    ///         `ClaimFacet.claimAsBorrower` once the flag clears or the token
+    ///         allows it.
     /// @custom:event-category state-change/loan-mutation
     event BasketRestHeld(uint256 indexed loanId, address indexed asset, uint256 amount, address indexed holder);
 

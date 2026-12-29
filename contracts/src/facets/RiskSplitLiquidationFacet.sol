@@ -9,6 +9,8 @@ import {LibFacet} from "../libraries/LibFacet.sol";
 import {ConsolidationFacet} from "./ConsolidationFacet.sol";
 import {LibInteractionRewards} from "../libraries/LibInteractionRewards.sol";
 import {LibPrepayCleanup} from "../libraries/LibPrepayCleanup.sol";
+import {ILiquidationForm} from "../interfaces/ILiquidationForm.sol";
+import {LibLiquidationForm} from "../libraries/LibLiquidationForm.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 import {DiamondPausable} from "../libraries/LibPausable.sol";
@@ -20,15 +22,13 @@ import {EncumbranceMutateFacet} from "./EncumbranceMutateFacet.sol";
 import {ProfileFacet} from "./ProfileFacet.sol";
 import {SwapToRepayIntentFacet} from "./SwapToRepayIntentFacet.sol";
 import {ForcedSaleFacet} from "./ForcedSaleFacet.sol";
-import {LibInternalMatchPriority} from "../libraries/LibInternalMatchPriority.sol";
 
 /**
  * @title RiskSplitLiquidationFacet
  * @author Vaipakam Developer Team
  * @notice Higher-LTV-aware **split-route** HF liquidator — the sibling of
- *         {RiskFacet.triggerLiquidation} (single-route failover) and
- *         {RiskFacet.triggerPartialLiquidation} (partial sweep). Routes the
- *         seized collateral through a sum-to-input multi-route swap
+ *         {RiskFacet.triggerLiquidation} (single-route failover). Routes the
+ *         collateral it sells through a sum-to-input multi-route swap
  *         (`LibSwap.swapWithSplit`) so a liquidation too large for any single
  *         venue's depth can still clear at acceptable slippage by splitting
  *         across venues.
@@ -88,7 +88,9 @@ contract RiskSplitLiquidationFacet is
      *         path is {RiskFacet.triggerLiquidation} (failover), which
      *         handles soft-failure cleanly.
      *
-     *         The sale is sized to the debt and divided by the shared
+     *         Whether the loan is brought back or closed is the same decision
+     *         as there ({ILiquidationForm.liquidationForm}). The sale is
+     *         sized to what that asks for and divided by the shared
      *         forced-sale rule ({ForcedSaleFacet.sellToNeed}), exactly as
      *         on {RiskFacet.triggerLiquidation}; the tiered-KYC check, the
      *         Active→Defaulted transition, the VPFI forfeit, the
@@ -129,8 +131,8 @@ contract RiskSplitLiquidationFacet is
         if (!OracleFacet(address(this)).sequencerHealthyRecording()) {
             revert SequencerUnhealthy();
         }
-        uint256 hf = RiskFacet(address(this)).calculateHealthFactor(loanId);
-        if (hf >= LibVaipakam.HF_SCALE) revert HealthFactorNotLow();
+        ILiquidationForm.Verdict memory v = LibLiquidationForm.read(loanId);
+        if (v.healthFactor >= LibVaipakam.HF_SCALE) revert HealthFactorNotLow();
         // #658 — split liquidation is a both-side close-out (lender debt +
         // borrower surplus); consolidate transferred sides to current holders
         // before the split-swap settlement, via the internal cross-facet eager
@@ -146,11 +148,6 @@ contract RiskSplitLiquidationFacet is
         // #4474: decided from the loan's recorded standing, never a live
         // depth read; a distrusted price still refuses (#666).
         if (!LibDefaultRoute.liquidationSellable(loan)) revert NonLiquidAsset();
-
-        // #395 (Codex r5 P2) — preserve internal-match priority on the split
-        // route too. A split is a full external liquidation, so it simply
-        // declines inside the window ({LibInternalMatchPriority}, #2734).
-        LibInternalMatchPriority.requireOutside(loanId, loan);
 
         // #2796 — the forced-sale host sizes the sale to the debt and sells
         // exactly the sum of the legs, which must lie in the plan's accepted
@@ -176,6 +173,7 @@ contract RiskSplitLiquidationFacet is
                     (
                         loanId,
                         ForcedSaleFacet.ForcedSaleKind.HealthFactorSplitLiquidation,
+                        v.slice,
                         quoted,
                         new LibSwap.AdapterCall[](0),
                         splits,
@@ -193,6 +191,9 @@ contract RiskSplitLiquidationFacet is
             .getNumeraireValue(loan.principalAsset, out.keeperBonus, false);
         if (!ProfileFacet(address(this)).meetsKYCRequirement(msg.sender, bonusNumeraire))
             revert KYCRequired();
+
+        // Brought back: the sale host booked the part sale and stated it.
+        if (out.loanOpen) return;
 
         // Close loan + VPFI forfeit + rewards + NFT status — identical.
         // #1132 (S10 central enforcement) — route through the

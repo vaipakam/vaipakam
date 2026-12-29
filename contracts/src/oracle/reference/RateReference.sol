@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
-import {Ownable, Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step.sol";
+import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 import {IRateReference} from "../../interfaces/IRateReference.sol";
 import {IRateSourceReader} from "../../interfaces/IRateSourceReader.sol";
+import {OwnerEpoch} from "../../governance/OwnerEpoch.sol";
+import {LibChangeLapse} from "../../libraries/LibChangeLapse.sol";
 import {LibSafeRead} from "../LibSafeRead.sol";
 import {TestnetChains} from "../../compliance/TestnetChains.sol";
 import {RateReferenceReads} from "./RateReferenceReads.sol";
@@ -13,8 +15,8 @@ import {RateReferenceReads} from "./RateReferenceReads.sol";
  * @author Vaipakam Developer Team
  * @notice The one rate reference (#3337 part 1, #3713;
  *         `RateReferenceDesign.md`, `TermAverageAndLinkGuardsDesign.md`):
- *         per lending asset, an annual variable borrowing rate taken from
- *         three to five outside lending markets, the index built from it, its
+ *         per lending asset, an annual variable borrowing rate measured from
+ *         what three to five outside lending markets charged, the index built from it, its
  *         hourly and daily checkpoints, the averaged reads, the "market
  *         unusual" state, the term average and the warning band. It opens no
  *         loan and moves no funds. The Diamond finds it through the protocol
@@ -33,11 +35,24 @@ import {RateReferenceReads} from "./RateReferenceReads.sol";
  *           one retires the old at once (#4173). A retired series is no
  *           longer written; its checkpoints stay readable, and a long window
  *           continues back through it.
- *         - **The quorum.** An update reads every source of the series. While
- *           any of them is muted the reference holds. Otherwise a new
- *           reference needs three or more readings whose median has at least
- *           two readings (the median's own counted) within the tolerance;
- *           else it holds. Two readings are never enough.
+ *         - **A reading.** A source's reading is the growth of its market's
+ *           borrowing index since the series' last update, over that time, as
+ *           a simple annual rate: what the market charged, and not the rate
+ *           it shows in one moment. A rate that held for no time is in no
+ *           reading. The reference keeps each source's last index and its
+ *           time and works every reading out in one place.
+ *         - **One stretch of time.** All readings of an update cover the time
+ *           since the update before it. A source with no index from then
+ *           (new, back from a failure, or with an index that did not grow) is
+ *           noted anew: it gives no reading this once and is back at the next
+ *           update. An index is noted anew only when the market's second
+ *           getter bears it out.
+ *         - **The quorum.** An update reads every source of the series that
+ *           is not muted. While any is muted the reference holds; the others
+ *           are still noted. Otherwise a new reference needs three or more
+ *           readings, and more than half of the sources the series NAMES
+ *           within the tolerance of their median; else it holds. A source
+ *           made to fail never lowers that count.
  *         - **Bounded movement.** An accepted figure is cut to the ceiling,
  *           then to the step limit for the time since the last update
  *           counted as at most one interval, so many updates in a row move
@@ -47,15 +62,25 @@ import {RateReferenceReads} from "./RateReferenceReads.sol";
  *           stores the new one, so a reading never prices time before it.
  *         - **Held time.** While the reference holds, held time grows with
  *           the index; seconds beyond one interval between two updates count
- *           as held whatever the quorum said, since nobody observed them.
- *         - **Starting a series.** The first reference is measured when the
- *           series is proposed and is updated under the step limit through
- *           the delay; the index starts at zero when it opens. A reading
- *           pushed in the executing transaction gains nothing.
+ *           as held whatever the quorum said, since nobody observed them. A
+ *           mute holds a series from its own moment, before any update says
+ *           so. One rule ({_accrued}) serves the update, the opening of a
+ *           series, the averaged reads and the status.
+ *         - **Starting a series.** The proposal only notes the sources'
+ *           indexes; at least three must answer. The first figure is measured
+ *           by the first update after it that agrees, and later ones follow
+ *           under the step limit through the delay. A series with no figure,
+ *           or whose last update did not agree or is too old, is not opened.
+ *           The index starts at zero when it opens.
  *         - **Changes.** Every change is the owner's (the Timelock's)
  *           proposal, executable by anyone once the delay has passed, one
- *           pending per entry. The owner or the guardian may cancel one. The
- *           delay is 7 to 14 days on a production chain; a testnet may set 0.
+ *           pending per entry. The owner or the guardian may cancel one. A
+ *           change not applied within 14 days of its delay's end has lapsed
+ *           ({LibChangeLapse}), and one still waiting when the owner changes
+ *           is void ({OwnerEpoch}): either reads as none and may be
+ *           proposed again.
+ *           The delay is 7 to 14 days on a production chain; a testnet may
+ *           set 0. A raised delay ends a waiting lower one.
  *         - **One fast lever, stop-only.** The owner or the guardian may MUTE
  *           a source at once: every series that lists it holds until it is
  *           unmuted, which waits the delay. A mute never makes a reading
@@ -64,7 +89,7 @@ import {RateReferenceReads} from "./RateReferenceReads.sol";
  *           interest accrues at the held figure and the averaged reads report
  *           themselves unavailable. No reward is paid here (design section 8).
  */
-contract RateReference is IRateReference, Ownable2Step {
+contract RateReference is IRateReference, OwnerEpoch {
     // ─── Constants ───────────────────────────────────────────────────────
 
     uint64 public constant MIN_DELAY = 7 days;
@@ -120,6 +145,8 @@ contract RateReference is IRateReference, Ownable2Step {
 
     /// @notice 1 basis point of annual rate at the 1e18 scale.
     uint256 private constant BPS = 1e14;
+    /// @dev A reading above 1000% a year is no market's honest answer.
+    uint256 private constant MAX_READING = 10e18;
 
     // ─── Identity ────────────────────────────────────────────────────────
 
@@ -144,18 +171,31 @@ contract RateReference is IRateReference, Ownable2Step {
 
     /// @inheritdoc IRateReference
     mapping(address => uint32) public newestSeries;
-    /// @notice The series of `asset` proposed and not yet opened (0 = none).
-    mapping(address => uint32) public pendingSeries;
+    /// @dev The series of an asset proposed and not yet opened; read through
+    ///      {pendingSeries}, which leaves a lapsed one out.
+    mapping(address => uint32) private _pendingSeries;
 
-    /// @notice Whether a source of an asset is muted, by
-    ///         {sourceKey}(asset, source).
-    mapping(bytes32 => bool) public muted;
+    /// @dev A source's borrowing index and when it was noted, one slot.
+    struct Noted {
+        uint128 index;
+        uint64 at;
+    }
+
+    /// @dev The last index of each source, by series and the source's place in
+    ///      the series' list.
+    mapping(uint32 => mapping(uint256 => Noted)) private _noted;
+
+    /// @notice Since when a source of an asset is muted, by
+    ///         {sourceKey}(asset, source); 0 = not muted.
+    mapping(bytes32 => uint64) public mutedAt;
     /// @dev The asset a source key belongs to, for the unmute event.
     mapping(bytes32 => address) private _unmuteAsset;
 
     struct Pending {
         bytes32 value;
         uint64 executableAt;
+        /// @dev The owner epoch it was proposed in ({OwnerEpoch}).
+        uint64 askedIn;
     }
 
     mapping(bytes32 => Pending) private _pending;
@@ -172,7 +212,12 @@ contract RateReference is IRateReference, Ownable2Step {
     error NotReady(Kind kind, bytes32 subject, uint64 executableAt);
     error InvalidSeriesConfig(uint8 field);
     error SeriesPendingForAsset(address asset, uint32 seriesId);
+    /// @notice The proposal could not note three sources of the series, or one
+    ///         of them is muted; `outcome` says which.
     error NoStartingReference(address asset, Outcome outcome);
+    /// @notice The market of the source at `position` answers an index its own
+    ///         second getter does not bear out.
+    error SourceNotConfirmed(address asset, uint256 position);
     error NoReference(address asset);
     error SeriesNotWarm(uint32 seriesId, uint64 lastUpdate, bool holding);
     error WindowOutOfRange(uint256 window);
@@ -215,14 +260,15 @@ contract RateReference is IRateReference, Ownable2Step {
     ///         updated less than its minimum spacing ago is left as it is.
     function update(address asset) external {
         uint32 n = newestSeries[asset];
-        uint32 p = pendingSeries[asset];
+        uint32 p = pendingSeries(asset);
         if (n == 0 && p == 0) revert NoReference(asset);
         if (n != 0) _updateSeries(n);
         if (p != 0) _updateSeries(p);
     }
 
-    /// @dev One series: accrue the reference in force, read the quorum,
-    ///      bound the new figure, store it, checkpoint.
+    /// @dev One series: accrue the reference in force, read the sources and
+    ///      note their indexes, ask the quorum, bound the new figure, store
+    ///      it, checkpoint.
     function _updateSeries(uint32 id) private {
         Series storage s = _series[id];
         SeriesConfig storage c = _config[id];
@@ -233,12 +279,17 @@ contract RateReference is IRateReference, Ownable2Step {
         // 1. Accrue the reference that was in force (a pending series has no
         //    index yet).
         if (live_) {
-            s.index += uint256(s.referenceRate) * dt;
-            s.held += uint64(_heldOver(s.holding, dt, c.interval));
+            uint256 held;
+            (s.index, held,,) = _accrued(s, c);
+            // safe: held seconds since the series opened.
+            // forge-lint: disable-next-line(unsafe-typecast)
+            s.held = uint64(held);
         }
 
-        // 2. The quorum.
-        (uint256[] memory readings, ReadState[] memory states, Outcome outcome, uint256 median) = _readQuorum(s.asset, c);
+        // 2. The readings since the last update, and the quorum.
+        (uint256[] memory readings, ReadState[] memory states, uint256[] memory indexes,) = _readSources(id, s, c);
+        _note(id, s, indexes);
+        (Outcome outcome, uint256 median) = _quorum(readings, states, c.toleranceBps);
 
         // 3. Bound and store.
         bool stepLimited;
@@ -253,7 +304,10 @@ contract RateReference is IRateReference, Ownable2Step {
             uint256 counted = dt < c.interval ? dt : c.interval;
             uint256 maxStep = uint256(c.stepBpsPerHour) * BPS * counted / 1 hours;
             uint256 prev = s.referenceRate;
-            if (next > prev + maxStep) {
+            // A series' first figure has none before it to step from.
+            if (prev == 0) {
+                // `next` stands.
+            } else if (next > prev + maxStep) {
                 next = prev + maxStep;
                 stepLimited = true;
             } else if (prev > next + maxStep) {
@@ -267,7 +321,8 @@ contract RateReference is IRateReference, Ownable2Step {
             s.holdingSince = 0;
         } else if (!s.holding) {
             s.holding = true;
-            s.holdingSince = uint64(block.timestamp);
+            uint64 since = _mutedSince(s.asset, c);
+            s.holdingSince = since != 0 ? since : uint64(block.timestamp);
         }
         s.lastUpdate = uint64(block.timestamp);
 
@@ -279,78 +334,153 @@ contract RateReference is IRateReference, Ownable2Step {
         if (live_) _checkpoint(id, s);
     }
 
-    /// @dev Seconds of `dt` that count as held: all of them while holding,
-    ///      else those beyond one interval.
-    function _heldOver(bool holding, uint256 dt, uint256 interval) private pure returns (uint256) {
-        if (holding) return dt;
-        return dt > interval ? dt - interval : 0;
-    }
-
-    /// @dev Read every source; the outcome and the median (0 unless
-    ///      accepted). A muted source holds the whole series.
-    function _readQuorum(address asset, SeriesConfig storage c)
+    /// @dev A series carried to now at the reference in force, as its next
+    ///      update carries it. The one rule of what counts as held: all of the
+    ///      time since the last update while the reference holds, else what
+    ///      lies beyond one interval of it (nobody observed that) or since a
+    ///      source was muted, whichever began first.
+    function _accrued(Series storage s, SeriesConfig storage c)
         private
         view
-        returns (uint256[] memory readings, ReadState[] memory states, Outcome outcome, uint256 median)
+        returns (uint256 index, uint256 held, bool holding, uint64 holdingSince)
+    {
+        uint256 dt = block.timestamp - s.lastUpdate;
+        index = s.index + uint256(s.referenceRate) * dt;
+        (holding, holdingSince) = (s.holding, s.holdingSince);
+        uint256 over = dt;
+        if (!holding) {
+            uint256 interval = c.interval;
+            over = dt > interval ? dt - interval : 0;
+            holdingSince = _mutedSince(s.asset, c);
+            if (holdingSince != 0) {
+                holding = true;
+                // The last update found every source unmuted, so the mute is
+                // no earlier than it.
+                uint256 sinceMute = block.timestamp - holdingSince;
+                if (sinceMute > over) over = sinceMute;
+            }
+        }
+        held = uint256(s.held) + over;
+    }
+
+    /// @dev When the first of the series' sources muted now was muted; 0 =
+    ///      none is.
+    function _mutedSince(address asset, SeriesConfig storage c) private view returns (uint64 since) {
+        uint256 n = c.sources.length;
+        for (uint256 i; i < n; ++i) {
+            uint64 at = mutedAt[sourceKey(asset, c.sources[i])];
+            if (at != 0 && (since == 0 || at < since)) since = at;
+        }
+    }
+
+    /// @dev Read every source of a series that is not muted, as of now. The
+    ///      one place where two indexes become a rate.
+    /// @return readings  The annual rate each market charged since the series'
+    ///                   indexes were last noted; 0 where it gives none.
+    /// @return states    What each source gave.
+    /// @return indexes   The index to note now for each source; 0 = none.
+    /// @return disputed  One more than the place of the last source whose own
+    ///                   second getter does not bear its index out; 0 = none.
+    function _readSources(uint32 id, Series storage s, SeriesConfig storage c)
+        private
+        view
+        returns (uint256[] memory readings, ReadState[] memory states, uint256[] memory indexes, uint256 disputed)
     {
         uint256 n = c.sources.length;
         readings = new uint256[](n);
         states = new ReadState[](n);
+        indexes = new uint256[](n);
+        address asset = s.asset;
+        uint64 notedAt = s.notedAt;
+        for (uint256 i; i < n; ++i) {
+            Source memory src = c.sources[i];
+            if (mutedAt[sourceKey(asset, src)] != 0) {
+                states[i] = ReadState.Muted;
+                continue;
+            }
+            states[i] = ReadState.Failed;
+            (bool ok, uint256 index) = _ask(src.reader, abi.encodeCall(IRateSourceReader.readIndex, (asset, src.market, src.marketAssetId)), 64);
+            if (!ok || index == 0 || index > type(uint128).max) continue;
+            Noted memory last = _noted[id][i];
+            // Only an index noted at the series' last update covers the same
+            // time as the others.
+            bool carried = last.index != 0 && last.at == notedAt && notedAt < block.timestamp;
+            if (carried && index > last.index) {
+                // No overflow: 128 bits, and under 90 for the two factors.
+                uint256 r = ((index - last.index) * 1e18 * 365 days) / (uint256(last.index) * (block.timestamp - notedAt));
+                if (r != 0 && r <= MAX_READING) {
+                    states[i] = ReadState.Live;
+                    readings[i] = r;
+                    indexes[i] = index;
+                    continue;
+                }
+            }
+            // No reading: start this source anew from an index its market
+            // bears out twice.
+            (ok,) = _ask(src.reader, abi.encodeCall(IRateSourceReader.confirmsIndex, (asset, src.market, src.marketAssetId, index)), 32);
+            if (!ok) {
+                disputed = i + 1;
+                continue;
+            }
+            indexes[i] = index;
+            if (!carried) states[i] = ReadState.Noted;
+        }
+    }
+
+    /// @dev Keep the indexes just read, all at this moment.
+    function _note(uint32 id, Series storage s, uint256[] memory indexes) private {
+        for (uint256 i; i < indexes.length; ++i) {
+            if (indexes[i] == 0) continue;
+            // safe: {_readSources} refuses an index above 128 bits.
+            // forge-lint: disable-next-line(unsafe-typecast)
+            _noted[id][i] = Noted({index: uint128(indexes[i]), at: uint64(block.timestamp)});
+        }
+        s.notedAt = uint64(block.timestamp);
+    }
+
+    /// @dev What the readings decide, and their median (0 unless accepted). A
+    ///      muted source holds the whole series.
+    function _quorum(uint256[] memory readings, ReadState[] memory states, uint256 toleranceBps)
+        private
+        pure
+        returns (Outcome, uint256)
+    {
+        uint256 n = readings.length;
         uint256[] memory ok = new uint256[](n);
         uint256 count;
-        bool anyMuted;
         for (uint256 i; i < n; ++i) {
-            Source storage src = c.sources[i];
-            if (muted[sourceKey(asset, src)]) {
-                states[i] = ReadState.Muted;
-                anyMuted = true;
-                continue;
-            }
-            (bool good, uint256 r) = _read(asset, src);
-            if (!good) {
-                states[i] = ReadState.Failed;
-                continue;
-            }
-            readings[i] = r;
-            ok[count++] = r;
+            if (states[i] == ReadState.Muted) return (Outcome.HeldMuted, 0);
+            if (states[i] == ReadState.Live) ok[count++] = readings[i];
         }
-        if (anyMuted) return (readings, states, Outcome.HeldMuted, 0);
-        if (count < MIN_SOURCES) return (readings, states, Outcome.HeldFewReadings, 0);
+        if (count < MIN_SOURCES) return (Outcome.HeldFewReadings, 0);
         _sort(ok, count);
         uint256 m = count % 2 == 1 ? ok[count / 2] : (ok[count / 2 - 1] + ok[count / 2]) / 2;
-        uint256 tol = uint256(c.toleranceBps) * BPS;
         uint256 agreeing;
         for (uint256 i; i < count; ++i) {
             uint256 d = ok[i] > m ? ok[i] - m : m - ok[i];
-            if (d <= tol) ++agreeing;
+            if (d <= toleranceBps * BPS) ++agreeing;
         }
-        if (agreeing < 2) return (readings, states, Outcome.HeldNoAgreement, 0);
-        return (readings, states, Outcome.Accepted, m);
+        // More than half of the sources NAMED, so at least one sound source
+        // always bears the figure out while most of them are sound.
+        if (agreeing * 2 <= n) return (Outcome.HeldNoAgreement, 0);
+        return (Outcome.Accepted, m);
     }
 
-    /// @dev One source read, by the price guard's safe read ({LibSafeRead},
-    ///      #4003): a revert, a reply of any other shape or length, or an
-    ///      absurd figure is a failed read, never a revert of the update.
-    ///      Each read gets exactly {SOURCE_READ_GAS}, and the update refuses
-    ///      to start a read it cannot give that much, so whoever sends an
+    /// @dev One question to a reader, by the price guard's safe read
+    ///      ({LibSafeRead}, #4003): a revert or a reply of any other shape or
+    ///      length is a failed read, never a revert of the update. The first
+    ///      word of the reply says whether there is an answer (1), the second,
+    ///      where one is asked for, is the figure.
+    ///      Each question gets exactly {SOURCE_READ_GAS}, and the update
+    ///      refuses to start one it cannot give that much, so whoever sends an
     ///      update cannot starve a source into reading as failed and hold the
     ///      reference with a chosen gas limit (the #3504 rule, as the price
     ///      guard's reads keep it).
-    function _read(address asset, Source storage src) private view returns (bool ok, uint256 rate1e18) {
+    function _ask(address reader, bytes memory question, uint256 len) private view returns (bool ok, uint256 figure) {
         if (gasleft() < SOURCE_READ_GAS * 64 / 63 + READ_OVERHEAD_GAS) revert UpdateOutOfGas();
-        // `(bool ok, uint256 rate1e18)`, 64 bytes, the first word 0 or 1.
-        (bool read, bytes memory ret) = LibSafeRead.read(
-            src.reader,
-            abi.encodeCall(IRateSourceReader.readRate, (asset, src.market, src.marketAssetId)),
-            SOURCE_READ_GAS,
-            64
-        );
-        if (!read) return (false, 0);
-        (bool flag, uint256 good) = LibSafeRead.asUint(ret, 0, 1);
-        uint256 r = uint256(LibSafeRead.word(ret, 1));
-        // A rate above 1000% a year is no market's honest answer.
-        if (flag && good == 1 && r <= 10e18) return (true, r);
-        return (false, 0);
+        (bool read, bytes memory ret) = LibSafeRead.read(reader, question, SOURCE_READ_GAS, len);
+        if (!read || uint256(LibSafeRead.word(ret, 0)) != 1) return (false, 0);
+        return (true, len == 64 ? uint256(LibSafeRead.word(ret, 1)) : 1);
     }
 
     /// @dev Insertion sort of the first `n` entries (n <= 5).
@@ -386,15 +516,21 @@ contract RateReference is IRateReference, Ownable2Step {
     // ─── Series ──────────────────────────────────────────────────────────
 
     /// @notice Propose a new series for `asset`: its first, or a new
-    ///         configuration. The first reference is measured now and must
-    ///         come from an agreeing quorum; from here to execution it is
-    ///         updated under the step limit like any other. Refused while
-    ///         another series of the asset is pending.
+    ///         configuration. The sources' indexes are noted now: at least
+    ///         three must answer, none may be muted, and none may answer an
+    ///         index its own market does not bear out. The updates from here
+    ///         on measure the figure it opens with. Refused while another
+    ///         series of the asset is pending; one whose opening lapsed, or
+    ///         that an earlier owner proposed, is cancelled here.
     /// @return id The proposed series.
     function proposeSeries(address asset, SeriesConfig calldata cfg) external onlyOwner returns (uint32 id) {
         if (asset == address(0)) revert ZeroAddress();
-        if (pendingSeries[asset] != 0) revert SeriesPendingForAsset(asset, pendingSeries[asset]);
-        _validateConfig(asset, cfg);
+        uint32 waiting = _pendingSeries[asset];
+        if (waiting != 0) {
+            if (pendingSeries(asset) != 0) revert SeriesPendingForAsset(asset, waiting);
+            _cancelSeries(asset, waiting);
+        }
+        _validateConfig(cfg);
 
         id = ++seriesCount;
         SeriesConfig storage c = _config[id];
@@ -407,33 +543,45 @@ contract RateReference is IRateReference, Ownable2Step {
         c.toleranceBps = cfg.toleranceBps;
         c.ceilingBps = cfg.ceilingBps;
 
-        (,, Outcome outcome, uint256 median) = _readQuorum(asset, c);
-        if (outcome != Outcome.Accepted) revert NoStartingReference(asset, outcome);
-        uint256 ceiling = uint256(cfg.ceilingBps) * BPS;
-        uint256 first = median > ceiling ? ceiling : median;
-
         Series storage s = _series[id];
         s.asset = asset;
         s.state = SeriesState.Pending;
-        // safe: at most the ceiling, below 1e18.
-        // forge-lint: disable-next-line(unsafe-typecast)
-        s.referenceRate = uint128(first);
+        // No figure yet: it holds, so it can't be opened, until an update
+        // agrees on the first one.
+        s.holding = true;
+        s.holdingSince = uint64(block.timestamp);
         s.lastUpdate = uint64(block.timestamp);
-        pendingSeries[asset] = id;
+        _noteFirst(id, s, c);
+        _pendingSeries[asset] = id;
 
         uint64 at = _propose(Kind.OpenSeries, _w(asset), bytes32(uint256(id)));
-        emit SeriesProposed(asset, id, cfg, first, at);
+        emit SeriesProposed(asset, id, cfg, at);
     }
 
-    function _validateConfig(address asset, SeriesConfig calldata cfg) private view {
+    /// @dev Note a proposed series' indexes: three or more, none muted, none
+    ///      disputed by its own market.
+    function _noteFirst(uint32 id, Series storage s, SeriesConfig storage c) private {
+        (, ReadState[] memory states, uint256[] memory indexes, uint256 disputed) = _readSources(id, s, c);
+        if (disputed != 0) revert SourceNotConfirmed(s.asset, disputed - 1);
+        uint256 count;
+        for (uint256 i; i < states.length; ++i) {
+            if (states[i] == ReadState.Muted) revert NoStartingReference(s.asset, Outcome.HeldMuted);
+            if (indexes[i] != 0) ++count;
+        }
+        if (count < MIN_SOURCES) revert NoStartingReference(s.asset, Outcome.HeldFewReadings);
+        _note(id, s, indexes);
+    }
+
+    function _validateConfig(SeriesConfig calldata cfg) private view {
         uint256 n = cfg.sources.length;
         if (n < MIN_SOURCES || n > MAX_SOURCES) revert InvalidSeriesConfig(0);
         for (uint256 i; i < n; ++i) {
             Source calldata a = cfg.sources[i];
             if (a.reader.code.length == 0 || a.market == address(0)) revert InvalidSeriesConfig(1);
-            bytes32 k = sourceKey(asset, a);
+            // One market is one source, whichever reader asks it.
             for (uint256 j; j < i; ++j) {
-                if (sourceKey(asset, cfg.sources[j]) == k) revert InvalidSeriesConfig(2);
+                Source calldata b = cfg.sources[j];
+                if (a.market == b.market && a.marketAssetId == b.marketAssetId) revert InvalidSeriesConfig(2);
             }
         }
         if (cfg.interval < INTERVAL_MIN || cfg.interval > INTERVAL_MAX) revert InvalidSeriesConfig(3);
@@ -452,31 +600,48 @@ contract RateReference is IRateReference, Ownable2Step {
     ///      The pending series must have been kept current through the
     ///      delay (#3782 review): its last update agreed and is within the
     ///      staleness limit. Otherwise opening would stamp an old reading as
-    ///      fresh, since the index starts from this moment.
+    ///      fresh, since the index starts from this moment. A series no update
+    ///      has given a figure yet is holding, so it is refused here too.
     function _openSeries(address asset, uint32 id) private {
-        if (pendingSeries[asset] != id) revert InvalidChange(Kind.OpenSeries, _w(asset), bytes32(uint256(id)));
+        if (_pendingSeries[asset] != id) revert InvalidChange(Kind.OpenSeries, _w(asset), bytes32(uint256(id)));
         Series storage s = _series[id];
-        if (s.holding || block.timestamp - s.lastUpdate > _staleAfter(id)) {
-            revert SeriesNotWarm(id, s.lastUpdate, s.holding);
+        (,, bool holding,) = _accrued(s, _config[id]);
+        if (holding || block.timestamp - s.lastUpdate > _staleAfter(id)) {
+            revert SeriesNotWarm(id, s.lastUpdate, holding);
         }
         uint32 prev = newestSeries[asset];
         if (prev != 0) {
             Series storage p = _series[prev];
-            (uint256 idx, uint256 held) = _accruedTo(p, _config[prev].interval, block.timestamp);
+            (uint256 idx, uint256 held,,) = _accrued(p, _config[prev]);
             s.prevIndexAtOpen = idx;
             // safe: held seconds since the previous series opened.
             // forge-lint: disable-next-line(unsafe-typecast)
             s.prevHeldAtOpen = uint64(held);
             s.prev = prev;
+            p.state = SeriesState.Replaced;
         }
         s.state = SeriesState.Live;
         s.openedAt = uint64(block.timestamp);
         s.lastUpdate = uint64(block.timestamp);
-        pendingSeries[asset] = 0;
+        _pendingSeries[asset] = 0;
         newestSeries[asset] = id;
         _checkpoint(id, s);
         emit SeriesOpened(asset, id, prev);
         if (prev != 0) emit SeriesRetired(asset, prev);
+    }
+
+    /// @notice The series of `asset` proposed and waiting to open; 0 when there
+    ///         is none, when its opening has lapsed, or when an earlier owner
+    ///         proposed it.
+    function pendingSeries(address asset) public view returns (uint32) {
+        return _isWaiting(_pending[_id(Kind.OpenSeries, _w(asset))]) ? _pendingSeries[asset] : 0;
+    }
+
+    /// @dev End a series that never opened.
+    function _cancelSeries(address asset, uint32 id) private {
+        _series[id].state = SeriesState.Cancelled;
+        _pendingSeries[asset] = 0;
+        emit SeriesCancelled(asset, id);
     }
 
     // ─── Mutes ───────────────────────────────────────────────────────────
@@ -493,25 +658,37 @@ contract RateReference is IRateReference, Ownable2Step {
     function mute(address asset, Source calldata src) external onlyOwnerOrGuardian {
         bytes32 k = sourceKey(asset, src);
         _cancelPending(Kind.Unmute, k);
-        if (muted[k]) return;
-        muted[k] = true;
+        if (mutedAt[k] != 0) return;
+        mutedAt[k] = uint64(block.timestamp);
         emit SourceMuted(asset, k, msg.sender);
     }
 
     /// @notice Propose unmuting a muted source of `asset`; it waits the delay.
     function proposeUnmute(address asset, Source calldata src) external onlyOwner {
         bytes32 k = sourceKey(asset, src);
-        if (!muted[k]) revert UnknownSource(asset, k);
+        if (mutedAt[k] == 0) revert UnknownSource(asset, k);
         _unmuteAsset[k] = asset;
         _propose(Kind.Unmute, k, bytes32(uint256(1)));
     }
 
     // ─── Delayed changes ─────────────────────────────────────────────────
 
-    /// @notice The pending change to (`kind`, `subject`); `executableAt` 0 = none.
+    /// @notice The pending change to (`kind`, `subject`); `executableAt` 0 =
+    ///         none, as for one that has lapsed or that an earlier owner
+    ///         proposed.
     function pendingChange(Kind kind, bytes32 subject) external view returns (bytes32 value, uint64 executableAt) {
         Pending storage p = _pending[_id(kind, subject)];
+        if (!_isWaiting(p)) return (0, 0);
         return (p.value, p.executableAt);
+    }
+
+    /// @notice The last moment the change asked for at (`kind`, `subject`) can
+    ///         be applied: fixed when it is asked for, whatever becomes of the
+    ///         delay, and still answered once it has passed. 0 = none, or one
+    ///         an earlier owner asked for.
+    function lapsesAt(Kind kind, bytes32 subject) external view returns (uint256) {
+        Pending storage p = _pending[_id(kind, subject)];
+        return _ofThisOwner(p.askedIn) ? LibChangeLapse.lapsesAt(p.executableAt) : 0;
     }
 
     /// @notice Propose a change of a platform setting or a lower delay. A
@@ -522,21 +699,24 @@ contract RateReference is IRateReference, Ownable2Step {
         _propose(kind, bytes32(0), value);
     }
 
-    /// @notice Apply a pending change whose delay has passed. Anyone may call.
+    /// @notice Apply a pending change whose delay has passed, within the 14
+    ///         days after that. Anyone may call.
     function executeChange(Kind kind, bytes32 subject) external {
         bytes32 key = _id(kind, subject);
         Pending storage p = _pending[key];
         uint64 at = p.executableAt;
         if (at == 0) revert NothingPending(kind, subject);
+        _requireThisOwner(p.askedIn);
         if (block.timestamp < at) revert NotReady(kind, subject, at);
+        LibChangeLapse.requireOpen(at);
         bytes32 value = p.value;
-        delete _pending[key];
+        _endPending(key);
         if (kind == Kind.OpenSeries) {
             // safe: a series id written by {proposeSeries}.
             // forge-lint: disable-next-line(unsafe-typecast)
             _openSeries(address(uint160(uint256(subject))), uint32(uint256(value)));
         } else if (kind == Kind.Unmute) {
-            muted[subject] = false;
+            mutedAt[subject] = 0;
             emit SourceUnmuted(_unmuteAsset[subject], subject);
         } else if (kind == Kind.Delay) {
             uint64 d = uint64(uint256(value));
@@ -553,23 +733,19 @@ contract RateReference is IRateReference, Ownable2Step {
     ///         only ever refuses a change. Cancelling a series' opening
     ///         cancels the series.
     function cancelChange(Kind kind, bytes32 subject) external onlyOwnerOrGuardian {
-        bytes32 key = _id(kind, subject);
-        if (_pending[key].executableAt == 0) revert NothingPending(kind, subject);
+        if (!_cancelPending(kind, subject)) revert NothingPending(kind, subject);
         if (kind == Kind.OpenSeries) {
             address asset = address(uint160(uint256(subject)));
-            uint32 id = pendingSeries[asset];
-            _series[id].state = SeriesState.Cancelled;
-            pendingSeries[asset] = 0;
-            emit SeriesCancelled(asset, id);
+            _cancelSeries(asset, _pendingSeries[asset]);
         }
-        delete _pending[key];
-        emit ChangeCancelled(kind, subject, msg.sender);
     }
 
-    /// @notice Raise the delay at once: a longer wait only tightens.
+    /// @notice Raise the delay at once: a longer wait only tightens. A lower
+    ///         delay still waiting ends here.
     function raiseDelay(uint64 newDelay) external onlyOwner {
         if (newDelay <= delay) revert DelayOutOfRange(newDelay, uint256(delay) + 1, MAX_DELAY);
         _checkDelay(newDelay);
+        _cancelPending(Kind.Delay, bytes32(0));
         emit DelaySet(delay, newDelay);
         delay = newDelay;
     }
@@ -594,7 +770,7 @@ contract RateReference is IRateReference, Ownable2Step {
     function _propose(Kind kind, bytes32 subject, bytes32 value) private returns (uint64 at) {
         bytes32 key = _id(kind, subject);
         Pending storage p = _pending[key];
-        if (p.executableAt != 0) revert ChangePending(kind, subject);
+        if (_isWaiting(p)) revert ChangePending(kind, subject);
         if (kind == Kind.Delay) {
             uint256 d = uint256(value);
             if (d >= delay) revert InvalidChange(kind, subject, value);
@@ -603,17 +779,33 @@ contract RateReference is IRateReference, Ownable2Step {
             _validate(kind, value);
         }
         at = uint64(block.timestamp) + delay;
+        _endPending(key);
         p.value = value;
         p.executableAt = at;
+        p.askedIn = _openWait();
         emit ChangeProposed(kind, subject, value, at);
     }
 
-    function _cancelPending(Kind kind, bytes32 subject) private {
-        bytes32 key = _id(kind, subject);
-        if (_pending[key].executableAt != 0) {
-            delete _pending[key];
-            emit ChangeCancelled(kind, subject, msg.sender);
-        }
+    /// @dev Whether a change still waits: neither lapsed nor an earlier
+    ///      owner's. The one question every read of a waiting change asks.
+    function _isWaiting(Pending storage p) private view returns (bool) {
+        return LibChangeLapse.waiting(p.executableAt) && _ofThisOwner(p.askedIn);
+    }
+
+    /// @dev Drop a pending change, even one already due. Whether the owner in
+    ///      force had one.
+    function _cancelPending(Kind kind, bytes32 subject) private returns (bool found) {
+        found = _endPending(_id(kind, subject));
+        if (found) emit ChangeCancelled(kind, subject, msg.sender);
+    }
+
+    /// @dev Clear a row, whatever became of its change. Whether it was one of
+    ///      the owner in force, whose count ({waitingChanges}) it leaves.
+    function _endPending(bytes32 key) private returns (bool counted) {
+        Pending storage p = _pending[key];
+        counted = p.executableAt != 0 && _ofThisOwner(p.askedIn);
+        if (counted) _closeWait();
+        delete _pending[key];
     }
 
     function _checkDelay(uint64 d) private view {
@@ -683,18 +875,6 @@ contract RateReference is IRateReference, Ownable2Step {
 
     // ─── Reads ───────────────────────────────────────────────────────────
 
-    /// @dev A series' index and held time carried to `t` (at or after its
-    ///      last update) at the reference in force, as the next update would.
-    function _accruedTo(Series storage s, uint256 interval, uint256 t)
-        private
-        view
-        returns (uint256 idx, uint256 held)
-    {
-        uint256 dt = t - s.lastUpdate;
-        idx = s.index + uint256(s.referenceRate) * dt;
-        held = uint256(s.held) + _heldOver(s.holding, dt, interval);
-    }
-
     /// @dev The staleness limit of a series: the platform's count of its
     ///      own update intervals.
     function _staleAfter(uint32 id) private view returns (uint256) {
@@ -714,7 +894,7 @@ contract RateReference is IRateReference, Ownable2Step {
         if (block.timestamp - s.lastUpdate > _staleAfter(id)) return (false, 0, AvgReason.Stale);
         if (block.timestamp <= window) return (false, 0, AvgReason.NoCheckpoint);
         uint256 t = block.timestamp - window;
-        (uint256 idxNow, uint256 heldNow) = _accruedTo(s, _config[id].interval, block.timestamp);
+        (uint256 idxNow, uint256 heldNow,,) = _accrued(s, _config[id]);
 
         bool found;
         Checkpoint memory cp;
@@ -756,37 +936,46 @@ contract RateReference is IRateReference, Ownable2Step {
         return (true, dIdx / age, AvgReason.Ok);
     }
 
-    /// @dev The newest checkpoint of series `id` at or before `t`: the hour
-    ///      slot of `t` (or, if written after `t`, the one before it), else the
-    ///      earlier hour slots back across one longest update interval, else
-    ///      the same search by day. Bounded reads; the caller refuses a find
-    ///      older than twice the window.
-    function _find(uint32 id, uint256 t) private view returns (bool, Checkpoint memory) {
-        (bool f, Checkpoint memory c) = _findIn(_hourly[id], t, t / 1 hours, HOUR_SEARCH_SLOTS);
-        if (f) return (true, c);
-        return _findIn(_daily[id], t, t / 1 days, DAY_SEARCH_SLOTS);
+    /// @dev The newest checkpoint of series `id` at or before `t`: from the
+    ///      hour slots back across one longest update interval, else, after a
+    ///      longer silence, from the last day that has one. Bounded reads; the
+    ///      caller refuses a find older than twice the window.
+    function _find(uint32 id, uint256 t) private view returns (bool found, Checkpoint memory c) {
+        mapping(uint256 => Checkpoint) storage hourly = _hourly[id];
+        uint256 slot = t / 1 hours;
+        for (uint256 k; k < HOUR_SEARCH_SLOTS && k <= slot; ++k) {
+            c = hourly[slot - k];
+            if (c.at != 0) return _atOrBefore(hourly, c, t);
+        }
+        uint256 day = t / 1 days;
+        for (uint256 k; k < DAY_SEARCH_SLOTS && k <= day; ++k) {
+            Checkpoint memory first = _daily[id][day - k];
+            if (first.at == 0) continue;
+            // A day's first update is its hour's first too, so the hour slots
+            // hold it, and every later one of that day up to `t`.
+            uint256 floor = uint256(first.at) / 1 hours;
+            if (first.at > t) return _atOrBefore(hourly, hourly[floor], t);
+            uint256 last = (day - k) * 24 + 23;
+            if (last > slot) last = slot;
+            while (last > floor && hourly[last].at == 0) --last;
+            return (true, hourly[last]);
+        }
+        return (false, c);
     }
 
-    function _findIn(mapping(uint256 => Checkpoint) storage book, uint256 t, uint256 slot, uint256 slots)
+    /// @dev `c`, or the checkpoint before it when `c` was written in `t`'s own
+    ///      slot but after `t`: that one is in an earlier slot, so at or
+    ///      before `t`.
+    function _atOrBefore(mapping(uint256 => Checkpoint) storage hourly, Checkpoint memory c, uint256 t)
         private
         view
         returns (bool, Checkpoint memory)
     {
-        for (uint256 k; k < slots && k <= slot; ++k) {
-            Checkpoint memory c = book[slot - k];
-            if (c.at == 0) continue;
-            if (c.at <= t) return (true, c);
-            // Written in t's own slot but after t: the one before it is
-            // in an earlier slot, so at or before t.
-            Checkpoint memory p = book[c.prev];
-            if (p.at != 0 && p.at <= t) return (true, p);
-            return (false, c);
-        }
-        Checkpoint memory none;
-        return (false, none);
+        if (c.at > t) c = hourly[c.prev];
+        return (c.at != 0 && c.at <= t, c);
     }
 
-    /// @notice A series' measured state.
+    /// @notice A series' measured state, as its last update left it.
     function seriesOf(uint32 id) external view returns (Series memory) {
         return _series[id];
     }
@@ -794,6 +983,16 @@ contract RateReference is IRateReference, Ownable2Step {
     /// @notice A series' fixed configuration.
     function configOf(uint32 id) external view returns (SeriesConfig memory) {
         return _config[id];
+    }
+
+    /// @inheritdoc IRateReference
+    function accrued(uint32 id)
+        external
+        view
+        override
+        returns (uint256 index, uint256 held, bool holding, uint64 holdingSince)
+    {
+        return _accrued(_series[id], _config[id]);
     }
 
     /// @notice Series `id`'s checkpoint for UTC hour `hour` (`at` 0 = none).
@@ -811,9 +1010,10 @@ contract RateReference is IRateReference, Ownable2Step {
         return _settings;
     }
 
-    /// @notice Each source of series `id` now: its reading and state, as the
-    ///         next update would see it.
+    /// @notice Each source of series `id` as an update now would see it: the
+    ///         annual rate its market charged SINCE THE SERIES' LAST UPDATE,
+    ///         not the rate of this moment, and its state.
     function sourceReadings(uint32 id) external view returns (uint256[] memory readings, ReadState[] memory states) {
-        (readings, states,,) = _readQuorum(_series[id].asset, _config[id]);
+        (readings, states,,) = _readSources(id, _series[id], _config[id]);
     }
 }

@@ -106,6 +106,11 @@ contract Scenario8_BorrowerPreclose is Test {
 
     function mockLiquidity(address asset, LibVaipakam.LiquidityStatus status) internal {
         vm.mockCall(address(diamond), abi.encodeWithSelector(OracleFacet.checkLiquidity.selector, asset), abi.encode(status));
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.liquidityAnswer.selector, asset),
+            abi.encode(status, address(0))
+        );
     }
     function mockPrice(address asset, uint256 price, uint8 dec) internal {
         vm.mockCall(LibTestPriceGuard.guardOf(address(diamond)), abi.encodeWithSelector(OracleFacet.getAssetPrice.selector, asset), abi.encode(price, dec));
@@ -331,9 +336,9 @@ contract Scenario8_BorrowerPreclose is Test {
         ProfileFacet(address(diamond)).updateKYCTier(newBorrower, LibVaipakam.KYCTier.Tier2);
 
         vm.prank(owner);
-        RiskFacet(address(diamond)).updateRiskParams(mockERC20, 8000, 300);
+        RiskFacet(address(diamond)).updateRiskParams(mockERC20, 8000);
         vm.prank(owner);
-        RiskFacet(address(diamond)).updateRiskParams(mockCollateralERC20, 8000, 300);
+        RiskFacet(address(diamond)).updateRiskParams(mockCollateralERC20, 8000);
         TestMutatorFacet(address(diamond)).setTierLiquidationLtvBpsAllRaw(8500, 8500, 8500);
 
         mockLiquidity(mockERC20, LibVaipakam.LiquidityStatus.Liquid);
@@ -513,7 +518,7 @@ contract Scenario8_BorrowerPreclose is Test {
         uint256 borrowerBalBefore = ERC20(mockERC20).balanceOf(borrower);
 
         // Step 1: borrower calls offsetWithNewOffer to create a Lender offer
-        // This internally: pays accrued + shortfall to lender, creates Lender offer via cross-facet
+        // It posts the lender offer; the old lender is paid when it is accepted
         // Mock the cross-facet createOffer call to return a known offerId
         uint256 expectedNewOfferId = 3;
         vm.mockCall(
@@ -523,7 +528,7 @@ contract Scenario8_BorrowerPreclose is Test {
         );
 
         vm.expectEmit(true, true, true, false);
-        emit PrecloseOffsetFacet.OffsetOfferCreated(activeLoanId, expectedNewOfferId, borrower, 0);
+        emit PrecloseOffsetFacet.OffsetOfferCreated(activeLoanId, expectedNewOfferId, borrower);
 
         vm.prank(borrower);
         uint256 newOfferId = PrecloseOffsetFacet(address(diamond)).offsetWithNewOffer(

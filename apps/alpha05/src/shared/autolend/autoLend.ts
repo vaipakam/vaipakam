@@ -433,45 +433,49 @@ export interface SetupFacts {
   vaultSpendable: bigint;
 }
 
-export async function readSetupFacts(c: PublicClient, diamond: Hex, account: Hex, lending: Hex, collateral: Hex, slot: number): Promise<SetupFacts> {
+/** What every slot on one lending asset stands on: the network's rules, the
+ *  one balance they all lend from, and what can pay into it. */
+export type AssetFacts = Omit<SetupFacts, 'existing' | 'record' | 'lent' | 'priority'>;
+/** One slot's own part of the facts. */
+export type SlotFacts = Pick<SetupFacts, 'existing' | 'record' | 'lent' | 'priority'>;
+
+export async function readAssetFacts(c: PublicClient, diamond: Hex, account: Hex, lending: Hex): Promise<AssetFacts> {
   const block = await c.getBlock({ blockTag: 'latest' });
   const blockNumber = block.number;
   const read = <T>(abi: Abi, functionName: string, args: readonly unknown[] = []) => c.readContract({ address: diamond, abi, functionName, args, blockNumber }) as Promise<T>;
-  const [existing, minFillValue, minTermsAgeSec, gates, balance, allowance, unlent, lent, priority, vaultSpendable] = await Promise.all([
-    readIntent(c, diamond, account, lending, collateral, slot, blockNumber),
+  const [minFillValue, minTermsAgeSec, gates, balance, allowance, unlent, vaultSpendable] = await Promise.all([
     read<bigint>(INTENT, 'getMinIntentFillNumeraire').catch(() => null),
     read<bigint>(CONFIG, 'getMinTermsAgeSec'),
     readIntentGates(c, diamond, blockNumber),
     c.readContract({ address: lending, abi: erc20Abi, functionName: 'balanceOf', args: [account], blockNumber }),
     c.readContract({ address: lending, abi: erc20Abi, functionName: 'allowance', args: [account, diamond], blockNumber }),
     read<bigint>(BALANCE, 'getLendingBalance', [account, lending]),
-    read<bigint>(INTENT_VIEW, 'getLenderIntentLivePrincipal', [account, lending, collateral, slot]),
-    read<readonly [boolean, bigint, boolean, boolean]>(INTENT_VIEW, 'getLenderIntentPriority', [account, lending, collateral, slot, ZERO, ZERO]).then(
-      (x) => x[0],
-      () => null,
-    ),
     readVaultSpendable(c, diamond, account, lending, blockNumber),
   ]);
   let floor: bigint | null = null;
   if (minFillValue !== null) {
     floor = minFillValue === 0n ? 0n : await read<bigint>(NUMERAIRE, 'getAmountForNumeraireValue', [lending, minFillValue, true]).catch(() => null);
   }
-  return {
-    blockNumber,
-    chainNow: block.timestamp,
-    existing: existing.active ? existing : null,
-    record: existing,
-    unlent,
-    lent,
-    priority,
-    minFillValue,
-    floor,
-    minTermsAgeSec,
-    gates,
-    balance,
-    allowance,
-    vaultSpendable,
-  };
+  return { blockNumber, chainNow: block.timestamp, unlent, minFillValue, floor, minTermsAgeSec, gates, balance, allowance, vaultSpendable };
+}
+
+/** One slot's facts, at the block its asset's were read at. */
+export async function readSlotFacts(c: PublicClient, diamond: Hex, account: Hex, lending: Hex, collateral: Hex, slot: number, blockNumber: bigint): Promise<SlotFacts> {
+  const read = <T>(abi: Abi, functionName: string, args: readonly unknown[] = []) => c.readContract({ address: diamond, abi, functionName, args, blockNumber }) as Promise<T>;
+  const [record, lent, priority] = await Promise.all([
+    readIntent(c, diamond, account, lending, collateral, slot, blockNumber),
+    read<bigint>(INTENT_VIEW, 'getLenderIntentLivePrincipal', [account, lending, collateral, slot]),
+    read<readonly [boolean, bigint, boolean, boolean]>(INTENT_VIEW, 'getLenderIntentPriority', [account, lending, collateral, slot, ZERO, ZERO]).then(
+      (x) => x[0],
+      () => null,
+    ),
+  ]);
+  return { existing: record.active ? record : null, record, lent, priority };
+}
+
+export async function readSetupFacts(c: PublicClient, diamond: Hex, account: Hex, lending: Hex, collateral: Hex, slot: number): Promise<SetupFacts> {
+  const asset = await readAssetFacts(c, diamond, account, lending);
+  return { ...asset, ...(await readSlotFacts(c, diamond, account, lending, collateral, slot, asset.blockNumber)) };
 }
 
 /** The earliest end date the protocol takes now: the terms age, then one

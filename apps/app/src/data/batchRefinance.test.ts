@@ -255,10 +255,10 @@ describe('packing', () => {
     );
   });
 
-  it('sends at most 15 loans per transaction, so a pair is never split', () => {
-    expect(LOANS_PER_REFINANCE_SEND).toBe(15);
+  it('sends at most 14 loans per transaction, so a pair is never split', () => {
+    expect(LOANS_PER_REFINANCE_SEND).toBe(14);
     const chunks = chunkRefinanceLoans(Array.from({ length: 31 }, (_, i) => i));
-    expect(chunks.map((c) => c.length)).toEqual([15, 15, 1]);
+    expect(chunks.map((c) => c.length)).toEqual([14, 14, 3]);
   });
 
   it('sums the bounds and the spare amounts per token', () => {

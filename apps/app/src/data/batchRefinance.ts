@@ -15,9 +15,10 @@ import type { VaultProof } from '@vaipakam/lib/offerPostCommitment';
 import { copy } from '../content/copy';
 import { submitErrorText } from '../lib/errors';
 import { LOAN_STATUS_ACTIVE, readLoanLive } from '../contracts/loanLive';
-import { MAX_MULTICALL_CALLS, chunkForMulticall } from './multicall';
+import { STEPS_PER_BATCH, chunkForMulticall } from './multicall';
 import type { Mined } from './batchCloseOut';
 import { refinanceCalls, type RefinanceCtx, type RefinanceRequestReady } from './refinancePlan';
+import { simulateNamedStep } from '../contracts/settingsVersion';
 
 /** A loan's outcome after the batch. */
 export type RefinanceBatchOutcome =
@@ -44,7 +45,7 @@ export type RefinanceBatchOutcome =
  *  and the request), and a pair is never split across transactions: the
  *  request is refused without the guardrails it needs, so a request sent
  *  apart from its write would only fail. */
-export const LOANS_PER_REFINANCE_SEND = Math.floor(MAX_MULTICALL_CALLS / 2);
+export const LOANS_PER_REFINANCE_SEND = Math.floor(STEPS_PER_BATCH / 2);
 
 /** Split the ready loans into sends the facet accepts, order kept. */
 export function chunkRefinanceLoans<T>(loans: readonly T[]): T[][] {
@@ -143,14 +144,12 @@ export async function readBackRequests(
         try {
           // The guardrail write ran in the same item list, so at this
           // block the request alone says why it was refused.
-          await ctx.publicClient.simulateContract({
-            account: ctx.holder,
-            address: ctx.diamond,
-            abi: DIAMOND_ABI_VIEM,
-            functionName: 'createOffer',
-            args: [plan.payload, validUntil, proofFor(proofs, loanId)],
-            blockNumber: block,
-          });
+          await simulateNamedStep(
+            ctx.publicClient,
+            { functionName: 'createOffer', args: [plan.payload, validUntil, proofFor(proofs, loanId)] },
+            { diamond: ctx.diamond, account: ctx.holder },
+            { blockNumber: block },
+          );
           return { loanId, kind: 'open', reason: copy.batchRefinance.skippedRetry };
         } catch (err) {
           return { loanId, kind: 'open', reason: submitErrorText(err) };

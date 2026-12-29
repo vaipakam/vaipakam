@@ -13,6 +13,7 @@ import {NumeraireConfigFacet} from "../src/facets/NumeraireConfigFacet.sol";
 import {StandingInstructionFacet} from "../src/facets/StandingInstructionFacet.sol";
 import {StandingInstructionPlanFacet} from "../src/facets/StandingInstructionPlanFacet.sol";
 import {BorrowingFacet} from "../src/facets/BorrowingFacet.sol";
+import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
@@ -143,6 +144,15 @@ contract BorrowingFacetTest is SetupTest {
         assertEq(_bf().borrowingOf(loanA), 0);
     }
 
+    /// @dev The opening step the settings facets share is the Diamond's own:
+    ///      nobody reaches it from outside, the holder included.
+    function test_openFor_onlyTheDiamond() public {
+        vm.prank(borrower);
+        vm.expectRevert(IVaipakamErrors.UnauthorizedCrossFacetCall.selector);
+        _bf().openBorrowingFor(loanA);
+        assertEq(_bf().borrowingOf(loanA), 0);
+    }
+
     /// @dev A settings call naming only a loan acts on its borrowing, and
     ///      opens one for a loan in none.
     function test_settingByLoan_opensOrActsOnItsBorrowing() public {
@@ -173,6 +183,49 @@ contract BorrowingFacetTest is SetupTest {
         assertEq(_bf().borrowingOf(loanB), 0, "out at once");
         assertEq(_bf().getBorrowingLoans(b).length, 1);
         assertEq(_bf().borrowingDropReason(b, loanB), 3, "never here, now");
+    }
+
+    /// @dev While the owner's account is locked, a loan stays in the
+    ///      borrowing whose reserve pays it: it is not taken out, and not
+    ///      gathered into another, one with no instruction included. One loan
+    ///      still open holds the reserve; after the last the owner takes it.
+    function test_lockedAccount_loansStay_andTheReserveServesThemToTheLast() public {
+        uint256 b = _open(loanA);
+        vm.prank(borrower);
+        _bf().gather(b, loanB);
+        _fund(b, 50 ether);
+        uint256 loanC = _openLoan(90, LibVaipakam.PeriodicInterestCadence.Monthly);
+        uint256 other = _open(loanC);
+        vm.prank(borrower);
+        LibTestPositionNFT.core(address(diamond)).lock();
+        bytes memory stays = abi.encodeWithSelector(LibBorrowing.LockedReservePaysOpenLoan.selector, borrower, b);
+
+        vm.prank(borrower);
+        vm.expectRevert(stays);
+        _bf().separate(loanA);
+        vm.prank(borrower);
+        vm.expectRevert(stays);
+        _bf().gather(other, loanA);
+        assertEq(_bf().getBorrowingLoans(b).length, 2, "both still count");
+
+        ERC20Mock(mockERC20).mint(borrower, 3000 ether);
+        vm.prank(borrower);
+        IERC20(mockERC20).approve(address(diamond), type(uint256).max);
+        vm.prank(borrower);
+        RepayFacet(address(diamond)).repayLoan(loanA);
+        vm.prank(borrower);
+        vm.expectRevert(stays);
+        _si().withdrawBorrowingReserve(borrower, b, PAYMENT, 1 ether);
+
+        vm.prank(borrower);
+        RepayFacet(address(diamond)).repayLoan(loanB);
+        vm.prank(borrower);
+        _si().withdrawBorrowingReserve(borrower, b, PAYMENT, 50 ether);
+        assertEq(_paymentReserve(b), 0, "the owner took the reserve back, still locked");
+    }
+
+    function _paymentReserve(uint256 b) internal view returns (uint256) {
+        return StandingInstructionPlanFacet(address(diamond)).getBorrowingReserve(b, borrower).paymentReserve;
     }
 
     /// @dev A loan the borrowing's settings cannot run on does not join.

@@ -16,6 +16,8 @@ import {HelperTest} from "./HelperTest.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 import {ArtifactDeploy} from "../script/lib/ArtifactDeploy.sol";
+import {OutflowLimitFacet} from "../src/facets/OutflowLimitFacet.sol";
+import {TreasuryFeeFacet} from "../src/facets/TreasuryFeeFacet.sol";
 import {ProtectedAccountFacet} from "../src/facets/ProtectedAccountFacet.sol";
 
 /**
@@ -48,7 +50,7 @@ contract TreasuryFacetTest is Test {
         TestMutatorFacet testMutatorFacet = new TestMutatorFacet();
         helperTest = new HelperTest();
 
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](5);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](7);
         cuts[0] = IDiamondCut.FacetCut({
             facetAddress: address(treasuryFacet),
             action: IDiamondCut.FacetCutAction.Add,
@@ -76,6 +78,16 @@ contract TreasuryFacetTest is Test {
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getProtectedAccountFacetSelectors()
         });
+        // Money leaving the platform goes out through the fee host.
+        cuts[5] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(TreasuryFeeFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getTreasuryFeeFacetSelectors()
+        });
+        // ... which counts it in the platform's part of the outflow limit.
+        cuts[6].facetAddress = ArtifactDeploy.deploy(type(OutflowLimitFacet).name);
+        cuts[6].functionSelectors = new bytes4[](1);
+        cuts[6].functionSelectors[0] = OutflowLimitFacet.countPlatformOutflow.selector;
         IDiamondCut(address(diamond)).diamondCut(cuts, address(0), "");
         AccessControlFacet(address(diamond)).initializeAccessControl();
         AdminFacet(address(diamond)).unpause();

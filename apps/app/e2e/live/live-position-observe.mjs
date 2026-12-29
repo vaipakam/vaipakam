@@ -804,42 +804,35 @@ const LOCK_EARLY_WITHDRAWAL_SALE = 2;
  *
  * Both follow the app's own reads: the offset lock from
  * `positionRoute(borrowerTokenId)`, the grace deadline from
- * `getGraceBuckets` matched on the loan's duration and falling back to
- * the compile-time schedule when the chain publishes no buckets.
- *
- * That fallback is load-bearing, not defensive: Base Sepolia publishes
- * an EMPTY bucket set today. A first draft returned zero grace there,
- * which made every matured loan read as past-grace and skipped all eight
- * loans on the chain — the drive reported BLOCKED while the pages it
- * would have checked were rendering perfectly well. The walk now lives in
+ * the rows of the schedule the loan opened with (`getGraceSchedule` of its
+ * `graceSchedule`), matched on the loan's duration. Number 0 is the built-in
+ * schedule, which has no rows on chain; a first draft read that as zero
+ * grace, which made every matured loan past-grace and skipped them all.
+ * The walk lives in
  * `chooserEligibility.mjs`, checked against the app's
  * `graceSecondsFromBuckets` by its parity test (#1557), so it cannot be
  * simplified here without CI noticing.
  */
-let graceBucketsCache;
-/** Drop the memo so the next {@link graceSecondsFor} re-reads the chain.
- *
- *  The cache is right for a discovery sweep — one schedule, one pass over
- *  the loan set. It is wrong at revalidation, whose entire contract is
- *  "is this still true RIGHT NOW": every other input there is re-read
- *  live, and an admin `setGraceBuckets` between discovery and the visit
- *  would leave this one input minutes stale. The page reads the new
- *  schedule on load, so a shortened window has the chooser correctly
- *  hidden while the driver still demands it and exits 1 — a config change
- *  reported as a product regression (#1529 review round 17). */
-function invalidateGraceBuckets() {
-  graceBucketsCache = undefined;
-}
-async function graceSecondsFor(durationDays) {
-  graceBucketsCache ??= await discovery('reading the grace buckets', () =>
-    pub.readContract({
-      address: DIAMOND,
-      abi: DIAMOND_ABI_VIEM,
-      functionName: 'getGraceBuckets',
-    }),
-  );
+/** Rows by schedule number, kept for the run: a schedule is never rewritten
+ *  once set, and a loan never changes its number. */
+const graceRowsByNumber = new Map([[0, []]]);
+async function graceSecondsFor(loan) {
+  const number = Number(loan.graceSchedule);
+  if (!graceRowsByNumber.has(number)) {
+    graceRowsByNumber.set(
+      number,
+      await discovery(`reading grace schedule ${number}`, () =>
+        pub.readContract({
+          address: DIAMOND,
+          abi: DIAMOND_ABI_VIEM,
+          functionName: 'getGraceSchedule',
+          args: [number],
+        }),
+      ),
+    );
+  }
   // The walk is the app's, mirrored and parity-tested (#1557).
-  return graceSecondsFromBuckets(graceBucketsCache, durationDays);
+  return graceSecondsFromBuckets(graceRowsByNumber.get(number), loan.durationDays);
 }
 
 /**
@@ -1208,6 +1201,7 @@ for (const id of ids) {
     lenderTokenId: d.lenderTokenId,
     startTime: d.startTime,
     durationDays: d.durationDays,
+    graceSchedule: d.graceSchedule,
     // #2133 / #4474 — the assets the page's price reads ask about. The
     // page takes them from the loan row; a loan's assets never change, so
     // the discovery read is the same answer.
@@ -1291,7 +1285,7 @@ for (const id of ids) {
     loan.offsetLocked = await discovery(`reading the offset lock for loan ${id}`, () =>
       offsetLockedOn(loan.borrowerTokenId),
     );
-    const grace = await graceSecondsFor(loan.durationDays);
+    const grace = await graceSecondsFor(loan);
     const graceDeadline = loan.startTime + loan.durationDays * 86_400n + grace;
     loan.graceOver = chainNow > graceDeadline;
   }
@@ -3008,12 +3002,9 @@ async function stillEligible(loan) {
   // term would judge an extended loan against its old deadline and skip a
   // page that is correctly still chooser-eligible — and, if it was the
   // only candidate, report BLOCKED (#1529 review round 10). The grace
-  // bucket follows the live duration too, since the bucket is chosen BY
-  // duration — and the SCHEDULE is re-read here as well, not just the
-  // term. A memo from discovery is exactly the stale input this function
-  // exists to rule out.
-  invalidateGraceBuckets();
-  const grace = await graceSecondsFor(live.durationDays);
+  // row follows the live duration too, since it is chosen BY duration; the
+  // schedule itself is the loan's own and cannot change.
+  const grace = await graceSecondsFor(live);
   // #1557 — the PAGE's rule over the re-read facts, not a clause list of
   // this function's own (see `borrowerFacts`). Rental and closed-this-
   // session cannot change between discovery and the visit.
@@ -3735,34 +3726,6 @@ async function probeCloseOut(loanId, blockNumber, account) {
 }
 
 /**
- * Would the protocol settle this close-out by INTERNAL MATCH?
- *
- * ROUND 64 P2 — because "the transaction would succeed" does not say
- * WHICH settlement the lender is about to get.
- *
- * `triggerDefault(loanId, [])` simulates cleanly on a defaultable loan
- * whether the contract dispatches an internal match or takes the in-kind
- * path, because the match is dispatched FIRST and succeeds. So a card
- * that has regressed to promising collateral in kind, on a loan with a
- * live match candidate, passes every check this drive had: the
- * simulation says yes, and the standard receipt deliberately covers both
- * outcomes so its six rows are satisfied too. The lender reads "you
- * receive the collateral" and is repaid the lent asset instead.
- *
- * THE CONTRACT'S OWN QUESTION, not a re-derivation. This is the same
- * view `decideForcedClose` consumes and the same one
- * `attemptInternalMatchAutoDispatch` consults, so it already folds in
- * the `internalMatchEnabled` config flag, the subject's status and the
- * matchable-collateral filter. Re-deriving any of that here would go
- * stale the moment one of them moved — the argument round 57 made for
- * simulating rather than re-deriving the grace ladder, at the next
- * branch down.
- *
- * Tri-state, exactly like `probeCloseOut`: `true` / `false` are the
- * chain answering, `undefined` is a failure to determine and asserts
- * nothing.
- */
-/**
  * How many blocks of a bracket this drive will probe exhaustively.
  *
  * An operational budget, not a rule about the chain, and stated as one.
@@ -3785,11 +3748,7 @@ const SPAN_PROBE_BUDGET = 32n;
  * disagreeing with the protocol is a defect in the card rather than a
  * state change the drive watched happen. Equality at the two ends is
  * strong evidence of that for a MONOTONE answer and no evidence at all for
- * one that can round-trip: an internal-match candidate can appear and be
- * consumed inside the observation, leaving both ends `false` while a
- * render truthfully painted the match route — and the verdict then accused
- * the product of promising a settlement "no candidate existed for", which
- * two endpoint reads cannot say.
+ * one that can round-trip inside the observation.
  *
  * So the interior is READ rather than assumed. State is per block, so an
  * answer equal at every block of the span did not change during it — a
@@ -3855,54 +3814,11 @@ async function stableAcross(from, to, expected, probe, onProbed) {
   return true;
 }
 
-async function probeInternalMatch(loanId, blockNumber) {
-  try {
-    const out = await pub.readContract({
-      address: DIAMOND,
-      abi: DIAMOND_ABI_VIEM,
-      functionName: 'hasInternalMatchCandidate',
-      args: [loanId],
-      ...(blockNumber === undefined ? {} : { blockNumber }),
-    });
-    // `(bool found, uint256 candidateId)`. Only the first is read: a
-    // candidate id without `found` is not a candidate, and reading the
-    // id for anything would be this drive re-deciding a question the
-    // view already answered.
-    const found = Array.isArray(out) ? out[0] : out?.found;
-    return typeof found === 'boolean' ? found : undefined;
-  } catch (err) {
-    // UNDEFINED FOR EVERY WAY THE CHAIN CAN DECLINE, and deliberately not
-    // a `classifyRpcFailure` branch that returns `false`. That helper
-    // distinguishes "the contract answered with a revert" from "nothing
-    // answered", which matters for a SIMULATION — a revert there is the
-    // protocol saying no. This is a `view`: a revert from it is the view
-    // declining to answer, not an answer of `false`.
-    //
-    // ROUND 76 P2 — AND THE ROUND-75 GUARD WAS PUT ABOVE THIS, WHICH
-    // BROKE IT.
-    //
-    // I added `if (!isTransportFailure(err)) throw err` here to stop a
-    // programming error being swallowed, and a view REVERT is not a
-    // transport failure — so the guard threw on exactly the case the
-    // paragraph beneath it says must return `undefined`. An older
-    // deployment without `hasInternalMatchCandidate`, or a custom revert,
-    // would have aborted the whole run instead of reporting the route as
-    // unread. A guard that contradicts the comment directly below it.
-    //
-    // The order is now: every shape that is the CHAIN declining comes
-    // first and answers `undefined`; only what is left — this drive being
-    // wrong about itself — is rethrown. The decode names are enumerated
-    // on the SAFE side, so a shape not listed is rethrown and loud rather
-    // than quietly absorbed.
-    if (viewDeclined(err)) return undefined;
-    throw err;
-  }
-}
-
 /**
  * Was this a VIEW declining to answer, as opposed to this drive being
- * wrong about itself? The classification `probeInternalMatch` states at
- * length above, named once so `probeDefaultable` cannot drift from it.
+ * wrong about itself? A view that reverts is declining to answer, not
+ * answering `false`, so every shape that is the CHAIN declining is named
+ * here and everything else is rethrown.
  */
 function viewDeclined(err) {
   if (classifyRpcFailure(err) === 'answered') return true;
@@ -3927,7 +3843,7 @@ function viewDeclined(err) {
  * against a state that only claims the window has passed. The declared
  * state is resolved from this view, so this view is what it is checked
  * against. `undefined` for every way the chain can decline, classified
- * exactly as `probeInternalMatch` classifies its own.
+ * by `viewDeclined`.
  */
 async function probeDefaultable(loanId, blockNumber) {
   try {
@@ -4150,19 +4066,6 @@ async function observeForcedClose(page, loan, headBeforeNav, pageProviderSample)
     () =>
       headBefore === 0n ? probeCloseOut(loan.id) : probeCloseOut(loan.id, headBefore),
   );
-  // ROUND 64 P2 — AND WHICH SETTLEMENT, bracketed the same way and for
-  // the same reason. A match candidate can appear or be consumed inside
-  // the observation window, so one read cannot distinguish "the card is
-  // promising the wrong settlement" from "the answer changed while we
-  // watched". Both ends agreeing is what makes the comparison a finding;
-  // a disagreement is reported as incomplete.
-  const matchBefore = await discovery(
-    `reading the settlement route for loan ${loan.id} before the scrape`,
-    () =>
-      headBefore === 0n
-        ? probeInternalMatch(loan.id)
-        : probeInternalMatch(loan.id, headBefore),
-  );
   //
   // ROUND 59 P2 — AND THE PROBE ITSELF RUNS BEFORE THE OBSERVATION, not
   // only its PIN.
@@ -4278,7 +4181,7 @@ async function observeForcedClose(page, loan, headBeforeNav, pageProviderSample)
   //
   // In the pinned block with the others, so it cannot disagree with the
   // status it is judged beside.
-  const [pinnedBlock, live, authorityNow, pinnedSale, pinnedDefaultable, pinnedMatch] =
+  const [pinnedBlock, live, authorityNow, pinnedSale, pinnedDefaultable] =
     await discovery(
     `re-reading loan ${loan.id} beside the forced-close scrape`,
     async () => {
@@ -4307,9 +4210,6 @@ async function observeForcedClose(page, loan, headBeforeNav, pageProviderSample)
         // could not ask" — the distinction every other probe here
         // carries.
         probeCloseOut(loan.id, blockNumber),
-        // ROUND 64 P2 — the settlement ROUTE, in the same pinned
-        // snapshot as everything else it will be compared against.
-        probeInternalMatch(loan.id, blockNumber),
       ]);
     },
   );
@@ -4650,12 +4550,9 @@ async function observeForcedClose(page, loan, headBeforeNav, pageProviderSample)
     floorStillLowest &&
     floorEstablishedFor(page, pageProviderFloor.covered) &&
     observerCaughtUp;
-  // ROUND 107 P2 — which arms were ATTEMPTED, so completion can be judged
-  // per arm rather than by whichever one finished. Same conditions as the
-  // two arms below, named once so the two cannot drift apart.
+  // Whether the scan below is ATTEMPTED, so completion can be judged.
   const defaultableAttempted =
     floorSound && defaultableBefore !== undefined && defaultableBefore === pinnedDefaultable;
-  const matchAttempted = floorSound && matchBefore !== undefined && matchBefore === pinnedMatch;
   const defaultableStable =
     floorSound &&
     defaultableBefore !== undefined &&
@@ -4672,33 +4569,13 @@ async function observeForcedClose(page, loan, headBeforeNav, pageProviderSample)
             ),
         )
       : null;
-  const internalMatchStable =
-    floorSound && matchBefore !== undefined && matchBefore === pinnedMatch
-      ? await discovery(
-          `checking the settlement route held across the bracket for loan ${loan.id}`,
-          () =>
-            stableAcross(
-              headBefore,
-              pinnedBlock,
-              pinnedMatch,
-              (b) => probeInternalMatch(loan.id, b),
-              noteProbed,
-            ),
-        )
-      : null;
   const { lenderHoldsActive, saleLocked, absenceUnconfirmed, absenceUnconfirmedWhy } =
     reconcileEligibility(
     { lenderHoldsActive: pinnedHoldsActive, saleLocked: pinnedSale },
     later,
   );
-  // ROUND 107 P2 — complete only when every ATTEMPTED arm finished, and at
-  // least one was attempted. An arm that never ran says nothing either way.
-  const attemptedResults = [
-    defaultableAttempted ? defaultableStable : undefined,
-    matchAttempted ? internalMatchStable : undefined,
-  ].filter((r) => r !== undefined);
-  const scanComplete =
-    attemptedResults.length > 0 && attemptedResults.every((r) => r === true);
+  // Complete only when the scan was attempted and finished.
+  const scanComplete = defaultableAttempted && defaultableStable === true;
   return {
     ...card,
     lenderHoldsActive,
@@ -4717,7 +4594,6 @@ async function observeForcedClose(page, loan, headBeforeNav, pageProviderSample)
     // an older record carries neither field and the verdict leaves its
     // behaviour unchanged.
     defaultableStable,
-    internalMatchStable,
     // #2098 / #2131 — the chain's answers at the block the card NAMED,
     // for the verdict's exact-block comparison; and the reason none were
     // taken, where none were. `declaredState` / `declaredBlock` themselves
@@ -4730,14 +4606,6 @@ async function observeForcedClose(page, loan, headBeforeNav, pageProviderSample)
     // #2094 — what the loan IS, from this drive's read; a loan's asset
     // type never changes. The verdict holds every painted route to it.
     loanAssetType: loan.assetType === ASSET_ERC20 ? 'erc20' : 'rental',
-    // ROUND 64 P2 — WHICH SETTLEMENT the protocol would perform, both
-    // ends of the same bracket. `triggerDefault` succeeding says the
-    // close-out would run; it does not say whether the lender receives
-    // the collateral or is repaid the lent asset, because the contract
-    // dispatches an internal match FIRST and that path succeeds too.
-    // The verdict compares these against the route the card is painting.
-    internalMatch: pinnedMatch,
-    internalMatchBefore: matchBefore,
     absenceUnconfirmed,
     // ROUND 24 P2 — and the REASON with it. Round 23 produced this
     // string and then dropped it here, so every diagnosis fell back to
@@ -8023,11 +7891,6 @@ for (const v of visited) {
                         ? 'yes'
                         : 'no'
                   }` +
-                  // ROUND 64 P2 — and whether the settlement-route check
-                  // could fire at all. A route the drive could not read
-                  // makes that arm silent, and a silent arm passes
-                  // exactly like a satisfied one.
-                  ` route=${v.forcedCloseVerdict.routeKnown ? 'checked' : 'unread'}` +
                   // Whether the protocol's answer was established across
                   // every block of the bracket, rather than only at its
                   // ends (round 85). `no`/`unknown` means the protocol

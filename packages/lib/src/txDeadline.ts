@@ -90,6 +90,11 @@ export const TX_STEPS = {
   flashConsent: FIXED,
   refinancePayoffPermit: FIXED,
   fundReserve: FIXED,
+  setRefillRule: FIXED,
+  agreeLoanChange: FIXED_SIGNED,
+  // #4534 — moving the owner's collateral reserve between borrowings: the
+  // signed Reserve commitment names the amount and the borrowing only.
+  reserveMove: FIXED,
   // A live price.
   borrowInstant: LIVE,
   directSale: LIVE,

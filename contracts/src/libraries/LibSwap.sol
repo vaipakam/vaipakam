@@ -76,12 +76,13 @@ import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
  *    It's forwarded as bytes to the adapter and is only meaningful
  *    under the adapter's own validation (fixed target + signature
  *    shape). A missing entry (array shorter than the adapter count)
- *    defaults to empty bytes, which on-chain adapters (UniV3 /
- *    Balancer) accept but aggregator adapters (0x / 1inch) reject.
+ *    defaults to empty bytes, which every adapter that needs
+ *    data (UniV3, 0x, 1inch) rejects, so the route is skipped.
  *
  *  - Emits `SwapAdapterAttempted` on every try and
  *    `SwapAdapterSucceeded` on commit so off-chain monitors can
- *    track failover rates per adapter. `SwapAllAdaptersFailed`
+ *    track failover rates per adapter, and `SwapAdapterSkipped` for a
+ *    listed route that was not tried. `SwapAllAdaptersFailed`
  *    signals the lender-claim fallback path.
  */
 library LibSwap {
@@ -127,7 +128,20 @@ library LibSwap {
         uint256 outputAmount
     );
 
-    /// @notice Every registered adapter reverted or under-delivered.
+    /// @notice A route the caller listed was passed over without being tried.
+    /// @dev    `reason` is the selector of the error a sale on that route alone
+    ///         would raise: today only {SwapVenuePaused}, a venue governance
+    ///         has switched off.
+    /// @custom:event-category informational/liquidation
+    event SwapAdapterSkipped(
+        uint256 indexed loanId,
+        uint256 indexed adapterIdx,
+        address adapter,
+        bytes4 reason
+    );
+
+    /// @notice Every route that was tried reverted or under-delivered. A
+    ///         route that was not tried has its own {SwapAdapterSkipped}.
     /// @dev    Caller falls back to the full-collateral-transfer path,
     ///         which emits its own state-change event.
     /// @custom:event-category informational/liquidation
@@ -333,7 +347,12 @@ library LibSwap {
             address adapter = s.swapAdapters[idx];
             // #633 — skip a governance-paused venue and fail over to the next
             // entry, so a compromised/illiquid adapter doesn't abort the chain.
-            if (s.swapAdapterDisabled[adapter]) continue;
+            // The skip is on record, so the sale's log accounts for every
+            // route the caller listed.
+            if (s.swapAdapterDisabled[adapter]) {
+                emit SwapAdapterSkipped(sale.loanId, idx, adapter, SwapVenuePaused.selector);
+                continue;
+            }
             ++attempted;
 
             (bool ok, uint256 out_, uint256 spent) = attempt(sale, idx, adapter, calls[i].data);
@@ -348,9 +367,8 @@ library LibSwap {
     }
 
     /// @notice One failover attempt at `sale` (#2472). Shared by
-    ///         {swapWithFailover}, {swapWithFailoverUpTo} and
-    ///         FallbackCustodyFacet's soft-fail retry loop, so every failover
-    ///         in the protocol commits on the same rule.
+    ///         {swapWithFailover} and {swapWithFailoverUpTo}, so every
+    ///         failover in the protocol commits on the same rule.
     /// @dev    The attempt runs in its own call frame — a self-call through
     ///         the Diamond's fallback to {ISwapAttemptHost.swapAttempt} — so
     ///         ANY failure inside it (the venue reverting, a partial fill on

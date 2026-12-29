@@ -4,7 +4,7 @@
  * against the full sale per unit sold, since the two kinds are sized apart.
  */
 import { describe, expect, it } from 'vitest';
-import { liquidationSaleSizes, pickSplitLegs, splitLegFloor } from '../src/keeper';
+import { liquidationFormName, liquidationSaleSizes, pickSplitLegs, splitLegFloor } from '../src/keeper';
 import type { ServerOrchestrationResult } from '../src/serverQuotes';
 
 const plan = (sell: bigint, maxSell: bigint) => ({
@@ -18,6 +18,12 @@ const plan = (sell: bigint, maxSell: bigint) => ({
 const NONE = plan(0n, 0n);
 /** A split plan whose floor binds no leg. */
 const NO_FLOOR = { floor: 0n, sell: 1n };
+
+describe('liquidationFormName', () => {
+  it('names what the chain decided, and nothing for no form or one it does not know', () => {
+    expect([0, 1, 2, 3].map(liquidationFormName)).toEqual([null, 'bring-back', 'close', null]);
+  });
+});
 
 describe('liquidationSaleSizes', () => {
   it('quotes the middle of each kind’s range, and splits the split’s total into legs that sum to it', () => {

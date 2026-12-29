@@ -131,9 +131,10 @@ stale/ungated offer. So a tagged borrower offer is matchable **iff** ALL hold:
    pass §3.1.3 freshness yet have a diverged lien key — preview/admission must
    run the same strict-key test or it recreates the false-positive bot loop. **and**
 6. **No live swap-to-repay intent on the target** (Round-3 Finding 2):
-   `_refinanceLoanLogic` calls `LibVaipakam.assertNoLiveIntentCommit(oldLoanId)`
-   (reverts `IntentPending` while `intentCommits[loanId].orderHash != 0`).
-   Admission must include the same intent-pending fence.
+   the refinance asks `LibLiveOrder` (the one rule for a live order on a loan's
+   collateral): an order the holder posted refuses it (`IntentPending`), an
+   order anyone posted in grace, or one past its last moment, comes down with
+   it. Admission must ask the same rule (`orderStopsStep`).
 
 **Closure principle: admission must be the EXHAUSTIVE mirror of
 `RefinanceFacet._refinanceLoanLogic`'s preconditions, derived from the SAME

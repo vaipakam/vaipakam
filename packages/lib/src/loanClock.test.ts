@@ -6,8 +6,8 @@ import {
   graceSecondsFromBuckets,
   interestTermEnd,
   lateFeeBpsAt,
-  lateFeeStartAt,
   loanDeadlines,
+  loanGraceSeconds,
   NO_OUTAGE,
   outageMoved,
   outageWindowFromJson,
@@ -123,6 +123,20 @@ describe('outage move — #3410 / #3525, the contract mirror', () => {
   });
 });
 
+describe('loanGraceSeconds', () => {
+  const schedules = new Map([[2, [{ maxDurationDays: 30n, graceSeconds: 5n }, { maxDurationDays: 0n, graceSeconds: 9n }]]]);
+  it('reads the numbered schedule the loan opened with', () => {
+    expect(loanGraceSeconds(schedules, 0, 30n)).toBe(3n * DAY);
+    expect(loanGraceSeconds(schedules, 2, 29n)).toBe(5n);
+    expect(loanGraceSeconds(schedules, 2, 30n)).toBe(9n);
+  });
+  it('answers unknown, never the default, for a number it does not know', () => {
+    expect(loanGraceSeconds(schedules, 1, 30n)).toBeNull();
+    expect(loanGraceSeconds(schedules, null, 30n)).toBeNull();
+    expect(loanGraceSeconds(schedules, undefined, 30n)).toBeNull();
+  });
+});
+
 describe('periodicGraceEnd — #3525, settleAllowedFromAt', () => {
   const period = periodicPeriod(
     { startTime: 500_000n, lastPeriodicInterestSettledAt: 600_000n },
@@ -130,21 +144,22 @@ describe('periodicGraceEnd — #3525, settleAllowedFromAt', () => {
     LOG,
     2_500_000n,
   )!;
-  it('is the payment deadline plus the grace for interval - 1', () => {
-    // The default schedule: 29 days is under 30, so one day of grace.
-    const g = periodicGraceEnd(period, 30n, [], NO_OUTAGE);
+  it('is the payment deadline plus the grace the loan`s schedule gives interval - 1', () => {
+    // Schedule 0: 29 days is under 30, so one day of grace.
+    const grace = loanGraceSeconds(new Map(), 0, 29n)!;
+    const g = periodicGraceEnd(period, grace, NO_OUTAGE);
     expect(g.graceEnd).toBe(period.deadline + DAY);
     expect(g.mayMove).toBe(false);
     // A 90-day cadence reads 89 days: three days.
-    expect(periodicGraceEnd(period, 90n, [], NO_OUTAGE).graceEnd).toBe(period.deadline + 3n * DAY);
+    expect(periodicGraceEnd(period, loanGraceSeconds(new Map(), 0, 89n)!, NO_OUTAGE).graceEnd).toBe(period.deadline + 3n * DAY);
   });
   it('moves to the end of an outage window it falls inside', () => {
     const at = period.deadline + DAY;
-    const g = periodicGraceEnd(period, 30n, [], { downAt: at - 1n, windowEnd: at + 3_600n });
+    const g = periodicGraceEnd(period, DAY, { downAt: at - 1n, windowEnd: at + 3_600n });
     expect(g.graceEnd).toBe(at + 3_600n);
   });
   it('is unmoved, and says it can move, without a window', () => {
-    const g = periodicGraceEnd(period, 30n, [], null);
+    const g = periodicGraceEnd(period, DAY, null);
     expect(g.graceEnd).toBe(period.deadline + DAY);
     expect(g.mayMove).toBe(true);
   });
@@ -402,19 +417,5 @@ describe('late fee, #4110: the contract mirror', () => {
     expect(lateFeeBpsAt(M, M + DAY, SCHEDULE)).toBe(150n);
     expect(lateFeeBpsAt(M, M + 8n * DAY, SCHEDULE)).toBe(500n);
     expect(lateFeeBpsAt(M, M + 40n * DAY, SCHEDULE)).toBe(500n);
-  });
-
-  it('starts at the due date where no outage overlaps the late time', () => {
-    expect(lateFeeStartAt(M, 0n, M + DAY)).toBe(M);
-  });
-
-  it('does not move the start before the due date, whatever the total', () => {
-    expect(lateFeeStartAt(M, 500n, M)).toBe(M);
-    expect(lateFeeStartAt(M, 500n, M - 1n)).toBe(M);
-  });
-
-  it('moves the start by the whole outage total after the due date (#4404)', () => {
-    // Two windows after the due date, 300 s and 200 s: both count.
-    expect(lateFeeStartAt(M, 500n, M + DAY)).toBe(M + 500n);
   });
 });

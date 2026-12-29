@@ -38,8 +38,9 @@ interface IVaultTreasuryEndpoint {
 ///      `treasuryBalances` count only what reached the Diamond.
 library LibTreasury {
     /// @notice No vault code names a treasury yet (no vault beacon, or a
-    ///         vault code whose `TREASURY` is zero). A fee is refused
-    ///         rather than sent to the zero address.
+    ///         vault code whose `TREASURY` is zero, which the platform's own
+    ///         vault code refuses when it is built). A fee is refused rather
+    ///         than sent to the zero address.
     error TreasuryUnset();
 
     /// @dev The treasury of the current vault code; reverts {TreasuryUnset}

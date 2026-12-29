@@ -7,8 +7,6 @@ import {UUPSUpgradeable} from "@openzeppelin/contracts/proxy/utils/UUPSUpgradeab
 /// @dev #1566 closure 2 cutover PR 1 — this receiver's wire generation; the
 ///      refresh script compares the deployed probe against this constant.
 uint256 constant BUYBACK_RECEIVER_WIRE_GENERATION = 2;
-import {OwnableUpgradeable} from "@openzeppelin/contracts-upgradeable/access/OwnableUpgradeable.sol";
-import {Ownable2StepUpgradeable} from "@openzeppelin/contracts-upgradeable/access/Ownable2StepUpgradeable.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {ReentrancyGuardTransient} from "@openzeppelin/contracts/utils/ReentrancyGuardTransient.sol";
@@ -62,7 +60,6 @@ interface ITreasuryBuybackIngress {
  */
 contract BuybackRemittanceReceiver is
     Initializable,
-    Ownable2StepUpgradeable,
     GuardianPausable,
     ReentrancyGuardTransient,
     UUPSUpgradeable,
@@ -233,16 +230,7 @@ contract BuybackRemittanceReceiver is
     }
 
     // ─── Emergency pause ──────────────────────────────────────────────
-
-    /// @notice Pause the inbound path. Guardian or owner.
-    function pause() external onlyGuardianOrOwner {
-        _pause();
-    }
-
-    /// @notice Resume. Owner-only.
-    function unpause() external onlyOwner {
-        _unpause();
-    }
+    // `pause`, `unpause` and `unpauseIfPauseCount` are {GuardianPausable}'s.
 
     // ─── Admin ────────────────────────────────────────────────────────
 
@@ -260,7 +248,7 @@ contract BuybackRemittanceReceiver is
         diamond = newDiamond;
     }
 
-    // ─── UUPS / Ownable MRO ───────────────────────────────────────────
+    // ─── Upgrade ───────────────────────────────────────────
 
     /// @notice #1566 closure 2 cutover PR 1 — the DURABLE upgrade probe, the
     ///         same shape the reward receivers carry: generation 2 accepts
@@ -275,20 +263,4 @@ contract BuybackRemittanceReceiver is
     function _authorizeUpgrade(
         address newImplementation
     ) internal override onlyOwner {}
-
-    /// @dev Resolve the `transferOwnership` clash between
-    ///      {OwnableUpgradeable} (via {GuardianPausable}) and
-    ///      {Ownable2StepUpgradeable} to the two-step variant.
-    function transferOwnership(
-        address newOwner
-    ) public override(OwnableUpgradeable, Ownable2StepUpgradeable) onlyOwner {
-        Ownable2StepUpgradeable.transferOwnership(newOwner);
-    }
-
-    /// @dev MRO resolution for the internal counterpart.
-    function _transferOwnership(
-        address newOwner
-    ) internal override(OwnableUpgradeable, Ownable2StepUpgradeable) {
-        Ownable2StepUpgradeable._transferOwnership(newOwner);
-    }
 }

@@ -43,7 +43,7 @@ const ev = (eventName: string, args: Record<string, unknown>, block: number, log
 const held = (block: number, over: Record<string, unknown> = {}, logIndex = 0) =>
   ev('OfferRefundHeld', { offerId: 5n, positionToken: 9n, holder: HOLDER, asset: COIN, tokenId: 0n, amount: 700n, ...over }, block, logIndex);
 const collected = (block: number, over: Record<string, unknown> = {}) =>
-  ev('OfferRefundCollected', { positionToken: 9n, holder: HOLDER, asset: COIN, tokenId: 0n, amount: 700n, ...over }, block);
+  ev('OfferRefundCollected', { positionToken: 9n, holder: HOLDER, asset: COIN, tokenId: 0n, amount: 700n, received: 700n, ...over }, block);
 const moved = (from: string, to: string, block: number, logIndex = 0) => ev('Transfer', { from, to, tokenId: 9n }, block, logIndex);
 
 const record = (h: H, ...logs: ReturnType<typeof ev>[]) =>
@@ -62,7 +62,7 @@ describe('offer amounts kept for the token holder', () => {
       (DIAMOND_ABI_VIEM as { type: string; name?: string; inputs?: { name: string }[] }[])
         .find((e) => e.type === 'event' && e.name === n)!.inputs!.map((i) => i.name);
     expect(inputs('OfferRefundHeld')).toEqual(['offerId', 'positionToken', 'holder', 'asset', 'tokenId', 'amount']);
-    expect(inputs('OfferRefundCollected')).toEqual(['positionToken', 'holder', 'asset', 'tokenId', 'amount']);
+    expect(inputs('OfferRefundCollected')).toEqual(['positionToken', 'holder', 'asset', 'tokenId', 'amount', 'received']);
   });
 
   it('lists one line per collect call, adding up what was kept at different times', async () => {

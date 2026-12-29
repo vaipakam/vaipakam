@@ -3,7 +3,7 @@ pragma solidity ^0.8.29;
 
 import {Script} from "forge-std/Script.sol";
 import {console} from "forge-std/console.sol";
-import {UniV3Adapter} from "../src/adapters/UniV3Adapter.sol";
+import {UniV3Adapter, IUniswapV3SwapRouter, IUniswapV3SwapRouter02} from "../src/adapters/UniV3Adapter.sol";
 import {ISwapAdapter} from "../src/interfaces/ISwapAdapter.sol";
 import {AdminFacet} from "../src/facets/AdminFacet.sol";
 import {AccessControlFacet} from "../src/facets/AccessControlFacet.sol";
@@ -29,17 +29,17 @@ interface IUniV3SwapRouterMeta {
  *         which do NOT cover every chain. BNB *testnet* (97) is the motivating
  *         case: 0x's Swap API covers BNB *mainnet* (56) but not the testnet, and
  *         no 0x Settler/AllowanceHolder is deployed there. `UniV3Adapter` needs
- *         only an on-chain Uniswap-V3-style `SwapRouter.exactInputSingle`, and
+ *         only an on-chain Uniswap-V3-style router, and
  *         PancakeSwap V3 (a Uniswap V3 fork) exposes exactly that — so pointing
  *         this adapter at PancakeSwap V3's SwapRouter gives BNB testnet a fully
  *         on-chain HF-liquidation route with no aggregator dependency.
  *
- *         The router MUST expose the deadline-carrying Uniswap-V3
- *         `exactInputSingle((address,address,uint24,address,uint256,uint256,
- *         uint256,uint160))` (selector 0x414bf389) — PancakeSwap V3's SwapRouter
- *         does; its deadline-less SmartRouter variant does not. Confirm on-chain
- *         with `router.factory()` (must match the oracle's UNISWAP_V3_FACTORY)
- *         and `router.WETH9()` before pointing the adapter at it.
+ *         Two router shapes are supported, told apart by the router's own code:
+ *         `SwapRouter`, whose `exactInputSingle` carries a deadline
+ *         (0x414bf389; PancakeSwap V3's SwapRouter has it too), and
+ *         `SwapRouter02`, which carries none (0x04e45aaf; the only router
+ *         Uniswap lists on Base and BNB Chain). The addresses per network are in
+ *         the deployment runbook, "Uniswap V3 router per network".
  *
  * @dev    Required env:
  *           - ADMIN_PRIVATE_KEY : the ADMIN_ROLE holder — `addSwapAdapter` is
@@ -56,9 +56,9 @@ interface IUniV3SwapRouterMeta {
  *         (no DIAMOND_ADDRESS env override — a stale bare value in a multi-chain
  *         .env would target the wrong chain's Diamond).
  *
- * @dev    Ownership — the deployer EOA stays the adapter owner (the UniV3
- *         adapter carries no owner-managed allowlist, unlike the aggregator
- *         adapters, so there is nothing to rotate). Idempotency — a re-run
+ * @dev    Ownership — the adapter has no owner and no setting: its router is
+ *         fixed when it is built, so there is nothing to hand over. Only the
+ *         Diamond's adapter list decides whether it is used. Idempotency — a re-run
  *         deploys a fresh adapter instance and appends it; the run refuses to
  *         add a second UniswapV3-named adapter so repeated runs are safe no-ops.
  */
@@ -84,10 +84,11 @@ contract DeployUniV3Adapter is Script {
         // exactInputSingle. Two checks:
         //  (1) factory() must equal the configured <CHAIN>_UNISWAP_V3_FACTORY
         //      (same DEX as the oracle's pool-depth gate).
-        //  (2) the deadline-carrying UniV3 exactInputSingle selector (0x414bf389)
-        //      must be present in the router bytecode — the QuoterV2 (which also
-        //      has factory()) exposes quoteExactInputSingle, NOT exactInputSingle,
-        //      so this rejects the common "pasted the quoter" mistake.
+        //  (2) the router's code must hold exactly one of the two
+        //      `exactInputSingle` shapes ({_routerKind}); the QuoterV2 (which
+        //      also has factory()) exposes quoteExactInputSingle, NOT
+        //      exactInputSingle, so this rejects the common "pasted the
+        //      quoter" mistake.
         // #862: REQUIRE the configured factory — do NOT let a missing/misspelled
         // <CHAIN>_UNISWAP_V3_FACTORY silently skip the same-DEX check (it's the
         // same var ConfigureOracle uses, so it must be set for a coherent deploy).
@@ -110,10 +111,7 @@ contract DeployUniV3Adapter is Script {
         } catch {
             revert("DeployUniV3Adapter: router has no factory() - not a Uniswap-V3 SwapRouter");
         }
-        require(
-            _bytecodeHasSelector(router, 0x414bf389),
-            "DeployUniV3Adapter: router lacks exactInputSingle(...,deadline,...) selector 0x414bf389 - not a UniV3 SwapRouter (SmartRouter/Quoter/migrator?)"
-        );
+        UniV3Adapter.RouterKind kind = _routerKind(router);
 
         // Chain-aware: read THIS chain's addresses.json (like ConfigureOracle /
         // ConfigureVPFIToken). Deliberately NOT `vm.envOr("DIAMOND_ADDRESS", …)`
@@ -139,6 +137,7 @@ contract DeployUniV3Adapter is Script {
         console.log("DeployUniV3Adapter - chain", block.chainid);
         console.log("  Diamond:     ", diamond);
         console.log("  SwapRouter:  ", router);
+        console.log("  Router shape:", kind == UniV3Adapter.RouterKind.SwapRouter ? "SwapRouter" : "SwapRouter02");
 
         // Idempotency — a UniswapV3-named adapter already registered is a no-op
         // ONLY if it wraps the SAME router we resolved. If it points at a
@@ -153,7 +152,7 @@ contract DeployUniV3Adapter is Script {
                 keccak256(bytes(ISwapAdapter(existing[i]).adapterName()))
                     == keccak256(bytes("UniswapV3"))
             ) {
-                address existingRouter = address(UniV3Adapter(existing[i]).ROUTER());
+                address existingRouter = UniV3Adapter(existing[i]).ROUTER();
                 require(
                     existingRouter == router,
                     string.concat(
@@ -174,7 +173,7 @@ contract DeployUniV3Adapter is Script {
         }
 
         Signers.start(adminSigner);
-        UniV3Adapter adapter = new UniV3Adapter(router);
+        UniV3Adapter adapter = new UniV3Adapter(router, kind);
         AdminFacet(diamond).addSwapAdapter(address(adapter));
         vm.stopBroadcast();
 
@@ -224,6 +223,20 @@ contract DeployUniV3Adapter is Script {
             vm.envOr(string.concat(Deployments.envPrefix(), key), address(0));
         if (prefixed != address(0)) return prefixed;
         return vm.envOr(key, address(0));
+    }
+
+    /// @dev Which of the two router shapes `router` has, from its code: the
+    ///      first router's `exactInputSingle` carries a deadline (0x414bf389),
+    ///      `SwapRouter02`'s does not (0x04e45aaf). Neither or both is refused
+    ///      rather than guessed at.
+    function _routerKind(address router) internal view returns (UniV3Adapter.RouterKind) {
+        bool first = _bytecodeHasSelector(router, IUniswapV3SwapRouter.exactInputSingle.selector);
+        bool second = _bytecodeHasSelector(router, IUniswapV3SwapRouter02.exactInputSingle.selector);
+        require(
+            first != second,
+            "DeployUniV3Adapter: the router's code does not hold exactly one exactInputSingle shape (0x414bf389 SwapRouter, 0x04e45aaf SwapRouter02) - not a Uniswap V3 router (Quoter/migrator?)"
+        );
+        return first ? UniV3Adapter.RouterKind.SwapRouter : UniV3Adapter.RouterKind.SwapRouter02;
     }
 
     /// @dev True if `sel` (a 4-byte function selector) appears anywhere in the

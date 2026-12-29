@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { StoredOffer } from './acceptTerms';
+import type { SingleOffer } from './acceptTerms';
 import { IndexerUnavailable, type IndexerClient } from '../reads/world/indexerClient';
 import { gapOf, MATCH_CODE, optionGap, readNearestIndex, whyOf, type Counterparty, type WhyRead } from './whyNotMatching';
 
@@ -7,12 +7,13 @@ type Hex = `0x${string}`;
 const lending: Hex = '0x00000000000000000000000000000000000000aa';
 const collateral: Hex = '0x00000000000000000000000000000000000000bb';
 
-function offer(over: Partial<StoredOffer> = {}): StoredOffer {
+function offer(over: Partial<SingleOffer> = {}): SingleOffer {
   return {
     id: 1n,
     creator: '0x00000000000000000000000000000000000000cc',
     offerType: 0,
     assetType: 0,
+    collateralKind: 'single',
     collateralAssetType: 0,
     lendingAsset: lending,
     collateralAsset: collateral,
@@ -41,20 +42,20 @@ function offer(over: Partial<StoredOffer> = {}): StoredOffer {
     accepted: false,
     creatorFull: false,
     ...over,
-  } as StoredOffer;
+  } as SingleOffer;
 }
 
 const mine = offer({ id: 1n, offerType: 0, interestRateBps: 700n, interestRateBpsMax: 700n });
-const req = (over: Partial<StoredOffer> = {}) => offer({ id: 2n, offerType: 1, interestRateBps: 400n, interestRateBpsMax: 600n, ...over });
+const req = (over: Partial<SingleOffer> = {}) => offer({ id: 2n, offerType: 1, interestRateBps: 400n, interestRateBpsMax: 600n, ...over });
 // rank -1 takes the counterparty's place in the list given to `read`.
-const cp = (o: StoredOffer, code: number | null, state: Counterparty['state'] = 'open', matchRateBps: bigint | null = null, rank = -1): Counterparty => ({
+const cp = (o: SingleOffer, code: number | null, state: Counterparty['state'] = 'open', matchRateBps: bigint | null = null, rank = -1): Counterparty => ({
   rank,
   offer: o,
   state,
   code,
   matchRateBps,
 });
-const read = (counterparties: Counterparty[], switchOn: boolean | null = true, me: StoredOffer = mine): WhyRead => ({
+const read = (counterparties: Counterparty[], switchOn: boolean | null = true, me: SingleOffer = mine): WhyRead => ({
   block: 1n,
   mine: me,
   switchOn,

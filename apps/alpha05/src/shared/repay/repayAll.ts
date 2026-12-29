@@ -37,7 +37,8 @@ import type { OwnStateClient } from '../../chain/ownRail';
 import type { CopyAccess } from '../copy/useCopy';
 import { refusalFromRevertData } from '../claims/claimAll';
 import { refusalFromError } from '../eligibility/refusal';
-import { repayVerdict, STATUS_ACTIVE, STATUS_FALLBACK_PENDING } from '../eligibility/repay';
+import { repayVerdict, STATUS_ACTIVE, STATUS_FALLBACK_PENDING, type RepayWindow } from '../eligibility/repay';
+import { fullCap } from './window';
 import type { Refusal, Verdict } from '../eligibility/types';
 import type { LoanDetails } from '../positions/loanView';
 import { answerOrNull } from '../reads/answer';
@@ -46,6 +47,7 @@ import { findAllowanceOverride } from '../tx/allowanceOverride';
 import { batchCall } from '../tx/batch';
 import { askThrough } from '../tx/simulate';
 import { tokenAcceptsApproval } from '../offers/reads';
+import { ORDER_STEP } from '../positions/positionNft';
 import { putBackPrompts } from './approvalCap';
 import { PAYOFF_WINDOW_SECONDS, readPayoffAt } from './payoff';
 import { dateSooner, PAYOFF_MIN_LEAD_SECONDS, readLoanFacts, STATED_LOAN_FIELDS } from './repayReview';
@@ -70,12 +72,15 @@ export interface RepayAllPart {
   lenderHolder: Hex | null;
   borrowerHolder: Hex | null;
   graceEnd: bigint | null;
+  /** Whether the protocol takes a repayment now, by its own answer; null
+   *  when unread. */
+  repayWindow: RepayWindow | null;
   maturity: bigint | null;
   borrowerLock: number | null;
   swapOrderDead: boolean | null;
-  /** Whether the pending order is one anyone posted in the grace period,
-   *  which the repayment takes down; null when none is pending or unread. */
-  orderByAnyone: boolean | null;
+  /** Whether the pending order comes down for this step (true) or refuses it
+   *  (false); null when none is pending or it was not read. */
+  orderGivesWay: boolean | null;
   /** The loan's refinance request, as the single repayment reads it. */
   refinance: { offerId: bigint; live: boolean } | null;
   /** The protocol's payoff figure now, and at the review's shared moment. */
@@ -221,10 +226,11 @@ function partOf(loanId: bigint, f: LoanFacts, now: bigint, atBy: bigint, chainNo
       recordedLender: f.loan.lender,
       lenderHolder: f.lenderHolder,
       graceEnd: f.graceEnd,
+      repayWindow: f.repayWindow,
       chainNow,
       borrowerLock: f.borrowerLock,
       swapOrderDead: f.swapOrderDead,
-      orderByAnyone: f.orderByAnyone,
+      orderGivesWay: f.orderGivesWay,
     },
     account,
     copy,
@@ -236,10 +242,11 @@ function partOf(loanId: bigint, f: LoanFacts, now: bigint, atBy: bigint, chainNo
     lenderHolder: f.lenderHolder,
     borrowerHolder: f.borrowerHolder,
     graceEnd: f.graceEnd,
+    repayWindow: f.repayWindow,
     maturity: f.maturity,
     borrowerLock: f.borrowerLock,
     swapOrderDead: f.swapOrderDead,
-    orderByAnyone: f.orderByAnyone,
+    orderGivesWay: f.orderGivesWay,
     refinance: f.refinance,
     now,
     atBy,
@@ -267,12 +274,12 @@ export async function readRepayAllReview(
     const list = await readBorrowingParts(c, diamond, borrowingId, block.number);
     if (list === null) throw new Error('the borrowing could not be read');
     if (list.loanIds.length > REPAY_ALL_MAX_PARTS) throw new Error('the borrowing has more parts than one transaction takes');
-    const facts = await Promise.all(list.loanIds.map((id) => readLoanFacts(c, diamond, id, block.number).catch(() => null)));
+    const facts = await Promise.all(list.loanIds.map((id) => readLoanFacts(c, diamond, id, { step: ORDER_STEP.RepaidInFull, by: account }, block.number).catch(() => null)));
     const running = list.loanIds.map((loanId, i) => ({ loanId, f: facts[i] ?? null })).filter((x) => x.f === null || isRunningPart(x.f.loan.status));
     const known = running.filter((x): x is { loanId: bigint; f: LoanFacts } => x.f !== null);
     const moment = sharedMoment(
       block.timestamp,
-      known.map((x) => (x.f.loan.status === STATUS_FALLBACK_PENDING ? null : x.f.graceEnd)),
+      known.map((x) => (x.f.loan.status === STATUS_FALLBACK_PENDING ? null : fullCap(x.f))),
       keep,
     );
     const figures = await Promise.all(
@@ -395,9 +402,10 @@ export function repayAllChanged(a: RepayAllReview, b: RepayAllReview, copy: Pick
       x.borrowerHolder !== y.borrowerHolder ||
       x.borrowerLock !== y.borrowerLock ||
       x.swapOrderDead !== y.swapOrderDead ||
-      x.orderByAnyone !== y.orderByAnyone ||
+      x.orderGivesWay !== y.orderGivesWay ||
       dateSooner(x.graceEnd, y.graceEnd) ||
       dateSooner(x.maturity, y.maturity) ||
+      x.repayWindow !== y.repayWindow ||
       x.refinance?.offerId !== y.refinance?.offerId ||
       x.refinance?.live !== y.refinance?.live
     )

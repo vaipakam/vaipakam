@@ -4,10 +4,13 @@ pragma solidity ^0.8.29;
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibCarried} from "../libraries/LibCarried.sol";
+import {LibInitiationFee} from "../libraries/LibInitiationFee.sol";
+import {LibLoanFees} from "../libraries/LibLoanFees.sol";
 import {LibIntegrator} from "../libraries/LibIntegrator.sol";
 import {LibInteractionRewards} from "../libraries/LibInteractionRewards.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
+import {LibTxOpened} from "../libraries/LibTxOpened.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {LoanFacet} from "./LoanFacet.sol";
 import {RateLinkFacet} from "./RateLinkFacet.sol";
@@ -27,9 +30,11 @@ import {BasketLoanFacet} from "./BasketLoanFacet.sol";
  *         emitted here by name, so their topic hashes and `LoanFacetABI` are
  *         unchanged and every log still comes from the Diamond.
  *
- *         One entry, callable only by the Diamond itself:
- *         `LoanFacet.initiateLoan` self-calls it once per loan it announces
- *         (never for a lender-sale vehicle, which announces nothing).
+ *         Two entries, callable only by the Diamond itself, both self-called
+ *         by `LoanFacet.initiateLoan`: {recordOpeningFees} once per loan, as
+ *         its terms are written, and {recordLoanOpened} once per loan it
+ *         announces (never for a lender-sale vehicle, which announces
+ *         nothing).
  *
  *         **Refreshed together with LoanFacet**: a `LoanFacet` refreshed
  *         without this host reverts `FunctionDoesNotExist` on every loan it
@@ -47,6 +52,31 @@ contract LoanOpenRecordFacet is IVaipakamErrors {
     /// @param termDays The loan's term, the whole days left at the fill.
     event LoanTermFromDueBy(uint256 indexed loanId, uint256 indexed offerId, uint64 dueBy, uint256 termDays);
 
+    /// @notice Record the fees in force on the loan `loanId` as it opens: the
+    ///         figures every settlement of it reads ({LibLoanFees}), and the
+    ///         opening fee's rate where the loan pays one.
+    /// @param loanId         The loan `LoanFacet.initiateLoan` is writing; its
+    ///                       assets, start and term are already on the record.
+    /// @param paysOpeningFee True for a new ERC-20 loan. A lender-sale vehicle
+    ///                       (the loan it moves already paid) and a rental
+    ///                       (priced on its prepayment and buffer) pay none,
+    ///                       and their record then says 0, never a rate that
+    ///                       was not applied.
+    /// @dev   Writes the loan's fee fields only; no value moves and no guard
+    ///        of its own (every caller already holds the Diamond guard). The
+    ///        rate is in whole basis points rounded down; the amount charged
+    ///        is exact.
+    function recordOpeningFees(uint256 loanId, bool paysOpeningFee) external {
+        if (msg.sender != address(this)) revert UnauthorizedCrossFacetCall();
+        LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
+        LibLoanFees.recordAtOpening(loan);
+        if (!paysOpeningFee) return;
+        loan.loanInitiationFeeBpsAtInit = uint16(LibInitiationFee.rateBpsDown(loan.durationDays));
+        // The term the fee pays for, counted from this start (#3649).
+        loan.lifTermOrigin = loan.startTime;
+        loan.lifPaidDays = uint32(loan.durationDays);
+    }
+
     /// @notice State the loan `loanId` just opened.
     /// @param loanId The loan `LoanFacet.initiateLoan` just wrote.
     /// @param r The figures loan creation hands over ({LibCarried.OpenRecord}):
@@ -61,6 +91,10 @@ contract LoanOpenRecordFacet is IVaipakamErrors {
     function recordLoanOpened(uint256 loanId, LibCarried.OpenRecord calldata r) external {
         if (msg.sender != address(this)) revert UnauthorizedCrossFacetCall();
         LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
+        address borrowerHolder = LibPositionNFT.ownerOf(loan.borrowerTokenId);
+        // #4786 (VLT-169): the loans this transaction opened, per borrower
+        // position holder, for `BorrowingFacet.groupOpenedLoans`.
+        LibTxOpened.noteLoan(borrowerHolder, loanId);
 
         // Phase-2 reward accrual hook (docs/TokenomicsTechSpec.md §4), moved
         // here from `LoanFacet.initiateLoan` unchanged (#4537, EIP-170 room).
@@ -93,7 +127,7 @@ contract LoanOpenRecordFacet is IVaipakamErrors {
             // `BasketLegsOpened` below states every leg (#4537).
             basket ? 0 : LibLoanCollateral.amount(loan),
             LibPositionNFT.ownerOf(loan.lenderTokenId),
-            LibPositionNFT.ownerOf(loan.borrowerTokenId)
+            borrowerHolder
         );
 
         // §3.6 — companion event with the full loan row.
@@ -158,8 +192,9 @@ contract LoanOpenRecordFacet is IVaipakamErrors {
         d.sourceRef = r.sourceRef;
         // #957 (#921 item 6) — the frozen fee bps, so log-only consumers get
         // the loan's real economics without a `getLoanDetails` read-back.
-        d.treasuryFeeBpsAtInit = loan.treasuryFeeBpsAtInit;
+        d.treasuryFeeBps = loan.treasuryFeeBps;
         d.loanInitiationFeeBpsAtInit = loan.loanInitiationFeeBpsAtInit;
+        d.graceSchedule = loan.graceSchedule;
         // #3682 / #3719 — the integrator named on this accept, handed over by
         // the acceptance charge as an argument (#3851): recorded on the loan
         // (a registered entry's public count rises once).
@@ -173,7 +208,13 @@ contract LoanOpenRecordFacet is IVaipakamErrors {
             // #3719 / #3713 — the warnings the loan opened with, from the
             // rate-link host, before the integrator record so a warned loan
             // counts on the integrator's public record.
-            d.warnings = RateLinkFacet(address(this)).loanRateWarnings(loanId);
+            // The opening's own figure, kept: the band moves later.
+            if (loan.assetType == LibVaipakam.AssetType.ERC20) {
+                (d.warnings,) = RateLinkFacet(address(this)).rateWarnings(
+                    loan.principalAsset, loan.durationDays, loan.interestRateBps
+                );
+                if (d.warnings != 0) LibVaipakam.storageSlot().loanOpeningRateWarnings[loanId] = d.warnings;
+            }
             d.rateFromLink = loan.rateFromLink;
             if (r.integrator != address(0)) {
                 LibIntegrator.recordLoan(loanId, r.integrator, d.warnings != 0);

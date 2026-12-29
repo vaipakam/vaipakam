@@ -78,7 +78,7 @@ contract SelectorCoverageTest is Test, DeployDiamond, DiamondFacetNames {
     function test_DeployDiamond_RoutesEveryFacetSelector() public {
         _populateRoutedSet();
 
-        string[187] memory facets = cutFacetNames();
+        string[204] memory facets = cutFacetNames();
         uint256 missing;
         for (uint256 i; i < facets.length; ++i) {
             string memory name = facets[i];
@@ -108,7 +108,7 @@ contract SelectorCoverageTest is Test, DeployDiamond, DiamondFacetNames {
     ///         4-byte selector — such a collision makes `diamondCut`
     ///         revert and the Diamond undeployable.
     function test_NoSelectorCollisionAcrossFacets() public {
-        string[187] memory facets = cutFacetNames();
+        string[204] memory facets = cutFacetNames();
         uint256 collisions;
         for (uint256 i; i < facets.length; ++i) {
             collisions += _recordAndCountCollisions(facets[i]);
@@ -207,6 +207,7 @@ contract SelectorCoverageTest is Test, DeployDiamond, DiamondFacetNames {
         _addAll(_getBasketSaleSelectors()); // #4537 part C
         _addAll(_getBasketLiquidationSelectors()); // #4537 part C2
         _addAll(_getBasketReduceSelectors()); // #4537 part C2b
+        _addAll(_getBasketReduceSaleSelectors()); // #4537 the liquidation's leg sales
         _addAll(_getBasketMatchSelectors()); // #4537 A3b-2
         _addAll(_getBasketSlotMatchSelectors()); // #4537 A3d-2
         _addAll(_getBasketOpenSaleSelectors()); // #4537 part C3
@@ -313,6 +314,7 @@ contract SelectorCoverageTest is Test, DeployDiamond, DiamondFacetNames {
         _addAll(_getNotificationFeeSelectors());
         _addAll(_getSaleExitVerdictSelectors());
         _addAll(_getSellerClaimSelectors());
+        _addAll(_getLenderRecoverySelectors());
         _addAll(_getRefinancePayoffSelectors());
         _addAll(_getForcedSaleSelectors());
         _addAll(_getRateModelSelectors());
@@ -339,6 +341,9 @@ contract SelectorCoverageTest is Test, DeployDiamond, DiamondFacetNames {
         // #3242 — the offer book's entry step and bounds.
         _addAll(_getOfferBookSelectors());
         _addAll(_getSaleFloorSelectors());
+        _addAll(_getPriceRecordSelectors());
+        _addAll(_getLiquidationFormSelectors());
+        _addAll(_getLoanFiguresSelectors());
         _addAll(_getVaultOutflowSelectors());
         _addAll(_getForcedSalePreviewSelectors());
         _addAll(_getOfferPriceGuardSelectors());
@@ -383,12 +388,24 @@ contract SelectorCoverageTest is Test, DeployDiamond, DiamondFacetNames {
         // #3760 — lender cash-out; #3667 part D — the position worth read.
         _addAll(_getLenderCashOutSelectors());
         _addAll(_getLenderAdvanceSelectors());
+        _addAll(_getLenderAdvanceRuleSelectors());
         _addAll(_getLenderSideSelectors());
         _addAll(_getPositionWorthSelectors());
         _addAll(_getFallbackMatchLegSelectors());
         _addAll(_getOutflowLimitSelectors());
+        _addAll(_getOutflowLimitViewSelectors());
         _addAll(_getGraceSaleSelectors());
         _addAll(_getGraceSaleQuoteSelectors());
+        _addAll(_getGraceNftSaleSelectors());
+        _addAll(_getLastSaleSelectors());
+        _addAll(_getLastSaleViewSelectors());
+        _addAll(_getSafetyStepSelectors());
+        _addAll(_getLoanTermsSelectors());
+        _addAll(_getLoanChangeSelectors());
+        _addAll(_getClaimPartsSelectors());
+        _addAll(_getSharedTopUpSelectors());
+        _addAll(_getReserveRefillSelectors());
+        _addAll(_getStandingInstructionStepSelectors());
         _addAll(_getSwapToRepaySettleSelectors());
         _addAll(_getCollateralSwapSelectors());
         _addAll(_getCollateralSwapCheckSelectors());

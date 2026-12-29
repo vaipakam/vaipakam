@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibTestAccessLevel} from "./helpers/LibTestAccessLevel.sol";
 import {SetupTest} from "./SetupTest.t.sol";
 import {OracleFacet} from "../src/facets/OracleFacet.sol";
 import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
@@ -49,7 +50,8 @@ abstract contract InstantMarketBase is SetupTest {
         LenderIntentFacet(address(diamond)).setLenderIntentEnabled(true);
         vm.prank(owner);
         InstantMarketFacet(address(diamond)).setInstantMarketEnabled(true);
-        // Both pair assets read as liquidity tier 3 (blue-chip).
+        // Both pair assets are in the first level, and of liquidity tier 3.
+        LibTestAccessLevel.mockFirst(address(diamond), mockERC20, mockCollateralERC20);
         vm.mockCall(
             address(diamond),
             abi.encodeWithSignature("getEffectiveLiquidityTier(address)", mockERC20),
@@ -113,68 +115,6 @@ abstract contract InstantMarketBase is SetupTest {
         return InstantFillFacet.InstantSource({kind: 1, owner: address(0), slot: 0, offerId: offerId});
     }
 
-    // ─── #4475 — the borrower's bound on each fill's opening stamp ──────
-
-    /// @dev At the bound the preview showed, the fill opens and records
-    ///      exactly those figures.
-    function test_4475_fillAtTheBoundOpens() public {
-        _slot(lender, 500, 1000 ether, true);
-        _age();
-        InstantFillFacet.InstantSource[] memory srcs = new InstantFillFacet.InstantSource[](1);
-        srcs[0] = _src(lender);
-        (uint16 line, uint16 discount) =
-            CollateralConcentrationFacet(address(diamond)).getOpeningStamp(mockCollateralERC20);
-        InstantMarketFacet.InstantBorrowRequest memory req = _req(1000 ether, 2000 ether, 700, 1000 ether);
-        req.minLiquidationLtvBps = line;
-        req.maxLiqDiscountBps = discount;
-        (, InstantMarketFacet.InstantFill[] memory fills) = _borrow(req, srcs);
-        assertEq(fills.length, 1, "filled");
-        assertEq(_loan(fills[0].loanId).liquidationLtvBpsAtInit, line, "line");
-        assertEq(_loan(fills[0].loanId).liqDiscountBpsAtInit, discount, "discount");
-    }
-
-    /// @dev A source whose fill would stamp outside the bound is skipped and
-    ///      reported with the refusal; with nothing else to fill, the borrow
-    ///      is below its least.
-    function test_4475_fillOutsideTheBoundIsSkippedAndReported() public {
-        _slot(lender, 500, 1000 ether, true);
-        _age();
-        InstantFillFacet.InstantSource[] memory srcs = new InstantFillFacet.InstantSource[](1);
-        srcs[0] = _src(lender);
-        (uint16 line, uint16 discount) =
-            CollateralConcentrationFacet(address(diamond)).getOpeningStamp(mockCollateralERC20);
-        InstantMarketFacet.InstantBorrowRequest memory req = _req(1000 ether, 2000 ether, 700, 1000 ether);
-        req.minLiquidationLtvBps = line + 1;
-        req.maxLiqDiscountBps = discount;
-        vm.prank(taker);
-        vm.expectRevert(abi.encodeWithSelector(InstantMarketFacet.InstantBelowLeast.selector, 0, 1000 ether));
-        InstantMarketFacet(address(diamond)).borrowInstant(req, srcs);
-    }
-
-    /// @dev A discount one step above the bound refuses the fill too (the
-    ///      fixture's collateral has a discount at its tier).
-    function test_4475_fillDiscountAboveTheBoundIsSkipped() public {
-        // A collateral whose effective close-out tier gives a discount.
-        vm.mockCall(
-            address(diamond),
-            abi.encodeWithSelector(OracleFacet.getEffectiveCloseOutLiquidityTier.selector, mockCollateralERC20),
-            abi.encode(uint8(3))
-        );
-        _slot(lender, 500, 1000 ether, true);
-        _age();
-        InstantFillFacet.InstantSource[] memory srcs = new InstantFillFacet.InstantSource[](1);
-        srcs[0] = _src(lender);
-        (uint16 line, uint16 discount) =
-            CollateralConcentrationFacet(address(diamond)).getOpeningStamp(mockCollateralERC20);
-        InstantMarketFacet.InstantBorrowRequest memory req = _req(1000 ether, 2000 ether, 700, 1000 ether);
-        req.minLiquidationLtvBps = line;
-        assertGt(discount, 0, "tier 3 has a discount");
-        req.maxLiqDiscountBps = discount - 1;
-        vm.prank(taker);
-        vm.expectRevert(abi.encodeWithSelector(InstantMarketFacet.InstantBelowLeast.selector, 0, 1000 ether));
-        InstantMarketFacet(address(diamond)).borrowInstant(req, srcs);
-    }
-
     function _req(uint256 amount, uint256 coll, uint256 maxRate, uint256 least)
         internal
         view
@@ -219,6 +159,68 @@ abstract contract InstantMarketBase is SetupTest {
 
 /// @notice The instant borrow (design §4, tests §12.1–2, §12.7).
 contract InstantMarketTest is InstantMarketBase {
+    // ─── #4475 — the borrower's bound on each fill's opening stamp ──────
+
+    /// @dev At the bound the preview showed, the fill opens and records
+    ///      exactly those figures.
+    function test_4475_fillAtTheBoundOpens() public {
+        _slot(lender, 500, 1000 ether, true);
+        _age();
+        InstantFillFacet.InstantSource[] memory srcs = new InstantFillFacet.InstantSource[](1);
+        srcs[0] = _src(lender);
+        (uint16 line, uint16 discount) =
+            CollateralConcentrationFacet(address(diamond)).getOpeningStamp(mockCollateralERC20, mockERC20);
+        InstantMarketFacet.InstantBorrowRequest memory req = _req(1000 ether, 2000 ether, 700, 1000 ether);
+        req.minLiquidationLtvBps = line;
+        req.maxLiqDiscountBps = discount;
+        (, InstantMarketFacet.InstantFill[] memory fills) = _borrow(req, srcs);
+        assertEq(fills.length, 1, "filled");
+        assertEq(_loan(fills[0].loanId).liquidationLtvBpsAtInit, line, "line");
+        assertEq(_loan(fills[0].loanId).liqDiscountBpsAtInit, discount, "discount");
+    }
+
+    /// @dev A source whose fill would stamp outside the bound is skipped and
+    ///      reported with the refusal; with nothing else to fill, the borrow
+    ///      is below its least.
+    function test_4475_fillOutsideTheBoundIsSkippedAndReported() public {
+        _slot(lender, 500, 1000 ether, true);
+        _age();
+        InstantFillFacet.InstantSource[] memory srcs = new InstantFillFacet.InstantSource[](1);
+        srcs[0] = _src(lender);
+        (uint16 line, uint16 discount) =
+            CollateralConcentrationFacet(address(diamond)).getOpeningStamp(mockCollateralERC20, mockERC20);
+        InstantMarketFacet.InstantBorrowRequest memory req = _req(1000 ether, 2000 ether, 700, 1000 ether);
+        req.minLiquidationLtvBps = line + 1;
+        req.maxLiqDiscountBps = discount;
+        vm.prank(taker);
+        vm.expectRevert(abi.encodeWithSelector(InstantMarketFacet.InstantBelowLeast.selector, 0, 1000 ether));
+        InstantMarketFacet(address(diamond)).borrowInstant(req, srcs);
+    }
+
+    /// @dev A discount one step above the bound refuses the fill too (the
+    ///      fixture's collateral has a discount at its tier).
+    function test_4475_fillDiscountAboveTheBoundIsSkipped() public {
+        // A pair whose effective close-out tier gives a discount.
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.getEffectiveCloseOutLiquidityTier.selector),
+            abi.encode(uint8(3))
+        );
+        _slot(lender, 500, 1000 ether, true);
+        _age();
+        InstantFillFacet.InstantSource[] memory srcs = new InstantFillFacet.InstantSource[](1);
+        srcs[0] = _src(lender);
+        (uint16 line, uint16 discount) =
+            CollateralConcentrationFacet(address(diamond)).getOpeningStamp(mockCollateralERC20, mockERC20);
+        InstantMarketFacet.InstantBorrowRequest memory req = _req(1000 ether, 2000 ether, 700, 1000 ether);
+        req.minLiquidationLtvBps = line;
+        assertGt(discount, 0, "tier 3 has a discount");
+        req.maxLiqDiscountBps = discount - 1;
+        vm.prank(taker);
+        vm.expectRevert(abi.encodeWithSelector(InstantMarketFacet.InstantBelowLeast.selector, 0, 1000 ether));
+        InstantMarketFacet(address(diamond)).borrowInstant(req, srcs);
+    }
+
     /// @dev Two slots, cheapest first: each fill is its own loan at its slot's
     ///      own minimum rate, collateral split in proportion to principal, the
     ///      loans share a group, and the ledger counts them as instant and
@@ -316,6 +318,12 @@ contract InstantMarketTest is InstantMarketBase {
         );
     }
 
+    /// @dev The default opening fee for 30 days, held to its yearly limit of
+    ///      1.2%.
+    function _openingFee(uint256 principal) internal pure returns (uint256) {
+        return (principal * 120 * 30) / (365 * LibVaipakam.BASIS_POINTS);
+    }
+
     /// @dev No match share is paid: the borrower's vault receives exactly the
     ///      principal less the initiation fee.
     function test_borrowerIsNeverPaidAShare() public {
@@ -325,7 +333,7 @@ contract InstantMarketTest is InstantMarketBase {
         srcs[0] = _src(lender);
         uint256 before = _vaultBal(taker, mockERC20);
         _borrow(_req(1000 ether, 2000 ether, 700, 1000 ether), srcs);
-        uint256 fee = (1000 ether * LibVaipakam.LOAN_INITIATION_FEE_BPS) / LibVaipakam.BASIS_POINTS;
+        uint256 fee = _openingFee(1000 ether);
         assertEq(_vaultBal(taker, mockERC20) - before, 1000 ether - fee, "net principal only");
     }
 
@@ -349,7 +357,7 @@ contract InstantMarketTest is InstantMarketBase {
         assertEq(fills.length, 2, "a slot fill and an offer fill");
         uint256 total;
         for (uint256 i; i < fills.length; ++i) {
-            uint256 fee = (fills[i].amount * LibVaipakam.LOAN_INITIATION_FEE_BPS) / LibVaipakam.BASIS_POINTS;
+            uint256 fee = _openingFee(fills[i].amount);
             uint256 kept = FeeEntitlementFacet(address(diamond)).getFeeEntitlement(fills[i].loanId).keptFeeOpen;
             assertGt(kept, 0, "a non-zero kept fee");
             assertEq(kept, fee, "no matcher: the whole fee is kept");
@@ -627,13 +635,9 @@ contract InstantMarketTest is InstantMarketBase {
         InstantMarketFacet(address(diamond)).borrowInstant(req, srcs);
     }
 
-    /// @dev A pair asset that is not blue-chip is refused.
-    function test_pairMustBeBlueChip() public {
-        vm.mockCall(
-            address(diamond),
-            abi.encodeWithSignature("getEffectiveLiquidityTier(address)", mockCollateralERC20),
-            abi.encode(uint8(2))
-        );
+    /// @dev A pair asset outside the first level is refused.
+    function test_pairMustBeInTheFirstLevel() public {
+        LibTestAccessLevel.mock(address(diamond), mockCollateralERC20, LibVaipakam.RiskAccessLevel.BroadLiquid);
         vm.prank(lender);
         LenderIntentFacet(address(diamond)).setLenderIntent(
             mockERC20, mockCollateralERC20, 0, 1000 ether, 500, MAX_INIT_LTV_BPS,
@@ -656,7 +660,7 @@ contract InstantMarketTest is InstantMarketBase {
         InstantMarketFacet m = InstantMarketFacet(address(diamond));
         (bool enabled, bool eligible) = m.instantPairEligible(mockERC20, mockCollateralERC20);
         assertTrue(enabled, "fixture: the market is on");
-        assertTrue(eligible, "two blue-chip assets qualify");
+        assertTrue(eligible, "two first-level assets qualify");
         (, eligible) = m.instantPairEligible(mockERC20, mockERC20);
         assertFalse(eligible, "one asset against itself does not");
 
@@ -666,13 +670,9 @@ contract InstantMarketTest is InstantMarketBase {
         assertFalse(enabled, "the switch reads off");
         assertTrue(eligible, "the pair still qualifies while the market is off");
 
-        vm.mockCall(
-            address(diamond),
-            abi.encodeWithSignature("getEffectiveLiquidityTier(address)", mockCollateralERC20),
-            abi.encode(uint8(2))
-        );
+        LibTestAccessLevel.mock(address(diamond), mockCollateralERC20, LibVaipakam.RiskAccessLevel.BroadLiquid);
         (, eligible) = m.instantPairEligible(mockERC20, mockCollateralERC20);
-        assertFalse(eligible, "a collateral that is not blue-chip does not qualify");
+        assertFalse(eligible, "a collateral outside the first level does not qualify");
     }
 
     /// @dev The instant consent needs interest by time on the slot, and
@@ -857,5 +857,48 @@ contract InstantMarketTest is InstantMarketBase {
             }),
             type(uint64).max
         );
+    }
+
+    /// @notice An offer lends no less than its least amount: asked for less,
+    ///         it is skipped with that reason by the preview and the borrow
+    ///         alike, and at its least amount it fills.
+    function test_offerSource_belowItsLeast_skippedWithTheReason() public {
+        uint256 least = _lenderOffer(lender, 550, false); // lends 100 to 1,000
+        _slot(lender2, 600, 1000 ether, false);
+        LenderIntentFacet(address(diamond)).setMinIntentFillNumeraire(50e18);
+        vm.startPrank(lender2);
+        LenderIntentFacet(address(diamond)).setLenderIntent(
+            mockERC20, mockCollateralERC20, 0, 1000 ether, 600, MAX_INIT_LTV_BPS,
+            TERM, 50 ether, false, 0, true, true, LibVaipakam.IntentRateTerms(0, 0, false), type(uint64).max
+        );
+        InstantMarketFacet(address(diamond)).setInstantSlot(
+            mockERC20, mockCollateralERC20, 0, true, true, true, true, type(uint64).max
+        );
+        vm.stopPrank();
+        _age();
+        InstantFillFacet.InstantSource[] memory srcs = new InstantFillFacet.InstantSource[](2);
+        srcs[0] = _offerSrc(least);
+        srcs[1] = _src(lender2);
+        InstantMarketFacet.InstantBorrowRequest memory req = _req(60 ether, 120 ether, 700, 60 ether);
+        (InstantMarketFacet.InstantFill[] memory quoted, InstantMarketFacet.InstantSkip[] memory skipped,,,) =
+            InstantMarketFacet(address(diamond)).previewBorrowInstant(req, srcs, taker);
+        assertEq(skipped.length, 1);
+        assertEq(skipped[0].sourceIndex, 0);
+        assertEq(
+            skipped[0].reason,
+            abi.encodeWithSelector(InstantFillFacet.InstantBelowOfferLeast.selector, 60 ether, 100 ether)
+        );
+        assertEq(quoted.length, 1);
+        assertEq(quoted[0].sourceIndex, 1, "the slot lends it");
+        uint256 snap = vm.snapshotState();
+        (, InstantMarketFacet.InstantFill[] memory fills) = _borrow(req, srcs);
+        assertEq(fills.length, 1);
+        assertEq(fills[0].sourceIndex, 1, "as quoted");
+        vm.revertToState(snap);
+
+        (, fills) = _borrow(_req(100 ether, 200 ether, 700, 100 ether), srcs);
+        assertEq(fills.length, 1);
+        assertEq(fills[0].sourceIndex, 0, "its least amount fills");
+        assertEq(fills[0].amount, 100 ether);
     }
 }

@@ -22,7 +22,7 @@ import type { TrackedTx } from './useTrackedTx';
  *    changed request meanwhile).
  * Otherwise it is dropped.
  */
-interface Refresh<R extends { readAt: number }> {
+interface Refresh<R extends { readAt: number; identity?: string }> {
   chainId: number;
   /** The review is on screen and nothing has been signed. */
   active: boolean;
@@ -37,8 +37,14 @@ interface Refresh<R extends { readAt: number }> {
   setReview: (next: (current: R | null) => R | null) => void;
 }
 
+/** Whether `b` is the same review read again: one subject, read for one
+ *  wallet on one network. */
+export function sameReview<R extends { identity?: string }>(o: { sameSubject: (a: R, b: R) => boolean }, a: R, b: R): boolean {
+  return a.identity === b.identity && o.sameSubject(a, b);
+}
+
 /** One of the two is required: a changed review always takes something back. */
-export type ReviewRefresh<R extends { readAt: number }> = Refresh<R> &
+export type ReviewRefresh<R extends { readAt: number; identity?: string }> = Refresh<R> &
   (
     | {
         /** The flow's tracker: its review says what changed, and the next
@@ -67,7 +73,7 @@ export function useMounted(): { readonly current: boolean } {
   return mounted;
 }
 
-export function useReviewRefresh<R extends { readAt: number }>(o: ReviewRefresh<R>): void {
+export function useReviewRefresh<R extends { readAt: number; identity?: string }>(o: ReviewRefresh<R>): void {
   const visible = useVisible();
   const store = useTxStore();
   const head = useBlockNumber({ chainId: o.chainId, watch: o.active && visible, query: { enabled: o.active } });
@@ -97,12 +103,12 @@ export function useReviewRefresh<R extends { readAt: number }>(o: ReviewRefresh<
         (next) => {
           if (!mounted.current || !activeNow.current) return;
           const waiting = o.tx !== undefined && store.get(o.tx.key).moved !== null;
-          if (!waiting || seen.current === null || !o.sameSubject(seen.current, before)) seen.current = before;
+          if (!waiting || seen.current === null || !sameReview(o, seen.current, before)) seen.current = before;
           const what = o.changed(seen.current, next);
           const changed = what !== null && what !== false;
           let replaced = false;
           o.setReview((current) => {
-            if (current === null || !o.sameSubject(current, before)) return current;
+            if (current === null || !sameReview(o, current, before)) return current;
             replaced = true;
             // An unchanged read keeps the time the reader last saw new figures.
             return changed ? next : { ...next, readAt: before.readAt };

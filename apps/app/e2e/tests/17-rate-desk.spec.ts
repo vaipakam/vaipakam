@@ -252,9 +252,8 @@ test('ticket posts a GTC/Partial lend order, amend reprices it in ONE modifyOffe
   await expect(ownAsk('11.00%')).toBeVisible({ timeout: 30_000 });
   await expect(ownAsk('8.00%')).toHaveCount(0);
 
-  // ---- cancel: past the 300 s protocol cooldown (time travel — the
-  // inside-the-window refusal is spec 05's job) ----
-  await increaseTime(301);
+  // ---- cancel: past the protocol's 5 s wait after posting ----
+  await increaseTime(6);
   await row().getByRole('button', { name: /^cancel$/i }).click();
   await expect
     .poll(

@@ -5,15 +5,19 @@
  * (`LibVaultWithdraw.withdraw`, or `escapeWithdraw` during an emergency exit),
  * so they all read this one answer:
  *
+ * - a locked account pays nothing out, in an emergency exit too;
  * - a protected account's withdrawal is queued for the later of its own delay
- *   and the wait of the platform's withdrawal limit, and is refused while the
- *   account is locked;
+ *   and the wait of the withdrawal limit;
  * - without protection it is paid at once, unless the limit makes it wait: then
  *   the WHOLE amount waits in the same queue and none of it is paid first;
  * - a full queue refuses whatever would have to queue;
- * - while a long pause's emergency exit is open the limit makes nothing wait,
- *   a recovery address in force is paid in place of the wallet, and nothing new
- *   can be queued, so a protected account without one has to wait.
+ * - while a long pause's emergency exit is open the limit makes nothing wait
+ *   and a recovery address in force is paid at once in place of the wallet; a
+ *   protected account without one still queues, for its own delay alone.
+ *
+ * Every withdrawal names its payee (`withdrawalPayee`), and the contracts
+ * refuse one that names anyone but a recovery address in force, so a payee the
+ * user was not shown is never signed for.
  *
  * A part that could not be read is its own case and nothing is sent on it: the
  * user is told neither a destination nor a wait the app has not read.
@@ -23,7 +27,6 @@ import { parseEventLogs, type Log, type PublicClient } from 'viem';
 import { usePublicClient } from 'wagmi';
 import { useActiveChain } from '../chain/useActiveChain';
 import { DIAMOND_ABI_VIEM } from '../contracts/diamond';
-import { isMissingSelectorError } from '../contracts/preflights';
 import { copy } from '../content/copy';
 import { MAX_OPEN_ROWS, useProtectedAccount, type AssetKind, type ProtectedAccountSnapshot } from './protectedAccount';
 
@@ -36,7 +39,7 @@ export interface WithdrawAsk {
   amount: bigint;
 }
 
-/** The platform's withdrawal limit, asked about one withdrawal. `notAsked`
+/** The withdrawal limit (the platform's and the vault's own), asked about one withdrawal. `notAsked`
  *  while there is no amount to ask about, or nothing for the limit to hold. */
 export type LimitRead =
   | { kind: 'notAsked' }
@@ -51,8 +54,6 @@ export type OwnWithdrawalPlan =
   | { kind: 'retired'; controller: Address }
   | { kind: 'locked' }
   | { kind: 'queueFull' }
-  /** Protected, in an open emergency exit, with no recovery address. */
-  | { kind: 'pausedQueue' }
   /** Paid at once. `viaEscape`: through the emergency exit's own entry. */
   | { kind: 'wallet'; viaEscape: boolean }
   | { kind: 'recovery'; to: Address; viaEscape: boolean }
@@ -76,6 +77,14 @@ export const withdrawalSendable = (
 ): p is Extract<OwnWithdrawalPlan, { kind: 'wallet' | 'recovery' | 'queued' }> =>
   p.kind === 'wallet' || p.kind === 'recovery' || p.kind === 'queued';
 
+/** Who a withdrawal under this plan pays: the wallet that signs it, or the
+ *  recovery address the emergency exit pays instead. Null while nothing can
+ *  be sent. */
+export function withdrawalPayee(p: OwnWithdrawalPlan, wallet: Address | null | undefined): Address | null {
+  if (!withdrawalSendable(p)) return null;
+  return p.kind === 'recovery' ? p.to : (wallet ?? null);
+}
+
 /** Whether the emergency exit is open for this snapshot (`null`: unread). A
  *  Diamond without protected account mode has none. */
 const escaping = (snap: PlanSnapshot): boolean | null => (snap.supported ? snap.escapeOpen : false);
@@ -96,6 +105,7 @@ export function ownWithdrawalPlan(
   const r = snap.record;
   if (snap.supported && (snap.recordFailed || r === null)) return { kind: 'unread', what: 'protection' };
   if (r?.retired && !asController) return { kind: 'retired', controller: r.controller };
+  if (r?.locked) return { kind: 'locked' };
   const protectedMode = snap.supported && r?.enabled === true;
 
   const exit = escaping(snap);
@@ -104,20 +114,20 @@ export function ownWithdrawalPlan(
     if (snap.recovery === null && snap.vault !== null) return { kind: 'unread', what: 'recovery' };
     const to = snap.recovery?.inForce ?? null;
     if (to !== null) return { kind: 'recovery', to, viaEscape: !protectedMode };
-    return protectedMode ? { kind: 'pausedQueue' } : { kind: 'wallet', viaEscape: true };
+    if (!protectedMode) return { kind: 'wallet', viaEscape: true };
   }
 
-  if (protectedMode && r!.locked) return { kind: 'locked' };
-  // The limit can add to either answer, so no answer is given without it.
-  if (limit.kind === 'checking') return { kind: 'checking' };
-  if (limit.kind === 'failed') return { kind: 'unread', what: 'limit' };
+  // The limit can add to either answer, so no answer is given without it. An
+  // open emergency exit never waits for it.
+  if (!exit && limit.kind === 'checking') return { kind: 'checking' };
+  if (!exit && limit.kind === 'failed') return { kind: 'unread', what: 'limit' };
   if (!protectedMode && limit.kind !== 'waits') return { kind: 'wallet', viaEscape: false };
 
   // From here the withdrawal takes a place in the queue.
   if (snap.supported && snap.payouts === null) return { kind: 'unread', what: 'protection' };
   if ((snap.payouts?.length ?? 0) >= MAX_OPEN_ROWS) return { kind: 'queueFull' };
   const own = protectedMode ? r!.delaySeconds : 0;
-  const wait = limit.kind === 'waits' ? limit.delaySeconds : 0;
+  const wait = !exit && limit.kind === 'waits' ? limit.delaySeconds : 0;
   return {
     kind: 'queued',
     delaySeconds: Math.max(own, wait),
@@ -133,26 +143,23 @@ export function sameWithdrawalPlan(a: OwnWithdrawalPlan, b: OwnWithdrawalPlan): 
   return flat(a) === flat(b);
 }
 
-/** Asks the limit about one withdrawal. A Diamond without the limit holds
- *  nothing; any other failure is thrown, for the caller to state. */
+/** Asks the limit about one withdrawal to `payee`. A failed read is thrown, for
+ *  the caller to state: a network that doesn't answer the question is unread,
+ *  never one without a limit. */
 export async function readWithdrawLimit(
   client: Pick<PublicClient, 'readContract'>,
   diamond: Address,
   account: Address,
   ask: WithdrawAsk,
+  payee: Address,
 ): Promise<LimitRead> {
-  try {
-    const [reason, , delay] = (await client.readContract({
-      address: diamond,
-      abi: DIAMOND_ABI_VIEM,
-      functionName: 'wouldWait',
-      args: [account, ask.kind, ask.asset, ask.amount],
-    })) as readonly [number, bigint, bigint];
-    return Number(reason) === 0 ? { kind: 'clear' } : { kind: 'waits', delaySeconds: Number(delay) };
-  } catch (e) {
-    if (isMissingSelectorError(e)) return { kind: 'clear' };
-    throw e;
-  }
+  const [reason, , delay] = (await client.readContract({
+    address: diamond,
+    abi: DIAMOND_ABI_VIEM,
+    functionName: 'wouldWait',
+    args: [account, ask.kind, ask.asset, ask.amount, payee],
+  })) as readonly [number, bigint, bigint];
+  return Number(reason) === 0 ? { kind: 'clear' } : { kind: 'waits', delaySeconds: Number(delay) };
 }
 
 /** What a confirmed withdrawal did. */
@@ -200,12 +207,12 @@ export function useOwnWithdrawal(ask: WithdrawAsk | null, account?: Address) {
   // before that is known.
   const asks = ask !== null && protection.data !== undefined && escaping(protection.data) === false;
   const options = {
-    queryKey: ['withdrawLimit', walletChain?.chainId, owner?.toLowerCase(), ask?.kind, ask?.asset.toLowerCase(), ask?.amount.toString()],
-    queryFn: () => readWithdrawLimit(client!, walletChain!.diamondAddress as Address, owner as Address, ask!),
+    queryKey: ['withdrawLimit', walletChain?.chainId, owner?.toLowerCase(), ask?.kind, ask?.asset.toLowerCase(), ask?.amount.toString(), address?.toLowerCase()],
+    queryFn: () => readWithdrawLimit(client!, walletChain!.diamondAddress as Address, owner as Address, ask!, address as Address),
   };
   const q = useQuery({
     ...options,
-    enabled: Boolean(asks && client && owner && walletChain?.diamondAddress),
+    enabled: Boolean(asks && client && owner && address && walletChain?.diamondAddress),
     // The limit's room refills and other withdrawals use it, with no event for
     // this account, so it is asked again like the protection state.
     refetchInterval: 30_000,

@@ -20,7 +20,7 @@ import { addSplit } from '../vault/spendable';
 import { cleanUpLeg } from '../tx/cleanUp';
 import { readValidUntil } from '../tx/deadline';
 import { ApprovalWindowChoice, useApprovalWindow } from '../tx/ApprovalWindow';
-import type { LegOutcome } from '../tx/outcome';
+import { missing, type LegOutcome } from '../tx/outcome';
 import { sendWrite } from '../tx/send';
 import { askAfter } from '../tx/simulate';
 import { useStoredValue, useTxNote } from '../tx/txStore';
@@ -199,7 +199,7 @@ export function AutoLendSetup({ draft, chain, own, meta, terms, onEdit, onClose,
         setDone(true);
         legs.push({ status: 'done', label: text(d.change ? 'autoLend.legChanged' : 'autoLend.legSet') });
       } else {
-        legs.push({ status: 'not-done', label: text(d.change ? 'autoLend.legChanged' : 'autoLend.legNotSet'), reason: text('autoLend.notSet') });
+        legs.push(missing(text(d.change ? 'autoLend.legChanged' : 'autoLend.legNotSet'), text('autoLend.notSet')));
       }
       // #3761 — the choices the batch carried, each read from its own log.
       legs.push(...presetLegs(presetLogs(receipt.logs, diamond, account, d.lending, d.collateral, d.slot), review.effective, copy));

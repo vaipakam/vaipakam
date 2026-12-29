@@ -14,11 +14,6 @@
         "internalType": "uint256"
       },
       {
-        "name": "borrowerCollFloor",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
         "name": "matcher",
         "type": "address",
         "internalType": "address"
@@ -542,11 +537,6 @@
         ]
       },
       {
-        "name": "borrowerCollFloor",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
         "name": "matcher",
         "type": "address",
         "internalType": "address"
@@ -584,6 +574,57 @@
         "name": "borrowerOfferId",
         "type": "uint256",
         "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "matchOffersAsShown",
+    "inputs": [
+      {
+        "name": "lenderOfferId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "borrowerOfferId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "shown",
+        "type": "tuple",
+        "internalType": "struct OfferMatchFacet.ShownLoan",
+        "components": [
+          {
+            "name": "principal",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "rateBps",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "collateral",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "durationDays",
+            "type": "uint256",
+            "internalType": "uint256"
+          }
+        ]
       }
     ],
     "outputs": [

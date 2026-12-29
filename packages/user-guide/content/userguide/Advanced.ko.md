@@ -64,92 +64,6 @@ April 2026 industry incident 이후 hardened된 cross-chain 메시지 검증
 정책은 **3 required + 2 optional verifiers, threshold 1-of-2**
 입니다. 기본 단일 verifier 구성은 deploy gate에서 거부됩니다.
 
-<a id="dashboard.fee-discount-consent"></a>
-
-### Fee-discount 동의
-
-wallet-level opt-in flag로, 보유한 VPFI를 수수료 할인으로 바꿔 줍니다.
-**차입자로서**는 할인이 Loan Initiation Fee 자체를 직접 깎아주는 방식이며
-loan이 accept될 때 lending asset으로 부과되고, 이를 위해 vault에서 차감되는
-것은 없습니다. **대여자로서**는 이자 수수료 할인이 settlement 시 적용되며,
-VPFI 가격 기준이 설정되어 있으면 vault에서 VPFI로 정산할 수도 있어 대출
-자산 수수료 전액을 그대로 가질 수 있습니다.
-기본값: off. off는 모든 fee의 100%를 principal asset으로 지불한다는
-뜻이고, on은 time-weighted discount가 적용된다는 뜻입니다.
-
-Tier ladder:
-
-| Tier | Min vault VPFI                         | Discount                          |
-| ---- | --------------------------------------- | --------------------------------- |
-| 1    | ≥ `{liveValue:tier1Min}`                | `{liveValue:tier1DiscountBps}`%   |
-| 2    | ≥ `{liveValue:tier2Min}`                | `{liveValue:tier2DiscountBps}`%   |
-| 3    | ≥ `{liveValue:tier3Min}`                | `{liveValue:tier3DiscountBps}`%   |
-| 4    | > `{liveValue:tier4Min}`                | `{liveValue:tier4DiscountBps}`%   |
-
-Tier는 VPFI를 deposit하거나 withdraw하는 순간의 **post-change** vault
-balance를 기준으로 calculate됩니다. 실제로 부과되는 rate는 settlement
-시점의 tier에서 결정되며, 각 loan의 자체 기간에 대해 별도의 average를
-내지 않습니다. 방어 장치는 tier 자체입니다. tier는 최대 30일의 최근
-window — protocol 설정이며, 현재 holding이 시작된 날부터 세고, 최근
-날짜에 더 큰 가중치를 둡니다 — 동안의 일별 balance에 대한
-time-weighted average이고, 그 average는 다시 그 holding이 시작된 이후
-한 번이라도 내려간 가장 낮은 tier까지 끌어내려집니다. 이쪽은 최대
-30일을 거슬러 봅니다.
-
-**이 둘은 서로 다른 look-back이며, 보통 뒤쪽이 더 깁니다.** averaging
-window는 설정 가능하고 30일보다 짧게 둘 수도 있지만, 가장 낮은 tier의
-look-back은 거기에 묶여 있지 않고 현재 holding 전체(최대 30일)에
-걸칩니다. 따라서 averaging window가 14일이어도, 20일 전의 하락은
-average 밖에 있으면서 여전히 tier를 눌러 둡니다.
-
-0보다 큰 balance를 **끊김 없이** 최소 일수 동안 hold하기 전까지 tier는
-완전히 0이며, 이 역시 protocol 설정입니다. 이 기간은 balance가 0에서
-양수로 바뀔 때 시작되고, 다시 0이 될 때만 처음부터 다시 셉니다. 이미
-가지고 있던 holding에 더 넣는 것으로는 초기화되지 않습니다.
-
-그래서 withdraw는 내가 관여하는 모든 open loans에 즉시 영향을 미칩니다
-— 이전 (높은) tier가 계속 적용되는 grace window는 없습니다. 이는 loan
-종료 직전에 VPFI를 top up해 full-tier discount를 받고 몇 초 뒤
-withdraw하는 exploit pattern을 막습니다. 어떤 규칙이 막는지 보십시오.
-오래 hold해 온 사람은 최소 보유 기간을 이미 충족했으므로, 일을 하는
-것은 가장 낮은 tier 규칙입니다. average로는 할 수 없는 일입니다.
-average는 늦은 top up으로 끌어올릴 수 있지만 최솟값은 그럴 수 없기
-때문입니다.
-
-그 특정 pattern에 대해서는 현재 규칙이 둘 중 더 강합니다. 다만 **모든
-면에서** 더 엄격한 것은 아닙니다. 가장 낮은 tier의 look-back이 최대
-30일까지만 거슬러 가므로, 긴 loan의 초기 낮은 tier 기간은 결국 계산에서
-빠지지만, loan 전체에 걸친 average였다면 그대로 남았을 것입니다. 이번
-변경은 짧은 top up에 대한 방어를 강화하고 기억을 짧게 만들었습니다.
-
-**위 내용은 lender interest fee에 대한 것입니다.** 차입자의 개시 수수료율은
-loan이 accept될 때 한 번만 읽히며, 이후 withdraw나 top up으로 바뀌지 않습니다.
-
-discount는 settlement 시 lender interest fee와 borrower의 Loan Initiation
-Fee에 적용됩니다. 후자에서는 **당신이 lending asset으로 내는 수수료
-자체를 직접 깎아주는 방식**이며, loan이 accept될 때 적용됩니다. 그
-수수료를 내기 위해 vault에서 VPFI가 빠져나가지 않으며, 이후에 claim할
-rebate도 없습니다.
-
-> **Loan Initiation Fee rebate를 기다리고 있다면 이 부분을 읽어
-> 주세요.** 이전 모델은 수수료 전액을 VPFI로 선취해 loan 존속 기간
-> 동안 보관했다가 claim할 때 일부를 돌려주었습니다. **이 경로는
-> 삭제되었습니다.** 이 경로로 개설된 loan은 하나도 없으므로, 어떤
-> loan에도 initiation fee에 대해 보관된 VPFI나 받을 rebate가
-> 없습니다 — 기다린다면 결코 도착할 수 없는 돈을 기다리는
-> 것입니다.
-
-> **Network gas는 별개입니다.** 위의 discount는 Vaipakam의
-> **protocol fees**(interest fee `{liveValue:treasuryFeeBps}`%,
-> Loan Initiation Fee)에
-> 적용됩니다. 모든 on-chain action에 필요한 **blockchain network
-> gas fee**(Base / Sepolia / Arbitrum 등에서 offer create / accept
-> / repay / claim / withdraw 등을 할 때 validators에게 pay하는
-> 것)는 protocol charge가 아닙니다. Vaipakam은 그것을 결코 receive
-> 하지 않고 network가 받습니다. tier나 rebate를 apply할 수 없으며,
-> submission 시점의 chain 혼잡도에 따라 달라지고 loan size나 당신의
-> VPFI tier에 의존하지 않습니다.
-
 <a id="dashboard.rewards-summary"></a>
 
 ### 내 VPFI Rewards
@@ -341,27 +255,6 @@ delegated state로 이동합니다(ERC-4907 user rights 또는 ERC-1155 rental
 hook equivalent를 통해). renter는 이용 권한은 갖지만 NFT를 transfer할
 수 없습니다.
 
-<a id="create-offer.collateral"></a>
-
-### Collateral
-
-offer의 collateral asset spec입니다. liquidity는 두 classes로 나뉩니다:
-
-- **Liquid** — registered Chainlink price feed가 있고, current tick에서
-  ≥ $1M depth의 Uniswap V3 / PancakeSwap V3 / SushiSwap V3 pool이
-  적어도 하나 있는 asset입니다. LTV와 HF math가 적용됩니다. HF-based
-  liquidation은 collateral을 4-DEX failover (0x → 1inch → Uniswap V3 →
-  Balancer V2)로 route합니다.
-- **Illiquid** — 위 조건을 통과하지 못하는 모든 것. on-chain에서는
-  $0으로 valued됩니다. HF math는 없습니다. default 시 collateral 전체가
-  lender에게 transfer됩니다. offer를 submit하려면 양 당사자가 offer
-  creation / acceptance 시 illiquid-collateral risk를 명시적으로
-  acknowledge해야 합니다.
-
-price oracle은 primary Chainlink feed 위에 세 독립 sources(Tellor,
-API3, DIA)로 구성된 secondary quorum을 두고, soft 2-of-N decision rule을
-사용합니다. Pyth는 평가되었지만 채택되지 않았습니다.
-
 <a id="create-offer.collateral:lender"></a>
 
 #### 내가 lender인 경우
@@ -396,24 +289,6 @@ submission 전 acknowledgement gate입니다. 같은 risk profile이 양쪽에
 입니다: 이미 처리된 transaction을 되돌릴 admin key는 없습니다. Pause
 levers는 cross-chain-facing contracts에만 존재하고 timelock-gated이며,
 assets를 move할 수 없습니다.
-
-<a id="create-offer.risk-disclosures:lender"></a>
-
-#### 내가 lender인 경우
-
-- **Smart-contract 위험** — contract code는 runtime에서 immutable입니다.
-  audited되었지만 formally verified되지는 않았습니다.
-- **Oracle 위험** — Chainlink staleness 또는 pool-depth divergence는
-  collateral이 principal을 cover하지 못하는 지점을 지나서까지 HF-based
-  liquidation을 지연시킬 수 있습니다. secondary quorum (Tellor + API3 +
-  DIA, soft 2-of-N)은 큰 drift를 잡지만 작은 skew는 여전히 recovery를
-  줄일 수 있습니다.
-- **Liquidation slippage** — 4-DEX failover는 가능한 최선의 execution으로
-  route하지만 specific price를 보장할 수 없습니다. Recovery는 slippage와
-  interest에 대한 `{liveValue:treasuryFeeBps}`% treasury cut을 뺀 net입니다.
-- **Illiquid-collateral defaults** — default time에 collateral 전체가
-  나에게 transfer됩니다. asset value가 principal + accrued interest보다
-  낮다면 recourse는 없습니다.
 
 <a id="create-offer.risk-disclosures:borrower"></a>
 
@@ -649,81 +524,6 @@ partial / IOC fill 모드는 단일 오퍼의 담보에 대해 여러 대출을
 
 ## Claim Center
 
-<a id="claim-center.claims"></a>
-
-### Claimable Funds
-
-Claims는 설계상 pull-style입니다 — terminal events는 funds를 protocol
-custody에 남기고, position NFT holder가 claim call을 통해 move합니다.
-두 종류의 claims가 같은 wallet에 동시에 있을 수 있습니다. 아래
-role-specific tabs가 각각을 설명합니다.
-
-각 claim은 holder의 position NFT를 atomically burn합니다. NFT *자체* 가
-bearer instrument입니다 — claim 전에 transfer하면 새 holder가 collect할
-권리를 갖습니다.
-
-<a id="claim-center.claims:lender"></a>
-
-#### 내가 lender인 경우
-
-Lender claim은 다음을 반환합니다:
-
-- 이 chain의 내 wallet으로 돌아오는 principal.
-- accrued interest에서, loan 생성 시 고정된 treasury cut(현재
-  요율로 생성된 loan은 `{liveValue:treasuryFeeBps}`%)을 뺀 금액.
-  consent가 on이면 그 cut 자체가 time-weighted VPFI fee-discount
-  accumulator에 의해 더 줄어듭니다.
-
-loan이 terminal state(Settled, Defaulted, 또는 Liquidated)에 도달하는
-즉시 claimable해집니다. Lender position NFT는 같은 transaction에서
-burn됩니다.
-
-<a id="claim-center.claims:borrower"></a>
-
-#### 내가 borrower인 경우
-
-Borrower claim은 loan이 어떻게 정산되었는지에 따라 다음을
-반환합니다:
-
-- **full repayment / preclose / refinance** — 내 collateral basket.
-  Loan Initiation Fee rebate는 함께 오지 않습니다: 할인은 acceptance
-  시점에 이미 수수료에서 차감되었습니다.
-- **loan을 정산하는 prepay sale** — collateral은 구매자에게 가고 내게
-  돌아오지 않습니다. 받는 것은 매각가에서 lender 몫, treasury 컷,
-  listing에 붙은 seller fee를 뺀 금액이며, borrower position NFT
-  보유자에게 지급됩니다.
-- **swap-to-repay** — collateral은 빚을 갚기 위해, 여러분이 정한 상한
-  까지 팔립니다. 상한을 넉넉히 두면 빚이 엄밀히 필요로 한 것보다 더
-  소모될 수 있고, 소모되지 않은 몫은 돌아옵니다. loan 자체 asset의
-  잉여는 보통 claim으로 기다리지 않고 borrower NFT 보유자에게 곧바로
-  지급됩니다 — 다만 그 보유자가 제재로 동결된 경우에는 claim으로
-  묶여 있게 됩니다.
-- **HF-liquidation 또는 default** — 그래도 확인해 보세요. surplus가 남아
-  있을 수 있습니다. liquidator와 lender, treasury를 충당할
-  만큼의 가치만 가져가고 나머지는 내 claim으로 기록됩니다. 그 형태는 한 가지로 갈립니다. collateral이
-  팔렸는가, 넘겨졌는가. 팔린 경우 — 즉 거래소를 거쳐 밖으로 나간
-  경우 — 잔여는 loan의 principal asset으로 도착합니다. 넘겨진
-  경우 남는 것은 collateral 그 자체이며, vault에 encumbered
-  상태로 있습니다. 넘기는 경로는 여럿이고, 모두 loan이 어떻게 끝났는지와는 무관합니다: liquidator가 할인된 값에 직접 가져가는
-  경우, close-out이 거래소로 가지 않고 내부에서 반대편 position과 매칭되는 경우, 그리고 매각 자체가 성사되지 못한 경우 — 그때는 collateral이 옵니다 — claim 시점에 lender가 통하는 견적을 가져오지 않는 한 그렇고, 가져오면
-  loan의 asset으로 지급됩니다. 대부분의 claim은 견적을 아예 가져오지 않습니다. 일반 liquidation도 시간 기반
-  default도 거래소로 가기 전에 그 내부 매칭을 먼저 시도하므로, 이 두 경로는 결과가 늘 같지는 않습니다 —
-  그래서 경로가 아니라 claim을 읽어야 합니다. 할인 경로는 오히려 예측 가능합니다. 다만 반대 방향으로: 팔지도
-  매칭하지도 않으므로 언제나 collateral이 남습니다. 부분
-  liquidation은 애초에 close-out이 아닙니다 — loan은 열린 채로 남고
-  claim도 만들어지지 않습니다. 어느 쪽인지 추측하지 말고 claim을
-  확인하세요. 비유동 자산의
-  default에서는 바스켓 전체가 나가 아무것도 남지 않습니다. 이 경로에서는
-  그것이 우연이 아니라 규칙입니다.
-
-Borrower position NFT는 claim할 때 burn되며 loan이 정리될 때가 아닙니다 —
-따라서 liquidation이 남긴 surplus는 나중에도 받아 갈 수 있습니다. 다만 NFT가
-남아 있다는 것 자체가 surplus의 증거는 아닙니다. liquidation이 아무것도
-남기지 않았다면 받아 갈 것이 없고, claim은 거절되며, NFT는 그대로 남을
-수 있습니다. NFT가 아니라 claim을 읽으세요.
-
----
-
 <a id="chapter.activity"></a>
 
 ## Activity
@@ -899,20 +699,6 @@ Illiquid collateral의 on-chain USD value는 zero입니다. HF와 LTV는 "n/a"�
 되고, 유일한 terminal path는 default 시 full collateral transfer입니다
 — 양 당사자가 offer creation 시 illiquid-risk acknowledgement로 동의했습니다.
 
-<a id="loan-details.collateral-risk:lender"></a>
-
-#### 내가 lender인 경우
-
-이 loan을 secure하는 collateral basket이 내 protection입니다. HF가 1.0을
-넘으면 position이 liquidation threshold 대비 over-collateralised되어 있다는
-뜻입니다. HF가 1.0을 향해 drift할수록 protection은 약해집니다. HF가 1.0
-아래로 떨어지면 누구든(나 포함) liquidate call을 할 수 있고, protocol은
-4-DEX failover를 통해 collateral을 내 principal asset으로 route합니다.
-Recovery는 slippage 후 net입니다.
-
-Illiquid collateral의 경우 default time에 basket 전체가 나에게 transfer됩니다
-— open market에서 실제 value가 얼마인지는 내가 감수하는 risk입니다.
-
 <a id="loan-details.collateral-risk:borrower"></a>
 
 #### 내가 borrower인 경우
@@ -951,42 +737,6 @@ role과 관계없이 누구나 사용할 수 있는 permissionless actions:
 
 - **Liquidation trigger** — HF가 1.0 아래로 떨어질 때.
 - **Default mark** — full repayment 없이 grace period가 expire되었을 때.
-
-<a id="loan-details.actions:lender"></a>
-
-#### 내가 lender인 경우
-
-- **Lender로 claim** — terminal state 전용. Principal plus interest에서
-  loan 생성 시 고정된 treasury cut(현재 요율로 생성된 loan은
-  `{liveValue:treasuryFeeBps}`%)을 빼고 반환합니다(consent가 on이면
-  time-weighted VPFI interest-fee discount로 더 줄어듭니다). Lender position NFT를 burn합니다.
-- **Early withdrawal 시작** — 선택한 asking price로 lender position NFT를
-  sale listing합니다. sale을 complete한 buyer가 내 side를 인수하고, 나는
-  proceeds를 받습니다. sale이 fill되기 전에는 cancel할 수 있습니다.
-- 관련 action permission을 가진 keeper에게 delegate할 수도 있습니다 —
-  Keeper Settings를 참조하세요.
-
-<a id="loan-details.actions:borrower"></a>
-
-#### 내가 borrower인 경우
-
-- **Repay** — full 또는 partial. Partial repayment는 outstanding을 줄이고
-  HF를 끌어올립니다. Full repayment는 terminal settlement를
-  trigger합니다.
-- **Preclose direct** — 지금 wallet에서 outstanding amount를 지불하고,
-  collateral을 release합니다.
-- **Preclose offset** — protocol의 swap router를 통해 collateral 일부를
-  팔고, proceeds에서 repay하며, 나머지를 돌려받습니다. two-step:
-  initiate, 그 후 complete.
-- **Refinance** — 새 terms로 borrower offer를 게시합니다. lender가 accept하면
-  complete refinance가 collateral이 vault를 떠나지 않은 채 loans를
-  atomically swap합니다.
-- **Borrower로 claim** — terminal state 전용. full repayment 시 collateral을
-  반환합니다. default / liquidation 시에도 surplus가 남을 수 있습니다. collateral은
-  빚과 그것을 정리하는 비용에 필요한 만큼만 가져가기 때문입니다 — 위의
-  Claim Center 절을 참고하세요. Borrower position NFT를 burn합니다.
-
----
 
 <a id="matching-opensea-offers-on-a-prepay-listing"></a>
 
@@ -1135,22 +885,6 @@ land합니다. 트랜잭션은 완전히 성공하거나 (대출 상환 완료�
 
 계산 예시: 위와 같은 1,000 USDC / 0.6 WETH 대출에서 ETH가 $1,500 / WETH로 급락한 경우. 담보는 $900, 부채는 $1,050. 렌더는 0.6 WETH 전체($900 상당)를 받고, 트레저리는 0, 대출자는 0을 받습니다.
 
-<a id="liquidation-mechanics.case-3"></a>
-
-### 케이스 3 — 오라클 쿼럼 사용 불가 (UNAVAILABLE)
-
-다크 쿼럼 경로입니다. Chainlink 데이터가 만료(stale)되었고 2-of-N 보조 쿼럼도 합의에 실패한 경우입니다(모든 보조 오라클이 오프라인이거나 메인 오라클과 일치하지 않음). 프로토콜이 대출 양측에 대해 신뢰할 수 있는 가격을 알 수 없으므로 공정한 분할을 계산할 수 없습니다.
-
-발생하는 일:
-
-- 렌더는 **계산된 가치와 관계없이** 압류된 담보 **전체**를 담보 자산으로 받습니다(어떤 수치도 신뢰할 수 없기 때문).
-- 트레저리는 아무것도 받지 못합니다.
-- 대출자는 아무것도 받지 못합니다.
-
-지급 방식은 케이스 2와 같지만 이유는 근본적으로 다릅니다. 프로토콜이 "담보 가치가 부채보다 낮다"고 판단하는 것이 아니라, "여기서 어떤 숫자도 믿을 수 없으므로 렌더가 전체 담보 바스켓을 가져가고 그 시장 가치가 얼마가 되든 감수한다"고 결정하는 것입니다.
-
-감사인이 사후 분석에서 두 경로를 구분할 수 있도록 별도의 온체인 이벤트(`LiquidationFallbackOracleUnavailable`)가 발생합니다.
-
 <a id="liquidation-mechanics.case-4"></a>
 
 ### 케이스 4 — 어느 한 쪽에 비유동적(Illiquid) 자산이 있는 경우
@@ -1164,44 +898,6 @@ land합니다. 트랜잭션은 완전히 성공하거나 (대출 상환 완료�
 - 자산 가치는 미상환 금액보다 상당히 높거나 낮을 수 있습니다. 재판매 가능성에 대한 보증은 없습니다.
 
 오퍼 생성 시 양 당사자가 이에 동의했습니다 — Risk Disclosures의 비유동적 자산 조항이 바로 이 케이스를 다룹니다. 양측이 비유동적 자산이 포함된 대출을 의도적으로 선택하지 않는 한 이 경로에 도달할 수 없습니다.
-
-<a id="liquidation-mechanics.why-in-kind"></a>
-
-### 왜 현금이 아닌 현물(in-kind)인가요?
-
-프로토콜이 항상 대출 자산으로 스왑하지 않고 담보 자산 단위로 지급하는 데에는 세 가지 이유가 있습니다.
-
-- **시퀀서 / DEX 장애**: 프로토콜이 안전하게 스왑을 실행할 수 없을 때(슬리피지 > 6%, 유동성 부족, DEX 리버트, 시퀀서 중단 등), 가장 안전한 조치는 이미 보유한 것(압류된 담보)을 직접 전달하는 것입니다. 어떤 대가를 치르더라도 스왑을 강제하면 손실이 확정될 수 있습니다.
-- **블랙 스완 상황**: 변동성이 극심할 때는 오라클 사용 가능 경로가 몇 분 만에 사라질 수 있습니다. 현물 폴백을 미리 준비해 두면 모든 가격 소스가 불안정한 상황에서도 프로토콜 기능을 유지할 수 있습니다.
-- **카운터파티 페어 복구**: 클레임 시점에 렌더(또는 키퍼 봇)는 전체 4-DEX 페일오버를 통해 두 번째 리트라이 기회를 얻습니다. 그때까지 상황이 정상화되었다면, 청산 시 시도했던 것과 동일한 라우팅 인프라를 통해 현물 담보를 대출 자산으로 매도할 수 있습니다.
-
-<a id="liquidation-mechanics.claim-time-retry"></a>
-
-### 클레임 시점 리트라이
-
-`ClaimFacet.claimAsLenderWithRetry`를 통해 대출이 `FallbackPending` 상태일 때 렌더(또는 렌더의 NFT를 대신하는 키퍼)는 스왑 어댑터 호출 목록(0x → 1inch → Uniswap V3 → Balancer V2)을 순위별로 제공하여 재시도할 수 있습니다. 라이브러리는 목록을 순회하며 첫 번째 성공 시 커밋하고, 렌더 및 대출자 클레임을 원금 자산 수익으로 재작성합니다.
-
-전적으로 실패하면 기록된 담보 분할이 그대로 유지되며 대출은 최종적으로 Defaulted 상태로 전이됩니다. 이 시점에서 렌더는 현물 담보를 가져가며 외부 채널을 통해 자유롭게 매도할 수 있습니다.
-
-<a id="liquidation-mechanics.internal-match-rescue"></a>
-
-### 클레임 전 내부 매칭 구조
-
-외부 스왑이 실행되기 전 — HF 청산 시, 시간 기반 디폴트 시, 그리고 클레임 시점에 — 프로토콜은 먼저 DEX 개입 없이 이 대출을 정산할 수 있는 **반대 방향 대출**(opposing-direction loan)이 존재하는지 확인합니다.
-
-대출 A가 WETH를 팔아 USDC를 얻어야 하고 대출 B가 USDC를 팔아 WETH를 얻어야 한다면, 두 대출은 프로토콜 오라클 가격으로 직접 매칭될 수 있습니다. A의 담보가 B의 부채를 충당하고 그 반대도 마찬가지입니다. 애그리게이터도, 슬리피지도, 스왑 수수료도 없습니다. 대출자는 담보를 훨씬 더 많이 지킬 수 있고, 렌더는 오라클 가격으로 전액 상환을 받습니다.
-
-이 내부 매칭 경로는 자동으로 실행됩니다:
-
-- **HF 청산 시** — 키퍼가 청산을 호출하고 반대 카운터파티가 존재할 때, 프로토콜은 스왑 대신 내부 정산을 수행합니다. 키퍼는 여전히 매칭 인센티브를 받습니다.
-- **시간 기반 디폴트 시** — 디폴트 스왑 전에 동일한 확인을 수행합니다.
-- **클레임 시 시점** — 렌더가 `FallbackPending`에 묶인 대출을 클레임할 때, 프로토콜은 반대 카운터파티를 다시 확인합니다. 이는 진정한 두 번째 기회입니다. 매칭 가능한 대출 풀은 계속 늘어나기 때문에, 청산이 처음 실패했을 때는 없었던 카운터파티가 클레임 시점에는 존재할 수 있습니다.
-
-청산 시 스왑이 일시적인 이유(슬리피지 급등, DEX 리버트, 만료된 오라클 틱)로 실패하여 `FallbackPending`에 들어간 대출은 구조 1순위 후보입니다. 기초 담보는 대개 여전히 유동성이 풍부하며 반대 대출을 통해 깔끔하게 처리될 수 있습니다. 프로토콜은 오라클이 자산 가격을 제시할 수 있기만 하면 되며, 내부 매칭은 DEX를 거치지 않으므로 DEX 깊이(depth)는 필요하지 않습니다.
-
-반대 카운터파티가 존재하지 않으면 프로토콜은 위에서 설명한 외부 애그리게이터 경로로 넘어갑니다. 내부 매칭은 가능할 때만 실행되는 최적화(strictly-better-when-available)이며, 정산을 방해하는 요소가 아닙니다.
-
----
 
 <a id="chapter.allowances"></a>
 
@@ -1518,20 +1214,6 @@ cancel할 수 있습니다.
 이 페이지는 borrower 전용입니다 — preclose는 borrower가 자신의 loan에서
 시작합니다.
 
-<a id="preclose.overview"></a>
-
-### Preclose 소개
-
-borrower-driven early termination입니다. 두 가지 paths:
-
-- **Direct** — outstanding amount(principal + accrued interest)를 wallet에서
-  지불하고 collateral을 release합니다.
-- **Offset** — protocol의 4-DEX swap failover를 통해 collateral 일부를
-  principal asset으로 swap하기 위해 offset을 initiate합니다. Offset을 complete하면
-  proceeds로 repay하고 나머지 collateral은 나에게 돌아옵니다.
-
-flat early-close penalty는 없습니다.
-
 <a id="preclose.position-summary"></a>
 
 ### 내 현재 포지션
@@ -1551,18 +1233,6 @@ consumed되었지만 final settle이 pending). 두 exits:
 - **Offset 취소** — abort합니다. collateral은 locked 상태로 유지되고 loan은
   unchanged입니다. initiate와 complete 사이에 swap이 나에게 불리하게 움직였을 때
   사용합니다.
-
-<a id="preclose.choose-path"></a>
-
-### 경로 선택
-
-Direct path는 principal asset의 wallet liquidity를 사용합니다. Offset path는
-DEX swap을 통해 collateral을 사용합니다 — principal asset이 손에 없거나
-collateral position에서도 exit하고 싶을 때 적합합니다. Offset slippage는
-liquidation에 쓰이는 것과 같은 4-DEX failover로 bound됩니다 (0x → 1inch →
-Uniswap V3 → Balancer V2).
-
----
 
 <a id="chapter.early-withdrawal-lender"></a>
 
@@ -1668,31 +1338,6 @@ user-only로 남습니다.
 
 소유권 포기 함수는 현재 직접 컨트랙트 호출을 통해서만 노출되며, Vaipakam 프런트엔드에서는 버튼으로 표시되지 않습니다. 블록 탐색기의 "Write Contract" UI나 컨트랙트 상호작용 도구를 사용하여 호출하십시오.
 
-<a id="chapter.how-vpfi-discounts-work"></a>
-
-## VPFI 할인의 작동 방식
-
-canonical 체인인 Base의 vault에 VPFI를 보유하면, 플랫폼이 운영되는
-모든 체인에서 프로토콜 자체 수수료가 할인됩니다. 더 많이, 더 오래
-보유할수록 tier가 높아지고 할인도 커집니다. tier 목록은 위의
-[Tier ladder](#dashboard.fee-discount-consent)에 있으며, governance가
-바꿀 수 있습니다.
-
-할인이 적용되는 대상:
-
-- **대여자로서**는 벌어들인 이자에서 프로토콜이 떼는 이자 수수료입니다.
-  이자가 settlement될 때마다(예: 상환, preclose, refinance) loan 시작
-  시점이 아니라 그 순간의 tier로 읽습니다.
-- **차입자로서**는 loan이 시작될 때 부과되는 Loan Initiation Fee입니다.
-  accept 시점에 한 번만 읽고 그 loan에 고정됩니다. lending asset이
-  liquid할 때만 적용되며, illiquid loan은 수수료 전액을 냅니다.
-
-할인은 loan 자산으로 수수료 자체에서 차감되며, 이를 위해 vault에서
-VPFI가 빠져나가지 않습니다. 유일한 예외는 VPFI 가격 기준을 설정한
-배포에서의 대여자 할인으로, 이 경우 vault의 VPFI로 정산될 수 있습니다.
-출시 시점에는 설정된 것이 없습니다. 이 장은 이 보유 할인을 다룹니다.
-별도의 유료 수수료 모드인 "Full"은 배포가 켜지 않는 한 꺼져 있습니다.
-
 <a id="vpfi-discounts.turning-on"></a>
 
 ### 할인 켜기
@@ -1786,46 +1431,6 @@ Base의 tier는 즉시 최신이 되고, 다른 각 체인에는 도착할 때�
 시간만 지나 tier가 올랐다면(보유 기간을 채웠거나 평균이 따라잡은 경우), tier 기록의 다음 갱신 전까지 Base에서는
 아무것도 감지되지 않습니다. tier 갱신 호출로 원할 때 언제든 그 갱신을 할 수 있으며, 앱이 대신 호출하는 것은 할인을 끌
 때뿐입니다.
-
-<a id="vpfi-discounts.operators"></a>
-
-### 운영자용
-
-할인의 크로스체인 부분에는 다음 설정이 필요합니다. 자체 배포를 운영하는
-사람을 위해 여기에 적어 둡니다.
-
-**Base에서:**
-
-- `VPFITokenFacet.setCanonicalVPFIChain(true)`. 이것이 없으면 Base는
-  tier를 계산하지만 어디에도 보내지 않습니다.
-- `VaipakamRewardMessenger`를 가리키는
-  `RewardReporterFacet.setRewardMessenger`, 그리고 다른 모든 체인을 나열한
-  messenger의 `setBroadcastDestinations`.
-- 자금이 있는 broadcast 예산:
-  `ProtocolBroadcastFacet.topUpBroadcastBudget()`(payable). 예산이 비어
-  있어도 아무것도 막지 않습니다. 지불할 수 없는 배송은 미배송으로 남고
-  이유와 함께 `TierPushDeferred`를 내보내며,
-  `getTierPushStatus(user)`는 사용자별로 각 체인의 상태를 보여 줍니다.
-  예산이 부족하면 다른 체인이 오래된 tier를 더 오래 적용하므로, 연기를
-  지켜보고 충전하세요.
-
-**다른 각 체인에서:**
-
-- `RewardReporterFacet.setRewardMessenger(addr)`: 그 체인이 tier
-  업데이트를 받아들이는 유일한 발신자.
-- `RewardReporterFacet.setBaseChainId(chainId)`: Base의 EVM 체인 ID
-  (mainnet 8453, Base Sepolia 84532). CCIP chain selector가 아닙니다.
-- `ConfigFacet.setMirrorTierMaxAgeSec(seconds)`: 사본이 인정되는 기간
-  (기본 60일, 30일 미만 값은 거부됨). 낮추면 다음 읽기부터 적용됩니다.
-
-**tier 표 변경:**
-
-- Base의 `setVpfiTierThresholds`와 `setVpfiTierDiscountBps`는 표의
-  버전을 올립니다. 다른 체인은 어느 사용자의 것이든 새 버전을 담은 첫
-  tier 업데이트로 이를 알게 됩니다. 그때부터 예전 표로 만든 사본은 그
-  사용자 자신의 업데이트가 도착할 때까지 할인 없음으로 처리되며, 이 업데이트는 각각 높아진 tier이므로 비용을 내는 호출자만 보낼 수 있습니다.
-- `setTwaMinStakedDays`는 버전을 올리지 않고 최소 보유 기간을 바꿉니다.
-  다음 읽기부터 적용됩니다.
 
 <a id="chapter.next-app"></a>
 
@@ -1940,12 +1545,6 @@ health factor를 보여 주고, 가격이 없는 것은 개수를 셉니다.
 
 배포 기록이 테스트 자산을 공개하는 테스트넷에서 Home은 이를 나열합니다. 테스트 가격 피드와 풀에 연결된 테스트 ERC-20(유동성 있음), 일부러 둘 다 없이 둔 것(유동성 없음: 이것으로 된 대출은 가격이 없고 채무 불이행은 현물로 정산됨), 그리고 ERC-4907 대여 NFT입니다. 발행은 Diamond가 아니라 모의 토큰 컨트랙트를 호출합니다. 토큰은 1,000개, NFT는 새 무작위 토큰 ID로 하나를 발행하며, 지갑을 열기 전에 그 ID가 발행되지 않았는지 확인합니다. 결과는 잔액이나 `ownerOf`를 다시 읽어 측정하고, 토큰 발행 뒤에는 `wallet_watchAsset`을 제안합니다. 테스트 NFT는 소유자나 승인된 운영자만 소각할 수 있습니다.
 
-<a id="home-fee-discount"></a>
-
-### Home: 수수료 할인
-
-`setVPFIDiscountConsent`는 이 체인의 Diamond에 지갑별 플래그 하나를 설정합니다. 꺼져 있으면 보유 등급 할인은 0입니다. 켜져 있으면 차입자의 대출 개시 수수료가 수락 시 대출 자산으로 줄어들고(VPFI 가격 경로는 차입자 쪽에 절대 관여하지 않음), 대출자의 이자 수수료는 정산할 때마다 그 시점의 실효 등급으로 할인됩니다. 지급 방식은 `getVPFIDiscountConfig`를 따릅니다. VPFI 환율과 기준 자산이 모두 설정되어 있으면 할인된 수수료가 대출자의 볼트에서 VPFI로 차감되고 대출자는 이자를 모두 받습니다. 그렇지 않으면 재무 수수료 자체가 줄고 VPFI는 움직이지 않습니다. 정산 시 이 차감이 실행될 수 없으면(유효한 시세가 없거나, 볼트에 추적되는 자유 VPFI가 부족하거나, 그 VPFI가 담보로 잠겨 있는 경우) 그 정산의 수수료에는 보유 등급 할인이 적용되지 않습니다. 호출은 `whenNotPaused`이므로 전역 일시 중지는 양방향 모두를 막습니다. 켜기에는 약관이 필요하고 끄기에는 필요 없으며, 둘 다 미러에 등급을 전송하지 않습니다. 차입자 할인은 수락 시 대출 자산이 유동적일 때만 적용되며(비유동 대출은 LIF 전액을 냄), 모든 할인은 수수료의 50%로 제한됩니다. #3562부터 한 대출에 대한 대출자의 hold-tier 할인은, 보유자가 대출자 포지션을 받았을 때 기록된 할인을 절대 넘지 않습니다 (`lenderEntryDiscount`, 대출자 토큰에 보유자가 생길 때마다 기록되며, 단순 전송은 기록된 값과 받는 쪽의 값 중 낮은 쪽을 유지합니다).
-
 <a id="home-rewards"></a>
 
 ### Home: 리워드
@@ -1988,23 +1587,11 @@ Borrow는 ERC-20 담보에 대한 ERC-20 대출자 오퍼(`offerType` 0)를 `acc
 
 검토는 오퍼, 그 상태, `previewAccept`, `getOfferLinkedLoanId`, `getCurrentRiskTermsHash`, 두 분류, `getEffectiveGraceSeconds(durationDays)`, `getLoanInitiationFee`, 지갑의 볼트·잔액·승인액, `previewOfferAcceptBlock`, 할인 동의를 읽고, 지갑이 열리기 직전에 다시 읽습니다. 지갑은 저장된 오퍼로 만든 EIP-712 `Accept`(도메인 `Vaipakam Vault`, 버전 1)에 새 128비트 nonce와 30분 기한으로 서명합니다. 비유동 확인은 검토가 비유동으로 보여 준 측만 지정합니다. 승인액이 부족할 때만 담보 금액만큼 정확히 승인하고, 서명과 함께 `acceptOffer`를 모의 실행한 뒤 보냅니다. 승인 뒤에 멈추면 다른 변경이 없는 한 앱은 승인액을 이전 값으로 되돌립니다. 결과는 이 오퍼와 지갑의 `LoanInitiated`와 영수증의 `Transfer` 로그에서 읽습니다. 허용량은 첫 지갑 요청 직전에 다시 읽으며, 재설정은 그 값으로 되돌립니다. 전송된 수락이 revert되거나 지갑이 취소 또는 대체하면 거래 추적기가 같은 재설정을 합니다. 검토 화면은 `allowsPartialRepay`, `allowsPrepayListing`, `parallelSaleOrderHash`와 함께 `allowsParallelSale`, `refinanceTargetLoanId`, 연결된 대출을 표시하고, 갚을 금액을 일시 중지가 없는 경우로 표시합니다. 일시 중지 동안에도 이자는 붙고 만기일만 늦춰지기 때문입니다. 각 승인 단계는 영수증이 포함된 블록에서 다시 읽은 허용량으로 판단하며, 영수증 상태로는 판단하지 않습니다. 0이 아닌 허용량을 다른 0이 아닌 값으로 바꾸는 것을 거부하는 토큰(`approve` 시험 실행으로 확인)에는 먼저 0으로 가는 단계가 들어가며, 검토 화면은 이를 추가 프롬프트로 셉니다. 약관 동의는 지갑이 열리기 직전에 다시 읽습니다. 두 판매 경로 모두 담보를 NFT로 등록하므로, 토큰 담보에서는 부여된 등록·판매 허가가 이 대출이 쓸 수 없는 것으로 표시됩니다. 검토는 미리보기 금액에서 원금과 담보의 `getNumeraireValue`를 아무것도 구속하지 않는 행으로 추가합니다.
 
-<a id="borrow-fee"></a>
-
-### Borrow: 개시 수수료
-
-수수료는 `previewAccept`의 `lifEstimate`입니다. 원금에 대한 `getLoanInitiationFee`(오퍼 기간에 대한 요율: 첫 기간이 끝날 때까지는 첫 기간 요율을 일 단위로, 그 뒤로는 하루마다 연 요율을 일 단위로 더함)를 빌리는 토큰으로 받아 전달액에서 차감하며, 동의가 켜져 있고 빌리는 토큰이 유동이면 보유 티어 할인으로 낮아지고, 티어는 수락 시점에 고정됩니다. 이 페이지는 Full 요금제를 선택하지 않습니다. 수수료를 위해 VPFI를 징수하거나 환불하지 않습니다. 매처 몫(수수료의 `getLifMatcherFeeBps`)은 매칭을 제출한 제3자에게만 지급됩니다. 직접 수락에서는 보낸 사람이 대출 당사자인 차입자이므로 지갑은 수수료를 뺀 원금을 받습니다.
-
 <a id="borrow-risks"></a>
 
 ### Borrow: 위험
 
 유예 기간이 끝난 대출(만기일 뒤 `getEffectiveGraceSeconds`, 일시 정지 시간만큼 늦춰짐; 네트워크 중단 중에 끝나는 유예는 중단이 끝나는 시점으로 밀립니다)은 누구나 연체 처리할 수 있습니다. 유동 담보는 대출자를 위해 매각되고 비유동 담보는 그대로 이전됩니다. 유동 담보는 헬스 팩터가 1 아래로 내려가면 청산될 수도 있습니다. `useFullTermInterest`는 조기 상환 시 전체 기간 이자를 부과하고, 이자 일정은 놓친 기간을 담보 강제 매각으로 정산합니다.
-
-<a id="borrow-request"></a>
-
-### Borrow: 직접 요청 올리기
-
-요청은 차입자의 지갑에서 보내는 `offerType` 1, 양쪽 ERC-20의 `createOffer`입니다. `collateralAmount`를 차입자의 볼트로 옮기고(볼트가 없으면 만들고) `OfferCreated(offerId, creator, 1)`를 발생시킵니다. 대출자는 `acceptOffer`로 받습니다. 수수료를 뺀 원금은 차입자의 지갑으로, 수수료 중 송신자 몫은 보낸 대출자에게 갑니다. `cancelOffer`는 생성자에게는 생성 후 `MIN_OFFER_CANCEL_DELAY`(5분)부터, 누구에게나 요청이 만료된 뒤 열려 있으며, 담보는 항상 생성자에게 돌아갑니다. 입력한 각 금액 아래에 양식은 `getNumeraireValue(asset, amount, roundUp)`(원금은 올림, 담보는 내림)를 `getNumeraireSymbol` 단위로 표시하며, 입력이 멈추면 읽습니다. 비유동 자산은 0으로 평가된 것으로, 다툼이 있는 가격은 값 없음으로, 실패한 읽기는 읽지 못함으로 표시됩니다.
 
 <a id="borrow-request-terms"></a>
 
@@ -2017,12 +1604,6 @@ Basic은 단일 값 요청을 올립니다: `amount` = `amountMax`, `interestRat
 ### Borrow: 요청 검토와 게시
 
 검토 화면은 지갑에서 `createOffer`를 시뮬레이션하고 양쪽 분류, `getEffectiveGraceSeconds(durationDays)`, `getLoanInitiationFee`, 최장 기간, 지갑의 볼트·잔액·승인액, 양쪽이 유동적이면 `calculateLTV`를 읽으며, 매 블록과 지갑이 열리기 직전에 다시 읽습니다. 승인액이 부족한 동안 시뮬레이션은 담보 인출까지만 갈 수 있으므로, 토큰의 인출 오류나 프로토콜 오류 이름이 없는 revert는 해결할 승인으로 표시하고, 이름이 있는 프로토콜 오류는 거절로 봅니다. 정확한 금액을 승인한 뒤 `createOffer`를 다시 시뮬레이션하고 보냅니다. 승인 뒤 멈추면, 다른 변경이 없을 때 승인액을 이전 값으로 되돌립니다. 결과는 이 지갑의 `OfferCreated`와 볼트로의 담보 `Transfer`에서 읽습니다.
-
-<a id="borrow-nft-collateral"></a>
-
-### Borrow: NFT를 담보로
-
-담보의 표준은 `supportsInterface`로 읽습니다(ERC-721 `0x80ac58cd`, ERC-1155 `0xd9b67a26`). revert는 어느 쪽도 아닌 것으로 보며, 읽기에 실패하면 요청을 제시하지 않습니다. ERC-721 요청은 `collateralAssetType` 1, `collateralTokenId`에 입력한 ID, `collateralQuantity` 1, `collateralAmount` = `collateralAmountMax` = 0을 보냅니다. 위험 페어는 그 토큰 ID를 키로 합니다. 검토는 한 블록에서 `ownerOf`, `getApproved`, `isApprovedForAll(wallet, Diamond)`를 읽으며, 다른 지갑이 보유한 토큰이나 revert하는 `ownerOf`는 요청을 막습니다. 어느 승인도 없으면 드라이 런은 토큰의 `ERC721InsufficientApproval`에서 멈추고, 이는 필요한 승인으로 표시됩니다. 승인은 `approve(Diamond, id)`이며, 영수증 블록에서 `getApproved`가 Diamond를 읽을 때만 완료로 봅니다. 그 뒤에 멈추면 승인이 여전히 Diamond를 가리키고 지갑이 여전히 토큰을 보유하는 동안에만 이전 주소로 되돌립니다. ERC-721에서는 `setApprovalForAll`을 결코 요청하지 않습니다. 결과는 `OfferCreated`와 지갑에서 금고로 가는 토큰 자체의 `Transfer`(topic 4개)를 읽습니다. ERC-1155 요청은 `collateralAssetType` 2, 토큰 ID, 입력한 수량의 `collateralQuantity`(1부터 2^128−1까지), 두 금액 모두 0을 보냅니다. 검토는 한 블록에서 `balanceOf(wallet, id)`와 `isApprovedForAll(wallet, Diamond)`를 읽으며, 잔고가 수량보다 적으면 요청을 막고, 승인이 없으면 드라이 런은 `ERC1155MissingApprovalForAll`에서 멈춥니다. 유일한 승인은 `setApprovalForAll(Diamond, true)`이며, 영수증 블록에서 다시 읽힐 때 완료로 보고, 요청이 채굴되거나 멈춘 뒤 `setApprovalForAll(Diamond, false)`로 거둡니다(부여 블록보다 이전은 결코 읽지 않음). 단, 지갑이 이전부터 승인해 둔 경우는 예외입니다. 결과는 지갑에서 금고로 가는 토큰의 `TransferSingle`/`TransferBatch`를 합산합니다. NFT를 요구하는 대출자 오퍼는 여전히 현재 앱으로 갑니다.
 
 <a id="borrow-request-range"></a>
 
@@ -2066,23 +1647,11 @@ Lend는 ERC-20 담보에 대한 ERC-20 차입 요청(`offerType` 1)을 대출자
 
 검토 화면은 Borrow와 같은 것(오퍼, 그 상태, `previewAccept`, `getOfferLinkedLoanId`, `getCurrentRiskTermsHash`, 두 분류, `getEffectiveGraceSeconds(durationDays)`, `getLoanInitiationFee`, 지갑의 볼트, `previewOfferAcceptBlock`, 수수료 할인 동의)에 더해 `getTreasuryFeeBps`를 읽고, 잔액과 승인액은 대출자가 내는 쪽인 대출 자산에서 측정합니다. 그 자산이 부족하면 서명이 막히며, 대출자 포지션 매각 수단도 마찬가지입니다. 지갑은 EIP-712 `Accept`(도메인 `Vaipakam Vault`, 버전 1)에 서명하고, 승인액이 모자랄 때만 원금만큼 정확히 승인하며(0이 아닌 값끼리의 변경을 거부하는 토큰은 먼저 0으로 바꾸는 단계를 둡니다), `acceptOffer`를 시뮬레이션한 뒤 보냅니다. 중간에 멈춘 흐름이 남긴 승인은 Borrow와 같이 재설정됩니다. 결과로 이 오퍼의 `LoanInitiated`와 지갑에서 나간 원금의 `Transfer`를 읽습니다.
 
-<a id="lend-fee"></a>
-
-### Lend: 수수료와 프로토콜의 몫
-
-수수료는 `previewAccept`의 `lifEstimate`이며 차입자가 부담합니다. 대출 자산으로 원금의 `getLoanInitiationFee`(오퍼 기간에 대한 요율)이고, 차입자에게 전달되는 금액에서 빠지며, 수락 시 차입자의 보유 등급 할인으로, 그리고 `creatorFull`이 설정되고 부과가 성공하면 Full 요율 보너스로 낮아집니다. 매처 몫(수수료의 `getLifMatcherFeeBps`)은 매칭을 제출한 제3자에게만 지급됩니다. 여기서 보낸 사람은 대출 당사자인 대출자이므로 수수료는 조금도 돌아오지 않습니다. 이자에 대한 프로토콜의 몫은 `getTreasuryFeeBps`로, 대출이 열릴 때 대출별로 고정됩니다(`treasuryFeeBpsAtInit`). 동의가 켜져 있으면 대출자의 보유 등급 할인이 이자 정산 시 이를 낮춥니다. 검토 화면은 오늘의 요율과, 그 요율에서의 몫을 상한으로 보여 줍니다.
-
 <a id="lend-risks"></a>
 
 ### Lend: 위험
 
 유예 종료(만기일로부터 `getEffectiveGraceSeconds` 후이며, 일시 정지 시간만큼 뒤로 밀립니다; 네트워크 중단 중에 끝나는 유예는 중단이 끝나는 시점으로 밀립니다)가 지난 대출은 누구나 디폴트 처리할 수 있습니다. 유동 담보는 대출자를 위해 매각되고, 비유동 담보는 그대로 이전됩니다. 양쪽이 모두 유동적이면 건전성 지수가 1 아래일 때 대출을 청산할 수 있으며, 매각은 대출자에게 먼저 지급합니다. 비유동인 쪽이 있으면 가격 기반 청산이 없고, 디폴트 시 대출자가 담보 전부를 받습니다. `useFullTermInterest`는 조기 상환 시 이자의 하한을 두며, 없으면 이자는 일할 계산입니다. 정기 이자 일정에서는 놓친 기간을 담보의 강제 매각으로 대출자에게 지급합니다. 대출자의 포지션 NFT가 청구권을 지니며, 이를 이전하면 대출도 이전됩니다.
-
-<a id="lend-offer"></a>
-
-### Lend: 직접 오퍼 올리기
-
-대출 오퍼는 대출자의 지갑에서 보내는 `offerType` 0의 `createOffer`이며, 양쪽 모두 ERC-20입니다. 대출 자산의 `amountMax`를 대출자의 볼트로 인출하고(볼트가 없으면 만들고), `OfferCreated(offerId, creator, 0)`를 발생시킵니다. 차입자는 `acceptOffer`로 받습니다. 차입자의 담보는 차입자의 볼트로 인출되고, 수수료를 뺀 원금이 차입자의 지갑으로 가며, 수수료 중 전송자의 몫은 전송자인 차입자에게 갑니다. `getPartialFillEnabled`가 true인 동안에는 `matchOffers`가 차입자의 요청과 짝지을 수도 있으며, 이때 단일 값 대출 오퍼는 자신의 이자율로 금액 전부를 빌려주고 담보는 적어도 `collateralAmount`입니다. `cancelOffer`는 생성 후 `MIN_OFFER_CANCEL_DELAY`(5분)부터 생성자가, 오퍼가 만료된 뒤에는 누구나 호출할 수 있으며, 금액은 항상 생성자에게 돌아갑니다.
 
 <a id="lend-offer-terms"></a>
 
@@ -2126,12 +1695,6 @@ Ethereum, BNB Chain, Polygon(및 BNB Testnet과 Polygon Amoy)에서는 보낸 �
 
 검토 화면은 지갑에서 `createOffer`를 시뮬레이션하고, 두 자산의 분류, `getEffectiveGraceSeconds(durationDays)`, `getLoanInitiationFee`, `getTreasuryFeeBps`, 최장 기간, 지갑의 볼트, 대출 자산(대출자가 잠그는 쪽)의 잔액과 승인액, 양쪽이 유동적일 때의 `calculateLTV`를 읽습니다. 매 블록과 지갑이 열리기 직전에 다시 읽습니다. 승인액이 부족한 동안 시뮬레이션은 금액 인출까지만 닿으므로, 토큰의 인출 오류, `VaultDepositFailed`(데이터 없이 되돌려진 인출을 프로토콜이 감싼 것으로, WETH가 승인 부족일 때 그렇습니다), 또는 프로토콜 오류 이름이 없는 되돌림은 해결할 승인으로 표시됩니다. 요청 검토와 같은 규칙이며, 그 밖의 이름 있는 프로토콜 오류는 거부입니다. 정확한 승인 뒤 `createOffer`를 다시 시뮬레이션하고 보냅니다. 승인 뒤에 멈추면, 다른 변경이 없을 때 승인액을 이전 값으로 되돌립니다. 결과로 이 지갑의 `offerType` 0 `OfferCreated`와 금액이 볼트로 들어간 `Transfer`를 읽습니다.
 
-<a id="lend-offer-fee"></a>
-
-### Lend: 오퍼에 붙는 수수료
-
-`createOffer`는 대출자에게 아무것도 부과하지 않습니다. 표시되는 수수료는 차입자의 것으로, 대출 자산 기준 금액의 `getLoanInitiationFee`(오퍼 기간에 대한 요율)입니다. `acceptOffer`가 실행될 때 적용되는 요율로 계산되고, 그때 차입자의 보유 등급 할인만큼 낮아지며, 차입자에게 보내는 금액에서 빠집니다. 표시된 금액은 오늘의 요율 기준입니다. 이자 중 프로토콜의 몫은 `getTreasuryFeeBps`이며, 대출이 열릴 때 대출별로 고정됩니다(`treasuryFeeBpsAtInit`). 동의가 켜져 있으면 이자 정산 때 대출자의 보유 등급 할인이 이를 낮춥니다. 검토 화면은 오늘의 요율과 그 요율에서의 몫을 상한으로 보여 줍니다. `getTreasuryFeeBps`를 읽지 못하면 그렇다고 밝히고, 몫이나 돌아올 금액은 표시하지 않습니다.
-
 <a id="positions"></a>
 
 ### Positions: 목록을 읽는 방법
@@ -2141,18 +1704,6 @@ Positions는 하나의 공유 리더로 Home과 같은 보유 목록을 읽습�
 측 선택은 지급금, 진행 중, 종료 행을 보유한 측으로 거릅니다. "없음"은 포지션 순회와 지급금 순회가 모두 끝나고 최신 읽기가 성공했을 때만 표시합니다. 한도에서 멈춘 순회는 불완전하다고 알립니다. 행은 `/positions/<id>`를 열고, 그곳에서 자격 판정이 각 작업을 결정합니다. 목록은 트랜잭션을 보내지 않습니다.
 
 쪽을 고른 뒤 진행 중인 행이 두 개 이상이면 맨 앞에 요약 카드가 나옵니다. 쪽마다 ERC-20 `principalAsset`별로 `principal`을 합산하며 토큰 간에는 절대 합산하지 않고(가치 비교는 익스포저 줄이 맡습니다), 원금이 NFT인 행은 대여로 셉니다. 다음 날짜는 행들이 쓰는 단계 중 아직 오지 않은 가장 이른 날짜입니다. 진행 중이거나 곧 도래하는 만기(상환) 또는 다가오는 정기 체크포인트(이자)이며, 같으면 더 낮은 대출 id를 택합니다. 유예 기간이 끝난 대출(만기 또는 체크포인트에서), 유예 기간 중인 대출, FallbackPending 대출은 id로 나열되며 각각 가장 심각한 단계 아래 한 번만 나옵니다. 기한을 읽지 못한 대출은 건수로 셉니다. 이자는 제외됩니다. 카드는 목록 자체의 읽기만 사용하며 탐색이 부분적이면 그렇게 밝힙니다. NFT 원금 행의 만기는 대여 종료(`rental-close`)이며 상환이 아닙니다. 대여는 선불 임대료로 종료되므로 요약도 각 행과 같은 이름을 씁니다.
-
-<a id="position"></a>
-
-### Position: 대출을 읽는 방법
-
-페이지는 `getLoanDetails(loanId)`와 대출자·차입자 포지션 NFT의 보유자(배포가 기록한 PositionNFT 컨트랙트의 `ownerOf`)를 읽습니다. 역할은 지갑이 지금 보유한 토큰입니다. 진행 중인 대출(Active 또는 FallbackPending)에 대해서는 `getLoanDeadlines`(일시 중지 크레딧 전 현재 기간의 만기, 연장이나 차입자 인계로 다시 쓰임, 일시 중지 크레딧, 만기, 유예 종료), 상환 주기가 있으면 `getPeriodicInterestEnabled`와 함께 `previewPeriodicSettle`, `isLoanDefaultable` (+ `paused`, `sequencerHealthy`, `defaultKycAdmission`), `calculateHealthFactor`, `calculateLTV`를 읽고, 모든 대출에 대해 `getLoanCollateralLien`과 `isSaleVehicleLoan`을 읽습니다. 각 읽기는 독립적이며, 실패한 읽기는 0이 아니라 알 수 없음으로 표시하고, 날짜를 `startTime`과 `durationDays`로 계산하지 않습니다.
-
-가격이 있는 대출에는 `getInternalMatchConfigBundle`도 읽습니다. 내부 매칭이 켜져 있으면 LTV가 임계값부터 임계값 + `externalLiquidationPriorityWindowBps`까지인 대출은 내부 매칭용으로 보류되고 모든 외부 청산 경로가 거부합니다(`InternalMatchOnlyBand`). 페이지는 그 구간을 알립니다. `loanInitiationFeeBpsAtInit`가 0이면(요율이 기록되기 전에 개설된 대출) 기록 없음으로, `treasuryFeeBpsAtInit`가 0이면 정산이 적용하는 기존 1% 요율로 표시합니다. 현물 인도 경고는 ERC-20 대출에만 해당합니다. NFT 대여에는 담보가 없으며, 채무 불이행 시 임차인의 사용이 끝나고 선지급 대여료는 트레저리 몫을 뺀 뒤 대출자에게 지급되며 버퍼는 트레저리로 갑니다. 페이지는 대신 이를 알립니다.
-
-요율은 대출의 스냅샷입니다: `treasuryFeeBpsAtInit`, `loanInitiationFeeBpsAtInit`(판매용 대출에는 없음), `liquidationLtvBpsAtInit`. 한쪽이 Illiquid(`principalLiquidity` 또는 `collateralLiquidity`)인 대출에는 가격 기반 수치가 없습니다: 프로토콜이 그 대출의 `calculateHealthFactor`와 `calculateLTV`를 거부하며, 페이지는 알 수 없음 대신 그렇게 알립니다. `principal`은 아직 남은 원금이며(부분 상환이 이를 줄임), `interestRateBps`와 `collateralAmount`도 바뀔 수 있으므로 조건은 현재 값으로 표시됩니다. 기록상 원금이 없는 종료된 대출은 내부 매칭이 이를 충당했는지 표시하고, 아니면 기록된 원금이 없다는 것만 표시합니다. NFT 대여는 일일 대여료(`principal`, `prepayAsset` 기준)와 조기 반환 시에도 남은 모든 날이 청구되는지(`useFullTermInterest`)를 표시합니다. `getPeriodicInterestEnabled`가 false이면 페이지는 체크포인트에서 담보가 매각되지 않는다고 알립니다. 진행 중인 대출에서 `collateralLiquidity`가 Illiquid이면 현물 경고가 추가됩니다: 채무 불이행 시 판매 없이 담보가 대출자에게 이전됩니다. 첫 번째 트랜잭션은 전액 상환입니다(아래 참조).
-
-진행 중인 ERC-20 대출의 대출자 측 보유자에 대해, 페이지는 `lenderHoldDiscountView(loanId, wallet)`을 읽습니다: 기록된 항목(보유자, 등급, 할인, 시각), 지갑의 현재 등급과 할인, 그리고 항목이 그 지갑을 가리키면 둘 중 낮은 값, 아니면 0인 `holdBps`입니다. 이 view가 없는 Diamond는 `FunctionDoesNotExist`로 revert하며, 페이지는 이를 0이 아니라 아직 보고되지 않음으로 표시합니다. 같은 블록에서 `getVPFIDiscountConsent`(켜져 있을 때만 hold 몫이 적용됨), `getVPFIDiscountConfig`(할인 지급 방식), `getFeeEntitlement(loanId).lenderMode`(Full은 50% 상한 안에서 10포인트를 더함)를 읽습니다.
 
 <a id="interest-schedule"></a>
 
@@ -2170,24 +1721,6 @@ Positions는 하나의 공유 리더로 Home과 같은 보유 목록을 읽습�
 
 양식은 금액을 `calculateMaxWithdrawable`과 비교합니다. 이 값은 Active가 아닌 대출이나 비유동 담보에서는 0이며, 이자가 누적되면 줄어듭니다. 연결된 매각 등록을 보여 주는 뷰가 없으므로 검토 화면은 회수를 모의 실행해 그 거부를 알리고, 전송 시 다시 실행합니다. 완료 카드는 남은 담보와 새 수치를 트랜잭션의 `PartialCollateralWithdrawn` 로그에서, 받은 금액을 지갑으로의 토큰 `Transfer`에서 읽습니다. 보호 계정 모드를 쓰는 호출자의 경우 볼트의 지급 게이트가 인출을 지급하는 대신 계정의 지연 시간 동안 대기열에 넣으므로(`PayoutQueued`), 검토는 `getProtectedAccount`를 읽고 완료 카드는 그 로그를 읽습니다.
 
-<a id="claim-everything"></a>
-
-### 모두 받기: 확인하는 항목
-
-일괄 처리는 `multicall(calls)`를 거치며, 각 호출을 프로토콜 자신에 대한 `delegatecall`로 실행하므로 `msg.sender`는 당신의 지갑으로 유지되고 각 호출이 자체 규칙을 확인합니다. 최대 30개 호출을 받으며, 앱은 각 호출을 `allowFailure`와 함께 보내므로 거부된 호출만 되돌려지고 일괄 처리는 계속됩니다. 호출은 `claimAsLender` / `claimAsBorrower(loanId)`; 보류된 보상도 해제하는 `claimInteractionRewardsTo(Vault)`, 또는 보상 미리보기가 완료될 수 없지만 `getRewardSanctionsStatus`가 Deliver를 읽을 때는 `claimHeldInteractionRewards(Vault)`; `getLenderIntentsByOwner`의 각 인텐트 `availableCapital`에 대한 `withdrawLenderIntentCapital(account, lendingAsset, collateralAsset, amount)`; VPFI `freeHolding`에 대한 `withdrawVPFIFromVault(amount)`; 그리고 수혜자가 지갑인 `getPayrollStream`의 각 스트림에 대해 `getWithdrawableSalary`만큼의 `withdrawSalary(streamId)`입니다. FallbackPending 대출에 대한 대출자 청구는 청구 시점의 매칭이 지급액을 정하므로 제외됩니다. 검토는 일괄 처리를 시험 실행해 각 호출의 `success`와 되돌림 데이터를 읽고, 거부된 호출은 디코딩된 오류와 함께 제외하며, 전송 시 다시 실행합니다. 완료 카드는 각 호출 자체의 이벤트 (`LenderFundsClaimed` / `BorrowerFundsClaimed`, `InteractionRewardsClaimed` with `RewardDeliveredToVault`, `LenderIntentCapitalWithdrawn`, `VPFIWithdrawnFromVault`, `SalaryWithdrawn`)를 읽고, 이벤트가 없는 호출은 건너뛴 것입니다. 지갑으로의 토큰 전송과 보호 모드의 `PayoutQueued` / `PayoutHeldInVault` / `PaymentCreditedToVault`는 받은 호출 전체에서 토큰별로 합산됩니다. 일시 중지(모든 호출의 `whenNotPaused`)와 표시된 지갑은 서명 전에 일괄 처리를 멈춥니다.
-
-<a id="payout-queue"></a>
-
-### 지급 대기열: 확인 항목
-
-목록은 `getPendingPayoutIds(account)`이며, 각 행마다 `getPendingPayout(id)`와 `requestCode(id)`를 읽습니다. 코드는 알림이 쓰는 것과 같은 공유 렌더러로 base32 여섯 글자로 표시되며, 행은 브라우저 시계가 아니라 최신 블록의 타임스탬프에 대한 `releaseAt` 순으로 정렬됩니다. `releasePayout(id)`는 누구나 호출할 수 있고 일시 중지 중에는 `isEscapeOpen()`이 될 때까지 거부됩니다. 수령인이 관리자(계정, 또는 은퇴 후에는 그 컨트롤러)도 아니고 `getAllowlist`에도 없는 대기 행은 시간 확인 전에 지급 대신 취소됩니다. 그렇지 않으면 행은 기한이 되어야 하고, 계정은 잠기지 않아야 하며(`ProtectedVaultLocked`), `requireCosign`이 켜져 있는 동안에는 공동 서명되어 있어야 하고(`CosignRequired`), 수령인은 다시 검사됩니다. `cancelPayout(id)`는 관리자 또는 서명자의 것이며(`NotManagerOrSigner`), 일시 중지 중에도 작동하고, 자산을 다시 인출할 수 있도록 예치 장부에 적립합니다. `cosignPayout(id)`는 `getProtectedSigners`의 서명자의 것이며(`NotSigner`), 앱은 계정이 이를 요구하고 행이 아직 공동 서명되지 않은 동안에만 제공합니다. 각 작업은 검토 화면에서 시뮬레이션으로, 전송 시 다시 한 번 실행됩니다. 완료 카드는 해당 id의 `PayoutReleased`(금액과 프로토콜이 측정한 `delivered`), `PayoutCancelled`, `PayoutCosigned`를 읽습니다. keeper의 `protectedAccount` 패스가 기한이 된 행을 해제하는지는 기능 서비스의 답이며, 기본값은 알 수 없음입니다. 잠금은 대기 중인 모든 행을 취소합니다.
-
-<a id="seller-interest"></a>
-
-### 판매한 포지션의 이자: 확인하는 내용
-
-판매는 판매자가 벌었지만 받지 못한 이자를 청구권으로 기록합니다. `getInterestLedger(loanId)`는 열린 청구권을 오래된 순서대로 각각의 총액과 함께 나열합니다. `claimAsSeller(loanId)`에는 `whenNotPaused`와 제재 확인이 있습니다. 청구권이 열려 있는 Repaid, Defaulted, Settled, InternalMatched 대출에서는 먼저 대출자 회수액(`getSellersShareOfLenderClaim`)을 나누어 각 청구권에 순액(총액에서 대출의 `treasuryFeeBpsAtInit` 몫을 빼고 내림, 기록이 없는 대출은 기존 1%)까지 지급하고 모두 닫습니다. FallbackPending 대출은 나누지 않습니다. 그다음 원금 토큰과, 다를 경우 대출자 청구권 토큰에 대해 `getSellerInterestHeld(loanId, seller, asset)`를 판매자 자신의 볼트에서 판매자의 지갑으로 출금하고, 0이면 `NothingToClaimAsSeller`로 거부합니다. 앱은 지갑을 판매자로 기록한 인덱스 활동(`SellerInterestClaimRecorded`, `SellerInterestPaid`, `SellerInterestClaimClosed`, `SellerInterestWithdrawn`)에서 대출을 나열하고, 번호 조회는 체인만 읽습니다. 원금 토큰에서는 검토가 분배액에서 지갑의 몫을 정확히 계산하고, 다른 토큰에서는 가치 기준으로 나누며 실행 시 결정된다고 밝힙니다. 출금은 검토에서 시험 실행하고 전송할 때 다시 실행합니다. 완료 카드는 `SellerInterestClaimClosed`(지급액, 입금액, 전액 지급)와 `SellerInterestWithdrawn`을 읽고, 보호 모드가 지급을 대기열에 넣거나 보관한 경우 `PayoutQueued` 또는 `PayoutHeldInVault`도 읽습니다.
-
 <a id="extension-reserves"></a>
 
 ### 연장 예비금: 확인하는 항목
@@ -2200,47 +1733,11 @@ Positions는 하나의 공유 리더로 Home과 같은 보유 목록을 읽습�
 
 볼트는 `VaultFactoryFacet.getUserVaultAddress(wallet)`입니다. `getOrCreateUserVault(wallet)`이 볼트를 만들며(1단계 제재 검사, 일시 중지 게이트 없음), 완료 카드는 `UserVaultCreated`를 읽습니다. 자산마다 같은 블록에서 읽는 것은 볼트 자체 잔액(ERC-20 `balanceOf`, ERC-721 `ownerOf`, ERC-1155 `balanceOf`), `getTrackedHolding`, `withdrawableNow`, `untrackedHolding`입니다. "볼트 안"은 잔액과 추적 보유량 중 작은 값이고, "지금 출금 가능"은 반환된 `withdrawableNow` 그대로(예치 보유량을 `freeHolding`, 즉 추적량에서 담보권과 보호 모드 예치분을 뺀 값으로 제한한 것)이며, "포지션이 보유 중"은 계산된 수치에서 그 값을 뺀 것입니다. 자산은 `getDepositoryAssets(wallet, offset, limit)`에서 반환된 총수까지 페이지별로 읽고(그 전의 빈 페이지는 불완전으로 봅니다), 목록의 각 컨트랙트 표준은 ERC-165로 읽으며, `getUserLoansPaginated(wallet)`의 모든 대출과 지갑이 포지션을 보유한 모든 대출의 각 레그(대여 자산, 담보, 대여의 선불 수수료 토큰)를 같은 블록에서 `getLoanDetails`로 읽고, 지금까지 만든 모든 오퍼(`getUserOffersPaginated(wallet)`, 각각 `getOffer`로 읽음)의 각 레그를 더합니다. 오퍼의 예치금은 포지션 NFT를 넘긴 뒤에도 만든 사람의 볼트에 남기 때문입니다. `getLenderIntentsByOwner(wallet)`의 모든 상시 오퍼가 빌려주는 자산도 취소된 것을 포함해 더합니다. 상시 오퍼에 자금을 넣으면 예치 기록에 남지 않고 그 자산이 볼트에 들어가기 때문입니다. 기록에는 NFT 토큰 ID가 없으므로, 예치한 모든 NFT 컬렉션은 안내 문구에 이름이 나오고, 수치와 함께 나열되는 것은 대출이나 오퍼가 가리키는 토큰뿐입니다. 더스트는 0보다 크고 토큰 하나의 1e-11보다 작은 계산 수치입니다.
 
-<a id="vault-deposit"></a>
-
-### 볼트에 예치하기
-
-예치는 `VaultDepositoryFacet.depositToVault(kind, asset, tokenId, amount)`입니다. kind 0은 ERC-20, 1은 ERC-721, 2는 ERC-1155이며, ERC-20의 토큰 ID는 0, ERC-721의 수량은 1입니다. `whenNotPaused`이고, 호출자를 심사하며(Tier-1), 교체로 은퇴한 지갑을 거부합니다(`requireManager`). 검토는 한 블록에서 `getUserVaultAddress`, `paused`, 제재 심사 상태, `getProtectedAccount(wallet)`, 지갑의 잔액과 승인을 읽습니다. 읽지 못한 일시 중지·심사·은퇴는 그렇다고 밝히고 드라이 런이 결정합니다. 승인은 ERC-20이면 정확한 `approve`(먼저 0으로 되돌려야 하는 토큰은 두 단계), ERC-721이면 `approve(diamond, tokenId)`, ERC-1155이면 `setApprovalForAll(diamond, true)`이며, 이미 부여된 것이 아니면 예치 후 철회합니다. 드라이 런은 승인 뒤에 실행되며, ERC-20은 전액 도착 확인(`LibDelivery.pullExact`)과 함께 가져오므로 전송 수수료가 있는 토큰은 되돌려집니다. 완료 카드는 `VaultDeposited(account, asset, kind, tokenId, amount)`와 볼트로 들어간 토큰 자체의 전송 로그를 읽습니다. 이 예치에는 permit 경로가 없습니다. 검토는 `getProtectedAccount(wallet)`에서 `enabled`, `locked`, `delaySeconds`, `requireCosign`도 보관하고, 영수증은 예치가 다시 나갈 수 있는 방식을 알려 줍니다. 즉시, 대기 시간 후(필요하면 보조 서명자 승인과 함께), 또는 계정이 잠긴 동안에는 나갈 수 없으며, 잠긴 계정이어도 `depositToVault`는 거부하지 않습니다. 서명 전 마지막 확인은 `hasAcceptedCurrentTerms`를 다시 읽고 동의하지 않은 버전을 거부합니다.
-
-<a id="vault-withdraw"></a>
-
-### 볼트에서 출금
-
-출금은 `VaultDepositoryFacet.withdrawFromVault(account, kind, asset, tokenId, amount, recipient)`이며, `account`와 `recipient`는 모두 연결된 지갑입니다. 한도는 `withdrawableNow(account, kind, asset, tokenId)`이고(넘으면 `AmountExceedsFree`), `requireManager(account)`를 확인하며, 호출자(Tier-1)와 수령인을 심사하고, 일시 중지 중에는 계정이 보호되어 있고 `isEscapeOpen`이 참인 경우가 아니면 거부됩니다. 검토는 한 블록에서 `getUserVaultAddress`, `paused`, `isEscapeOpen`, 제재 상태, `getProtectedAccount(wallet)`, `withdrawableNow`를 읽은 뒤 호출을 모의 실행합니다. 보호 모드가 꺼져 있으면 볼트 경로가 지갑에 바로 지급하고, 켜져 있으면 `LibProtectedAccount.queuePayout`이 `delaySeconds` 동안 지급을 대기열에 넣으며 `ProtectedVaultLocked`, `RecipientNotAllowlisted`, `TooManyPendingRows`를 거부합니다. `OutflowLimitFacet.wouldWait(account, kind, asset, amount)`가 이유를 돌려주면 두 모드 모두에서 전체 금액이 대기열에 들어가며, `delaySeconds`와 한도의 대기 시간 중 더 긴 쪽을 기다립니다. 완료 카드는 `VaultWithdrawRequested(account, asset, kind, tokenId, amount, recipient, queued)`, `PayoutQueued`, 그리고 볼트에서 지갑으로 간 토큰 자체의 전송 로그를 읽습니다. 예치 기록이 토큰 ID 없이 알려 주는 컬렉션은 토큰 ID를 입력해 출금하며, 양식의 한도는 그 토큰의 `withdrawableNow`로 블록마다 다시 읽습니다.
-
-<a id="vault-safety"></a>
-
-### 계정 안전
-
-카드는 한 블록에서 `getProtectedAccount(wallet)`, `getProtectedDelayBounds()`, `paused`, 제재 상태, `getPendingPayoutIds(wallet)`를 읽습니다. `FunctionDoesNotExist` 리버트는 사용 불가로 읽습니다. 켜기는 `enableProtectedMode(delaySeconds, protectNfts)`이며, 즉시 적용되고, 일시 중지 중이거나 이미 켜져 있으면 거부되며, 지연 기간은 범위(2일에서 5일) 안이어야 하고, 볼트가 없으면 만듭니다. 지금 잠그기는 `lockVault(wallet)`이며, 일시 중지 중에도 열려 있고, 대기 중인 모든 행을 취소하며(`PayoutCancelled`), 보류 중인 모든 변경을 버리고, 관리자가 제안한 교체를 무효로 합니다. 잠금 해제 요청은 `requestUnlock(wallet)`이며, 일시 중지 중이거나 `cooldownUntil` 이전에는 거부되고, `pendingUnlockAt`을 지금에 `delaySeconds`를 더한 시각으로 정합니다. 기한이 된 변경 적용은 `finalizeSettingChanges(wallet)`이며, 기한이 된 모든 변경을 한 번에 적용합니다. 끄기는 열린 행이 없어질 때까지 기다립니다(`PendingRowsExist`). 각 작업은 검토 시점과 지갑이 열리기 직전에 다시 드라이런되며, 완료 카드는 Diamond의 로그에서 `ProtectedModeEnabled`, `VaultLocked`, `PayoutCancelled`, `SettingChangeRequested`, `SettingChangeApplied`를 읽습니다.
-
-<a id="vault-escape"></a>
-
-### 프로토콜이 일시 중지되었을 때
-
-알림은 한 블록에서 `paused`, `VaultPayoutFacet.isEscapeOpen`, `escapeOpensAt`(수동 일시 중지 시작 시각에 시작 당시의 비상 탈출 기간을 더한 값. 유효한 일시 중지가 없거나 Diamond가 출시된 적이 없으면 0), `getProtectedAccount(wallet)`를 읽고 블록 시각을 기준으로 카운트다운합니다. 경로가 닫힌 채 일시 중지 중이면 `withdrawFromVault`가 `EnforcedPause`로 리버트하고, 검토 화면은 일시 중지가 이를 막는다고 알립니다. `isEscapeOpen`이 참이 되면 보호 계정은 계속 `withdrawFromVault`를 씁니다. 이 함수는 유효한 복구 주소로 바로 지급하고, 없으면 거부합니다(`NoPayoutQueuedInPause`). 다른 모든 지갑의 출금은 `escapeWithdraw(kind, asset, tokenId, amount)`를 호출합니다. 이 함수는 보호 계정을 거부하고(`EscapeNotForProtected`), 금지된 수령인을 거부하며, 지갑 자신의 예치 잔액과 출금 가능 수치로 한도가 정해지고, 호출자에게 지급합니다. `escapeWithdraw`도 유효한 복구 주소가 있으면 호출자가 아니라 그 주소로 지급합니다. 완료 카드는 `EscapeWithdrawal(account, asset, tokenId, amount)`와 볼트에서 지갑으로 가는 토큰 자체의 이전을 읽습니다. 일시 중지, 경로, 또는 경로가 열린 경우의 모드를 읽을 수 없으면 출금을 보내지 않습니다.
-
 <a id="protection-addresses"></a>
 
 ### 저장된 주소
 
 주소록은 체인 ID와 지갑별로 `localStorage`에 저장되며 온체인에는 저장되지 않습니다. 지갑은 도메인 `{name: 'Vaipakam Address Check', version: '1', chainId, verifyingContract: Diamond}`에서 `AddressControl{account, destination, purpose, nonce, issuedAt}`에 서명하면 추가되며, 무작위 32바이트 nonce와 7일 유효 기간을 가집니다. 요청은 `/protection?prove=<code>` 형태로 전달됩니다. 서명 페이지는 이 앱이 지원하지 않는 네트워크나 Diamond, 만료된 요청을 거부하고, 연결된 계정이 그 체인의 바로 그 주소일 때만 서명합니다. 붙여 넣은 응답은 연결된 지갑 자체의 읽기 연결을 통해 `verifyTypedData`로 확인되므로 스마트 지갑은 ERC-1271로 응답하며, 같은 요청에 대한 응답일 때만 저장됩니다. 주소 입력란은 주소 전체를 보여 주며 앞뒤 문자를 구분해 표시하고, 깨진 EIP-55 체크섬을 거부하며, 앞 세 자리와 뒤 세 자리 16진수가 지갑이 이미 쓰는 주소(자기 주소, 저장 및 대기 항목, 활성 및 대기 지급 대상, 보호 서명자, 승인된 keeper, 네트워크의 keeper)와 같고 나머지가 다른 주소는 예외 없이 거부합니다. 처음 쓰는 주소는 명시적인 체크가 필요하며, 수정하면 체크가 해제됩니다.
-
-<a id="protection-destinations"></a>
-
-### 지급 대상
-
-이 영역은 한 블록에서 `getProtectedAccount`, `getAllowlist`, `getPendingAllowlistAdditions`(각 요청과 그 `maturesAt`), `getProtectedSigners`, `paused`, 그리고 `getPendingPayoutIds`에서 수신자별 대기 지급을 읽습니다. 블록 시간에 그 뒤 지난 초를 더한 기준으로, 요청은 `maturesAt` 전에는 대기, `maturesAt + delay`까지는 준비, 그 뒤에는 만료입니다. 네 가지 변경은 `addAllowlisted`, `cancelAddAllowlisted`, `finalizeAddAllowlisted`, `removeAllowlisted`이며 모두 `(account, destination)`을 받습니다. 검토는 한 블록에서 읽히며, facet이 거부할 경우를 지갑을 열기 전에 거부합니다. 일시 중지나 잠금(추가와 활성화 시), 자기 지갑, 이미 활성이거나 대기 중인 주소, 이미 다섯 개의 지급 대상이나 다섯 개의 요청, 플래그된 주소, 아직 만기가 안 됐거나 만료된 요청입니다. 각 호출은 시뮬레이션되고, 지갑을 열기 직전에 다시 확인되며, 자체 `AllowlistAddRequested`, `AllowlistAddCancelled`, `AllowlistAdded`, `AllowlistRemoved` 로그로 측정됩니다. 제거는 그로 인해 생긴 `PayoutCancelled` 로그도 셉니다.
-
-<a id="protection-signers"></a>
-
-### 보조 서명자
-
-이 섹션은 한 블록에서 `getProtectedAccount`(`requireCosign`, `pendingCosignOffAt` 포함), 각 서명자의 `removeAt`을 위한 `getSignerChange`와 함께 `getProtectedSigners`, `getPendingSignerAdditions`(요청받은 각 지갑과 그 `maturesAt`, `accepted`), `paused`를 읽습니다. 변경은 `addSigner`, `cancelAddSigner`, `finalizeAddSigner`, `requestRemoveSigner`, `cancelRemoveSigner`, `finalizeRemoveSigner`(각각 `(account, signer)`), 요청받은 지갑이 수락 링크(`/protection?signer=<account>&chain=<id>`)에서 보내는 `acceptSignerRole(account)`, 그리고 `setRequireCosign(account, on)`입니다. 검토는 facet이 거부할 것을 지갑보다 먼저 거부합니다. 일시 중지(취소 제외), 잠금 또는 새 기본 지갑의 쿨다운(요청, 제거, 공동 서명 끄기), 본인 지갑, 이미 서명자이거나 이미 요청받은 지갑, 취소하지 않은 만료된 요청, 이미 다섯 명의 서명자 또는 다섯 건의 요청, 수락하지 않은 지갑, 끝나지 않은 대기 또는 지난 기간, 서명자 없는 공동 서명입니다. 각 호출은 시험 실행되고, 지갑이 열리기 직전에 다시 확인되며, 자체 `SignerAddRequested`, `SignerAccepted`, `SignerAddCancelled`, `SignerAdded`, `SignerRemoveRequested`, `SignerRemoveCancelled`, `SignerRemoved`, `CosignRequirementSet` 또는 `SettingChangeRequested` 로그로 측정됩니다. 대기 중인 요청 지갑은 주소 검사의 알려진 주소 목록에 들어갑니다.
 
 <a id="my-offers"></a>
 
@@ -2265,12 +1762,6 @@ Positions는 하나의 공유 리더로 Home과 같은 보유 목록을 읽습�
 ### 오퍼 변경
 
 `OfferMutateFacet.modifyOffer(offerId, {amount, amountMax, interestRateBps, interestRateBpsMax, collateralAmount, collateralAmountMax}, validUntil)`를 쓰며, `validUntil`은 체인의 시계에서 가져옵니다(#3412). 파셋은 바뀌는 묶음만 검사합니다. 각각에 대한 `LibOfferShape` 규칙(상한을 넘지 않는 양의 하한, 전부 아니면 무 `fillMode`에서는 금액 하나, 최대 10,000 bps의 이자율 상한, 대출자의 담보 수치 하나), `amountFilled`나 `collateralAmountFilled` 미만 금지, 금액 변경 시 주기 규칙과 가치 하한, 금액이나 담보 변경 시 오퍼 한도입니다. 생성자가 아닌 호출, 수락된 오퍼, 일시 중지된 자산이나 프로토콜, 제재 대상 호출자, 설정된 `parallelSaleOrderHash`, 소진되었거나 연결된 매각 수단, 상계 수단은 거절하며, 리파이낸스로 표시된 오퍼는 금액과 담보를 유지합니다. 대출자의 ERC-20 오퍼는 `amountMax`의 차이를, ERC-20 담보를 건 차입자의 ERC-20 요청은 `collateralAmountMax`의 차이를 정산합니다. 증가분은 지갑이 Diamond에 준 승인 아래 `vaultDepositERC20`으로 지갑에서 가져오고, 감소분은 사유 `OFFER_REFUND`로 볼트 출금 경로를 통해 나가며, 보호 모드는 이를 대기열에 넣거나 보류합니다. 변경은 `termsSetAt`을 다시 찍어 체결이 `getMinTermsAgeSec`만큼 기다리게 합니다. 검토는 한 블록에서 `getOffer`, `getOffersWithState`, `getOfferLinkedLoanId`, `paused()`, `getMinTermsAgeSec`, 생성자의 보호 계정, 그리고 인출이 있으면 지갑의 잔액과 승인을 읽고, `modifyOffer`를 모의 실행합니다. 인출이 승인을 넘으면 정확한 승인 뒤에 실행합니다. 완료 카드는 `OfferModified`를 검토 내용과 비교하고 토큰 이전과 지급 기록을 측정합니다. 매칭 섹션의 이자율 차이는 독자 범위 중 상대편 쪽 경계를 상대의 가장 가까운 경계로 채웁니다(#3659).
-
-<a id="lend-auto"></a>
-
-### Auto-lend
-
-빌려주기의 선택은 차입 측이 상시 대출자에 대해 읽는 것과 같은 스위치(`paused()`, 부분 체결과 대출자 인텐트 스위치, 키퍼와 애그리게이터 일시 중지)와 `getLenderIntent(wallet, lending, collateral)`를 한 블록에서 읽습니다. 프로토콜이 일시 중지되었거나 스위치가 꺼져 있거나 쌍에 인텐트가 활성화되어 있으면 Auto-lend 선택은 닫힙니다. 검토는 한 블록에서 `getLenderIntent`, `getMinIntentFillNumeraire`(`getAmountForNumeraireValue`로 환산, 올림), `getMinTermsAgeSec`, 같은 스위치, 지갑의 잔액과 승인액, 쌍의 위험 접근 필요를 읽은 뒤 `MulticallFacet.multicall` (`setLenderIntent(lending, collateral, maxExposure, minRateBps, maxInitLtvBps, maxDurationDays, minFillAmount, false, lendUntil, acceptsProRata, true, validUntil)`, `fundLenderIntent(lending, collateral, amount)`)을 드라이런합니다. 승인액이 금액을 덮지 못하는 동안에는 `setLenderIntent`만 드라이런하고, 정확히 그 금액을 승인한 뒤 배치를 다시 드라이런합니다. `maxExposure`의 기본값은 예치 금액이고 `minFillAmount`는 그 10분의 1이며 네트워크 하한 이상입니다. `lendUntil`은 선택한 현지 날짜의 끝이며 최소 `now + getMinTermsAgeSec + 1 day`이어야 합니다. 위험 접근은 체결마다 확인되므로 검토는 설정 전에 그 단계를 제시합니다. 완료 카드는 영수증의 `LenderIntentSet`과 `LenderIntentFunded`, 그리고 지갑 볼트로의 토큰 전송을 읽습니다. 포지션은 `getLenderIntentsByOwner`를 자본, 대출 중 원금, 상태와 함께 나열합니다. 비활성이면 중지, 하루짜리 대출이 `lendUntil` 전에 더 이상 들어가지 않으면 종료입니다. 체결은 키퍼의 `matcher` 패스나 다른 체결자에게서 오며, 프로토콜 자체 패스가 돌지 않으면 검토가 이를 알립니다 (#3624). 재대출은 `rollIntentLoan(loanId)`이며, 프로토콜은 `getKeeperAccess`가 켜져 있고 `getKeeperActions(wallet, keeper)`에 `KEEPER_ACTION_AUTO_ROLL`이 있을 때만 키퍼의 호출을 받습니다. 검토는 네트워크 키퍼에 대해 둘 다 읽고, 없거나 읽지 못하면 상환된 자금이 청구로 돌아온다고 알립니다. `rollIntentLoan`은 VPFI 대출 자산을 거부하므로(`LenderIntentVpfiRollUnsupported`), 검토는 `getVPFIToken`을 읽고 키퍼 설정과 관계없이 이를 알립니다. 예치액보다 큰 `minFillAmount`는 드라이런 전에 거부되며, 기본값은 예치액과 `maxExposure` 중 작은 값의 10분의 1입니다. 검토는 `initRiskBounds(lending, collateral, minFill, 0)`를 읽고, 반환된 하한과 가장 작은 대출을 `getNumeraireValue`로 평가하며, 그 한도를 넘는 `maxInitLtvBps`를 거부합니다(하한이 `type(uint256).max`이면 모든 설정을 거부). 각 체결은 설정의 상한으로 담보를 넣고 매칭은 하한 미만을 거부하기 때문입니다. 읽지 못한 한도는 그렇다고 밝힙니다. 포지션은 `lenderIntentLivePrincipal`을 한 번에 빌려줄 최대 금액에 계산된 금액으로 표시합니다. 이는 청구나 롤 때 풀리며 부분 상환으로는 풀리지 않습니다. 키퍼의 롤 패스는 가스 하한(`ROLL_MIN_VALUE_TO_GAS`, 100)도 적용합니다. 다시 빌려줄 금액이 롤 수수료의 최소 100배 가치인 대출만 롤하며(둘 다 `getNumeraireValue`로 평가), 수수료를 평가할 수 없는 체인에서는 아무것도 롤하지 않습니다. 건너뛴 대출은 소유자의 청구를 기다리며, 검토가 이를 알립니다. 포지션은 검토와 같은 체결 게이트(`paused()`, `partialFillEnabled`, `lenderIntentEnabled`, 키퍼 일시 중지)를 `getLenderIntentsByOwner`와 같은 블록에서 읽고, 대출 중인 것이 있는데 네트워크가 지금 체결하지 않거나 게이트를 읽지 못하면 카드 위에 상태를 밝힙니다. 각 카드는 자신의 intent를 관리합니다. 추가는 금액과 정확히 같은 승인 뒤에 `fundLenderIntent(lending, collateral, amount)`를 보내며, intent가 중지되었거나 끝났을 때, 또는 자산 중 하나나 프로토콜이 일시 중지된 동안에는 거부됩니다. 돌려받기는 `withdrawLenderIntentCapital(wallet, lending, collateral, amount)`를 보내며 한도는 `getLenderIntentCapital`입니다. 자산의 일시 중지는 이를 열어 두고 프로토콜의 일시 중지는 이를 닫으며, 금고 유출 규칙을 통해 지급하므로 보호 모드에서는 지급이 대기열에 들어가거나 금고에 남습니다. 중지는 `cancelLenderIntent(lending, collateral)`를 보내며 프로토콜이 일시 중지된 동안에도 열려 있습니다. 대출되지 않은 자금을 돌려받는 중지는 두 호출을 `allowFailure` false인 `multicall`로 묶습니다. 각 완료 카드는 영수증에서 `LenderIntentFunded`, `LenderIntentCapitalWithdrawn`, `LenderIntentCancelled`를 토큰 이전과 함께 읽습니다. 한도 변경은 같은 페어에 `setLenderIntent`를 다시 보내며, 입력하지 않는 한 기록된 `maxExposure`, `minFillAmount`, `requiresKeeperAuth`를 유지하고, 추가하는 자금은 그 뒤에 `fundLenderIntent`로 하나의 `multicall`에 들어갑니다. 중지된 intent를 다시 시작하는 것도 같은 호출이며, 다시 활성 상태가 됩니다. 이 호출은 `termsSetAt`을 초기화하므로 `getMinTermsAgeSec` 대기가 다시 시작되고, 우선 라우팅 옵트인을 해제합니다. 검토 화면은 이를 `getLenderIntentPriority`로 읽고 읽지 못하면 그렇다고 알려 줍니다. 진행 중인 대출은 조건을 유지합니다. `getLenderIntentLivePrincipal` 이하의 `maxExposure`도 허용되며 그 사실이 표시됩니다. 그 대출들이 충분히 끝날 때까지 새 대출은 이루어지지 않습니다. 카드 위에서 포지션은 목록에 있는 intent에 대해 대출 자산별로 `getLenderIntentsByOwner`의 `livePrincipal`과 `availableCapital`을 합산하며, 자산 간에는 합산하지 않고 대출 비율은 내림합니다. 비활성 또는 종료된 intent의 자금은 대출되지 않을 자금으로 따로 표시하고, 목록이 일부일 때는 수치가 목록의 intent만 포함한다고 밝힙니다(#3664). `active`가 false이고 예약된 자본이 없는 intent는 대출이 계속되는 동안에도 `getLenderIntentsByOwner`에서 빠지며, 소유자별 해당 대출의 온체인 목록은 없습니다. 그래서 수치는 항상 목록에 있는 intent만 포함한다고 밝히고 그 공백을 명시합니다. `livePrincipal`은 판매 후에도 원래 intent에 남습니다(`releaseIntentExposure`는 청구 시에만 해제합니다). 그래서 수치는 intent 한도에 집계된 금액으로 표시되고, 판매한 대출은 지갑이 더 이상 소유하지 않아도 계속 집계된다고 밝힙니다.
 
 <a id="offers-price-guard"></a>
 
@@ -2302,41 +1793,17 @@ Vaipakam은 지갑을 만들거나 보관하지 않습니다. 셀프 커스터�
 
 동의 단계 위에 안내는 여섯 가지 주요 위험을 나열합니다(#3661). 대출이나 대여를 여는 모든 검토 화면에는 쪽과 정산 방식에 따라 고른 "문제가 생기면" 한 줄이 붙습니다. 두 자산이 모두 유동적으로 읽히면 매각, 어느 하나가 비유동적으로 읽히면 현물이며, 게시한 제안이나 요청, 서명된 주문은 체결 시 프로토콜이 자산을 다시 분류하므로 어느 경우에나 맞는 한 줄을 씁니다. 이 줄은 하단에서도 연결되는 공개 페이지 `/risks`로 이어집니다. 이 목록은 버전 2부터 약관 본문에 포함되므로, 그 버전에 동의하면 함께 기록됩니다.
 
-<a id="rent-review"></a>
-
-### 대여: NFT 빌리기
-
-검토 화면은 오퍼를 `getOffer`(그 `rentalBufferBpsAtCreate`)로, 프로토콜의 판정과 일일 요금을 `previewAccept`로 읽고, 자체 버퍼를 기록하지 않은 오퍼에 한해 `getRiskConfig`를 읽습니다. 합계는 `amount × durationDays`에 그 몫을 더하고 프로토콜처럼 내림한 값이며, 시험 실행이 둘의 일치를 증명합니다. 대여는 서명한 `Accept`와 함께 보내는 `acceptOffer`로, NFT를 인정된 비유동 쪽으로 명시하고 담보 쪽은 없습니다. 사용 권리는 영수증 블록에서 소유자의 볼트로부터 `vaultGetNFTUserOf`(ERC-1155는 `vaultGetNFTQuantity`)로 다시 읽습니다.
-
 <a id="rent-risks"></a>
 
 ### 대여: 위험
 
 빌린 NFT는 절대 내 것이 되지 않으며, 쓸 권리는 대여가 끝나면 함께 끝납니다. 대여료와 버퍼는 대여를 위해 내 볼트에 머물고, 대여가 열려 있는 동안 출금할 수 없습니다. 약정한 모든 날이 정산되면(정산은 누구나 할 수 있습니다) 대여는 저절로 종료되고 버퍼를 청구할 수 있습니다. 그 전에는 해당 포지션 페이지에서 직접 종료하세요. 유예 기간 중에 종료하면 버퍼에서 연체료를 뗍니다. 유예 기간이 지나면 대여는 디폴트되어 내 볼트에 남은 대여료는 소유자에게, 버퍼는 프로토콜로 가고 나에게는 아무것도 돌아오지 않습니다. 전체 기간 요금이면 일찍 종료해도 전체 기간을 냅니다.
 
-<a id="rent-list"></a>
-
-### 대여: 내 NFT를 대여로 내놓기
-
-양식은 컬렉션의 표준을 ERC-165 `supportsInterface`로, 최장 기간을 `getProtocolConfigBundle`로 읽습니다. 검토 화면은 토큰을 `ownerOf`, `getApproved`, `isApprovedForAll`(ERC-1155는 `balanceOf`)로, 지불 토큰의 분류를 `getAssetPriceStatus`와 유동성 검사로, 버퍼 비율을 `getRiskConfig`로, 유예 기간을 `getEffectiveGraceSeconds`로, 프로토콜 몫을 `getTreasuryFeeBps`로 읽은 뒤 `createOffer`를 시험 실행합니다. `assetType`은 1 또는 2, `amount`와 `amountMax`는 모두 일일 요금, 담보와 이자 칸은 모두 0, `prepayAsset`은 지불 토큰입니다. 게시는 `rentalBufferBpsAtCreate`를 기록하며, 결과는 트랜잭션의 `OfferCreated` 로그와 소유자 볼트로 가는 NFT 자체의 `Transfer`(또는 `TransferSingle`) 로그에서 읽습니다.
-
-<a id="rent-list-risks"></a>
-
-### 대여: 대여로 내놓을 때의 위험
-
-오퍼가 열려 있는 동안과 대여 중에는 NFT가 내 볼트에 머물며, 오퍼나 대여가 끝날 때까지 출금할 수 없습니다. 아무도 빌리지 않았다면 처음 5분이 지난 뒤 오퍼 페이지에서 취소할 수 있습니다. 대여된 뒤에는 대여가 끝날 때까지 대여자가 NFT를 쓸 권리를 가지며, 일찍 되찾을 수 없습니다. 끝난 하루가 정산될 때마다 프로토콜 몫을 뺀 대여료가 내 볼트로 들어옵니다. 정산은 누구나 할 수 있습니다. 약정한 모든 날이 정산되면 대여는 저절로 종료되고, 대여자는 버퍼를 청구할 수 있습니다. 그 전에는 대여자가 종료하거나, 유예 기간이 지나면 누구나 디폴트로 종료할 수 있습니다. 대여자가 종료하면 아직 정산되지 않은 대여료와 연체료를 프로토콜 몫을 빼고 청구할 수 있으며, 남은 버퍼는 대여자에게 돌아갑니다. 디폴트가 되면 남은 대여료를 그 몫을 빼고 청구할 수 있으며, 버퍼는 프로토콜로 갑니다. 일시 중지 중에는 매일의 정산이 멈추고 연체료와 디폴트 기한이 뒤로 밀리지만, 대여자의 사용 기간은 늘어나지 않습니다. 만료된 오퍼는 닫힐 때까지 NFT를 내 볼트에 둡니다.
-
 <a id="rent-request"></a>
 
 ### 대여: NFT 대여 요청하기
 
 양식은 컬렉션의 표준을 ERC-165 `supportsInterface`로, 가장 긴 기간을 `getProtocolConfigBundle`에서 읽습니다. 검토 화면은 토큰 보유자를 `ownerOf`로(ERC-1155에는 보유자 목록이 없습니다), 지불 토큰의 등급을 `getAssetPriceStatus`와 유동성 검사로, 지불 토큰에 대한 지갑의 `balanceOf`와 `allowance`, 버퍼 비율을 `getRiskConfig`에서, 유예 기간을 `getEffectiveGraceSeconds`에서 읽은 뒤 `createOffer`를 드라이런합니다. `offerType`은 1, `assetType`은 1 또는 2, `amount`와 `amountMax`는 둘 다 일일 요금, 담보와 금리 필드는 모두 0, `prepayAsset`은 지불 토큰입니다. 요청을 올리면 `rentalBufferBpsAtCreate`가 기록되고 일일 요금에 기간을 곱한 값과 그 비율만큼이 대여자의 볼트로 옮겨집니다. 결과는 트랜잭션의 `OfferCreated` 로그와 볼트로 들어간 지불 토큰의 `Transfer` 로그에서 읽습니다.
-
-<a id="rent-take"></a>
-
-### 대여: 대여자의 요청 받기
-
-검토 화면은 요청을 `getOffer`(그 `rentalBufferBpsAtCreate`)로, 프로토콜의 판정을 `previewAccept`에서, 양쪽의 위험 설정, 유예 기간을 `getEffectiveGraceSeconds`에서, 프로토콜 몫을 `getTreasuryFeeBps`에서 읽고, 버퍼를 기록하지 않은 요청에 한해 `getRiskConfig`를 읽습니다. `previewAccept`는 누가 NFT를 가졌는지 확인하지 않으므로 앱이 `ownerOf`, `getApproved`, `isApprovedForAll`(ERC-1155는 `balanceOf`와 `isApprovedForAll`)로 읽습니다. 요청 받기는 서명된 `Accept`와 함께하는 `acceptOffer`입니다. 프로토콜은 NFT를 소유자의 지갑에서 소유자의 볼트로 옮기고 기간이 끝날 때까지 대여자를 사용자로 기록합니다. 결과는 트랜잭션 로그(이 요청에서 열린 대여와 소유자 볼트로 가는 NFT의 `Transfer` 또는 `TransferSingle`)와 영수증 블록의 `vaultGetNFTUserOf`에서 읽습니다. 끝난 하루분은 `autoDeductDaily(loanId)`가 지급하며, 프로토콜이 일시 중지되지 않은 동안 누구나 호출할 수 있습니다. 지급처는 소유자 포지션 NFT 보유자의 볼트이고, 나머지는 종료 때 청구합니다.
 
 <a id="rent-take-risks"></a>
 
@@ -2414,12 +1881,6 @@ NFT는 대여 기간 내내 내 볼트에 머물며, 대여가 열려 있는 동
 
 프로토콜은 오퍼나 요청의 조건이 `getOffer`의 `termsSetAt` 이후 `getMinTermsAgeSec()`초 동안 유지된 뒤에만 체결합니다(기본 5초, 1~60초 범위의 관리자 설정이며 조건을 수정할 때마다 다시 시작됩니다). 그 시간이 지나기 전에는 `previewAccept`가 `TermsTooFresh`를 보고합니다. 그러면 검토 화면은 오퍼의 `termsSetAt`, 최소 경과 시간, 블록 시각을 한 블록에서 읽어 조건이 유지되어야 하는 시간과 그 블록에서 남았던 시간을 알려 주며, 동의나 서명 단계는 보여 주지 않습니다. 검토 화면은 블록마다 체인을 다시 읽으므로 거절은 저절로 풀립니다. 이 값들을 읽을 수 없거나 읽은 블록에서 남은 시간이 없으면, 몇 초 안에 풀린다고 말하는 일반 거절을 유지합니다.
 
-<a id="desk-tape"></a>
-
-### Rate desk: 내 오퍼, 체결 목록, 체결 금리 차트
-
-내 오퍼는 생성자가 내 지갑인 래더의 오퍼이며, 인덱스가 기록한 대로 각각 상한 금액 대비 `amountFilled`를 보여 줍니다. 체결 목록은 인덱스의 `/loans/recent`를 마켓으로 한정하고 `excludeSaleVehicles`를 붙여 최신 대출 20건을 읽고, 각 대출의 개시 시점 스냅숏인 `initRateBps`와 `initPrincipal`을 보여 줍니다. 부분 상환과 `LoanExtended`가 덮어쓰는 현재 값 `interestRateBps`나 `principal`은 절대 쓰지 않습니다. 원장이 뒷받침하지 않는 금액은 미확인으로 표시됩니다. 대출은 인덱스가 그 마켓에 배치했을 때만 그 마켓에 속합니다(`marketDurationDays`, 원장이 뒷받침하는 합의 기간). 쌍의 미배치 대출은 건수로 세고 기간을 추측해 넣지 않으며, 마켓으로 한정되지 않은 응답은 거부합니다. 차트는 `/loans/rate-candles`를 읽으며, 7일은 1시간 단위, 30일은 4시간 단위, 90일과 전체 기간은 하루 단위 구간입니다. 각 구간에는 첫 번째, 최고, 최저, 마지막 합의 금리, 대출 건수, 금액이 확인된 대출에 대해 합산한 대출 금액이 담기며, 나머지는 건수로 표시합니다. 대출이 있는 구간만 반환됩니다. 선은 연속된 구간만 잇기 때문에 빈 구간은 공백으로 남으며, 인덱스가 최신 대출만 읽은 경우 차트는 가장 오래된 구간이 그려지지 않았다고 알려 줍니다. 점선 기준선은 래더에서 도출한 중간 금리이며, 변화율은 표시하지 않습니다.
-
 <a id="desk-history"></a>
 
 ### 레이트 데스크: 진행 중인 대출과 기록
@@ -2455,12 +1916,6 @@ NFT는 대여 기간 내내 내 볼트에 머물며, 대여가 열려 있는 동
 ### 프로토콜 콘솔: 읽는 스위치
 
 설정에서 읽는 것: `partialFillEnabled`, `lenderIntentEnabled`, `periodicInterestEnabled`(1a 등급), `autoExtendEnabled`, `autoRefinanceEnabled`(1b 등급), `keepersPaused`(4 등급). 이번 버전에서 이름만 표시하고 읽지 않는 것: 전체 수수료 요율, 솔버 용량 제한, 내부 매칭 청산과 할인 청산, 담보 매각 리스팅, 키퍼 보상, 위험 접근 게이트, 수수료 할인 가격 출처, 보상 보관 전환, 보상 청구 기한. 값은 실효 게터에서 오므로 거버넌스가 정하지 않은 곳에는 기본값이 적용됩니다. 0인 금리 모델, 주소, 심볼, ID는 미설정으로, 0인 더스트 하한은 꺼짐으로, 빈 유예 일정은 내장 기본값으로, 0인 `autoPauseAvailableAt`은 없음으로 표시합니다. 인덱스가 변경을 들을 수 없는 설정은 스냅샷에서 보여 줄 때 표시가 붙습니다.
-
-<a id="recover-adopt"></a>
-
-### 복구: 인수가 확인되고 서명되는 방식
-
-수치는 `untrackedHolding(user, asset, tokenId)`(ERC-20은 토큰 0)이며, `vaultBannedSource`, 지갑 자체의 심사, 보호 모드, `paused()`, `getSanctionsOracle()`, `adoptionAckTextHash()`, `adoptionNonce`와 같은 블록에서 읽습니다. 표준은 컨트랙트가 ERC-165로 밝히는 것입니다. 지갑은 도메인 `Vaipakam Vault Adoption`, 버전 `1`의 EIP-712 타입 데이터에 서명합니다: `AdoptionAcknowledgment(user, asset, kind, tokenId, declaredSource, amount, nonce, deadline, ackTextHash)`. `ackTextHash`는 선언문 정확한 바이트의 keccak-256이며, 프로토콜이 다른 해시를 묶고 있으면 앱은 서명을 요청하지 않습니다. 이어서 `adoptUntracked`가 순서대로 확인합니다: 호출자의 제재 심사, 교체로 지갑이 퇴역하지 않았는지, 기한, 서명이 호출자에게 복원되는지(그래서 컨트랙트 계정은 인수할 수 없음), 볼트 존재, 세어지지 않은 수치 대비 수량, 심사 대비 신고된 출처. 심사가 설정되지 않았거나 답할 수 없으면 거부합니다. 지목된 출처는 revert 없이 `VaultBannedFromAdoption`을 내보내고 `vaultBannedSource`를 설정하며, 그렇지 않으면 `UntrackedAdopted`가 반영을 기록합니다. 완료 카드는 영수증의 이 이벤트들에서 결과를 읽습니다.
 
 <a id="recover-disown"></a>
 

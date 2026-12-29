@@ -19,9 +19,10 @@
  */
 import { termAtFill as libTermAtFill } from '@vaipakam/lib/dueBy';
 import type { AcceptTerms } from '../abi/contractStructs';
-import { encodeAbiParameters, keccak256, type TypedDataDefinition } from 'viem';
+import { encodeAbiParameters, hashStruct, keccak256, type TypedDataDefinition, type TypedDataParameter } from 'viem';
 import { ACCEPT_COMMITMENT_TYPES, acceptTypedData, type AcceptTermsLike } from '@vaipakam/lib/acceptCommitment';
 import { TX_DEADLINE_SECONDS } from '@vaipakam/lib/txDeadline';
+import type { OfferCollateral, SingleCollateral } from './offerCollateral';
 import { NO_STAMP_BOUND, type StampBound } from '../risk/stampBound';
 
 type Hex = `0x${string}`;
@@ -77,8 +78,10 @@ export const ACCEPT_TERMS_TYPES = {
     // #4475 — a borrower acceptor's bound on the opening stamp, last in the typehash.
     { name: 'minLiquidationLtvBps', type: 'uint16' },
     { name: 'maxLiqDiscountBps', type: 'uint16' },
-    // #4734 — the offer's due-by date (unix seconds, 0 = none), last in the typehash.
+    // #4734 — the offer's due-by date (unix seconds, 0 = none).
     { name: 'dueBy', type: 'uint64' },
+    // The version of the acceptor's own vault settings, last in the typehash.
+    { name: 'settingsVersion', type: 'uint64' },
   ],
 } as const;
 
@@ -89,37 +92,26 @@ export const FILL_IOC = 2;
 
 /** The stored offer's fields the signature binds, as `getOffer` returns
  *  them, plus the creator's Full tariff opt-in, which it does not bind. */
-export interface StoredOffer {
+export interface OfferBase {
   id: bigint;
   creator: Hex;
   offerType: number;
   assetType: number;
-  collateralAssetType: number;
   lendingAsset: Hex;
-  collateralAsset: Hex;
   amount: bigint;
   amountMax: bigint;
   amountFilled: bigint;
   interestRateBps: bigint;
   interestRateBpsMax: bigint;
-  collateralAmount: bigint;
-  /** A borrower request's collateral range: `collateralAmount` is its
-   *  floor and this its ceiling (equal for a single amount; lender offers
-   *  always carry the two equal). */
-  collateralAmountMax: bigint;
-  /** Collateral of a ranged request already committed to loans. */
-  collateralAmountFilled: bigint;
   /** The term in days. On a due-by request (#4734) the protocol keeps here
    *  the term as of creation or the latest fill; the term a fill binds is
-   *  the whole days left to {@link StoredOffer.dueBy} at that fill. */
+   *  the whole days left to {@link OfferBase.dueBy} at that fill. */
   durationDays: bigint;
   /** #4734 — a borrower request's due date (unix seconds), or 0 for an
    *  offer that names a term. */
   dueBy: bigint;
   tokenId: bigint;
-  collateralTokenId: bigint;
   quantity: bigint;
-  collateralQuantity: bigint;
   prepayAsset: Hex;
   useFullTermInterest: boolean;
   allowsPartialRepay: boolean;
@@ -138,12 +130,22 @@ export interface StoredOffer {
    *  way, bit 2 = the prepay listing either way. Not in the acceptance
    *  signature: a direct accept takes the stored options as they are. */
   lifecycleFlex: number;
+  /** When it was posted (unix seconds); 0 on a signed order not yet stored. */
+  createdAt: bigint;
   expiresAt: bigint;
   accepted: boolean;
   /** Whether the creator opted into the Full fee tariff (OFF-22). Not in
    *  the signature: the protocol confirms it as the loan opens. */
   creatorFull: boolean;
 }
+
+/** A stored offer with what its collateral is. The fields of one collateral
+ *  exist only once it is known to be `single` (`isSingle`). */
+export type StoredOffer = OfferBase & OfferCollateral;
+
+/** An offer with one collateral: the only kind the ordinary acceptance
+ *  signs. */
+export type SingleOffer = OfferBase & SingleCollateral;
 
 /** `LibAcceptTerms.AcceptTerms`, typed from the compiled ABI (#4096): the
  *  message the acceptor signs and `acceptOffer` takes. */
@@ -176,6 +178,10 @@ export interface AcceptContext {
   riskTermsHash: Hex;
   nonce: bigint;
   deadline: bigint;
+  /** The version of the acceptor's own settings, as it was shown
+   *  (`shownSettingsVersion`): the protocol refuses the acceptance once the
+   *  acceptor's vault was loosened since. */
+  settingsVersion: bigint;
   /** Which legs the review showed as illiquid. The acknowledgement names an
    *  asset only when the reader was shown that leg as illiquid; a leg the
    *  protocol finds illiquid at accept that the review did not show is
@@ -195,12 +201,13 @@ export interface AcceptContext {
    *  lender acceptor binds nobody's stamp. */
   stampBound?: StampBound;
   /** A loan-sale listing's take (`linkedLoanId` names the loan it sells):
-   *  the protocol binds three fields to the running LOAN, not the listing
+   *  the protocol binds four fields to the running LOAN, not the listing
    *  (`OfferAcceptTermsFacet._bindTermsToOffer`): the amount to the loan's
-   *  live principal, the duration to the loan's own term, and the collateral
-   *  as a floor the loan must still hold. Each comes from the loan as the
+   *  live principal, the duration to the loan's own term, the due date to the
+   *  loan's own (a pause moves it), and the collateral as a floor the loan
+   *  must still hold. Each comes from the loan as the
    *  review read it. Absent for every other accept. */
-  sale?: { principal: bigint; collateralAmount: bigint; durationDays: bigint };
+  sale?: { principal: bigint; collateralAmount: bigint; durationDays: bigint; dueAt: bigint };
   /** #4734 — the time (unix seconds) the term of a due-by request is read
    *  at. Absent reads the clock now. The protocol binds the term to the
    *  whole days left at the fill, so a fill landing after the next whole
@@ -222,11 +229,11 @@ export function termAtFill(o: Pick<StoredOffer, 'durationDays' | 'dueBy'>, now: 
 }
 
 /** #4734 (Codex #4884 r5) — an offer whose term a review has resolved at
- *  the fill's clock: the same fields as {@link StoredOffer}, with
+ *  the fill's clock: the same fields as {@link SingleOffer}, with
  *  `durationDays` holding the term the fill binds. A review that shows a
  *  term and signs it carries THIS type, so what was shown is what is
  *  signed. */
-export type TermResolvedOffer = Omit<StoredOffer, 'durationDays'> & {
+export type TermResolvedOffer = Omit<SingleOffer, 'durationDays'> & {
   /** term-at-fill: the whole days a fill at the review's clock binds
    *  (`termAtFill`); on an undated offer its stored term. */
   durationDays: bigint;
@@ -238,13 +245,13 @@ export type TermResolvedOffer = Omit<StoredOffer, 'durationDays'> & {
  *  its own read's chain clock (the latest block's time), so two reviews of
  *  one offer compare the terms each stated, never a term read again at
  *  the device's clock (Codex #4884 r6). */
-export function resolveTermAt(o: StoredOffer, now: bigint): TermResolvedOffer {
+export function resolveTermAt(o: SingleOffer, now: bigint): TermResolvedOffer {
   return { ...o, durationDays: termAtFill(o, now) };
 }
 
 /** The message, from the offer as stored and the review's context. The Full
  *  fee tariff is never opted into here (an Advanced option, RW-20). */
-export function buildAcceptTerms(o: StoredOffer, ctx: AcceptContext): AcceptTermsMessage {
+export function buildAcceptTerms(o: SingleOffer, ctx: AcceptContext): AcceptTermsMessage {
   const { amount, rateBps } = roleTerms(o);
   return {
     acceptor: ctx.acceptor,
@@ -285,8 +292,10 @@ export function buildAcceptTerms(o: StoredOffer, ctx: AcceptContext): AcceptTerm
     rateFarFromAverageAcknowledged: false,
     minLiquidationLtvBps: (ctx.stampBound ?? NO_STAMP_BOUND).minLiquidationLtvBps,
     maxLiqDiscountBps: (ctx.stampBound ?? NO_STAMP_BOUND).maxLiqDiscountBps,
-    // #4734 — bound by equality against the offer (`OfferTermsMismatch(25)`).
-    dueBy: o.dueBy,
+    // #4734 — bound by equality against the offer (`OfferTermsMismatch(25)`),
+    // or, for a loan bought, against its due date (`SaleLoanDueDateDiffers`).
+    dueBy: ctx.sale?.dueAt ?? o.dueBy,
+    settingsVersion: ctx.settingsVersion,
   };
 }
 
@@ -306,6 +315,13 @@ export function acceptSigningRequest(
   // The builder types its message loosely; it carries exactly the `Accept`
   // fields (the lib's test pins them to the contract's type string).
   return acceptTypedData(terms as unknown as AcceptTermsLike, chainId, vault) as never;
+}
+
+/** The acceptance's EIP-712 struct hash: what the acceptor's own send of an
+ *  NFT to its vault names in place of a signature (#4988). */
+export function acceptHash(terms: AcceptTerms): Hex {
+  const typed = acceptTypedData(terms as unknown as AcceptTermsLike, 0, '0x0000000000000000000000000000000000000000');
+  return hashStruct({ data: typed.message as Record<string, unknown>, primaryType: 'Accept', types: typed.types as unknown as Record<string, TypedDataParameter[]> });
 }
 
 /** A fresh replay nonce: 128 random bits, so two reviews never collide. */

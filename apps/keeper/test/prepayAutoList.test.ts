@@ -1,6 +1,6 @@
 /**
- * #2984 — the grace auto-list pass: `autoListAtFloorOnGrace` for NFT-collateral
- * loans in their grace window, run against a fake Diamond that applies the
+ * #2984 — the grace NFT sale pass: `autoListAtFloorOnGrace` for NFT-collateral
+ * loans in their grace window (#3334), run against a fake Diamond that applies the
  * contract's own admission rules to each call.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -15,15 +15,21 @@ import {
   type PublicClient,
 } from 'viem';
 import { SEND_RESERVE_MS, STAGE_RESERVE_MS } from '../src/runWindow';
-import { ABI, LOANS_PER_RUN, MAX_ATTEMPTS_PER_RUN, autoListOnce, describeReport, listingEvent, notApplicable } from '../src/prepayAutoList';
+import { ABI, LOANS_PER_RUN, MAX_ATTEMPTS_PER_RUN, autoListOnce, describeReport, notApplicable, saleEvents } from '../src/prepayAutoList';
 import type { KeeperContext } from '../src/keeper';
 
 const CHAIN = 84532;
 const DIAMOND: Address = '0x00000000000000000000000000000000000000c1';
 const KEEPER: Address = '0x00000000000000000000000000000000000000ee';
-const HOLDER: Address = '0x00000000000000000000000000000000000000b0';
 const NOW = 1_000_000n;
 const ZERO_HASH = `0x${'0'.repeat(64)}` as Hex;
+
+/** The arguments of the refusals the fake raises by name. */
+const ARGS: Record<string, readonly unknown[]> = {
+  NftSaleOrderCurrent: [1n],
+  RouteConflict: [1n, 1, 2],
+  SiblingParallelSaleListingLive: [1n, 1n],
+};
 
 function revert(errorName: string, args: readonly unknown[] = []): ContractFunctionRevertedError {
   return new ContractFunctionRevertedError({ abi: ABI, data: encodeErrorResult({ abi: ABI, errorName, args } as never), functionName: 'x' });
@@ -52,6 +58,11 @@ const updated = (loanId: bigint, newAskPrice: bigint) =>
     newAuctionEndTime: 0n,
   });
 
+const started = (loanId: bigint, startPrice: bigint, endPrice: bigint) =>
+  logOf('NftSaleStarted', { loanId, by: KEEPER, payAsset: DIAMOND, startPrice, endPrice, slowFrom: endPrice, saleFor: 3000, halvings: 10 });
+const notPosted = (loanId: bigint, errorName: string) =>
+  logOf('NftSaleOrderNotPosted', { loanId, reason: encodeErrorResult({ abi: ABI, errorName, args: ARGS[errorName] ?? [] } as never).slice(0, 10) });
+
 interface Loan {
   status: number;
   assetType: number;
@@ -60,11 +71,14 @@ interface Loan {
   maturity: bigint;
   graceEnd: bigint;
   optedOut: boolean;
-  holder: Address;
-  sanctioned: boolean;
-  /** The listed ask, or null with none up. */
+  /** Whether its sale runs, what the NFT costs now, and where that ends. */
+  started: boolean;
+  price: bigint;
+  end: bigint;
+  /** What the listed order asks, or null with none up. */
   ask: bigint | null;
-  floor: bigint;
+  /** Another sale of the same collateral is live. */
+  busy: boolean;
 }
 
 const inGraceLoan = (over: Partial<Loan> = {}): Loan => ({
@@ -75,10 +89,11 @@ const inGraceLoan = (over: Partial<Loan> = {}): Loan => ({
   maturity: NOW - 60n,
   graceEnd: NOW + 3600n,
   optedOut: false,
-  holder: HOLDER,
-  sanctioned: false,
+  started: false,
+  price: 9000n,
+  end: 1000n,
   ask: null,
-  floor: 1000n,
+  busy: false,
   ...over,
 });
 
@@ -86,6 +101,7 @@ class FakeDiamond {
   chainServed = CHAIN;
   now = NOW;
   paused = false;
+  saleOn = true;
   enabled = true;
   bufferBps = 500n;
   loans = new Map<bigint, Loan>();
@@ -98,6 +114,10 @@ class FakeDiamond {
     if (this.failing.has(functionName)) throw new Error(`${functionName} unavailable`);
     const a = args as readonly any[];
     switch (functionName) {
+      case 'nftSaleEnabled':
+        return this.saleOn;
+      case 'nftSale':
+        return { started: this.loans.get(a[0])!.started };
       case 'getPrepayListingEnabled':
         return this.enabled;
       case 'getPrepayListingBufferBps':
@@ -149,25 +169,27 @@ class FakeDiamond {
     );
 
   /** The contract's order of checks, in the parts the pass can meet. */
-  private admit(loanId: bigint, caller: Address): () => void {
+  private admit(loanId: bigint): () => void {
     if (this.paused) throw revert('EnforcedPause');
     const l = this.loans.get(loanId)!;
+    if (!this.saleOn) throw revert('NftSaleOff');
     if (l.status !== 0) throw revert('PrepayLoanNotActive', [loanId, l.status]);
-    if (!this.enabled) throw revert('PrepayListingDisabled');
     if (l.optedOut) throw revert('AutoListBorrowerOptedOut', [loanId]);
     if (this.now < l.maturity) throw revert('GraceNotStarted', [loanId, this.now, l.maturity]);
     if (this.now >= l.graceEnd) throw revert('GraceExpired', [loanId, this.now, l.graceEnd]);
-    if (caller === l.holder) throw revert('NotEligibleAutoLister', [caller]);
-    if (l.sanctioned) throw revert('BorrowerSanctioned', [loanId, l.holder]);
-    if (l.ask !== null && l.ask <= l.floor) throw revert('AutoListAlreadyAtOrBelowFloor', [loanId]);
+    const why = !this.enabled ? 'PrepayListingDisabled' : l.busy ? 'RouteConflict' : l.ask === l.price ? 'NftSaleOrderCurrent' : null;
+    // Only a start goes on without its order.
+    if (l.started && why !== null) throw revert(why, ARGS[why] ?? []);
     return () => {
-      this.lastLogs = [l.ask === null ? posted(loanId, l.floor) : updated(loanId, l.floor)];
-      l.ask = l.floor;
+      const order = why !== null ? notPosted(loanId, why) : l.ask === null ? posted(loanId, l.price) : updated(loanId, l.price);
+      this.lastLogs = [...(l.started ? [] : [started(loanId, l.price, l.end)]), order];
+      l.started = true;
+      if (why === null) l.ask = l.price;
     };
   }
 
-  simulateContract = async ({ args, account }: { args: readonly unknown[]; account: { address: Address } }) => {
-    this.admit(args[0] as bigint, account.address);
+  simulateContract = async ({ args }: { args: readonly unknown[] }) => {
+    this.admit(args[0] as bigint);
     return { result: undefined };
   };
 
@@ -190,7 +212,7 @@ class FakeDiamond {
       wallet: {
         account: { address: keeper },
         writeContract: async ({ args }: { args: readonly unknown[] }) => {
-          this.admit(args[0] as bigint, keeper)();
+          this.admit(args[0] as bigint)();
           this.sent.push(args[0] as bigint);
           return `0x${'1'.repeat(64)}`;
         },
@@ -208,16 +230,18 @@ describe('notApplicable', () => {
     expect(notApplicable({ ...base, allowsPrepayListing: false }, false)).toBe('its terms do not allow a prepay listing');
     expect(notApplicable({ ...base, collateralAssetType: 0 }, false)).toBe('its collateral is not an NFT');
     expect(notApplicable({ ...base, assetType: 1 }, false)).toBe('its principal is not an ERC-20');
-    expect(notApplicable(base, true)).toBe('the borrower opted out of auto-listing');
+    expect(notApplicable(base, true)).toBe('the borrower opted out of the sale');
   });
 });
 
-describe('listingEvent', () => {
-  it('reads the ask from the Diamond\'s own event for this loan only', () => {
-    expect(listingEvent(DIAMOND, 1n, [posted(1n, 900n)])).toEqual({ kind: 'posted', ask: 900n });
-    expect(listingEvent(DIAMOND, 1n, [updated(1n, 800n)])).toEqual({ kind: 'rotated', ask: 800n });
-    expect(listingEvent(DIAMOND, 1n, [posted(2n, 900n)]), 'another loan').toBeNull();
-    expect(listingEvent(DIAMOND, 1n, [{ ...posted(1n, 900n), address: KEEPER }]), 'another contract').toBeNull();
+describe('saleEvents', () => {
+  const none = { started: null, order: null, noOrder: null };
+  it('reads what a call did from the Diamond\'s own events for this loan only', () => {
+    expect(saleEvents(DIAMOND, 1n, [started(1n, 900n, 100n), posted(1n, 900n)])).toEqual({ started: { from: 900n, to: 100n }, order: { kind: 'posted', ask: 900n }, noOrder: null });
+    expect(saleEvents(DIAMOND, 1n, [updated(1n, 800n)])).toEqual({ ...none, order: { kind: 'renewed', ask: 800n } });
+    expect(saleEvents(DIAMOND, 1n, [started(1n, 900n, 100n), notPosted(1n, 'ExecutorNotSet')])).toEqual({ ...none, started: { from: 900n, to: 100n }, noOrder: 'ExecutorNotSet' });
+    expect(saleEvents(DIAMOND, 1n, [posted(2n, 900n)]), 'another loan').toEqual(none);
+    expect(saleEvents(DIAMOND, 1n, [{ ...posted(1n, 900n), address: KEEPER }]), 'another contract').toEqual(none);
   });
 });
 
@@ -240,15 +264,43 @@ describe('a run', () => {
       visit: opts.visit ?? 0,
     });
 
-  it('posts a floor listing for an in-grace NFT loan with none up, and rotates one above the floor', async () => {
+  it('starts the sale of an in-grace NFT, renews the order of a running one, and leaves a current one alone', async () => {
     d.loans.set(1n, inGraceLoan());
-    d.loans.set(2n, inGraceLoan({ ask: 5000n, floor: 1200n }));
+    d.loans.set(2n, inGraceLoan({ started: true, price: 1200n, ask: 5000n }));
+    d.loans.set(3n, inGraceLoan({ started: true, price: 1200n, ask: 1200n }));
     const r = await run();
     expect(d.sent).toEqual([1n, 2n]);
-    expect(r.posted).toEqual([{ loanId: 1n, ask: 1000n }]);
-    expect(r.rotated).toEqual([{ loanId: 2n, ask: 1200n }]);
-    expect(r.inGrace).toBe(2);
-    expect(describeReport(r)).toContain('posted=1@1000 rotated=2@1200');
+    expect(r.started).toEqual([{ loanId: 1n, from: 9000n, to: 1000n }]);
+    expect(r.posted).toEqual([{ loanId: 1n, ask: 9000n }]);
+    expect(r.renewed).toEqual([{ loanId: 2n, ask: 1200n }]);
+    expect(r.current, 'nothing to renew is no refusal').toEqual([3n]);
+    expect(r.declined).toEqual([]);
+    expect(r.refused.size).toBe(0);
+    expect(r.inGrace).toBe(3);
+    expect(describeReport(r)).toContain('started=1@9000->1000 orders-posted=1@9000 orders-renewed=2@1200 current=3');
+  });
+
+  it('says why a started sale has no marketplace order, and asks for the order again', async () => {
+    d.loans.set(1n, inGraceLoan({ busy: true }));
+    const r = await run();
+    expect(r.started).toHaveLength(1);
+    expect(r.withoutOrder).toEqual(['loan 1: RouteConflict']);
+    expect((await run()).declined).toEqual(['loan 1: another sale of the same collateral is already live']);
+    d.loans.get(1n)!.busy = false;
+    expect((await run()).posted).toEqual([{ loanId: 1n, ask: 9000n }]);
+  });
+
+  it('starts sales where marketplace listings are off, and leaves a running one alone', async () => {
+    d.enabled = false;
+    d.loans.set(1n, inGraceLoan());
+    d.loans.set(2n, inGraceLoan({ started: true }));
+    const r = await run();
+    expect(d.sent).toEqual([1n]);
+    expect(r.withoutOrder).toEqual(['loan 1: PrepayListingDisabled']);
+    expect(r.current).toEqual([2n]);
+    const again = await run();
+    expect(d.sent).toEqual([1n]);
+    expect(again.refused.size).toBe(0);
   });
 
   it('leaves loans before maturity and past grace alone, without a simulation', async () => {
@@ -270,23 +322,20 @@ describe('a run', () => {
     expect(d.sent).toEqual([]);
     expect(r.notApplicable).toEqual([
       'loan 1: its collateral is not an NFT',
-      'loan 2: the borrower opted out of auto-listing',
+      'loan 2: the borrower opted out of the sale',
       'loan 3: its terms do not allow a prepay listing',
     ]);
   });
 
   it('names the contract\'s loan refusals and keeps going; they are not the run\'s refusals', async () => {
-    d.loans.set(1n, inGraceLoan({ ask: 1000n })); // already at the floor
-    d.loans.set(2n, inGraceLoan({ sanctioned: true }));
-    d.loans.set(3n, inGraceLoan({ holder: KEEPER }));
-    d.loans.set(4n, inGraceLoan());
+    d.loans.set(1n, inGraceLoan({ started: true, busy: true }));
+    d.loans.set(2n, inGraceLoan());
+    d.loans.set(3n, inGraceLoan({ started: true, ask: 9000n }));
+    vi.spyOn(d, 'simulateContract').mockRejectedValueOnce(revert('SiblingParallelSaleListingLive', ARGS.SiblingParallelSaleListingLive));
     const r = await run();
-    expect(d.sent).toEqual([4n]);
-    expect(r.declined).toEqual([
-      'loan 1: already listed at or below the floor, on live legs',
-      'loan 2: the borrower-position holder is sanctioned, so no sale surplus may go to them',
-      'loan 3: this keeper holds the borrower position, so the auto-list is not its call',
-    ]);
+    expect(d.sent).toEqual([2n]);
+    expect(r.declined).toEqual(['loan 1: another sale of the same collateral is already live']);
+    expect(r.current).toEqual([3n]);
     expect(r.refused.size).toBe(0);
     expect(r.stopped).toBeNull();
   });
@@ -366,11 +415,11 @@ describe('a run', () => {
     expect(d.sent).toEqual([1n]);
   });
 
-  it('says why nothing can be listed when listings are off or no buffer is set', async () => {
+  it('says why no sale can start when the sale is off or no buffer is set', async () => {
     d.loans.set(1n, inGraceLoan());
-    d.enabled = false;
-    expect((await run()).skipped).toContain('disabled');
-    d.enabled = true;
+    d.saleOn = false;
+    expect((await run()).skipped).toContain('switched off');
+    d.saleOn = true;
     d.bufferBps = 0n;
     expect((await run()).skipped).toContain('buffer is not configured');
     expect(d.sent).toEqual([]);

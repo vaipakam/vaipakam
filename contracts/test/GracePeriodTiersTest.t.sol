@@ -12,7 +12,7 @@ import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /// @title GracePeriodTiersTest
 /// @notice Pinpoint coverage for the duration-tiered grace period defined
-///         in LibVaipakam.gracePeriod() (T-044 schedule):
+///         in LibGraceSchedule.period, schedule 0 (T-044):
 ///
 ///           durationDays < 7    → 1 hour
 ///           durationDays < 30   → 1 day

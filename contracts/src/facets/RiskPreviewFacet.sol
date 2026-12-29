@@ -8,7 +8,6 @@ import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibRiskAccess} from "../libraries/LibRiskAccess.sol";
 import {RiskAccessFacet} from "./RiskAccessFacet.sol";
 import {LibSignedOffer} from "../libraries/LibSignedOffer.sol";
-import {CollateralConcentrationFacet} from "./CollateralConcentrationFacet.sol";
 import {OracleFacet} from "./OracleFacet.sol";
 import {OfferPreviewFacet} from "./OfferPreviewFacet.sol";
 import {LibRiskMath} from "../libraries/LibRiskMath.sol";
@@ -57,7 +56,7 @@ contract RiskPreviewFacet {
     ///         warning) was retired by #3231 and is never returned.
     /// @dev    The WHOLE decision lives HERE, not in OfferAcceptFacet: that facet
     ///         sits at the EIP-170 ceiling, and the classification chain
-    ///         (`previewActorBlock` → `_pairRequiredLevel` → `_isBlueChip` …) is
+    ///         (`previewActorBlock` → `_pairRequiredLevel` → `_isFirstLevel` …) is
     ///         already linked into this preview facet. It even folds in the master-
     ///         switch so OfferAcceptFacet pays for a single staticcall and a
     ///         two-way branch. Builds the PairId the SAME way the matching accept
@@ -83,12 +82,19 @@ contract RiskPreviewFacet {
     {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         if (!LibVaipakam.cfgRiskAccessGateEnabled()) return 0;
-        LibRiskAccess.PairId memory pair = _acceptGatePair(s, offerId);
-        if (s.saleOfferToLoanId[offerId] != 0) {
+        uint256 soldId = s.saleOfferToLoanId[offerId];
+        if (soldId != 0) {
             // Sale vehicle: only the BUYER (`acceptor`) is gated, against the sold
-            // loan's pair (the exiting seller is exempt — Codex #729 r4).
-            return LibRiskAccess.previewActorBlock(s, acceptor, pair);
+            // loan's pair (the exiting seller is exempt — Codex #729 r4), one
+            // pair per asset of its collateral (#4537): the first block found.
+            address[] memory held = LibLoanCollateral.assets(s.loans[soldId]);
+            for (uint256 i; i < held.length; ++i) {
+                uint8 code = LibRiskAccess.previewActorBlock(s, acceptor, _soldPair(s.loans[soldId], held[i]));
+                if (code != 0) return code;
+            }
+            return 0;
         }
+        LibRiskAccess.PairId memory pair = _acceptGatePair(s, offerId);
         // Normal offer: the creator's side (#3744: the holder of the offer's
         // token) is re-gated against the LIVE state, then the
         // acceptor, both against standing consent (#3231).
@@ -305,22 +311,35 @@ contract RiskPreviewFacet {
     {
         uint256 saleLoanId = s.saleOfferToLoanId[offerId];
         if (saleLoanId != 0) {
+            // One pair is answered, so a basket is refused here: its pairs are
+            // the loan's terms with each asset `previewBasketAccept` names.
             LibVaipakam.Loan storage sold = s.loans[saleLoanId];
-            return LibRiskAccess.PairId({
-                lendAsset: sold.principalAsset,
-                lendType: sold.assetType,
-                lendTokenId: sold.tokenId,
-                collAsset: LibLoanCollateral.asset(sold),
-                collType: LibLoanCollateral.assetType(sold),
-                collTokenId: LibLoanCollateral.tokenId(sold),
-                prepayAsset: sold.prepayAsset
-            });
+            return _soldPair(sold, LibLoanCollateral.asset(sold));
         }
         LibVaipakam.Offer storage o = s.offers[offerId];
         return _ownLegsPair(
             o.lendingAsset, o.assetType, o.tokenId, LibLoanCollateral.asset(o), LibLoanCollateral.assetType(o), LibLoanCollateral.tokenId(o),
             o.prepayAsset
         );
+    }
+
+    /// @dev The pair of sold loan `sold` with `collAsset` as its collateral: a
+    ///      single collateral keeps its kind and token id, a basket's asset is
+    ///      an ERC-20.
+    function _soldPair(LibVaipakam.Loan storage sold, address collAsset)
+        private
+        view
+        returns (LibRiskAccess.PairId memory p)
+    {
+        p.lendAsset = sold.principalAsset;
+        p.lendType = sold.assetType;
+        p.lendTokenId = sold.tokenId;
+        p.collAsset = collAsset;
+        p.prepayAsset = sold.prepayAsset;
+        if (!LibLoanCollateral.isBasket(sold)) {
+            p.collType = LibLoanCollateral.assetType(sold);
+            p.collTokenId = LibLoanCollateral.tokenId(sold);
+        }
     }
 
     /// @dev The pair an offer that is not a lender-sale vehicle is gated
@@ -362,11 +381,10 @@ contract RiskPreviewFacet {
      *      risk read, beside the other origination risk previews. The match core
      *      ({LibOfferMatch}) is compiled into four facets; it asks here by
      *      self-call so the rule, and its bytecode, live once. Under
-     *      depth-tiered LTV the cap is min(per-asset init-LTV ceiling, the
-     *      collateral tier's cap), as `LibNewLoanRisk.requireAdmissible`
-     *      applies it; a Tier-0 collateral caps at 0, so the floor is
-     *      `type(uint256).max` and the cap 0. Otherwise the floor is the
-     *      HF admission floor. Reverts when a liquid leg has no usable price
+     *      either regime both bounds hold a loan to the new-loan cap and to
+     *      its health floor ({CollateralConcentrationFacet.newLoanFigures}),
+     *      as `LibNewLoanRisk` applies them; `tiered` only says which refusal
+     *      the opening would give. Reverts when a liquid leg has no usable price
      *      (#2419), as the binding gate does.
      */
     function initRiskBounds(address lendingAsset, address collateralAsset, uint256 amount, uint256 collateral)
@@ -379,15 +397,7 @@ contract RiskPreviewFacet {
             OracleFacet(address(this)).checkLiquidity(collateralAsset)
         )) return (0, false, type(uint256).max);
         tiered = LibVaipakam.cfgDepthTieredLtvEnabled();
-        if (tiered) {
-            // #3685 — the one host of the new-loan cap (tier, asset ceiling
-            // and the concentration step), as loan creation reads it.
-            (uint256 capBps,,,) = CollateralConcentrationFacet(address(this)).newLoanInitLtvCapBps(collateralAsset);
-            floor = LibRiskMath.minCollateralForLtvCap(amount, lendingAsset, collateralAsset, capBps);
-            amountCap = LibRiskMath.maxLendingForLtvCap(collateral, lendingAsset, collateralAsset, capBps);
-        } else {
-            floor = LibRiskMath.minCollateralForLending(amount, lendingAsset, collateralAsset);
-            amountCap = LibRiskMath.maxLendingForCollateral(collateral, lendingAsset, collateralAsset);
-        }
+        floor = LibRiskMath.minCollateralForLending(amount, lendingAsset, collateralAsset);
+        amountCap = LibRiskMath.maxLendingForCollateral(collateral, lendingAsset, collateralAsset);
     }
 }

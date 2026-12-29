@@ -46,6 +46,13 @@ library LibSlotAsNew {
         if (loan.principal < intent.minFillAmount) revert LibIntentFill.LenderIntentFillBelowMin();
     }
 
+    /// @notice The latest due date a loan the slot opened now could have: its
+    ///         longest term from now, or its lend-until when that is earlier.
+    function latestDue(LibVaipakam.LenderIntent memory intent) internal view returns (uint256 due) {
+        due = block.timestamp + uint256(intent.maxDurationDays) * 1 days;
+        if (intent.lendUntil != 0 && intent.lendUntil < due) due = intent.lendUntil;
+    }
+
     /// @notice The loan's maturity, whether it fits the slot's longest term
     ///         and lend-until counted from now, and the slot's effective rate
     ///         floor for the whole days the loan has left (#3635 A: a linked
@@ -57,8 +64,7 @@ library LibSlotAsNew {
         returns (bool termFits, uint256 maturity, uint256 floorBps)
     {
         maturity = LibLoanClock.maturity(loan);
-        termFits = maturity <= block.timestamp + uint256(intent.maxDurationDays) * 1 days
-            && (intent.lendUntil == 0 || maturity <= intent.lendUntil);
+        termFits = maturity <= latestDue(intent);
         // A term that does not fit is refused first, so the floor (which may
         // refuse by name for an unusable link) is read only for one that does.
         if (!termFits) return (false, maturity, 0);

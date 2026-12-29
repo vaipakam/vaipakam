@@ -9,6 +9,8 @@ import {
     DeployDiamondFailingVerificationProbe
 } from "./DeployDiamondVerificationProbes.sol";
 import {Deployments} from "../../script/lib/Deployments.sol";
+import {VaultBeacon} from "../../src/VaultBeacon.sol";
+import {VaultFactoryFacet} from "../../src/facets/VaultFactoryFacet.sol";
 import {WrappedEth} from "../../script/lib/WrappedEth.sol";
 import {PriceGuardDeployment} from "../../script/lib/PriceGuardDeployment.sol";
 import {LibTestPriceGuard} from "../helpers/LibTestPriceGuard.sol";
@@ -289,6 +291,16 @@ contract DeployArtifactCompletenessTest is Test {
             (address diamond, string memory artifactJson) =
                 _deployWritingArtifact("every-loupe-facet-address", ids[c]);
 
+            // An app works out vault addresses from these two, so they must be
+            // the beacon the Diamond uses and that beacon's own code hash.
+            VaultBeacon beacon = VaultBeacon(VaultFactoryFacet(diamond).getVaultBeacon());
+            assertEq(vm.parseJsonAddress(artifactJson, ".vaultBeacon"), address(beacon), "recorded vault beacon");
+            assertEq(
+                vm.parseJsonBytes32(artifactJson, ".vaultProxyInitCodeHash"),
+                beacon.PROXY_INIT_CODE_HASH(),
+                "recorded vault creation code hash"
+            );
+
             address[] memory live = IDiamondLoupe(diamond).facetAddresses();
             assertGt(
                 live.length,
@@ -312,65 +324,17 @@ contract DeployArtifactCompletenessTest is Test {
         }
     }
 
-    // ── 2. The facet the enumeration cannot see ───────────────────────
+    // ── 2. The enumeration is the whole Diamond ───────────────────────
 
-    /// @notice `diamondCutFacet` is recorded too — asserted separately,
-    ///         because the enumeration above structurally cannot reach it.
-    ///
-    /// @dev    `VaipakamDiamond`'s constructor installs that facet by writing
-    ///         `selectorToFacetAndPosition[IDiamondCut.diamondCut.selector]
-    ///         .facetAddress` DIRECTLY, without pushing into the
-    ///         `facetAddresses` array or the per-facet selector list. So
-    ///         `facetAddresses()` never reports it, and test 1 above would keep
-    ///         its green tick with `writeFacet("diamondCutFacet", …)` deleted —
-    ///         leaving the artifact incomplete for the one facet that can never
-    ///         be re-cut, since removing the cut function removes the ability to
-    ///         cut. (Found by Codex on #1798 r9. The withdrawn `[4c]` carried a
-    ///         `cutFacet` exception for this same reason, in its reverse
-    ///         direction; the knowledge existed and did not survive into the
-    ///         replacement design, which is why it is written down here.)
-    ///
-    ///         The middle assertion is not decoration. It pins the structural
-    ///         claim that makes this test necessary at all: the day
-    ///         `diamondCut` starts appearing in the enumeration, this test
-    ///         becomes redundant and should say so out loud rather than quietly
-    ///         duplicating test 1.
-    function test_DiamondCutFacet_IsRecordedAlthoughUnenumerated() public {
-        uint256[] memory ids = _chainIds();
-        for (uint256 c; c < ids.length; ++c) {
-            // #4365 — each network's deploy from the same state: the plan
-            // rows of one namespace land at one address, so a second deploy
-            // in the namespace would find them taken.
-            uint256 snap = vm.snapshotState();
+    /// @notice The loupe lists the facet the constructor installs too, so
+    ///         test 1 above covers every facet there is, `diamondCutFacet`
+    ///         included.
+    function test_DiamondCutFacet_IsEnumeratedAndRecorded() public {
         (address diamond, string memory artifactJson) =
-            _deployWritingArtifact("diamond-cut-facet", ids[c]);
-
-        address cutFacet = IDiamondLoupe(diamond).facetAddress(
-            IDiamondCut.diamondCut.selector
-        );
-        assertTrue(
-            cutFacet != address(0),
-            "diamondCut is not routed - the Diamond cannot be upgraded"
-        );
-
-        address[] memory live = IDiamondLoupe(diamond).facetAddresses();
-        for (uint256 i; i < live.length; ++i) {
-            assertTrue(
-                live[i] != cutFacet,
-                "facetAddresses() now enumerates the constructor-installed cut facet - test 1 already covers it, so fold this test into that one rather than leaving two"
-            );
-        }
-
-        assertTrue(
-            _recordedAsFacet(artifactJson, cutFacet),
-            string.concat(
-                "on chain ",
-                vm.toString(ids[c]),
-                ": diamondCutFacet is installed by the constructor but appears under no `.facets.*` key in addresses.json - facetAddresses() cannot see it, so nothing else would have caught this"
-            )
-        );
-            vm.revertToState(snap);
-        }
+            _deployWritingArtifact("diamond-cut-facet", _chainIds()[0]);
+        address cutFacet = IDiamondLoupe(diamond).facetAddress(IDiamondCut.diamondCut.selector);
+        assertEq(IDiamondLoupe(diamond).facetAddresses()[0], cutFacet);
+        assertTrue(_recordedAsFacet(artifactJson, cutFacet));
     }
 
     // ── 3. The redirect refuses rather than quietly meaning something ──

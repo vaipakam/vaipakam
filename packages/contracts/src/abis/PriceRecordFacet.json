@@ -1,0 +1,366 @@
+[
+  {
+    "type": "function",
+    "name": "checkpointHourlyPrices",
+    "inputs": [
+      {
+        "name": "assets",
+        "type": "address[]",
+        "internalType": "address[]"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "fillPriceDay",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "day",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "rounds",
+        "type": "uint80[]",
+        "internalType": "uint80[]"
+      },
+      {
+        "name": "ethRounds",
+        "type": "uint80[]",
+        "internalType": "uint80[]"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "getFilledPriceDay",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "day",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "tuple",
+        "internalType": "struct LibVaipakam.FilledPriceDay",
+        "components": [
+          {
+            "name": "low",
+            "type": "uint128",
+            "internalType": "uint128"
+          },
+          {
+            "name": "high",
+            "type": "uint128",
+            "internalType": "uint128"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "getFinishedPriceDays",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "list",
+        "type": "tuple[]",
+        "internalType": "struct PriceRecordFacet.FinishedDay[]",
+        "components": [
+          {
+            "name": "day",
+            "type": "uint32",
+            "internalType": "uint32"
+          },
+          {
+            "name": "swingBps",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "missing",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "filled",
+            "type": "bool",
+            "internalType": "bool"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "getHourlyPriceCheckpoint",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "hourIndex",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "getHourlyPriceCheckpointVersion",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "hourIndex",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "guard",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "guardEpoch",
+        "type": "uint64",
+        "internalType": "uint64"
+      },
+      {
+        "name": "registryEpoch",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "getPriceSwingSteps",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "tuple",
+        "internalType": "struct LibVaipakam.PriceSwingSteps",
+        "components": [
+          {
+            "name": "step1Bps",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "step2Bps",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "step3Bps",
+            "type": "uint16",
+            "internalType": "uint16"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "getRunningPriceDay",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "tuple",
+        "internalType": "struct LibVaipakam.PriceDay",
+        "components": [
+          {
+            "name": "low",
+            "type": "uint128",
+            "internalType": "uint128"
+          },
+          {
+            "name": "high",
+            "type": "uint128",
+            "internalType": "uint128"
+          },
+          {
+            "name": "last",
+            "type": "uint128",
+            "internalType": "uint128"
+          },
+          {
+            "name": "registryEpoch",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "day",
+            "type": "uint32",
+            "internalType": "uint32"
+          },
+          {
+            "name": "hoursSeen",
+            "type": "uint24",
+            "internalType": "uint24"
+          },
+          {
+            "name": "guard",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "guardEpoch",
+            "type": "uint64",
+            "internalType": "uint64"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "priceSwing",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "tuple",
+        "internalType": "struct LibPriceDays.Swing",
+        "components": [
+          {
+            "name": "level",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "swingBps",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "daysOnRecord",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "daysMissing",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "daysFilled",
+            "type": "uint8",
+            "internalType": "uint8"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "setPriceSwingSteps",
+    "inputs": [
+      {
+        "name": "step1Bps",
+        "type": "uint16",
+        "internalType": "uint16"
+      },
+      {
+        "name": "step2Bps",
+        "type": "uint16",
+        "internalType": "uint16"
+      },
+      {
+        "name": "step3Bps",
+        "type": "uint16",
+        "internalType": "uint16"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "widenPriceDay",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "day",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "round",
+        "type": "uint80",
+        "internalType": "uint80"
+      },
+      {
+        "name": "ethRound",
+        "type": "uint80",
+        "internalType": "uint80"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  }
+]

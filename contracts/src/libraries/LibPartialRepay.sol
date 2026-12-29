@@ -2,8 +2,9 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "./LibVaipakam.sol";
-import {LibLoanClock} from "./LibLoanClock.sol";
 import {LibEntitlement} from "./LibEntitlement.sol";
+import {LibPartialSwapPlan} from "./LibPartialSwapPlan.sol";
+import {LibRepayWindow} from "./LibRepayWindow.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {RepayFacet} from "../facets/RepayFacet.sol";
 
@@ -35,7 +36,7 @@ library LibPartialRepay {
     ///         refinance request) are made by the entry and the preview
     ///         around it.
     /// @dev    In the entry's order: status, the lender's consent, a zero
-    ///         amount, the ERC-20 floor, the grace end, then the ERC-20
+    ///         amount, the ERC-20 floor, the repayment window, then the ERC-20
     ///         "retires the whole principal" refusal, or the rental's day and
     ///         prepay bounds. A code rather than encoded bytes, so the
     ///         size-tight entry carries only its reverts ({revertFor}).
@@ -47,12 +48,9 @@ library LibPartialRepay {
         if (erc20) {
             // #956 — the floor is in ERC-20 principal units; a rental's
             // `partialAmount` is a day count, so it has its own bounds below.
-            uint256 minPartial = (loan.principal *
-                LibVaipakam.storageSlot().assetRiskParams[loan.principalAsset].minPartialBps) /
-                LibVaipakam.BASIS_POINTS;
-            if (partialAmount < minPartial) return Refusal.AmountTooSmall;
+            if (partialAmount < LibPartialSwapPlan.minPrincipal(loan)) return Refusal.AmountTooSmall;
         }
-        if (block.timestamp > LibLoanClock.graceEnd(loan)) return Refusal.PastGrace;
+        if (LibRepayWindow.closedInPart(loan)) return Refusal.PastGrace;
         if (erc20) {
             // #921 item 3 — a "partial" that retires the whole principal goes
             // through the full repayment instead.
@@ -74,6 +72,7 @@ library LibPartialRepay {
         if (r == Refusal.PastGrace) revert RepayFacet.RepaymentPastGracePeriod();
         if (r == Refusal.RetiresFullPrincipal) revert RepayFacet.PartialWouldRetireFullPrincipal();
         if (r == Refusal.PrepayShort) revert RepayFacet.InsufficientPrepay();
+        if (r == Refusal.TooManyDays) revert RepayFacet.PartialAboveRemainingDays();
         revert RepayFacet.InsufficientPartialAmount();
     }
 
@@ -88,6 +87,7 @@ library LibPartialRepay {
             return abi.encodeWithSelector(RepayFacet.PartialWouldRetireFullPrincipal.selector);
         }
         if (r == Refusal.PrepayShort) return abi.encodeWithSelector(RepayFacet.InsufficientPrepay.selector);
+        if (r == Refusal.TooManyDays) return abi.encodeWithSelector(RepayFacet.PartialAboveRemainingDays.selector);
         return abi.encodeWithSelector(RepayFacet.InsufficientPartialAmount.selector);
     }
 

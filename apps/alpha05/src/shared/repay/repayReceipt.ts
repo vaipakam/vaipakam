@@ -89,6 +89,8 @@ export function repayReceipt(r: RepayReview, account: Hex, meta: TokenMetaMap | 
       : r.borrowerHolder !== null
         ? [format('repay.loseThirdPartyHolder', { holder: r.borrowerHolder, id: borrowerToken })]
         : [format('repay.loseThirdParty', { id: borrowerToken })]),
+    ...(r.repayWindow === 'waitsForPrice' ? [text('repay.waitsForPrice')] : []),
+    ...(r.repayWindow === 'fullOnly' ? [text('repay.fullOnly')] : []),
     ...(loan.status === STATUS_FALLBACK_PENDING ? [text('repay.cure')] : []),
     ...(orderHold(r) === 'taken-down' ? [text('repay.orderTakenDown')] : []),
     ...(r.refinance === null ? [text('repay.refinanceUnread')] : r.refinance.live ? [format('repay.refinanceStays', { id: r.refinance.offerId.toString() })] : []),

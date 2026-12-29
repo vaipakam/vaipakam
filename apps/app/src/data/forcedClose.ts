@@ -14,27 +14,25 @@
  * ## Three things this module refuses to do
  *
  * **1. It never decides for itself whether the loan is past grace.**
- * `LibVaipakam.gracePeriod` walks `s.graceBuckets`, which is
- * governance-configurable storage; the 1h/1d/3d/1w/2w/30d ladder in the
- * code is only the fallback used when that array is EMPTY. A client
- * that reproduces the ladder is correct until the first deployment
- * configures buckets, and then it is silently wrong in whichever
- * direction the operator tuned. So `defaultable` comes from the chain's
+ * A loan is held to the numbered grace schedule it recorded when it
+ * opened; the 1h/1d/3d/1w/2w/30d ladder is only the built-in schedule,
+ * number 0. A client that reproduces the ladder is correct until another
+ * schedule is set, and then it is silently wrong for every loan opened
+ * under it. So `defaultable` comes from the chain's
  * own `isLoanDefaultable(loanId)` and is never derived here. Grace
  * seconds are still read separately, but only to DISPLAY a countdown —
  * never to gate the action.
  *
  * **2. It never promises what the lender will receive.** `triggerDefault`
- * has three possible outcomes and picks between them mid-transaction: an
- * internal-match auto-dispatch settles at oracle price, a successful DEX
- * swap ends `Liquidated`, and a failed swap routes to
- * `_fullCollateralTransferFallback` and ends `FallbackPending` — still
- * curable, paid out later at claim. Nothing observable before the
- * transaction distinguishes them, so no state here carries an amount.
+ * picks its outcome mid-transaction: a sale that meets the least output
+ * ends `Liquidated`, and one no route can make enters the fallback and ends
+ * `FallbackPending`, still curable, paid out later at claim. Nothing
+ * observable before the transaction distinguishes them, so no state here
+ * carries an amount.
  *
  * **3. It never implies the lender is the only one who can do this.**
  * `triggerDefault` is permissionless. A keeper, or any passer-by, may
- * fire first and collect the internal-match bonus. The lender is the
+ * fire first and take a sale's incentive. The lender is the
  * beneficiary, not the gatekeeper, and the copy has to say so — a card
  * promising an exclusive right would be describing a different
  * contract.
@@ -58,6 +56,7 @@
  * contract's position, after the pause and before the repayment window.
  *
  */
+import type { LastSalePhase } from './lastSale';
 
 /** What the lender can do about this position right now.
  *
@@ -82,19 +81,12 @@ export type ForcedCloseReadiness =
    *  (#2463, `data/closeOutRoute`), and only where the Diamond lists a
    *  venue the app can ask — see {@link canSubmitFromApp}. */
   | 'ready-needs-route'
-  /** Past grace, liquid non-collapsed collateral — so the swap branch
-   *  WOULD demand a try-list — but the protocol has an opposing
-   *  position it can settle this one against instead.
-   *
-   *  `triggerDefault` attempts `attemptInternalMatchAutoDispatch`
-   *  BEFORE it reaches the DEX branch and returns on success, so an
-   *  empty `adapterCalls` never gets near `NoEnabledSwapRoute` here
-   *  (round 31 P2). Treating this as `ready-needs-route` withheld a
-   *  close-out the app can execute today. Kept as its own state rather
-   *  than folded into `ready-in-kind` because what the lender receives
-   *  differs — an internal match settles at oracle price in the LENT
-   *  asset, not in collateral — and the copy has to say so. */
-  | 'ready-internal-match'
+  /** Past grace on a loan liquid at opening that has no collateral left: a
+   *  sale for a missed payment took all of it. The default ends the loan as
+   *  it is, with nothing to sell, price or hand over, so it needs no price
+   *  and no route. Its own state because the in-kind sentence says the
+   *  collateral moves, and here nothing does. */
+  | 'ready-nothing-left'
   /** Past grace on an NFT RENTAL. Submittable, and deliberately not
    *  `ready-in-kind` (round 34 P2).
    *
@@ -105,16 +97,6 @@ export type ForcedCloseReadiness =
    *  collateral valuation decides the outcome — so the in-kind copy,
    *  which says exactly those two things, was wrong about both. */
   | 'ready-rental'
-  /** Past grace on a loan liquid at opening whose PAIR has no usable
-   *  price now (#2419, #4474): a leg reads `Unavailable` or a zero price,
-   *  or its token's decimals cannot be used. `LibDefaultRoute.erc20Route`
-   *  answers `UnpricedFallback`: nothing is sold, the whole collateral
-   *  leaves the borrower's vault and the loan enters the fallback, where
-   *  the lender can claim collateral and the borrower can still cure.
-   *  Submittable with an empty try-list, since no sale is attempted. Its
-   *  own state because neither the in-kind copy (the loan ends) nor the
-   *  sale copy (an exchange route) describes it. */
-  | 'ready-unpriced-fallback'
   /** Still inside the term or its grace period. The chain said so. */
   | 'not-yet'
   /** The L2 sequencer is down or inside its 1h recovery window.
@@ -159,6 +141,19 @@ export type ForcedCloseReadiness =
    *  The other facts of the same read answered, so this is a refusal of that
    *  one figure and not a check still running. */
   | 'value-unread'
+  /** Past grace on a loan priced at opening, but one of its two assets has
+   *  no usable price now (#5020, PRC-018): the guard's settings name no
+   *  source for it, or its token's decimals cannot be used. Such a loan is
+   *  closed out only at a price, so the whole `triggerDefault` reverts
+   *  (`CloseOutPriceMissing`) for every caller, nothing moves, and it can be
+   *  sent again once the price reads. A wait, like the state above; its own
+   *  because the card names the asset the loan waits for. */
+  | 'blocked-price-missing'
+  /** The loan's last sale runs (#3640): the source of one of its prices
+   *  ended, and its whole collateral is for sale at a falling price. The
+   *  whole `triggerDefault` reverts `LastSaleRunning` for every caller until
+   *  someone buys, the borrower repays, or the sale ends unsold. */
+  | 'blocked-last-sale'
   /** A read this decision depends on has not answered, or failed.
    *
    *  Distinct from `not-yet` because they are opposite errors: showing
@@ -174,7 +169,14 @@ export type ForcedCloseReadiness =
 
 /** The pair's price as the default's route rule reads it (#4474): see
  *  `pairPriceOf` in `forcedCloseReads.ts`. */
-export type PairPrice = 'priced' | 'unpriced' | 'distrusted';
+export type PairPrice = 'priced' | 'no-collateral-price' | 'no-principal-price' | 'distrusted';
+
+/** Which side of the loan waits for a price, when one does. */
+export function assetWaitedFor(pairPrice: PairPrice | undefined): 'collateral' | 'principal' | null {
+  if (pairPrice === 'no-collateral-price') return 'collateral';
+  if (pairPrice === 'no-principal-price') return 'principal';
+  return null;
+}
 
 export interface ForcedCloseInput {
   /** `LoanStatus.Active`. Affirmative only — an unread status is not
@@ -227,15 +229,9 @@ export interface ForcedCloseInput {
    *  into the same branch is not consent-guarded, and rentals never
    *  enter it. `undefined` = unread. */
   consentFromBoth: boolean | undefined;
-  /** `MetricsFacet.hasInternalMatchCandidate(loanId).found`.
-   *
-   *  The SAME view `attemptInternalMatchAutoDispatch` consults, which
-   *  is why this is a read rather than a reimplementation: it already
-   *  folds in the `internalMatchEnabled` config flag, the subject's
-   *  status, and the matchable-collateral filter. Asking the contract's
-   *  own question is the only way this stays correct when any of those
-   *  move. `undefined` = unread. */
-  internalMatchCandidate: boolean | undefined;
+  /** `loan.collateralAmount` is above zero. Asked only for a loan liquid at
+   *  opening (a token collateral). `undefined` = unread. */
+  collateralLeft: boolean | undefined;
   /** Both legs were Liquid WHEN THE LOAN OPENED — the loan's stored
    *  `collateralLiquidity` and `principalLiquidity`.
    *
@@ -252,9 +248,13 @@ export interface ForcedCloseInput {
    *  `unpriced` (the default enters the fallback without a sale) or
    *  `distrusted` (the default reverts). `undefined` = unread. */
   pairPrice: PairPrice | undefined;
+  /** Where the loan's last sale stands (`LastSaleViewFacet.lastSale`,
+   *  #3640). Asked only for a pair that is not priced. `undefined` = unread. */
+  lastSalePhase: LastSalePhase | undefined;
   /** `RiskFacet.calculateLTV(loanId) > cfgVolatilityLtvThresholdBps()`
    *  — the >110% value collapse that hands the lender the collateral
-   *  in kind with no swap attempt.
+   *  in kind with no swap attempt. Also true for priced collateral worth
+   *  zero, which has no loan-to-value and is handed over the same way.
    *
    *  Only meaningful for a loan liquid at opening with a priced pair:
    *  `calculateLTV` reverts `IlliquidLoanNoRiskMath` on a loan illiquid at
@@ -271,14 +271,10 @@ export interface ForcedCloseInput {
  * **Sequencer health is judged BEFORE the pair's price, and that is
  * load-bearing rather than stylistic.** While the sequencer is down the
  * price reads stop answering as priced, so judging the price first would
- * route a perfectly priced position to `ready-unpriced-fallback` and
- * offer a one-click close, which `triggerDefault` refuses at its own
- * `SequencerUnhealthy` check before it ever looks at collateral. The
- * lender pays gas to be told no, and the card's explanation of what would
- * have happened is wrong as well: it would have described a fallback for
- * a loan that is destined for a sale once the sequencer recovers. (Until
- * #4474 the same held for the live liquidity read, which read every asset
- * illiquid during an outage.)
+ * tell the lender of a perfectly priced position that one of its assets
+ * has no price, when what it waits for is the sequencer. (Until #4474 the
+ * same held for the live liquidity read, which read every asset illiquid
+ * during an outage.)
  *
  * That is the same defect shape as inferring grace locally — a
  * derived answer standing in for the chain's — and it is why both are
@@ -333,7 +329,7 @@ export function decideForcedClose(input: ForcedCloseInput): ForcedCloseReadiness
   // BEFORE the pair's price — see the doc comment above. Still ahead of
   // every collateral question, because the price reads fail for
   // EVERY asset while the sequencer is down, so classifying collateral
-  // during an outage misroutes a priced position into the fallback arm.
+  // during an outage gives a priced position the wrong reason to wait.
   if (input.sequencerHealthy === false) return 'blocked-sequencer';
   if (input.sequencerHealthy === undefined) return 'unknown';
 
@@ -346,49 +342,6 @@ export function decideForcedClose(input: ForcedCloseInput): ForcedCloseReadiness
   // pre-grace loan already returned `not-yet` above. The borrower's
   // pending intent being cancelled is a consequence worth DISCLOSING in
   // the copy; it is not a reason to withhold the action.
-
-  // THE INTERNAL MATCH COMES FIRST, and this ordering is the contract's
-  // rather than a preference (round 34 P2).
-  //
-  // `triggerDefault` calls `attemptInternalMatchAutoDispatch` at line
-  // 287 and returns when it dispatches — BEFORE the liquidity read
-  // (312), before the ERC-20 branch (319), and before the LTV-collapse
-  // calculation (339). And `hasInternalMatchCandidate` does not exclude
-  // a collapsed subject. So a collapsed-but-matchable loan settles as a
-  // match, in the LENT asset, possibly partially — while the earlier
-  // version of this function had already returned `ready-in-kind` and
-  // promised the collateral would move as-is.
-  //
-  // I had this the wrong way round AND pinned it with a test that
-  // asserted the wrong answer for an illiquid matchable loan. Both are
-  // corrected; the case is now written as the ordering assertion it
-  // should always have been.
-  //
-  // An unread or failed probe is UNKNOWN, exactly like every other
-  // unread input here — and round 35 P2 is why that uniformity matters
-  // rather than being tidiness.
-  //
-  // I first let an unresolved probe fall through to the classification
-  // below, reasoning that it "keeps every route's own explanation
-  // available and never offers a button on an unproven match". The
-  // second half was false the moment the reorder above landed: with the
-  // probe unresolved and the collateral illiquid or collapsed, the
-  // fallthrough reached `ready-in-kind` — SUBMITTABLE, with copy
-  // promising the borrower's collateral — while the contract may find a
-  // candidate its own lookup can still see and settle in the lent
-  // asset, possibly only partly. My test for the unread probe missed it
-  // because its base case is liquid and non-collapsed, so it landed on
-  // the one non-submittable arm.
-  //
-  // Going further than the minimal fix on purpose. Blocking only the
-  // submittable routes would leave `ready-needs-route` and
-  // `blocked-no-consent` reachable, and both make definite claims that
-  // an existing candidate falsifies — that the collateral must be sold,
-  // and that the close-out is refused for everyone. This module's own
-  // rule is that an unread fact yields a state which asserts nothing;
-  // a carve-out would be a second rule for one input.
-  if (input.internalMatchCandidate === undefined) return 'unknown';
-  if (input.internalMatchCandidate) return 'ready-internal-match';
 
   // Which execution path the contract will take. NFT rentals never
   // swap, so they need no liquidity read at all.
@@ -406,12 +359,23 @@ export function decideForcedClose(input: ForcedCloseInput): ForcedCloseReadiness
   if (input.liquidAtOpening === undefined) return 'unknown';
   if (!input.liquidAtOpening) return inKindIfConsented(input.consentFromBoth);
 
-  // Liquid at opening: the pair's price now. No usable price on either
-  // leg sends the default into the fallback without a sale, and that
-  // outranks a distrusted other leg (`LibFallback.tryOracleRate`); a
-  // price distrusted even as a close-out's reverts the whole default.
+  // Nothing left to sell or hand over: asked before any price is.
+  if (input.collateralLeft === undefined) return 'unknown';
+  if (!input.collateralLeft) return 'ready-nothing-left';
+
+  // Liquid at opening: closed out only at a price the guard vouches for
+  // (`LibFallback.closeOutRate`). An asset with no price, or one distrusted
+  // even as a close-out's, reverts the whole default until it reads.
   if (input.pairPrice === undefined) return 'unknown';
-  if (input.pairPrice === 'unpriced') return 'ready-unpriced-fallback';
+  // #3640 — a started last sale is asked before any price: while it runs the
+  // default is refused, and unsold it hands the collateral over whole. It
+  // stands only while the source has ended, so a priced pair has none.
+  if (input.pairPrice !== 'priced') {
+    if (input.lastSalePhase === undefined) return 'unknown';
+    if (input.lastSalePhase === 'on-sale') return 'blocked-last-sale';
+    if (input.lastSalePhase === 'in-kind') return 'ready-in-kind';
+  }
+  if (assetWaitedFor(input.pairPrice) !== null) return 'blocked-price-missing';
   if (input.pairPrice === 'distrusted') return 'blocked-price-distrusted';
 
   // A priced pair: a genuine >110% LTV collapse skips the sale and hands
@@ -424,42 +388,6 @@ export function decideForcedClose(input: ForcedCloseInput): ForcedCloseReadiness
   return 'ready-needs-route';
 }
 
-/**
- * What a close-out lands on if the internal-match candidate is gone by
- * the time the transaction mines.
- *
- * WHY THIS EXISTS (review round 39 P2). `ready-internal-match` is
- * returned BEFORE this module looks at the asset type, the collateral
- * shape or an LTV collapse — correctly, because the contract dispatches
- * a match before reaching any of them. But that means one state hides
- * four different fallbacks, and the card's race sentence promised the
- * one that happens to be commonest: that losing the race merely costs a
- * network fee. It does not. If the collateral is an NFT, is illiquid
- * with consent recorded, or sits past the LTV-collapse threshold, the
- * contract falls through to the in-kind branch and the close-out
- * SUCCEEDS — handing over the borrower's collateral instead of the
- * asset the lender expected to be repaid in. Telling a lender the only
- * downside is a fee, when the transaction can complete and deliver a
- * materially different asset, is exactly the kind of confident-but-wrong
- * claim this card exists to avoid.
- *
- * WHY IT IS DERIVED RATHER THAN RE-STATED. The fallback is, by
- * definition, what this same resolver decides when there is no
- * candidate — so it asks that question instead of re-encoding the
- * contract's ordering a second time. A hand-written copy of the
- * ordering would be correct today and would drift the first time the
- * contract's branch order changes, which is the failure mode the
- * ordering comment above spent three review rounds on.
- *
- * Returns `ready-internal-match` only if the caller passes an input
- * that still resolves to it, which cannot happen through this function.
- */
-export function forcedCloseWithoutMatch(
-  input: ForcedCloseInput,
-): ForcedCloseReadiness {
-  return decideForcedClose({ ...input, internalMatchCandidate: false });
-}
-
 /** The illiquid in-kind branch, which the contract gates on consent. */
 function inKindIfConsented(
   consentFromBoth: boolean | undefined,
@@ -468,26 +396,15 @@ function inKindIfConsented(
   return consentFromBoth ? 'ready-in-kind' : 'blocked-no-consent';
 }
 
-/** Whether this readiness can be submitted with an EMPTY try-list.
- *
- *  `ready-in-kind`, `ready-internal-match`, `ready-rental` and
- *  `ready-unpriced-fallback` (which attempts no sale at all). The
- *  internal match is NOT an in-kind close — the protocol settles against
- *  an opposing position and pays in the lent asset — but it shares the
- *  property that matters here: `triggerDefault(loanId, [])` succeeds
- *  while the match holds, because the match is dispatched before the swap
- *  branch is ever reached. (The confirm still attaches a route behind a
- *  match whose loss would need one — {@link confirmRouteNeed} — but that
- *  route is not what makes the match submittable.) `ready-needs-route` is
- *  not in this set: an empty list there reverts `NoEnabledSwapRoute`.
- *  Whether it can be submitted WITH a route is {@link canSubmitFromApp}'s
- *  question. */
+/** Whether this readiness can be submitted with an EMPTY try-list: every
+ *  ready state that sells nothing. `ready-needs-route` is not one: an empty
+ *  list there reverts `NoEnabledSwapRoute`, and whether it can be submitted
+ *  WITH a route is {@link canSubmitFromApp}'s question. */
 export function canSubmitWithoutRoute(readiness: ForcedCloseReadiness): boolean {
   return (
     readiness === 'ready-in-kind' ||
-    readiness === 'ready-internal-match' ||
-    readiness === 'ready-rental' ||
-    readiness === 'ready-unpriced-fallback'
+    readiness === 'ready-nothing-left' ||
+    readiness === 'ready-rental'
   );
 }
 
@@ -499,35 +416,6 @@ export function canSubmitWithoutRoute(readiness: ForcedCloseReadiness): boolean 
  *  three-valued for the reason every input to {@link decideForcedClose}
  *  is: an unread list is neither a button nor a refusal. */
 export type RouteAvailability = 'available' | 'none' | 'unknown';
-
-/** What the confirm does about a sale route (#2463, #2078).
- *
- *  - `required` — `ready-needs-route`: the close-out IS a sale, and an
- *    empty try-list reverts `NoEnabledSwapRoute`. No route, no send.
- *  - `behind-match` — `ready-internal-match` whose own fallback is a sale.
- *    The match is dispatched first and the list is never read while it
- *    holds, but the opposing position is one anyone can act on, so the
- *    match can be gone by the time the transaction runs; the contract
- *    then falls through to the swap branch. The route travels with the
- *    match as the answer to losing it, and the match is still sent
- *    without one when none can be found.
- *  - `none` — every other state: the swap branch is unreachable, so the
- *    list is empty.
- *
- *  Keyed on the derived fallback ({@link forcedCloseWithoutMatch}), not
- *  on a second reading of the contract's branch order. */
-export type ConfirmRouteNeed = 'required' | 'behind-match' | 'none';
-
-export function confirmRouteNeed(
-  readiness: ForcedCloseReadiness,
-  matchFallback: ForcedCloseReadiness,
-): ConfirmRouteNeed {
-  if (readiness === 'ready-needs-route') return 'required';
-  if (readiness === 'ready-internal-match' && matchFallback === 'ready-needs-route') {
-    return 'behind-match';
-  }
-  return 'none';
-}
 
 /** Whether the card may offer its submit button.
  *

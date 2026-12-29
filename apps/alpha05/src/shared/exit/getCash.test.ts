@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { encodeAbiParameters, encodeErrorResult, encodeEventTopics, type Abi, type Log } from 'viem';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
-import type { StoredOffer } from '../offers/acceptTerms';
+import type { SingleOffer } from '../offers/acceptTerms';
 import type { IntentSummary } from '../offers/intents';
 import { buyingCandidates, buyOfferCandidate, cashLegs, cashLogs, getCashKey, handoverCandidates, rankOptions, routeState, searchedAll, sellNowCall, sameSource, type CashLoan, type GetCash, type SellOption } from './getCash';
 import { mapLimit } from '../reads/mapLimit';
@@ -36,13 +36,14 @@ const intent = (p: Partial<IntentSummary> = {}): IntentSummary => ({
   ...p,
 });
 
-const offer = (p: Partial<StoredOffer> = {}): StoredOffer =>
+const offer = (p: Partial<SingleOffer> = {}): SingleOffer =>
   ({
     id: 7n,
     creator: L1,
     offerType: 0,
     assetType: 0,
     lendingAsset: USDC,
+    collateralKind: 'single',
     collateralAsset: WETH,
     amount: 1000n,
     amountMax: 0n,
@@ -50,7 +51,7 @@ const offer = (p: Partial<StoredOffer> = {}): StoredOffer =>
     interestRateBps: 900n,
     accepted: false,
     ...p,
-  }) as StoredOffer;
+  }) as SingleOffer;
 
 describe('routeState', () => {
   it('is open when the verdict lists no refusal', () => {

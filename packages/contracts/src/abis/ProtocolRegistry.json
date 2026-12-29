@@ -26,16 +26,6 @@
         "name": "values",
         "type": "address[]",
         "internalType": "address[]"
-      },
-      {
-        "name": "memberSets",
-        "type": "bytes32[]",
-        "internalType": "bytes32[]"
-      },
-      {
-        "name": "setMembers",
-        "type": "address[]",
-        "internalType": "address[]"
       }
     ],
     "stateMutability": "nonpayable"
@@ -68,6 +58,19 @@
   },
   {
     "type": "function",
+    "name": "NUMERAIRE_SYMBOL",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "PRICE_GUARD_MIN_DELAY",
     "inputs": [],
     "outputs": [
@@ -83,24 +86,6 @@
     "type": "function",
     "name": "acceptOwnership",
     "inputs": [],
-    "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
-    "name": "cancelAdd",
-    "inputs": [
-      {
-        "name": "set",
-        "type": "bytes32",
-        "internalType": "bytes32"
-      },
-      {
-        "name": "member",
-        "type": "address",
-        "internalType": "address"
-      }
-    ],
     "outputs": [],
     "stateMutability": "nonpayable"
   },
@@ -139,24 +124,6 @@
   },
   {
     "type": "function",
-    "name": "executeAdd",
-    "inputs": [
-      {
-        "name": "set",
-        "type": "bytes32",
-        "internalType": "bytes32"
-      },
-      {
-        "name": "member",
-        "type": "address",
-        "internalType": "address"
-      }
-    ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
     "name": "executeDelay",
     "inputs": [],
     "outputs": [],
@@ -184,68 +151,6 @@
         "name": "",
         "type": "address",
         "internalType": "address"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
-    "name": "isMember",
-    "inputs": [
-      {
-        "name": "set",
-        "type": "bytes32",
-        "internalType": "bytes32"
-      },
-      {
-        "name": "member",
-        "type": "address",
-        "internalType": "address"
-      }
-    ],
-    "outputs": [
-      {
-        "name": "",
-        "type": "bool",
-        "internalType": "bool"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
-    "name": "memberCount",
-    "inputs": [
-      {
-        "name": "set",
-        "type": "bytes32",
-        "internalType": "bytes32"
-      }
-    ],
-    "outputs": [
-      {
-        "name": "",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
-    "name": "members",
-    "inputs": [
-      {
-        "name": "set",
-        "type": "bytes32",
-        "internalType": "bytes32"
-      }
-    ],
-    "outputs": [
-      {
-        "name": "",
-        "type": "address[]",
-        "internalType": "address[]"
       }
     ],
     "stateMutability": "view"
@@ -284,24 +189,13 @@
   },
   {
     "type": "function",
-    "name": "pendingAdd",
-    "inputs": [
-      {
-        "name": "set",
-        "type": "bytes32",
-        "internalType": "bytes32"
-      },
-      {
-        "name": "member",
-        "type": "address",
-        "internalType": "address"
-      }
-    ],
+    "name": "ownerEpoch",
+    "inputs": [],
     "outputs": [
       {
-        "name": "executableAt",
-        "type": "uint256",
-        "internalType": "uint256"
+        "name": "",
+        "type": "uint64",
+        "internalType": "uint64"
       }
     ],
     "stateMutability": "view"
@@ -382,24 +276,6 @@
   },
   {
     "type": "function",
-    "name": "proposeAdd",
-    "inputs": [
-      {
-        "name": "set",
-        "type": "bytes32",
-        "internalType": "bytes32"
-      },
-      {
-        "name": "member",
-        "type": "address",
-        "internalType": "address"
-      }
-    ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
     "name": "proposeDelay",
     "inputs": [
       {
@@ -422,24 +298,6 @@
       },
       {
         "name": "next",
-        "type": "address",
-        "internalType": "address"
-      }
-    ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
-    "name": "remove",
-    "inputs": [
-      {
-        "name": "set",
-        "type": "bytes32",
-        "internalType": "bytes32"
-      },
-      {
-        "name": "member",
         "type": "address",
         "internalType": "address"
       }
@@ -514,6 +372,19 @@
         "name": "",
         "type": "uint256",
         "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "waitingChanges",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint64",
+        "internalType": "uint64"
       }
     ],
     "stateMutability": "view"
@@ -602,94 +473,25 @@
   },
   {
     "type": "event",
-    "name": "MemberAddCancelled",
+    "name": "OwnerTermEnded",
     "inputs": [
       {
-        "name": "set",
-        "type": "bytes32",
+        "name": "epoch",
+        "type": "uint64",
         "indexed": true,
-        "internalType": "bytes32"
+        "internalType": "uint64"
       },
       {
-        "name": "member",
+        "name": "owner",
         "type": "address",
         "indexed": true,
         "internalType": "address"
       },
       {
-        "name": "by",
-        "type": "address",
-        "indexed": true,
-        "internalType": "address"
-      }
-    ],
-    "anonymous": false
-  },
-  {
-    "type": "event",
-    "name": "MemberAdded",
-    "inputs": [
-      {
-        "name": "set",
-        "type": "bytes32",
-        "indexed": true,
-        "internalType": "bytes32"
-      },
-      {
-        "name": "member",
-        "type": "address",
-        "indexed": true,
-        "internalType": "address"
-      }
-    ],
-    "anonymous": false
-  },
-  {
-    "type": "event",
-    "name": "MemberProposed",
-    "inputs": [
-      {
-        "name": "set",
-        "type": "bytes32",
-        "indexed": true,
-        "internalType": "bytes32"
-      },
-      {
-        "name": "member",
-        "type": "address",
-        "indexed": true,
-        "internalType": "address"
-      },
-      {
-        "name": "executableAt",
-        "type": "uint256",
+        "name": "voided",
+        "type": "uint64",
         "indexed": false,
-        "internalType": "uint256"
-      }
-    ],
-    "anonymous": false
-  },
-  {
-    "type": "event",
-    "name": "MemberRemoved",
-    "inputs": [
-      {
-        "name": "set",
-        "type": "bytes32",
-        "indexed": true,
-        "internalType": "bytes32"
-      },
-      {
-        "name": "member",
-        "type": "address",
-        "indexed": true,
-        "internalType": "address"
-      },
-      {
-        "name": "by",
-        "type": "address",
-        "indexed": true,
-        "internalType": "address"
+        "internalType": "uint64"
       }
     ],
     "anonymous": false
@@ -815,17 +617,28 @@
   },
   {
     "type": "error",
-    "name": "AlreadyMember",
+    "name": "ChangeFromEarlierOwner",
     "inputs": [
       {
-        "name": "set",
-        "type": "bytes32",
-        "internalType": "bytes32"
+        "name": "askedIn",
+        "type": "uint64",
+        "internalType": "uint64"
       },
       {
-        "name": "member",
-        "type": "address",
-        "internalType": "address"
+        "name": "current",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "ChangeLapsed",
+    "inputs": [
+      {
+        "name": "lapsedAt",
+        "type": "uint256",
+        "internalType": "uint256"
       }
     ]
   },
@@ -862,24 +675,55 @@
   },
   {
     "type": "error",
-    "name": "NoChange",
+    "name": "LimitOutOfBounds",
+    "inputs": [
+      {
+        "name": "param",
+        "type": "uint8",
+        "internalType": "uint8"
+      },
+      {
+        "name": "value",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "min",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "max",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "LimitSecondValueUnused",
+    "inputs": [
+      {
+        "name": "param",
+        "type": "uint8",
+        "internalType": "uint8"
+      },
+      {
+        "name": "value",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "LimitUnitMissing",
     "inputs": []
   },
   {
     "type": "error",
-    "name": "NotMember",
-    "inputs": [
-      {
-        "name": "set",
-        "type": "bytes32",
-        "internalType": "bytes32"
-      },
-      {
-        "name": "member",
-        "type": "address",
-        "internalType": "address"
-      }
-    ]
+    "name": "NoChange",
+    "inputs": []
   },
   {
     "type": "error",
@@ -921,6 +765,75 @@
   },
   {
     "type": "error",
+    "name": "PlatformRoomBelowVaultRooms",
+    "inputs": [
+      {
+        "name": "platformCap",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "vaultCap",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "PointerHasNoCode",
+    "inputs": [
+      {
+        "name": "key",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      },
+      {
+        "name": "next",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "PointerInAnotherUnit",
+    "inputs": [
+      {
+        "name": "key",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      },
+      {
+        "name": "unit",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      },
+      {
+        "name": "expected",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "PointerNotThatContract",
+    "inputs": [
+      {
+        "name": "key",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      },
+      {
+        "name": "next",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
+  },
+  {
+    "type": "error",
     "name": "PointerUnset",
     "inputs": [
       {
@@ -929,6 +842,11 @@
         "internalType": "bytes32"
       }
     ]
+  },
+  {
+    "type": "error",
+    "name": "PriceGuardMissing",
+    "inputs": []
   },
   {
     "type": "error",
@@ -959,6 +877,17 @@
         "name": "executableAt",
         "type": "uint256",
         "internalType": "uint256"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "UnknownKey",
+    "inputs": [
+      {
+        "name": "key",
+        "type": "bytes32",
+        "internalType": "bytes32"
       }
     ]
   },

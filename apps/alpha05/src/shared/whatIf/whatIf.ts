@@ -18,6 +18,7 @@ import type { CopyAccess } from '../copy/useCopy';
 import type { AssetClass } from '../offers/assets';
 import { CONFIG, ORACLE } from '../offers/reads';
 import type { ReceiptSection } from '../receipt/types';
+import { readNewLoanFigures } from '../risk/loanFigures';
 import { formatBps, formatSpan } from '../ui/format';
 
 type Hex = `0x${string}`;
@@ -32,9 +33,8 @@ export type PriceRisk = { kind: 'ratio'; ltvBps: bigint; liqLtvBps: bigint } | {
 
 /**
  * The loan-to-value the protocol puts on these amounts now (OracleFacet
- * `calculateLTV`) and the liquidation ratio the loan would be stamped with:
- * the collateral's effective liquidity tier's threshold, where an untiered
- * asset takes tier 1's, as the loan's own snapshot does.
+ * `calculateLTV`) and the liquidation ratio a loan on this pair would be
+ * stamped with now.
  */
 export async function readPriceRisk(
   c: PublicClient,
@@ -50,23 +50,14 @@ export async function readPriceRisk(
   if (classes.includes('illiquid')) return { kind: 'illiquid' };
   const b = at ?? {};
   try {
-    const [ltvBps, tier, tiers] = await Promise.all([
+    const [ltvBps, figures] = await Promise.all([
       c.readContract({ address: diamond, abi: ORACLE, functionName: 'calculateLTV', args: [lending, principal, collateral, collateralAmount], ...b }) as Promise<bigint>,
-      c.readContract({ address: diamond, abi: ORACLE, functionName: 'getEffectiveLiquidityTier', args: [collateral], ...b }) as Promise<number | bigint>,
-      c.readContract({ address: diamond, abi: CONFIG, functionName: 'getTierLiquidationLtvBps', ...b }) as Promise<readonly [bigint, bigint, bigint]>,
+      readNewLoanFigures(c, diamond, lending, collateral, at),
     ]);
-    return { kind: 'ratio', ltvBps, liqLtvBps: liquidationRatio(Number(tier), tiers) };
+    return { kind: 'ratio', ltvBps, liqLtvBps: figures.lineBps };
   } catch {
     return { kind: 'unread' };
   }
-}
-
-/** The liquidation ratio for a tier: tier 0 (untiered) takes tier 1's, the
- *  most conservative, as the protocol's own rule does. */
-export function liquidationRatio(tier: number, tiers: readonly [bigint, bigint, bigint]): bigint {
-  if (tier === 2) return tiers[1];
-  if (tier === 3) return tiers[2];
-  return tiers[0];
 }
 
 /** The loan-to-value after the collateral price falls by `fallBps`, the

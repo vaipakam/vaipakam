@@ -67,15 +67,15 @@ contract BasketSignedOfferFacet is DiamondReentrancyGuard, DiamondPausable, IVai
     ) external nonReentrant whenNotPaused returns (uint256 loanId) {
         bytes32 orderHash = _vetOrder(o, legs, sig, auth);
         // Marked filled before any value moves (CEI).
-        LibVaipakam.storageSlot().signedOfferFilled[orderHash] = LibSignedOffer.ceilingOf(o);
+        uint256 amount = LibSignedOffer.bookDirectFill(o, orderHash);
         uint256 offerId = _materialize(o, legs);
         loanId = LibBasketFill.fill(offerId, orderHash, basket, acceptSig, msg.sender);
-        emit SignedOfferFacet.SignedOfferFilled(orderHash, o.signer, msg.sender, offerId, loanId);
+        emit SignedOfferFacet.SignedOfferFilled(orderHash, o.signer, msg.sender, offerId, loanId, amount);
     }
 
     /**
-     * @notice Cancel a signed basket order on-chain: marks its order hash
-     *         filled so no fill can bind it. Signer only. Open while the
+     * @notice Cancel a signed basket order on-chain: ends its order
+     *         hash, so no fill can bind it. Signer only. Open while the
      *         platform is paused, like every other signed-offer cancel.
      * @param o    The order's terms.
      * @param legs The order's named assets.
@@ -86,7 +86,7 @@ contract BasketSignedOfferFacet is DiamondReentrancyGuard, DiamondPausable, IVai
     ) external {
         if (msg.sender != o.signer) revert SignedOfferFacet.NotSignedOfferSigner();
         bytes32 orderHash = LibBasketSignedOffer.hashStruct(o, legs);
-        LibVaipakam.storageSlot().signedOfferFilled[orderHash] = LibSignedOffer.ceilingOf(o);
+        LibSignedOffer.end(orderHash);
         emit SignedOfferFacet.SignedOfferCancelled(orderHash, o.signer);
     }
 
@@ -117,7 +117,12 @@ contract BasketSignedOfferFacet is DiamondReentrancyGuard, DiamondPausable, IVai
         bytes memory res = LibFacet.crossFacetCallReturn(
             abi.encodeCall(
                 BasketOfferFacet.createSignedBasketOfferVault,
-                (o.signer, LibSignedOffer.toCreateOfferParams(o), LibBasketAcceptTerms.toLegs(legs))
+                (
+                    o.signer,
+                    LibSignedOffer.toCreateOfferParams(o),
+                    LibBasketAcceptTerms.toLegs(legs),
+                    LibSignedOffer.limitsOf(o)
+                )
             ),
             SignedOfferFacet.SignedOfferCallFailed.selector
         );

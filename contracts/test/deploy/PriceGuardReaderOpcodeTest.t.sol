@@ -2,7 +2,10 @@
 pragma solidity ^0.8.29;
 
 import {Test} from "forge-std/Test.sol";
+import {PriceGuardRules} from "../../src/oracle/PriceGuardRules.sol";
 import {PriceGuardReader} from "../../src/oracle/PriceGuardReader.sol";
+import {SequencerOutageRecord} from "../../src/oracle/SequencerOutageRecord.sol";
+import {PriceGuardState} from "../../src/oracle/PriceGuardState.sol";
 import {SequencerOutageClock} from "../../src/oracle/SequencerOutageClock.sol";
 import {PriceGuard} from "../../src/oracle/PriceGuard.sol";
 import {ArtifactDeploy} from "../../script/lib/ArtifactDeploy.sol";
@@ -31,19 +34,32 @@ contract PriceGuardReaderOpcodeTest is Test {
         _assertReadOnly(type(PriceGuardReader).name);
     }
 
+    /// @notice The guard runs its rules' code on the same terms (#3640), and
+    ///         once, while it is being built, outside a static call.
+    function test_RulesCannotWriteLogCreateOrDelegate() public view {
+        _assertReadOnly(type(PriceGuardRules).name);
+    }
+
     /// @notice The reader's sequencer outage clock (PRC-115 split), which the
     ///         reader pins and static-calls, is held to the same rule.
     function test_OutageClockCannotWriteLogCreateOrDelegate() public view {
         _assertReadOnly(type(SequencerOutageClock).name);
     }
 
-    /// @notice The clock's timings are the guard's own.
+    /// @notice The clock's and the record's timings and finding codes are the guard's own.
     function test_OutageClockTimingsAreTheGuards() public {
-        SequencerOutageClock clock =
-            SequencerOutageClock(ArtifactDeploy.deploy(type(SequencerOutageClock).name, abi.encode(address(0))));
         PriceGuard guard = LibTestPriceGuard.deployGuard(address(this));
-        assertEq(clock.SEQUENCER_GRACE_PERIOD(), guard.SEQUENCER_GRACE_PERIOD(), "grace");
-        assertEq(clock.FEED_ROUND_GAS(), guard.FEED_ROUND_GAS(), "round gas");
+        SequencerOutageRecord record = guard.SEQUENCER_RECORD();
+        SequencerOutageClock clock = PriceGuardReader(guard.READER()).CLOCK();
+        assertEq(address(clock.RECORD()), address(record), "one record");
+        assertEq(clock.SEQUENCER_GRACE_PERIOD(), guard.SEQUENCER_GRACE_PERIOD(), "clock grace");
+        assertEq(record.SEQUENCER_GRACE_PERIOD(), guard.SEQUENCER_GRACE_PERIOD(), "record grace");
+        assertEq(record.FEED_ROUND_GAS(), guard.FEED_ROUND_GAS(), "round gas");
+        assertEq(record.UNKNOWN_CAP_DEFAULT(), guard.SEQUENCER_UNKNOWN_CAP_DEFAULT(), "cap");
+        assertEq(uint8(PriceGuardState.SequencerFinding.NoFeed), 0);
+        assertEq(uint8(PriceGuardState.SequencerFinding.Up), 1);
+        assertEq(uint8(PriceGuardState.SequencerFinding.Down), 2);
+        assertEq(uint8(PriceGuardState.SequencerFinding.Unreadable), 3);
     }
 
     function _assertReadOnly(string memory name) private view {

@@ -12,7 +12,7 @@ import {OfferCreateFacet} from "../../src/facets/OfferCreateFacet.sol";
 import {OfferCancelFacet} from "../../src/facets/OfferCancelFacet.sol";
 import {VaultDepositoryFacet} from "../../src/facets/VaultDepositoryFacet.sol";
 import {VaultPayoutFacet} from "../../src/facets/VaultPayoutFacet.sol";
-import {OutflowLimitFacet} from "../../src/facets/OutflowLimitFacet.sol";
+import {OutflowLimitViewFacet} from "../../src/facets/OutflowLimitViewFacet.sol";
 import {LibProtectedAccount} from "../../src/libraries/LibProtectedAccount.sol";
 import {ERC20Mock} from "../../test/mocks/ERC20Mock.sol";
 import {LoanFacet} from "../../src/facets/LoanFacet.sol";
@@ -38,7 +38,7 @@ import {OfferPostCommit} from "../lib/OfferPostCommit.sol";
  *         stage per `forge script` call, which `script/positive-flows/run-staged.sh
  *         PositiveFlowsTimed` drives. On a local Anvil the runner steps the
  *         clock; on a live rehearsal chain it waits out the cancel cooldown
- *         (five minutes) and stops before a longer wait (a queued withdrawal's,
+ *         (five seconds) and stops before a longer wait (a queued withdrawal's,
  *         and the month PF-116 waits), saying when to run it again.
  *
  *           - PF-045 / PF-046: post the offer and show its cancel is refused
@@ -216,11 +216,11 @@ contract PositiveFlowsTimed is PositiveFlowsStaged {
     ///      that time and releases it ({_releaseIfQueued}).
     function _withdrawOrQueue(uint256 key, address who, ERC20Mock token, uint256 amount, string memory id) internal {
         uint8 kind = uint8(LibVaipakam.AssetType.ERC20);
-        (uint8 reason, uint256 value,) = OutflowLimitFacet(diamond).wouldWait(who, kind, address(token), amount);
+        (uint8 reason, uint256 value,) = OutflowLimitViewFacet(diamond).wouldWait(who, kind, address(token), amount, who);
         uint256 before = token.balanceOf(who);
         uint256 queuedBefore = VaultPayoutFacet(diamond).getPendingPayoutIds(who).length;
         vm.startBroadcast(key);
-        VaultDepositoryFacet(diamond).withdrawFromVault(who, kind, address(token), 0, amount, who);
+        VaultDepositoryFacet(diamond).withdrawFromVault(who, kind, address(token), 0, amount, who, amount);
         vm.stopBroadcast();
         uint256[] memory queued = VaultPayoutFacet(diamond).getPendingPayoutIds(who);
         if (reason == 0) {

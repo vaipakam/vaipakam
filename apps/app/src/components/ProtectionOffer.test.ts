@@ -40,7 +40,7 @@ describe('positions disclosure', () => {
     const p = copy.protection;
     expect(copy.protectOffer.positions).toContain('It does not hold your positions');
     expect(p.positionsNote).toBe(copy.protectOffer.positions);
-    expect(p.lockBody).toContain('Locking your vault also locks your position NFTs.');
+    expect(p.lockBody).toContain('While your vault is locked, your position NFTs can’t be moved either.');
     expect(p.nftLockOff).toContain('can move a position at once');
     for (const s of [p.lede, p.positionsNote, p.nftLockOff, p.lockBody]) {
       expect(s.toLowerCase()).not.toMatch(/\bsafe\b|stolen funds|secure/);

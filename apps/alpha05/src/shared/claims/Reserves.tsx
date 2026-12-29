@@ -1,3 +1,4 @@
+import { useFlowScope } from '../tx/flowKey';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -289,6 +290,7 @@ function ReserveCard({
 /** The reserve withdrawals the store holds for this wallet and one account
  *  (`managed`; null its own), from the review each stored, so a withdrawal outlives the row that started it. */
 function useHeldReserveFlows(identity: string | null, managed: Hex | null): { borrowingId: bigint; kind: ReserveKind }[] {
+  const flowScope = useFlowScope();
   const store = useTxStore();
   const entries = useTxEntries();
   if (identity === null) return [];
@@ -299,7 +301,7 @@ function useHeldReserveFlows(identity: string | null, managed: Hex | null): { bo
     // A review stored before the kind was recorded is the payment reserve's.
     const kind: ReserveKind = review.kind ?? 0;
     // The key names the account, so another account's withdrawal is not listed.
-    if (reserveKey(review.borrowingId, kind, managed) !== key) return [];
+    if (reserveKey(flowScope, review.borrowingId, kind, managed) !== key) return [];
     return [{ borrowingId: review.borrowingId, kind }];
   });
 }

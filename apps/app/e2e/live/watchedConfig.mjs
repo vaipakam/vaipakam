@@ -128,6 +128,7 @@ export const STATE_READS = Object.freeze({
   getUserOffersPaginated: 'one user’s offer index',
   getAutoRefinanceCaps: 'one loan’s caps',
   calculateRepaymentAmount: 'one loan’s payoff',
+  getGraceSchedule: 'the rows of the schedule number one loan opened with; a number never changes its rows',
   getLoanCollateralLien: 'one loan’s lien',
   // ownerOf: read through positionHolder.mjs (#3205) — not a Diamond view.
   getUserVaultAddress: 'one user’s vault',

@@ -8,6 +8,7 @@ import {OwnableUpgradeable} from "@openzeppelin/contracts-upgradeable/access/Own
 import {PausableUpgradeable} from "@openzeppelin/contracts-upgradeable/utils/PausableUpgradeable.sol";
 
 import {VPFIMirrorToken} from "../src/crosschain/VPFIMirrorToken.sol";
+import {GuardianRole} from "../src/crosschain/GuardianRole.sol";
 import {GuardianPausable} from "../src/crosschain/GuardianPausable.sol";
 
 /**
@@ -181,11 +182,43 @@ contract VPFIMirrorTokenTest is Test {
         assertFalse(vpfi.paused(), "owner unpaused");
     }
 
+    /// @dev An unpause that names its pause can't lift a later one, and a
+    ///      pause of an already paused contract is a later one.
+    function test_Pause_TiedUnpauseLiftsOnlyThePauseItNames() public {
+        assertEq(vpfi.pauseCount(), 0);
+        vm.expectEmit(true, true, true, true, address(vpfi));
+        emit GuardianPausable.PauseCounted(1, guardian);
+        vm.prank(guardian);
+        vpfi.pause();
+        vm.expectEmit(true, true, true, true, address(vpfi));
+        emit GuardianPausable.PauseCounted(2, guardian);
+        vm.prank(guardian);
+        vpfi.pause();
+
+        vm.startPrank(owner);
+        vm.expectRevert(abi.encodeWithSelector(GuardianPausable.PauseCountMoved.selector, 1, 2));
+        vpfi.unpauseIfPauseCount(1);
+        assertTrue(vpfi.paused());
+        vpfi.unpauseIfPauseCount(2);
+        assertFalse(vpfi.paused());
+        assertEq(vpfi.pauseCount(), 2);
+        // The same call again has nothing left to lift.
+        vm.expectRevert(PausableUpgradeable.ExpectedPause.selector);
+        vpfi.unpauseIfPauseCount(2);
+        vm.stopPrank();
+
+        vm.prank(guardian);
+        vm.expectRevert(
+            abi.encodeWithSelector(OwnableUpgradeable.OwnableUnauthorizedAccount.selector, guardian)
+        );
+        vpfi.unpauseIfPauseCount(2);
+    }
+
     function test_Pause_RevertWhen_StrangerPauses() public {
         vm.prank(stranger);
         vm.expectRevert(
             abi.encodeWithSelector(
-                GuardianPausable.NotGuardianOrOwner.selector, stranger
+                GuardianRole.NotGuardianOrOwner.selector, stranger
             )
         );
         vpfi.pause();

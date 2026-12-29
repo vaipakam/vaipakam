@@ -23,7 +23,7 @@ const reads = vi.hoisted(() => ({
   caps: { enabled: false, maxRateBps: 0, maxNewExpiry: 0n },
   fees: {
     treasuryFeeBps: 200,
-    lifTerms: { firstPeriodBps: 20, firstPeriodDays: 30, yearlyBps: 50 },
+    lifTerms: { firstPeriodBps: 20, firstPeriodDays: 30, yearlyBps: 50, yearlyLimitBps: 10_000 },
     maxOfferDurationDays: 365,
   },
   grace: 0n,
@@ -86,7 +86,7 @@ vi.mock('../contracts/refinancePayoffPermit', () => ({
 vi.mock('../contracts/preflights', () => ({
   assertPositionNftHeldLive: vi.fn(async () => undefined),
   assertAssetNotPausedLive: vi.fn(async () => undefined),
-  readGraceSecondsLive: vi.fn(async () => reads.grace),
+  readLoanGraceSecondsLive: vi.fn(async () => reads.grace),
   isAssetIlliquidLive: vi.fn(async () => reads.illiquid),
 }));
 vi.mock('./sanctions', () => ({
@@ -152,7 +152,7 @@ const LOAN = {
 const TERMS = { rateBps: 900, durationDays: 30 };
 const FEES = {
   treasuryFeeBps: 200,
-  lifTerms: { firstPeriodBps: 20, firstPeriodDays: 30, yearlyBps: 50 },
+  lifTerms: { firstPeriodBps: 20, firstPeriodDays: 30, yearlyBps: 50, yearlyLimitBps: 10_000 },
   maxOfferDurationDays: 365,
 };
 

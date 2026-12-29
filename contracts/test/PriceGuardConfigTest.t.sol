@@ -5,6 +5,7 @@ import {Test} from "forge-std/Test.sol";
 import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 import {PriceGuard} from "../src/oracle/PriceGuard.sol";
 import {PriceGuardState} from "../src/oracle/PriceGuardState.sol";
+import {RegistryKeys} from "../src/governance/RegistryKeys.sol";
 import {ProtocolRegistry} from "../src/governance/ProtocolRegistry.sol";
 import {IPriceGuard} from "../src/interfaces/IPriceGuard.sol";
 import {IFeedRegistryPairBase} from "../src/interfaces/IFeedRegistryPairBase.sol";
@@ -12,6 +13,7 @@ import {ITellor} from "../src/interfaces/ITellor.sol";
 import {IApi3ServerV1} from "../src/interfaces/IApi3ServerV1.sol";
 import {ArtifactDeploy} from "../script/lib/ArtifactDeploy.sol";
 import {PriceGuardDeployment} from "../script/lib/PriceGuardDeployment.sol";
+import {LibChangeLapse} from "../src/libraries/LibChangeLapse.sol";
 import {LibTestPriceGuard} from "./helpers/LibTestPriceGuard.sol";
 
 /**
@@ -150,9 +152,10 @@ contract PriceGuardConfigTest is Test {
         assertEq(g.MIN_DELAY(), 7 days);
         // #3540: a swap of the whole guard through the registry waits at
         // least as long as a change of one of the guard's own settings.
-        ProtocolRegistry reg = new ProtocolRegistry(
-            owner, guardian, 3 days, new bytes32[](0), new address[](0), new bytes32[](0), new address[](0)
-        );
+        bytes32[] memory keys = new bytes32[](1);
+        address[] memory values = new address[](1);
+        (keys[0], values[0]) = (RegistryKeys.PRICE_GUARD, address(g));
+        ProtocolRegistry reg = new ProtocolRegistry(owner, guardian, 3 days, keys, values);
         assertEq(uint256(g.MIN_DELAY()), reg.PRICE_GUARD_MIN_DELAY(), "registry price-guard minimum");
 
         // Lowering below the floor is refused at proposal.
@@ -320,11 +323,101 @@ contract PriceGuardConfigTest is Test {
         PriceGuard g = _guard(DELAY);
         vm.startPrank(owner);
         g.proposeChange(PriceGuardState.Kind.PythMaxStaleness, bytes32(0), bytes32(uint256(600)));
+        uint256 end = block.timestamp + DELAY + LibChangeLapse.LIFETIME;
+        assertEq(g.lapsesAt(PriceGuardState.Kind.PythMaxStaleness, bytes32(0)), end);
         g.raiseDelay(10 days);
         vm.stopPrank();
+        assertEq(g.lapsesAt(PriceGuardState.Kind.PythMaxStaleness, bytes32(0)), end, "its end stays too");
         vm.warp(block.timestamp + DELAY);
         g.executeChange(PriceGuardState.Kind.PythMaxStaleness, bytes32(0));
         assertEq(g.pythMaxStaleness(), 600);
+        assertEq(g.lapsesAt(PriceGuardState.Kind.PythMaxStaleness, bytes32(0)), 0, "applied");
+    }
+
+    // ─── An approved change is open for a stated time ────────────────────
+
+    function test_ALapsedChangeReadsAsNoneAndMayBeAskedForAgain() public {
+        PriceGuard g = _guard(DELAY);
+        PriceGuardState.Kind k = PriceGuardState.Kind.PythMaxStaleness;
+        vm.prank(owner);
+        g.proposeChange(k, bytes32(0), bytes32(uint256(600)));
+        uint256 end = block.timestamp + DELAY + LibChangeLapse.LIFETIME;
+        assertEq(g.lapsesAt(k, bytes32(0)), end, "known from the start");
+
+        // Still one change while it can be applied: no second is taken.
+        vm.warp(end);
+        (bytes32 v, uint256 at) = g.pendingChange(k, bytes32(0));
+        assertEq(v, bytes32(uint256(600)));
+        assertEq(at, end - LibChangeLapse.LIFETIME);
+        vm.prank(owner);
+        vm.expectRevert(abi.encodeWithSelector(PriceGuardState.ChangePending.selector, k, bytes32(0)));
+        g.proposeChange(k, bytes32(0), bytes32(uint256(900)));
+
+        vm.warp(end + 1);
+        (v, at) = g.pendingChange(k, bytes32(0));
+        assertEq(v, bytes32(0));
+        assertEq(at, 0);
+        assertEq(g.lapsesAt(k, bytes32(0)), end, "and still after it passed");
+        vm.expectRevert(abi.encodeWithSelector(LibChangeLapse.ChangeLapsed.selector, end));
+        g.executeChange(k, bytes32(0));
+
+        // Asked for again, it waits again in full.
+        vm.prank(owner);
+        g.proposeChange(k, bytes32(0), bytes32(uint256(900)));
+        (, at) = g.pendingChange(k, bytes32(0));
+        assertEq(at, block.timestamp + DELAY);
+        assertEq(g.lapsesAt(k, bytes32(0)), at + LibChangeLapse.LIFETIME);
+        vm.warp(at);
+        g.executeChange(k, bytes32(0));
+        assertEq(g.pythMaxStaleness(), 900);
+    }
+
+    function test_AChangeIsAppliedInItsLastSecond() public {
+        PriceGuard g = _guard(DELAY);
+        PriceGuardState.Kind k = PriceGuardState.Kind.PythMaxStaleness;
+        vm.prank(owner);
+        g.proposeChange(k, bytes32(0), bytes32(uint256(600)));
+        vm.warp(block.timestamp + DELAY + LibChangeLapse.LIFETIME);
+        g.executeChange(k, bytes32(0));
+        assertEq(g.pythMaxStaleness(), 600);
+    }
+
+    function test_RaisingTheDelayEndsAWaitingLowerDelay() public {
+        PriceGuard g = _guard(7 days);
+        PriceGuardState.Kind k = PriceGuardState.Kind.Delay;
+        vm.startPrank(owner);
+        g.proposeChange(k, bytes32(0), bytes32(uint256(DELAY)));
+        vm.warp(block.timestamp + 7 days); // even one already due
+        vm.expectEmit(address(g));
+        emit PriceGuardState.ChangeCancelled(k, bytes32(0), owner);
+        vm.expectEmit(address(g));
+        emit PriceGuardState.DelaySet(7 days, 10 days);
+        g.raiseDelay(10 days);
+        vm.stopPrank();
+        vm.expectRevert(abi.encodeWithSelector(PriceGuardState.NothingPending.selector, k, bytes32(0)));
+        g.executeChange(k, bytes32(0));
+        assertEq(g.delay(), 10 days);
+    }
+
+    function test_ALapsedRemovalLeavesTheSourceMutedAndMayBeAskedForAgain() public {
+        PriceGuard g = _guard(DELAY);
+        PriceGuardState.Source src = PriceGuardState.Source.Tellor;
+        vm.prank(owner);
+        g.proposeSecondaryRemoval(src);
+        uint256 end = block.timestamp + 48 hours + LibChangeLapse.LIFETIME;
+        assertEq(g.secondaryRemovalLapsesAt(src), end, "known from the start");
+        vm.warp(end);
+        assertEq(g.secondaryRemovalAt(src), end - LibChangeLapse.LIFETIME, "open to its last second");
+        vm.warp(end + 1);
+        assertEq(g.secondaryRemovalAt(src), 0);
+        assertEq(g.secondaryRemovalLapsesAt(src), end, "still answered after it passed");
+        vm.expectRevert(abi.encodeWithSelector(LibChangeLapse.ChangeLapsed.selector, end));
+        g.executeSecondaryRemoval(src);
+        assertEq(uint8(g.secondaryState(src)), uint8(PriceGuardState.SecondaryState.Muted));
+
+        vm.prank(owner);
+        g.proposeSecondaryRemoval(src);
+        assertEq(g.secondaryRemovalAt(src), vm.getBlockTimestamp() + 48 hours);
     }
 
     // ─── The guardian's lever (#3537) ────────────────────────────────────
@@ -391,7 +484,7 @@ contract PriceGuardConfigTest is Test {
         vm.prank(owner);
         g.proposeChange(PriceGuardState.Kind.SecondaryEnabled, api3Key, bytes32(uint256(1)));
         vm.warp(block.timestamp + DELAY);
-        vm.prank(guardian);
+        vm.prank(owner);
         g.proposeSecondaryRemoval(PriceGuardState.Source.Api3);
         (, uint256 at) = g.pendingChange(PriceGuardState.Kind.SecondaryEnabled, api3Key);
         assertEq(at, 0, "the removal proposal cancels the due re-enable");
@@ -459,21 +552,21 @@ contract PriceGuardConfigTest is Test {
         assertEq(g.SECONDARY_REMOVAL_DELAY(), 48 hours);
 
         vm.prank(stranger);
-        vm.expectRevert(abi.encodeWithSelector(PriceGuardState.NotOwnerOrGuardian.selector, stranger));
+        vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, stranger));
         g.proposeSecondaryRemoval(PriceGuardState.Source.Tellor);
 
         uint256 at = block.timestamp + 48 hours;
         vm.expectEmit(address(g));
-        emit PriceGuardState.SecondaryMuted(PriceGuardState.Source.Tellor, guardian);
+        emit PriceGuardState.SecondaryMuted(PriceGuardState.Source.Tellor, owner);
         vm.expectEmit(address(g));
-        emit PriceGuardState.SecondaryRemovalProposed(PriceGuardState.Source.Tellor, guardian, at);
-        vm.prank(guardian);
+        emit PriceGuardState.SecondaryRemovalProposed(PriceGuardState.Source.Tellor, owner, at);
+        vm.prank(owner);
         g.proposeSecondaryRemoval(PriceGuardState.Source.Tellor);
         assertEq(g.secondaryRemovalAt(PriceGuardState.Source.Tellor), at);
         assertEq(uint8(g.secondaryState(PriceGuardState.Source.Tellor)), uint8(PriceGuardState.SecondaryState.Muted));
         _assertDivergent(g, "still refused while the removal waits");
 
-        vm.prank(guardian);
+        vm.prank(owner);
         vm.expectRevert(abi.encodeWithSelector(PriceGuardState.SecondaryRemovalPending.selector, PriceGuardState.Source.Tellor, at));
         g.proposeSecondaryRemoval(PriceGuardState.Source.Tellor);
 
@@ -499,7 +592,7 @@ contract PriceGuardConfigTest is Test {
         (uint8 agreeing, uint8 disagreeing) = g.countLiveSecondaryOracleFeeds(asset);
         assertEq(agreeing + disagreeing, 0, "a removed source is not asked");
 
-        vm.prank(guardian);
+        vm.prank(owner);
         vm.expectRevert(abi.encodeWithSelector(PriceGuardState.SecondaryAlreadyRemoved.selector, PriceGuardState.Source.Tellor));
         g.proposeSecondaryRemoval(PriceGuardState.Source.Tellor);
         // Muting a removed source changes nothing.
@@ -508,9 +601,39 @@ contract PriceGuardConfigTest is Test {
         assertEq(uint8(g.secondaryState(PriceGuardState.Source.Tellor)), uint8(PriceGuardState.SecondaryState.Removed));
     }
 
+    /// @dev Proposing a removal is the owner's alone, since a removal loosens
+    ///      the quorum. The guardian keeps the two steps that only stop:
+    ///      muting the source and cancelling the removal.
+    /// @custom:spec PRC-213 unit
+    function test_OnlyTheOwnerProposesARemovalAndTheGuardianMutesAndCancels() public {
+        PriceGuard g = _guard(DELAY);
+        PriceGuardState.Source src = PriceGuardState.Source.Tellor;
+
+        vm.prank(guardian);
+        vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, guardian));
+        g.proposeSecondaryRemoval(src);
+        assertEq(uint8(g.secondaryState(src)), uint8(PriceGuardState.SecondaryState.Counted), "a refused proposal mutes nothing");
+        assertEq(g.secondaryRemovalAt(src), 0);
+
+        vm.prank(guardian);
+        g.muteSecondary(src);
+        assertEq(uint8(g.secondaryState(src)), uint8(PriceGuardState.SecondaryState.Muted), "the guardian mutes at once");
+
+        vm.prank(owner);
+        g.proposeSecondaryRemoval(src);
+        assertEq(g.secondaryRemovalAt(src), block.timestamp + 48 hours);
+
+        vm.expectEmit(address(g));
+        emit PriceGuardState.SecondaryRemovalCancelled(src, guardian);
+        vm.prank(guardian);
+        g.cancelSecondaryRemoval(src);
+        assertEq(g.secondaryRemovalAt(src), 0);
+        assertEq(uint8(g.secondaryState(src)), uint8(PriceGuardState.SecondaryState.Muted), "and it stays muted");
+    }
+
     function test_TheOwnerOrTheGuardianMayCancelARemoval() public {
         PriceGuard g = _guard(DELAY);
-        vm.prank(guardian);
+        vm.prank(owner);
         g.proposeSecondaryRemoval(PriceGuardState.Source.Tellor);
 
         vm.prank(stranger);
@@ -546,7 +669,7 @@ contract PriceGuardConfigTest is Test {
     function test_ReEnablingRestoresARemovedSourceAndDropsAWaitingRemoval() public {
         PriceGuard g = _guard(DELAY);
         bytes32 tellorKey = bytes32(uint256(PriceGuardState.Source.Tellor));
-        vm.prank(guardian);
+        vm.prank(owner);
         g.proposeSecondaryRemoval(PriceGuardState.Source.Tellor);
         vm.warp(block.timestamp + 48 hours);
         g.executeSecondaryRemoval(PriceGuardState.Source.Tellor);
@@ -560,7 +683,7 @@ contract PriceGuardConfigTest is Test {
         vm.prank(owner);
         g.proposeChange(PriceGuardState.Kind.SecondaryEnabled, tellorKey, bytes32(uint256(1)));
         vm.warp(block.timestamp + DELAY - 1 hours);
-        vm.prank(guardian);
+        vm.prank(owner);
         g.proposeSecondaryRemoval(PriceGuardState.Source.Tellor); // cancels the re-enable
         (, uint256 reEnableAt) = g.pendingChange(PriceGuardState.Kind.SecondaryEnabled, tellorKey);
         assertEq(reEnableAt, 0);
@@ -568,7 +691,7 @@ contract PriceGuardConfigTest is Test {
         // anyone executes the removal, drops it.
         vm.prank(owner);
         g.cancelSecondaryRemoval(PriceGuardState.Source.Tellor);
-        vm.prank(guardian);
+        vm.prank(owner);
         g.proposeSecondaryRemoval(PriceGuardState.Source.Tellor);
         vm.prank(owner);
         g.proposeChange(PriceGuardState.Kind.SecondaryEnabled, tellorKey, bytes32(uint256(1)));
@@ -580,9 +703,10 @@ contract PriceGuardConfigTest is Test {
         assertEq(g.secondaryRemovalAt(PriceGuardState.Source.Tellor), 0);
     }
 
-    /// @dev A sequencer feed that reports a start time in the future is
-    ///      read as down, never left to underflow: a distrusted price.
-    function test_ASequencerStartingInTheFutureIsDown() public {
+    /// @dev A sequencer feed that reports a start time in the future cannot
+    ///      be read, never left to underflow: a distrusted price.
+    /// @custom:spec PRC-135 unit
+    function test_ASequencerStartingInTheFutureCannotBeRead() public {
         address seq = _sentinel("sequencer");
         PriceGuardState.Change[] memory c = new PriceGuardState.Change[](3);
         c[0] = _change(PriceGuardState.Kind.FeedRegistry, 0, registry);
@@ -595,7 +719,7 @@ contract PriceGuardConfigTest is Test {
             seq, abi.encodeWithSignature("latestRoundData()"), abi.encode(uint80(1), int256(0), future, future, uint80(1))
         );
         assertFalse(g.sequencerHealthy());
-        vm.expectRevert(IPriceGuard.SequencerDown.selector);
+        vm.expectRevert(IPriceGuard.SequencerUnreadable.selector);
         g.getAssetPrice(asset);
         (IPriceGuard.PriceStatus st,,) = g.getAssetPriceStatus(asset);
         assertEq(uint8(st), uint8(IPriceGuard.PriceStatus.Divergent));
@@ -746,16 +870,16 @@ contract PriceGuardConfigTest is Test {
 
     /// @dev Whatever the timing, a change applies exactly when its delay has
     ///      passed and never before.
-    function testFuzz_AChangeAppliesOnlyOnceItsDelayHasPassed(uint64 delay_, uint64 wait, uint16 bps) public {
+    function testFuzz_AChangeAppliesOnlyFromItsDelayToItsLapse(uint64 delay_, uint64 wait, uint16 bps) public {
         delay_ = uint64(bound(delay_, 7 days, 14 days));
-        wait = uint64(bound(wait, 0, 20 days));
+        wait = uint64(bound(wait, 0, 40 days));
         bps = uint16(bound(bps, 100, 2000));
         vm.chainId(1);
         PriceGuard g = _guard(delay_);
         vm.prank(owner);
         g.proposeChange(PriceGuardState.Kind.SecondaryMaxDeviationBps, bytes32(0), bytes32(uint256(bps)));
         vm.warp(block.timestamp + wait);
-        if (wait < delay_) {
+        if (wait < delay_ || wait > delay_ + LibChangeLapse.LIFETIME) {
             vm.expectRevert();
             g.executeChange(PriceGuardState.Kind.SecondaryMaxDeviationBps, bytes32(0));
             assertEq(g.secondaryMaxDeviationBps(), 500);

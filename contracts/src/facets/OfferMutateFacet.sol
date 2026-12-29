@@ -3,6 +3,7 @@ pragma solidity ^0.8.29;
 
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibTerms} from "../libraries/LibTerms.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibDueBy} from "../libraries/LibDueBy.sol";
 import {LibTiming} from "../libraries/LibTiming.sol";
@@ -527,11 +528,15 @@ contract OfferMutateFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
         // approved at resume-time.
         LibFacet.requireAssetNotPaused(offer.lendingAsset);
         LibFacet.requireAssetNotPaused(LibLoanCollateral.asset(offer));
+        LibFacet.requireAssetNotPaused(offer.prepayAsset);
         // Sanctions: catches the case where a creator was clean when
         // they posted the offer but got flagged before modifying it.
         // PLT-065: an edit can widen the offer, so it asks the strict opening
         // screen; cancelling (OfferCancelFacet) stays open through an outage.
         LibVaipakam.assertMayOpenScreen(msg.sender);
+        // The offer stays a commitment to a new position, so every edit asks
+        // the opening rule as posting does; cancelling asks nothing.
+        LibTerms.requireMayOpen(msg.sender);
         // T-086 Round-8 (#358) §19.6 round-3.4 — parallel-sale lock.
         // When an offer has a LIVE parallel-sale Seaport listing, any
         // mutation of the 5 load-bearing fields (amount,
@@ -633,6 +638,7 @@ contract OfferMutateFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
         LibOfferShape.assertAmount(
             offer.assetType, offer.fillMode, newAmount, newAmountMax
         );
+        LibOfferShape.assertRentalQuantity(offer.assetType, offer.quantity);
         // Modify-specific bound: the new ceiling cannot fall below the
         // portion already committed to live loans. Without this, a
         // creator could shrink amountMax to amountFilled-1 and the

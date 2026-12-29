@@ -263,6 +263,11 @@ export function LendPage() {
         <p className="tier-a">{text('lend.intro')}</p>
         <WhyLink summaryKey="lend.howSummary" detailKey="lend.howWhy" />
       </header>
+      {connected && !flowOpen && (
+        <p className="tier-b">
+          <Link to="/lend/setup" data-testid="lend-setup-link">{text('setupLend.link')}</Link>
+        </p>
+      )}
       {isAdvanced && !flowOpen && (
         <p className="tier-b">
           <Link to="/lend/now" data-testid="lend-now-link">{text('lend.lendNowLink')}</Link>

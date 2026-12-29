@@ -18,7 +18,8 @@ import { formatUtc } from '../ui/format';
 import { Notice } from '../ui/Notice';
 import { useNow } from '../ui/useNow';
 import { SIGNER_ACCEPT_KEY, SignerActionFlow, useSignerHeld } from './SignerAction';
-import { nomineeState, readSignerFacts, signerClock } from './signers';
+import { pendingState } from './destinations';
+import { readSignerFacts, signerClock } from './signers';
 
 type Hex = `0x${string}`;
 
@@ -72,7 +73,7 @@ export function AcceptSigner({ accountParam, chainParam }: { accountParam: strin
     const isSigner = f?.signers?.some((s) => s.signer.toLowerCase() === me.toLowerCase()) ?? false;
     const m = f && f.mode !== null && f.mode !== 'absent' ? f.mode : null;
     const now = f ? signerClock(f, nowMs) : null;
-    const s = p !== null && m !== null && now !== null ? nomineeState(p, m.delaySeconds, now) : null;
+    const s = p !== null && now !== null ? pendingState(p, now) : null;
     body =
       f === null ? (
         <p className={facts.state === 'failed' ? 'tier-a' : 'tier-b'}>
@@ -92,7 +93,7 @@ export function AcceptSigner({ accountParam, chainParam }: { accountParam: strin
         <>
           {s === 'expired' && m !== null ? (
             <Notice tone="warn" tier="A">
-              {format('signer.expired', { at: formatUtc(p.maturesAt + m.delaySeconds) })}
+              {text('signer.expired')}
             </Notice>
           ) : p.accepted ? (
             <p className="tier-b" data-testid="signer-accept-done">

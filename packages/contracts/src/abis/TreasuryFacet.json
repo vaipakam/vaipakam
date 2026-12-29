@@ -600,6 +600,46 @@
   },
   {
     "type": "function",
+    "name": "getTreasuryConvertConfig",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "targets",
+        "type": "tuple[]",
+        "internalType": "struct LibVaipakam.TreasuryConvertTarget[]",
+        "components": [
+          {
+            "name": "asset",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "bps",
+            "type": "uint16",
+            "internalType": "uint16"
+          }
+        ]
+      },
+      {
+        "name": "usdThreshold",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "maxIntervalDays",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "lastConversionAt",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "getTreasuryConvertMaxTranche",
     "inputs": [
       {
@@ -964,6 +1004,49 @@
         "name": "cap",
         "type": "uint256",
         "internalType": "uint256"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "setTreasuryConvertTargets",
+    "inputs": [
+      {
+        "name": "targets",
+        "type": "tuple[]",
+        "internalType": "struct LibVaipakam.TreasuryConvertTarget[]",
+        "components": [
+          {
+            "name": "asset",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "bps",
+            "type": "uint16",
+            "internalType": "uint16"
+          }
+        ]
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "setTreasuryConvertThresholds",
+    "inputs": [
+      {
+        "name": "usdThreshold",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "maxIntervalDays",
+        "type": "uint32",
+        "internalType": "uint32"
       }
     ],
     "outputs": [],

@@ -20,10 +20,14 @@ Roles defined in `LibAccessControl.sol`:
 | `ADMIN_ROLE` | `keccak256("ADMIN_ROLE")` | Deployer on init | `AdminFacet.setZeroExProxy/setallowanceTarget/setKYCEnforcement/addSwapAdapter/removeSwapAdapter/reorderSwapAdapters/setPancakeswapV3Factory/setSushiswapV3Factory`, `RewardReporterFacet.set*`, `RewardAggregatorFacet.setExpectedSourceEids`. (No treasury setter since #3569: the treasury is fixed in the vault code and moves only through the `VaultBeacon`, whose owner is the Timelock.) |
 | `PAUSER_ROLE` | `keccak256("PAUSER_ROLE")` | Deployer on init | `AdminFacet.pause / unpause`, `AdminFacet.pauseAsset / unpauseAsset` (the per-asset pause, bound by the rule in [IncidentRunbook §3.8](IncidentRunbook.md) — either `ADMIN_ROLE` or `PAUSER_ROLE` accepted to pause) |
 | `KYC_ADMIN_ROLE` | `keccak256("KYC_ADMIN_ROLE")` | Deployer on init | `ProfileFacet.updateKYCStatus/updateKYCTier/updateKYCThresholds/setKeeperAccess/setLoanKeeperAccess` |
-| `ORACLE_ADMIN_ROLE` | `keccak256("ORACLE_ADMIN_ROLE")` | Deployer on init | `OracleAdminFacet.setChainlinkRegistry/setUsdChainlinkDenominator/setEthChainlinkDenominator/setWethContract/setUniswapV3Factory/setStableTokenFeed/setSequencerUptimeFeed/setFeedOverride/setTellorOracle/setApi3ServerV1/setDIAOracleV2/setSecondaryOracleMaxDeviationBps/setSecondaryOracleMaxStaleness` |
 | `RISK_ADMIN_ROLE` | `keccak256("RISK_ADMIN_ROLE")` | Deployer on init | `RiskFacet.updateRiskParams` |
 | `VAULT_ADMIN_ROLE` | `keccak256("VAULT_ADMIN_ROLE")` | Deployer on init | `VaultFactoryFacet.initializeVaultBeacon` (one-shot, at deploy), the aggregator-adapter admin. Vault code itself is no longer a role power: it changes only at the Timelock-owned `VaultBeacon` (#3204) |
 | `EMERGENCY_REVOKER_ROLE` | `keccak256("EMERGENCY_REVOKER_ROLE")` | Never granted at init; `Handover.s.sol` grants it to the governance multisig | `AccessControlFacet.emergencyRevokeRole` only — removes a role immediately; never `DEFAULT_ADMIN_ROLE`, never from the Diamond owner |
+
+No role covers the price settings: they live on the standalone price guard and
+change only through its own delayed changes by its owner, the Timelock. The few
+functions left on `OracleAdminFacet` belong to the ERC-173 owner. (An
+oracle-admin role that gated nothing was removed in #5058.)
 
 `DEFAULT_ADMIN_ROLE` is the admin of every other role (see `LibAccessControl.initializeAccessControl`).
 
@@ -42,19 +46,20 @@ gives up the root.
 | Entity | Purpose | Signer threshold |
 |---|---|---|
 | **Governance multisig** | The timelock's proposer. On the Diamond it holds **only** `EMERGENCY_REVOKER_ROLE` (D1, #934) — it cannot grant a role, move ownership or upgrade anything directly; every such action is a timelock operation. | 2-of-3 at launch. The launch signers are related to each other, so an outside signer will be added; see [Launch signers](#launch-signers-and-the-urgent-route) |
-| **Admin timelock** (`VaipakamTimelock`) | ERC-173 Diamond owner and `DEFAULT_ADMIN_ROLE`, plus `ADMIN_ROLE`, `UNPAUSER_ROLE`, `KYC_ADMIN_ROLE`, `ORACLE_ADMIN_ROLE`, `RISK_ADMIN_ROLE`, `VAULT_ADMIN_ROLE`. Queues every admin-impacting change with a delay. Self-administered (no external admin). | Proposer: governance multisig. Executor: open (after delay). Independent canceller: the pauser multisig. |
-| **Pauser multisig** | Holds `PAUSER_ROLE` (pause, per-asset pause — not unpause), and is the timelock's independent canceller. At launch it holds nothing else: it can pause and cancel, and nothing more. Once the two Safes' signers are independent, the timelock may grant it `URGENT_APPROVER_ROLE` (approves one named urgent fix so it may run at the restart wait; it can never propose). | Fast-response on-call signers ([MainnetMultisigSetup A.2](MainnetMultisigSetup.md)) |
+| **Admin timelock** (`VaipakamTimelock`) | ERC-173 Diamond owner and `DEFAULT_ADMIN_ROLE`, plus `ADMIN_ROLE`, `UNPAUSER_ROLE`, `KYC_ADMIN_ROLE`, `RISK_ADMIN_ROLE`, `VAULT_ADMIN_ROLE`. Queues every admin-impacting change with a delay. Self-administered (no external admin). | Proposer: governance multisig. Executor: open (after delay). Independent canceller: the pauser multisig. |
+| **Pauser multisig** | Holds `PAUSER_ROLE` (pause, per-asset pause, and the stop of one of the six features, a sale venue included; it can start or lift none of them), and is the timelock's independent canceller. At launch it holds nothing else: it can pause, stop and cancel, and nothing more. Once the two Safes' signers are independent, the timelock may grant it `URGENT_APPROVER_ROLE` (approves one named urgent fix so it may run at the restart wait; it can never propose). | Fast-response on-call signers ([MainnetMultisigSetup A.2](MainnetMultisigSetup.md)) |
 | **Deployer hot key** | Used for initial deploy + role transfer. **Revoked** within 24h. | 1 EOA, rotated per deploy |
 
 ### Timelock delay
 
-- Two waits. **Standard: 7 days** for every operation (`standardDelay`, floor `STANDARD_DELAY_FLOOR`); `DeployTimelock` and the handover refuse less on a production chain. **Restart: 48 hours** (`getMinDelay`, floor `MIN_DELAY_FLOOR`) only for a fixed list of calls matched exactly: `unpause()`, `unpauseAsset(address)`, `unpauseIfPauseEpoch(uint64)`, each with no value; a batch qualifies only if every call does.
-- Urgent fix (**off at launch**, see below): an operation the urgent approver approved by its id (`approveUrgent`) before it was queued may use the restart wait. The approval is spent when that operation is scheduled and shortens nothing else; it can be withdrawn while unspent, and an already-queued operation cannot be approved. It counts only while the account that gave it still holds `URGENT_APPROVER_ROLE` and for `URGENT_APPROVAL_WINDOW` (3 days) after it was given, so revoking a rotated or compromised approver voids every approval it left. Granting the role back to the same account does not revive them: an approval belongs to the grant it was given under. Still, before rotating the approver, withdraw its open approvals (`withdrawUrgentApproval`) so the record shows none outstanding. The proposer and the urgent approver can never be the same account.
+- Two waits. **Standard: 7 days** for every operation (`standardDelay`, floor `STANDARD_DELAY_FLOOR`); `DeployTimelock` and the handover refuse less on a production chain. **Restart: 48 hours** (`getMinDelay`, floor `MIN_DELAY_FLOOR`) only for a fixed list of calls matched exactly: `unpauseIfPauseEpoch(uint64)`, `unpauseAssetIfPauseCount(address,uint64,bytes32)` and `restartFeature(uint8,address,uint64)`, each with no value and naming the pause or stop in force when it is queued. Each lifts only that one. `restartFeature` starts one of the six stopped features again, a sale venue included, and only one that ran before: a first start waits the standard wait. The plain `unpause()` and `unpauseAsset(address,bytes32)` wait the standard wait; a batch qualifies only if every call does.
+- Urgent fix (**off at launch**, see below): an operation the urgent approver approved call by call (`approveUrgent`, or `approveUrgentBatch` for a batch; the timelock works out the id) before it was queued may use the restart wait. The approval is spent when that operation is scheduled and shortens nothing else; it can be withdrawn while unspent, and an already-queued operation cannot be approved. It counts only while the account that gave it still holds `URGENT_APPROVER_ROLE` and for `URGENT_APPROVAL_WINDOW` (3 days) after it was given, so revoking a rotated or compromised approver voids every approval it left. Granting the role back to the same account does not revive them: an approval belongs to the grant it was given under. Still, before rotating the approver, withdraw its open approvals (`withdrawUrgentApproval`) so the record shows none outstanding. The proposer and the urgent approver can never be the same account.
 - Ceiling: the standard wait can never exceed `MAX_STANDARD_DELAY` (30 days), so no queued change can raise it to a value that makes scheduling impossible.
 - **Known two-party trust.** Once the Pauser Safe holds both the veto (canceller) and the urgent approval, the Pauser Safe and the governance Safe acting together can run a change after 48 hours, and no third party can stop it. That is the design: one Safe alone never gets the short wait. It holds only while the two Safes' signers are independent of each other, which no contract can check. That is why the urgent route is off at launch.
 - Floors: neither wait can be lowered below its deploy-time value (#938), and the restart wait can never rise above the standard one. Raising either is an ordinary queued operation. A lower wait needs a new timelock and a governed handover to it.
-- No expiry: a ready operation stays executable by anyone until it runs or is cancelled. Cancel anything that will not be executed, and watch `getPendingProposals` for stale entries.
-- Emergency path: pause first through `PAUSER_ROLE` (no delay). At launch a fix then waits the full 7-day standard wait, and the platform stays paused until it lands; only the unpause itself runs at 48 hours. Once the urgent route is on, a fix needs both Safes: the Pauser Safe approves its operation id, the governance Safe queues it at the 48-hour restart wait. Nothing runs faster than 48 hours.
+- Expiry: a queued operation can run for 14 days after its wait ends (`OPERATION_LIFETIME`), then lapses for good (`lapsesAt`, `hasLapsed`). Until then anyone may run a ready one, so cancel anything that will not be executed. A lapsed operation may be queued again with a full wait and no cancel; until then it stays in `getPendingProposals`, unless it is cancelled. Every contract that holds waiting changes has the same 14 days.
+- An operation counts only under the right it was queued under. When a wallet loses `PROPOSER_ROLE`, everything it left waiting is void for good, also after the role is granted to it again; the operation that takes the role away still runs. So on a planned change of the governance wallet, run or cancel what still waits first, or let the new wallet queue it again (with a new salt, since the old id stays used until it lapses or a canceller cancels it). `isOperationVoid(id)` answers for one operation, `getPendingProposals` marks it, and anyone may take it off the list with `clearVoid(id)`. The last proposer can neither be removed nor give the role up.
+- Emergency path: pause first through `PAUSER_ROLE` (no delay). At launch a fix then waits the full 7-day standard wait, and the platform stays paused until it lands; only an unpause that names its pause runs at 48 hours. Once the urgent route is on, a fix needs both Safes: the Pauser Safe approves its operation id, the governance Safe queues it at the 48-hour restart wait. Nothing runs faster than 48 hours.
 
 ### Launch signers and the urgent route
 
@@ -82,15 +87,18 @@ Pausing is a **brake**, not a wrench. Anything structural requires governance �
 `pauseAsset` stops new positions in one named asset (a lender's sale of a
 loan in it is one, since it opens a position for the buyer); every close-out
 stays open: repay, claim, withdraw, default, liquidation, offer cancel and
-taking capital out of a standing intent. It is used for one of two reasons,
-each shown: the asset's own code takes, freezes or blocks what vaults hold
+taking capital out of a standing intent. It is used for one of three reasons,
+each shown and named by the pause as its ground: the asset's own code takes, freezes or blocks what vaults hold
 or breaks a close-out; or the platform's own reading of the asset (its price
 sources, liquidity reading, or a limit taken from an outside reading) is
-wrong or manipulated, and then only while that reading is wrong. It is never
+wrong or manipulated, and then only while that reading is wrong; or the token
+poses as another token. It is never
 used because a market price moved, for reputation or an issuer's conduct, or
 at anyone's request. Each use is published with its reason. After handover
 lifting it waits the Timelock's delay; before handover the admin lifts it
-directly. The full rule is in [`IncidentRunbook.md`](IncidentRunbook.md) §3.8.
+directly. The watcher may also open a timed pause of one asset
+(`autoPauseAsset`, `WATCHER_ROLE`), which names a signal and ends by itself
+(#4498). The full rule is in [`IncidentRunbook.md`](IncidentRunbook.md) §3.8.
 
 ### Permissionless callers vs. role-gated admins
 
@@ -127,7 +135,7 @@ User flows: `createOffer`, `acceptOffer`, `initiateLoan`, `repayLoan`, `repayPar
 - `DiamondCutFacet.diamondCut`
 - `OracleAdminFacet.*`
 - `VaultBeacon.guardianRevokeVersion` — the beacon's guardian may revoke a vault version **only while** the Diamond is paused, and only onto registered code (#3204)
-- `AdminFacet.pause / unpause / paused`
+- `AdminFacet.pause / unpause / unpauseIfPauseEpoch / paused / pauseState` (an unpause is refused with `NotLaunched` until the launch step has opened the platform once, the named test networks excepted)
 - Every pure/view function
 - CCIP message ingress to `RewardReporterFacet.onRewardBroadcastV3Received` and `RewardAggregatorFacet.onChainReportReceived` (routed CCIP-router → `CcipMessenger._ccipReceive` → `VaipakamRewardMessenger.onCrossChainMessage` → the diamond) — so in-flight messages don't fail-and-retry forever (they still have their own auth gates + the `GuardianPausable` per-contract pause path).
 
@@ -154,8 +162,8 @@ grantRole(DEFAULT_ADMIN_ROLE, TIMELOCK)
 # 2. The governance multisig's only Diamond role
 grantRole(EMERGENCY_REVOKER_ROLE, GOV_MULTISIG)
 # 3. Delayed roles to the timelock
-grantRole(ADMIN_ROLE | UNPAUSER_ROLE | KYC_ADMIN_ROLE | ORACLE_ADMIN_ROLE |
-          RISK_ADMIN_ROLE | VAULT_ADMIN_ROLE, TIMELOCK)
+grantRole(ADMIN_ROLE | UNPAUSER_ROLE | KYC_ADMIN_ROLE | RISK_ADMIN_ROLE |
+          VAULT_ADMIN_ROLE, TIMELOCK)
 # 4. Fast pause lever, direct
 grantRole(PAUSER_ROLE, PAUSER_MULTISIG)
 # 5. Ownership (only accepted because step 1 made the timelock root admin)
@@ -361,4 +369,5 @@ RPC vendor) can break a Vaipakam cross-chain message; the
 defense-in-depth that operators DO own is the per-lane rate-limit
 governor (`VpfiPoolRateGovernor`) + the `GuardianPausable` pause
 lever on every cross-chain contract with a runtime send/receive
-path. See ADR-0004 for the full security model.
+path + closing one network or one channel alone (GovernanceRunbook,
+"Shutting one network off"). See ADR-0004 for the full security model.

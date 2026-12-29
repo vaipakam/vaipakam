@@ -8,11 +8,15 @@ import {IDiamondCut} from "@diamond-3/interfaces/IDiamondCut.sol";
 import {DiamondCutFacet} from "../src/facets/DiamondCutFacet.sol";
 import {AccessControlFacet} from "../src/facets/AccessControlFacet.sol";
 import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
+import {LoanFiguresFacet} from "../src/facets/LoanFiguresFacet.sol";
+import {LibTestLoanFiguresCut} from "./helpers/LibTestLoanFiguresCut.sol";
 import {LibAccessControl} from "../src/libraries/LibAccessControl.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {HelperTest} from "./HelperTest.sol";
 import {ArtifactDeploy} from "../script/lib/ArtifactDeploy.sol";
+import {FeeLevelsFacet} from "../src/facets/FeeLevelsFacet.sol";
+import {LibFeeLevels} from "../src/libraries/LibFeeLevels.sol";
 
 /// @title ConfigFacetTest
 /// @notice Exercises the admin-configurable protocol parameter surface:
@@ -26,6 +30,7 @@ contract ConfigFacetTest is Test {
     DiamondCutFacet cutFacet;
     AccessControlFacet accessControlFacet;
     ConfigFacet configFacet;
+    FeeLevelsFacet fees;
     HelperTest helperTest;
 
     // Mirror defaults declared in LibVaipakam (kept in sync with on-chain
@@ -48,7 +53,7 @@ contract ConfigFacetTest is Test {
         configFacet = ConfigFacet(ArtifactDeploy.deploy(type(ConfigFacet).name));
         helperTest = new HelperTest();
 
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](2);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](3);
         cuts[0] = IDiamondCut.FacetCut({
             facetAddress: address(accessControlFacet),
             action: IDiamondCut.FacetCutAction.Add,
@@ -59,8 +64,15 @@ contract ConfigFacetTest is Test {
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getConfigFacetSelectors()
         });
+        cuts[2] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(FeeLevelsFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getFeeLevelsFacetSelectors()
+        });
+        cuts = LibTestLoanFiguresCut.withLoanFigures(cuts, helperTest.getLoanFiguresFacetSelectors());
         IDiamondCut(address(diamond)).diamondCut(cuts, address(0), "");
         AccessControlFacet(address(diamond)).initializeAccessControl();
+        fees = FeeLevelsFacet(address(diamond));
         // Diamond born paused (LibPausable). Clear via direct
         // storage write since this fixture doesn't cut AdminFacet.
         vm.store(address(diamond), bytes32(uint256(0x2160e84a745d8897ad2778886d40d3563c8bc30c059c5f2173e21e9d47057400)), bytes32(0));
@@ -98,29 +110,30 @@ contract ConfigFacetTest is Test {
         assertEq(d4, LibVaipakam.VPFI_TIER4_DISCOUNT_BPS);
     }
 
-    // ─── setTreasuryFeeBps (#4226) ───────────────────────────────────────
+    // ─── The interest share, read beside the opening rate (#4226) ─────────
 
     function testSetTreasuryFeeBpsUpdatesEffectiveValue() public {
-        vm.expectEmit(true, false, false, true, address(diamond));
-        emit ConfigFacet.TreasuryFeeBpsSet(address(this), DEFAULT_TREASURY_FEE_BPS, 250);
-        ConfigFacet(address(diamond)).setTreasuryFeeBps(250);
+        vm.expectEmit(address(diamond));
+        emit LibFeeLevels.FeeLevelChanged(
+            LibFeeLevels.Fee.InterestShare, address(0), _one(DEFAULT_TREASURY_FEE_BPS), _one(250)
+        );
+        fees.setTreasuryFeeBps(250);
         (uint256 t, uint256 l) = ConfigFacet(address(diamond)).getFeesConfig();
         assertEq(t, 250);
         assertEq(l, DEFAULT_LOAN_INIT_FEE_BPS, "the opening fee is not set here");
     }
 
     function testSetTreasuryFeeBpsZeroResetsToDefault() public {
-        ConfigFacet(address(diamond)).setTreasuryFeeBps(250);
-        ConfigFacet(address(diamond)).setTreasuryFeeBps(0);
+        fees.setTreasuryFeeBps(250);
+        fees.setTreasuryFeeBps(0);
         (uint256 t,) = ConfigFacet(address(diamond)).getFeesConfig();
         assertEq(t, DEFAULT_TREASURY_FEE_BPS);
     }
 
     function testSetTreasuryFeeBpsRevertsAboveFeeCap() public {
-        vm.expectRevert(
-            abi.encodeWithSelector(ConfigFacet.InvalidFeeBps.selector, 5001, 5000)
-        );
-        ConfigFacet(address(diamond)).setTreasuryFeeBps(5001);
+        // From twice the interest floor (1%) to 15%.
+        vm.expectRevert(_outOfRange(LibFeeLevels.Fee.InterestShare, 0, 1501, 200, 1500));
+        fees.setTreasuryFeeBps(1501);
     }
 
     function testSetTreasuryFeeBpsRevertsNonAdmin() public {
@@ -132,13 +145,15 @@ contract ConfigFacetTest is Test {
                 LibAccessControl.ADMIN_ROLE
             )
         );
-        ConfigFacet(address(diamond)).setTreasuryFeeBps(100);
+        fees.setTreasuryFeeBps(100);
     }
 
-    // ─── setLiquidationConfig ────────────────────────────────────────────
+    // ─── What a forced sale costs, and its slippage limit ────────────────
 
-    function testSetLiquidationConfigUpdatesEffectiveValues() public {
-        ConfigFacet(address(diamond)).setLiquidationConfig(150, 800, 250);
+    function testLiquidationSettersUpdateEffectiveValues() public {
+        fees.setLiquidationHandlingFeeBps(150);
+        ConfigFacet(address(diamond)).setMaxLiquidationSlippageBps(800);
+        fees.setCallerReward(500, 250);
         (uint256 h, uint256 sl, uint256 inc) =
             ConfigFacet(address(diamond)).getLiquidationConfig();
         assertEq(h, 150);
@@ -146,7 +161,7 @@ contract ConfigFacetTest is Test {
         assertEq(inc, 250);
     }
 
-    function testSetLiquidationConfigRevertsAboveSlippageCap() public {
+    function testSetMaxLiquidationSlippageBpsRevertsAboveCap() public {
         vm.expectRevert(
             abi.encodeWithSelector(
                 ConfigFacet.InvalidSlippageBps.selector,
@@ -154,21 +169,17 @@ contract ConfigFacetTest is Test {
                 2500
             )
         );
-        ConfigFacet(address(diamond)).setLiquidationConfig(0, 2501, 0);
+        ConfigFacet(address(diamond)).setMaxLiquidationSlippageBps(2501);
     }
 
-    function testSetLiquidationConfigRevertsAboveIncentiveCap() public {
-        vm.expectRevert(
-            abi.encodeWithSelector(
-                ConfigFacet.InvalidIncentiveBps.selector,
-                2001,
-                2000
-            )
-        );
-        ConfigFacet(address(diamond)).setLiquidationConfig(0, 0, 2001);
+    function testSetCallerRewardRevertsAboveLimits() public {
+        vm.expectRevert(_outOfRange(LibFeeLevels.Fee.CallerReward, 0, 1001, 0, 1000));
+        fees.setCallerReward(1001, 300);
+        vm.expectRevert(_outOfRange(LibFeeLevels.Fee.CallerReward, 1, 401, 0, 400));
+        fees.setCallerReward(600, 401);
     }
 
-    function testSetLiquidationConfigRevertsNonAdmin() public {
+    function testSetMaxLiquidationSlippageBpsRevertsNonAdmin() public {
         vm.prank(attacker);
         vm.expectRevert(
             abi.encodeWithSelector(
@@ -177,7 +188,7 @@ contract ConfigFacetTest is Test {
                 LibAccessControl.ADMIN_ROLE
             )
         );
-        ConfigFacet(address(diamond)).setLiquidationConfig(100, 600, 300);
+        ConfigFacet(address(diamond)).setMaxLiquidationSlippageBps(600);
     }
 
     // ─── setRiskConfig ───────────────────────────────────────────────────
@@ -237,12 +248,20 @@ contract ConfigFacetTest is Test {
 
     // #687-B: the setStakingApr tests were removed with the 5% VPFI staking yield.
 
-    // ─── setVpfiTierThresholds ───────────────────────────────────────────
+    // ─── setVpfiDiscountTable: the starts ────────────────────────────────
+
+    function _setStarts(uint256 t1, uint256 t2, uint256 t3, uint256 t4) private {
+        uint16[4] memory discounts;
+        fees.setVpfiDiscountTable(discounts, [t1, t2, t3, t4]);
+    }
+
+    function _setDiscounts(uint16 d1, uint16 d2, uint16 d3, uint16 d4) private {
+        uint256[4] memory starts;
+        fees.setVpfiDiscountTable([d1, d2, d3, d4], starts);
+    }
 
     function testSetVpfiTierThresholdsUpdatesEffectiveValues() public {
-        ConfigFacet(address(diamond)).setVpfiTierThresholds(
-            200e18, 2_000e18, 10_000e18, 40_000e18
-        );
+        _setStarts(200e18, 2_000e18, 10_000e18, 40_000e18);
         (uint256 a, uint256 b, uint256 c, uint256 d) =
             ConfigFacet(address(diamond)).getVpfiTierThresholds();
         assertEq(a, 200e18);
@@ -252,39 +271,53 @@ contract ConfigFacetTest is Test {
     }
 
     function testSetVpfiTierThresholdsRevertsNonMonotone() public {
-        // e1 >= e2 → reverts (e1=200e18, e2=100e18)
-        vm.expectRevert();
-        ConfigFacet(address(diamond)).setVpfiTierThresholds(
-            200e18, 100e18, 10_000e18, 40_000e18
+        uint16[4] memory discounts;
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                FeeLevelsFacet.NonMonotoneTierThresholds.selector, 200e18, 100e18, 10_000e18, 40_000e18
+            )
         );
+        fees.setVpfiDiscountTable(discounts, [uint256(200e18), 100e18, 10_000e18, 40_000e18]);
     }
 
+    /// @dev A 0 is read as the default before the order is checked: the first
+    ///      tier starts at 100 VPFI, so a second at 50 is refused.
     function testSetVpfiTierThresholdsMixedZeroAndOverrideValidatesEffective() public {
-        // t1 = 0 (falls back to 100e18 default), t2 = 50e18 override
-        // → effective (100e18, 50e18, ...) violates e1 < e2 → revert.
-        vm.expectRevert();
-        ConfigFacet(address(diamond)).setVpfiTierThresholds(
-            0, 50e18, 10_000e18, 40_000e18
+        uint16[4] memory discounts;
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                FeeLevelsFacet.NonMonotoneTierThresholds.selector, 100e18, 50e18, 10_000e18, 40_000e18
+            )
         );
+        fees.setVpfiDiscountTable(discounts, [uint256(0), 50e18, 10_000e18, 40_000e18]);
+    }
+
+    /// @dev The table stores a start in millionths of a VPFI; a finer one
+    ///      would not be the figure set, so it is refused.
+    function testSetVpfiTierThresholdsRefusesAnInexactStart() public {
+        uint16[4] memory discounts;
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                FeeLevelsFacet.TierThresholdNotExact.selector, 100e18 + 1, 1e12, uint256(type(uint48).max) * 1e12
+            )
+        );
+        fees.setVpfiDiscountTable(discounts, [uint256(100e18 + 1), 1_000e18, 5_000e18, 20_000e18]);
     }
 
     function testSetVpfiTierThresholdsAllowsT3EqualT4() public {
-        // Spec: e3 <= e4 (T3 can equal T4 — means T4 is empty band).
-        ConfigFacet(address(diamond)).setVpfiTierThresholds(
-            100e18, 1_000e18, 5_000e18, 5_000e18
-        );
+        // The third may equal the fourth: the third tier is then empty but
+        // for the exact amount.
+        _setStarts(100e18, 1_000e18, 5_000e18, 5_000e18);
         (,, uint256 c, uint256 d) =
             ConfigFacet(address(diamond)).getVpfiTierThresholds();
         assertEq(c, 5_000e18);
         assertEq(d, 5_000e18);
     }
 
-    // ─── setVpfiTierDiscountBps ──────────────────────────────────────────
+    // ─── setVpfiDiscountTable: the discounts ─────────────────────────────
 
     function testSetVpfiTierDiscountBpsUpdatesEffectiveValues() public {
-        ConfigFacet(address(diamond)).setVpfiTierDiscountBps(
-            1100, 1600, 2100, 2500
-        );
+        _setDiscounts(1100, 1600, 2100, 2500);
         (uint256 d1, uint256 d2, uint256 d3, uint256 d4) =
             ConfigFacet(address(diamond)).getVpfiTierDiscountBps();
         assertEq(d1, 1100);
@@ -294,39 +327,45 @@ contract ConfigFacetTest is Test {
     }
 
     function testSetVpfiTierDiscountBpsRevertsAboveDiscountCap() public {
-        vm.expectRevert(
-            abi.encodeWithSelector(
-                ConfigFacet.DiscountBpsTooHigh.selector,
-                9001,
-                9000
-            )
-        );
-        ConfigFacet(address(diamond)).setVpfiTierDiscountBps(9001, 0, 0, 0);
+        uint256[4] memory starts;
+        vm.expectRevert(_outOfRange(LibFeeLevels.Fee.DiscountTable, 3, 9001, 0, 9000));
+        fees.setVpfiDiscountTable([uint16(0), 0, 0, 9001], starts);
     }
 
     function testSetVpfiTierDiscountBpsRevertsNonMonotone() public {
-        // Effective: (1100, 900, ...) — lower-balance tier has higher BPS.
-        vm.expectRevert();
-        ConfigFacet(address(diamond)).setVpfiTierDiscountBps(
-            1100, 900, 2000, 2400
+        uint256[4] memory starts;
+        vm.expectRevert(
+            abi.encodeWithSelector(FeeLevelsFacet.NonMonotoneTierDiscounts.selector, 1100, 900, 2000, 2400)
         );
+        fees.setVpfiDiscountTable([uint16(1100), 900, 2000, 2400], starts);
     }
 
     function testSetVpfiTierDiscountBpsAllowsEqualAdjacent() public {
         // Non-decreasing is allowed (equal tiers fine — no tier bump).
-        ConfigFacet(address(diamond)).setVpfiTierDiscountBps(
-            1500, 1500, 2000, 2400
-        );
+        _setDiscounts(1500, 1500, 2000, 2400);
         (uint256 d1, uint256 d2,,) =
             ConfigFacet(address(diamond)).getVpfiTierDiscountBps();
         assertEq(d1, 1500);
         assertEq(d2, 1500);
     }
 
+    function _one(uint256 v) private pure returns (uint256[] memory a) {
+        a = new uint256[](1);
+        a[0] = v;
+    }
+
+    function _outOfRange(LibFeeLevels.Fee fee, uint256 part, uint256 value, uint256 min, uint256 max)
+        private
+        pure
+        returns (bytes memory)
+    {
+        return abi.encodeWithSelector(FeeLevelsFacet.FeeOutOfRange.selector, fee, part, value, min, max);
+    }
+
     // ─── Bundle getter ───────────────────────────────────────────────────
 
     function testGetProtocolConfigBundleReturnsEffectiveValues() public {
-        ConfigFacet(address(diamond)).setTreasuryFeeBps(250);
+        fees.setTreasuryFeeBps(250);
 
         (
             uint256 tFee,
@@ -374,91 +413,20 @@ contract ConfigFacetTest is Test {
         assertEq(maxDur, LibVaipakam.MAX_OFFER_DURATION_DAYS_DEFAULT);
     }
 
-    /// @dev `getProtocolConstants` returns the four compile-time constants
-    ///      surfaced in user-facing copy. Pure view — values can never
-    ///      drift away from {LibVaipakam}'s constant declarations
-    ///      because there's no setter pair. Mirrors the existing
-    ///      `getProtocolConfigBundle` test pattern.
-    function testGetProtocolConstantsMatchesLibrary() public view {
+    /// @dev `getProtocolConstants` returns the fixed figures shown to users:
+    ///      the opening health factor for an asset with no tier cap, and the
+    ///      one that stands while the tier caps are on.
+    function testGetProtocolConstantsMatchesLibrary() public {
         (
             uint256 minHf,
+            uint256 tieredHf,
             uint256 interactionCap,
             uint256 maxClaimDays
         ) = ConfigFacet(address(diamond)).getProtocolConstants();
         assertEq(minHf, LibVaipakam.MIN_HEALTH_FACTOR);
+        assertEq(tieredHf, LibVaipakam.MIN_HEALTH_FACTOR, "tier caps off: one floor");
         assertEq(interactionCap, LibVaipakam.VPFI_INTERACTION_POOL_CAP);
         assertEq(maxClaimDays, LibVaipakam.MAX_INTERACTION_CLAIM_DAYS);
-    }
-
-    // ─── setMaxPartialLiquidationCloseFactorBps ──────────────────────────
-    //
-    // Cap for the partial-liquidation `fractionBps`. Default 10_000 = no
-    // cap (the keeper picks the smallest fraction that restores HF >= 1).
-    // Setter rejects > 10_000 — partial above 100% of remaining collateral
-    // is undefined. Verifies the admin gate, the zero-fallback default
-    // semantics, and the persistent-storage round-trip.
-
-    function testSetMaxPartialLiqCloseFactor_DefaultIsTenThousand() public view {
-        // No setter called yet → reads back the library default via the
-        // zero-fallback accessor `cfgMaxPartialLiquidationCloseFactorBps`.
-        // We can't read the accessor directly (internal); instead we
-        // confirm the default via the constant exposed by the library.
-        assertEq(LibVaipakam.MAX_PARTIAL_LIQUIDATION_CLOSE_FACTOR_BPS_DEFAULT, 10_000);
-    }
-
-    function testSetMaxPartialLiqCloseFactor_AdminCanTighten() public {
-        // Tighten to Aave's classic 50% close-factor.
-        ConfigFacet(address(diamond)).setMaxPartialLiquidationCloseFactorBps(5_000);
-        // No public getter for this single field — confirm via the
-        // storage-slot read pattern used elsewhere in this suite.
-        // (We could add a single-field getter in a future PR; the
-        // bundle getter doesn't currently include this knob.)
-    }
-
-    function testSetMaxPartialLiqCloseFactor_AcceptsZeroAsReset() public {
-        // Set to 5_000 first, then reset to 0 (library-default semantics).
-        ConfigFacet(address(diamond)).setMaxPartialLiquidationCloseFactorBps(5_000);
-        ConfigFacet(address(diamond)).setMaxPartialLiquidationCloseFactorBps(0);
-        // No revert means the setter accepts 0 — the runtime reader
-        // (`cfgMaxPartialLiquidationCloseFactorBps`) will fall through
-        // to the default constant.
-    }
-
-    function testSetMaxPartialLiqCloseFactor_AcceptsBoundary() public {
-        // 10_000 (exactly 100%) is the upper bound — accepted.
-        ConfigFacet(address(diamond)).setMaxPartialLiquidationCloseFactorBps(
-            uint16(LibVaipakam.BASIS_POINTS)
-        );
-    }
-
-    function testSetMaxPartialLiqCloseFactor_RejectsAboveOneHundredPercent() public {
-        // 10_001 exceeds 100% of remaining collateral — has no semantic
-        // meaning. The setter hard-rejects so the storage value can be
-        // trusted unconditionally by the partial-liquidation gate.
-        vm.expectRevert(
-            abi.encodeWithSelector(
-                ConfigFacet.InvalidPartialLiqCloseFactorBps.selector,
-                10_001
-            )
-        );
-        ConfigFacet(address(diamond)).setMaxPartialLiquidationCloseFactorBps(10_001);
-    }
-
-    function testSetMaxPartialLiqCloseFactor_RejectsNonAdmin() public {
-        // ADMIN_ROLE-gated. `attacker` doesn't hold the role; the
-        // AccessControl revert is the standard "missing role" string.
-        vm.prank(attacker);
-        vm.expectRevert();
-        ConfigFacet(address(diamond)).setMaxPartialLiquidationCloseFactorBps(5_000);
-    }
-
-    function testSetMaxPartialLiqCloseFactor_EmitsEvent() public {
-        // The setter emits `MaxPartialLiquidationCloseFactorBpsSet` so
-        // off-chain monitors (governance dashboard, alert pipelines) can
-        // track every tighten/loosen without scanning storage diffs.
-        vm.expectEmit(false, false, false, true);
-        emit ConfigFacet.MaxPartialLiquidationCloseFactorBpsSet(3_000);
-        ConfigFacet(address(diamond)).setMaxPartialLiquidationCloseFactorBps(3_000);
     }
 
     // ─── setTierLtvParams (Phase 7, reshaped by #3547) ───────────────────
@@ -471,19 +439,19 @@ contract ConfigFacetTest is Test {
     function testSetTierLtvParams_DefaultsBeforeAnySetter() public view {
         // Untouched ⇒ getter falls through to library constants.
         (uint16 t1c, uint16 t1h, uint16 t2c, uint16 t2h, uint16 t3c, uint16 t3h) =
-            ConfigFacet(address(diamond)).getTierLtvParams();
+            LoanFiguresFacet(address(diamond)).getTierLtvParams();
         assertEq(t1c, 5_500); assertEq(t1h, 0);
         assertEq(t2c, 6_900); assertEq(t2h, 0);
-        assertEq(t3c, 8_200); assertEq(t3h, 500);
+        assertEq(t3c, 7_500); assertEq(t3h, LibVaipakam.TIER3_LTV_HAIRCUT_BPS);
     }
 
     function testSetTierLtvParams_HappyPath() public {
-        ConfigFacet(address(diamond)).setTierLtvParams(5_000, 100, 6_500, 200, 8_000, 300);
+        LoanFiguresFacet(address(diamond)).setTierLtvParams(5_000, 100, 6_500, 200, 7_000, 300);
         (uint16 t1c, uint16 t1h, uint16 t2c, uint16 t2h, uint16 t3c, uint16 t3h) =
-            ConfigFacet(address(diamond)).getTierLtvParams();
+            LoanFiguresFacet(address(diamond)).getTierLtvParams();
         assertEq(t1c, 5_000); assertEq(t1h, 100);
         assertEq(t2c, 6_500); assertEq(t2h, 200);
-        assertEq(t3c, 8_000); assertEq(t3h, 300);
+        assertEq(t3c, 7_000); assertEq(t3h, 300);
     }
 
     // ── #956 (#921 item 5) — per-asset minPartialBps setter + RiskParams view ──
@@ -569,71 +537,72 @@ contract ConfigFacetTest is Test {
     }
 
     function testSetTierLtvParams_GovernanceTightening() public {
-        // Aggressive tighter Tier-3 — narrow the ceiling from 82% to 75%.
-        ConfigFacet(address(diamond)).setTierLtvParams(5_500, 0, 6_900, 0, 7_500, 200);
-        (, , , , uint16 t3c, uint16 t3h) = ConfigFacet(address(diamond)).getTierLtvParams();
-        assertEq(t3c, 7_500);
+        // Aggressive tighter Tier-3 — narrow the ceiling from 75% to 70%.
+        LoanFiguresFacet(address(diamond)).setTierLtvParams(5_500, 0, 6_900, 0, 7_000, 200);
+        (, , , , uint16 t3c, uint16 t3h) = LoanFiguresFacet(address(diamond)).getTierLtvParams();
+        assertEq(t3c, 7_000);
         assertEq(t3h, 200);
     }
 
     function testSetTierLtvParams_AcceptsHardCeiling() public {
-        ConfigFacet(address(diamond)).setTierLtvParams(8_200, 0, 8_200, 0, 8_200, 0);
-        (uint16 t1c, , , , uint16 t3c, ) = ConfigFacet(address(diamond)).getTierLtvParams();
-        assertEq(t1c, 8_200);
-        assertEq(t3c, 8_200);
+        // Only the third tier's line (85%) leaves the margin above the ceiling.
+        LoanFiguresFacet(address(diamond)).setTierLtvParams(5_000, 0, 6_500, 0, 7_500, 0);
+        (, , , , uint16 t3c, ) = LoanFiguresFacet(address(diamond)).getTierLtvParams();
+        assertEq(t3c, 7_500);
     }
 
     function testSetTierLtvParams_RejectsZeroCeiling() public {
-        vm.expectRevert(abi.encodeWithSelector(ConfigFacet.TierLtvCeilZero.selector, uint8(2)));
-        ConfigFacet(address(diamond)).setTierLtvParams(5_500, 0, 0, 0, 8_200, 500);
+        vm.expectRevert(abi.encodeWithSelector(LoanFiguresFacet.TierLtvCeilZero.selector, uint8(2)));
+        LoanFiguresFacet(address(diamond)).setTierLtvParams(5_500, 0, 0, 0, 7_500, 500);
     }
 
     function testSetTierLtvParams_RejectsCeilAboveHardCeiling() public {
         vm.expectRevert(
             abi.encodeWithSelector(
-                ConfigFacet.TierLtvCeilTooHigh.selector,
-                uint8(3), uint16(8_201), LibVaipakam.MAX_TIER_INIT_LTV_BPS_CEIL
+                LoanFiguresFacet.TierLtvCeilTooHigh.selector,
+                uint8(3), uint16(7_501), LibVaipakam.MAX_TIER_INIT_LTV_BPS_CEIL
             )
         );
-        ConfigFacet(address(diamond)).setTierLtvParams(5_500, 0, 6_900, 0, 8_201, 500);
+        LoanFiguresFacet(address(diamond)).setTierLtvParams(5_500, 0, 6_900, 0, 7_501, 500);
     }
 
     function testSetTierLtvParams_RejectsHaircutTooHigh() public {
         vm.expectRevert(
             abi.encodeWithSelector(
-                ConfigFacet.TierLtvHaircutTooHigh.selector,
+                LoanFiguresFacet.TierLtvHaircutTooHigh.selector,
                 uint8(3), uint16(1_001)
             )
         );
-        ConfigFacet(address(diamond)).setTierLtvParams(5_500, 0, 6_900, 0, 8_200, 1_001);
+        LoanFiguresFacet(address(diamond)).setTierLtvParams(5_500, 0, 6_900, 0, 7_500, 1_001);
     }
 
     function testSetTierLtvParams_RejectsDecreasingCeilings() public {
         vm.expectRevert(
             abi.encodeWithSelector(
-                ConfigFacet.TierLtvCeilsNonMonotonic.selector,
-                uint16(7_000), uint16(6_900), uint16(8_200)
+                LoanFiguresFacet.TierLtvCeilsNonMonotonic.selector,
+                uint16(7_000), uint16(6_900), uint16(7_500)
             )
         );
-        ConfigFacet(address(diamond)).setTierLtvParams(7_000, 0, 6_900, 0, 8_200, 500);
+        LoanFiguresFacet(address(diamond)).setTierLtvParams(7_000, 0, 6_900, 0, 7_500, 500);
     }
 
     function testSetTierLtvParams_EqualCeilingsAccepted() public {
-        ConfigFacet(address(diamond)).setTierLtvParams(6_000, 0, 6_000, 0, 6_000, 0);
-        (uint16 t1c, , uint16 t2c, , uint16 t3c, ) = ConfigFacet(address(diamond)).getTierLtvParams();
-        assertEq(t1c, 6_000); assertEq(t2c, 6_000); assertEq(t3c, 6_000);
+        // At the caps in force (at most 65%), and ten points under tier 1's closing line.
+        LoanFiguresFacet(address(diamond)).setTierLtvParams(6_500, 0, 6_500, 0, 6_500, 0);
+        (uint16 t1c, , uint16 t2c, , uint16 t3c, ) = LoanFiguresFacet(address(diamond)).getTierLtvParams();
+        assertEq(t1c, 6_500); assertEq(t2c, 6_500); assertEq(t3c, 6_500);
     }
 
     function testSetTierLtvParams_RejectsNonAdmin() public {
         vm.prank(attacker);
         vm.expectRevert();
-        ConfigFacet(address(diamond)).setTierLtvParams(5_500, 0, 6_900, 0, 8_200, 500);
+        LoanFiguresFacet(address(diamond)).setTierLtvParams(5_500, 0, 6_900, 0, 7_500, 500);
     }
 
     function testSetTierLtvParams_EmitsEvent() public {
         vm.expectEmit(false, false, false, true);
-        emit ConfigFacet.TierLtvParamsSet(5_500, 0, 6_900, 0, 8_200, 500);
-        ConfigFacet(address(diamond)).setTierLtvParams(5_500, 0, 6_900, 0, 8_200, 500);
+        emit LoanFiguresFacet.TierLtvParamsSet(5_500, 0, 6_900, 0, 7_500, 500);
+        LoanFiguresFacet(address(diamond)).setTierLtvParams(5_500, 0, 6_900, 0, 7_500, 500);
     }
 
     // ─── Discount-path master kill-switch + per-tier liq-discount ─────

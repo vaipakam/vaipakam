@@ -51,6 +51,7 @@ SOLVER_THREADS="${PROOF_SOLVER_THREADS:-2}"
 SOLVER_MAX_MB="${PROOF_SOLVER_MAX_MB:-5000}"
 MUTATION_SOLVER_MAX_MB="${PROOF_MUTATION_SOLVER_MAX_MB:-10000}"
 halmos_flags() { # <threads> <max-mb> <assertion-timeout>
+  SOLVER_CAP_MB="$2"
   HALMOS_FLAGS=(--forge-build-out out-proofs --solver-command "z3 -memory:$2"
     --solver-timeout-assertion "$3" --solver-threads "$1" --solver-max-memory "$2")
 }
@@ -114,32 +115,30 @@ else
 fi
 
 # Rule 4: the fee settings.
-ADVANCE_STAMP_TEXT='a\.treasuryFeeBps = uint16\(LibVaipakam\.cfgTreasuryFeeBps\(\)\);'
+# Every fee a rise of which waits is written by one function, LibFeeLevels,
+# which only FeeLevelsFacet's setters call.
+check_only_in "a fee level" '\.(feeLevels|assetRewardCap)\b' 'src/libraries/LibFeeLevels.sol'
+check_only_in "a call of the fee level writer" 'LibFeeLevels\.write\(' 'src/facets/FeeLevelsFacet.sol'
+check_only_in "the matcher's slice" '\.(matcherBps|matcherSet)\s*=[^=]|\bfeeShareCfg\s*=[^=]' \
+  'src/facets/FeeLevelsFacet.sol'
+check_only_in "the forced sale's slippage limit" '\.maxLiquidationSlippageBps\s*=[^=]' 'src/facets/ConfigFacet.sol'
+# A loan's own fee figures: LibLoanFees records and lowers them. Two other
+# lines name the same field of another record: an advance's own share, one copy
+# of the figure in force taken when the advance opens, and the opening event's
+# copy of the loan's.
+ADVANCE_STAMP_TEXT='a\.treasuryFeeBps = uint16\(LibFeeLevels\.interestShareBps\(\)\);'
 ADVANCE_FEE_STAMP="^src/facets/LenderAdvanceFacet\\.sol:[0-9]+:\\s*${ADVANCE_STAMP_TEXT}\\s*\$"
-check_only_in "a fee setting" \
-  '\.(treasuryFeeBps|liquidationHandlingFeeBps|maxLiquidatorIncentiveBps|matcherBps|matcherSet|maxLiquidationSlippageBps)\s*=[^=]|\bfeeShareCfg\s*=[^=]' \
-  'src/facets/ConfigFacet.sol|src/facets/FeeLevelsFacet.sol' \
-  "$ADVANCE_FEE_STAMP"
-# An advance's own treasury fee stamp: a copy of the bounded setting, taken
-# once when the advance opens. It is the one treasury fee LenderAdvanceFacet
-# writes, and the line must read exactly so.
-if [[ "$(src_lines '\.treasuryFeeBps\s*=[^=]' | grep -c '^src/facets/LenderAdvanceFacet.sol:')" != 1 ]] \
-  || [[ "$(src_lines "$ADVANCE_STAMP_TEXT" | grep -cE "$ADVANCE_FEE_STAMP")" != 1 ]]; then
-  echo "✗ static: LenderAdvanceFacet's treasury fee stamp is not the one copy of cfgTreasuryFeeBps()"
+OPEN_RECORD_COPY='^src/facets/LoanOpenRecordFacet\.sol:[0-9]+:\s*d\.treasuryFeeBps = loan\.treasuryFeeBps;\s*$'
+check_only_in "a loan's own fee figure" \
+  '\.(treasuryFeeBps|liquidationHandlingFeeBps|rewardBaseBps|rewardMostBps|rewardAssetCapBps|matchFeeBpsPlusOne)\s*=[^=]' \
+  'src/libraries/LibLoanFees.sol' \
+  "${ADVANCE_FEE_STAMP}|${OPEN_RECORD_COPY}"
+if [[ "$(src_lines '\.treasuryFeeBps\s*=[^=]' | grep -c '^src/facets/LenderAdvanceFacet.sol:')" != 1 ]]; then
+  echo "✗ static: LenderAdvanceFacet must stamp an advance's share of interest exactly once"
   fail=1
 else
-  echo "✓ static: an advance's treasury fee stamp is one copy of cfgTreasuryFeeBps(), in LenderAdvanceFacet"
+  echo "✓ static: an advance's share of interest is one copy of the figure in force, in LenderAdvanceFacet"
 fi
-# #4226: the opening fee's three settings, written field by field or as the
-# whole record.
-check_only_in "an initiation fee term" '\.(firstPeriodBps|firstPeriodDays|yearlyBps)\s*=[^=]|\blifTermCfg\s*=[^=]' \
-  'src/facets/FeeLevelsFacet.sol'
-# LoanOpenRecordFacet (the loan's opening record, #3851) copies the loan's
-# stamp into the LoanInitiatedDetails event struct `d`; that line reads the
-# loan and writes no loan field.
-check_only_in "a loan's treasury fee stamp" '\.treasuryFeeBpsAtInit\s*=[^=]' \
-  'src/facets/LoanFacet.sol' \
-  '^src/facets/LoanOpenRecordFacet\.sol:[0-9]+:\s*d\.treasuryFeeBpsAtInit = loan\.treasuryFeeBpsAtInit;\s*$'
 
 # Rule 1: the vault record's liened figure and the per-loan lien rows.
 check_only_in "the liened figure" 'LibVaultLedger\.LIENED' \
@@ -148,24 +147,17 @@ check_only_in "a whole loan lien row" 'loanCollateralLien\[[^]]*\]\s*=[^=]|delet
   'src/libraries/LibEncumbrance.sol'
 
 # Rule 2, the claim half: a borrower claim is re-armed (`claimed = false`)
-# only from the loan's LIVE collateral lien. Each re-arm must read the lien
-# as `released ? 0 : amount`, arm only when that is above zero, and set the
-# claim's amount to it, all within the dozen lines before the re-arm.
-rearm_bad=""
-while IFS= read -r hit; do
-  [[ -z "$hit" ]] && continue
-  f="${hit%%:*}"; rest="${hit#*:}"; n="${rest%%:*}"
-  win="$(sed -n "$(( n > 12 ? n - 12 : 1 )),${n}p" "$f")"
-  if ! grep -qE 'owedCollateral = lienRow\.released \? 0 : lienRow\.amount;' <<<"$win" \
-     || ! grep -qE 'owedCollateral > 0' <<<"$win" \
-     || ! grep -qE '\.amount = owedCollateral;' <<<"$win"; then
-    rearm_bad+="${hit}"$'\n'
-  fi
-done <<<"$(src_lines '\.claimed\s*=\s*false\s*;')"
-if [[ -n "$rearm_bad" ]]; then
-  echo "✗ static: a claim is re-armed other than from the live lien:"; printf '%s' "$rearm_bad"; fail=1
+# only from the loan's LIVE collateral lien, in one place:
+# `LibBorrowerCollateralClaim.record`. Its figure reads zero from a released
+# lien, nothing is armed at zero, and the claim's amount is that figure.
+REARM='src/libraries/LibBorrowerCollateralClaim.sol'
+check_only_in "a claim re-arm" '\.claimed\s*=\s*false\s*;' "$REARM"
+rearm_code="$(sed -E 's@//.*$@@' "$REARM" | tr -s '[:space:]' ' ')"
+if grep -qE 'function owed\([^{]*\{ LibVaipakam\.Storage storage s = LibVaipakam\.storageSlot\(\); LibVaipakam\.Encumbrance storage lien = s\.loanCollateralLien\[loanId\]; if \(lien\.released \|\|[^;{]*\) return 0;' <<<"$rearm_code" \
+   && grep -qE 'function record\([^{]*\{ amount = owed\(loanId\); if \(amount == 0\) return 0;.* claim\.amount = amount;.* claim\.claimed = false; \}' <<<"$rearm_code"; then
+  echo "✓ static: the claim re-arm reads the live lien, armed only above zero"
 else
-  echo "✓ static: every claim re-arm reads the live lien, armed only above zero"
+  echo "✗ static: the claim re-arm in $REARM no longer reads the live lien as the proof assumes"; fail=1
 fi
 # The two fallback steps that set the borrower row from the fallback
 # snapshot instead (amounts held by the tests, see Proofs.md). A new
@@ -176,10 +168,17 @@ check_only_in "a computed claim arm" '\.claimed\s*=\s*[^tf;[:space:]][^;]*;' \
 if [[ "$fail" != 0 ]]; then echo "static checks failed"; exit 1; fi
 [[ "$MODE" == "--static-only" ]] && exit 0
 
+# Proofs solved with z3's own SMT core instead of its default bit-blasting.
+# The opening fee's rate multiplies settings by days, and the compiler checks
+# each of those products by dividing it back; bit-blasting those 256-bit
+# divisions passes 5 GB, the SMT core closes the same queries within the cap.
+SMT_CORE="FeeCeilingProof"
 run_proof() {
-  local contract="$1" extra="$2" log="$3"
+  local contract="$1" extra="$2" log="$3" core=()
+  [[ " $SMT_CORE " == *" $contract "* ]] \
+    && core=(--solver-command "z3 -memory:${SOLVER_CAP_MB} tactic.default_tactic=smt")
   # shellcheck disable=SC2086
-  halmos --contract "$contract" "${HALMOS_FLAGS[@]}" $extra >"$log" 2>&1
+  halmos --contract "$contract" "${HALMOS_FLAGS[@]}" "${core[@]}" $extra >"$log" 2>&1
 }
 
 # A proof asserts only over the paths that succeed, so one whose every step
@@ -237,7 +236,14 @@ if [[ "$MODE" == "--proof" && "$ran" == 0 ]]; then echo "no proof named ${ARG}" 
 # that fails. The tree is restored after each one, and an interrupt
 # restores it and stops (it used to restore and go on to the next patch).
 REPO_ROOT="$(git rev-parse --show-toplevel)"
-restore() { if [[ -n "${applied:-}" ]]; then git -C "$REPO_ROOT" apply -R "$applied"; applied=""; fi; }
+# It also drops the broken build of the proof: forge does not rebuild a proof
+# that deploys a facet when only the facet's body changed back, so the next
+# local run of that proof would check the broken facet.
+restore() {
+  [[ -n "${applied:-}" ]] || return 0
+  git -C "$REPO_ROOT" apply -R "$applied"; applied=""
+  [[ -z "${contract:-}" ]] || rm -f "out-proofs/${contract}.t.sol/${contract}.json"
+}
 trap restore EXIT
 trap 'restore; exit 130' INT TERM
 mstatus=0

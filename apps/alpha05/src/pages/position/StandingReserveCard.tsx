@@ -20,9 +20,9 @@ export function hasStanding(p: StandingPlan | null): p is StandingPlan {
  * platform's automatic runner for them is switched on here, what each
  * reserve holds, what the protocol's plan would move from it now, and every
  * step the plan skips now with its reason, with the shortfall where the
- * protocol states one (a skipped step is still owed). Every figure is the plan's own
- * (`getBorrowingReserve`, read for the borrowing's owner at one block); a
- * figure the protocol does not give is said to be not given.
+ * protocol states one (a skipped step is still owed). Every figure is the
+ * plan's own, read for the borrowing's owner at one block; a figure the
+ * protocol does not give is said to be not given.
  */
 export function StandingReserveCard({ loanId, chain, meta }: { loanId: bigint; chain: SupportedChain; meta: TokenMetaMap | null }) {
   const diamond = chain.diamondAddress as Hex;
@@ -68,6 +68,11 @@ function ReserveFacts({ plan, meta }: { plan: StandingPlan; meta: TokenMetaMap |
                   })}
             </p>
           ))}
+          {f.topUpsNow === 'unread' && (
+            <p className="tier-a notice-warn" data-testid="standing-topup-unread-fact">
+              {text('runYourself.reserveTopUpUnread')}
+            </p>
+          )}
           {f.topUpSkips.map((s) => (
             <p key={`t${s.loanId}`} className="tier-a notice-warn" data-testid="standing-topup-skipped-fact" data-loan={s.loanId.toString()} data-reason={s.reason}>
               {format('runYourself.reserveSkippedTopUp', { id: s.loanId.toString(), reason: skipText(s.reason, copy) })}
@@ -81,7 +86,7 @@ function ReserveFacts({ plan, meta }: { plan: StandingPlan; meta: TokenMetaMap |
       <Fact label={text('runYourself.reservePayment')} value={amount(f.paymentAsset, f.paymentReserve)} unknown={unknown} binding />
       <Fact label={text('runYourself.reservePaymentsNow')} value={f.paymentsNow === 0n ? zero(f.paymentSkips.length) : amount(f.paymentAsset, f.paymentsNow)} unknown={unknown} />
       <Fact label={text('runYourself.reserveCollateral')} value={amount(f.collateralAsset, f.collateralReserve)} unknown={unknown} binding />
-      <Fact label={text('runYourself.reserveTopUpsNow')} value={f.topUpsNow === 0n ? zero(f.topUpSkips.length) : amount(f.collateralAsset, f.topUpsNow)} unknown={unknown} />
+      <Fact label={text('runYourself.reserveTopUpsNow')} value={f.topUpsNow === 'unread' ? null : f.topUpsNow === 0n ? zero(f.topUpSkips.length) : amount(f.collateralAsset, f.topUpsNow)} unknown={unknown} />
     </Facts>
   );
 }

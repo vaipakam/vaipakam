@@ -8,7 +8,7 @@ import {LibAcceptTestSigner} from "./helpers/LibAcceptTestSigner.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
 import {RepayFacet} from "../src/facets/RepayFacet.sol";
-import {MetricsFacet} from "../src/facets/MetricsFacet.sol";
+import {PositionWorthFacet} from "../src/facets/PositionWorthFacet.sol";
 import {VaipakamNFTMetadataFacet} from "../src/facets/VaipakamNFTMetadataFacet.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {ArtifactDeploy} from "../script/lib/ArtifactDeploy.sol";
@@ -17,7 +17,7 @@ import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 /// @dev Exposes the facet's attribute renderer so a test can read the traits
 ///      as text instead of decoding the base64 token URI.
 contract NftAttributesHarness is VaipakamNFTMetadataFacet {
-    function attributes(MetricsFacet.NFTPositionSummary memory s)
+    function attributes(PositionWorthFacet.NFTPositionSummary memory s)
         external
         view
         returns (string memory)
@@ -97,8 +97,8 @@ contract PositionNftMetadataUnitsTest is SetupTest {
         loanId = LibAcceptTestSigner.signAndAccept(address(diamond), borrower, borrowerPk, offerId);
     }
 
-    function _summary(uint256 tokenId) internal view returns (MetricsFacet.NFTPositionSummary memory) {
-        return MetricsFacet(address(diamond)).getNFTPositionSummary(tokenId);
+    function _summary(uint256 tokenId) internal view returns (PositionWorthFacet.NFTPositionSummary memory) {
+        return PositionWorthFacet(address(diamond)).getNFTPositionSummary(tokenId);
     }
 
     function _has(string memory text, string memory part) internal pure returns (bool) {
@@ -110,7 +110,7 @@ contract PositionNftMetadataUnitsTest is SetupTest {
     function test_openRental_statesItsOwnUnits() public {
         uint256 loanId = _rental();
         LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(loanId);
-        MetricsFacet.NFTPositionSummary memory s = _summary(loan.lenderTokenId);
+        PositionWorthFacet.NFTPositionSummary memory s = _summary(loan.lenderTokenId);
 
         assertEq(uint8(s.principalAssetType), uint8(LibVaipakam.AssetType.ERC721), "lent asset is the NFT");
         assertEq(s.principalTokenId, 1, "rented token");
@@ -141,13 +141,13 @@ contract PositionNftMetadataUnitsTest is SetupTest {
         RepayFacet(address(diamond)).repayLoan(loanId);
         LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(loanId);
 
-        MetricsFacet.NFTPositionSummary memory l = _summary(loan.lenderTokenId);
+        PositionWorthFacet.NFTPositionSummary memory l = _summary(loan.lenderTokenId);
         assertEq(l.claimableAsset, usdc, "lender claims in the prepay token");
         assertEq(uint8(l.claimableAssetType), uint8(LibVaipakam.AssetType.ERC20), "lender claim kind");
         assertEq(l.claimableSymbol, "USDC", "lender claim symbol");
         assertEq(l.claimableDecimals, 6, "lender claim decimals");
 
-        MetricsFacet.NFTPositionSummary memory b = _summary(loan.borrowerTokenId);
+        PositionWorthFacet.NFTPositionSummary memory b = _summary(loan.borrowerTokenId);
         assertEq(b.claimableAsset, usdc, "borrower's buffer refund is in the prepay token");
         assertEq(b.claimableDecimals, 6, "borrower claim decimals");
 

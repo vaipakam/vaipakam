@@ -71,6 +71,7 @@ export function partialReceipt(r: PartialReview, meta: TokenMetaMap | null, copy
     ...(loan.useFullTermInterest ? [text('partial.fullTermRestarts')] : []),
     ...(r.period ? [format('partial.periodCounts', { time: formatUtc(Number(r.period.periodEndAt)) })] : r.periodUnread ? [text('partial.periodUnread')] : []),
     ...(r.maturity !== null ? [format('partial.dueStays', { time: formatUtc(Number(r.maturity)) })] : []),
+    ...(r.repayWindow === 'waitsForPrice' ? [text('repay.waitsForPrice')] : []),
     text('partial.lenderRouting'),
     ...(orderHold(r) === 'taken-down' ? [text('repay.orderTakenDown')] : []),
     ...(fromVault ? [text('vaultPay.receiptNote')] : []),

@@ -54,6 +54,11 @@
         "name": "lead",
         "type": "address",
         "internalType": "address"
+      },
+      {
+        "name": "purchaseLead",
+        "type": "address",
+        "internalType": "address"
       }
     ],
     "stateMutability": "view"

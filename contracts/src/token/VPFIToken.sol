@@ -3,8 +3,6 @@ pragma solidity ^0.8.29;
 
 import {Initializable} from "@openzeppelin/contracts/proxy/utils/Initializable.sol";
 import {UUPSUpgradeable} from "@openzeppelin/contracts/proxy/utils/UUPSUpgradeable.sol";
-import {OwnableUpgradeable} from "@openzeppelin/contracts-upgradeable/access/OwnableUpgradeable.sol";
-import {Ownable2StepUpgradeable} from "@openzeppelin/contracts-upgradeable/access/Ownable2StepUpgradeable.sol";
 import {ERC20Upgradeable} from "@openzeppelin/contracts-upgradeable/token/ERC20/ERC20Upgradeable.sol";
 import {ERC20BurnableUpgradeable} from "@openzeppelin/contracts-upgradeable/token/ERC20/extensions/ERC20BurnableUpgradeable.sol";
 import {ERC20CappedUpgradeable} from "@openzeppelin/contracts-upgradeable/token/ERC20/extensions/ERC20CappedUpgradeable.sol";
@@ -68,7 +66,6 @@ contract VPFIToken is
     ERC20BurnableUpgradeable,
     ERC20CappedUpgradeable,
     ERC20PausableUpgradeable,
-    Ownable2StepUpgradeable,
     GuardianPausable,
     UUPSUpgradeable,
     IVPFIToken,
@@ -152,23 +149,7 @@ contract VPFIToken is
     }
 
     // ─── Pause Controls ──────────────────────────────────────────────────────
-
-    /// @notice Pause all transfers (including mints and burns).
-    /// @dev Guardian or owner: the fast detect-to-freeze lever (#937).
-    ///      Transfers revert with EnforcedPause while paused, so every VPFI
-    ///      movement stops, including the CCIP pool's lock and release and
-    ///      the Diamond's own VPFI flows. Inbound CCIP releases then fail
-    ///      and stay manually re-executable once unpaused.
-    function pause() external onlyGuardianOrOwner {
-        _pause();
-    }
-
-    /// @notice Lift the pause.
-    /// @dev Owner-only, so recovery travels the governance path: a
-    ///      compromised or impatient guardian cannot re-enable the token.
-    function unpause() external onlyOwner {
-        _unpause();
-    }
+    // `pause`, `unpause` and `unpauseIfPauseCount` are {GuardianPausable}'s.
 
     // ─── UUPS Authorization ──────────────────────────────────────────────────
 
@@ -194,21 +175,5 @@ contract VPFIToken is
         override(ERC20Upgradeable, ERC20CappedUpgradeable, ERC20PausableUpgradeable)
     {
         super._update(from, to, value);
-    }
-
-    /// @dev `transferOwnership` is defined by both {OwnableUpgradeable}
-    ///      (reached via {GuardianPausable}) and {Ownable2StepUpgradeable};
-    ///      resolve to the two-step variant.
-    function transferOwnership(
-        address newOwner
-    ) public override(OwnableUpgradeable, Ownable2StepUpgradeable) onlyOwner {
-        Ownable2StepUpgradeable.transferOwnership(newOwner);
-    }
-
-    /// @dev MRO resolution for the internal counterpart.
-    function _transferOwnership(
-        address newOwner
-    ) internal override(OwnableUpgradeable, Ownable2StepUpgradeable) {
-        Ownable2StepUpgradeable._transferOwnership(newOwner);
     }
 }

@@ -30,8 +30,9 @@ import { netOwed, type SellerClaimEntry } from '../claims/sellerClaim';
 import { refusalFromError } from '../eligibility/refusal';
 import type { Refusal } from '../eligibility/types';
 import { holdFrom } from '../positions/lenderDiscount';
-import { treasuryShareBps, type LoanDetails } from '../positions/loanView';
+import type { LoanDetails } from '../positions/loanView';
 import { positionNftForDiamond, readLiveHolderOrNull } from '../positions/positionNft';
+import { POSITION_HOLD_ERRORS } from '../protection/positionHold';
 import { answerOrNull } from '../reads/answer';
 import { askThrough } from '../tx/simulate';
 import { formatUtc } from '../ui/format';
@@ -43,7 +44,7 @@ const SELLER = SellerClaimFacetABI as Abi;
 const ACCUMULATOR = VPFIDiscountAccumulatorFacetABI as Abi;
 const LOAN = LoanFacetABI as Abi;
 /** The token's refusals and the Diamond's transfer check's, in one table. */
-const TRANSFER_ERRORS = [...NFT, ...(SHARED_ABI as Abi)].filter((e) => e.type === 'error') as Abi;
+const TRANSFER_ERRORS = [...POSITION_HOLD_ERRORS, ...NFT, ...(SHARED_ABI as Abi)].filter((e) => e.type === 'error') as Abi;
 
 /** `LibVaipakam.LoanStatus.Active`. */
 const ACTIVE = 0;
@@ -140,6 +141,10 @@ export function transferRefusal(err: unknown, copy: Pick<CopyAccess, 'text' | 'f
           return r(d.errorName, text('give.refFlagged'));
         case 'HolderIsLocked':
           return r(d.errorName, text('give.refLocked'));
+        case 'HolderHeldByVault':
+          return r(d.errorName, text('give.refHeldByVault'));
+        case 'HolderVaultUnreadable':
+          return r(d.errorName, text('give.refVaultUnread'));
         case 'TransferFromRecoveredAccount':
           return r(d.errorName, text('give.refRecovered'));
         case 'TransferFromRetiredAccount':
@@ -192,7 +197,7 @@ export async function readGiveReview(
     return { block, loan, holder, ledger, side, view };
   });
   const { block, loan, holder, ledger, side, view } = read.value;
-  const fee = treasuryShareBps(loan).bps;
+  const fee = loan.treasuryFeeBps;
   const owed = ledger === null ? null : owedAhead(ledger[3].map((x) => ({ seller: x.seller, grossOwed: x.grossOwed })), fee);
   const discount = view.ok ? receiverDiscount(view.v.entryBps, view.v.nowBps) : isMissingRoute(view.e) ? 'absent' : null;
   const nft = positionNftForDiamond(diamond).nft;

@@ -686,10 +686,10 @@ async function postSignedOrder(raw) {
   if (signer === null || signer.toLowerCase() !== order.signer) return { status: 400, body: { error: 'bad-signature' } };
   if (signedBook.has(orderHash)) return { status: 200, body: { chainId: CHAIN_ID, orderHash } };
   const read = (functionName, args) => chain.readContract({ address: DEPLOYMENT.diamond, abi: DIAMOND_ABI, functionName, args });
-  const [filled, nonceUsed] = await Promise.all([read('signedOfferFilledAmount', [orderHash]), read('isSignedOfferNonceUsed', [order.signer, BigInt(order.nonce)])]);
+  const [filled, ended, nonceUsed] = await Promise.all([read('signedOfferFilledAmount', [orderHash]), read('isSignedOfferEnded', [orderHash]), read('isSignedOfferNonceUsed', [order.signer, BigInt(order.nonce)])]);
   if (nonceUsed) return { status: 409, body: { error: 'nonce-used' } };
   const ceiling = BigInt(order.amountMax) === 0n ? BigInt(order.amount) : BigInt(order.amountMax);
-  if (filled >= ceiling) return { status: 409, body: { error: 'order-consumed' } };
+  if (ended || filled >= ceiling) return { status: 409, body: { error: 'order-consumed' } };
   signedBook.set(orderHash, { json: canonicalOrderJson(order), signature: b.signature, seq: signedBook.size, filled });
   return { status: 201, body: { chainId: CHAIN_ID, orderHash } };
 }

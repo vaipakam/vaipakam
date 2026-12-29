@@ -145,6 +145,21 @@ contract RateLinkTest is SetupTest {
         _expectCreateRevert(lender, p, abi.encodeWithSelector(RateLinkFacet.RateLinkNoReference.selector, mockERC20));
     }
 
+    /// A named reference without code is broken, not absent: the reads revert
+    /// instead of leaving the warnings out, and a new offer is refused.
+    function test_aReferenceWithoutCode_isBrokenNotAbsent() public {
+        address wallet = makeAddr("wallet");
+        MockProtocolRegistry(OracleAdminFacet(address(diamond)).getProtocolRegistry()).setPointer(
+            RegistryKeys.RATE_REFERENCE, wallet
+        );
+        assertEq(link.getRateReference(), wallet, "named, so it is shown");
+        vm.expectRevert();
+        link.rateWarnings(mockERC20, 30, 2_000);
+        vm.expectRevert();
+        link.rateLinkBound(mockERC20, 30, 1, 0, true);
+        _expectCreateRevert(lender, _params(LibVaipakam.OfferType.Lender, 2_000, 2_000), "");
+    }
+
     // ── The maker's typed worst bound ────────────────────────────────────
 
     function test_lenderFloorFarAbove_needsTheAcknowledgement() public {
@@ -252,6 +267,47 @@ contract RateLinkTest is SetupTest {
         OfferMutateFacet(address(diamond)).setOfferRate(offerId, 500, 500, 1, -20_000, false, type(uint64).max);
     }
 
+    /// A request to take over a loan's debt carries no link, at posting or
+    /// by a later edit: the handover books its typed rate. An ordinary
+    /// borrow request with the same terms does.
+    function test_takeoverRequest_carriesNoLink() public {
+        _install();
+        uint256 lenderOffer = _create(lender, _params(LibVaipakam.OfferType.Lender, 500, 500));
+        LibTestTiming.waitOutTermsAge(address(diamond), lenderOffer);
+        uint256 loanId =
+            LibAcceptTestSigner.signAndAcceptVia(address(diamond), borrower, borrowerPk, lenderOffer, address(0));
+
+        LibVaipakam.CreateOfferParams memory p = _params(LibVaipakam.OfferType.Borrower, 500, 500);
+        p.linkKind = uint8(IRateReference.LinkKind.Reference);
+        ERC20Mock(mockCollateralERC20).mint(borrower, PRINCIPAL * 2);
+        vm.prank(borrower);
+        vm.expectRevert(RateLinkFacet.RateLinkNotOffered.selector);
+        LibTestOfferPost.poster().createTakeoverOffer(address(diamond), loanId, p, type(uint64).max);
+
+        _create(borrower, p); // the same terms as an ordinary request
+    }
+
+    function test_takeoverRequest_takesNoLinkByEdit() public {
+        _install();
+        uint256 lenderOffer = _create(lender, _params(LibVaipakam.OfferType.Lender, 500, 500));
+        LibTestTiming.waitOutTermsAge(address(diamond), lenderOffer);
+        uint256 loanId =
+            LibAcceptTestSigner.signAndAcceptVia(address(diamond), borrower, borrowerPk, lenderOffer, address(0));
+
+        ERC20Mock(mockCollateralERC20).mint(borrower, PRINCIPAL * 2);
+        vm.prank(borrower);
+        uint256 offerId = LibTestOfferPost.poster().createTakeoverOffer(
+            address(diamond), loanId, _params(LibVaipakam.OfferType.Borrower, 500, 500), type(uint64).max
+        );
+        uint8 kind = uint8(IRateReference.LinkKind.Reference);
+        vm.prank(borrower);
+        vm.expectRevert(RateLinkFacet.RateLinkNotOffered.selector);
+        OfferMutateFacet(address(diamond)).setOfferRate(offerId, 500, 500, kind, 0, false, type(uint64).max);
+        // Its typed rate still changes as before.
+        vm.prank(borrower);
+        OfferMutateFacet(address(diamond)).setOfferRate(offerId, 480, 480, 0, 0, false, type(uint64).max);
+    }
+
     // ── Direct accept of a linked offer ──────────────────────────────────
 
     function test_linkedLender_bounds() public {
@@ -329,6 +385,59 @@ contract RateLinkTest is SetupTest {
         vm.prank(borrower);
         uint256 loanId = OfferAcceptFacet(address(diamond)).acceptOffer(offerId, t, sig);
         assertEq(link.loanRateWarnings(loanId), link.WARN_FAR_ABOVE());
+        // The opening's own warnings: the average moving later changes nothing.
+        ref.setTermAverage(5e16);
+        assertEq(link.loanRateWarnings(loanId), link.WARN_FAR_ABOVE(), "as it opened");
+    }
+
+    /// A linked offer whose typed floor is the stricter one opens at the
+    /// maker's own figure, and the loan says so.
+    function test_directAccept_atTheTypedFloor_isNotFromTheLink() public {
+        _install();
+        uint256 offerId = _linkedLender();
+        ref.setLinked(1e16, 0); // the linked floor is 2%, the typed one 3%
+        (LibAcceptTerms.AcceptTerms memory t, bytes memory sig) = _terms(offerId, 600, true);
+        vm.prank(borrower);
+        uint256 loanId = OfferAcceptFacet(address(diamond)).acceptOffer(offerId, t, sig);
+        LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(loanId);
+        assertEq(l.interestRateBps, 300, "the typed floor");
+        assertFalse(l.rateFromLink, "not the link's rate");
+    }
+
+    /// In a match, a link the other side's typed bound is stricter than set
+    /// nothing, so the rate is not marked as the link's.
+    function test_matchRate_fromLinkOnlyWhenALinkedEndStands() public {
+        _install();
+        ref.setLinked(4e16, 0); // reference 4%
+        RateLinkFacet.PairRates memory p;
+        p.asset = mockERC20;
+        p.termDays = 30;
+        p.lenderFloor = 300;
+        p.lenderMax = 900;
+        p.lenderKind = uint8(IRateReference.LinkKind.Reference); // linked floor 4%
+        p.borrowerFloor = 300;
+        p.borrowerMax = 800;
+        (uint256 rate, uint8 refusal, bool fromLink) = link.matchRate(p);
+        assertEq(refusal, 0);
+        assertEq(rate, 600, "midpoint of 4% and 8%");
+        assertTrue(fromLink, "the linked floor stands");
+
+        p.borrowerFloor = 500; // stricter than the lender's linked floor
+        (rate, refusal, fromLink) = link.matchRate(p);
+        assertEq(refusal, 0);
+        assertEq(rate, 650, "midpoint of 5% and 8%");
+        assertFalse(fromLink, "the borrower's typed floor stands");
+
+        p.borrowerKind = uint8(IRateReference.LinkKind.Reference);
+        p.borrowerMargin = 300; // linked ceiling 7%
+        (rate,, fromLink) = link.matchRate(p);
+        assertEq(rate, 600, "midpoint of 5% and 7%");
+        assertTrue(fromLink, "the borrower's linked ceiling stands");
+
+        p.lenderMax = 650; // stricter than the borrower's linked ceiling
+        (rate,, fromLink) = link.matchRate(p);
+        assertEq(rate, 575, "midpoint of 5% and 6.5%");
+        assertFalse(fromLink, "both ends are typed");
     }
 
     function test_directAccept_refusedWhileTheLinkCannotBeUsed() public {

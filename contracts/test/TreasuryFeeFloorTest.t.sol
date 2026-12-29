@@ -10,6 +10,7 @@ import {ITreasuryFeeHost} from "../src/interfaces/ITreasuryFeeHost.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {LibTestVaultBeacon} from "./helpers/LibTestVaultBeacon.sol";
+import {LibFeeLevels} from "../src/libraries/LibFeeLevels.sol";
 
 /// @title  TreasuryFeeFloorTest
 /// @notice #3649 stage 3 / #4226 — the split between the treasury and the
@@ -21,8 +22,15 @@ import {LibTestVaultBeacon} from "./helpers/LibTestVaultBeacon.sol";
 ///         reserve is named.
 contract TreasuryFeeFloorTest is SetupTest {
     event TreasuryFeeSplit(
-        address indexed asset, ITreasuryFeeHost.FeeKind indexed kind, uint256 treasuryPart, uint256 reservePart
+        uint256 indexed loanId,
+        address indexed asset,
+        ITreasuryFeeHost.FeeKind indexed kind,
+        uint256 treasuryPart,
+        uint256 reservePart
     );
+
+    /// @dev The loan the pushed fees are named for.
+    uint256 internal constant LOAN = 77;
 
     address internal treasury;
     TreasuryFeeFacet internal host;
@@ -52,7 +60,7 @@ contract TreasuryFeeFloorTest is SetupTest {
     function _push(uint256 amount, ITreasuryFeeHost.FeeKind kind, uint256 base) internal returns (uint256 accrued) {
         ERC20Mock(mockERC20).mint(address(diamond), amount);
         vm.prank(address(diamond));
-        accrued = host.collectFeeFromDiamond(mockERC20, amount, _basis(kind, base));
+        accrued = host.collectFeeFromDiamond(mockERC20, amount, LOAN, _basis(kind, base));
     }
 
     /// @dev {_push} with the split event expected from the host call itself
@@ -65,10 +73,10 @@ contract TreasuryFeeFloorTest is SetupTest {
         uint256 reservePart
     ) internal {
         ERC20Mock(mockERC20).mint(address(diamond), amount);
-        vm.expectEmit(true, true, false, true, address(diamond));
-        emit TreasuryFeeSplit(mockERC20, kind, treasuryPart, reservePart);
+        vm.expectEmit(true, true, true, true, address(diamond));
+        emit TreasuryFeeSplit(LOAN, mockERC20, kind, treasuryPart, reservePart);
         vm.prank(address(diamond));
-        host.collectFeeFromDiamond(mockERC20, amount, _basis(kind, base));
+        host.collectFeeFromDiamond(mockERC20, amount, LOAN, _basis(kind, base));
     }
 
     function _held() internal view returns (uint256) {
@@ -138,7 +146,7 @@ contract TreasuryFeeFloorTest is SetupTest {
         other.mint(address(diamond), 80 ether);
         vm.startPrank(address(diamond));
         for (uint256 i; i < 8; ++i) {
-            host.collectFeeFromDiamond(asset, 10 ether, _basis(ITreasuryFeeHost.FeeKind.Extension, 0));
+            host.collectFeeFromDiamond(asset, 10 ether, 0, _basis(ITreasuryFeeHost.FeeKind.Extension, 0));
         }
         vm.stopPrank();
         assertEq(host.getReservePartHeldByTreasury(asset), oneStep, "same reserve total");
@@ -154,11 +162,11 @@ contract TreasuryFeeFloorTest is SetupTest {
         // 1,000 interest at the loan's 2% share: a 20 fee. The floor in force
         // would be 50; half the loan's share is 10.
         ERC20Mock(mockERC20).mint(address(diamond), 20 ether);
-        vm.expectEmit(true, true, false, true, address(diamond));
-        emit TreasuryFeeSplit(mockERC20, ITreasuryFeeHost.FeeKind.Interest, 10 ether, 10 ether);
+        vm.expectEmit(true, true, true, true, address(diamond));
+        emit TreasuryFeeSplit(LOAN, mockERC20, ITreasuryFeeHost.FeeKind.Interest, 10 ether, 10 ether);
         vm.prank(address(diamond));
         host.collectFeeFromDiamond(
-            mockERC20, 20 ether, ITreasuryFeeHost.FeeBasis(ITreasuryFeeHost.FeeKind.Interest, 1_000 ether, 200)
+            mockERC20, 20 ether, LOAN, ITreasuryFeeHost.FeeBasis(ITreasuryFeeHost.FeeKind.Interest, 1_000 ether, 200)
         );
         assertEq(_held(), 10 ether, "the reserve keeps half");
     }
@@ -175,13 +183,13 @@ contract TreasuryFeeFloorTest is SetupTest {
     function _pushBasis(uint256 amount, ITreasuryFeeHost.FeeBasis memory basis) internal {
         ERC20Mock(mockERC20).mint(address(diamond), amount);
         vm.prank(address(diamond));
-        host.collectFeeFromDiamond(mockERC20, amount, basis);
+        host.collectFeeFromDiamond(mockERC20, amount, 0, basis);
     }
 
     /// The host stays Diamond-only.
     function test_hostIsDiamondOnly() public {
         vm.expectRevert(IVaipakamErrors.UnauthorizedCrossFacetCall.selector);
-        host.collectFeeFromDiamond(mockERC20, 1, _basis(ITreasuryFeeHost.FeeKind.Interest, 1));
+        host.collectFeeFromDiamond(mockERC20, 1, 0, _basis(ITreasuryFeeHost.FeeKind.Interest, 1));
     }
 
     // ── Settings ─────────────────────────────────────────────────────────
@@ -223,13 +231,15 @@ contract TreasuryFeeFloorTest is SetupTest {
     /// floor may not exceed half the share, checked from both sides, so the
     /// reserve's part never closes.
     function test_halfRule_bothSides() public {
-        config.setTreasuryFeeBps(400);
+        levels.setTreasuryFeeBps(400);
         vm.expectRevert(abi.encodeWithSelector(FeeLevelsFacet.InvalidTreasuryFeeSplit.selector, 5000, 201));
         levels.setTreasuryFeeSplit(5000, 201);
         // The share may not fall below twice the floor in force.
-        vm.expectRevert(abi.encodeWithSelector(ConfigFacet.InvalidFeeBps.selector, 199, 200));
-        config.setTreasuryFeeBps(199);
-        config.setTreasuryFeeBps(200);
+        vm.expectRevert(abi.encodeWithSelector(
+                FeeLevelsFacet.FeeOutOfRange.selector, LibFeeLevels.Fee.InterestShare, 0, 199, 200, 1500
+            ));
+        levels.setTreasuryFeeBps(199);
+        levels.setTreasuryFeeBps(200);
     }
 
     function test_setSplit_adminOnly() public {

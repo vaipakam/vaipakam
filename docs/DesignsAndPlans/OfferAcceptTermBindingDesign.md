@@ -301,6 +301,11 @@ creator consent to the created terms too, but this is **not** required to close
   `AcceptTerms.linkedLoanId` binds that target so the wallet-rendered prompt
   reflects which position is bought/closed; `_acceptOffer` reverts if the bound
   `linkedLoanId` ≠ the mapping's value.
+  For a lender-sale vehicle the buyer also signs the loan's due date, in the
+  existing `dueBy` field (0 on any other offer without a date): it must equal
+  the loan's due date by its clock, else `SaleLoanDueDateDiffers(loanId,
+  signedDueAt, dueAt)`. `durationDays` alone doesn't fix the end, since an
+  extension or a handover restarts the term. `previewListedLoan` states the date.
 - **Frontend:** the accept call + its review modal
   (`apps/defi/src/pages/OfferBook.tsx` when this was written; that app was
   deleted in #1854 — the live surface is `apps/app`'s

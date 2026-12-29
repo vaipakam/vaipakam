@@ -81,6 +81,34 @@ library LibOfferRefund {
         if (h == address(0)) h = creator;
     }
 
+    /// @notice The wallet found on both sides of a loan about to start, or
+    ///         zero when there is none. Each side is the wallet that agreed to
+    ///         it and whoever holds its offer's position token at this moment
+    ///         (the same wallet when it has no token), and any of one side's
+    ///         two equal to any of the other's is a wallet dealing with
+    ///         itself. The one rule every opening route and preview asks.
+    function sharedParty(address agreedA, address heldA, address agreedB, address heldB)
+        internal
+        pure
+        returns (address)
+    {
+        if (agreedA == agreedB || agreedA == heldB) return agreedA;
+        if (heldA == agreedB || heldA == heldB) return heldA;
+        return address(0);
+    }
+
+    /// @notice {sharedParty} for two offers held in memory.
+    function sharedPartyOf(LibVaipakam.Offer memory a, LibVaipakam.Offer memory b) internal view returns (address) {
+        return sharedParty(a.creator, tokenHolderOf(a.positionTokenId, a.creator), b.creator, tokenHolderOf(b.positionTokenId, b.creator));
+    }
+
+    /// @notice Who holds an offer's position token now, or its creator when it
+    ///         carries none. Unlike {holderOf} it answers for a refinance
+    ///         request too, whose token gives no claim to the request.
+    function tokenHolderOf(uint256 positionTokenId, address creator) internal view returns (address) {
+        return holderOf(0, positionTokenId, creator);
+    }
+
     /// @notice #3744 — the owner of the loan side an ACCEPTOR takes: in a
     ///         match, the holder of the matched lender offer's position token
     ///         (the creator's vault still funds it, and `loan.lender` stays

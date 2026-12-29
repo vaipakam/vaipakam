@@ -185,7 +185,7 @@ function OfferRow({
         </p>
       )}
       {t !== null && t.expiresAt > 0n && o.state === 'open' && <p className="tier-b">{format('home.offerExpires', { when: formatUtc(Number(t.expiresAt)) })}</p>}
-      {t !== null && o.state === 'open' && createdHere && t.assetType === ASSET_ERC20 && t.collateralAssetType === ASSET_ERC20 && (
+      {t !== null && o.state === 'open' && createdHere && t.assetType === ASSET_ERC20 && t.collateralAssetType === ASSET_ERC20 && BigInt(t.collateralAsset) !== 0n && (
         // #3623 — one line here; the page states the gap.
         <p className="tier-b">
           <Link to={`/offers/${id}`} data-testid={`offer-why-${id}`}>

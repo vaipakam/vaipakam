@@ -1,3 +1,4 @@
+import { type FlowScope, flowKey, useFlowScope } from '../tx/flowKey';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { Log } from 'viem';
 import { useConfig } from 'wagmi';
@@ -11,7 +12,7 @@ import { WhyLink } from '../help/WhyLink';
 import { moved } from '../offers/acceptOutcome';
 import { parseAmount } from '../post/postModel';
 import { exactTokenAmount, tokenAmount, type TokenMetaMap } from '../reads/tokens';
-import type { LegOutcome } from '../tx/outcome';
+import { missing, type LegOutcome } from '../tx/outcome';
 import { askThrough } from '../tx/simulate';
 import { holdsFlow, useStoredValue, useTxEntry, useTxNote } from '../tx/txStore';
 import { useMounted, useReviewRefresh } from '../tx/useReviewRefresh';
@@ -29,8 +30,8 @@ import { readTakeBackReview, takeBackBlockers, takeBackChanged, WITHDRAW, type T
 type Hex = `0x${string}`;
 
 /** The store key a loan's withdrawal keeps its state under: one per loan. */
-export function takeBackKey(loanId: bigint): string {
-  return `position.takeBack.${loanId.toString()}`;
+export function takeBackKey(scope: FlowScope, loanId: bigint): string {
+  return flowKey('position.takeBack', scope, loanId);
 }
 
 interface TakeBackProps {
@@ -56,7 +57,8 @@ interface TakeBackProps {
  * factor and loan-to-value after, and what was credited to the vault.
  */
 export function TakeBack(props: TakeBackProps) {
-  const key = takeBackKey(props.loanId);
+  const flowScope = useFlowScope();
+  const key = takeBackKey(flowScope, props.loanId);
   const entry = useTxEntry(key);
   const [amount, setAmount] = useStoredValue<bigint>(`${key}:amount`);
   if (amount === null && !holdsFlow(entry.phase)) return <TakeBackForm {...props} onChosen={setAmount} />;
@@ -66,7 +68,8 @@ export function TakeBack(props: TakeBackProps) {
 /** The amount form: checked as it is typed against the protocol's limit. */
 function TakeBackForm({ loanId, chain, own, meta, asset, onClose, onChosen }: TakeBackProps & { onChosen: (v: bigint) => void }) {
   const { text, format } = useCopy();
-  const key = takeBackKey(loanId);
+  const flowScope = useFlowScope();
+  const key = takeBackKey(flowScope, loanId);
   const [input, setInput] = useStoredValue<string>(`${key}:input`);
   const [asked, setAsked] = useState(false);
   const [max, setMax] = useState<bigint | null | undefined>(undefined);
@@ -154,7 +157,8 @@ function TakeBackFlow({ loanId, chain, own, meta, amount, onChangeAmount, onClos
   const diamond = chain.diamondAddress;
   const account = own.account;
   const identity = reviewIdentity(own);
-  const flowKey = takeBackKey(loanId);
+  const flowScope = useFlowScope();
+  const flowKey = takeBackKey(flowScope, loanId);
   const [review, setReview] = useStoredValue<TakeBackReview>(`${flowKey}:review`);
   const [, setInput] = useStoredValue<string>(`${flowKey}:input`);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -193,13 +197,13 @@ function TakeBackFlow({ loanId, chain, own, meta, amount, onChangeAmount, onClos
     const legs: LegOutcome[] = [];
     const expected = r.loan.collateralAmount - r.amount;
     const taken = collateralWithdrawn(logs, diamond, loanId);
-    if (taken === null) legs.push({ status: 'not-done', label: format('takeBack.legLeft', { amount: exact(asset, expected) }), reason: text('takeBack.notTaken') });
+    if (taken === null) legs.push(missing(format('takeBack.legLeft', { amount: exact(asset, expected) }), text('takeBack.notTaken')));
     else {
       const label = format('takeBack.legLeft', { amount: tokenAmount(taken.newCollateralAmount, asset, meta, format) });
       legs.push(
         taken.newCollateralAmount === expected
           ? { status: 'done', label }
-          : { status: 'not-done', label, reason: format('takeBack.leftOther', { amount: exact(asset, taken.newCollateralAmount), expected: exact(asset, expected) }) },
+          : { status: 'done', label, note: format('takeBack.leftOther', { amount: exact(asset, taken.newCollateralAmount), expected: exact(asset, expected) }) },
       );
       legs.push(
         taken.newHf === 0n

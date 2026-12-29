@@ -35,25 +35,41 @@ contract VaipakamDiamond {
     /// @notice #3970 (PLT-100) — a plain transfer of the network's coin that no step asked for:
     ///         `from` sent `amount`, and nothing was taken.
     error NativeCoinRefused(address from, uint256 amount);
+    /// @notice The constructor was given no owner: nobody could ever add a
+    ///         facet or open the platform.
+    error ZeroOwner();
+    /// @notice The cut facet has no code: every cut would succeed and do
+    ///         nothing.
+    error CutFacetHasNoCode(address facet);
 
     /**
      * @notice Constructs the VaipakamDiamond proxy.
-     * @dev Sets the contract owner and initializes with an empty cut (facets added post-deployment).
+     * @dev Sets the contract owner and installs the DiamondCutFacet the way every other facet is
+     *      installed later, so the loupe lists it and the DiamondCut event names it.
      *      Requires the DiamondCutFacet to be pre-deployed.
+     *
+     *      `diamondCut` is listed like every other facet's functions. The cut function itself
+     *      refuses to move or drop its own route ({DiamondCutFacet.CutRouteChanged}): whatever a
+     *      later cut gets wrong, the way to repair it stays. A repaired cut function can still be
+     *      added under a new name.
      * @param contractOwner The initial owner address (e.g., deployer or multi-sig).
      * @param diamondCutFacet The address of the deployed DiamondCutFacet.
      */
 
     constructor(address contractOwner, address diamondCutFacet) {
+        if (contractOwner == address(0)) revert ZeroOwner();
+        if (diamondCutFacet.code.length == 0) revert CutFacetHasNoCode(diamondCutFacet);
         LibDiamond.setContractOwner(contractOwner);
 
-        // Add DiamondCutFacet via initial cut (empty facets array)
-        IDiamondCut.FacetCut[] memory cut = new IDiamondCut.FacetCut[](0);
+        bytes4[] memory selectors = new bytes4[](1);
+        selectors[0] = IDiamondCut.diamondCut.selector;
+        IDiamondCut.FacetCut[] memory cut = new IDiamondCut.FacetCut[](1);
+        cut[0] = IDiamondCut.FacetCut({
+            facetAddress: diamondCutFacet,
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: selectors
+        });
         LibDiamond.diamondCut(cut, address(0), "");
-        LibDiamond.DiamondStorage storage ds = LibDiamond.diamondStorage();
-        ds
-            .selectorToFacetAndPosition[IDiamondCut.diamondCut.selector]
-            .facetAddress = diamondCutFacet;
 
         // Born paused. The half-cut window between `diamondCut 1/2` and
         // `diamondCut 2/2` leaves half-2 selectors unmapped — today
@@ -97,8 +113,6 @@ contract VaipakamDiamond {
         }
         LibDiamond.DiamondStorage storage ds = LibDiamond.diamondStorage();
         address facet = ds.selectorToFacetAndPosition[msg.sig].facetAddress;
-        // console.log("msg.sig: ");
-        // console.logBytes4(msg.sig);
         if (facet == address(0)) {
             revert FunctionDoesNotExist();
         }

@@ -33,6 +33,7 @@ via_ir = true
 optimizer = true
 optimizer_runs = 200
 evm_version = "prague"
+dynamic_test_linking = false
 T
 cd "$work"
 halmos --contract VaultBeaconHalmos "$@"

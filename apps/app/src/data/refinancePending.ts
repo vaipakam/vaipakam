@@ -48,7 +48,7 @@ import {
   type PermitProblem,
 } from '../contracts/refinancePayoffPermit';
 import { PERMIT2_ADDRESS } from '../contracts/usePermit2Signing';
-import { readGraceSecondsLive } from '../contracts/preflights';
+import { readLoanGraceSecondsLive } from '../contracts/preflights';
 import {
   discoverRefinanceRequest,
   isUntakeable,
@@ -364,21 +364,17 @@ export function useRefinancePending(
       ) {
         return 'gone';
       }
-      // The grace bucket — via the app-shared query cache (same key
-      // as useGraceSeconds), so the 30s poll doesn't re-read what a
-      // 5-minute-fresh config read already answered. fetchQuery, NOT
-      // ensureQueryData: ensure returns a cached entry regardless of
-      // age, which would freeze a governance grace change out of the
-      // pastGrace/bound math indefinitely (Codex #1256 r1);
-      // fetchQuery enforces the staleTime bound. Bucketed on the
-      // LIVE duration (a keeper extend can move the bucket).
+      // The loan's own grace window — via the query cache, so the 30s
+      // poll doesn't re-read it: a schedule is never rewritten once set,
+      // and the loan names its schedule. Keyed on the LIVE duration (a
+      // keeper extend can move the loan to another row of it).
       const graceSec = await queryClient.fetchQuery({
-        queryKey: ['graceSeconds', readChain.chainId, Number(live.durationDays)],
+        queryKey: ['loanGrace', readChain.chainId, live.graceSchedule, Number(live.durationDays)],
         queryFn: () =>
-          readGraceSecondsLive({
+          readLoanGraceSecondsLive({
             publicClient: readClient!,
             diamondAddress: diamond,
-            durationDays: Number(live.durationDays),
+            loan: live,
           }),
         staleTime: 5 * 60 * 1000,
       });

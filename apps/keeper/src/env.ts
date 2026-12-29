@@ -39,7 +39,7 @@ export const WORKER_NAME = 'vaipakam-keeper';
  *
  * Config that is NOT migrated to the Secrets Store (`FRONTEND_ORIGIN`,
  * `KEEPER_ENABLED`, `REWARD_*_ENABLED`, the `LIQ_*` /
- * `SPLIT_*` / `PARTIAL_LIQ_*` knobs) needs no `.get()` resolution and is
+ * `SPLIT_*` knobs) needs no `.get()` resolution and is
  * typed as a plain string either way.
  *
  * "Needs no resolution" is NOT the same as "is a plain var", and an earlier
@@ -197,6 +197,12 @@ interface BaseEnv {
   /** 'true' arms the grace-default pass (in addition to KEEPER_ENABLED). It
    *  submits `triggerDefault`, which sells a defaulted borrower's collateral. */
   GRACE_DEFAULT_ENABLED?: string;
+  /** 'true' lets the armed grace-default pass also settle a loan in kind, once
+   *  its sales failed and the chain's own window for that has opened. Off, such
+   *  a loan is skipped with the reason. No guarantee: a call the trial run
+   *  showed as a sale may still fail on the way and settle in kind. Ships
+   *  unset. */
+  GRACE_SETTLE_IN_KIND_ENABLED?: string;
 
   // Periodic-interest settler pass. `secret_text` like the flags above.
   /** 'true' arms the periodic-interest settler (in addition to
@@ -212,6 +218,15 @@ interface BaseEnv {
    *  intent so they can be lent again. Moves the owner's own held funds into
    *  their own intent; pays the keeper nothing. Ships unset. */
   HELD_RECOMMIT_ENABLED?: string;
+  /** 'true' lets the passes that close or sell a loan's collateral serve
+   *  basket loans (#4537 part D2), each on top of its own flag: the
+   *  liquidator's `triggerBasketLiquidation`, the grace-default pass's
+   *  `triggerBasketDefault`, the periodic pass's
+   *  `settleBasketPeriodicInterest` and the exit runner's `runBasketExit` /
+   *  `runBasketReduce`. Unset, those loans are passed over and alerted. It
+   *  does not depend on the Diamond's switch for NEW basket loans: an open one
+   *  is served either way. Ships unset. */
+  BASKET_SERVICING_ENABLED?: string;
   /** 'true' arms the matcher's basket match step (#4537 part D, in addition
    *  to KEEPER_ENABLED): a lender's basket offer and a borrower's basket
    *  offer that fit are previewed with `previewBasketMatch`, simulated, and
@@ -250,9 +265,10 @@ interface BaseEnv {
    *  over every provable day not yet proven closed. A plain var. */
   REWARD_CLOSE_OUT_WINDOW_DAYS?: string;
 
-  // Grace auto-list pass (#2984). `secret_text` like the flags above.
-  /** 'true' arms the grace auto-list pass (in addition to KEEPER_ENABLED):
-   *  `autoListAtFloorOnGrace` for NFT-collateral loans in their grace window.
+  // Grace NFT sale pass (#2984, #3334). `secret_text` like the flags above.
+  /** 'true' arms the grace NFT sale pass (in addition to KEEPER_ENABLED):
+   *  `autoListAtFloorOnGrace` starts the falling-price sale of an overdue
+   *  loan's NFT collateral and renews its marketplace order.
    *  Permissionless; it pays only gas and moves no value to the keeper. */
   PREPAY_AUTO_LIST_ENABLED?: string;
 
@@ -265,8 +281,7 @@ interface BaseEnv {
 
   // Protected account pass (#3088). `secret_text` like the flags above.
   /** 'true' arms the protected account pass (in addition to KEEPER_ENABLED):
-   *  the permissionless releases of queued payouts and position transfers,
-   *  and the finalize calls of matured protected-mode changes. It pays only
+   *  the permissionless releases of queued payouts. It pays only
    *  gas and moves no value to the keeper. */
   PROTECTED_ACCOUNT_ENABLED?: string;
   /** 'true' adds the Telegram LOCK step to the armed protected account pass:
@@ -276,8 +291,8 @@ interface BaseEnv {
    *  the pass. */
   PROTECTED_LOCK_ENABLED?: string;
   /** 'true' adds the owner alerts to the armed protected account pass: a
-   *  lock, a queued payout and a proposed replacement, on Telegram and
-   *  Push. Sends nothing on chain. Read only while PROTECTED_ACCOUNT_ENABLED
+   *  lock, a queued payout, each protection step and a change the owner can
+   *  apply now, on Telegram and Push. Sends nothing on chain. Read only while PROTECTED_ACCOUNT_ENABLED
    *  arms the pass. */
   PROTECTED_ALERTS_ENABLED?: string;
 
@@ -358,6 +373,11 @@ interface BaseEnv {
    *  built from an OFAC publication more than 9 days old, or has had one part
    *  applied for more than a day. Read-only; sends no transaction. */
   SANCTIONS_FRESHNESS_ALERT_ENABLED?: string;
+  /** 'true' arms the due price change alert (in addition to KEEPER_ENABLED):
+   *  an ops alert, once a day per change, for a change of the price-feed
+   *  registry or the price guard that is due and that nobody carried out.
+   *  Read-only; sends no transaction. */
+  PRICE_CHANGE_DUE_ALERT_ENABLED?: string;
   /** Liquidations the fee reserve covers (positive whole number, default 20). */
   KEEPER_FEE_RESERVE_LIQUIDATIONS?: string;
   /** Gas limit assumed per liquidation (positive whole number, default
@@ -392,10 +412,11 @@ interface BaseEnv {
    *  next run. Permissionless; the reference forms the value from its own
    *  sources, moves no value and the keeper pays only gas. */
   RATE_REFERENCE_UPDATE_ENABLED?: string;
-  /** #4003 — arms the sequencer record pass: every minute, per chain whose
-   *  price guard has a sequencer feed, `recordSequencerState()` on the guard
-   *  when the record would open an unreadable-sequencer episode or close
-   *  one, so the loan clock knows how long the feed could not be read.
+  /** #4003, #4455 — arms the sequencer record pass: every minute, per chain
+   *  whose price guard has a sequencer feed, `record()` on the outage record
+   *  the guard pins, when it would record something new (an unreadable
+   *  episode opened or closed, or a feed round taken in), and hourly on a
+   *  quiet feed. Late fees and ends of grace are counted from that record.
    *  Permissionless; moves no value and pays only gas. */
   SEQUENCER_RECORD_ENABLED?: string;
   /** #4009 — arms the cross-check reading pass: every five minutes, per
@@ -428,6 +449,30 @@ interface BaseEnv {
   FALLBACK_END_ENABLED?: string;
   /** #3865 — arms the fallback-end pass's finish-in-kind sends. */
   FALLBACK_FINISH_ENABLED?: string;
+  /** #3396 — arms the parked release pass: the permissionless release of each
+   *  payment a token refused and left waiting in a vault (a lender payment on
+   *  an open loan, a past lender's share, a treasury share), simulated first so
+   *  nothing is sent while the token still refuses. Destination and amount are
+   *  the record's; pays only gas. Ships unset. */
+  PARKED_RELEASE_ENABLED?: string;
+  /** #3640 — 'true' arms the price silence pass: hourly in `positionUpkeep`'s
+   *  slot, it records on the price guard that an asset's price source has gone
+   *  silent, confirms the record once its whole wait has counted, and starts
+   *  the last sale of a loan whose source has ended. Every step is open to
+   *  anyone and moves no funds; pays only gas. Ships unset. */
+  PRICE_SILENCE_ENABLED?: string;
+  /** #4230 — arms the pause record pass: once an hour, per chain whose vault
+   *  code or registry names a `PauseRecord`, compares the record with the
+   *  platform's pause log, calls the permissionless `note()` when the record
+   *  is behind, and alerts the ops chat while the two differ. Moves no value
+   *  and pays only gas. */
+  PAUSE_RECORD_ENABLED?: string;
+  /** #3384 — 'true' arms the past price days pass: hourly in
+   *  `positionUpkeep`'s slot, it fills the days before an asset's own price
+   *  record from the answers its price source gave then, until the asset has the
+   *  30 days a higher tier needs. Open to anyone; moves no funds and pays only
+   *  gas. Ships unset. */
+  PRICE_DAY_FILL_ENABLED?: string;
   /** #4425 — arms the pre-grace watcher's automatic-step notices: the
    *  borrower-position holder is told when the repayment steps open and a
    *  continuation they set has not run, and at the due date when no
@@ -526,13 +571,6 @@ interface BaseEnv {
    *  holder allowed anyone to run (`ClaimFacet.runClaim`). Also needs
    *  PROTOCOL_UPKEEP_ENABLED. */
   CLAIM_RUN_ENABLED?: string;
-  /** 'true' adds the #4142 internal match availability record to the
-   *  liquidator as its read-only third phase: per loan in the internal-match
-   *  priority window, whether a match was available at each look and how the
-   *  episode ended, kept in the private database, and a weekly report per
-   *  network to the ops chat. Sends nothing. Read only while the liquidator
-   *  runs (KEEPER_ENABLED). */
-  MATCH_AVAILABILITY_ENABLED?: string;
   /** Seconds after which a cached tier LTV is refreshed even when its value
    *  would not change (default 7 days; the contract uses a cached tier only
    *  while it is under 14 days old). A plain var. */
@@ -607,14 +645,12 @@ interface BaseEnv {
    *  Default 100 (1%). */
   SPLIT_MIN_IMPROVEMENT_BPS?: string;
 
-  /** Liquidator-hardening — minimum HF (in BPS, 10_000 = HF_SCALE)
-   *  at which the keeper prefers `triggerPartialLiquidation` (50%
-   *  sweep) over a full liquidation. Default 9500 = 0.95. Below this
-   *  floor a 50% partial can't restore HF >= 1.0 (the on-chain
-   *  {PartialMustRestoreHF} gate would revert) so the keeper falls
-   *  back to the full path. Set to 10_000 to disable the partial
-   *  path. Tighten (e.g. 9700) for a more conservative regime. */
-  PARTIAL_LIQ_MIN_HF_BPS?: string;
+  /** #4960 — how long a failing forced sale waits for a silent trading venue
+   *  while another answered, in minutes from 10 up: an overdue, healthy loan
+   *  (unset 360, at most 1440) and one under its liquidation line (unset 60,
+   *  at most 360). With no venue answering, it waits those maximums. */
+  SALE_HOLD_OVERDUE_MINUTES?: string;
+  SALE_HOLD_LIQUIDATION_MINUTES?: string;
 
   /** #2633 — the chains the flash-loan discount path is armed on: a comma
    *  list of decimal chain ids (`discountPath.ts`). Unset arms none. A plain
@@ -816,9 +852,11 @@ export const PLAIN_VAR_KEYS = [
   'REWARD_COMMIT_LOOKBACK_DAYS',
   'REWARD_COMMIT_MAX_FEE_WEI',
   'GRACE_DEFAULT_ENABLED',
+  'GRACE_SETTLE_IN_KIND_ENABLED',
   'PERIODIC_SETTLE_ENABLED',
   'HELD_RECOMMIT_ENABLED',
   'BASKET_MATCH_ENABLED',
+  'BASKET_SERVICING_ENABLED',
   'BASKET_SLOT_FILL_ENABLED',
   'MATCH_BUNDLE_ENABLED',
   'AUTO_EXTEND_ENABLED',
@@ -833,7 +871,6 @@ export const PLAIN_VAR_KEYS = [
   'PLEDGE_SHORT_ALERT_ENABLED',
   'PLEDGE_COUNT_ENABLED',
   'CLAIM_RUN_ENABLED',
-  'MATCH_AVAILABILITY_ENABLED',
   'PREPAY_AUTO_LIST_ENABLED',
   'GRACE_SALE_ENABLED',
   'PROTECTED_ACCOUNT_ENABLED',
@@ -851,6 +888,7 @@ export const PLAIN_VAR_KEYS = [
   'STANDBY_READINESS_ENABLED',
   'LIQ_MAX_SUBMITS_PER_TICK',
   'SANCTIONS_FRESHNESS_ALERT_ENABLED',
+  'PRICE_CHANGE_DUE_ALERT_ENABLED',
   'KEEPER_FEE_RESERVE_LIQUIDATIONS',
   'KEEPER_FEE_RESERVE_LIQUIDATION_GAS',
   'TERMS_ALERT_ENABLED',
@@ -865,6 +903,10 @@ export const PLAIN_VAR_KEYS = [
   'STANDING_PAYMENTS_ENABLED',
   'FALLBACK_END_ENABLED',
   'FALLBACK_FINISH_ENABLED',
+  'PARKED_RELEASE_ENABLED',
+  'PRICE_SILENCE_ENABLED',
+  'PAUSE_RECORD_ENABLED',
+  'PRICE_DAY_FILL_ENABLED',
   'AUTOMATION_NOTICE_ENABLED',
   'ASSET_RANKINGS_ENABLED',
   'MARKET_DATA_COINGECKO_ENABLED',
@@ -897,7 +939,8 @@ export const PLAIN_VAR_KEYS = [
   'LIQ_TIER3_MIN_MCAP_USD',
   'LIQ_TIER3_MIN_VOL_USD',
   'SPLIT_MIN_IMPROVEMENT_BPS',
-  'PARTIAL_LIQ_MIN_HF_BPS',
+  'SALE_HOLD_OVERDUE_MINUTES',
+  'SALE_HOLD_LIQUIDATION_MINUTES',
   'DISCOUNT_PATH_CHAIN_IDS',
   'PRIVATE_TX_FALLBACK_CHAIN_IDS',
   'PRIVATE_TX_PUBLIC_AFTER_SECONDS',
@@ -1080,9 +1123,11 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     REWARD_COMMIT_LOOKBACK_DAYS: raw.REWARD_COMMIT_LOOKBACK_DAYS,
     REWARD_COMMIT_MAX_FEE_WEI: raw.REWARD_COMMIT_MAX_FEE_WEI,
     GRACE_DEFAULT_ENABLED: raw.GRACE_DEFAULT_ENABLED,
+    GRACE_SETTLE_IN_KIND_ENABLED: raw.GRACE_SETTLE_IN_KIND_ENABLED,
     PERIODIC_SETTLE_ENABLED: raw.PERIODIC_SETTLE_ENABLED,
     HELD_RECOMMIT_ENABLED: raw.HELD_RECOMMIT_ENABLED,
     BASKET_MATCH_ENABLED: raw.BASKET_MATCH_ENABLED,
+    BASKET_SERVICING_ENABLED: raw.BASKET_SERVICING_ENABLED,
     BASKET_SLOT_FILL_ENABLED: raw.BASKET_SLOT_FILL_ENABLED,
     MATCH_BUNDLE_ENABLED: raw.MATCH_BUNDLE_ENABLED,
     AUTO_EXTEND_ENABLED: raw.AUTO_EXTEND_ENABLED,
@@ -1097,7 +1142,6 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     PLEDGE_SHORT_ALERT_ENABLED: raw.PLEDGE_SHORT_ALERT_ENABLED,
     PLEDGE_COUNT_ENABLED: raw.PLEDGE_COUNT_ENABLED,
     CLAIM_RUN_ENABLED: raw.CLAIM_RUN_ENABLED,
-    MATCH_AVAILABILITY_ENABLED: raw.MATCH_AVAILABILITY_ENABLED,
     PREPAY_AUTO_LIST_ENABLED: raw.PREPAY_AUTO_LIST_ENABLED,
     GRACE_SALE_ENABLED: raw.GRACE_SALE_ENABLED,
     PROTECTED_ACCOUNT_ENABLED: raw.PROTECTED_ACCOUNT_ENABLED,
@@ -1115,6 +1159,7 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     STANDBY_READINESS_ENABLED: raw.STANDBY_READINESS_ENABLED,
     LIQ_MAX_SUBMITS_PER_TICK: raw.LIQ_MAX_SUBMITS_PER_TICK,
     SANCTIONS_FRESHNESS_ALERT_ENABLED: raw.SANCTIONS_FRESHNESS_ALERT_ENABLED,
+    PRICE_CHANGE_DUE_ALERT_ENABLED: raw.PRICE_CHANGE_DUE_ALERT_ENABLED,
     KEEPER_FEE_RESERVE_LIQUIDATIONS: raw.KEEPER_FEE_RESERVE_LIQUIDATIONS,
     KEEPER_FEE_RESERVE_LIQUIDATION_GAS: raw.KEEPER_FEE_RESERVE_LIQUIDATION_GAS,
     TERMS_ALERT_ENABLED: raw.TERMS_ALERT_ENABLED,
@@ -1129,6 +1174,10 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     STANDING_PAYMENTS_ENABLED: raw.STANDING_PAYMENTS_ENABLED,
     FALLBACK_END_ENABLED: raw.FALLBACK_END_ENABLED,
     FALLBACK_FINISH_ENABLED: raw.FALLBACK_FINISH_ENABLED,
+    PARKED_RELEASE_ENABLED: raw.PARKED_RELEASE_ENABLED,
+    PRICE_SILENCE_ENABLED: raw.PRICE_SILENCE_ENABLED,
+    PAUSE_RECORD_ENABLED: raw.PAUSE_RECORD_ENABLED,
+    PRICE_DAY_FILL_ENABLED: raw.PRICE_DAY_FILL_ENABLED,
     AUTOMATION_NOTICE_ENABLED: raw.AUTOMATION_NOTICE_ENABLED,
     ASSET_RANKINGS_ENABLED: raw.ASSET_RANKINGS_ENABLED,
     MARKET_DATA_COINGECKO_ENABLED: raw.MARKET_DATA_COINGECKO_ENABLED,
@@ -1156,7 +1205,8 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     LIQ_TIER3_MIN_MCAP_USD: raw.LIQ_TIER3_MIN_MCAP_USD,
     LIQ_TIER3_MIN_VOL_USD: raw.LIQ_TIER3_MIN_VOL_USD,
     SPLIT_MIN_IMPROVEMENT_BPS: raw.SPLIT_MIN_IMPROVEMENT_BPS,
-    PARTIAL_LIQ_MIN_HF_BPS: raw.PARTIAL_LIQ_MIN_HF_BPS,
+    SALE_HOLD_OVERDUE_MINUTES: raw.SALE_HOLD_OVERDUE_MINUTES,
+    SALE_HOLD_LIQUIDATION_MINUTES: raw.SALE_HOLD_LIQUIDATION_MINUTES,
     DISCOUNT_PATH_CHAIN_IDS: raw.DISCOUNT_PATH_CHAIN_IDS,
     PRIVATE_TX_FALLBACK_CHAIN_IDS: raw.PRIVATE_TX_FALLBACK_CHAIN_IDS,
     PRIVATE_TX_PUBLIC_AFTER_SECONDS: raw.PRIVATE_TX_PUBLIC_AFTER_SECONDS,

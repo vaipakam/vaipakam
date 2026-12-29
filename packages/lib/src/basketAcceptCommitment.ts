@@ -63,12 +63,32 @@ export const BASKET_ACCEPT_COMMITMENT_TYPES = {
 
 const ZERO = '0x0000000000000000000000000000000000000000' as Address;
 
+/** The single accept's fields a basket accept signs as zero. The last two are
+ *  bounds, not collateral, and are easy to miss: on a single accept "any
+ *  discount" is `maxLiqDiscountBps` 10000, while on a basket each leg carries
+ *  its own line bound, so the single bound is 0 on every basket accept, the
+ *  purchase of a listed basket loan included. */
+export const BASKET_ACCEPT_ZERO_TERMS = [
+  'collateralAsset',
+  'collateralAmount',
+  'collateralTokenId',
+  'collateralQuantity',
+  'collateralAssetType',
+  'acknowledgedIlliquidCollateralAsset',
+  'minLiquidationLtvBps',
+  'maxLiqDiscountBps',
+] as const satisfies readonly (keyof AcceptTermsLike)[];
+
 /** The commitment message: the single accept's message for the terms, then
  *  the legs in their slots, an unused slot all zero. Refuses more legs than
- *  there are slots (the contract refuses them too). */
+ *  there are slots, and terms that carry a single-collateral field: the
+ *  contract refuses both, the second as `OfferTermsMismatch(5)`. */
 export function basketAcceptCommitmentMessage(basket: BasketAcceptLike): Record<string, unknown> {
   if (basket.legs.length > BASKET_ACCEPT_LEG_SLOTS) {
     throw new Error(`a basket accept carries at most ${BASKET_ACCEPT_LEG_SLOTS} legs`);
+  }
+  for (const field of BASKET_ACCEPT_ZERO_TERMS) {
+    if (BigInt(basket.terms[field] as bigint | number | string) !== 0n) throw new Error(`a basket accept signs ${field} as 0`);
   }
   const message = acceptCommitmentMessage(basket.terms);
   for (let i = 0; i < BASKET_ACCEPT_LEG_SLOTS; i++) {

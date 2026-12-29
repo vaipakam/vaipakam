@@ -7,15 +7,17 @@
  * The protocol's rules, read from the facet:
  *
  * - `setReadyIdlePeriod(idle)`: the owner only, with protected mode on, the
- *   account not locked or retired and the platform not paused. `0` means no
+ *   account not locked or retired. `0` means no
  *   expiry, otherwise the bounds `getReadyIdleBounds` reports (1 to 30 days).
  *   Turning an expiry on, or shortening it, applies at once; lengthening it
- *   or turning it off waits the account's delay.
+ *   or turning it off waits the account's delay and is refused in a pause.
  * - `releaseReady(account, asset, amount)`: the owner or a signer, at once,
  *   even while locked or paused. The page sends the largest amount, which
  *   the facet reads as everything held, a matured top-up included.
  * - `cancelReadyTopUp(account, asset)`: the owner or a signer, only while
  *   the top-up still waits.
+ * - `cancelReadyIdleChange(account)`: the owner or a signer, before the
+ *   waiting change of the idle period applies, also while paused.
  *
  * The app never moves a Ready balance except by the reader's own step.
  */
@@ -26,7 +28,7 @@ import type { CopyAccess } from '../copy/useCopy';
 import { refusalFromError } from '../eligibility/refusal';
 import type { Refusal } from '../eligibility/types';
 import { answerOrNull } from '../reads/answer';
-import type { LegOutcome } from '../tx/outcome';
+import { missing, type LegOutcome } from '../tx/outcome';
 import { askThrough } from '../tx/simulate';
 import { formatSpan, formatUtc } from '../ui/format';
 import { readRecordOrAbsent } from './signers';
@@ -39,7 +41,7 @@ const ADMIN = AdminFacetABI as Abi;
 /** `ReadyMoved.direction` for a Ready balance moved back to Protected. */
 export const READY_TO_PROTECTED = 2;
 
-export type ReadyChoice = { action: 'setIdle'; idle: number } | { action: 'release'; asset: Hex } | { action: 'cancelTopUp'; asset: Hex };
+export type ReadyChoice = { action: 'setIdle'; idle: number } | { action: 'release'; asset: Hex } | { action: 'cancelTopUp'; asset: Hex } | { action: 'cancelIdle' };
 export type ReadyAction = ReadyChoice['action'];
 
 /** The parts of the account's mode the Ready rules read. */
@@ -196,10 +198,12 @@ export function readyCall(choice: ReadyChoice, account: Hex, diamond: Hex, relea
       return { address: diamond, abi: READY, functionName: 'releaseReady', args: [account, choice.asset, releaseAmount] as readonly unknown[] };
     case 'cancelTopUp':
       return { address: diamond, abi: READY, functionName: 'cancelReadyTopUp', args: [account, choice.asset] as readonly unknown[] };
+    case 'cancelIdle':
+      return { address: diamond, abi: READY, functionName: 'cancelReadyIdleChange', args: [account] as readonly unknown[] };
   }
 }
 
-const choiceAsset = (c: ReadyChoice): Hex | null => (c.action === 'setIdle' ? null : c.asset);
+const choiceAsset = (c: ReadyChoice): Hex | null => ('asset' in c ? c.asset : null);
 
 export async function readReadyReview(own: OwnStateClient, diamond: Hex, choice: ReadyChoice, identity: string, copy: Copy): Promise<ReadyReview> {
   const account = own.account;
@@ -226,7 +230,8 @@ export function readyBlockers(r: ReadyReview, copy: Copy): string[] {
     case 'setIdle': {
       if (m !== null && m.retired) return [text('safety.retired')];
       if (m !== null && m.locked) return [text('ready.locked')];
-      if (f.paused === true) return [text('ready.paused')];
+      // Turning the period on, or shortening it, goes through in a pause.
+      if (f.paused === true && f.idle !== null && idleWaits(f.idle, c.idle)) return [text('ready.paused')];
       if (f.bounds !== null && c.idle !== 0 && (c.idle < f.bounds.min || c.idle > f.bounds.max))
         return [format('ready.outOfRange', { min: formatSpan(f.bounds.min), max: formatSpan(f.bounds.max) })];
       const pend = f.pendingIdle === 'unread' ? null : f.pendingIdle;
@@ -246,6 +251,11 @@ export function readyBlockers(r: ReadyReview, copy: Copy): string[] {
       const a = f.asset;
       if (a !== null && a.pending === 0n) return [text('ready.noTopUp')];
       if (a !== null && now !== null && now >= a.pendingAt) return [text('ready.topUpLive')];
+      break;
+    }
+    case 'cancelIdle': {
+      const w = f.pendingIdle;
+      if (w === null || (w !== 'unread' && now !== null && now >= w.at)) return [text('ready.noIdleChange')];
       break;
     }
   }
@@ -269,6 +279,7 @@ const TITLE = {
   setIdle: 'ready.titleSetIdle',
   release: 'ready.titleRelease',
   cancelTopUp: 'ready.titleCancelTopUp',
+  cancelIdle: 'ready.titleCancelIdle',
 } as const satisfies Record<ReadyAction, string>;
 
 export function readyTitle(action: ReadyAction): (typeof TITLE)[ReadyAction] {
@@ -287,25 +298,28 @@ export function measureReady(r: ReadyReview, logs: readonly Log[], diamond: Hex,
     args: Args;
   }[]).filter((e) => String(e.args.account ?? '').toLowerCase() === account);
   const c = r.choice;
-  const missing = (): LegOutcome[] => [{ status: 'not-done', label: text(TITLE[c.action]), reason: text('ready.notRecorded') }];
+  const notRecorded = (): LegOutcome[] => [missing(text(TITLE[c.action]), text('ready.notRecorded'))];
   switch (c.action) {
     case 'setIdle': {
-      const set = events.find((e) => e.eventName === 'ReadyIdlePeriodSet');
-      if (set) return [{ status: 'done', label: idleLegText(Number(set.args.idle), null, copy) }];
-      const asked = events.find((e) => e.eventName === 'ReadyIdlePeriodChangeRequested');
-      if (asked) return [{ status: 'done', label: idleLegText(Number(asked.args.idle), Number(asked.args.liveAt), copy) }];
-      return missing();
+      // An earlier change whose wait was over is recorded first, with its own
+      // period: only the last statement is this step's.
+      const last = events.filter((e) => e.eventName === 'ReadyIdlePeriodSet' || e.eventName === 'ReadyIdlePeriodChangeRequested').at(-1);
+      if (last === undefined) return notRecorded();
+      return [{ status: 'done', label: idleLegText(Number(last.args.idle), last.eventName === 'ReadyIdlePeriodSet' ? null : Number(last.args.liveAt), copy) }];
     }
     case 'release': {
-      const moved = events.find(
+      // What had ended already is recorded before the move itself.
+      const moved = events.findLast(
         (e) => e.eventName === 'ReadyMoved' && Number(e.args.direction) === READY_TO_PROTECTED && String(e.args.asset ?? '').toLowerCase() === c.asset.toLowerCase(),
       );
-      return moved ? [{ status: 'done', label: format('ready.legReleased', { amount: amountText(c.asset, BigInt(moved.args.amount as bigint)) }) }] : missing();
+      return moved ? [{ status: 'done', label: format('ready.legReleased', { amount: amountText(c.asset, BigInt(moved.args.amount as bigint)) }) }] : notRecorded();
     }
     case 'cancelTopUp': {
-      const gone = events.find((e) => e.eventName === 'ReadyTopUpCancelled' && String(e.args.asset ?? '').toLowerCase() === c.asset.toLowerCase());
-      return gone ? [{ status: 'done', label: format('ready.legCancelled', { amount: amountText(c.asset, BigInt(gone.args.amount as bigint)) }) }] : missing();
+      const gone = events.findLast((e) => e.eventName === 'ReadyTopUpCancelled' && String(e.args.asset ?? '').toLowerCase() === c.asset.toLowerCase());
+      return gone ? [{ status: 'done', label: format('ready.legCancelled', { amount: amountText(c.asset, BigInt(gone.args.amount as bigint)) }) }] : notRecorded();
     }
+    case 'cancelIdle':
+      return events.some((e) => e.eventName === 'ReadyIdlePeriodChangeCancelled') ? [{ status: 'done', label: text('ready.legIdleCancelled') }] : notRecorded();
   }
 }
 

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibTiming} from "../src/libraries/LibTiming.sol";
 import {Vm} from "forge-std/Vm.sol";
 import {InstantMarketBase} from "./InstantMarketTest.t.sol";
 import {LenderIntentFacet} from "../src/facets/LenderIntentFacet.sol";
@@ -16,6 +17,7 @@ import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibSlotSale} from "../src/libraries/LibSlotSale.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
+import {FeeOnTransferERC20Mock} from "./mocks/FeeOnTransferERC20Mock.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 import {LibTestCalmPair} from "./helpers/LibTestCalmPair.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
@@ -23,6 +25,7 @@ import {LibEncumbrance} from "../src/libraries/LibEncumbrance.sol";
 import {LibSaleInstruction} from "../src/libraries/LibSaleInstruction.sol";
 import {LibProtectedAccount} from "../src/libraries/LibProtectedAccount.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
+import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {EarlyWithdrawalFacet} from "../src/facets/EarlyWithdrawalFacet.sol";
 import {LibTestProtection} from "./helpers/LibTestProtection.sol";
 import {IDiamondCut} from "@diamond-3/interfaces/IDiamondCut.sol";
@@ -84,7 +87,7 @@ contract LenderSlotSaleTest is InstantMarketBase {
 
     function _buys(address who, bool consent) internal {
         vm.prank(who);
-        LenderCashOutFacet(address(diamond)).setBuyingSlot(mockERC20, mockCollateralERC20, 0, consent);
+        LenderCashOutFacet(address(diamond)).setBuyingSlot(mockERC20, mockCollateralERC20, 0, consent, type(uint64).max);
     }
 
     function _sell(address caller, uint256 least) internal returns (uint256) {
@@ -95,7 +98,8 @@ contract LenderSlotSaleTest is InstantMarketBase {
     }
 
     function _preview(address caller) internal view returns (bool ok, bytes memory refusal, uint256 price) {
-        return LenderCashOutFacet(address(diamond)).previewSellToSlot(loanId, caller, lender2, 0);
+        (ok, refusal, price,,) =
+            LenderCashOutFacet(address(diamond)).previewSellToSlot(loanId, caller, lender2, 0);
     }
 
     /// @dev The holder's AtPrice instruction at `priceBps`, open at once,
@@ -105,6 +109,36 @@ contract LenderSlotSaleTest is InstantMarketBase {
         LenderCashOutFacet(address(diamond)).setSaleInstruction(
             loanId, LibVaipakam.SaleInstructionKind.AtPrice, priceBps, 0, uint64(vm.getBlockTimestamp() + 1 days)
         );
+    }
+
+    // ─── The consent ────────────────────────────────────────────────────
+
+    function test_consent_needsADeadlineThatHasNotPassed() public {
+        LenderCashOutFacet door = LenderCashOutFacet(address(diamond));
+        _slot(lender2, 500, PRINCIPAL, true);
+        vm.warp(vm.getBlockTimestamp() + 1 hours);
+        uint64 past = uint64(vm.getBlockTimestamp() - 1);
+        vm.startPrank(lender2);
+        vm.expectRevert(LibTiming.DeadlineRequired.selector);
+        door.setBuyingSlot(mockERC20, mockCollateralERC20, 0, true, 0);
+        vm.expectRevert(abi.encodeWithSelector(LibTiming.DeadlinePassed.selector, uint256(past)));
+        door.setBuyingSlot(mockERC20, mockCollateralERC20, 0, true, past);
+        vm.stopPrank();
+    }
+
+    /// @dev Anyone may sell into a buying slot, so a slot kept for authorized
+    ///      solvers can't be one. Taking the consent back stays open.
+    function test_consent_refusedForASlotKeptForSolvers() public {
+        LenderCashOutFacet door = LenderCashOutFacet(address(diamond));
+        vm.startPrank(lender2);
+        LenderIntentFacet(address(diamond)).setLenderIntent(
+            mockERC20, mockCollateralERC20, 0, PRINCIPAL, 500, MAX_INIT_LTV_BPS,
+            TERM, MIN_FILL, true, 0, true, true, LibVaipakam.IntentRateTerms(0, 0, false), type(uint64).max
+        );
+        vm.expectRevert(InstantMarketFacet.InstantSlotSolverOnly.selector);
+        door.setBuyingSlot(mockERC20, mockCollateralERC20, 0, true, type(uint64).max);
+        door.setBuyingSlot(mockERC20, mockCollateralERC20, 0, false, type(uint64).max);
+        vm.stopPrank();
     }
 
     // ─── The price rule ─────────────────────────────────────────────────
@@ -220,6 +254,24 @@ contract LenderSlotSaleTest is InstantMarketBase {
         _sell(lender, quoted + 1);
     }
 
+    /// @dev The price must reach the seller in full: a token that charges on
+    ///      the way into the seller's vault refuses the sale, although the
+    ///      seller named no least of its own.
+    function test_priceThatArrivesShort_refused() public {
+        _open(900, true);
+        (, , uint256 quoted) = _preview(lender);
+        address vault = VaultFactoryFacet(address(diamond)).getUserVaultAddress(lender);
+        vm.etch(mockERC20, address(new FeeOnTransferERC20Mock("FoT", "FOT", 18)).code);
+        FeeOnTransferERC20Mock(mockERC20).setFeeBps(100);
+        FeeOnTransferERC20Mock(mockERC20).setChargedReceiver(vault);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IVaipakamErrors.TokenDeliveryShort.selector, mockERC20, quoted, quoted - (quoted * 100) / 10_000
+            )
+        );
+        _sell(lender, 0);
+    }
+
     /// @dev Only the holder sells, unless it left an instruction.
     function test_refusedForAStranger() public {
         _open(500, true);
@@ -289,7 +341,7 @@ contract LenderSlotSaleTest is InstantMarketBase {
         uint256 holderPrice = (PRINCIPAL * 9_000) / 10_000;
         // Leave lender2 funded between the instructed price and par.
         vm.prank(lender2);
-        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender2, mockERC20, PRINCIPAL - holderPrice);
+        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender2, mockERC20, PRINCIPAL - holderPrice, lender2, PRINCIPAL - holderPrice);
         (bool ok, , uint256 quoted) = _preview(makeAddr("anyone"));
         assertTrue(ok, "funded for the price it pays");
         assertEq(quoted, holderPrice);
@@ -299,7 +351,7 @@ contract LenderSlotSaleTest is InstantMarketBase {
 
         // One wei short of the instructed price: refused with that price.
         vm.prank(lender2);
-        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender2, mockERC20, 1);
+        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender2, mockERC20, 1, lender2, 1);
         vm.expectRevert(
             abi.encodeWithSelector(
                 LibEncumbrance.LendingBalanceInsufficient.selector, lender2, mockERC20, holderPrice, holderPrice - 1
@@ -741,10 +793,10 @@ contract LenderSlotSaleTest is InstantMarketBase {
         _sell(lender, 0);
     }
 
-    /// @dev The holder's lock count rises once per lock, not per call, and
-    ///      not on the lift: an instruction stamped with it ends at the next
+    /// @dev The holder's lock count rises on every lock, also of a holder
+    ///      already locked, and not on the lift: an instruction stamped with it ends at the next
     ///      lock and stays ended after the lift.
-    function test_lockEpoch_risesOncePerLock() public {
+    function test_lockEpoch_risesOnEveryLock() public {
         _open(500, true);
         uint256 e0 = LibTestPositionNFT.core(address(diamond)).lockEpochOf(lender);
         vm.prank(lender);
@@ -752,13 +804,13 @@ contract LenderSlotSaleTest is InstantMarketBase {
         assertEq(LibTestPositionNFT.core(address(diamond)).lockEpochOf(lender), e0 + 1, "one lock, one step");
         vm.prank(lender);
         LibTestPositionNFT.core(address(diamond)).lock();
-        assertEq(LibTestPositionNFT.core(address(diamond)).lockEpochOf(lender), e0 + 1, "locking again adds none");
+        assertEq(LibTestPositionNFT.core(address(diamond)).lockEpochOf(lender), e0 + 2, "locking again is a lock");
         vm.prank(lender);
         LibTestPositionNFT.core(address(diamond)).requestUnlock();
-        assertEq(LibTestPositionNFT.core(address(diamond)).lockEpochOf(lender), e0 + 1, "the lift adds none");
+        assertEq(LibTestPositionNFT.core(address(diamond)).lockEpochOf(lender), e0 + 2, "the lift adds none");
         vm.prank(lender);
         LibTestPositionNFT.core(address(diamond)).lock();
-        assertEq(LibTestPositionNFT.core(address(diamond)).lockEpochOf(lender), e0 + 2, "the next lock steps");
+        assertEq(LibTestPositionNFT.core(address(diamond)).lockEpochOf(lender), e0 + 3, "the next lock steps");
         assertEq(LibTestPositionNFT.core(address(diamond)).lockEpochOf(makeAddr("never-locked")), 0, "none");
     }
 

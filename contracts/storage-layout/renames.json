@@ -808,6 +808,46 @@
       "from": "cfgIntentAllowedCollateralTokens",
       "to": "retiredCfgIntentAllowedCollateralTokens",
       "reason": "#4572 (fresh deploy only): the intent route's admin token lists are removed; the route measures every amount it moves (the lot at the pre-hook, the proceeds at the post-hook, each payout leg), so a fee-on-transfer or rebasing token is handled by measurement instead of by a list. The slot keeps its place and is no longer written or read. Same type and position; marked retired, not repurposed."
+    },
+    {
+      "region": "vaipakam",
+      "slot": 482,
+      "offset": 0,
+      "from": "loanHolderIndexExact",
+      "to": "retiredLoanHolderIndexExact",
+      "reason": "Fresh deploy only: every listed loan has its flag, so no loan needs a marker for flags that may be missing."
+    },
+    {
+      "region": "vaipakam@20[uint256]",
+      "slot": 25,
+      "offset": 20,
+      "from": "loans[].treasuryFeeBpsAtInit",
+      "to": "loans[].treasuryFeeBps",
+      "reason": "#4525: still the platform's share of interest the loan carries, recorded when it opens; the name no longer says 'at the opening' because a sale of the loan may lower it. Same type, position and unit."
+    },
+    {
+      "region": "vaipakam@20[uint256]",
+      "slot": 26,
+      "offset": 13,
+      "from": "loans[].liquidationHandlingFeeBpsAtInit",
+      "to": "loans[].liquidationHandlingFeeBps",
+      "reason": "#4525: still the platform's fee on a forced sale the loan carries, recorded when it opens; the name no longer says 'at the opening' because a sale of the loan may lower it. Same type, position and unit."
+    },
+    {
+      "region": "vaipakam@20[uint256]",
+      "slot": 26,
+      "offset": 15,
+      "from": "loans[].maxLiquidatorIncentiveBpsAtInit",
+      "to": "loans[].rewardMostBps",
+      "reason": "#4525: still the most of the caller's reward the loan carries, recorded when it opens; the name no longer says 'at the opening' because a sale of the loan may lower it. Same type, position and unit."
+    },
+    {
+      "region": "vaipakam",
+      "slot": 81,
+      "offset": 0,
+      "from": "assetPaused",
+      "to": "retiredAssetPaused",
+      "reason": "#3978 / #4498 (fresh deploy only): both pauses of an asset live in one record, assetPause, written and read only by LibAssetPause. The slot keeps its place and is no longer written or read. Same type and position; marked retired, not repurposed."
     }
   ]
 }

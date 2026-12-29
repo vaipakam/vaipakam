@@ -24,6 +24,8 @@ export interface MyAutoLend {
 export interface MyAutoLendRead {
   rows: MyAutoLend[];
   total: bigint;
+  /** The block all of it was read at, and that block's time. */
+  block: bigint;
   at: bigint;
   /** Whether the network fills Auto-lend now, from the same gates a fill
    *  passes, read at the same block: a switch turned off after setup stops
@@ -50,7 +52,7 @@ export async function readMyAutoLend(c: PublicClient, diamond: Hex, owner: Hex):
     readIntentGates(c, diamond, block.number),
     readOwnerLendingBalances(c, diamond, owner, block.number),
   ]);
-  return { rows: rows.map((r) => ({ intent: r.intent, active: r.active })), total, at: block.timestamp, posture: fillPosture(gates), balances, activeSlots };
+  return { rows: rows.map((r) => ({ intent: r.intent, active: r.active })), total, block: block.number, at: block.timestamp, posture: fillPosture(gates), balances, activeSlots };
 }
 
 /** Pages one call reads of the wallet's lending assets. */

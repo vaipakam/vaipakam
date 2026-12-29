@@ -116,7 +116,12 @@ export function ReadySection({ chain, own, ready, safety }: Props) {
         <p className="tier-b" data-testid="ready-idle-waiting">
           {r.pendingIdle.seconds === 0
             ? format('ready.idleOffWaiting', { at: formatUtc(r.pendingIdle.at) })
-            : format('ready.idleWaiting', { span: formatSpan(r.pendingIdle.seconds), at: formatUtc(r.pendingIdle.at) })}
+            : format('ready.idleWaiting', { span: formatSpan(r.pendingIdle.seconds), at: formatUtc(r.pendingIdle.at) })}{' '}
+          {nowSec < r.pendingIdle.at && (
+            <button type="button" className="btn" onClick={() => held.open({ action: 'cancelIdle' })} data-testid="ready-idle-cancel">
+              {text('ready.cancelIdleButton')}
+            </button>
+          )}
         </p>
       )}
       <fieldset className="preset-choice">

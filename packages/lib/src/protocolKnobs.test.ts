@@ -16,6 +16,8 @@ import {
 import { DIAMOND_ABI_VIEM, PriceGuardABI } from '@vaipakam/contracts/abis';
 import {
   EVENTLESS_PROTOCOL_KNOBS,
+  FEE_LEVELS,
+  nextFeeRiseAt,
   LABELLED_KNOB_GETTERS,
   LABELLED_KNOB_KEYS,
   PRICE_GUARD_KNOB_GETTERS,
@@ -201,6 +203,10 @@ describe('LABELLED_KNOB_GETTERS (#2680)', () => {
         const names = abiOutputNames(DIAMOND_ABI_VIEM, g.getter) ?? [];
         const accounted = [...Object.keys(g.fields), ...Object.keys('notPublished' in g ? g.notPublished : {})];
         expect([...accounted].sort(), g.getter).toEqual([...names].sort());
+      } else if (g.kind === 'feeRises') {
+        expect(structListFieldNames(DIAMOND_ABI_VIEM, g.getter), g.getter).toEqual(
+          expect.arrayContaining(['fee', 'inForce', 'waiting', 'effectiveAt']),
+        );
       } else {
         expect(structListFieldNames(DIAMOND_ABI_VIEM, g.getter), g.getter).not.toBeNull();
       }
@@ -236,7 +242,7 @@ describe('readProtocolKnobGetters — multi-part settings (#2680)', () => {
     adminFacet: '0x00000000000000000000000000000000000000A1',
     configFacet: '0x00000000000000000000000000000000000000C1',
     feeLevelsFacet: '0x00000000000000000000000000000000000000F1',
-    vpfiDiscountFacet: '0x00000000000000000000000000000000000000D1',
+    loanFiguresFacet: '0x00000000000000000000000000000000000000D1',
     rewardReporterFacet: '0x00000000000000000000000000000000000000E1',
   } as const;
   const SELECTOR_HOST = new Map<string, string>(
@@ -246,16 +252,25 @@ describe('readProtocolKnobGetters — multi-part settings (#2680)', () => {
     ]),
   );
   const ANSWERS: Record<string, unknown> = {
-    getPartialLiquidationSizing: [12_000n, 9_500n, 0n],
+    getLoanFigureSettings: [1000, 2000, 500, 9500, 10_500, 1000n * 10n ** 18n],
+    getTierLiquidationLtvBps: [7500n, 8000n, 8500n],
     getTierLiqDiscountBps: [770, 600, 500],
     getNotificationFeeConfig: [5n * 10n ** 17n, 123n],
-    // #4226 — firstPeriodBps, firstPeriodDays, yearlyBps, then the four bounds.
-    getLoanInitiationFee: [20n, 30n, 50n, 50n, 7n, 90n, 200n],
+    // #4226 — firstPeriodBps, firstPeriodDays, yearlyBps, yearlyLimitBps, then the five bounds.
+    getLoanInitiationFee: [20n, 30n, 50n, 110n, 30n, 7n, 90n, 120n, 180n],
+    getFeeLevels: FEE_LEVELS.map(({ parts }, i) => ({
+      fee: i,
+      inForce: parts.map(() => 200n),
+      min: parts.map(() => 0n),
+      max: parts.map(() => 1500n),
+      waiting: i === 1 ? [300n] : [],
+      effectiveAt: i === 1 ? 1_800_000_000n : 0n,
+      isSet: false,
+    })),
     // #3606 — the remaining switches and bundles.
     getFeeEntitlementConfig: [false, 5n * 10n ** 18n, 200n],
-    getInternalMatchConfigBundle: [true, 500n, 150n, false],
+    getInternalMatchConfigBundle: [true, 150n, false],
     getDepthTierConfigBundle: [true, 200n, 1800n, 300n, 1000n, 5000n, 50000n, 500000n, 5000n, 6000n, 6500n],
-    getVPFIDiscountConfig: [10n ** 15n, '0x00000000000000000000000000000000000000Ee'],
     // rewardMessenger, localChainId, baseChainId, isCanonicalRewardChain, rewardGraceSeconds
     getRewardReporterConfig: ['0x00000000000000000000000000000000000000Bb', 84532, 84532, true, 14400n],
     getGraceBuckets: [
@@ -291,28 +306,34 @@ describe('readProtocolKnobGetters — multi-part settings (#2680)', () => {
     // Case-insensitive: the loupe answers checksummed text, the artifact may not.
     const r = await read(client((s) => SELECTOR_HOST.get(s)?.toLowerCase()));
     expect(r.values).toMatchObject({
-      partialLiqTargetHfCeilingBps: '12000',
-      partialLiqDeepUnderwaterHfBps: '9500',
-      partialLiqDustFloorNumeraire: '0',
+      capLineMarginBps: '1000',
+      leastCapBps: '2000',
+      lendingLimitX100: '500',
+      closingLineBps: '9500',
+      closingTargetBps: '10500',
+      verySmallDebt: '1000000000000000000000',
+      tier1LiquidationLtvBps: '7500',
+      tier3LiquidationLtvBps: '8500',
       tier1LiqDiscountBps: '770',
       tier2LiqDiscountBps: '600',
       tier3LiqDiscountBps: '500',
       notificationFeeVpfi: '500000000000000000',
       lifFirstPeriodDays: '30',
       lifYearlyBps: '50',
+      lifYearlyLimitBps: '110',
+      waitingFeeRises: [
+        { fee: 'InterestShare', part: 'shareBps', inForce: '200', announced: '300', effectiveAt: '1800000000' },
+      ],
       feeEntitlementActive: false,
       tariffKPerLifYear: '5000000000000000000',
       rewardHaircutBps: '200',
       internalMatchEnabled: true,
-      externalLiquidationPriorityWindowBps: '500',
       internalMatchIncentivePerLegBps: '150',
       internalMatchIncentiveSet: false,
       depthTieredLtvEnabled: true,
       twapWindowSeconds: '1800',
       liquidityTier3SizePad: '500000',
       tier3MaxInitLtvBps: '6500',
-      vpfiDiscountWeiPerVpfi: '1000000000000000',
-      vpfiDiscountEthPriceAsset: '0x00000000000000000000000000000000000000Ee',
       rewardMessenger: '0x00000000000000000000000000000000000000Bb',
       rewardBaseChainId: '84532',
       isCanonicalRewardChain: true,
@@ -359,13 +380,25 @@ describe('readProtocolKnobGetters — multi-part settings (#2680)', () => {
     expect(noArtifact.unreported).toEqual(expect.arrayContaining([...LABELLED_KNOB_KEYS]));
   });
 
+  it('names no fee rise from a list it does not know, and says when a copy goes out of date', async () => {
+    const levels = ANSWERS.getFeeLevels as { fee: number }[];
+    for (const bad of [levels.slice(1), [levels[1], levels[0], ...levels.slice(2)]]) {
+      const r = await read(client((s) => SELECTOR_HOST.get(s), { ...ANSWERS, getFeeLevels: bad }));
+      expect(r.unreported).toContain('waitingFeeRises');
+      expect(nextFeeRiseAt(r.values)).toBeNull();
+    }
+    const r = await read(client((s) => SELECTOR_HOST.get(s)));
+    expect(nextFeeRiseAt(r.values)).toBe(1_800_000_000);
+    expect(nextFeeRiseAt({ waitingFeeRises: [] })).toBeNull();
+  });
+
   it('never half-reports a getter whose answer is not the shape its ABI describes', async () => {
     const r = await read(
-      client((s) => SELECTOR_HOST.get(s), { ...ANSWERS, getPartialLiquidationSizing: [12_000n, 9_500n] }),
+      client((s) => SELECTOR_HOST.get(s), { ...ANSWERS, getLoanFigureSettings: [1000, 2000] }),
     );
-    expect(r.values.partialLiqTargetHfCeilingBps).toBeUndefined();
+    expect(r.values.capLineMarginBps).toBeUndefined();
     expect(r.unreported).toEqual(
-      expect.arrayContaining(['partialLiqTargetHfCeilingBps', 'partialLiqDeepUnderwaterHfBps', 'partialLiqDustFloorNumeraire']),
+      expect.arrayContaining(['capLineMarginBps', 'leastCapBps', 'verySmallDebt']),
     );
   });
 });

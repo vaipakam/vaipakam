@@ -22,18 +22,18 @@ import {ArtifactDeploy} from "../../script/lib/ArtifactDeploy.sol";
  */
 library LibTestCollateralCut {
     function concentrationSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](21);
+        s = new bytes4[](24);
         s[0] = CollateralConcentrationFacet.setConcentrationConfig.selector;
         s[1] = CollateralConcentrationFacet.setAssetConcentrationConfig.selector;
         s[2] = CollateralConcentrationFacet.getConcentrationConfig.selector;
         s[3] = CollateralConcentrationFacet.getAssetConcentrationThresholds.selector;
         s[4] = CollateralConcentrationFacet.getConcentration.selector;
-        s[5] = CollateralConcentrationFacet.newLoanInitLtvCapBps.selector;
+        s[5] = CollateralConcentrationFacet.newLoanFigures.selector;
         s[6] = CollateralConcentrationFacet.loanConcentrationAtInit.selector;
         s[7] = CollateralConcentrationFacet.setExposureLimit.selector;
         s[8] = CollateralConcentrationFacet.getExposure.selector;
         s[9] = CollateralConcentrationFacet.previewNewExposure.selector;
-        s[10] = CollateralConcentrationFacet.openingCap.selector;
+        s[10] = CollateralConcentrationFacet.openingFigures.selector;
         s[11] = CollateralConcentrationFacet.requireExposureRoom.selector;
         s[12] = CollateralConcentrationFacet.previewOpeningExposure.selector;
         s[13] = CollateralConcentrationFacet.countPledged.selector;
@@ -44,10 +44,13 @@ library LibTestCollateralCut {
         s[18] = CollateralConcentrationFacet.openingStampOutsideBoundOf.selector; // #4475
         s[19] = CollateralConcentrationFacet.requireHandoverAdmitted.selector; // #4164 / #4475
         s[20] = CollateralConcentrationFacet.requireOpeningStampInside.selector; // #4132 / #4475
+        s[21] = CollateralConcentrationFacet.getLending.selector;
+        s[22] = CollateralConcentrationFacet.previewLendingRoom.selector;
+        s[23] = CollateralConcentrationFacet.requireLendingRoom.selector;
     }
 
     function lienSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](14);
+        s = new bytes4[](18);
         s[0] = CollateralLienFacet.releaseCollateralLien.selector;
         s[1] = CollateralLienFacet.decrementCollateralLien.selector;
         s[2] = CollateralLienFacet.incrementCollateralLien.selector;
@@ -62,6 +65,10 @@ library LibTestCollateralCut {
         s[11] = CollateralLienFacet.getBasketLien.selector; // #4537 part B
         s[12] = CollateralLienFacet.setRentLien.selector;
         s[13] = CollateralLienFacet.getLoanReservations.selector;
+        s[14] = CollateralLienFacet.moveBasketLeg.selector;
+        s[15] = CollateralLienFacet.restateCollateralTerms.selector;
+        s[16] = CollateralLienFacet.followLoan.selector;
+        s[17] = CollateralLienFacet.moveCollateralLien.selector;
     }
 
     /// @notice `cuts` with both collateral hosts appended.

@@ -9,6 +9,7 @@ import {DiamondCutFacet} from "../src/facets/DiamondCutFacet.sol";
 import {AccessControlFacet} from "../src/facets/AccessControlFacet.sol";
 import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
+import {LibGraceSchedule} from "../src/libraries/LibGraceSchedule.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {HelperTest} from "./HelperTest.sol";
 import {ArtifactDeploy} from "../script/lib/ArtifactDeploy.sol";
@@ -67,7 +68,7 @@ contract GraceBucketsTest is Test {
 
     /// @dev Canonical schedule used by `_canonicalSchedule()` below.
     ///      Mirrors the fallback defaults baked into
-    ///      `LibVaipakam.gracePeriod()` and the per-slot bounds in
+    ///      `LibGraceSchedule.period` (number 0) and the per-slot bounds in
     ///      `LibVaipakam.graceSlotBounds`. Edit in lockstep if either
     ///      moves.
     function _canonicalSchedule()
@@ -390,18 +391,55 @@ contract GraceBucketsTest is Test {
 
     // ─── Event emission ───────────────────────────────────────────────────
 
-    function testGraceBucketsUpdatedEventOnSet() public {
+    function testEventOnSet_statesTheNumberAndTheRows() public {
         ConfigFacet cf = ConfigFacet(address(diamond));
         vm.expectEmit(true, true, true, true);
-        emit ConfigFacet.GraceBucketsUpdated(6);
+        emit ConfigFacet.GraceScheduleSet(1, _canonicalSchedule());
         cf.setGraceBuckets(_canonicalSchedule());
     }
 
-    function testGraceBucketsUpdatedEventOnClear() public {
+    function testEventOnClear_statesTheScheduleInTheCode() public {
         ConfigFacet cf = ConfigFacet(address(diamond));
         cf.setGraceBuckets(_canonicalSchedule());
         vm.expectEmit(true, true, true, true);
-        emit ConfigFacet.GraceBucketsUpdated(0);
+        emit ConfigFacet.GraceScheduleSet(0, _canonicalSchedule());
         cf.clearGraceBuckets();
+    }
+
+    // ─── Numbered schedules ───────────────────────────────────────────
+
+    /// @dev Set, clear, set: the second set takes a new number, and the first
+    ///      schedule still reads as it was stored.
+    function testSchedulesAreNumberedAndNeverRewritten() public {
+        ConfigFacet cf = ConfigFacet(address(diamond));
+        (uint32 number, uint256 grace) = cf.getOpeningGrace(400);
+        assertEq(number, 0);
+        assertEq(grace, 30 days);
+
+        LibVaipakam.GraceBucket[] memory first = _canonicalSchedule();
+        first[5].graceSeconds = 60 days;
+        cf.setGraceBuckets(first);
+        (number, grace) = cf.getOpeningGrace(400);
+        assertEq(number, 1);
+        assertEq(grace, 60 days);
+
+        cf.clearGraceBuckets();
+        (number,) = cf.getOpeningGrace(400);
+        assertEq(number, 0);
+
+        cf.setGraceBuckets(_canonicalSchedule());
+        (number, grace) = cf.getOpeningGrace(400);
+        assertEq(number, 2, "never a used number");
+        assertEq(grace, 30 days);
+
+        assertEq(abi.encode(cf.getGraceSchedule(1)), abi.encode(first), "the first as stored");
+        assertEq(abi.encode(cf.getGraceSchedule(0)), abi.encode(_canonicalSchedule()), "the code's");
+        assertEq(abi.encode(cf.getGraceSchedule(2)), abi.encode(cf.getGraceBuckets()), "the one in force");
+    }
+
+    function testUnknownScheduleIsRefusedByName() public {
+        ConfigFacet cf = ConfigFacet(address(diamond));
+        vm.expectRevert(abi.encodeWithSelector(LibGraceSchedule.UnknownGraceSchedule.selector, uint32(1)));
+        cf.getGraceSchedule(1);
     }
 }

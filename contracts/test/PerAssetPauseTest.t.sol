@@ -18,6 +18,7 @@ import {AddCollateralFacet} from "../src/facets/AddCollateralFacet.sol";
 import {EarlyWithdrawalFacet} from "../src/facets/EarlyWithdrawalFacet.sol";
 import {SaleExitVerdictFacet} from "../src/facets/SaleExitVerdictFacet.sol";
 import {EncumbranceMutateFacet} from "../src/facets/EncumbranceMutateFacet.sol";
+import {LibAssetPause} from "../src/libraries/LibAssetPause.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibAccessControl} from "../src/libraries/LibAccessControl.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
@@ -87,41 +88,115 @@ contract PerAssetPauseTest is Test {
 
     // ─── Admin setters + events ──────────────────────────────────────────
 
-    function test_pauseAsset_emitsEvent() public {
-        vm.expectEmit(true, false, false, false, address(diamond));
-        emit AdminFacet.AssetPauseEnabled(assetA);
-        AdminFacet(address(diamond)).pauseAsset(assetA);
+    LibVaipakam.AssetPauseGround internal constant HOSTILE = LibVaipakam.AssetPauseGround.HostileTokenCode;
+    LibVaipakam.AssetPauseGround internal constant READING = LibVaipakam.AssetPauseGround.WrongReading;
+    LibVaipakam.AssetPauseGround internal constant POSING = LibVaipakam.AssetPauseGround.PosingAsAnother;
+    bytes32 internal constant NOTICE = keccak256("pause notice as committed to the log");
+    bytes32 internal constant LIFT = keccak256("lift notice");
+
+    function test_pauseAsset_emitsGroundAndNotice() public {
+        vm.expectEmit(true, false, false, true, address(diamond));
+        emit LibAssetPause.AssetPauseEnabled(assetA, READING, NOTICE, 1);
+        AdminFacet(address(diamond)).pauseAsset(assetA, READING, NOTICE);
         assertTrue(AdminFacet(address(diamond)).isAssetPaused(assetA));
+        LibVaipakam.AssetPauseView memory v = AdminFacet(address(diamond)).getAssetPause(assetA);
+        assertTrue(v.standing);
+        assertEq(uint8(v.ground), uint8(READING));
+        assertEq(v.pausedAt, uint64(block.timestamp));
+        assertEq(v.notice, NOTICE);
+        assertEq(v.windowUntil, 0);
+        assertEq(v.count, 1);
     }
 
-    function test_unpauseAsset_emitsEvent() public {
-        AdminFacet(address(diamond)).pauseAsset(assetA);
-        vm.expectEmit(true, false, false, false, address(diamond));
-        emit AdminFacet.AssetPauseDisabled(assetA);
-        AdminFacet(address(diamond)).unpauseAsset(assetA);
+    function test_unpauseAsset_emitsGroundInForceAndPauseTime() public {
+        vm.warp(1000);
+        AdminFacet(address(diamond)).pauseAsset(assetA, POSING, bytes32(0));
+        vm.warp(5000);
+        vm.expectEmit(true, false, false, true, address(diamond));
+        emit LibAssetPause.AssetPauseDisabled(assetA, POSING, 1000, LIFT, 1);
+        AdminFacet(address(diamond)).unpauseAsset(assetA, LIFT);
         assertFalse(AdminFacet(address(diamond)).isAssetPaused(assetA));
+        LibVaipakam.AssetPauseView memory v = AdminFacet(address(diamond)).getAssetPause(assetA);
+        assertFalse(v.standing);
+        assertEq(uint8(v.ground), 0);
+        assertEq(v.pausedAt, 0);
+        assertEq(v.notice, bytes32(0));
+    }
+
+    function test_pauseAsset_refusesNoGround() public {
+        vm.expectRevert(LibAssetPause.AssetPauseGroundMissing.selector);
+        AdminFacet(address(diamond)).pauseAsset(assetA, LibVaipakam.AssetPauseGround.None, NOTICE);
+    }
+
+    function test_pauseAsset_refusesAnUnlistedGround() public {
+        (bool ok,) = address(diamond).call(
+            abi.encodeWithSignature("pauseAsset(address,uint8,bytes32)", assetA, uint8(4), NOTICE)
+        );
+        assertFalse(ok);
+        assertFalse(AdminFacet(address(diamond)).isAssetPaused(assetA));
+    }
+
+    function test_pauseAsset_wrongReadingNeedsItsNotice() public {
+        vm.expectRevert(abi.encodeWithSelector(LibAssetPause.AssetPauseNoticeMissing.selector, assetA));
+        AdminFacet(address(diamond)).pauseAsset(assetA, READING, bytes32(0));
+    }
+
+    function test_attachNotice_oncePerPause() public {
+        AdminFacet(address(diamond)).pauseAsset(assetA, HOSTILE, bytes32(0));
+        vm.expectRevert(abi.encodeWithSelector(LibAssetPause.AssetPauseNoticeMissing.selector, assetA));
+        AdminFacet(address(diamond)).attachAssetPauseNotice(assetA, bytes32(0));
+        vm.expectEmit(true, false, false, true, address(diamond));
+        emit LibAssetPause.AssetPauseNoticeAttached(assetA, HOSTILE, NOTICE);
+        AdminFacet(address(diamond)).attachAssetPauseNotice(assetA, NOTICE);
+        assertEq(AdminFacet(address(diamond)).getAssetPause(assetA).notice, NOTICE);
+        vm.expectRevert(abi.encodeWithSelector(LibAssetPause.AssetPauseNoticeAlreadySet.selector, assetA, NOTICE));
+        AdminFacet(address(diamond)).attachAssetPauseNotice(assetA, keccak256("another"));
+    }
+
+    function test_attachNotice_refusesAnAssetNotPaused() public {
+        vm.expectRevert(abi.encodeWithSelector(LibAssetPause.AssetNotPaused.selector, assetA));
+        AdminFacet(address(diamond)).attachAssetPauseNotice(assetA, NOTICE);
+    }
+
+    function test_attachNotice_needsAPausingRole() public {
+        AdminFacet(address(diamond)).pauseAsset(assetA, HOSTILE, bytes32(0));
+        vm.prank(notAdmin);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                LibAccessControl.AccessControlUnauthorizedAccount.selector, notAdmin, LibAccessControl.PAUSER_ROLE
+            )
+        );
+        AdminFacet(address(diamond)).attachAssetPauseNotice(assetA, NOTICE);
+    }
+
+    function test_unpauseAsset_needsItsNotice() public {
+        AdminFacet(address(diamond)).pauseAsset(assetA, HOSTILE, bytes32(0));
+        vm.expectRevert(abi.encodeWithSelector(LibAssetPause.AssetPauseNoticeMissing.selector, assetA));
+        AdminFacet(address(diamond)).unpauseAsset(assetA, bytes32(0));
     }
 
     function test_pauseAsset_revertsOnZero() public {
         vm.expectRevert(IVaipakamErrors.InvalidAddress.selector);
-        AdminFacet(address(diamond)).pauseAsset(address(0));
+        AdminFacet(address(diamond)).pauseAsset(address(0), HOSTILE, bytes32(0));
     }
 
-    function test_unpauseAsset_revertsOnZero() public {
-        vm.expectRevert(IVaipakamErrors.InvalidAddress.selector);
-        AdminFacet(address(diamond)).unpauseAsset(address(0));
+    function test_unpauseAsset_refusesAnAssetNotPaused() public {
+        vm.expectRevert(abi.encodeWithSelector(LibAssetPause.AssetNotPaused.selector, assetA));
+        AdminFacet(address(diamond)).unpauseAsset(assetA, LIFT);
+        vm.expectRevert(abi.encodeWithSelector(LibAssetPause.AssetNotPaused.selector, address(0)));
+        AdminFacet(address(diamond)).unpauseAsset(address(0), LIFT);
     }
 
     function test_pauseAsset_revertsWithoutAdminRole() public {
         vm.prank(notAdmin);
         vm.expectRevert(); // AccessControl role-missing revert
-        AdminFacet(address(diamond)).pauseAsset(assetA);
+        AdminFacet(address(diamond)).pauseAsset(assetA, LibVaipakam.AssetPauseGround.HostileTokenCode, bytes32(0));
     }
 
     function test_unpauseAsset_revertsWithoutAdminRole() public {
         vm.prank(notAdmin);
         vm.expectRevert();
-        AdminFacet(address(diamond)).unpauseAsset(assetA);
+        AdminFacet(address(diamond)).unpauseAsset(assetA, keccak256("lift notice"));
     }
 
     /// @dev PAUSER_ROLE is the fast-key incident-response surface: a
@@ -151,12 +226,12 @@ contract PerAssetPauseTest is Test {
         );
 
         vm.prank(pauser);
-        AdminFacet(address(diamond)).pauseAsset(assetA);
+        AdminFacet(address(diamond)).pauseAsset(assetA, LibVaipakam.AssetPauseGround.HostileTokenCode, bytes32(0));
         assertTrue(AdminFacet(address(diamond)).isAssetPaused(assetA));
 
         // Cleanup uses the test contract's ADMIN_ROLE so this test
         // doesn't pollute sibling tests that assume an unpaused asset.
-        AdminFacet(address(diamond)).unpauseAsset(assetA);
+        AdminFacet(address(diamond)).unpauseAsset(assetA, keccak256("lift notice"));
     }
 
     /// @dev Asymmetric split: a holder of PAUSER_ROLE alone CANNOT lift
@@ -172,7 +247,7 @@ contract PerAssetPauseTest is Test {
         );
 
         vm.prank(pauser);
-        AdminFacet(address(diamond)).pauseAsset(assetA);
+        AdminFacet(address(diamond)).pauseAsset(assetA, LibVaipakam.AssetPauseGround.HostileTokenCode, bytes32(0));
         assertTrue(AdminFacet(address(diamond)).isAssetPaused(assetA));
 
         vm.prank(pauser);
@@ -183,10 +258,10 @@ contract PerAssetPauseTest is Test {
                 LibAccessControl.UNPAUSER_ROLE
             )
         );
-        AdminFacet(address(diamond)).unpauseAsset(assetA);
+        AdminFacet(address(diamond)).unpauseAsset(assetA, keccak256("lift notice"));
 
         // Cleanup via the test contract's ADMIN_ROLE.
-        AdminFacet(address(diamond)).unpauseAsset(assetA);
+        AdminFacet(address(diamond)).unpauseAsset(assetA, keccak256("lift notice"));
     }
 
     /// @dev Asymmetric split positive case: UNPAUSER_ROLE alone (no
@@ -194,7 +269,7 @@ contract PerAssetPauseTest is Test {
     ///      recipient at handover — guards the recovery path's
     ///      reachability.
     function test_unpauseAsset_worksWithUnpauserRoleAlone() public {
-        AdminFacet(address(diamond)).pauseAsset(assetA);
+        AdminFacet(address(diamond)).pauseAsset(assetA, LibVaipakam.AssetPauseGround.HostileTokenCode, bytes32(0));
         assertTrue(AdminFacet(address(diamond)).isAssetPaused(assetA));
 
         address unpauser = address(0xCAFE);
@@ -216,7 +291,7 @@ contract PerAssetPauseTest is Test {
         );
 
         vm.prank(unpauser);
-        AdminFacet(address(diamond)).unpauseAsset(assetA);
+        AdminFacet(address(diamond)).unpauseAsset(assetA, keccak256("lift notice"));
         assertFalse(AdminFacet(address(diamond)).isAssetPaused(assetA));
     }
 
@@ -225,17 +300,60 @@ contract PerAssetPauseTest is Test {
         assertFalse(AdminFacet(address(diamond)).isAssetPaused(address(0)));
     }
 
-    function test_pauseAsset_isIdempotent() public {
-        AdminFacet(address(diamond)).pauseAsset(assetA);
-        AdminFacet(address(diamond)).pauseAsset(assetA);
-        assertTrue(AdminFacet(address(diamond)).isAssetPaused(assetA));
+    /// @dev A further pause records its own ground and notice and moves the
+    ///      count; the time the asset was first paused stays.
+    function test_pauseAsset_repeatRecordsItsOwnGround() public {
+        AdminFacet admin = AdminFacet(address(diamond));
+        vm.warp(1000);
+        admin.pauseAsset(assetA, HOSTILE, bytes32(0));
+        vm.warp(2000);
+        vm.expectEmit(true, false, false, true, address(diamond));
+        emit LibAssetPause.AssetPauseEnabled(assetA, READING, NOTICE, 2);
+        admin.pauseAsset(assetA, READING, NOTICE);
+        LibVaipakam.AssetPauseView memory v = admin.getAssetPause(assetA);
+        assertEq(uint8(v.ground), uint8(READING));
+        assertEq(v.notice, NOTICE);
+        assertEq(v.pausedAt, 1000);
+        assertEq(v.count, 2);
+    }
+
+    /// @dev An asset unpause that names its pause can't lift a later one.
+    function test_unpauseAssetIfPauseCount_liftsOnlyThePauseItNames() public {
+        AdminFacet admin = AdminFacet(address(diamond));
+        (bool paused_, uint64 before) = admin.assetPauseState(assetA);
+        assertFalse(paused_);
+        admin.pauseAsset(assetA, HOSTILE, bytes32(0));
+        admin.pauseAsset(assetA, HOSTILE, bytes32(0));
+        uint64 count;
+        (paused_, count) = admin.assetPauseState(assetA);
+        assertTrue(paused_);
+        assertEq(count, before + 2);
+
+        vm.expectRevert(
+            abi.encodeWithSelector(IVaipakamErrors.AssetPauseCountMoved.selector, assetA, before + 1, count)
+        );
+        admin.unpauseAssetIfPauseCount(assetA, before + 1, LIFT);
+        assertTrue(admin.isAssetPaused(assetA));
+        vm.expectRevert(abi.encodeWithSelector(LibAssetPause.AssetPauseNoticeMissing.selector, assetA));
+        admin.unpauseAssetIfPauseCount(assetA, count, bytes32(0));
+
+        vm.prank(notAdmin);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                LibAccessControl.AccessControlUnauthorizedAccount.selector, notAdmin, LibAccessControl.UNPAUSER_ROLE
+            )
+        );
+        admin.unpauseAssetIfPauseCount(assetA, count, LIFT);
+
+        admin.unpauseAssetIfPauseCount(assetA, count, LIFT);
+        assertFalse(admin.isAssetPaused(assetA));
     }
 
     // ─── Creation-path gating: OfferCreateFacet.createOffer ────────────────────
 
     /// @custom:spec PLT-050 functional
     function test_createOffer_blockedWhenLendingAssetPaused() public {
-        AdminFacet(address(diamond)).pauseAsset(assetA);
+        AdminFacet(address(diamond)).pauseAsset(assetA, LibVaipakam.AssetPauseGround.HostileTokenCode, bytes32(0));
         LibVaipakam.CreateOfferParams memory p;
         p.durationDays = 30;
         p.amount = 1;
@@ -247,7 +365,7 @@ contract PerAssetPauseTest is Test {
 
     /// @custom:spec PLT-050 functional
     function test_createOffer_blockedWhenCollateralAssetPaused() public {
-        AdminFacet(address(diamond)).pauseAsset(assetB);
+        AdminFacet(address(diamond)).pauseAsset(assetB, LibVaipakam.AssetPauseGround.HostileTokenCode, bytes32(0));
         LibVaipakam.CreateOfferParams memory p;
         p.durationDays = 30;
         p.amount = 1;
@@ -257,9 +375,24 @@ contract PerAssetPauseTest is Test {
         LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
     }
 
+    /// @dev #4498: a watcher's window blocks creation as a standing pause does.
+    function test_createOffer_blockedWhileAWindowIsOpen() public {
+        AccessControlFacet(address(diamond)).grantRole(LibAccessControl.WATCHER_ROLE, address(this));
+        AdminFacet(address(diamond)).autoPauseAsset(
+            assetA, LibVaipakam.AssetPauseSignal.PricesDisagree, "gap 700 bps at block 1"
+        );
+        LibVaipakam.CreateOfferParams memory p;
+        p.durationDays = 30;
+        p.amount = 1;
+        p.lendingAsset = assetA;
+        p.collateralAsset = assetB;
+        vm.expectRevert(abi.encodeWithSelector(IVaipakamErrors.AssetPaused.selector, assetA));
+        LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
+    }
+
     function test_createOffer_unblockedAfterUnpause() public {
-        AdminFacet(address(diamond)).pauseAsset(assetA);
-        AdminFacet(address(diamond)).unpauseAsset(assetA);
+        AdminFacet(address(diamond)).pauseAsset(assetA, LibVaipakam.AssetPauseGround.HostileTokenCode, bytes32(0));
+        AdminFacet(address(diamond)).unpauseAsset(assetA, keccak256("lift notice"));
         LibVaipakam.CreateOfferParams memory p;
         p.durationDays = 30;
         p.amount = 1;

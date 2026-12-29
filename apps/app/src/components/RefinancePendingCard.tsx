@@ -40,7 +40,7 @@ import {
   attachRefinancePayoffPermit,
   readPayoffQuote,
 } from '../contracts/refinancePayoffPermit';
-import { readGraceSecondsLive } from '../contracts/preflights';
+import { readLoanGraceSecondsLive } from '../contracts/preflights';
 import type { PermitAttachProgress, RefinancePendingState } from '../data/refinancePending';
 import { useAutoRefinancePosture } from '../data/protocol';
 import { AutoMatchPostureBanner } from './AutoMatchPostureBanner';
@@ -253,10 +253,10 @@ export function RefinancePendingCard({
       // Grace bucket read live too: a request whose loan is strictly
       // past its grace window is as unacceptable on-chain as an
       // expired one (#1189 admission gate) — same abort.
-      const graceSec = await readGraceSecondsLive({
+      const graceSec = await readLoanGraceSecondsLive({
         publicClient,
         diamondAddress: walletChain.diamondAddress,
-        durationDays: Number(liveLoan.durationDays),
+        loan: liveLoan,
       });
       const permitRoute = state?.route === 'permit';
       if (

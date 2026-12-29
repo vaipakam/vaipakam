@@ -1,16 +1,17 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibLiveOrder} from "../libraries/LibLiveOrder.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibBasketSale} from "../libraries/LibBasketSale.sol";
 import {LibTiming} from "../libraries/LibTiming.sol";
 import {LibAuth} from "../libraries/LibAuth.sol";
-import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
-import {LibRefinanceRequest} from "../libraries/LibRefinanceRequest.sol";
+import {LibRevert} from "../libraries/LibRevert.sol";
 import {LibConsolidation} from "../libraries/LibConsolidation.sol";
 import {LibBasketHolderStep} from "../libraries/LibBasketHolderStep.sol";
+import {LibRepayHealth} from "../libraries/LibRepayHealth.sol";
 import {LibPartialSwapPlan} from "../libraries/LibPartialSwapPlan.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 import {DiamondPausable} from "../libraries/LibPausable.sol";
@@ -56,14 +57,15 @@ contract BasketHolderStepFacet is DiamondReentrancyGuard, DiamondPausable, IVaip
     /// @param hfAfter  On the partial step, the health the sale would leave if
     ///                 each leg raises only its floor (1e18); 0 on the full.
     /// @param refusal  Why the step would be refused now, ABI-encoded, or
-    ///                 empty: the partial bounds (`InsufficientProceeds`,
+    ///                 empty: the loan's own state (a live order or, for a
+    ///                 part, a live refinance request; not Active; part
+    ///                 payments not allowed; past grace), the partial bounds (`InsufficientProceeds`,
     ///                 `PartialWouldRetireFullPrincipal`,
     ///                 `InsufficientPartialAmount`), the legs unable to raise
     ///                 the need (`BasketHolderSaleShort`) or a leg that would
     ///                 lower health (`BasketLegLowersHealth`). Who may run it
-    ///                 and when (the borrower position's holder, not Held,
-    ///                 not the lender side, inside grace, no live intent or
-    ///                 refinance request) is not covered.
+    ///                 (the borrower position's holder, not Held, not the
+    ///                 lender side) is not covered.
     struct HolderPreview {
         uint256 need;
         LibBasketSale.Plan plan;
@@ -102,7 +104,7 @@ contract BasketHolderStepFacet is DiamondReentrancyGuard, DiamondPausable, IVaip
     {
         LibTiming.requireDeadline(validUntil);
         LibVaipakam.Loan storage loan = _holderLoan(loanId);
-        _requireHolderStepOpen(loan);
+        _requireHolderStepOpen(loanId, loan, false);
         LibConsolidation.consolidateToHolder(loanId, false, LibConsolidation.Ctx.Tier2CloseOut);
         LibConsolidation.consolidateToHolder(loanId, true, LibConsolidation.Ctx.Tier2CloseOut);
         uint256 proceeds = LibBasketHolderStep.sell(
@@ -156,13 +158,11 @@ contract BasketHolderStepFacet is DiamondReentrancyGuard, DiamondPausable, IVaip
     ) external nonReentrant whenNotPaused {
         LibTiming.requireDeadline(validUntil);
         LibVaipakam.Loan storage loan = _holderLoan(loanId);
-        LibRefinanceRequest.assertNone(loanId);
+        _requireHolderStepOpen(loanId, loan, true);
         LibConsolidation.consolidateToHolder(loanId, false, LibConsolidation.Ctx.Tier2CloseOut);
-        _requireHolderStepOpen(loan);
-        if (!loan.allowsPartialRepay) revert SwapToRepayPartialFacet.PartialRepayNotAllowed();
         (LibPartialSwapPlan.Refusal why,,) = LibPartialSwapPlan.plan(loan, repayAmount);
         LibPartialSwapPlan.revertFor(why);
-        (uint256 hfBefore,,) = IBasketHealth(address(this)).basketHealthFactor(loanId);
+        uint256 healthBefore = LibRepayHealth.current(loan);
         uint256 proceeds = LibBasketHolderStep.sell(
             loanId,
             repayAmount,
@@ -175,7 +175,7 @@ contract BasketHolderStepFacet is DiamondReentrancyGuard, DiamondPausable, IVaip
             loanId,
             LibBasketSale.KIND_SWAP_TO_REPAY_PARTIAL,
             msg.sender,
-            LibBasketHolderStep.settlePartial(loanId, proceeds, hfBefore)
+            LibBasketHolderStep.settlePartial(loanId, proceeds, healthBefore)
         );
     }
 
@@ -197,15 +197,13 @@ contract BasketHolderStepFacet is DiamondReentrancyGuard, DiamondPausable, IVaip
         LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
         if (!LibLoanCollateral.isBasket(loan)) revert NotABasketLoan(loanId);
         bool full = repayAmount == 0;
+        v.refusal = LibPartialSwapPlan.basketRefusal(loanId, loan, !full);
+        if (v.refusal.length != 0) return v;
         v.need = full ? LibBasketHolderStep.fullNeed(loan) : repayAmount;
         if (!full) {
             (LibPartialSwapPlan.Refusal why,,) = LibPartialSwapPlan.plan(loan, repayAmount);
             if (why != LibPartialSwapPlan.Refusal.None) {
-                v.refusal = why == LibPartialSwapPlan.Refusal.Short
-                    ? abi.encodeWithSelector(InsufficientProceeds.selector)
-                    : why == LibPartialSwapPlan.Refusal.RetiresFullPrincipal
-                        ? abi.encodeWithSelector(SwapToRepayPartialFacet.PartialWouldRetireFullPrincipal.selector)
-                        : abi.encodeWithSelector(SwapToRepayPartialFacet.InsufficientPartialAmount.selector);
+                v.refusal = LibPartialSwapPlan.encoded(why);
                 return v;
             }
         }
@@ -236,6 +234,17 @@ contract BasketHolderStepFacet is DiamondReentrancyGuard, DiamondPausable, IVaip
             }
             hfPrev = v.hfAfter;
         }
+        // The legs sell whole units, so the least the sale delivers can be
+        // more than was asked; the settlement judges that figure.
+        (LibPartialSwapPlan.Refusal atLeast,, LibPartialSwapPlan.Plan memory pp) =
+            LibPartialSwapPlan.plan(loan, raised);
+        if (atLeast != LibPartialSwapPlan.Refusal.None) {
+            v.refusal = LibPartialSwapPlan.encoded(atLeast);
+            return v;
+        }
+        v.refusal = LibPartialSwapPlan.healthRefusal(
+            LibRepayHealth.current(loan), LibRepayHealth.basketAt(loan, amounts, loan.principal - pp.principal, 0)
+        );
     }
 
     // ─── Internals ───────────────────────────────────────────────────────
@@ -243,28 +252,23 @@ contract BasketHolderStepFacet is DiamondReentrancyGuard, DiamondPausable, IVaip
     /// @dev The basket loan a holder's step runs on, with the checks of who
     ///      may run it that come before anything else, as on the single-asset
     ///      routes: the borrower position's holder only, no live intent commit.
-    function _holderLoan(uint256 loanId) private view returns (LibVaipakam.Loan storage loan) {
+    function _holderLoan(uint256 loanId) private returns (LibVaipakam.Loan storage loan) {
         loan = LibVaipakam.storageSlot().loans[loanId];
         if (!LibLoanCollateral.isBasket(loan)) revert NotABasketLoan(loanId);
         // Borrower NFT ownership is the authority root (Codex round-1 PR
         // #390 P1 #3): only the position's holder spends its collateral.
         LibAuth.requireBorrowerNftOwner(loan);
         // T-090 v1.1 §5.8 — not while an intent commit holds the collateral.
-        LibVaipakam.assertNoLiveIntentCommit(loanId);
+        LibLiveOrder.makeWay(loanId, LibLiveOrder.OrderEnd.RepaidFromCollateral, msg.sender);
     }
 
-    /// @dev The single-asset swap-to-repay's state gates, for a basket: Active,
-    ///      an ERC-20 lending asset that is liquid (the legs were admitted
-    ///      guard-priced at opening and each sale reads its own price), the
-    ///      holder not Held (#3887) and not the lender side, inside grace.
-    function _requireHolderStepOpen(LibVaipakam.Loan storage loan) private view {
-        if (loan.status != LibVaipakam.LoanStatus.Active) revert InvalidLoanStatus();
-        if (
-            loan.assetType != LibVaipakam.AssetType.ERC20
-                || loan.principalLiquidity != LibVaipakam.LiquidityStatus.Liquid
-        ) revert SwapToRepayPartialFacet.UnsupportedLoanShape();
+    /// @dev What the loan refuses whoever asks, by the rule the preview
+    ///      reports ({LibPartialSwapPlan.basketRefusal}), then who may not run
+    ///      a priced collateral step: a Held holder (#3887) and the lender
+    ///      side.
+    function _requireHolderStepOpen(uint256 loanId, LibVaipakam.Loan storage loan, bool inPart) private view {
+        LibRevert.bubble(LibPartialSwapPlan.basketRefusal(loanId, loan, inPart));
         LibProtectedAccount.requirePositionNotHeld(msg.sender);
         LibAuth.requireNotLenderSide(loan, msg.sender);
-        if (block.timestamp > LibLoanClock.graceEnd(loan)) revert SwapToRepayPartialFacet.RepaymentPastGracePeriod();
     }
 }

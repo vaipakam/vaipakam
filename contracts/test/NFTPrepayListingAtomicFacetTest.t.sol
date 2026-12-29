@@ -5,6 +5,8 @@ pragma solidity ^0.8.29;
 import {SetupTest} from "./SetupTest.t.sol";
 import {LibTestVaultBeacon} from "./helpers/LibTestVaultBeacon.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
+import {LibGraceSchedule} from "../src/libraries/LibGraceSchedule.sol";
+import {LibNftSale} from "../src/libraries/LibNftSale.sol";
 import {NFTPrepayListingAtomicFacet} from "../src/facets/NFTPrepayListingAtomicFacet.sol";
 import {PrepayListingFacet} from "../src/facets/PrepayListingFacet.sol";
 import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
@@ -210,17 +212,12 @@ contract NFTPrepayListingAtomicFacetTest is SetupTest {
         _callMatch(_validBidderOrder(), keccak256("any-hash"));
     }
 
-    function test_matchOpenSeaOffer_revertsNotPositionHolder() public {
+    /// @dev Anyone but the holder matches a bid only as a grace-period sale
+    ///      (#3334), which is off here; {GraceNftSaleTest} has it on.
+    function test_matchOpenSeaOffer_byAnotherNeedsTheSale() public {
         _scaffoldActiveLoan({allowsPrepay: true});
         vm.prank(randomCaller);
-        vm.expectRevert(
-            abi.encodeWithSelector(
-                NFTPrepayListingAtomicFacet.NotPositionHolder.selector,
-                LOAN_ID,
-                randomCaller,
-                borrowerHolder
-            )
-        );
+        vm.expectRevert(LibNftSale.NftSaleOff.selector);
         _callMatch(_validBidderOrder(), keccak256("any-hash"));
     }
 
@@ -514,7 +511,7 @@ contract NFTPrepayListingAtomicFacetTest is SetupTest {
     function _graceEnd() internal returns (uint256) {
         LibVaipakam.Loan memory loan = _baseLoan();
         uint256 endTime = uint256(loan.startTime) + (uint256(loan.durationDays) * 1 days);
-        return endTime + LibVaipakam.gracePeriod(loan.durationDays);
+        return endTime + LibGraceSchedule.period(loan.durationDays, 0);
     }
 
     /// @dev Minimally-valid bidder order. Tests mutate fields off

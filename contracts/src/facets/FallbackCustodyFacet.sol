@@ -4,10 +4,13 @@ pragma solidity ^0.8.29;
 
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibCloseoutFreeze} from "../libraries/LibCloseoutFreeze.sol";
 import {LibFallback} from "../libraries/LibFallback.sol";
+import {LibInKindRate} from "../libraries/LibInKindRate.sol";
 import {LibFallbackCustody} from "../libraries/LibFallbackCustody.sol";
 import {LibLenderSide} from "../libraries/LibLenderSide.sol";
 import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
+import {LibBorrowerCollateralClaim} from "../libraries/LibBorrowerCollateralClaim.sol";
 import {LibConsolidation} from "../libraries/LibConsolidation.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
 import {LibTreasury} from "../libraries/LibTreasury.sol";
@@ -21,7 +24,12 @@ import {EncumbranceMutateFacet} from "./EncumbranceMutateFacet.sol";
 import {VaipakamNFTFacet} from "./VaipakamNFTFacet.sol";
 import {SettlementLegFacet} from "./SettlementLegFacet.sol";
 import {InteractionRewardsFacet} from "./InteractionRewardsFacet.sol";
+import {LibForcedSaleBook} from "../libraries/LibForcedSaleBook.sol";
+import {LibForcedSaleSplit} from "../libraries/LibForcedSaleSplit.sol";
+import {LibEntitlement} from "../libraries/LibEntitlement.sol";
 import {LibFallbackEnd} from "../libraries/LibFallbackEnd.sol";
+import {ForcedSaleFacet} from "./ForcedSaleFacet.sol";
+import {ForcedSalePreviewFacet} from "./ForcedSalePreviewFacet.sol";
 import {LibPausable, DiamondPausable} from "../libraries/LibPausable.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 import {LibAccessControl, DiamondAccessControl} from "../libraries/LibAccessControl.sol";
@@ -31,14 +39,14 @@ import {LibAccessControl, DiamondAccessControl} from "../libraries/LibAccessCont
  * @author Vaipakam Developer Team
  * @notice The one host for liquidation-fallback custody (#1566 slice 2):
  *         entering FallbackPending when a liquidation or default swap fails
- *         ({enterFallback}), the claim-time retry swap ({retryFallbackSwap}),
+ *         ({enterFallback}), the claim-time sale ({retryFallbackSwap}),
  *         the in-kind split distribution ({disposeFallbackCustody}), and the
  *         single read of where that custody rests ({getFallbackCustody}).
  * @dev    Why a facet of its own:
  *         - One home per rule. RiskFacet and DefaultedFacet each carried a
  *           copy of the fallback entry (`_fullCollateralTransferFallback`)
- *           whose code was identical, and ClaimFacet carried the retry swap,
- *           its soft-fail failover loop and the in-kind distribution. Each is
+ *           whose code was identical, and ClaimFacet carried the claim-time
+ *           sale and the in-kind distribution. Each is
  *           written once, here, so the ORDER of each multi-step custody move
  *           is written in one place.
  *         - EIP-170. RiskFacet, DefaultedFacet and PrecloseFacet sit within a
@@ -46,10 +54,9 @@ import {LibAccessControl, DiamondAccessControl} from "../libraries/LibAccessCont
  *           move (vault transfer, lien, tracked balance, event).
  *
  *         The custody rule (S2b, #2141). No user-owned asset rests in the
- *         Diamond's own balance when a transaction ends. When the swap fails,
- *         the collateral the caller withdrew into the Diamond goes straight
- *         back into `loan.borrower`'s vault, in the same transaction, under
- *         the loan's collateral lien, and the per-loan custody row (read and
+ *         Diamond's own balance when a transaction ends. When the sale fails,
+ *         the collateral stays in `loan.borrower`'s vault under the loan's
+ *         collateral lien, and the per-loan custody row (read and
  *         written only through {LibFallbackCustody}) records how much of that
  *         vault balance is the fallback episode's custody. The snapshot keeps
  *         saying WHO is owed WHAT; the row says how much of it is still there.
@@ -162,19 +169,6 @@ contract FallbackCustodyFacet is
     /// @custom:event-category informational/liquidation
     event LiquidationFallbackSplit(uint256 indexed loanId);
 
-    /// @notice Emitted in addition to {LiquidationFallback} and
-    ///         {LiquidationFallbackSplit} when the fallback ran without an
-    ///         oracle-quorum price: the fair-value split was impossible, so the
-    ///         lender's claim takes the whole collateral (treasury and borrower
-    ///         zero). Lets indexers tell "lender claim exceeded collateral"
-    ///         apart from "oracle quorum stale".
-    /// @dev    Re-declared with a byte-identical signature (see
-    ///         {LiquidationFallback}). Phase 2 of
-    ///         AutonomousLtvAndOracleFallback.md.
-    /// @param loanId The loan that entered fallback.
-    /// @custom:event-category informational/liquidation
-    event LiquidationFallbackOracleUnavailable(uint256 indexed loanId);
-
     /// @notice #3865 — a loan entered the fallback state and its dated end
     ///         began counting: after `waitSeconds` from `enteredAt`, plus any
     ///         time the platform spends paused (and moved past a sequencer
@@ -193,7 +187,7 @@ contract FallbackCustodyFacet is
     ///         the token refused it, see `SettlementLegFacet.
     ///         SettlementLegParked`), `treasuryPart` reached the treasury, and
     ///         `borrowerPart` stayed in the borrower's vault for the borrower
-    ///         position's claim (with any top-up that did not cure). The loan
+    ///         position's claim. The loan
     ///         is Defaulted; each side collects with its ordinary claim. This
     ///         is NOT a claim by either holder.
     /// @param loanId       The loan finished.
@@ -201,7 +195,9 @@ contract FallbackCustodyFacet is
     /// @param treasuryPart Collateral that reached the treasury (0 when the
     ///                     token refused it and the slice parked for the
     ///                     treasury; `TreasuryShareParked` then names it).
-    /// @param borrowerPart The retained borrower slice of the split.
+    /// @param borrowerPart The collateral recorded for the borrower position's
+    ///                     claim: the split's rest and any top-up that did
+    ///                     not cure the loan.
     /// @param caller       Who ran the step.
     /// @custom:event-category state-change/loan-mutation
     event FallbackFinishedInKind(
@@ -242,7 +238,7 @@ contract FallbackCustodyFacet is
     ///         the two must agree to the unit or a disposal leaves custody
     ///         stranded under the row or debits past it. Raised by
     ///         {enterFallback} when, after the entry credit, the row is not
-    ///         the snapshot total (a split that does not sum to the moved
+    ///         the snapshot total (a split that does not sum to the
     ///         collateral, or a row a previous episode left non-zero), and by
     ///         {disposeFallbackCustody} when a non-zero row is not exactly the
     ///         three slices it is about to move.
@@ -251,6 +247,13 @@ contract FallbackCustodyFacet is
     /// @param held          The custody row.
     error FallbackSnapshotMismatch(uint256 loanId, uint256 snapshotTotal, uint256 held);
 
+    /// @notice A loan can't enter the fallback: its collateral is not all in
+    ///         the borrower's vault under the loan's lien.
+    /// @param needed    The loan's collateral.
+    /// @param inVault   What the borrower's vault really holds of the asset.
+    /// @param underLien What the loan's lien locks there.
+    error FallbackCollateralMissing(uint256 loanId, uint256 needed, uint256 inVault, uint256 underLien);
+
 
     // --- Access -----------------------------------------------------------
 
@@ -258,6 +261,11 @@ contract FallbackCustodyFacet is
     /// @dev    Same name and signature as the `onlyDiamondInternal` error of
     ///         {EncumbranceMutateFacet} and VaultFactoryFacet, so the selector
     ///         is shared and decoders already know it.
+    /// @notice No route the claim brought sold the collateral, so the claim is
+    ///         undone: bring other routes, or claim without routes to take the
+    ///         split in kind.
+    error FallbackSaleNotFilled(uint256 loanId);
+
     error OnlyDiamondInternal();
 
     function _checkDiamondInternal() private view {
@@ -273,33 +281,24 @@ contract FallbackCustodyFacet is
         _;
     }
 
+    // --- The way in -------------------------------------------------------
+
     // --- Entry ------------------------------------------------------------
 
     /// @notice Enter FallbackPending for a loan whose liquidation or default
-    ///         swap failed: record the README §7 three-way split and both
-    ///         claim rows in collateral units, return the collateral to
-    ///         `loan.borrower`'s vault under the lien and credit the custody
-    ///         row, transition Active -> FallbackPending, mark both position
-    ///         NFTs, emit the entry events.
-    /// @dev    The single fallback producer (it replaced the two identical
-    ///         `_fullCollateralTransferFallback` copies in RiskFacet and
-    ///         DefaultedFacet). Caller preconditions, unchanged from S2a: the
-    ///         collateral lien has been released, `loan.collateralAmount` has
-    ///         been withdrawn into the Diamond, and every swap adapter
-    ///         reverted (approvals reset). After this returns the Diamond
-    ///         keeps NOTHING of it.
+    ///         sale failed: take its collateral into custody where it stands,
+    ///         in `loan.borrower`'s vault under the lien, record the README §7
+    ///         three-way split and both claim rows in collateral units,
+    ///         transition Active -> FallbackPending, set both position NFTs'
+    ///         status, emit the entry events. No token moves, so a token that
+    ///         refuses every transfer cannot stop a loan from ending.
+    /// @dev    The single fallback producer, for RiskFacet and DefaultedFacet.
+    ///         Caller precondition: the failed sale was undone, so the whole
+    ///         collateral is in the vault and under the loan's lien.
     ///         The order is load-bearing:
-    ///         1. {_custodyIntoVault} (`Entered`), shared with the retry
-    ///            restore so custody always goes back into the vault one way:
-    ///            `depositLocked` into `loan.borrower`'s vault (the vault
-    ///            resolves behind the receive-side pin, so a borrower flagged
-    ///            after init cannot brick the forced close-out; the
-    ///            protocol-tracked balance ticks; NO tier rollup), the row
-    ///            credit and the lien re-created (create-if-absent on the row
-    ///            the caller released), both for what the vault RECEIVED.
-    ///            #2440 — the loan's collateral then becomes that figure: a
-    ///            token that delivers less than it sends shrinks this loan's
-    ///            custody, never another owner's balance.
+    ///         1. {_custodyInPlace}: the vault's real balance and the loan's
+    ///            lien both cover the whole collateral, then the row is
+    ///            credited for it (`Entered`).
     ///         2. Write the snapshot and the claim rows (the split sums to
     ///            `loan.collateralAmount`, {LibFallback.computeFallbackEntitlements}),
     ///            computed on the custody actually held, so the waterfall
@@ -308,7 +307,7 @@ contract FallbackCustodyFacet is
     ///            the row and the split agree from birth.
     ///         3. The Active -> FallbackPending transition. Its exclusion sync
     ///            installs the FallbackPending clause (VPFI collateral), which
-    ///            refreshes the borrower's tier record at the deposited balance
+    ///            refreshes the borrower's tier record at the vault balance
     ///            minus the row (#1820). Step 2 changes no exclusion: the loan
     ///            is still Active and carries no exclusion record, so its
     ///            notifies are no-ops.
@@ -321,17 +320,7 @@ contract FallbackCustodyFacet is
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Loan storage loan = s.loans[loanId];
 
-        // #1566 S2b - the custody goes back to the borrower's vault in this
-        // transaction, under the lien, and the row records it (step 1).
-        // #2440 - the loan's collateral is what the vault received.
-        LibLoanCollateral.set(loan, _custodyIntoVault(
-            s,
-            loanId,
-            loan.borrower,
-            LibLoanCollateral.asset(loan),
-            LibLoanCollateral.amount(loan),
-            LibFallbackCustody.Move.Entered
-        ));
+        _custodyInPlace(s, loan, loanId);
 
         (
             uint256 lenderCol,
@@ -339,7 +328,7 @@ contract FallbackCustodyFacet is
             uint256 borrowerCol,
             uint256 lenderPrincDue,
             uint256 treasuryPrincDue,
-            bool oracleAvailable
+            LibFallback.Rate memory r
         ) = LibFallback.computeFallbackEntitlements(address(this), loan, loanId);
 
         s.fallbackSnapshot[loanId] = LibVaipakam.FallbackSnapshot({
@@ -349,24 +338,17 @@ contract FallbackCustodyFacet is
             lenderPrincipalDue: lenderPrincDue,
             treasuryPrincipalDue: treasuryPrincDue,
             active: true,
-            retryAttempted: false,
-            rateNum: 0,
-            rateDen: 0,
             lenderBonusDue: LibFallback.lenderBonus(loan)
         });
-        // #3760 — an open advance on the position takes its in-kind share
-        // after the one retry at the rate this split used: record it.
-        if (s.advances[loanId].open && oracleAvailable) {
-            (, LibFallback.Rate memory r) =
-                LibFallback.tryOracleRate(address(this), LibLoanCollateral.asset(loan), loan.principalAsset);
-            s.fallbackSnapshot[loanId].rateNum = r.num;
-            s.fallbackSnapshot[loanId].rateDen = r.den;
+        // An advance on the position, and past lenders with unpaid interest,
+        // take their parts of the lender's slice at the rate this split used.
+        if (LibInKindRate.needed(s, loanId)) {
+            LibInKindRate.record(s, loanId, LibLoanCollateral.asset(loan), r);
         }
 
-        // Record claims in collateral units. ClaimFacet will either rewrite
-        // these to principal-asset amounts on a successful retry, or move
-        // the collateral out of the borrower's vault per this split if the
-        // retry fails (or none is run).
+        // Record claims in collateral units. A claim that sells rewrites
+        // these to principal-asset amounts; a claim without routes moves the
+        // collateral out of the borrower's vault per this split.
         LibLenderSide.setFinal(s, loanId, LibVaipakam.ClaimInfo({
             asset: LibLoanCollateral.asset(loan),
             amount: lenderCol,
@@ -439,105 +421,139 @@ contract FallbackCustodyFacet is
 
         // §1.4 + §1.5 - informational events carry only the loanId primary
         // key. lender + split are recoverable from s.loans[loanId] and
-        // s.fallbackSnapshot[loanId] respectively. The
-        // {LiquidationFallbackOracleUnavailable} extra event (Phase 2
-        // of AutonomousLtvAndOracleFallback.md) fires when the
-        // fair-value split was impossible due to stale oracle quorum
-        // - the lender absorbed everything in that case.
+        // s.fallbackSnapshot[loanId] respectively.
         emit LiquidationFallback(loanId);
         emit LiquidationFallbackSplit(loanId);
-        if (!oracleAvailable) emit LiquidationFallbackOracleUnavailable(loanId);
         emit FallbackEndScheduled(loanId, block.timestamp, waitSeconds);
     }
 
-    // --- Claim-time retry -------------------------------------------------
+    // --- Claim-time sale --------------------------------------------------
 
-    /// @notice Claim-time retry of the failed liquidation swap: pulls the
-    ///         fallback custody out of `loan.borrower`'s vault and sells it
-    ///         for the principal asset under the same slippage floor the
-    ///         liquidation used. Proceeds land in the Diamond, where the
-    ///         caller distributes them in the same transaction.
-    /// @dev    Sells ONLY the custody row, never a FallbackPending top-up: the
-    ///         top-up shares the vault and the lien but is owed to the
-    ///         borrower, and the snapshot's principal-due figures the caller
-    ///         distributes against describe only the fallback episode. The
-    ///         expected output and the floor are computed on what reached the
-    ///         Diamond.
-    ///         Fail closed on a legacy row (`FallbackCustodyNotVaultHeld`);
-    ///         a zero row (a snapshot a partial internal match scaled to
-    ///         nothing) returns `(false, 0)` without a pull.
-    ///         The pull is a {_moveOut} (`RetryPulled`) that returns what
-    ///         reached the Diamond. #2440 — the retry acts on that figure, as
-    ///         every forced close-out does: the expected output, the floor and
-    ///         the sale use it, so a token that delivers less than it sends is
-    ///         never made up from the Diamond's other balance. On failure the
-    ///         custody is RESTORED before returning ({_custodyIntoVault}): the
-    ///         tokens go back into the vault through the pinned deposit (a
-    ///         borrower flagged after entry must not brick the lender's
-    ///         recovery), the row is re-credited (`RetryRestored`; its notify
-    ///         re-derives the exclusion against the restored balance, so no
-    ///         dip), and the lien is raised back by what the vault received.
-    ///         When that is less than the row the pull debited, the snapshot
-    ///         gives up the difference lender last ({_absorbCustodyShortfall}).
-    ///         The restore is required, not cosmetic: after a failed retry the
-    ///         lender claim disposes the split from the row in kind, so the
-    ///         custody must then be exactly where it was.
-    ///         Observability caveat (RL-2): the pull emits `VaultVpfiDebited`
-    ///         for VPFI and the restore has no credit counterpart there, so a
-    ///         failed VPFI retry understates the borrower's reward-retention
-    ///         figure by the row; no funds are affected.
-    ///         The caller (the ClaimFacet lender claim)
-    ///         keep `snap.retryAttempted`, `ClaimRetryExecuted` and the
-    ///         proceeds distribution. `retryCalls` is `memory` (ABI-decoded
-    ///         here) for the failover loop; the selector is the same as for a
-    ///         calldata parameter.
+    /// @notice The second try of the sale, at the lender's claim: sells the
+    ///         collateral the caller's routes were quoted for out of the
+    ///         fallback custody in `loan.borrower`'s vault, for the principal
+    ///         asset, and divides the proceeds. It follows the one plan every
+    ///         forced sale does (`ForcedSaleKind.FallbackRetry`, read from
+    ///         `ForcedSalePreviewFacet.previewForcedSale`): it sells what the
+    ///         debt and the handling charge need now and no more, under the
+    ///         one floor rule. It sells, or it reverts and nothing changed.
+    /// @dev    In order:
+    ///         1. The plan. A quote outside its range is refused by name
+    ///            (`ForcedSaleFacet.ForcedSaleQuoteOutOfRange`), and so is a
+    ///            record with no custody left (`ForcedSaleNotDue`). A legacy
+    ///            row fails closed (`FallbackCustodyNotVaultHeld`).
+    ///         2. The pull: a {_moveOut} (`RetryPulled`) of the quoted amount.
+    ///            Only the custody row is drawn on, never a top-up, which
+    ///            shares the vault and the lien but is owed to the borrower.
+    ///            The minimum and the sale act on what reached the Diamond
+    ///            (#2440), so a token that delivers less than it sends is
+    ///            never made up from the Diamond's other balance.
+    ///         3. The sale, through the failover every forced sale uses. When
+    ///            no route fills, {FallbackSaleNotFilled} undoes the claim:
+    ///            the caller may bring other routes, or none and take the
+    ///            split in kind.
+    ///         4. What was not needed is kept for the borrower: the row is
+    ///            debited (`RetainedForBorrower`) and the tokens stay in the
+    ///            vault under the lien, which the lender's claim folds into
+    ///            the borrower's. The proceeds are booked as at every forced
+    ///            sale that ends a loan ({LibForcedSaleSplit},
+    ///            {LibForcedSaleBook.bookTerminal}), with no reward for the
+    ///            caller, and `ForcedSaleSettled` states every figure.
     /// @param loanId     The FallbackPending loan.
+    /// @param quoted     The collateral the routes were quoted for.
     /// @param retryCalls Caller-ranked adapter try-list.
-    /// @return ok        True iff an adapter committed.
-    /// @return proceeds  Principal-asset proceeds on success, 0 otherwise.
+    /// @param caller     Who submitted the claim, for the event.
     function retryFallbackSwap(
         uint256 loanId,
-        LibSwap.AdapterCall[] memory retryCalls
-    ) external onlyDiamondInternal returns (bool ok, uint256 proceeds) {
+        uint256 quoted,
+        LibSwap.AdapterCall[] calldata retryCalls,
+        address caller
+    ) external onlyDiamondInternal {
         LibFallbackCustody.requireVaultHeld(loanId);
-        uint256 held = LibFallbackCustody.held(loanId);
-        if (held == 0) return (false, 0);
-
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Loan storage loan = s.loans[loanId];
-        address borrower = loan.borrower;
+        ForcedSaleFacet.ForcedSalePlan memory plan = _retryPlan(loanId, quoted);
+        uint256 unsold = LibFallbackCustody.held(loanId) - quoted;
+
         address c = LibLoanCollateral.asset(loan);
-
-        uint256 pulled =
-            _moveOut(s, loanId, borrower, c, held, LibFallbackCustody.Move.RetryPulled, address(this));
-
-        uint256 minOut = (LibFallback.expectedSwapOutput(
-            address(this),
-            c,
-            loan.principalAsset,
-            pulled
-        ) * (LibVaipakam.BASIS_POINTS - LibVaipakam.cfgMaxLiquidationSlippageBps())) /
-            LibVaipakam.BASIS_POINTS;
-
-        // Soft-fail failover, NOT LibSwap.swapWithFailover: see
-        // {_swapWithFailoverMem} for the two differences and why they hold.
-        (ok, proceeds) = _swapWithFailoverMem(
-            loanId,
-            c,
-            loan.principalAsset,
-            pulled,
-            minOut,
-            address(this),
-            retryCalls
+        uint256 sold =
+            _moveOut(s, loanId, loan.borrower, c, quoted, LibFallbackCustody.Move.RetryPulled, address(this));
+        uint256 minOut = (LibFallback.expectedSwapOutput(address(this), c, loan.principalAsset, sold)
+            * (LibVaipakam.BASIS_POINTS - plan.floorBps)) / LibVaipakam.BASIS_POINTS;
+        (bool ok, uint256 proceeds,) = LibSwap.swapWithFailover(
+            loanId, c, loan.principalAsset, sold, minOut, address(this), retryCalls
         );
-        if (!ok) {
-            // Every adapter reverted, so its transfer rolled back and the
-            // Diamond still holds exactly `pulled` of the pulled custody.
-            uint256 restored =
-                _custodyIntoVault(s, loanId, borrower, c, pulled, LibFallbackCustody.Move.RetryRestored);
-            if (restored < held) _absorbCustodyShortfall(s, loanId, held - restored);
-            _requireSnapshotMatchesRow(loanId);
+        if (!ok) revert FallbackSaleNotFilled(loanId);
+
+        LibFallbackCustody.debit(loanId, unsold, LibFallbackCustody.Move.RetainedForBorrower, loan.borrower);
+        _settleRetry(s, loan, plan, [unsold, sold, proceeds, minOut], caller);
+    }
+
+    /// @dev The one forced-sale plan for the second try, and the check of the
+    ///      caller's quote against it.
+    function _retryPlan(uint256 loanId, uint256 quoted)
+        private
+        view
+        returns (ForcedSaleFacet.ForcedSalePlan memory plan)
+    {
+        ForcedSaleFacet.ForcedSaleKind kind = ForcedSaleFacet.ForcedSaleKind.FallbackRetry;
+        plan = abi.decode(
+            LibFacet.crossFacetStaticCall(
+                abi.encodeCall(ForcedSalePreviewFacet.previewForcedSale, (loanId, kind)), bytes4(0)
+            ),
+            (ForcedSaleFacet.ForcedSalePlan)
+        );
+        if (plan.sell == 0) revert ForcedSaleFacet.ForcedSaleNotDue(loanId, uint8(kind));
+        if (quoted < plan.sell || quoted > plan.maxSell) {
+            revert ForcedSaleFacet.ForcedSaleQuoteOutOfRange(loanId, quoted, plan.sell, plan.maxSell);
         }
+    }
+
+    /// @dev Divides a filled try's proceeds and states every figure of the
+    ///      sale. The debt is the loan's own, read now; the record's lender
+    ///      due carries the premium of the split in kind, which a sale that
+    ///      works doesn't pay. `f` = collateral kept for the borrower,
+    ///      collateral sold, proceeds, minimum demanded.
+    function _settleRetry(
+        LibVaipakam.Storage storage s,
+        LibVaipakam.Loan storage loan,
+        ForcedSaleFacet.ForcedSalePlan memory plan,
+        uint256[4] memory f,
+        address caller
+    ) private {
+        uint256 loanId = loan.id;
+        LibForcedSaleSplit.Split memory sp = LibForcedSaleSplit.split(
+            plan.debt, f[2], 0, loan.liquidationHandlingFeeBps
+        );
+        (uint256 lenderPaid, uint256 borrowerExtra, uint256 treasuryInterest) =
+            LibForcedSaleBook.bookTerminal(s, loanId, loan, sp);
+        // No collateral is named in the claim row yet: what the sale left and
+        // any top-up, still under the loan's lien, are folded into it by the
+        // lender's claim.
+        s.borrowerClaims[loanId] = LibVaipakam.ClaimInfo({
+            asset: loan.principalAsset,
+            amount: 0,
+            assetType: LibVaipakam.AssetType.ERC20,
+            tokenId: 0,
+            quantity: 0,
+            claimed: true
+        });
+        emit ForcedSaleFacet.ForcedSaleSettled(
+            loanId,
+            uint8(ForcedSaleFacet.ForcedSaleKind.FallbackRetry),
+            plan.debt,
+            plan.need,
+            f[1],
+            f[2],
+            lenderPaid,
+            sp.fee,
+            0,
+            borrowerExtra,
+            f[0],
+            f[3] >= plan.need,
+            caller,
+            treasuryInterest
+        );
     }
 
     // --- In-kind distribution ---------------------------------------------
@@ -546,8 +562,7 @@ contract FallbackCustodyFacet is
     ///         vault: the treasury slice to the treasury, the lender slice
     ///         vault to vault into `lenderSliceOwner`'s vault, and the
     ///         borrower residual stays in place, still under the lien.
-    /// @dev    Used by the lender claim when the claim-time retry failed or
-    ///         was not run. The lender slice goes into the stored lender's
+    /// @dev    Used by the lender claim that brings no routes. The lender slice goes into the stored lender's
     ///         vault, labelled `ToLender`. Each departing slice is a {_moveOut}: row debit,
     ///         lien decrement by the slice, then the move under the from-side
     ///         exemption (a borrower flagged after entry must not strand the
@@ -617,7 +632,7 @@ contract FallbackCustodyFacet is
         // #2440 — each return is what actually arrived, so the treasury
         // accrual and the lender slice the caller books never name tokens
         // that a fee-charging collateral kept back.
-        toTreasury = _treasurySliceOrPark(s, loanId, borrower, c, toTreasury);
+        toTreasury = _treasurySliceOrPark(loanId, borrower, c, toTreasury);
         toLenderSlice = parkLender
             ? _lenderSliceOrPark(loanId, toLenderSlice)
             : _moveOut(s, loanId, borrower, c, toLenderSlice, LibFallbackCustody.Move.ToLender, loan.lender);
@@ -689,8 +704,7 @@ contract FallbackCustodyFacet is
         );
 
         // 2. The recorded split as it stands, the lender slice parkable.
-        (uint256 toTreasury, uint256 toLender, uint256 retained) =
-            _dispose(loanId, true);
+        (uint256 toTreasury, uint256 toLender,) = _dispose(loanId, true);
         // #3760 — booked as the claim's in-kind settlement does: an open
         // advance takes its part of the slice at the fallback's own rate (a
         // parked slice is split when it is released), the row keeps the rest.
@@ -715,130 +729,13 @@ contract FallbackCustodyFacet is
 
         // 5. The claim's Defaulted fold: the collateral still under the loan's
         //    lien is what the borrower position is owed.
-        {
-            LibVaipakam.ClaimInfo storage bClaim = s.borrowerClaims[loanId];
-            LibVaipakam.Encumbrance storage lienRow = s.loanCollateralLien[loanId];
-            uint256 owedCollateral = lienRow.released ? 0 : lienRow.amount;
-            if (owedCollateral > 0 && (bClaim.amount == 0 || bClaim.asset == LibLoanCollateral.asset(loan))) {
-                bClaim.asset = LibLoanCollateral.asset(loan);
-                bClaim.amount = owedCollateral;
-                bClaim.assetType = LibVaipakam.AssetType.ERC20;
-                bClaim.tokenId = 0;
-                bClaim.quantity = 0;
-                bClaim.claimed = false;
-            }
-        }
+        uint256 borrowerOwed = LibBorrowerCollateralClaim.record(loanId);
 
         // 6. Both tokens read Loan Defaulted until their claims close them.
         _markDefaulted(loan.lenderTokenId, loanId);
         _markDefaulted(loan.borrowerTokenId, loanId);
 
-        emit FallbackFinishedInKind(loanId, toLender, toTreasury, retained, msg.sender);
-    }
-
-    /// @dev Distributes principal-asset proceeds from a successful retry
-    ///      swap. Lender first (up to the snapshot's `lenderPrincipalDue`),
-    ///      then treasury (`treasuryPrincipalDue`), then borrower surplus.
-    ///      How those figures are computed is defined in ONE place,
-    ///      `LibFallback.computeFallbackEntitlements` — read it there; it
-    ///      includes no late fee (#2428). A partial internal match after
-    ///      fallback entry scales the snapshot, so the figures are the
-    ///      snapshot's current values. Rewrites the lender and borrower claim records to the
-    ///      principal asset so the normal withdrawal flow below works.
-    /// @dev   `address(this)`-gated: ClaimFacet self-calls it after a retry
-    ///        swap ({retryFallbackSwap}) committed on the lender claim.
-    ///        Moved here from ClaimFacet (#3760, EIP-170
-    ///        room), beside the retry it follows; no state of its own.
-    function distributeRetryProceeds(uint256 loanId, uint256 proceeds) external onlyDiamondInternal {
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        LibVaipakam.Loan storage loan = s.loans[loanId];
-        LibVaipakam.FallbackSnapshot storage snap = s.fallbackSnapshot[loanId];
-
-        uint256 lenderGets;
-        uint256 treasuryGets;
-        uint256 borrowerGets;
-        if (proceeds <= snap.lenderPrincipalDue) {
-            lenderGets = proceeds;
-        } else {
-            lenderGets = snap.lenderPrincipalDue;
-            uint256 rem = proceeds - lenderGets;
-            treasuryGets = snap.treasuryPrincipalDue <= rem
-                ? snap.treasuryPrincipalDue
-                : rem;
-            borrowerGets = rem - treasuryGets;
-        }
-
-        // #2440 — measured, accrued as it arrived (TreasuryFeeFacet).
-        // #3669 — a refused share waits, liened, in the borrower's vault.
-        LibFacet.treasuryShareOrPark(2, loan.borrower, loan.principalAsset, treasuryGets);
-
-        if (lenderGets > 0) {
-            // #821 (Codex #832 r4 P1) — vault-lock so a flagged stored lender
-            // doesn't brick the retry distribution (T-051 — the Diamond-side
-            // transfer ticks protocolTrackedVaultBalance so the eventual
-            // claimAsLender's vaultWithdrawERC20 doesn't underflow).
-            // #2440 — the claim below names what the vault received.
-            // #3268 — through the settlement seam: the lender's due is a
-            // repayment leg carrying its principal part. A token that refuses
-            // the lender side's vault leaves the share, liened, in the
-            // borrower's vault (where the retry's proceeds were sold from), and
-            // the lender's claim moves it before paying out.
-            (lenderGets,) = abi.decode(
-                LibFacet.crossFacetCallReturn(
-                    abi.encodeCall(
-                        SettlementLegFacet.depositLenderShareOrPark,
-                        (
-                            LibVaipakam.LegTerms(
-                                loanId,
-                                loan.lenderTokenId,
-                                LibVaipakam.LegPurpose.Repayment,
-                                loan.principalAsset,
-                                lenderGets,
-                                lenderGets < loan.principal ? lenderGets : loan.principal
-                            ),
-                            loan.borrower
-                        )
-                    ),
-                    IVaipakamErrors.VaultDepositFailed.selector
-                ),
-                (uint256, bool)
-            );
-            // #998 S10 (#1006) — no per-site marker: the fail-closed freeze of a
-            // registered-flagged CLAIMANT is now stamped + checked centrally at the
-            // `claimAsLender` / `claimAsBorrower` gate (Codex #1122-rework r3), which
-            // covers every claim-creation path (this retry distribution included)
-            // without a per-site stamp.
-        }
-        if (borrowerGets > 0) {
-            // #821 (Codex #832 r4 P1) — vault-lock the borrower residual so a
-            // flagged stored borrower doesn't brick the retry distribution.
-            // #2440 — the claim below names what the vault received.
-            borrowerGets = LibSanctionedLock.depositLocked(
-                s, loan.borrower, loanId, loan.principalAsset, borrowerGets
-            );
-            // The borrower position's surplus, reserved in every asset, as at
-            // every other close; released by the borrower's claim.
-            LibEncumbrance.encumberBorrowerProceeds(
-                loanId, loan.borrower, loan.principalAsset, borrowerGets
-            );
-        }
-
-        LibLenderSide.setFinal(s, loanId, LibVaipakam.ClaimInfo({
-            asset: loan.principalAsset,
-            amount: lenderGets,
-            assetType: LibVaipakam.AssetType.ERC20,
-            tokenId: 0,
-            quantity: 0,
-            claimed: false
-        }));
-        s.borrowerClaims[loanId] = LibVaipakam.ClaimInfo({
-            asset: loan.principalAsset,
-            amount: borrowerGets,
-            assetType: LibVaipakam.AssetType.ERC20,
-            tokenId: 0,
-            quantity: 0,
-            claimed: borrowerGets == 0
-        });
+        emit FallbackFinishedInKind(loanId, toLender, toTreasury, borrowerOwed, msg.sender);
     }
 
     /// @notice A loan's dated end, as it stands now.
@@ -925,43 +822,20 @@ contract FallbackCustodyFacet is
 
     // --- Custody moves (private) ------------------------------------------
 
-    /// @dev Custody that sits in the Diamond (just withdrawn by the producer,
-    ///      or pulled for a retry that failed) goes into `borrower`'s vault
-    ///      under the lien, and the row is credited for it. Used by the entry
-    ///      (`Entered`) and by the retry restore (`RetryRestored`), so both
-    ///      put custody back the same way:
-    ///      1. `depositLocked`: the vault resolves behind the receive-side pin
-    ///         (a borrower flagged after init must not brick a forced
-    ///         close-out or the lender's recovery), the protocol-tracked
-    ///         balance ticks, and there is no tier rollup.
-    ///      2. The row credit; its notify re-derives the exclusion against a
-    ///         balance that already includes the deposit, so no dip.
-    ///      3. The lien rises by the same amount (create-if-absent).
-    ///      #2440 — steps 2 and 3 use what the vault RECEIVED (returned), not
-    ///      `amount`: a token that delivers less than it sends leaves the row
-    ///      and the lien equal to the tokens actually there.
-    ///      The caller then requires the row to equal the snapshot total
-    ///      ({_requireSnapshotMatchesRow}): at entry that pins the split to
-    ///      the collateral actually placed under the row (and a row a
-    ///      previous episode left non-zero); on a restore the row returns to
-    ///      the total the pull took it from, less any delivery shortfall the
-    ///      snapshot has absorbed.
-    ///      At entry the loan is still Active and carries no exclusion
-    ///      record, so steps 2 and 3 notify nothing whichever comes first and
-    ///      the transition's sync installs the exclusion; on a restore the
-    ///      credit's notify re-installs it and the lien increment changes no
-    ///      exclusion. One order therefore serves both.
-    function _custodyIntoVault(
-        LibVaipakam.Storage storage s,
-        uint256 loanId,
-        address borrower,
-        address asset,
-        uint256 amount,
-        LibFallbackCustody.Move move
-    ) private returns (uint256 credited) {
-        credited = LibSanctionedLock.depositLocked(s, borrower, loanId, asset, amount);
-        LibFallbackCustody.credit(loanId, credited, move, borrower);
-        LibEncumbrance.incrementCollateralLien(loanId, credited);
+    /// @dev The entry's custody: the collateral already stands in
+    ///      `loan.borrower`'s vault under the loan's lien, so only the row
+    ///      records it. Both must cover the whole collateral: the row is a
+    ///      claim on real tokens this loan alone holds.
+    function _custodyInPlace(LibVaipakam.Storage storage s, LibVaipakam.Loan storage loan, uint256 loanId) private {
+        address asset = LibLoanCollateral.asset(loan);
+        uint256 amount = LibLoanCollateral.amount(loan);
+        uint256 inVault = IERC20(asset).balanceOf(s.userVaipakamVaults[loan.borrower]);
+        LibVaipakam.Encumbrance storage lien = s.loanCollateralLien[loanId];
+        uint256 underLien = lien.released ? 0 : lien.amount;
+        if (inVault < amount || underLien < amount) {
+            revert FallbackCollateralMissing(loanId, amount, inVault, underLien);
+        }
+        LibFallbackCustody.credit(loanId, amount, LibFallbackCustody.Move.Entered, loan.borrower);
     }
 
     /// @dev The row must equal the snapshot total: the custody discriminator
@@ -971,38 +845,6 @@ contract FallbackCustodyFacet is
         uint256 total = LibFallbackCustody.snapshotTotal(loanId);
         uint256 row = LibFallbackCustody.held(loanId);
         if (total != row) revert FallbackSnapshotMismatch(loanId, total, row);
-    }
-
-    /// @dev #2440 — a failed retry restored less than the row its pull
-    ///      debited (a collateral that delivers less than it sends lost some
-    ///      on the way out and back). The snapshot gives up exactly that
-    ///      difference, lender LAST (owner decision 2026-10-20: on a
-    ///      liquidation the lender is made whole first): the borrower's slice
-    ///      first, then the treasury's, then the lender's. The principal-due
-    ///      figures are untouched — the debt did not change, only the
-    ///      collateral that secures it. The two claim rows follow their
-    ///      slices, as every snapshot rescale keeps them, and so does the
-    ///      loan's collateral: `collateralAmount` is the row plus any
-    ///      FallbackPending top-up (the figure the internal match and the
-    ///      cure read), so it falls by the same difference the row did.
-    function _absorbCustodyShortfall(
-        LibVaipakam.Storage storage s,
-        uint256 loanId,
-        uint256 shortfall
-    ) private {
-        LibVaipakam.Loan storage loan = s.loans[loanId];
-        LibLoanCollateral.reduce(loan, shortfall < LibLoanCollateral.amount(loan) ? shortfall : LibLoanCollateral.amount(loan));
-        LibVaipakam.FallbackSnapshot storage snap = s.fallbackSnapshot[loanId];
-        uint256 take = shortfall < snap.borrowerCollateral ? shortfall : snap.borrowerCollateral;
-        snap.borrowerCollateral -= take;
-        shortfall -= take;
-        take = shortfall < snap.treasuryCollateral ? shortfall : snap.treasuryCollateral;
-        snap.treasuryCollateral -= take;
-        snap.lenderCollateral -= shortfall - take;
-        LibLenderSide.setFinalAmount(s, loanId, snap.lenderCollateral);
-        LibVaipakam.ClaimInfo storage borrowerClaim = s.borrowerClaims[loanId];
-        borrowerClaim.amount = snap.borrowerCollateral;
-        borrowerClaim.claimed = snap.borrowerCollateral == 0;
     }
 
     /// @dev The one move-out sequence for every slice that leaves the
@@ -1066,13 +908,12 @@ contract FallbackCustodyFacet is
     ///      dated finish alike. The same first two
     ///      steps as {_moveOut} (row debit labelled `ToTreasury`, lien
     ///      decrement by the slice), then the #3669 forced close-out rule
-    ///      (`LibFacet.treasuryShareOrPark`, from the borrower's vault, under
-    ///      the move-out exemption): moved to the treasury and accrued as it
+    ///      (`LibFacet.treasuryShareOrPark`, from the borrower's vault, open to a
+    ///      listed borrower): moved to the treasury and accrued as it
     ///      arrived, or, when the token refuses the treasury, left in the
     ///      borrower's vault under a lien for the treasury. Returns what
     ///      reached the treasury now (0 when parked).
     function _treasurySliceOrPark(
-        LibVaipakam.Storage storage s,
         uint256 loanId,
         address borrower,
         address asset,
@@ -1081,9 +922,7 @@ contract FallbackCustodyFacet is
         if (amount == 0) return 0;
         LibFallbackCustody.debit(loanId, amount, LibFallbackCustody.Move.ToTreasury, LibTreasury.ofUserVault(borrower));
         LibEncumbrance.decrementCollateralLien(loanId, amount);
-        LibSanctionedLock.beginMoveOut(s, borrower);
-        accrued = LibFacet.treasuryShareOrPark(1, borrower, asset, amount);
-        LibSanctionedLock.endMoveOut(s);
+        accrued = LibFacet.treasuryShareOrPark(1, borrower, loanId, asset, amount);
     }
 
     /// @dev Marks one position token Loan Defaulted.
@@ -1097,62 +936,5 @@ contract FallbackCustodyFacet is
             ),
             NFTStatusUpdateFailed.selector
         );
-    }
-
-    // --- Internal ---------------------------------------------------------
-
-    /// @dev Soft-fail adapter failover for the claim-time retry, moved
-    ///      unchanged from ClaimFacet (S2a). The try-list is `memory` because
-    ///      {retryFallbackSwap} ABI-decodes it from the self-call.
-    ///      It is deliberately NOT {LibSwap.swapWithFailover}, which differs
-    ///      in two ways: (1) an empty try-list returns `(false, 0)` here before
-    ///      the loop, with no `SwapAllAdaptersFailed`; (2) when every listed
-    ///      venue is governance-disabled, this loop emits
-    ///      `SwapAllAdaptersFailed` and returns `(false, 0)`, where LibSwap
-    ///      reverts `NoEnabledSwapRoute` (#1005, which guards the fallback
-    ///      ENTRY against a zero-attempt forced close). A retry that
-    ///      soft-fails leaves the in-kind distribution as the outcome; the
-    ///      callers never pass an empty list.
-    ///      Each attempt IS {LibSwap.attempt}, the one every failover shares
-    ///      (#2472): exact-scope approvals, its own call frame, and an
-    ///      EXACT-input delivery rule. The retry sells the whole recorded
-    ///      custody, so an attempt that would spend less than `inputAmount`,
-    ///      or deliver less than it reports, is unwound as a failed attempt
-    ///      rather than leaving the remainder on the Diamond after the custody
-    ///      row has been debited in full; if every route fails that way the
-    ///      retry soft-fails into the in-kind distribution like any other.
-    ///      Only the loop shape differs from LibSwap, never the attempt.
-    function _swapWithFailoverMem(
-        uint256 loanId,
-        address inputToken,
-        address outputToken,
-        uint256 inputAmount,
-        uint256 minOutputAmount,
-        address recipient,
-        LibSwap.AdapterCall[] memory calls
-    ) internal returns (bool, uint256) {
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        uint256 registered = s.swapAdapters.length;
-        if (registered == 0) revert LibSwap.NoSwapAdaptersConfigured();
-        uint256 n = calls.length;
-        if (n == 0) return (false, 0);
-
-        LibSwap.Sale memory sale = LibSwap.Sale(
-            loanId, inputToken, outputToken, inputAmount, minOutputAmount, recipient, true
-        );
-        for (uint256 i = 0; i < n; ++i) {
-            uint256 idx = calls[i].adapterIdx;
-            if (idx >= registered) {
-                revert LibSwap.AdapterIndexOutOfRange(idx, registered);
-            }
-            address adapter = s.swapAdapters[idx];
-            // #633 — skip a governance-paused venue (mirrors LibSwap.swapWithFailover),
-            // so the per-venue kill-switch also covers claim retry swaps.
-            if (s.swapAdapterDisabled[adapter]) continue;
-            (bool ok, uint256 out_, ) = LibSwap.attempt(sale, idx, adapter, calls[i].data);
-            if (ok) return (true, out_);
-        }
-        emit LibSwap.SwapAllAdaptersFailed(loanId);
-        return (false, 0);
     }
 }

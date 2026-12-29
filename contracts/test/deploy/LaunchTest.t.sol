@@ -32,6 +32,7 @@ import {LaunchGateDeployment} from "../../script/lib/LaunchGateDeployment.sol";
 import {LaunchGate} from "../../src/governance/LaunchGate.sol";
 import {ILaunchGate} from "../../src/interfaces/ILaunchGate.sol";
 import {IDiamondCut} from "@diamond-3/interfaces/IDiamondCut.sol";
+import {LibVaipakam} from "../../src/libraries/LibVaipakam.sol";
 import {LibLaunchReadiness} from "../../src/governance/LibLaunchReadiness.sol";
 import {VaipakamTimelock} from "../../src/governance/VaipakamTimelock.sol";
 import {VaipakamFeedRegistry} from "../../src/oracle/VaipakamFeedRegistry.sol";
@@ -387,6 +388,17 @@ contract LaunchUsdcFeed {
 
 /// @dev A price feed stand-in: answers `decimals()` and `latestRoundData()`
 ///      with a price.
+/// @dev A network's sequencer uptime feed, up since the first second.
+contract LaunchSequencerStub {
+    function latestRoundData() external pure returns (uint80, int256, uint256, uint256, uint80) {
+        return ((1 << 64) | 1, 0, 1, 1, (1 << 64) | 1);
+    }
+
+    function decimals() external pure returns (uint8) {
+        return 0;
+    }
+}
+
 contract LaunchFeedStub {
     int256 internal price = 2000e8;
 
@@ -444,6 +456,13 @@ contract LaunchAdapterStub {
     }
 }
 
+/// @dev One that also states it sells without an outside quote service.
+contract LaunchOnChainAdapterStub is LaunchAdapterStub {
+    function sellsWithoutOutsideQuote() external pure returns (bool) {
+        return true;
+    }
+}
+
 /// @dev Answers `adapterName()` with an empty string.
 contract LaunchNamelessAdapter {
     function adapterName() external pure returns (string memory) {
@@ -485,6 +504,8 @@ contract LaunchTest is Test {
     Launch internal launcher;
 
     function setUp() public {
+        // Past the sequencer feed's recovery grace.
+        vm.warp(1_000_000);
         admin = vm.addr(ADMIN_KEY);
         // forge-lint: disable-next-line(unsafe-cheatcode)
         vm.setEnv("DEPLOY_SKIP_ARTIFACTS", "true");
@@ -540,10 +561,26 @@ contract LaunchTest is Test {
 
     // ─── Helpers ──────────────────────────────────────────────────────
 
+    /// @dev The two venues a mainnet launch needs, one of them selling with
+    ///      chain data alone.
+    function _addAdapters() internal {
+        _addAdapter(address(new LaunchAdapterStub()));
+        _addAdapter(address(new LaunchOnChainAdapterStub()));
+    }
+
     /// @dev A swap adapter the Diamond routes (#3431: the vault reads no
     ///      adapter list; a swap leaves a vault only through `swapOut`).
     function _addAdapter(address a) internal {
         AdminFacet(diamond).addSwapAdapter(a);
+    }
+
+    /// @dev What `ConfigureOracle` does on a main network with a sequencer:
+    ///      its published uptime feed goes into the price guard.
+    function _setPublishedSequencerFeed() internal {
+        (, address feed) = LibLaunchReadiness.publishedSequencerFeed(block.chainid);
+        if (feed == address(0)) return;
+        vm.etch(feed, address(new LaunchSequencerStub()).code);
+        LibTestPriceGuard.setAddress(diamond, PriceGuardState.Kind.SequencerFeed, feed);
     }
 
     /// @dev Configure the four Diamond-side requirements, and the VPFI token
@@ -552,14 +589,31 @@ contract LaunchTest is Test {
         vm.startPrank(admin);
         ProfileFacet(diamond).setSanctionsOracle(address(new MockSanctionsList()));
         LibTestPriceGuard.setAddress(diamond, PriceGuardState.Kind.EthNumeraireFeed, address(new LaunchFeedStub()));
-        _addAdapter(address(new LaunchAdapterStub()));
+        _setPublishedSequencerFeed();
+        _addAdapters();
         VPFITokenFacet(diamond).setVPFIToken(VPFI);
         LibTestPriceGuard.setAddress(diamond, PriceGuardState.Kind.Weth, weth);
         // #3717 — the deploy sets the wait from the chain it runs on; this
         // fixture deploys on the local chain (no wait) and then moves to the
         // chain under test, so it sets the mainnet figure itself.
         RiskAccessFacet(diamond).setRiskAccessUnlockCooldown(48 hours);
+        _openAccessLevels();
         vm.stopPrank();
+    }
+
+    /// @dev PRC-529 — a main network launches with the access levels on and
+    ///      WETH and a quote asset in the first level. The deploy turned the
+    ///      levels on only for the chain it ran on (local here), and the tier
+    ///      a level follows is the confidence suites' subject, so the level
+    ///      read is answered here.
+    function _openAccessLevels() internal {
+        ConfigFacet(diamond).setRiskAccessGateEnabled(true);
+        _setLevel(weth, LibVaipakam.RiskAccessLevel.BlueChipOnly);
+        _setLevel(stableQuote, LibVaipakam.RiskAccessLevel.BlueChipOnly);
+    }
+
+    function _setLevel(address asset, LibVaipakam.RiskAccessLevel level) internal {
+        vm.mockCall(diamond, abi.encodeCall(RiskAccessFacet.assetRiskLevel, (asset)), abi.encode(level));
     }
 
     /// @dev A TokenAdminRegistry mapping the Diamond's VPFI token to a pool
@@ -604,6 +658,7 @@ contract LaunchTest is Test {
         d.rewardRole = LibLaunchReadiness.RewardRoleIntent.None;
         // #4454: the operator declares the keeper's private, varied sends.
         d.keeperSend = LibLaunchReadiness.KeeperSendIntent.PrivateVaried;
+        d.waitingPayments = LibLaunchReadiness.WaitingPaymentsIntent.Served;
     }
 
     function _epoch() internal view returns (uint64) {
@@ -677,7 +732,8 @@ contract LaunchTest is Test {
         vm.chainId(84532);
         vm.startPrank(admin);
         LibTestPriceGuard.setAddress(diamond, PriceGuardState.Kind.EthNumeraireFeed, address(new LaunchFeedStub()));
-        _addAdapter(address(new LaunchAdapterStub()));
+        _setPublishedSequencerFeed();
+        _addAdapters();
         vm.stopPrank();
         vm.expectRevert(bytes("Launch: a readiness check is NOT MET - complete the deploy phase it names, then re-run"));
         launcher.launch(diamond, _d(address(0)), address(0), admin, ADMIN_KEY);
@@ -689,8 +745,9 @@ contract LaunchTest is Test {
         vm.startPrank(admin);
         ProfileFacet(diamond).setSanctionsOracle(address(new MockSanctionsList()));
         LibTestPriceGuard.setAddress(diamond, PriceGuardState.Kind.EthNumeraireFeed, address(new LaunchFeedStub()));
+        _setPublishedSequencerFeed();
         address adapter = address(new LaunchAdapterStub());
-        _addAdapter(adapter);
+        _addAdapter(adapter); // one venue, off
         AdminFacet(diamond).setSwapAdapterDisabled(adapter, true);
         vm.stopPrank();
         vm.expectRevert(bytes("Launch: a readiness check is NOT MET - complete the deploy phase it names, then re-run"));
@@ -830,9 +887,11 @@ contract LaunchTest is Test {
         vm.startPrank(admin);
         ProfileFacet(diamond).setSanctionsOracle(address(new MockSanctionsList()));
         LibTestPriceGuard.setAddress(diamond, PriceGuardState.Kind.EthNumeraireFeed, address(new LaunchFeedStub()));
+        _setPublishedSequencerFeed();
         LibTestPriceGuard.setAddress(diamond, PriceGuardState.Kind.Weth, weth);
         _addAdapter(adapter);
         RiskAccessFacet(diamond).setRiskAccessUnlockCooldown(48 hours);
+        _openAccessLevels();
         vm.stopPrank();
     }
 
@@ -865,8 +924,15 @@ contract LaunchTest is Test {
     function test_Production_RefusesAnUnpauseOutsideTheLaunchStep() public {
         vm.chainId(8453);
         _configure();
+        // The code refuses it; the script still checks the record, for a
+        // Diamond whose code did not (a test network's id stands in for one).
+        vm.prank(admin);
+        vm.expectRevert(IVaipakamErrors.NotLaunched.selector);
+        AdminFacet(diamond).unpause();
+        vm.chainId(84532);
         vm.prank(admin);
         AdminFacet(diamond).unpause();
+        vm.chainId(8453);
         address timelock = address(new LaunchMockTimelock());
         address registry = _registryWithLane();
         vm.expectRevert(
@@ -1005,11 +1071,14 @@ contract LaunchTest is Test {
         vm.startPrank(admin);
         ProfileFacet(diamond).setSanctionsOracle(address(new MockSanctionsList()));
         LibTestPriceGuard.setAddress(diamond, PriceGuardState.Kind.EthNumeraireFeed, address(new LaunchFeedStub()));
+        _setPublishedSequencerFeed();
         address adapter = address(new LaunchAdapterStub());
         _addAdapter(adapter);
+        _addAdapter(address(new LaunchOnChainAdapterStub()));
         VPFITokenFacet(diamond).setVPFIToken(VPFI);
         LibTestPriceGuard.setAddress(diamond, PriceGuardState.Kind.Weth, weth);
         RiskAccessFacet(diamond).setRiskAccessUnlockCooldown(48 hours); // #3717
+        _openAccessLevels();
         vm.stopPrank();
         address registry = _registryWithLane();
         VaipakamTimelock tl = _realTimelock();
@@ -1034,7 +1103,7 @@ contract LaunchTest is Test {
                 LaunchGate.LaunchNotReady.selector,
                 "swap route registered",
                 "NOT MET",
-                "no enabled swap adapter that is a contract answering adapterName(): run the swap-adapters phase"
+                "1 swap adapter(s) on, one or more selling without an outside quote service (a mainnet needs two on, one of them such)"
             )
         );
         tl.executeBatch(targets, values, payloads, bytes32(0), salt);
@@ -1187,7 +1256,8 @@ contract LaunchTest is Test {
         vm.startPrank(admin);
         ProfileFacet(diamond).setSanctionsOracle(address(new MockSanctionsList()));
         LibTestPriceGuard.setAddress(diamond, PriceGuardState.Kind.EthNumeraireFeed, address(new LaunchFeedStub()));
-        _addAdapter(address(new LaunchAdapterStub()));
+        _setPublishedSequencerFeed();
+        _addAdapters();
         vm.stopPrank();
         address registry = _registryWithLane();
         vm.expectRevert(bytes("Launch: a readiness check is NOT MET - complete the deploy phase it names, then re-run"));
@@ -1210,7 +1280,7 @@ contract LaunchTest is Test {
         ProfileFacet(diamond).setSanctionsOracle(address(new MockSanctionsList()));
         _setEthFeedThenBreak(address(new LaunchDecimalLessFeed()));
         LibTestPriceGuard.setAddress(diamond, PriceGuardState.Kind.Weth, weth);
-        _addAdapter(address(new LaunchAdapterStub()));
+        _addAdapters();
         vm.stopPrank();
         vm.expectRevert(bytes("Launch: a readiness check is NOT MET - complete the deploy phase it names, then re-run"));
         launcher.launch(diamond, _d(address(0)), address(0), admin, ADMIN_KEY);
@@ -1222,7 +1292,7 @@ contract LaunchTest is Test {
         ProfileFacet(diamond).setSanctionsOracle(address(new MockSanctionsList()));
         _setEthFeedThenBreak(address(new LaunchWideRoundFeed()));
         LibTestPriceGuard.setAddress(diamond, PriceGuardState.Kind.Weth, weth);
-        _addAdapter(address(new LaunchAdapterStub()));
+        _addAdapters();
         vm.stopPrank();
         vm.expectRevert(bytes("Launch: a readiness check is NOT MET - complete the deploy phase it names, then re-run"));
         launcher.launch(diamond, _d(address(0)), address(0), admin, ADMIN_KEY);
@@ -1256,8 +1326,9 @@ contract LaunchTest is Test {
         ProfileFacet(diamond).setSanctionsOracle(screen);
         vm.etch(screen, address(new LaunchCodeStub()).code);
         LibTestPriceGuard.setAddress(diamond, PriceGuardState.Kind.EthNumeraireFeed, address(new LaunchFeedStub()));
+        _setPublishedSequencerFeed();
         LibTestPriceGuard.setAddress(diamond, PriceGuardState.Kind.Weth, weth);
-        _addAdapter(address(new LaunchAdapterStub()));
+        _addAdapters();
         vm.stopPrank();
         vm.expectRevert(bytes("Launch: a readiness check is NOT MET - complete the deploy phase it names, then re-run"));
         launcher.launch(diamond, _d(address(0)), address(0), admin, ADMIN_KEY);
@@ -1269,7 +1340,7 @@ contract LaunchTest is Test {
         ProfileFacet(diamond).setSanctionsOracle(address(new MockSanctionsList()));
         _setEthFeedThenBreak(address(new LaunchCodeStub()));
         LibTestPriceGuard.setAddress(diamond, PriceGuardState.Kind.Weth, weth);
-        _addAdapter(address(new LaunchAdapterStub()));
+        _addAdapters();
         vm.stopPrank();
         vm.expectRevert(bytes("Launch: a readiness check is NOT MET - complete the deploy phase it names, then re-run"));
         launcher.launch(diamond, _d(address(0)), address(0), admin, ADMIN_KEY);
@@ -1283,7 +1354,7 @@ contract LaunchTest is Test {
         ProfileFacet(diamond).setSanctionsOracle(address(new MockSanctionsList()));
         LibTestPriceGuard.setAddress(diamond, PriceGuardState.Kind.EthNumeraireFeed, address(feed));
         LibTestPriceGuard.setAddress(diamond, PriceGuardState.Kind.Weth, weth);
-        _addAdapter(address(new LaunchAdapterStub()));
+        _addAdapters();
         vm.stopPrank();
         vm.expectRevert(bytes("Launch: a readiness check is NOT MET - complete the deploy phase it names, then re-run"));
         launcher.launch(diamond, _d(address(0)), address(0), admin, ADMIN_KEY);
@@ -1357,7 +1428,8 @@ contract LaunchTest is Test {
         vm.startPrank(admin);
         ProfileFacet(diamond).setSanctionsOracle(address(new MockSanctionsList()));
         LibTestPriceGuard.setAddress(diamond, PriceGuardState.Kind.EthNumeraireFeed, address(new LaunchFeedStub()));
-        _addAdapter(address(new LaunchAdapterStub()));
+        _setPublishedSequencerFeed();
+        _addAdapters();
         vm.stopPrank();
         vm.expectRevert(bytes("Launch: a readiness check is NOT MET - complete the deploy phase it names, then re-run"));
         launcher.launch(diamond, _d(address(0)), address(0), admin, ADMIN_KEY);
@@ -1371,7 +1443,7 @@ contract LaunchTest is Test {
         ProfileFacet(diamond).setSanctionsOracle(address(new MockSanctionsList()));
         LibTestPriceGuard.setAddress(diamond, PriceGuardState.Kind.EthNumeraireFeed, address(new LaunchCarriedRoundFeed()));
         LibTestPriceGuard.setAddress(diamond, PriceGuardState.Kind.Weth, weth);
-        _addAdapter(address(new LaunchAdapterStub()));
+        _addAdapters();
         vm.stopPrank();
         vm.expectRevert(bytes("Launch: a readiness check is NOT MET - complete the deploy phase it names, then re-run"));
         launcher.launch(diamond, _d(address(0)), address(0), admin, ADMIN_KEY);
@@ -1428,7 +1500,13 @@ contract LaunchTest is Test {
         vm.prank(PROPOSER);
         tl.scheduleBatch(targets, new uint256[](1), payloads, bytes32(0), bytes32("plain"), 2 days);
         vm.warp(block.timestamp + 2 days);
+        uint256 id = vm.getChainId();
+        vm.expectRevert(IVaipakamErrors.NotLaunched.selector);
         tl.executeBatch(targets, new uint256[](1), payloads, bytes32(0), bytes32("plain"));
+        // The same batch on a Diamond whose code let it through.
+        vm.chainId(84532);
+        tl.executeBatch(targets, new uint256[](1), payloads, bytes32(0), bytes32("plain"));
+        vm.chainId(id);
         (address by,) = launcher.firstUnpause(diamond);
         assertEq(by, address(tl));
         assertEq(launcher.firstUnpauseGate(diamond), address(0), "a plain unpause names no gate");
@@ -2151,7 +2229,8 @@ contract LaunchTest is Test {
         vm.startPrank(admin);
         ProfileFacet(diamond).setSanctionsOracle(address(new MockSanctionsList()));
         LibTestPriceGuard.setAddress(diamond, PriceGuardState.Kind.EthNumeraireFeed, address(new LaunchFeedStub()));
-        _addAdapter(address(new LaunchAdapterStub()));
+        _setPublishedSequencerFeed();
+        _addAdapters();
         LibTestPriceGuard.setAddress(diamond, PriceGuardState.Kind.Weth, weth);
         vm.stopPrank();
         LibLaunchReadiness.Check[] memory c = _gate().checks(diamond, _d(address(0)));
@@ -2261,7 +2340,7 @@ contract LaunchTest is Test {
     function test_Production_RoleGrantedDuringDelayRevertsTheLaunch() public {
         (VaipakamTimelock tl, address registry, uint64 epoch) = _scheduledLaunch();
         vm.prank(address(tl));
-        AccessControlFacet(diamond).grantRole(LibAccessControl.ORACLE_ADMIN_ROLE, address(0xE0A));
+        AccessControlFacet(diamond).grantRole(LibAccessControl.RISK_ADMIN_ROLE, address(0xE0A));
         (address[] memory targets, uint256[] memory values, bytes[] memory payloads) =
             launcher.launchBatch(diamond, _d(registry), _h(), epoch);
         bytes32 salt = launcher.launchSalt(diamond);
@@ -2820,7 +2899,7 @@ contract LaunchTest is Test {
         LibLaunchReadiness.Check[] memory c = _gate().checks(diamond, _d(address(0)));
         assertEq(c[15].label, "confidence read reach");
         assertTrue(c[15].checkable && c[15].met);
-        assertEq(c[15].detail, "0.05% tier reach 79 reads, ceiling 192");
+        assertEq(c[15].detail, "0.05% tier reach 80 reads, ceiling 160");
     }
 
     /// @dev A Diamond whose settings put the reach past the ceiling (set
@@ -2835,7 +2914,7 @@ contract LaunchTest is Test {
         LibLaunchReadiness.Check[] memory c = _gate().checks(diamond, _d(address(0)));
         assertTrue(c[15].checkable);
         assertFalse(c[15].met);
-        assertEq(c[15].detail, "0.05% tier reach 331 reads, ceiling 192");
+        assertEq(c[15].detail, "0.05% tier reach 343 reads, ceiling 160");
     }
 
     /// @dev The keeper send route: undeclared is NOT CHECKED, public is NOT
@@ -2860,6 +2939,145 @@ contract LaunchTest is Test {
         assertTrue(c[16].met);
     }
 
+    /// @dev Waiting payments: undeclared is NOT CHECKED, not served is NOT
+    ///      MET on a mainnet and met on a testnet, served is met.
+    function test_WaitingPayments_DeclarationDecides() public {
+        _configure();
+        LibLaunchReadiness.Declared memory d = _d(address(0));
+        LibLaunchReadiness.Check[] memory c = _gate().checks(diamond, d);
+        assertEq(c[17].label, "waiting payments looked after");
+        assertTrue(c[17].checkable && c[17].met);
+        d.waitingPayments = LibLaunchReadiness.WaitingPaymentsIntent.Undeclared;
+        c = _gate().checks(diamond, d);
+        assertFalse(c[17].checkable);
+        d.waitingPayments = LibLaunchReadiness.WaitingPaymentsIntent.NotServed;
+        vm.chainId(1);
+        c = _gate().checks(diamond, d);
+        assertTrue(c[17].checkable);
+        assertFalse(c[17].met);
+        vm.chainId(84532);
+        c = _gate().checks(diamond, d);
+        assertTrue(c[17].met);
+    }
+
+    /// @dev PRC-529 — a mainnet does not open with the access levels off, or
+    ///      while WETH or every other quote asset is outside the first level.
+    ///      A testnet states the same facts and may open.
+    function test_AccessLevels_EachGapIsNotMetOnAMainnetOnly() public {
+        _configure();
+        LibLaunchReadiness.Declared memory d = _d(address(0));
+        vm.chainId(1);
+        LibLaunchReadiness.Check[] memory c = _gate().checks(diamond, d);
+        assertEq(c[20].label, "access levels on, first level open");
+        assertTrue(c[20].checkable && c[20].met, "both assets in the first level");
+
+        _setLevel(stableQuote, LibVaipakam.RiskAccessLevel.BroadLiquid);
+        _expectLevelsNotMet(
+            d, "no quote asset besides WETH is in the first level: their readings have not confirmed the tier yet"
+        );
+        _setLevel(weth, LibVaipakam.RiskAccessLevel.BroadLiquid);
+        _expectLevelsNotMet(d, "WETH is not in the first level: its readings have not confirmed the tier yet");
+        vm.prank(admin);
+        ConfigFacet(diamond).setRiskAccessGateEnabled(false);
+        _expectLevelsNotMet(d, "the access levels are off (setRiskAccessGateEnabled)");
+
+        vm.chainId(84532);
+        c = _gate().checks(diamond, d);
+        assertTrue(c[20].checkable && c[20].met);
+        assertEq(c[20].detail, "the access levels are off (setRiskAccessGateEnabled)");
+    }
+
+    /// @dev A level read that fails is no answer: the row is NOT CHECKED.
+    function test_AccessLevels_AFailedReadIsNotChecked() public {
+        _configure();
+        vm.mockCallRevert(diamond, abi.encodeCall(RiskAccessFacet.assetRiskLevel, (weth)), "down");
+        LibLaunchReadiness.Check[] memory c = _gate().checks(diamond, _d(address(0)));
+        assertFalse(c[20].checkable);
+        assertFalse(c[20].met);
+        assertEq(c[20].detail, "assetRiskLevel() unreadable");
+    }
+
+    function _expectLevelsNotMet(LibLaunchReadiness.Declared memory d, string memory why) internal {
+        LibLaunchReadiness.Check[] memory c = _gate().checks(diamond, d);
+        assertTrue(c[20].checkable);
+        assertFalse(c[20].met);
+        assertEq(c[20].detail, why);
+    }
+
+    /// @dev A mainnet does not open while an announced fee rise waits; a
+    ///      testnet states it and may open.
+    function test_FeeRiseWaiting_IsNotMetOnAMainnetOnly() public {
+        _configure();
+        LibLaunchReadiness.Declared memory d = _d(address(0));
+        LibLaunchReadiness.Check[] memory c = _gate().checks(diamond, d);
+        assertEq(c[18].label, "no fee rise is waiting");
+        assertTrue(c[18].checkable && c[18].met);
+        assertEq(c[18].detail, "every fee is in force");
+        vm.mockCall(diamond, abi.encodeWithSignature("isFeeRiseWaiting()"), abi.encode(true));
+        vm.chainId(1);
+        c = _gate().checks(diamond, d);
+        assertTrue(c[18].checkable);
+        assertFalse(c[18].met);
+        assertEq(c[18].detail, "a fee rise is announced and not in force yet");
+        vm.chainId(84532);
+        c = _gate().checks(diamond, d);
+        assertTrue(c[18].met);
+    }
+
+    // ─── The sequencer uptime feed ───────────────────────────────────
+
+    /// @dev PRC-135: a main network with a sequencer is ready only with its
+    ///      published feed, one without only with none, an unlisted chain is
+    ///      not answered, and a testnet may run any feed.
+    /// @custom:spec PRC-135 functional
+    function test_SequencerFeed_ThePublishedOneOnEachNetwork() public {
+        _configure();
+        uint256[3] memory with = [uint256(42161), 8453, 10];
+        for (uint256 i; i < with.length; ++i) {
+            vm.chainId(with[i]);
+            _setSequencerFeed(address(new LaunchSequencerStub()));
+            _assertSequencerRow(true, false, "the price guard reads another feed, or none (its SequencerFeed entry)");
+            vm.startPrank(admin);
+            _setPublishedSequencerFeed();
+            vm.stopPrank();
+            _assertSequencerRow(true, true, "the price guard reads it");
+        }
+        uint256[3] memory without = [uint256(1), 56, 137];
+        for (uint256 i; i < without.length; ++i) {
+            vm.chainId(without[i]);
+            _assertSequencerRow(
+                true, false, "this network has no sequencer, but the price guard reads a feed (its SequencerFeed entry)"
+            );
+        }
+        vm.chainId(421614);
+        _assertSequencerRow(true, true, "a testnet with a feed set");
+        _setSequencerFeed(address(0));
+        _assertSequencerRow(true, true, "a testnet with no feed set");
+        for (uint256 i; i < without.length; ++i) {
+            vm.chainId(without[i]);
+            _assertSequencerRow(true, true, "none, and this network has no sequencer");
+        }
+        vm.chainId(999_999);
+        _assertSequencerRow(
+            false, false, "no published answer is listed for this chain id: add it to publishedSequencerFeed"
+        );
+    }
+
+    /// @dev The guard's sequencer feed, changed as its owner.
+    function _setSequencerFeed(address feed) internal {
+        vm.startPrank(admin);
+        LibTestPriceGuard.setAddress(diamond, PriceGuardState.Kind.SequencerFeed, feed);
+        vm.stopPrank();
+    }
+
+    function _assertSequencerRow(bool checkable, bool met, string memory detail) internal {
+        LibLaunchReadiness.Check memory c = _gate().checks(diamond, _d(address(0)))[19];
+        assertEq(c.label, "sequencer uptime feed is the published one");
+        assertEq(c.checkable, checkable, detail);
+        assertEq(c.met, met, detail);
+        assertEq(c.detail, detail);
+    }
+
     // ─── #3971: reward custody is active ─────────────────────────────
 
     /// @dev #3971 — a Diamond that keeps no reward custody (Unconfigured,
@@ -2867,7 +3085,7 @@ contract LaunchTest is Test {
     function test_RewardCustody_DoesNotApplyWithoutAReward() public {
         _configure();
         LibLaunchReadiness.Check[] memory c = _gate().checks(diamond, _d(address(0)));
-        assertEq(c.length, 17);
+        assertEq(c.length, 21);
         assertEq(c[13].label, "reward custody is active");
         assertTrue(c[13].checkable && c[13].met);
         assertEq(c[13].detail, "does not apply: the reward role is Unconfigured, which keeps no reward custody");
@@ -2943,7 +3161,7 @@ contract LaunchTest is Test {
     function test_UrgentRoute_MetBeforeHandover() public {
         _configure();
         LibLaunchReadiness.Check[] memory c = _gate().checks(diamond, _d(address(0)));
-        assertEq(c.length, 17);
+        assertEq(c.length, 21);
         assertEq(c[14].label, "the Timelock's urgent route is off");
         assertTrue(c[14].checkable && c[14].met);
         assertEq(c[14].detail, "owner has no code: no urgent route");

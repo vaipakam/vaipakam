@@ -19,6 +19,7 @@ import { readChainBook } from './chainBook';
 import { useChainRead } from '../reads/chainRead';
 import { BOOK_SIDES, BOOK_TABS, inBook, lapsed, readBookPage, type BookKind, type BookSide, type BookTab } from './book';
 import { collateralWords } from './collateralWords';
+import { collateralAssets } from './offerCollateral';
 import { offerLine } from './offerLine';
 
 type Hex = `0x${string}`;
@@ -129,7 +130,7 @@ export function OfferBook({ viewer, rentals = false, empty, token = null, onShow
   /** What this tab holds before the side and hide-mine filters: the book is
    *  empty only when this is, otherwise the filters hide what there is. */
   const inTab = listed.filter((c) => inBook(c.row, { tab, side: 'all', hide: null, token })).length;
-  const meta = useTokenMeta(all.flatMap((r) => [r.lendingAsset, r.collateralAsset, r.prepayAsset])).data;
+  const meta = useTokenMeta(all.flatMap((r) => [r.lendingAsset, ...collateralAssets(r), r.prepayAsset])).data;
   // "Nothing listed" only from a complete, current read with every record
   // understood; otherwise the failure or unread notice stands.
   const allRead = unread === 0 && (fromChain ? fromChain.notRead === 0n && chainBook.error === null : !failed && !book.hasNextPage);

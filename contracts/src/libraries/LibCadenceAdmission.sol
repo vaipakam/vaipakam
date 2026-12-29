@@ -4,10 +4,9 @@ pragma solidity ^0.8.29;
 
 import {LibCarried} from "./LibCarried.sol";
 import {LibVaipakam} from "./LibVaipakam.sol";
-import {LibLoanCollateral} from "./LibLoanCollateral.sol";
 import {LibNumeraireValueRead} from "./LibNumeraireValueRead.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
-import {OracleFacet} from "../facets/OracleFacet.sol";
+import {LibLiquidityRead} from "./LibLiquidityRead.sol";
 
 /**
  * @title LibCadenceAdmission
@@ -67,52 +66,33 @@ library LibCadenceAdmission {
     /// @notice The liquidity classes offer creation records for an offer's two
     ///         legs. A rental (`assetType` not ERC-20) carries no collateral
     ///         leg, so it records the collateral as Illiquid without pricing
-    ///         anything (#2949).
+    ///         anything (#2949). `opensLoan` is false only for a lender-sale
+    ///         vehicle ({LibLiquidityRead.classOf}); every other caller is
+    ///         refused while a leg's price is distrusted, so no offer records
+    ///         a class nobody could read.
     function legLiquidity(
         address lendingAsset,
         LibVaipakam.AssetType assetType,
-        address collateralAsset
+        address collateralAsset,
+        bool opensLoan
     )
         internal
         view
         returns (LibVaipakam.LiquidityStatus principalLiq, LibVaipakam.LiquidityStatus collateralLiq)
     {
-        principalLiq = OracleFacet(address(this)).checkLiquidity(lendingAsset);
+        principalLiq = LibLiquidityRead.classOf(lendingAsset, opensLoan);
         collateralLiq = assetType == LibVaipakam.AssetType.ERC20
-            ? OracleFacet(address(this)).checkLiquidity(collateralAsset)
+            ? LibLiquidityRead.classOf(collateralAsset, opensLoan)
             : LibVaipakam.LiquidityStatus.Illiquid;
     }
 
     /// @notice #3025 — the terms a loan opened from an offer with `principal`
     ///         funded is admitted on: the offer's asset, duration and cadence,
     ///         the principal actually funded, and both legs' liquidity read
-    ///         now, as loan creation reads it. Loan creation
-    ///         ({originationTermsFromFigures}) and every preview of an
-    ///         origination ({originationTermsFromMemory}) build their terms
-    ///         through one rule, so the check and its previews cannot disagree
-    ///         on what they test.
-    /// @notice The terms for an offer held in memory: a stored offer
-    ///         copied for a preview, or one a signed-offer fill would create
-    ///         (#3552). Same fields, same liquidity read. Named apart because a
-    ///         memory overload is ambiguous for every storage caller.
-    function originationTermsFromMemory(LibVaipakam.Offer memory offer, uint256 principal)
-        internal
-        view
-        returns (Terms memory t)
-    {
-        return _originationTerms(
-            offer.lendingAsset,
-            offer.assetType,
-            LibLoanCollateral.assetMem(offer),
-            LibLoanCollateral.assetTypeMem(offer),
-            offer.durationDays,
-            offer.periodicInterestCadence,
-            principal
-        );
-    }
-
-    /// @notice {originationTerms} from the figures carried to loan creation
-    ///         (#3851): the offer may not be stored.
+    ///         now, as loan creation reads it. Loan creation and every preview
+    ///         of an origination hand the same figures to the one host that
+    ///         builds these terms (#3851: the offer may not be stored), so the
+    ///         check and its previews cannot disagree on what they test.
     function originationTermsFromFigures(LibCarried.CadenceTerms calldata f)
         internal
         view
@@ -139,7 +119,7 @@ library LibCadenceAdmission {
         t.assetType = assetType;
         t.collateralAssetType = collateralAssetType;
         (t.principalLiquidity, t.collateralLiquidity) =
-            legLiquidity(lendingAsset, assetType, collateralAsset);
+            legLiquidity(lendingAsset, assetType, collateralAsset, true);
     }
 
     /// @notice Whether both legs qualify for periodic interest: liquid AND

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {NamedSettings} from "../lib/NamedSettings.sol";
 import {console} from "forge-std/console.sol";
 import {Vm} from "forge-std/Vm.sol";
 import {PositiveFlowsStaged} from "./PositiveFlowsStaged.sol";
@@ -301,7 +302,9 @@ contract PositiveFlowsMidpoints is PositiveFlowsStaged {
         uint256 loanId = _acceptAs(borrowerKey, offerId, address(weth), COLLATERAL_AMOUNT);
         vm.startBroadcast(borrowerKey);
         weth.approve(diamond, COLLATERAL_AMOUNT);
-        AddCollateralFacet(diamond).addCollateral(loanId, COLLATERAL_AMOUNT);
+        NamedSettings.send(
+            diamond, vm.addr(borrowerKey), abi.encodeCall(AddCollateralFacet.addCollateral, (loanId, COLLATERAL_AMOUNT))
+        );
         vm.stopBroadcast();
         require(
             LoanFacet(diamond).getLoanDetails(loanId).collateralAmount == 2 * COLLATERAL_AMOUNT,

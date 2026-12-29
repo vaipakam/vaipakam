@@ -7,6 +7,7 @@
  * and again right before signing, and measured from the transaction's own
  * `Approval` log. The receipt refreshes the page's own reads.
  */
+import { type FlowScope, flowKey, useFlowScope } from '../tx/flowKey';
 import { useState } from 'react';
 import { parseEventLogs, zeroAddress, type Log } from 'viem';
 import { useConfig } from 'wagmi';
@@ -23,6 +24,7 @@ import { ActionFlow, reviewIdentity, type Recheck } from '../ui/ActionFlow';
 import { Notice } from '../ui/Notice';
 import { clearTokenApprovalCall, positionNftForDiamond, readTokenApprovalOrNull } from './positionNft';
 import { positionTokenText } from './positionTokenText';
+import { missing } from '../tx/outcome';
 
 type Hex = `0x${string}`;
 
@@ -47,16 +49,17 @@ export function approvalCleared(logs: readonly Log[], nft: Hex, tokenId: bigint)
 }
 
 /** The store key one token's approval-removal flow keeps its state under. */
-export function approvalKey(chainId: number, tokenId: bigint): string {
-  return `position.approval.${chainId}.${tokenId.toString()}`;
+export function approvalKey(scope: FlowScope, tokenId: bigint): string {
+  return flowKey('position.approval', scope, tokenId);
 }
 
 /** The address an approval-removal flow already opened for this token was
  *  reviewed against, while that flow is open or holds a transaction; null
  *  otherwise. The page keeps such a flow mounted through its outcome even
  *  once the approval it removed reads as gone, until the reader closes it. */
-export function useApprovalFlowHeld(chainId: number, tokenId: bigint): Hex | null {
-  const key = approvalKey(chainId, tokenId);
+export function useApprovalFlowHeld(tokenId: bigint): Hex | null {
+  const flowScope = useFlowScope();
+  const key = approvalKey(flowScope, tokenId);
   const [reviewing] = useStoredValue<boolean>(`${key}:open`);
   const [openedTo] = useStoredValue<Hex>(`${key}:to`);
   const entry = useTxEntry(key);
@@ -82,7 +85,8 @@ export function TokenApprovalCard({
   const diamond = chain.diamondAddress;
   const account = own.account;
   const nft = positionNftForDiamond(diamond).nft;
-  const key = approvalKey(chain.chainId, tokenId);
+  const flowScope = useFlowScope();
+  const key = approvalKey(flowScope, tokenId);
   const [reviewing, setReviewing] = useStoredValue<boolean>(`${key}:open`);
   const [, setOpenedTo] = useStoredValue<Hex>(`${key}:to`);
   const [openedFor, setOpenedFor] = useStoredValue<string>(`${key}:openedFor`);
@@ -121,7 +125,7 @@ export function TokenApprovalCard({
     unwind: async () => null,
     measure: async (receipt) => {
       const label = text('position.approvalLeg');
-      return [approvalCleared(receipt.logs, nft, tokenId) ? { status: 'done', label } : { status: 'not-done', label, reason: text('position.approvalLegMissing') }];
+      return [approvalCleared(receipt.logs, nft, tokenId) ? { status: 'done', label } : missing(label, text('position.approvalLegMissing'))];
     },
   });
 

@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
+import {LibVaultLedger} from "../libraries/LibVaultLedger.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
@@ -14,7 +15,7 @@ import {LibAdvance} from "../libraries/LibAdvance.sol";
 import {LibDepositoryLedger} from "../libraries/LibDepositoryLedger.sol";
 import {LibReadyBalance} from "../libraries/LibReadyBalance.sol";
 import {LibFallback} from "../libraries/LibFallback.sol";
-import {LibPriceGuard} from "../libraries/LibPriceGuard.sol";
+import {LibInKindRate} from "../libraries/LibInKindRate.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 import {DiamondPausable} from "../libraries/LibPausable.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
@@ -23,9 +24,11 @@ import {MarketLedgerFacet} from "./MarketLedgerFacet.sol";
 import {ConsolidationFacet} from "./ConsolidationFacet.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibGasRefusal} from "../libraries/LibGasRefusal.sol";
+import {LibLenderSide} from "../libraries/LibLenderSide.sol";
 import {LibCloseoutFreeze} from "../libraries/LibCloseoutFreeze.sol";
 import {LibInterestLedger} from "../libraries/LibInterestLedger.sol";
 import {SellerClaimFacet} from "./SellerClaimFacet.sol";
+import {LenderRecoveryFacet} from "./LenderRecoveryFacet.sol";
 
 /**
  * @title  LenderSideFacet
@@ -83,7 +86,8 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
     /// @notice Money that arrived for `loanId`'s lender position paid
     ///         `interestPart` of the advance's interest and `principalPart` of
     ///         the advance, and was set aside for the slot owner. What is still
-    ///         owed after it is stated.
+    ///         owed after it is stated: for an advance the loan's end closed
+    ///         short, the two parts of its shortfall that are left.
     event AdvancePaidFromPosition(
         uint256 indexed loanId,
         address indexed asset,
@@ -95,16 +99,11 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
 
     /// @notice The advance on `loanId` closed. `shortfall` is what the loan's
     ///         end left unpaid (0 when paid in full): the slot owner's loss,
-    ///         owed by no one.
+    ///         owed by no one. Only money that was already on its way to the
+    ///         lender side when the loan ended (`getParkedHeldCount`,
+    ///         `getParkedLenderLeg`) lowers it when it arrives, each time
+    ///         stated by {AdvancePaidFromPosition} or {AdvanceInKindSplit}.
     event AdvanceClosed(uint256 indexed loanId, address indexed slotOwner, uint256 shortfall);
-    /// @notice #3396 — `loanId`'s lender side ended while `parkedRecords`
-    ///         open-loan payments still waited, parked in their payers'
-    ///         vaults. The advance stays open and is paid first from each of
-    ///         them as it is released (a cash final claim has already paid it
-    ///         what it could); the last release closes it, after the in-kind
-    ///         split where the end is in kind, any part then unpaid stated as
-    ///         its shortfall.
-    event AdvanceEndWaitsForParked(uint256 indexed loanId, address indexed slotOwner, uint256 parkedRecords);
     /// @notice A closed advance's stated shortfall grew by `added`: the
     ///         loan's final claim came in below what had been booked to it,
     ///         and the part the advance bears came off its set-aside.
@@ -117,14 +116,17 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
     ///         split after its one retry: `toAdvance` (`toAdvanceInterest` of
     ///         it standing for interest) set aside for the slot owner, the rest
     ///         the holder's claim. `priced` false: the fallback had no price,
-    ///         so the advance took the whole slice.
+    ///         so the advance took the whole slice. Also a slice that waited in
+    ///         its payer's vault past the loan's end, and pays the shortfall of
+    ///         the advance that end closed; `shortfall` is what is left of it.
     event AdvanceInKindSplit(
         uint256 indexed loanId,
         address indexed collateralAsset,
         uint256 slice,
         uint256 toAdvance,
         uint256 toAdvanceInterest,
-        bool priced
+        bool priced,
+        uint256 shortfall
     );
 
     /// @notice What was set aside for `loanId`'s advance moved into the slot
@@ -167,15 +169,6 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
 
     uint256 private constant YEAR = 365 days;
 
-    /// @dev #3396 — `Advance.endWaits`: what the last release of a parked
-    ///      open-loan payment books. A cash final claim was booked when it
-    ///      came (the advance first) and only its close waits; an in-kind
-    ///      claim waits whole, to be split as `bookFinal` was asked to split
-    ///      it (`inKind` true, or false behind a finished retry).
-    uint8 private constant END_WAITS_CLOSE = 1;
-    uint8 private constant END_WAITS_SPLIT_IN_KIND = 2;
-    uint8 private constant END_WAITS_SPLIT_AFTER_RETRY = 3;
-
     // ─── Diamond-internal booking ────────────────────────────────────────
 
     /// @inheritdoc ILenderSideHost
@@ -190,22 +183,25 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
      *         before the holder's: every open-loan interest payout passes the
      *         interest ledger's seam once (`LibInterestLedger.paySellersFirst`:
      *         the ledger's touch, the lifetime counter, then open seller
-     *         claims straight from `payer`, or from what the Diamond holds
-     *         when `payer` is zero). Hosted beside the held store's booking
+     *         claims straight from `payer`'s wallet, or from what the Diamond
+     *         holds of theirs when `fromDiamond`; a share the token refuses
+     *         waits in `payer`'s vault). Hosted beside the held store's booking
      *         so the leg host carries neither.
      * @return sellersGross The gross interest the claims took.
      * @return sellersNet   What left the payment for the sellers.
+     * @return sellersCredited What arrived for them.
      */
     function paySellersFirstOpen(
         uint256 loanId,
+        bool fromDiamond,
         address payer,
         address asset,
         uint256 interestGross,
         uint256 interestNet
-    ) external returns (uint256 sellersGross, uint256 sellersNet) {
+    ) external returns (uint256 sellersGross, uint256 sellersNet, uint256 sellersCredited) {
         _onlySelf();
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        return LibInterestLedger.paySellersFirst(s, s.loans[loanId], payer, asset, interestGross, interestNet);
+        return LibInterestLedger.paySellersFirst(s, s.loans[loanId], fromDiamond, payer, asset, interestGross, interestNet);
     }
 
     /**
@@ -230,6 +226,9 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
      *         interest that arrived (a token that charges on transfer delivers
      *         less; the interest counts first, at its own net-to-gross
      *         proportion); the holder's record states any short arrival.
+     *         `principal` of what was sent repays the loan's principal
+     *         (#3379): the part of it that arrived, after the interest, is
+     *         stated to the vault that funded the loan.
      * @return kept The holder's part.
      */
     function bookHeldArrival(
@@ -237,58 +236,128 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
         address asset,
         uint256 amount,
         uint256 interestGross,
-        uint256 interestNet
+        uint256 interestNet,
+        uint256 principal
     ) external returns (uint256 kept) {
         _onlySelf();
+        return _bookHeldArrival(
+            loanId,
+            asset,
+            amount,
+            interestGross,
+            interestNet,
+            principal,
+            LibVaipakam.storageSlot().loans[loanId].lenderTokenId,
+            LatePayment({late: false, principal: 0})
+        );
+    }
+
+    /**
+     * @notice #3396 — a payment parked with `payer` was moved into the stored
+     *         lender's vault: end its record and book the `arrived` amount as
+     *         {bookHeldArrival} books a delivered one.
+     * @dev    #3379 — its principal arrives now, stated for the position it
+     *         was parked under: the vault counts it only where that position
+     *         is the one it funded. What an earlier position was owed is not
+     *         stated, and anything the token kept on the way counts against
+     *         the principal stated, never for it.
+     */
+    function bookHeldRelease(uint256 loanId, address payer, uint256 arrived) external {
+        _onlySelf();
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.ParkedLeg memory p = s.parkedHeldLeg[loanId][payer];
+        delete s.parkedHeldLeg[loanId][payer];
+        --s.parkedHeldCount[loanId];
+        uint256 short = p.amount > arrived ? p.amount - arrived : 0;
+        _bookHeldArrival(
+            loanId,
+            p.asset,
+            arrived,
+            p.interestGross,
+            p.interestNet,
+            p.positionPrincipal > short ? p.positionPrincipal - short : 0,
+            p.positionTokenId,
+            LatePayment({late: true, principal: p.principalPart > short ? p.principalPart - short : 0})
+        );
+    }
+
+    /// @dev Whether an arrival waited in its payer's vault first, and how much
+    ///      of what arrived is principal the holder was still owed for it
+    ///      ({LibInterestLedger.principalSetAside}).
+    struct LatePayment {
+        bool late;
+        uint256 principal;
+    }
+
+    /// @dev The body of {bookHeldArrival} and {bookHeldRelease}.
+    function _bookHeldArrival(
+        uint256 loanId,
+        address asset,
+        uint256 amount,
+        uint256 interestGross,
+        uint256 interestNet,
+        uint256 principal,
+        uint256 positionTokenId,
+        LatePayment memory p
+    ) private returns (uint256 kept) {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Loan storage loan = s.loans[loanId];
         if (interestGross != 0 && s.sellerInterestClaims[loanId].length != 0) {
             (uint256 gross, uint256 net) = (interestGross, interestNet);
             if (amount < net) (gross, net) = ((gross * amount) / net, amount);
-            (uint256 sellersGross, uint256 sellersNet) =
+            (uint256 sellersGross, uint256 sellersNet,) =
                 SellerClaimFacet(address(this)).paySellersFromVault(loanId, loan.lender, asset, gross, net);
             (amount, interestGross, interestNet) =
                 (amount - sellersNet, interestGross - sellersGross, interestNet - sellersNet);
         }
+        // #3379 — a short arrival counts against the principal, never for it.
+        uint256 beyond = amount > interestNet ? amount - interestNet : 0;
+        // A payment that waited: the principal it carries was still owed, and
+        // after the loan's end it is shared by the order of the final recovery.
+        if (p.late) amount -= _shareLate(s, loanId, loan, p.principal, beyond);
         kept = LibCloseoutFreeze.holdActiveLenderShare(s, loanId, loan, asset, amount);
         LibInterestLedger.holderParked(s, loan, interestGross, interestNet, amount, kept);
-        // #3396 — the advance's end waited for this record (the last one
-        // still parked): it has arrived and paid the advance first, so the
-        // end is booked now, in the order of payment (LenderCashOutDesign
-        // §6.4): a booked cash claim closes the advance; an in-kind claim is
-        // split as it would have been.
-        LibVaipakam.Advance storage a = s.advances[loanId];
-        uint8 waits = a.endWaits;
-        if (waits != 0 && s.parkedHeldCount[loanId] == 0) {
-            a.endWaits = 0;
-            if (!a.open) return kept;
-            if (waits == END_WAITS_CLOSE) _close(s, loanId, a, true);
-            else _bookFinal(s, loanId, s.lenderClaims[loanId].amount, waits == END_WAITS_SPLIT_IN_KIND);
+        LibLenderSide.notePrincipalArrived(s, loan, positionTokenId, principal < beyond ? principal : beyond);
+    }
+
+    /// @dev What the open seller claims take of `beyond`, the part of a late
+    ///      payment that is not its interest
+    ///      ({LenderRecoveryFacet.takeFromLatePayment}). With none open it is the
+    ///      holder's whole, and only the principal owed falls.
+    function _shareLate(
+        LibVaipakam.Storage storage s,
+        uint256 loanId,
+        LibVaipakam.Loan storage loan,
+        uint256 principal,
+        uint256 beyond
+    ) private returns (uint256 toSellers) {
+        if (s.sellerInterestClaims[loanId].length != 0) {
+            return LenderRecoveryFacet(address(this)).takeFromLatePayment(loanId, principal, beyond);
         }
+        LibInterestLedger.principalReached(s, loan, principal);
     }
 
     /// @inheritdoc ILenderSideHost
     /// @dev The row's asset says what it is. A cash row in the principal
     ///      asset is booked (only its difference from what was booked before)
-    ///      and ends the advance, short if need be, unless the money has not
-    ///      reached the lender side's vault yet (a lender leg, cash or in
-    ///      kind, parked in the payer's vault: booked when it is released). An in-kind row is
-    ///      only recorded while the fallback still waits for its retry, and
-    ///      split when `inKind` says the retry is over (or when no fallback
-    ///      stands behind it).
-    ///      #3396 — while open-loan payments wait, parked in their payers'
-    ///      vaults, they reach the lender side later and pay an open advance
-    ///      first, so the advance is not closed (and its rest written off)
-    ///      before they arrive ({_endWaits}): a cash claim is booked at once
-    ///      (the advance first, so its interest stops on what arrived) and only
-    ///      the close waits; an in-kind claim is recorded and split later. The
-    ///      last release books what waited ({bookHeldArrival}).
+    ///      and ends the advance, short if need be. An in-kind row is only
+    ///      recorded while the fallback still waits for its retry (its cure
+    ///      would leave the advance open), and split when `inKind` says the
+    ///      retry is over (or when no fallback stands behind it).
+    ///      A row that has not reached the lender side's vault yet (a lender
+    ///      leg, cash or in kind, parked in the payer's vault) is booked or
+    ///      split when it is released, but the loan has ended all the same:
+    ///      the advance closes now, so its interest stops and its slot's room
+    ///      is free. The same holds for open-loan payments that still wait in
+    ///      their payers' vaults (#3396). Whatever arrives later pays the
+    ///      shortfall that close stated first, then the holder ({_book},
+    ///      {_splitInKind}).
     function bookFinal(uint256 loanId, uint256 amount, bool inKind) external returns (uint256 kept) {
         _onlySelf();
         return _bookFinal(LibVaipakam.storageSlot(), loanId, amount, inKind);
     }
 
-    /// @dev {bookFinal}'s body, also run by the last parked release.
+    /// @dev {bookFinal}'s body.
     function _bookFinal(LibVaipakam.Storage storage s, uint256 loanId, uint256 amount, bool inKind)
         private
         returns (uint256 kept)
@@ -297,24 +366,18 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
         LibVaipakam.Advance storage a = s.advances[loanId];
         LibVaipakam.ClaimInfo storage row = s.lenderClaims[loanId];
         bool inKindRow = row.asset != loan.principalAsset || row.assetType != LibVaipakam.AssetType.ERC20;
-        if (inKindRow && a.open) _fixInKindRate(s, loanId, a, inKind);
+        if (inKindRow && LibAdvance.owed(s, loanId)) LibInKindRate.ensure(s, loanId, row.asset);
 
+        if (inKindRow && !inKind && s.fallbackSnapshot[loanId].active) {
+            row.amount = amount; // the retry has not run yet
+            return amount;
+        }
         if (s.parkedLenderLeg[loanId].payer != address(0)) {
-            // Not arrived (a leg parked in the payer's vault, cash or in
-            // kind): booked, or split, when the leg is released into the
-            // lender side's vault.
             row.amount = amount;
+            if (a.open) _close(s, loanId, a, true);
             return amount;
         }
         if (inKindRow) {
-            if (!inKind && s.fallbackSnapshot[loanId].active) {
-                row.amount = amount; // the retry has not run yet
-                return amount;
-            }
-            if (_endWaits(s, loanId, a, inKind ? END_WAITS_SPLIT_IN_KIND : END_WAITS_SPLIT_AFTER_RETRY)) {
-                row.amount = amount;
-                return amount;
-            }
             kept = amount - _splitInKind(s, loanId, loan, a, row.asset, amount);
             row.amount = kept;
             return kept;
@@ -328,10 +391,9 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
         a.finalBooked = amount;
         kept = amount - a.finalToAdvance;
         row.amount = kept;
-        // The final claim is the loan's last arrival for its lender side
-        // unless a payment still waits parked (#3396): whatever the advance is
-        // still owed once the last one has arrived is its shortfall.
-        if (a.open && !_endWaits(s, loanId, a, END_WAITS_CLOSE)) _close(s, loanId, a, true);
+        // Whatever the advance is still owed at the loan's end is its
+        // shortfall.
+        if (a.open) _close(s, loanId, a, true);
     }
 
     /// @inheritdoc ILenderSideHost
@@ -430,6 +492,7 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
         // holder may spend only its Ready balance on it (#3344), on either
         // branch below.
         LibReadyBalance.spendViaHost(msg.sender, asset, amount);
+        uint256 principalBefore = a.principalOwed;
         if (LibSanctionedLock.mustFreezeParty(s, a.slotOwner)) {
             // Held for the flagged slot owner, as any flagged lender's are:
             // set aside in the paying holder's own vault, where it is, and
@@ -446,6 +509,9 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
             _payOne(loanId, a, msg.sender, asset, amount, ip);
             if (a.principalOwed == 0 && a.interestOwed == 0) _close(s, loanId, a, false);
         }
+        // #3379 B3 part 2c-3b — the holder repaid advance principal from their
+        // own money: the loan's principal it frees is theirs to renew again.
+        LibVaultLedger.lienAdvance(loan.lender, asset, loanId, principalBefore - a.principalOwed, false);
         emit AdvanceRepaidByHolder(loanId, msg.sender, asset, paid);
     }
 
@@ -474,6 +540,25 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
      */
     function getPastAdvances(uint256 loanId) external view returns (LibVaipakam.AdvancePast memory) {
         return LibVaipakam.storageSlot().advancePast[loanId];
+    }
+
+    /**
+     * @notice The rate `loanId`'s end in `collateralAsset` is divided at
+     *         between its holder and anyone else owed a part of the lender's
+     *         side (an advance, past lenders with unpaid interest).
+     * @return recorded Whether this end wrote a record. False while the loan
+     *                  runs, and when nobody but the holder is owed a part.
+     * @return num      Collateral units per `den` lending-asset units.
+     * @return den      See `num`; both 0 with `recorded` true says the loan
+     *                  ended without a rate.
+     */
+    function getInKindRate(uint256 loanId, address collateralAsset)
+        external
+        view
+        returns (bool recorded, uint256 num, uint256 den)
+    {
+        LibVaipakam.InKindRate storage k = LibVaipakam.storageSlot().inKindRates[loanId][collateralAsset];
+        return (k.recorded, k.num, k.den);
     }
 
     /**
@@ -514,6 +599,29 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
         a.accruedAt = uint64(block.timestamp);
     }
 
+    /// @dev What `a` is still paid first from an arrival: what it is owed while
+    ///      open, or its shortfall once the loan's end closed it.
+    function _due(LibVaipakam.Advance storage a) private view returns (uint256 interest, uint256 principal) {
+        if (a.open) return (a.interestOwed, a.principalOwed);
+        return (a.shortfallInterest, a.shortfall - a.shortfallInterest);
+    }
+
+    /// @dev Take `ip` of interest and `pp` of principal, both paid now, off
+    ///      what `a` is still due ({_due}). The slot's live principal falls
+    ///      with an open advance only: a shortfall left it when the advance
+    ///      closed ({_close}).
+    function _credit(LibVaipakam.Loan storage loan, LibVaipakam.Advance storage a, uint256 ip, uint256 pp) private {
+        a.interestPaid += ip;
+        if (a.open) {
+            a.interestOwed -= ip;
+            a.principalOwed -= pp;
+            if (pp != 0) _slot(loan, a, pp, 0);
+        } else {
+            a.shortfallInterest -= ip;
+            a.shortfall -= ip + pp;
+        }
+    }
+
     /// @dev The order of payment, for `amount` of `asset` that has arrived in
     ///      the stored lender's vault: the advance's interest, then the
     ///      advance; returns what it took. Never reverts for a figure.
@@ -528,21 +636,20 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
         uint256 amount
     ) private returns (uint256 part) {
         LibVaipakam.Advance storage a = s.advances[loanId];
-        if (!a.open || amount == 0 || asset != loan.principalAsset) return 0;
-        _accrue(a);
-        uint256 ip = amount < a.interestOwed ? amount : a.interestOwed;
+        if (!LibAdvance.owed(s, loanId) || amount == 0 || asset != loan.principalAsset) return 0;
+        if (a.open) _accrue(a);
+        (uint256 interestDue, uint256 principalDue) = _due(a);
+        uint256 ip = amount < interestDue ? amount : interestDue;
         uint256 left = amount - ip;
-        uint256 pp = left < a.principalOwed ? left : a.principalOwed;
+        uint256 pp = left < principalDue ? left : principalDue;
         part = ip + pp;
         if (part == 0) return 0;
-        a.interestOwed -= ip;
-        a.principalOwed -= pp;
-        a.interestPaid += ip;
         // Set aside where the money is. An arrival for the position is in the
-        // stored lender's vault, which is the advance's custody for its whole
-        // life (the stored lender cannot change while the position is locked:
-        // no sale or takeover migrates it and consolidation leaves it); only
-        // a holder's own repayment can sit elsewhere, listed by vault.
+        // stored lender's vault, which is the advance's custody while the
+        // position is locked (no sale or takeover migrates it and
+        // consolidation leaves it). A holder's own repayment, and a payment
+        // that arrives after the advance closed and the position moved, can
+        // sit elsewhere, listed by vault.
         if (vault == a.custody) {
             a.setAside += part;
             a.setAsideInterest += ip;
@@ -554,9 +661,10 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
         // Record a flag seen now, so the set-aside stays held for a flagged
         // slot owner through a later oracle outage (never reverts).
         LibSanctionedLock.mustFreezeParty(s, a.slotOwner);
-        emit AdvancePaidFromPosition(loanId, asset, ip, pp, a.principalOwed, a.interestOwed);
-        if (pp != 0) _slot(loan, a, pp, 0);
-        if (a.principalOwed == 0 && a.interestOwed == 0) _close(s, loanId, a, false);
+        _credit(loan, a, ip, pp);
+        (interestDue, principalDue) = _due(a);
+        emit AdvancePaidFromPosition(loanId, asset, ip, pp, principalDue, interestDue);
+        if (a.open && interestDue == 0 && principalDue == 0) _close(s, loanId, a, false);
     }
 
     /// @dev Add `part` (of which `ip` interest) to `vault`'s entry in the
@@ -606,26 +714,11 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
             uint256 interestBack = a.setAsideInterest - a.setAside;
             a.setAsideInterest = a.setAside;
             a.interestPaid = interestBack > a.interestPaid ? 0 : a.interestPaid - interestBack;
+            a.shortfallInterest += interestBack;
         }
         LibEncumbrance.unlienAdvanceSetAside(a.custody, a.setAsideAsset, fromAdvance);
         a.shortfall += fromAdvance;
         emit AdvanceShortfallRaised(loanId, a.slotOwner, fromAdvance, a.shortfall);
-    }
-
-    /// @dev #3396 — whether the advance's end must wait for open-loan
-    ///      payments still parked in their payers' vaults: only while the
-    ///      advance is open (a closed one has nothing left to be paid first).
-    ///      Records what the last release books (`kind`, one of the
-    ///      `END_WAITS_*` values) and states the wait.
-    function _endWaits(LibVaipakam.Storage storage s, uint256 loanId, LibVaipakam.Advance storage a, uint8 kind)
-        private
-        returns (bool)
-    {
-        uint256 parked = s.parkedHeldCount[loanId];
-        if (parked == 0 || !a.open) return false;
-        a.endWaits = kind;
-        emit AdvanceEndWaitsForParked(loanId, a.slotOwner, parked);
-        return true;
     }
 
     /// @dev Close the advance. `short`: whatever is still owed becomes the
@@ -637,6 +730,7 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
             _accrue(a);
             uint256 principalLeft = a.principalOwed;
             a.shortfall += principalLeft + a.interestOwed;
+            a.shortfallInterest += a.interestOwed;
             a.principalOwed = 0;
             a.interestOwed = 0;
             if (principalLeft != 0) _slot(s.loans[loanId], a, principalLeft, 0);
@@ -646,11 +740,11 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
     }
 
     /// @dev The in-kind split: the advance takes collateral worth what it is
-    ///      owed at the rate recorded for this end of the loan ({_fixInKindRate}:
-    ///      a fallback's own stored rate, or the rate read when a direct
-    ///      in-kind default wrote its claim), rounded up, lender first, capped
+    ///      owed at the rate recorded for this end of the loan
+    ///      ({LibInKindRate}), rounded up, lender first, capped
     ///      at the slice; all of it where there was no price. Closes the
-    ///      advance.
+    ///      advance, or lowers the shortfall of one the loan's end closed
+    ///      before the slice arrived.
     function _splitInKind(
         LibVaipakam.Storage storage s,
         uint256 loanId,
@@ -659,42 +753,36 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
         address asset,
         uint256 slice
     ) private returns (uint256 toAdvance) {
-        if (!a.open || slice == 0) return 0;
-        _accrue(a);
-        (uint256 num, uint256 den) = (a.inKindRateNum, a.inKindRateDen);
-        if (num == 0 || den == 0) {
+        if (!LibAdvance.owed(s, loanId) || slice == 0) return 0;
+        if (a.open) _accrue(a);
+        (uint256 interestDue, uint256 principalDue) = _due(a);
+        uint256 due = interestDue + principalDue;
+        (bool priced, LibFallback.Rate memory r) = LibInKindRate.read(s, loanId, asset);
+        (uint256 num, uint256 den) = (r.num, r.den);
+        if (!priced) {
             // No price: the whole slice goes to the advance and settles it;
             // its worth cannot be stated, so no shortfall is stated and the
             // interest part is in proportion to what was owed.
-            uint256 owed = a.interestOwed + a.principalOwed;
-            _setAsideInKind(loanId, loan, a, asset, slice, owed == 0 ? 0 : Math.mulDiv(slice, a.interestOwed, owed));
-            emit AdvanceInKindSplit(loanId, asset, slice, slice, a.inKindInterest, false);
-            a.interestPaid += a.interestOwed;
-            if (a.principalOwed != 0) _slot(loan, a, a.principalOwed, 0);
-            a.interestOwed = 0;
-            a.principalOwed = 0;
-            _close(s, loanId, a, false);
+            _setAsideInKind(loanId, loan, a, asset, slice, due == 0 ? 0 : Math.mulDiv(slice, interestDue, due));
+            _credit(loan, a, interestDue, principalDue);
+            emit AdvanceInKindSplit(loanId, asset, slice, slice, a.inKindInterest, false, 0);
+            if (a.open) _close(s, loanId, a, false);
             return slice;
         }
-        toAdvance = Math.mulDiv(a.interestOwed + a.principalOwed, num, den, Math.Rounding.Ceil);
+        toAdvance = Math.mulDiv(due, num, den, Math.Rounding.Ceil);
         if (toAdvance > slice) toAdvance = slice;
         // What the collateral covers, interest first (the order of payment),
         // and the collateral that stands for that interest, for the
         // treasury's cut.
         uint256 covered = Math.mulDiv(toAdvance, den, num);
-        if (covered > a.interestOwed + a.principalOwed) covered = a.interestOwed + a.principalOwed;
-        uint256 ic = covered < a.interestOwed ? covered : a.interestOwed;
+        if (covered > due) covered = due;
+        uint256 ic = covered < interestDue ? covered : interestDue;
         uint256 icInKind = Math.mulDiv(ic, num, den);
         if (icInKind > toAdvance) icInKind = toAdvance;
         _setAsideInKind(loanId, loan, a, asset, toAdvance, icInKind);
-        emit AdvanceInKindSplit(loanId, asset, slice, toAdvance, a.inKindInterest, true);
-        uint256 pc = covered - ic;
-        if (pc > a.principalOwed) pc = a.principalOwed;
-        a.interestPaid += ic;
-        a.interestOwed -= ic;
-        a.principalOwed -= pc;
-        if (pc != 0) _slot(loan, a, pc, 0);
-        _close(s, loanId, a, true);
+        _credit(loan, a, ic, covered - ic);
+        emit AdvanceInKindSplit(loanId, asset, slice, toAdvance, a.inKindInterest, true, due - covered);
+        if (a.open) _close(s, loanId, a, true);
     }
 
     /// @dev Set `toAdvance` of the collateral aside for the slot owner,
@@ -707,9 +795,21 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
         uint256 toAdvance,
         uint256 interestPart
     ) private {
+        address custody = a.custody;
+        if (custody != loan.lender) {
+            // The position moved after the advance closed: the collateral is
+            // in the new stored lender's vault, and cash still set aside in
+            // the old one is listed there, so `custody` names one vault.
+            if (a.setAside != 0) {
+                (uint256 cash, uint256 cashInterest) = (a.setAside, a.setAsideInterest);
+                a.setAside = 0;
+                a.setAsideInterest = 0;
+                _holdElsewhere(LibVaipakam.storageSlot(), loanId, a, custody, cash, cashInterest);
+            }
+            a.custody = loan.lender;
+        }
         a.inKindInterest += interestPart;
         a.inKindSetAside += toAdvance;
-        if (a.setAside == 0 && a.inKindSetAside == toAdvance) a.custody = loan.lender;
         // The advance's part is the slot owner's, not the holder's: where the
         // claim was already reserved for the holder, this part leaves that
         // reservation as it takes the advance's own lien, so the vault holds
@@ -718,51 +818,6 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
         LibEncumbrance.reduceLenderProceeds(loanId, loan.lender, asset, toAdvance);
         LibEncumbrance.lienAdvanceSetAside(loan.lender, asset, toAdvance);
         LibSanctionedLock.mustFreezeParty(LibVaipakam.storageSlot(), a.slotOwner);
-    }
-
-    /// @dev Record the rate an in-kind end of the loan is split at. A
-    ///      fallback's own stored rate while its snapshot stands (so its
-    ///      retry splits at the rate it was entered at, never one read
-    ///      later); otherwise, for a default that delivers the collateral
-    ///      directly, the rate read the first time its claim is written,
-    ///      which a parked leg's later release reuses. Only a genuine "no
-    ///      price" answer ({LibFallback.tryOracleRate}: a leg's feed is
-    ///      unavailable or its decimals unreadable) is recorded as final.
-    ///      Everything else reverts the step that wrote the claim: a
-    ///      distrusted price refuses the close-out (#666), and a caller
-    ///      that leaves too little gas for the read is refused by name
-    ///      ({LibPriceGuard.PriceReadOutOfGas}), so the gas limit of a
-    ///      permissionless default can never choose "no price" and hand the
-    ///      advance the whole lender slice. The flag is set only after the
-    ///      read returned.
-    ///      The fallback's rate (a recorded "no price" included) is copied
-    ///      while its snapshot stands, and FIXED once the fallback's in-kind
-    ///      end is final (`final_`: the slice settles in kind, the episode
-    ///      ends in this step). A slice parked then is released after the
-    ///      snapshot has closed, and its release splits at that fixed rate,
-    ///      never one read later (LenderCashOutDesign §6.6). Before that end
-    ///      the copy stays unfixed, so a cured fallback whose loan later ends
-    ///      another way reads its own rate then.
-    function _fixInKindRate(
-        LibVaipakam.Storage storage s,
-        uint256 loanId,
-        LibVaipakam.Advance storage a,
-        bool final_
-    ) private {
-        LibVaipakam.FallbackSnapshot storage snap = s.fallbackSnapshot[loanId];
-        if (snap.active) {
-            (a.inKindRateNum, a.inKindRateDen, a.inKindRateRead) = (snap.rateNum, snap.rateDen, final_);
-            return;
-        }
-        if (a.inKindRateRead) return;
-        LibVaipakam.Loan storage loan = s.loans[loanId];
-        // Both legs are read through Diamond self-calls to the guard: refuse
-        // by name, before the first one, unless it is sure of its budget.
-        LibPriceGuard.requireSelfReadGas();
-        (bool priced, LibFallback.Rate memory r) =
-            LibFallback.tryOracleRate(address(this), LibLoanCollateral.asset(loan), loan.principalAsset);
-        (a.inKindRateNum, a.inKindRateDen) = priced ? (r.num, r.den) : (0, 0);
-        a.inKindRateRead = true;
     }
 
     /// @dev Pay both set-asides (cash, then in kind) to the slot owner, the
@@ -818,7 +873,7 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
             ? 0
             // #3396 — a cut the treasury refuses stays in the custody vault
             // under a lien for the treasury; `cutPaid` is then 0.
-            : LibFacet.treasuryShareOrPark(1, custody, asset, cut, LibFeeFloor.interest(interest, a.treasuryFeeBps));
+            : LibFacet.treasuryShareOrPark(1, custody, loanId, asset, cut, LibFeeFloor.interest(interest, a.treasuryFeeBps));
         LibAdvancePayAuth.authorize(loanId, LibAdvancePayAuth.REPAYMENT, amount - cut);
         uint256 delivered = LibVaultOutflow.toAdvanceLender(custody, asset, amount - cut, loanId);
         LibAdvancePayAuth.clear(loanId, LibAdvancePayAuth.REPAYMENT);
@@ -832,7 +887,7 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
         LibFacet.crossFacetCall(
             abi.encodeCall(
                 MarketLedgerFacet.onSlotAdvance,
-                (a.slotOwner, loan.principalAsset, a.collateralAsset, a.slot, from, to)
+                (loan.id, a.slotOwner, loan.principalAsset, a.collateralAsset, a.slot, from, to)
             ),
             IVaipakamErrors.CrossFacetCallFailed.selector
         );

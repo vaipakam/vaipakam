@@ -94,6 +94,11 @@
             "name": "spendsPriorityCredit",
             "type": "bool",
             "internalType": "bool"
+          },
+          {
+            "name": "refusal",
+            "type": "bytes",
+            "internalType": "bytes"
           }
         ]
       }

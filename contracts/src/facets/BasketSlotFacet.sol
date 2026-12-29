@@ -132,7 +132,8 @@ contract BasketSlotFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamEr
                 || !LibIntentTerms.validLendUntil(terms.lendUntil)
         ) revert LenderIntentFacet.LenderIntentInvalidBounds();
         BasketFacet(address(this)).requireBasketLegsAdmitted(legs, lendingAsset, true);
-        LenderIntentViewFacet(address(this)).requireSlotAdmitted(lendingAsset, address(0), terms.minFillAmount);
+        (LibVaipakam.LiquidityStatus lendingLiq,) =
+            LenderIntentViewFacet(address(this)).requireSlotAdmitted(lendingAsset, address(0), terms.minFillAmount);
         LibLendingBalance.requireRoomForSlot(
             msg.sender,
             lendingAsset,
@@ -155,7 +156,9 @@ contract BasketSlotFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamEr
             lendUntil: terms.lendUntil,
             acceptsProRata: terms.acceptsProRata,
             linkKind: rate.linkKind,
-            linkMarginBps: rate.linkMarginBps
+            linkMarginBps: rate.linkMarginBps,
+            lendingLiquidity: lendingLiq,
+            collateralLiquidity: LibVaipakam.LiquidityStatus.Liquid
         });
         (address[] memory assets, uint16[] memory caps) = _writeLegs(s, lendingAsset, slot, legs);
 

@@ -123,7 +123,8 @@ contract LegacyConfidenceReadingFacet is IConfidencePoolReader {
             address[] memory pools,
             address[] memory stopped,
             address[] memory unread,
-            address lead
+            address lead,
+            address // the purchase side's, which this reading has not
         )
     {
         if (msg.sender != address(this)) revert IVaipakamErrors.UnauthorizedCrossFacetCall();

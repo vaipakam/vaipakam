@@ -74,104 +74,6 @@ el incidente del sector de abril de 2026, es de **3 verificadores
 requeridos + 2 opcionales, umbral 1-de-2**. La configuración por
 defecto de un solo verificador se rechaza en el gate de despliegue.
 
-<a id="dashboard.fee-discount-consent"></a>
-
-### Consentimiento de descuento en comisiones
-
-Una bandera de opt-in a nivel de billetera que convierte tu VPFI en
-un descuento de comisiones. **Como prestatario**, el descuento es una
-reducción directa de la Loan Initiation Fee, cobrada en el activo
-prestado al aceptarse el préstamo; no se debita nada de tu vault por
-ello. **Como prestamista**, el descuento de rendimiento se aplica en
-la liquidación y, si hay una referencia de precio de VPFI configurada,
-puede liquidarse en VPFI desde tu vault, dejándote la comisión íntegra
-en el activo prestado. Por defecto: desactivado.
-Desactivado significa que pagas el 100% de cada comisión en el
-activo principal; activado significa que se aplica el descuento
-ponderado por tiempo.
-
-Escalera de niveles:
-
-| Nivel | VPFI mínimo en vault                  | Descuento                          |
-| ----- | -------------------------------------- | ---------------------------------- |
-| 1     | ≥ `{liveValue:tier1Min}`               | `{liveValue:tier1DiscountBps}`%    |
-| 2     | ≥ `{liveValue:tier2Min}`               | `{liveValue:tier2DiscountBps}`%    |
-| 3     | ≥ `{liveValue:tier3Min}`               | `{liveValue:tier3DiscountBps}`%    |
-| 4     | > `{liveValue:tier4Min}`               | `{liveValue:tier4DiscountBps}`%    |
-
-El nivel se calcula contra tu saldo de vault **posterior al cambio** en
-el momento en que depositas o retiras VPFI. La tasa que realmente se
-cobra se resuelve en la liquidación a partir de tu nivel en ese
-instante: no se toma ningún promedio aparte sobre la vida de cada
-préstamo. La salvaguarda es el nivel mismo: un promedio ponderado en el
-tiempo de tu saldo diario durante una ventana reciente de como mucho 30
-días — un ajuste del protocolo, contada desde el día en que empezó tu
-tenencia actual y con los días más recientes pesando más. Ese promedio
-se rebaja después al nivel más bajo al que hayas caído en cualquier
-momento desde que empezó esa tenencia, mirando hasta 30 días atrás.
-
-**Son dos retrocesos distintos, y el segundo suele ser el más largo.**
-La ventana del promedio es configurable y puede fijarse por debajo de
-30 días; el retroceso del nivel más bajo no está atado a ella: abarca
-toda tu tenencia actual, con un tope de 30 días. Así que con una
-ventana de 14 días, una caída de hace 20 días sigue rebajando tu nivel
-aunque quede completamente fuera del promedio.
-
-Tu nivel es cero por completo hasta que hayas mantenido un saldo
-distinto de cero de forma **continua** durante un número mínimo de
-días, también un ajuste del protocolo. Ese contador arranca cuando tu
-saldo pasa de cero a positivo y sólo vuelve a empezar si regresa a
-cero: añadir a una tenencia que ya tenías no lo reinicia.
-
-Por eso un retiro muerde de inmediato en cada préstamo abierto en el
-que estés —no hay ventana de gracia donde tu nivel anterior (más alto)
-aún se aplique. Esto cierra el patrón de abuso en el que un usuario
-podría recargar VPFI justo antes del cierre de un préstamo, capturar el
-descuento del nivel completo y retirar segundos después. Fíjate en qué
-regla lo cierra: quien lleva tiempo manteniendo el saldo ya cumplió el
-periodo mínimo, así que el trabajo lo hace la regla del nivel más bajo
-—algo que un promedio no podría hacer, porque a un promedio lo levanta
-una recarga tardía y a un mínimo no.
-
-Frente a ese patrón concreto, la regla actual es la más fuerte de las
-dos. **No** es más estricta en todos los aspectos: como el retroceso
-del nivel más bajo alcanza como mucho 30 días, los primeros meses de
-nivel bajo de un préstamo largo acaban dejando de contar, mientras que
-un promedio sobre toda la vida del préstamo los habría conservado. El
-cambio reforzó la defensa contra la recarga breve y acortó la memoria.
-
-**Eso vale para la comisión sobre intereses del prestamista.** La tasa del
-prestatario para la comisión de iniciación se lee una sola vez al aceptarse el
-préstamo; después, ni un retiro ni una recarga la mueven.
-
-El descuento se aplica a la comisión por rendimiento del prestamista
-en la liquidación, y a la Loan Initiation Fee del prestatario, donde
-es una **reducción directa de la comisión que pagas en el activo
-prestado**, aplicada al aceptarse el préstamo. No se retira VPFI de
-tu vault para pagar esa comisión, y no hay ningún reembolso que
-reclamar después.
-
-> **Si esperas un reembolso de la Loan Initiation Fee, lee esto.**
-> Un modelo anterior cobraba la comisión completa en VPFI por
-> adelantado, la mantenía en custodia durante toda la vida del
-> préstamo y devolvía una parte al reclamar. **Esa vía se ha
-> eliminado.** Nunca se abrió ningún préstamo con ella, así que
-> ningún préstamo tiene VPFI retenido contra su comisión de inicio
-> ni reembolso pendiente: esperarlo sería esperar un dinero que no
-> puede llegar.
-
-> **El gas de red es independiente.** El descuento anterior se
-> aplica a las **comisiones del protocolo** de Vaipakam (Comisión
-> sobre Rendimiento `{liveValue:treasuryFeeBps}`%, Loan Initiation
-> Fee). La **comisión de gas de
-> la red blockchain** que requiere cada acción on-chain — pagada a
-> los validadores en Base / Sepolia / Arbitrum / etc. al crear una
-> oferta, aceptar, repagar, reclamar, retirar, etc. — no es un cargo
-> del protocolo. Vaipakam nunca la recibe; la red sí. No puede
-> aplicársele tier ni reembolso, y varía con la congestión de la
-> cadena en el momento del envío, no con el tamaño del préstamo ni
-> con tu nivel de VPFI.
-
 <a id="dashboard.rewards-summary"></a>
 
 ### Tus recompensas VPFI
@@ -395,31 +297,6 @@ derechos de uso de ERC-4907, o el hook equivalente de alquiler de
 ERC-1155), de modo que el arrendatario tiene derechos pero no
 puede transferir el NFT.
 
-<a id="create-offer.collateral"></a>
-
-### Colateral
-
-Especificación del activo de colateral en la oferta. Dos clases de
-liquidez:
-
-- **Líquido** — tiene un feed de precio de Chainlink registrado
-  Y al menos un pool de Uniswap V3 / PancakeSwap V3 / SushiSwap V3
-  con ≥ $1M de profundidad en el tick actual. Aplica la matemática
-  de LTV y HF; una liquidación basada en HF enruta el colateral
-  por un failover de 4 DEX (0x → 1inch → Uniswap V3 → Balancer
-  V2).
-- **Ilíquido** — cualquier cosa que falle lo anterior. Valorado
-  en $0 on-chain. Sin matemática de HF. En default, el colateral
-  íntegro se transfiere al prestamista. Ambas partes deben
-  reconocer explícitamente el riesgo de colateral ilíquido en la
-  creación / aceptación de la oferta para que la oferta quede
-  registrada.
-
-El oráculo de precios tiene un quórum secundario de tres fuentes
-independientes (Tellor, API3, DIA) usando una regla de decisión
-suave 2-de-N por encima del feed primario de Chainlink. Pyth fue
-evaluado y no adoptado.
-
 <a id="create-offer.collateral:lender"></a>
 
 #### Si eres el prestamista
@@ -462,27 +339,6 @@ que firmes. Vaipakam es non-custodial: no hay clave de admin que
 pueda revertir una transacción ya ejecutada. Existen palancas de
 pausa sólo en contratos expuestos a cross-chain, sujetas a un
 timelock, y no pueden mover activos.
-
-<a id="create-offer.risk-disclosures:lender"></a>
-
-#### Si eres el prestamista
-
-- **Riesgo de smart contract** — el código del contrato es
-  inmutable en runtime; auditado pero no formalmente verificado.
-- **Riesgo de oráculo** — la obsolescencia de Chainlink o la
-  divergencia en la profundidad de los pools puede demorar una
-  liquidación basada en HF más allá del punto donde el colateral
-  cubre el principal. El quórum secundario (Tellor + API3 + DIA,
-  suave 2-de-N) captura derivas grandes, pero un sesgo pequeño aún
-  puede erosionar la recuperación.
-- **Slippage de liquidación** — el failover de 4 DEX enruta a la
-  mejor ejecución que pueda encontrar, pero no puede garantizar
-  un precio específico. La recuperación es neta de slippage y del
-  `{liveValue:treasuryFeeBps}`% de tesorería sobre intereses.
-- **Defaults con colateral ilíquido** — el colateral se transfiere
-  íntegro a ti en el momento del default. No tienes recurso si el
-  activo vale menos que el principal más los intereses
-  acumulados.
 
 <a id="create-offer.risk-disclosures:borrower"></a>
 
@@ -761,97 +617,6 @@ distintas, superficializadas en diferentes etapas del protocolo:
 
 ## Centro de reclamaciones
 
-<a id="claim-center.claims"></a>
-
-### Fondos reclamables
-
-Las reclamaciones son de tipo pull por diseño —los eventos
-terminales dejan los fondos en custodia del protocolo y el poseedor
-del NFT de posición llama a reclamar para moverlos. Ambos tipos de
-reclamación pueden estar en la misma billetera al mismo tiempo. Las
-pestañas específicas por rol más abajo describen cada una.
-
-Cada reclamación quema el NFT de posición del poseedor de forma
-atómica. El NFT *es* el instrumento al portador —transferirlo
-antes de reclamar le da al nuevo poseedor el derecho a cobrar.
-
-<a id="claim-center.claims:lender"></a>
-
-#### Si eres el prestamista
-
-La reclamación del prestamista devuelve:
-
-- Tu principal de vuelta a tu billetera en esta cadena.
-- Los intereses acumulados menos el recorte de tesorería fijado al
-  crear tu préstamo (`{liveValue:treasuryFeeBps}`% para préstamos
-  creados a la tasa actual). Ese corte se
-  reduce a su vez por tu acumulador de descuento de comisiones
-  VPFI ponderado por tiempo cuando el consentimiento está
-  activado.
-
-Reclamable apenas el préstamo alcanza un estado terminal (Settled,
-Defaulted o Liquidated). El NFT de posición de prestamista se
-quema en la misma transacción.
-
-<a id="claim-center.claims:borrower"></a>
-
-#### Si eres el prestatario
-
-La reclamación del prestatario devuelve, dependiendo de cómo se
-liquidó el préstamo:
-
-- **Repago total / preclose / refinance** — tu canasta de
-  colateral de vuelta. No llega con ella ningún reembolso de la
-  Loan Initiation Fee: tu descuento ya se restó de la comisión al
-  aceptarse el préstamo.
-- **Una venta prepay que liquide el préstamo** — el colateral va al
-  comprador, no vuelve a ti. Recibes el precio de venta menos el
-  derecho del prestamista, el recorte de tesorería y las comisiones
-  de vendedor que llevara el listado, pagado a quien tenga el NFT
-  de posición de prestatario.
-- **Swap-to-repay** — tu colateral se vende para cubrir la deuda,
-  hasta un techo que tú fijas. Si lo fijas con holgura puede
-  consumirse más de lo que la deuda exigía estrictamente; lo que no
-  se consuma vuelve a ti. Un excedente en el activo del propio
-  préstamo se paga normalmente de forma directa al titular del NFT
-  de prestatario en vez de esperar como reclamación — salvo que ese
-  titular esté bajo un bloqueo por sanciones, en cuyo caso queda
-  retenido como reclamación.
-- **Liquidación por HF o default** — compruébalo igualmente,
-  puede quedar un excedente. Sólo se toma el valor suficiente
-  para cubrir al liquidador, al prestamista y al tesoro, y el resto
-  queda registrado como tu reclamación. Su FORMA depende de una sola cosa: si el
-  colateral se VENDIÓ o se ENTREGÓ. Vendido —es decir, enrutado
-  hacia fuera por un exchange— y el residuo te llega en el activo
-  principal del préstamo. Entregado, y lo que queda es el colateral
-  mismo, gravado en tu bóveda. Más de una cosa lo entrega, y ninguna depende de por cuál cierre hayas
-  pasado: un liquidador que toma el colateral directamente con
-  descuento, un cierre que se casa internamente contra una posición
-  opuesta en lugar de ir a un exchange, y una venta que no pudo completarse — ahí el colateral te llega salvo que el prestamista aporte una
-  cotización que funcione al reclamar — entonces cobras en el activo
-  del préstamo; la mayoría de las reclamaciones no aportan ninguna. Tanto la liquidación
-  ordinaria como un default por tiempo intentan ese casamiento
-  interno ANTES de acudir a un exchange, así que ninguna de esas dos
-  vías acaba siempre igual — por eso lo que hay que leer es la
-  reclamación, no la vía. La vía con descuento sí es previsible,
-  pero al revés: ni vende ni casa internamente, así que lo que te
-  deja es siempre el colateral. Una liquidación
-  parcial no es un cierre en absoluto — el préstamo sigue abierto
-  y no se crea ninguna reclamación. Consulta la reclamación en
-  lugar de suponer cuál tienes. En un default sobre un activo ilíquido suele irse la
-  canasta entera y no queda nada — y en esa vía es la regla, no un
-  resultado desafortunado.
-
-El NFT de posición de prestatario se quema cuando reclamas, no
-cuando se resuelve el préstamo — así que un excedente dejado por
-una liquidación sigue ahí para recogerlo después. Que el NFT siga
-existiendo no prueba por sí solo que haya excedente: si una
-liquidación no dejó nada, no hay nada que recoger, reclamar se
-rechaza y el NFT puede quedarse igualmente.
-Lee la reclamación, no el NFT.
-
----
-
 <a id="chapter.activity"></a>
 
 ## Actividad
@@ -1048,23 +813,6 @@ completa del colateral en default —ambas partes consintieron en
 la creación de la oferta vía el reconocimiento de riesgo de
 iliquidez.
 
-<a id="loan-details.collateral-risk:lender"></a>
-
-#### Si eres el prestamista
-
-La canasta de colateral que asegura este préstamo es tu
-protección. Un HF por encima de 1,0 significa que la posición
-está sobrecolateralizada respecto del umbral de liquidación. A
-medida que HF deriva hacia 1,0, tu protección se estrecha. Una
-vez que HF cae por debajo de 1,0, cualquiera (tú incluido) puede
-llamar a liquidar, y el protocolo enruta el colateral por el
-failover de 4 DEX para tu activo principal. La recuperación es
-neta de slippage.
-
-Para colateral ilíquido, en default la canasta se transfiere
-íntegra a ti en el momento del default —cuánto vale en realidad
-en el mercado abierto es problema tuyo.
-
 <a id="loan-details.collateral-risk:borrower"></a>
 
 #### Si eres el prestatario
@@ -1109,47 +857,6 @@ del rol:
 - **Disparar liquidación** — cuando HF cae por debajo de 1,0.
 - **Marcar default** — cuando el periodo de gracia ha expirado
   sin repago total.
-
-<a id="loan-details.actions:lender"></a>
-
-#### Si eres el prestamista
-
-- **Reclamar como prestamista** — sólo en estados terminales. Devuelve
-  principal más intereses menos el recorte de tesorería fijado al
-  crear tu préstamo (`{liveValue:treasuryFeeBps}`% para préstamos
-  creados a la tasa actual; reducido aún más por tu descuento de
-  interest-fee VPFI ponderado por tiempo cuando el consentimiento está
-  activado). Quema el NFT de
-  posición de prestamista.
-- **Iniciar retiro anticipado** — pone el NFT de posición de
-  prestamista a la venta a un precio que tú eliges. Un comprador
-  que complete la venta se hace cargo de tu lado; recibes lo
-  recaudado. Cancelable antes de que la venta se complete.
-- Opcionalmente delegable a un keeper que tenga el permiso de
-  acción relevante —ver Configuración de keepers.
-
-<a id="loan-details.actions:borrower"></a>
-
-#### Si eres el prestatario
-
-- **Repagar** — total o parcial. El parcial reduce el saldo
-  pendiente y sube HF; el total dispara la liquidación terminal.
-- **Preclose directo** — paga el monto pendiente desde tu
-  billetera ahora y libera colateral.
-- **Preclose offset** — vende parte del colateral vía el router
-  de swap del protocolo, repaga con lo recibido, y devuelve el
-  remanente. Dos pasos: iniciar, luego completar.
-- **Refinanciar** — publica una oferta de prestatario con nuevos
-  términos; una vez que un prestamista acepta, completar el
-  refinance intercambia los préstamos atómicamente sin que el
-  colateral salga de tu vault.
-- **Reclamar como prestatario** — sólo en estados terminales. Devuelve el
-  colateral en repago total; en default o liquidación puede quedar un
-  excedente, ya que sólo se toma el colateral que exigen la deuda y
-  el coste de cerrarla — véase la sección del Claim Center más
-  arriba. Quema el NFT de posición de prestatario.
-
----
 
 <a id="matching-opensea-offers-on-a-prepay-listing"></a>
 
@@ -1318,22 +1025,6 @@ El prestamista absorbe el déficit. No existe ninguna reclamación posterior con
 
 Ejemplo práctico: mismo préstamo de 1000 USDC / 0.6 WETH, pero el ETH cae a $1500 / WETH. El colateral ahora vale $900; la deuda es de $1050. El prestamista recibe los 0.6 WETH íntegros (valor de $900), tesorería 0, prestatario 0.
 
-<a id="liquidation-mechanics.case-3"></a>
-
-### Caso 3 — Quórum del oráculo NO DISPONIBLE
-
-El camino del "quórum oscuro". La obsolescencia de Chainlink supera el techo de volatilidad Y el quórum secundario 2-de-N no puede ponerse de acuerdo (cada secundario está fuera de línea o discrepa con el primario). El protocolo no tiene un precio confiable para ninguno de los lados del préstamo, por lo que no puede calcular una división justa.
-
-Qué sucede:
-
-- El prestamista recibe **TODO** el colateral incautado, en el activo de colateral, **independientemente del valor calculado** (porque ningún cálculo es confiable).
-- La tesorería no recibe nada.
-- El prestatario no recibe nada.
-
-Mismo pago que el Caso 2, pero alcanzado por una razón fundamentalmente diferente: el protocolo no está decidiendo que "el colateral vale menos que la deuda" — está decidiendo "No puedo confiar en ningún número aquí, así que el prestamista recibe la canasta incautada completa y absorbe lo que sea que valga en el mercado abierto".
-
-Se emite un evento on-chain diferente (`LiquidationFallbackOracleUnavailable`) para que los auditores puedan distinguir los dos caminos en el análisis post-mortem.
-
 <a id="liquidation-mechanics.case-4"></a>
 
 ### Caso 4 — Activo ilíquido en cualquier lado
@@ -1347,44 +1038,6 @@ Qué sucede al momento del default:
 - El activo puede valer materialmente más o menos que el monto adeudado. Sin garantía de reventa.
 
 Ambas partes consintieron esto cuando se creó la oferta — la cláusula de activos ilíquidos de las Divulgaciones de Riesgo cubre exactamente este caso. No puedes llegar a esta rama a menos que ambas partes hayan elegido a sabiendas realizar un préstamo que involucre un activo ilíquido.
-
-<a id="liquidation-mechanics.why-in-kind"></a>
-
-### ¿Por qué en especie, por qué no siempre efectivo?
-
-Tres razones por las que el protocolo paga en unidades del activo de colateral en lugar de cambiar siempre al activo prestado:
-
-- **Corte de Secuenciador / DEX**: cuando el protocolo no puede ejecutar un swap de forma segura (slippage > 6%, liquidez escasa, reversión de DEX, secuenciador caído), la acción más segura es entregar lo que ya tiene — el colateral incautado — directamente. Forzar un swap a cualquier costo consolidaría las pérdidas.
-- **Escenario de cisne negro**: en cascadas volátiles, un camino con oráculo disponible puede desaparecer en cuestión de minutos. Mantener el respaldo en especie pre-instalado permite que el protocolo siga funcionando incluso cuando cada fuente de precio está degradada.
-- **Recuperación por par de contrapartes**: al momento de reclamar, el prestamista (o su bot keeper) obtiene una segunda oportunidad a través del failover completo de 4 DEX. Si las condiciones se han normalizado para entonces, pueden vender el colateral en especie por el activo prestado a través de la misma infraestructura de enrutamiento que intentó el camino al momento de la liquidación.
-
-<a id="liquidation-mechanics.claim-time-retry"></a>
-
-### Reintento al momento de reclamar
-
-`ClaimFacet.claimAsLenderWithRetry` permite que el prestamista (o un keeper que actúe sobre el NFT del prestamista) proporcione una lista de reintentos ordenada de llamadas a adaptadores de swap (0x → 1inch → Uniswap V3 → Balancer V2) cuando el préstamo está en `FallbackPending`. La librería itera la lista, confirma al primer éxito, y reescribe las reclamaciones del prestamista + prestatario a ingresos en el activo principal.
-
-El fracaso total deja intacta la división de colateral registrada y transiciona el préstamo de forma terminal a Defaulted — momento en el cual el prestamista toma el colateral en especie y es libre de venderlo a través de cualquier vía externa.
-
-<a id="liquidation-mechanics.internal-match-rescue"></a>
-
-### Rescate por match interno pre-reclamación
-
-Antes de que se ejecute cualquier swap externo — en la liquidación por HF, en el default por tiempo, Y al momento de reclamar — el protocolo primero verifica si existe un **préstamo en dirección opuesta** que pueda liquidar este sin ninguna intervención de DEX.
-
-Si el préstamo A necesita vender WETH por USDC y el préstamo B necesita vender USDC por WETH, los dos pueden emparejarse directamente: el colateral de A cubre la deuda de B y viceversa, valorado al oráculo del protocolo. Sin agregador, sin slippage, sin comisión de swap. El prestatario conserva mucho más de su colateral; el prestamista es compensado al precio del oráculo.
-
-Este camino de match interno se ejecuta automáticamente:
-
-- **En la liquidación por HF**: cuando un keeper llama a liquidar y existe una contraparte opuesta, el protocolo liquida internamente en lugar de realizar el swap. El keeper sigue ganando un incentivo de matcher.
-- **En el default por tiempo**: misma verificación antes del swap por default.
-- **Al momento de reclamar**: cuando un prestamista reclama un préstamo estancado en `FallbackPending`, el protocolo vuelve a verificar si hay una contraparte opuesta. Esta es una verdadera segunda oportunidad: el grupo de préstamos emparejables crece continuamente, por lo que una contraparte que no existía cuando la liquidación falló por primera vez puede existir para cuando reclames.
-
-Un préstamo que terminó en `FallbackPending` porque su swap al momento de la liquidación falló *transitoriamente* (un pico momentáneo de slippage, una reversión de DEX, un tick de oráculo obsoleto) es un candidato ideal para el rescate — el colateral subyacente suele ser todavía perfectamente líquido, y un préstamo opuesto puede liquidarlo limpiamente. El protocolo solo requiere que el oráculo aún pueda valorar el activo; no requiere que el DEX tenga profundidad, porque un match interno nunca toca un DEX.
-
-Si no existe una contraparte opuesta, el protocolo cae en el camino del agregador externo descrito anteriormente. El match interno es una optimización de "mejor si está disponible", nunca un bloqueador.
-
----
 
 <a id="chapter.allowances"></a>
 
@@ -1745,22 +1398,6 @@ Revierte si HF bajo los nuevos términos quedaría por debajo de
 Esta página es sólo para prestatarios —el preclose lo inicia el
 prestatario sobre su préstamo.
 
-<a id="preclose.overview"></a>
-
-### Sobre el preclose
-
-Una terminación anticipada impulsada por el prestatario. Dos
-caminos:
-
-- **Directo** — paga el monto pendiente (principal + intereses
-  acumulados) desde tu billetera y libera colateral.
-- **Offset** — inicia el offset para vender parte del colateral
-  vía el failover de swap de 4 DEX del protocolo por el activo
-  principal, completa el offset para repagar con lo recibido, y
-  el remanente del colateral te vuelve.
-
-No hay penalización fija de cierre anticipado.
-
 <a id="preclose.position-summary"></a>
 
 ### Tu posición actual
@@ -1783,19 +1420,6 @@ pendiente). Dos salidas:
 - **Cancelar offset** — aborta; el colateral queda bloqueado, el
   préstamo sin cambios. Úsalo cuando el swap se movió contra ti
   entre iniciar y completar.
-
-<a id="preclose.choose-path"></a>
-
-### Elige un camino
-
-El camino directo consume liquidez de billetera en el activo
-principal. El camino offset consume colateral vía swap en DEX;
-preferido cuando no tienes el activo principal a la mano o
-cuando quieres salir también de la posición de colateral. El
-slippage del offset está limitado por el mismo failover de 4 DEX
-usado para liquidaciones (0x → 1inch → Uniswap V3 → Balancer V2).
-
----
 
 <a id="chapter.early-withdrawal-lender"></a>
 
@@ -1903,37 +1527,6 @@ Dos resultados:
 Si deseas un registro público on-chain que afirme que cierto saldo de tokens en tu vault NO es tuyo, el protocolo proporciona una función `disownUntracked(kind, asset, tokenId)`. Emite un evento (`UntrackedDisowned`) y no cambia nada más — los tokens se quedan en el vault como antes. Útil en disputas de cumplimiento si un CEX o regulador pregunta "¿recibió estos fondos?": puedes señalar el evento on-chain.
 
 La función disown está expuesta solo a través de llamada directa al contrato por ahora; el frontend de Vaipakam no la muestra como un botón. Usa una interfaz "Write Contract" de un explorador de bloques o una herramienta de interacción con contratos para llamarla.
-
-<a id="chapter.how-vpfi-discounts-work"></a>
-
-## Cómo funcionan los descuentos VPFI
-
-El VPFI que tienes en tu vault en Base, la cadena canónica, te da un
-descuento en las comisiones propias del protocolo, en todas las
-cadenas donde funciona la plataforma. Cuanto más tengas, y cuanto más
-tiempo lo hayas tenido, más alto es tu tier y mayor el descuento. Los
-tiers están en la [escala de tiers](#dashboard.fee-discount-consent)
-más arriba; la gobernanza puede cambiarlos.
-
-A qué se aplica el descuento:
-
-- **Como prestamista**, a la comisión sobre intereses que el protocolo
-  retiene de los intereses que ganas. Se lee cada vez que se liquidan
-  intereses, por ejemplo en el reembolso, el cierre anticipado o la
-  refinanciación, con tu tier en ese momento, no con el que tenías al
-  empezar el préstamo.
-- **Como prestatario**, a la Loan Initiation Fee que se cobra al
-  empezar el préstamo. Se lee una sola vez, al aceptarse, y queda
-  fijada para ese préstamo. Solo se aplica si el activo prestado es
-  líquido; un préstamo ilíquido paga la comisión completa.
-
-El descuento se resta de la propia comisión, en el activo del
-préstamo, y ningún VPFI sale de tu vault por ello. La única excepción
-es el descuento del prestamista en un despliegue que configure una
-referencia de precio de VPFI: allí puede liquidarse en VPFI desde tu
-vault. No hay ninguna configurada en el lanzamiento. Este capítulo
-trata de ese descuento por tenencia. Un modo de comisión de pago
-distinto, «Full», sigue desactivado salvo que un despliegue lo active.
 
 <a id="vpfi-discounts.turning-on"></a>
 
@@ -2055,51 +1648,6 @@ de tenencia o el promedio ha alcanzado tu saldo—, nada en Base lo nota
 hasta la próxima actualización de tu registro de tier. La llamada para
 refrescar el tier hace esa actualización cuando tú quieras; la
 aplicación solo la hace por ti cuando desactivas el descuento.
-
-<a id="vpfi-discounts.operators"></a>
-
-### Para operadores
-
-La parte cross-chain del descuento necesita esta configuración. Se
-detalla aquí para quien opere su propio despliegue.
-
-**En Base:**
-
-- `VPFITokenFacet.setCanonicalVPFIChain(true)`. Sin esto, Base calcula
-  los tiers pero no los envía a ninguna parte.
-- `RewardReporterFacet.setRewardMessenger` apuntando al
-  `VaipakamRewardMessenger`, y `setBroadcastDestinations` del
-  messenger con todas las demás cadenas.
-- Un presupuesto de difusión con fondos:
-  `ProtocolBroadcastFacet.topUpBroadcastBudget()` (payable). Un
-  presupuesto vacío no bloquea nada. Cada entrega que no puede pagar
-  queda pendiente y emite `TierPushDeferred` con el motivo, y
-  `getTierPushStatus(user)` muestra el estado de cada cadena para un
-  usuario. Un presupuesto escaso hace que las demás cadenas apliquen
-  tiers antiguos durante más tiempo: vigila los aplazamientos y
-  recarga.
-
-**En cada una de las demás cadenas:**
-
-- `RewardReporterFacet.setRewardMessenger(addr)`: el único remitente
-  cuyas actualizaciones de tier acepta la cadena.
-- `RewardReporterFacet.setBaseChainId(chainId)`: el id de cadena EVM de
-  Base (8453 en mainnet, 84532 en Base Sepolia), no su selector de
-  cadena CCIP.
-- `ConfigFacet.setMirrorTierMaxAgeSec(seconds)`: cuánto tiempo cuenta
-  una copia (60 días por defecto; se rechazan valores por debajo de 30
-  días). Bajarlo surte efecto en la siguiente lectura.
-
-**Cambiar la tabla de tiers:**
-
-- `setVpfiTierThresholds` y `setVpfiTierDiscountBps` en Base hacen
-  avanzar la versión de la tabla. Otra cadena conoce la nueva versión
-  por la primera actualización de tier que la lleve, de cualquier
-  usuario. Desde entonces, toda copia hecha con la tabla antigua vale
-  cero descuento hasta que llegue la actualización propia de ese
-  usuario, y cada una de esas actualizaciones es un tier más alto, que solo entrega quien paga la llamada.
-- `setTwaMinStakedDays` cambia el periodo mínimo de tenencia sin hacer
-  avanzar la versión. Surte efecto en la siguiente lectura.
 
 <a id="chapter.next-app"></a>
 
@@ -2225,12 +1773,6 @@ muestra los totales valorados y el recuento.
 
 En una testnet cuyo registro de despliegue publica activos de prueba, Home los lista: ERC-20 de prueba conectados a un feed de precio y un pool de prueba (líquidos), otros dejados sin ninguno a propósito (ilíquidos: los préstamos en ellos no tienen precio y el impago se liquida en especie) y NFT de alquiler ERC-4907. Una acuñación llama al contrato del token simulado, nunca al Diamond: 1.000 tokens enteros, o un NFT con un token id aleatorio nuevo comprobado como no acuñado antes de abrir la wallet. El resultado se mide leyendo de nuevo el saldo o `ownerOf`, y una acuñación de token ofrece después `wallet_watchAsset`. Un NFT de prueba solo puede quemarlo su dueño o un operador aprobado.
 
-<a id="home-fee-discount"></a>
-
-### Home: descuento en comisiones
-
-`setVPFIDiscountConsent` fija una bandera por wallet en el Diamond de esta cadena. Desactivada, el descuento por tenencia es 0. Activada, la comisión de inicio del préstamo del prestatario se reduce al aceptar, en el activo prestado (la ruta de precio de VPFI nunca forma parte del camino del prestatario), y la comisión sobre los intereses del prestamista se descuenta en cada liquidación según el nivel efectivo vigente entonces. La entrega sigue `getVPFIDiscountConfig`: con la tasa de VPFI y su activo de referencia ambos fijados, la comisión descontada se debita en VPFI del vault del prestamista y este conserva todos los intereses; si no, se reduce la propia comisión de la tesorería y no se mueve VPFI. Si ese cargo no puede ejecutarse en una liquidación (sin cotización vigente, con poco VPFI libre registrado en el vault o con ese VPFI bloqueado como garantía), la comisión de esa liquidación no recibe descuento por tenencia. La llamada es `whenNotPaused`, así que la pausa global la cierra en ambos sentidos. Activarla está sujeto a los Términos, desactivarla no, y ninguna de las dos difunde un nivel a los mirrors. El descuento del prestatario solo se aplica si el activo prestado es líquido al aceptar (un préstamo ilíquido paga la LIF completa), y todo descuento está limitado al 50 % de la comisión. Desde #3562, el descuento por nivel de tenencia de un prestamista en un préstamo nunca supera el registrado para el titular cuando tomó la posición de prestamista (`lenderEntryDiscount`, escrito cada vez que el token del prestamista obtiene un titular; una transferencia simple conserva el menor entre la cifra registrada y la del receptor).
-
 <a id="home-rewards"></a>
 
 ### Home: Recompensas
@@ -2273,23 +1815,11 @@ La app agrupa las filas por la tasa que fija la toma (`interestRateBps`), la má
 
 La revisión lee la oferta, su estado, `previewAccept`, `getOfferLinkedLoanId`, `getCurrentRiskTermsHash`, ambas clases, `getEffectiveGraceSeconds(durationDays)`, `getLoanInitiationFee`, el vault, el saldo y la aprobación de la wallet, `previewOfferAcceptBlock` y el consentimiento de descuento, y los vuelve a leer justo antes de abrir la wallet. La wallet firma EIP-712 `Accept` (dominio `Vaipakam Vault`, versión 1) construido con la oferta guardada, con un nonce nuevo de 128 bits y un plazo de 30 minutos; un reconocimiento de iliquidez nombra solo un lado que la revisión mostró como ilíquido. Una aprobación de exactamente la garantía sigue solo si la aprobación no alcanza; luego `acceptOffer` se simula con la firma y se envía. Si se detiene tras la aprobación, la app la restablece a su valor anterior cuando nada más la cambió. El resultado lee `LoanInitiated` para esta oferta y esta wallet y los logs `Transfer` del recibo. La autorización se vuelve a leer justo antes del primer aviso, y ese valor es el que restaura un restablecimiento; una aceptación enviada que revierte, o que el wallet cancela o sustituye, recibe el mismo restablecimiento del seguimiento de transacciones. La revisión indica `allowsPartialRepay`, `allowsPrepayListing`, `allowsParallelSale` con `parallelSaleOrderHash`, `refinanceTargetLoanId` y el préstamo vinculado, y marca el importe adeudado como el caso sin pausa, ya que los intereses se acumulan durante una pausa mientras la fecha de vencimiento se desplaza. Cada paso de aprobación se juzga por la asignación leída de nuevo en el bloque de su recibo, nunca por el estado del recibo. Un token que rechaza pasar de una asignación distinta de cero a otra, detectado con una ejecución de prueba de `approve`, recibe primero un paso a cero, que la revisión cuenta como una solicitud más. La aceptación de los Términos se vuelve a leer justo antes de abrir la cartera. Ambas vías de venta listan la garantía como un NFT, así que con garantía en tokens un permiso de listado o venta concedido se indica como uno que el préstamo no puede usar. La revisión añade el `getNumeraireValue` del principal y de la garantía a los importes de la vista previa, como filas que no vinculan nada.
 
-<a id="borrow-fee"></a>
-
-### Borrow: La comisión de apertura
-
-La comisión es el `lifEstimate` de `previewAccept`: `getLoanInitiationFee` (la tasa para el plazo de la oferta: la tasa del primer periodo por día hasta el final del primer periodo, y luego la tasa anual añadida por día por cada día posterior) del principal, en el token prestado, descontada de lo entregado, reducida por el descuento por nivel de tenencia cuando el consentimiento está activo y el token prestado es líquido, con el nivel fijado al aceptar. Esta página nunca elige la tarifa Full. No se cobra VPFI por la comisión ni se reembolsa. La parte del emparejador, `getLifMatcherFeeBps` de la comisión, se paga solo a un tercero que envía un emparejamiento; en una aceptación directa quien envía es el prestatario, una parte del préstamo, así que la wallet recibe el principal menos la comisión.
-
 <a id="borrow-risks"></a>
 
 ### Borrow: Riesgos
 
 Un préstamo pasado el fin de su gracia (`getEffectiveGraceSeconds` tras el vencimiento, que el tiempo en pausa desplaza; un fin de gracia dentro de una caída de la red pasa al final de la caída) puede declararlo en impago cualquiera: la garantía líquida se vende para el prestamista y la ilíquida se transfiere tal cual. La garantía líquida también puede liquidarse cuando el factor de salud baja de 1. `useFullTermInterest` cobra los intereses del plazo completo al devolver antes; un calendario de intereses salda un periodo impagado con una venta forzosa de garantía.
-
-<a id="borrow-request"></a>
-
-### Borrow: Publicar tu propia solicitud
-
-Una solicitud es `createOffer` con `offerType` 1, ERC-20 en ambos lados, enviada desde la wallet del prestatario. Mueve `collateralAmount` al vault del prestatario, creándolo si no existe, y emite `OfferCreated(offerId, creator, 1)`. Un prestamista la acepta con `acceptOffer`: el principal menos la comisión va a la wallet del prestatario, y la parte de la comisión para quien envía va al prestamista que la envió. `cancelOffer` está abierto al creador desde `MIN_OFFER_CANCEL_DELAY` (5 minutos) tras la creación, y a cualquiera una vez vencida la solicitud; la garantía siempre vuelve al creador. Bajo cada importe escrito, el formulario muestra `getNumeraireValue(asset, amount, roundUp)` (el principal redondeado hacia arriba, la garantía hacia abajo) en la unidad de `getNumeraireSymbol`, leído cuando se pausa la escritura; un activo ilíquido se muestra valorado en nada, un precio en disputa como sin valor y una lectura fallida como no leída.
 
 <a id="borrow-request-terms"></a>
 
@@ -2302,12 +1832,6 @@ Basic publica una solicitud de valor único: `amount` = `amountMax`, `interestRa
 ### Borrow: Revisar y publicar una solicitud
 
 La revisión simula `createOffer` desde la wallet y lee ambas clases, `getEffectiveGraceSeconds(durationDays)`, `getLoanInitiationFee`, el plazo máximo, el vault, el saldo y la aprobación de la wallet, y `calculateLTV` cuando ambos lados son líquidos; se vuelve a leer en cada bloque y justo antes de abrir la wallet. Mientras la aprobación no alcanza, la simulación solo llega al cobro de la garantía: un error de cobro del token o una reversión sin nombre de error del protocolo se muestra como la aprobación pendiente, y un error con nombre del protocolo es un rechazo. Tras una aprobación exacta, `createOffer` se simula de nuevo y se envía; una parada tras la aprobación la restablece a su valor anterior si nada más la cambió. El resultado lee `OfferCreated` para esta wallet y el `Transfer` de la garantía al vault.
-
-<a id="borrow-nft-collateral"></a>
-
-### Borrow: un NFT como garantía
-
-El estándar de la garantía se lee con `supportsInterface` (ERC-721 `0x80ac58cd`, ERC-1155 `0xd9b67a26`); un revert no cuenta como ninguno, y una lectura fallida no ofrece solicitud. Una solicitud ERC-721 envía `collateralAssetType` 1, `collateralTokenId` el id escrito, `collateralQuantity` 1 y `collateralAmount` = `collateralAmountMax` = 0; el par de riesgo queda ligado a ese id. La revisión lee `ownerOf`, `getApproved` e `isApprovedForAll(wallet, Diamond)` en un mismo bloque; un token en otra billetera, o un `ownerOf` que revierte, bloquea la solicitud. Sin ninguna aprobación, la simulación se detiene en el `ERC721InsufficientApproval` del token, mostrado como la aprobación pendiente. La aprobación es `approve(Diamond, id)` y cuenta solo cuando `getApproved` lee el Diamond en el bloque del recibo; una parada posterior la devuelve a la dirección anterior solo mientras aún lea el Diamond y la billetera aún tenga el token. Para un ERC-721 nunca se pide `setApprovalForAll`. El resultado lee `OfferCreated` y el `Transfer` propio del token (cuatro topics) de la billetera a la bóveda. Una solicitud ERC-1155 envía `collateralAssetType` 2, el id del token, `collateralQuantity` con la cantidad escrita (de 1 a 2^128−1) y ambos importes en 0. La revisión lee `balanceOf(wallet, id)` e `isApprovedForAll(wallet, Diamond)` en un mismo bloque; un saldo menor que la cantidad bloquea la solicitud, y sin la aprobación la simulación se detiene en `ERC1155MissingApprovalForAll`. La única aprobación es `setApprovalForAll(Diamond, true)`, contada cuando se relee en el bloque de su recibo, y retirada con `setApprovalForAll(Diamond, false)` después de que la solicitud se mine o se detenga (sin leer nunca antes del bloque de la concesión), salvo que la billetera ya la hubiera concedido. El resultado suma los `TransferSingle`/`TransferBatch` del token de la billetera a la bóveda. Las ofertas de prestamistas que piden un NFT siguen yendo a la app actual.
 
 <a id="borrow-request-range"></a>
 
@@ -2351,23 +1875,11 @@ Lend toma directamente una solicitud de préstamo (`offerType` 1) de un ERC-20 c
 
 La revisión lee lo mismo que la de Borrow (la oferta, su estado, `previewAccept`, `getOfferLinkedLoanId`, `getCurrentRiskTermsHash`, ambas clases, `getEffectiveGraceSeconds(durationDays)`, `getLoanInitiationFee`, la bóveda de la billetera, `previewOfferAcceptBlock` y el consentimiento de descuento de comisiones) más `getTreasuryFeeBps`, y mide saldo y autorización sobre el activo prestado, el lado que paga el prestamista. Un déficit en él bloquea la firma, igual que un vehículo de venta de posición de prestamista. La billetera firma EIP-712 `Accept` (dominio `Vaipakam Vault`, versión 1), aprueba exactamente el principal solo cuando la autorización no alcanza (con un paso a cero antes para un token que rechaza un cambio entre valores no nulos), y `acceptOffer` se simula y se envía; una autorización dejada por un flujo detenido se restablece como en Borrow. El resultado lee `LoanInitiated` para esta oferta y el `Transfer` del principal desde la billetera.
 
-<a id="lend-fee"></a>
-
-### Lend: La comisión y la parte del protocolo
-
-La comisión es el `lifEstimate` de `previewAccept`, y es del prestatario: `getLoanInitiationFee` (la tasa para el plazo de la oferta) del principal en el activo prestado, descontada de la entrega al prestatario, reducida en la aceptación por el descuento por nivel de tenencia del prestatario y, cuando `creatorFull` está activo y el cargo se realiza, por la bonificación de la tarifa Full. La parte del emparejador, `getLifMatcherFeeBps` de la comisión, se paga solo a un tercero que envía un emparejamiento; quien envía aquí es el prestamista, una parte del préstamo, así que nada de la comisión vuelve. La parte del protocolo en los intereses es `getTreasuryFeeBps`, fijada por préstamo al abrirse (`treasuryFeeBpsAtInit`); el descuento por nivel de tenencia del prestamista, con el consentimiento activado, la reduce al liquidarse los intereses. La revisión muestra la tasa de hoy y la parte a esa tasa como límite superior.
-
 <a id="lend-risks"></a>
 
 ### Lend: Riesgos
 
 Un préstamo pasado el fin de su gracia (`getEffectiveGraceSeconds` después de la fecha de vencimiento, que el tiempo en pausa desplaza; un fin de gracia dentro de una caída de la red pasa al final de la caída) puede declararse en impago por cualquiera: la garantía líquida se vende para el prestamista y la ilíquida se transfiere tal cual. Con ambos lados líquidos, el préstamo puede liquidarse cuando el factor de salud baja de 1, y la venta paga primero al prestamista. Un lado ilíquido excluye la liquidación por precio, y en caso de impago el prestamista recibe toda la garantía. `useFullTermInterest` fija un mínimo de intereses en el pago anticipado; sin él, los intereses son prorrateados. Un calendario de intereses periódicos liquida un período impagado mediante una venta forzosa de garantía al prestamista. El NFT de posición del prestamista lleva el derecho de cobro: transferirlo transfiere el préstamo.
-
-<a id="lend-offer"></a>
-
-### Lend: Publicar su propia oferta
-
-Una oferta de préstamo es `createOffer` con `offerType` 0, ERC-20 en ambos lados, enviada desde la billetera del prestamista. Retira `amountMax` del activo prestado a la bóveda del prestamista, creando la bóveda si no existe, y emite `OfferCreated(offerId, creator, 0)`. Un prestatario la acepta con `acceptOffer`: su garantía pasa a su bóveda, el principal menos la comisión va a su billetera, y la parte de la comisión para quien envía le llega a él como remitente. Mientras `getPartialFillEnabled` sea true, `matchOffers` también puede emparejarla con la solicitud de un prestatario; una oferta de prestamista de valor único presta entonces todo su importe a su tasa, contra al menos su `collateralAmount`. `cancelOffer` está abierto al creador desde `MIN_OFFER_CANCEL_DELAY` (5 minutos) después de la creación, y a cualquiera una vez vencida la oferta; el importe siempre vuelve al creador.
 
 <a id="lend-offer-terms"></a>
 
@@ -2411,12 +1923,6 @@ La adhesión del prestamista es el mismo `setOfferCreatorFullTariff(offerId, tru
 
 La revisión simula `createOffer` desde la billetera y lee ambas clases, `getEffectiveGraceSeconds(durationDays)`, `getLoanInitiationFee`, `getTreasuryFeeBps`, el plazo máximo, la bóveda de la billetera, su saldo y su autorización sobre el activo prestado (el lado que bloquea el prestamista), y `calculateLTV` cuando ambos lados son líquidos; se vuelve a leer en cada bloque y justo antes de abrir la billetera. Mientras la autorización es insuficiente, la simulación solo puede llegar al retiro del importe, así que un error de retiro del token, `VaultDepositFailed` (el envoltorio del protocolo para un retiro revertido sin datos, como hace WETH con una autorización insuficiente) o una reversión sin nombre de error del protocolo se muestra como la aprobación pendiente, con la misma regla que la revisión de una solicitud; cualquier otro error con nombre del protocolo es un rechazo. Tras una aprobación exacta, `createOffer` se simula de nuevo y se envía; una parada tras la aprobación devuelve la autorización a su valor anterior si nada más la cambió. El resultado lee `OfferCreated` para esta billetera con `offerType` 0 y la `Transfer` del importe a la bóveda.
 
-<a id="lend-offer-fee"></a>
-
-### Lend: Las comisiones de su oferta
-
-`createOffer` no cobra nada al prestamista. La comisión mostrada es del prestatario: `getLoanInitiationFee` (la tasa para el plazo de la oferta) del importe en el activo prestado, a la tasa vigente cuando se ejecuta `acceptOffer`, reducida entonces por el descuento de nivel de tenencia del prestatario y descontada de lo que se le entrega; la cifra mostrada usa la tasa de hoy. La parte del protocolo sobre los intereses es `getTreasuryFeeBps`, fijada por préstamo al abrirse (`treasuryFeeBpsAtInit`); el descuento de nivel de tenencia del prestamista, con el consentimiento activado, la reduce al liquidar los intereses. La revisión muestra la tasa de hoy y la parte a esa tasa como límite superior; una lectura fallida de `getTreasuryFeeBps` se indica, y no se muestra ninguna parte ni importe de vuelta.
-
 <a id="positions"></a>
 
 ### Positions: cómo se lee la lista
@@ -2426,18 +1932,6 @@ Positions lee el mismo inventario que Home mediante un lector compartido: `getUs
 La elección de lado filtra los pagos y las filas activas y terminadas por el lado que se guarda. "Nada" se dice solo cuando el recorrido de posiciones y el de pagos se completaron y la última lectura tuvo éxito; un recorrido detenido en su tope se indica como incompleto. Una fila abre `/positions/<id>`, donde el veredicto de elegibilidad decide cada acción; la lista no envía ninguna transacción.
 
 Con dos o más filas activas tras elegir el lado, primero aparece una tarjeta de resumen. Por lado suma `principal` por cada `principalAsset` ERC-20, nunca entre tokens (la comparación de valores queda en la línea de exposición), y cuenta las filas con principal NFT como alquileres. La próxima fecha es la más temprana aún por llegar entre las etapas que usan las filas: un vencimiento en curso o próximo (reembolso) o un punto de control periódico próximo (intereses); un empate va al id de préstamo menor. Los préstamos cuyo periodo de gracia terminó (en el vencimiento o en un punto de control), los préstamos en periodo de gracia y los préstamos FallbackPending se listan por id, cada uno una vez bajo su etapa más grave; los préstamos con plazos no leídos se cuentan. Los intereses se excluyen. La tarjeta usa solo la lectura de la propia lista e indica un recorrido parcial. Un vencimiento en una fila con principal NFT es el cierre de un alquiler (`rental-close`), nunca un reembolso: un alquiler se cierra con su renta prepagada, así que el resumen lo nombra como las filas.
-
-<a id="position"></a>
-
-### Position: cómo se lee un préstamo
-
-La página lee `getLoanDetails(loanId)` y el titular de los NFT de posición del prestamista y del prestatario (`ownerOf` en el contrato PositionNFT que registra el despliegue); el papel es el token que la wallet guarda ahora. Para un préstamo activo (Active o FallbackPending) lee `getLoanDeadlines` (vencimiento del plazo actual antes del crédito por pausa, que una extensión o un traspaso del prestatario reescribe, crédito por pausa, vencimiento, fin de la gracia), `previewPeriodicSettle` con `getPeriodicInterestEnabled` cuando tiene calendario, `isLoanDefaultable` (+ `paused`, `sequencerHealthy`, `defaultKycAdmission`), `calculateHealthFactor` y `calculateLTV`; para todo préstamo, `getLoanCollateralLien` e `isSaleVehicleLoan`. Cada lectura es independiente: una que falla se muestra como desconocida, nunca como cero, y ninguna fecha se calcula a partir de `startTime` y `durationDays`.
-
-Para un préstamo con precio también lee `getInternalMatchConfigBundle`. Con el emparejamiento interno activo, un préstamo cuya relación préstamo-valor va de su umbral hasta el umbral más `externalLiquidationPriorityWindowBps` queda reservado para un emparejamiento interno y toda ruta de liquidación externa lo rechaza (`InternalMatchOnlyBand`); la página indica esa banda. Un `loanInitiationFeeBpsAtInit` de 0 (un préstamo abierto antes de que se guardara la tasa) se muestra como no registrado, y un `treasuryFeeBpsAtInit` de 0 como la tasa heredada del 1% que aplica la liquidación. El aviso de entrega en especie es solo para un préstamo ERC-20: un alquiler de NFT no tiene garantía, y su impago termina el uso del arrendatario, paga el alquiler prepagado al prestamista menos la parte de la tesorería y envía el colchón a la tesorería, lo que la página indica en su lugar.
-
-Las tasas son instantáneas del préstamo: `treasuryFeeBpsAtInit`, `loanInitiationFeeBpsAtInit` (ninguna en un vehículo de venta) y `liquidationLtvBpsAtInit`. Un préstamo con un lado ilíquido (`principalLiquidity` o `collateralLiquidity`) no tiene lectura basada en precio: el protocolo rechaza `calculateHealthFactor` y `calculateLTV` para él, y la página lo dice en lugar de mostrar desconocido. `principal` es lo que aún se adeuda (un reembolso parcial lo reduce), y `interestRateBps` y `collateralAmount` también pueden cambiar, así que las condiciones se muestran tal como están ahora; un préstamo terminado sin principal en su registro dice si una compensación interna lo cubrió y, si no, solo que no consta ninguno; un alquiler de NFT muestra su renta diaria (`principal`, en `prepayAsset`) y si devolverlo antes sigue cobrando cada día restante (`useFullTermInterest`). Con `getPeriodicInterestEnabled` en false, la página dice que no se vende garantía en un punto de control. `collateralLiquidity` Illiquid en un préstamo activo añade el aviso en especie: un impago transfiere la garantía al prestamista sin venta. Su primera transacción es el pago completo, abajo.
-
-Para el titular del lado prestamista de un préstamo ERC-20 activo, la página lee `lenderHoldDiscountView(loanId, wallet)`: la entrada registrada (titular, nivel, descuento, momento), el nivel y el descuento actuales de la wallet, y `holdBps`, el menor de los dos cuando la entrada nombra a la wallet y 0 en otro caso. Un Diamond sin esa vista revierte con `FunctionDoesNotExist`, que la página indica como aún no informado, nunca como cero. En el mismo bloque lee `getVPFIDiscountConsent` (la parte por tenencia solo cuenta con él activado), `getVPFIDiscountConfig` (cómo se concede el descuento) y `getFeeEntitlement(loanId).lenderMode` (Full suma 10 puntos dentro del tope del 50 %).
 
 <a id="interest-schedule"></a>
 
@@ -2455,24 +1949,6 @@ El `canSettleNow` de la vista previa no tiene en cuenta el interruptor ni la pau
 
 El formulario comprueba el importe con `calculateMaxWithdrawable`, que es cero para un préstamo que no está Active o con garantía ilíquida, y que baja a medida que se acumulan intereses. Ninguna vista expone una venta listada vinculada, así que la revisión simula el retiro y nombra ese rechazo; el envío lo simula de nuevo. La tarjeta final lee la garantía restante y las nuevas cifras del log `PartialCollateralWithdrawn` de la transacción, y el importe recibido del `Transfer` del token a la billetera. Para quien llama con el modo de cuenta protegida, la compuerta de pagos de la bóveda pone la retirada en cola (`PayoutQueued`) durante el retraso de la cuenta en lugar de pagarla, así que la revisión lee `getProtectedAccount` y la tarjeta final lee ese log.
 
-<a id="claim-everything"></a>
-
-### Cobrarlo todo: qué se comprueba
-
-El lote pasa por `multicall(calls)`, que ejecuta cada llamada con `delegatecall` dentro del propio protocolo, así que `msg.sender` sigue siendo su billetera y cada llamada comprueba sus propias reglas. Admite como máximo 30 llamadas, y la app envía cada una con `allowFailure`, de modo que una llamada rechazada revierte sola y el lote continúa. Las llamadas son `claimAsLender` / `claimAsBorrower(loanId)`; `claimInteractionRewardsTo(Vault)`, que también libera una recompensa retenida, o `claimHeldInteractionRewards(Vault)` cuando la vista previa de recompensas no puede completarse pero `getRewardSanctionsStatus` indica Deliver; `withdrawLenderIntentCapital(account, lendingAsset, collateralAsset, amount)` para el `availableCapital` de cada intención de `getLenderIntentsByOwner`; `withdrawVPFIFromVault(amount)` para el `freeHolding` de VPFI; y `withdrawSalary(streamId)` para cada flujo de `getPayrollStream` cuyo beneficiario es la billetera, según `getWithdrawableSalary`. Se deja fuera el cobro del prestamista sobre un préstamo FallbackPending, porque su emparejamiento al cobrar decide lo que paga. La revisión ejecuta el lote como prueba y lee `success` y los datos de reversión de cada llamada, deja fuera una llamada rechazada con su error decodificado, y lo vuelve a ejecutar al enviar. La tarjeta final lee el evento propio de cada llamada (`LenderFundsClaimed` / `BorrowerFundsClaimed`, `InteractionRewardsClaimed` with `RewardDeliveredToVault`, `LenderIntentCapitalWithdrawn`, `VPFIWithdrawnFromVault`, `SalaryWithdrawn`); una llamada sin evento se omitió. Las transferencias de tokens a la billetera, y `PayoutQueued` / `PayoutHeldInVault` / `PaymentCreditedToVault` en modo protegido, se suman por token entre las llamadas cobradas. La pausa (`whenNotPaused` en cada llamada) y una billetera marcada detienen el lote antes de firmar.
-
-<a id="payout-queue"></a>
-
-### La cola de pagos: qué se comprueba
-
-La lista es `getPendingPayoutIds(account)`, con `getPendingPayout(id)` y `requestCode(id)` por fila; el código se muestra como seis caracteres base32 con el mismo renderizador compartido que usan las alertas, y las filas se ordenan por `releaseAt` frente a la marca de tiempo del último bloque, no el reloj del navegador. `releasePayout(id)` no requiere permiso y se rechaza durante una pausa hasta `isEscapeOpen()`. Una fila en cola cuyo destinatario no es el gestor (la cuenta, o su controlador una vez retirada) ni está en `getAllowlist` se cancela en lugar de pagarse, antes de la comprobación de tiempo; si no, la fila debe haber vencido, la cuenta estar desbloqueada (`ProtectedVaultLocked`) y, mientras `requireCosign` esté activo, estar cofirmada (`CosignRequired`), y el destinatario se vuelve a comprobar. `cancelPayout(id)` corresponde al gestor o a un firmante (`NotManagerOrSigner`), funciona durante una pausa y abona el libro de depósitos para que el activo pueda retirarse de nuevo. `cosignPayout(id)` corresponde a un firmante de `getProtectedSigners` (`NotSigner`); la app solo lo ofrece mientras la cuenta lo exige y la fila aún no está cofirmada. Cada acción se ejecuta en simulación en la revisión y de nuevo al enviar. La tarjeta final lee `PayoutReleased` (el importe y el `delivered` medido por el protocolo), `PayoutCancelled` y `PayoutCosigned` para ese id. Si el paso `protectedAccount` del keeper libera las filas vencidas es la respuesta del servicio de capacidades, desconocida por defecto. Un bloqueo cancela todas las filas en cola.
-
-<a id="seller-interest"></a>
-
-### Intereses de una posición que vendiste: qué se comprueba
-
-Una venta registra los intereses ganados y no pagados del vendedor como un derecho: `getInterestLedger(loanId)` lista los derechos abiertos, el más antiguo primero, cada uno con su importe bruto. `claimAsSeller(loanId)` lleva `whenNotPaused` y el control de sanciones. En un préstamo Repaid, Defaulted, Settled o InternalMatched con derechos abiertos, primero reparte la recuperación del prestamista (`getSellersShareOfLenderClaim`), paga cada derecho hasta su importe neto (bruto menos la parte `treasuryFeeBpsAtInit` del préstamo, redondeado hacia abajo; el 1 % heredado donde el préstamo no registró ninguna) y los cierra todos; un préstamo FallbackPending no reparte. Después retira `getSellerInterestHeld(loanId, seller, asset)` del token principal y, si es distinto, del token del derecho del prestamista, de la bóveda propia del vendedor a su billetera, y rechaza con `NothingToClaimAsSeller` cuando es cero. La app lista los préstamos a partir de la actividad del índice archivada bajo la billetera como vendedora (`SellerInterestClaimRecorded`, `SellerInterestPaid`, `SellerInterestClaimClosed`, `SellerInterestWithdrawn`); la búsqueda por número lee solo la cadena. En el token principal la revisión deriva exactamente la parte de la billetera a partir del reparto; en otro token el reparto es por valor y se indica como decidido al ejecutarse. La retirada se simula en la revisión y otra vez al enviar. La tarjeta final lee `SellerInterestClaimClosed` (pagado, acreditado, pagado por completo) y `SellerInterestWithdrawn`, con `PayoutQueued` o `PayoutHeldInVault` donde el modo protegido puso en cola o retuvo el pago.
-
 <a id="extension-reserves"></a>
 
 ### Reservas de extensión: qué se comprueba
@@ -2485,47 +1961,11 @@ Una venta registra los intereses ganados y no pagados del vendedor como un derec
 
 La bóveda es `VaultFactoryFacet.getUserVaultAddress(wallet)`; `getOrCreateUserVault(wallet)` la crea (control de sanciones de nivel 1, sin bloqueo por pausa), y la tarjeta final lee `UserVaultCreated`. Por activo, en un mismo bloque: el saldo propio de la bóveda (ERC-20 `balanceOf`, ERC-721 `ownerOf`, ERC-1155 `balanceOf`), `getTrackedHolding`, `withdrawableNow` y `untrackedHolding`. «En tu bóveda» es el menor entre el saldo y la tenencia registrada; «Libre para retirar ahora» es `withdrawableNow` tal como se devuelve (la tenencia de depósito, limitada por `freeHolding`: lo registrado menos los gravámenes menos la reserva del modo protegido); «Retenido por tus posiciones» es la cifra contada menos eso. Los activos salen de `getDepositoryAssets(wallet, offset, limit)`, leído por páginas hasta el total devuelto (una página vacía antes se lee como incompleta), con el estándar de cada contrato listado leído por ERC-165, más los tramos (activo prestado, garantía, el token de la tarifa de alquiler prepagada) de cada préstamo en `getUserLoansPaginated(wallet)` y de cada préstamo cuya posición tiene la billetera, cada uno leído con `getLoanDetails` en el mismo bloque, y los de cada oferta que haya creado, de `getUserOffersPaginated(wallet)`, cada una leída con `getOffer` (el depósito de una oferta queda en el vault de su creador aunque su NFT de posición se transfiera). También se añade el activo prestado de cada oferta permanente en `getLenderIntentsByOwner(wallet)`, incluidas las canceladas: financiar una pone ese activo en el vault sin una entrada en el registro de depósitos. El registro no guarda ids de tokens NFT, así que cada colección NFT depositada se nombra en una nota, y solo un token que nombra un préstamo o una oferta se lista con cifras. El polvo es una cifra contada mayor que cero y menor que 1e-11 de un token entero.
 
-<a id="vault-deposit"></a>
-
-### Depositar en tu bóveda
-
-El depósito es `VaultDepositoryFacet.depositToVault(kind, asset, tokenId, amount)`: kind 0 es ERC-20, 1 ERC-721, 2 ERC-1155; el id del token es 0 para un ERC-20 y la cantidad 1 para un ERC-721. Es `whenNotPaused`, examina a quien llama (Tier-1) y rechaza una billetera retirada por un reemplazo (`requireManager`). La revisión lee, en un mismo bloque, `getUserVaultAddress`, `paused`, la postura de sanciones, `getProtectedAccount(wallet)` y el saldo y la aprobación de la billetera; una pausa, examen o retiro no leídos se declaran y decide la ejecución de prueba. La aprobación es un `approve` exacto de ERC-20 (dos pasos cuando el token debe ponerse antes a cero), `approve(diamond, tokenId)` para un ERC-721, o `setApprovalForAll(diamond, true)` para un ERC-1155, retirado tras el depósito salvo que ya existiera. La ejecución de prueba corre tras la aprobación; un ERC-20 se cobra con comprobación de llegada exacta (`LibDelivery.pullExact`), así que un token con comisión al transferirse revierte. La tarjeta final lee `VaultDeposited(account, asset, kind, tokenId, amount)` y los registros de transferencia del propio token hacia la bóveda. No hay ruta permit para este depósito. De `getProtectedAccount(wallet)` la revisión guarda también `enabled`, `locked`, `delaySeconds` y `requireCosign`, y el recibo dice cómo puede salir de nuevo el depósito: al instante, tras el plazo (con un firmante secundario donde se exija), o no mientras la cuenta está bloqueada, algo que `depositToVault` no rechaza. La última comprobación antes de firmar vuelve a leer `hasAcceptedCurrentTerms` y rechaza una versión no aceptada.
-
-<a id="vault-withdraw"></a>
-
-### Retirar de tu bóveda
-
-El retiro es `VaultDepositoryFacet.withdrawFromVault(account, kind, asset, tokenId, amount, recipient)`, con `account` y `recipient` iguales a la billetera conectada. Lo limita `withdrawableNow(account, kind, asset, tokenId)` (si no, `AmountExceedsFree`), comprueba `requireManager(account)`, examina a quien llama (Tier-1) y al destinatario, y se rechaza en pausa salvo que la cuenta esté protegida e `isEscapeOpen` sea verdadero. La revisión lee, en un bloque, `getUserVaultAddress`, `paused`, `isEscapeOpen`, el estado de sanciones, `getProtectedAccount(wallet)` y `withdrawableNow`, y luego ejecuta la llamada de prueba. Sin el modo protegido las rutas de la bóveda pagan a la billetera al instante; con él, `LibProtectedAccount.queuePayout` pone el pago en cola durante `delaySeconds` y rechaza `ProtectedVaultLocked`, `RecipientNotAllowlisted` y `TooManyPendingRows`. Cuando `OutflowLimitFacet.wouldWait(account, kind, asset, amount)` da un motivo, el importe completo queda en cola en ambos modos, durante la más larga de las dos esperas: `delaySeconds` y la del límite. La tarjeta final lee `VaultWithdrawRequested(account, asset, kind, tokenId, amount, recipient, queued)`, `PayoutQueued` y los propios registros de transferencia del token de la bóveda a la billetera. Una colección que el registro de depósitos nombra sin ids se retira escribiendo el id del token; el límite del formulario es `withdrawableNow` para ese token, leído en cada bloque.
-
-<a id="vault-safety"></a>
-
-### Seguridad de la cuenta
-
-La tarjeta lee, en un mismo bloque, `getProtectedAccount(wallet)`, `getProtectedDelayBounds()`, `paused`, el estado de sanciones y `getPendingPayoutIds(wallet)`; un revert `FunctionDoesNotExist` se lee como no disponible. Activar es `enableProtectedMode(delaySeconds, protectNfts)`: inmediato, rechazado durante una pausa o si ya está activo, con el plazo dentro de los límites (de dos a cinco días), y crea la bóveda si no existe. Bloquear ahora es `lockVault(wallet)`: abierto durante una pausa, cancela cada fila en cola (`PayoutCancelled`), descarta cada cambio pendiente y anula un reemplazo que propuso el gestor. Pedir el desbloqueo es `requestUnlock(wallet)`, rechazado durante una pausa o antes de `cooldownUntil`, y fija `pendingUnlockAt` en ahora más `delaySeconds`. Aplicar los cambios vencidos es `finalizeSettingChanges(wallet)`, que aplica a la vez cada cambio vencido; la desactivación espera hasta que no quede ninguna fila abierta (`PendingRowsExist`). Cada acción se simula en la revisión y otra vez antes de abrir la billetera, y la tarjeta final lee `ProtectedModeEnabled`, `VaultLocked`, `PayoutCancelled`, `SettingChangeRequested` y `SettingChangeApplied` de los registros del Diamond.
-
-<a id="vault-escape"></a>
-
-### Cuando el protocolo está en pausa
-
-El aviso lee, en un mismo bloque, `paused`, `VaultPayoutFacet.isEscapeOpen`, `escapeOpensAt` (el inicio de la pausa manual más el periodo de escape con que empezó; cero si no hay ninguna en vigor o el Diamond nunca se lanzó) y `getProtectedAccount(wallet)`, y cuenta atrás con la hora del bloque. En pausa con la vía cerrada, `withdrawFromVault` revierte con `EnforcedPause` y la revisión dice que la pausa lo detiene. Cuando `isEscapeOpen` es verdadero, una cuenta protegida sigue usando `withdrawFromVault`, que paga de inmediato a la dirección de recuperación en vigor y rechaza (`NoPayoutQueuedInPause`) si no hay ninguna; el retiro de cualquier otra billetera llama a `escapeWithdraw(kind, asset, tokenId, amount)`, que rechaza una cuenta protegida (`EscapeNotForProtected`), rechaza un destinatario vetado, está limitado por el saldo propio de depósito de la billetera y la cifra libre, y paga a quien llama. También `escapeWithdraw` paga a la dirección de recuperación en vigor, si la hay, en lugar de a quien llama. La tarjeta final lee `EscapeWithdrawal(account, asset, tokenId, amount)` y la transferencia del propio token de la bóveda a la billetera. Si la pausa, la vía o, con la vía abierta, el modo no se pueden leer, no se envía ningún retiro.
-
 <a id="protection-addresses"></a>
 
 ### Direcciones guardadas
 
 La libreta se guarda en `localStorage` por id de cadena y billetera, nunca on-chain. Una billetera entra tras firmar `AddressControl{account, destination, purpose, nonce, issuedAt}` en el dominio `{name: 'Vaipakam Address Check', version: '1', chainId, verifyingContract: Diamond}`, con un nonce aleatorio de 32 bytes y una vigencia de siete días. La solicitud viaja como `/protection?prove=<code>`. La página de firma rechaza una red o un Diamond que esta aplicación no sirve y una solicitud caducada, y solo firma cuando la cuenta conectada es esa dirección en esa cadena. La respuesta pegada se comprueba con `verifyTypedData` mediante la propia conexión de lectura de la billetera conectada, de modo que una billetera inteligente responde por ERC-1271, y solo se guarda si responde a esa misma solicitud. El campo de dirección muestra la dirección completa con sus primeros y últimos caracteres separados, rechaza una suma de control EIP-55 rota y rechaza sin excepción toda dirección cuyos tres primeros y tres últimos dígitos hexadecimales igualan los de una ya usada (la propia, las entradas guardadas y en espera, los destinos activos y en espera, los firmantes protegidos, los keepers aprobados y el keeper de la red) mientras el resto difiere. Una dirección nueva requiere una marca explícita, que cualquier edición borra.
-
-<a id="protection-destinations"></a>
-
-### Destinos de pago
-
-La sección lee, en un bloque, `getProtectedAccount`, `getAllowlist`, `getPendingAllowlistAdditions` (cada solicitud con su `maturesAt`), `getProtectedSigners`, `paused` y los pagos en cola por destinatario de `getPendingPayoutIds`. Una solicitud espera antes de `maturesAt`, está lista hasta `maturesAt + delay` y caduca después, según la hora del bloque más los segundos transcurridos. Los cuatro cambios son `addAllowlisted`, `cancelAddAllowlisted`, `finalizeAddAllowlisted` y `removeAllowlisted`, cada uno con `(account, destination)`. La revisión se lee en un bloque y rechaza antes de la billetera lo que la facet rechazaría: una pausa o un bloqueo (al añadir y al activar), su propia billetera, una dirección ya activa o en espera, ya cinco destinos o cinco solicitudes, una dirección marcada, una solicitud aún no madura o caducada. Cada llamada se simula, se vuelve a comprobar justo antes de abrir la billetera y se mide por su propio log `AllowlistAddRequested`, `AllowlistAddCancelled`, `AllowlistAdded` o `AllowlistRemoved`; una retirada también cuenta los logs `PayoutCancelled` que causó.
-
-<a id="protection-signers"></a>
-
-### Firmantes secundarios
-
-La sección lee, en un mismo bloque, `getProtectedAccount` (con `requireCosign` y `pendingCosignOffAt`), `getProtectedSigners` con `getSignerChange` para el `removeAt` de cada firmante, `getPendingSignerAdditions` (cada cartera pedida con su `maturesAt` y su `accepted`) y `paused`. Los cambios son `addSigner`, `cancelAddSigner`, `finalizeAddSigner`, `requestRemoveSigner`, `cancelRemoveSigner` y `finalizeRemoveSigner`, cada uno con `(account, signer)`; `acceptSignerRole(account)`, enviado por la cartera pedida desde el enlace de aceptación (`/protection?signer=<account>&chain=<id>`); y `setRequireCosign(account, on)`. La revisión rechaza antes de la cartera lo que rechazaría la facet: una pausa (salvo para cancelar), un bloqueo o el periodo de enfriamiento de una nueva cartera principal (al pedir, quitar y desactivar la cofirma), tu propia cartera, una cartera que ya es firmante o ya fue pedida, una solicitud caducada aún no cancelada, cinco firmantes o cinco solicitudes ya, una cartera pedida que no aceptó, una espera no terminada o una ventana vencida, y una cofirma sin firmante. Cada llamada se simula, se vuelve a preguntar justo antes de abrir la cartera y se mide desde su propio registro `SignerAddRequested`, `SignerAccepted`, `SignerAddCancelled`, `SignerAdded`, `SignerRemoveRequested`, `SignerRemoveCancelled`, `SignerRemoved`, `CosignRequirementSet` o `SettingChangeRequested`. Las carteras pedidas en espera se suman a la lista de direcciones conocidas del control de direcciones.
 
 <a id="my-offers"></a>
 
@@ -2550,12 +1990,6 @@ El libro lee `GET /offers/active?chainId&limit=50&before=<offerId>` del indexado
 ### Cambiar una oferta
 
 `OfferMutateFacet.modifyOffer(offerId, {amount, amountMax, interestRateBps, interestRateBpsMax, collateralAmount, collateralAmountMax}, validUntil)`, con `validUntil` tomado del reloj de la cadena (#3412). La faceta comprueba solo los grupos que cambian: la regla de `LibOfferShape` para cada uno (un mínimo positivo no superior a su máximo, un solo importe para un `fillMode` de todo o nada, un máximo de tasa de 10.000 bps como mucho, una sola cifra de garantía para un prestamista), nada por debajo de `amountFilled` o `collateralAmountFilled`, la regla de cadencia y el mínimo de valor al cambiar el importe, y los límites de la oferta al cambiar el importe o la garantía. Rechaza a quien no la creó, una oferta aceptada, un activo o el protocolo en pausa, un llamante sancionado, un `parallelSaleOrderHash` establecido, un vehículo de venta consumido o vinculado y un vehículo de compensación; una oferta marcada como refinanciación conserva importe y garantía. Una oferta ERC-20 de prestamista liquida la diferencia de `amountMax`, y una solicitud ERC-20 de prestatario con garantía ERC-20 la de `collateralAmountMax`: una subida se extrae de la billetera con `vaultDepositERC20` bajo la aprobación de la billetera al Diamond, una bajada sale de la bóveda por la salida de bóveda con el motivo `OFFER_REFUND`, que el modo protegido pone en cola o retiene. El cambio vuelve a sellar `termsSetAt`, de modo que las ejecuciones esperan `getMinTermsAgeSec`. La revisión lee en un mismo bloque `getOffer`, `getOffersWithState`, `getOfferLinkedLoanId`, `paused()`, `getMinTermsAgeSec`, la cuenta protegida del creador y, para una extracción, el saldo y la aprobación de la billetera; simula `modifyOffer`, tras la aprobación exacta cuando la extracción supera la aprobación. La tarjeta final compara `OfferModified` con la revisión y mide las transferencias del token y el registro de pago. La diferencia de tasa del apartado de emparejamiento rellena el límite del rango propio del lado de la contraparte con su límite más cercano (#3659).
-
-<a id="lend-auto"></a>
-
-### Auto-lend
-
-La opción en Prestar lee, en un bloque, los interruptores que lee el lado de pedir prestado para los prestamistas permanentes (`paused()`, los interruptores de ejecución parcial y de intenciones de prestamista, las pausas de keepers y agregadores) y `getLenderIntent(wallet, lending, collateral)`; la opción Auto-lend está cerrada mientras el protocolo está en pausa, un interruptor está apagado o hay una intención activa en el par. La revisión lee en un bloque `getLenderIntent`, `getMinIntentFillNumeraire` (convertido con `getAmountForNumeraireValue`, redondeado hacia arriba), `getMinTermsAgeSec`, los mismos interruptores, el saldo y la autorización de la billetera y el acceso de riesgo del par, y luego simula `MulticallFacet.multicall` (`setLenderIntent(lending, collateral, maxExposure, minRateBps, maxInitLtvBps, maxDurationDays, minFillAmount, false, lendUntil, acceptsProRata, true, validUntil)`, `fundLenderIntent(lending, collateral, amount)`). Si la autorización no cubre el importe, se simula `setLenderIntent` solo, y el lote de nuevo tras una aprobación de exactamente el importe. `maxExposure` es por defecto el importe aportado y `minFillAmount` una décima parte, al menos el mínimo de la red; `lendUntil` es el final del día local elegido y debe ser al menos `now + getMinTermsAgeSec + 1 day`. El acceso de riesgo se comprueba en cada ejecución, por eso la revisión ofrece ese paso antes de la configuración. La tarjeta final lee `LenderIntentSet` y `LenderIntentFunded` del recibo y la transferencia del token a la bóveda de la billetera. Posiciones lista `getLenderIntentsByOwner` con el capital, el principal vigente y el estado: detenido si está inactivo, terminado cuando un préstamo de un día ya no cabe antes de `lendUntil`. Las ejecuciones vienen del pase `matcher` del keeper o de cualquier otro ejecutor; la revisión indica cuándo el del protocolo no está en marcha (#3624). La recolocación es `rollIntentLoan(loanId)`, que el protocolo acepta de un keeper solo con `getKeeperAccess` activo y `KEEPER_ACTION_AUTO_ROLL` en `getKeeperActions(wallet, keeper)`; la revisión lee ambos para el keeper de la red y, si faltan o no se leen, dice que el dinero reembolsado vuelve como un reclamo. `rollIntentLoan` rechaza un activo de préstamo VPFI (`LenderIntentVpfiRollUnsupported`), así que la revisión lee `getVPFIToken` y lo dice sea cual sea la configuración del keeper. Un `minFillAmount` superior a la financiación se rechaza antes de la simulación, y el valor por defecto es una décima parte del menor entre la financiación y `maxExposure`. La revisión lee `initRiskBounds(lending, collateral, minFill, 0)`, valora el mínimo devuelto y el préstamo más pequeño con `getNumeraireValue`, y rechaza un `maxInitLtvBps` por encima de ese límite (o cualquier configuración cuando el mínimo es `type(uint256).max`), ya que cada ejecución aporta garantía al límite de la configuración y el emparejamiento rechaza una por debajo del mínimo; un límite no leído se indica. Posiciones etiqueta `lenderIntentLivePrincipal` como contado contra el máximo a la vez: se libera al reclamar o al relanzar, no con un reembolso parcial. La pasada de roll del keeper aplica además su mínimo de gas (`ROLL_MIN_VALUE_TO_GAS`, 100): solo relanza un préstamo cuyo importe a represtar vale al menos cien veces la comisión del roll, ambos valorados con `getNumeraireValue`, y ninguno en una cadena cuya comisión no puede valorar; un préstamo omitido espera el reclamo del titular, y la revisión lo dice. Posiciones lee las mismas compuertas de ejecución que la revisión (`paused()`, `partialFillEnabled`, `lenderIntentEnabled`, la pausa del keeper) en el bloque de `getLenderIntentsByOwner` y muestra el estado sobre las tarjetas cuando una está prestando y la red no ejecuta ahora, o una compuerta no se pudo leer. Cada tarjeta gestiona su intent. Añadir envía `fundLenderIntent(lending, collateral, amount)` tras una aprobación de exactamente el importe, y se rechaza mientras el intent está detenido o terminado, o uno de los activos o el protocolo está en pausa. Retirar envía `withdrawLenderIntentCapital(wallet, lending, collateral, amount)`, limitado a `getLenderIntentCapital`; la pausa de un activo lo deja abierto y la del protocolo lo cierra, y paga mediante la regla de salida de la bóveda, así que el modo protegido pone el pago en cola o lo retiene en la bóveda. Detener envía `cancelLenderIntent(lending, collateral)`, abierto incluso con el protocolo en pausa; una detención que retira el dinero no prestado agrupa ambas llamadas en `multicall` con `allowFailure` false. Cada tarjeta final lee `LenderIntentFunded`, `LenderIntentCapitalWithdrawn` y `LenderIntentCancelled` del recibo junto con las transferencias del token. Cambiar los límites envía de nuevo `setLenderIntent` en el mismo par, conservando `maxExposure`, `minFillAmount` y `requiresKeeperAuth` registrados salvo que se escriban, y el dinero añadido va después como `fundLenderIntent` en un solo `multicall`; volver a iniciar un intent detenido es la misma llamada, que lo deja activo otra vez. La llamada reinicia `termsSetAt`, así que la espera de `getMinTermsAgeSec` empieza de nuevo, y anula la adhesión al enrutamiento prioritario, que la revisión lee con `getLenderIntentPriority` e indica cuando no pudo leerla; los préstamos abiertos conservan sus condiciones. Un `maxExposure` igual o inferior a `getLenderIntentLivePrincipal` se permite y se indica: no se hace ningún préstamo nuevo hasta que terminen suficientes de esos préstamos. Encima de las tarjetas, Posiciones suma `livePrincipal` y `availableCapital` de `getLenderIntentsByOwner` por activo prestado sobre los intents listados, nunca entre activos, con la parte en préstamos redondeada hacia abajo; el capital detrás de un intent inactivo o terminado se indica aparte como dinero que no se prestará, y una lista parcial dice que las cifras cubren solo los intents listados (#3664). Un intent con `active` en false y sin capital reservado sale de `getLenderIntentsByOwner` mientras sus préstamos siguen en curso, y no existe una lista on-chain de esos préstamos por propietario; por eso las cifras siempre indican que cubren solo los intents listados y nombran ese hueco. `livePrincipal` permanece en el intent de origen tras una venta (`releaseIntentExposure` solo lo libera al reclamar), así que la cifra se presenta como contada contra los límites del intent, y se indica que un préstamo vendido sigue contando aunque la wallet ya no lo posea.
 
 <a id="offers-price-guard"></a>
 
@@ -2587,41 +2021,17 @@ En un ordenador, conecta mediante la extensión de navegador de tu billetera, o 
 
 Encima del paso de aceptar, el aviso enumera los seis riesgos clave (#3661). Cada revisión que abre un préstamo o un alquiler lleva una línea «Si algo sale mal», elegida por parte y por liquidación: una venta cuando ambas partes se leen líquidas, en especie cuando alguna se lee ilíquida, y una línea válida en ambos casos para una oferta o solicitud publicada o una orden firmada, cuyas partes el protocolo clasifica de nuevo al ejecutarse. Enlaza `/risks`, una página pública también enlazada desde el pie. La lista forma parte de los Términos desde la versión 2, así que aceptar esa versión la registra.
 
-<a id="rent-review"></a>
-
-### Alquilar: alquilar un NFT
-
-La revisión lee la oferta con `getOffer` (su `rentalBufferBpsAtCreate`), el veredicto del protocolo y la tarifa diaria con `previewAccept`, y `getRiskConfig` solo para una oferta que no registró margen propio. El total es `amount × durationDays` más esa parte, redondeado hacia abajo como lo redondea el protocolo, y la simulación demuestra que ambos coinciden. El alquiler es `acceptOffer` con un `Accept` firmado que nombra el NFT como la parte ilíquida reconocida y ninguna parte de garantía; el derecho de uso se vuelve a leer en la bóveda del propietario en el bloque del recibo con `vaultGetNFTUserOf`, o `vaultGetNFTQuantity` para un ERC-1155.
-
 <a id="rent-risks"></a>
 
 ### Alquilar: riesgos
 
 Nunca eres dueño de un NFT alquilado, y tu derecho a usarlo termina con el alquiler. El alquiler y el margen se quedan en tu bóveda para el alquiler y no se pueden retirar mientras esté abierto. Cuando todos los días acordados están liquidados, algo que cualquiera puede hacer, el alquiler se cierra solo y puedes reclamar tu margen. Hasta entonces lo cierras tú, desde su página de posición. Cerrar durante el periodo de gracia cuesta un recargo por demora, tomado del margen; pasado ese periodo el alquiler entra en impago, el alquiler que queda en tu bóveda va al propietario y el margen al protocolo, y no recibes nada de vuelta. Con cobro por plazo completo se debe todo el plazo aunque cierres antes.
 
-<a id="rent-list"></a>
-
-### Alquilar: ofrecer tu NFT en alquiler
-
-El formulario lee el estándar de la colección con ERC-165 `supportsInterface` y el plazo más largo de `getProtocolConfigBundle`. La revisión lee el token con `ownerOf`, `getApproved` e `isApprovedForAll` (`balanceOf` para un ERC-1155), la clase del token de pago con `getAssetPriceStatus` y la prueba de liquidez, la parte de margen con `getRiskConfig`, el periodo de gracia con `getEffectiveGraceSeconds` y la parte del protocolo con `getTreasuryFeeBps`, y luego simula `createOffer` con `assetType` 1 o 2, `amount` y `amountMax` iguales a la tarifa diaria, todos los campos de garantía y de tipo a cero y `prepayAsset` el token de pago. Publicar registra `rentalBufferBpsAtCreate`; el resultado se lee del registro `OfferCreated` de la transacción y del propio registro `Transfer` (o `TransferSingle`) del NFT hacia la bóveda del propietario.
-
-<a id="rent-list-risks"></a>
-
-### Alquilar: riesgos de ofrecer
-
-El NFT se queda en tu bóveda mientras la oferta está abierta y mientras está alquilado, y no puedes retirarlo hasta que termine la oferta o el alquiler. Mientras nadie lo haya alquilado, puedes cancelar la oferta desde su página pasados sus primeros cinco minutos. Una vez alquilado, el arrendatario tiene el derecho a usar el NFT hasta que termine el alquiler, y no puedes retirárselo antes. El alquiler llega a tu bóveda, menos la parte del protocolo, a medida que se liquida cada día terminado; cualquiera puede liquidarlo. Cuando todos los días acordados están liquidados, el alquiler se cierra solo y el arrendatario puede reclamar el margen. Antes, lo cierra el arrendatario o, pasado el periodo de gracia, cualquiera puede cerrarlo como impago. Si lo cierra el arrendatario, puedes reclamar el alquiler aún no liquidado y cualquier recargo por demora, menos la parte del protocolo, y el resto del margen vuelve al arrendatario. En un impago puedes reclamar el alquiler restante, menos esa parte, y el margen va al protocolo. Una pausa detiene la liquidación diaria y retrasa las fechas del recargo y del impago, pero nunca alarga el uso del arrendatario. Una oferta que caduca deja el NFT en tu bóveda hasta que se cierra.
-
 <a id="rent-request"></a>
 
 ### Alquilar: pedir un NFT en alquiler
 
 El formulario lee el estándar de la colección con ERC-165 `supportsInterface` y el plazo más largo de `getProtocolConfigBundle`. La revisión lee el titular del token con `ownerOf` (un ERC-1155 no tiene lista de titulares), la clase del token de pago de `getAssetPriceStatus` y la comprobación de liquidez, el `balanceOf` y el `allowance` de la billetera en el token de pago, la parte de margen de `getRiskConfig` y el periodo de gracia de `getEffectiveGraceSeconds`, y después simula `createOffer` con `offerType` 1, `assetType` 1 o 2, `amount` y `amountMax` iguales a la tarifa diaria, todos los campos de garantía y de tipo a cero y `prepayAsset` igual al token de pago. Publicar registra `rentalBufferBpsAtCreate` y lleva la tarifa diaria por el plazo más esa parte a la bóveda del arrendatario; el resultado se lee del registro `OfferCreated` de la transacción y del registro `Transfer` del token de pago hacia la bóveda.
-
-<a id="rent-take"></a>
-
-### Alquilar: aceptar la solicitud de un arrendatario
-
-La revisión lee la solicitud con `getOffer` (su `rentalBufferBpsAtCreate`), el veredicto del protocolo de `previewAccept`, los ajustes de riesgo de ambas partes, el periodo de gracia de `getEffectiveGraceSeconds`, la parte del protocolo de `getTreasuryFeeBps` y `getRiskConfig` solo para una solicitud que no registró margen. `previewAccept` no comprueba quién tiene el NFT, así que la app lo lee con `ownerOf`, `getApproved` e `isApprovedForAll` (`balanceOf` e `isApprovedForAll` en un ERC-1155). Aceptarla es `acceptOffer` con un `Accept` firmado: el protocolo lleva el NFT de la billetera del propietario a su bóveda y registra al arrendatario como su usuario hasta el fin del plazo. El resultado se lee de los logs de la transacción (el alquiler abierto desde esta solicitud y el `Transfer` o `TransferSingle` del NFT a la bóveda del propietario) y de `vaultGetNFTUserOf` en el bloque del recibo. Cada día terminado lo paga `autoDeductDaily(loanId)`, que cualquiera puede llamar mientras el protocolo no esté en pausa, a la bóveda de quien tenga el NFT de posición del propietario; el resto se reclama al cierre.
 
 <a id="rent-take-risks"></a>
 
@@ -2699,12 +2109,6 @@ La banda empareja los escalones solapados de la escalera: ofertas de prestamista
 
 El protocolo ejecuta una oferta o solicitud solo cuando sus condiciones llevan `getMinTermsAgeSec()` segundos desde `termsSetAt` en `getOffer` (5 s por defecto, un ajuste del administrador entre 1 y 60 s; cada cambio de las condiciones lo reinicia). `previewAccept` informa `TermsTooFresh` mientras no haya pasado. La revisión lee entonces `termsSetAt`, la antigüedad mínima y la hora del bloque en un mismo bloque, e indica cuánto deben mantenerse las condiciones y cuánto faltaba en ese bloque; no muestra ningún paso de consentimiento ni de firma. La revisión lee la cadena en cada bloque, así que el rechazo se levanta solo. Si esas cifras no se pueden leer, o no faltaba nada en el bloque leído, mantiene el rechazo simple, que dice que se levanta en segundos.
 
-<a id="desk-tape"></a>
-
-### Rate desk: ofertas propias, lista de operaciones y gráfico de tipos ejecutados
-
-Sus ofertas son las ofertas de la escalera cuyo creador es su wallet, cada una con `amountFilled` frente a su importe superior, tal como las registró el índice. La lista lee `/loans/recent` del índice, limitada al mercado y con `excludeSaleVehicles`, los 20 préstamos más recientes, y muestra la instantánea de apertura de cada préstamo: `initRateBps` e `initPrincipal`, nunca los valores vivos `interestRateBps` o `principal` que el reembolso parcial y `LoanExtended` reescriben. Un importe que el registro no respalda se muestra como no confirmado. Un préstamo pertenece a un mercado solo cuando el índice lo coloca allí (`marketDurationDays`, el plazo acordado respaldado por el registro); los préstamos sin colocar del par se cuentan, nunca se asignan a un plazo por suposición, y se rechaza una respuesta que no esté limitada al mercado. El gráfico lee `/loans/rate-candles` en pasos de 1 hora durante 7 días, de 4 horas durante 30 días y diarios durante 90 días y todo el período. Cada paso lleva el primer, el más alto, el más bajo y el último tipo acordado, el número de préstamos y los importes prestados sumados sobre los préstamos con importe confirmado, contando los demás. Solo se devuelven pasos con algún préstamo. La línea une solo pasos consecutivos, así que un paso vacío queda como hueco, y cuando el índice solo leyó los préstamos más recientes, el gráfico indica que sus pasos más antiguos no se dibujan. La referencia discontinua es el tipo medio derivado de la escalera; no se muestra ninguna cifra de variación.
-
 <a id="desk-history"></a>
 
 ### Rate desk: préstamos vivos e historial
@@ -2740,12 +2144,6 @@ La Consola lee `GET /config/:chainId` del indexador. Usa la instantánea solo cu
 ### Consola del protocolo: qué interruptores se leen
 
 Se leen de los ajustes: `partialFillEnabled`, `lenderIntentEnabled` y `periodicInterestEnabled` (clase 1a), `autoExtendEnabled` y `autoRefinanceEnabled` (clase 1b), y `keepersPaused` (clase 4). Se nombran pero no se leen en esta versión: la tarifa completa, el límite de capacidad del solver, la liquidación por emparejamiento interno y con descuento, la venta de garantía en lista, la recompensa de keepers, la puerta de acceso por riesgo, la fuente de precio del descuento, el traspaso de custodia de recompensas y el horizonte de reclamo. Los valores vienen de getters efectivos, así que rige un valor por defecto donde la gobernanza no fijó ninguno; un modelo de tasa, dirección, símbolo o id en cero se escribe sin definir, un umbral de polvo en cero como desactivado, un calendario de gracia vacío como el predeterminado, y un `autoPauseAvailableAt` en cero como nunca. Un ajuste cuyo cambio el índice no oye se marca al mostrarse desde la instantánea.
-
-<a id="recover-adopt"></a>
-
-### Recuperar: cómo se comprueba y firma una adopción
-
-La cifra es `untrackedHolding(user, asset, tokenId)` (token 0 para un ERC-20), leída en un mismo bloque junto con `vaultBannedSource`, el filtro de la propia cartera, su modo de protección, `paused()`, `getSanctionsOracle()`, `adoptionAckTextHash()` y `adoptionNonce`. El estándar es el que el contrato declara por ERC-165. La cartera firma datos tipados EIP-712 en el dominio `Vaipakam Vault Adoption`, versión `1`: `AdoptionAcknowledgment(user, asset, kind, tokenId, declaredSource, amount, nonce, deadline, ackTextHash)`, donde `ackTextHash` es el keccak-256 de los bytes exactos de la declaración; la app no pide firma si el protocolo fija otro hash. Después `adoptUntracked` comprueba, en orden: el filtro de sanciones del llamante, que un reemplazo no haya retirado la cartera, el plazo, que la firma corresponda al llamante (así una cuenta de contrato no puede adoptar), una bóveda, la cantidad frente a la cifra sin contar, y el origen declarado frente al filtro, rechazando si no hay filtro o no puede responder. Un origen marcado emite `VaultBannedFromAdoption` y fija `vaultBannedSource` sin revertir; si no, `UntrackedAdopted` registra el abono. La tarjeta final lee el resultado de esos eventos en el recibo.
 
 <a id="recover-disown"></a>
 

@@ -8,7 +8,7 @@ import {LibJsonText} from "../libraries/LibJsonText.sol";
 import {LibAccessControl, DiamondAccessControl} from "../libraries/LibAccessControl.sol";
 import {Base64} from "@openzeppelin/contracts/utils/Base64.sol";
 import {Strings} from "@openzeppelin/contracts/utils/Strings.sol";
-import {MetricsFacet} from "./MetricsFacet.sol";
+import {PositionWorthFacet} from "./PositionWorthFacet.sol";
 
 /**
  * @title VaipakamNFTMetadataFacet
@@ -23,7 +23,7 @@ import {MetricsFacet} from "./MetricsFacet.sol";
  *         there) and how it is described to a marketplace (here). Both read
  *         the same `LibERC721` storage; this facet writes only the metadata
  *         configuration. Every figure it renders comes from
- *         {MetricsFacet.getNFTPositionSummary}, so this facet and
+ *         {PositionWorthFacet.getNFTPositionSummary}, so this facet and
  *         MetricsFacet are refreshed together.
  */
 contract VaipakamNFTMetadataFacet is DiamondAccessControl {
@@ -128,7 +128,7 @@ contract VaipakamNFTMetadataFacet is DiamondAccessControl {
      * @dev Generates Base64-encoded JSON with on-chain data.
      *
      *      Range Orders Phase 1 follow-up: reads the live NFT position
-     *      summary via {MetricsFacet.getNFTPositionSummary} so the
+     *      summary via {PositionWorthFacet.getNFTPositionSummary} so the
      *      rendered metadata reflects the realized loan terms (matched
      *      principal/rate after a partial fill), live vault state,
      *      and current claim availability — not the original offer's
@@ -149,16 +149,8 @@ contract VaipakamNFTMetadataFacet is DiamondAccessControl {
         // Single-source-of-truth read for everything the metadata
         // surfaces. MetricsFacet computes loan-vs-offer fallback,
         // symbol/decimals lookup, and claim state in one shot.
-        MetricsFacet.NFTPositionSummary memory s =
-            MetricsFacet(address(this)).getNFTPositionSummary(tokenId);
-        // #2750 — the token symbols are the only strings in this JSON that a
-        // third party controls (each token's own contract chooses its
-        // symbol). Made JSON-safe and bounded once, here, before any part of
-        // the metadata is assembled from them.
-        s.principalSymbol = LibJsonText.safeText(s.principalSymbol, LibJsonText.MAX_SYMBOL_BYTES);
-        s.collateralSymbol = LibJsonText.safeText(s.collateralSymbol, LibJsonText.MAX_SYMBOL_BYTES);
-        s.prepaySymbol = LibJsonText.safeText(s.prepaySymbol, LibJsonText.MAX_SYMBOL_BYTES);
-        s.claimableSymbol = LibJsonText.safeText(s.claimableSymbol, LibJsonText.MAX_SYMBOL_BYTES);
+        PositionWorthFacet.NFTPositionSummary memory s =
+            _withSafeSymbols(PositionWorthFacet(address(this)).getNFTPositionSummary(tokenId));
 
         // Image lookup walks the per-(status, isLender) → per-side
         // default → contractImageURI chain. Granular over the prior
@@ -199,12 +191,40 @@ contract VaipakamNFTMetadataFacet is DiamondAccessControl {
         );
     }
 
+    /// @dev #2750 — the token symbols are the only strings in this JSON that a
+    ///      third party controls (each token's own contract chooses its
+    ///      symbol). Every one of the summary's is made JSON-safe and bounded
+    ///      here, once, before any part of the metadata is assembled from
+    ///      them. A symbol field added to the summary joins this list.
+    function _withSafeSymbols(PositionWorthFacet.NFTPositionSummary memory s)
+        private
+        pure
+        returns (PositionWorthFacet.NFTPositionSummary memory)
+    {
+        s.principalSymbol = _safeSymbol(s.principalSymbol);
+        s.collateralSymbol = _safeSymbol(s.collateralSymbol);
+        for (uint256 i; i < s.collateralLegs.length; ++i) {
+            s.collateralLegs[i].symbol = _safeSymbol(s.collateralLegs[i].symbol);
+        }
+        s.prepaySymbol = _safeSymbol(s.prepaySymbol);
+        s.claimableSymbol = _safeSymbol(s.claimableSymbol);
+        s.surplusClaimSymbol = _safeSymbol(s.surplusClaimSymbol);
+        for (uint256 i; i < s.refundsWaiting.length; ++i) {
+            s.refundsWaiting[i].symbol = _safeSymbol(s.refundsWaiting[i].symbol);
+        }
+        return s;
+    }
+
+    function _safeSymbol(string memory symbol) private pure returns (string memory) {
+        return LibJsonText.safeText(symbol, LibJsonText.MAX_SYMBOL_BYTES);
+    }
+
     /// @dev Human-readable description consumed by marketplaces that render a
     ///      summary alongside traits. Reads from the live NFT position
     ///      summary so a partial-fill loan's NFT shows the realized
     ///      principal, not the lender offer's range minimum.
     function _buildDescription(
-        MetricsFacet.NFTPositionSummary memory s
+        PositionWorthFacet.NFTPositionSummary memory s
     ) internal pure returns (string memory) {
         // Slither flags consecutive dynamic types in `abi.encodePacked` as
         // a potential collision source. This output is a human-readable
@@ -257,7 +277,7 @@ contract VaipakamNFTMetadataFacet is DiamondAccessControl {
     ///      `display_type` annotations so marketplaces render them with
     ///      correct UI affordances (percentage badges, date formatters).
     function _buildAttributes(
-        MetricsFacet.NFTPositionSummary memory s
+        PositionWorthFacet.NFTPositionSummary memory s
     ) internal view returns (string memory) {
         // See `_buildDescription` for the encode-packed-collision rationale:
         // this output is the JSON `attributes` array baked into the ERC-721
@@ -278,7 +298,7 @@ contract VaipakamNFTMetadataFacet is DiamondAccessControl {
     /// @dev Identity + classification traits — who this NFT represents,
     ///      what kind of position, where it lives.
     function _attributesIdentity(
-        MetricsFacet.NFTPositionSummary memory s
+        PositionWorthFacet.NFTPositionSummary memory s
     ) internal pure returns (string memory) {
         return string(
             abi.encodePacked(
@@ -287,7 +307,8 @@ contract VaipakamNFTMetadataFacet is DiamondAccessControl {
                 '"},{"trait_type":"Status","value":"',
                 _statusToString(s.nftStatus),
                 '"},{"trait_type":"Loan State","value":"',
-                _loanStatusToString(s.loanStatus),
+                // No loan yet: the status' default value is not "Active".
+                s.loanId == 0 ? "None" : _loanStatusToString(s.loanStatus),
                 '"},{"trait_type":"Position Kind","value":"',
                 _positionKind(s.nftStatus),
                 // #2957 — two kinds, each stated for what it is: the lent
@@ -296,7 +317,11 @@ contract VaipakamNFTMetadataFacet is DiamondAccessControl {
                 '"},{"trait_type":"Lent Asset Kind","value":"',
                 _assetKindToString(s.principalAssetType),
                 '"},{"trait_type":"Collateral Kind","value":"',
-                _isRental(s) ? "None" : _assetKindToString(s.collateralAssetType),
+                _isRental(s)
+                    ? "None"
+                    : s.collateralKind == LibVaipakam.CollateralKind.Basket
+                        ? "Basket"
+                        : _assetKindToString(s.collateralAssetType),
                 '"},{"trait_type":"Governs Claim Rights","value":"',
                 _governsClaimRights(s.nftStatus) ? "Yes" : "No",
                 '"},'
@@ -332,7 +357,7 @@ contract VaipakamNFTMetadataFacet is DiamondAccessControl {
     ///      render `5.00%` from a value of `5`. Address fields kept
     ///      separately for indexers + verification flows.
     function _attributesEconomics(
-        MetricsFacet.NFTPositionSummary memory s
+        PositionWorthFacet.NFTPositionSummary memory s
     ) internal pure returns (string memory) {
         if (_isRental(s)) return _attributesRental(s);
         return string(
@@ -342,21 +367,45 @@ contract VaipakamNFTMetadataFacet is DiamondAccessControl {
                 '"},{"trait_type":"Lending Asset Address","value":"',
                 s.principalAsset.toHexString(),
                 '"},{"trait_type":"Principal","value":"',
-                _formatDecimal(s.principalAmount, s.principalDecimals),
-                ' ',
-                s.principalSymbol,
+                _amountText(s.principalAmount, s.principalDecimals, s.principalScaleKnown, s.principalSymbol),
                 '"},{"trait_type":"Interest Rate","display_type":"boost_percentage","value":',
                 _bpsToPercentString(s.interestRateBps),
                 '},{"trait_type":"Duration (Days)","display_type":"number","value":',
                 s.durationDays.toString(),
-                '},{"trait_type":"Collateral Asset","value":"',
+                "},",
+                _attributesCollateral(s)
+            )
+        );
+    }
+
+    /// @dev The collateral's traits: one asset's, or (#4537) one numbered set
+    ///      per leg of a basket, since marketplaces keep one value per trait
+    ///      name.
+    function _attributesCollateral(PositionWorthFacet.NFTPositionSummary memory s)
+        internal
+        pure
+        returns (string memory out)
+    {
+        for (uint256 i; i < s.collateralLegs.length; ++i) {
+            PositionWorthFacet.CollateralLegSummary memory l = s.collateralLegs[i];
+            string memory no = (i + 1).toString();
+            out = string.concat(
+                out,
+                '{"trait_type":"Collateral Asset ', no, '","value":"', l.symbol,
+                '"},{"trait_type":"Collateral Asset Address ', no, '","value":"', l.asset.toHexString(),
+                '"},{"trait_type":"Collateral Amount ', no, '","value":"', _amountText(l.amount, l.decimals, l.scaleKnown, l.symbol)
+            );
+            out = string.concat(out, '"},');
+        }
+        if (s.collateralKind == LibVaipakam.CollateralKind.Basket) return out;
+        return string(
+            abi.encodePacked(
+                '{"trait_type":"Collateral Asset","value":"',
                 s.collateralSymbol,
                 '"},{"trait_type":"Collateral Asset Address","value":"',
                 s.collateralAsset.toHexString(),
                 '"},{"trait_type":"Collateral Amount","value":"',
-                _formatDecimal(s.collateralAmount, s.collateralDecimals),
-                ' ',
-                s.collateralSymbol,
+                _amountText(s.collateralAmount, s.collateralDecimals, s.collateralScaleKnown, s.collateralSymbol),
                 '"},'
             )
         );
@@ -366,7 +415,7 @@ contract VaipakamNFTMetadataFacet is DiamondAccessControl {
     ///      actually in: the rented NFT by its token, and the daily fee and
     ///      prepayment in the prepay asset. It has no collateral (#2949).
     function _attributesRental(
-        MetricsFacet.NFTPositionSummary memory s
+        PositionWorthFacet.NFTPositionSummary memory s
     ) internal pure returns (string memory) {
         return string(
             abi.encodePacked(
@@ -375,19 +424,13 @@ contract VaipakamNFTMetadataFacet is DiamondAccessControl {
                 '"},{"trait_type":"Rented Asset Address","value":"',
                 s.principalAsset.toHexString(),
                 '"},{"trait_type":"Daily Rental Fee","value":"',
-                _formatDecimal(s.principalAmount, s.prepayDecimals),
-                ' ',
-                s.prepaySymbol,
+                _amountText(s.principalAmount, s.prepayDecimals, s.prepayScaleKnown, s.prepaySymbol),
                 '"},{"trait_type":"Duration (Days)","display_type":"number","value":',
                 s.durationDays.toString(),
                 '},{"trait_type":"Prepaid Rent","value":"',
-                _formatDecimal(s.prepayAmount, s.prepayDecimals),
-                ' ',
-                s.prepaySymbol,
+                _amountText(s.prepayAmount, s.prepayDecimals, s.prepayScaleKnown, s.prepaySymbol),
                 '"},{"trait_type":"Prepaid Buffer","value":"',
-                _formatDecimal(s.bufferAmount, s.prepayDecimals),
-                ' ',
-                s.prepaySymbol,
+                _amountText(s.bufferAmount, s.prepayDecimals, s.prepayScaleKnown, s.prepaySymbol),
                 '"},'
             )
         );
@@ -401,32 +444,23 @@ contract VaipakamNFTMetadataFacet is DiamondAccessControl {
     ///      terms. `Created At` uses `display_type: "date"` so OpenSea
     ///      renders a localized date.
     function _attributesVaultAndClaim(
-        MetricsFacet.NFTPositionSummary memory s
+        PositionWorthFacet.NFTPositionSummary memory s
     ) internal pure returns (string memory) {
         return string(
             abi.encodePacked(
                 '{"trait_type":"Locked Collateral","value":"',
-                s.collateralLockedNow == 0
-                    ? "None"
-                    : string(abi.encodePacked(
-                        _formatDecimal(s.collateralLockedNow, s.collateralDecimals),
-                        ' ',
-                        s.collateralSymbol
-                    )),
+                _lockedText(s),
                 '"},{"trait_type":"Claimable Now","value":"',
                 s.claimSplitPending
-                    ? "Pending the advance's share"
+                    ? "Pending the parts paid first"
                     : s.isClaimable
-                        ? string(abi.encodePacked(_claimText(s), " (terminal)"))
+                        ? string.concat(_claimText(s), _loanOpen(s) ? "" : " (terminal)")
                         : "None",
                 '"},{"trait_type":"Advance Owed Ahead","value":"',
                 s.advanceOpen
-                    ? string(abi.encodePacked(
-                        _formatDecimal(s.advanceOwed, s.principalDecimals),
-                        ' ',
-                        s.principalSymbol
-                    ))
+                    ? _amountText(s.advanceOwed, s.principalDecimals, s.principalScaleKnown, s.principalSymbol)
                     : "None",
+                _attributesWaiting(s),
                 '"},{"trait_type":"Created At","display_type":"date","value":',
                 s.createdAt.toString(),
                 '},{"trait_type":"Offer ID","value":"',
@@ -438,6 +472,80 @@ contract VaipakamNFTMetadataFacet is DiamondAccessControl {
                 '"}]'
             )
         );
+    }
+
+    /// @dev Money that waits for the holder beside the claim: what a sale or a
+    ///      repayment left over for the borrower side, and an offer's refund
+    ///      that could not be delivered when the offer ended. Both state their
+    ///      own token and are "None" when nothing waits.
+    function _attributesWaiting(PositionWorthFacet.NFTPositionSummary memory s)
+        private
+        pure
+        returns (string memory)
+    {
+        string memory refunds;
+        for (uint256 i; i < s.refundsWaiting.length; ++i) {
+            PositionWorthFacet.RefundSummary memory w = s.refundsWaiting[i];
+            refunds = _joined(
+                refunds,
+                w.assetType == LibVaipakam.AssetType.ERC20
+                    ? _amountText(w.amount, w.decimals, w.scaleKnown, w.symbol)
+                    : _nftText(w.symbol, w.assetType, w.tokenId, w.amount)
+            );
+        }
+        return string.concat(
+            '"},{"trait_type":"Surplus Waiting","value":"',
+            s.surplusClaimAmount == 0 ? "None" : _surplusText(s),
+            '"},{"trait_type":"Refund Waiting","value":"',
+            bytes(refunds).length == 0 ? "None" : refunds
+        );
+    }
+
+    /// @dev What is held for the borrower side, in its own token.
+    function _surplusText(PositionWorthFacet.NFTPositionSummary memory s) private pure returns (string memory) {
+        return _amountText(
+            s.surplusClaimAmount, s.surplusClaimDecimals, s.surplusClaimScaleKnown, s.surplusClaimSymbol
+        );
+    }
+
+    /// @dev `list` with `item` added, a comma between.
+    function _joined(string memory list, string memory item) private pure returns (string memory) {
+        return bytes(list).length == 0 ? item : string.concat(list, ", ", item);
+    }
+
+    /// @dev Whether this token's loan is still open.
+    function _loanOpen(PositionWorthFacet.NFTPositionSummary memory s) private pure returns (bool) {
+        return s.loanId != 0
+            && (s.loanStatus == LibVaipakam.LoanStatus.Active || s.loanStatus == LibVaipakam.LoanStatus.FallbackPending);
+    }
+
+    /// @dev What is locked against the loan now: one amount, or (#4537) every
+    ///      leg of a basket while its loan is open.
+    function _lockedText(PositionWorthFacet.NFTPositionSummary memory s) private pure returns (string memory out) {
+        if (s.collateralKind == LibVaipakam.CollateralKind.Basket) {
+            bool open = _loanOpen(s);
+            for (uint256 i; open && i < s.collateralLegs.length; ++i) {
+                PositionWorthFacet.CollateralLegSummary memory l = s.collateralLegs[i];
+                if (l.amount == 0) continue;
+                out = _joined(out, _amountText(l.amount, l.decimals, l.scaleKnown, l.symbol));
+            }
+            return bytes(out).length == 0 ? "None" : out;
+        }
+        if (s.collateralLockedNow == 0) return "None";
+        return _amountText(s.collateralLockedNow, s.collateralDecimals, s.collateralScaleKnown, s.collateralSymbol);
+    }
+
+    /// @dev An amount of a token, as the page shows it: scaled by the token's
+    ///      own decimals, or in base units with the reason when they could not
+    ///      be read. The one place an amount becomes text, so no figure is
+    ///      scaled by a guess.
+    function _amountText(uint256 amount, uint8 decimals, bool scaleKnown, string memory symbol)
+        internal
+        pure
+        returns (string memory)
+    {
+        if (scaleKnown || amount == 0) return string.concat(_formatDecimal(amount, decimals), " ", symbol);
+        return string.concat(amount.toString(), " base units of ", symbol, " (scale not known)");
     }
 
     /// @dev Format a fixed-point amount as a human-readable decimal
@@ -477,19 +585,21 @@ contract VaipakamNFTMetadataFacet is DiamondAccessControl {
 
     /// @dev #2957 — the claim, stated in the asset its claim row names: an
     ///      ERC-20 amount at that token's own decimals, or an NFT by its token
-    ///      (and its quantity for an ERC-1155). Never scaled by a guess from
-    ///      the holder's role.
+    ///      (and its quantity for an ERC-1155), never scaled by a guess from
+    ///      the holder's role; then what waits for the borrower side beside
+    ///      it. An open claim whose parts this summary does not hold (a
+    ///      basket's rest, a rental's NFT still to return) says so: a claim is
+    ///      never shown as an amount of nothing.
     function _claimText(
-        MetricsFacet.NFTPositionSummary memory s
-    ) internal pure returns (string memory) {
-        if (s.claimableAssetType == LibVaipakam.AssetType.ERC20) {
-            return string(abi.encodePacked(
-                _formatDecimal(s.claimableAmount, s.claimableDecimals),
-                " ",
-                s.claimableSymbol
-            ));
+        PositionWorthFacet.NFTPositionSummary memory s
+    ) internal pure returns (string memory out) {
+        if (s.claimableAssetType != LibVaipakam.AssetType.ERC20) {
+            out = _nftText(s.claimableSymbol, s.claimableAssetType, s.claimableTokenId, s.claimableQuantity);
+        } else if (s.claimableAmount != 0) {
+            out = _amountText(s.claimableAmount, s.claimableDecimals, s.claimableScaleKnown, s.claimableSymbol);
         }
-        return _nftText(s.claimableSymbol, s.claimableAssetType, s.claimableTokenId, s.claimableQuantity);
+        if (s.surplusClaimAmount != 0) out = _joined(out, _surplusText(s));
+        if (bytes(out).length == 0) out = "Open, amounts not shown here";
     }
 
     /// @dev An NFT named by its collection and token: "NAME #id", or
@@ -509,7 +619,7 @@ contract VaipakamNFTMetadataFacet is DiamondAccessControl {
 
     /// @dev A rental lends an NFT; a loan lends an ERC-20 (#2949).
     function _isRental(
-        MetricsFacet.NFTPositionSummary memory s
+        PositionWorthFacet.NFTPositionSummary memory s
     ) internal pure returns (bool) {
         return s.principalAssetType != LibVaipakam.AssetType.ERC20;
     }
@@ -526,6 +636,7 @@ contract VaipakamNFTMetadataFacet is DiamondAccessControl {
         if (status == LibVaipakam.LoanStatus.Defaulted) return "Defaulted";
         if (status == LibVaipakam.LoanStatus.Settled) return "Settled";
         if (status == LibVaipakam.LoanStatus.FallbackPending) return "Fallback Pending";
+        if (status == LibVaipakam.LoanStatus.InternalMatched) return "Internally Matched";
         return "Unknown";
     }
 
@@ -538,7 +649,7 @@ contract VaipakamNFTMetadataFacet is DiamondAccessControl {
     ///        - Offer-only:  `?token=<tokenId>`
     function _externalUrlField(
         string memory base,
-        MetricsFacet.NFTPositionSummary memory s
+        PositionWorthFacet.NFTPositionSummary memory s
     ) internal pure returns (string memory) {
         if (bytes(base).length == 0) return "";
         string memory query;
@@ -564,7 +675,7 @@ contract VaipakamNFTMetadataFacet is DiamondAccessControl {
     ///      Status takes precedence over role for terminal cases so a
     ///      defaulted lender position renders red, not green.
     function _backgroundColor(
-        MetricsFacet.NFTPositionSummary memory s
+        PositionWorthFacet.NFTPositionSummary memory s
     ) internal pure returns (string memory) {
         if (
             s.loanStatus == LibVaipakam.LoanStatus.Defaulted ||

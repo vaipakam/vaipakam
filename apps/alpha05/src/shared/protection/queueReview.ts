@@ -14,10 +14,12 @@ import type { CopyAccess, CopyKey } from '../copy/useCopy';
 import { refusalFromError } from '../eligibility/refusal';
 import type { Refusal, Verdict } from '../eligibility/types';
 import { figured, textValue, type Receipt, type ReceiptRow, type ReceiptText } from '../receipt/types';
-import type { LegOutcome } from '../tx/outcome';
+import { missing, type LegOutcome } from '../tx/outcome';
 import { askThrough } from '../tx/simulate';
-import { shortAddress } from '../ui/format';
+import { formatUtc, shortAddress } from '../ui/format';
+import { DELIVERY_SHORT } from '../vault/arrives';
 import {
+  KIND_ERC20,
   PAYOUT,
   QUEUE_FUNCTION,
   ROW_QUEUED,
@@ -29,7 +31,6 @@ import {
   readAccountQueue,
   readQueueRow,
   releaseCancels,
-  rowNeedsCosign,
   type AccountQueue,
   type QueueAction,
   type QueueRow,
@@ -102,7 +103,7 @@ export function queueChanged(a: QueueReview, b: QueueReview, copy: Pick<CopyAcce
   const pa = a.row.payout;
   const pb = b.row.payout;
   const rowKey = (p: typeof pa) =>
-    p === null ? 'unread' : [p.state, p.kind, p.asset.toLowerCase(), p.tokenId, p.amount, p.recipient.toLowerCase(), p.releaseAt, p.cosigned].join(':');
+    p === null ? 'unread' : [p.state, p.kind, p.asset.toLowerCase(), p.tokenId, p.amount, p.recipient.toLowerCase(), p.releaseAt, p.cosigned, p.needsCosign].join(':');
   if (rowKey(pa) !== rowKey(pb) || a.row.code !== b.row.code) return text('queue.changedRow');
   const ma = a.queue.mode;
   const mb = b.queue.mode;
@@ -117,6 +118,8 @@ export function queueChanged(a: QueueReview, b: QueueReview, copy: Pick<CopyAcce
 export function queueBlockers(r: QueueReview, copy: Copy): string[] {
   if (r.verdict.state !== 'open') return [r.verdict.refusals[0]?.reason ?? ''];
   if (r.dryRun === 'unread') return [copy.text('queue.dryRunUnread')];
+  // Less than its figure would arrive: it can only be asked for again.
+  if (r.dryRun?.code === DELIVERY_SHORT) return [copy.text('queue.arrivesShort')];
   if (r.dryRun !== null) return [copy.format('repay.dryRunRefused', { reason: r.dryRun.reason })];
   return [];
 }
@@ -160,7 +163,7 @@ export function queueReceipt(r: QueueReview, viewer: Hex, what: PayoutWords, cop
     rows.push({ label: text('queue.rowPayout'), value: textValue(figured(what)), binding: true });
     rows.push({ label: text('queue.rowDestination'), value: { kind: 'text', text: destinationWords(r.queue, p.recipient, viewer, copy) }, binding: r.action === 'release' });
     rows.push({ label: text('queue.rowDue'), value: { kind: 'time', unixSeconds: p.releaseAt }, binding: false });
-    const cosign = r.queue.mode === null ? null : !rowNeedsCosign(p, r.queue.mode) ? text('queue.cosignOff') : p.cosigned ? text('queue.cosignGiven') : text('queue.cosignMissing');
+    const cosign = p.needsCosign === null ? null : !p.needsCosign ? text('queue.cosignOff') : p.cosigned ? text('queue.cosignGiven') : text('queue.cosignMissing');
     rows.push({ label: text('queue.rowCosign'), value: cosign === null ? unknown : { kind: 'text', text: cosign }, binding: false });
   }
   const consequences: ReceiptText[] = [];
@@ -170,7 +173,12 @@ export function queueReceipt(r: QueueReview, viewer: Hex, what: PayoutWords, cop
     else if (p !== null)
       consequences.push(figured((exact) => format('queue.releasePays', { what: what(exact), destination: destinationWords(r.queue, p.recipient, viewer, copy) })));
     if (r.cancels === null) consequences.push(text('queue.allowUnread'));
-    consequences.push(text(r.queue.paused && r.queue.escapeOpen ? 'queue.escapeNote' : 'queue.pauseNote'));
+    const escaping = r.queue.paused === true && r.queue.escapeOpen === true;
+    // An open escape pays the whole row whatever the limit's room.
+    if (r.cancels !== true && !escaping && p !== null && p.limit !== null && p.limit.payNow > 0n && p.limit.payNow < p.amount)
+      consequences.push(format('queue.releasePartNow', { date: formatUtc(p.limit.endDate) }));
+    else if (r.cancels !== true && !escaping && p !== null && p.kind === KIND_ERC20) consequences.push(text('queue.releasePart'));
+    consequences.push(text(escaping ? 'queue.escapeNote' : 'queue.pauseNote'));
   } else if (r.action === 'cancel') {
     consequences.push(words('queue.cancelNote'));
   } else {
@@ -192,21 +200,23 @@ export function measureQueueAction(r: QueueReview, logs: readonly Log[], diamond
       const label = format('queue.legReleased', { what: what(seen.released.delivered, false), destination });
       // The review said this release would cancel; it paid instead.
       if (r.cancels === true) return [{ status: 'unknown', label, reason: text('queue.paidUnexpected') }];
-      if (seen.released.delivered === seen.released.amount) return [{ status: 'done', label }];
-      return [{ status: 'unknown', label, reason: format('queue.deliveredOther', { amount: what(seen.released.delivered, true), expected: what(seen.released.amount, true) }) }];
+      // The limit let only part out: the rest is still queued, and said.
+      const rest: LegOutcome[] = seen.released.remaining > 0n ? [{ status: 'done', label: format('queue.legRest', { what: what(seen.released.remaining, false) }) }] : [];
+      if (seen.released.delivered === seen.released.amount) return [{ status: 'done', label }, ...rest];
+      return [{ status: 'unknown', label, reason: format('queue.deliveredOther', { amount: what(seen.released.delivered, true), expected: what(seen.released.amount, true) }) }, ...rest];
     }
     if (seen.cancelled) {
       const label = format('queue.legCancelledInstead', { what: what(reviewed, false) });
       return r.cancels === true ? [{ status: 'done', label }] : [{ status: 'unknown', label, reason: text('queue.cancelledUnexpected') }];
     }
-    return [{ status: 'not-done', label: format('queue.titleRelease', { code: name }), reason: text('queue.notReleased') }];
+    return [missing(format('queue.titleRelease', { code: name }), text('queue.notReleased'))];
   }
   if (r.action === 'cancel') {
     if (seen.cancelled) return [{ status: 'done', label: format('queue.legCancelled', { what: what(reviewed, false) }) }];
-    return [{ status: 'not-done', label: format('queue.titleCancel', { code: name }), reason: text('queue.notCancelled') }];
+    return [missing(format('queue.titleCancel', { code: name }), text('queue.notCancelled'))];
   }
   if (seen.cosigned) return [{ status: 'done', label: format('queue.legCosigned', { code: name }) }];
-  return [{ status: 'not-done', label: format('queue.titleCosign', { code: name }), reason: text('queue.notCosigned') }];
+  return [missing(format('queue.titleCosign', { code: name }), text('queue.notCosigned'))];
 }
 
 /** Whether a row can still be acted on at all (it is queued). */

@@ -135,7 +135,7 @@ async function readSale(c: PublicClient, diamond: Hex, account: Hex, d: MoveDraf
   ]);
   const opensAt = Number(p.holderStepCode) === 0 ? null : Number(p.opensAt);
   if (!p.priced) return { expected: null, least: agreedLeast(prior, 0n), leastNow: 0n, share: null, charge: 0n, payoff, partRefusal: null, opensAt };
-  const partOf = (principal: bigint) => read<RawPart>(PERIODIC, 'previewPartialRepay', [d.to, principal]);
+  const partOf = (principal: bigint) => read<RawPart>(PERIODIC, 'previewPartialRepay', [d.to, principal, account]);
   const leastNow = leastOut(p.expectedOut, d.belowBps ?? 0);
   const least = agreedLeast(prior, leastNow);
   const base = { expected: p.expectedOut, least, leastNow, payoff, opensAt };

@@ -166,6 +166,14 @@ contract OfferAcceptFeeFacet is IVaipakamErrors {
         );
         uint256 initiationFee = q.fee;
 
+        // #3682 — the integrator the BORROWER named: from its signed accept
+        // terms when it accepts a lender's offer, else from its own offer. A
+        // lender's action never names one. Resolved whatever the fee is, so a
+        // loan that opens without a fee keeps its integrator on the record.
+        address integrator =
+            isLenderOffer ? (s.acceptAckActive ? s.acceptAckIntegrator : address(0)) : t.integrator;
+        charge.integrator = integrator;
+
         if (initiationFee > 0) {
             charge = _chargeFee(
                 ChargeCtx({
@@ -179,12 +187,7 @@ contract OfferAcceptFeeFacet is IVaipakamErrors {
                     cut: q.cut,
                     share: q.share,
                     inviter: q.inviter,
-                    // #3682 — the integrator the BORROWER named: from its signed
-                    // accept terms when it accepts a lender's offer, else from
-                    // its own offer. A lender's action never names one.
-                    integrator: isLenderOffer
-                        ? (s.acceptAckActive ? s.acceptAckIntegrator : address(0))
-                        : t.integrator,
+                    integrator: integrator,
                     matcher: matcher
                 })
             );
@@ -406,7 +409,7 @@ contract OfferAcceptFeeFacet is IVaipakamErrors {
         // It is clamped to the amount handed to the host, so a host reporting
         // more than it was given can never raise the cap.
         uint256 treasuryLeg = c.fee - matcherPaid - (delivered ? integratorCut : 0) - _settleReferral(c, loanId);
-        uint256 kept = LibFacet.vaultFeeToTreasury(c.lender, c.lendingAsset, treasuryLeg, LibFeeFloor.initiation());
+        uint256 kept = LibFacet.vaultFeeToTreasury(c.lender, c.lendingAsset, treasuryLeg, loanId, LibFeeFloor.initiation());
         s.feeEntitlementByLoanId[loanId].keptFeeOpen = kept < treasuryLeg ? kept : treasuryLeg;
     }
 

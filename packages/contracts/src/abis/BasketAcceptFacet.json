@@ -212,6 +212,11 @@
                 "name": "dueBy",
                 "type": "uint64",
                 "internalType": "uint64"
+              },
+              {
+                "name": "settingsVersion",
+                "type": "uint64",
+                "internalType": "uint64"
               }
             ]
           },

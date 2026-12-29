@@ -242,6 +242,25 @@ contract Permit2IntegrationTest is SetupTest {
         assertEq(MockPermit2(CANONICAL_PERMIT2).callCount(), 1);
     }
 
+    /// @dev A borrower's offer is funded from the acceptor's vault, so there is
+    ///      no wallet payment for Permit2 to make.
+    function testAcceptOfferWithPermitNotAvailableOnABorrowerOffer() public {
+        LibVaipakam.CreateOfferParams memory p = _lenderErc20OfferParams(1000 ether);
+        p.offerType = LibVaipakam.OfferType.Borrower;
+        p.maxLiqDiscountBps = 10_000;
+        ERC20Mock(mockCollateralERC20).mint(borrower, p.collateralAmount);
+        vm.prank(borrower);
+        IERC20(mockCollateralERC20).approve(address(diamond), p.collateralAmount);
+        vm.prank(borrower);
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
+        LibAcceptTerms.AcceptTerms memory t =
+            LibAcceptTestSigner.buildTerms(address(diamond), lender, offerId, true, 0);
+        ISignatureTransfer.PermitTransferFrom memory permit = _buildPermit(mockERC20, 1000 ether);
+        vm.prank(lender);
+        vm.expectRevert(OfferAcceptFacet.Permit2NotAvailable.selector);
+        OfferAcceptFacet(address(diamond)).acceptOfferWithPermit(offerId, t, "", permit, "");
+    }
+
     // ─── Permit2TokenMismatch — defends against permits signed for ──────────
     // ─── the wrong ERC-20 (frontend bug or hostile frontend) ────────────────
 

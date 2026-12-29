@@ -27,6 +27,101 @@
   },
   {
     "type": "function",
+    "name": "countUserDashboardOffers",
+    "inputs": [
+      {
+        "name": "user",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "cursor",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "maxScan",
+        "type": "uint32",
+        "internalType": "uint32"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "open",
+        "type": "uint32",
+        "internalType": "uint32"
+      },
+      {
+        "name": "filled",
+        "type": "uint32",
+        "internalType": "uint32"
+      },
+      {
+        "name": "nextCursor",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "countUserDashboardPositions",
+    "inputs": [
+      {
+        "name": "user",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "cursor",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "maxScan",
+        "type": "uint32",
+        "internalType": "uint32"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "counts",
+        "type": "tuple",
+        "internalType": "struct MetricsDashboardFacet.PositionCounts",
+        "components": [
+          {
+            "name": "lenderLoans",
+            "type": "uint32",
+            "internalType": "uint32"
+          },
+          {
+            "name": "borrowerLoans",
+            "type": "uint32",
+            "internalType": "uint32"
+          },
+          {
+            "name": "lenderClaims",
+            "type": "uint32",
+            "internalType": "uint32"
+          },
+          {
+            "name": "borrowerClaims",
+            "type": "uint32",
+            "internalType": "uint32"
+          }
+        ]
+      },
+      {
+        "name": "nextCursor",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "getClaimPendingBatch",
     "inputs": [
       {
@@ -395,24 +490,24 @@
         "internalType": "uint256[]"
       },
       {
-        "name": "claims",
+        "name": "parts",
         "type": "tuple[]",
-        "internalType": "struct LibVaipakam.ClaimInfo[]",
+        "internalType": "struct ClaimPartView[]",
         "components": [
+          {
+            "name": "part",
+            "type": "uint8",
+            "internalType": "enum ClaimPart"
+          },
+          {
+            "name": "kind",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
           {
             "name": "asset",
             "type": "address",
             "internalType": "address"
-          },
-          {
-            "name": "amount",
-            "type": "uint256",
-            "internalType": "uint256"
-          },
-          {
-            "name": "assetType",
-            "type": "uint8",
-            "internalType": "enum LibVaipakam.AssetType"
           },
           {
             "name": "tokenId",
@@ -420,14 +515,14 @@
             "internalType": "uint256"
           },
           {
-            "name": "quantity",
+            "name": "amount",
             "type": "uint256",
             "internalType": "uint256"
           },
           {
-            "name": "claimed",
-            "type": "bool",
-            "internalType": "bool"
+            "name": "vaultOwner",
+            "type": "address",
+            "internalType": "address"
           }
         ]
       },
@@ -586,6 +681,16 @@
             "name": "healthFactor",
             "type": "uint256",
             "internalType": "uint256"
+          },
+          {
+            "name": "ltvKnown",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "healthKnown",
+            "type": "bool",
+            "internalType": "bool"
           }
         ]
       },
@@ -739,6 +844,16 @@
             "name": "healthFactor",
             "type": "uint256",
             "internalType": "uint256"
+          },
+          {
+            "name": "ltvKnown",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "healthKnown",
+            "type": "bool",
+            "internalType": "bool"
           },
           {
             "name": "borrowerSide",
@@ -923,44 +1038,24 @@
             "internalType": "uint8"
           },
           {
-            "name": "interactionRewardsPending",
-            "type": "uint256",
-            "internalType": "uint256"
-          },
-          {
             "name": "vpfiDiscountConsented",
             "type": "bool",
             "internalType": "bool"
           },
           {
-            "name": "lenderLoanCount",
-            "type": "uint32",
-            "internalType": "uint32"
+            "name": "nextClaimRewards",
+            "type": "uint256",
+            "internalType": "uint256"
           },
           {
-            "name": "borrowerLoanCount",
-            "type": "uint32",
-            "internalType": "uint32"
+            "name": "rewardsKnown",
+            "type": "bool",
+            "internalType": "bool"
           },
           {
-            "name": "activeOfferCount",
-            "type": "uint32",
-            "internalType": "uint32"
-          },
-          {
-            "name": "filledOfferCount",
-            "type": "uint32",
-            "internalType": "uint32"
-          },
-          {
-            "name": "lenderClaimableCount",
-            "type": "uint32",
-            "internalType": "uint32"
-          },
-          {
-            "name": "borrowerClaimableCount",
-            "type": "uint32",
-            "internalType": "uint32"
+            "name": "rewardsNextStepOnly",
+            "type": "bool",
+            "internalType": "bool"
           }
         ]
       }

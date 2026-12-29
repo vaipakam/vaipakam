@@ -7,7 +7,10 @@ import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 import {LibSettingsLoosening} from "../libraries/LibSettingsLoosening.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibPausable} from "../libraries/LibPausable.sol";
+import {LibTxOpened} from "../libraries/LibTxOpened.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
+import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {LibAccessControl, DiamondAccessControl} from "../libraries/LibAccessControl.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 import {StandingInstructionFacet} from "./StandingInstructionFacet.sol";
@@ -90,6 +93,23 @@ contract BorrowingFacet is DiamondAccessControl, DiamondReentrancyGuard {
     error GatherNotDue(uint256 loanId, uint64 effectiveAt);
     error GatherTokenMoved(uint256 loanId);
     error LoanNotInBorrowing(uint256 loanId);
+    /// @notice #4786 — this transaction opened no loan for `holder`.
+    error GroupNothingOpened(address holder);
+    /// @notice #4786 — this transaction opened `count` borrowings for
+    ///         `holder`, so which one the loans join is not one answer.
+    error GroupManyBorrowingsOpened(address holder, uint256 count);
+    /// @notice #4786 — `loanId`, opened in this transaction, already counts
+    ///         in `borrowingId`, which an earlier transaction opened.
+    error GroupLoanInEarlierBorrowing(uint256 loanId, uint256 borrowingId);
+    /// @notice #4786 — `loanId` is not on the pair of the first loan the
+    ///         transaction opened for the holder.
+    error GroupPairMismatch(uint256 loanId);
+    /// @notice #4786 — `loanId`'s borrower position is no longer `holder`'s.
+    error GroupLoanNotHolders(uint256 loanId, address holder);
+    /// @notice #4786 — joining `loanId` would loosen a setting for it on a
+    ///         protected account, which waits the account's delay; this step
+    ///         refuses rather than queues (use {gather}).
+    error GroupWouldWait(uint256 loanId);
 
     // ─── The owner's calls ───────────────────────────────────────────
 
@@ -105,6 +125,16 @@ contract BorrowingFacet is DiamondAccessControl, DiamondReentrancyGuard {
         LibBorrowing.requireOwnerManager(s, b);
     }
 
+    /// @notice Self-only: open the borrowing a settings call needs for
+    ///         `loanId` at first use (`LibBorrowing.resolveOrOpen`), owned by
+    ///         its current borrower-position holder. The settings facet that
+    ///         calls it checks who may act and holds the guard; a refusal
+    ///         there undoes the opening too.
+    function openBorrowingFor(uint256 loanId) external {
+        if (msg.sender != address(this)) revert IVaipakamErrors.UnauthorizedCrossFacetCall();
+        LibBorrowing.openFor(LibVaipakam.storageSlot(), loanId);
+    }
+
     /// @notice Gather `loanId` (the owner's, on the borrowing's pair) into
     ///         `borrowingId`. The borrowing's settings must be able to run on
     ///         it. Immediate, unless the owner is a protected account and the
@@ -113,7 +143,10 @@ contract BorrowingFacet is DiamondAccessControl, DiamondReentrancyGuard {
     ///         worse price; renewal limits switched on or a higher highest
     ///         rate), compared with the settings the loan has now: then it
     ///         waits the account's delay and joins on {completeGather}. A
-    ///         gather that only tightens is immediate.
+    ///         gather that only tightens is immediate. While the owner's
+    ///         account is locked or recovered, a loan joins only a borrowing
+    ///         that carries no instruction, and none leaves the borrowing it
+    ///         counts in for another (VLT-426).
     /// @dev    A loan counting in another borrowing leaves it on joining
     ///         (that borrowing's reserves stay where they are).
     function gather(uint256 borrowingId, uint256 loanId) external nonReentrant {
@@ -123,23 +156,88 @@ contract BorrowingFacet is DiamondAccessControl, DiamondReentrancyGuard {
         LibVaipakam.Borrowing storage br = LibBorrowing.requireOwnerManager(s, borrowingId);
         LibBorrowing.requireEligible(s, borrowingId, loanId);
         _requireCarriable(borrowingId, loanId);
+        // While a lock holds the owner's settings, no loan comes under an
+        // instruction it does not have now (VLT-422). A borrowing that
+        // carries none still takes it.
+        if (LibSettingsLoosening.carriesAny(br)) LibProtectedAccount.requireRaiseOpen(br.owner);
+        // Nor does a loan leave the borrowing whose reserve pays it.
+        uint256 from = LibBorrowing.current(s, loanId);
+        if (from != 0 && from != borrowingId) LibBorrowing.requireReserveReleasable(s, from);
         LibProtectedAccount.Core memory c = LibProtectedAccount.core(br.owner);
         uint32 delay = LibProtectedAccount.governs(c) ? c.delay : 0;
         // The loan comes under this borrowing's settings, so the gather is
         // checked as the change it is for that loan: against the settings
         // it has now (its current borrowing's, or none), one rule with the
         // direct change (`LibSettingsLoosening`).
-        if (delay != 0 && LibSettingsLoosening.gatherLoosens(s, LibBorrowing.current(s, loanId), borrowingId)) {
-            // A lock holds what the owner's borrowings act on: no gather
-            // waits out a delay under it (and a lock cancels the ones
-            // waiting, `ProtectedAccountFacet`).
-            if (c.locked) revert LibProtectedAccount.ProtectedVaultLocked(br.owner);
+        if (delay != 0 && LibSettingsLoosening.gatherLoosens(s, from, borrowingId)) {
+            // A lock cancels every gather that waits (`ProtectedAccountFacet`).
             uint64 at = uint64(block.timestamp + delay);
             LibBorrowing.queueGather(s, borrowingId, loanId, at);
             emit BorrowingGatherQueued(borrowingId, loanId, msg.sender, at);
             return;
         }
         LibBorrowing.add(s, borrowingId, loanId);
+    }
+
+    /// @notice #4786 (VLT-169) — put the loans this transaction opened for
+    ///         `holder` into one borrowing, in this transaction: the
+    ///         borrowing this transaction opened for `holder` when there is
+    ///         exactly one, else a fresh borrowing with default settings and
+    ///         no reserve. Never a borrowing an earlier transaction opened,
+    ///         and nothing is copied from one. The caller manages `holder`.
+    ///         Each loan joins with the existing `BorrowingLoanAdded`; no
+    ///         value moves. Meant as the last item of the borrower's own
+    ///         `multicall`, after the accepts and fills it groups.
+    /// @dev    Refuses by name, moving nothing, when the transaction opened
+    ///         no loan for `holder` or more than one borrowing, a loan sits in
+    ///         an earlier borrowing, the loans are not on one pair, a loan's
+    ///         position left `holder`, a join would wait a protected delay or
+    ///         the borrowing would pass its most loans.
+    /// @param holder The borrower-position holder the loans opened for.
+    /// @return b The borrowing the loans are in.
+    function groupOpenedLoans(address holder) external nonReentrant returns (uint256 b) {
+        LibPausable.requireNotPaused();
+        LibVaipakam._assertNotSanctioned(msg.sender);
+        if (msg.sender != LibProtectedAccount.manager(holder)) {
+            revert LibProtectedAccount.NotAccountManager(holder, msg.sender);
+        }
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        uint256[] memory loans = LibTxOpened.loans(holder);
+        if (loans.length == 0) revert GroupNothingOpened(holder);
+        uint256[] memory opened = LibTxOpened.borrowings(holder);
+        if (opened.length > 1) revert GroupManyBorrowingsOpened(holder, opened.length);
+
+        LibVaipakam.Loan storage first = s.loans[loans[0]];
+        address lend = first.principalAsset;
+        address coll = LibLoanCollateral.pairKeyAsset(first);
+        uint256 target = opened.length == 1 ? opened[0] : 0;
+        for (uint256 i; i < loans.length; ++i) {
+            uint256 loanId = loans[i];
+            LibVaipakam.Loan storage loan = s.loans[loanId];
+            if (loan.principalAsset != lend || LibLoanCollateral.pairKeyAsset(loan) != coll) {
+                revert GroupPairMismatch(loanId);
+            }
+            if (LibPositionNFT.holderOrZero(loan.borrowerTokenId) != holder) revert GroupLoanNotHolders(loanId, holder);
+            uint256 cur = LibBorrowing.current(s, loanId);
+            if (cur != 0 && cur != target) revert GroupLoanInEarlierBorrowing(loanId, cur);
+        }
+
+        b = target;
+        if (b == 0) b = LibBorrowing.open(s, holder, lend, coll);
+        // The gather's rule (VLT-422): while a lock holds the owner's
+        // settings, no loan comes under an instruction it does not have now.
+        if (LibSettingsLoosening.carriesAny(s.borrowings[b])) LibProtectedAccount.requireRaiseOpen(holder);
+        LibProtectedAccount.Core memory c = LibProtectedAccount.core(holder);
+        bool governed = LibProtectedAccount.governs(c);
+        for (uint256 i; i < loans.length; ++i) {
+            uint256 loanId = loans[i];
+            if (LibBorrowing.current(s, loanId) == b) continue;
+            // A borrowing this transaction opened may already carry settings
+            // set in it: the gather rule's own checks apply to each joiner.
+            if (governed && LibSettingsLoosening.gatherLoosens(s, 0, b)) revert GroupWouldWait(loanId);
+            _requireCarriable(b, loanId);
+            LibBorrowing.add(s, b, loanId);
+        }
     }
 
     /// @notice Complete a waiting gather once its delay has passed. The
@@ -155,7 +253,7 @@ contract BorrowingFacet is DiamondAccessControl, DiamondReentrancyGuard {
         LibVaipakam.Borrowing storage br = LibBorrowing.requireOwnerManager(s, b);
         // Belt and braces: the lock's own application cancels every waiting
         // gather in the locking transaction, so none should remain here.
-        if (LibProtectedAccount.core(br.owner).locked) revert LibProtectedAccount.ProtectedVaultLocked(br.owner);
+        LibProtectedAccount.requireRaiseOpen(br.owner);
         if (block.timestamp < e.pendingAt) revert GatherNotDue(loanId, e.pendingAt);
         if (uint64(LibPositionNFT.transferCountOf(s.loans[loanId].borrowerTokenId)) != e.pendingTransferCount) {
             revert GatherTokenMoved(loanId);
@@ -178,12 +276,15 @@ contract BorrowingFacet is DiamondAccessControl, DiamondReentrancyGuard {
 
     /// @notice Take `loanId` out of the borrowing it counts in. Immediate:
     ///         from then on none of the borrowing's settings act on it. The
-    ///         caller manages the borrowing's owner.
+    ///         caller manages the borrowing's owner. Refused while the owner's
+    ///         account is locked or recovered: the borrowing's reserve goes on
+    ///         paying the loan (VLT-426).
     function separate(uint256 loanId) external nonReentrant {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         uint256 b = LibBorrowing.current(s, loanId);
         if (b == 0) revert LoanNotInBorrowing(loanId);
         LibBorrowing.requireOwnerManager(s, b);
+        LibBorrowing.requireReserveReleasable(s, b);
         LibBorrowing.separate(s, b, loanId);
         emit BorrowingLoanSeparated(b, loanId, msg.sender);
     }

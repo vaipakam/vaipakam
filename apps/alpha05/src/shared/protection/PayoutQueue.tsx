@@ -1,3 +1,4 @@
+import { useFlowScope } from '../tx/flowKey';
 import { useState } from 'react';
 import { isAddress } from 'viem';
 import { useMode } from '../../app/ModeContext';
@@ -15,11 +16,13 @@ import { FormField } from '../ui/FormField';
 import { OwnStamp } from '../ui/OwnStamp';
 import { formatSpan, formatUtc, shortAddress } from '../ui/format';
 import { useNow } from '../ui/useNow';
-import { holdsRole, queueClock, queueVerdict, readAccountQueue, releaseCancels, rowNeedsCosign, type AccountQueue, type QueueAction, type QueueRow } from './queue';
+import { holdsRole, queueClock, limitHold, queueVerdict, readAccountQueue, releaseCancels, type AccountQueue, type QueueAction, type QueueRow } from './queue';
 import { destinationWords } from './queueReview';
 import type { QueueReview } from './queueReview';
 import { readRetiredAccountsOf, retiredAccountsKey } from './manager';
-import { payoutWords, QUEUE_KEY_PREFIX, queueActionKey, QueuePayoutAction, useQueueActionHeld } from './QueueAction';
+import { SignPayoutStep } from './SignPayoutStep';
+import type { PayoutStepAction } from './payoutStep';
+import { payoutWords, QUEUE_KEY_PREFIX, queueActionKey, QueuePayoutAction, useOwnCosign, useQueueActionHeld } from './QueueAction';
 
 type Hex = `0x${string}`;
 
@@ -176,9 +179,9 @@ function AccountQueueView({
           {text(role === 'own' ? 'queue.offOwn' : 'queue.offOther')}
         </p>
       )}
-      {!off && q.mode !== null && (
+      {q.mode !== null && !(off && empty) && (
         <>
-          <p className="tier-b">{format(q.mode.requireCosign ? 'queue.factsCosign' : 'queue.facts', { delay: formatSpan(q.mode.delaySeconds) })}</p>
+          <p className="tier-b">{off ? text('queue.factsOff') : format(q.mode.requireCosign ? 'queue.factsCosign' : 'queue.facts', { delay: formatSpan(q.mode.delaySeconds) })}</p>
           <p className="tier-b" data-keeper={keeper}>
             {text(keeper === 'present' ? 'queue.keeperOn' : keeper === 'absent' ? 'queue.keeperOff' : 'queue.keeperUnknown')}
           </p>
@@ -222,7 +225,9 @@ function QueueRowCard({ q, row, own, chain, meta }: { q: AccountQueue; row: Queu
     cancel: useQueueActionHeld(row.id, 'cancel'),
   };
   const p = row.payout;
+  const [signing, setSigning] = useState<PayoutStepAction | null>(null);
   const testId = row.id.toString();
+  const signed = useOwnCosign(row.id);
   // An action already open on this row stays drawn whatever the latest row
   // read answered: its progress and Check again never hang on that read.
   const open = ACTIONS.find((a) => flows[a].held);
@@ -241,7 +246,11 @@ function QueueRowCard({ q, row, own, chain, meta }: { q: AccountQueue; row: Queu
   const what = payoutWords(p, meta, format);
   const verdicts = Object.fromEntries(ACTIONS.map((a) => [a, queueVerdict(a, q, row, viewer, nowSec, copy)])) as Record<QueueAction, ReturnType<typeof queueVerdict>>;
   const cancels = releaseCancels(row);
+  // This wallet's own co-signature is given once: signing again changes
+  // nothing on the chain.
+  const offered = ACTIONS.filter((a) => verdicts[a].state === 'open' && holdsRole(a, q, viewer) && !(a === 'cosign' && signed));
   const release = verdicts.release;
+  const hold = limitHold(q, row, nowSec);
   return (
     <li className="card queue-row" data-queue-row={testId}>
       <p className="row-head">
@@ -252,27 +261,52 @@ function QueueRowCard({ q, row, own, chain, meta }: { q: AccountQueue; row: Queu
       <dl className="facts">
         <dt className="tier-b">{text('queue.rowPayout')}</dt>
         <dd>{what(p.amount, false)}</dd>
+        {p.leastArrives < p.amount && (
+          <>
+            <dt className="tier-b">{text('arrives.row')}</dt>
+            <dd data-testid={`queue-least-${testId}`}>{what(p.leastArrives, false)}</dd>
+          </>
+        )}
         <dt className="tier-b">{text('queue.rowDestination')}</dt>
         <dd>{destinationWords(q, p.recipient, viewer, copy)}</dd>
         <dt className="tier-b">{text('queue.rowDue')}</dt>
         <dd>{nowSec !== null && nowSec >= p.releaseAt ? text('queue.dueNow') : formatUtc(p.releaseAt)}</dd>
-        {q.mode !== null && rowNeedsCosign(p, q.mode) && (
+        {hold !== null && (
+          <>
+            <dt className="tier-b">{text('queue.rowPaysNow')}</dt>
+            <dd data-testid={`queue-pays-now-${testId}`}>{hold.left === 'all' ? text('queue.paysNothingNow') : what(hold.payNow, false)}</dd>
+            <dt className="tier-b">{text('queue.rowLookAgain')}</dt>
+            <dd>{formatUtc(hold.nextAt)}</dd>
+            <dt className="tier-b">{text('queue.rowLimitEnds')}</dt>
+            <dd>{formatUtc(hold.endDate)}</dd>
+          </>
+        )}
+        {p.needsCosign !== false && (
           <>
             <dt className="tier-b">{text('queue.rowCosign')}</dt>
-            <dd>{text(p.cosigned ? 'queue.cosignGiven' : 'queue.cosignMissing')}</dd>
+            <dd>{text(p.needsCosign === null ? 'queue.cosignUnread' : p.cosigned ? 'queue.cosignGiven' : 'queue.cosignMissing')}</dd>
           </>
         )}
       </dl>
       {cancels === true && <p className="tier-a">{text('queue.notAllowedNote')}</p>}
-      {panel ?? (
+      {panel === null && signing !== null && <SignPayoutStep id={row.id} action={signing} payout={p} chain={chain} own={own} meta={meta} onClose={() => setSigning(null)} />}
+      {panel ?? (signing !== null ? null : (
         <>
           <div className="form-actions">
-            {ACTIONS.filter((a) => verdicts[a].state === 'open' && holdsRole(a, q, viewer)).map((a) => (
+            {offered.map((a) => (
               <button key={a} type="button" className={a === 'release' ? 'btn btn-primary' : 'btn'} onClick={() => flows[a].setOpen(true)} data-testid={`queue-${a}-${testId}`}>
                 {text(a === 'release' ? (cancels ? 'queue.actionReleaseCancels' : 'queue.actionRelease') : a === 'cancel' ? 'queue.actionCancel' : 'queue.actionCosign')}
               </button>
             ))}
+            {(['cosign', 'cancel'] as const)
+              .filter((a) => offered.includes(a))
+              .map((a) => (
+                <button key={`sign-${a}`} type="button" className="btn" onClick={() => setSigning(a)} data-testid={`queue-sign-${a}-${testId}`}>
+                  {text(a === 'cosign' ? 'payoutStep.offerCosign' : 'payoutStep.offerCancel')}
+                </button>
+              ))}
           </div>
+          {p.cosigned && offered.includes('cosign') && <p className="tier-b">{text('queue.cosignToo')}</p>}
           {release.state !== 'open' && (
             <p className={release.state === 'unknown' ? 'tier-a' : 'tier-b'} data-code={release.refusals[0]?.code}>
               {release.state === 'closed' && release.refusals[0]?.code === 'PayoutNotDue'
@@ -281,7 +315,7 @@ function QueueRowCard({ q, row, own, chain, meta }: { q: AccountQueue; row: Queu
             </p>
           )}
         </>
-      )}
+      ))}
     </li>
   );
 }
@@ -292,13 +326,14 @@ function QueueRowCard({ q, row, own, chain, meta }: { q: AccountQueue; row: Queu
  *  started it (a row the action removed, a lookup since cleared, a queue
  *  whose read failed). */
 function useHeldQueueFlows(identity: string | null, pick: (account: Hex, id: bigint) => boolean): { account: Hex; id: bigint; action: QueueAction; code: string | null }[] {
+  const flowScope = useFlowScope();
   const store = useTxStore();
   const entries = useTxEntries();
   if (identity === null) return [];
   return entries.flatMap(([key]) => {
     if (!key.startsWith(QUEUE_KEY_PREFIX)) return [];
     const review = store.value<QueueReview>(`${key}:review`);
-    if (!review || review.identity !== identity || queueActionKey(review.id, review.action) !== key) return [];
+    if (!review || review.identity !== identity || queueActionKey(flowScope, review.id, review.action) !== key) return [];
     if (!pick(review.account, review.id)) return [];
     return [{ account: review.account, id: review.id, action: review.action, code: review.row.code }];
   });

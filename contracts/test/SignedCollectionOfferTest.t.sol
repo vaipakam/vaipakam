@@ -7,12 +7,14 @@ import {CollectionOfferFacet} from "../src/facets/CollectionOfferFacet.sol";
 import {SignedOfferFacet} from "../src/facets/SignedOfferFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
 import {RiskAccessFacet} from "../src/facets/RiskAccessFacet.sol";
-import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibSignedOffer} from "../src/libraries/LibSignedOffer.sol";
+import {LibOfferPriceGuard} from "../src/libraries/LibOfferPriceGuard.sol";
+import {LibSettingsVersion} from "../src/libraries/LibSettingsVersion.sol";
 import {LibCollateralSet} from "../src/libraries/LibCollateralSet.sol";
 import {LibAcceptTerms} from "../src/libraries/LibAcceptTerms.sol";
 import {LibAcceptTestSigner} from "./helpers/LibAcceptTestSigner.sol";
+import {LibTestNftSend} from "./helpers/LibTestNftSend.sol";
 import {MockRentableNFT721} from "./mocks/MockRentableNFT721.sol";
 import {Hashes} from "@openzeppelin/contracts/utils/cryptography/Hashes.sol";
 
@@ -33,11 +35,12 @@ contract SignedCollectionOfferTest is SetupTest {
         nft = new MockRentableNFT721();
         for (uint256 id = 1; id <= 20; ++id) nft.mint(borrower, id);
         mockOracleLiquidity(address(nft), LibVaipakam.LiquidityStatus.Illiquid);
-        address bVault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(borrower);
-        vm.startPrank(borrower);
-        nft.setApprovalForAll(address(diamond), true);
-        nft.setApprovalForAll(bVault, true);
-        vm.stopPrank();
+        // The borrower sends each token to their own vault first (VLT-081).
+        for (uint256 id = 1; id <= 20; ++id) {
+            LibTestNftSend.send(
+                address(diamond), borrower, LibVaipakam.AssetType.ERC721, address(nft), id, 1
+            );
+        }
     }
 
     // ─── Builders ─────────────────────────────────────────────────────────
@@ -65,6 +68,7 @@ contract SignedCollectionOfferTest is SetupTest {
         o.setHigh = 10;
         o.loans = loans;
         o.startTime = uint64(block.timestamp);
+        o.collateralAssetIlliquid = true; // an NFT carries no market price
     }
 
     function _sign(LibSignedOffer.SignedOffer memory o) internal view returns (bytes memory) {
@@ -377,5 +381,35 @@ contract SignedCollectionOfferTest is SetupTest {
         bytes32 a = Hashes.commutativeKeccak256(leaves[0], leaves[1]);
         bytes32 b = Hashes.commutativeKeccak256(leaves[2], leaves[3]);
         root = Hashes.commutativeKeccak256(a, b);
+    }
+
+    // ─── What the signature is held to ────────────────────────────────────
+
+    /// @dev The fill of `o` for token 1 is refused with `err`.
+    function _refuses(LibSignedOffer.SignedOffer memory o, bytes memory err) internal {
+        bytes memory sig = _sign(o);
+        _fundActorVault(lender, mockERC20, PER);
+        (LibAcceptTerms.AcceptTerms memory t, bytes memory acceptSig) = _terms(o, 1);
+        SignedCollectionOfferFacet.SignedTake memory take = _take(1);
+        vm.expectRevert(err);
+        vm.prank(borrower);
+        SignedCollectionOfferFacet(address(diamond)).fillSignedCollectionOffer(o, sig, _alone(), take, t, acceptSig, _noAuth());
+    }
+
+    /// @notice VLT-752: signed for settings the lender's vault does not have.
+    function test_refusesAnotherSettingsVersion() public {
+        LibSignedOffer.SignedOffer memory o = _order(1);
+        o.settingsVersion = 1;
+        _refuses(o, abi.encodeWithSelector(LibSettingsVersion.SettingsChanged.selector, lender, 1, 0));
+    }
+
+    /// @notice An NFT has no price to measure from, so a signed price-move
+    ///         limit is refused rather than ignored.
+    function test_refusesAPriceLimit() public {
+        LibSignedOffer.SignedOffer memory o = _order(1);
+        o.maxPriceMoveBps = 500;
+        o.refCollateralPrice1e18 = 1e18;
+        o.refPrincipalPrice1e18 = 1e18;
+        _refuses(o, abi.encodeWithSelector(LibOfferPriceGuard.SignedPriceLimitMalformed.selector, 500, 1e18, 1e18));
     }
 }

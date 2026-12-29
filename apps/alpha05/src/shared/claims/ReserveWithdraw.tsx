@@ -1,3 +1,4 @@
+import { type FlowScope, flowKey, useFlowScope } from '../tx/flowKey';
 import { useEffect, useRef, useState } from 'react';
 import { useConfig } from 'wagmi';
 import { sendWrite } from '../tx/send';
@@ -22,8 +23,8 @@ type Hex = `0x${string}`;
 /** The store key a reserve withdrawal for one borrowing's reserve of one
  *  kind keeps its state under (the payment reserve keeps its earlier key). */
 export const RESERVE_KEY_PREFIX = 'claim.borrowingReserve.';
-export function reserveKey(borrowingId: bigint, kind: ReserveKind, managed: Hex | null = null): string {
-  return `${RESERVE_KEY_PREFIX}${reserveSuffix(borrowingId, kind, managed)}`;
+export function reserveKey(scope: FlowScope, borrowingId: bigint, kind: ReserveKind, managed: Hex | null = null): string {
+  return flowKey(RESERVE_KEY_PREFIX.slice(0, -1), scope, reserveSuffix(borrowingId, kind, managed));
 }
 
 /** The borrowing and kind as one id, for keys and test ids: the borrowing
@@ -37,7 +38,8 @@ export function reserveSuffix(borrowingId: bigint, kind: ReserveKind, managed: H
 /** Whether the withdrawal for a borrowing's reserve is open or in flight, so
  *  a page keeps its panel on screen until the reader closes the finish card. */
 export function useReserveHeld(borrowingId: bigint, kind: ReserveKind, managed: Hex | null = null): { held: boolean; setOpen: (v: boolean | null) => void } {
-  const key = reserveKey(borrowingId, kind, managed);
+  const flowScope = useFlowScope();
+  const key = reserveKey(flowScope, borrowingId, kind, managed);
   const entry = useTxEntry(key);
   const [open, setOpen] = useStoredValue<boolean>(`${key}:open`);
   return { held: open === true || holdsFlow(entry.phase), setOpen };
@@ -77,7 +79,8 @@ export function ReserveWithdraw({ borrowingId, kind, managed = null, chain, own,
   /** Whose reserve it is. */
   const holder = managed ?? account;
   const identity = reviewIdentity(own);
-  const flowKey = reserveKey(borrowingId, kind, managed);
+  const flowScope = useFlowScope();
+  const flowKey = reserveKey(flowScope, borrowingId, kind, managed);
   const [review, setReview] = useStoredValue<ReserveReview>(`${flowKey}:review`);
   const [loadError, setLoadError] = useState<string | null>(null);
   const setStep = useTxNote(flowKey);

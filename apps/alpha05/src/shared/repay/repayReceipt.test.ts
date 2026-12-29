@@ -29,10 +29,11 @@ const review: RepayReview = {
   lenderHolder: A,
   borrowerHolder: A,
   graceEnd: 5_000n,
+  repayWindow: 'beforeGraceEnd',
   maturity: 4_000n,
   borrowerLock: 0,
   swapOrderDead: null,
-  orderByAnyone: null,
+  orderGivesWay: null,
   refinance: { offerId: 0n, live: false },
   payoff: { now: 101n, chainNow: 1_000n, chainReadAt: 0, atBy: 105n, by: 2_800n },
   capped: false,
@@ -92,6 +93,13 @@ describe('repayReceipt late confirmation', () => {
     expect(l).toContain('repay.loseGraceEnds');
     expect(l).not.toContain('repay.loseSame');
   });
+});
+
+it('says a repayment past grace is open only while the loan waits for a price (#3640)', () => {
+  const l = (r: RepayReview) => repayReceipt(r, A, null, copy, ON).consequences.map(String);
+  expect(l({ ...review, repayWindow: 'waitsForPrice' })).toContain('repay.waitsForPrice');
+  expect(l({ ...review, repayWindow: 'fullOnly' })).toContain('repay.fullOnly');
+  expect(l(review)).not.toContain('repay.waitsForPrice');
 });
 
 describe('repay receipt, a payer who does not hold the borrower position (#3769)', () => {

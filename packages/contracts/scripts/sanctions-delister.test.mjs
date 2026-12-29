@@ -35,6 +35,7 @@ import {
   standInControl,
   summarize,
   wantsPublication,
+  watchFlagged,
 } from './sanctions-delister.mjs';
 import { listRoleRefusal } from './sanctions-service.mjs';
 
@@ -93,6 +94,7 @@ function snapOf(o = {}) {
     clearanceOracle: { address: ORACLE, identity: 'stand-in', updatedAt: 999_000n, owner: STAND_IN_OWNER, pendingOwner: ZERO },
     oracleMaxAge: 7 * 86_400,
     proposals: [],
+    proposalsLeftToday: 100,
     ...o,
     list: {
       address: LIST,
@@ -145,6 +147,50 @@ test('an unreadable clearance oracle holds the address back; the proposal stays 
   assert.ok(plan.notes.some((n) => n.includes(`${D3}: ${STAND_IN_NAME} could not be read`)));
   const none = planChain(snapOf({ reservedDelistings: 5 }), KEY, ev, facts({ [D1]: {} }));
   assert.deepEqual(none.actions, []);
+});
+
+test('the day\'s cap holds the rest for the next UTC day, and with none left nothing is read', () => {
+  const ev = evaluatePublication(snapOf(), PUBLICATION);
+  const all = facts({ [D1]: {}, [D3]: {}, [D4]: {}, [D5]: {} });
+  const plan = planChain(snapOf({ proposalsLeftToday: 2 }), KEY, ev, all);
+  assert.equal(plan.actions.length, 1);
+  assert.equal(plan.actions[0].accounts.length, 2);
+  assert.ok(plan.notes.some((n) => n.includes('2 delisting(s) wait for the next UTC day')));
+  assert.equal(wantsPublication(snapOf({ proposalsLeftToday: 0 }), KEY, undefined, 0), false);
+});
+
+test('a listed-again address withdraws its own proposal', () => {
+  const ev = evaluatePublication(snapOf(), PUBLICATION);
+  const snap = snapOf({ now: 600_000n, reservedDelistings: 1, proposals: [proposal({ reason: 'ListedAgain' })] });
+  const plan = planChain(snap, KEY, ev, new Map());
+  assert.deepEqual(plan.actions.filter((a) => a.kind === 'withdraw').map((a) => a.id), [1n]);
+});
+
+test('an address the oracle was never seen to flag is named for the Safe to read first', async () => {
+  const DAY_MS = 24 * 60 * 60_000;
+  const snap = snapOf({ clearanceOracle: { address: LIST, identity: 'x' } });
+  let asked = [];
+  const read = (flagged) => async (addresses) => {
+    asked = addresses;
+    return flagged;
+  };
+  const first = await watchFlagged(null, snap, read([D1.toLowerCase()]), 1_000);
+  assert.equal(first.since, 1_000);
+  assert.deepEqual(first.flagged, [D1.toLowerCase()]);
+  assert.equal(await watchFlagged(first, snap, read(null), 2_000), first, 'once a day');
+  const later = await watchFlagged(first, snap, read([]), 1_000 + DAY_MS);
+  assert.ok(!asked.includes(D1), 'one seen flagged is not asked again');
+  assert.deepEqual(later.flagged, [D1.toLowerCase()], 'and stays seen once the oracle drops it');
+  assert.equal(await watchFlagged(later, snap, read(null), 1_000 + 3 * DAY_MS), later, 'unreadable keeps the record');
+  assert.equal(await watchFlagged(null, snap, read(null), 5), null);
+  const other = await watchFlagged(later, snapOf({ clearanceOracle: { address: A1 } }), read([]), 9_000);
+  assert.deepEqual([other.since, other.flagged], [9_000, []], 'another oracle starts afresh');
+
+  const ev = evaluatePublication(snap, PUBLICATION);
+  const plan = planChain(snap, KEY, ev, facts({ [D1]: {}, [D3]: {} }), { watch: later });
+  assert.deepEqual(plan.actions[0].accounts, [D3, D1]);
+  assert.ok(!plan.review.some((r) => r.startsWith(D1)));
+  assert.ok(plan.review.some((r) => r.startsWith(`${D3}: `) && r.includes('read this one first')));
 });
 
 test('publication work is refused or deferred, never guessed at', () => {

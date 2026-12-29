@@ -4,8 +4,12 @@ pragma solidity ^0.8.29;
 import {Test} from "forge-std/Test.sol";
 import {PriceGuard} from "../src/oracle/PriceGuard.sol";
 import {PriceGuardState} from "../src/oracle/PriceGuardState.sol";
+import {PriceGuardRules} from "../src/oracle/PriceGuardRules.sol";
+import {PriceGuardPart} from "../src/oracle/PriceGuardPart.sol";
 import {PriceGuardReader} from "../src/oracle/PriceGuardReader.sol";
+import {PriceGuardRules} from "../src/oracle/PriceGuardRules.sol";
 import {SequencerOutageClock} from "../src/oracle/SequencerOutageClock.sol";
+import {SequencerOutageRecord} from "../src/oracle/SequencerOutageRecord.sol";
 import {IPriceGuard} from "../src/interfaces/IPriceGuard.sol";
 import {VaipakamFeedRegistry} from "../src/oracle/VaipakamFeedRegistry.sol";
 import {PriceGuardDeployment} from "../script/lib/PriceGuardDeployment.sol";
@@ -184,6 +188,29 @@ contract PriceGuardVersionTest is Test {
         assertEq(p, 12e8);
     }
 
+    /// @notice Retired and unknown are what the guard itself knows, so an
+    ///         earlier version's registry that cannot be read hides neither.
+    function test_ARetiredVersionIsRefusedAsRetiredWhenItsRegistryCannotBeRead() public {
+        VersionFeed a = new VersionFeed("LINK / USD", 8, 10e8);
+        _setFeed(link, address(0), address(a));
+        (uint64 g, uint64 r) = guard.priceVersion();
+        VaipakamFeedRegistry reg2 = new VaipakamFeedRegistry(address(this), address(this));
+        reg2.setDelay(0);
+        _setFeedOn(reg2, link, address(0), address(new VersionFeed("LINK / USD", 8, 20e8)));
+        guard.proposeChange(PriceGuardState.Kind.FeedRegistry, 0, _w(address(reg2)));
+        guard.executeChange(PriceGuardState.Kind.FeedRegistry, 0);
+        (uint64 g2, uint64 r2) = guard.priceVersion();
+        _raiseFloor(g2, r2);
+        vm.mockCallRevert(address(reg), abi.encodeWithSignature("epoch()"), "");
+
+        vm.expectRevert(abi.encodeWithSelector(IPriceGuard.PriceVersionRetired.selector, g, r));
+        guard.getAssetPriceAt(link, g, r);
+        vm.expectRevert(abi.encodeWithSelector(IPriceGuard.PriceVersionRetired.selector, g, r));
+        guard.getAssetPriceStatusAt(link, g, r);
+        vm.expectRevert(abi.encodeWithSelector(IPriceGuard.UnknownPriceVersion.selector, g2 + 1, r));
+        guard.getAssetPriceStatusAt(link, g2 + 1, r);
+    }
+
     function test_TheFloorMayOnlyNameTheCurrentVersion() public {
         (uint64 g, uint64 r) = guard.priceVersion();
         bytes32 stale = bytes32(uint256(g) << 64 | (r + 1));
@@ -229,7 +256,7 @@ contract PriceGuardVersionTest is Test {
 
     function test_TheReaderRefusesADirectRead() public {
         address reader = guard.READER();
-        vm.expectRevert(PriceGuardReader.NotThroughGuard.selector);
+        vm.expectRevert(PriceGuardPart.NotThroughGuard.selector);
         PriceGuardReader(reader).getAssetPrice(link);
     }
 
@@ -242,13 +269,64 @@ contract PriceGuardVersionTest is Test {
         PriceGuardState.Identity memory other = _identity();
         other.numeraireSymbol = bytes32("eur");
         address reader = ArtifactDeploy.deploy(
-            type(PriceGuardReader).name, abi.encode(other, ArtifactDeploy.deploy(type(SequencerOutageClock).name, abi.encode(address(0))))
+            type(PriceGuardReader).name,
+            abi.encode(
+                other,
+                ArtifactDeploy.deploy(
+                    type(SequencerOutageClock).name,
+                    abi.encode(ArtifactDeploy.deploy(type(SequencerOutageRecord).name))
+                )
+            )
         );
-        vm.expectRevert(abi.encodeWithSelector(PriceGuard.ReaderMismatch.selector, reader));
+        _expectPartRefused(reader, guard.RULES(), reader);
+        _expectPartRefused(makeAddr("no reader"), guard.RULES(), makeAddr("no reader"));
+    }
+
+    function test_AGuardRefusesRulesBuiltForAnotherIdentity() public {
+        PriceGuardState.Identity memory other = _identity();
+        other.padDenominator = makeAddr("another pad");
+        address rules = ArtifactDeploy.deploy(type(PriceGuardRules).name, abi.encode(other));
+        _expectPartRefused(guard.READER(), rules, rules);
+        _expectPartRefused(guard.READER(), makeAddr("no rules"), makeAddr("no rules"));
+    }
+
+    /// @notice A setting the guard starts with passes the same rules as a
+    ///         later change, although the guard has no code yet when it asks.
+    function test_AStartingSettingIsRefusedByTheSameRules() public {
+        PriceGuardState.Change[] memory initial = new PriceGuardState.Change[](1);
+        initial[0] = PriceGuardState.Change(PriceGuardState.Kind.PythMaxStaleness, 0, bytes32(uint256(1)));
+        bytes memory refusal = abi.encodeWithSelector(
+            PriceGuardState.InvalidChange.selector, initial[0].kind, initial[0].subject, initial[0].value
+        );
+        address reader = guard.READER();
+        address rules = guard.RULES();
+        vm.expectRevert(refusal);
         ArtifactDeploy.deploy(
             type(PriceGuard).name,
-            abi.encode(address(this), address(this), _identity(), uint64(0), new PriceGuardState.Change[](0), reader)
+            abi.encode(address(this), address(this), _identity(), uint64(0), initial, reader, rules)
         );
+        vm.expectRevert(refusal);
+        guard.proposeChange(initial[0].kind, initial[0].subject, initial[0].value);
+    }
+
+    function _expectPartRefused(address reader, address rules, address part) private {
+        vm.expectRevert(abi.encodeWithSelector(PriceGuard.PartMismatch.selector, part));
+        ArtifactDeploy.deploy(
+            type(PriceGuard).name,
+            abi.encode(
+                address(this), address(this), _identity(), uint64(0), new PriceGuardState.Change[](0), reader, rules
+            )
+        );
+    }
+
+    function test_TheRulesRefuseADirectCall() public {
+        PriceGuardRules rules = PriceGuardRules(guard.RULES());
+        vm.expectRevert(PriceGuardPart.NotThroughGuard.selector);
+        rules.validate(PriceGuardState.Kind.Weth, bytes32(0), bytes32(0));
+        vm.expectRevert(PriceGuardPart.NotThroughGuard.selector);
+        rules.silenceRecord(link, 1, 1);
+        vm.expectRevert(PriceGuard.NotSelf.selector);
+        guard.readThroughRules(abi.encodeCall(PriceGuardRules.silenceRecord, (link, 1, 1)));
     }
 
     /// @notice The reader pins its sequencer outage clock in its code; it
@@ -257,6 +335,19 @@ contract PriceGuardVersionTest is Test {
         address none = makeAddr("no-clock");
         vm.expectRevert(abi.encodeWithSelector(PriceGuardReader.OutageClockMissing.selector, none));
         ArtifactDeploy.deploy(type(PriceGuardReader).name, abi.encode(_identity(), none));
+    }
+
+    /// @notice The clock pins the outage record in its code, and the guard
+    ///         writes to the record its reader's clock pins.
+    /// @custom:spec PLT-091 functional
+    function test_TheClockPinsARecord_andTheGuardWritesToThatOne() public {
+        address none = makeAddr("no-record");
+        vm.expectRevert(abi.encodeWithSelector(SequencerOutageClock.OutageRecordMissing.selector, none));
+        ArtifactDeploy.deploy(type(SequencerOutageClock).name, abi.encode(none));
+        assertEq(
+            address(guard.SEQUENCER_RECORD()), address(PriceGuardReader(guard.READER()).CLOCK().RECORD()), "one record"
+        );
+        assertEq(guard.SEQUENCER_RECORD().guard(), address(guard), "bound to this guard");
     }
 
     function test_ARefusedReadCarriesTheReadersRevert() public {

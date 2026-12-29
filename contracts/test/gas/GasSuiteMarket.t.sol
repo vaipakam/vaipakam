@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibTestAccessLevel} from "../helpers/LibTestAccessLevel.sol";
 import {GasSuiteBase, GasSuiteWarmCallProbe} from "./GasSuiteBase.sol";
 import {IPriceGuard} from "../../src/interfaces/IPriceGuard.sol";
 import {LibTestPriceGuard} from "../helpers/LibTestPriceGuard.sol";
@@ -36,6 +37,7 @@ contract GasSuiteMarketTest is GasSuiteBase, InstantMarketBase {
     function setUp() public override {
         super.setUp();
         _clearRiskMocks();
+        LibTestAccessLevel.mockFirst(address(diamond), mockERC20, mockCollateralERC20);
         vm.mockCall(
             address(diamond), abi.encodeWithSignature("getEffectiveLiquidityTier(address)", mockERC20), abi.encode(uint8(3))
         );

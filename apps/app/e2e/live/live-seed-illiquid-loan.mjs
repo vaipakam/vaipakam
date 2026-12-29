@@ -1107,7 +1107,7 @@ if (wrote && !passing) {
         o.accepted
           ? `  request #${REQUEST_ID} was ACCEPTED — look up its loan on ${EXPLORER}/address/${DIAMOND}`
           : `  request #${REQUEST_ID} is OPEN and holds the borrower's ${COLLATERAL_RAW} ${pre.cSym} in escrow — ` +
-              'reuse it by funding it from the app, or cancel it from My positions (cancel unlocks after the 5-minute cooldown)',
+              'reuse it by funding it from the app, or cancel it from My positions (cancel unlocks 5 seconds after posting)',
       );
     } catch (e) {
       console.log(`  request #${REQUEST_ID}: unreadable (${String(e?.shortMessage ?? e?.message).slice(0, 120)})`);

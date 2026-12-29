@@ -20,7 +20,7 @@
  */
 import { formatUnits } from 'viem';
 import { lendUntilSeconds } from '../autolend/autoLend';
-import type { StoredOffer } from '../offers/acceptTerms';
+import type { SingleOffer } from '../offers/acceptTerms';
 import { isCadence } from '../offers/cadence';
 import { ASSET_ERC20, OFFER_TYPE_LENDER } from '../positions/model';
 import { DEFAULT_INPUT, FILL_MODES, type PostInput } from './postModel';
@@ -81,7 +81,7 @@ export function dueByPlan(date: string, nowSeconds: bigint, maxDays: number): Du
  *  so). A request that carries its own date (the contract's `dueBy`) is due
  *  by that date, whatever its stored term says. None for a request that has
  *  no date and never lapses. */
-export function latestDue(o: Pick<StoredOffer, 'expiresAt' | 'durationDays' | 'dueBy'>): bigint | null {
+export function latestDue(o: Pick<SingleOffer, 'expiresAt' | 'durationDays' | 'dueBy'>): bigint | null {
   if (o.dueBy !== 0n) return o.dueBy;
   if (o.expiresAt === 0n) return null;
   // The request's own posted window, not a loan deadline: see above.
@@ -108,7 +108,7 @@ const QUARTER_HOUR = 900n;
  * chose. When the reader's zone differs from the poster's, that day ends
  * earlier than the original cutoff and `shifted` says so.
  */
-export function postedDueDate(o: Pick<StoredOffer, 'expiresAt' | 'durationDays' | 'dueBy'>): { date: string; cutoff: bigint; shifted: boolean } | null {
+export function postedDueDate(o: Pick<SingleOffer, 'expiresAt' | 'durationDays' | 'dueBy'>): { date: string; cutoff: bigint; shifted: boolean } | null {
   const due = latestDue(o);
   if (due === null || due % QUARTER_HOUR !== QUARTER_HOUR - 1n) return null;
   const p = (n: number) => String(n).padStart(2, '0');
@@ -137,7 +137,7 @@ export function postedDueDate(o: Pick<StoredOffer, 'expiresAt' | 'durationDays' 
  *  protocol's own figure: a fill locks at least the floor and never more
  *  than that remainder). Null when nothing is left. */
 export function requestRest(
-  o: Pick<StoredOffer, 'amountMax' | 'amountFilled' | 'collateralAmountMax' | 'collateralAmountFilled'>,
+  o: Pick<SingleOffer, 'amountMax' | 'amountFilled' | 'collateralAmountMax' | 'collateralAmountFilled'>,
 ): { amount: bigint; collateral: bigint } | null {
   if (o.amountMax <= o.amountFilled || o.amountMax === 0n) return null;
   if (o.collateralAmountMax <= o.collateralAmountFilled) return null;
@@ -151,7 +151,7 @@ export function requestRest(
  * may still fill the rest in the parts the request allowed.
  */
 function restRange(
-  o: Pick<StoredOffer, 'amount' | 'collateralAmount'>,
+  o: Pick<SingleOffer, 'amount' | 'collateralAmount'>,
   rest: { amount: bigint; collateral: bigint },
   fillMode: (typeof FILL_MODES)[number],
 ): { amount: bigint; collateralFloor: bigint } | null {
@@ -186,7 +186,7 @@ export interface DueByRepost {
  * date, and a date with less than a day left can no longer be met).
  */
 export function dueByRepost(
-  o: StoredOffer,
+  o: SingleOffer,
   viewer: string | null,
   nowSeconds: bigint,
   decimals: { lending: number; collateral: number },

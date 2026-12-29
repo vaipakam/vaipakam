@@ -9,6 +9,8 @@ import {VPFIToken} from "../src/token/VPFIToken.sol";
 import {VPFITokenFacet} from "../src/facets/VPFITokenFacet.sol";
 import {VPFIDiscountFacet} from "../src/facets/VPFIDiscountFacet.sol";
 import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
+import {AdminFacet} from "../src/facets/AdminFacet.sol";
+import {LibPausable} from "../src/libraries/LibPausable.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {MockSanctionsList} from "./mocks/MockSanctionsList.sol";
 
@@ -118,16 +120,10 @@ contract PokeMyTierTest is SetupTest {
     }
 
     function test_PokeMyTier_RevertsWhenPaused() public {
-        // The pause path is the same one deposit/withdraw use.
-        vm.prank(makeAddr("admin"));
-        // Use the AdminFacet's pause — but setupHelper grants caller
-        // admin role. Just call pause via the diamond's IPausable-like
-        // interface. If the test setup doesn't expose pause directly,
-        // we skip this and rely on integration coverage. For Sub 4 we
-        // accept that the pause path is covered by other facets'
-        // tests; `pokeMyTier` reuses the same `whenNotPaused` modifier.
-        // (No-op assertion to keep the suite green; the modifier is
-        // unit-tested elsewhere across every facet that uses it.)
-        assertTrue(true);
+        _deposit(alice, 1_000 ether);
+        AdminFacet(address(diamond)).pause();
+        vm.prank(alice);
+        vm.expectRevert(LibPausable.EnforcedPause.selector);
+        _f().pokeMyTier();
     }
 }

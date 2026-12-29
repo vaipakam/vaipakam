@@ -1,3 +1,4 @@
+import { type FlowScope, flowKey, useFlowScope } from '../tx/flowKey';
 import { useEffect, useRef, useState } from 'react';
 import type { Abi, Log } from 'viem';
 import { useConfig } from 'wagmi';
@@ -12,7 +13,7 @@ import { assetAmount } from '../positions/assetAmount';
 import { exactTokenAmount, tokenAmount, type TokenMetaMap } from '../reads/tokens';
 import { repaidStatus } from '../repay/repaidLog';
 import type { AnchoredReader } from '../tx/anchored';
-import type { LegOutcome } from '../tx/outcome';
+import { recordedOther, type LegOutcome } from '../tx/outcome';
 import { askThrough } from '../tx/simulate';
 import { useStoredValue, useTxNote } from '../tx/txStore';
 import { useMounted, useReviewRefresh } from '../tx/useReviewRefresh';
@@ -33,8 +34,8 @@ const CLAIM_ABI = ClaimViewFacetABI as Abi;
 const STATUS_REPAID = 1;
 
 /** The store key a rental's close keeps its state under: one per rental. */
-export function closeRentalKey(loanId: bigint): string {
-  return `position.rentClose.${loanId.toString()}`;
+export function closeRentalKey(scope: FlowScope, loanId: bigint): string {
+  return flowKey('position.rentClose', scope, loanId);
 }
 
 interface CloseRentalProps {
@@ -63,7 +64,8 @@ export function CloseRental({ loanId, chain, own, meta, onClose }: CloseRentalPr
   const diamond = chain.diamondAddress;
   const account = own.account;
   const identity = reviewIdentity(own);
-  const flowKey = closeRentalKey(loanId);
+  const flowScope = useFlowScope();
+  const flowKey = closeRentalKey(flowScope, loanId);
   const [review, setReview] = useStoredValue<CloseReview>(`${flowKey}:review`);
   const [loadError, setLoadError] = useState<string | null>(null);
   const setStep = useTxNote(flowKey);
@@ -98,7 +100,7 @@ export function CloseRental({ loanId, chain, own, meta, onClose }: CloseRentalPr
     // later in the same block settles the rental after it was closed.
     const status = repaidStatus(logs, diamond, loanId);
     const closed = status === STATUS_REPAID;
-    legs.push(closed ? { status: 'done', label: closedLabel } : { status: 'not-done', label: closedLabel, reason: text('rentClose.notClosed') });
+    legs.push(closed ? { status: 'done', label: closedLabel } : recordedOther(status, closedLabel, text('rentClose.notClosed')));
     if (!closed) return legs;
 
     // The renter's claim: the prepayment less the rent and late fee as of
@@ -131,7 +133,7 @@ export function CloseRental({ loanId, chain, own, meta, onClose }: CloseRentalPr
     const nft = assetAmount({ asset: l.principalAsset, assetType: l.assetType, amount: 0n, tokenId: l.tokenId, quantity: l.quantity }, meta, format);
     const useLabel = format('rentClose.legUse', { nft });
     const update = rentalUpdate(logs, diamond, loanId);
-    legs.push(update !== null && isRevoked(update) ? { status: 'done', label: useLabel } : { status: 'not-done', label: useLabel, reason: text('rentClose.useOther') });
+    legs.push(update !== null && isRevoked(update) ? { status: 'done', label: useLabel } : recordedOther(update, useLabel, text('rentClose.useOther')));
     return legs;
   };
 

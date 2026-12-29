@@ -37,23 +37,23 @@ import {
 } from 'viem';
 import { privateKeyToAccount, type PrivateKeyAccount } from 'viem/accounts';
 import {
-  AdminFacetABI,
   DefaultedFacetABI,
   FlashLoanLiquidatorABI,
   LoanFacetABI,
   RiskFacetABI,
   RiskSplitLiquidationFacetABI,
 } from '@vaipakam/contracts/abis';
-import { attemptCloseOut } from './closeOut';
+import { attemptCloseOut, judgeFullLiquidation, readsBy, saleVerdict } from './closeOut';
 import { readCutoffMs } from './runWindow';
 import { parseLiquidationLoan } from './liquidationLoan';
-import { tryMatchLiquidation } from './matchLiquidation';
-import { describeFailure, redactedError } from '@vaipakam/lib/errorDescription';
-import { partialWindowOnLoanClock } from './loanClockReads';
+import { basketSkipReason, collateralClass } from './basketGuard';
+import type { LoanSkips } from './loanSkips';
+import { judgeBasketStep, LIQUIDATION_FORM, type BasketRoutes } from './basketSale';
+import { sendInSubmissionSlot } from './keeperSend';
+import { ENDLESS_HOLDS, saleHolds, type SaleHolds } from './saleHold';
+import { redactedError } from '@vaipakam/lib/errorDescription';
 import {
-  FORCED_SALE_KIND,
   forcedSaleQuoteAmount,
-  readForcedSalePlan,
   type ForcedSalePlan,
 } from '@vaipakam/lib/routeBuilder';
 import type { ChainConfig, Env } from './env';
@@ -73,137 +73,15 @@ import {
 } from './discountedLiquidation';
 import { estimateTxFeeWei } from './txFee';
 import { noteSwitch } from './decisionRecord';
-import {
-  BPS,
-  MAX_PARTIAL_FRACTION_BPS,
-  runPartialAttempts,
-  sellAmountForFractionBps,
-  normalizeCloseFactorCapBps,
-} from './partialResize';
 import { sendSessionOf, sendTransport } from './providers';
 import { withAttempt } from './attempt';
+import { answerOf, BasketLoan, isBasketPlan, readAsCloseOut, salePlanOf } from './closeOutRead';
 import { noteLateBaseline } from './publicSends';
 
 function parsePosIntEnv(v: string | undefined, dflt: number): number {
   if (!v) return dflt;
   const n = Number.parseInt(v, 10);
   return Number.isFinite(n) && n > 0 ? n : dflt;
-}
-
-/** Compute the smallest partial-liquidation fraction (in BPS) that
- *  brings a distressed loan's health factor back above `1.0 +
- *  targetBufferBps`, given the loan's stamped liquidation threshold
- *  (`liquidationLtvBpsAtInit`, the T `calculateHealthFactor` uses).
- *
- *  Algebra (derived from the on-chain HF formula
- *  `HF = collateralValue × T / debt`):
- *
- *      Let T = liqThresholdBps / 10_000  (e.g. 0.85)
- *      Let HF = hfRaw / 1e18             (the pre-call HF, < 1)
- *      Let k = swapEfficiencyBps / 10_000 (1 - effective swap-fee
- *        deduction; the on-chain `triggerPartialLiquidation` deducts
- *        up to 3% liquidator bonus + 2% handling fee = ~5% from the
- *        raw swap proceeds before applying to debt — k = 0.95).
- *      Let `target` = (10_000 + targetBufferBps) / 10_000 (e.g. 1.05).
- *
- *      For `HF_after ≥ target`, the partial fraction f must satisfy:
- *
- *        f ≥ T × (HF - target) / (HF × (T - target × k))
- *
- *      Both numerator and denominator are negative (HF < target,
- *      T < target × k for any reasonable threshold), so the ratio is
- *      positive. f ∈ (0, 1]; values close to 1 mean partial isn't
- *      really partial (use full liquidation).
- *
- *  Returns the computed `f` in BPS, padded by a 5% safety margin to
- *  cover real-world slippage beyond the deterministic bonus/handling
- *  deductions. Clamped to `[MIN_FRACTION_BPS, MAX_FRACTION_BPS]` —
- *  below the min the slice is dust, above the max we're past the
- *  point of "partial". Callers fall back to full liquidation when the
- *  computed fraction hits the upper clamp.
- */
-/**
- * #4110: the swap efficiency the partial sizing uses, given the late-fee
- * rate the slice pays on the principal it retires.
- *
- * The contract splits a partial's proceeds so that the principal retired is
- * proceeds / (k + l) per unit of BPS, where k covers the liquidator incentive
- * and the handling fee and l is the late-fee rate (0 inside the term,
- * `RiskFacet._partialSplit`). In term the sizing's 9_500 stands for 1 / k;
- * past the due date the same proceeds retire less principal, so the
- * efficiency is 1 / (1 / 9_500 + l), in BPS. At l = 0 it is 9_500 exactly,
- * so a loan in term is sized as before; at the 5% cap it is about 9_070.
- */
-export function partialSwapEfficiencyBps(lateFeeBps: bigint, inTermEfficiencyBps: number = 9_500): number {
-  const l = Number(lateFeeBps);
-  if (!(l > 0)) return inTermEfficiencyBps;
-  return Math.floor(1e8 / (1e8 / inTermEfficiencyBps + l));
-}
-
-export function computeOptimalPartialFractionBps(
-  hfRaw: bigint,
-  liqThresholdBps: bigint,
-  targetBufferBps: number = 500,
-  swapEfficiencyBps: number = 9_500,
-  minFractionBps: number = 200,
-  maxFractionBps: number = 7_500,
-  safetyMargin: number = 1.05,
-  // #395 (Codex r4 P2) — the on-chain over-liquidation ceiling
-  // (`AdminFacet.getPartialLiquidationSizing().targetHfCeilingBps`, default
-  // 12_000 = HF 1.20). The keeper must not size a partial that lands HF
-  // ABOVE this, or `triggerPartialLiquidation` reverts `PartialOverLiquidates`.
-  // We clamp the (safety-padded) fraction to the one that achieves a target a
-  // little UNDER the ceiling, so the slice stays in the [1.0, ceiling] band.
-  ceilingHfBps: number = 11_800,
-): bigint {
-  if (liqThresholdBps <= 0n) return 0n;
-  if (hfRaw <= 0n) return 0n;
-
-  // Use Number for the float algebra (the magnitudes here stay safely
-  // within IEEE-754 range — T is in [0, 1], HF in [0, 1], so all
-  // intermediate products fit in a double). The final result rounds
-  // back to a bigint BPS value for on-chain submission.
-  const T = Number(liqThresholdBps) / 10_000;
-  const hf = Number(hfRaw) / 1e18;
-  const target = 1 + targetBufferBps / 10_000;
-  const k = swapEfficiencyBps / 10_000;
-
-  // Numerator = T × (HF - target). Negative since HF < target.
-  // Denominator = HF × (T - target × k). Negative since T < target × k
-  // for any conservative threshold (T ≈ 0.85, target × k ≈ 1.05 × 0.95
-  // = 0.9975 → denominator factor = 0.85 - 0.9975 = -0.1475).
-  const numerator = T * (hf - target);
-  const denominator = hf * (T - target * k);
-  if (denominator === 0) return 0n;
-
-  const fRaw = numerator / denominator;
-  if (fRaw <= 0) return 0n;
-  if (fRaw >= 1) return BigInt(maxFractionBps); // signal "too distressed for partial"
-
-  // Pad with the safety margin, ceil to the next BPS.
-  let fBps = Math.ceil(fRaw * safetyMargin * 10_000);
-
-  // #395 (Codex r4 P2) — clamp DOWN so the slice can't over-restore past the
-  // on-chain ceiling. `fCeiling` is the fraction that lands HF exactly at
-  // `ceilingHfBps`; sizing above it would revert `PartialOverLiquidates`. The
-  // ceiling-achieving fraction is the same closed form with the ceiling HF as
-  // the target. Only clamps when the padded fraction would overshoot — a
-  // partial that legitimately needs more than `fCeiling` to restore HF >= 1 is
-  // "too distressed for a routine partial" and is steered to full liquidation
-  // by the caller (and, defensively, by the on-chain revert + keeper fallback).
-  const ceilingTarget = ceilingHfBps / 10_000;
-  const ceilDenom = hf * (T - ceilingTarget * k);
-  if (ceilDenom !== 0) {
-    const fCeilingRaw = (T * (hf - ceilingTarget)) / ceilDenom;
-    if (fCeilingRaw > 0 && fCeilingRaw < 1) {
-      const fCeilingBps = Math.floor(fCeilingRaw * 10_000);
-      if (fBps > fCeilingBps) fBps = fCeilingBps;
-    }
-  }
-
-  if (fBps < minFractionBps) return BigInt(minFractionBps);
-  if (fBps > maxFractionBps) return BigInt(maxFractionBps);
-  return BigInt(fBps);
 }
 
 /**
@@ -403,8 +281,13 @@ export async function tryInKindCloseOut(
       chainId: chain.id,
       notAfterMs: ctx.notAfterMs,
       readCutoff: readCutoffMs(ctx.notAfterMs),
+      // This role closes without a sale; settling a failed sale in kind is
+      // the grace role's, and its switch says nothing here.
+      settleInKind: false,
       // The in-kind role sends an empty list and never builds a route.
       buildRoute: () => Promise.reject(new Error('in-kind close-out builds no route')),
+      basket: null,
+      holds: ENDLESS_HOLDS,
     },
     loanIdBig,
     'in-kind',
@@ -416,6 +299,52 @@ export async function tryInKindCloseOut(
   console.log(
     `[keeper] loan=${loanIdBig} chain=${chain.name} in-kind ${outcome.kind === 'submitted' ? 'submitted' : `send-unconfirmed (${outcome.reason})`} tx=${outcome.tx} preview=${outcome.preview}`,
   );
+  return true;
+}
+
+/**
+ * A basket loan's liquidation (#4537 D2). The contract chooses the smallest
+ * cure when the loan is above its closing line and before grace ends, and the
+ * close otherwise. The call carries quotes for the form the contract names,
+ * found by running it (`basketSale.ts`). Whether the loan is under water is the call's own check,
+ * run at the block it is judged on. Returns true when a transaction was
+ * submitted or may have been broadcast.
+ */
+async function liquidateBasket(
+  chain: Pick<ChainConfig, 'id' | 'name'>,
+  ctx: KeeperContext,
+  publicClient: PublicClient,
+  keeper: Address,
+  routes: BasketRoutes,
+  skips: LoanSkips | undefined,
+  holds: SaleHolds,
+  loan: { loanId: bigint; lenderTokenId: bigint; principalAsset: Address; legs: readonly Address[] },
+): Promise<boolean> {
+  const readCutoff = readCutoffMs(ctx.notAfterMs);
+  const at = `[keeper] loan=${loan.loanId} chain=${chain.name} basket-liquidation`;
+  const judged = await readsBy(readCutoff, publicClient, (client) =>
+    judgeBasketStep(
+      {
+        client,
+        keeper,
+        diamond: ctx.diamond,
+        routes,
+        holds,
+        readCutoff,
+        gate: async () => null,
+        saleHold: (gate, block) => saleVerdict(gate, ctx.diamond, loan.loanId, loan.lenderTokenId, keeper, block),
+      },
+      loan,
+      { step: 'liquidation' },
+    ),
+  );
+  if (judged.kind === 'skipped') {
+    console.log(`${at} skipped: ${judged.reason}`);
+    skips?.note(loan.loanId, judged.reason, judged.held);
+    return false;
+  }
+  const sent = await sendInSubmissionSlot(ctx.wallet, chain.id, ctx.notAfterMs, ctx.diamond, judged.data);
+  console.log(`${at} ${sent.kind === 'submitted' ? 'submitted' : `send-unconfirmed (${sent.reason})`} tx=${sent.tx} routes=${judged.routes} ${judged.note}`);
   return true;
 }
 
@@ -436,6 +365,11 @@ export async function maybeAutonomousLiquidate(
    *  comes after it is refused before broadcast, and the loan is retried by the
    *  next run, from fresh health-factor reads and fresh quotes. */
   notAfterMs: number,
+  /** The run's basket skips (#4537), alerted once after its liquidations. */
+  skips?: LoanSkips,
+  /** Makes the routes for a basket loan's legs, sent from the given account;
+   *  absent while basket servicing is switched off. */
+  basketRoutesFor?: (keeper: Address) => BasketRoutes,
 ): Promise<boolean> {
   // Eligibility: keeper enabled, HF actually below 1, dedupe miss.
   if (!isKeeperEnabled(env)) return false;
@@ -451,10 +385,14 @@ export async function maybeAutonomousLiquidate(
   });
   if (!ctx) return false;
   // One provider from the loan read to the signature (#4921, `attempt.ts`).
-  // No gate at the end: each send's gas estimate runs the call on the latest
-  // block, and the contract re-checks the health factor, the sizes and the
-  // floor there and reverts, so an estimate that passes is the last check.
-  return withAttempt(ctx, { cutoffMs: readCutoffMs(notAfterMs) }, (on) => liquidateOn(env, chain, loanIdBig, hfRaw, on));
+  // Each send's gas estimate runs the call on the latest block, and the
+  // contract re-checks the health factor, the sizes and the floor there and
+  // reverts, so an estimate that passes is the last check of those. The one
+  // thing an estimate cannot show is a full liquidation that succeeds by
+  // settling the loan in kind, so that one has a gate (`judgeFullLiquidation`).
+  return withAttempt(ctx, { cutoffMs: readCutoffMs(notAfterMs) }, (on) =>
+    liquidateOn(env, chain, loanIdBig, on, skips, basketRoutesFor),
+  );
 }
 
 /** Whether `err`, from one route's send, ends the attempt instead of leaving
@@ -465,19 +403,30 @@ function endsAttempt(ctx: KeeperContext, err: unknown): boolean {
   return isSendDeferred(err) || sendSessionOf(ctx.wallet).over();
 }
 
+/** The liquidation the chain names for a loan, or null when it names none: a
+ *  form this build does not know is not acted on. */
+export function liquidationFormName(form: number): 'bring-back' | 'close' | null {
+  if (form === LIQUIDATION_FORM.bringBack) return 'bring-back';
+  return form === LIQUIDATION_FORM.close ? 'close' : null;
+}
+
 /** One attempt at a loan's liquidation, reading and sending through `ctx`
  *  alone. {@link maybeAutonomousLiquidate}'s rules on errors apply. */
-async function liquidateOn(env: Env, chain: ChainConfig, loanIdBig: bigint, hfRaw: bigint, ctx: KeeperContext): Promise<boolean> {
+async function liquidateOn(
+  env: Env,
+  chain: ChainConfig,
+  loanIdBig: bigint,
+  ctx: KeeperContext,
+  skips?: LoanSkips,
+  basketRoutesFor?: (keeper: Address) => BasketRoutes,
+): Promise<boolean> {
   const loanId = Number(loanIdBig);
   const publicClient = ctx.client;
   // #4783 — which wallet sends for this loan, by address (never a key).
   console.log(`[keeper] loan=${loanId} chain=${chain.name} sender=${ctx.wallet.account?.address ?? 'unknown'}`);
 
   try {
-    // Read the loan by field name (#2733). `liquidationLtvBpsAtInit` is the
-    // threshold the loan's health factor is computed against: the sizer
-    // below needs the SAME number the contract uses, and this is it. A
-    // struct this keeper does not recognise is not acted on at all.
+    // Read the loan by field name (#2733). A struct this keeper does not recognise is not acted on at all.
     const loan = parseLiquidationLoan(
       await publicClient.readContract({
         address: ctx.diamond,
@@ -500,102 +449,26 @@ async function liquidateOn(env: Env, chain: ChainConfig, loanIdBig: bigint, hfRa
     // Defaulted, Settled) means the diamond would revert.
     if (loan.status !== 0) return false;
 
-    // The partial-fraction math (`computeOptimalPartialFractionBps`) takes
-    // the loan's own stamped liquidation threshold: the smallest f that
-    // restores HF >= 1.05 at that threshold. At HF=0.99 / T=0.85 the optimal
-    // is ~37% (smaller swap, more residual to the borrower); at HF=0.93 /
-    // T=0.85 it's ~78%, past the partial band, so the loan goes to full. A
-    // zero stamp makes the math return 0n and the partial path is skipped.
-    const liqThresholdBps = BigInt(loan.liquidationLtvBpsAtInit);
-
-    // Partial-liquidation decision: when the loan is only mildly-to-
-    // moderately undercollateralized AND before its grace end, a precisely-
-    // sized partial sweep restores HF >= 1 without closing the
-    // position. The on-chain `triggerPartialLiquidation` checks the
-    // post-mutation HF strictly improves AND lands >= 1.0 (and no
-    // higher than the governance ceiling); a refused size is searched
-    // around in-tick, below, before any fall-back to full liquidation.
-    //
-    // Past the due date a partial stays open until the grace period ends
-    // (#4096), and the slice pays the late fee on the principal it retires.
-    // The sizing counts that fee (#4110): the same proceeds retire less
-    // principal, so the slice is sized larger for the same health factor.
-    //
-    // Why prefer partial when feasible: a smaller swap means lower
-    // market impact + cleaner fill (higher chance the keeper actually
-    // gets paid versus a full swap that exceeds the 6% slippage
-    // ceiling and falls back to the claim-time settlement), AND
-    // preserves the borrower's residual position. The optimal fraction
-    // here replaces the previous hardcoded 50% (Aave's classic
-    // close-factor) — at HF=0.99 / T=0.85 the optimal is ~37%, at
-    // HF=0.93 / T=0.85 it's ~78%. Smaller swap = less collateral
-    // sold = better outcome for the borrower whenever the smaller
-    // fraction works.
-    const partialMinHfBps = parsePosIntEnv(env.PARTIAL_LIQ_MIN_HF_BPS, 9500);
-    const partialMinHfRaw = (10n ** 18n * BigInt(partialMinHfBps)) / 10_000n;
-    // #2808 / #4110: where the loan stands is read from the contract's own
-    // loan clock: the EFFECTIVE due date and grace end (`getLoanDeadlines`,
-    // a pause moves both later), and past the due date the late-fee rate
-    // the slice will pay (the schedule, from a start moved by any sequencer
-    // outage). When any of it is unknown the loan is skipped this tick (and
-    // retried next tick) rather than sized against a date or a rate the
-    // chain may not hold it to.
-    const nowTs = BigInt(Math.floor(Date.now() / 1000));
-    const window = await partialWindowOnLoanClock(publicClient, ctx.diamond, loanIdBig, nowTs);
-    if (!window.known) {
-      console.log(
-        `[keeper] loan=${loanId} chain=${chain.name} skipped: its due date (and whether a partial is allowed) is unknown — ${window.reason}`,
-      );
+    const holds = saleHolds(env, chain.id, ctx.diamond);
+    // #4537: the health factor is below 1, so the liquidation is due. A
+    // basket loan names no single collateral to quote: it goes to the basket
+    // liquidation, and never to the single-collateral branches below.
+    const cls = await collateralClass(publicClient, ctx.diamond, loanIdBig, loan);
+    const sender = ctx.wallet.account?.address;
+    if (cls.kind === 'basket' && basketRoutesFor !== undefined && sender !== undefined) {
+      return await liquidateBasket(chain, ctx, publicClient, sender, basketRoutesFor(sender), skips, holds, {
+        loanId: loanIdBig,
+        lenderTokenId: loan.lenderTokenId,
+        principalAsset: loan.principalAsset,
+        legs: cls.legs,
+      });
+    }
+    const basket = basketSkipReason(cls, 'health-factor liquidation');
+    if (basket !== null) {
+      console.log(`[keeper] loan=${loanId} chain=${chain.name} skipped: ${basket}`);
+      skips?.note(loanIdBig, basket);
       return false;
     }
-    const partialOpen = window.phase !== 'pastGrace';
-
-    // #395 (Codex r5 P2) — read the LIVE on-chain over-liquidation ceiling so
-    // the keeper tracks a governance change. If governance lowers
-    // `partialLiqTargetHfCeilingBps` below the default, a stale hard-coded
-    // clamp would size a partial the contract rejects, and the fallback would
-    // then close the WHOLE loan even though a smaller in-band partial was
-    // allowed. Read it, subtract a small margin, and feed it to the sizer. On
-    // a read failure we keep the conservative 11_800 default (the on-chain
-    // guard + keeper fallback remain the backstop).
-    let ceilingHfBps = 11_800;
-    try {
-      const sizing = (await publicClient.readContract({
-        address: ctx.diamond,
-        abi: AdminFacetABI,
-        functionName: 'getPartialLiquidationSizing',
-      })) as readonly [bigint, bigint, bigint];
-      // [targetHfCeilingBps, deepUnderwaterHfBps, dustFloorNumeraire]
-      const liveCeiling = Number(sizing[0]);
-      if (liveCeiling > 10_000) ceilingHfBps = Math.max(10_500, liveCeiling - 200);
-    } catch {
-      /* keep the conservative default */
-    }
-    const optimalPartialFractionBps = computeOptimalPartialFractionBps(
-      hfRaw,
-      liqThresholdBps,
-      undefined,
-      partialSwapEfficiencyBps(window.lateFeeBps),
-      undefined,
-      undefined,
-      undefined,
-      ceilingHfBps,
-    );
-    // Partial path is feasible when: before the grace end, HF below 1 but not so
-    // deeply distressed the per-asset math says we need > 75% (the
-    // upper clamp from computeOptimalPartialFractionBps means a
-    // returned 7_500n is the "no, use full instead" signal — above
-    // 75% the partial is mostly closing the loan anyway, full
-    // liquidation is cleaner because it refunds surplus collateral
-    // to the borrower and emits the terminal event), and HF is at
-    // least at the configured floor (default 0.95 — the floor is a
-    // coarse cutoff below which a partial is not attempted at all).
-    const partialEligible =
-      partialOpen &&
-      hfRaw >= partialMinHfRaw &&
-      hfRaw < 10n ** 18n &&
-      optimalPartialFractionBps > 0n &&
-      optimalPartialFractionBps < MAX_PARTIAL_FRACTION_BPS;
 
     // #2796 — a full or split liquidation sells only the collateral the
     // debt needs, and the contract accepts a quote only inside the range
@@ -603,25 +476,36 @@ async function liquidateOn(env: Env, chain: ChainConfig, loanIdBig: bigint, hfRa
     // `ForcedSaleQuoteOutOfRange`, before broadcast here: `writeContract`
     // estimates first). Both ranges come from one block. A split is its own
     // kind because its legs bear their own charges; its legs' amounts sum
-    // into its range. A partial liquidation is sized by its fraction, not by
-    // these. No sale due by the contract's reckoning ends the attempt.
+    // into its range. No sale due by the contract's reckoning ends the attempt.
+    //
+    // The chain also decides what the liquidation does to the loan
+    // (`LiquidationFormFacet`): sell a part and bring it back, or close it. Both
+    // go out as the same call, and both ranges are already sized to that form,
+    // so the keeper works out no fraction of its own.
     const planBlock = await publicClient.getBlockNumber({ cacheTime: 0 });
-    const [fullPlan, splitPlan] = await Promise.all([
-      readForcedSalePlan({
-        client: publicClient,
-        diamond: ctx.diamond,
-        loanId: loanIdBig,
-        kind: FORCED_SALE_KIND.HealthFactorLiquidation,
-        blockNumber: planBlock,
-      }),
-      readForcedSalePlan({
-        client: publicClient,
-        diamond: ctx.diamond,
-        loanId: loanIdBig,
-        kind: FORCED_SALE_KIND.HealthFactorSplitLiquidation,
-        blockNumber: planBlock,
-      }),
-    ]);
+    const [formAnswer, fullAnswer, splitAnswer] = await readAsCloseOut(
+      publicClient,
+      ctx.diamond,
+      [
+        { id: loanIdBig, kind: 'LiquidationForm' },
+        { id: loanIdBig, kind: 'LiquidationSale' },
+        { id: loanIdBig, kind: 'SplitLiquidationSale' },
+      ],
+      planBlock,
+    );
+    // A basket answers with a plan of another shape: this step does not act on it.
+    if (isBasketPlan(fullAnswer!)) {
+      console.log(`[keeper] loan=${loanId} chain=${chain.name} skip: ${new BasketLoan(loanIdBig).message}`);
+      return false;
+    }
+    const { form } = answerOf(formAnswer!) as { form: number };
+    const formName = liquidationFormName(form);
+    if (formName === null) {
+      console.log(`[keeper] loan=${loanId} chain=${chain.name} skip: no liquidation due (liquidationForm=${form})`);
+      return false;
+    }
+    const fullPlan = salePlanOf(loanIdBig, fullAnswer!);
+    const splitPlan = salePlanOf(loanIdBig, splitAnswer!);
     const sizes = liquidationSaleSizes(fullPlan, splitPlan);
     if (sizes === null) {
       console.log(`[keeper] loan=${loanId} chain=${chain.name} skip: no liquidation sale due (previewForcedSale sells nothing)`);
@@ -629,14 +513,9 @@ async function liquidateOn(env: Env, chain: ChainConfig, loanIdBig: bigint, hfRa
     }
     const { fullAmount, splitTotal, halfAmount, otherHalf } = sizes;
 
-    // Compute the partial-size for quote fetching. When no partial is
-    // eligible the value is unused (the half amount, for the split below).
-    const partialAmount = partialEligible
-      ? (loan.collateralAmount * optimalPartialFractionBps) / 10_000n
-      : halfAmount;
     // ONE roster read for this loan's builds — the same moment for the
-    // full, half and partial quotes and any re-size below (#2480 r1). A
-    // failed read is left to each build, which reports it.
+    // full and the half quotes (#2480 r1). A failed read is left to each
+    // build, which reports it.
     const txOrigin = ctx.wallet.account?.address;
     const standing = await readKeeperRouteStanding(
       env,
@@ -646,9 +525,8 @@ async function liquidateOn(env: Env, chain: ChainConfig, loanIdBig: bigint, hfRa
       txOrigin,
     ).catch(() => undefined);
     // EVERY build for this loan goes through here, so a venue lost from any
-    // try-list that may be sent — full, half, partial or a re-sized partial
-    // — is logged, even when a back-up venue makes the route usable. 0x
-    // quoting a swap target its adapter is not allowed to call is the
+    // try-list that may be sent, full or half, is logged, even when a back-up
+    // venue makes the route usable. 0x quoting a swap target its adapter is not allowed to call is the
     // runbook's allowlist-rotation signal (#2480 r5, r7).
     const buildRoute = async (
       sellAmount: bigint,
@@ -669,29 +547,15 @@ async function liquidateOn(env: Env, chain: ChainConfig, loanIdBig: bigint, hfRa
       }
       return res;
     };
-    const [quotes, halfQuotes, partialQuotes] = await Promise.all([
+    const [quotes, halfQuotes] = await Promise.all([
       buildRoute(fullAmount, 'full'),
       // No split sale due (its plan sells nothing) → no half quote.
       halfAmount > 0n ? buildRoute(halfAmount, 'half') : Promise.resolve(null),
-      // Skip the third quote when partial isn't viable — keeps the
-      // hot-path RPC volume the same as before in the common "full
-      // liquidation" case. When partial IS viable, all three run in
-      // parallel so per-loan latency stays at the max of the three
-      // rather than serializing.
-      partialEligible && partialAmount !== halfAmount
-        ? buildRoute(partialAmount, 'partial')
-        : Promise.resolve(null),
     ]);
     if (quotes.calls.length === 0) {
       console.log(
         `[keeper] loan=${loanId} chain=${chain.name} no-quotes (failed: ${quotes.failed.join(',')})`,
       );
-      // #2501 — `triggerLiquidation` asks the internal-match auto-dispatch
-      // before it reads the swap list, so an opposing position can still
-      // close this loan at oracle price with an empty list. Sent only when
-      // the preview shows that match; it comes first because the in-kind
-      // close below refuses an ending that is a match and leaves it here.
-      if (await tryMatchLiquidation(chain, ctx, publicClient, loanIdBig)) return true;
       // #2487 — if every venue was asked about every size and every one
       // DECLINED, and the loan is also past grace, it is still this pass's
       // (it is under water) and the grace-default pass will not touch it,
@@ -708,19 +572,22 @@ async function liquidateOn(env: Env, chain: ChainConfig, loanIdBig: bigint, hfRa
       const blocker = inKindBlocker([
         quotes,
         ...(halfQuotes ? [halfQuotes] : []),
-        ...(partialQuotes ? [partialQuotes] : []),
       ]);
-      if (blocker === null) return tryInKindCloseOut(chain, ctx, publicClient, loanIdBig);
-      console.log(`[keeper] loan=${loanId} chain=${chain.name} in-kind not considered: ${blocker}`);
-      return false;
+      if (blocker === null) {
+        if (await tryInKindCloseOut(chain, ctx, publicClient, loanIdBig)) return true;
+      } else {
+        console.log(`[keeper] loan=${loanId} chain=${chain.name} in-kind not considered: ${blocker}`);
+      }
+      // Not closed that way: the full liquidation is judged below on what the
+      // venues said.
     }
 
     const account = ctx.wallet.account;
     if (!account) return false;
 
     // ── Flash-loan / discount-path branch — Phase 3 of
-    //    FlashLoanLiquidationPath.md. Slots in AHEAD of partial /
-    //    split / atomic because the discount path is the most
+    //    FlashLoanLiquidationPath.md. Slots in AHEAD of split /
+    //    atomic because the discount path is the most
     //    capital-efficient option when:
     //      - we have a FlashLoanLiquidator deployed on this chain and
     //        the operator has armed it, AND
@@ -730,10 +597,10 @@ async function liquidateOn(env: Env, chain: ChainConfig, loanIdBig: bigint, hfRa
     //      - the exact call, its swap quoted for the previewed seizure,
     //        simulates to a run that keeps at least its own fee (#2697).
     //
-    //    If any condition fails, we fall through to the existing
-    //    partial / split / atomic branches — same code path as
-    //    before this commit. No regression possible.
-    const flashLoanSubmitted = await tryFlashLoanDiscountedPath({
+    //    If any condition fails, we fall through to the split / atomic
+    //    branches. The route closes the loan, so the contract refuses it while
+    //    a part sale can bring the loan back, and it is not tried then.
+    const flashLoanSubmitted = formName === 'close' && quotes.calls.length > 0 && await tryFlashLoanDiscountedPath({
       env,
       chain,
       ctx,
@@ -742,79 +609,6 @@ async function liquidateOn(env: Env, chain: ChainConfig, loanIdBig: bigint, hfRa
       loanIdBig,
     });
     if (flashLoanSubmitted) return true;
-
-    // Use the dedicated partial quote when we fetched one. It is skipped
-    // only when the partial slice sells exactly the half amount, whose quote
-    // is then the partial's.
-    const effectivePartialQuotes: ServerOrchestrationResult | null =
-      partialQuotes ?? (partialEligible ? halfQuotes : null);
-    const effectivePartialFractionBps: bigint = optimalPartialFractionBps;
-
-    if (
-      partialEligible &&
-      effectivePartialQuotes &&
-      effectivePartialQuotes.calls.length > 0
-    ) {
-      // #395 / #642 / #2733 — the partial may revert under the on-chain
-      // sizing guards. `writeContract` estimates gas first, so a guard revert
-      // throws BEFORE any tx is broadcast, and `runPartialAttempts` re-sizes
-      // and re-quotes in-tick, searching the sizes between the refusals (see
-      // its doc). It escalates to split/full only when no partial size is left.
-      // Re-quote the collateral→principal swap for a new slice fraction. Returns
-      // null when the amount is zero or every route fails (treated as skip).
-      const reQuotePartial = async (
-        fractionBps: bigint,
-      ): Promise<ServerOrchestrationResult | null> => {
-        const sellAmount = sellAmountForFractionBps(
-          loan.collateralAmount,
-          fractionBps,
-        );
-        if (sellAmount === 0n) return null;
-        const q = await buildRoute(sellAmount, `partial-${fractionBps}bps`);
-        return q.calls.length > 0 ? q : null;
-      };
-      // Read the live close-factor cap; default to BPS (no cap) on any failure.
-      const readCloseFactorCapBps = async (): Promise<bigint> => {
-        try {
-          const raw = (await publicClient.readContract({
-            address: ctx.diamond,
-            abi: AdminFacetABI,
-            functionName: 'getMaxPartialLiquidationCloseFactorBps',
-          })) as bigint;
-          return normalizeCloseFactorCapBps(raw);
-        } catch {
-          return BPS;
-        }
-      };
-
-      const outcome = await runPartialAttempts(effectivePartialFractionBps, effectivePartialQuotes, {
-        submit: (fractionBps, q) =>
-          ctx.wallet.writeContract({
-            address: ctx.diamond,
-            abi: TRIGGER_ABI,
-            functionName: 'triggerPartialLiquidation',
-            args: [loanIdBig, fractionBps, q.calls],
-            account,
-            chain: ctx.wallet.chain,
-          }),
-        reQuote: reQuotePartial,
-        readCloseFactorCapBps,
-        // #2572 — a deferral ends the attempt: no later send of it may go out
-        // this run. Rethrown to the outer catch, which logs it
-        // as a deferral rather than as this route's failure.
-        isFatal: (err) => endsAttempt(ctx, err),
-        log: (line) => console.log(`[keeper] loan=${loanId} chain=${chain.name} ${line}`),
-      });
-      if (outcome.kind === 'submitted') {
-        console.log(
-          `[keeper] loan=${loanId} chain=${chain.name} submitted-partial tx=${outcome.hash} fraction=${outcome.fractionBps}bps attempt=${outcome.attempt} liqThreshold=${liqThresholdBps}bps via=${outcome.quotes.ranked[0].kind} hfBefore=${hfRaw} expected=${outcome.quotes.ranked[0].expectedOutput}`,
-        );
-        return true;
-      }
-      // A re-quote that came back empty (no route) or an unclassified refusal
-      // is a skip, not an escalation.
-      if (outcome.kind === 'skip') return false;
-    }
 
     // Split-route decision: when ≥2 distinct-adapter quotes succeeded at
     // the half size AND their combined output per unit sold beats the
@@ -835,13 +629,7 @@ async function liquidateOn(env: Env, chain: ChainConfig, loanIdBig: bigint, hfRa
         { adapterIdx: split.a.call.adapterIdx, splitAmount: halfAmount, data: split.a.call.data },
         { adapterIdx: split.b.call.adapterIdx, splitAmount: otherHalf, data: split.b.call.data },
       ];
-      // #395 (Codex r5 P2) — the split route now also defers to the
-      // internal-match priority window (`triggerLiquidationSplit` reverts
-      // `InternalMatchOnlyBand` in-window), so wrap it the same way the
-      // partial branch is wrapped: on ANY split revert, fall THROUGH to full
-      // `triggerLiquidation`, which runs `attemptInternalMatchAutoDispatch`
-      // first — so the in-window internal match the window was reserving
-      // actually gets dispatched instead of the loan being skipped this tick.
+      // On ANY split revert, fall THROUGH to the full `triggerLiquidation`.
       try {
         const hash = await ctx.wallet.writeContract({
           address: ctx.diamond,
@@ -853,7 +641,7 @@ async function liquidateOn(env: Env, chain: ChainConfig, loanIdBig: bigint, hfRa
         });
         const improvementBps = (split.gainBps);
         console.log(
-          `[keeper] loan=${loanId} chain=${chain.name} submitted-split tx=${hash} via=${split.a.kind}+${split.b.kind} expected=${split.totalExpected} improvement=${improvementBps}bps over single-route`,
+          `[keeper] loan=${loanId} chain=${chain.name} submitted-split tx=${hash} form=${formName} via=${split.a.kind}+${split.b.kind} expected=${split.totalExpected} improvement=${improvementBps}bps over single-route`,
         );
         return true;
       } catch (splitErr) {
@@ -868,17 +656,36 @@ async function liquidateOn(env: Env, chain: ChainConfig, loanIdBig: bigint, hfRa
       }
     }
 
-    // Default path: failover via `triggerLiquidation` — unchanged.
+    // Default path: failover via `triggerLiquidation`. When no venue quoted
+    // the full size, one real route is tried instead, so the failed sale is
+    // recorded and the in-kind close can follow. Either way a sale whose
+    // routes would all fail is sent only as the shared rule allows, and one
+    // held for a silent venue is alerted.
+    const verdict = await judgeFullLiquidation({
+      client: publicClient,
+      diamond: ctx.diamond,
+      account: account.address,
+      loanId: loanIdBig,
+      lenderTokenId: loan.lenderTokenId,
+      sellAmount: fullAmount,
+      route: quotes,
+      holds,
+    });
+    if (!verdict.send) {
+      console.log(`[keeper] loan=${loanId} chain=${chain.name} full liquidation not sent: ${verdict.reason}`);
+      skips?.note(loanIdBig, verdict.reason, verdict.held);
+      return false;
+    }
     const hash = await ctx.wallet.writeContract({
       address: ctx.diamond,
       abi: TRIGGER_ABI,
       functionName: 'triggerLiquidation',
-      args: [loanIdBig, fullAmount, quotes.calls],
+      args: [loanIdBig, fullAmount, verdict.calls],
       account,
       chain: ctx.wallet.chain,
     });
     console.log(
-      `[keeper] loan=${loanId} chain=${chain.name} submitted tx=${hash} via=${quotes.ranked[0].kind} sell=${fullAmount} expected=${quotes.ranked[0].expectedOutput}`,
+      `[keeper] loan=${loanId} chain=${chain.name} submitted tx=${hash} form=${formName} preview=${verdict.preview} via=${quotes.ranked[0]?.kind ?? 'unquoted'} sell=${fullAmount} expected=${quotes.ranked[0]?.expectedOutput ?? 'none'}`,
     );
     return true;
   } catch (err) {
@@ -912,9 +719,11 @@ export const PASS_ARMING_FLAGS = [
   'REWARD_HORIZON_HEARTBEAT_ENABLED',
   'REWARD_DAY_CLOSE_ENABLED',
   'GRACE_DEFAULT_ENABLED',
+  'GRACE_SETTLE_IN_KIND_ENABLED',
   'PERIODIC_SETTLE_ENABLED',
   'HELD_RECOMMIT_ENABLED',
   'BASKET_MATCH_ENABLED',
+  'BASKET_SERVICING_ENABLED',
   'BASKET_SLOT_FILL_ENABLED',
   'MATCH_BUNDLE_ENABLED',
   'AUTO_EXTEND_ENABLED',
@@ -939,6 +748,7 @@ export const PASS_ARMING_FLAGS = [
   'KEEPER_FEE_BALANCE_ALERT_ENABLED',
   'OPS_STATUS_ENABLED',
   'SANCTIONS_FRESHNESS_ALERT_ENABLED',
+  'PRICE_CHANGE_DUE_ALERT_ENABLED',
   'PRICE_CHECKPOINT_ENABLED',
   'RATE_RECORD_ENABLED',
   'RATE_REFERENCE_UPDATE_ENABLED',
@@ -949,6 +759,10 @@ export const PASS_ARMING_FLAGS = [
   'STANDING_PAYMENTS_ENABLED',
   'FALLBACK_END_ENABLED',
   'FALLBACK_FINISH_ENABLED',
+  'PARKED_RELEASE_ENABLED',
+  'PRICE_SILENCE_ENABLED',
+  'PAUSE_RECORD_ENABLED',
+  'PRICE_DAY_FILL_ENABLED',
   'AUTOMATION_NOTICE_ENABLED',
   'TERMS_ALERT_ENABLED',
   'ASSET_RANKINGS_ENABLED',
@@ -966,7 +780,6 @@ export const PASS_ARMING_FLAGS = [
   'PLEDGE_SHORT_ALERT_ENABLED',
   'PLEDGE_COUNT_ENABLED',
   'CLAIM_RUN_ENABLED',
-  'MATCH_AVAILABILITY_ENABLED',
   // Read by a pass for one of its steps: the confidence reading sends
   // (liquidityConfidence) and the liquidator's sender pool (#4783).
   'CONFIDENCE_READING_ENABLED',

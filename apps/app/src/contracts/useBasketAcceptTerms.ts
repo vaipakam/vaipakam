@@ -70,6 +70,7 @@ import {
 import { creatorVaultAddress } from './offerPostProof';
 import { runStepCheck } from './approvalFlow';
 import { assertFiguresReadThroughWallet, type ReadGeneration } from '../chainOnly/walletReads';
+import { shownSettingsVersion, type SettingsReader } from './settingsVersion';
 
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000' as Address;
 const ASSET_TYPE_ERC20 = 0;
@@ -150,18 +151,19 @@ export interface LegOpeningFigures {
   lineBps: number;
 }
 
-/** `basketLegOpeningCap(asset, lenderCapBps)`, typed. */
+/** `basketLegOpeningCap(asset, lendingAsset, lenderCapBps)`, typed. */
 export async function readLegOpeningCap(
   publicClient: ChainClient,
   diamond: Address,
   asset: Address,
+  lendingAsset: Address,
   lenderCapBps: number,
 ): Promise<LegOpeningFigures> {
   const [capBps, tier, lineBps] = (await publicClient.readContract({
     address: diamond,
     abi: DIAMOND_ABI_VIEM,
     functionName: 'basketLegOpeningCap',
-    args: [asset, lenderCapBps],
+    args: [asset, lendingAsset, lenderCapBps],
   })) as readonly [number | bigint, number | bigint, number | bigint];
   return { capBps: Number(capBps), tier: Number(tier), lineBps: Number(lineBps) };
 }
@@ -450,6 +452,7 @@ export function useBasketAcceptSigning() {
               publicClient,
               diamond,
               p.asset,
+              lendingAsset,
               lenderCapFor(p.asset, collateral.legs, false, caps),
             ),
           ),
@@ -463,7 +466,7 @@ export function useBasketAcceptSigning() {
         // leg stamp refuses a leg whose line is below it, and the verdict
         // below does not check it, so read each line now and refuse here.
         const lines = await Promise.all(
-          collateral.legs.map((l) => readLegOpeningCap(publicClient, diamond, l.asset, 0)),
+          collateral.legs.map((l) => readLegOpeningCap(publicClient, diamond, l.asset, lendingAsset, 0)),
         );
         const below = legsBelowOfferBound(
           collateral.legs,
@@ -531,6 +534,12 @@ export function useBasketAcceptSigning() {
         maxLiqDiscountBps: 0,
         // #4734 — the offer's due-by date, bound by equality on chain.
         dueBy: BigInt((o.dueBy as bigint | number | undefined) ?? 0n),
+        settingsVersion: await shownSettingsVersion({
+          reader: publicClient as unknown as SettingsReader,
+          diamond: diamond,
+          chainId: walletChain.chainId,
+          account: address,
+        }),
       };
 
       // The signature is the acknowledgement: terms the review did not show

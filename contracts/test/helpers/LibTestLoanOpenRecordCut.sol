@@ -9,16 +9,16 @@ import {ArtifactDeploy} from "../../script/lib/ArtifactDeploy.sol";
  * @title LibTestLoanOpenRecordCut
  * @notice #3851 — the loan's opening-record host every hand-built test
  *         Diamond that opens a loan needs. `LoanFacet.initiateLoan` reaches
- *         `LoanOpenRecordFacet.recordLoanOpened` by self-call for every loan
- *         it announces, so a Diamond that cuts LoanFacet without it reverts
+ *         `LoanOpenRecordFacet` by self-call for every loan it opens, so a Diamond that cuts LoanFacet without it reverts
  *         `FunctionDoesNotExist` on every loan it opens.
  */
 library LibTestLoanOpenRecordCut {
     /// @notice LoanOpenRecordFacet's routed surface; mirrors
     ///         `DeployDiamond._getLoanOpenRecordSelectors`.
     function loanOpenRecordSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](1);
+        s = new bytes4[](2);
         s[0] = LoanOpenRecordFacet.recordLoanOpened.selector;
+        s[1] = LoanOpenRecordFacet.recordOpeningFees.selector;
     }
 
     /// @notice `cuts` with the opening-record host appended.

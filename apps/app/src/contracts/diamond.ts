@@ -19,7 +19,9 @@ import { useActiveChain } from '../chain/useActiveChain';
 import { publishReceiptInvalidation } from '../chain/receiptSync';
 import { isExitWrite } from './tosWriteGate';
 import { openingRefusal } from './openingRule';
+import { renamedStep, settingsNamedStep } from './settingsVersion';
 import { tosQueryKey, isVerdictStale, type TosVerdictData } from './tosGate';
+import { isUserRejection } from '../lib/errors';
 import { gasLimitFromEstimate } from '@vaipakam/lib/gasLimit';
 import {
   NetworkFeeCancelledError,
@@ -226,8 +228,8 @@ export function useDiamondWrite() {
     async (
       /** The read-again generation the user's step started in (`beginFlow`, #4431). */
       flow: ReadGeneration,
-      functionName: string,
-      args: readonly unknown[],
+      stepName: string,
+      stepArgs: readonly unknown[],
       /** `onSubmitted` fires the moment the transaction has a hash,
        *  BEFORE the receipt wait. A caller that unwinds on failure needs
        *  it to tell "never sent" from "sent, outcome unknown": the
@@ -272,8 +274,8 @@ export function useDiamondWrite() {
         const refusal = await openingRefusal({
           chainId: walletChain.chainId,
           diamond: walletChain.diamondAddress,
-          functionName,
-          args,
+          functionName: stepName,
+          args: stepArgs,
           reader: publicClient,
           account: address,
         });
@@ -292,7 +294,7 @@ export function useDiamondWrite() {
       // Absent or stale cache is treated as NOT accepted, the same
       // fail-closed rule the gate uses: this must not become a bypass
       // for whoever loads the page and acts before the read lands.
-      if (!isExitWrite(functionName, args)) {
+      if (!isExitWrite(stepName, stepArgs)) {
         // #4240 — waits (bounded) for a read that has not landed yet
         // rather than refusing a click that simply came first.
         const termsVerdict = await awaitTermsWriteVerdict(
@@ -320,114 +322,144 @@ export function useDiamondWrite() {
       // #4431 ruling C — the chain-only copy records acceptance only of
       // Terms it carries and showed, byte for byte. Both accept controls
       // (the gate and the notice) send through here.
-      if (functionName === 'acceptTerms') assertCopyCarriesTerms(args);
-      // #4321 — after approvals and signatures (the caller's steps before
-      // this call) and the Terms gate, so the card estimates the exact
-      // transaction the wallet is about to be asked for.
-      if (opts?.loanStep && walletChain.networkFeeConfirm) {
-        const proceed = await requestNetworkFeeConfirm({
-          functionName,
-          args,
-          target: opts.target,
-          loan: opts.loanStep.loan,
-          signedUntil: opts.loanStep.signedUntil,
-          loanCount: opts.loanStep.loanCount,
-        });
-        if (!proceed) throw new NetworkFeeCancelledError();
-      }
-      // What the step checked before its first prompt, once more: approvals
-      // mined and prompts were held since.
-      await runStepCheck(flow);
-      // A single write: the read node's estimate plus the shared margin.
-      // When the estimate itself fails (the call would revert now), no
-      // limit is set and the wallet estimates: it then reports the same
-      // refusal it always did, which is what the error surfaces read.
-      const singleWriteGasLimit = async (): Promise<bigint | undefined> => {
-        try {
-          return gasLimitFromEstimate(
-            await publicClient.estimateContractGas({
-              address: opts?.target?.address ?? walletChain.diamondAddress,
-              abi: opts?.target?.abi ?? DIAMOND_ABI_VIEM,
-              functionName,
-              args: args as unknown[],
-              account: address,
-            }),
-          );
-        } catch {
-          return undefined;
-        }
+      if (stepName === 'acceptTerms') assertCopyCarriesTerms(stepArgs);
+      // The settings version goes out with every step that adds to the
+      // sender's vault: judged on the step itself above, stated here, so the
+      // fee card, the estimate and the wallet all see what is really sent.
+      const asked = { functionName: stepName, args: stepArgs };
+      const settingsAt = {
+        reader: publicClient,
+        diamond: walletChain.diamondAddress,
+        chainId: walletChain.chainId,
+        account: address,
       };
-      // The gas limit is never the node's bare estimate (`@vaipakam/lib/
-      // gasLimit` — the one rule for every sender). The estimate is the
-      // LOWEST limit that works in the latest block's environment, and
-      // the write mines in a later block: an oracle read whose cost moves
-      // with the timestamp then needs a little more, and at a zero-margin
-      // limit a nested cross-facet call runs out of gas under the 63/64
-      // rule and the whole write reverts with no reason. Measured on the
-      // e2e chain: an accept estimated at 5,397,099 gas, ran clean at that
-      // limit in the parent block's environment, and ran out of gas inside
-      // `initiateLoan` when mined one second later.
-      //
-      // #126 — a best-effort batch additionally needs its estimate taken on
-      // the STRICT form, or its items are starved and mine as skipped: see
-      // `bestEffortGasLimit`, which applies the same margin.
-      const gas =
-        functionName === 'multicall' && !opts?.target
-          ? await bestEffortGasLimit(args[0] as EncodedMulticallCall[], {
-              estimate: (calls) =>
-                publicClient.estimateContractGas({
-                  address: walletChain.diamondAddress,
-                  abi: DIAMOND_ABI_VIEM,
-                  functionName: 'multicall',
-                  args: [calls],
-                  account: address,
-                }),
-              simulate: async (calls) =>
-                (
-                  await publicClient.simulateContract({
+      const prepared = opts?.target ? asked : await settingsNamedStep(asked, settingsAt);
+      let submitted = false;
+      const send = async ({ functionName, args }: typeof prepared): Promise<TransactionReceipt> => {
+        // #4321 — after approvals and signatures (the caller's steps before
+        // this call) and the Terms gate, so the card estimates the exact
+        // transaction the wallet is about to be asked for.
+        if (opts?.loanStep && walletChain.networkFeeConfirm) {
+          const proceed = await requestNetworkFeeConfirm({
+            functionName,
+            args,
+            target: opts.target,
+            loan: opts.loanStep.loan,
+            signedUntil: opts.loanStep.signedUntil,
+            loanCount: opts.loanStep.loanCount,
+          });
+          if (!proceed) throw new NetworkFeeCancelledError();
+        }
+        // What the step checked before its first prompt, once more: approvals
+        // mined and prompts were held since.
+        await runStepCheck(flow);
+        // A single write: the read node's estimate plus the shared margin.
+        // When the estimate itself fails (the call would revert now), no
+        // limit is set and the wallet estimates: it then reports the same
+        // refusal it always did, which is what the error surfaces read.
+        const singleWriteGasLimit = async (): Promise<bigint | undefined> => {
+          try {
+            return gasLimitFromEstimate(
+              await publicClient.estimateContractGas({
+                address: opts?.target?.address ?? walletChain.diamondAddress,
+                abi: opts?.target?.abi ?? DIAMOND_ABI_VIEM,
+                functionName,
+                args: args as unknown[],
+                account: address,
+              }),
+            );
+          } catch {
+            return undefined;
+          }
+        };
+        // The gas limit is never the node's bare estimate (`@vaipakam/lib/
+        // gasLimit` — the one rule for every sender). The estimate is the
+        // LOWEST limit that works in the latest block's environment, and
+        // the write mines in a later block: an oracle read whose cost moves
+        // with the timestamp then needs a little more, and at a zero-margin
+        // limit a nested cross-facet call runs out of gas under the 63/64
+        // rule and the whole write reverts with no reason. Measured on the
+        // e2e chain: an accept estimated at 5,397,099 gas, ran clean at that
+        // limit in the parent block's environment, and ran out of gas inside
+        // `initiateLoan` when mined one second later.
+        //
+        // #126 — a best-effort batch additionally needs its estimate taken on
+        // the STRICT form, or its items are starved and mine as skipped: see
+        // `bestEffortGasLimit`, which applies the same margin.
+        const gas =
+          functionName === 'multicall' && !opts?.target
+            ? await bestEffortGasLimit(args[0] as EncodedMulticallCall[], {
+                estimate: (calls) =>
+                  publicClient.estimateContractGas({
                     address: walletChain.diamondAddress,
                     abi: DIAMOND_ABI_VIEM,
                     functionName: 'multicall',
                     args: [calls],
                     account: address,
-                  })
-                ).result as readonly MulticallResult[],
-            })
-          : await singleWriteGasLimit();
-      assertFiguresReadThroughWallet(walletClient, flow);
-      const hash = await walletClient.writeContract({
-        address: opts?.target?.address ?? walletChain.diamondAddress,
-        abi: opts?.target?.abi ?? DIAMOND_ABI_VIEM,
-        functionName,
-        args: args as unknown[],
-        account: address,
-        chain: walletClient.chain,
-        ...(gas !== undefined ? { gas } : {}),
-      });
-      // The step's approvals are left alone from here until the outcome is
-      // established (`approvalFlow`).
-      flowSubmitted(flow, publicClient, hash);
-      opts?.onSubmitted?.(hash);
-      // Not just "did a transaction succeed" but "did OUR CALL run":
-      // viem follows replacements, so a cancelled write resolves with the
-      // replacement's successful receipt and would otherwise be reported
-      // as a completed call (#1529 review round 11). This covers every
-      // Diamond write in the app, `createOffer` among them — where
-      // treating a cancel as success announced a refinance request that
-      // does not exist and left its payoff approval standing.
-      //
-      // A Speed Up is NOT such a case: viem classifies it `repriced` only
-      // when `to`, `value` and `input` all match, so it is this very call
-      // at a higher gas price and it succeeds normally. What it does
-      // change is the hash — so the receipt has to come back from the
-      // wait rather than be re-fetched by the submitted hash, which for a
-      // sped-up transaction has no receipt at all (#1529 review round 12).
+                  }),
+                simulate: async (calls) =>
+                  (
+                    await publicClient.simulateContract({
+                      address: walletChain.diamondAddress,
+                      abi: DIAMOND_ABI_VIEM,
+                      functionName: 'multicall',
+                      args: [calls],
+                      account: address,
+                    })
+                  ).result as readonly MulticallResult[],
+              })
+            : await singleWriteGasLimit();
+        assertFiguresReadThroughWallet(walletClient, flow);
+        const hash = await walletClient.writeContract({
+          address: opts?.target?.address ?? walletChain.diamondAddress,
+          abi: opts?.target?.abi ?? DIAMOND_ABI_VIEM,
+          functionName,
+          args: args as unknown[],
+          account: address,
+          chain: walletClient.chain,
+          ...(gas !== undefined ? { gas } : {}),
+        });
+        // The step's approvals are left alone from here until the outcome is
+        // established (`approvalFlow`).
+        submitted = true;
+        flowSubmitted(flow, publicClient, hash);
+        opts?.onSubmitted?.(hash);
+        // Not just "did a transaction succeed" but "did OUR CALL run":
+        // viem follows replacements, so a cancelled write resolves with the
+        // replacement's successful receipt and would otherwise be reported
+        // as a completed call (#1529 review round 11). This covers every
+        // Diamond write in the app, `createOffer` among them — where
+        // treating a cancel as success announced a refinance request that
+        // does not exist and left its payoff approval standing.
+        //
+        // A Speed Up is NOT such a case: viem classifies it `repriced` only
+        // when `to`, `value` and `input` all match, so it is this very call
+        // at a higher gas price and it succeeds normally. What it does
+        // change is the hash — so the receipt has to come back from the
+        // wait rather than be re-fetched by the submitted hash, which for a
+        // sped-up transaction has no receipt at all (#1529 review round 12).
+        try {
+          return await assertSettled(publicClient, hash, `The ${functionName} transaction`);
+        } catch (err) {
+          if (err instanceof TxNotSettledError) flowNotRun(flow);
+          throw err;
+        }
+      };
       let receipt: TransactionReceipt;
       try {
-        receipt = await assertSettled(publicClient, hash, `The ${functionName} transaction`);
+        receipt = await send(prepared);
       } catch (err) {
-        if (err instanceof TxNotSettledError) flowNotRun(flow);
-        throw err;
+        // Once more by itself, and only for a step the settings version may
+        // not hold up: the version changed on the way, and the first send is
+        // known not to have run.
+        const notRun = err instanceof TxNotSettledError ? err.reason === 'reverted' : !submitted;
+        const again =
+          notRun && !opts?.target && !isUserRejection(err) && !(err instanceof NetworkFeeCancelledError)
+            ? await renamedStep(asked, prepared, settingsAt)
+            : null;
+        if (again === null) throw err;
+        submitted = false;
+        receipt = await send(again);
       }
       // RPC read-diet PR A (§4.1.4) — the centralized post-receipt
       // floor: every confirmed Diamond write dirties the standard

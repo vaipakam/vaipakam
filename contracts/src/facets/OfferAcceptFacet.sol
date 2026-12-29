@@ -169,7 +169,9 @@ contract OfferAcceptFacet is
 
     // Facet-specific errors (shared errors inherited from IVaipakamErrors)
     error InvalidOffer();
-    error InvalidAssetType();
+    /// @notice This offer cannot be accepted with a Permit2 payment: the
+    ///         acceptor pays nothing from its wallet, or pays with an NFT.
+    error Permit2NotAvailable();
     error OfferAlreadyAccepted();
     /// @notice T-086 Round-8 (#358) §19.7b — raised when accept is
     ///         attempted against an offer whose parallel-sale already
@@ -410,7 +412,7 @@ contract OfferAcceptFacet is
      *      Borrower-offer accepts (lender as acceptor with ERC-20
      *      principal) go through the lender's vault-internal flow and
      *      don't need Permit2 on the acceptor side — call the classic
-     *      {acceptOffer} in that case. Reverts {InvalidAssetType} when
+     *      {acceptOffer} in that case. Reverts {Permit2NotAvailable} when
      *      no acceptor ERC-20 pull applies.
      *
      * @param offerId                 The offer to accept.
@@ -441,11 +443,11 @@ contract OfferAcceptFacet is
             // Borrower-offer accept: acceptor is the lender; their
             // principal flow goes vault-internal. No acceptor pull to
             // Permit2-ify here.
-            revert InvalidAssetType();
+            revert Permit2NotAvailable();
         }
         if (offer.assetType == LibVaipakam.AssetType.ERC20) {
             if (LibLoanCollateral.assetType(offer) != LibVaipakam.AssetType.ERC20) {
-                revert InvalidAssetType();
+                revert Permit2NotAvailable();
             }
         }
         // else: NFT rental — prepayAsset is ERC-20 by design, valid target.
@@ -526,6 +528,9 @@ contract OfferAcceptFacet is
     ) private {
         if (isMatch) return;
         if (offer.offerType != LibVaipakam.OfferType.Borrower) return;
+        // #4537 — a basket offer states each leg's exact amount, so it has no
+        // collateral range and nothing is left over to return.
+        if (LibLoanCollateral.isBasketMem(offer)) return;
         // PR #187 Codex P2 — also gate on ERC-20 LENDING leg. Borrower
         // NFT rental offers (lendingAsset = NFT) vault prepay-only at
         // create time, not collateral. Even if such an offer is created
@@ -553,22 +558,17 @@ contract OfferAcceptFacet is
     ///      don't double-count the aggregate and block the residual
     ///      refund). The match path (`fill.isMatch`) is excluded —
     ///      OfferMatchFacet decrements the lock per fill and releases the
-    ///      remainder at dust-close. Gated to the two borrower
-    ///      shapes that carry a lien from creation: an ERC-20 borrow against
-    ///      ERC-20 collateral, and a rental's prepayment (handed to the
-    ///      rental's own lien as the loan opens, in this transaction). Extracted so its locals
+    ///      remainder at dust-close. Every borrower offer that set something
+    ///      aside carries this lien (`LibOfferCreate.creatorStake`), which the
+    ///      loan's own lien replaces in this transaction; the release is a
+    ///      no-op on one that set nothing aside. Extracted so its locals
     ///      stay out of `_acceptOffer`'s stack frame.
     function _releaseBorrowerOfferCollateralLockOnDirectAccept(
         uint256 offerId,
         LibVaipakam.Offer memory offer,
         bool isMatch
     ) private {
-        if (
-            isMatch ||
-            offer.offerType != LibVaipakam.OfferType.Borrower ||
-            (offer.assetType == LibVaipakam.AssetType.ERC20 &&
-                LibLoanCollateral.assetTypeMem(offer) != LibVaipakam.AssetType.ERC20)
-        ) return;
+        if (isMatch || offer.offerType != LibVaipakam.OfferType.Borrower) return;
         LibFacet.crossFacetCall(
             abi.encodeWithSelector(
                 EncumbranceMutateFacet.releaseOfferPrincipalLien.selector,
@@ -712,6 +712,7 @@ contract OfferAcceptFacet is
             offer.amountFilled,
             offer.expiresAt,
             offer.termsSetAt,
+            offer.refinanceTargetLoanId,
             offer.assetType,
             offer.prepayAsset,
             fill.isMatch
@@ -722,27 +723,12 @@ contract OfferAcceptFacet is
         // value, which the match core has already set.
         LibDueBy.resolve(offer);
 
-        // T-086 Round-8 (#358) §19.7b Scenario B — Codex round-3
-        // user-directed redesign: KEEP THE PARALLEL-SALE LISTING LIVE
-        // across acceptance.
-        //
-        // Pre-round-3, this site called `LibPrepayCleanup.clearOfferListing`
-        // to tear the listing down on accept. That preserved safety
-        // (no double-fill) but dropped the borrower's "borrow-OR-sell"
-        // intent — they'd have to manually re-list to keep selling.
-        //
-        // The new design lets the listing persist:
-        //   1. The pre-loan floor now hedges the FULL DURATION's
-        //      interest (capped at 1 year) instead of just 1 day, so
-        //      the ask price always covers the lender + treasury cut
-        //      at the worst-case fill-time accrual.
-        //   2. At sale-fill time, `recordOfferSaleProceeds` checks
-        //      `offer.accepted`; if true, it splits the proceeds
-        //      (lenderLeg + treasuryLeg + remainder to borrower) and
-        //      settles the loan atomically (Active → Settled, unlock
-        //      borrower NFT, Phase 5 LIF settle).
-        //
-        // No teardown call here; the listing carries through.
+        // A collateral sale listing posted on the offer (borrow or sell) is
+        // not ended by the acceptance: the price floor it was posted at covers
+        // the lender and the treasury over the whole term. Loan creation moves
+        // it to the loan's borrower position while its seller still holds the
+        // offer's token, and ends it otherwise ({LibOfferListing}); its fill
+        // then settles the loan (`PrepayListingFacet.recordOfferSaleProceeds`).
 
         // ── Range Orders Phase 1 — address resolution ────────────────
         // When matchOffers is in flight (fill.isMatch), msg.sender
@@ -913,7 +899,7 @@ contract OfferAcceptFacet is
         address borrower;
 
         // Role resolution ONLY — vault creation is deliberately NOT here
-        // (#1835, Codex #1891 F19). `LibFacet.getOrCreateVault` deploys an
+        // (#1835, Codex #1891 F19). `LibFacet.vaultOf` deploys an
         // `ERC1967Proxy` for a first-time party, and it used to run in both
         // branches BEFORE the two refusals below. A revert rolls the deployment
         // back but cannot refund the gas already burned executing it, so a
@@ -1005,8 +991,8 @@ contract OfferAcceptFacet is
         // admissible (#1891 F19). Every refusal above this line costs the
         // caller no proxy deployment; the first read of either vault is in the
         // settlement block below.
-        lenderVault = LibFacet.getOrCreateVault(lender);
-        borrowerVault = LibFacet.getOrCreateVault(borrower);
+        lenderVault = LibFacet.vaultOf(lender);
+        borrowerVault = LibFacet.vaultOf(borrower);
 
         // `effectivePrincipal` was computed earlier (before KYC) so the
         // value is available for KYC, LIF math, principal transfer, and
@@ -1214,7 +1200,7 @@ contract OfferAcceptFacet is
                 // The lender (msg.sender/acceptor) must custody the NFT in their vault
                 // for the rental duration, matching the Lender-offer model.
                 if (offer.assetType != LibVaipakam.AssetType.ERC20) {
-                    LibFacet.depositNftToVault(
+                    LibFacet.setAsideNft(
                         offer.assetType, offer.lendingAsset, lender, offer.tokenId, offer.quantity
                     );
                 }
@@ -1245,7 +1231,7 @@ contract OfferAcceptFacet is
                             usePermit, permit, signature
                         );
                     } else {
-                        LibFacet.depositNftToVault(
+                        LibFacet.setAsideNft(
                             LibLoanCollateral.assetTypeMem(offer),
                             LibLoanCollateral.assetMem(offer),
                             borrower,
@@ -1882,7 +1868,33 @@ contract OfferAcceptFacet is
         SignedOfferOpenTimeWithoutTaker,
         SignedOfferListTimeWithoutBoth,
         SignedOfferOpenTimeNotAfterListTime,
-        SignedOfferListNotYetOpen
+        SignedOfferListNotYetOpen,
+        // VLT-752 — something that loosens the signer's vault applied since it
+        // signed, so the settings are not the ones the offer names; the fill
+        // reverts `SettingsChanged`. Appended.
+        SignedOfferSettingsChanged,
+        // #3358 — the signed price-move limit has a form no guard can take;
+        // the fill reverts `SignedPriceLimitMalformed`. A well-formed one that
+        // does not stand now reports `PriceGuardRefused`. Appended.
+        SignedOfferPriceLimitMalformed,
+        // PRC-663 — the loan's principal would take what open priced loans
+        // owe in the lent asset past its limit; loan creation reverts
+        // `LendingLimitReached`. Appended.
+        LendingLimitReached,
+        // An asset is no longer what the offer's maker agreed to, liquid or
+        // not, or its price cannot be trusted now: loan creation refuses
+        // `AssetLiquidityNotAsAgreed` or the price's own error. Appended.
+        AssetsNotAsAgreed,
+        // Buying this listed loan would not complete: the lender position
+        // moved since the listing, the seller's own limits, or a rate
+        // difference the price does not cover. The accept refuses with the
+        // error `SaleAdmissionFacet.previewListedLoan` reports as
+        // `completion`. Appended.
+        SaleCannotComplete,
+        // VLT-034 — a borrower offer's token is held by a wallet with no vault
+        // to receive the principal; the accept refuses
+        // `PayeeHasNoVault(holder)` until that wallet has one. Appended.
+        PayeeHasNoVault
     }
 
     /// @notice Projection of the loan that would land if the supplied

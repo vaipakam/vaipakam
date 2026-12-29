@@ -23,7 +23,7 @@ import type { Log } from 'viem';
 import type { Standard } from '../nft/nft';
 import { creditLots } from '../protection/payout';
 import type { WithdrawDraft } from '../vault/withdraw';
-import { ASSET_ERC1155, ASSET_ERC20, ASSET_ERC721, isFallback, slicesUnread, type ClaimLane, type ClaimSide } from './loanClaim';
+import { ASSET_ERC1155, ASSET_ERC20, ASSET_ERC721, isFallback, type ClaimLane, type ClaimSide } from './loanClaim';
 import type { LoanClaimRow } from './loanClaimRows';
 
 type Hex = `0x${string}`;
@@ -170,8 +170,8 @@ export interface ReadyInput {
 }
 
 /** How the total reads one payout whose claim's rule gave `verdict`: a claim
- *  that could not be read, or an open one with lender shares of a basket
- *  whose amounts could not be read, is unknown, so the total says it is
+ *  that could not be read, or an open one with a payment still waiting in
+ *  its payer's vault, is unknown, so the total says it is
  *  incomplete; a lender's open claim on a loan in fallback is contingent.
  *  The total is what goes into `account`'s own vault, so a payout another
  *  account holds never counts, even one `account` manages. */
@@ -179,7 +179,7 @@ export function readyState(r: Pick<LoanClaimRow, 'side' | 'loan' | 'claim' | 'ho
   if (r.loan === null || r.claim === null) return 'unknown';
   if (r.holder !== null && r.holder.toLowerCase() !== account.toLowerCase()) return 'closed';
   if (verdict !== 'open') return verdict;
-  if (slicesUnread(r.side, r.claim)) return 'unknown';
+  if (r.claim.waits !== null) return 'unknown';
   return r.side === 'lender' && isFallback(Number(r.loan.status)) ? 'contingent' : 'open';
 }
 

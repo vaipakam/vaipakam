@@ -2,11 +2,10 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
-import {LibNumeraireValue} from "../libraries/LibNumeraireValue.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
+import {LibCollateralFigures} from "../libraries/LibCollateralFigures.sol";
 import {LibVaultLedger} from "../libraries/LibVaultLedger.sol";
-import {LibInterestLedger} from "../libraries/LibInterestLedger.sol";
 import {LibMetricsTypes} from "../libraries/LibMetricsTypes.sol";
 import {LibMetricsHooks} from "../libraries/LibMetricsHooks.sol";
 import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
@@ -16,13 +15,9 @@ import {LibPausable} from "../libraries/LibPausable.sol";
 import {OracleFacet} from "./OracleFacet.sol";
 import {LibNumeraireValueRead} from "../libraries/LibNumeraireValueRead.sol";
 import {RiskFacet} from "./RiskFacet.sol";
-import {IERC20Metadata} from "@openzeppelin/contracts/token/ERC20/extensions/IERC20Metadata.sol";
+import {RiskMatchLiquidationFacet} from "./RiskMatchLiquidationFacet.sol";
+import {LibPriceRead} from "../libraries/LibPriceRead.sol";
 import {EnumerableSet} from "@openzeppelin/contracts/utils/structs/EnumerableSet.sol";
-
-/// @dev The advance read MetricsFacet asks (LenderSideFacet, #3760).
-interface ILenderSideRead {
-    function getAdvance(uint256 loanId) external view returns (LibVaipakam.Advance memory a, uint256 interestOwedNow);
-}
 
 /**
  * @title MetricsFacet
@@ -67,6 +62,24 @@ contract MetricsFacet {
 
     uint256 private constant NUMERAIRE_SCALE = 1e18;
 
+    /// @dev A running total and the amounts it could not value.
+    struct Total {
+        uint256 value;
+        uint256 unvalued;
+    }
+
+    /// @notice What {getTreasuryMetrics} could not value, figure by figure.
+    /// @param balances    Assets with a treasury balance and no value now.
+    /// @param fees        Fees never valued, over the ledger's life.
+    /// @param feesLast24h Fees never valued, in the last 24 hours.
+    /// @param feesLast7d  Fees never valued, in the last 7 days.
+    struct TreasuryUnvalued {
+        uint256 balances;
+        uint256 fees;
+        uint256 feesLast24h;
+        uint256 feesLast7d;
+    }
+
     // ─── 1. Protocol-Wide Metrics ───────────────────────────────────────────
 
     /**
@@ -81,31 +94,32 @@ contract MetricsFacet {
      * @return erc20CollateralTvl Numeraire-quoted value of ERC-20 collateral on active loans.
      * @return nftCollateralTvl NFT collateral is priced at $0 (no on-chain oracle);
      *         returns the COUNT of active loans with NFT collateral instead.
+     * @return unvalued Principals and ERC-20 collateral amounts that could not
+     *         be valued and are not in the figures: above 0, the first two are
+     *         "at least".
      */
     // forge-lint: disable-next-line(mixed-case-function)
     function getProtocolTVL()
         external
         view
-        returns (uint256 tvlInNumeraire, uint256 erc20CollateralTvl, uint256 nftCollateralTvl)
+        returns (uint256 tvlInNumeraire, uint256 erc20CollateralTvl, uint256 nftCollateralTvl, uint256 unvalued)
     {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         uint256[] storage active = s.activeLoanIdsList;
         uint256 len = active.length;
-        uint256 principalNumeraire;
-        uint256 nftCount;
+        Total memory principal;
+        Total memory collateral;
         for (uint256 i = 0; i < len; i++) {
             LibVaipakam.Loan storage l = s.loans[active[i]];
             if (l.assetType == LibVaipakam.AssetType.ERC20) {
-                principalNumeraire += _priceAmount(l.principalAsset, l.principal);
+                _add(principal, l.principalAsset, l.principal);
             }
-            if (LibLoanCollateral.assetType(l) == LibVaipakam.AssetType.ERC20) {
-                erc20CollateralTvl += _priceAmount(LibLoanCollateral.asset(l), LibLoanCollateral.amount(l));
-            } else {
-                nftCount += 1;
-            }
+            if (LibCollateralFigures.isNft(l)) nftCollateralTvl += 1;
+            else _addCollateral(collateral, l);
         }
-        tvlInNumeraire = principalNumeraire + erc20CollateralTvl;
-        nftCollateralTvl = nftCount;
+        erc20CollateralTvl = collateral.value;
+        tvlInNumeraire = principal.value + collateral.value;
+        unvalued = principal.unvalued + collateral.unvalued;
     }
 
     /**
@@ -118,8 +132,8 @@ contract MetricsFacet {
      *      the number of assets ever lent, never with the number of loans.
      *      Each is the sum over assets of the shared numeraire rule (#2419);
      *      an asset the rule cannot value today (no feed, stale or distrusted
-     *      price) counts as 0 in the sum, so read the raw per-asset counters
-     *      to see what was left out. NFT rentals are not in either figure.
+     *      price) is left out of the sum and counted in `unvalued`; the raw
+     *      per-asset counters say which. NFT rentals are not in either figure.
      * @return totalUniqueUsers Wallets that have ever lent, borrowed or
      *         posted an offer.
      * @return activeLoansCount Loans currently Active or FallbackPending.
@@ -135,6 +149,8 @@ contract MetricsFacet {
      *         or a match liquidation), in bps of loans opened. A repaid loan
      *         never counts, including after its claims move it to Settled.
      * @return averageApr Mean contracted rate of loans opened, in bps.
+     * @return unvalued Per-asset amounts, over both figures, that could not
+     *         be valued and are not in them: above 0, read each as "at least".
      */
     function getProtocolStats()
         external
@@ -147,7 +163,8 @@ contract MetricsFacet {
             uint256 totalVolumeLentNumeraire,
             uint256 totalInterestPaidNumeraire,
             uint256 defaultRateBps,
-            uint256 averageApr
+            uint256 averageApr,
+            uint256 unvalued
         )
     {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
@@ -160,12 +177,17 @@ contract MetricsFacet {
             : (s.loansEndedBadlyCount * LibVaipakam.BASIS_POINTS) / totalLoansEverCreated;
         averageApr = totalLoansEverCreated == 0 ? 0 : s.interestRateBpsSum / totalLoansEverCreated;
 
+        Total memory lent;
+        Total memory paid;
         uint256 n = s.lifetimeLendingAssets.length();
         for (uint256 i; i < n; ++i) {
             address asset = s.lifetimeLendingAssets.at(i);
-            totalVolumeLentNumeraire += _priceAmount(asset, s.lifetimePrincipalLent[asset]);
-            totalInterestPaidNumeraire += _priceAmount(asset, s.lifetimeInterestPaid[asset]);
+            _add(lent, asset, s.lifetimePrincipalLent[asset]);
+            _add(paid, asset, s.lifetimeInterestPaid[asset]);
         }
+        totalVolumeLentNumeraire = lent.value;
+        totalInterestPaidNumeraire = paid.value;
+        unvalued = lent.unvalued + paid.unvalued;
     }
 
     /// @notice Every ERC-20 asset a loan has ever been opened in — the keys
@@ -267,6 +289,8 @@ contract MetricsFacet {
      *      at `LibVaipakam.MAX_FEE_EVENTS_ITER` from the tail; older events
      *      are skipped from the window count but still counted in
      *      `totalFeesCollectedNumeraire` via the O(1) `feeLedgerTotal`.
+     *      What a figure could not value is not in it and is counted in
+     *      `unvalued`: above 0, that figure is "at least".
      */
     function getTreasuryMetrics()
         external
@@ -275,27 +299,38 @@ contract MetricsFacet {
             uint256 treasuryBalanceNumeraire,
             uint256 totalFeesCollectedNumeraire,
             uint256 feesLast24hNumeraire,
-            uint256 feesLast7dNumeraire
+            uint256 feesLast7dNumeraire,
+            TreasuryUnvalued memory unvalued
         )
     {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         uint256[] storage active = s.activeLoanIdsList;
         uint256 aLen = active.length;
-        address[] memory assets = new address[](aLen * 3);
+        // The lending asset, the prepay asset, and up to the most legs a
+        // basket holds (#4537).
+        address[] memory assets = new address[](aLen * (2 + LibVaipakam.BASKET_MAX_LEGS));
         uint256 n;
         for (uint256 i = 0; i < aLen; i++) {
             LibVaipakam.Loan storage l = s.loans[active[i]];
             if (l.principalAsset != address(0)) n = _pushUnique(assets, n, l.principalAsset);
-            if (LibLoanCollateral.asset(l) != address(0)) n = _pushUnique(assets, n, LibLoanCollateral.asset(l));
+            n = _pushCollateralAssets(assets, n, l);
             if (l.prepayAsset != address(0)) n = _pushUnique(assets, n, l.prepayAsset);
         }
+        Total memory balance;
         for (uint256 k = 0; k < n; k++) {
-            treasuryBalanceNumeraire += _priceAmount(assets[k], s.treasuryBalances[assets[k]]);
+            _add(balance, assets[k], s.treasuryBalances[assets[k]]);
         }
+        treasuryBalanceNumeraire = balance.value;
+        unvalued.balances = balance.unvalued;
         totalFeesCollectedNumeraire = s.feeLedgerTotal;
+        unvalued.fees = s.feeLedgerUnvalued;
         uint256 since24h = block.timestamp > 1 days ? block.timestamp - 1 days : 0;
         uint256 since7d = block.timestamp > 7 days ? block.timestamp - 7 days : 0;
-        (feesLast24hNumeraire, feesLast7dNumeraire) = _sumFeesInWindows(since24h, since7d);
+        (Total memory day, Total memory week) = _sumFeesInWindows(since24h, since7d);
+        feesLast24hNumeraire = day.value;
+        feesLast7dNumeraire = week.value;
+        unvalued.feesLast24h = day.unvalued;
+        unvalued.feesLast7d = week.unvalued;
     }
 
     /**
@@ -309,16 +344,20 @@ contract MetricsFacet {
      *      true window revenue. `days_ == 0` returns 0.
      * @param days_ Look-back window in days.
      * @return totalRevenueNumeraire Fees accrued to treasury in the window.
+     * @return unvalued Fees in the window that could not be valued when they
+     *         accrued, and are not in the figure: above 0, it is "at least".
      */
     function getRevenueStats(uint256 days_)
         external
         view
-        returns (uint256 totalRevenueNumeraire)
+        returns (uint256 totalRevenueNumeraire, uint256 unvalued)
     {
-        if (days_ == 0) return 0;
+        if (days_ == 0) return (0, 0);
         uint256 windowSpan = days_ * 1 days;
         uint256 windowStart = block.timestamp > windowSpan ? block.timestamp - windowSpan : 0;
-        totalRevenueNumeraire = _sumFeesSince(windowStart);
+        // One window, asked as both: the scan is the same.
+        (, Total memory inWindow) = _sumFeesInWindows(windowStart, windowStart);
+        return (inWindow.value, inWindow.unvalued);
     }
 
     /// @notice `windowDays` must be in `[1, 365]`.
@@ -385,20 +424,25 @@ contract MetricsFacet {
         loanIds = _slice(src, offset, limit);
     }
 
-    /// @notice Paginated active-loan IDs filtered by current LTV in
+    /// @notice Paginated IDs of the loans an internal match would take as a
+    ///         leg now, filtered further by current LTV in
     ///         `[minLtvBps, maxLtvBps]`. Internal-liquidation match
     ///         (B.2) bot uses this to discover match-eligible
     ///         candidates per block — see
     ///         `docs/DesignsAndPlans/InternalLiquidationLedger.md`.
-    /// @dev    Iterates `s.activeLoanIdsList` from `startIdx` and calls
-    ///         `RiskFacet.calculateLTV(loanId)` per row, returning the
-    ///         rows whose live LTV lies in the band. Illiquid loans (LTV
-    ///         math reverts) are skipped silently — bots scan only
-    ///         HF-eligible positions anyway.
+    /// @dev    Iterates `s.activeLoanIdsList` (the active loans and those in
+    ///         the fallback state) from `startIdx` and asks the match's own
+    ///         test of one leg per row
+    ///         ({RiskMatchLiquidationFacet.requireInternalMatchLeg}). The
+    ///         band is the caller's own filter on top of it: a loan that is
+    ///         a leg without an LTV figure (one in the fallback state whose
+    ///         asset had no market at the opening) is returned whatever the
+    ///         band. Which two or three of them oppose each other is the
+    ///         caller's to work out.
     ///
     ///         #2751 — bounded by rows SCANNED, not rows returned: one call
     ///         reads at most `maxScan` rows, so its cost is `maxScan` ×
-    ///         one oracle-backed LTV read whatever the band matches. (It
+    ///         one leg test and one LTV read whatever the band matches. (It
     ///         used to stop only after filling a page, so a band few loans
     ///         fall in walked the whole active list in one call.) A page
     ///         may therefore come back EMPTY with the scan not finished:
@@ -412,7 +456,8 @@ contract MetricsFacet {
     ///         governance flips the kill-switch (PR3 of the internal-match
     ///         scaffold work).
     /// @param  minLtvBps  Inclusive lower bound on current LTV (BPS).
-    /// @param  maxLtvBps  Inclusive upper bound on current LTV (BPS).
+    /// @param  maxLtvBps  Inclusive upper bound on current LTV (BPS); the
+    ///                    largest value, 65535, sets no upper bound.
     /// @param  startIdx   Index into `activeLoanIdsList` to begin from.
     /// @param  maxScan    Max number of active-list rows read by this call.
     /// @return loanIds    The match-eligible loan IDs among the rows read.
@@ -439,139 +484,21 @@ contract MetricsFacet {
         uint256 filled;
         for (; i < end; ++i) {
             uint256 id = src[i];
-            try RiskFacet(address(this)).calculateLTV(id) returns (uint256 ltv) {
-                if (ltv >= uint256(minLtvBps) && ltv <= uint256(maxLtvBps)) {
-                    buf[filled++] = id;
-                }
-            } catch {
-                // Illiquid loan or other LTV-calc revert. bot
-                // doesn't match against these — skip silently.
+            (bool due,) = LibPriceRead.trySelfRead(
+                abi.encodeCall(RiskMatchLiquidationFacet.requireInternalMatchLeg, (id))
+            );
+            if (!due) continue;
+            (bool read, bytes memory ret) =
+                LibPriceRead.trySelfRead(abi.encodeCall(RiskFacet.calculateLTV, (id)));
+            // No figure, no band: the loan is due by a rule that needs none.
+            if (read) {
+                uint256 ltv = abi.decode(ret, (uint256));
+                if (ltv < minLtvBps || (ltv > maxLtvBps && maxLtvBps != type(uint16).max)) continue;
             }
+            buf[filled++] = id;
         }
         loanIds = LibScanPage.trim(buf, filled);
         nextIdx = end;
-    }
-
-    /// @notice EC-003 Phase 2 — does `loanId` have an opposing-direction
-    ///         internal-match candidate right now?
-    /// @dev    Reads `s.assetPairActiveLoanIds[collateralAsset][principalAsset]`
-    ///         (the OPPOSING-direction key relative to `loanId`'s own
-    ///         asset pair). Returns the first candidate that:
-    ///           (a) is not `loanId` itself,
-    ///           (b) is in a matchable status (`Active` or `FallbackPending`),
-    ///           (c) has a fresh oracle reading on its `collateralAsset`
-    ///               (`tryGetAssetPrice` returns `ok=true` with a non-zero
-    ///               price). A missing price and a distrusted one (quorum
-    ///               disagreement) both surface here as `ok=false`, so
-    ///               neither yields a candidate; `LibFallback.tryOracleRate`
-    ///               tells the two apart because the fallback split must
-    ///               (#666), and a match that is skipped needs no reason.
-    ///
-    ///         Off-chain callers (keeper bot, frontend) can pre-flight
-    ///         the check before submitting `triggerInternalMatchLiquidation`
-    ///         or any of the Phase 3 auto-dispatch entry-points
-    ///         (`triggerLiquidation` / `triggerDefault` /
-    ///         `claimAsLenderWithRetry`). On-chain auto-dispatch in
-    ///         Phase 3 calls this same view internally.
-    ///
-    ///         Complexity: O(K) reads + O(K) oracle probes, where K is
-    ///         the length of the opposing-pair list. Bounded; not
-    ///         O(N) over all active loans.
-    ///
-    ///         Returns `(false, 0)` when:
-    ///           - the internal-match kill-switch is off,
-    ///           - the loan isn't in a matchable status itself,
-    ///           - no opposing-pair candidate passes the gates.
-    /// @param  loanId         The loan looking for a counterparty.
-    /// @return found          `true` iff at least one eligible candidate
-    ///                        was found in the opposing-pair list.
-    /// @return candidateId    The first eligible candidate's loan ID,
-    ///                        or `0` when `found` is false.
-    function hasInternalMatchCandidate(uint256 loanId)
-        external
-        view
-        returns (bool found, uint256 candidateId)
-    {
-        if (!LibVaipakam.cfgInternalMatchEnabled()) return (false, 0);
-
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        LibVaipakam.Loan storage loan = s.loans[loanId];
-        if (loan.id == 0) return (false, 0);
-        LibVaipakam.LoanStatus st = loan.status;
-        if (
-            st != LibVaipakam.LoanStatus.Active &&
-            st != LibVaipakam.LoanStatus.FallbackPending
-        ) return (false, 0);
-
-        // #591 (Codex #605 round-2 P2) — also filter the SUBJECT. A topped-up
-        // FallbackPending subject whose custody row is exhausted has nothing
-        // to contribute, so the direct trigger reverts and auto-dispatch
-        // declines it. Without this guard the public view would still advertise
-        // a counterparty no entry point accepts. (Active subjects have
-        // matchable == collateralAmount, unaffected; a FallbackPending
-        // subject's is its custody row, #1566 slice 2.)
-        if (LibVaipakam.internalMatchableCollateral(loanId) == 0) return (false, 0);
-
-        uint256[] storage candidates = s.assetPairActiveLoanIds[
-            LibLoanCollateral.asset(loan)
-        ][loan.principalAsset];
-        uint256 n = candidates.length;
-        for (uint256 i = 0; i < n; ++i) {
-            uint256 cid = candidates[i];
-            if (cid == loanId) continue;
-
-            LibVaipakam.Loan storage cand = s.loans[cid];
-            LibVaipakam.LoanStatus cst = cand.status;
-            if (
-                cst != LibVaipakam.LoanStatus.Active &&
-                cst != LibVaipakam.LoanStatus.FallbackPending
-            ) continue;
-
-            // #591 — topped-up FallbackPending candidates are no longer
-            // filtered out. Internal-match settlement now sizes a topped-up
-            // leg's contribution against its fallback custody row only and leaves
-            // the top-up with the borrower side, so such candidates are
-            // eligible.
-            //
-            // #591 (Codex #605 P1) — EXCEPT a candidate whose custody row
-            // is exhausted (a FallbackPending row a prior partial match
-            // consumed; only the top-up remains). It has
-            // nothing to contribute — matching it would drain THIS loan's
-            // collateral one-sidedly. Filter it WHILE scanning so it can't mask
-            // a later eligible candidate. Cheap storage read; do it before the
-            // oracle gate. (Active candidates have matchable == collateralAmount.)
-            if (LibVaipakam.internalMatchableCollateral(cid) == 0) continue;
-
-            // Oracle gate — internal match settles at oracle price, so
-            // both of the candidate's assets need a fresh reading.
-            (bool ok, uint256 price, ) = OracleFacet(address(this))
-                .tryGetAssetPrice(LibLoanCollateral.asset(cand));
-            if (!ok || price == 0) continue;
-            (ok, price, ) = OracleFacet(address(this))
-                .tryGetAssetPrice(cand.principalAsset);
-            if (!ok || price == 0) continue;
-
-            // Liquidation-eligibility gate. The same B.2 semantic that
-            // `triggerInternalMatchLiquidation` enforces via
-            // `_requireLtvAboveFloor` — internal match must only settle
-            // pairs where BOTH legs are liquidatable. FallbackPending
-            // is past the threshold by definition; Active candidates
-            // need a fresh LTV >= floor check. `calculateLTV` reverts
-            // on illiquid collateral, so a `try/catch` keeps the view
-            // safe in pathological pool states.
-            if (cst == LibVaipakam.LoanStatus.Active) {
-                uint256 floor = uint256(cand.liquidationLtvBpsAtInit);
-                if (floor == 0) continue; // unsnapshotted — skip
-                try RiskFacet(address(this)).calculateLTV(cid) returns (uint256 ltv) {
-                    if (ltv < floor) continue;
-                } catch {
-                    continue;
-                }
-            }
-
-            return (true, cid);
-        }
-        return (false, 0);
     }
 
     /// @notice Paginated slice of the active-offer list. O(limit) — the
@@ -731,7 +658,12 @@ contract MetricsFacet {
      * @notice Aggregate summary across active loans.
      * @return totalActiveLoanValueNumeraire Sum of priced principal across ERC-20 loans.
      * @return averageLoanDuration Simple mean of durationDays across active loans.
-     * @return averageLtv Simple mean of per-loan LTV (bps) via RiskFacet; 0 for NFT legs.
+     * @return averageLtv Simple mean of the LTV (bps) of the ERC-20 loans it
+     *         could be read for; loans with an NFT leg are not in it.
+     * @return unvalued Principals that could not be valued and are not in the
+     *         first figure: above 0, it is "at least".
+     * @return ltvUnread ERC-20 loans whose LTV could not be read, and which
+     *         the mean leaves out.
      */
     function getLoanSummary()
         external
@@ -739,7 +671,9 @@ contract MetricsFacet {
         returns (
             uint256 totalActiveLoanValueNumeraire,
             uint256 averageLoanDuration,
-            uint256 averageLtv
+            uint256 averageLtv,
+            uint256 unvalued,
+            uint256 ltvUnread
         )
     {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
@@ -748,22 +682,25 @@ contract MetricsFacet {
         uint256 durSum;
         uint256 ltvSum;
         uint256 ltvCount;
+        Total memory principal;
         for (uint256 i = 0; i < len; i++) {
             LibVaipakam.Loan storage l = s.loans[active[i]];
             durSum += l.durationDays;
             if (l.assetType == LibVaipakam.AssetType.ERC20) {
-                totalActiveLoanValueNumeraire += _priceAmount(l.principalAsset, l.principal);
+                _add(principal, l.principalAsset, l.principal);
             }
-            if (
-                l.assetType == LibVaipakam.AssetType.ERC20 &&
-                LibLoanCollateral.assetType(l) == LibVaipakam.AssetType.ERC20
-            ) {
-                try RiskFacet(address(this)).calculateLTV(l.id) returns (uint256 ltv) {
+            if (l.assetType == LibVaipakam.AssetType.ERC20 && !LibCollateralFigures.isNft(l)) {
+                (bool known, uint256 ltv) = LibCollateralFigures.ltvBps(l);
+                if (known) {
                     ltvSum += ltv;
                     ltvCount += 1;
-                } catch { }
+                } else {
+                    ltvUnread += 1;
+                }
             }
         }
+        totalActiveLoanValueNumeraire = principal.value;
+        unvalued = principal.unvalued;
         averageLoanDuration = len == 0 ? 0 : durSum / len;
         averageLtv = ltvCount == 0 ? 0 : ltvSum / ltvCount;
     }
@@ -775,8 +712,9 @@ contract MetricsFacet {
      *         (bounded by `activeLoansCount`). A "rental" here is any
      *         active loan whose principal (lending) asset is an NFT.
      *         `totalRentalVolumeNumeraire` is the current-term
-     *         numeraire-quoted price of each active rental's principal where
-     *         the `prepayAsset` has a live feed.
+     *         numeraire-quoted price of each active rental's prepayment;
+     *         `unvalued` counts the prepayments that could not be valued and
+     *         are not in it (above 0, it is "at least").
      */
     function getVaultStats()
         external
@@ -784,9 +722,11 @@ contract MetricsFacet {
         returns (
             uint256 totalNftsInVault,
             uint256 activeRentalsCount,
-            uint256 totalRentalVolumeNumeraire
+            uint256 totalRentalVolumeNumeraire,
+            uint256 unvalued
         )
     {
+        Total memory rent;
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         uint256[] storage active = s.activeLoanIdsList;
         uint256 len = active.length;
@@ -795,14 +735,14 @@ contract MetricsFacet {
             if (l.assetType != LibVaipakam.AssetType.ERC20) {
                 activeRentalsCount += 1;
                 if (l.prepayAsset != address(0) && l.prepayAmount > 0) {
-                    totalRentalVolumeNumeraire += _priceAmount(l.prepayAsset, l.prepayAmount);
+                    _add(rent, l.prepayAsset, l.prepayAmount);
                 }
                 totalNftsInVault += 1;
             }
-            if (LibLoanCollateral.assetType(l) != LibVaipakam.AssetType.ERC20) {
-                totalNftsInVault += 1;
-            }
+            if (LibCollateralFigures.isNft(l)) totalNftsInVault += 1;
         }
+        totalRentalVolumeNumeraire = rent.value;
+        unvalued = rent.unvalued;
     }
 
     /// @notice Loan corresponding to a rented Vaipakam position NFT.
@@ -841,10 +781,11 @@ contract MetricsFacet {
      *      `healthFactor` returned is the MINIMUM HF across the user's
      *      borrower-side active loans (worst-case). If the user has no
      *      borrower legs, returns `type(uint256).max` (i.e. infinitely
-     *      safe). `availableToClaimNumeraire` currently returns 0 —
-     *      claim valuations require ClaimInfo iteration with per-asset
-     *      pricing beyond the scope of this snapshot; integrators
-     *      should call `ClaimViewFacet.getClaimable` per loan.
+     *      safe) — read it with `healthUnread`: a loan whose health factor
+     *      could not be read is not in the minimum. Claims are not valued
+     *      here; {MetricsDashboardFacet.getUserDashboardClaimables} lists them.
+     *      `unvalued` counts the amounts, over both figures, that could not be
+     *      valued and are not in them (above 0, read each as "at least").
      */
     function getUserSummary(address user)
         external
@@ -852,9 +793,10 @@ contract MetricsFacet {
         returns (
             uint256 totalCollateralNumeraire,
             uint256 totalBorrowedNumeraire,
-            uint256 availableToClaimNumeraire,
             uint256 healthFactor,
-            uint256 activeLoanCount
+            uint256 activeLoanCount,
+            uint256 unvalued,
+            uint256 healthUnread
         )
     {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
@@ -862,6 +804,8 @@ contract MetricsFacet {
         uint256 len = userLoans.length;
         uint256 minHf = type(uint256).max;
         bool anyBorrow;
+        Total memory collateral;
+        Total memory borrowed;
         for (uint256 i = 0; i < len; i++) {
             LibVaipakam.Loan storage l = s.loans[userLoans[i]];
             // Per-user index covers lifetime; filter to active.
@@ -872,24 +816,24 @@ contract MetricsFacet {
             activeLoanCount += 1;
             if (isBorrower) {
                 if (l.assetType == LibVaipakam.AssetType.ERC20) {
-                    totalBorrowedNumeraire += _priceAmount(l.principalAsset, l.principal);
+                    _add(borrowed, l.principalAsset, l.principal);
                 }
-                if (LibLoanCollateral.assetType(l) == LibVaipakam.AssetType.ERC20) {
-                    totalCollateralNumeraire += _priceAmount(LibLoanCollateral.asset(l), LibLoanCollateral.amount(l));
-                }
-                if (
-                    l.assetType == LibVaipakam.AssetType.ERC20 &&
-                    LibLoanCollateral.assetType(l) == LibVaipakam.AssetType.ERC20
-                ) {
-                    try RiskFacet(address(this)).calculateHealthFactor(l.id) returns (uint256 hf) {
+                _addCollateral(collateral, l);
+                if (l.assetType == LibVaipakam.AssetType.ERC20 && !LibCollateralFigures.isNft(l)) {
+                    (bool known, uint256 hf) = LibCollateralFigures.healthFactor(l);
+                    if (known) {
                         anyBorrow = true;
                         if (hf < minHf) minHf = hf;
-                    } catch { }
+                    } else {
+                        healthUnread += 1;
+                    }
                 }
             }
         }
         healthFactor = anyBorrow ? minHf : type(uint256).max;
-        availableToClaimNumeraire = 0;
+        totalCollateralNumeraire = collateral.value;
+        totalBorrowedNumeraire = borrowed.value;
+        unvalued = collateral.unvalued + borrowed.unvalued;
     }
 
     /// @notice Active loan IDs where `user` is lender or borrower.
@@ -953,8 +897,7 @@ contract MetricsFacet {
         for (uint256 i = 0; i < len; i++) {
             LibVaipakam.Loan storage l = s.loans[userLoans[i]];
             if (l.status != LibVaipakam.LoanStatus.Active) continue;
-            bool isNftLoan = l.assetType != LibVaipakam.AssetType.ERC20 ||
-                LibLoanCollateral.assetType(l) != LibVaipakam.AssetType.ERC20;
+            bool isNftLoan = l.assetType != LibVaipakam.AssetType.ERC20 || LibCollateralFigures.isNft(l);
             if (!isNftLoan) continue;
             if (l.lender == user) { buf[n] = l.lenderTokenId; n += 1; }
             if (l.borrower == user) { buf[n] = l.borrowerTokenId; n += 1; }
@@ -971,6 +914,12 @@ contract MetricsFacet {
      * @return totalCollateralNumeraire Numeraire-quoted value of ERC-20 collateral on active loans.
      * @return totalDebtNumeraire Numeraire-quoted value of principal on active ERC-20 loans.
      * @return isPaused True iff the protocol is currently paused.
+     * @return unvaluedCollateral Collateral amounts that could not be valued
+     *         and are not in the collateral figure, which is then "at least".
+     * @return unvaluedDebt Principals that could not be valued and are not in
+     *         the debt figure, which is then "at least". With either count
+     *         above 0 the utilization rate compares partial sums and does not
+     *         state the protocol's.
      */
     function getProtocolHealth()
         external
@@ -979,21 +928,27 @@ contract MetricsFacet {
             uint256 utilizationRateBps,
             uint256 totalCollateralNumeraire,
             uint256 totalDebtNumeraire,
-            bool isPaused
+            bool isPaused,
+            uint256 unvaluedCollateral,
+            uint256 unvaluedDebt
         )
     {
+        Total memory collateral;
+        Total memory debt;
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         uint256[] storage active = s.activeLoanIdsList;
         uint256 len = active.length;
         for (uint256 i = 0; i < len; i++) {
             LibVaipakam.Loan storage l = s.loans[active[i]];
             if (l.assetType == LibVaipakam.AssetType.ERC20) {
-                totalDebtNumeraire += _priceAmount(l.principalAsset, l.principal);
+                _add(debt, l.principalAsset, l.principal);
             }
-            if (LibLoanCollateral.assetType(l) == LibVaipakam.AssetType.ERC20) {
-                totalCollateralNumeraire += _priceAmount(LibLoanCollateral.asset(l), LibLoanCollateral.amount(l));
-            }
+            _addCollateral(collateral, l);
         }
+        totalCollateralNumeraire = collateral.value;
+        totalDebtNumeraire = debt.value;
+        unvaluedCollateral = collateral.unvalued;
+        unvaluedDebt = debt.unvalued;
         utilizationRateBps = totalCollateralNumeraire == 0
             ? 0
             : (totalDebtNumeraire * LibVaipakam.BASIS_POINTS) / totalCollateralNumeraire;
@@ -1107,8 +1062,7 @@ contract MetricsFacet {
         uint256[] storage src = s.userOfferIds[user];
         total = src.length;
         if (offset >= total) return (new LibMetricsTypes.OfferSummary[](0), total);
-        uint256 endExcl = offset + limit;
-        if (endExcl > total) endExcl = total;
+        (, uint256 endExcl) = LibScanPage.window(total, offset, limit);
         uint256 size = endExcl - offset;
         offers = new LibMetricsTypes.OfferSummary[](size);
         for (uint256 i = 0; i < size; i++) {
@@ -1628,13 +1582,40 @@ contract MetricsFacet {
         return LibMetricsTypes.deriveOfferState(s, offerId);
     }
 
-    /// @dev Numeraire value of `amount` of `asset` by the shared rule
-    ///      (#2419): 1e18-scaled, rounded down, and 0 when the rule cannot
-    ///      value it (no or untrusted price, unreadable decimals), so one
-    ///      asset never reverts an aggregate.
-    function _priceAmount(address asset, uint256 amount) private view returns (uint256) {
-        if (amount == 0) return 0;
-        return LibNumeraireValueRead.valueOrZero(asset, amount);
+    /// @dev Add `amount` of `asset` to `t` by the shared rule (#2419):
+    ///      1e18-scaled, rounded down. An amount the rule cannot value (no or
+    ///      untrusted price, unreadable decimals) is counted, never added as
+    ///      0 in silence, and never reverts the aggregate.
+    function _add(Total memory t, address asset, uint256 amount) private view {
+        if (amount == 0) return;
+        (bool ok, uint256 value) = LibNumeraireValueRead.tryValue(asset, amount, false);
+        if (ok) t.value += value;
+        else ++t.unvalued;
+    }
+
+    /// @dev {_add} for every ERC-20 amount a loan holds as collateral. An NFT
+    ///      has no value here and is not an amount left out.
+    function _addCollateral(Total memory t, LibVaipakam.Loan storage l) private view {
+        if (LibCollateralFigures.isNft(l)) return;
+        (uint256 value, uint256 unvalued) = LibCollateralFigures.value(l);
+        t.value += value;
+        t.unvalued += unvalued;
+    }
+
+    /// @dev Add each asset `l` holds as collateral: every leg of a basket,
+    ///      the one asset (a token contract for an NFT) of any other.
+    function _pushCollateralAssets(address[] memory arr, uint256 n, LibVaipakam.Loan storage l)
+        private
+        view
+        returns (uint256)
+    {
+        if (LibLoanCollateral.isBasket(l)) {
+            LibVaipakam.BasketLeg[] memory legs = LibLoanCollateral.legs(l);
+            for (uint256 i; i < legs.length; ++i) n = _pushUnique(arr, n, legs[i].asset);
+            return n;
+        }
+        address one = LibLoanCollateral.asset(l);
+        return one == address(0) ? n : _pushUnique(arr, n, one);
     }
 
     function _pushUnique(address[] memory arr, uint256 n, address v) private pure returns (uint256) {
@@ -1645,30 +1626,13 @@ contract MetricsFacet {
         return n + 1;
     }
 
-    /// @dev Tail-scans `feeLedger` summing `numeraireValue` for events
-    ///      with `timestamp >= since`. Stops early once an older event is hit
-    ///      (log is chronologically append-only). Bounded by
-    ///      LibVaipakam.MAX_FEE_EVENTS_ITER.
-    function _sumFeesSince(uint256 since) private view returns (uint256 sum) {
-        LibVaipakam.FeeEvent[] storage log = LibVaipakam.storageSlot().feeLedger;
-        uint256 len = log.length;
-        uint256 maxIter = LibVaipakam.MAX_FEE_EVENTS_ITER;
-        uint256 scanned;
-        for (uint256 i = len; i > 0 && scanned < maxIter; ) {
-            unchecked { i -= 1; scanned += 1; }
-            LibVaipakam.FeeEvent storage ev = log[i];
-            if (ev.timestamp < since) break;
-            sum += uint256(ev.numeraireValue);
-        }
-    }
-
-    /// @dev Two-window variant — computes 24h and 7d sums in one tail scan so
-    ///      `getTreasuryMetrics` only pays one iteration.
-    ///      `since24h >= since7d` (24h window is the tighter one).
+    /// @dev Tail-scans `feeLedger` once for two windows; the first starts no
+    ///      earlier than the second. Stops at the first older event (the log
+    ///      is chronological) or after `LibVaipakam.MAX_FEE_EVENTS_ITER`.
     function _sumFeesInWindows(uint256 since24h, uint256 since7d)
         private
         view
-        returns (uint256 sum24h, uint256 sum7d)
+        returns (Total memory sum24h, Total memory sum7d)
     {
         LibVaipakam.FeeEvent[] storage log = LibVaipakam.storageSlot().feeLedger;
         uint256 len = log.length;
@@ -1678,333 +1642,14 @@ contract MetricsFacet {
             unchecked { i -= 1; scanned += 1; }
             LibVaipakam.FeeEvent storage ev = log[i];
             if (ev.timestamp < since7d) break;
-            uint256 v = uint256(ev.numeraireValue);
-            sum7d += v;
-            if (ev.timestamp >= since24h) sum24h += v;
+            _addFee(sum7d, ev);
+            if (ev.timestamp >= since24h) _addFee(sum24h, ev);
         }
     }
 
-    // ─── 6. NFT Position Summary (Range Orders Phase 1 follow-up) ──────────
-
-    /// @notice Live snapshot of everything an NFT-holder needs to know about
-    ///         the position represented by a Vaipakam position NFT — the
-    ///         loan's current state, what's locked in vault against it,
-    ///         and what (if anything) is claimable right now.
-    /// @dev    Pure view. Consumed by:
-    ///           1. `VaipakamNFTMetadataFacet.tokenURI` for marketplace metadata
-    ///              (OpenSea reads the JSON returned there).
-    ///           2. The frontend's NFT verifier UI for a structured render
-    ///              that doesn't need to parse JSON.
-    ///         Reads from `loan` storage when `loanId != 0` so a partial-
-    ///         fill NFT shows the matched principal/rate/collateral, NOT
-    ///         the lender offer's range bounds. Pre-Range-Orders the NFT
-    ///         derived from `offer.amount`; that's incorrect after PR3-B.
-    // forge-lint: disable-next-line(pascal-case-struct)
-    struct NFTPositionSummary {
-        uint256 tokenId;
-        uint256 offerId;
-        uint256 loanId;
-        bool isLender;
-        LibVaipakam.LoanPositionStatus nftStatus;
-        LibVaipakam.LoanStatus loanStatus;
-        // The realized loan terms (or offer terms for offer-only NFTs,
-        // though Phase 1 only mints NFTs at loan-init).
-        address principalAsset;
-        // #2957 — the lent asset's kind: ERC20 for a loan, ERC721 / ERC1155
-        // for a rental. A rental has no collateral leg (#2949), so every
-        // collateral field below is empty for it.
-        LibVaipakam.AssetType principalAssetType;
-        string principalSymbol;        // ERC-20 symbol; an NFT's contract name
-        uint8 principalDecimals;       // 0 for an NFT
-        // The lent amount for a loan. For a rental it is the DAILY RENTAL
-        // FEE, in the prepay asset below, never an amount of the NFT.
-        uint256 principalAmount;
-        uint256 principalTokenId;      // the rented NFT (rental only)
-        uint256 principalQuantity;     // ERC-1155 units rented (rental only)
-        // The rental's prepay asset and what the borrower prepaid in it (the
-        // rental fees, then the buffer). Empty for a loan.
-        address prepayAsset;
-        string  prepaySymbol;
-        uint8   prepayDecimals;
-        uint256 prepayAmount;
-        uint256 bufferAmount;
-        uint256 interestRateBps;
-        uint256 durationDays;
-        address collateralAsset;
-        string collateralSymbol;
-        uint8 collateralDecimals;
-        uint256 collateralAmount;
-        LibVaipakam.AssetType collateralAssetType;
-        // Live vault + claim state.
-        uint256 collateralLockedNow;     // collateral still in borrower vault against this loan; 0 once claimed/forfeit
-        address claimableAsset;          // asset the holder receives at terminal (0x0 if none)
-        uint256 claimableAmount;
-        // #2957 — the claim's own shape, read from its claim row, so a renderer
-        // scales and names the claim by the asset it is actually in (a rental's
-        // claim is in the prepay token; a lender's can be the collateral after
-        // an in-kind default) instead of guessing from the holder's role.
-        LibVaipakam.AssetType claimableAssetType;
-        string  claimableSymbol;         // ERC-20 symbol; an NFT's contract name; "" if none
-        uint8   claimableDecimals;       // 0 for an NFT or no claim
-        uint256 claimableTokenId;        // NFT claim only
-        uint256 claimableQuantity;       // ERC-1155 claim only
-        bool    isClaimable;             // !claim.claimed && something to claim
-        // #954 (§2.3) — borrower-side frozen swap-to-repay principal SURPLUS lane
-        // (parked in loan.borrower's vault for THIS holder when the holder was
-        // sanctioned at the swap-to-repay-full close). A SECOND claimable lane
-        // in the principal asset, distinct from the collateral `claimableAmount`
-        // above — a claim can owe BOTH. Discoverable here because this view is
-        // keyed by the position NFT (current holder), not the stored borrower.
-        address surplusClaimAsset;       // principal asset of the frozen surplus (0x0 if none)
-        uint256 surplusClaimAmount;      // pending surplus amount; 0 once claimed / none
-        uint256 createdAt;               // Unix timestamp from offer.createdAt — display_type "date"
-        uint256 chainId;
-        // #3667 part D / #3760 — a lender position with an open advance: what
-        // is owed on it now (its principal and its interest to this moment,
-        // in the principal asset), paid ahead of the holder from what next
-        // arrives for the position. 0 when none is open.
-        bool    advanceOpen;
-        uint256 advanceOwed;
-        // A lender claim recorded but not yet split with an open advance (a
-        // leg still parked in the payer's vault, or a fallback waiting for
-        // its retry): the holder's part is not known until it is, so
-        // `claimableAmount` reads 0 and this says why.
-        bool    claimSplitPending;
-    }
-
-    /// @notice Full position summary for a Vaipakam position NFT.
-    /// @param tokenId Position NFT id (works for both lender + borrower
-    ///                NFTs; the `isLender` flag in the return shape
-    ///                disambiguates).
-    /// @return s     The structured summary; see {NFTPositionSummary}.
-    // forge-lint: disable-next-line(mixed-case-function)
-    function getNFTPositionSummary(uint256 tokenId)
-        external
-        view
-        returns (NFTPositionSummary memory s)
-    {
-        LibPositionNFT.ERC721Storage storage es = LibPositionNFT._storage();
-        // Reverts for a never-minted id. A retired token (closed position,
-        // kept by its holder as a receipt) still summarises, so it renders.
-        if (LibPositionNFT.core().holderOf(tokenId) == address(0)) revert("NFT does not exist");
-
-        s.tokenId = tokenId;
-        s.offerId = es.offerIds[tokenId];
-        s.loanId = es.loanIds[tokenId];
-        s.isLender = es.isLenderRoles[tokenId];
-        s.nftStatus = es.nftStatuses[tokenId];
-        s.chainId = block.chainid;
-
-        LibVaipakam.Storage storage vs = LibVaipakam.storageSlot();
-        LibVaipakam.Offer storage offer = vs.offers[s.offerId];
-        // #3851 — a loan opened from an offer that was never stored has offer
-        // id 0, whose row is empty: its position was created when the loan
-        // started, never at time 0.
-        s.createdAt = s.offerId == 0 && s.loanId != 0
-            ? vs.loans[s.loanId].startTime
-            : offer.createdAt;
-        // #3205 — a retired token is a receipt of a closed position: it names
-        // its offer, loan, side, the loan's REAL lifecycle state and what was
-        // lent and pledged (assets and their kinds, which the identity traits
-        // render), and no live figure (no principal, collateral or claim), so
-        // a marketplace cannot show it as the live position it once was, nor
-        // as an active loan (#3318 Codex r4).
-        if (es.retired[tokenId]) {
-            _retiredIdentity(s, vs, offer);
-            return s;
-        }
-
-        // Resolve realized loan terms when a loan exists (the common case
-        // since Phase 1 only mints NFTs at loan-init); otherwise fall back
-        // to the offer's bounds as a defensive default.
-        if (s.loanId != 0) {
-            LibVaipakam.Loan storage loan = vs.loans[s.loanId];
-            s.loanStatus = loan.status;
-            s.principalAsset = loan.principalAsset;
-            s.principalAssetType = loan.assetType;
-            s.principalAmount = loan.principal;
-            s.principalTokenId = loan.tokenId;
-            s.principalQuantity = loan.quantity;
-            s.prepayAsset = loan.prepayAsset;
-            s.prepayAmount = loan.prepayAmount;
-            s.bufferAmount = loan.bufferAmount;
-            s.interestRateBps = loan.interestRateBps;
-            s.durationDays = loan.durationDays;
-            s.collateralAsset = LibLoanCollateral.asset(loan);
-            s.collateralAmount = LibLoanCollateral.amount(loan);
-            s.collateralAssetType = LibLoanCollateral.assetType(loan);
-        } else {
-            s.principalAsset = offer.lendingAsset;
-            s.principalAssetType = offer.assetType;
-            s.principalAmount = offer.amount;
-            s.principalTokenId = offer.tokenId;
-            s.principalQuantity = offer.quantity;
-            s.prepayAsset = offer.prepayAsset;
-            s.interestRateBps = offer.interestRateBps;
-            s.durationDays = offer.durationDays;
-            s.collateralAsset = LibLoanCollateral.asset(offer);
-            s.collateralAmount = LibLoanCollateral.amount(offer);
-            s.collateralAssetType = LibLoanCollateral.assetType(offer);
-        }
-
-        // Symbol + decimals — try/catch each so any non-standard token
-        // doesn't block the whole tokenURI render. Falls back to "?" /
-        // 18 which is what a marketplace would render anyway for a
-        // contract that doesn't implement IERC20Metadata.
-        (s.principalSymbol, s.principalDecimals) =
-            _assetMeta(s.principalAsset, s.principalAssetType);
-        // #2957 — a rental has no collateral leg (#2949): its collateral
-        // fields are left empty rather than read as an ERC-20 at address 0.
-        if (s.principalAssetType == LibVaipakam.AssetType.ERC20) {
-            (s.collateralSymbol, s.collateralDecimals) =
-                _assetMeta(s.collateralAsset, s.collateralAssetType);
-        } else {
-            (s.prepaySymbol, s.prepayDecimals) = _erc20Meta(s.prepayAsset);
-        }
-
-        // Claim state — read whichever side this NFT represents.
-        if (s.loanId != 0) {
-            LibVaipakam.ClaimInfo storage claim = s.isLender
-                ? vs.lenderClaims[s.loanId]
-                : vs.borrowerClaims[s.loanId];
-            s.claimableAsset = claim.asset;
-            // #1209 — a lender NFT shows what its holder is paid: the row less
-            // the part the terminal split moves to past sellers.
-            s.claimableAmount = s.isLender
-                ? LibInterestLedger.holderClaimAmount(vs, s.loanId)
-                : claim.amount;
-            if (claim.asset != address(0)) {
-                s.claimableAssetType = claim.assetType;
-                (s.claimableSymbol, s.claimableDecimals) =
-                    _assetMeta(claim.asset, claim.assetType);
-                s.claimableTokenId = claim.tokenId;
-                s.claimableQuantity = claim.quantity;
-            }
-            // A claim is actionable when it's been recorded (claim.asset != 0)
-            // and not yet collected. Mirrors the gate in claimAsLender /
-            // claimAsBorrower; doesn't capture every nuance (heldForLender,
-            // rental-NFT-return) but is the right top-line signal for the
-            // marketplace card.
-            s.isClaimable = claim.asset != address(0) && !claim.claimed;
-
-            // An open advance is paid ahead of the holder (#3760). While it
-            // is open a recorded lender row has not been split yet, so the
-            // holder's part is not known: state that, never the whole row.
-            if (s.isLender && vs.advances[s.loanId].open) {
-                s.advanceOpen = true;
-                s.advanceOwed = _advanceOwedNow(s.loanId);
-                if (s.isClaimable) {
-                    s.claimSplitPending = true;
-                    s.claimableAmount = 0;
-                }
-            }
-
-            // Borrower-side: the frozen swap-surplus lane (#954 §2.3).
-            // Surfaced here so a delisted
-            // transferee holder (this NFT's owner) can discover the surplus even
-            // though it sits in the STORED borrower's vault and isn't in their
-            // `userLoanIds` index.
-            if (!s.isLender) {
-                LibVaipakam.ClaimInfo storage sc = vs.borrowerSurplusClaims[s.loanId];
-                if (!sc.claimed && sc.amount > 0) {
-                    s.surplusClaimAsset = sc.asset;
-                    s.surplusClaimAmount = sc.amount;
-                    // A pending surplus alone makes the position actionable.
-                    s.isClaimable = true;
-                }
-            }
-
-            // Locked-collateral signal: still in vault against this loan
-            // until terminal + claimed/forfeit. Conservative: shows
-            // `loan.collateralAmount` while loan is Active or
-            // FallbackPending; zero once the loan is in any terminal
-            // state (the actual vault accounting at terminal is
-            // governed by the swap / claim path and not directly
-            // reflected by a single mapping read).
-            if (
-                s.loanStatus == LibVaipakam.LoanStatus.Active ||
-                s.loanStatus == LibVaipakam.LoanStatus.FallbackPending
-            ) {
-                s.collateralLockedNow = s.collateralAmount;
-            }
-        }
-    }
-
-    /// @dev What an open advance on `loanId` is owed now: its principal and
-    ///      its interest brought to this moment, from the advance's own read.
-    function _advanceOwedNow(uint256 loanId) private view returns (uint256) {
-        (LibVaipakam.Advance memory a, uint256 interestNow) = ILenderSideRead(address(this)).getAdvance(loanId);
-        return a.principalOwed + interestNow;
-    }
-
-    /// @dev The identity a retired receipt keeps: the loan's status and the
-    ///      lent and pledged assets with their kinds and symbols (from the
-    ///      loan, or the offer when no loan exists). Every amount stays zero.
-    ///      Its position status reads `LoanClosed` whatever was stored when it
-    ///      retired (#3339): a retired token governs no claim, and some paths
-    ///      retire a token without first marking it closed (a zero-residual
-    ///      matched loan's borrower token), so passing the stored status
-    ///      through would let a transferable receipt read as governing
-    ///      claim rights. The loan's real lifecycle stays in `loanStatus`.
-    function _retiredIdentity(
-        NFTPositionSummary memory s,
-        LibVaipakam.Storage storage vs,
-        LibVaipakam.Offer storage offer
-    ) private view {
-        s.nftStatus = LibVaipakam.LoanPositionStatus.LoanClosed;
-        if (s.loanId != 0) {
-            LibVaipakam.Loan storage loan = vs.loans[s.loanId];
-            s.loanStatus = loan.status;
-            s.principalAsset = loan.principalAsset;
-            s.principalAssetType = loan.assetType;
-            s.collateralAsset = LibLoanCollateral.asset(loan);
-            s.collateralAssetType = LibLoanCollateral.assetType(loan);
-            s.prepayAsset = loan.prepayAsset;
-        } else {
-            s.principalAsset = offer.lendingAsset;
-            s.principalAssetType = offer.assetType;
-            s.collateralAsset = LibLoanCollateral.asset(offer);
-            s.collateralAssetType = LibLoanCollateral.assetType(offer);
-            s.prepayAsset = offer.prepayAsset;
-        }
-        (s.principalSymbol, s.principalDecimals) = _assetMeta(s.principalAsset, s.principalAssetType);
-        if (s.principalAssetType == LibVaipakam.AssetType.ERC20) {
-            (s.collateralSymbol, s.collateralDecimals) = _assetMeta(s.collateralAsset, s.collateralAssetType);
-        } else {
-            (s.prepaySymbol, s.prepayDecimals) = _erc20Meta(s.prepayAsset);
-        }
-    }
-
-    /// @dev Best-effort ERC-20 symbol + decimals lookup. Falls back to
-    ///      `("?" , 18)` when the asset doesn't implement IERC20Metadata
-    ///      (rare on production tokens but possible on bespoke deploys).
-    /// @dev #2957 — symbol and decimals for an asset of a known kind. An
-    ///      ERC-20 reads its own metadata; an NFT shows its contract name and
-    ///      has no decimals, so it is never scaled as a fungible amount.
-    function _assetMeta(address asset, LibVaipakam.AssetType kind)
-        private
-        view
-        returns (string memory symbol, uint8 decimals)
-    {
-        if (kind == LibVaipakam.AssetType.ERC20) return _erc20Meta(asset);
-        return (_erc721Name(asset), 0);
-    }
-
-    function _erc20Meta(address asset)
-        private
-        view
-        returns (string memory symbol, uint8 decimals)
-    {
-        if (asset == address(0)) return ("", 18);
-        try IERC20Metadata(asset).symbol() returns (string memory s) {
-            symbol = s;
-        } catch {
-            symbol = "?";
-        }
-        // Read through the one rule (#4497): an unreadable answer, or one no
-        // decimals can be, falls back to 18 like a revert, never reverts.
-        (bool decOk, uint8 d) = LibNumeraireValue.tryTokenDecimals(asset);
-        decimals = decOk ? d : 18;
+    function _addFee(Total memory t, LibVaipakam.FeeEvent storage ev) private view {
+        if (ev.unvalued) ++t.unvalued;
+        else t.value += ev.numeraireValue;
     }
 
     // ─── #407 (2026-06-12) — Vault encumbrance sub-ledger views ────
@@ -2075,23 +1720,5 @@ contract MetricsFacet {
         uint256 rawBalance
     ) external view returns (uint256) {
         return LibEncumbrance.freeBalance(user, asset, tokenId, rawBalance);
-    }
-
-    /// @dev Best-effort ERC-721 collection name lookup for NFT-collateral
-    ///      offers. ERC-721 metadata is optional; falls back to "?".
-    function _erc721Name(address asset)
-        private
-        view
-        returns (string memory)
-    {
-        if (asset == address(0)) return "";
-        // Interface signature `name() returns (string)` — same selector
-        // as IERC20Metadata.name, which we reuse here to avoid a second
-        // import.
-        try IERC20Metadata(asset).symbol() returns (string memory s) {
-            return s;
-        } catch {
-            return "?";
-        }
     }
 }

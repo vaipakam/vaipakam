@@ -11,6 +11,7 @@ interface ITreasuryParkHost {
     function treasuryShareOrPark(
         uint8 source,
         address owner,
+        uint256 loanId,
         address asset,
         uint256 amount,
         ITreasuryFeeHost.FeeBasis calldata basis

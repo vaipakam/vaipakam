@@ -7,7 +7,7 @@
  *
  * `useForcedClose.ts` used to issue one query per fact, and its header
  * gave the reason: the reads fail INDEPENDENTLY and mean different things.
- * `calculateLTV` reverts by design on illiquid collateral, and a batch
+ * the loan-to-value is refused by design on illiquid collateral, and a batch
  * that let that revert take the defaultability answer down with it would
  * turn the card permanently `unknown` on the positions it serves best.
  *
@@ -34,12 +34,14 @@
  * is a list of KEYED entries, and the mapper zips keys to slots, so the
  * order is shared by construction rather than by discipline.
  */
-import { erc20Abi } from 'viem';
+import { erc20Abi, toFunctionSelector } from 'viem';
+import { closeOutAnswers, closeOutAskCall } from '@vaipakam/lib/closeOutPreview';
 import { DIAMOND_ABI_VIEM } from '../contracts/diamond';
 import { LOAN_STATUS_ACTIVE } from '../contracts/loanLive';
 import { LIQUIDITY_LIQUID } from '../contracts/preflights';
 import { AssetType } from '../lib/types';
 import type { PairPrice } from './forcedClose';
+import { lastSalePhaseOf, type LastSalePhase } from './lastSale';
 
 /** `Multicall3.getBlockNumber()` — on the deployed contract, though viem's
  *  bundled `multicall3Abi` does not carry it. */
@@ -76,8 +78,6 @@ export type ForcedCloseReadKey =
   | 'sequencer'
   | 'paused'
   | 'kyc'
-  | 'match'
-  | 'matchConfig'
   | 'priceCollateral'
   | 'pricePrincipal'
   | 'decimalsCollateral'
@@ -85,6 +85,7 @@ export type ForcedCloseReadKey =
   | 'priceGuard'
   | 'closeOutCollateral'
   | 'closeOutPrincipal'
+  | 'lastSale'
   | 'ltv'
   | 'risk';
 
@@ -143,18 +144,9 @@ export interface ForcedCloseFacts {
    *  loan the way the gate does and admits everyone while the deployment
    *  leaves KYC enforcement off. `undefined` = unread. */
   lenderKycAdmitted: boolean | undefined;
-  internalMatchCandidate: boolean | undefined;
-  /** `ConfigFacet.getInternalMatchConfigBundle().enabled` — whether this
-   *  deployment has internal matching switched on at all (#2082).
-   *
-   *  NOT an input to the decision: `hasInternalMatchCandidate` already
-   *  answers `false` while the switch is off, so the route is right
-   *  either way. It is read because that `false` cannot say WHY, and the
-   *  card owes the lender the difference — "no opposing position right
-   *  now" leaves a match possible by the time the transaction runs,
-   *  "switched off on this deployment" does not. `undefined` = unread,
-   *  including on a Diamond that predates the getter. */
-  internalMatchEnabled: boolean | undefined;
+  /** `loan.collateralAmount > 0`, from the struct; see
+   *  `ForcedCloseInput.collateralLeft`. */
+  collateralLeft: boolean | undefined;
   /** Both legs were Liquid when the loan opened — `loan.collateralLiquidity`
    *  and `loan.principalLiquidity`, stored at origination and never
    *  re-read. See `ForcedCloseInput.liquidAtOpening`. */
@@ -162,6 +154,9 @@ export interface ForcedCloseFacts {
   /** The pair's price as the default's route rule reads it; see
    *  `ForcedCloseInput.pairPrice` and {@link pairPriceOf}. */
   pairPrice: PairPrice | undefined;
+  /** Where the loan's last sale stands (#3640); see
+   *  `ForcedCloseInput.lastSalePhase`. */
+  lastSalePhase: LastSalePhase | undefined;
   ltvCollapsed: boolean | undefined;
 }
 
@@ -233,13 +228,11 @@ export function forcedCloseReadPlan(input: {
     { key: 'sequencer', contract: { ...d, functionName: 'sequencerHealthy' } },
     { key: 'paused', contract: { ...d, functionName: 'paused' } },
     { key: 'kyc', contract: { ...d, functionName: 'defaultKycAdmission', args: [input.loanId] } },
-    { key: 'match', contract: { ...d, functionName: 'hasInternalMatchCandidate', args: [input.loanId] } },
-    // The switch behind the candidate answer, read in the same execution
-    // so "switched off" and "no candidate" are dated by one block.
-    { key: 'matchConfig', contract: { ...d, functionName: 'getInternalMatchConfigBundle' } },
   ];
   if (input.collateralAsset !== undefined && input.principalAsset !== undefined) {
     plan.push(
+      // The default asks a started last sale before any price (#3640).
+      { key: 'lastSale', contract: { ...d, functionName: 'lastSale', args: [input.loanId] } },
       {
         key: 'priceCollateral',
         contract: { ...d, functionName: 'getAssetPriceStatus', args: [input.collateralAsset] },
@@ -282,10 +275,28 @@ export function forcedCloseReadPlan(input: {
     }
   }
   plan.push(
-    { key: 'ltv', contract: { ...d, functionName: 'calculateLTV', args: [input.loanId] } },
+    { key: 'ltv', contract: closeOutAskCall(input.diamond, [{ id: input.loanId, kind: 'Ltv' }]) },
     { key: 'risk', contract: { ...d, functionName: 'getRiskConfig' } },
   );
   return plan;
+}
+
+/** `RiskFacet.ZeroCollateral()`: the collateral is priced and worth nothing. */
+export const ZERO_COLLATERAL_SELECTOR = toFunctionSelector('ZeroCollateral()');
+
+/** The loan-to-value as the default itself would read it, `'worth-nothing'`
+ *  where it has none because the priced collateral is worth zero (the
+ *  default hands that over as it does a collapsed one). `undefined` when the
+ *  read failed or was refused otherwise: the collapse test is then unread. */
+function closeOutLtv(result: unknown): bigint | 'worth-nothing' | undefined {
+  if (result === undefined) return undefined;
+  try {
+    const [ltv] = closeOutAnswers([{ id: 0n, kind: 'Ltv' }], result);
+    if (ltv.ok) return ltv.value as bigint;
+    return ltv.reason.toLowerCase() === ZERO_COLLATERAL_SELECTOR ? 'worth-nothing' : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -333,10 +344,10 @@ export function forcedCloseFacts(
       sequencerHealthy: undefined,
       paused: undefined,
       lenderKycAdmitted: undefined,
-      internalMatchCandidate: undefined,
-      internalMatchEnabled: undefined,
+      collateralLeft: undefined,
       liquidAtOpening: undefined,
       pairPrice: undefined,
+      lastSalePhase: undefined,
       ltvCollapsed: undefined,
     };
   }
@@ -345,9 +356,7 @@ export function forcedCloseFacts(
 
   const loanRaw = ok.get('loan');
   const kycRaw = ok.get('kyc');
-  const matchRaw = ok.get('match');
-  const matchConfigRaw = ok.get('matchConfig');
-  const ltvRaw = ok.get('ltv');
+  const ltvRaw = closeOutLtv(ok.get('ltv'));
   const riskRaw = ok.get('risk');
 
   // The loan struct's three fields the decision reads. Each is `undefined`
@@ -361,6 +370,7 @@ export function forcedCloseFacts(
           collateralAssetType?: unknown;
           collateralAsset?: unknown;
           principalAsset?: unknown;
+          collateralAmount?: unknown;
           collateralLiquidity?: unknown;
           principalLiquidity?: unknown;
           riskAndTermsConsentFromBoth?: unknown;
@@ -426,15 +436,8 @@ export function forcedCloseFacts(
     // boolean first field is unread, never "admitted".
     lenderKycAdmitted:
       Array.isArray(kycRaw) && typeof kycRaw[0] === 'boolean' ? kycRaw[0] : undefined,
-    // `hasInternalMatchCandidate` returns `[found, loanId]`.
-    internalMatchCandidate: Array.isArray(matchRaw) ? Boolean(matchRaw[0]) : undefined,
-    // `getInternalMatchConfigBundle` returns `[enabled, windowBps,
-    // feeBps, feeSet]`. Anything but a boolean first field is unread, not
-    // "off": the card says less, never something false.
-    internalMatchEnabled:
-      Array.isArray(matchConfigRaw) && typeof matchConfigRaw[0] === 'boolean'
-        ? matchConfigRaw[0]
-        : undefined,
+    collateralLeft:
+      typeof loan?.collateralAmount === 'bigint' ? loan.collateralAmount > 0n : undefined,
     liquidAtOpening:
       collateralLiquidity === undefined || principalLiquidity === undefined
         ? undefined
@@ -449,34 +452,38 @@ export function forcedCloseFacts(
           principalCloseOut: closeOutOf('closeOutPrincipal'),
         })
       : undefined,
+    lastSalePhase: lastSalePhaseOf((ok.get('lastSale') as { phase?: unknown } | undefined)?.phase),
     // LTV against the RESOLVED threshold — `getRiskConfig` has already
     // applied the `0 ⇒ default` rule, so no copy of 11000 lives here.
     // Both halves must have answered; an LTV revert on illiquid
     // collateral is the expected shape and yields `undefined`.
     ltvCollapsed:
-      typeof ltvRaw === 'bigint' && Array.isArray(riskRaw) && typeof riskRaw[0] === 'bigint'
-        ? ltvRaw > riskRaw[0]
-        : undefined,
+      ltvRaw === 'worth-nothing'
+        ? true
+        : typeof ltvRaw === 'bigint' && Array.isArray(riskRaw) && typeof riskRaw[0] === 'bigint'
+          ? ltvRaw > riskRaw[0]
+          : undefined,
   };
 }
 
 /** The pair's price as `LibDefaultRoute.erc20Route` reads it (#4474):
  *
- *  - `unpriced` — a leg has no price (`Unavailable`, or a zero price), or
- *    its token's decimals are above the cap. The default then sells
- *    nothing and enters the fallback with the whole collateral. This
- *    outranks a distrusted other leg, as in `LibFallback.tryOracleRate`.
+ *  - `no-collateral-price` / `no-principal-price` — that asset has no
+ *    usable price: no source is set for it (`Unavailable`), or its price
+ *    reads zero or its token's decimals are above the cap. The default
+ *    reverts until it has one. An asset with no source outranks a
+ *    distrusted other one, and the collateral is named first, as in
+ *    `LibFallback.closeOutRate`.
  *  - `distrusted` — a leg's price is one the quorum distrusts
  *    (`Divergent`). The whole default reverts until the feeds agree.
  *  - `priced` — both legs priced; the loan sells, or moves in kind on an
  *    LTV collapse.
  *
  *  `undefined` when any of the four reads did not answer in the expected
- *  shape. A REVERTED `decimals()` is in that set too, although the
- *  contract reads an unreadable token as unpriced: the app cannot tell a
- *  token that refuses the call from a read that went wrong, and a
- *  submittable state must not rest on a failure it cannot explain. The
- *  card says `unknown` instead. */
+ *  shape; an asset with no source is named whatever the decimals read. A
+ *  REVERTED `decimals()` is in that set too, although the contract refuses
+ *  such a token by name: the app cannot tell a token that refuses the call
+ *  from a read that went wrong. The card says `unknown` instead. */
 export function pairPriceOf(raw: {
   collateral: unknown;
   principal: unknown;
@@ -506,17 +513,10 @@ export function pairPriceOf(raw: {
   const p = leg(raw.principal);
   const cd = decimals(raw.collateralDecimals);
   const pd = decimals(raw.principalDecimals);
-  if (c === undefined || p === undefined || cd === undefined || pd === undefined) {
-    return undefined;
-  }
-  if (
-    c.status === PRICE_STATUS_UNAVAILABLE ||
-    p.status === PRICE_STATUS_UNAVAILABLE ||
-    cd > MAX_TOKEN_DECIMALS ||
-    pd > MAX_TOKEN_DECIMALS
-  ) {
-    return 'unpriced';
-  }
+  if (c === undefined || p === undefined) return undefined;
+  if (c.status === PRICE_STATUS_UNAVAILABLE) return 'no-collateral-price';
+  if (p.status === PRICE_STATUS_UNAVAILABLE) return 'no-principal-price';
+  if (cd === undefined || pd === undefined) return undefined;
   // A distrusted leg is asked again as a close-out's, as the default
   // does: a close-out price replaces it, a refusal keeps it distrusted,
   // and an answer the card did not get leaves the pair unread rather
@@ -538,6 +538,7 @@ export function pairPriceOf(raw: {
   if (cc.status === PRICE_STATUS_DIVERGENT || pc.status === PRICE_STATUS_DIVERGENT) {
     return 'distrusted';
   }
-  if (cc.price === 0n || pc.price === 0n) return 'unpriced';
+  if (cc.price === 0n || cd > MAX_TOKEN_DECIMALS) return 'no-collateral-price';
+  if (pc.price === 0n || pd > MAX_TOKEN_DECIMALS) return 'no-principal-price';
   return 'priced';
 }

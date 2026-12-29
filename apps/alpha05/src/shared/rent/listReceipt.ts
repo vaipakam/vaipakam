@@ -12,8 +12,10 @@ import type { CopyAccess, CopyKey } from '../copy/useCopy';
 import { textValue, type Receipt, type ReceiptText } from '../receipt/types';
 import { assetName, exactTokenAmount, type TokenMetaMap } from '../reads/tokens';
 import { formatBps, formatSpan, formatUtc } from '../ui/format';
-import { listApprovalPrompts, listCost, listNeedsApproval, listPromptCount, type ListReview } from './listReview';
+import { nftConsequences, nftName, nftRoute, nftRowText } from '../nft/nftStake';
+import { listCost, listPromptCount, type ListReview } from './listReview';
 import { rentalRiskKey } from '../risk/keyRisks';
+import { renterRecordRow } from './renterRecord';
 
 type Hex = `0x${string}`;
 
@@ -22,8 +24,7 @@ const ZERO: Hex = '0x0000000000000000000000000000000000000000';
 /** The NFT a listing names, in words. */
 export function listedNftName(r: Pick<ListReview, 'draft'>, meta: TokenMetaMap | null, format: CopyAccess['format']): string {
   const d = r.draft;
-  const asset = assetName(d.nft, meta);
-  return d.standard === 'erc721' ? format('asset.nft', { asset, id: String(d.tokenId) }) : format('asset.nft1155', { asset, id: String(d.tokenId), amount: String(d.quantity) });
+  return nftName(d, assetName(d.nft, meta), format);
 }
 
 export function listReceipt(r: ListReview, meta: TokenMetaMap | null, copy: Pick<CopyAccess, 'text' | 'format'>): Receipt {
@@ -34,15 +35,6 @@ export function listReceipt(r: ListReview, meta: TokenMetaMap | null, copy: Pick
   const nft = listedNftName(r, meta, format);
   const exact = (v: bigint) => exactTokenAmount(v, pay, meta, format);
   const textRow = (label: CopyKey, value: ReceiptText, binding: boolean, movesOut = false) => ({ label: text(label), value: textValue(value), binding, movesOut });
-  const collection = assetName(d.nft, meta);
-  const approval = !listNeedsApproval(r)
-    ? d.standard === 'erc721'
-      ? text('request.approvalTokenEnough')
-      : format('request.approvalOperatorEnough', { collection })
-    : d.standard === 'erc721'
-      ? format('rentList.approvalToken', { token: nft })
-      : format('rentList.approvalOperator', { collection });
-
   const rows: Receipt['rows'] = [
     textRow('rentList.rowLock', nft, true, true),
     { label: text('rent.rowDailyFee'), value: { kind: 'amount', asset: pay, amount: d.dailyFee }, binding: true },
@@ -60,12 +52,13 @@ export function listReceipt(r: ListReview, meta: TokenMetaMap | null, copy: Pick
     textRow('rent.rowGrace', format('rent.grace', { span: formatSpan(Number(r.graceSeconds)) }), false),
     textRow('rentList.rowDefault', text('rentList.default'), true),
     textRow('rent.rowCollateral', text('rent.noCollateral'), true),
+    renterRecordRow(r.renterRecord, 'owner', copy),
     textRow('rent.rowPositions', text('rentList.positions'), false),
     d.expiresAt === 0n
       ? textRow('rentList.rowExpiry', text('request.expiryNever'), true)
       : textRow('rentList.rowExpiry', format('request.expiryAt', { time: formatUtc(Number(d.expiresAt)) }), true),
     textRow('accept.rowVault', r.vault === ZERO ? text('accept.vaultNew') : r.vault, false),
-    textRow('accept.rowApproval', approval, false, listNeedsApproval(r)),
+    textRow('nftSend.rowLabel', nftRowText(r.stake, copy), false, nftRoute(r.stake).kind === 'send'),
   ];
 
   const consequences: ReceiptText[] = [
@@ -74,7 +67,7 @@ export function listReceipt(r: ListReview, meta: TokenMetaMap | null, copy: Pick
     text(d.expiresAt === 0n ? 'rentList.loseOpen' : 'rentList.loseLapse'),
     text('rentList.loseUse'),
     text('rentList.loseNoAutoClose'),
-    ...(listApprovalPrompts(r) === 2 ? [format('rentList.loseOperator', { collection })] : []),
+    ...nftConsequences(r.stake, copy),
   ];
 
   return {

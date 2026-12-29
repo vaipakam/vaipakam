@@ -38,10 +38,12 @@
 // The decision is a pure function of injected reads (`planFlashLoanLiquidation`)
 // so it can be tested without a chain; keeper.ts supplies the reads.
 
-import { ForcedSalePreviewFacetABI, NumeraireValueFacetABI } from '@vaipakam/contracts/abis';
+import { NumeraireValueFacetABI } from '@vaipakam/contracts/abis';
 import { summarizeFailure } from '@vaipakam/lib/errorDescription';
 import type { SwapVenueKind } from '@vaipakam/lib/swapRoutes';
 import type { Abi, Address, Hex, PublicClient } from 'viem';
+import { isRevert } from '@vaipakam/lib/contractRevert';
+import { readOneAsCloseOut } from './closeOutRead';
 import { feeNumeraireValue, txFeeUnpricedReason } from './txFee';
 
 /** `LibDiscountedLiquidation.Status`, by value. Append-only on the contract. */
@@ -54,7 +56,7 @@ export const DISCOUNTED_LIQUIDATION_STATUS = [
   'Untiered',
   'Unpriced',
   'Ready',
-  'InternalMatchWindow',
+  'PartSaleDue',
 ] as const;
 export const DISCOUNTED_LIQUIDATION_READY = DISCOUNTED_LIQUIDATION_STATUS.indexOf('Ready');
 
@@ -67,9 +69,9 @@ const STATUS_REASON: Readonly<Record<string, string>> = {
   Healthy: 'the loan is healthy',
   Untiered: 'the collateral has no liquidity tier',
   Unpriced: 'an oracle price is unavailable',
-  // #2734: every external liquidation route waits out the window; the
-  // keeper's triggerLiquidation branch is the one that dispatches the match.
-  InternalMatchWindow: 'the loan is inside the internal-match priority window',
+  // The discounted route closes the loan; `triggerLiquidation` makes the part
+  // sale.
+  PartSaleDue: 'a part sale can bring the loan back',
 };
 
 export function discountedStatusReason(status: number): string {
@@ -92,16 +94,11 @@ export interface DiscountedLiquidationPreview {
 /** Read the preview. Throws what the read throws (a distrusted price, an RPC
  *  failure): a caller that cannot read it cannot size the swap. */
 export async function readDiscountedLiquidation(
-  client: Pick<PublicClient, 'readContract'>,
+  client: Pick<PublicClient, 'simulateContract'>,
   diamond: Address,
   loanId: bigint,
 ): Promise<DiscountedLiquidationPreview> {
-  return (await client.readContract({
-    address: diamond,
-    abi: ForcedSalePreviewFacetABI as Abi,
-    functionName: 'previewDiscountedLiquidation',
-    args: [loanId],
-  })) as DiscountedLiquidationPreview;
+  return (await readOneAsCloseOut(client, diamond, { id: loanId, kind: 'Discounted' })) as DiscountedLiquidationPreview;
 }
 
 /** The least net profit a run must keep: its fee, in the principal token's
@@ -129,7 +126,7 @@ export async function minProfitForFee(
   } catch (err) {
     return {
       kind: 'unpriced',
-      reason: `the Diamond could not express the fee in ${principalAsset}: ${summarizeFailure(err, 120)}`,
+      reason: `${isRevert(err) ? 'price read refused' : 'price not read'}: the fee in ${principalAsset}: ${summarizeFailure(err, 120)}`,
     };
   }
 }
@@ -224,7 +221,7 @@ export async function planFlashLoanLiquidation(deps: FlashLoanPlanDeps): Promise
   // its own measured fee.
   for (let round = 0; round < FLOOR_ROUNDS; round++) {
     const floor = await deps.minProfit(preview.principalAsset, feeWei);
-    if (floor.kind === 'unpriced') return { kind: 'skip', reason: `gas cannot be valued: ${floor.reason}` };
+    if (floor.kind === 'unpriced') return { kind: 'skip', reason: `profit not known: ${floor.reason}` };
     let flooredFee: bigint;
     try {
       flooredFee = await deps.estimateFee(args(floor.minProfit));

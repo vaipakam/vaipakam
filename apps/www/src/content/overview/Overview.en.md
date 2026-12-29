@@ -112,8 +112,8 @@ Two things can go wrong, and the protocol handles each automatically.
 loan's **Health Factor** (a single number that compares collateral
 value to debt). If it dips below 1.0, anyone — yes, anyone, including
 a passing bot — can call **Liquidate**. The protocol routes the
-collateral through up to four DEX aggregators (0x, 1inch, Uniswap,
-Balancer), takes the best fill, pays you back what you're owed, gives
+collateral through up to three DEX aggregators (0x, 1inch, Uniswap),
+takes the best fill, pays you back what you're owed, gives
 the liquidator a small bonus, and returns any leftover to the
 borrower.
 
@@ -211,7 +211,8 @@ Two fees, both tiny:
 - **Loan Initiation Fee** — a share of the lending amount counted per
   day of the loan's term, paid by the borrower at origination:
   `{liveValue:loanInitiationFeeBps}`% over the first `{liveValue:lifFirstPeriodDays}` days, by the day,
-  then `{liveValue:lifYearlyBps}`% a year, by the day, for each day after that.
+  then `{liveValue:lifYearlyBps}`% a year, by the day, for each day after that,
+  and never more than `{liveValue:lifYearlyLimitBps}`% for each year of the term, by the day.
   On the 30-day 1,000 USDC loan above, that's `{liveValue:exampleInitiationFee}` USDC.
 
 Both fees can be **discounted up to `{liveValue:tier4DiscountBps}`%** by holding VPFI in the vault

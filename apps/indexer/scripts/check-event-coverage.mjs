@@ -42,6 +42,8 @@ const CHAIN_INDEXER = join(REPO_ROOT, 'apps', 'indexer', 'src', 'chainIndexer.ts
  *  is a conscious decision; removing the corresponding contract event
  *  later just makes the allowlist entry dead (harmless). */
 const DELIBERATELY_NOT_HANDLED = {
+  LoanFeesLoweredAtSale:
+    "the fee figures a loan carries, lowered by a sale; the indexer stores none of them (readers take a loan's fees from the contract), so no row changes",
   BasketSlotSet:
     "#4537 — a basket Auto-lend slot's terms, link and accepted assets; folded by autoLendBook.ts (recordAutoLendBook, called from chainIndexer.ts) into auto_lend_slot under the zero collateral key and into basket_slot_assets, not by a branch here",
   BasketSlotCancelled:
@@ -102,8 +104,12 @@ const DELIBERATELY_NOT_HANDLED = {
     "#4537 C3c — the run record of the exit instruction on a basket loan; the loan closes or is reduced through BasketRepaySettled (kind 6 or 7) in the same transaction, which the indexer handles",
   RepaidWithVaultAsset:
     "#4210 — the record of a repayment paid by selling a token from the holder's vault; the loan closes or its principal falls through LoanRepaid / PartialRepaid in the same transaction, which the indexer handles. Showing the sale (token sold, proceeds, leftover) is the indexer follow-up of #4210",
+  LoanChangeAgreed:
+    "#4192 — one side's agreement to new terms, which moves nothing and ends without an event (a transfer, a lock, a repayment, its end date). The standing is read from getLoanChange, never from a row; the notice to the other side is notifications.ts's",
+  LoanChangeWithdrawn:
+    '#4192 — one side took its agreement back; no loans-row field changes, and the notice to the other side is notifications.ts\'s',
   ExtensionFeeCharged:
-    '#3649 — the added initiation fee an extension charges; the term and rate the loans row tracks change through LoanExtended in the same transaction, which the indexer already handles. The fee and the term paid for are not loans-row fields today',
+    '#3649 — the added initiation fee an extension charges; the term and rate the loans row tracks change through LoanTermsChanged in the same transaction, which the indexer already handles. The fee and the term paid for are not loans-row fields today',
   PartialCollateralWithdrawn:
     'TEMPORARY — the handler needs the `newCollateralAmount` field added to the event in commit bd0e4aa, which is not yet on-chain. When the next contracts redeploy lands (+ ABI re-export + indexer redeploy), add a `log.eventName === "PartialCollateralWithdrawn"` branch (UPDATE loans SET collateral_amount = newCollateralAmount) and REMOVE this entry — the deadAllowlist check will flag it if you forget the removal',
   LoanFallbackPending:
@@ -228,32 +234,26 @@ for (const name of Object.keys(DELIBERATELY_NOT_HANDLED)) {
 
 // ── 3b. The vault-emitted events ───────────────────────────────────────
 // A protected account's vault emits its protection and recovery events
-// (`VaultProtection` / `VaultRecovery`); the Diamond never does, so the
-// address-filtered scan cannot see them and one went dark on main for exactly
-// that reason (keeper #3797 / #4028). The indexer reads them in
-// `vaultEventScan.ts`, by topic, against the vault protection ABI, and keeps a
-// log only when its emitter is the vault the factory recorded for the
+// (`VaultProtection`, `VaultOwnLimits`, `VaultReplacement`, `VaultRecovery`);
+// the Diamond never does, so the address-filtered scan cannot see them and one
+// went dark on main for exactly that reason (keeper #3797 / #4028). The indexer
+// reads them in `vaultEventScan.ts`, by topic, against the shared library's
+// list of those four contracts' events (`VAULT_PROTECT_EVENTS_ABI`), and keeps
+// a log only when its emitter is the vault the factory recorded for the
 // account its FIRST indexed topic names. So, for every vault event:
-//   - it is in the ABI the scan decodes (the recovery ABI's events are a
-//     subset of the protection ABI's);
 //   - its first input is an indexed `address account`, which the emitter
 //     check reads;
 // and the scan is still wired: the module decodes against
-// `VaultProtectionABI` and `chainIndexer.ts` calls it.
+// `VAULT_PROTECT_EVENTS_ABI` and `chainIndexer.ts` calls it.
 const ABIS_DIR = join(REPO_ROOT, 'packages', 'contracts', 'src', 'abis');
 const abiEvents = (file) => {
   const raw = JSON.parse(readFileSync(join(ABIS_DIR, file), 'utf8'));
   return (Array.isArray(raw) ? raw : raw.abi).filter((i) => i.type === 'event');
 };
 const vaultProblems = [];
-const protectionEvents = abiEvents('VaultProtection.json');
-const protectionSigs = new Set(
-  protectionEvents.map((e) => `${e.name}(${e.inputs.map((i) => `${i.indexed ? 'indexed ' : ''}${i.type}`).join(',')})`),
+const protectionEvents = ['VaultProtection', 'VaultOwnLimits', 'VaultReplacement', 'VaultRecovery'].flatMap((n) =>
+  abiEvents(`${n}.json`),
 );
-for (const e of abiEvents('VaultRecovery.json')) {
-  const sig = `${e.name}(${e.inputs.map((i) => `${i.indexed ? 'indexed ' : ''}${i.type}`).join(',')})`;
-  if (!protectionSigs.has(sig)) vaultProblems.push(`${sig} is in the recovery ABI but not the protection ABI the scan decodes`);
-}
 for (const e of protectionEvents) {
   const first = e.inputs[0];
   if (!first || first.name !== 'account' || first.type !== 'address' || first.indexed !== true) {
@@ -261,8 +261,8 @@ for (const e of protectionEvents) {
   }
 }
 const vaultScanSrc = readFileSync(join(REPO_ROOT, 'apps', 'indexer', 'src', 'vaultEventScan.ts'), 'utf8');
-if (!/\(VaultProtectionABI as Abi\)\.filter\(/.test(vaultScanSrc)) {
-  vaultProblems.push('vaultEventScan.ts no longer derives its events from VaultProtectionABI');
+if (!/VAULT_EVENTS = VAULT_PROTECT_EVENTS_ABI as/.test(vaultScanSrc)) {
+  vaultProblems.push('vaultEventScan.ts no longer derives its events from VAULT_PROTECT_EVENTS_ABI');
 }
 if (!/await scanVaultEventLogs\(/.test(indexerSrc)) {
   vaultProblems.push('chainIndexer.ts no longer calls scanVaultEventLogs');

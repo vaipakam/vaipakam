@@ -110,7 +110,7 @@ contract LendingBalanceTest is SetupTest {
 
         uint256 before = ERC20(mockERC20).balanceOf(lender);
         vm.prank(lender);
-        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, 400 ether);
+        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, 400 ether, lender, 400 ether);
         assertEq(ERC20(mockERC20).balanceOf(lender) - before, 400 ether, "paid to the wallet");
         assertEq(_balance(lender), 600 ether, "balance");
         assertEq(_liens(lender), 600 ether, "liens == balance");
@@ -121,7 +121,7 @@ contract LendingBalanceTest is SetupTest {
                 LibEncumbrance.LendingBalanceInsufficient.selector, lender, mockERC20, 600 ether + 1, 600 ether
             )
         );
-        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, 600 ether + 1);
+        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, 600 ether + 1, lender, 600 ether + 1);
     }
 
     /// @dev Only the owner (or its manager) withdraws.
@@ -129,7 +129,7 @@ contract LendingBalanceTest is SetupTest {
         _add(lender, 1000 ether);
         vm.prank(lender2);
         vm.expectRevert();
-        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, 1 ether);
+        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, 1 ether, lender, 1 ether);
     }
 
     // ─── §12.6 the two bounds ───────────────────────────────────────────────
@@ -221,9 +221,11 @@ contract LendingBalanceTest is SetupTest {
     function test_withdraw_isAnnounced() public {
         _add(lender, 1000 ether);
         vm.expectEmit(true, true, true, true, address(diamond));
-        emit LendingBalanceFacet.LendingBalanceWithdrawn(lender, mockERC20, lender, 400 ether, 600 ether);
+        emit LendingBalanceFacet.LendingBalanceWithdrawn(
+            lender, mockERC20, lender, 400 ether, 600 ether, LendingBalanceFacet.LendingWithdrawal.Paid, 0
+        );
         vm.prank(lender);
-        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, 400 ether);
+        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, 400 ether, lender, 400 ether);
     }
 
     /// @dev A limits change is announced with the limits as resolved, so a
@@ -267,7 +269,7 @@ contract LendingBalanceTest is SetupTest {
                 if (b != 0) {
                     vm.prank(who);
                     LendingBalanceFacet(address(diamond)).withdrawLendingBalance(
-                        who, mockERC20, (uint256(op.amount) % b) + 1
+                        who, mockERC20, (uint256(op.amount) % b) + 1, who, (uint256(op.amount) % b) + 1
                     );
                 }
             } else if (kind == 2) {

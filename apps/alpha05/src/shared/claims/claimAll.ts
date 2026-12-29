@@ -29,24 +29,28 @@
  *
  * Everything here is pure, so the rules are tested once.
  */
-import { decodeErrorResult, encodeFunctionData, parseAbi, parseEventLogs, type Abi, type Log } from 'viem';
-import { ClaimFacetABI, LendingBalanceFacetABI, PayrollFacetABI, SHARED_ABI, VPFIDiscountFacetABI } from '@vaipakam/contracts/abis';
+import { decodeErrorResult, decodeFunctionResult, encodeFunctionData, parseEventLogs, type Abi, type Log } from 'viem';
+import { ClaimFacetABI, LendingBalanceFacetABI, PayrollFacetABI, SHARED_ABI, VaultDepositoryFacetABI } from '@vaipakam/contracts/abis';
 import type { CopyAccess, CopyKey } from '../copy/useCopy';
 import { refusalFromError } from '../eligibility/refusal';
 import { claimVerdict } from '../eligibility/claim';
 import type { Refusal } from '../eligibility/types';
 import { moved } from '../offers/acceptOutcome';
+import { WITHDRAWAL_KEPT, WITHDRAWAL_PAID } from '../autolend/manage';
+import type { WithdrawExit } from '../protection/ownWithdrawal';
 import { payoutOutcomes, payoutRoute, type PayoutRoute, type Protection } from '../protection/payout';
 import { payoutLegs, routedDestination, routeChanged, routeNotes } from '../protection/payoutCopy';
 import type { Receipt, ReceiptRow, ReceiptText } from '../receipt/types';
 import { callerBar, frozenRefusal, type FrozenState } from '../sanctions/posture';
-import type { LegOutcome } from '../tx/outcome';
+import { missing, type LegOutcome } from '../tx/outcome';
 import { claimRecorded, surplusPaid } from './claimLog';
 import { claimOutcomes, nftLegs, type ClaimantVault } from './claimOutcome';
-import { ASSET_ERC20, isFallback, type ClaimLane, type ClaimSide } from './loanClaim';
+import { ASSET_ERC20, collectsRest, isFallback, type ClaimLane, type ClaimSide } from './loanClaim';
 import { laneLabel } from './loanClaimReceipt';
 import type { LoanClaimRows } from './loanClaimRows';
 import { claimRecord, onlyMovesOn, REWARD_CLAIM_ABI, VENUE_VAULT, type HeldRewards, type PendingRewards } from './rewards';
+import { copy as copyText } from '../../content/copy';
+import { DELIVERY_SHORT } from '../vault/arrives';
 import { gasLimitFromEstimate } from '@vaipakam/lib/gasLimit';
 
 type Hex = `0x${string}`;
@@ -54,7 +58,7 @@ type Copy = Pick<CopyAccess, 'text' | 'format'>;
 
 const CLAIM = ClaimFacetABI as Abi;
 const BALANCE = LendingBalanceFacetABI as Abi;
-const DISCOUNT = VPFIDiscountFacetABI as Abi;
+const DEPOSITORY = VaultDepositoryFacetABI as Abi;
 const PAYROLL = PayrollFacetABI as Abi;
 
 /** `MulticallFacet.MAX_MULTICALL_CALLS`: the most calls one batch takes. */
@@ -94,7 +98,10 @@ export interface ClaimAllLeg {
   subject: LegSubject;
   payouts: LegPayout[];
   /** Where the payment lands: the wallet, or where protected account mode
-   *  routes it. Rewards are credited to the vault ('reward-vault'). */
+   *  routes it. A withdrawal's (`legWithdraws`) is settled by the review,
+   *  from the batch's own dry run (`dryRoute`), because whether the
+   *  platform's withdrawal limit makes it wait depends on what the batch
+   *  withdraws before it. Rewards are credited to the vault ('reward-vault'). */
   route: PayoutRoute | 'reward-vault';
   /** Off by default; the reader turns it on (free vault VPFI, a running
    *  standing offer's capital). */
@@ -107,7 +114,7 @@ export interface ClaimAllGap {
   kind: LegKind;
   /** 'unread': the read failed; 'partial': more exists than one read covers;
    *  'own': this one is collected on its own (a loan in fallback);
-   *  'basket': a basket closed in kind, collected on its own too. */
+   *  'basket': one whose parts can each be refused, collected on its own too. */
   why: 'unread' | 'partial' | 'own' | 'basket';
   /** The loan, for a loan gap. */
   loanId?: bigint;
@@ -128,7 +135,10 @@ export interface ClaimAllInputs {
   /** #3811 — one row per lending asset: the account's lending balance in
    *  it and whether any of its Auto-lend offers on it is still running. */
   intents: { rows: { lendingAsset: Hex; available: bigint; active: boolean }[]; complete: boolean } | null;
-  /** Free VPFI in the wallet's vault (null: unread). */
+  /** How long a withdrawal the platform's withdrawal limit holds waits, in
+   *  seconds (null: unread). */
+  limitDelay: number | null;
+  /** What the wallet may withdraw of its vault's VPFI now (null: unread). */
   vpfiFree: bigint | null;
   payroll: { rows: { streamId: bigint; asset: Hex; withdrawable: bigint }[]; complete: boolean } | null;
 }
@@ -137,6 +147,7 @@ export interface ClaimAllList {
   paused: boolean | null;
   frozen: FrozenState;
   protection: Protection | null;
+  limitDelay: number | null;
   legs: ClaimAllLeg[];
   gaps: ClaimAllGap[];
 }
@@ -189,7 +200,7 @@ export function claimAllList(i: ClaimAllInputs, copy: Pick<CopyAccess, 'text'>, 
       // The rule as if neither paused nor flagged: those stop the batch as a
       // whole and are said once, not per loan.
       const v = claimVerdict(
-        { side: r.side, status: Number(r.loan.status), loanAssetType: Number(r.loan.assetType), paused: false, holder: r.holder, manager: r.manager, claim: r.claim },
+        { side: r.side, status: Number(r.loan.status), paused: false, holder: r.holder, manager: r.manager, claim: r.claim },
         i.account,
         copy,
         readAt,
@@ -206,7 +217,10 @@ export function claimAllList(i: ClaimAllInputs, copy: Pick<CopyAccess, 'text'>, 
         gaps.push({ kind: 'loan', why: 'own', loanId: r.loanId, side: r.side });
         continue;
       }
-      if (r.claim.basket !== null) {
+      // A payout of a basket, one an earlier claim left, or one that still
+      // waits with its payer can be refused by its token on its own: that
+      // claim's own review says so, so it is run by itself.
+      if (r.claim.waits !== null || collectsRest(r.claim) || r.lanes.some((l) => l.kind === 'basketSlice' || l.kind === 'basketRest')) {
         gaps.push({ kind: 'loan', why: 'basket', loanId: r.loanId, side: r.side });
         continue;
       }
@@ -280,7 +294,7 @@ export function claimAllList(i: ClaimAllInputs, copy: Pick<CopyAccess, 'text'>, 
       if (r.withdrawable > 0n) legs.push(leg({ kind: 'payroll', streamId: r.streamId }, [erc20(r.asset, r.withdrawable)], 'credit'));
   }
 
-  return { paused: i.paused, frozen: i.frozen, protection: i.protection, legs, gaps };
+  return { paused: i.paused, frozen: i.frozen, protection: i.protection, limitDelay: i.limitDelay, legs, gaps };
 }
 
 /** The legs on by default: everything but the opt-ins. */
@@ -306,9 +320,9 @@ export function legCall(l: ClaimAllLeg, account: Hex): { abi: Abi; functionName:
     case 'held':
       return { abi: REWARD_CLAIM_ABI, functionName: 'claimHeldInteractionRewards', args: [VENUE_VAULT] };
     case 'intent':
-      return { abi: BALANCE, functionName: 'withdrawLendingBalance', args: [account, s.lendingAsset, l.payouts[0]!.amount] };
+      return { abi: BALANCE, functionName: 'withdrawLendingBalance', args: [account, s.lendingAsset, l.payouts[0]!.amount, account, l.payouts[0]!.amount] };
     case 'vpfi':
-      return { abi: DISCOUNT, functionName: 'withdrawVPFIFromVault', args: [l.payouts[0]!.amount] };
+      return { abi: DEPOSITORY, functionName: 'withdrawFromVault', args: [account, ASSET_ERC20, l.payouts[0]!.asset, 0n, l.payouts[0]!.amount, account, l.payouts[0]!.amount] };
     case 'payroll':
       return { abi: PAYROLL, functionName: 'withdrawSalary', args: [s.streamId] };
   }
@@ -346,15 +360,51 @@ export function refusalFromRevertData(data: Hex): Refusal {
   }
 }
 
+/** A withdrawal in the batch names the whole amount, and agreeing to less is
+ *  the owner's own step: the refusal says where. */
+const shortWorded = (l: ClaimAllLeg, r: Refusal): Refusal => (legWithdraws(l) && r.code === DELIVERY_SHORT ? { ...r, reason: copyText.arrives.batch.text } : r);
+
 /** The batch's dry run, leg by leg: null where the call passes, its refusal
  *  where the protocol refuses it. */
 export function legResults(legs: readonly ClaimAllLeg[], results: readonly { success: boolean; returnData: Hex }[]): Map<string, Refusal | null> {
   const out = new Map<string, Refusal | null>();
   legs.forEach((l, n) => {
     const r = results[n];
-    out.set(l.key, r === undefined ? refusalFromError(new Error('the batch returned no answer for this payout')) : r.success ? null : refusalFromRevertData(r.returnData));
+    out.set(l.key, r === undefined ? refusalFromError(new Error('the batch returned no answer for this payout')) : r.success ? null : shortWorded(l, refusalFromRevertData(r.returnData)));
   });
   return out;
+}
+
+/** Whether the leg takes money out of the account's vault to the wallet
+ *  through the protocol's one Withdraw, so protected mode and the platform's
+ *  withdrawal limit decide where it lands. */
+export function legWithdraws(l: Pick<ClaimAllLeg, 'subject'>): boolean {
+  return l.subject.kind === 'intent' || l.subject.kind === 'vpfi';
+}
+
+/** Where a withdrawal leg lands, as the batch's own dry run answered it:
+ *  every withdrawal before it in the same batch is counted. Any other leg
+ *  keeps its route. */
+export function dryRoute(l: ClaimAllLeg, returnData: Hex, protection: Protection | null): ClaimAllLeg['route'] {
+  if (!legWithdraws(l)) return l.route;
+  const waits: PayoutRoute = protection === null ? 'unknown' : protection.enabled ? 'queued' : 'limited';
+  try {
+    if (l.subject.kind === 'intent') {
+      const [outcome] = decodeFunctionResult({ abi: BALANCE, functionName: 'withdrawLendingBalance', data: returnData }) as readonly [number, bigint];
+      return Number(outcome) === WITHDRAWAL_PAID ? 'wallet' : Number(outcome) === WITHDRAWAL_KEPT ? 'held' : waits;
+    }
+    const queuedId = decodeFunctionResult({ abi: DEPOSITORY, functionName: 'withdrawFromVault', data: returnData }) as bigint;
+    return queuedId === 0n ? 'wallet' : waits;
+  } catch {
+    return 'unknown';
+  }
+}
+
+/** What the batch's withdrawals stand on beyond protected mode: how long the
+ *  limit's wait is. Whether it holds a protected account's withdrawal is not
+ *  told apart from its own delay, so that stays unknown. */
+export function batchExit(list: Pick<ClaimAllList, 'limitDelay'>): WithdrawExit {
+  return { limit: list.limitDelay === null ? null : { waits: null, delaySeconds: list.limitDelay, payableNow: null }, escaping: false, recovery: null };
 }
 
 // ─── In words ─────────────────────────────────────────────────────────────
@@ -467,12 +517,16 @@ export function claimAllChanged(a: ClaimAllReview, b: ClaimAllReview, copy: Pick
   if (a.send.map(legSig).join('|') !== b.send.map(legSig).join('|')) return text('claimAll.changed');
   // A payroll floor that went down (the stream paid elsewhere, or was cut) is a change.
   if (a.send.some((l, n) => l.subject.kind === 'payroll' && b.send[n]!.payouts[0]!.amount < l.payouts[0]!.amount)) return text('claimAll.changed');
-  // The same route can bind differently: a queued payout's delay and its
-  // secondary signer are stated in the review.
+  // The same route can bind differently: how long a waiting payout waits and
+  // its secondary signer are stated in the review.
   if (
     a.send.some(
       (l, n) =>
-        l.route !== 'reward-vault' && routeChanged({ route: l.route, protection: a.list.protection }, { route: b.send[n]!.route as PayoutRoute, protection: b.list.protection }),
+        l.route !== 'reward-vault' &&
+        routeChanged(
+          { route: l.route, protection: a.list.protection, exit: batchExit(a.list) },
+          { route: b.send[n]!.route as PayoutRoute, protection: b.list.protection, exit: batchExit(b.list) },
+        ),
     )
   )
     return text('claimAll.changed');
@@ -498,7 +552,7 @@ export function claimAllBlockers(r: ClaimAllReview, copy: Copy): string[] {
 function destinationOf(route: ClaimAllLeg['route'], r: ClaimAllReview, copy: Copy): ReceiptRow['value'] {
   if (route === 'reward-vault') return { kind: 'text', text: copy.text('claimAll.toVaultOnly') };
   if (route === 'unknown') return { kind: 'unknown', why: copy.text('receipt.unknown') };
-  const to = route === 'wallet' ? copy.text('loanClaim.toWallet') : routedDestination(route, r.list.protection, copy);
+  const to = route === 'wallet' ? copy.text('loanClaim.toWallet') : routedDestination(route, r.list.protection, copy, { exit: batchExit(r.list) });
   return to === null ? { kind: 'unknown', why: copy.text('receipt.unknown') } : { kind: 'text', text: to };
 }
 
@@ -546,22 +600,19 @@ export function claimAllReceipt(r: ClaimAllReview, copy: Copy, describe: { symbo
   for (const x of r.refused) consequences.push(format('claimAll.leftOut', { what: legTitle(x.leg, copy, describe.symbol), reason: x.refusal.reason }));
   if (r.later.length > 0) consequences.push(format('claimAll.remainder', { n: String(r.later.length), max: String(CLAIM_ALL_MAX_CALLS) }));
   const routes = new Set(r.send.map((l) => l.route).filter((x): x is PayoutRoute => x !== 'reward-vault'));
-  for (const route of routes) consequences.push(...routeNotes(route, r.list.protection, copy));
+  for (const route of routes) consequences.push(...routeNotes(route, r.list.protection, copy, { exit: batchExit(r.list) }));
   consequences.push(text('claimAll.pauseHolds'));
   return { title: format(r.send.length === 1 ? 'claimAll.titleOne' : 'claimAll.title', { n: String(r.send.length) }), rows, consequences, prompts: 1, readAt: r.readAt };
 }
 
 // ─── The transaction's own record ─────────────────────────────────────────
 
-// The lending balance's event comes from the compiled ABI (#3811), so its
-// argument names cannot drift from the contract's.
-const LEG_EVENTS = [
-  ...(BALANCE as readonly { type: string; name?: string }[]).filter((x) => x.type === 'event' && x.name === 'LendingBalanceWithdrawn'),
-  ...parseAbi([
-    'event VPFIWithdrawnFromVault(address indexed user, uint256 amount, uint256 newVaultBalance)',
-    'event SalaryWithdrawn(uint256 indexed streamId, address indexed beneficiary, uint256 amount)',
-  ]),
-] as Abi;
+// The withdrawals' events come from the compiled ABI (#3811), so their
+// argument names cannot drift from the contracts'.
+const LEG_EVENT_NAMES = new Set(['LendingBalanceWithdrawn', 'VaultWithdrawRequested', 'SalaryWithdrawn']);
+const LEG_EVENTS = [...BALANCE, ...DEPOSITORY, ...PAYROLL].filter(
+  (x, n, all) => x.type === 'event' && LEG_EVENT_NAMES.has(x.name) && all.findIndex((y) => y.type === 'event' && y.name === x.name) === n,
+);
 
 type LegArgs = Record<string, unknown>;
 
@@ -572,11 +623,33 @@ function legEvents(logs: readonly Log[], diamond: Hex): { eventName: string; arg
 
 const same = (a: unknown, b: Hex) => typeof a === 'string' && a.toLowerCase() === b.toLowerCase();
 
+/** The withdrawal of free `asset` the transaction recorded, or null. A
+ *  lending balance taken back runs the same Withdraw and records the same
+ *  event just before its own (unless the amount stayed in the vault), so that
+ *  one is matched to it and left out. */
+function vaultWithdrawal(events: readonly { eventName: string; args: LegArgs }[], account: Hex, asset: Hex): { amount: bigint; queued: boolean } | null {
+  const open: { amount: bigint; queued: boolean }[] = [];
+  for (const { eventName, args } of events) {
+    if (eventName === 'VaultWithdrawRequested' && same(args.account, account) && same(args.asset, asset) && Number(args.kind) === ASSET_ERC20)
+      open.push({ amount: BigInt(String(args.amount)), queued: args.queued === true });
+    if (eventName === 'LendingBalanceWithdrawn' && same(args.owner, account) && same(args.lendingAsset, asset) && Number(args.outcome) !== WITHDRAWAL_KEPT) open.pop();
+  }
+  return open[0] ?? null;
+}
+
+export interface LegRecord {
+  paid: { asset: Hex; amount: bigint }[];
+  toVault?: bigint;
+  state?: 'paid' | 'waiting' | 'kept';
+}
+
 /** What the transaction recorded paying for one leg (a token and amount for
  *  each ERC-20 payout it measured), or null when it records nothing: the
  *  leg was skipped. Rewards are recorded as paid; `toVault` says how much of
- *  that the vault was credited. */
-export function legRecord(l: ClaimAllLeg, logs: readonly Log[], diamond: Hex, account: Hex): { paid: { asset: Hex; amount: bigint }[]; toVault?: bigint } | null {
+ *  that the vault was credited. A withdrawal's `state` says what the protocol
+ *  did with it: paid, waiting in the payout queue, or left free in the
+ *  vault. */
+export function legRecord(l: ClaimAllLeg, logs: readonly Log[], diamond: Hex, account: Hex): LegRecord | null {
   const s = l.subject;
   if (s.kind === 'loan') {
     const rec = claimRecorded(logs, diamond, s.loanId, s.side);
@@ -601,14 +674,19 @@ export function legRecord(l: ClaimAllLeg, logs: readonly Log[], diamond: Hex, ac
         same(e.args.owner, account) &&
         same(e.args.lendingAsset, s.lendingAsset),
     );
-    return hit ? { paid: [{ asset: s.lendingAsset, amount: BigInt(String(hit.args.amount)) }] } : null;
+    if (!hit) return null;
+    const outcome = Number(hit.args.outcome);
+    return {
+      paid: [{ asset: s.lendingAsset, amount: BigInt(String(hit.args.amount)) }],
+      state: outcome === WITHDRAWAL_PAID ? 'paid' : outcome === WITHDRAWAL_KEPT ? 'kept' : 'waiting',
+    };
   }
   if (s.kind === 'vpfi') {
-    const hit = events.find((e) => e.eventName === 'VPFIWithdrawnFromVault' && same(e.args.user, account));
-    return hit ? { paid: [{ asset: l.payouts[0]!.asset, amount: BigInt(String(hit.args.amount)) }] } : null;
+    const hit = vaultWithdrawal(events, account, l.payouts[0]!.asset);
+    return hit ? { paid: [{ asset: l.payouts[0]!.asset, amount: hit.amount }], state: hit.queued ? 'waiting' : 'paid' } : null;
   }
   const hit = events.find((e) => e.eventName === 'SalaryWithdrawn' && BigInt(String(e.args.streamId)) === s.streamId && same(e.args.beneficiary, account));
-  return hit ? { paid: [{ asset: l.payouts[0]!.asset, amount: BigInt(String(hit.args.amount)) }] } : null;
+  return hit ? { paid: [{ asset: l.payouts[0]!.asset, amount: BigInt(String(hit.args.received)) }] } : null;
 }
 
 /** Amounts in words, short and exact; an NFT payout in words. */
@@ -660,7 +738,7 @@ export function measureClaimAll(
     const title = legTitle(l, copy, w.symbol);
     const rec = legRecord(l, logs, diamond, account);
     if (rec === null) {
-      legs.push({ status: 'not-done', label: title, reason: text('claimAll.skipped') });
+      legs.push(missing(title, text('claimAll.skipped')));
       continue;
     }
     if (l.subject.kind === 'rewards' || l.subject.kind === 'held') {
@@ -675,13 +753,20 @@ export function measureClaimAll(
         legs.push({ status: 'unknown', label: text('claimAll.legRewardsRest'), reason: text('claimAll.legRewardsRestUnread') });
       continue;
     }
-    legs.push({ status: 'done', label: format('claimAll.legCollected', { what: title }) });
+    // Left free in the vault (a locked account's): said here with its amount,
+    // since no payout record measures it.
+    if (rec.state === 'kept') {
+      const kept = rec.paid[0]!;
+      legs.push({ status: 'done', label: format('claimAll.legKept', { what: title, amount: w.amount(kept.asset, kept.amount) }) });
+      continue;
+    }
+    legs.push({ status: 'done', label: format(rec.state === 'waiting' ? 'claimAll.legWaiting' : 'claimAll.legCollected', { what: title }) });
     for (const p of rec.paid) add(p.asset, p.amount);
     if (l.subject.kind === 'loan') for (const p of rec.paid) credited.add(lower(p.asset));
     if (l.subject.kind !== 'loan') continue;
     const loanId = l.subject.loanId;
-    if (l.payouts.some((p) => p.lane === 'surplus') && surplusPaid(logs, diamond, loanId) === null)
-      legs.push({ status: 'not-done', label: `${title}: ${laneLabel('surplus', l.subject.side, copy)}`, reason: text('loanClaim.surplusNotPaid') });
+    if (l.payouts.some((p) => p.lane === 'surplus') && !surplusPaid(logs, diamond, loanId))
+      legs.push(missing(`${title}: ${laneLabel('surplus', l.subject.side, copy)}`, text('loanClaim.surplusNotPaid')));
     for (const p of l.payouts) if (p.assetType !== ASSET_ERC20) addNft(p);
   }
   // Each NFT (collection and token id) measured once, against what every

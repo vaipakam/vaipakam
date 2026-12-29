@@ -74,13 +74,15 @@ contract PayrollFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessC
     );
 
     /// @notice Emitted when the beneficiary collects accrued salary into its
-    ///         own vault (`amount` is what left the stream; the vault's
-    ///         `PaymentCreditedToVault` states what arrived).
+    ///         own vault (`amount` is what left the stream; `received` is what
+    ///         the vault measured, less only when the token itself delivers
+    ///         less than it is sent).
     /// @custom:event-category state-change/treasury-mutation
     event SalaryWithdrawn(
         uint256 indexed streamId,
         address indexed beneficiary,
-        uint256 amount
+        uint256 amount,
+        uint256 received
     );
 
     /// @notice Emitted when a stream is paused or unpaused.
@@ -248,8 +250,8 @@ contract PayrollFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessC
         // ledgers rise by what arrived, while the stream's funded balance in
         // the Diamond falls by what left. The beneficiary's ordinary Withdraw
         // takes it to a wallet.
-        LibFacet.creditOwnVault(st.asset, st.beneficiary, amount);
-        emit SalaryWithdrawn(streamId, st.beneficiary, amount);
+        uint256 received = LibFacet.creditOwnVault(st.asset, st.beneficiary, amount);
+        emit SalaryWithdrawn(streamId, st.beneficiary, amount, received);
     }
 
     // ─── Views ───────────────────────────────────────────────────────────

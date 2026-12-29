@@ -15,7 +15,9 @@ import type { OwnStateClient } from '../../chain/ownRail';
 import type { CopyAccess } from '../copy/useCopy';
 import { resolveTermAt, type TermResolvedOffer } from '../offers/acceptTerms';
 import type { IntentSummary } from '../offers/intents';
+import { requireSingle } from '../offers/offerCollateral';
 import { interestAtDue, refinancePayoff, BPS } from '../offers/model';
+import { readOfferListing, type OfferListing } from '../offers/offerListing';
 import { readOffer, readTreasuryFeeBps } from '../offers/reads';
 import { readOpeningClass, type AssetClass } from '../offers/assets';
 import { INTENT_VIEW } from '../autolend/autoLend';
@@ -26,7 +28,7 @@ import { refusalText } from '../desk/matchBand';
 import { figured, type Receipt, type ReceiptRow, type ReceiptText } from '../receipt/types';
 import { loanRiskKey, settlementOf } from '../risk/keyRisks';
 import { formatBps } from '../ui/format';
-import type { LegOutcome } from '../tx/outcome';
+import { missing, type LegOutcome } from '../tx/outcome';
 import { lenderTermConsequences, lenderTermRows } from '../accept/lenderReceipt';
 import { lifFeeOf, readLifTerms, sameLifTerms, type LifTerms } from '../offers/initiationFee';
 import { readRefinanceCover, refinanceCoverRows, type RefinanceCover } from '../offers/refinanceCover';
@@ -67,6 +69,8 @@ export interface SlotFillReview {
    *  payoff permission at the same block; null for any other request.
    *  Shown, never compared in a re-check (`refinanceCover.ts`). */
   refinanceCover: RefinanceCover | null;
+  /** Where a sale listing of the collateral posted on the request stands. */
+  offerListing: OfferListing;
   block: bigint;
   readAt: number;
 }
@@ -75,7 +79,7 @@ export interface SlotFillReview {
 export function slotVerdictText(v: IntentVerdict | null, copy: Copy): string | null {
   if (v === null) return copy.text('lendNow.slotUnanswered');
   if (verdictOk(v)) return null;
-  if (v.intentError !== 0) return intentRefusalText(v.intentError, copy);
+  if (v.intentError !== 0) return intentRefusalText(v.intentError, copy, v.refusal);
   if (v.matchError !== 0) return refusalText(v.matchError, copy);
   return riskBlockText(v.riskBlock, copy);
 }
@@ -86,7 +90,7 @@ export async function readSlotFillReview(own: OwnStateClient, diamond: Hex, offe
     const block = await c.getBlock({ blockTag: 'latest' });
     const b = { blockNumber: block.number };
     const [offer, listed, fee, lif] = await Promise.all([
-      readOffer(c, diamond, offerId, b),
+      readOffer(c, diamond, offerId, b).then(requireSingle),
       c.readContract({ address: diamond, abi: INTENT_VIEW, functionName: 'getLenderIntentsByOwner', args: [account, 0n, BigInt(MY_AUTOLEND_LIMIT)], ...b }) as Promise<
         readonly [readonly MyAutoLend[], bigint]
       >,
@@ -99,15 +103,16 @@ export async function readSlotFillReview(own: OwnStateClient, diamond: Hex, offe
     const slot = row?.intent ?? null;
     const fill = slot ? fillFor(offer, slot) : 0n;
     const oldLoan = refinancePayoff(offer);
-    const [verdict, classes, refinanceCover] = await Promise.all([
+    const [verdict, classes, refinanceCover, offerListing] = await Promise.all([
       slot ? previewSlotFill(c, diamond, account, account, slot, offerId, fill, b).catch(() => null) : Promise.resolve(null),
       Promise.all([readOpeningClass(c, diamond, offer.lendingAsset, b), readOpeningClass(c, diamond, offer.collateralAsset, b)]).then(
         (r) => r as readonly [AssetClass, AssetClass],
         () => null,
       ),
       oldLoan === null ? Promise.resolve(null) : readRefinanceCover(c, diamond, oldLoan, offerId, block.number),
+      readOfferListing(c, diamond, offer, block.number),
     ]);
-    return { offer: resolveTermAt(offer, block.timestamp), slot, fill, verdict, fee, lif, classes, refinanceCover, block: block.number };
+    return { offer: resolveTermAt(offer, block.timestamp), slot, fill, verdict, fee, lif, classes, refinanceCover, offerListing, block: block.number };
   });
   return {
     identity,
@@ -122,6 +127,7 @@ export async function readSlotFillReview(own: OwnStateClient, diamond: Hex, offe
     lif: value.lif,
     classes: value.classes,
     refinanceCover: value.refinanceCover,
+    offerListing: value.offerListing,
     block: value.block,
     readAt: Date.now(),
   };
@@ -161,7 +167,7 @@ export function slotFillTermsChanged(a: SlotFillReview, b: SlotFillReview, copy:
   // states it, so a change the reader did not see is never signed over.
   if (a.treasuryFeeBps !== b.treasuryFeeBps) return copy.text('lendNow.changedFee');
   if ((a.lif === null) !== (b.lif === null) || (a.lif !== null && b.lif !== null && !sameLifTerms(a.lif, b.lif))) return copy.text('lendNow.changedFee');
-  if (lifecycleKey(a.offer) !== lifecycleKey(b.offer)) return copy.text('lendNow.changedTerms');
+  if (lifecycleKey(a.offer) !== lifecycleKey(b.offer) || a.offerListing !== b.offerListing) return copy.text('lendNow.changedTerms');
   return null;
 }
 
@@ -247,7 +253,7 @@ export function slotFillReceipt(r: SlotFillReview, w: SlotFillWords, copy: Copy)
   // The request's lifecycle terms bind the loan the fill opens, as on a
   // wallet-funded accept: how interest is owed, its schedule, part
   // repayment and the rest, each stated even at its default.
-  rows.push(...lenderTermRows(o, copy));
+  rows.push(...lenderTermRows(r, copy));
   // The collateral a part fill locks is the protocol's to work out at the
   // fill, in proportion to the amount; it is stated as such, never guessed.
   const locked = lockedCollateral(r);
@@ -304,7 +310,7 @@ export function spentCredit(logs: readonly Log[], diamond: Hex, loanId: bigint):
 export function measureSlotFill(r: SlotFillReview, logs: readonly Log[], diamond: Hex, w: SlotFillWords, copy: Copy): LegOutcome[] {
   const { format, text } = copy;
   const loan = filledLoan(logs, diamond, r.offer.creator);
-  if (loan === null) return [{ status: 'not-done', label: format('lendNow.legNoLoan', { id: r.offerId.toString() }), reason: text('lendNow.noLoan') }];
+  if (loan === null) return [missing(format('lendNow.legNoLoan', { id: r.offerId.toString() }), text('lendNow.noLoan'))];
   const label = format('lendNow.legLoan', { id: loan.loanId.toString(), amount: w.amount(r.offer.lendingAsset, loan.principal) });
   const legs: LegOutcome[] = [{ status: 'done', label }];
   const credit = spentCredit(logs, diamond, loan.loanId);

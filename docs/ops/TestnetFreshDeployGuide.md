@@ -199,7 +199,8 @@ Keys and accounts:
   `REWARD_LAPSE_WINDOW_SECONDS`, `REWARD_DISPATCH_CUTOFF_GAP_SECONDS`
   (DeploymentRunbook "3b. Reward config wiring").
 - Oracle/rig: `<PREFIX>_WETH_ADDRESS`, `<PREFIX>_ETH_USD_FEED`,
-  `<PREFIX>_SEQUENCER_UPTIME_FEED`, `VPFI_STABLE_FEED_SYMBOLS` +
+  `<PREFIX>_SEQUENCER_UPTIME_FEED` (leave unset: no testnet has a published
+  one; see "Testnet sequencer feed" in the configure phase), `VPFI_STABLE_FEED_SYMBOLS` +
   `<PREFIX>_<SYM>_FEED`, `<PREFIX>_PAA_QUOTE_ASSETS`,
   `<PREFIX>_UNISWAP_V3_FACTORY`; the mock rig reads the same
   `<PREFIX>_WETH_ADDRESS` (one name everywhere since the hardening fix of
@@ -207,7 +208,7 @@ Keys and accounts:
   default; BNBTestnetDeploy.md "Chain-specific quirks"). Optional `FAUCET_*` reuse vars
   (DeployTestnetMocks.s.sol).
 - BNB only: `BNB_TESTNET_UNISWAP_V3_ROUTER` (**required** by `swap-adapters` on
-  97). `INITIAL_SETTLERS` is ignored on 97 and unused on Base/Arb Sepolia (no 0x
+  97). `DEPLOY_AGGREGATOR_ADAPTERS` stays unset on every testnet (no 0x or 1inch
   backend there).
 - Optional gas: `<SLUG>_GAS_PRICE_WEI` (BNB defaults to 1 gwei) and
   `<SLUG>_PRIORITY_GAS_PRICE_WEI` (defaults to the pinned price whenever a
@@ -223,8 +224,7 @@ Keys and accounts:
   rehearsal Diamond (never the live one; §8).
 - `ETHERSCAN_API_KEY` — only if verifying sources.
 - Must NOT be set: `DEPLOY_SKIP_ARTIFACTS` (refused on a live broadcast),
-  `SKIP_VPFI`/`CONFIGURE_VPFI_PEG` (forced off by configure; VPFI stays
-  unpriced at launch, #884).
+  `SKIP_VPFI` (forced off by configure).
 
 ### 1.3 Funded accounts per chain
 
@@ -559,8 +559,8 @@ bash contracts/script/deploy-testnet.sh bnb-testnet --phase swap-adapters
 
 Deploys `DeployUniV3Adapter.s.sol` (PancakeSwap V3) at adapter index 0; skips
 0x/1inch on 97 (`phase_swap_adapters`). Base/Arb Sepolia: skip this phase (no
-0x backend, no v1 SwapRouter; their route is the rig's MockSwapAdapter —
-`phase_testnet_mocks` comment).
+0x backend, and no Uniswap pools for the test tokens; their route is the
+rig's MockSwapAdapter — `phase_testnet_mocks` comment).
 
 ### 3.5 testnet-mocks (every chain, BEFORE configure)
 
@@ -581,6 +581,19 @@ Before this phase, pin the approved position NFT pictures and set their env
 vars (`NFT_CONTRACT_IMAGE`, the two `NFT_DEFAULT_IMAGE_*` and all fourteen
 `NFT_IMAGE_<SIDE>_<STATUS>`: seventeen in all, none left unset). The files and the mapping are in DeploymentRunbook "0a. Position NFT
 pictures"; testnet uses the same set and the same pinned CID as mainnet.
+
+**Testnet sequencer feed (Arbitrum Sepolia).** To rehearse a sequencer outage,
+deploy the switchable uptime feed first; configure then puts it in the price
+guard. The admin key alone switches it (`setDown`, `setReadable`), and the
+script refuses every mainnet. From `contracts/`:
+
+```bash
+forge script script/DeployTestnetSequencerFeed.s.sol \
+  --rpc-url "$ARB_SEPOLIA_RPC_URL" --broadcast --slow
+```
+
+Leave it up and readable outside a rehearsal: while it is down or not readable,
+and for one hour after, no price is trusted on that network.
 
 ```bash
 bash contracts/script/deploy-testnet.sh <slug> --phase configure

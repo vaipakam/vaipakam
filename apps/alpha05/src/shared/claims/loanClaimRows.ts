@@ -17,7 +17,7 @@ import { AdminFacetABI, LoanFacetABI } from '@vaipakam/contracts/abis';
 import type { LoanDetails } from '../positions/loanView';
 import { readManagerOf } from '../protection/manager';
 import type { PayoutRow, Payouts } from '../positions/reads';
-import { claimLanes, sideOpen, type ClaimLane, type ClaimSide, type SideClaim } from './loanClaim';
+import { sideOpen, type ClaimLane, type ClaimSide, type SideClaim } from './loanClaim';
 import { readSideClaim } from './loanClaimReview';
 import { answerOrNull } from '../reads/answer';
 
@@ -59,19 +59,9 @@ async function readRow(c: PublicClient, diamond: Hex, p: PayoutRow, listed: bool
       holder,
       manager: holder === null ? null : await readManagerOf(c, diamond, holder, at.blockNumber),
     })),
-    // With the loan's shape, so a basket closed in kind is read with it.
-    readSideClaim(c, diamond, p.loanId, p.side, at, { status: Number(loan.status), assetType: Number(loan.assetType) }),
+    readSideClaim(c, diamond, p.loanId, p.side, at, loan.lenderTokenId),
   ]);
-  const lanes = claim
-    ? claimLanes(p.side, claim, {
-        assetType: Number(loan.assetType),
-        principalAsset: loan.principalAsset,
-        prepayAsset: loan.prepayAsset,
-        tokenId: loan.tokenId,
-        quantity: loan.quantity,
-      })
-    : [];
-  return { loanId: p.loanId, side: p.side, listed, loan, ...held, claim, lanes };
+  return { loanId: p.loanId, side: p.side, listed, loan, ...held, claim, lanes: claim?.parts ?? [] };
 }
 
 export async function readLoanClaimRows(c: PublicClient, diamond: Hex, payouts: Payouts): Promise<LoanClaimRows> {
@@ -85,7 +75,7 @@ export async function readLoanClaimRows(c: PublicClient, diamond: Hex, payouts: 
   ]);
   // A received position is listed once its claim is confirmed open; one
   // that could not be read stays, said to be unread.
-  const kept = received.filter((r) => r.claim === null || r.loan === null || sideOpen(r.side, r.claim, Number(r.loan.assetType)));
+  const kept = received.filter((r) => r.claim === null || r.loan === null || sideOpen(r.side, r.claim));
   return {
     paused,
     rows: [...listed, ...kept].sort((a, b) => (a.loanId < b.loanId ? -1 : a.loanId > b.loanId ? 1 : a.side === b.side ? 0 : a.side === 'lender' ? -1 : 1)),

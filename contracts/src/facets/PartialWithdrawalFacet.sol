@@ -3,6 +3,7 @@
 pragma solidity ^0.8.29;
 
 import {LibRefinanceRequest} from "../libraries/LibRefinanceRequest.sol";
+import {LibLiveOrder} from "../libraries/LibLiveOrder.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibPriceRead} from "../libraries/LibPriceRead.sol";
 import {LibEntitlement} from "../libraries/LibEntitlement.sol";
@@ -10,6 +11,9 @@ import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
 import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
 import {LibAuth} from "../libraries/LibAuth.sol";
+import {LibLoanOnTime} from "../libraries/LibLoanOnTime.sol";
+import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
+import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibConsolidation} from "../libraries/LibConsolidation.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
@@ -19,6 +23,9 @@ import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 import {DiamondPausable} from "../libraries/LibPausable.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
+import {IBasketHealth} from "../interfaces/IBasketHealth.sol";
+import {IBasketLienHost} from "../interfaces/IBasketLienHost.sol";
+import {BasketFacet} from "./BasketFacet.sol";
 import {OracleFacet} from "./OracleFacet.sol";
 import {VaultFactoryFacet} from "./VaultFactoryFacet.sol";
 import {CollateralLienFacet} from "./CollateralLienFacet.sol";
@@ -59,6 +66,31 @@ contract PartialWithdrawalFacet is DiamondReentrancyGuard, DiamondPausable, IVai
         uint256 newLtv
     );
 
+    /// @notice #4537 — the holder released `amount` of `asset` from leg
+    ///         `legIndex` of a basket loan into their vault, free to use.
+    ///         The movement itself, with what arrived, is the outflow host's
+    ///         `VaultOutflow` (reason `PARTIAL_WITHDRAWAL`).
+    /// @param borrower The holder: whose vault received it.
+    /// @param vaultOwner Whose vault held it (normally the holder's own; the
+    ///        amount then only becomes free there).
+    /// @param newLegAmount The leg's amount after the release.
+    /// @param newHf The loan's Health Factor after it (1e18).
+    /// @param powerValue What the legs left can borrow (1e18 numeraire).
+    /// @param debtValue The debt now (1e18 numeraire), at or below that.
+    /// @custom:event-category state-change/loan-mutation
+    event BasketCollateralWithdrawn(
+        uint256 indexed loanId,
+        address indexed borrower,
+        address indexed asset,
+        uint256 legIndex,
+        uint256 amount,
+        uint256 newLegAmount,
+        uint256 newHf,
+        uint256 powerValue,
+        uint256 debtValue,
+        address vaultOwner
+    );
+
     // Facet-specific errors (shared errors inherited from IVaipakamErrors)
     error AmountTooHigh();
     /// @notice #951 (Codex #959 round-5) — a live lender-sale listing pins the
@@ -76,7 +108,9 @@ contract PartialWithdrawalFacet is DiamondReentrancyGuard, DiamondPausable, IVai
      *      Moving it to a wallet is the holder's own vault withdrawal.
      *      Reverts if illiquid, low HF, or high LTV post-withdrawal, and
      *      AssetPaused while the loan's principal or collateral asset is
-     *      paused (#3887).
+     *      paused (#3887). Refused while the loan is late
+     *      ({LibLoanOnTime}): past its due date, or with an interest payment
+     *      past its date and short.
      *      Emits PartialCollateralWithdrawn.
      * @param loanId The active loan ID.
      * @param amount The collateral amount to withdraw (must <= max withdrawable).
@@ -98,7 +132,7 @@ contract PartialWithdrawalFacet is DiamondReentrancyGuard, DiamondPausable, IVai
         // T-090 v1.1 (#389) §5.8 — partial withdraws reduce
         // `loan.collateralAmount` mid-auction; same baseline-drift
         // problem as `addCollateral`. Block while live.
-        LibVaipakam.assertNoLiveIntentCommit(loanId);
+        LibLiveOrder.makeWay(loanId, LibLiveOrder.OrderEnd.CollateralWithdrawn, msg.sender);
         // #2407 — refused while a live refinance request targets the loan.
         LibRefinanceRequest.assertNone(loanId);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
@@ -130,7 +164,13 @@ contract PartialWithdrawalFacet is DiamondReentrancyGuard, DiamondPausable, IVai
         // aligns the authority with the entitlement. Common case
         // (`msg.sender == loan.borrower == NFT owner`) is unchanged.
         LibAuth.requireBorrowerNftOwner(loan);
+        // A locked account's position gives up no collateral: what leaves the
+        // loan is free balance, and lowering the loan's cover is the kind of
+        // step a lock exists to stop.
+        LibProtectedAccount.requireNotLocked(LibPositionNFT.ownerOf(loan.borrowerTokenId));
         if (loan.status != LibVaipakam.LoanStatus.Active) revert LoanNotActive();
+        // While a loan is late, none of its collateral leaves it this way.
+        LibLoanOnTime.requireOnTime(loan);
         if (amount == 0 || amount > LibLoanCollateral.amount(loan))
             revert AmountTooHigh();
         // #3887 — the amount that may leave is sized from the loan's two
@@ -139,17 +179,7 @@ contract PartialWithdrawalFacet is DiamondReentrancyGuard, DiamondPausable, IVai
         LibFacet.requireLoanAssetsNotPaused(loan);
 
         // Check liquidity: Must be liquid
-        (bool liqSuccess, bytes memory liqResult) = LibPriceRead.trySelfRead(
-            abi.encodeWithSelector(
-                OracleFacet.checkLiquidity.selector,
-                LibLoanCollateral.asset(loan)
-            )
-        );
-        if (
-            !liqSuccess ||
-            abi.decode(liqResult, (LibVaipakam.LiquidityStatus)) !=
-            LibVaipakam.LiquidityStatus.Liquid
-        ) revert IlliquidAsset();
+        _requireLiquid(LibLoanCollateral.asset(loan));
 
         // Simulate post-withdrawal HF and LTV using a single oracle/decimals load
         uint256 tempCollateral = LibLoanCollateral.amount(loan) - amount;
@@ -223,11 +253,94 @@ contract PartialWithdrawalFacet is DiamondReentrancyGuard, DiamondPausable, IVai
     }
 
     /**
+     * @notice Releases `amount` of `asset`, one of basket loan `loanId`'s
+     *         collateral assets, into the borrower position holder's vault.
+     * @dev    {partialWithdrawCollateral} for a loan that holds several
+     *         assets, with the same caller and the same freezes. The whole
+     *         loan is read again at the legs that would be left: every one of
+     *         them must be liquid and priced now, none paused, the health
+     *         factor must stay at or above the loan's opening minimum, and
+     *         what the legs can borrow (their opening limits, the weakest-leg
+     *         share in force) must still cover the debt.
+     *         {BasketFacet.maxBasketWithdrawable} gives the most it allows.
+     * @param loanId The active basket loan.
+     * @param asset  The leg to release from.
+     * @param amount How much to release.
+     */
+    function withdrawBasketCollateral(uint256 loanId, address asset, uint256 amount)
+        external
+        nonReentrant
+        whenNotPaused
+    {
+        LibVaipakam._assertNotSanctioned(msg.sender);
+        LibLiveOrder.makeWay(loanId, LibLiveOrder.OrderEnd.CollateralWithdrawn, msg.sender);
+        LibRefinanceRequest.assertNone(loanId);
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.Loan storage loan = s.loans[loanId];
+        uint256 index = LibLoanCollateral.requireLeg(loan, asset);
+        if (s.loanToSaleOfferId[loanId] != 0) revert SaleListingActive();
+        LibConsolidation.consolidateToHolder(loanId, false, LibConsolidation.Ctx.Tier2CloseOut);
+        LibAuth.requireBorrowerNftOwner(loan);
+        // A locked account's position gives up no collateral: what leaves the
+        // loan is free balance, and lowering the loan's cover is the kind of
+        // step a lock exists to stop.
+        LibProtectedAccount.requireNotLocked(LibPositionNFT.ownerOf(loan.borrowerTokenId));
+        if (loan.status != LibVaipakam.LoanStatus.Active) revert LoanNotActive();
+        // While a loan is late, none of its collateral leaves it this way.
+        LibLoanOnTime.requireOnTime(loan);
+
+        LibVaipakam.BasketLeg[] memory legs = LibLoanCollateral.basketLegs(loanId);
+        if (amount == 0 || amount > legs[index].amount) revert AmountTooHigh();
+        LibFacet.requireLoanAssetsNotPaused(loan);
+        uint256[] memory left = new uint256[](legs.length);
+        for (uint256 i; i < legs.length; ++i) {
+            if (legs[i].amount != 0) _requireLiquid(legs[i].asset);
+            left[i] = i == index ? legs[i].amount - amount : legs[i].amount;
+        }
+        (uint256 newHf,,) = IBasketHealth(address(this)).basketHealthFactorOf(
+            loanId, left, _calculateCurrentBorrowBalance(loan)
+        );
+        if (newHf < LibVaipakam.effectiveLoanMinHealthFactor(loan.minHealthFactorAtInit)) revert HealthFactorTooLow();
+        (uint256 powerValue, uint256 debtValue) = BasketFacet(address(this)).basketBorrowingPowerOf(loanId, left);
+        if (powerValue < debtValue) revert LTVExceeded();
+
+        // The lien falls first, so the outflow finds the amount free.
+        LibFacet.crossFacetCall(
+            abi.encodeCall(IBasketLienHost.decrementBasketLegLien, (loanId, index, amount)), bytes4(0)
+        );
+        LibVaultOutflow.toPositionHolder(
+            loan.borrower,
+            LibVaultOutflow.ERC20,
+            asset,
+            0,
+            amount,
+            loanId,
+            loan.borrowerTokenId,
+            OutflowReason.PARTIAL_WITHDRAWAL
+        );
+        LibLoanCollateral.reduceLeg(loan, index, amount);
+        emit BasketCollateralWithdrawn(
+            loanId, msg.sender, asset, index, amount, left[index], newHf, powerValue, debtValue, loan.borrower
+        );
+    }
+
+    /// @dev Refuse collateral `asset` that is not liquid now, or whose
+    ///      liquidity cannot be read.
+    function _requireLiquid(address asset) private view {
+        (bool ok, bytes memory ret) =
+            LibPriceRead.trySelfRead(abi.encodeWithSelector(OracleFacet.checkLiquidity.selector, asset));
+        if (!ok || abi.decode(ret, (LibVaipakam.LiquidityStatus)) != LibVaipakam.LiquidityStatus.Liquid) {
+            revert IlliquidAsset();
+        }
+    }
+
+    /**
      * @notice View function to calculate the maximum withdrawable collateral amount.
      * @dev Simulates withdrawals to find max amount where HF >= min and LTV <= loanInitMaxLtvBps.
      *      Binary search for efficiency (gas-optimized).
      *      Returns 0 for illiquid assets, and while the loan's principal or
-     *      collateral asset is paused (#3887).
+     *      collateral asset is paused (#3887) or the loan is late
+     *      ({LibLoanOnTime}).
      * @param loanId The loan ID.
      * @return maxAmount The maximum withdrawable collateral amount.
      */
@@ -244,6 +357,10 @@ contract PartialWithdrawalFacet is DiamondReentrancyGuard, DiamondPausable, IVai
         ) return 0;
         // #3887 — nothing may be withdrawn while either asset is paused.
         if (LibFacet.isLoanAssetPaused(loan)) return 0;
+        // Nor while the loan is late.
+        if (!LibLoanOnTime.isOnTime(loan)) return 0;
+        // Nor while the holder's account is locked or recovered.
+        if (LibProtectedAccount.positionLocked(loan.borrowerTokenId)) return 0;
 
         // Illiquid: 0
         (bool success, bytes memory result) = LibPriceRead.trySelfRead(

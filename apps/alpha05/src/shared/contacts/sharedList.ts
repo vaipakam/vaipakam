@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { looksAlike } from '../address/lookalike';
 import { contactFor, CONTACTS_MAX, type Contact } from './contacts';
-import { deviceStore } from '../device/deviceStore';
+import { deviceStore, storedRows, type DeviceRecord, type ParsedRecord } from '../device/deviceStore';
 import { readSignedList, WIRE_VERSION, type SharedList, type SignedList, type ListWallet } from '@vaipakam/wallet-lists';
 export * from '@vaipakam/wallet-lists';
 
@@ -79,35 +79,37 @@ export function listStanding(incoming: SharedList, kept: readonly KeptList[]): L
 }
 
 /** Kept lists read back: each row re-read through the wire rules, one per
- *  owner and id (the first kept). Signatures were checked when saved. */
-export function parseKeptLists(raw: string | null): KeptList[] {
-  if (raw === null) return [];
-  let rows: unknown;
-  try {
-    rows = JSON.parse(raw);
-  } catch {
-    return [];
-  }
-  if (!Array.isArray(rows)) return [];
+ *  owner and id (the first kept), with a row that does not pass set aside as
+ *  stored. Signatures were checked when saved. Null when the text is not a
+ *  list of rows. */
+export function parseKeptLists(raw: string): ParsedRecord<KeptList[]> | null {
+  const rows = storedRows(raw);
+  if (rows === null) return null;
   const out: KeptList[] = [];
-  for (const r of rows as Record<string, unknown>[]) {
-    if (r === null || typeof r !== 'object' || typeof r.savedAt !== 'number') continue;
+  const aside: unknown[] = [];
+  for (const row of rows) {
+    const r = (row !== null && typeof row === 'object' ? row : {}) as Record<string, unknown>;
     const s = readSignedList({ ...r, v: WIRE_VERSION });
-    if ('problem' in s || out.some((k) => sameList(k.list, s.list))) continue;
+    if (typeof r.savedAt !== 'number' || 'problem' in s) {
+      aside.push(row);
+      continue;
+    }
+    if (out.some((k) => sameList(k.list, s.list))) continue;
     out.push({ ...s, savedAt: r.savedAt });
   }
-  return out;
+  return { value: out, aside };
 }
 
 /** The one device-store rule (`deviceStore.ts`): every change starts from
  *  the stored lists, so a stale or equal version is refused against what is
  *  stored now, not against a copy another tab has since moved past; the
  *  first listener after none reads them again; a refused write is kept for
- *  this visit and stated (`keptListsStored`). */
+ *  this visit and stated (`keptListsStored`); lists that cannot be read are
+ *  never written over. */
 const store = deviceStore<KeptList[]>({
   key: SHARED_LISTS_KEY,
   parse: parseKeptLists,
-  serialize: (next) => JSON.stringify(next.map(({ list, signature, savedAt }) => ({ list, signature, savedAt }))),
+  serialize: (next, aside) => JSON.stringify([...next.map(({ list, signature, savedAt }) => ({ list, signature, savedAt })), ...aside]),
   empty: [],
 });
 
@@ -120,10 +122,21 @@ export function keptListsStored(): boolean {
   return store.stored();
 }
 
+/** Whether the stored lists can be read, and so changed, now. */
+export function keptListsReadable(): boolean {
+  return store.readable();
+}
+
+/** Replace lists that cannot be read with none. */
+export function startNewKeptLists(): void {
+  store.startNew();
+}
+
 /**
  * Keep a list whose signature was checked: a new one is added, a newer
  * version of a kept one replaces it. Refuses (returns false) a stale or
- * equal version, so a replay of an old link cannot roll a list back.
+ * equal version, so a replay of an old link cannot roll a list back, and any
+ * list while the stored ones cannot be read.
  */
 export function keepList(s: SignedList, now = Date.now()): boolean {
   return store.change((kept) => {
@@ -144,6 +157,12 @@ export function subscribeKeptLists(l: () => void): () => void {
 }
 
 const EMPTY: KeptList[] = [];
+const EMPTY_RECORD: DeviceRecord<KeptList[]> = { state: 'ok', value: EMPTY, aside: [] };
+
+/** The kept lists with whether they could be read and the rows set aside. */
+export function useKeptListsRecord(): DeviceRecord<KeptList[]> {
+  return useSyncExternalStore(store.subscribe, store.record, () => EMPTY_RECORD);
+}
 
 export function useKeptLists(): KeptList[] {
   return useSyncExternalStore(store.subscribe, store.read, () => EMPTY);

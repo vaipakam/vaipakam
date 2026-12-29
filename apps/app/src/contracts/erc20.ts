@@ -5,7 +5,7 @@
  * — OfferCreateFacet / RepayFacet pull from the caller via
  * transferFrom, so the Diamond is always the spender.
  */
-import { useQuery } from '@tanstack/react-query';
+import { useQueries, useQuery } from '@tanstack/react-query';
 import { erc20Abi } from 'viem';
 import type { PublicClient, WalletClient } from 'viem';
 import { usePublicClient } from 'wagmi';
@@ -33,16 +33,13 @@ export function isAddressLike(v: string): v is `0x${string}` {
   return ADDRESS_RE.test(v);
 }
 
-/** symbol + decimals for a token on the current read chain. Returns
- *  no data while loading and `isError` when the address is not an
- *  ERC-20 (used by forms to say so before the user signs anything). */
-export function useTokenMeta(tokenAddress: string | undefined) {
-  const { readChain } = useActiveChain();
-  const publicClient = usePublicClient({ chainId: readChain.chainId });
+/** The one read of a token's symbol + decimals on a chain, for a hook that
+ *  reads one token or several. No data while loading; `isError` when the
+ *  address is not an ERC-20 (forms say so before the user signs anything). */
+function tokenMetaQuery(chainId: number, publicClient: PublicClient | undefined, tokenAddress: string | undefined) {
   const valid = tokenAddress !== undefined && isAddressLike(tokenAddress);
-
-  return useQuery({
-    queryKey: ['tokenMeta', readChain.chainId, tokenAddress?.toLowerCase()],
+  return {
+    queryKey: ['tokenMeta', chainId, tokenAddress?.toLowerCase()],
     enabled: valid && Boolean(publicClient),
     staleTime: Infinity,
     retry: 1,
@@ -57,7 +54,24 @@ export function useTokenMeta(tokenAddress: string | undefined) {
       // for every screen; one with nothing usable shows as its address.
       return { address, symbol: cleanTokenLabel(symbol) || shortAddress(address), decimals };
     },
-  });
+  };
+}
+
+/** symbol + decimals for a token on the current read chain. */
+export function useTokenMeta(tokenAddress: string | undefined) {
+  const { readChain } = useActiveChain();
+  const publicClient = usePublicClient({ chainId: readChain.chainId });
+  return useQuery(tokenMetaQuery(readChain.chainId, publicClient as PublicClient | undefined, tokenAddress));
+}
+
+/** The same for several tokens: a lookup by address, undefined while a token
+ *  is unread or can't be read. */
+export function useTokenMetas(tokenAddresses: readonly string[]): (token: string) => TokenMeta | undefined {
+  const { readChain } = useActiveChain();
+  const publicClient = usePublicClient({ chainId: readChain.chainId });
+  const list = [...new Set(tokenAddresses.map((t) => t.toLowerCase()))];
+  const metas = useQueries({ queries: list.map((t) => tokenMetaQuery(readChain.chainId, publicClient as PublicClient | undefined, t)) });
+  return (token) => metas[list.indexOf(token.toLowerCase())]?.data;
 }
 
 /** Wallet balance of a token on the wallet's active chain. */
@@ -356,7 +370,7 @@ async function ensureAllowanceInFlow(opts: {
     if (value > 0n && isChainOnlyBuild(import.meta.env)) {
       const chainId = walletClient.chain?.id ?? publicClient.chain?.id;
       if (chainId !== undefined) {
-        noteFlowApproval(opts.flow, { kind: 'erc20', chainId, token, owner, spender }, isStaleFlow(opts.flow));
+        noteFlowApproval(opts.flow, { chainId, token, owner, spender }, isStaleFlow(opts.flow));
       }
     }
     // Report BEFORE waiting — see onWrote's contract. The hash goes with
@@ -464,14 +478,14 @@ export async function restoreAllowance(
     // moved it and it is not this step's to restore (Codex #4636 r14).
     const chainId = opts.walletClient.chain?.id ?? opts.publicClient.chain?.id;
     if (chainId !== undefined) {
-      flowApprovalSettled(opts.flow, { kind: 'erc20', chainId, token: opts.token, owner: opts.owner, spender: opts.spender });
+      flowApprovalSettled(opts.flow, { chainId, token: opts.token, owner: opts.owner, spender: opts.spender });
     }
     return done;
   } catch (err) {
     const wroteSomething = opts.wrote !== null && opts.wrote !== opts.previous;
     const chainId = opts.walletClient.chain?.id ?? opts.publicClient.chain?.id;
     if (wroteSomething && chainId !== undefined && isChainOnlyBuild(import.meta.env)) {
-      noteStandingApproval({ kind: 'erc20', chainId, token: opts.token, owner: opts.owner, spender: opts.spender });
+      noteStandingApproval({ chainId, token: opts.token, owner: opts.owner, spender: opts.spender });
     }
     throw err;
   }

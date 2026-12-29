@@ -11,7 +11,7 @@
  * none. The few settings whose zero means "none set" are written as such
  * ("unset", "off"), never as 0.
  */
-import type { ProtocolKnobKey } from '@vaipakam/lib/protocolKnobs';
+import { FEE_LEVELS, type ProtocolKnobKey } from '@vaipakam/lib/protocolKnobs';
 import type { CopyKey } from '../copy/useCopy';
 import { formatBps, formatExact, formatSpan, formatUnits, formatUtc } from '../ui/format';
 import type { SettingValue } from './snapshot';
@@ -78,8 +78,10 @@ export type SettingFormat =
   | 'wad'
   /** #3606 — a trade size in the pricing anchor, scaled by 1e6. */
   | 'pad'
-  /** #3606 — a VPFI price in ETH wei per whole VPFI. */
-  | 'ethPerVpfi'
+  /** A multiple, in hundredths (500 = 5 times). */
+  | 'multipleX100'
+  /** The announced fee rises that have not applied yet. */
+  | 'feeRises'
   /** #3606 — a network id, written as the bare number. */
   | 'chainId';
 
@@ -99,6 +101,8 @@ export const SETTINGS: Readonly<Record<SettingKey, SettingSpec>> = {
   // #4226 — the opening fee's settings beyond the first-period rate.
   lifFirstPeriodDays: s('fees', 'days'),
   lifYearlyBps: s('fees', 'bps'),
+  lifYearlyLimitBps: s('fees', 'bps'),
+  waitingFeeRises: s('fees', 'feeRises'),
   lifMatcherFeeBps: s('fees', 'bps'),
   liquidationHandlingFeeBps: s('liquidation', 'bps'),
   maxLiquidationSlippageBps: s('liquidation', 'bps'),
@@ -160,14 +164,11 @@ export const SETTINGS: Readonly<Record<SettingKey, SettingSpec>> = {
   feeEntitlementActive: s('fees', 'switch'),
   tariffKPerLifYear: s('fees', 'wad'),
   rewardHaircutBps: s('rewards', 'bps'),
-  vpfiDiscountWeiPerVpfi: s('fees', 'ethPerVpfi', 'unset'),
-  vpfiDiscountEthPriceAsset: s('fees', 'address', 'unset'),
   rewardMessenger: s('rewards', 'address', 'unset'),
   rewardBaseChainId: s('rewards', 'chainId'),
   isCanonicalRewardChain: s('rewards', 'yesNo'),
   // #3606 — internal-match liquidation.
   internalMatchEnabled: s('liquidation', 'switch'),
-  externalLiquidationPriorityWindowBps: s('liquidation', 'bps'),
   internalMatchIncentivePerLegBps: s('liquidation', 'bps'),
   internalMatchIncentiveSet: s('liquidation', 'yesNo'),
   // #3606 — loan-to-value by market depth.
@@ -182,10 +183,18 @@ export const SETTINGS: Readonly<Record<SettingKey, SettingSpec>> = {
   tier1MaxInitLtvBps: s('risk', 'bps'),
   tier2MaxInitLtvBps: s('risk', 'bps'),
   tier3MaxInitLtvBps: s('risk', 'bps'),
-  // Liquidation sizing and discounts.
-  partialLiqTargetHfCeilingBps: s('liquidation', 'hfBps'),
-  partialLiqDeepUnderwaterHfBps: s('liquidation', 'hfBps'),
-  partialLiqDustFloorNumeraire: s('liquidation', 'numeraire', 'off'),
+  // The figures of a loan opened now: its cap, its line and how much an
+  // asset may be lent.
+  capLineMarginBps: s('risk', 'bps'),
+  leastCapBps: s('risk', 'bps'),
+  lendingLimitX100: s('risk', 'multipleX100'),
+  // How a liquidation ends a loan, and the per-tier lines and discounts.
+  closingLineBps: s('liquidation', 'hfBps'),
+  closingTargetBps: s('liquidation', 'hfBps'),
+  verySmallDebt: s('liquidation', 'numeraire'),
+  tier1LiquidationLtvBps: s('liquidation', 'bps'),
+  tier2LiquidationLtvBps: s('liquidation', 'bps'),
+  tier3LiquidationLtvBps: s('liquidation', 'bps'),
   tier1LiqDiscountBps: s('liquidation', 'bps'),
   tier2LiqDiscountBps: s('liquidation', 'bps'),
   tier3LiqDiscountBps: s('liquidation', 'bps'),
@@ -253,6 +262,38 @@ function symbolOf(hex: string): string | null {
   return out;
 }
 
+type FeeLevel = (typeof FEE_LEVELS)[number];
+type FeePart = FeeLevel extends infer F ? (F extends { fee: infer N extends string; parts: readonly (infer P extends string)[] } ? `${N}.${P}` : never) : never;
+/** Compile-time proof that every part of every fee has a name in the copy
+ *  catalog, so an announced rise is always written by name. */
+const _named: `console.feePart.${FeePart}` extends CopyKey ? true : never = true;
+void _named;
+
+/** One fee figure, by what its part's name says it counts. */
+function feeFigure(part: string, n: bigint, w: ValueWords): string {
+  if (part.endsWith('Bps')) return `${formatBps(n)}%`;
+  if (part.endsWith('Days')) return w.format('console.value.days', { days: formatExact(n, 0) });
+  return `${formatExact(n, 18)} VPFI`;
+}
+
+/** The announced rises: each figure that changes, what it is now, what it
+ *  becomes and when. Null when the list is not of that shape. */
+function writeFeeRises(value: SettingValue, w: ValueWords): string | null {
+  if (!Array.isArray(value)) return null;
+  const parts: string[] = [];
+  for (const r of value) {
+    if (typeof r !== 'object' || r === null || Array.isArray(r)) return null;
+    const level = FEE_LEVELS.find((f) => f.fee === r.fee);
+    const part = level?.parts.find((p) => p === r.part);
+    const [now, then, at] = [bigOf(r.inForce ?? ''), bigOf(r.announced ?? ''), bigOf(r.effectiveAt ?? '')];
+    if (!level || !part || now === null || then === null || at === null) return null;
+    if (now === then) continue;
+    const name = w.text(`console.feePart.${level.fee}.${part}` as CopyKey);
+    parts.push(w.format('console.value.feeRise', { name, now: feeFigure(part, now, w), then: feeFigure(part, then, w), at: formatUtc(at) }));
+  }
+  return parts.length === 0 ? w.text('console.value.noFeeRise') : parts.join('; ');
+}
+
 /**
  * A setting's value as the page writes it. A value whose kind does not
  * match the setting's format is written raw with a note, never coerced: a
@@ -265,6 +306,7 @@ export function writeValue(key: SettingKey, value: SettingValue, w: ValueWords):
     return typeof value === 'boolean' ? w.text(value ? 'console.value.on' : 'console.value.off') : raw();
   }
   if (spec.format === 'yesNo') return typeof value === 'boolean' ? w.text(value ? 'console.value.yes' : 'console.value.no') : raw();
+  if (spec.format === 'feeRises') return writeFeeRises(value, w) ?? raw();
   if (spec.format === 'graceBuckets') {
     if (!Array.isArray(value)) return raw();
     if (value.length === 0) return w.text('console.value.graceDefault');
@@ -319,8 +361,8 @@ export function writeValue(key: SettingKey, value: SettingValue, w: ValueWords):
       return formatUnits(n, 18);
     case 'pad':
       return w.format('console.value.pad', { amount: formatExact(n, 6) });
-    case 'ethPerVpfi':
-      return w.format('console.value.ethPerVpfi', { amount: formatExact(n, 18) });
+    case 'multipleX100':
+      return w.format('console.value.multiple', { times: formatExact(n, 2) });
     case 'hfBps':
       return formatUnits(n, 4);
     case 'seconds':

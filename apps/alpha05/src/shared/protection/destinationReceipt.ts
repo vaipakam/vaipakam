@@ -57,7 +57,7 @@ export function destinationReceipt(r: DestinationReview, saved: SavedAddress | n
   } else if (r.action === 'apply') {
     rows.push({
       label: text('dest.rowWindow'),
-      value: pend === null || m === null ? unknown : { kind: 'text', text: formatUtc(pend.maturesAt + m.delaySeconds) },
+      value: pend === null || pend.lapsesAt === 0 ? unknown : { kind: 'text', text: formatUtc(pend.lapsesAt) },
       binding: false,
     });
     consequences.push(text('dest.applyWhat'), text('dest.addStill'));

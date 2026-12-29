@@ -33,6 +33,9 @@ import { dateSooner, PAYOFF_MIN_LEAD_SECONDS, readLoanFacts } from './repayRevie
 import { answerOrNull } from '../reads/answer';
 import { readVaultPayFacts, vaultPayNote } from '../vault/vaultPay';
 import { readRepaidChange, type RiskChange } from '../risk/riskChange';
+import { partCap } from './window';
+import type { RepayWindow } from '../eligibility/repay';
+import { ORDER_STEP } from '../positions/positionNft';
 
 type Hex = `0x${string}`;
 
@@ -48,15 +51,18 @@ export interface PartialReview {
   lenderHolder: Hex | null;
   borrowerHolder: Hex | null;
   graceEnd: bigint | null;
+  /** Whether the protocol takes a repayment now, by its own answer; null
+   *  when unread. */
+  repayWindow: RepayWindow | null;
   /** The effective due date; null when unread. */
   maturity: bigint | null;
   borrowerLock: number | null;
   /** #4245 — whether the pending swap-to-repay order can no longer fill;
    *  null when none is pending or unread. */
   swapOrderDead: boolean | null;
-  /** Whether the pending order is one anyone posted in the grace period,
-   *  which the repayment takes down; null when none is pending or unread. */
-  orderByAnyone: boolean | null;
+  /** Whether the pending order comes down for this step (true) or refuses it
+   *  (false); null when none is pending or it was not read. */
+  orderGivesWay: boolean | null;
   refinanceLive: boolean | null;
   /** The principal part chosen. */
   amount: bigint;
@@ -121,7 +127,7 @@ export async function readPartialReview(
 ): Promise<PartialReview> {
   const account = own.account;
   const r = <T>(fn: (c: PublicClient) => Promise<T>) => own.read(fn).then((x) => x.value);
-  const facts = await r((c) => readLoanFacts(c, diamond, loanId));
+  const facts = await r((c) => readLoanFacts(c, diamond, loanId, { step: ORDER_STEP.RepaidInPart, by: account }));
   const { loan } = facts;
   const scheduled = loan.periodicInterestCadence !== 0;
   const [risk, periodic] = await r((c) =>
@@ -147,7 +153,7 @@ export async function readPartialReview(
     return { healthFactor, ltvBps, change };
   });
   const floor = risk ? minimumPart(loan.principal, BigInt(risk.minPartialBps)) : null;
-  const cap = facts.graceEnd;
+  const cap = partCap(facts);
   const payoff = await r(async (c): Promise<Payoff> => {
     const fresh = await readPayoff(c, diamond, loanId, cap);
     if (keepBy === null) return fresh;
@@ -184,10 +190,11 @@ export async function readPartialReview(
       allowsPartialRepay: loan.allowsPartialRepay,
       borrowerHolder: facts.borrowerHolder,
       graceEnd: facts.graceEnd,
+      repayWindow: facts.repayWindow,
       chainNow: payoff.chainNow,
       borrowerLock: facts.borrowerLock,
       swapOrderDead: facts.swapOrderDead,
-      orderByAnyone: facts.orderByAnyone,
+      orderGivesWay: facts.orderGivesWay,
       refinanceLive: facts.refinance ? facts.refinance.live : null,
     },
     account,
@@ -201,11 +208,12 @@ export async function readPartialReview(
     lenderHolder: facts.lenderHolder,
     borrowerHolder: facts.borrowerHolder,
     graceEnd: facts.graceEnd,
+    repayWindow: facts.repayWindow,
     maturity: facts.maturity,
     risk: figures,
     borrowerLock: facts.borrowerLock,
     swapOrderDead: facts.swapOrderDead,
-    orderByAnyone: facts.orderByAnyone,
+    orderGivesWay: facts.orderGivesWay,
     refinanceLive: facts.refinance ? facts.refinance.live : null,
     amount,
     floor,
@@ -273,7 +281,7 @@ export function partialChanged(a: PartialReview, b: PartialReview, copy: Pick<Co
     a.borrowerHolder !== b.borrowerHolder ||
     a.borrowerLock !== b.borrowerLock ||
     a.swapOrderDead !== b.swapOrderDead ||
-    a.orderByAnyone !== b.orderByAnyone ||
+    a.orderGivesWay !== b.orderGivesWay ||
     dateSooner(a.graceEnd, b.graceEnd) ||
     a.refinanceLive !== b.refinanceLive
   )
@@ -284,7 +292,7 @@ export function partialChanged(a: PartialReview, b: PartialReview, copy: Pick<Co
   if (a.source === 'vault') {
     if (a.loan.borrower !== b.loan.borrower || !sameVaultPay(a.vault, b.vault, partialVaultNeed(b))) return text('vaultPay.changed');
   } else if (a.allowance !== b.allowance || a.approvalSteps !== b.approvalSteps || partialFunds(a) !== partialFunds(b)) return text('repay.changedFunds');
-  if (a.verdict.state !== b.verdict.state || a.verdict.refusals[0]?.code !== b.verdict.refusals[0]?.code) return text('repay.changedVerdict');
+  if (a.repayWindow !== b.repayWindow || a.verdict.state !== b.verdict.state || a.verdict.refusals[0]?.code !== b.verdict.refusals[0]?.code) return text('repay.changedVerdict');
   return null;
 }
 

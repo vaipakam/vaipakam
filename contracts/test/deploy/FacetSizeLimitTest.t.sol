@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {VaultLimit} from "../../src/vault/VaultLimit.sol";
+import {VaultOwnLimits} from "../../src/vault/VaultOwnLimits.sol";
 import {Test} from "forge-std/Test.sol";
 import {console} from "forge-std/console.sol";
 import {DiamondFacetNames} from "./DiamondFacetNames.sol";
@@ -8,18 +10,24 @@ import {LaunchGate} from "../../src/governance/LaunchGate.sol";
 import {LaunchCrossChainChecks} from "../../src/governance/LaunchCrossChainChecks.sol";
 import {LaunchPriceChecks} from "../../src/governance/LaunchPriceChecks.sol";
 import {PriceGuard} from "../../src/oracle/PriceGuard.sol";
+import {PriceGuardRules} from "../../src/oracle/PriceGuardRules.sol";
 import {PriceGuardReader} from "../../src/oracle/PriceGuardReader.sol";
 import {SequencerOutageClock} from "../../src/oracle/SequencerOutageClock.sol";
+import {SequencerOutageRecord} from "../../src/oracle/SequencerOutageRecord.sol";
 import {RateReference} from "../../src/oracle/reference/RateReference.sol";
 import {RateReferenceReads} from "../../src/oracle/reference/RateReferenceReads.sol";
 import {VaipakamFeedRegistry} from "../../src/oracle/VaipakamFeedRegistry.sol";
 import {Erc4626RateReader} from "../../src/oracle/rate/Erc4626RateReader.sol";
 import {VaultProtection} from "../../src/vault/VaultProtection.sol";
 import {VaultRecovery} from "../../src/vault/VaultRecovery.sol";
+import {VaultReplacement} from "../../src/vault/VaultReplacement.sol";
 import {VaultLedger} from "../../src/vault/VaultLedger.sol";
 import {VaultOutsideCalls} from "../../src/vault/VaultOutsideCalls.sol";
 import {VaultCodeSet} from "../../src/vault/VaultCodeSet.sol";
+import {VaultLoanLiens} from "../../src/vault/VaultLoanLiens.sol";
 import {VaultCommitments} from "../../src/vault/VaultCommitments.sol";
+import {VaultNftArrival} from "../../src/vault/VaultNftArrival.sol";
+import {VaultProtectionReads} from "../../src/vault/VaultProtectionReads.sol";
 import {VaipakamVaultImplementation} from "../../src/VaipakamVaultImplementation.sol";
 
 /**
@@ -91,7 +99,7 @@ contract FacetSizeLimitTest is Test, DiamondFacetNames {
 
     /// @notice Every facet's runtime bytecode must be within EIP-170.
     function test_EveryFacetUnderEip170SizeLimit() public view {
-        string[187] memory facets = cutFacetNames();
+        string[204] memory facets = cutFacetNames();
         for (uint256 i; i < facets.length; ++i) {
             _assertUnderLimit(facets[i]);
         }
@@ -113,6 +121,8 @@ contract FacetSizeLimitTest is Test, DiamondFacetNames {
     function test_VaultProtectionCodeUnderSizeLimit() public view {
         _assertUnderLimit(type(VaultProtection).name);
         _assertUnderLimit(type(VaultRecovery).name);
+        _assertUnderLimit(type(VaultReplacement).name);
+        _assertUnderLimit(type(VaultOwnLimits).name);
     }
 
     /// @notice #3379 B3 — the vault code and the delegated code contracts it
@@ -123,13 +133,16 @@ contract FacetSizeLimitTest is Test, DiamondFacetNames {
     function test_VaultCodeAndLedgerUnderSizeLimit() public view {
         _assertUnderLimit(type(VaipakamVaultImplementation).name);
         _assertUnderLimit(type(VaultLedger).name);
+        _assertUnderLimit(type(VaultLimit).name);
         _assertUnderLimit(type(VaultOutsideCalls).name);
-        // The vault's creation code carries the ledger's and the outside
-        // calls' (swap and flash bodies), which it creates.
         _assertUnderLimit(type(VaultCommitments).name);
-        // #3379 B3 part 2c-2 — the code set creates the three code contracts,
-        // so its creation code carries theirs; the vault code only reads
-        // their addresses from it.
+        _assertUnderLimit(type(VaultNftArrival).name);
+        _assertUnderLimit(type(VaultLoanLiens).name);
+        _assertUnderLimit(type(VaultProtectionReads).name);
+        // #3379 B3 part 2c-2 — a creation code carries that of everything it
+        // creates: the code set carries the ledger's and the commitments',
+        // the vault code the outside calls' (swap and flash bodies), the
+        // protection reads' and the NFT receive hooks'.
         assertLe(
             type(VaipakamVaultImplementation).creationCode.length,
             EIP3860_INITCODE_LIMIT,
@@ -183,14 +196,16 @@ contract FacetSizeLimitTest is Test, DiamondFacetNames {
     }
 
     /// @notice #3437 — the price guard, the reader that runs its pricing
-    ///         path, the feed registry and the rate readers are standalone
+    ///         path, the checks of its settings, the feed registry and the rate readers are standalone
     ///         contracts no facet list names. The guard was split from its
-    ///         reader because together they did not fit, and the reader's
+    ///         reader and its checks because together they did not fit, and the reader's
     ///         sequencer outage clock from the reader for the same reason.
     function test_PriceContractsUnderSizeLimit() public view {
         _assertUnderLimit(type(PriceGuard).name);
         _assertUnderLimit(type(PriceGuardReader).name);
+        _assertUnderLimit(type(PriceGuardRules).name);
         _assertUnderLimit(type(SequencerOutageClock).name);
+        _assertUnderLimit(type(SequencerOutageRecord).name);
         _assertUnderLimit(type(VaipakamFeedRegistry).name);
         _assertUnderLimit(type(Erc4626RateReader).name);
     }
@@ -203,7 +218,7 @@ contract FacetSizeLimitTest is Test, DiamondFacetNames {
     ///         actually OVER the limit is failed by the test above, which is
     ///         where enforcement belongs.
     function test_ReportFacetsNearSizeLimit() public view {
-        string[187] memory facets = cutFacetNames();
+        string[204] memory facets = cutFacetNames();
 
         // TWO passes, critical band first (#1842). The report is read top
         // down by someone who did not come looking for it, so the facets
@@ -232,7 +247,7 @@ contract FacetSizeLimitTest is Test, DiamondFacetNames {
     ///      reason the limit test checks it: the Diamond's constructor
     ///      installs it, so it never appears in `cutFacetNames()`.
     function _reportBand(
-        string[187] memory facets,
+        string[204] memory facets,
         uint256 lo,
         uint256 hi,
         string memory label

@@ -142,9 +142,9 @@ See ADR-0001.
 facet's selectors on the Diamond. Run from `DeployDiamond.s.sol`
 at deploy time; ongoing cuts are admin-gated and timelock-routed.
 
-**DEX failover (Phase 7a)** — liquidation swap path tries 0x → 1inch
-→ Balancer → curl-direct sequentially, accepting the first
-adequately-priced quote. Reduces single-DEX dependency.
+**DEX failover (Phase 7a)** — liquidation swap path tries the routes the caller
+ranked (0x, 1inch, Uniswap V3), taking the first that delivers at
+least the minimum. Reduces single-DEX dependency.
 
 ## E
 
@@ -419,9 +419,10 @@ public function compiled into a facet is asserted to be cut into
 the Diamond, with no 4-byte collision. Part of the deploy-sanity
 suite.
 
-**Settler (0x)** — the 0x Protocol's swap router. NOT the recipient
-of the ERC-20 allowance (allowance goes to the AllowanceHolder).
-The split is enforced by `AggregatorAdapterBase`.
+**Settler (0x)** — the 0x Protocol's swap router. The protocol neither
+approves nor calls it: the 0x adapter approves and calls the
+AllowanceHolder, which passes the sale on to whichever Settler the
+quote names inside its calldata.
 
 **SSH commit signing** — verified-commit channel for `main`. Setup
 verified end-to-end 2026-05-19.

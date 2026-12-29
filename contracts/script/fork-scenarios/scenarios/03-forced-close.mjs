@@ -37,12 +37,13 @@ async function expectForcedClose(id, name, loan, receipt, before, after, collate
   check(`${id}.sold`, 'the forced close sells exactly the quoted amount and leaves the rest pledged', sold === quoted,
     `sold=${f18(sold)} quoted=${f18(quoted)} pledged=${f18(loan.collateralAmount)}`);
   const proceeds = before['lending.venue'] - after['lending.venue'];
-  const [handlingBps] = await read(ABIS.config, 'getLiquidationConfig');
-  const incentiveBps = await dynamicIncentiveBps(collateral, lending, sold, proceeds);
+  // Both rates are the loan's own, recorded when it opened.
+  const handlingBps = BigInt(loan.liquidationHandlingFeeBps);
+  const incentiveBps = await dynamicIncentiveBps(loan, collateral, lending, sold, proceeds);
   const interest = perSecondInterest(loan.principal, loan.interestRateBps, at - start);
   const fee = lateFee(loan.principal, endTime, at);
   const w = forcedCloseWaterfall({
-    proceeds, incentiveBps, handlingBps, treasuryFeeBps: loan.treasuryFeeBpsAtInit,
+    proceeds, incentiveBps, handlingBps, treasuryFeeBps: loan.treasuryFeeBps,
     principal: loan.principal, interest, fee,
   });
   // The ledger row is recorded; the WATERFALL is returned, so a caller that

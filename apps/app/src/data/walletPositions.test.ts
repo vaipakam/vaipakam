@@ -35,7 +35,7 @@ describe('sortCheckAnswers (#4358)', () => {
       // 8: retired — a closed position keeps its owner
       ok(ME), ok(true), summary(), ok(0),
       // the holder lock
-      ok(true),
+      ok([true, true, false, false]),
     ];
     const out = sortCheckAnswers(84532, ME, ids, answers);
     expect(out.positions).toEqual([
@@ -52,14 +52,21 @@ describe('sortCheckAnswers (#4358)', () => {
     expect(out.holderLocked).toBeNull();
   });
 
+  it('reads a holder held by their vault as held, and one whose vault did not answer as unknown', () => {
+    const lockOf = (hold: boolean[]) => sortCheckAnswers(1, ME, [5n], [ok(ME), ok(false), summary(), ok(0), ok(hold)]).holderLocked;
+    expect(lockOf([true, false, true, false])).toBe(true);
+    expect(lockOf([true, false, false, true])).toBeNull();
+    expect(lockOf([false, false, false, false])).toBe(false);
+  });
+
   it('counts a token whose holder read failed as unverified, never dropping it in silence', () => {
-    const out = sortCheckAnswers(1, ME, [5n], [fail, ok(false), summary(), ok(0), ok(false)]);
+    const out = sortCheckAnswers(1, ME, [5n], [fail, ok(false), summary(), ok(0), ok([false, false, false, false])]);
     expect(out.positions).toEqual([]);
     expect(out.unverified).toBe(1);
   });
 
   it('keeps a confirmed token whose summary or route could not be read, saying so', () => {
-    const out = sortCheckAnswers(1, ME, [5n], [ok(ME), ok(false), fail, fail, ok(false)]);
+    const out = sortCheckAnswers(1, ME, [5n], [ok(ME), ok(false), fail, fail, ok([false, false, false, false])]);
     expect(out.positions).toEqual([
       { chainId: 1, tokenId: '5', isLender: null, loanId: null, offerId: null, status: null, route: null },
     ]);

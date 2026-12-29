@@ -18,7 +18,7 @@ import { exactTokenAmount, tokenAmount, type TokenMetaMap } from '../reads/token
 import { readTerms, termsUrl, type TermsState } from '../terms/terms';
 import { allowanceSteps } from '../tx/approval';
 import { allowanceMoved, approvalFlow } from '../tx/approvalFlow';
-import type { LegOutcome } from '../tx/outcome';
+import { missing, type LegOutcome } from '../tx/outcome';
 import { askAfter } from '../tx/simulate';
 import { readValidUntil } from '../tx/deadline';
 import { ApprovalWindowChoice, useApprovalWindow } from '../tx/ApprovalWindow';
@@ -33,15 +33,12 @@ import { pageHandoff } from '../../routes/pageMap';
 import { tariffStoreKeys, type ArmContext } from './ArmTariff';
 import { createdOffer } from './postOutcome';
 import { guardPostLeg, postCall } from './guardPost';
-import { proveOfferPost, readCommitVault } from './vaultCommit';
+import { freshNonce, offerPostHash, offerSetAside, proveOfferPost, readCommitVault, sendProof, type VaultProof } from './vaultCommit';
 import { erc20Pair, nftCollateralPair, type RiskNeed } from '../risk/riskAccess';
-import { nftApproval } from '../tx/nftApproval';
-import { operatorApproval } from '../tx/operatorApproval';
-import { quantityMoved, tokenMoved } from '../nft/nft';
-import { assetName } from '../reads/tokens';
+import { nftAsideLegs, nftRestingLegs, nftSend, nftStopReason } from '../tx/nftSend';
+import { nftRoute } from '../nft/nftStake';
 import { RiskGate, RiskStepFlow } from '../risk/RiskAccessStep';
 import {
-  approvalPrompts,
   changedBetween,
   CREATE_ABI,
   lockedName,
@@ -89,8 +86,10 @@ interface PostOfferProps {
  * after an approval, the approval is put back (best effort, stated either
  * way). The outcome is measured from the transaction's own logs: the
  * request or offer recorded, and the stake that moved into the vault. An
- * ERC-721 collateral (NFT-13) is approved for that one token only, never the
- * collection, and moving it into the vault clears the approval by itself.
+ * NFT collateral (NFT-13, #4988) is never approved: the wallet sends it to
+ * its own vault, naming this exact request, and that send stands in place
+ * of the signature; one that rests in the vault already is set aside by the
+ * signature alone.
  */
 export function PostOffer({ flowKey, draft, chain, own, meta, terms, onEdit, onClose }: PostOfferProps) {
   const copy = useCopy();
@@ -125,39 +124,17 @@ export function PostOffer({ flowKey, draft, chain, own, meta, terms, onEdit, onC
    *  AcceptOffer): a sent request that reverts leaves it standing.
    *  `since` is the block the approval mined in, so a put-back never reads
    *  the approval as it stood before it. */
-  const approvalLeft = useRef<
-    { kind: 'erc20'; token: Hex; prior: bigint; amount: bigint; since: bigint | null } | { kind: 'erc721'; token: Hex; tokenId: bigint; prior: Hex | null; since: bigint } | null
-  >(null);
-  /** An ERC-1155 operator approval this flow granted for the request alone
-   *  (NFT-13): taken back on every ending, the request's success included,
-   *  by the tracker's release step. `since` is the block the grant mined in. */
-  const grantLeft = useRef<{ token: Hex; tokenId: bigint; since: bigint } | null>(null);
-  const holdGrant = (v: { token: Hex; tokenId: bigint; since: bigint } | null) => {
-    grantLeft.current = v;
-  };
+  const approvalLeft = useRef<{ token: Hex; prior: bigint; amount: bigint; since: bigint | null } | null>(null);
+  /** The NFT this flow sent to the vault, by name, until the request that
+   *  sets it aside confirms: what a stop has to say about it. */
+  const resting = useRef<string | null>(null);
 
   const amt = (asset: Hex, v: bigint) => tokenAmount(v, asset, meta, format);
   // Every digit: what an approval is sent for, and the two figures a
   // measured-outcome mismatch compares (shortened, both could read the same).
   const exact = (asset: Hex, v: bigint) => exactTokenAmount(v, asset, meta, format);
   const { readAllowance, allowanceIo, approveExactly, putBack } = approvalFlow({ own, config, chainId: chain.chainId, diamond, copy, exactAmount: exact, setStep });
-  /** The one-token approval for an ERC-721 collateral. */
-  const tokenApproval = (asset: Hex, tokenId: bigint) =>
-    nftApproval(
-      { own, config, chainId: chain.chainId, diamond, copy, tokenName: format('asset.nft', { asset: assetName(asset, meta), id: String(tokenId) }), setStep },
-      asset,
-      tokenId,
-    );
-
-  /** The collection-wide approval an ERC-1155 collateral needs. Its revoke
-   *  prompt is named as the last of the flow's numbered steps. */
-  const operator = (asset: Hex, tokenId: bigint, say?: (what: string) => void) =>
-    operatorApproval(
-      { own, config, chainId: chain.chainId, diamond, copy, collection: assetName(asset, meta), setStep: (what) => (what === null || !say ? setStep(what) : say(what)) },
-      asset,
-      tokenId,
-    );
-  /** The flow's numbered prompts, kept across the tracker's release step. */
+  /** The flow's numbered prompts, kept across the tracker's put-back. */
   const counter = useRef<{ n: number; total: number }>({ n: 0, total: 0 });
 
   // #3770: a contract wallet chooses how long its owners have to approve.
@@ -176,41 +153,32 @@ export function PostOffer({ flowKey, draft, chain, own, meta, terms, onEdit, onC
       const stake = stakeOfDraft(r.draft);
       const h = r.holding;
       approvalLeft.current = null;
-      holdGrant(null);
+      resting.current = null;
 
       // 1. The approval, when needed: exactly the collateral for an ERC-20,
-      //    judged by the allowance each step leaves (shared/tx/approval), or
-      //    the one token for an ERC-721, judged by the approval it reads
-      //    after (shared/tx/nftApproval), or, for an ERC-1155 token, the
-      //    operator approval for this request alone, taken back on every
-      //    ending (shared/tx/operatorApproval). Each is read again first, so
-      //    a change since the review stops before any prompt, and a stop
-      //    puts back exactly what the wallet had right before.
-      // The block the approval landed in: the dry run below is asked at or
-      // after it, so a node that has not seen it cannot refuse the post.
-      let approvedAt: bigint | null = null;
-      if (h.kind === 'erc721') {
-        const ap = tokenApproval(collateral, h.tokenId);
-        const now = await ap.read();
-        const needed = !(now.approvedForAll || (now.approved !== null && now.approved.toLowerCase() === diamond.toLowerCase()));
-        if ((needed ? 1 : 0) !== approvalPrompts(r)) throw allowanceMoved(copy);
-        if (needed) {
-          say(format('nftApproval.step', { token: format('asset.nft', { asset: assetName(collateral, meta), id: String(h.tokenId) }) }));
-          const since = await ap.approve(now.approved);
-          approvedAt = since;
-          approvalLeft.current = { kind: 'erc721', token: collateral, tokenId: h.tokenId, prior: now.approved, since };
-        }
-      } else if (h.kind === 'erc1155') {
-        const ap = operator(collateral, h.tokenId, say);
-        const now = await ap.read();
-        if ((now.approvedForAll ? 0 : 2) !== approvalPrompts(r)) throw allowanceMoved(copy);
-        if (!now.approvedForAll) {
-          say(format('operatorApproval.step', { collection: assetName(collateral, meta) }));
-          const since = await ap.grant();
-          approvedAt = since;
-          holdGrant({ token: collateral, tokenId: h.tokenId, since });
-        }
-      } else {
+      //    judged by the allowance each step leaves (shared/tx/approval). It
+      //    is read again first, so a change since the review stops before
+      //    any prompt, and a stop puts back exactly what the wallet had
+      //    right before. An NFT is never approved: where it is is read again,
+      //    and the vault it is sent to exists before it leaves the wallet
+      //    (shared/tx/nftSend).
+      // The block the step before the post landed in: the dry run below is
+      // asked at or after it, so a node that has not seen it cannot refuse.
+      let since: bigint | null = null;
+      const nft =
+        h.kind === 'nft'
+          ? {
+              stake: h.stake,
+              name: lockedName(h, collateral, meta, format),
+              io: nftSend({ own, config, chainId: chain.chainId, diamond, copy, tokenName: lockedName(h, collateral, meta, format), say }),
+            }
+          : null;
+      let vault: Hex | null = null;
+      if (nft !== null) {
+        const at = await nft.io.ready(nft.stake);
+        vault = at.vault;
+        since = at.since;
+      } else if (h.kind === 'erc20') {
         // An ERC-20 stake: the collateral for a request, the amount for an offer.
         const token = stake.asset;
         const lock = stake.amount;
@@ -219,15 +187,15 @@ export function PostOffer({ flowKey, draft, chain, own, meta, terms, onEdit, onC
         const steps = prior < lock ? await allowanceSteps(io, prior, lock) : [];
         if (steps.length !== h.approvalSteps) throw allowanceMoved(copy);
         if (steps.length > 0) {
-          const since = await approveExactly(io, token, lock, prior);
-          approvedAt = since;
-          approvalLeft.current = { kind: 'erc20', token, prior, amount: lock, since };
+          since = await approveExactly(io, token, lock, prior);
+          approvalLeft.current = { token, prior, amount: lock, since };
         }
       }
 
-      // What was approved is put back by the tracker, on every ending.
+      // What was approved is put back by the tracker, on every ending; an NFT
+      // that arrived stays in the vault, and the stop says so.
       const stop = (reason: string): never => {
-        throw stopped('RequestStopped', reason);
+        throw stopped('RequestStopped', nftStopReason(reason, resting.current, copy));
       };
 
       // The deadline (#3412) is read from the chain's clock now, so the
@@ -240,7 +208,16 @@ export function PostOffer({ flowKey, draft, chain, own, meta, terms, onEdit, onC
       // 2. The vault commitment (#3379): the wallet signs exactly this
       //    request or offer and what it sets aside, in its vault's own
       //    domain, good until the deadline and once. It moves nothing; the
-      //    vault holds the set-aside only under it.
+      //    vault holds the set-aside only under it. An NFT the wallet sends
+      //    names the same commitment with the send itself, which stands in
+      //    place of the signature.
+      let proof: VaultProof;
+      if (nft !== null && vault !== null && nftRoute(nft.stake).kind === 'send') {
+        const nonce = freshNonce();
+        since = await nft.io.sendAndWait(nft.stake, vault, offerPostHash(sent, offerSetAside(sent, 0n), nonce, validUntil));
+        resting.current = nft.name;
+        proof = sendProof(nonce, validUntil);
+      } else {
       const proved = await proveOfferPost(
         {
           chainId: chain.chainId,
@@ -254,13 +231,15 @@ export function PostOffer({ flowKey, draft, chain, own, meta, terms, onEdit, onC
       );
       if (proved.kind === 'no-vault') return stop(format('vaultCommit.noVault', { reason: refusalFromError(proved.error).reason }));
       if (proved.kind === 'not-signed') return stop(format(k.stoppedAfterApproval, { reason: refusalFromError(proved.error).reason }));
+        proof = proved.proof;
+      }
 
-      // 3. The dry run with the approval and the signature in place: the
-      //    protocol's verdict on the whole request, collateral pull and
-      //    commitment included. With a guard, the post is the batch that
+      // 3. The dry run with the approval or the NFT's send, and the proof, in
+      //    place: the protocol's verdict on the whole request, collateral
+      //    and commitment included. With a guard, the post is the batch that
       //    arms it (guardPost).
-      const call = postCall(CREATE_ABI, sent, r.draft.parsed.guardBps, validUntil, proved.proof);
-      const dry = await askAfter(own, approvedAt, (c, blockNumber) => c.simulateContract({ address: diamond, ...call, account, blockNumber }));
+      const call = postCall(CREATE_ABI, sent, r.draft.parsed.guardBps, validUntil, proof);
+      const dry = await askAfter(own, since, (c, blockNumber) => c.simulateContract({ address: diamond, ...call, account, blockNumber }));
       if (dry.kind === 'reverted') return stop(format(k.dryRunRefused, { reason: refusalFromError(dry.error).reason }));
       if (dry.kind === 'unreadable') return stop(format('flow.unreadable', { reason: dry.reason }));
 
@@ -269,30 +248,18 @@ export function PostOffer({ flowKey, draft, chain, own, meta, terms, onEdit, onC
       try {
         return await sendWrite(config, { address: diamond, ...call, chainId: chain.chainId, account });
       } catch (e) {
-        throw stoppedSend('RequestStopped', e, (reason) => format(k.stoppedAfterApproval, { reason }));
+        throw stoppedSend('RequestStopped', e, (reason) => nftStopReason(format(k.stoppedAfterApproval, { reason }), resting.current, copy));
       }
     },
-    approvalStands: () => approvalLeft.current !== null || grantLeft.current !== null,
+    approvalStands: () => approvalLeft.current !== null,
     unwind: async () => {
       const left = approvalLeft.current;
       approvalLeft.current = null;
       if (!left) return null;
-      if (left.kind === 'erc721') {
-        const after = await tokenApproval(left.token, left.tokenId).putBack(left.prior, left.since);
-        return cleanUpLeg(after, text('nftApproval.legBack'));
-      }
       const after = await putBack(left.token, left.prior, left.amount, left.since);
       return cleanUpLeg(after, format('approval.legBack', { amount: exact(left.token, left.prior) }));
     },
-    release: async () => {
-      const left = grantLeft.current;
-      holdGrant(null);
-      if (!left) return null;
-      const say = (what: string) => setStep(format('flow.stepOf', { n: String(++counter.current.n), total: String(counter.current.total), what }));
-      const after = await operator(left.token, left.tokenId, say).revoke(left.since);
-      return cleanUpLeg(after, format('operatorApproval.leg', { collection: assetName(left.token, meta) }));
-    },
-    held: () => (grantLeft.current ? format('operatorApproval.pendingNote', { collection: assetName(grantLeft.current.token, meta) }) : null),
+    landedBefore: async () => nftRestingLegs(resting.current, copy),
     measure: async (receipt, at) => {
       if (!review) return [];
       const r = review;
@@ -310,7 +277,7 @@ export function PostOffer({ flowKey, draft, chain, own, meta, terms, onEdit, onC
         if (r.draft.parsed.tariff) setArmContext({ identity: r.identity, offerId: id, choice: r.draft.parsed.tariff });
         legs.push({ status: 'done', label: format(POST_KEYS[r.draft.side].legOffer, { id: id.toString() }) });
       } else {
-        legs.push({ status: 'not-done', label: text(POST_KEYS[r.draft.side].legNoOffer), reason: text(POST_KEYS[r.draft.side].noOffer) });
+        legs.push(missing(text(POST_KEYS[r.draft.side].legNoOffer), text(POST_KEYS[r.draft.side].noOffer)));
       }
       // #3358: the guard the post armed, as recorded for the offer it made.
       legs.push(...guardPostLeg(r.draft.parsed, receipt.logs, diamond, id, copy));
@@ -325,24 +292,10 @@ export function PostOffer({ flowKey, draft, chain, own, meta, terms, onEdit, onC
       } catch {
         vault = null;
       }
-      if (vault === null) {
+      if (h.kind === 'nft') {
+        legs.push(...nftAsideLegs(h.stake, receipt.logs, vault, lockLabel, tokenName, copy));
+      } else if (vault === null) {
         legs.push({ status: 'unknown', label: lockLabel, reason: text('accept.vaultUnknown') });
-      } else if (h.kind === 'erc721') {
-        // The token's own Transfer log, from this wallet to the vault.
-        legs.push(
-          tokenMoved(receipt.logs, collateral, h.tokenId, account, vault)
-            ? { status: 'done', label: lockLabel }
-            : { status: 'not-done', label: lockLabel, reason: format('request.tokenNotLocked', { token: tokenName }) },
-        );
-      } else if (h.kind === 'erc1155') {
-        // The token's own TransferSingle / TransferBatch logs, from this
-        // wallet to the vault, for exactly the quantity.
-        const units = quantityMoved(receipt.logs, collateral, h.tokenId, account, vault);
-        legs.push(
-          units === h.quantity
-            ? { status: 'done', label: lockLabel }
-            : { status: 'not-done', label: lockLabel, reason: format('request.unitsNotLocked', { moved: String(units), expected: String(h.quantity), id: String(h.tokenId) }) },
-        );
       } else {
         const locked = moved(receipt.logs, stake.asset, account, vault);
         const lv = legVerdict(locked, stake.amount);
@@ -613,17 +566,17 @@ function TransferLine({ review }: { review: PostReview }) {
   const t = review.transfer;
   const h = review.holding;
   if (h.kind === 'erc20') return null;
-  const id = String(h.tokenId);
+  const id = String(h.stake.tokenId);
   if (t.kind === 'moves')
     return (
       <p className="tier-b" data-testid="nft-transfer-probe" data-probe="moves">
-        {format(t.by === 'protocol' ? 'request.transferMoves' : 'request.transferMovesHolder', { id, block: String(t.blockNumber) })}
+        {format('nftSend.moves', { id, block: String(t.blockNumber) })}
       </p>
     );
   if (t.kind === 'unread')
     return (
       <p className="tier-a" data-testid="nft-transfer-probe" data-probe="unread">
-        {format('request.transferUnread', { id, reason: t.reason })}
+        {format('nftSend.transferUnread', { id, reason: t.reason })}
       </p>
     );
   return null;

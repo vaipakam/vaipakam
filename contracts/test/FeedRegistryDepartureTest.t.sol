@@ -134,6 +134,23 @@ contract FeedRegistryDepartureTest is Test {
         assertFalse(d, "the asset kept a source across the proposal");
     }
 
+    /// @notice More removals than one read may walk leave the answer not
+    ///         known, said as such (a departure with no moment), never as "has
+    ///         not left"; a departure already found on the way stands.
+    /// @custom:spec PRC-542 extra
+    function test_moreRemovalsThanTheReadWalks_isNotKnown() public {
+        _run(_one(_c(ETH, address(0), address(linkEth), "LINK / ETH", 18)));
+        uint64 from = reg.epoch();
+        uint256 walked = reg.MAX_DEPARTURE_CHECKS();
+        for (uint256 i; i <= walked; ++i) {
+            _addUsd();
+            _run(_one(_c(USD, address(linkUsd), address(0), "", 8)));
+        }
+        (bool d, uint64 at) = _departed(from);
+        assertTrue(d, "not known is never \"has not left\"");
+        assertEq(at, 0, "and names no moment");
+    }
+
     /// @custom:spec PRC-542 extra
     function test_leavingAndReturning_keepsTheDeparture() public {
         _addUsd();

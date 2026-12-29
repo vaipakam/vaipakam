@@ -14,13 +14,13 @@
  */
 import { formatEther, parseAbi, parseEther, type Hex } from 'viem';
 import type { Page } from '@playwright/test';
-import { scenario, txDeadline } from '../lib/chain';
+import { scenario, sendNftToVault, txDeadline } from '../lib/chain';
 import { accountFor } from '../lib/wallets';
 import { connectWallet, expect, test } from '../lib/wallet';
 import { createOfferSigned } from '@vaipakam/anvil-harness/offerPost';
 import { ageOffer } from '@vaipakam/anvil-harness/lending';
 
-const NFT_ABI = parseAbi(['function mint(address to, uint256 tokenId)', 'function approve(address to, uint256 tokenId)']);
+const NFT_ABI = parseAbi(['function mint(address to, uint256 tokenId)']);
 const TOKEN_ABI = parseAbi(['function mint(address to, uint256 amount)', 'function balanceOf(address owner) view returns (uint256)']);
 const ZERO: Hex = '0x0000000000000000000000000000000000000000';
 
@@ -62,7 +62,7 @@ test('an empty rental book offers the faucet; an owner lists an NFT and a renter
   // The owner lists an NFT for rent: 2 tokens a day for 5 days.
   const tokenId = freshId(testInfo.project.name);
   await sc.write('lender', nft, NFT_ABI, 'mint', [owner, tokenId]);
-  await sc.write('lender', nft, NFT_ABI, 'approve', [sc.diamond, tokenId]);
+  await sendNftToVault(sc, 'lender', nft, tokenId);
   const fee = parseEther('2');
   const created = await createOfferSigned(sc, 'lender',
     {
@@ -155,6 +155,7 @@ test('an empty rental book offers the faucet; an owner lists an NFT and a renter
   await expect(receipt).toContainText('Unused rent and the whole buffer come back to you as a claim');
   await expect(receipt).toContainText('None: a rental has no collateral and no health factor');
   await expect(receipt).toContainText('You never own this NFT');
+  await expect(receipt).toContainText('Apps that read it can see you as the renter');
   await expect(receipt).toContainText('the rental closes by itself and your buffer is yours to claim. Until then you can close it from its page');
   await expect(receipt).toContainText('Wallet prompts: 3.');
   await fitsWidth(page);

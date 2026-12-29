@@ -2,6 +2,10 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {Vm} from "forge-std/Vm.sol";
+import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
+import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
+import {LibTestGrace} from "./helpers/LibTestGrace.sol";
 import {SetupTest} from "./SetupTest.t.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {VaultDepositoryFacet} from "../src/facets/VaultDepositoryFacet.sol";
@@ -25,6 +29,8 @@ import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 import {MockSanctionsList} from "./mocks/MockSanctionsList.sol";
 import {LibTestListingExecutor} from "./helpers/LibTestListingExecutor.sol";
+import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
+import {LibOfferListing} from "../src/libraries/LibOfferListing.sol";
 
 /**
  * @notice T-086 Round-8 (#358) §19.9 — facet-level integration tests for
@@ -122,6 +128,58 @@ contract OfferParallelSaleFacetTest is SetupTest {
         vm.stopPrank();
     }
 
+    /// @dev `by` posts the default listing on the scaffolded offer.
+    function _post(address by) internal returns (bytes32) {
+        vm.prank(by);
+        return OfferParallelSaleFacet(address(diamond)).postParallelSaleListing(
+            uint96(OFFER_ID), SAFE_ASK, conduitKey, _emptyFeeLegs()
+        );
+    }
+
+    /// @dev Record `loanId` as opened from the offer and run the step loan
+    ///      creation runs for an offer with a listing.
+    function _bind(uint256 loanId) internal {
+        TestMutatorFacet(address(diamond)).setOfferIdToLoanId(OFFER_ID, loanId);
+        vm.prank(address(diamond));
+        OfferParallelSaleFacet(address(diamond)).bindOfferListingToLoan(uint96(OFFER_ID), loanId);
+    }
+
+    /// @dev A minimal open loan from the offer, its borrower side on a new token.
+    function _openLoan(uint256 loanId, uint256 borrowerTokenId, address borrower) internal {
+        LibVaipakam.Loan memory loan;
+        loan.id = loanId;
+        loan.status = LibVaipakam.LoanStatus.Active;
+        loan.offerId = OFFER_ID;
+        loan.principalAsset = principalAsset;
+        loan.borrower = borrower;
+        loan.borrowerTokenId = borrowerTokenId;
+        TestMutatorFacet(address(diamond)).setLoan(loanId, loan);
+        TestMutatorFacet(address(diamond)).mintNFTRaw(borrower, borrowerTokenId);
+        LibVaipakam.Offer memory o = _baseOffer();
+        o.accepted = true;
+        TestMutatorFacet(address(diamond)).setOffer(OFFER_ID, o);
+        _bind(loanId);
+    }
+
+    function _listing() internal view returns (bytes32 hash, bool live, address seller, uint256 loanId) {
+        (hash, live, seller, loanId,,) = OfferParallelSaleFacet(address(diamond)).offerListing(uint96(OFFER_ID));
+    }
+
+    function _assertNotLive() internal {
+        (, bool live, address seller,) = _listing();
+        assertFalse(live, "not live");
+        assertEq(seller, address(0), "no seller named");
+        assertFalse(PrepayListingFacet(address(diamond)).isOfferListingLive(uint96(OFFER_ID)), "marketplace read");
+        bytes memory notLive =
+            abi.encodeWithSelector(LibOfferListing.OfferListingNotLive.selector, uint96(OFFER_ID));
+        vm.startPrank(address(mockExecutor));
+        vm.expectRevert(notLive);
+        PrepayListingFacet(address(diamond)).requireOfferListingLive(uint96(OFFER_ID));
+        vm.expectRevert(notLive);
+        PrepayListingFacet(address(diamond)).executorOpenListingGrant(0, uint96(OFFER_ID), conduit);
+        vm.stopPrank();
+    }
+
     // ─── Scaffolding helpers ────────────────────────────────────────────
 
     /// @dev Build a parallel-sale-ready Offer struct. Sets every field
@@ -211,8 +269,8 @@ contract OfferParallelSaleFacetTest is SetupTest {
     /// so the holder can withdraw them (the only exit).
     function test_preLoanSaleProceeds_creditTheHoldersFreeBalance() public {
         _scaffoldDefaultOffer();
-        address executor = makeAddr("offerSaleExecutor");
-        TestMutatorFacet(address(diamond)).setOfferPrepayListingExecutorRaw(uint96(OFFER_ID), executor);
+        _post(borrowerHolder);
+        address executor = address(mockExecutor);
         uint256 proceeds = 3 ether;
         ERC20Mock(mockERC20).mint(address(diamond), proceeds);
         uint256 before = VaultDepositoryFacet(address(diamond)).getDepositoryHolding(borrowerHolder, mockERC20, 0);
@@ -226,6 +284,37 @@ contract OfferParallelSaleFacetTest is SetupTest {
             "proceeds are the holder's free balance"
         );
         assertEq(IERC20(mockERC20).balanceOf(borrowerVaultAddr), proceeds, "proceeds in the holder's vault");
+    }
+
+    /// @notice A listing posted on an offer sells no longer than the offer
+    ///         itself: at the offer's end time it is not live, whatever the
+    ///         sale order's own end is.
+    function test_listing_endsWithItsOffer() public {
+        _scaffoldDefaultOffer();
+        _post(borrowerHolder);
+        uint256 endsAt = _baseOffer().expiresAt;
+
+        vm.warp(endsAt - 1);
+        (, bool live, address seller,) = _listing();
+        assertTrue(live, "live to the last second");
+        assertEq(seller, borrowerHolder);
+
+        vm.warp(endsAt);
+        _assertNotLive();
+    }
+
+    /// @notice Once a loan opened from the offer, the offer's end time says
+    ///         nothing about the sale: the loan has its own clock.
+    function test_listing_outlivesTheOffersEndOnceALoanOpened() public {
+        _scaffoldDefaultOffer();
+        _post(borrowerHolder);
+        uint256 endsAt = _baseOffer().expiresAt;
+        _openLoan(5_151, 955_151, borrowerHolder);
+
+        vm.warp(endsAt);
+        (, bool live,, uint256 loanId) = _listing();
+        assertTrue(live, "still live");
+        assertEq(loanId, 5_151);
     }
 
     // ─── 2. Precondition revert paths ───────────────────────────────────
@@ -280,6 +369,47 @@ contract OfferParallelSaleFacetTest is SetupTest {
         OfferParallelSaleFacet(address(diamond)).postParallelSaleListing(
             uint96(OFFER_ID), expectedMinAsk - 1, conduitKey, _emptyFeeLegs()
         );
+    }
+
+    /// @dev An offer past its last date opens no loan, so nothing is listed
+    ///      under it.
+    function test_postParallelSaleListing_refusesAnExpiredOffer() public {
+        LibVaipakam.Offer memory o = _baseOffer();
+        o.expiresAt = uint64(block.timestamp + 1 days);
+        _scaffoldOffer(o);
+        vm.warp(block.timestamp + 1 days);
+        vm.prank(borrowerHolder);
+        vm.expectRevert(
+            abi.encodeWithSelector(OfferAcceptFacet.OfferExpired.selector, OFFER_ID, o.expiresAt)
+        );
+        OfferParallelSaleFacet(address(diamond)).postParallelSaleListing(
+            uint96(OFFER_ID), SAFE_ASK, conduitKey, _emptyFeeLegs()
+        );
+    }
+
+    /// @dev A grace period that is not whole days counts in full in the
+    ///      floor.
+    function test_preLoanFloor_countsAPartDayOfGrace() public {
+        _scaffoldDefaultOffer();
+        uint256 grace = 3 days + 12 hours;
+        LibVaipakam.GraceBucket[] memory rows = LibTestGrace.rows(address(diamond), false);
+        rows[2].graceSeconds = grace; // a 30-day loan's row
+        vm.prank(owner);
+        ConfigFacet(address(diamond)).setGraceBuckets(rows);
+        uint256 interest = Math.mulDiv(
+            PRINCIPAL_AMOUNT * INTEREST_RATE_BPS, DURATION_DAYS * 1 days + grace, 365 days * 10_000
+        );
+        vm.prank(borrowerHolder);
+        (bool ok, bytes memory ret) = address(diamond).call(
+            abi.encodeCall(
+                OfferParallelSaleFacet.postParallelSaleListing, (uint96(OFFER_ID), 1, conduitKey, _emptyFeeLegs())
+            )
+        );
+        assertFalse(ok, "an ask of 1 is below the floor");
+        bytes memory args = new bytes(ret.length - 4);
+        for (uint256 i; i < args.length; ++i) args[i] = ret[i + 4];
+        (,, uint256 floor) = abi.decode(args, (uint96, uint256, uint256));
+        assertGe(floor, ((PRINCIPAL_AMOUNT + interest) * (10_000 + TEST_BUFFER_BPS)) / 10_000, "the part day is in it");
     }
 
     function test_postParallelSaleListing_revertsWhenAskBelowFloor() public {
@@ -381,8 +511,10 @@ contract OfferParallelSaleFacetTest is SetupTest {
 
         // No post — release should still be a no-op (LibPrepayCleanup
         // early-returns when orderHash mapping is zero).
+        vm.recordLogs();
         vm.prank(borrowerHolder);
         OfferParallelSaleFacet(address(diamond)).releaseParallelSaleLock(uint96(OFFER_ID));
+        assertEq(vm.getRecordedLogs().length, 0, "nothing was released, so nothing is announced");
 
         // Executor saw no clears.
         // (Calling .clearOfferOrderCalls(0) on an empty array would
@@ -414,7 +546,7 @@ contract OfferParallelSaleFacetTest is SetupTest {
         loan.borrowerTokenId = borrowerTokenId;
         TestMutatorFacet(address(diamond)).setLoan(loanId, loan);
         TestMutatorFacet(address(diamond)).mintNFTRaw(borrowerHolder, borrowerTokenId);
-        TestMutatorFacet(address(diamond)).setOfferIdToLoanId(OFFER_ID, loanId);
+        _bind(loanId);
 
         // The move to the holder's vault fails (a vault withdrawal, a
         // non-standard NFT transfer).
@@ -558,7 +690,7 @@ contract OfferParallelSaleFacetTest is SetupTest {
         TestMutatorFacet(address(diamond)).setLoan(loanId, loan);
         TestMutatorFacet(address(diamond)).mintNFTRaw(lenderHolder, lenderTokenId);
         TestMutatorFacet(address(diamond)).mintNFTRaw(borrowerHolder, borrowerTokenId);
-        TestMutatorFacet(address(diamond)).setOfferIdToLoanId(OFFER_ID, loanId);
+        _bind(loanId);
     }
 
     function test_syncPrepaySaleOffer_scenarioB_flaggedBorrowerHolder_registersAndCancels()
@@ -654,7 +786,7 @@ contract OfferParallelSaleFacetTest is SetupTest {
         TestMutatorFacet(address(diamond)).setLoan(loanId, loan);
         TestMutatorFacet(address(diamond)).mintNFTRaw(cleanLender, 601);
         TestMutatorFacet(address(diamond)).mintNFTRaw(cleanBorrower, 602);
-        TestMutatorFacet(address(diamond)).setOfferIdToLoanId(OFFER_ID, loanId);
+        _bind(loanId);
 
         m.setFlagged(borrowerHolder, true); // the ORIGINAL seller, now transferred out
 
@@ -670,18 +802,20 @@ contract OfferParallelSaleFacetTest is SetupTest {
         OfferParallelSaleFacet(address(diamond)).syncPrepaySaleOffer(uint96(OFFER_ID));
     }
 
-    /// @dev PLT-064: before a loan exists a flagged seller cannot fill; once
-    ///      the offer is a loan, a flag on the earlier holder holds nobody back.
-    function test_fillScreen_earlierSellerCountsOnlyBeforeTheLoan() public {
+    /// @dev PLT-064: the fill screens the wallet the listing belongs to, before
+    ///      a loan exists; once the offer is a loan the settlement screens it.
+    function test_requireOfferListingLive_screensTheSellerBeforeTheLoan() public {
         MockSanctionsList m = new MockSanctionsList();
         _postOfferListingWithFee(m, makeAddr("cleanOfferFee"));
         m.setFlagged(borrowerHolder, true);
         vm.prank(address(mockExecutor));
         vm.expectRevert(abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, borrowerHolder));
-        PrepayListingFacet(address(diamond)).assertOfferFillNotSanctioned(uint96(OFFER_ID), borrowerHolder);
-        TestMutatorFacet(address(diamond)).setOfferIdToLoanId(OFFER_ID, 9_300);
+        PrepayListingFacet(address(diamond)).requireOfferListingLive(uint96(OFFER_ID));
+        _openLoan(9_300, 702, borrowerHolder);
+        // The holder's wait after the loan opens is over.
+        vm.warp(vm.getBlockTimestamp() + 1 days);
         vm.prank(address(mockExecutor));
-        PrepayListingFacet(address(diamond)).assertOfferFillNotSanctioned(uint96(OFFER_ID), borrowerHolder);
+        assertEq(PrepayListingFacet(address(diamond)).requireOfferListingLive(uint96(OFFER_ID)), borrowerHolder);
     }
 
     function test_syncPrepaySaleOffer_cleanRecipients_leavesListingLive() public {
@@ -730,7 +864,7 @@ contract OfferParallelSaleFacetTest is SetupTest {
         TestMutatorFacet(address(diamond)).setLoan(loanId, loan);
         TestMutatorFacet(address(diamond)).mintNFTRaw(makeAddr("partiesScenBLender"), 701);
         TestMutatorFacet(address(diamond)).mintNFTRaw(liveBorrower, 702);
-        TestMutatorFacet(address(diamond)).setOfferIdToLoanId(OFFER_ID, loanId);
+        _bind(loanId);
 
         (, address[] memory b) =
             OfferParallelSaleFacet(address(diamond)).prepaySaleOfferParties(uint96(OFFER_ID));
@@ -753,9 +887,8 @@ contract OfferParallelSaleFacetTest is SetupTest {
         TestMutatorFacet(address(diamond)).mintNFTRaw(holder, 7_801);
 
         (, address[] memory p) = OfferParallelSaleFacet(address(diamond)).prepaySaleOfferParties(uint96(OFFER_ID));
-        assertEq(p.length, 3, "fee leg, creator, holder");
-        assertEq(p[1], borrowerHolder, "the creator");
-        assertEq(p[2], holder, "the holder of the offer's token");
+        assertEq(p.length, 2, "fee leg, holder");
+        assertEq(p[1], holder, "the holder of the offer's token");
 
         m.setFlagged(holder, true);
         vm.expectEmit(true, true, false, true, address(diamond));
@@ -774,5 +907,114 @@ contract OfferParallelSaleFacetTest is SetupTest {
             )
         );
         OfferParallelSaleFacet(address(diamond)).syncPrepaySaleOffer(uint96(OFFER_ID));
+    }
+
+    // ─── A listing belongs to one position at one transfer count ────────
+
+    function test_listing_statesItsSellerWhileItStands() public {
+        _scaffoldDefaultOffer();
+        bytes32 posted = _post(borrowerHolder);
+        (bytes32 hash, bool live, address seller, uint256 loanId) = _listing();
+        assertEq(hash, posted);
+        assertTrue(live);
+        assertEq(seller, borrowerHolder);
+        assertEq(loanId, 0);
+    }
+
+    function test_listing_endsWithATransferOfTheOffersToken() public {
+        _scaffoldDefaultOffer();
+        _post(borrowerHolder);
+        LibTestPositionNFT.move(address(diamond), OFFER_TOKEN_ID, nonCreator);
+        _assertNotLive();
+        // There and back is a move all the same.
+        LibTestPositionNFT.move(address(diamond), OFFER_TOKEN_ID, borrowerHolder);
+        _assertNotLive();
+        // Nothing is credited for it either.
+        vm.prank(address(mockExecutor));
+        vm.expectRevert(abi.encodeWithSelector(LibOfferListing.OfferListingNotLive.selector, uint96(OFFER_ID)));
+        PrepayListingFacet(address(diamond)).recordOfferSaleProceeds(uint96(OFFER_ID), mockERC20, 1);
+    }
+
+    function test_listing_anyoneEndsOneThatIsNotLive_onlyItsSellerALiveOne() public {
+        _scaffoldDefaultOffer();
+        _post(borrowerHolder);
+        address anyone = makeAddr("anyone");
+        vm.prank(anyone);
+        vm.expectRevert(IVaipakamErrors.NotOfferHolder.selector);
+        OfferParallelSaleFacet(address(diamond)).releaseParallelSaleLock(uint96(OFFER_ID));
+
+        LibTestPositionNFT.move(address(diamond), OFFER_TOKEN_ID, nonCreator);
+        vm.prank(anyone);
+        OfferParallelSaleFacet(address(diamond)).releaseParallelSaleLock(uint96(OFFER_ID));
+        (bytes32 hash,,,) = _listing();
+        assertEq(hash, bytes32(0), "ended");
+    }
+
+    /// The new holder of the offer's token lists without a step in between,
+    /// and the sale's proceeds are that holder's.
+    function test_listing_newHolderPostsOverAnEndedOne() public {
+        _scaffoldDefaultOffer();
+        bytes32 first = _post(borrowerHolder);
+        LibTestPositionNFT.move(address(diamond), OFFER_TOKEN_ID, nonCreator);
+        vm.warp(vm.getBlockTimestamp() + 1);
+        vm.recordLogs();
+        bytes32 second = _post(nonCreator);
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        for (uint256 i; i < logs.length; ++i) {
+            if (logs[i].topics[0] != OfferParallelSaleFacet.PostParallelSaleListing.selector) continue;
+            assertEq(address(uint160(uint256(logs[i].topics[2]))), nonCreator, "posted by the token's holder");
+        }
+        assertTrue(first != second);
+        (, bool live, address seller,) = _listing();
+        assertTrue(live);
+        assertEq(seller, nonCreator);
+
+        ERC20Mock(mockERC20).mint(address(diamond), 1 ether);
+        vm.prank(address(mockExecutor));
+        PrepayListingFacet(address(diamond)).recordOfferSaleProceeds(uint96(OFFER_ID), mockERC20, 1 ether);
+        assertEq(VaultDepositoryFacet(address(diamond)).getDepositoryHolding(nonCreator, mockERC20, 0), 1 ether);
+    }
+
+    function test_listing_followsTheLoansBorrowerToken() public {
+        _scaffoldDefaultOffer();
+        _post(borrowerHolder);
+        _openLoan(9_400, 811, borrowerHolder);
+        (, bool live, address seller, uint256 loanId) = _listing();
+        assertTrue(live);
+        assertEq(seller, borrowerHolder);
+        assertEq(loanId, 9_400);
+        LibTestPositionNFT.move(address(diamond), 811, nonCreator);
+        _assertNotLive();
+    }
+
+    function test_listing_notLiveWhenTheLoanOpens_endsThere() public {
+        _scaffoldDefaultOffer();
+        _post(borrowerHolder);
+        LibTestPositionNFT.move(address(diamond), OFFER_TOKEN_ID, nonCreator);
+        _openLoan(9_401, 812, nonCreator);
+        (bytes32 hash,,,) = _listing();
+        assertEq(hash, bytes32(0));
+    }
+
+    function test_listing_bindIsTheDiamondsOwnStep() public {
+        vm.expectRevert(IVaipakamErrors.UnauthorizedCrossFacetCall.selector);
+        OfferParallelSaleFacet(address(diamond)).bindOfferListingToLoan(uint96(OFFER_ID), 1);
+        vm.expectRevert(IVaipakamErrors.UnauthorizedCrossFacetCall.selector);
+        OfferParallelSaleFacet(address(diamond)).endOfferListingUnlessLive(uint96(OFFER_ID));
+    }
+
+    /// The settlement closes a loan with the lot that was sold: the offer's and
+    /// the loan's collateral must be the same.
+    function test_settlement_refusesALotThatIsNotTheLoansCollateral() public {
+        _scaffoldDefaultOffer();
+        _post(borrowerHolder);
+        // The loan names no collateral here, the offer names the NFT.
+        _openLoan(9_402, 813, borrowerHolder);
+        vm.warp(vm.getBlockTimestamp() + 24 hours);
+        vm.prank(address(mockExecutor));
+        vm.expectRevert(
+            abi.encodeWithSelector(PrepayListingFacet.SaleCollateralMismatch.selector, uint96(OFFER_ID), 9_402)
+        );
+        PrepayListingFacet(address(diamond)).recordOfferSaleProceeds(uint96(OFFER_ID), principalAsset, 1);
     }
 }

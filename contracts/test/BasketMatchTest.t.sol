@@ -4,17 +4,22 @@ pragma solidity ^0.8.29;
 import {LibTestBasketLien} from "./helpers/LibTestBasketLien.sol";
 import {LibVaultLienTypes as LT} from "../src/vault/LibVaultLienTypes.sol";
 import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
+import {LibTestSlotFill} from "./helpers/LibTestSlotFill.sol";
 import {SetupTest} from "./SetupTest.t.sol";
 import {BasketFacet} from "../src/facets/BasketFacet.sol";
 import {BasketOfferFacet} from "../src/facets/BasketOfferFacet.sol";
 import {BasketMatchFacet} from "../src/facets/BasketMatchFacet.sol";
 import {BasketSlotMatchFacet} from "../src/facets/BasketSlotMatchFacet.sol";
+import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
+import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
 import {MatchPreviewFacet} from "../src/facets/MatchPreviewFacet.sol";
 import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {OracleFacet} from "../src/facets/OracleFacet.sol";
 import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
+import {NumeraireConfigFacet} from "../src/facets/NumeraireConfigFacet.sol";
+import {StandingOfferCheckFacet} from "../src/facets/StandingOfferCheckFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibOfferMatch} from "../src/libraries/LibOfferMatch.sol";
 import {LibOfferMatchExecute} from "../src/libraries/LibOfferMatchExecute.sol";
@@ -28,8 +33,14 @@ import {LenderIntentFacet} from "../src/facets/LenderIntentFacet.sol";
 import {LendingBalanceFacet} from "../src/facets/LendingBalanceFacet.sol";
 import {OfferPriceGuardFacet} from "../src/facets/OfferPriceGuardFacet.sol";
 import {LibIntentFill} from "../src/libraries/LibIntentFill.sol";
-import {SaleFloorFacet} from "../src/facets/SaleFloorFacet.sol";
+import {PriceRecordFacet} from "../src/facets/PriceRecordFacet.sol";
 import {LibTestTiming} from "./helpers/LibTestTiming.sol";
+import {MetricsFacet} from "../src/facets/MetricsFacet.sol";
+import {OfferCancelFacet} from "../src/facets/OfferCancelFacet.sol";
+import {VaipakamNFTFacet} from "../src/facets/VaipakamNFTFacet.sol";
+import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
+import {MockSanctionsList} from "./mocks/MockSanctionsList.sol";
+import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
@@ -81,6 +92,9 @@ contract BasketMatchTest is SetupTest {
     address internal legB;
     address internal legC;
     address internal matcher = makeAddr("basketMatcher");
+    uint256 internal offerToken;
+    uint256 internal heldA;
+    uint256 internal heldC;
 
     function setUp() public {
         setupHelper();
@@ -114,6 +128,9 @@ contract BasketMatchTest is SetupTest {
         );
     }
 
+    /// @dev The term the offers of a test name.
+    uint256 internal termDays = 30;
+
     function _params() internal view returns (LibVaipakam.CreateOfferParams memory p) {
         p.offerType = LibVaipakam.OfferType.Lender;
         p.lendingAsset = mockERC20;
@@ -121,7 +138,7 @@ contract BasketMatchTest is SetupTest {
         p.amountMax = 2_000 ether;
         p.interestRateBps = 400;
         p.interestRateBpsMax = 600;
-        p.durationDays = 30;
+        p.durationDays = termDays;
         p.assetType = LibVaipakam.AssetType.ERC20;
         p.collateralAssetType = LibVaipakam.AssetType.ERC20;
         p.creatorRiskAndTermsConsent = true;
@@ -149,12 +166,170 @@ contract BasketMatchTest is SetupTest {
         BasketMatchTestHost(address(diamond)).seedBorrowerBasket(B_OFFER, borrower, mockERC20, amount, legs);
     }
 
+    /// @dev The same offer posted through the real entry, both legs funded
+    ///      from the borrower's wallet and locked under the offer's lien.
+    function _postBorrower(uint256 amount) internal returns (uint256 offerId) {
+        LibVaipakam.CreateOfferParams memory p = _params();
+        p.offerType = LibVaipakam.OfferType.Borrower;
+        p.fillMode = LibVaipakam.FillMode.Aon;
+        p.amount = amount;
+        p.amountMax = amount;
+        p.interestRateBps = 500;
+        p.interestRateBpsMax = 500;
+        LibVaipakam.BasketLeg[] memory legs = new LibVaipakam.BasketLeg[](2);
+        legs[0] = LibVaipakam.BasketLeg(mockCollateralERC20, 1_500 ether, 0, 0, 0);
+        legs[1] = LibVaipakam.BasketLeg(legC, 1_300 ether, 0, 0, 0);
+        for (uint256 i; i < 2; ++i) {
+            ERC20Mock(legs[i].asset).mint(borrower, legs[i].amount);
+            vm.prank(borrower);
+            IERC20(legs[i].asset).approve(address(diamond), type(uint256).max);
+        }
+        vm.prank(borrower);
+        offerId = BasketOfferFacet(address(diamond)).createBasketOffer(p, legs, type(uint64).max);
+        LT.Leg[] memory l = LibTestBasketLien.offerLegs(address(diamond), borrower, offerId);
+        assertEq(l.length, 2, "the offer's lien names both legs");
+        assertEq(l[0].amount, 1_500 ether);
+        assertEq(l[1].amount, 1_300 ether);
+        offerToken = OfferCancelFacet(address(diamond)).getOffer(offerId).positionTokenId;
+        assertFalse(VaipakamNFTFacet(address(diamond)).isPositionRetired(offerToken), "the offer's position is live");
+        heldA = IERC20(mockCollateralERC20).balanceOf(_borrowerVault());
+        heldC = IERC20(legC).balanceOf(_borrowerVault());
+        assertGe(heldA, 1_500 ether, "leg A is in the vault");
+        assertGe(heldC, 1_300 ether, "leg C is in the vault");
+    }
+
+    function _borrowerVault() internal view returns (address) {
+        return VaultFactoryFacet(address(diamond)).getUserVaultAddress(borrower);
+    }
+
+    /// @dev The fill turned the offer's lien into the loan's over the same
+    ///      amounts, moved no collateral, and ended the offer's position.
+    function _assertFilled(uint256 loanId, uint256 offerId) internal {
+        _assertLoanLien(loanId);
+        assertEq(LibTestBasketLien.offerLegs(address(diamond), borrower, offerId).length, 0, "the offer's lien ended");
+        assertEq(IERC20(mockCollateralERC20).balanceOf(_borrowerVault()), heldA, "leg A never moved");
+        assertEq(IERC20(legC).balanceOf(_borrowerVault()), heldC, "leg C never moved");
+        assertEq(MetricsFacet(address(diamond)).getEncumbered(borrower, mockCollateralERC20, 0), 1_500 ether, "leg A locked once");
+        assertEq(MetricsFacet(address(diamond)).getEncumbered(borrower, legC, 0), 1_300 ether, "leg C locked once");
+        assertTrue(VaipakamNFTFacet(address(diamond)).isPositionRetired(offerToken), "the offer's position ended");
+    }
+
     function _aged() internal {
         vm.warp(LibTiming.termsReadyAt(uint64(block.timestamp)) + 1);
     }
 
     function _preview(uint256 lenderOfferId) internal view returns (LibOfferMatch.MatchResult memory) {
         return BasketMatchFacet(address(diamond)).previewBasketMatch(lenderOfferId, B_OFFER, matcher, matcher);
+    }
+
+    // ── The cadence rule in the previews ─────────────────────────────────
+
+    /// @dev Offers for two years without instalments, posted while periodic
+    ///      interest is off.
+    function _twoYears() internal {
+        vm.prank(owner);
+        ConfigFacet(address(diamond)).setMaxOfferDurationDays(2 * 365);
+        termDays = 2 * 365;
+    }
+
+    function _periodicInterestOn() internal {
+        vm.prank(owner);
+        NumeraireConfigFacet(address(diamond)).setPeriodicInterestEnabled(true);
+    }
+
+    /// @notice The match preview reports a cadence the opening refuses, and
+    ///         the match itself keeps the cadence rule's own error.
+    function test_previewReportsTheCadence_theMatchKeepsItsError() public {
+        _twoYears();
+        uint256 lId = _postLender();
+        uint256 bId = _postBorrower(1_000 ether);
+        _aged();
+        BasketMatchFacet m = BasketMatchFacet(address(diamond));
+        assertEq(uint8(m.previewBasketMatch(lId, bId, matcher, matcher).errorCode), uint8(LibOfferMatch.MatchError.Ok));
+        _periodicInterestOn();
+        assertEq(
+            uint8(m.previewBasketMatch(lId, bId, matcher, matcher).errorCode),
+            uint8(LibOfferMatch.MatchError.CadenceNotAdmitted)
+        );
+        vm.expectPartialRevert(IVaipakamErrors.CadenceNotAllowed.selector);
+        vm.prank(matcher);
+        m.matchBasketOffers(lId, bId);
+    }
+
+    /// @notice The slot preview reports it the same way.
+    function test_slotPreviewReportsTheCadence() public {
+        _twoYears();
+        _slot(2_000 ether);
+        uint256 bId = _postBorrower(1_000 ether);
+        _slotAged();
+        BasketSlotMatchFacet m = BasketSlotMatchFacet(address(diamond));
+        assertEq(
+            uint8(m.previewBasketSlot(lender, mockERC20, SLOT, bId, matcher, matcher).errorCode),
+            uint8(LibOfferMatch.MatchError.Ok)
+        );
+        _periodicInterestOn();
+        assertEq(
+            uint8(m.previewBasketSlot(lender, mockERC20, SLOT, bId, matcher, matcher).errorCode),
+            uint8(LibOfferMatch.MatchError.CadenceNotAdmitted)
+        );
+    }
+
+    // ── A basket offer checked against a quote ───────────────────────────
+
+    /// @notice A basket request is checked against a standing basket offer
+    ///         through the basket match, whose refusal it reports.
+    function test_standingCheck_basketAgainstBasket() public {
+        uint256 lId = _postLender();
+        uint256 bId = _postBorrower(1_000 ether);
+        _aged();
+        StandingOfferCheckFacet c = StandingOfferCheckFacet(address(diamond));
+        StandingOfferCheckFacet.Check memory r = c.checkAgainstRequest(lId, bId, 600);
+        assertEq(uint8(r.verdict), uint8(StandingOfferCheckFacet.Verdict.Checked));
+        assertEq(r.amount, 1_000 ether);
+        assertEq(r.rateBps, 500);
+        assertTrue(r.beatsQuote);
+        vm.prank(owner);
+        ConfigFacet(address(diamond)).setPartialFillEnabled(false);
+        r = c.checkAgainstRequest(lId, bId, 600);
+        assertEq(uint8(r.refusedBy), uint8(StandingOfferCheckFacet.RefusedBy.Match));
+        assertEq(r.code, uint8(LibOfferMatch.MatchError.MatcherDisabled), "the basket match's own refusal");
+    }
+
+    /// @notice A basket and a single collateral are never compared: refused
+    ///         by name from either side, and for a quoted amount.
+    function test_standingCheck_basketAgainstSingle_refusedByName() public {
+        uint256 basket = _postLender();
+        LibVaipakam.CreateOfferParams memory p = _params();
+        p.collateralAsset = mockCollateralERC20;
+        p.collateralAmount = 4_000 ether; // covers the most it lends
+        p.collateralAmountMax = 4_000 ether;
+        p.maxLiqDiscountBps = 10_000;
+        vm.prank(lender);
+        uint256 single = LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
+        uint256 basketRequest = _postBorrower(1_000 ether);
+        p.offerType = LibVaipakam.OfferType.Borrower;
+        p.amount = 1_000 ether;
+        p.amountMax = 1_000 ether;
+        p.interestRateBps = 500;
+        p.interestRateBpsMax = 500;
+        p.fillMode = LibVaipakam.FillMode.Aon;
+        p.collateralAmount = 2_000 ether;
+        p.collateralAmountMax = 2_000 ether;
+        ERC20Mock(mockCollateralERC20).mint(borrower, 2_000 ether);
+        vm.prank(borrower);
+        uint256 singleRequest = LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
+        StandingOfferCheckFacet c = StandingOfferCheckFacet(address(diamond));
+        _assertDifferentCollateral(c.checkAgainstRequest(basket, singleRequest, 600));
+        _assertDifferentCollateral(c.checkAgainstRequest(single, basketRequest, 600));
+        _assertDifferentCollateral(
+            c.checkForAmount(basket, borrower, mockERC20, mockCollateralERC20, 30, 2_000 ether, 600)
+        );
+    }
+
+    function _assertDifferentCollateral(StandingOfferCheckFacet.Check memory r) private pure {
+        assertEq(uint8(r.verdict), uint8(StandingOfferCheckFacet.Verdict.Refused));
+        assertEq(uint8(r.refusedBy), uint8(StandingOfferCheckFacet.RefusedBy.DifferentCollateral));
+        assertEq(r.code, 0);
     }
 
     // ── The path ─────────────────────────────────────────────────────────
@@ -178,11 +353,11 @@ contract BasketMatchTest is SetupTest {
     ///         lien over its legs (#4537 part B).
     function test_matchOpensTheLoanLien() public {
         uint256 lId = _postLender();
-        _seedBorrower(mockCollateralERC20, 1_000 ether);
+        uint256 bId = _postBorrower(1_000 ether);
         _aged();
         vm.prank(matcher);
-        uint256 loanId = BasketMatchFacet(address(diamond)).matchBasketOffers(lId, B_OFFER);
-        _assertLoanLien(loanId);
+        uint256 loanId = BasketMatchFacet(address(diamond)).matchBasketOffers(lId, bId);
+        _assertFilled(loanId, bId);
     }
 
     function _assertLoanLien(uint256 loanId) internal {
@@ -191,6 +366,24 @@ contract BasketMatchTest is SetupTest {
         assertEq(l[0].amount, 1_500 ether);
         assertEq(l[1].asset, legC);
         assertEq(l[1].amount, 1_300 ether);
+    }
+
+    /// @notice One wallet on both sides is refused by who holds the offer too:
+    ///         here the borrower holds the lender's offer.
+    function test_borrowerHoldingTheLendersOffer_isSelfTrade() public {
+        uint256 lId = _postLender();
+        uint256 bId = _postBorrower(1_000 ether);
+        LibTestPositionNFT.move(
+            address(diamond), OfferCancelFacet(address(diamond)).getOffer(lId).positionTokenId, borrower
+        );
+        _aged();
+        assertEq(
+            uint8(BasketMatchFacet(address(diamond)).previewBasketMatch(lId, bId, matcher, matcher).errorCode),
+            uint8(LibOfferMatch.MatchError.SelfTrade)
+        );
+        vm.prank(matcher);
+        vm.expectRevert(abi.encodeWithSelector(OfferAcceptFacet.SelfTradeForbidden.selector, borrower));
+        BasketMatchFacet(address(diamond)).matchBasketOffers(lId, bId);
     }
 
     // ── The named-asset rule and the terms ───────────────────────────────
@@ -331,7 +524,7 @@ contract BasketMatchTest is SetupTest {
             BasketSlotFacet.BasketSlotTerms({
                 maxExposure: exposure,
                 minRateBps: 500,
-                maxDurationDays: 30,
+                maxDurationDays: uint32(termDays),
                 minFillAmount: 100 ether,
                 requiresKeeperAuth: false,
                 lendUntil: 0,
@@ -359,9 +552,9 @@ contract BasketMatchTest is SetupTest {
             assets[i + 1] = legs[i];
         }
         vm.warp(((vm.getBlockTimestamp() / 1 hours) + 1) * 1 hours);
-        SaleFloorFacet(address(diamond)).checkpointHourlyPrices(assets);
+        PriceRecordFacet(address(diamond)).checkpointHourlyPrices(assets);
         vm.warp(vm.getBlockTimestamp() + 1 hours);
-        SaleFloorFacet(address(diamond)).checkpointHourlyPrices(assets);
+        PriceRecordFacet(address(diamond)).checkpointHourlyPrices(assets);
         vm.warp(vm.getBlockTimestamp() + 1 hours);
     }
 
@@ -387,20 +580,44 @@ contract BasketMatchTest is SetupTest {
         assertEq(r.reqCollateral, 0, "a basket's collateral is its legs");
     }
 
+    /// @notice The slot preview answers the entry's own gates: a slot owner or
+    ///         a solver the opening screen refuses, and standing slots
+    ///         switched off.
+    function test_slotPreview_answersTheEntryGates() public {
+        _slot(2_000 ether);
+        _seedBorrower(mockCollateralERC20, 1_000 ether);
+        _slotAged();
+        MockSanctionsList m = new MockSanctionsList();
+        ProfileFacet(address(diamond)).setSanctionsOracle(address(m));
+        assertEq(uint8(_previewSlot().errorCode), uint8(LibOfferMatch.MatchError.Ok), "clean parties");
+        m.setFlagged(lender, true);
+        assertEq(uint8(_previewSlot().errorCode), uint8(LibOfferMatch.MatchError.Sanctioned), "the slot's owner");
+        m.setFlagged(lender, false);
+        m.setFlagged(matcher, true);
+        assertEq(uint8(_previewSlot().errorCode), uint8(LibOfferMatch.MatchError.Sanctioned), "the solver");
+        m.setFlagged(matcher, false);
+        LenderIntentFacet(address(diamond)).setLenderIntentEnabled(false);
+        assertEq(
+            uint8(_previewSlot().errorCode), uint8(LibOfferMatch.MatchError.MatcherDisabled), "standing slots off"
+        );
+    }
+
     /// @notice A slot fill that passes the slot's admission and every match
     ///         check draws the lending balance, runs the ordinary accept and
     ///         opens the loan's lien over its legs (#4537 part B).
     function test_slotFillOpensTheLoanLien() public {
         _slot(2_000 ether);
-        _seedBorrower(mockCollateralERC20, 1_000 ether);
+        uint256 bId = _postBorrower(1_000 ether);
         _slotAged();
         address[] memory both = new address[](2);
         both[0] = mockCollateralERC20;
         both[1] = legC;
         _calm(both);
+        vm.recordLogs();
         vm.prank(matcher);
-        uint256 loanId = BasketSlotMatchFacet(address(diamond)).matchBasketSlot(lender, mockERC20, SLOT, B_OFFER);
-        _assertLoanLien(loanId);
+        uint256 loanId = BasketSlotMatchFacet(address(diamond)).matchBasketSlot(lender, mockERC20, SLOT, bId);
+        assertEq(LibTestSlotFill.statedFor(vm.getRecordedLogs(), loanId), 1, "one fill, one waiting time");
+        _assertFilled(loanId, bId);
     }
 
     /// @notice With baskets switched off, neither the match nor the slot fill
@@ -408,7 +625,7 @@ contract BasketMatchTest is SetupTest {
     function test_basketsOffRefusesMatchAndSlotFill() public {
         uint256 lId = _postLender();
         _slot(2_000 ether);
-        _seedBorrower(mockCollateralERC20, 1_000 ether);
+        uint256 bId = _postBorrower(1_000 ether);
         _slotAged();
         address[] memory both = new address[](2);
         both[0] = mockCollateralERC20;
@@ -418,15 +635,15 @@ contract BasketMatchTest is SetupTest {
         BasketFacet(address(diamond)).setBasketsEnabled(false);
         vm.prank(matcher);
         vm.expectRevert(BasketFacet.BasketsDisabled.selector);
-        BasketMatchFacet(address(diamond)).matchBasketOffers(lId, B_OFFER);
+        BasketMatchFacet(address(diamond)).matchBasketOffers(lId, bId);
         vm.prank(matcher);
         vm.expectRevert(BasketFacet.BasketsDisabled.selector);
-        BasketSlotMatchFacet(address(diamond)).matchBasketSlot(lender, mockERC20, SLOT, B_OFFER);
+        BasketSlotMatchFacet(address(diamond)).matchBasketSlot(lender, mockERC20, SLOT, bId);
         // Control: the same slot fill opens once baskets are on again.
         vm.prank(owner);
         BasketFacet(address(diamond)).setBasketsEnabled(true);
         vm.prank(matcher);
-        _assertLoanLien(BasketSlotMatchFacet(address(diamond)).matchBasketSlot(lender, mockERC20, SLOT, B_OFFER));
+        _assertFilled(BasketSlotMatchFacet(address(diamond)).matchBasketSlot(lender, mockERC20, SLOT, bId), bId);
     }
 
     /// @notice No slot: refused by the slot rule.
@@ -482,5 +699,31 @@ contract BasketMatchTest is SetupTest {
         LibVaipakam.Offer memory L;
         vm.expectRevert(IVaipakamErrors.UnauthorizedCrossFacetCall.selector);
         BasketMatchFacet(address(diamond)).fillBasketSlot(L, new LibVaipakam.BasketLeg[](0), B_OFFER, matcher, SLOT);
+    }
+
+    // ── What the makers agreed the assets are ────────────────────────────
+
+    /// @notice The lent asset is no longer liquid, as both posted offers
+    ///         recorded it: neither the match nor the slot fill opens a loan.
+    function test_lentAssetNoLongerLiquid_refusesMatchAndSlotFill() public {
+        uint256 lId = _postLender();
+        _slot(2_000 ether);
+        uint256 bId = _postBorrower(1_000 ether);
+        _slotAged();
+        address[] memory both = new address[](2);
+        both[0] = mockCollateralERC20;
+        both[1] = legC;
+        _calm(both);
+        mockOracleLiquidity(mockERC20, LibVaipakam.LiquidityStatus.Illiquid);
+        bytes memory refusal = abi.encodeWithSelector(BasketFacet.BasketLendingAssetNotLiquid.selector, mockERC20);
+        vm.prank(matcher);
+        vm.expectRevert(refusal);
+        BasketMatchFacet(address(diamond)).matchBasketOffers(lId, bId);
+        vm.prank(matcher);
+        vm.expectRevert(refusal);
+        BasketSlotMatchFacet(address(diamond)).matchBasketSlot(lender, mockERC20, SLOT, bId);
+        mockOracleLiquidity(mockERC20, LibVaipakam.LiquidityStatus.Liquid);
+        vm.prank(matcher);
+        _assertFilled(BasketMatchFacet(address(diamond)).matchBasketOffers(lId, bId), bId);
     }
 }

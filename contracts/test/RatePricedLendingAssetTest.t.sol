@@ -10,6 +10,7 @@ import {LenderIntentFacet} from "../src/facets/LenderIntentFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibPriceGuard} from "../src/libraries/LibPriceGuard.sol";
 import {IPriceGuard} from "../src/interfaces/IPriceGuard.sol";
+import {IPriceGuardConfig} from "../src/interfaces/IPriceGuardConfig.sol";
 import {LibTestPriceGuard} from "./helpers/LibTestPriceGuard.sol";
 import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
@@ -26,7 +27,7 @@ contract RatePricedLendingAssetTest is OfferBookBoundsTest {
     function _markRatePriced(address asset) internal {
         vm.mockCall(
             LibTestPriceGuard.guardOf(address(diamond)),
-            abi.encodeCall(IPriceGuard.isRatePriced, (asset)),
+            abi.encodeCall(IPriceGuardConfig.isRatePriced, (asset)),
             abi.encode(true)
         );
     }

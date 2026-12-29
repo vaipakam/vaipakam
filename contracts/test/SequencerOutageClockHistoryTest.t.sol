@@ -4,7 +4,6 @@ pragma solidity ^0.8.29;
 import {Test} from "forge-std/Test.sol";
 import {SequencerOutageClock} from "../src/oracle/SequencerOutageClock.sol";
 import {SequencerOutageRecord} from "../src/oracle/SequencerOutageRecord.sol";
-import {PriceGuardState} from "../src/oracle/PriceGuardState.sol";
 import {MockSequencerUptimeFeed} from "./mocks/MockSequencerUptimeFeed.sol";
 
 /// @title SequencerOutageClockHistoryTest
@@ -14,26 +13,25 @@ import {MockSequencerUptimeFeed} from "./mocks/MockSequencerUptimeFeed.sol";
 ///         earlier round could not be read (a missing round, the first round
 ///         of a phase), and since #4455 for at most the unreadable-state cap
 ///         (PRM-106) back from the oldest round read. Drives the
-///         stateless clock directly, with no episode recorded.
+///         stateless clock over a record that took in no round yet.
 contract SequencerOutageClockHistoryTest is Test {
     uint256 internal constant GRACE = 1 hours;
     uint256 internal constant CAP = 7 days;
 
     SequencerOutageClock internal clock;
     MockSequencerUptimeFeed internal feed;
-    PriceGuardState.SequencerEpisode internal noEpisode;
     uint256 internal since;
 
     function setUp() public {
         vm.warp(400 days);
-        clock = new SequencerOutageClock(SequencerOutageRecord(address(0)));
+        clock = new SequencerOutageClock(new SequencerOutageRecord());
         // Up since long before the span.
         feed = new MockSequencerUptimeFeed(0, 1 days);
         since = 300 days;
     }
 
     function _between(uint256 cap, uint256 until) internal view returns (uint256) {
-        return clock.outageBetween(address(feed), noEpisode, cap, since, until);
+        return clock.outageBetween(address(feed), cap, since, until);
     }
 
     /// @dev An up round whose previous round cannot be read: the time from

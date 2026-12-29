@@ -8,8 +8,8 @@ import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
-import { CHAINS, CONTRACTS_DIR, derivedRewardSources, settingChains, settingReads, termsVersions, validate, grantableRoles, keeperFlags, addressGetters } from '../../../contracts/script/deploy-plan.mjs';
-import { AWAITING, CHANNEL_PEERS, MET, NOT_MET, UNREADABLE, createdAddresses, failed, grantsOf, madeWithRecorded, readback, words } from '../../../contracts/script/readback.mjs';
+import { CHAINS, CONTRACTS_DIR, REPO_ROOT, derivedRewardSources, settingChains, settingReads, termsVersions, validate, grantableRoles, keeperFlags, addressGetters } from '../../../contracts/script/deploy-plan.mjs';
+import { AWAITING, CHANNEL_PEERS, CODE_SET_PARTS, LEDGER_PARTS, MET, NOT_MET, UNREADABLE, createdAddresses, failed, grantsOf, madeWithRecorded, readback, words } from '../../../contracts/script/readback.mjs';
 
 // The committed file, with the rate model's entry taken out so each test
 // states the getter rule it exercises on its own.
@@ -154,9 +154,9 @@ test('words strips cast annotations, brackets and commas', () => {
   assert.deepEqual(words('100 [1e2]\n(0xAb, 2)'), ['100', '0xab', '2']);
 });
 
-test('grantableRoles reads the eleven roles from LibAccessControl', () => {
+test('grantableRoles reads the ten roles from LibAccessControl', () => {
   const r = grantableRoles();
-  assert.equal(r.length, 11);
+  assert.equal(r.length, 10);
   assert.equal(r[0], 'DEFAULT_ADMIN_ROLE');
   assert.ok(r.includes('KEEPER_ROLE'));
 });
@@ -206,7 +206,7 @@ test('a switch the file states elsewhere than settings is read back: a wrong val
   const w = world(d);
   w.settings['arb-sepolia']['claimRunEnabled()(bool)'] = 'true';
   w.settings['arb-sepolia']['getRateAuctionSettings()((bool,uint8,uint16,uint16,uint32,uint32,uint32))'] = '(true, 3, 100, 50, 1000, 604800, 86400)';
-  w.settings['bnb-testnet']['getInternalMatchConfigBundle()(bool,uint256,uint256,bool)'] = 'true\n200\n100\nfalse';
+  w.settings['bnb-testnet']['getInternalMatchConfigBundle()(bool,uint256,bool)'] = 'true\n100\nfalse';
   const base = fakeCtx(d, w);
   const call = (s, to, sig, args) => { if (s === 'base-sepolia' && sig === 'advancesEnabled()(bool)') throw new Error('execution reverted'); return base.call(s, to, sig, args); };
   const rows = readback(d, { ...base, call });
@@ -218,7 +218,7 @@ test('a switch the file states elsewhere than settings is read back: a wrong val
 test('a switch with no read is read back by which error a refused call answers', () => {
   const d = desired();
   const w = world(d);
-  const sig = 'triggerLiquidationDiscounted(uint256,bytes)';
+  const sig = 'triggerLiquidationDiscounted(uint256,uint256,uint256)';
   w.settings['arb-sepolia'][sig] = '0xde83bbec';
   w.settings['bnb-testnet'][sig] = '0xd93c0665';
   const rows = readback(d, fakeCtx(d, w)).filter((r) => r.id === 'setting.setDiscountPathEnabled');
@@ -370,42 +370,66 @@ test('a record dropped, an address not recorded, and a missing layout record eac
 });
 
 test('what a recorded contract was made with is accounted for by proof, never by name', () => {
-  const step = A(0xa001), set = A(0xa002), impl = A(0xa003), gate = A(0xa004);
-  const three = [A(0xa011), A(0xa012), A(0xa013)], two = [A(0xa021), A(0xa022)];
-  const left = [
-    { address: step, name: '' }, { address: set, name: 'VaultCodeSet' }, { address: gate, name: 'LaunchGate' },
-    ...three.map((address) => ({ address, name: 'part' })), ...two.map((address) => ({ address, name: 'companion' })),
-  ];
-  const answers = (over = {}) => ({
-    [`${set} LEDGER()(address)`]: three[0], [`${set} OUTSIDE_CALLS()(address)`]: three[1], [`${set} COMMITMENTS()(address)`]: three[2],
-    [`${impl} LEDGER()(address)`]: three[0], [`${impl} OUTSIDE_CALLS()(address)`]: three[1], [`${impl} COMMITMENTS()(address)`]: three[2],
-    [`${gate} crossChainChecks()(address)`]: two[0], [`${gate} priceChecks()(address)`]: two[1],
-    ...over,
+  const step = A(0xa001), set = A(0xa002), impl = A(0xa003), gate = A(0xa004), liens = A(0xa005), planned = A(0x1000);
+  const ledger = A(0xa011), commitments = A(0xa012);
+  // Made by the vault code, the gate and the ledger in their own constructors.
+  const own = [A(0xa021), A(0xa022)], companions = [A(0xa031), A(0xa032)], deep = A(0xa041);
+  const tx = (...addresses) => addresses.map((address) => ({ address, name: 'part', sameTx: addresses }));
+  const left = [...tx(step), ...tx(liens), ...tx(set, ledger, commitments, deep), ...tx(impl, ...own).slice(1), ...tx(gate, ...companions)];
+  const reads = { [`${impl} LEDGER()(address)`]: ledger, [`${impl} COMMITMENTS()(address)`]: commitments, [`${ledger} LOAN_LIENS()(address)`]: liens };
+  const makes = { [step]: [planned], [set]: [ledger, commitments], [impl]: own, [gate]: companions, [ledger]: [deep] };
+  const run = ({ r = {}, m = {}, ctx = {}, list = left } = {}) => madeWithRecorded('base-sepolia', list, new Set([planned, impl]), { vaultImpl: impl }, {
+    call: (_s, to, sig) => { const v = { ...reads, ...r }[`${to} ${sig}`]; if (!v) throw new Error('execution reverted'); return v; },
+    nthCreated: (a, n) => ({ ...makes, ...m })[a]?.[n - 1] ?? A(0xffff),
+    launchGateAddress: () => gate,
+    ...ctx,
   });
-  const run = (over = {}, ctx = {}, list = left) => {
-    const t = answers(over);
-    return madeWithRecorded('base-sepolia', list, new Set([A(0x1000)]), { vaultImpl: impl }, {
-      call: (_s, to, sig) => { const v = t[`${to} ${sig}`]; if (!v) throw new Error('execution reverted'); return v; },
-      firstCreated: (a) => (a === step ? A(0x1000) : A(0xffff)),
-      launchGateAddress: () => gate,
-      ...ctx,
-    });
-  };
-  assert.deepEqual([...run()].sort(), left.map((c) => c.address.toLowerCase()).sort());
-  // The step's first contract is not a recorded one.
-  assert.ok(!run({}, { firstCreated: () => A(0xffff) }).has(step));
-  // The recorded vault code runs other parts than this set names: none of the four.
-  const other = run({ [`${impl} COMMITMENTS()(address)`]: A(0xbad) });
-  for (const a of [set, ...three]) assert.ok(!other.has(a));
-  // A set that does not answer, and a gate that is not this build's.
-  assert.ok(!run({ [`${set} LEDGER()(address)`]: undefined }).has(set));
-  assert.ok(!run({}, { firstCreated: () => { throw new Error('cast exited 1'); } }).has(step));
-  const mute = run({ [`${gate} priceChecks()(address)`]: undefined });
-  for (const a of [gate, ...two]) assert.ok(!mute.has(a));
-  const foreign = run({}, { launchGateAddress: () => A(0xbad) });
-  for (const a of [gate, ...two]) assert.ok(!foreign.has(a));
+  const lacks = (got, ...addresses) => addresses.forEach((a) => assert.ok(!got.has(a), a));
+  assert.deepEqual([...run()].sort(), left.map((c) => c.address).sort());
+  // A step whose first contract is not an accounted one.
+  lacks(run({ m: { [step]: [A(0xbad)] } }), step);
+  // The recorded vault code answers other parts than these, or only one: none of the set's.
+  lacks(run({ r: { [`${impl} LEDGER()(address)`]: A(0xbad) } }), set, ledger, liens, deep);
+  lacks(run({ r: { [`${impl} COMMITMENTS()(address)`]: undefined } }), set, ledger, commitments, liens, deep);
+  // The ledger runs another code than the one deployed beside it.
+  lacks(run({ r: { [`${ledger} LOAN_LIENS()(address)`]: A(0xbad) } }), liens);
+  // A gate that is not this build's, with its companions.
+  lacks(run({ ctx: { launchGateAddress: () => A(0xbad) } }), gate, ...companions);
+  // Sharing a transaction is not enough: the creator's own count has to give the address.
+  lacks(run({ m: { [impl]: [own[0]] } }), own[1]);
+  // Nor is the count enough for a contract of another transaction.
+  lacks(run({ list: left.map((c) => (c.address === own[1] ? { ...c, sameTx: [own[1]] } : c)) }), own[1]);
+  // Nothing computable: only what the chain answers and the gate's own address.
+  const mute = run({ ctx: { nthCreated: () => { throw new Error('cast exited 1'); } } });
+  lacks(mute, step, set, deep, ...own, ...companions);
   // A stranger under a known name is not accounted for.
-  assert.equal(run({}, {}, [{ address: A(0xeee), name: 'VaultCodeSet' }, { address: A(0xeef), name: 'LaunchGate' }, { address: A(0xef0), name: 'VaultLedger' }]).size, 0);
+  assert.equal(run({ list: [{ address: A(0xeee), name: 'VaultCodeSet' }, { address: A(0xeef), name: 'LaunchGate' }, { address: A(0xef0), name: 'VaultLedger' }] }).size, 0);
+});
+
+test('the vault code parts the readback asks for are the ones the contracts answer', () => {
+  const source = (p) => readFileSync(join(REPO_ROOT, 'contracts/src/vault', p), 'utf8');
+  const functions = [...source('IVaultCodeSet.sol').matchAll(/function (\w+)\(\) external view returns \(address\)/g)].map((m) => m[1]);
+  assert.deepEqual([...CODE_SET_PARTS].sort(), functions.sort());
+  // The first part is the ledger, whose own parts are asked next.
+  assert.equal(CODE_SET_PARTS[0], 'LEDGER');
+  const vault = readFileSync(join(REPO_ROOT, 'contracts/src/VaipakamVaultImplementation.sol'), 'utf8');
+  for (const n of CODE_SET_PARTS) assert.match(vault, new RegExp(`address public immutable ${n};`));
+  const inLedger = [...source('VaultLedger.sol').matchAll(/address public immutable (\w+);/g)].map((m) => m[1]);
+  assert.deepEqual([...LEDGER_PARTS].sort(), inLedger.sort());
+});
+
+test('a journal names the other addresses of the same transaction', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'readback-'));
+  mkdirSync(join(dir, 'Deploy.s.sol', '84532'), { recursive: true });
+  writeFileSync(join(dir, 'Deploy.s.sol', '84532', 'run-latest.json'), JSON.stringify({ transactions: [
+    { transactionType: 'CREATE', contractAddress: A(1), contractName: 'One', additionalContracts: [{ address: A(2) }] },
+    { transactionType: 'CREATE', contractAddress: A(3), contractName: 'Three' },
+  ] }));
+  assert.deepEqual(createdAddresses(dir).get(84532), [
+    { address: A(1), name: 'One', script: 'Deploy.s.sol', sameTx: [A(1), A(2)] },
+    { address: A(2), name: '', script: 'Deploy.s.sol', sameTx: [A(1), A(2)] },
+    { address: A(3), name: 'Three', script: 'Deploy.s.sol' },
+  ]);
 });
 
 test('the archive manifest must name the retired Diamond, and the Diamond must be new', () => {

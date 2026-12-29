@@ -109,6 +109,14 @@ contract CarriedEntriesDiamondOnlyTest is SetupTest {
         LoanOpenRecordFacet(address(diamond)).recordLoanOpened(1, r);
     }
 
+    function test_recordOpeningFees_refusesAnyCallerButTheDiamond() public {
+        vm.prank(outsider);
+        _expectRefused();
+        LoanOpenRecordFacet(address(diamond)).recordOpeningFees(1, true);
+        _expectRefused();
+        LoanOpenRecordFacet(address(diamond)).recordOpeningFees(1, true);
+    }
+
     function test_recordOffer_refusesAnyCallerButTheDiamond() public {
         LibVaipakam.Offer memory o = _offer();
         vm.prank(outsider);

@@ -213,6 +213,49 @@ contract PriceGuardSafeReadTest is Test {
         assertEq(uint8(r[0]), uint8(PriceGuardState.SecondaryReading.Agree), "tellor agrees");
     }
 
+    /// @notice The second sources are asked about the pair the primary was
+    ///         read from. When that pair has no name they are asked about
+    ///         none, never about the asset's other pair.
+    function test_ASecondaryIsAskedOnlyAboutThePairThePrimaryWasReadFrom() public {
+        _feed();
+        vm.mockCall(registry, abi.encodeCall(IFeedRegistryPairBase.pairBase, (asset, USD)), abi.encode(bytes32(0)));
+        vm.mockCall(registry, abi.encodeCall(IFeedRegistryPairBase.pairBase, (asset, ETH)), abi.encode(bytes32("OTHER")));
+        address tellor = makeAddr("tellor");
+        LibTestPriceGuard.etchShapeStub(tellor);
+        _setSource(PriceGuardState.Source.Tellor, tellor);
+        vm.mockCall(
+            tellor,
+            abi.encodeWithSignature("getDataBefore(bytes32,uint256)"),
+            abi.encode(true, abi.encode(uint256(90e18)), block.timestamp - 1 hours)
+        );
+        (uint256 agreeing, uint256 disagreeing) = g.countLiveSecondaryOracleFeeds(asset);
+        assertEq(agreeing + disagreeing, 0, "nothing is known under a name");
+        assertEq(_priceOf(), 20e8, "another pair's reading refuses nothing");
+    }
+
+    /// @notice A price composed of two positive feeds that rounds down to
+    ///         nothing is refused by name on every read, before anything is
+    ///         compared with it.
+    function test_APriceThatRoundsToNothingIsRefusedByNameOnEveryRead() public {
+        _mockFeed(asset, USD, address(0));
+        // The composed price keeps the finer scale (18 here), so it is zero
+        // only when both answers are one unit: 1e-18 of an ETH at 1e-8.
+        _mockFeed(asset, ETH, address(new MisbehavingPriceSource(int256(1), block.timestamp, 18)));
+        anchor.setRound(int256(1), block.timestamp);
+        vm.mockCall(
+            registry, abi.encodeCall(IFeedRegistryPairBase.pairBase, (asset, ETH)), abi.encode(bytes32("DUST"))
+        );
+        bytes memory refusal = abi.encodeWithSelector(IPriceGuard.ZeroPrice.selector, asset);
+        vm.expectRevert(refusal);
+        g.getAssetPrice(asset);
+        vm.expectRevert(refusal);
+        g.countLiveSecondaryOracleFeeds(asset);
+        vm.expectRevert(refusal);
+        g.secondaryReadings(asset);
+        vm.expectRevert(refusal);
+        g.crossCheckState(asset);
+    }
+
     // ─── 5. A sequencer feed that cannot be read is distrusted ───────────
 
     /// @custom:spec PRC-135 unit

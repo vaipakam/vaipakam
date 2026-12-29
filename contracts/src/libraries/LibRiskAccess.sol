@@ -1,19 +1,11 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibSettingsVersion} from "./LibSettingsVersion.sol";
 import {LibVaipakam} from "./LibVaipakam.sol";
+import {RiskAccessFacet} from "../facets/RiskAccessFacet.sol";
 import {LibLoanCollateral} from "./LibLoanCollateral.sol";
-import {LibPriceGuard} from "./LibPriceGuard.sol";
 import {LibOfferRefund} from "./LibOfferRefund.sol";
-
-/// @dev Minimal diamond-routed view the risk gate needs. `getEffectiveLiquidityTier`
-///      lives on `OracleFacet`; calling it through `address(this)` (the Diamond)
-///      reuses the SAME depth-classification the LTV/HF machinery uses, so the
-///      risk gate can never disagree with the rest of the protocol about how deep
-///      an asset is. A `staticcall` (view) — no state, no reentrancy surface.
-interface IRiskAccessOracle {
-    function getEffectiveLiquidityTier(address asset) external view returns (uint8);
-}
 
 /**
  * @title LibRiskAccess
@@ -33,15 +25,13 @@ interface IRiskAccessOracle {
  *            used them, and a signature that could be held and submitted later
  *            was a standing phishing surface.
  *
- * @dev    **O6 (numeraire-basket union)** — a "blue-chip" asset is the numeraire
- *         basket (WETH + the configured PAA quote assets) OR an asset that earns
- *         `getEffectiveLiquidityTier == 3`. The basket is blue-chip BY
- *         CONSTRUCTION: it is the set the depth oracle measures every other asset
- *         against, so a numeraire cannot route-quote against itself and would
- *         otherwise tier as 0. The design's worry that a thin asset "inherits"
- *         WETH's depth is a non-issue — `OracleFacet._routeOverQuote` measures the
- *         asset/quote POOL itself, so a thin WETH-paired asset tiers low on its own
- *         pool's slippage.
+ * @dev    **The level of an asset (PRC-661)** has one host,
+ *         `RiskAccessFacet.assetRiskLevel`: the first level admits an asset
+ *         whose effective tier is one of the top two (or was, before a
+ *         silence of the keeper alone), the second every other asset with a
+ *         price and depth at the floor size, the third the rest. No list and
+ *         no name gives an asset a level: a quote asset and the network's own
+ *         coin earn theirs like any other.
  *
  *         **Read-time re-lock** — a tier / consent is "effective" only while its
  *         per-user version anchor is ≥ the global `currentRiskTermsVersion` AND its
@@ -67,42 +57,33 @@ library LibRiskAccess {
         address prepayAsset;
     }
 
+    /// @notice The identity of a pair of two ERC-20s.
+    function fungiblePair(address lendAsset, address collAsset) internal pure returns (PairId memory p) {
+        p.lendAsset = lendAsset;
+        p.lendType = LibVaipakam.AssetType.ERC20;
+        p.collAsset = collAsset;
+        p.collType = LibVaipakam.AssetType.ERC20;
+    }
+
     // ─────────────────────────────────────────────────────────────────────────
     // Classification
     // ─────────────────────────────────────────────────────────────────────────
 
-    /// @notice O6 — is `asset` blue-chip for the risk gate?
-    /// @dev    `isPaaAsset` covers the explicitly-configured quote basket;
-    ///         `asset == WETH` (the price guard's, #3272) covers WETH even
-    ///         when it is the sole (implicit-fallback) numeraire and so tiers
-    ///         as 0 against itself; the tier-3 clause covers everything that
-    ///         earns blue-chip depth on its own pools. The storage read goes
-    ///         first, so a listed quote never pays for the guard lookup.
-    function _isBlueChip(address asset) internal view returns (bool) {
-        if (asset == address(0)) return false;
-        if (LibVaipakam.isPaaAsset(asset)) return true;
-        if (asset == LibPriceGuard.weth()) return true;
-        return IRiskAccessOracle(address(this)).getEffectiveLiquidityTier(asset)
-            == 3;
+    /// @notice PRC-661: whether the first level admits `asset`. The instant
+    ///         market, an advance and a flash loan take only such assets.
+    function _isFirstLevel(address asset) internal view returns (bool) {
+        return _assetRequiredLevel(asset) == LibVaipakam.RiskAccessLevel.BlueChipOnly;
     }
 
     /// @notice The minimum `RiskAccessLevel` a vault must hold to transact a
-    ///         single asset leg.
-    /// @dev    Blue-chip ⇒ `BlueChipOnly` (every vault). Else tier ≥ 1 (liquid)
-    ///         ⇒ `BroadLiquid`. Else (tier 0, unpriced/illiquid, and not a
-    ///         numeraire) ⇒ `IlliquidCustom`.
+    ///         single asset leg, from the one host of the rule. A plain call:
+    ///         a Diamond that does not route the host refuses every such step.
     function _assetRequiredLevel(address asset)
         internal
         view
         returns (LibVaipakam.RiskAccessLevel)
     {
-        if (_isBlueChip(asset)) {
-            return LibVaipakam.RiskAccessLevel.BlueChipOnly;
-        }
-        uint8 tier =
-            IRiskAccessOracle(address(this)).getEffectiveLiquidityTier(asset);
-        if (tier >= 1) return LibVaipakam.RiskAccessLevel.BroadLiquid;
-        return LibVaipakam.RiskAccessLevel.IlliquidCustom;
+        return RiskAccessFacet(address(this)).assetRiskLevel(asset);
     }
 
     /// @notice Per-leg classification — the SINGLE source of truth the gate and
@@ -224,6 +205,48 @@ library LibRiskAccess {
         return held;
     }
 
+    /// @notice THE one writer of an account's asset-access level: its owner's
+    ///         choice ({RiskAccessFacet}) and the reset a replacement brings
+    ///         ({ProtectedAccountFacet.applyProtection}, VLT-412).
+    /// @dev    A raise is measured against the level in EFFECT, not the stored
+    ///         one (Codex #727 r1 P1): writing a stored but still waiting (or
+    ///         stale) level again would otherwise clear its wait. The level in
+    ///         effect stays available while a raise waits (Codex #727 r4 P2).
+    ///         Every write moves the mutation nonce (#1522), so a checked call
+    ///         planned against earlier reads never lands on top of it.
+    /// @param atOnce A new vault's first choice (VLT-751): a raise has no wait.
+    function writeTier(
+        LibVaipakam.Storage storage s,
+        address vault,
+        LibVaipakam.RiskAccessLevel level,
+        bool atOnce
+    ) internal {
+        LibVaipakam.RiskAccessLevel effective = effectiveTier(s, vault);
+        // unchecked: 2^64 writes is unreachable.
+        unchecked {
+            ++s.riskTierMutation[vault];
+        }
+        s.userRiskAccess[vault] = level;
+        // The level is given for the terms in force now.
+        s.riskTierVersionAt[vault] = s.currentRiskTermsVersion;
+        uint64 usableFrom = uint64(block.timestamp);
+        if (uint8(level) > uint8(effective)) {
+            if (!atOnce) usableFrom += s.riskAccessUnlockCooldown;
+            s.riskTierSettled[vault] = effective;
+        } else {
+            s.riskTierSettled[vault] = level;
+        }
+        s.riskTierUnlockAt[vault] = usableFrom;
+        // VLT-752 — a higher level gives the settings a new version when it
+        // applies; any write ends one that waited.
+        if (uint8(level) > uint8(effective)) {
+            LibSettingsVersion.loosensAt(vault, LibSettingsVersion.KEY_RISK_LEVEL, usableFrom);
+        } else {
+            LibSettingsVersion.withdrawn(vault, LibSettingsVersion.KEY_RISK_LEVEL);
+        }
+        emit RiskAccessFacet.VaultRiskTierSet(vault, uint8(level), uint8(effective), usableFrom);
+    }
+
     /// @dev A pair grant is effective only while (a) it is set, (b) its version
     ///      anchor is still current (read-time re-lock), AND (c) its arming
     ///      cooldown has elapsed (Codex #727 r1 P1 — no atomic sign-and-use).
@@ -329,7 +352,19 @@ library LibRiskAccess {
         address actor,
         PairId memory p
     ) internal view {
-        LibVaipakam.RiskAccessLevel required = _pairRequiredLevel(p);
+        assertActorAtLevel(s, actor, p, _pairRequiredLevel(p));
+    }
+
+    /// @notice {assertActorMayTransact} for a stated `required` level instead
+    ///         of the one the pair asks for now. A bid in a rate auction is
+    ///         held to the level the pair asked for when the auction opened,
+    ///         or to today's where that is lower (#4132).
+    function assertActorAtLevel(
+        LibVaipakam.Storage storage s,
+        address actor,
+        PairId memory p,
+        LibVaipakam.RiskAccessLevel required
+    ) internal view {
         LibVaipakam.RiskAccessLevel actorTier = effectiveTier(s, actor);
         if (uint8(actorTier) < uint8(required)) {
             revert RiskTierTooLow(actor, uint8(required), uint8(actorTier));
@@ -346,7 +381,7 @@ library LibRiskAccess {
             // INTO strict mode must hold a fresh EXPLICIT ack for the mid-tier pair
             // too — this is what makes `setRiskStrictMode` enforce anything. No-op
             // for the vast majority (strict mode default-off).
-            if (midTierStrictBlock(s, actor, p)) {
+            if (strictModeWouldBlock(s, actor, p)) {
                 revert MidTierPairNotAcknowledged(actor, pairKey(p));
             }
         }

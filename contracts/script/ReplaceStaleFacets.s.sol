@@ -22,6 +22,7 @@ import {LegalFacet} from "../src/facets/LegalFacet.sol";
 import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
 import {OfferAcceptFeeFacet} from "../src/facets/OfferAcceptFeeFacet.sol";
 import {OfferAcceptTermsFacet} from "../src/facets/OfferAcceptTermsFacet.sol";
+import {FeeLevelsFacet} from "../src/facets/FeeLevelsFacet.sol";
 import {TreasuryFeeFacet} from "../src/facets/TreasuryFeeFacet.sol";
 import {NumeraireValueFacet} from "../src/facets/NumeraireValueFacet.sol";
 import {LoanClockFacet} from "../src/facets/LoanClockFacet.sol";
@@ -29,6 +30,7 @@ import {VPFIDiscountAccumulatorFacet} from "../src/facets/VPFIDiscountAccumulato
 import {OracleFacet} from "../src/facets/OracleFacet.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
+import {LoanFiguresFacet} from "../src/facets/LoanFiguresFacet.sol";
 import {NumeraireConfigFacet} from "../src/facets/NumeraireConfigFacet.sol";
 import {OracleAdminFacet} from "../src/facets/OracleAdminFacet.sol";
 import {PriceGuardCrossing} from "./lib/PriceGuardCrossing.sol";
@@ -67,10 +69,9 @@ import {SellerClaimFacet} from "../src/facets/SellerClaimFacet.sol";
  *         redeploys only the facets listed above. A change to a `LibVaipakam`
  *         fee-default CONSTANT (e.g. the #1352 freeze bumping
  *         `LOAN_INITIATION_FEE_BPS` 10→20 / `TREASURY_FEE_BPS` 100→200) inlines
- *         into EVERY facet that calls `cfgLoanInitiationFeeBps()` /
- *         `cfgTreasuryFeeBps()` — `LoanFacet._snapshotFeeBps`, `OfferPreviewFacet`,
- *         and every settlement facet (Repay / Preclose / Refinance) — not just
- *         the ones refreshed here. Running ONLY this script after such a change
+ *         into EVERY facet that reads the fee through `LibFeeLevels` or
+ *         `LibInitiationFee` (`LoanFacet`, `OfferPreviewFacet`,
+ *         `OfferAcceptFeeFacet` and others), not just the ones refreshed here. Running ONLY this script after such a change
  *         leaves those facets on the OLD constant, so on a diamond with zero
  *         fee config new loans would charge/snapshot/quote inconsistent
  *         defaults. Roll a fee-default constant change out via the ALL-facet
@@ -103,6 +104,9 @@ contract ReplaceStaleFacets is DeployDiamond {
     /// @notice #3649 stage 3 - the target Diamond predates the treasury floor
     ///         split; see {_requireTreasuryFeeFloor}.
     error PredatesTreasuryFeeFloor(address diamond);
+    /// @notice #4525 / #4536 - the target Diamond predates the fee levels;
+    ///         see {_requireFeeLevels}.
+    error PredatesFeeLevels(address diamond);
     /// @notice #1820 - the target Diamond predates the tier record seam; see
     ///         {_requireTierRecordSeam}.
     error PredatesTierRecordSeam(address diamond);
@@ -174,6 +178,7 @@ contract ReplaceStaleFacets is DeployDiamond {
         // {_requireSequencerOutageClock}.
         _requireSequencerOutageClock(diamond);
         _requireTreasuryFeeFloor(diamond);
+        _requireFeeLevels(diamond);
         // #1820 - and one from before the tier record seam; see
         // {_requireTierRecordSeam}.
         _requireTierRecordSeam(diamond);
@@ -316,7 +321,7 @@ contract ReplaceStaleFacets is DeployDiamond {
         // Diamond before diamondCut ran); empty partitions are skipped and the
         // staging array is trimmed to what was actually used (a zero-selector
         // cut reverts).
-        IDiamondCut.FacetCut[] memory staging = new IDiamondCut.FacetCut[](39);
+        IDiamondCut.FacetCut[] memory staging = new IDiamondCut.FacetCut[](42);
         uint256 n;
         n = _appendPartitioned(
             staging, n, diamond, address(offerCreateFacet), _getOfferCreateSelectors()
@@ -335,6 +340,16 @@ contract ReplaceStaleFacets is DeployDiamond {
         );
         n = _appendPartitioned(
             staging, n, diamond, address(configFacet), _getConfigSelectors()
+        );
+        // The loan figures' settings left ConfigFacet for their own host, so
+        // they move with it: routed to ConfigFacet's new build they would
+        // point at code that no longer implements them.
+        n = _appendPartitioned(
+            staging,
+            n,
+            diamond,
+            ArtifactDeploy.deploy(type(LoanFiguresFacet).name),
+            _getLoanFiguresSelectors()
         );
         n = _appendPartitioned(
             staging, n, diamond, address(oracleAdminFacet), _getOracleAdminSelectors()
@@ -656,11 +671,11 @@ contract ReplaceStaleFacets is DeployDiamond {
     ///      lien entries on old code that moves no total, and a pre-#3685
     ///      loan's release would underflow the total. Crossing the boundary is
     ///      a fresh deploy, never this refresh. The marker is the routing of
-    ///      `CollateralConcentrationFacet.newLoanInitLtvCapBps`. Called before
+    ///      `CollateralConcentrationFacet.newLoanFigures`. Called before
     ///      the broadcast starts, so a refused run sends nothing.
     function _requireCollateralConcentration(address diamond) internal view {
         if (
-            IDiamondLoupe(diamond).facetAddress(CollateralConcentrationFacet.newLoanInitLtvCapBps.selector)
+            IDiamondLoupe(diamond).facetAddress(CollateralConcentrationFacet.newLoanFigures.selector)
                 == address(0)
         ) revert PredatesCollateralConcentration(diamond);
     }
@@ -733,6 +748,20 @@ contract ReplaceStaleFacets is DeployDiamond {
     function _requireLoanClock(address diamond) internal view {
         if (IDiamondLoupe(diamond).facetAddress(LoanClockFacet.getLoanDeadlines.selector) == address(0)) {
             revert PredatesLoanClock(diamond);
+        }
+    }
+
+    /// @dev #4525 / #4536 - refuse a Diamond whose loans don't carry their own
+    ///      fee figures as `LibLoanFees` records them. The figures a loan
+    ///      settles on, and the figures in force, moved to new storage that
+    ///      only the new opening step and the new setters write; this script
+    ///      refreshes some of the facets that read them and not all, so on an
+    ///      older Diamond an open loan would settle on figures nobody recorded
+    ///      for it. The crossing is a fresh deploy. The marker is the routing
+    ///      of `isFeeRiseWaiting`. Called before the broadcast starts.
+    function _requireFeeLevels(address diamond) internal view {
+        if (IDiamondLoupe(diamond).facetAddress(FeeLevelsFacet.isFeeRiseWaiting.selector) == address(0)) {
+            revert PredatesFeeLevels(diamond);
         }
     }
 

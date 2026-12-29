@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { encodeAbiParameters, encodeEventTopics, type Abi, type Log } from 'viem';
+import { BaseError, ContractFunctionRevertedError, encodeAbiParameters, encodeEventTopics, type Abi, type Log } from 'viem';
 import { VaultDepositoryFacetABI, VaultPayoutFacetABI } from '@vaipakam/contracts/abis';
 import {
+  dryRunAgrees,
   escapeRequested,
   pauseStops,
+  readWithdrawReview,
   withdrawAmount,
   withdrawBlockers,
   withdrawCall,
@@ -13,7 +15,7 @@ import {
   type WithdrawDraft,
   type WithdrawReview,
 } from './withdraw';
-import { escapingNow, ownWithdrawRoute } from '../protection/ownWithdrawal';
+import { escapingNow, ownWithdrawRoute, type WithdrawExit } from '../protection/ownWithdrawal';
 import { withdrawReceipt } from './withdrawReceipt';
 
 type Hex = `0x${string}`;
@@ -28,11 +30,12 @@ const copy = {
   text: (k: string) => k,
   format: (k: string, v: Record<string, string>) => `${k}:${JSON.stringify(v)}`,
 };
+const EXIT: WithdrawExit = { limit: { waits: false, delaySeconds: 86_400, payableNow: null }, escaping: false, recovery: null };
 const amountText = (v: bigint) => `${v}`;
 
 const OPEN = { enabled: false, locked: false, delaySeconds: 0, requireCosign: false, retired: false, controller: '0x0000000000000000000000000000000000000000' as const };
 const SAVED = '0x00000000000000000000000000000000000000bb' as const;
-const TO_SAVED = { escaping: true, recovery: SAVED };
+const TO_SAVED: WithdrawExit = { ...EXIT, escaping: true, recovery: SAVED };
 const PROTECTED = {
   enabled: true,
   locked: false,
@@ -48,7 +51,7 @@ const nftDraft: WithdrawDraft = { standard: 'erc721', asset: NFT, tokenId: 7n, a
 function review(p: Partial<WithdrawReview> = {}): WithdrawReview {
   const protection = p.protection === undefined ? OPEN : p.protection;
   const pause = { paused: 'paused' in p ? p.paused! : false, escapeOpen: 'escapeOpen' in p ? p.escapeOpen! : false };
-  const exit = p.exit ?? { escaping: escapingNow(pause), recovery: null };
+  const exit = p.exit ?? { ...EXIT, escaping: escapingNow(pause) };
   const route = p.route ?? ownWithdrawRoute(protection, ME, exit);
   return {
     identity: 'i',
@@ -61,6 +64,7 @@ function review(p: Partial<WithdrawReview> = {}): WithdrawReview {
     retired: false,
     withdrawable: 500n,
     dryRun: null,
+    short: null,
     readAt: 0,
     ...p,
     protection,
@@ -81,25 +85,34 @@ function requestLog(account: Hex, asset: Hex, kind: number, tokenId: bigint, amo
 
 describe('withdrawCall', () => {
   it('withdraws from the wallet’s own vault to the wallet itself, one unit for an ERC-721', () => {
-    expect(withdrawCall(erc20Draft, ME).args).toEqual([ME, 0, TOKEN, 0n, 100n, ME]);
-    expect(withdrawCall({ ...nftDraft, amount: 9n }, ME).args).toEqual([ME, 1, NFT, 7n, 1n, ME]);
-    expect(withdrawCall({ standard: 'erc1155', asset: NFT, tokenId: 2n, amount: 3n }, ME).args).toEqual([ME, 2, NFT, 2n, 3n, ME]);
+    expect(withdrawCall(erc20Draft, ME).args).toEqual([ME, 0, TOKEN, 0n, 100n, ME, 100n]);
+    // Less only where the owner agreed to it, and never for an NFT.
+    expect(withdrawCall({ ...erc20Draft, least: 98n }, ME).args).toEqual([ME, 0, TOKEN, 0n, 100n, ME, 98n]);
+    expect(withdrawCall({ ...nftDraft, least: 0n }, ME).args.at(-1)).toBe(1n);
+    expect(withdrawCall({ ...nftDraft, amount: 9n }, ME).args).toEqual([ME, 1, NFT, 7n, 1n, ME, 1n]);
+    expect(withdrawCall({ standard: 'erc1155', asset: NFT, tokenId: 2n, amount: 3n }, ME).args).toEqual([ME, 2, NFT, 2n, 3n, ME, 3n]);
     expect(withdrawAmount({ ...nftDraft, amount: 9n })).toBe(1n);
   });
-  it('through the escape route: the asset, its token and amount, paid to the caller itself', () => {
-    expect(withdrawCall(erc20Draft, ME, 'escape')).toMatchObject({ functionName: 'escapeWithdraw', args: [0, TOKEN, 0n, 100n] });
-    expect(withdrawCall({ ...nftDraft, amount: 9n }, ME, 'escape').args).toEqual([1, NFT, 7n, 1n]);
+  it('through the escape route: the asset, its token and amount, paid to the caller unless another payee is named', () => {
+    expect(withdrawCall(erc20Draft, ME, 'escape')).toMatchObject({ functionName: 'escapeWithdraw', args: [0, TOKEN, 0n, 100n, ME] });
+    expect(withdrawCall({ ...nftDraft, amount: 9n }, ME, 'escape').args).toEqual([1, NFT, 7n, 1n, ME]);
+  });
+  it('names the recovery address on both routes when the escape pays it', () => {
+    expect(withdrawCall(erc20Draft, ME, 'escape', SAVED).args).toEqual([0, TOKEN, 0n, 100n, SAVED]);
+    expect(withdrawCall(erc20Draft, ME, 'withdraw', SAVED).args).toEqual([ME, 0, TOKEN, 0n, 100n, SAVED, 100n]);
   });
 });
 
 describe('pauseStops and withdrawVia', () => {
-  it('a pause stops it until the escape route opens', () => {
+  it('a pause stops it until the escape route opens, except for a protected account, which only queues', () => {
     expect(pauseStops(review())).toBe(false);
     expect(pauseStops(review({ paused: true }))).toBe(true);
     expect(pauseStops(review({ paused: true, escapeOpen: true }))).toBe(false);
-    expect(pauseStops(review({ paused: true, escapeOpen: true, protection: PROTECTED }))).toBe(true);
+    expect(pauseStops(review({ paused: true, protection: PROTECTED }))).toBe(false);
+    expect(pauseStops(review({ paused: true, protection: null }))).toBeNull();
+    expect(pauseStops(review({ paused: true, escapeOpen: true, protection: PROTECTED }))).toBe(false);
     expect(pauseStops(review({ paused: true, escapeOpen: true, protection: PROTECTED, exit: TO_SAVED }))).toBe(false);
-    expect(pauseStops(review({ paused: true, escapeOpen: true, exit: { escaping: true, recovery: 'unread' } }))).toBeNull();
+    expect(pauseStops(review({ paused: true, escapeOpen: true, exit: { ...EXIT, escaping: true, recovery: 'unread' } }))).toBeNull();
     expect(pauseStops(review({ paused: null }))).toBeNull();
     expect(pauseStops(review({ paused: true, escapeOpen: null, protection: PROTECTED }))).toBeNull();
     expect(pauseStops(review({ paused: true, escapeOpen: true, protection: null }))).toBeNull();
@@ -114,18 +127,20 @@ describe('pauseStops and withdrawVia', () => {
     expect(via({ paused: null, escapeOpen: null, protection: PROTECTED })).toBeNull();
     expect(via({ paused: true, escapeOpen: null, protection: PROTECTED })).toBeNull();
     expect(withdrawBlockers(review({ paused: null }), copy, amountText)).toEqual(['vaultWithdraw.routeUnread']);
+    // Less than the figure would arrive: stopped, with both figures said.
+    expect(withdrawBlockers(review({ short: 98n, dryRun: { code: 'TokenDeliveryShort', reason: 'x', reopensAt: null, remedy: null } }), copy, amountText)).toEqual(['arrives.short:{"arrives":"98","amount":"100"}']);
     expect(via({ paused: true, escapeOpen: true, protection: null })).toBeNull();
     expect(via({ paused: true, escapeOpen: null, protection: OPEN })).toBeNull();
     expect(via({ paused: true, escapeOpen: true, exit: TO_SAVED })).toBe('escape');
     expect(via({ paused: true, escapeOpen: true, protection: PROTECTED, exit: TO_SAVED })).toBe('withdraw');
-    expect(via({ paused: true, escapeOpen: true, exit: { escaping: true, recovery: 'unread' } })).toBeNull();
+    expect(via({ paused: true, escapeOpen: true, exit: { ...EXIT, escaping: true, recovery: 'unread' } })).toBeNull();
   });
-  it('under an open escape route a protected account with no recovery address starts nothing new; with one it pays there, locked or not', () => {
+  it('under an open escape route a protected account queues, or pays the recovery address in force; a locked one withdraws nothing', () => {
     const open = { paused: true, escapeOpen: true };
     const locked = { ...PROTECTED, locked: true };
-    expect(withdrawBlockers(review({ ...open, protection: PROTECTED }), copy, amountText)).toEqual(['payout.closedNote']);
-    expect(withdrawBlockers(review({ ...open, protection: locked }), copy, amountText)).toEqual(['payout.closedNote']);
-    expect(withdrawBlockers(review({ ...open, protection: locked, exit: TO_SAVED }), copy, amountText)).toEqual([]);
+    expect(withdrawBlockers(review({ ...open, protection: PROTECTED }), copy, amountText)).toEqual([]);
+    expect(withdrawBlockers(review({ ...open, protection: locked }), copy, amountText)).toEqual(['vaultWithdraw.locked']);
+    expect(withdrawBlockers(review({ ...open, protection: locked, exit: TO_SAVED }), copy, amountText)).toEqual(['vaultWithdraw.locked']);
     expect(withdrawBlockers(review({ ...open, frozen: 'flagged' }), copy, amountText)).toEqual(['vaultWithdraw.flagged']);
     expect(withdrawBlockers(review({ ...open, frozen: 'flagged', exit: TO_SAVED }), copy, amountText)).toEqual([]);
     expect(withdrawChanged(review(open), review({ ...open, exit: TO_SAVED }), copy)).toBe('vaultWithdraw.changedRecovery');
@@ -222,9 +237,11 @@ describe('withdrawReceipt', () => {
       expect(saved.consequences).toEqual(expect.arrayContaining(['payout.recoveryNote', 'vaultWithdraw.escapeRecovery']));
       for (const no of ['vaultWithdraw.onlyThisWallet', 'payout.queuedNote', 'vaultWithdraw.escapeRoute']) expect(saved.consequences).not.toContain(no);
     }
-    const closed = withdrawReceipt(review({ paused: true, escapeOpen: true, protection: PROTECTED }), null, copy);
-    expect(closed.rows.find((x) => x.label === 'vaultWithdraw.rowTo')?.value).toEqual({ kind: 'text', text: 'payout.toClosed' });
-    expect(closed.consequences).not.toContain('payout.queuedNote');
+    for (const escapeOpen of [false, true]) {
+      const queued = withdrawReceipt(review({ paused: true, escapeOpen, protection: PROTECTED }), null, copy);
+      expect(queued.consequences).toEqual(expect.arrayContaining(['payout.queuedNote', 'vaultWithdraw.escapeQueued']));
+      expect(queued.consequences).not.toContain('vaultWithdraw.escapeRoute');
+    }
     const escape = withdrawReceipt(review({ paused: true, escapeOpen: true }), null, copy);
     expect(escape.consequences).toContain('vaultWithdraw.escapeRoute');
     expect(escape.rows.find((x) => x.label === 'vaultWithdraw.rowTo')?.value).toEqual({ kind: 'text', text: 'vaultWithdraw.toWalletEscape' });
@@ -233,5 +250,52 @@ describe('withdrawReceipt', () => {
     expect(r.consequences).toEqual(
       expect.arrayContaining(['payout.protectionUnread', 'vaultWithdraw.pauseUnread', 'vaultDeposit.screenUnread', 'vaultWithdraw.freeUnread', 'vaultWithdraw.dryRunUnread']),
     );
+  });
+});
+
+describe('the dry run and where the review says it goes', () => {
+  it('agrees when a queue id is answered for a queued withdrawal, and none for one paid at once', () => {
+    expect(dryRunAgrees('wallet', 0n)).toBe(true);
+    expect(dryRunAgrees('wallet', 7n)).toBe(false);
+    expect(dryRunAgrees('limited', 7n)).toBe(true);
+    expect(dryRunAgrees('queued', 0n)).toBe(false);
+    // The escape answers nothing, and queues nothing.
+    expect(dryRunAgrees('recovery', undefined)).toBe(true);
+    expect(dryRunAgrees('unknown', 7n)).toBe(true);
+  });
+
+  const own = (limit: 'clear' | 'waits' | 'unread', queuedId: bigint) => {
+    const client = {
+      getBlockNumber: () => Promise.resolve(5n),
+      readContract: ({ functionName }: { functionName: string }) => {
+        const answers: Record<string, unknown> = {
+          getUserVaultAddress: VAULT,
+          // No vault record: protected mode off.
+          getProtection: ['0x0000000000000000000000000000000000000000', false, 0n],
+          paused: false,
+          isEscapeOpen: false,
+          withdrawableNow: 500n,
+          wouldWait: limit === 'waits' ? [1, 0n, 86_400n] : [0, 0n, 0n],
+          withdrawWindow: [0n, 0n, 0n, 86_400n],
+          payableNow: 0n,
+        };
+        if (limit === 'unread' && functionName === 'wouldWait') return Promise.reject(new BaseError('x', { cause: new ContractFunctionRevertedError({ abi: [], functionName }) }));
+        return functionName in answers ? Promise.resolve(answers[functionName]) : Promise.reject(new BaseError('x', { cause: new ContractFunctionRevertedError({ abi: [], functionName }) }));
+      },
+      simulateContract: () => Promise.resolve({ result: queuedId }),
+    };
+    return { account: ME, chainId: 1, sources: [{ client }], read: async (f: (c: unknown) => Promise<unknown>) => ({ value: await f(client) }) } as never;
+  };
+  const ask = (limit: 'clear' | 'waits' | 'unread', queuedId: bigint) => readWithdrawReview(own(limit, queuedId), DIAMOND, erc20Draft, 'i', copy as never);
+
+  it('never says a withdrawal is paid at once when the limit holds it or could not be read', async () => {
+    expect((await ask('waits', 7n)).exit.limit).toMatchObject({ waits: true, delaySeconds: 86_400 });
+    expect((await ask('waits', 7n)).route).toBe('limited');
+    expect((await ask('unread', 0n)).route).toBe('unknown');
+    expect((await ask('clear', 0n)).route).toBe('wallet');
+  });
+  it('says where it goes is not known when the dry run queues what the reads would pay at once', async () => {
+    expect((await ask('clear', 7n)).route).toBe('unknown');
+    expect((await ask('waits', 0n)).route).toBe('unknown');
   });
 });

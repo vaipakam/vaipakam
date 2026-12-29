@@ -38,7 +38,6 @@ interface IRewardFundingReads {
  *                                         `setInteractionCapVpfiPerEth`)
  *                                         gate on `ADMIN_ROLE`. Same key
  *                                         the sibling `ConfigureOracle` /
- *                                         `ConfigureVPFIBuy` /
  *                                         `ConfigureNFTImageURIs` scripts
  *                                         use. Post-handover the deployer
  *                                         EOA holds zero roles, so the

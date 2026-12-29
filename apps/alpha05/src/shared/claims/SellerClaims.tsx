@@ -1,3 +1,4 @@
+import { useFlowScope } from '../tx/flowKey';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -76,7 +77,7 @@ export function SellerClaims({ own, chain, frozen }: { own: OwnStateClient; chai
   useRememberShown('sold', own, chain, shown.map((r) => r.loanId));
   const drawn = new Set(shown.map((r) => r.loanId.toString()));
   const held = useHeldSellerFlows(reviewIdentity(own)).filter((h) => !drawn.has(h.loanId.toString()));
-  const assets = list.flatMap((r) => [...(r.loan ? [r.loan.principalAsset] : []), ...(r.claimAsset ? [r.claimAsset] : [])]);
+  const assets = list.flatMap((r) => [...(r.loan ? [r.loan.principalAsset] : []), ...(r.claimAsset ? [r.claimAsset] : []), ...(r.held?.map((h) => h.asset) ?? [])]);
   const meta = useTokenMeta(assets).data;
   // A failed poll keeps the last list (TanStack holds the data), so a
   // failure is said whether or not a list is cached, and nothing is said
@@ -215,7 +216,7 @@ function SellerRowCard({
       <dl className="facts">
         {mine > 0n && (
           <>
-            <dt className="tier-b">{format('sellerClaim.rowOwed', { pct: (fee.bps / 100).toString() })}</dt>
+            <dt className="tier-b">{format('sellerClaim.rowOwed', { pct: (fee / 100).toString() })}</dt>
             <dd>{words.amount(loan.principalAsset, owed, false)}</dd>
           </>
         )}
@@ -223,6 +224,11 @@ function SellerRowCard({
           .filter((h) => h.amount > 0n)
           .map((h) => (
             <FactPair key={h.asset} label={text('sellerClaim.rowHeld')} value={words.amount(h.asset, h.amount, false)} />
+          ))}
+        {row.held
+          .filter((h) => h.waiting > 0n)
+          .map((h) => (
+            <FactPair key={`${h.asset}-waiting`} label={text('sellerClaim.rowWaiting')} value={words.amount(h.asset, h.waiting, false)} />
           ))}
         {part?.kind === 'exact' && (
           <>
@@ -268,13 +274,14 @@ function FactPair({ label, value }: { label: string; value: string }) {
  *  that started it (a row the withdrawal emptied, a lookup since cleared, a
  *  list the index could not give). */
 function useHeldSellerFlows(identity: string | null): { loanId: bigint }[] {
+  const flowScope = useFlowScope();
   const store = useTxStore();
   const entries = useTxEntries();
   if (identity === null) return [];
   return entries.flatMap(([key]) => {
     if (!key.startsWith(SELLER_CLAIM_KEY_PREFIX)) return [];
     const review = store.value<SellerClaimReview>(`${key}:review`);
-    if (!review || review.identity !== identity || sellerClaimKey(review.loanId) !== key) return [];
+    if (!review || review.identity !== identity || sellerClaimKey(flowScope, review.loanId) !== key) return [];
     return [{ loanId: review.loanId }];
   });
 }

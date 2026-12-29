@@ -8,8 +8,8 @@
  *
  * Sources: the loan payouts the position book finds (each read as its claim
  * reads it), the rewards claim run as a preview and a held reward, the
- * wallet's standing offers by owner (their un-lent capital), the free VPFI
- * in the wallet's vault, and the payroll streams paying the wallet. A source
+ * wallet's standing offers by owner (their un-lent capital), the VPFI in the
+ * wallet's vault it may withdraw, and the payroll streams paying the wallet. A source
  * whose read fails is null and the list names it as left out.
  */
 import type { Abi, PublicClient } from 'viem';
@@ -18,11 +18,12 @@ import type { OwnStateClient } from '../../chain/ownRail';
 import type { CopyAccess } from '../copy/useCopy';
 import { refusalFromError } from '../eligibility/refusal';
 import type { Payouts } from '../positions/reads';
+import { readLimitDelay } from '../protection/ownWithdrawal';
 import { readProtection } from '../protection/payout';
 import { answerOrNull } from '../reads/answer';
 import { frozenState, readSanctionsPosture } from '../sanctions/posture';
 import { askThrough } from '../tx/simulate';
-import { batchCalls, batchOf, batchStop, claimAllList, legResults, type ClaimAllInputs, type ClaimAllList, type ClaimAllReview } from './claimAll';
+import { batchCalls, batchOf, batchStop, claimAllList, dryRoute, legResults, type ClaimAllInputs, type ClaimAllList, type ClaimAllReview } from './claimAll';
 import { readLoanClaimRows } from './loanClaimRows';
 import { readHeldRewards, readPendingRewards, readVpfiToken } from './rewards';
 
@@ -84,7 +85,7 @@ async function readPayroll(c: PublicClient, diamond: Hex, account: Hex, blockNum
 export async function readClaimAllInputs(c: PublicClient, diamond: Hex, account: Hex, payouts: Payouts | null): Promise<ClaimAllInputs> {
   const blockNumber = await c.getBlockNumber({ cacheTime: 0 });
   const at = { blockNumber };
-  const [paused, loans, rewards, held, vpfiToken, intents, payroll, protection, posture] = await Promise.all([
+  const [paused, loans, rewards, held, vpfiToken, intents, payroll, protection, posture, limitDelay] = await Promise.all([
     answerOrNull(c.readContract({ address: diamond, abi: ADMIN, functionName: 'paused', ...at }) as Promise<boolean>),
     payouts === null ? Promise.resolve(null) : answerOrNull(readLoanClaimRows(c, diamond, payouts)),
     answerOrNull(readPendingRewards(c, diamond, account)),
@@ -94,14 +95,15 @@ export async function readClaimAllInputs(c: PublicClient, diamond: Hex, account:
     answerOrNull(readPayroll(c, diamond, account, blockNumber)),
     readProtection(c, diamond, account, blockNumber),
     answerOrNull(readSanctionsPosture(c, diamond, account, blockNumber)),
+    readLimitDelay(c, diamond, account, blockNumber),
   ]);
   const vpfiFree =
     vpfiToken === null
       ? null
       : /^0x0{40}$/i.test(vpfiToken)
         ? 0n
-        : await answerOrNull(c.readContract({ address: diamond, abi: DEPOSITORY, functionName: 'freeHolding', args: [account, 0, vpfiToken, 0n], ...at }) as Promise<bigint>);
-  return { account, paused, frozen: frozenState(posture), protection, loans, rewards, held, vpfiToken, intents, vpfiFree, payroll };
+        : await answerOrNull(c.readContract({ address: diamond, abi: DEPOSITORY, functionName: 'withdrawableNow', args: [account, 0, vpfiToken, 0n], ...at }) as Promise<bigint>);
+  return { account, paused, frozen: frozenState(posture), protection, loans, rewards, held, vpfiToken, intents, limitDelay, vpfiFree, payroll };
 }
 
 export async function readClaimAllList(c: PublicClient, diamond: Hex, account: Hex, payouts: Payouts | null, copy: Pick<CopyAccess, 'text'>): Promise<ClaimAllList> {
@@ -112,7 +114,8 @@ export async function readClaimAllList(c: PublicClient, diamond: Hex, account: H
  * The review of the picked legs: the list read again, the batch bounded,
  * and the protocol's dry run of the legs this transaction would send. A leg
  * the dry run refuses is left out of the transaction, with the protocol's
- * reason; the rest are sent.
+ * reason; the rest are sent, each withdrawal with the destination that same
+ * dry run gave it.
  */
 export async function readClaimAllReview(
   own: OwnStateClient,
@@ -138,7 +141,7 @@ export async function readClaimAllReview(
   const results = legResults(now, dry.value);
   return {
     ...base,
-    send: now.filter((l) => results.get(l.key) === null),
+    send: now.flatMap((l, n) => (results.get(l.key) === null ? [{ ...l, route: dryRoute(l, dry.value[n]!.returnData, list.protection) }] : [])),
     refused: now.flatMap((l) => {
       const refusal = results.get(l.key);
       return refusal ? [{ leg: l, refusal }] : [];

@@ -85,7 +85,7 @@ test('a just-cancelled offer vanishes from the book while the cache still serves
     async (anchorId) => {
       // Past the cancel cooldown BEFORE pinning, so the cancel lands in
       // the post-pin window.
-      await increaseTime(301);
+      await increaseTime(6);
 
       const pinRes = await fetch(`${STUB}/__pin`, { method: 'POST' });
       expect(pinRes.ok).toBe(true);

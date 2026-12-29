@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibGraceSchedule} from "../libraries/LibGraceSchedule.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibConfidenceTier} from "../libraries/LibConfidenceTier.sol";
 import {LibAccessControl, DiamondAccessControl} from "../libraries/LibAccessControl.sol";
@@ -12,6 +13,7 @@ import {OracleFacet} from "./OracleFacet.sol";
 import {NumeraireValueFacet} from "./NumeraireValueFacet.sol";
 import {LibNumeraireValueRead} from "../libraries/LibNumeraireValueRead.sol";
 import {LibCollateralStamp} from "../libraries/LibCollateralStamp.sol";
+import {LibLoanFigures} from "../libraries/LibLoanFigures.sol";
 import {LibPriceRead} from "../libraries/LibPriceRead.sol";
 import {LibPledgeRecord} from "../libraries/LibPledgeRecord.sol";
 
@@ -39,10 +41,10 @@ import {LibPledgeRecord} from "../libraries/LibPledgeRecord.sol";
  *         still reach it.
  *
  *         and answers with three steps that apply to NEW loans only, judged
- *         when a loan opens, and never refuse one:
- *           - at or above Caution (default 5x): the app warns, and the loan
+ *         when a loan opens:
+ *           - at or above Caution (default 2x): the app warns, and the loan
  *             is recorded as not eligible for the shortfall reserve;
- *           - at or above High (default 10x): the loan-opening LTV cap is the
+ *           - at or above High (default 3x): the loan-opening LTV cap is the
  *             next lower tier's cap; for the lowest liquid tier, that tier's
  *             cap less a governed step.
  *         An open loan is never changed by a later rise in the ratio.
@@ -58,8 +60,13 @@ import {LibPledgeRecord} from "../libraries/LibPledgeRecord.sol";
  *         increase over the loan they replace, and a top-up, a cure or a
  *         repayment never asks.
  *
+ *         PRC-663 — the lending limit: the same bound for the asset LENT. No
+ *         opening may take the priced principal owed in one asset past
+ *         [PRM-158] times the size of its lower tier; a step past it reverts
+ *         `LendingLimitReached(asset, roomLeft, lending)`.
+ *
  * @dev    The ONE host of the concentration rule. Every loan-opening path
- *         and every preview reads its LTV cap through {newLoanInitLtvCapBps}
+ *         and every preview reads its figures through {newLoanFigures}
  *         (LoanFacet's admission gate and stamp, OfferPreviewFacet's match
  *         bounds, the offer-create bounds in LibRiskMath, the offer book's
  *         logical amount ceiling), so a fill that the lowered cap refuses is
@@ -76,7 +83,8 @@ contract CollateralConcentrationFacet is DiamondAccessControl {
     ///                     the asset's own units.
     /// @param pledgedValue Its value at the oracle, 1e18 numeraire (0 when
     ///                     unpriced).
-    /// @param tier         The asset's effective liquidity tier (its caps).
+    /// @param tier         The asset's own effective liquidity tier. A loan's
+    ///                     tier also depends on the asset it lends.
     /// @param depthRef     The sale size the ratio is measured against: that
     ///                     of the lower of the measured and proven tiers, 1e18
     ///                     numeraire.
@@ -92,8 +100,7 @@ contract CollateralConcentrationFacet is DiamondAccessControl {
     ///                     untiered, the lower of the asset's ceiling and the
     ///                     LTV the HF admission floor allows.
     /// @param loweredCapBps The lowered tier cap the High level holds a new
-    ///                     loan to (0 for a tier-0 asset, which is not
-    ///                     lowered).
+    ///                     loan to.
     /// @param capBps       The cap a loan opening now is held to.
     /// @param loweredCapBinds True when the level is High AND the lowered cap
     ///                     is below the regime cap, so it actually lowers what
@@ -166,6 +173,30 @@ contract CollateralConcentrationFacet is DiamondAccessControl {
         bool short;
     }
 
+    /// @notice One lent asset's room under the lending limit (PRC-663), as a
+    ///         loan opening now would see it.
+    /// @param owed        The principal, without interest, that open priced
+    ///                    loans owe in the asset, its own units.
+    /// @param depthTier   The lower of its measured and proven tiers (0 = the
+    ///                    floor size).
+    /// @param limitX100   The lending limit in force, hundredths of a multiple
+    ///                    of that tier's size (PRM-158).
+    /// @param limitValue  The limit's value, 1e18 numeraire.
+    /// @param limitAmount The limit in the asset's units at the oracle now,
+    ///                    rounded down (0 when unpriced).
+    /// @param roomAmount  `limitAmount - owed`, or 0 at or past it.
+    /// @param priced      False when the price could not be read: the limit's
+    ///                    amount and the room are then unknown and read 0.
+    struct Lending {
+        uint256 owed;
+        uint8 depthTier;
+        uint16 limitX100;
+        uint256 limitValue;
+        uint256 limitAmount;
+        uint256 roomAmount;
+        bool priced;
+    }
+
     /// @notice The exposure limit changed (#4164, PRM-066).
     /// @custom:event-category informational/config
     event ExposureLimitSet(uint16 limitX100);
@@ -180,8 +211,8 @@ contract CollateralConcentrationFacet is DiamondAccessControl {
     event AssetConcentrationConfigSet(address indexed asset, uint16 cautionX100, uint16 highX100);
 
     /// @notice Set the platform thresholds. Zero keeps a field's default.
-    /// @dev    Bounds: Caution 2x..20x, High above Caution up to 50x, the
-    ///         lowest-tier step 5..25 percentage points.
+    /// @dev    Bounds: Caution 1x..5x, High above Caution and below the exposure
+    ///         limit, the lowest-tier step 5..25 percentage points.
     function setConcentrationConfig(uint16 cautionX100, uint16 highX100, uint16 lowestTierStepBps)
         external
         onlyRole(LibAccessControl.ADMIN_ROLE)
@@ -190,11 +221,8 @@ contract CollateralConcentrationFacet is DiamondAccessControl {
         s.concentrationCfg = LibVaipakam.ConcentrationConfig(cautionX100, highX100, lowestTierStepBps);
         (uint16 c, uint16 h, uint16 step) = _platform();
         _inRange("concentrationCaution", c, LibVaipakam.CONCENTRATION_CAUTION_X100_MIN, LibVaipakam.CONCENTRATION_CAUTION_X100_MAX);
-        _inRange("concentrationHigh", h, uint256(c) + 1, LibVaipakam.CONCENTRATION_HIGH_X100_MAX);
-        // #4164 — High stays below the exposure limit (PRM-079).
-        if (h >= _limitX100()) {
-            revert IVaipakamErrors.ParameterOutOfRange("concentrationHigh", h, uint256(c) + 1, uint256(_limitX100()) - 1);
-        }
+        // #4164 — High sits above Caution and below the exposure limit (PRM-079).
+        _inRange("concentrationHigh", h, uint256(c) + 1, uint256(LibVaipakam.cfgExposureLimitX100()) - 1);
         _inRange("concentrationStep", step, LibVaipakam.CONCENTRATION_STEP_BPS_MIN, LibVaipakam.CONCENTRATION_STEP_BPS_MAX);
         emit ConcentrationConfigSet(c, h, step);
     }
@@ -226,12 +254,12 @@ contract CollateralConcentrationFacet is DiamondAccessControl {
     }
 
     /// @notice Set the exposure limit [PRM-066], in hundredths of a multiple
-    ///         of the depth size. Zero restores the default (20x).
-    /// @dev    Must sit above the platform High threshold and at most 100x.
+    ///         of the depth size. Zero restores the default (5x).
+    /// @dev    Must sit above the platform High threshold and at most 20x.
     function setExposureLimit(uint16 limitX100) external onlyRole(LibAccessControl.ADMIN_ROLE) {
         LibVaipakam.storageSlot().exposureLimitX100 = limitX100;
         (, uint16 h,) = _platform();
-        uint16 v = _limitX100();
+        uint16 v = LibVaipakam.cfgExposureLimitX100();
         _inRange("exposureLimit", v, uint256(h) + 1, LibVaipakam.EXPOSURE_LIMIT_X100_MAX);
         emit ExposureLimitSet(v);
     }
@@ -260,32 +288,61 @@ contract CollateralConcentrationFacet is DiamondAccessControl {
         return (amount == 0 || (e.priced && amount <= e.roomAmount), e.roomAmount);
     }
 
-    /// @notice The loan-opening cap for loan `loanId`'s collateral, as
-    ///         {newLoanInitLtvCapBps} gives it, after the exposure limit has
-    ///         admitted what the loan adds to the pledged total (PRC-540,
-    ///         PRC-541). What a loan adds is its collateral, less the
-    ///         collateral of the loan it replaces in the same transaction
-    ///         when that is in the same asset: a refinance's target, or the
-    ///         live loan a lender-sale vehicle sells.
-    /// @dev    The one call loan opening makes, from the stamp in
-    ///         `LoanFacet`, for liquid collateral only. Reverts
-    ///         `ExposureLimitReached` past the limit, and on an unreadable
-    ///         price as the cap read does.
-    function openingCap(uint256 loanId)
+    /// @notice `asset`'s room under the lending limit now (PRC-663): the
+    ///         principal open priced loans owe in it, the size the limit reads
+    ///         (the exposure limit's), the limit and what may still be lent.
+    /// @dev    Never reverts on a missing price; it says the value is
+    ///         unknown instead (`priced == false`).
+    function getLending(address asset) external view returns (Lending memory) {
+        return _lending(asset, _tiers(asset, true), false);
+    }
+
+    /// @notice Whether a loan opened now from `offerId` (0 = an offer not yet
+    ///         stored), lending `principal` of `lendingAsset`, would pass the
+    ///         lending limit, by the rule {openingFigures} applies, and the
+    ///         room left. For a priced loan only: the caller knows whether it
+    ///         would be one. A missing price reads as refused.
+    function previewLendingRoom(uint256 offerId, address lendingAsset, uint256 principal)
         external
         view
-        returns (uint256 capBps, uint8 tier, uint8 level, bool loweredCapBinds)
+        returns (bool admitted, uint256 roomAmount)
     {
+        uint256 added = _addedPrincipal(LibVaipakam.storageSlot(), offerId, lendingAsset, principal);
+        Lending memory l = _lending(lendingAsset, _tiers(lendingAsset, false), false);
+        return (added == 0 || (l.priced && added <= l.roomAmount), l.roomAmount);
+    }
+
+    /// @notice Revert `LendingLimitReached` unless what a priced loan opened
+    ///         from `offerId` adds to the principal owed in `lendingAsset`
+    ///         fits under its lending limit now. The basket opening asks it
+    ///         once; a single-collateral opening is asked by {openingFigures}.
+    function requireLendingRoom(uint256 offerId, address lendingAsset, uint256 principal) external view {
+        _requireLendingRoom(offerId, lendingAsset, principal, _tiers(lendingAsset, false));
+    }
+
+    /// @notice The figures loan `loanId` opens at, as {newLoanFigures} gives
+    ///         them, after both limits have admitted what the loan adds: its
+    ///         collateral to the pledged total (PRC-540, PRC-541) and its
+    ///         principal to what is owed in the lent asset (PRC-663). What a
+    ///         loan adds is its amount, less that of the loan it replaces in
+    ///         the same transaction when that is in the same asset: a
+    ///         refinance's target, or the live loan a lender-sale vehicle
+    ///         sells.
+    /// @dev    The one call loan opening makes, from the stamp in
+    ///         `LoanFacet`, for liquid collateral only, before the loan's own
+    ///         lien and principal are counted. Reverts `ExposureLimitReached`
+    ///         or `LendingLimitReached` past a limit, and on an unreadable
+    ///         price as the cap read does. Each asset's tier is read once and
+    ///         serves its limit and the figures.
+    function openingFigures(uint256 loanId) external view returns (LibLoanFigures.Figures memory f) {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Loan storage loan = s.loans[loanId];
         address asset = LibLoanCollateral.asset(loan);
-        // One tier read serves both the limit and the cap.
         Tiers memory t = _tiers(asset, false);
         // PRC-533 — only a priced loan (both assets recorded liquid) is
-        // asked the limit; its lien is the only kind the total counts.
-        uint256 added = LibVaipakam.loanPriced(loan)
-            ? _added(s, loan.offerId, asset, LibLoanCollateral.amount(loan))
-            : 0;
+        // asked the limits; only such loans are counted in them.
+        bool priced = LibVaipakam.loanPriced(loan);
+        uint256 added = priced ? _added(s, loan.offerId, asset, LibLoanCollateral.amount(loan)) : 0;
         if (added != 0) {
             // #4399 (PRC-636) — a short total is read as at its limit.
             if (LibPledgeRecord.isShort(asset)) revert IVaipakamErrors.PledgeRecordShort(asset);
@@ -294,20 +351,27 @@ contract CollateralConcentrationFacet is DiamondAccessControl {
                 revert IVaipakamErrors.ExposureLimitReached(asset, e.roomAmount, added);
             }
         }
-        Concentration memory c = _concentration(asset, t, true);
-        return (c.capBps, c.tier, c.level, c.loweredCapBinds);
+        address lendingAsset = loan.principalAsset;
+        Tiers memory lt;
+        if (priced) {
+            lt = _tiers(lendingAsset, false);
+            _requireLendingRoom(loan.offerId, lendingAsset, loan.principal, lt);
+        }
+        (, f) = _figures(asset, t, lendingAsset, lt.effective, true);
     }
 
     /// @notice Whether a loan opened now from `offerId` (0 = an offer not
     ///         yet stored), pledging `amount` of ERC-20 `asset`, would pass
     ///         the exposure limit at loan opening, by the rule
-    ///         {openingCap} applies: only a loan whose lending asset and
+    ///         {openingFigures} applies: only a loan whose lending asset and
     ///         collateral both read liquid (a priced loan) is asked, and only
     ///         what the loan adds over the loan it replaces counts. The room
     ///         left is in the asset's units. The previews ask it, so they
     ///         report the refusal the opening would raise. Never reverts on a
     ///         missing price: unpriced liquid collateral reads as refused,
-    ///         as the opening would refuse it. `short` (#4399, PRC-636) says
+    ///         as the opening would refuse it. It does revert, as the
+    ///         opening does, while either asset's price is distrusted
+    ///         ({OracleFacet.checkLiquidity}): that is no answer yet. `short` (#4399, PRC-636) says
     ///         a refusal is the stop on a short pledged total
     ///         (`PledgeRecordShort`) rather than the limit.
     function previewOpeningExposure(uint256 offerId, address lendingAsset, address asset, uint256 amount)
@@ -447,35 +511,47 @@ contract CollateralConcentrationFacet is DiamondAccessControl {
 
     /// @notice `asset`'s concentration now: the pledged amount and value, the
     ///         depth reference, the ratio, the level that applies, and the
-    ///         loan-opening cap with whether the level lowers it.
+    ///         loan-opening cap with whether the level lowers it. The tier and
+    ///         the caps are the asset's own: a loan's also depend on the asset
+    ///         it lends ({newLoanFigures}), which can only lower them.
     /// @dev    Never reverts on a missing price; it says the value is
     ///         unknown instead (`priced == false`).
     function getConcentration(address asset) external view returns (Concentration memory c) {
-        return _concentration(asset, _tiers(asset, false), false);
+        (c,) = _figures(asset, _tiers(asset, false), address(0), 0, false);
     }
 
-    /// @notice The LTV cap a loan opening now against `collateralAsset` is
-    ///         held to, with the collateral's effective tier and its
-    ///         concentration level.
-    /// @dev    The ONE loan-opening cap rule. Depth-tiered regime: min(the
-    ///         asset's own ceiling, its tier's cap). Untiered regime: the
-    ///         asset's own ceiling (the HF floor binds beside it). At the High
-    ///         level, either regime is further held to the lowered tier cap:
-    ///         tier N-1's cap for tiers 2-3, tier 1's cap less the step for
-    ///         tier 1 (a tier-0 collateral caps at 0 in the tiered regime and
-    ///         is not lowered further). Reverts when the price cannot be read,
-    ///         as the admission gate's own price read does.
-    function newLoanInitLtvCapBps(address collateralAsset)
+    /// @notice The figures a loan opening now against `collateralAsset` and
+    ///         lending `lendingAsset` is held to: its cap, liquidation line
+    ///         and health floor, its tier, and the collateral's concentration
+    ///         level.
+    /// @dev    The ONE rule. The tier is the lower of both assets' (PRC-662),
+    ///         and the cap and the line also look at both assets' recorded
+    ///         price swings (PRC-665, {LibLoanFigures.tiersOf}). With the tier
+    ///         caps on: the lower of the asset's own ceiling and the tier's
+    ///         cap. With them off: the asset's own ceiling, and the health
+    ///         floor binds beside it. At the high level either is further held
+    ///         to the next shallower tier's cap, or, for the shallowest tier
+    ///         and for none, to the cap less the step (PRC-632). A loan with
+    ///         no tier has the cap, floor and line of PRC-615. Reverts when
+    ///         the price cannot be read, as the admission gate's own price
+    ///         read does.
+    function newLoanFigures(address collateralAsset, address lendingAsset)
         external
         view
-        returns (uint256 capBps, uint8 tier, uint8 level, bool loweredCapBinds)
+        returns (LibLoanFigures.Figures memory f)
     {
-        Concentration memory c = _concentration(collateralAsset, _tiers(collateralAsset, false), true);
-        return (c.capBps, c.tier, c.level, c.loweredCapBinds);
+        (, f) = _figures(
+            collateralAsset,
+            _tiers(collateralAsset, false),
+            lendingAsset,
+            LibLoanFigures.effectiveTier(lendingAsset),
+            true
+        );
     }
 
     /// @notice #4475 — the liquidation line and the liquidation discount a
-    ///         loan on `collateralAsset` would stamp at opening now, read by
+    ///         loan lending `lendingAsset` against `collateralAsset` would
+    ///         stamp at opening now, read by
     ///         the stamp's own rule ({LibCollateralStamp}). A borrower's bound
     ///         is set against these: the loan opens only if its stamp is at or
     ///         above the bound's line and at or below its discount. For a
@@ -484,34 +560,48 @@ contract CollateralConcentrationFacet is DiamondAccessControl {
     /// @return liquidationLtvBps The liquidation line it would stamp.
     /// @return liqDiscountBps    The discount it would stamp; 0 when the
     ///                           discounted route would be closed for it.
-    function getOpeningStamp(address collateralAsset)
+    function getOpeningStamp(address collateralAsset, address lendingAsset)
         external
         view
         returns (uint16 liquidationLtvBps, uint16 liqDiscountBps)
     {
-        return _openingStamp(collateralAsset);
+        return _openingStamp(collateralAsset, lendingAsset);
     }
 
+    /// @notice The loan's grace schedule gives the incoming borrower's term a
+    ///         shorter grace (`loanGrace` seconds) than a loan opened now with
+    ///         the same term would have (`graceNow` seconds).
+    error HandoverShortensGrace(uint256 loanId, uint256 loanGrace, uint256 graceNow);
+
     /// @notice #4164 (PRC-540, PRC-541) / #4475 — the obligation handover's
-    ///         admission of an incoming borrower onto loan `loanId`, pledging
-    ///         `collateralAmount` under the bound (`minLine`, `maxDiscount`)
-    ///         their offer carries. Reverts `OpeningStampBelowBound` when the
-    ///         loan's recorded stamp is outside that bound (the handover
-    ///         stamps nothing, so the incoming borrower takes the stamp the
-    ///         loan records), then, on a priced loan whose new pledge is the
-    ///         larger, `PledgeRecordShort` or `ExposureLimitReached` unless
-    ///         the whole new pledge fits under the collateral's exposure
-    ///         limit (the handover has already released the old lien).
+    ///         admission of the borrower behind offer `offerId` onto loan
+    ///         `loanId`. That borrower takes what the loan recorded at its
+    ///         opening, so each recorded figure is held against what their
+    ///         offer or a loan opened now would give them. Reverts:
+    ///         `OpeningStampBelowBound` when the loan's recorded stamp is
+    ///         outside the bound the offer carries;
+    ///         {HandoverShortensGrace} when the loan's grace schedule gives
+    ///         the offer's term a shorter grace than the schedule in force
+    ///         now (their offer names no grace and they don't choose the
+    ///         loan); then, on a priced loan whose new pledge is the larger,
+    ///         `PledgeRecordShort` or `ExposureLimitReached` unless the whole
+    ///         new pledge fits under the collateral's exposure limit (the
+    ///         handover has already released the old lien).
     /// @dev    A view: it only refuses. `PrecloseFacet.transferObligationViaOffer`
     ///         asks it before it rewrites the loan's borrower and collateral.
-    function requireHandoverAdmitted(uint256 loanId, uint256 collateralAmount, uint16 minLine, uint16 maxDiscount)
-        external
-        view
-    {
-        LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
-        LibCollateralStamp.requireInsideBound(loan, LibCollateralStamp.Bound(minLine, maxDiscount));
-        if (LibVaipakam.loanPriced(loan) && collateralAmount > LibLoanCollateral.amount(loan)) {
-            _requireExposureRoom(LibLoanCollateral.asset(loan), collateralAmount);
+    function requireHandoverAdmitted(uint256 loanId, uint256 offerId) external view {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.Loan storage loan = s.loans[loanId];
+        LibVaipakam.Offer storage offer = s.offers[offerId];
+        LibCollateralStamp.requireInsideBound(
+            loan, LibCollateralStamp.Bound(offer.minLiquidationLtvBps, offer.maxLiqDiscountBps)
+        );
+        uint256 loanGrace = LibGraceSchedule.period(offer.durationDays, loan.graceSchedule);
+        uint256 graceNow = LibGraceSchedule.period(offer.durationDays, LibGraceSchedule.current());
+        if (loanGrace < graceNow) revert HandoverShortensGrace(loanId, loanGrace, graceNow);
+        uint256 pledge = LibLoanCollateral.amount(offer);
+        if (LibVaipakam.loanPriced(loan) && pledge > LibLoanCollateral.amount(loan)) {
+            _requireExposureRoom(LibLoanCollateral.asset(loan), pledge);
         }
     }
 
@@ -528,61 +618,76 @@ contract CollateralConcentrationFacet is DiamondAccessControl {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Offer storage o = s.offers[offerId];
         if (o.offerType != LibVaipakam.OfferType.Borrower || s.saleOfferToLoanId[offerId] != 0) return false;
-        return _outside(LibLoanCollateral.asset(o), o.assetType, o.minLiquidationLtvBps, o.maxLiqDiscountBps);
+        return _outside(LibLoanCollateral.asset(o), o.lendingAsset, o.assetType, o.minLiquidationLtvBps, o.maxLiqDiscountBps);
     }
 
     /// @notice #4475 — the same check on a borrower's terms that are not
     ///         stored (a signed order the accept preview reads from its
-    ///         values): whether a loan lending an `assetType` asset against
+    ///         values): whether a loan lending `lendingAsset`, an `assetType`
+    ///         asset, against
     ///         `collateralAsset` would stamp outside (`minLine`,
     ///         `maxDiscount`). The caller decides that the terms are a
     ///         borrower's and not a sale vehicle's.
     function openingStampOutsideBoundOf(
         address collateralAsset,
+        address lendingAsset,
         LibVaipakam.AssetType assetType,
         uint16 minLine,
         uint16 maxDiscount
     ) external view returns (bool) {
-        return _outside(collateralAsset, assetType, minLine, maxDiscount);
+        return _outside(collateralAsset, lendingAsset, assetType, minLine, maxDiscount);
     }
 
     /// @notice #4475 — refuses, with {LibCollateralStamp.OpeningStampBelowBound}
-    ///         and the figures on both sides, when a loan opened now against
-    ///         `collateralAsset` (an ERC-20) would record a liquidation line
+    ///         and the figures on both sides, when a loan opened now lending
+    ///         `lendingAsset` against `collateralAsset` (both ERC-20) would record a liquidation line
     ///         below `minLine` or a liquidation discount above `maxDiscount`.
     ///         Collateral that is not liquid records neither and meets any
     ///         bound.
     /// @dev    A view: it only refuses. `RateAuctionFacet` asks it at the
     ///         open, each bid and each improvement, before anything is held.
-    function requireOpeningStampInside(address collateralAsset, uint16 minLine, uint16 maxDiscount) external view {
-        if (!_outside(collateralAsset, LibVaipakam.AssetType.ERC20, minLine, maxDiscount)) return;
-        (uint16 line, uint16 discount) = _openingStamp(collateralAsset);
+    function requireOpeningStampInside(
+        address collateralAsset,
+        address lendingAsset,
+        uint16 minLine,
+        uint16 maxDiscount
+    ) external view {
+        if (!_outside(collateralAsset, lendingAsset, LibVaipakam.AssetType.ERC20, minLine, maxDiscount)) return;
+        (uint16 line, uint16 discount) = _openingStamp(collateralAsset, lendingAsset);
         revert LibCollateralStamp.OpeningStampBelowBound(line, minLine, discount, maxDiscount);
     }
 
     /// @dev #4475 — loan creation's own liquidity read for the collateral,
     ///      then the stamp's own rule against the bound.
-    function _outside(address collateralAsset, LibVaipakam.AssetType assetType, uint16 minLine, uint16 maxDiscount)
-        private
-        view
-        returns (bool)
-    {
+    function _outside(
+        address collateralAsset,
+        address lendingAsset,
+        LibVaipakam.AssetType assetType,
+        uint16 minLine,
+        uint16 maxDiscount
+    ) private view returns (bool) {
         if (
             assetType != LibVaipakam.AssetType.ERC20
                 || OracleFacet(address(this)).checkLiquidity(collateralAsset) != LibVaipakam.LiquidityStatus.Liquid
         ) return false;
-        (uint16 line, uint16 discount) = _openingStamp(collateralAsset);
+        (uint16 line, uint16 discount) = _openingStamp(collateralAsset, lendingAsset);
         return line < minLine || discount > maxDiscount;
     }
 
     /// @dev #4475 — the stamp's own rule, read without writing.
-    function _openingStamp(address collateralAsset)
+    function _openingStamp(address collateralAsset, address lendingAsset)
         private
         view
         returns (uint16 liquidationLtvBps, uint16 liqDiscountBps)
     {
-        liquidationLtvBps = LibCollateralStamp.liquidationLtvBps(collateralAsset);
-        uint8 tier = LibCollateralStamp.liqDiscountTier(collateralAsset);
+        LibLoanFigures.Figures memory f = _tierFigures(
+            collateralAsset,
+            LibLoanFigures.effectiveTier(collateralAsset),
+            lendingAsset,
+            LibLoanFigures.effectiveTier(lendingAsset)
+        );
+        liquidationLtvBps = f.lineBps;
+        uint8 tier = LibCollateralStamp.liqDiscountTier(collateralAsset, f);
         if (tier != 0) liqDiscountBps = uint16(LibVaipakam.effectiveTierLiqDiscountBps(tier));
     }
 
@@ -596,47 +701,68 @@ contract CollateralConcentrationFacet is DiamondAccessControl {
 
     // ─── Internals ───────────────────────────────────────────────────────
 
-    /// @dev The High-level cap: one tier lower, or the lowest tier less the
-    ///      step.
+    /// @dev The high level's cap (PRC-632): the next shallower tier's, or, for
+    ///      the shallowest tier and for none, the cap less the step.
     function _loweredTierCapBps(uint8 tier) private view returns (uint256) {
         if (tier >= 2) return LibVaipakam.effectiveTierMaxInitLtvBps(tier - 1);
-        (,, uint16 step) = _platform();
-        uint256 lowest = LibVaipakam.effectiveTierMaxInitLtvBps(1);
-        return lowest > step ? lowest - step : 0;
+        return LibVaipakam.steppedDownCapBps(LibVaipakam.effectiveTierMaxInitLtvBps(tier));
+    }
+
+    /// @dev The part of a loan's figures that follows from the tiers alone:
+    ///      its tier, line and health floor.
+    function _tierFigures(address asset, uint8 tier, address lendingAsset, uint8 lendingTier)
+        private
+        view
+        returns (LibLoanFigures.Figures memory f)
+    {
+        f.lendingTier = lendingTier;
+        (f.tier, f.figureTier) = LibLoanFigures.tiersOf(asset, tier, lendingAsset, lendingTier);
+        f.lineBps = uint16(LibVaipakam.cfgTierLiquidationLtvBps(f.figureTier));
+        f.healthFloor = uint64(LibVaipakam.admissionHealthFactorFloor(f.tier));
+    }
+
+    /// @dev A loan's figures for a pair, with the collateral's concentration.
+    ///      `lendingAsset` zero asks about the collateral alone.
+    function _figures(address asset, Tiers memory t, address lendingAsset, uint8 lendingTier, bool strictPrice)
+        private
+        view
+        returns (Concentration memory c, LibLoanFigures.Figures memory f)
+    {
+        f = _tierFigures(asset, t.effective, lendingAsset, lendingTier);
+        c = _concentration(asset, t, f, strictPrice);
+        f.capBps = uint16(c.capBps);
+        f.level = c.level;
+        f.loweredCapBinds = c.loweredCapBinds;
     }
 
     /// @dev `strictPrice`: revert on an unreadable price (the loan-opening
     ///      path) rather than report it unknown (the view).
-    function _concentration(address asset, Tiers memory t, bool strictPrice)
+    function _concentration(address asset, Tiers memory t, LibLoanFigures.Figures memory f, bool strictPrice)
         private
         view
         returns (Concentration memory c)
     {
         c.pledged = LibVaipakam.storageSlot().collateralPledged[asset];
-        c.tier = t.effective;
+        c.tier = f.tier;
         // The tier's probe size, numeraire with 6 decimals -> 1e18.
         // #4164 — the exposure limit's size, which does not lapse.
         c.depthRef = LibVaipakam.cfgTierSizePad(t.depth) * 1e12;
         (c.cautionX100, c.highX100) = _thresholds(asset);
         c.capBps = LibVaipakam.assetInitLtvCeilingBps(asset);
         if (LibVaipakam.cfgDepthTieredLtvEnabled()) {
-            c.capBps = Math.min(c.capBps, LibVaipakam.effectiveTierMaxInitLtvBps(c.tier));
+            c.capBps = Math.min(c.capBps, LibVaipakam.effectiveTierMaxInitLtvBps(f.figureTier));
             c.regimeCapBps = c.capBps;
         } else {
             // The untiered regime enforces the asset's own ceiling and the HF
-            // floor; the LTV that floor allows is the tier's liquidation LTV
+            // floor; the LTV that floor allows is the loan's liquidation line
             // over the floor. Reported, so a lowered cap above it is known
             // not to bind; never enforced here (the HF gate enforces it).
             c.regimeCapBps = Math.min(
                 c.capBps,
-                Math.mulDiv(
-                    LibVaipakam.cfgTierLiquidationLtvBps(c.tier),
-                    LibVaipakam.HF_SCALE,
-                    LibVaipakam.minHealthFactor()
-                )
+                Math.mulDiv(f.lineBps, LibVaipakam.HF_SCALE, f.healthFloor)
             );
         }
-        if (c.tier != 0) c.loweredCapBps = _loweredTierCapBps(c.tier);
+        c.loweredCapBps = _loweredTierCapBps(f.figureTier);
         // #4399 (PRC-636) — a short total is no measure of the ratio: a loan
         // that adds nothing has the High response whatever it reads.
         c.short = LibPledgeRecord.isShort(asset);
@@ -664,7 +790,7 @@ contract CollateralConcentrationFacet is DiamondAccessControl {
     ///      below the regime's.
     function _high(Concentration memory c) private pure {
         c.level = LibVaipakam.CONCENTRATION_HIGH;
-        if (c.tier != 0 && c.loweredCapBps < c.regimeCapBps) {
+        if (c.loweredCapBps < c.regimeCapBps) {
             c.capBps = c.loweredCapBps;
             c.loweredCapBinds = true;
         }
@@ -689,6 +815,65 @@ contract CollateralConcentrationFacet is DiamondAccessControl {
         return amount > LibLoanCollateral.amount(old) ? amount - LibLoanCollateral.amount(old) : 0;
     }
 
+    /// @dev What a loan opened from `offerId` lending `principal` of
+    ///      `lendingAsset` adds to the principal owed in it (PRC-663): the
+    ///      principal, less what the loan it replaces still owes. A sale of a
+    ///      loan adds nothing.
+    function _addedPrincipal(LibVaipakam.Storage storage s, uint256 offerId, address lendingAsset, uint256 principal)
+        private
+        view
+        returns (uint256)
+    {
+        if (s.saleOfferToLoanId[offerId] != 0) return 0;
+        uint256 replaced = s.offers[offerId].refinanceTargetLoanId;
+        if (replaced == 0) return principal;
+        LibVaipakam.Loan storage old = s.loans[replaced];
+        // The replaced loan frees room only where its principal was counted.
+        if (old.principalAsset != lendingAsset || !LibVaipakam.loanPriced(old)) return principal;
+        return principal > old.principal ? principal - old.principal : 0;
+    }
+
+    /// @dev {requireLendingRoom}'s rule, on the lent asset's tiers `t`.
+    function _requireLendingRoom(uint256 offerId, address lendingAsset, uint256 principal, Tiers memory t)
+        private
+        view
+    {
+        uint256 added = _addedPrincipal(LibVaipakam.storageSlot(), offerId, lendingAsset, principal);
+        if (added == 0) return;
+        Lending memory l = _lending(lendingAsset, t, true);
+        if (added > l.roomAmount) revert IVaipakamErrors.LendingLimitReached(lendingAsset, l.roomAmount, added);
+    }
+
+    /// @dev `asset`'s place under the lending limit, from its tiers `t`. The
+    ///      limit is turned into the asset's units once, rounded down, and the
+    ///      room is counted in units, as {_exposure} does.
+    function _lending(address asset, Tiers memory t, bool strictPrice) private view returns (Lending memory l) {
+        l.owed = LibVaipakam.storageSlot().pricedPrincipalOwed[asset];
+        l.depthTier = t.depth;
+        l.limitX100 = LibVaipakam.cfgLendingLimitX100();
+        l.limitValue = Math.mulDiv(LibVaipakam.cfgTierSizePad(t.depth) * 1e12, l.limitX100, 100);
+        (l.priced, l.limitAmount) = _amountForValue(asset, l.limitValue, strictPrice);
+        if (l.limitAmount > l.owed) l.roomAmount = l.limitAmount - l.owed;
+    }
+
+    /// @dev A limit's value in `asset`'s units, rounded down. `strictPrice`
+    ///      reverts on an unreadable price rather than report it unknown; a
+    ///      starved read reverts by name either way (#3504).
+    function _amountForValue(address asset, uint256 value, bool strictPrice)
+        private
+        view
+        returns (bool priced, uint256 amount)
+    {
+        if (strictPrice) {
+            return (true, NumeraireValueFacet(address(this)).getAmountForNumeraireValue(asset, value, false));
+        }
+        (bool ok, bytes memory ret) = LibPriceRead.trySelfRead(
+            abi.encodeCall(NumeraireValueFacet.getAmountForNumeraireValue, (asset, value, false))
+        );
+        if (!ok || ret.length < 32) return (false, 0);
+        return (true, abi.decode(ret, (uint256)));
+    }
+
     /// @dev `asset`'s exposure now, from its tiers `t`. The limit is
     ///      turned into the asset's units once, rounded down, and the room
     ///      is counted in units, so the room it reports is exactly what a
@@ -701,21 +886,18 @@ contract CollateralConcentrationFacet is DiamondAccessControl {
         e.provenTier = t.proven;
         e.depthTier = t.depth;
         e.depthRef = LibVaipakam.cfgTierSizePad(e.depthTier) * 1e12;
-        e.limitX100 = _limitX100();
+        e.limitX100 = LibVaipakam.cfgExposureLimitX100();
         e.limitValue = Math.mulDiv(e.depthRef, e.limitX100, 100);
+        bool limitPriced;
+        (limitPriced, e.limitAmount) = _amountForValue(asset, e.limitValue, strictPrice);
+        if (!limitPriced) return e;
         if (strictPrice) {
-            e.limitAmount = NumeraireValueFacet(address(this)).getAmountForNumeraireValue(asset, e.limitValue, false);
             if (e.pledged != 0) {
                 e.pledgedValue = NumeraireValueFacet(address(this)).getNumeraireValue(asset, e.pledged, false);
             }
         } else {
-            // A starved read reverts by name (#3504), never reads as unpriced.
-            (bool ok, bytes memory ret) = LibPriceRead.trySelfRead(
-                abi.encodeCall(NumeraireValueFacet.getAmountForNumeraireValue, (asset, e.limitValue, false))
-            );
-            if (!ok || ret.length < 32) return e;
-            e.limitAmount = abi.decode(ret, (uint256));
             if (e.pledged != 0) {
+                bool ok;
                 (ok, e.pledgedValue) = LibNumeraireValueRead.tryValue(asset, e.pledged, false);
                 if (!ok) return e;
             }
@@ -769,16 +951,11 @@ contract CollateralConcentrationFacet is DiamondAccessControl {
         t.depth = t.measured < t.proven ? t.measured : t.proven;
     }
 
-    function _limitX100() private view returns (uint16 v) {
-        v = LibVaipakam.storageSlot().exposureLimitX100;
-        if (v == 0) v = LibVaipakam.EXPOSURE_LIMIT_X100_DEFAULT;
-    }
-
     function _platform() private view returns (uint16 c, uint16 h, uint16 step) {
         LibVaipakam.ConcentrationConfig storage p = LibVaipakam.storageSlot().concentrationCfg;
         c = p.cautionMultipleX100 == 0 ? LibVaipakam.CONCENTRATION_CAUTION_X100_DEFAULT : p.cautionMultipleX100;
         h = p.highMultipleX100 == 0 ? LibVaipakam.CONCENTRATION_HIGH_X100_DEFAULT : p.highMultipleX100;
-        step = p.lowestTierStepBps == 0 ? LibVaipakam.CONCENTRATION_STEP_BPS_DEFAULT : p.lowestTierStepBps;
+        step = LibVaipakam.cfgConcentrationStepBps();
     }
 
     /// @dev The lower of the asset's own and the platform's thresholds.

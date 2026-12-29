@@ -121,8 +121,8 @@ close हो जाता है।
 loan का **Health Factor** track करता है — एक single number जो
 collateral value को debt से compare करता है। अगर यह 1.0 से नीचे चला
 जाता है, तो कोई भी — हां, कोई भी, यहां तक कि कोई passing bot भी —
-**Liquidate** call कर सकता है। Protocol collateral को चार DEX
-aggregators तक route करता है (0x, 1inch, Uniswap, Balancer), best
+**Liquidate** call कर सकता है। Protocol collateral को तीन DEX
+aggregators तक route करता है (0x, 1inch, Uniswap), best
 fill लेता है, आपको owed amount pay करता है, liquidator को छोटा bonus
 देता है, और जो भी leftover हो उसे borrower को लौटा देता है।
 

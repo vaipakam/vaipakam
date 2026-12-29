@@ -77,13 +77,13 @@ export function RiskSettings({ chain, own }: { chain: SupportedChain; own: OwnSt
       const legs: LegOutcome[] = [];
       if (change.kind === 'level') {
         const label = format('risk.legLevel', { level: levelName(change.level, copy) });
-        if (after.held !== change.level || after.stale) return [{ status: 'not-done', label, reason: text('risk.legLevelMissing') }];
+        if (after.held !== change.level || after.stale) return [{ status: 'not-done', label, reason: text('risk.legLevelMissing'), proof: 'read-back' }];
         legs.push({ status: 'done', label });
         legs.push({ status: 'done', label: after.effective === change.level ? text('risk.legNow') : format('risk.legAt', { when: formatUtc(Number(after.unlockAt)) }) });
         return legs;
       }
       const label = text(change.on ? 'riskSettings.legStrictOn' : 'riskSettings.legStrictOff');
-      if (after.strict !== change.on) return [{ status: 'not-done', label, reason: text('riskSettings.legStrictMissing') }];
+      if (after.strict !== change.on) return [{ status: 'not-done', label, reason: text('riskSettings.legStrictMissing'), proof: 'read-back' }];
       legs.push({ status: 'done', label });
       const st = strictState(after);
       if (st.kind === 'lingering') legs.push({ status: 'done', label: format('riskSettings.legStrictUntil', { when: formatUtc(Number(st.until)) }) });

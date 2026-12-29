@@ -36,7 +36,8 @@ vi.mock('../chain/useActiveChain', () => ({
     address: ACCOUNT,
   }),
 }));
-vi.mock('./ownReceipt', () => ({
+vi.mock('./ownReceipt', async (real) => ({
+  ...(await real<object>()),
   assertSettled: vi.fn(async () => ({ transactionHash: HASH })),
 }));
 vi.mock('../chain/receiptSync', () => ({ publishReceiptInvalidation: vi.fn() }));

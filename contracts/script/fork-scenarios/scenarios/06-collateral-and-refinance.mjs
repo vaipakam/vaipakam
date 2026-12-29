@@ -231,7 +231,7 @@ export async function run() {
         // (#4226). The borrower covers the rest from their
         // wallet. This is a carry-over refinance, so no collateral moves.
         const oldInterest = (oldLoan.principal * BigInt(oldLoan.interestRateBps) * BigInt(oldLoan.durationDays)) / (365n * 10_000n);
-        const oldCut = (oldInterest * BigInt(oldLoan.treasuryFeeBpsAtInit)) / 10_000n;
+        const oldCut = (oldInterest * BigInt(oldLoan.treasuryFeeBps)) / 10_000n;
         const { lif: newLif } = lifSplit(fresh.principal, fresh.durationDays, await liveFees());
         const toBorrower = fresh.principal - newLif; // net disbursement, applied to the payoff
         expectLedger('A6.7b', 'the refinance moves exactly: the new lender funds the replacement, the old lender receives principal + full-term interest net of the treasury fee, the borrower covers the difference, and no collateral moves',

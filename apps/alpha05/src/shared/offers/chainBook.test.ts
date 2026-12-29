@@ -1,19 +1,20 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { PublicClient } from 'viem';
 import { OFFER_TYPE_LENDER } from '../positions/model';
-import type { StoredOffer } from './acceptTerms';
+import type { SingleOffer } from './acceptTerms';
 
 const BORROWER_TYPE = OFFER_TYPE_LENDER === 0 ? 1 : 0;
 const DIAMOND = '0x7777777777777777777777777777777777777777' as const;
 const ZERO = '0x0000000000000000000000000000000000000000' as const;
 
-function offer(id: bigint, over: Partial<StoredOffer> = {}): StoredOffer {
+function offer(id: bigint, over: Partial<SingleOffer> = {}): SingleOffer {
   return {
     id,
     positionTokenId: 0n,
     creator: '0x1111111111111111111111111111111111111111',
     offerType: OFFER_TYPE_LENDER,
     assetType: 0,
+    collateralKind: 'single',
     collateralAssetType: 0,
     lendingAsset: '0x2222222222222222222222222222222222222222',
     collateralAsset: '0x3333333333333333333333333333333333333333',
@@ -42,13 +43,14 @@ function offer(id: bigint, over: Partial<StoredOffer> = {}): StoredOffer {
     fillMode: 0,
     lifecycleFlex: 0,
     expiresAt: 0n,
+    createdAt: 0n,
     accepted: false,
     creatorFull: false,
     ...over,
   };
 }
 
-const offers = new Map<bigint, StoredOffer>();
+const offers = new Map<bigint, SingleOffer>();
 const blocks: (bigint | undefined)[] = [];
 vi.mock('./reads', () => ({
   readOffer: async (_c: unknown, _d: unknown, id: bigint, b?: { blockNumber: bigint }) => {
@@ -88,10 +90,10 @@ describe('chainBookRow', () => {
     expect(lend.makerTerms).toBe('unknown');
     expect(lend.kind).toBe('plain');
     // A lender offer's collateral is one amount.
-    expect(lend.collateralAmountMax).toBe(50n);
+    expect(lend).toMatchObject({ collateralAmountMax: 50n });
     const refi = chainBookRow(offer(2n, { offerType: BORROWER_TYPE, refinanceTargetLoanId: 9n }));
     expect(refi.kind).toBe('refinance');
-    expect(refi.collateralAmountMax).toBe(80n);
+    expect(refi).toMatchObject({ collateralAmountMax: 80n });
   });
 });
 

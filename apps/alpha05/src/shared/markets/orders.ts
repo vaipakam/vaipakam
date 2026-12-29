@@ -26,7 +26,7 @@ export type Order = Pair & {
 
 export function postedOrder(o: BookRow, now: number): Order | null {
   if (o.kind !== 'plain' || o.makerTerms === 'not-current' || o.moved || lapsed(o, now) ||
-      o.assetType !== ASSET_ERC20 || o.collateralAssetType !== ASSET_ERC20 || !openAmount(o) ||
+      o.assetType !== ASSET_ERC20 || o.collateralKind !== 'single' || o.collateralAssetType !== ASSET_ERC20 || !openAmount(o) ||
       o.durationDays < 1n || (o.offerType !== 0 && o.offerType !== 1)) return null;
   return { lending: o.lendingAsset, collateral: o.collateralAsset, kind: o.offerType === 0 ? 'offer' : 'request',
     owner: o.creator, rate: quoteRate(o), amount: openAmount(o), days: Number(o.durationDays), offer: o,

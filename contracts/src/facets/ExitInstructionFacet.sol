@@ -11,12 +11,12 @@ import {LibAuth} from "../libraries/LibAuth.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {LibPriceRead} from "../libraries/LibPriceRead.sol";
 import {LibPairCalm} from "../libraries/LibPairCalm.sol";
-import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 import {LibFallback} from "../libraries/LibFallback.sol";
 import {LibSaleSizing} from "../libraries/LibSaleSizing.sol";
 import {LibSettlement} from "../libraries/LibSettlement.sol";
 import {LibEntitlement} from "../libraries/LibEntitlement.sol";
 import {LibHolderStepGuard} from "../libraries/LibHolderStepGuard.sol";
+import {LibPartialSwapPlan} from "../libraries/LibPartialSwapPlan.sol";
 import {LibStandingInstructions} from "../libraries/LibStandingInstructions.sol";
 import {LibBorrowing} from "../libraries/LibBorrowing.sol";
 import {LibSwap} from "../libraries/LibSwap.sol";
@@ -106,13 +106,15 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
     ///                       missing, 2 moving, 3 not read (a price missing).
     /// @param waitOff        The holder switched the calm-market wait off.
     /// @param targetUsed     A reduction: the health factor it sizes to.
-    /// @param targetIsLtvCap A reduction: true when that figure is the health
-    ///                       factor at the loan's opening loan-to-value limit
-    ///                       rather than the holder's target.
     /// @param toleranceBps   The tolerance the run uses (the holder's, never
     ///                       above the manual route's cap).
     /// @param notBefore      A reduction: the earliest time the next one may
     ///                       run (0 = no wait).
+    /// @param onePriceSource The figures rest on the primary price alone, the
+    ///                       cross-check source's announced silence being
+    ///                       open. Only a run then, or its preview through
+    ///                       `ForcedSalePreviewFacet.previewAsCloseOut`, has
+    ///                       figures at all.
     struct ExitPreview {
         bool set;
         bool due;
@@ -125,9 +127,9 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
         uint8 calm;
         bool waitOff;
         uint64 targetUsed;
-        bool targetIsLtvCap;
         uint16 toleranceBps;
         uint64 notBefore;
+        bool onePriceSource;
     }
 
 
@@ -141,8 +143,8 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
         uint256 floor;
         uint256 debt;
         uint64 targetUsed;
-        bool targetIsLtvCap;
         uint16 tolerance;
+        bool onePriceSource;
     }
 
     // ─── Events ──────────────────────────────────────────────────────
@@ -193,6 +195,9 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
     /// @param waitOff            The holder had switched the calm wait off.
     /// @param calm               The calm rule's answer as read: 0 calm, 1 a
     ///                           checkpoint missing, 2 moving.
+    /// @param onePriceSource     The run rested on the primary price alone, the
+    ///                           cross-check source's announced silence being
+    ///                           open.
     /// @custom:event-category state-change/loan-mutation
     event ExitInstructionRun(
         uint256 indexed loanId,
@@ -206,14 +211,13 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
         uint256 collateralReleased,
         address caller,
         bool waitOff,
-        uint8 calm
+        uint8 calm,
+        bool onePriceSource
     );
 
     /// @notice A reduction ran: the loan stays open. The manual partial
     ///         route's `SwapToRepayPartialExecuted` carries the settlement.
     /// @param targetUsed       The health factor it was sized to.
-    /// @param targetIsLtvCap   That figure was the opening loan-to-value
-    ///                         limit's, not the holder's target.
     /// @param principalRetired Principal the repayment retired.
     /// @custom:event-category state-change/loan-mutation
     event ExitReductionRun(
@@ -223,13 +227,13 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
         uint256 hfAfter,
         uint64 levelHf,
         uint64 targetUsed,
-        bool targetIsLtvCap,
         uint256 collateralSold,
         uint256 proceeds,
         uint256 principalRetired,
         address caller,
         bool waitOff,
-        uint8 calm
+        uint8 calm,
+        bool onePriceSource
     );
 
     /// @notice Declared identically on `StandingInstructionFacet` (one topic):
@@ -252,7 +256,7 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
 
     /// @notice The instruction number in `StandingInstructionSkipped` (the
     ///         three of `StandingInstructionFacet` are 1 to 3).
-    uint8 internal constant INSTRUCTION_EXIT = 4;
+    uint8 internal constant INSTRUCTION_EXIT = LibStandingInstructions.INSTRUCTION_EXIT;
 
     uint8 private constant CALM_NOT_READ = 3;
     uint256 private constant WAD = 1e18;
@@ -261,9 +265,7 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
     ///      the accrued interest (paid first), what the partial route takes
     ///      per principal unit it retires (`gross`, bps: the unit plus the
     ///      late fee on it, {LibVaipakam.lateFeeOnPrincipal}), the
-    ///      liquidation threshold `L` and health factor `h` (WAD), the
-    ///      opening limit (bps, 0 = none),
-    ///      the checks the least-sale search may make, and each leg's price
+    ///      liquidation threshold `L` and health factor `h` (WAD), the checks the least-sale search may make, and each leg's price
     ///      as the risk read values it (`OracleFacet.getAssetPrice`, the
     ///      token's decimals), so a candidate is checked on the risk read's
     ///      own figures.
@@ -274,7 +276,6 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
         uint256 minPartial;
         uint256 L;
         uint256 h;
-        uint256 capBps;
         uint256 checks;
         uint256 cPrice;
         uint256 pPrice;
@@ -382,9 +383,8 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
 
     /// @notice Reduce the loan from its collateral on the holder's
     ///         instruction: below the level, sell the least collateral that
-    ///         brings the health factor to the higher of the holder's target
-    ///         and the loan's opening loan-to-value limit, at least the loan's
-    ///         smallest partial repayment, and keep the loan open. A
+    ///         brings the health factor to the holder's target, at least the
+    ///         loan's smallest partial repayment, and keep the loan open. A
     ///         reduction that would retire the whole principal closes the loan
     ///         as {runExit} does. At most once per configured interval. The
     ///         caller receives nothing. A caller on the sanctions list is
@@ -432,13 +432,13 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
             hfAfter,
             br.exitLive.levelHf,
             p.targetUsed,
-            p.targetIsLtvCap,
             sold,
             proceeds,
             retired,
             msg.sender,
             br.exitLive.actInFastMarket,
-            p.calm
+            p.calm,
+            p.onePriceSource
         );
     }
 
@@ -471,8 +471,8 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
         v.minProceeds = p.floor;
         v.debtToPay = p.debt;
         v.targetUsed = p.targetUsed;
-        v.targetIsLtvCap = p.targetIsLtvCap;
         v.toleranceBps = p.tolerance;
+        v.onePriceSource = p.onePriceSource;
         v.due = p.skip == 0 && p.hf != 0 && p.hf < st.levelHf && block.timestamp <= LibLoanClock.graceEnd(loan)
             && block.timestamp >= v.notBefore;
     }
@@ -532,7 +532,8 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
             collateralBefore - sold,
             msg.sender,
             br.exitLive.actInFastMarket,
-            p.calm
+            p.calm,
+            p.onePriceSource
         );
     }
 
@@ -560,18 +561,16 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
         p.calm = CALM_NOT_READ;
         uint256 cap = LibVaipakam.cfgMaxSwapToRepaySlippageBps();
         p.tolerance = st.toleranceBps > cap ? uint16(cap) : st.toleranceBps;
-        p.skip = LibStandingInstructions.commonSkip(s, loanId, loan, holder, false);
+        p.skip = LibStandingInstructions.commonSkip(
+            s, loanId, loan, holder, INSTRUCTION_EXIT, LibStandingInstructions.exitStep(st.form)
+        );
         // A per-asset pause (lending or collateral asset) is not a skip: the
         // exit is a pre-set repayment from collateral and opens nothing, so it
         // follows the manual swap-to-repay route, which that pause leaves open
         // (#3887). The shared rule above still skips the platform-wide pause.
-        // #3887 — no priced collateral close while the holder is Held (a
-        // retired account, a locked protected vault, or a holder lock): the
-        // sale refuses it by name, so the plan skips here instead.
-        if (
-            p.skip == 0
-                && LibProtectedAccount.positionExit(holder) == LibProtectedAccount.PositionExit.Held
-        ) p.skip = LibStandingInstructions.SKIP_ACCOUNT_LOCKED;
+        // #3887 — it also skips while the holder is Held (a retired account,
+        // a locked protected vault, or a holder lock), where the sale would
+        // refuse by name: an exit is no step of a reserve's own.
         // #4211 — the sale is a holder step: the outflow policy refuses it
         // while the borrower side is newly held or the account is locked, so
         // the plan skips with that reason instead (the one guard's read).
@@ -587,6 +586,14 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
         if (!ok || !okC || !okP) {
             if (p.skip == 0) p.skip = LibStandingInstructions.SKIP_PRICE_UNAVAILABLE;
             return p;
+        }
+        // While the prices rest on one source, a sale the close-out line does
+        // not force waits unless the holder switched the wait off, whatever
+        // the hourly records say.
+        (ok, p.onePriceSource) = LibStandingInstructions.onePriceSource(loanId);
+        if (p.skip == 0) {
+            if (!ok) p.skip = LibStandingInstructions.SKIP_PRICE_UNAVAILABLE;
+            else if (p.onePriceSource && !st.actInFastMarket) p.skip = LibStandingInstructions.SKIP_ONE_PRICE_SOURCE;
         }
         LibPairCalm.Calm calm = LibPairCalm.calmNow(
             LibLoanCollateral.asset(loan), loan.principalAsset, pC, pP, LibVaipakam.cfgSaleFloor().calmMoveBps
@@ -643,15 +650,12 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
     ///      `R` is rounded up by, so what remains is worth at least
     ///      `V' - R·10000/K` with `V'` the value less that slack, and the
     ///      debt left is at most `P - r`. That lower bound is LINEAR in `r`,
-    ///      so the least `r` meeting each bound has a closed form:
-    ///      - the health factor `h` (the higher of the holder's target and the
-    ///        opening limit's own, `L / c`): `L·value >= h·debt`, i.e.
-    ///        `r·(h·K - L·g) >= h·K·P - L·K·V' + 10000·L·I`;
-    ///      - the opening loan-to-value limit `c`: `debt·10000 <= c·value`,
-    ///        i.e. `r·(10000·K - c·g) >= 10000·K·P - c·K·V' + 10000·c·I`.
+    ///      so the least `r` reaching the holder's target `h`
+    ///      (`L·value >= h·debt`) has a closed form:
+    ///      `r·(h·K - L·g) >= h·K·P - L·K·V' + 10000·L·I`.
     ///      `r` is also at least the loan's smallest partial repayment. The bound is conservative by at most one collateral
     ///      unit and one principal unit of value, so the sale is the least to
-    ///      within that rounding and never short of either bound; no search
+    ///      within that rounding and never short of the target; no search
     ///      over the rounded figures (which are not monotone in the sale) is
     ///      needed. A repayment that would retire the whole principal is a
     ///      close instead, since the partial route refuses it.
@@ -662,9 +666,9 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
         LibFallback.Rate memory rate,
         Plan memory p
     ) private view {
-        (uint256 L, uint256 capBps, uint256 h, bool isCap) = _reduceBounds(loan, st.targetHf);
-        p.targetIsLtvCap = isCap;
-        p.targetUsed = h > type(uint64).max ? type(uint64).max : uint64(h);
+        uint256 L = _line(loan);
+        uint256 h = st.targetHf;
+        p.targetUsed = st.targetHf;
         // The candidates are checked against the target itself
         // (`p.targetUsed`); the closed form sizes for the slack above it.
         h += HF_READ_SLACK;
@@ -688,7 +692,7 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
             if (g > LibVaipakam.BASIS_POINTS) slack += Math.ceilDiv(LibVaipakam.BASIS_POINTS, keep);
             // Below `h·K > L·g` selling more never reaches the health factor,
             // and a value inside the rounding slack leaves no partial sale to
-            // size: only a close reaches the bounds.
+            // size: only a close reaches the target.
             if (value <= slack || h * keep <= g * L) {
                 _closeInstead(loan, rate, p);
                 return;
@@ -698,32 +702,15 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
             uint256 need = h * keep * loan.principal + LibVaipakam.BASIS_POINTS * L * interest;
             uint256 have = L * keep * value;
             if (need > have) retire = Math.ceilDiv(need - have, h * keep - g * L);
-            // Opening limit: r·(10000·K - c·g) >= 10000·K·P - c·K·V' +
-            // 10000·c·I. Where the limit takes at least the keep per unit
-            // retired (`10000·K <= c·g`, as with no per-asset ceiling) it
-            // gives no lower bound: a sale lowers the loan-to-value only
-            // while it costs less than that, and otherwise it can only cap the
-            // sale from above, which the route's own figures below hold.
-            if (capBps != 0 && LibVaipakam.BASIS_POINTS * keep > capBps * g) {
-                uint256 needC = LibVaipakam.BASIS_POINTS * keep * loan.principal
-                    + LibVaipakam.BASIS_POINTS * capBps * interest;
-                uint256 haveC = capBps * keep * value;
-                if (needC > haveC) {
-                    uint256 rCap = Math.ceilDiv(needC - haveC, LibVaipakam.BASIS_POINTS * keep - capBps * g);
-                    if (rCap > retire) retire = rCap;
-                }
-            }
         }
         // At least the smallest partial repayment.
-        uint256 minPartial = (loan.principal * s.assetRiskParams[loan.principalAsset].minPartialBps)
-            / LibVaipakam.BASIS_POINTS;
-        if (minPartial == 0) minPartial = 1;
+        uint256 minPartial = LibPartialSwapPlan.minPrincipal(loan);
         if (retire < minPartial) retire = minPartial;
 
         // The conservative bound may ask for the whole debt where a smaller
-        // sale on the route's own figures would still reach both bounds, so
+        // sale on the route's own figures would still reach the target, so
         // a close is chosen only when no partial candidate below it does.
-        Reach memory b = _reach(loan, p, interest, minPartial, L, capBps);
+        Reach memory b = _reach(loan, p, interest, minPartial, L);
         b.gross = g;
         b.checks = LEAST_SALE_CHECKS_MAX;
         bool closeBound = retire >= loan.principal;
@@ -735,7 +722,7 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
         } else {
             bool covers;
             (covers, safe,) = LibSaleSizing.sizeSaleAtRate(rate, repay, LibLoanCollateral.amount(loan), p.tolerance);
-            // The bound guarantees both checks at the floor; the second is
+            // The bound guarantees the check at the floor; this one is
             // the route's own figures, kept as a guard against any drift.
             if (!covers || !_reduceReaches(loan, rate, safe, b)) {
                 _closeInstead(loan, rate, p);
@@ -744,7 +731,7 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
         }
         uint256 sell = _leastReach(loan, rate, b, safe);
         if (closeBound && sell == safe) {
-            // No partial sale reaches the bounds: close instead.
+            // No partial sale reaches the target: close instead.
             _closeInstead(loan, rate, p);
             return;
         }
@@ -768,7 +755,6 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
     function _closeInstead(LibVaipakam.Loan storage loan, LibFallback.Rate memory rate, Plan memory p) private view {
         p.form = LibVaipakam.EXIT_FORM_CLOSE;
         p.targetUsed = 0;
-        p.targetIsLtvCap = false;
         _sizeClose(loan.id, loan, rate, p);
     }
 
@@ -779,35 +765,19 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
         Plan memory p,
         uint256 interest,
         uint256 minPartial,
-        uint256 L,
-        uint256 capBps
+        uint256 L
     ) private view returns (Reach memory b) {
-        (b.tolerance, b.interest, b.minPartial, b.L, b.h, b.capBps) =
-            (p.tolerance, interest, minPartial, L, p.targetUsed, capBps);
+        (b.tolerance, b.interest, b.minPartial, b.L, b.h) =
+            (p.tolerance, interest, minPartial, L, p.targetUsed);
         (b.cPrice, b.cFeedDec) = OracleFacet(address(this)).getAssetPrice(LibLoanCollateral.asset(loan));
         (b.pPrice, b.pFeedDec) = OracleFacet(address(this)).getAssetPrice(loan.principalAsset);
         b.cDec = LibNumeraireValue.tokenDecimals(LibLoanCollateral.asset(loan));
         b.pDec = LibNumeraireValue.tokenDecimals(loan.principalAsset);
     }
 
-    /// @dev A reduction's bounds: the liquidation threshold `L` (WAD), the
-    ///      opening limit (bps, 0 = none) and the health factor `h` it brings
-    ///      the loan to, the higher of the holder's target and the limit's
-    ///      own (`L / c`), and whether the limit's is the higher.
-    function _reduceBounds(LibVaipakam.Loan storage loan, uint256 target)
-        private
-        view
-        returns (uint256 L, uint256 capBps, uint256 h, bool isCap)
-    {
-        L = uint256(loan.liquidationLtvBpsAtInit) * BPS_TO_WAD;
-        capBps = LibVaipakam.effectiveLoanInitLtvCapBps(
-            loan.initLtvCapBpsAtInit, LibVaipakam.assetInitLtvCeilingBps(LibLoanCollateral.asset(loan))
-        );
-        h = target;
-        if (capBps != 0) {
-            uint256 hAtCap = Math.mulDiv(L, LibVaipakam.BASIS_POINTS, capBps, Math.Rounding.Ceil);
-            if (hAtCap > h) (h, isCap) = (hAtCap, true);
-        }
+    /// @dev The loan's own liquidation threshold (WAD).
+    function _line(LibVaipakam.Loan storage loan) private view returns (uint256) {
+        return uint256(loan.liquidationLtvBpsAtInit) * BPS_TO_WAD;
     }
 
     /// @dev The repayment the partial route needs to retire `retired`
@@ -837,11 +807,11 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
         return Math.ceilDiv(4 * l, hk - l) + 2 + ENDPOINT_CHECKS;
     }
 
-    /// @dev The least sale at or below `safe` that reaches both bounds on the
+    /// @dev The least sale at or below `safe` that reaches the target on the
     ///      route's own rounded figures. `safe` (from the conservative closed
     ///      form) always does. The rounded figures are not monotone in the
     ///      sale, so this checks candidates in order from a NECESSARY lower
-    ///      bound `sLo`: no sale below it can reach the bounds even before
+    ///      bound `sLo`: no sale below it can reach the target even before
     ///      rounding. Where the gap is short in collateral units it checks
     ///      every sale in it; where a collateral unit is worth far less than
     ///      a principal unit it checks, per repayment level, the least sale
@@ -878,13 +848,12 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
         return safe;
     }
 
-    /// @dev A sale below which no reduction can reach the bounds even before
+    /// @dev A sale below which no reduction can reach the target even before
     ///      rounding: the collateral's value rounded UP, the floor unrounded.
     ///      With `x` the value sold, the route retires
     ///      `(x·K/10000 - I)·10000/g` of the principal `P` (the late fee
-    ///      taken on it), so both of
-    ///      `L·g·(V+1-x) >= h·(g·P - x·K + 10000·I)` and
-    ///      `10000·(g·P - x·K + 10000·I) <= c·g·(V+1-x)` are necessary.
+    ///      taken on it), so
+    ///      `L·g·(V+1-x) >= h·(g·P - x·K + 10000·I)` is necessary.
     function _necessarySale(LibVaipakam.Loan storage loan, LibFallback.Rate memory rate, Reach memory b)
         private
         view
@@ -901,15 +870,6 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
             if (a > c && b.h * keep > b.L * g) {
                 xLo = (a - c) / (b.h * keep - b.L * g);
             }
-            // x·(10000·K - c·g) >= 10000·g·P + 10000·10000·I - c·g·V1
-            if (b.capBps != 0 && LibVaipakam.BASIS_POINTS * keep > b.capBps * g) {
-                uint256 ac = LibVaipakam.BASIS_POINTS * (g * loan.principal + LibVaipakam.BASIS_POINTS * b.interest);
-                uint256 cc = b.capBps * g * v1;
-                if (ac > cc) {
-                    uint256 xc = (ac - cc) / (LibVaipakam.BASIS_POINTS * keep - b.capBps * g);
-                    if (xc > xLo) xLo = xc;
-                }
-            }
         }
         sLo = Math.mulDiv(xLo, rate.num, rate.den);
         (, uint256 sMin,) = LibSaleSizing.sizeSaleAtRate(
@@ -921,13 +881,11 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
     /// @dev True when selling `sell` and repaying exactly its floor (interest
     ///      first, then principal with the late fee on it, split as the
     ///      partial route splits it) leaves the health factor at or above `h`
-    ///      and, where the loan has an opening limit (`capBps != 0`), the
-    ///      loan-to-value at or under it, on the figures the risk read and
-    ///      the partial route compute after the sale (`RiskFacet`'s health
-    ///      factor and loan-to-value over numeraire legs, debt rounded up and
-    ///      collateral down), with the floor rounded down. A sale whose floor
-    ///      would retire the whole principal counts as reaching both (the
-    ///      caller turns it into a close).
+    ///      on the figures the risk read computes after the sale (over
+    ///      numeraire legs, debt rounded up and collateral down), with the
+    ///      floor rounded down. A sale whose floor would retire the whole
+    ///      principal counts as reaching it (the caller turns it into a
+    ///      close).
     function _reduceReaches(
         LibVaipakam.Loan storage loan,
         LibFallback.Rate memory rate,
@@ -944,8 +902,7 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
         uint256 collV =
             LibNumeraireValue.toValue(LibLoanCollateral.amount(loan) - sell, b.cPrice, b.cFeedDec, b.cDec, false);
         if (collV == 0) return false;
-        if (LibRiskMath.healthFactor(collV, loan.liquidationLtvBpsAtInit, debtV) < b.h) return false;
-        return b.capBps == 0 || LibRiskMath.ltvBps(debtV, collV) <= b.capBps;
+        return LibRiskMath.healthFactor(collV, loan.liquidationLtvBpsAtInit, debtV) >= b.h;
     }
 
     /// @dev True when the borrowing's collateral top-up walk would top this
@@ -991,11 +948,10 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
             // Checked at the in-term rate. Past the due date the late fee's
             // share weighs like a higher threshold and can widen the search
             // past the checks a run makes; such a run takes the closed form's
-            // safe sale, which reaches both bounds and is the least to within
+            // safe sale, which reaches the target and is the least to within
             // one collateral and one principal unit (`_leastReach`).
-            (uint256 L,, uint256 h,) = _reduceBounds(loan, n.targetHf);
             uint256 checks = _leastSaleChecks(
-                L, h + HF_READ_SLACK, LibVaipakam.BASIS_POINTS - n.toleranceBps, LibVaipakam.BASIS_POINTS
+                _line(loan), uint256(n.targetHf) + HF_READ_SLACK, LibVaipakam.BASIS_POINTS - n.toleranceBps, LibVaipakam.BASIS_POINTS
             );
             if (checks != type(uint256).max && checks > LEAST_SALE_CHECKS_MAX) {
                 revert ExitReductionTooFine(checks, LEAST_SALE_CHECKS_MAX);

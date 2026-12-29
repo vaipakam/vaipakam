@@ -168,7 +168,10 @@ assets only, for example `[(WETH, 5000), (wBTC, 5000)]`.
 
 `setTreasuryConvertThresholds(uint256 usdThreshold, uint32 maxIntervalDays)`
 — stored on `ProtocolConfig`; a stored `0` resolves to the library
-default (`10_000e18` / `30`) via the `cfg*` getters.
+default (`10_000e18` / `30`) via the `cfg*` getters. Any other value outside
+`100e18` to `10_000_000e18`, or outside 1 to 365 days, reverts
+`ParameterOutOfRange` (#5058). Both setters and the view are on
+`TreasuryFacet`, beside the conversion they govern.
 
 ### 4.3 View
 

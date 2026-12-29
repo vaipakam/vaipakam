@@ -143,6 +143,19 @@ contract RewardLifecycleCloseTest is SetupTest {
         assertTrue(_entries(borrower)[0].closed, "borrower entry CLOSED after repay");
     }
 
+    /// @dev Row 68 — a loan is still repaid in full after its grace, but that
+    ///      repayment is late: the borrower's rewards are forfeited, the
+    ///      lender's are not.
+    function testLateRepay_forfeitsTheBorrowersSideOnly() public {
+        uint256 loanId = _createLoan();
+        vm.warp(vm.getBlockTimestamp() + 30 days + 20 days);
+        _repay(loanId);
+        assertTrue(_entries(lender)[0].closed, "lender entry CLOSED");
+        assertTrue(_entries(borrower)[0].closed, "borrower entry CLOSED");
+        assertFalse(_entries(lender)[0].forfeited, "lender not forfeited");
+        assertTrue(_entries(borrower)[0].forfeited, "borrower late: forfeited");
+    }
+
     // ─── S5: preclose closes the entries ─────────────────────────────────────
 
     function testPrecloseDirectClosesEntries() public {
@@ -205,12 +218,11 @@ contract RewardLifecycleCloseTest is SetupTest {
     }
 
     /// @dev Pass-2 A1/D5 (#1189) — a preclose PAST the grace window is now
-    ///      BLOCKED (parity with `repayLoan`), superseding the earlier "late
+    ///      BLOCKED (an early close ends with the grace), superseding the earlier "late
     ///      preclose forfeits borrower" behaviour (Codex #1061 P2) that relied on
-    ///      the now-closed post-grace preclose door. The late borrower must
-    ///      resolve through the default path (DefaultedFacet), which is where the
-    ///      reward forfeit now happens (covered by the default-terminal reward
-    ///      tests). Here we assert the door is shut.
+    ///      the now-closed post-grace preclose door. The late borrower repays in
+    ///      full (test above) or meets the default, and forfeits the reward
+    ///      either way. Here we assert the door is shut.
     function testLatePreclose_blockedPostGrace() public {
         uint256 loanId = _createLoan();
         // 30-day loan, ~2-week grace → warp well past graceEnd but keep Active.

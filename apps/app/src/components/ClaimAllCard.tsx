@@ -50,7 +50,7 @@ import { captureTxError } from '../lib/errors';
 import { ASSET_KIND, vaultManagerLookup, type RouteAccount } from '../data/protectedAccount';
 import { positionPayoutText } from '../lib/payoutRouteText';
 import { withdrawalDoneText, withdrawalNotes, withdrawalRefusalText } from '../lib/withdrawalText';
-import { useOwnWithdrawal, withdrawalOutcome, withdrawalSendable, type WithdrawalOutcome } from '../data/ownWithdrawal';
+import { useOwnWithdrawal, withdrawalOutcome, withdrawalPayee, withdrawalSendable, type WithdrawalOutcome } from '../data/ownWithdrawal';
 import { AssetType } from '../lib/types';
 import {
   useVisibleWindow,
@@ -91,6 +91,8 @@ export function ClaimAllCard({ loans }: { loans: ClaimableLoan[] }) {
   const me: RouteAccount = { address: address ?? undefined, snap: protection.data, readFailed: protection.isError };
   const managerOf = vaultManagerLookup([me], address);
   const holderManager = address ? managerOf(address) : null;
+  // Who the batch's VPFI withdrawal pays; the notes below name it.
+  const vpfiPayee = withdrawalPayee(vpfiPlan, address);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [outcomeNote, setOutcomeNote] = useState<string | null>(null);
@@ -139,6 +141,7 @@ export function ClaimAllCard({ loans }: { loans: ClaimableLoan[] }) {
     loans,
     rewardsPending: legAmountForBatch(rewardsLeg),
     vpfiFree: legAmountForBatch(vpfiLeg),
+    vpfiPayee,
     labels: copy.claimAll,
   });
 
@@ -245,6 +248,8 @@ export function ClaimAllCard({ loans }: { loans: ClaimableLoan[] }) {
       await assertRecipientNotBarredLive(publicClient, walletChain.diamondAddress, address);
       const chosen = items.filter((i) => isSelected(i.key));
       if (chosen.length === 0) return;
+      // Read again: the payee inside the batch is the one shown, or nothing
+      // is sent.
       const vpfiSent = chosen.some((leg) => leg.kind === 'vpfi-vault') ? await confirm() : null;
       const calls = encodeClaimAllCalls(chosen);
       const { receipt } = await write(flow, 'multicall', [calls]);

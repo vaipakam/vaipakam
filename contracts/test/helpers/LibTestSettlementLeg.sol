@@ -27,10 +27,11 @@ library LibTestSettlementLeg {
 
     /// @dev Mirrors `DeployDiamond._getTreasuryParkSelectors`.
     function treasuryParkSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](3);
+        s = new bytes4[](4);
         s[0] = TreasuryParkFacet.treasuryShareOrPark.selector;
         s[1] = TreasuryParkFacet.releaseParkedTreasury.selector;
         s[2] = TreasuryParkFacet.getParkedTreasury.selector;
+        s[3] = TreasuryParkFacet.moveTreasuryShare.selector;
     }
 
     /// @dev Adds `sel` on a fresh `name` deployment unless `sel[0]` is routed.
@@ -48,12 +49,13 @@ library LibTestSettlementLeg {
         IDiamondCut(diamond).diamondCut(cut, address(0), "");
     }
 
-    /// @dev #3396 — the two LenderSideFacet bookings SettlementLegFacet
+    /// @dev #3396 — the three LenderSideFacet bookings SettlementLegFacet
     ///      self-calls (part of `DeployDiamond._getLenderSideSelectors`).
     function bookingSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](2);
+        s = new bytes4[](3);
         s[0] = LenderSideFacet.bookHeldArrival.selector;
         s[1] = LenderSideFacet.paySellersFirstOpen.selector;
+        s[2] = LenderSideFacet.bookHeldRelease.selector;
     }
 
     /// @dev Mirrors `DeployDiamond._getSettlementLegSelectors`.

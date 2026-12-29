@@ -6,8 +6,7 @@
  * must then not stay behind unsaid. So approvals belong to the STEP, not to the
  * screen that ran it:
  *
- *  - every approve helper (`ensureAllowance`, `ensureNftApproval`,
- *    `ensureNftTokenApproval`) records on the flow, by itself, how to put back
+ *  - every approve helper (`ensureAllowance`) records on the flow, by itself, how to put back
  *    what it changed;
  *  - those helpers take an {@link ApprovalFlow}, and only
  *    {@link withApprovals} makes one, so a screen that approves outside the

@@ -1,4 +1,5 @@
 import { pricingFor, readTermRates, TERM_AVERAGE, linkedFloor } from './pricing';
+import { readWaitingRises, risesKey, shareRiseLines, type WaitingRises } from '../fees/waitingRises';
 import { formatBps } from '../ui/format';
 /**
  * #3624 — the Auto-lend setup's review: what it stands on, read at one block
@@ -57,7 +58,7 @@ import {
   RENEWAL_BUILT,
   readRollRunner,
 } from './preset';
-import type { LegOutcome } from '../tx/outcome';
+import { recordedOther, type LegOutcome } from '../tx/outcome';
 import type { IndexerClient } from '../reads/world/indexerClient';
 import { takeoverRouted } from '../capability/routes';
 
@@ -102,6 +103,9 @@ export interface AutoLendReview {
    *  switched it off (a new or restarted Auto-lend starts with it on). null
    *  when it could not be read. */
   calm: CalmStatus | null;
+  /** Announced fee rises that may count before a loan opens from the setup;
+   *  null when they could not be read. */
+  rises: WaitingRises | null;
   /** #3761 — what the lender's choices stand on (the slot's re-lend
    *  setting, the instant market's reach for the pair), and what the batch
    *  carries. */
@@ -154,7 +158,7 @@ export async function readAutoLendReview(own: OwnStateClient, diamond: Hex, draf
   const base = replacedRecord(draft, facts);
   const minFill = resolvedMinFill(draft.parsed, facts.floor, base, facts.unlent);
   const pricing = pricingFor(draft.parsed, base);
-  const [risk, preset, instantRecord, ltvCap, handover, calm, rates] = await Promise.all([
+  const [risk, preset, instantRecord, ltvCap, handover, calm, rates, rises] = await Promise.all([
     readRiskNeed(own, diamond, draft.lending, draft.collateral),
     own.read((c) => readPresetFacts(c, diamond, account, draft.lending, draft.collateral, draft.slot, rollRunner)).then((x) => x.value),
     draft.change
@@ -181,6 +185,10 @@ export async function readAutoLendReview(own: OwnStateClient, diamond: Hex, draf
       ? own.read(c => readTermRates(c, diamond, draft.lending, draft.parsed.maxDurationDays, facts.blockNumber))
           .then(r => r.value).catch(() => [])
       : [],
+    own
+      .read((c) => readWaitingRises(c, diamond, facts.blockNumber))
+      .then((x) => x.value)
+      .catch(() => null),
   ]);
   const capBlock = ltvCapBlock(ltvCap);
   const blocks = capBlock === null ? setupBlocks(draft, facts) : [...setupBlocks(draft, facts), capBlock];
@@ -238,6 +246,7 @@ export async function readAutoLendReview(own: OwnStateClient, diamond: Hex, draf
     roll,
     ltvCap,
     calm,
+    rises,
     preset,
     effective,
     instantRecord,
@@ -260,6 +269,7 @@ export function reviewKey(r: AutoLendReview): string {
     r.roll,
     r.handover,
     r.calm ?? 'x',
+    risesKey(r.rises),
     r.ltvCap === null ? 'x' : r.ltvCap.kind === 'cap' ? `${r.ltvCap.fits}:${r.ltvCap.approxBps}` : r.ltvCap.kind,
     r.blocks.map((b) => b.kind).join(','),
     r.facts.minTermsAgeSec,
@@ -282,7 +292,7 @@ export function reviewKey(r: AutoLendReview): string {
 }
 
 /** The tier-A sentence for each block the review found. */
-export function blockText(b: SetupBlock, r: AutoLendReview, meta: TokenMetaMap | null, copy: Copy): string {
+export function blockText(b: SetupBlock, r: Pick<AutoLendReview, 'draft' | 'facts'>, meta: TokenMetaMap | null, copy: Copy): string {
   const { text, format } = copy;
   const amt = (v: bigint) => tokenAmount(v, r.draft.lending, meta, format);
   switch (b.kind) {
@@ -326,7 +336,6 @@ export function reviewBlockers(r: AutoLendReview, meta: TokenMetaMap | null, cop
   return out;
 }
 
-/** The receipt: every figure the setup records, and what it means. */
 /** #3379 B3 part 2c-3a — the renewal terms the money added is signed under,
  *  each a binding row: the limit (or none), and when there is one, whether
  *  interest is put back too and until when. Shared with the management
@@ -341,31 +350,20 @@ export function renewalRows(t: RenewalTerms, asset: Hex, copy: Copy): ReceiptRow
   ];
 }
 
-export function autoLendReceipt(r: AutoLendReview, meta: TokenMetaMap | null, copy: Copy, matcher: Posture): Receipt {
+/** The rows one slot's own terms and choices are stated in, whichever setup
+ *  sends them. `calm` is the pause for a moving price as that setup leaves
+ *  it. */
+export function slotTermRows(r: AutoLendReview, copy: Copy, calm: ReceiptRow): ReceiptRow[] {
   const { text, format } = copy;
-  const d = r.draft;
+  const { draft: d, base } = r;
   const p = d.parsed;
-  const lend = assetName(d.lending, meta);
-  const coll = assetName(d.collateral, meta);
   const amount = (v: bigint): ReceiptRow['value'] => ({ kind: 'amount', asset: d.lending, amount: v });
-  const base = r.base;
   const pricing = pricingFor(p, base);
   const strategy = pricing.linkKind === 0 ? text('autoLend.fixedPricing') :
     format(pricing.linkKind === TERM_AVERAGE ? 'autoLend.reviewTerm' : 'autoLend.reviewReference',
       { margin: formatBps(BigInt(pricing.linkMarginBps)) });
-  const exposure = exposureOf(p, base);
-  const fundRows: ReceiptRow[] = base === null && p.fund > 0n && r.facts.unlent === 0n
-    ? [{ label: text('autoLend.rowFund'), value: amount(p.fund), binding: true, movesOut: true }]
-    : [
-        p.fund > 0n
-          ? { label: text('autoLend.rowAdd'), value: amount(p.fund), binding: true, movesOut: true }
-          : { label: text('autoLend.rowAdd'), value: { kind: 'text', text: text('autoLend.addNone') }, binding: true },
-        { label: text('autoLend.rowSetAside'), value: amount(setAsideAfter(d, r.facts)), binding: false },
-      ];
-  const rows: ReceiptRow[] = [
-    { label: text('autoLend.rowWhat'), value: { kind: 'text', text: format('autoLend.whatValue', { lend, coll }) }, binding: true },
-    ...fundRows,
-    { label: text('autoLend.rowExposure'), value: amount(exposure), binding: true },
+  return [
+    { label: text('autoLend.rowExposure'), value: amount(exposureOf(p, base)), binding: true },
     {
       label: text('autoLend.pricing'),
       value: { kind: 'text', text: strategy },
@@ -395,8 +393,69 @@ export function autoLendReceipt(r: AutoLendReview, meta: TokenMetaMap | null, co
     },
     { label: text('autoLend.rowInterest'), value: { kind: 'text', text: text(p.acceptsProRata ? 'autoLend.interestBoth' : 'autoLend.interestFull') }, binding: true },
     ...presetRows(r, copy),
-    { label: text('autoLend.calmTitle'), value: calmRowValue(r.calm, base !== null, copy), binding: false },
+    calm,
     { label: text('autoLend.rowFiller'), value: { kind: 'text', text: text(base?.requiresKeeperAuth === true ? 'autoLend.fillerAllowed' : 'autoLend.fillerAny') }, binding: true },
+  ];
+}
+
+/** What follows from one slot's own terms and choices. */
+export function slotConsequences(r: AutoLendReview, meta: TokenMetaMap | null, copy: Copy, calm: readonly ReceiptText[]): ReceiptText[] {
+  const { text, format } = copy;
+  const { draft: d, base } = r;
+  const roll: CopyKey =
+    r.roll === 'allowed' ? 'autoLend.loseRelend' : r.roll === 'not-allowed' ? 'autoLend.loseRelendOff' : r.roll === 'vpfi' ? 'autoLend.loseRelendVpfi' : 'autoLend.loseRelendUnknown';
+  const out: ReceiptText[] = [text(roll), ...presetConsequences(r, copy), ...calm];
+  if (r.ltvCap === null) out.push(text('autoLend.loseLtvCapUnread'));
+  else if (r.ltvCap.kind === 'cap' && r.ltvCap.fits) out.push(text('autoLend.loseLtvCap'));
+  if (d.lendUntil !== 0n) out.push(format('autoLend.loseUntil', { date: new Date(Number(d.lendUntil) * 1000).toLocaleString() }));
+  if (d.parsed.acceptsProRata) out.push(text('autoLend.loseProRata'));
+  out.push(...shareRiseLines(r.rises, d.lendUntil, copy));
+  const ageDays = wholeDays(r.facts.minTermsAgeSec);
+  const wait =
+    ageDays >= 1 ? format('autoLend.daysValue', { days: String(ageDays) }) : format('autoLend.minutesValue', { n: String(Math.ceil(Number(r.facts.minTermsAgeSec) / 60)) });
+  if (r.facts.minTermsAgeSec > 0n) out.push(format(d.change ? 'autoLend.loseTermsAgeRestart' : 'autoLend.loseTermsAge', { wait }));
+  if (base !== null) {
+    out.push(text('autoLend.loseChangeOpen'));
+    if (!base.active) out.push(text('autoLend.loseStartAgain'));
+    if (r.facts.lent > 0n && r.facts.lent >= exposureOf(d.parsed, base)) out.push(format('autoLend.loseBelowLent', { lent: tokenAmount(r.facts.lent, d.lending, meta, format) }));
+    if (base.requiresKeeperAuth) out.push(text('autoLend.loseKeeperOnly'));
+    if (r.facts.priority === true) out.push(text('autoLend.losePriority'));
+    else if (r.facts.priority === null) out.push(text('autoLend.losePriorityUnknown'));
+  }
+  return out;
+}
+
+/** Whether anything fills on this network now, as far as it is known. */
+export function serviceConsequences(posture: FillPosture, matcher: Posture, copy: Copy): ReceiptText[] {
+  const { text } = copy;
+  const out: ReceiptText[] = posture === 'unknown' ? [text('autoLend.losePostureUnknown')] : [];
+  if (posture === 'service-paused') out.push(text('autoLend.loseServicePaused'));
+  else if (matcher === 'absent') out.push(text('autoLend.loseServiceOff'));
+  else if (matcher === 'unknown') out.push(text('autoLend.loseServiceUnknown'));
+  return out;
+}
+
+/** The receipt: every figure the setup records, and what it means. */
+export function autoLendReceipt(r: AutoLendReview, meta: TokenMetaMap | null, copy: Copy, matcher: Posture): Receipt {
+  const { text, format } = copy;
+  const d = r.draft;
+  const p = d.parsed;
+  const lend = assetName(d.lending, meta);
+  const coll = assetName(d.collateral, meta);
+  const amount = (v: bigint): ReceiptRow['value'] => ({ kind: 'amount', asset: d.lending, amount: v });
+  const base = r.base;
+  const fundRows: ReceiptRow[] = base === null && p.fund > 0n && r.facts.unlent === 0n
+    ? [{ label: text('autoLend.rowFund'), value: amount(p.fund), binding: true, movesOut: true }]
+    : [
+        p.fund > 0n
+          ? { label: text('autoLend.rowAdd'), value: amount(p.fund), binding: true, movesOut: true }
+          : { label: text('autoLend.rowAdd'), value: { kind: 'text', text: text('autoLend.addNone') }, binding: true },
+        { label: text('autoLend.rowSetAside'), value: amount(setAsideAfter(d, r.facts)), binding: false },
+      ];
+  const rows: ReceiptRow[] = [
+    { label: text('autoLend.rowWhat'), value: { kind: 'text', text: format('autoLend.whatValue', { lend, coll }) }, binding: true },
+    ...fundRows,
+    ...slotTermRows(r, copy, { label: text('autoLend.calmTitle'), value: calmRowValue(r.calm, base !== null, copy), binding: false }),
     { label: text('autoLend.rowFirstFill'), value: { kind: 'time', unixSeconds: Number(r.facts.chainNow + r.facts.minTermsAgeSec) }, binding: false },
   ];
   const split = addSplit(p.fund, r.facts.vaultSpendable);
@@ -407,44 +466,11 @@ export function autoLendReceipt(r: AutoLendReview, meta: TokenMetaMap | null, co
   if (p.fund > 0n) rows.push(...renewalRows(p.renewal, d.lending, copy));
   if (r.approvalSteps > 0) rows.push({ label: text('autoLend.rowApproval'), value: amount(split.fromWallet), binding: true, movesOut: true });
 
-  const consequences: ReceiptText[] = [
-    text('autoLend.loseNoDirect'),
-    text('autoLend.loseSizing'),
-    text(
-      r.roll === 'allowed'
-        ? 'autoLend.loseRelend'
-        : r.roll === 'not-allowed'
-          ? 'autoLend.loseRelendOff'
-          : r.roll === 'vpfi'
-            ? 'autoLend.loseRelendVpfi'
-            : 'autoLend.loseRelendUnknown',
-    ),
-    text('autoLend.loseVault'),
-  ];
+  const consequences: ReceiptText[] = [text('autoLend.loseNoDirect'), text('autoLend.loseSizing'), text('autoLend.loseVault')];
   if (base === null && p.fund === 0n) consequences.push(text('autoLend.sharedBalanceNote'));
-  consequences.push(...presetConsequences(r, copy));
   if (p.fund > 0n) consequences.push(format('autoLend.loseRenewalTerms', { asset: lend }));
-  consequences.push(...calmConsequences(r.calm, copy));
-  if (r.ltvCap === null) consequences.push(text('autoLend.loseLtvCapUnread'));
-  else if (r.ltvCap.kind === 'cap' && r.ltvCap.fits) consequences.push(text('autoLend.loseLtvCap'));
-  if (d.lendUntil !== 0n) consequences.push(format('autoLend.loseUntil', { date: new Date(Number(d.lendUntil) * 1000).toLocaleString() }));
-  if (p.acceptsProRata) consequences.push(text('autoLend.loseProRata'));
-  const ageDays = wholeDays(r.facts.minTermsAgeSec);
-  const wait =
-    ageDays >= 1 ? format('autoLend.daysValue', { days: String(ageDays) }) : format('autoLend.minutesValue', { n: String(Math.ceil(Number(r.facts.minTermsAgeSec) / 60)) });
-  if (r.facts.minTermsAgeSec > 0n) consequences.push(format(d.change ? 'autoLend.loseTermsAgeRestart' : 'autoLend.loseTermsAge', { wait }));
-  if (base !== null) {
-    consequences.push(text('autoLend.loseChangeOpen'));
-    if (!base.active) consequences.push(text('autoLend.loseStartAgain'));
-    if (r.facts.lent > 0n && r.facts.lent >= exposure) consequences.push(format('autoLend.loseBelowLent', { lent: tokenAmount(r.facts.lent, d.lending, meta, format) }));
-    if (base.requiresKeeperAuth) consequences.push(text('autoLend.loseKeeperOnly'));
-    if (r.facts.priority === true) consequences.push(text('autoLend.losePriority'));
-    else if (r.facts.priority === null) consequences.push(text('autoLend.losePriorityUnknown'));
-  }
-  if (r.posture === 'unknown') consequences.push(text('autoLend.losePostureUnknown'));
-  if (r.posture === 'service-paused') consequences.push(text('autoLend.loseServicePaused'));
-  else if (matcher === 'absent') consequences.push(text('autoLend.loseServiceOff'));
-  else if (matcher === 'unknown') consequences.push(text('autoLend.loseServiceUnknown'));
+  consequences.push(...slotConsequences(r, meta, copy, calmConsequences(r.calm, copy)));
+  consequences.push(...serviceConsequences(r.posture, matcher, copy));
   const title = base === null ? 'autoLend.receiptTitle' : base.active ? 'autoLend.changeTitle' : 'autoLend.startTitle';
   // #3763: what open-ended means here, for a new Auto-lend and a change alike.
   const sections = openEndedSections(d, r.handover, copy);
@@ -549,12 +575,12 @@ export function presetLegs(logs: PresetLogs, e: EffectivePreset, copy: Copy): Le
     const label = text('autoLend.legInstant');
     const got = logs.instant;
     if (got !== null && got.fills === e.fills && got.renewal === e.renewal && got.takeover === e.takeover) legs.push({ status: 'done', label });
-    else legs.push({ status: 'not-done', label, reason: text('autoLend.legInstantMissing') });
+    else legs.push(recordedOther(got, label, text('autoLend.legInstantMissing')));
   }
   if (e.relendStep && (e.relend === 'on' || e.relend === 'off')) {
     const label = text(e.relend === 'on' ? 'autoLend.legRelend' : 'autoLend.legRelendOff');
     if (logs.relend === (e.relend === 'on')) legs.push({ status: 'done', label });
-    else legs.push({ status: 'not-done', label, reason: text('autoLend.legRelendMissing') });
+    else legs.push(recordedOther(logs.relend, label, text('autoLend.legRelendMissing')));
   }
   return legs;
 }

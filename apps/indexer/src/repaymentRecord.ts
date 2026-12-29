@@ -37,8 +37,9 @@
  *    FIRST event that began the forced close decides, counted from after the
  *    last cure out of the fallback (`LoanCuredFromFallback`), so a cured
  *    episode never decides a later close: an HF liquidation
- *    (`HFLiquidationTriggered`, `LiquidationDiscounted`), a default
- *    (`LoanDefaulted`, `LoanFallbackPending`), or a `LiquidationFallback`
+ *    (`HFLiquidationTriggered`, `LiquidationDiscounted`, `BasketLiquidated`),
+ *    a default (`LoanDefaulted`, `LoanFallbackPending`, `BasketDefaulted`, or
+ *    the last sale after grace, `LastSaleBought`), or a `LiquidationFallback`
  *    with no default event in its transaction (the HF route's fallback). A
  *    fully matched internal liquidation (status `internal_matched`, timed by
  *    its `LoanStatusChanged` edge) is a liquidation. A closed loan none of this classifies is counted as
@@ -129,6 +130,7 @@ const REPAY_ROUTE_KINDS = [
   'SwapToRepayExecuted',
   'SwapToRepayIntentFilled',
   'PrepayCollateralSaleSettled',
+  'NftSaleBought',
   // #4537 — a basket loan's sale-paid repayment; a close only for the kinds
   // `basketSettlementForm` reads as one.
   'BasketRepaySettled',
@@ -136,12 +138,16 @@ const REPAY_ROUTE_KINDS = [
 const FORCED_KINDS = [
   'HFLiquidationTriggered',
   'LiquidationDiscounted',
+  'BasketLiquidated',
   'LoanDefaulted',
   'LoanFallbackPending',
-  'LiquidationFallback',
-  'BasketLiquidated',
   'BasketDefaulted',
+  'LastSaleBought',
+  'LiquidationFallback',
 ] as const;
+/** The forced closes that are an HF liquidation, and those that are a default after grace. */
+const LIQUIDATION_KINDS: readonly string[] = ['HFLiquidationTriggered', 'LiquidationDiscounted', 'BasketLiquidated'];
+const DEFAULT_KINDS: readonly string[] = ['LoanDefaulted', 'LoanFallbackPending', 'BasketDefaulted', 'LastSaleBought'];
 const OTHER_KINDS = [
   'LoanStatusChanged',
   'AutoDailyDeducted',
@@ -352,6 +358,7 @@ export function classifyClose(
       case 'SwapToRepayExecuted':
       case 'SwapToRepayIntentFilled':
       case 'PrepayCollateralSaleSettled':
+      case 'NftSaleBought':
       case 'BasketRepaySettled':
         return { cls: 'repaidBySale', at };
       default:
@@ -366,16 +373,16 @@ export function classifyClose(
   const lastCure = sorted.reduce((i, e, k) => (e.kind === 'LoanCuredFromFallback' ? k : i), -1);
   const forced = sorted.slice(lastCure + 1).find((e) => (FORCED_KINDS as readonly string[]).includes(e.kind));
   if (forced) {
-    if (forced.kind === 'HFLiquidationTriggered' || forced.kind === 'LiquidationDiscounted' || forced.kind === 'BasketLiquidated') {
+    if (LIQUIDATION_KINDS.includes(forced.kind)) {
       return { cls: 'liquidated', at };
     }
-    if (forced.kind === 'LoanDefaulted' || forced.kind === 'LoanFallbackPending' || forced.kind === 'BasketDefaulted') {
+    if (DEFAULT_KINDS.includes(forced.kind)) {
       return { cls: 'defaulted', at };
     }
     // LiquidationFallback: the default route emits its own default event in
     // the same transaction; without one, this is the HF route's fallback.
     const defaultInTx = sorted.some(
-      (e) => e.tx === forced.tx && (e.kind === 'LoanDefaulted' || e.kind === 'LoanFallbackPending'),
+      (e) => e.tx === forced.tx && DEFAULT_KINDS.includes(e.kind),
     );
     return { cls: defaultInTx ? 'defaulted' : 'liquidated', at };
   }

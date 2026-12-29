@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
+import {LibFeeLevels} from "./LibFeeLevels.sol";
 import {LibVaipakam} from "./LibVaipakam.sol";
 import {LibPausable} from "./LibPausable.sol";
 
@@ -18,46 +19,51 @@ import {LibPausable} from "./LibPausable.sol";
  *         - `t <= n`: `P · r1 · t / n`, the first period by the day;
  *         - `t > n`:  `P · (r1 + y · (t − n) / 365)`, the yearly rate by the
  *                     day after the first period.
- *         The amount grows with every day of term and has no step at `n`. It
- *         is computed as one full-width fraction and rounded down.
- * @dev    The settings are bounded at their setter (`FeeLevelsFacet`); inside
- *         those bounds the fee at the longest term the platform admits stays
- *         under the fee ceiling, which a test pins.
+ *         and never more than `P · limit · t / 365`, the yearly limit (#4536):
+ *         a short term, which the first period would charge at a high yearly
+ *         rate, pays the limit by the day instead. The smaller of the two is
+ *         charged, for an opening, an advance and an extension alike.
+ *         The amount grows with every day of term and has no step. It is
+ *         computed as one full-width fraction and rounded down.
+ * @dev    The settings are kept by {LibFeeLevels} and bounded at their setter
+ *         (`FeeLevelsFacet`).
  */
 library LibInitiationFee {
-    /// @notice The three settings in force, defaults resolved.
-    function terms() internal view returns (uint256 firstPeriodBps, uint256 firstPeriodDays, uint256 yearlyBps) {
-        LibVaipakam.LifTermConfig storage c = LibVaipakam.storageSlot().lifTermCfg;
-        if (!c.set) {
-            return (
-                LibVaipakam.LIF_FIRST_PERIOD_BPS_DEFAULT,
-                LibVaipakam.LIF_FIRST_PERIOD_DAYS_DEFAULT,
-                LibVaipakam.LIF_YEARLY_BPS_DEFAULT
-            );
-        }
-        return (c.firstPeriodBps, c.firstPeriodDays, c.yearlyBps);
+    /// @notice The four settings in force ({LibFeeLevels.openingFee}).
+    function terms()
+        internal
+        view
+        returns (uint256 firstPeriodBps, uint256 firstPeriodDays, uint256 yearlyBps, uint256 yearlyLimitBps)
+    {
+        return LibFeeLevels.openingFee();
     }
 
     /// @notice The rate for an agreed term of `termDays`, as the fraction
-    ///         `num / den` of one basis point. `firstPeriodDays` is never
-    ///         zero (the setter's lower bound and the default).
-    function rateFraction(uint256 termDays, uint256 firstPeriodBps, uint256 firstPeriodDays, uint256 yearlyBps)
-        internal
-        pure
-        returns (uint256 num, uint256 den)
-    {
-        if (termDays <= firstPeriodDays) return (firstPeriodBps * termDays, firstPeriodDays);
-        return (
-            firstPeriodBps * LibVaipakam.LIF_YEAR_DAYS + yearlyBps * (termDays - firstPeriodDays),
-            LibVaipakam.LIF_YEAR_DAYS
-        );
+    ///         `num / den` of one basis point: the formula's rate or, where
+    ///         that is higher, the yearly limit by the day. `firstPeriodDays`
+    ///         is never zero (the setter's lower bound and the default).
+    function rateFraction(
+        uint256 termDays,
+        uint256 firstPeriodBps,
+        uint256 firstPeriodDays,
+        uint256 yearlyBps,
+        uint256 yearlyLimitBps
+    ) internal pure returns (uint256 num, uint256 den) {
+        if (termDays <= firstPeriodDays) {
+            (num, den) = (firstPeriodBps * termDays, firstPeriodDays);
+        } else {
+            num = firstPeriodBps * LibVaipakam.LIF_YEAR_DAYS + yearlyBps * (termDays - firstPeriodDays);
+            den = LibVaipakam.LIF_YEAR_DAYS;
+        }
+        uint256 limitNum = yearlyLimitBps * termDays;
+        if (num * LibVaipakam.LIF_YEAR_DAYS > limitNum * den) return (limitNum, LibVaipakam.LIF_YEAR_DAYS);
     }
 
     /// @notice The initiation fee on `principal` for an agreed term of
     ///         `termDays`, before any discount.
     function feeOf(uint256 principal, uint256 termDays) internal view returns (uint256) {
-        (uint256 r1, uint256 n, uint256 y) = terms();
-        return feeWith(principal, termDays, r1, n, y);
+        (uint256 r1, uint256 n, uint256 y, uint256 limit) = terms();
+        return feeWith(principal, termDays, r1, n, y, limit);
     }
 
     /// @notice {feeOf} under the given settings.
@@ -66,9 +72,11 @@ library LibInitiationFee {
         uint256 termDays,
         uint256 firstPeriodBps,
         uint256 firstPeriodDays,
-        uint256 yearlyBps
+        uint256 yearlyBps,
+        uint256 yearlyLimitBps
     ) internal pure returns (uint256) {
-        (uint256 num, uint256 den) = rateFraction(termDays, firstPeriodBps, firstPeriodDays, yearlyBps);
+        (uint256 num, uint256 den) =
+            rateFraction(termDays, firstPeriodBps, firstPeriodDays, yearlyBps, yearlyLimitBps);
         return Math.mulDiv(principal, num, den * LibVaipakam.BASIS_POINTS);
     }
 
@@ -76,16 +84,16 @@ library LibInitiationFee {
     ///         A maker's fee cap is compared against this, so a cap of `c`
     ///         admits only terms whose rate is at most `c`.
     function rateBpsUp(uint256 termDays) internal view returns (uint256) {
-        (uint256 r1, uint256 n, uint256 y) = terms();
-        (uint256 num, uint256 den) = rateFraction(termDays, r1, n, y);
+        (uint256 r1, uint256 n, uint256 y, uint256 limit) = terms();
+        (uint256 num, uint256 den) = rateFraction(termDays, r1, n, y, limit);
         return Math.ceilDiv(num, den);
     }
 
     /// @notice The rate for `termDays` in whole basis points, rounded down
     ///         (the loan record's stamp; the charged amount is exact).
     function rateBpsDown(uint256 termDays) internal view returns (uint256) {
-        (uint256 r1, uint256 n, uint256 y) = terms();
-        (uint256 num, uint256 den) = rateFraction(termDays, r1, n, y);
+        (uint256 r1, uint256 n, uint256 y, uint256 limit) = terms();
+        (uint256 num, uint256 den) = rateFraction(termDays, r1, n, y, limit);
         return num / den;
     }
 
@@ -123,8 +131,8 @@ library LibInitiationFee {
         uint256 totalDays = Math.ceilDiv(runSecs, LibVaipakam.ONE_DAY);
         if (totalDays <= paidDays) return (0, paidDays, paidDays);
         newPaidDays = totalDays;
-        (uint256 r1, uint256 n, uint256 y) = terms();
+        (uint256 r1, uint256 n, uint256 y, uint256 limit) = terms();
         uint256 p = loan.principal;
-        fee = feeWith(p, totalDays, r1, n, y) - feeWith(p, paidDays, r1, n, y);
+        fee = feeWith(p, totalDays, r1, n, y, limit) - feeWith(p, paidDays, r1, n, y, limit);
     }
 }

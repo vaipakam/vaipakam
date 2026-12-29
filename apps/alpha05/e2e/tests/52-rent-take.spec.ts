@@ -6,8 +6,8 @@
  * the review re-reads by itself and states that the NFT moves into the
  * owner's own vault, who the renter is, the daily fee, term and rent rule,
  * the rent and buffer already in the renter's vault, what the owner receives
- * and what a default does. The terms are signed, the one token approved, and
- * the rental started; the outcome is measured: the rental, the NFT in the
+ * and what a default does. The owner sends the token, naming this rental, and
+ * the rental starts; the outcome is measured: the rental, the NFT in the
  * owner's vault, and the vault naming the renter as its user. The chain
  * agrees. Runs on the desktop and the phone project; the chain is reverted
  * after each test.
@@ -17,7 +17,7 @@ import type { Page } from '@playwright/test';
 import { scenario, txDeadline } from '../lib/chain';
 import { accountFor } from '../lib/wallets';
 import { connectWallet, expect, test } from '../lib/wallet';
-import { createOfferSigned } from '@vaipakam/anvil-harness/offerPost';
+import { createOfferSigned, vaultOf } from '@vaipakam/anvil-harness/offerPost';
 import { ageOffer } from '@vaipakam/anvil-harness/lending';
 
 const NFT_ABI = parseAbi(['function mint(address to, uint256 tokenId)', 'function ownerOf(uint256 tokenId) view returns (address)']);
@@ -93,6 +93,7 @@ test('an owner takes a renter’s request: a token not held is refused in the re
   const id = offerId.toString();
 
   // Its page reads it as a renter's request and offers renting the NFT out.
+  await vaultOf(sc, 'lender');
   const { page, flags } = await launchWallet('lender', { preAuthorized: false });
   await page.goto(`/offers/${id}`);
   await expect(page.getByRole('heading', { level: 1, name: `Offer #${id}` })).toBeVisible();
@@ -117,7 +118,7 @@ test('an owner takes a renter’s request: a token not held is refused in the re
   await sc.write('lender', nft, NFT_ABI, 'mint', [owner, tokenId]);
   await expect(flow.getByTestId('rent-take-consent')).toBeVisible({ timeout: 60_000 });
   const receipt = flow.locator('.receipt');
-  await expect(receipt).toContainText('Moved from your wallet into your own vault');
+  await expect(receipt).toContainText('You send it to your vault yourself. Nothing is approved.');
   await expect(receipt).toContainText(`NFT #${tokenId} of vRENT`);
   await expect(receipt).toContainText('Renter');
   await expect(receipt).toContainText('5 days of use from now');
@@ -128,7 +129,7 @@ test('an owner takes a renter’s request: a token not held is refused in the re
   await expect(receipt).toContainText('the buffer goes to the protocol');
   await expect(receipt).toContainText('None: a rental has no collateral and no health factor');
   await expect(receipt).toContainText('You cannot withdraw it while the rental is open');
-  await expect(receipt).toContainText('Wallet prompts: 3.');
+  await expect(receipt).toContainText('Wallet prompts: 2.');
   await fitsWidth(page);
 
   await flow.getByTestId('rent-take-consent').check();
@@ -137,9 +138,9 @@ test('an owner takes a renter’s request: a token not held is refused in the re
   const finish = flow.locator('[data-phase="measured"]');
   await expect(finish).toHaveAttribute('data-verdict', 'done', { timeout: 90_000 });
   await expect(finish).toContainText('started with you as the owner');
-  await expect(finish).toContainText(`NFT #${tokenId} of vRENT moved into your own vault`);
+  await expect(finish).toContainText(`NFT #${tokenId} of vRENT set aside in your own vault`);
   await expect(finish).toContainText(`The renter holds the right to use NFT #${tokenId} of vRENT until`);
-  // The one-token approval and the rental; the signature is not a transaction.
+  // The send, which stands in place of the signature, and the rental.
   expect(flags.sentTransactions).toBe(sent + 2);
   await expect(finish.getByRole('link', { name: /Open rental #\d+/ })).toBeVisible();
   await fitsWidth(page);

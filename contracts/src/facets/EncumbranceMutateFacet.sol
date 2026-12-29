@@ -10,6 +10,15 @@ import {LibSanctionedLock} from "../libraries/LibSanctionedLock.sol";
 import {LibLifecycle} from "../libraries/LibLifecycle.sol";
 import {LibTierExclusion} from "../libraries/LibTierExclusion.sol";
 import {LibOwedAtDefault} from "../libraries/LibOwedAtDefault.sol";
+import {LibListingEscrow} from "../libraries/LibListingEscrow.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
+import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
+import {LibPrepayCleanup} from "../libraries/LibPrepayCleanup.sol";
+import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
+import {LibFacet} from "../libraries/LibFacet.sol";
+import {IClaimPartsHost} from "../interfaces/IClaimPartsHost.sol";
+import {CollateralLienFacet} from "./CollateralLienFacet.sol";
+import {LibBasketLegSale} from "../libraries/LibBasketLegSale.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 
 /**
@@ -57,22 +66,103 @@ contract EncumbranceMutateFacet is DiamondReentrancyGuard {
         _;
     }
 
-    /// @notice #954 (§2.1) — pay or FREEZE a full swap-to-repay's borrower
-    ///         principal SURPLUS: direct EOA payout for a clean current holder,
-    ///         freeze-at-source into the stored borrower's vault (+ surplus claim
-    ///         row + encumber-all + VPFI tier-exclude) for a sanctioned one. See
-    ///         {LibCloseoutFreeze.holdBorrowerSurplus}. Hosted here for
-    ///         the swap-to-repay facet's EIP-170 room; its lender twin is
-    ///         `SettlementLegFacet.freezeLenderProceedsOrPark` (#3396).
-    function holdBorrowerSurplus(
-        uint256 loanId,
-        address currentHolder,
-        uint256 surplus
-    ) external onlyDiamondInternal {
+    /// @notice #4537 — a repayment that ends the loan gives its collateral
+    ///         back to the borrower position. The one step the full repayment,
+    ///         the preclose and the offset's completion share:
+    ///         - one collateral: it stays in the stored borrower's vault under
+    ///           its lien, and the borrower's claim row names it, for
+    ///           `ClaimFacet.claimAsBorrower`;
+    ///         - a basket: what is left of every leg returns in kind to the
+    ///           borrower position holder's vault, one event per leg, and the
+    ///           claim row closes; a flagged holder's stays held under the
+    ///           lien (`BasketInKindFacet.returnRestInKind`).
+    ///         Called while the loan is still open, before its terminal
+    ///         transition.
+    /// @dev Both holders' fail-closed markers are recorded by {terminalize},
+    ///      which every caller runs next in the same transaction; the
+    ///      borrower's is recorded here too, so the row never stands without
+    ///      it. Idempotent.
+    /// @param loanId The loan being closed by repayment.
+    function returnBorrowerCollateral(uint256 loanId) external onlyDiamondInternal {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        LibCloseoutFreeze.holdBorrowerSurplus(
-            s, loanId, s.loans[loanId], currentHolder, surplus
-        );
+        LibVaipakam.Loan storage loan = s.loans[loanId];
+        if (LibLoanCollateral.isBasket(loan)) {
+            LibBasketLegSale.returnInKind(loanId);
+            return;
+        }
+        LibLoanCollateral.Single memory c = LibLoanCollateral.single(loan);
+        s.borrowerClaims[loanId] = LibVaipakam.ClaimInfo({
+            asset: c.asset,
+            amount: c.amount,
+            assetType: c.assetType,
+            tokenId: c.tokenId,
+            quantity: c.quantity,
+            claimed: false
+        });
+        LibSanctionedLock.recordFrozenClaimantForLoan(s, loan, false);
+    }
+
+    /// @notice #569 / #2795 — an obligation handover gives the exiting
+    ///         borrower back what the open loan held of theirs, before the loan
+    ///         names the incoming borrower. Called by
+    ///         `PrecloseFacet.transferObligationViaOffer` only:
+    ///         0. every sale listing over the loan's collateral, or over what
+    ///            the incoming offer pledges, is ended: a listing belongs to
+    ///            the position it was posted for ({LibOfferListing}), and a
+    ///            lot its token still keeps refuses the handover;
+    ///         1. the loan's collateral lien, or a rental's rent lien, is
+    ///            released;
+    ///         2. its one collateral, of any kind, or a rental's unused
+    ///            prepayment and buffer, leaves the STORED borrower's
+    ///            vault for the current borrower-position holder's (one
+    ///            movement, `COLLATERAL_RELEASE`);
+    ///         3. a borrower extra held on the loan (a periodic forced sale's)
+    ///            follows it (`ClaimPartsFacet.payHeldBorrowerShares`).
+    ///         A basket is not handed over; the read of the one collateral
+    ///         refuses it.
+    /// @param loanId          The open loan being handed over.
+    /// @param incomingOfferId The offer the handover consumes.
+    function returnHandedOverCollateral(uint256 loanId, uint256 incomingOfferId) external onlyDiamondInternal {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.Loan storage loan = s.loans[loanId];
+        // The loan's collateral changes hands, so every sale listing over it,
+        // and over what the incoming offer pledges, ends first (an ERC-1155
+        // lot comes back from its locker to the vault it is released from).
+        LibPrepayCleanup.clearActiveListing(loan, loanId);
+        LibPrepayCleanup.clearOfferListing(uint96(incomingOfferId));
+        LibLoanCollateral.Single memory c = LibLoanCollateral.single(loan);
+        // Every listed lot is home in its own vault, or the handover waits.
+        LibListingEscrow.requireLoanLotsHome(loanId);
+        LibListingEscrow.requireOfferLotHome(incomingOfferId);
+        // The one release: a loan's collateral lien, or a rental's rent lien.
+        LibFacet.crossFacetCall(abi.encodeCall(CollateralLienFacet.releaseCollateralLien, (loanId)), bytes4(0));
+        if (loan.assetType == LibVaipakam.AssetType.ERC20) {
+            // The asset type's ordinals are the outflow kind's.
+            bool erc20 = c.assetType == LibVaipakam.AssetType.ERC20;
+            LibVaultOutflow.toPositionHolder(
+                loan.borrower,
+                uint8(c.assetType),
+                c.asset,
+                erc20 ? 0 : c.tokenId,
+                erc20 ? c.amount : (c.assetType == LibVaipakam.AssetType.ERC721 ? 1 : c.quantity),
+                loanId,
+                loan.borrowerTokenId,
+                OutflowReason.COLLATERAL_RELEASE
+            );
+        } else {
+            // A rental's collateral is its prepayment: what the rent did not
+            // use, and the buffer.
+            uint256 unused = loan.prepayAmount + loan.bufferAmount;
+            if (unused != 0) {
+                LibVaultOutflow.toPositionHolder(
+                    loan.borrower, LibVaultOutflow.ERC20, loan.prepayAsset, 0, unused, loanId,
+                    loan.borrowerTokenId, OutflowReason.COLLATERAL_RELEASE
+                );
+            }
+        }
+        // Whatever the open loan holds for the borrower side, wherever it
+        // waits, leaves with the exiting holder, or the handover is refused.
+        LibFacet.crossFacetCall(abi.encodeCall(IClaimPartsHost.payHeldBorrowerShares, (loanId, true)), bytes4(0));
     }
 
     /// @notice #998 S10 (#1006) — record the fail-closed frozen-claimant marker
@@ -274,23 +364,6 @@ contract EncumbranceMutateFacet is DiamondReentrancyGuard {
         return LibVaipakam.storageSlot().frozenVpfiOwedByVault[vaultOwner];
     }
 
-    /// @notice #2795 — pay the borrower extra held on an OPEN loan to the
-    ///         exiting borrower-position holder on an obligation handover.
-    ///         Called by `PrecloseFacet.transferObligationViaOffer` before it
-    ///         re-anchors `loan.borrower`. See
-    ///         {LibCloseoutFreeze.payHeldBorrowerExtra}. Also the host of
-    ///         `ClaimFacet.claimHeldForBorrower`'s payment (#3760: inlined
-    ///         once here instead of in that EIP-170-tight facet).
-    /// @return paid What reached `to`'s vault (0 when nothing was held).
-    function payHeldBorrowerExtra(uint256 loanId, address to)
-        external
-        onlyDiamondInternal
-        returns (uint256 paid)
-    {
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        return LibCloseoutFreeze.payHeldBorrowerExtra(s, loanId, s.loans[loanId], to);
-    }
-
     // ─── Offer-principal lock (T-407-C, #566) — second lien category ────
     //
     // The per-offer principal lock for ERC20 Lender offers. The creator's
@@ -302,19 +375,20 @@ contract EncumbranceMutateFacet is DiamondReentrancyGuard {
     // functions live here (not inlined at the offer-flow call sites) to
     // keep those bytecode-sensitive facets under the EIP-170 ceiling.
 
-    /// @notice Create the offer-principal lock at offer-create
-    ///         (`OfferCreateFacet._pullCreatorAssetsClassic`, Lender+ERC20
-    ///         branch). See {LibEncumbrance.createOfferPrincipalLien}.
+    /// @notice Create an offer's lien at offer-create, over what its creator
+    ///         set aside. See {LibEncumbrance.createOfferPrincipalLien}.
     ///         `rowOpened`: the creator's vault already opened the lien's row
     ///         under the creator's commitment (#3379 B3 part 2c).
     function createOfferPrincipalLien(
         uint256 offerId,
         address creator,
-        address lendingAsset,
+        LibVaipakam.AssetType kind,
+        address asset,
+        uint256 tokenId,
         uint256 amount,
         bool rowOpened
     ) external onlyDiamondInternal {
-        LibEncumbrance.createOfferPrincipalLien(offerId, creator, lendingAsset, amount, rowOpened);
+        LibEncumbrance.createOfferPrincipalLien(offerId, creator, kind, asset, tokenId, amount, rowOpened);
     }
 
     /// @notice Decrement the offer-principal lock by `consumed` on each

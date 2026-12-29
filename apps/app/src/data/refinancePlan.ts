@@ -68,7 +68,7 @@ import {
   assertAssetNotPausedLive,
   assertPositionNftHeldLive,
   isAssetIlliquidLive,
-  readGraceSecondsLive,
+  readLoanGraceSecondsLive,
 } from '../contracts/preflights';
 import { assertMayOpenLive } from './sanctions';
 import { readLiveProtocolFees, type ProtocolFees } from './fees';
@@ -278,10 +278,10 @@ export async function checkRefinanceRequest(
   // window (an in-grace request is valid; its accept charges the late
   // fee). Judged on the LIVE term and grace bucket, mirroring
   // LibAutoRefinanceCheck, against the EFFECTIVE due date (#668 / #935).
-  const graceSeconds = await readGraceSecondsLive({
+  const graceSeconds = await readLoanGraceSecondsLive({
     publicClient,
     diamondAddress: diamond,
-    durationDays: Number(liveLoan.durationDays),
+    loan: liveLoan,
   });
   const chainNow = latestBlock.timestamp;
   const endTime = loanEndTimeOf(liveLoan, chainNow);
@@ -413,7 +413,7 @@ async function refinanceOpeningStamp(
   // loan opened after the collateral turns liquid again fall outside the
   // limits the borrower was shown.
   if (illiquid) return reviewed ? reviewed.openingStamp : null;
-  const live = await readOpeningStamp(publicClient, diamond, liveLoan.collateralAsset);
+  const live = await readOpeningStamp(publicClient, diamond, liveLoan.collateralAsset, liveLoan.principalAsset);
   if (!reviewed) return live;
   if (reviewed.openingStamp === null || stampMovedAgainst(reviewed.openingStamp, live)) {
     return 'moved';

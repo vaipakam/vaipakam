@@ -1,8 +1,14 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {VaultLimit} from "../src/vault/VaultLimit.sol";
+import {LibVaultWaiting} from "../src/vault/LibVaultWaiting.sol";
+import {LibVaultProtectionStorage} from "../src/vault/LibVaultProtectionStorage.sol";
+import {VaultProtectionReads} from "../src/vault/VaultProtectionReads.sol";
+import {VaultReplacement} from "../src/vault/VaultReplacement.sol";
 import {SetupTest} from "./SetupTest.t.sol";
 import {VaultProtection} from "../src/vault/VaultProtection.sol";
+import {VaultOwnLimits} from "../src/vault/VaultOwnLimits.sol";
 import {VaultLedger} from "../src/vault/VaultLedger.sol";
 import {VaultProtectionBase} from "../src/vault/VaultProtectionBase.sol";
 import {VaipakamVaultImplementation} from "../src/VaipakamVaultImplementation.sol";
@@ -79,6 +85,15 @@ contract VaultProtectionTest is SetupTest {
         vault = P.vaultOf(address(diamond), acct);
         code = VaultProtection(vault.PROTECTION());
         P.enable(address(diamond), acct, DELAY);
+    }
+
+    /// @dev The Diamond asks for `o` in the vault's own record, and the
+    ///      account's delay passes: a protected account's payment always waits.
+    function _waited(VaultOutflowTypes.Outflow memory o) internal returns (uint256 id) {
+        id = 1;
+        vm.prank(address(diamond));
+        vault.limit(abi.encodeCall(VaultLimit.limitAsk, (id, true, o.asset, o.tokenId, o.amount, o.to)));
+        vm.warp(vm.getBlockTimestamp() + DELAY);
     }
 
     // ─── Signing helpers ────────────────────────────────────────────────
@@ -207,30 +222,30 @@ contract VaultProtectionTest is SetupTest {
     function test_onlyTheOwnerKeyAddsADestination() public {
         vm.prank(relayer);
         vm.expectRevert(abi.encodeWithSelector(VaultProtectionBase.NotOwner.selector, relayer));
-        vault.protect(abi.encodeCall(VaultProtection.addAllowlisted, (dest, P.direct(relayer))));
+        vault.protect(abi.encodeCall(VaultOwnLimits.addAllowlisted, (dest, P.direct(relayer))));
         // Naming the acct without being it, and without a signature, fails.
         vm.prank(relayer);
         vm.expectRevert(abi.encodeWithSelector(VaultProtectionBase.BadSignature.selector, acct));
-        vault.protect(abi.encodeCall(VaultProtection.addAllowlisted, (dest, P.direct(acct))));
+        vault.protect(abi.encodeCall(VaultOwnLimits.addAllowlisted, (dest, P.direct(acct))));
     }
 
     function test_aSignedAddIsRelayedOnce_andExpiresAndBurns() public {
         uint64 expiry = uint64(block.timestamp + 1 hours);
         bytes memory sig = _addSig(dest, 0, expiry);
         vm.prank(relayer);
-        vault.protect(abi.encodeCall(VaultProtection.addAllowlisted, (dest, _signed(acct, expiry, sig))));
+        vault.protect(abi.encodeCall(VaultOwnLimits.addAllowlisted, (dest, _signed(acct, expiry, sig))));
         assertEq(vault.protectionNonce(acct, code.PURPOSE_ALLOWLIST_ADD()), 1, "the nonce is spent");
         // The same signature again is refused (its nonce is used).
         vm.prank(relayer);
         vm.expectRevert(abi.encodeWithSelector(VaultProtectionBase.BadSignature.selector, acct));
-        vault.protect(abi.encodeCall(VaultProtection.addAllowlisted, (makeAddr("d2"), _signed(acct, expiry, sig))));
+        vault.protect(abi.encodeCall(VaultOwnLimits.addAllowlisted, (makeAddr("d2"), _signed(acct, expiry, sig))));
 
         // An expired one is refused.
         bytes memory late = _addSig(makeAddr("d3"), 1, expiry);
         vm.warp(expiry + 1);
         vm.prank(relayer);
         vm.expectRevert(abi.encodeWithSelector(VaultProtectionBase.SignatureExpired.selector, expiry));
-        vault.protect(abi.encodeCall(VaultProtection.addAllowlisted, (makeAddr("d3"), _signed(acct, expiry, late))));
+        vault.protect(abi.encodeCall(VaultOwnLimits.addAllowlisted, (makeAddr("d3"), _signed(acct, expiry, late))));
 
         // The acct burns nonce 1: a signature given with it is void.
         uint64 e2 = uint64(vm.getBlockTimestamp() + 1 hours);
@@ -240,7 +255,7 @@ contract VaultProtectionTest is SetupTest {
         vault.protect(abi.encodeCall(VaultProtection.burnNonce, (addPurpose)));
         vm.prank(relayer);
         vm.expectRevert(abi.encodeWithSelector(VaultProtectionBase.BadSignature.selector, acct));
-        vault.protect(abi.encodeCall(VaultProtection.addAllowlisted, (makeAddr("d4"), _signed(acct, e2, burned))));
+        vault.protect(abi.encodeCall(VaultOwnLimits.addAllowlisted, (makeAddr("d4"), _signed(acct, e2, burned))));
     }
 
     function test_aSignatureIsBoundToTheChainAndTheVault() public {
@@ -249,7 +264,7 @@ contract VaultProtectionTest is SetupTest {
         vm.chainId(block.chainid + 1);
         vm.prank(relayer);
         vm.expectRevert(abi.encodeWithSelector(VaultProtectionBase.BadSignature.selector, acct));
-        vault.protect(abi.encodeCall(VaultProtection.addAllowlisted, (dest, _signed(acct, expiry, sig))));
+        vault.protect(abi.encodeCall(VaultOwnLimits.addAllowlisted, (dest, _signed(acct, expiry, sig))));
     }
 
     function test_aContractWalletOwnerSignsThroughErc1271() public {
@@ -269,27 +284,27 @@ contract VaultProtectionTest is SetupTest {
         );
         (uint8 v, bytes32 r, bytes32 s) = vm.sign(OWNER_KEY, keccak256(abi.encodePacked("\x19\x01", domain, h)));
         vm.prank(relayer);
-        wv.protect(abi.encodeCall(VaultProtection.addAllowlisted, (dest, _signed(address(wallet), expiry, abi.encode(r, s, v)))));
-        assertGt(wv.allowEntry(dest).readyAt, 0, "the contract wallet's signature was accepted");
+        wv.protect(abi.encodeCall(VaultOwnLimits.addAllowlisted, (dest, _signed(address(wallet), expiry, abi.encode(r, s, v)))));
+        assertGt(VaultProtectionReads(address(wv)).allowEntry(dest).readyAt, 0, "the contract wallet's signature was accepted");
     }
 
     // ─── Allowlist ──────────────────────────────────────────────────────
 
     function test_aDestinationWaitsItsDelay_anySignerCancels_andItExpires() public {
         P.addSigner(address(diamond), acct, acct, signerA, DELAY);
-        P.call(address(diamond), acct, acct, abi.encodeCall(VaultProtection.addAllowlisted, (dest, P.direct(acct))));
+        P.call(address(diamond), acct, acct, abi.encodeCall(VaultOwnLimits.addAllowlisted, (dest, P.direct(acct))));
         vm.expectRevert();
-        vault.protect(abi.encodeCall(VaultProtection.finalizeAllowlisted, (dest)));
-        P.call(address(diamond), acct, signerA, abi.encodeCall(VaultProtection.cancelAllowlisted, (dest, P.direct(signerA))));
+        P.applyAllowed(address(diamond), acct, dest);
+        P.call(address(diamond), acct, signerA, abi.encodeCall(VaultOwnLimits.cancelAllowlisted, (dest, P.direct(signerA))));
         vm.warp(block.timestamp + DELAY);
-        vm.expectRevert(VaultProtectionBase.NotRequested.selector);
-        vault.protect(abi.encodeCall(VaultProtection.finalizeAllowlisted, (dest)));
+        vm.expectRevert(abi.encodeWithSelector(LibVaultWaiting.NothingWaiting.selector, uint64(0)));
+        P.applyAllowed(address(diamond), acct, dest);
 
         // Asked again and left past its window: it expired.
-        P.call(address(diamond), acct, acct, abi.encodeCall(VaultProtection.addAllowlisted, (dest, P.direct(acct))));
+        P.call(address(diamond), acct, acct, abi.encodeCall(VaultOwnLimits.addAllowlisted, (dest, P.direct(acct))));
         vm.warp(block.timestamp + 2 * DELAY + 1);
         vm.expectRevert();
-        vault.protect(abi.encodeCall(VaultProtection.finalizeAllowlisted, (dest)));
+        P.applyAllowed(address(diamond), acct, dest);
     }
 
     function test_theVaultPaysOnlyAFinalizedDestination() public {
@@ -314,6 +329,7 @@ contract VaultProtectionTest is SetupTest {
         );
         vault.transferOut(o);
         P.allow(address(diamond), acct, acct, dest, DELAY);
+        o.ref = _waited(o);
         vm.prank(address(diamond));
         vault.transferOut(o);
         assertEq(t.balanceOf(dest), 1 ether, "a finalized destination is paid");
@@ -358,20 +374,21 @@ contract VaultProtectionTest is SetupTest {
         vault.transferOut(o);
 
         o.amount = 1 ether;
+        o.ref = _waited(o);
         vm.prank(address(diamond));
         vault.transferOut(o);
         assertEq(t.balanceOf(dest), 1 ether, "exactly the free amount is paid");
     }
 
     function test_3415_aDestinationVerifiesItself() public {
-        P.call(address(diamond), acct, acct, abi.encodeCall(VaultProtection.addAllowlisted, (dest, P.direct(acct))));
-        assertFalse(vault.allowEntry(dest).verified);
+        P.call(address(diamond), acct, acct, abi.encodeCall(VaultOwnLimits.addAllowlisted, (dest, P.direct(acct))));
+        assertFalse(VaultProtectionReads(address(vault)).allowEntry(dest).verified);
         // Someone else cannot verify for it.
         vm.prank(relayer);
         vm.expectRevert(abi.encodeWithSelector(VaultProtectionBase.BadSignature.selector, dest));
-        vault.protect(abi.encodeCall(VaultProtection.verifyDestination, (acct, address(diamond), P.direct(dest))));
+        vault.protect(abi.encodeCall(VaultOwnLimits.verifyDestination, (acct, address(diamond), P.direct(dest))));
         P.verify(address(diamond), acct, dest);
-        assertTrue(vault.allowEntry(dest).verified, "the destination's own call verifies it");
+        assertTrue(VaultProtectionReads(address(vault)).allowEntry(dest).verified, "the destination's own call verifies it");
     }
 
     /// @dev Owner security review of #3489 — a verification belongs to one
@@ -379,23 +396,23 @@ contract VaultProtectionTest is SetupTest {
     ///      carry to a new request, and a request a lock voided cannot be
     ///      verified either.
     function test_aVerificationBelongsToItsOwnRequest() public {
-        P.call(address(diamond), acct, acct, abi.encodeCall(VaultProtection.addAllowlisted, (dest, P.direct(acct))));
+        P.call(address(diamond), acct, acct, abi.encodeCall(VaultOwnLimits.addAllowlisted, (dest, P.direct(acct))));
         P.verify(address(diamond), acct, dest);
-        assertTrue(vault.allowEntry(dest).verified, "fixture: verified");
-        P.call(address(diamond), acct, acct, abi.encodeCall(VaultProtection.cancelAllowlisted, (dest, P.direct(acct))));
-        assertFalse(vault.allowEntry(dest).verified, "a cancel clears the mark");
+        assertTrue(VaultProtectionReads(address(vault)).allowEntry(dest).verified, "fixture: verified");
+        P.call(address(diamond), acct, acct, abi.encodeCall(VaultOwnLimits.cancelAllowlisted, (dest, P.direct(acct))));
+        assertFalse(VaultProtectionReads(address(vault)).allowEntry(dest).verified, "a cancel clears the mark");
         vm.prank(dest);
         vm.expectRevert(abi.encodeWithSelector(VaultProtectionBase.BadDestination.selector, dest));
-        vault.protect(abi.encodeCall(VaultProtection.verifyDestination, (acct, address(diamond), P.direct(dest))));
+        vault.protect(abi.encodeCall(VaultOwnLimits.verifyDestination, (acct, address(diamond), P.direct(dest))));
         // A new request starts unverified.
-        P.call(address(diamond), acct, acct, abi.encodeCall(VaultProtection.addAllowlisted, (dest, P.direct(acct))));
-        assertFalse(vault.allowEntry(dest).verified, "a new request is confirmed afresh");
+        P.call(address(diamond), acct, acct, abi.encodeCall(VaultOwnLimits.addAllowlisted, (dest, P.direct(acct))));
+        assertFalse(VaultProtectionReads(address(vault)).allowEntry(dest).verified, "a new request is confirmed afresh");
         // A lock voids the pending request: it can no longer be verified.
         vm.prank(acct);
         vault.protect(abi.encodeCall(VaultProtection.lock, (P.direct(acct))));
         vm.prank(dest);
         vm.expectRevert(abi.encodeWithSelector(VaultProtectionBase.BadDestination.selector, dest));
-        vault.protect(abi.encodeCall(VaultProtection.verifyDestination, (acct, address(diamond), P.direct(dest))));
+        vault.protect(abi.encodeCall(VaultOwnLimits.verifyDestination, (acct, address(diamond), P.direct(dest))));
     }
 
     /// @dev Codex #3489 r16 — a destination's signed verification names the
@@ -405,25 +422,25 @@ contract VaultProtectionTest is SetupTest {
     function test_aSignedVerificationNamesItsRequest() public {
         uint256 destKey = 0xD357;
         address d = vm.addr(destKey);
-        P.call(address(diamond), acct, acct, abi.encodeCall(VaultProtection.addAllowlisted, (d, P.direct(acct))));
+        P.call(address(diamond), acct, acct, abi.encodeCall(VaultOwnLimits.addAllowlisted, (d, P.direct(acct))));
         uint64 expiry = uint64(block.timestamp + 1 days);
-        uint64 first = vault.allowEntry(d).request;
+        uint64 first = VaultProtectionReads(address(vault)).allowEntry(d).request;
         bytes memory oldSig = _sig(
             destKey, keccak256(abi.encode(code.VERIFY_TYPEHASH(), acct, address(diamond), first, uint256(0), expiry))
         );
-        P.call(address(diamond), acct, acct, abi.encodeCall(VaultProtection.cancelAllowlisted, (d, P.direct(acct))));
-        P.call(address(diamond), acct, acct, abi.encodeCall(VaultProtection.addAllowlisted, (d, P.direct(acct))));
-        uint64 second = vault.allowEntry(d).request;
+        P.call(address(diamond), acct, acct, abi.encodeCall(VaultOwnLimits.cancelAllowlisted, (d, P.direct(acct))));
+        P.call(address(diamond), acct, acct, abi.encodeCall(VaultOwnLimits.addAllowlisted, (d, P.direct(acct))));
+        uint64 second = VaultProtectionReads(address(vault)).allowEntry(d).request;
         assertGt(second, first, "a new request number");
         vm.prank(relayer);
         vm.expectRevert(abi.encodeWithSelector(VaultProtectionBase.BadSignature.selector, d));
-        vault.protect(abi.encodeCall(VaultProtection.verifyDestination, (acct, address(diamond), _signed(d, expiry, oldSig))));
+        vault.protect(abi.encodeCall(VaultOwnLimits.verifyDestination, (acct, address(diamond), _signed(d, expiry, oldSig))));
         bytes memory newSig = _sig(
             destKey, keccak256(abi.encode(code.VERIFY_TYPEHASH(), acct, address(diamond), second, uint256(0), expiry))
         );
         vm.prank(relayer);
-        vault.protect(abi.encodeCall(VaultProtection.verifyDestination, (acct, address(diamond), _signed(d, expiry, newSig))));
-        assertTrue(vault.allowEntry(d).verified, "the signature for this request verifies it");
+        vault.protect(abi.encodeCall(VaultOwnLimits.verifyDestination, (acct, address(diamond), _signed(d, expiry, newSig))));
+        assertTrue(VaultProtectionReads(address(vault)).allowEntry(d).verified, "the signature for this request verifies it");
     }
 
     // ─── Lock (#3423) ───────────────────────────────────────────────────
@@ -461,7 +478,7 @@ contract VaultProtectionTest is SetupTest {
         ProtectedAccountFacet(address(diamond)).applyProtection(acct);
         P.requestUnlock(address(diamond), acct, acct);
         vm.warp(block.timestamp + DELAY);
-        P.finalizeSettings(address(diamond), acct);
+        P.applySettings(address(diamond), acct);
         (, locked,,,,,) = vault.protectionState();
         assertFalse(locked);
     }
@@ -477,9 +494,9 @@ contract VaultProtectionTest is SetupTest {
     function test_theOwnersReplacementMovesTheOwnerRecordAfterTheDelay() public {
         P.propose(address(diamond), acct, acct, nominee);
         vm.expectRevert();
-        vault.protect(abi.encodeCall(VaultProtection.finalizeReplacement, ()));
+        P.completeReplacement(address(diamond), acct);
         vm.warp(block.timestamp + DELAY);
-        P.finalizeReplacement(address(diamond), acct);
+        P.completeReplacement(address(diamond), acct);
         assertEq(vault.vaultOwner(), nominee, "the acct record follows the replacement");
         assertEq(vault.vaultCreationOwner(), acct, "the vault stays the one created for the account");
         assertEq(LibProtectedAccountProbe.manager(address(diamond), acct), nominee);
@@ -493,13 +510,13 @@ contract VaultProtectionTest is SetupTest {
         P.addSigner(address(diamond), acct, acct, s2, DELAY);
         P.addSigner(address(diamond), acct, acct, s3, DELAY);
         P.propose(address(diamond), acct, signerA, nominee);
-        (,, uint64 readyAt,) = vault.replacementProposal();
+        (,, uint64 readyAt,,) = VaultProtectionReads(address(vault)).replacementProposal();
         assertEq(readyAt, 0, "one of three is no majority");
         P.approve(address(diamond), acct, s2, nominee);
-        (,, readyAt,) = vault.replacementProposal();
+        (,, readyAt,,) = VaultProtectionReads(address(vault)).replacementProposal();
         assertEq(readyAt, block.timestamp + DELAY, "the delay starts at the majority");
         vm.warp(block.timestamp + DELAY);
-        P.finalizeReplacement(address(diamond), acct);
+        P.completeReplacement(address(diamond), acct);
         assertEq(vault.vaultOwner(), nominee);
     }
 
@@ -508,7 +525,7 @@ contract VaultProtectionTest is SetupTest {
         P.lock(address(diamond), acct, signerA);
         vm.prank(acct);
         vm.expectRevert(VaultProtectionBase.OwnerBlockedBySignerLock.selector);
-        vault.protect(abi.encodeCall(VaultProtection.replacement, (uint8(1), makeAddr("thief2"), P.direct(acct))));
+        vault.protect(abi.encodeCall(VaultReplacement.replacement, (uint8(1), makeAddr("thief2"), P.direct(acct))));
     }
 
     // ─── Codex #3489 round 1 ─────────────────────────────────────────────
@@ -542,7 +559,7 @@ contract VaultProtectionTest is SetupTest {
             _sig(OWNER_KEY, keccak256(abi.encode(code.ALLOWLIST_CANCEL_TYPEHASH(), dest, uint256(0), expiry)));
         vm.prank(relayer);
         vm.expectRevert(abi.encodeWithSelector(VaultProtectionBase.BadSignature.selector, acct));
-        vault.protect(abi.encodeCall(VaultProtection.removeAllowlisted, (dest, _signed(acct, expiry, cancelSig))));
+        vault.protect(abi.encodeCall(VaultOwnLimits.removeAllowlisted, (dest, _signed(acct, expiry, cancelSig))));
     }
 
     /// @dev Codex #3489 r2 — a signed replacement cancel names the proposal
@@ -561,14 +578,14 @@ contract VaultProtectionTest is SetupTest {
         P.propose(address(diamond), acct, acct, nominee); // round 2, same nominee
         vm.prank(relayer);
         vm.expectRevert(abi.encodeWithSelector(VaultProtectionBase.BadSignature.selector, signerA));
-        vault.protect(abi.encodeCall(VaultProtection.replacement, (cancel, nominee, _signed(signerA, expiry, held))));
+        vault.protect(abi.encodeCall(VaultReplacement.replacement, (cancel, nominee, _signed(signerA, expiry, held))));
         // Signed for the proposal in force, it cancels.
         bytes memory current = _sig(
             SIGNER_KEY, keccak256(abi.encode(code.REPLACEMENT_TYPEHASH(), cancel, nominee, uint32(2), n, expiry))
         );
         vm.prank(relayer);
-        vault.protect(abi.encodeCall(VaultProtection.replacement, (cancel, nominee, _signed(signerA, expiry, current))));
-        (address pending,,,) = vault.replacementProposal();
+        vault.protect(abi.encodeCall(VaultReplacement.replacement, (cancel, nominee, _signed(signerA, expiry, current))));
+        (address pending,,,,) = VaultProtectionReads(address(vault)).replacementProposal();
         assertEq(pending, address(0), "cancelled");
     }
 
@@ -584,11 +601,11 @@ contract VaultProtectionTest is SetupTest {
         uint256 n = vault.protectionNonce(signerA, code.PURPOSE_REPLACEMENT());
         bytes memory held =
             _sig(SIGNER_KEY, keccak256(abi.encode(code.REPLACEMENT_TYPEHASH(), approve, nominee, uint32(1), n, expiry)));
-        P.call(address(diamond), acct, s3, abi.encodeCall(VaultProtection.replacement, (code.REPLACE_CANCEL(), nominee, P.direct(s3))));
+        P.call(address(diamond), acct, s3, abi.encodeCall(VaultReplacement.replacement, (code.REPLACE_CANCEL(), nominee, P.direct(s3))));
         P.propose(address(diamond), acct, s2, nominee); // round 2, same nominee
         vm.prank(relayer);
         vm.expectRevert(abi.encodeWithSelector(VaultProtectionBase.BadSignature.selector, signerA));
-        vault.protect(abi.encodeCall(VaultProtection.replacement, (approve, nominee, _signed(signerA, expiry, held))));
+        vault.protect(abi.encodeCall(VaultReplacement.replacement, (approve, nominee, _signed(signerA, expiry, held))));
     }
 
     /// @dev A cancel naming another nominee is refused on-chain too.
@@ -597,19 +614,19 @@ contract VaultProtectionTest is SetupTest {
         uint8 cancel = code.REPLACE_CANCEL();
         vm.prank(acct);
         vm.expectRevert(VaultProtectionBase.NoProposal.selector);
-        vault.protect(abi.encodeCall(VaultProtection.replacement, (cancel, relayer, P.direct(acct))));
+        vault.protect(abi.encodeCall(VaultReplacement.replacement, (cancel, relayer, P.direct(acct))));
     }
 
     /// @dev A verification must name this vault's account and Diamond.
     function test_aVerificationNamingAnotherAccountOrDiamondIsRefused() public {
-        P.call(address(diamond), acct, acct, abi.encodeCall(VaultProtection.addAllowlisted, (dest, P.direct(acct))));
+        P.call(address(diamond), acct, acct, abi.encodeCall(VaultOwnLimits.addAllowlisted, (dest, P.direct(acct))));
         vm.prank(dest);
         vm.expectRevert(abi.encodeWithSelector(VaultProtectionBase.BadDestination.selector, dest));
-        vault.protect(abi.encodeCall(VaultProtection.verifyDestination, (relayer, address(diamond), P.direct(dest))));
+        vault.protect(abi.encodeCall(VaultOwnLimits.verifyDestination, (relayer, address(diamond), P.direct(dest))));
         vm.prank(dest);
         vm.expectRevert(abi.encodeWithSelector(VaultProtectionBase.BadDestination.selector, dest));
-        vault.protect(abi.encodeCall(VaultProtection.verifyDestination, (acct, relayer, P.direct(dest))));
-        assertFalse(vault.allowEntry(dest).verified);
+        vault.protect(abi.encodeCall(VaultOwnLimits.verifyDestination, (acct, relayer, P.direct(dest))));
+        assertFalse(VaultProtectionReads(address(vault)).allowEntry(dest).verified);
     }
 
     // ─── Codex #3489 round 5 ─────────────────────────────────────────────
@@ -626,7 +643,7 @@ contract VaultProtectionTest is SetupTest {
         P.lock(address(diamond), acct, acct); // locked and applied
         P.requestUnlock(address(diamond), acct, acct);
         vm.warp(block.timestamp + DELAY);
-        vault.protect(abi.encodeCall(VaultProtection.finalizeSettings, ())); // unlocked; the platform not told
+        P.applySettings(address(diamond), acct); // unlocked; the platform not told
         (, bool locked,,,,,) = vault.protectionState();
         assertFalse(locked, "fixture: unlocked at the vault");
         vm.prank(acct);
@@ -640,15 +657,23 @@ contract VaultProtectionTest is SetupTest {
         assertEq(vault.protectionLockCount(), 2, "the vault counts both locks");
     }
 
-    /// @dev A matured signer REMOVAL stays executable after one further delay;
-    ///      only additions expire.
-    function test_r5_aMaturedSignerRemovalStaysExecutable() public {
+    /// @dev A signer's removal lapses as every other change that waited: the
+    ///      signer stays, and the owner asks again.
+    /// @custom:spec VLT-411 extra
+    function test_aSignerRemovalLapsesOneDelayAfterItsWait() public {
         P.addSigner(address(diamond), acct, acct, signerA, DELAY);
         uint8 remove = code.SIGNER_REMOVE();
-        P.call(address(diamond), acct, acct, abi.encodeCall(VaultProtection.signerChange, (remove, signerA, P.direct(acct))));
-        vm.warp(block.timestamp + 3 * uint256(DELAY));
-        vault.protect(abi.encodeCall(VaultProtection.finalizeSigner, (signerA)));
-        assertFalse(vault.signerEntry(signerA).active, "removed well after the addition window would have closed");
+        bytes memory ask = abi.encodeCall(VaultProtection.signerChange, (remove, signerA, P.direct(acct)));
+        P.call(address(diamond), acct, acct, ask);
+        uint256 at = vm.getBlockTimestamp();
+        vm.warp(at + 2 * uint256(DELAY) + 1);
+        vm.expectRevert(abi.encodeWithSelector(LibVaultWaiting.NothingWaiting.selector, uint64(at + 2 * uint256(DELAY))));
+        P.applySigner(address(diamond), acct, signerA);
+        assertTrue(VaultProtectionReads(address(vault)).signerEntry(signerA).active, "still a signer");
+        P.call(address(diamond), acct, acct, ask);
+        vm.warp(vm.getBlockTimestamp() + 2 * uint256(DELAY));
+        P.applySigner(address(diamond), acct, signerA);
+        assertFalse(VaultProtectionReads(address(vault)).signerEntry(signerA).active, "applied on its last day");
     }
 
     /// @dev A replaced account's protection is permanent: the manager cannot
@@ -657,7 +682,7 @@ contract VaultProtectionTest is SetupTest {
     function test_r5_aReplacedAccountCannotSwitchProtectionOff() public {
         P.propose(address(diamond), acct, acct, nominee);
         vm.warp(block.timestamp + DELAY);
-        P.finalizeReplacement(address(diamond), acct);
+        P.completeReplacement(address(diamond), acct);
         vm.warp(block.timestamp + DELAY + 1); // past the cool-down
         vm.prank(nominee);
         vm.expectRevert(VaultProtectionBase.RetiredAccount.selector);
@@ -671,8 +696,8 @@ contract VaultProtectionTest is SetupTest {
         P.propose(address(diamond), acct, acct, nominee);
         P.propose(address(diamond), other, other, nominee);
         vm.warp(block.timestamp + DELAY);
-        P.finalizeReplacement(address(diamond), acct);
-        P.finalizeReplacement(address(diamond), other);
+        P.completeReplacement(address(diamond), acct);
+        P.completeReplacement(address(diamond), other);
         address[] memory managed = ProtectedAccountFacet(address(diamond)).getRetiredAccountsOf(nominee);
         assertEq(managed.length, 2, "both accounts are listed for the manager");
         assertTrue((managed[0] == acct && managed[1] == other) || (managed[0] == other && managed[1] == acct));

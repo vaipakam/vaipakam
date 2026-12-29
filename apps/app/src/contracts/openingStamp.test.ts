@@ -15,6 +15,7 @@ import {
 import { copy } from '../content/copy';
 
 const ZERO = '0x0000000000000000000000000000000000000000';
+const USDC = '0x036CbD53842c5426634e7929541eC2318f3dCF7e' as Address;
 const WETH = '0x4200000000000000000000000000000000000006' as Address;
 const DIAMOND = '0x1111111111111111111111111111111111111111' as Address;
 
@@ -129,12 +130,12 @@ describe('stampBoundToSign', () => {
 });
 
 describe('readOpeningStamp', () => {
-  it('reads getOpeningStamp on the Diamond for the collateral', async () => {
+  it('reads getOpeningStamp on the Diamond for the pair', async () => {
     const readContract = vi.fn(async () => [8_500, 500] as const);
-    const out = await readOpeningStamp({ readContract } as never, DIAMOND, WETH);
+    const out = await readOpeningStamp({ readContract } as never, DIAMOND, WETH, USDC);
     expect(out).toEqual(STAMP);
     expect(readContract).toHaveBeenCalledWith(
-      expect.objectContaining({ address: DIAMOND, functionName: 'getOpeningStamp', args: [WETH] }),
+      expect.objectContaining({ address: DIAMOND, functionName: 'getOpeningStamp', args: [WETH, USDC] }),
     );
   });
   it('the Diamond ABI carries the facet view', () => {

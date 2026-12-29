@@ -5,7 +5,7 @@
  * the FIRST thing that would refuse its release.
  */
 import { describe, expect, it } from 'vitest';
-import { additionStatus, ownFundingVerdict, chainNowOf, cosignOffer, hasReplacement, isDue, isManager, payoutStatus, replacementStage, type ProtectedAccountRecord } from './protectedAccount';
+import { changeStatus, ownFundingVerdict, chainNowOf, cosignOffer, hasReplacement, isManager, payoutStatus, replacementStage, type ProtectedAccountRecord } from './protectedAccount';
 
 const ACCOUNT = '0x00000000000000000000000000000000000000a1';
 const CONTROLLER = '0x00000000000000000000000000000000000000c2';
@@ -88,23 +88,13 @@ describe('cosignOffer', () => {
   });
 });
 
-describe('isDue', () => {
-  it('treats zero as no pending change, never as due', () => {
-    expect(isDue(0n, 10_000n)).toBe(false);
-  });
-
-  it('is due from the stated time on', () => {
-    expect(isDue(100n, 99n)).toBe(false);
-    expect(isDue(100n, 100n)).toBe(true);
-  });
-});
-
-describe('additionStatus', () => {
-  it('waits until it matures, is ready for one further delay, then expires', () => {
-    expect(additionStatus(100n, 50, 99n)).toBe('waiting');
-    expect(additionStatus(100n, 50, 100n)).toBe('ready');
-    expect(additionStatus(100n, 50, 150n)).toBe('ready');
-    expect(additionStatus(100n, 50, 151n)).toBe('expired');
+describe('changeStatus', () => {
+  it('waits until its first date, is ready until its last one, and then has lapsed', () => {
+    const c = { readyAt: 100n, lapsesAt: 150n };
+    expect(changeStatus(c, 99n)).toBe('waiting');
+    expect(changeStatus(c, 100n)).toBe('ready');
+    expect(changeStatus(c, 150n)).toBe('ready');
+    expect(changeStatus(c, 151n)).toBe('lapsed');
   });
 });
 
@@ -139,10 +129,10 @@ describe('hasReplacement', () => {
   it('reads a zero nominee or an unread state as no proposal', () => {
     expect(hasReplacement(null)).toBe(false);
     expect(
-      hasReplacement({ nominee: ZERO, proposedBy: ZERO, readyAt: 0n, round: 0, approvals: 0, threshold: 0 }),
+      hasReplacement({ nominee: ZERO, proposedBy: ZERO, readyAt: 0n, lapsesAt: 0n, round: 0, approvals: 0, threshold: 0 }),
     ).toBe(false);
     expect(
-      hasReplacement({ nominee: CONTROLLER, proposedBy: ACCOUNT, readyAt: 0n, round: 1, approvals: 1, threshold: 2 }),
+      hasReplacement({ nominee: CONTROLLER, proposedBy: ACCOUNT, readyAt: 0n, lapsesAt: 0n, round: 1, approvals: 1, threshold: 2 }),
     ).toBe(true);
   });
 });
@@ -153,16 +143,20 @@ describe('replacementStage', () => {
   const s = (n: number) =>
     Array.from({ length: n }, (_, i) => ({
       signer: `0x${(0xc0 + i).toString(16).padStart(40, '0')}` as `0x${string}`,
-      removeAt: 0n,
+      removal: null,
     }));
   const rec = { retired: false, controller: '0x0000000000000000000000000000000000000000' } as unknown as Parameters<
     typeof replacementStage
   >[1];
-  const base = { nominee, proposedBy: s(1)[0].signer, readyAt: 100n, round: 1, approvals: 2, threshold: 2 };
+  const base = { nominee, proposedBy: s(1)[0].signer, readyAt: 100n, lapsesAt: 300n, round: 1, approvals: 2, threshold: 2 };
 
   it('is due once a signer-led move keeps its majority past readyAt', () => {
     expect(replacementStage(base, rec, account, s(3), 100n)).toBe('due');
     expect(replacementStage(base, rec, account, s(3), 99n)).toBe('scheduled');
+  });
+  it('has lapsed once its last date is past', () => {
+    expect(replacementStage(base, rec, account, s(3), 300n)).toBe('due');
+    expect(replacementStage(base, rec, account, s(3), 301n)).toBe('lapsed');
   });
   it('reports a lost quorum instead of offering completion', () => {
     expect(replacementStage({ ...base, approvals: 1 }, rec, account, s(3), 200n)).toBe('quorumLost');

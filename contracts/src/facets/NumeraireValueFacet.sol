@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 import {LibNumeraireValue} from "../libraries/LibNumeraireValue.sol";
 import {OracleFacet} from "./OracleFacet.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 
 /**
  * @title NumeraireValueFacet
@@ -51,9 +52,11 @@ contract NumeraireValueFacet {
     /// @notice Value of `amount` base units of `asset`, in 1e18 numeraire,
     ///         counting only a liquid asset — the figure a KYC threshold is
     ///         compared against.
-    /// @dev    An asset `OracleFacet.checkLiquidity` does not classify Liquid
-    ///         has no trusted price and is valued at 0 (README: illiquid
-    ///         assets count for nothing in a KYC comparison). A liquid asset
+    /// @dev    An asset the oracle does not classify Liquid, a distrusted
+    ///         price included, has no trusted price and is valued at 0
+    ///         (README: illiquid assets count for nothing in a KYC
+    ///         comparison). The read never refuses for a price
+    ///         (`OracleFacet.liquidityAnswer`): a close-out asks it too. A liquid asset
     ///         is valued by the shared rule, rounded down (a value compared
     ///         against a threshold). A zero amount is worth 0 without a
     ///         price read, so an empty leg — a rental's collateral, which
@@ -67,10 +70,8 @@ contract NumeraireValueFacet {
         returns (uint256 value)
     {
         if (amount == 0) return 0;
-        if (
-            OracleFacet(address(this)).checkLiquidity(asset)
-                != LibVaipakam.LiquidityStatus.Liquid
-        ) return 0;
+        (LibVaipakam.LiquidityStatus status, ) = OracleFacet(address(this)).liquidityAnswer(asset);
+        if (status != LibVaipakam.LiquidityStatus.Liquid) return 0;
         (uint256 price, uint8 feedDecimals) = OracleFacet(address(this)).getAssetPrice(asset);
         value = LibNumeraireValue.toValue(
             amount,
@@ -79,6 +80,27 @@ contract NumeraireValueFacet {
             LibNumeraireValue.tokenDecimals(asset),
             false
         );
+    }
+
+    /// @notice The liquid value of live loan `loanId` (1e18 numeraire,
+    ///         rounded down leg by leg), the figure the KYC tiers are compared
+    ///         against for a party stepping into it: an ERC-20 loan's
+    ///         principal, or a rental's prepaid rent, plus its collateral as
+    ///         it stands now. Every leg of a basket is counted (#4537).
+    /// @param loanId The loan.
+    function getLiquidLoanValue(uint256 loanId) external view returns (uint256 value) {
+        LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
+        NumeraireValueFacet self = NumeraireValueFacet(address(this));
+        value = loan.assetType == LibVaipakam.AssetType.ERC20
+            ? self.getLiquidNumeraireValue(loan.principalAsset, loan.principal)
+            : self.getLiquidNumeraireValue(loan.prepayAsset, loan.prepayAmount);
+        if (!LibLoanCollateral.isBasket(loan)) {
+            return value + self.getLiquidNumeraireValue(LibLoanCollateral.asset(loan), LibLoanCollateral.amount(loan));
+        }
+        LibVaipakam.BasketLeg[] memory legs = LibLoanCollateral.basketLegs(loanId);
+        for (uint256 i; i < legs.length; ++i) {
+            value += self.getLiquidNumeraireValue(legs[i].asset, legs[i].amount);
+        }
     }
 
     /// @notice Amount of `asset`, in base units, worth `value` (1e18

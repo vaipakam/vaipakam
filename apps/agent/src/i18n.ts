@@ -176,7 +176,7 @@ const LOCK_CAT: Record<Locale, LockCatalogue> = {
   en: {
     lockEntry: (w, n) => `wallet ${w} on ${n}`,
     lockRecorded: (list) =>
-      `LOCK received for ${list}. Nothing is locked yet: the keeper locks each one that has protected mode on and that you have allowed it to lock, usually within two minutes, and tells you the result here.`,
+      `LOCK received for ${list}. Nothing is locked yet: the keeper locks each one that you have allowed it to lock, usually within two minutes, and tells you the result here.`,
     lockNotLinked:
       'This chat is not linked to any wallet, so there is nothing to lock. Lock the vault from the Vaipakam app instead.',
     lockPrivateOnly: 'LOCK works only in your private chat with this bot. Nothing was locked.',
@@ -188,7 +188,7 @@ const LOCK_CAT: Record<Locale, LockCatalogue> = {
   es: {
     lockEntry: (w, n) => `la billetera ${w} en ${n}`,
     lockRecorded: (list) =>
-      `LOCK recibido para ${list}. Todavía no se ha bloqueado nada: el keeper bloquea cada una que tenga el modo protegido activado y que le hayas permitido bloquear, normalmente en menos de dos minutos, y te informa aquí del resultado.`,
+      `LOCK recibido para ${list}. Todavía no se ha bloqueado nada: el keeper bloquea cada una que le hayas permitido bloquear, normalmente en menos de dos minutos, y te informa aquí del resultado.`,
     lockNotLinked:
       'Este chat no está vinculado a ninguna billetera, así que no hay nada que bloquear. Bloquea la bóveda desde la app de Vaipakam.',
     lockPrivateOnly: 'LOCK solo funciona en tu chat privado con este bot. No se ha bloqueado nada.',
@@ -200,7 +200,7 @@ const LOCK_CAT: Record<Locale, LockCatalogue> = {
   fr: {
     lockEntry: (w, n) => `le portefeuille ${w} sur ${n}`,
     lockRecorded: (list) =>
-      `LOCK reçu pour ${list}. Rien n'est encore verrouillé : le keeper verrouille chacun de ceux dont le mode protégé est activé et que vous l'avez autorisé à verrouiller, en général en moins de deux minutes, et vous indique le résultat ici.`,
+      `LOCK reçu pour ${list}. Rien n'est encore verrouillé : le keeper verrouille chacun de ceux que vous l'avez autorisé à verrouiller, en général en moins de deux minutes, et vous indique le résultat ici.`,
     lockNotLinked:
       "Ce chat n'est lié à aucun portefeuille, il n'y a donc rien à verrouiller. Verrouillez le coffre depuis l'application Vaipakam.",
     lockPrivateOnly: 'LOCK ne fonctionne que dans votre conversation privée avec ce bot. Rien n’a été verrouillé.',
@@ -212,7 +212,7 @@ const LOCK_CAT: Record<Locale, LockCatalogue> = {
   de: {
     lockEntry: (w, n) => `Wallet ${w} auf ${n}`,
     lockRecorded: (list) =>
-      `LOCK empfangen für ${list}. Noch ist nichts gesperrt: Der Keeper sperrt jede davon, bei der der geschützte Modus aktiv ist und der Sie das Sperren erlaubt haben, meist innerhalb von zwei Minuten, und meldet Ihnen das Ergebnis hier.`,
+      `LOCK empfangen für ${list}. Noch ist nichts gesperrt: Der Keeper sperrt jede davon, für die Sie das Sperren erlaubt haben, meist innerhalb von zwei Minuten, und meldet Ihnen das Ergebnis hier.`,
     lockNotLinked:
       'Dieser Chat ist mit keiner Wallet verknüpft, daher gibt es nichts zu sperren. Sperren Sie den Tresor stattdessen in der Vaipakam-App.',
     lockPrivateOnly: 'LOCK funktioniert nur in Ihrem privaten Chat mit diesem Bot. Es wurde nichts gesperrt.',
@@ -224,7 +224,7 @@ const LOCK_CAT: Record<Locale, LockCatalogue> = {
   ja: {
     lockEntry: (w, n) => `${n} のウォレット ${w}`,
     lockRecorded: (list) =>
-      `${list} の LOCK を受け付けました。まだ何もロックされていません。保護モードが有効で、ロックを許可しているものをキーパーが通常2分以内にロックし、結果をここでお知らせします。`,
+      `${list} の LOCK を受け付けました。まだ何もロックされていません。ロックを許可しているものをキーパーが通常2分以内にロックし、結果をここでお知らせします。`,
     lockNotLinked:
       'このチャットはどのウォレットにも連携されていないため、ロックするものがありません。Vaipakam アプリからボールトをロックしてください。',
     lockPrivateOnly: 'LOCK はこのボットとのプライベートチャットでのみ使えます。何もロックされていません。',
@@ -236,7 +236,7 @@ const LOCK_CAT: Record<Locale, LockCatalogue> = {
   zh: {
     lockEntry: (w, n) => `${n} 上的钱包 ${w}`,
     lockRecorded: (list) =>
-      `已收到 ${list} 的 LOCK 请求。目前尚未锁定任何内容：keeper 会锁定其中已开启保护模式且你已允许其锁定的每一个，通常在两分钟内完成，并在这里告诉你结果。`,
+      `已收到 ${list} 的 LOCK 请求。目前尚未锁定任何内容：keeper 会锁定其中你已允许其锁定的每一个，通常在两分钟内完成，并在这里告诉你结果。`,
     lockNotLinked: '此聊天未关联任何钱包，因此没有可锁定的内容。请改在 Vaipakam 应用中锁定金库。',
     lockPrivateOnly: 'LOCK 只能在你与此机器人的私聊中使用。未锁定任何内容。',
     lockNotRecorded: '暂时无法记录你的 LOCK 请求，因此这条消息不会锁定任何内容。请再次发送 LOCK，或在 Vaipakam 应用中锁定金库。',
@@ -247,7 +247,7 @@ const LOCK_CAT: Record<Locale, LockCatalogue> = {
   ko: {
     lockEntry: (w, n) => `${n}의 지갑 ${w}`,
     lockRecorded: (list) =>
-      `${list}에 대한 LOCK을 받았습니다. 아직 잠긴 것은 없습니다. 보호 모드가 켜져 있고 잠금을 허용한 항목을 키퍼가 보통 2분 안에 잠그고, 결과를 여기에서 알려 드립니다.`,
+      `${list}에 대한 LOCK을 받았습니다. 아직 잠긴 것은 없습니다. 잠금을 허용한 항목을 키퍼가 보통 2분 안에 잠그고, 결과를 여기에서 알려 드립니다.`,
     lockNotLinked:
       '이 채팅은 어떤 지갑과도 연결되어 있지 않아 잠글 것이 없습니다. 대신 Vaipakam 앱에서 볼트를 잠그세요.',
     lockPrivateOnly: 'LOCK은 이 봇과의 개인 채팅에서만 작동합니다. 아무것도 잠기지 않았습니다.',
@@ -259,7 +259,7 @@ const LOCK_CAT: Record<Locale, LockCatalogue> = {
   hi: {
     lockEntry: (w, n) => `${n} पर वॉलेट ${w}`,
     lockRecorded: (list) =>
-      `${list} के लिए LOCK मिला। अभी कुछ भी लॉक नहीं हुआ है: keeper उनमें से हर उस को लॉक करता है जिसमें सुरक्षित मोड चालू है और जिसे लॉक करने की आपने अनुमति दी है, आमतौर पर दो मिनट के भीतर, और परिणाम यहीं बताता है।`,
+      `${list} के लिए LOCK मिला। अभी कुछ भी लॉक नहीं हुआ है: keeper उनमें से हर उस को लॉक करता है जिसे लॉक करने की आपने अनुमति दी है, आमतौर पर दो मिनट के भीतर, और परिणाम यहीं बताता है।`,
     lockNotLinked:
       'यह चैट किसी वॉलेट से जुड़ी नहीं है, इसलिए लॉक करने को कुछ नहीं है। इसके बजाय Vaipakam ऐप से वॉल्ट लॉक करें।',
     lockPrivateOnly: 'LOCK केवल इस बॉट के साथ आपकी निजी चैट में काम करता है। कुछ भी लॉक नहीं हुआ।',
@@ -271,7 +271,7 @@ const LOCK_CAT: Record<Locale, LockCatalogue> = {
   ta: {
     lockEntry: (w, n) => `${n} இல் உள்ள வாலெட் ${w}`,
     lockRecorded: (list) =>
-      `${list} க்கான LOCK பெறப்பட்டது. இன்னும் எதுவும் பூட்டப்படவில்லை: பாதுகாப்பு முறை இயக்கத்தில் உள்ள, நீங்கள் பூட்ட அனுமதித்த ஒவ்வொன்றையும் keeper வழக்கமாக இரண்டு நிமிடங்களுக்குள் பூட்டி, முடிவை இங்கே தெரிவிக்கும்.`,
+      `${list} க்கான LOCK பெறப்பட்டது. இன்னும் எதுவும் பூட்டப்படவில்லை: நீங்கள் பூட்ட அனுமதித்த ஒவ்வொன்றையும் keeper வழக்கமாக இரண்டு நிமிடங்களுக்குள் பூட்டி, முடிவை இங்கே தெரிவிக்கும்.`,
     lockNotLinked:
       'இந்த அரட்டை எந்த வாலெட்டுடனும் இணைக்கப்படவில்லை, எனவே பூட்ட எதுவும் இல்லை. அதற்குப் பதிலாக Vaipakam செயலியில் பெட்டகத்தைப் பூட்டுங்கள்.',
     lockPrivateOnly: 'LOCK இந்த பாட்டுடனான உங்கள் தனிப்பட்ட அரட்டையில் மட்டுமே வேலை செய்யும். எதுவும் பூட்டப்படவில்லை.',
@@ -283,7 +283,7 @@ const LOCK_CAT: Record<Locale, LockCatalogue> = {
   ar: {
     lockEntry: (w, n) => `المحفظة ${w} على ${n}`,
     lockRecorded: (list) =>
-      `تم استلام LOCK لـ ${list}. لم يُقفل أي شيء بعد: يقفل الـ keeper كل واحدة فُعّل فيها الوضع المحمي وسمحت له بقفلها، عادةً خلال دقيقتين، ويخبرك بالنتيجة هنا.`,
+      `تم استلام LOCK لـ ${list}. لم يُقفل أي شيء بعد: يقفل الـ keeper كل واحدة سمحت له بقفلها، عادةً خلال دقيقتين، ويخبرك بالنتيجة هنا.`,
     lockNotLinked: 'هذه المحادثة غير مرتبطة بأي محفظة، لذا لا يوجد ما يُقفل. أقفل الخزنة من تطبيق Vaipakam بدلاً من ذلك.',
     lockPrivateOnly: 'يعمل LOCK فقط في محادثتك الخاصة مع هذا البوت. لم يُقفل أي شيء.',
     lockNotRecorded: 'تعذّر تسجيل طلب LOCK الآن، لذا لن يُقفل أي شيء بهذه الرسالة. أرسل LOCK مرة أخرى، أو أقفل الخزنة من تطبيق Vaipakam.',

@@ -3,6 +3,8 @@ pragma solidity ^0.8.29;
 
 import {LibTestBasketLien} from "./helpers/LibTestBasketLien.sol";
 import {LibVaultLienTypes as LT} from "../src/vault/LibVaultLienTypes.sol";
+import {LibOfferPriceGuard} from "../src/libraries/LibOfferPriceGuard.sol";
+import {LibSettingsVersion} from "../src/libraries/LibSettingsVersion.sol";
 import {SetupTest} from "./SetupTest.t.sol";
 import {BasketFacet} from "../src/facets/BasketFacet.sol";
 import {BasketLoanFacet} from "../src/facets/BasketLoanFacet.sol";
@@ -324,6 +326,8 @@ contract BasketSignedOfferTest is SetupTest {
         vm.expectEmit(true, true, false, false, address(diamond));
         emit SignedOfferFacet.SignedOfferCancelled(orderHash, signer);
         BasketSignedOfferFacet(address(diamond)).cancelSignedBasketOffer(o, named);
+        assertTrue(SignedOfferFacet(address(diamond)).isSignedOfferEnded(orderHash), "the order is over");
+        assertEq(SignedOfferFacet(address(diamond)).signedOfferFilledAmount(orderHash), 0, "nothing was lent");
         _expectFill(
             o,
             named,
@@ -389,5 +393,54 @@ contract BasketSignedOfferTest is SetupTest {
             )
         );
         BasketSignedOfferFacet(address(diamond)).acceptSignedBasketOffer(o, named, orderSig, b, acceptSig, _noAuth());
+    }
+
+    /// @notice VLT-752: the order names the lender's settings version, like
+    ///         any signed offer.
+    function test_loosenedAfterSigningRefused() public {
+        LibSignedOffer.SignedOffer memory o = _order(20);
+        LibBasketAcceptTerms.CollateralLeg[] memory named = _named();
+        uint8 level = RiskAccessFacet(address(diamond)).getVaultRiskTier(signer);
+        vm.prank(signer);
+        RiskAccessFacet(address(diamond)).setVaultRiskTier(level + 1);
+        _expectFill(
+            o,
+            named,
+            _signOrder(o, named),
+            _twoLegs(),
+            abi.encodeWithSelector(LibSettingsVersion.SettingsChanged.selector, signer, 0, 1)
+        );
+    }
+
+    /// @notice A basket has no one price to measure from, so a signed
+    ///         price-move limit is refused rather than ignored.
+    function test_priceLimitOnABasketRefused() public {
+        LibSignedOffer.SignedOffer memory o = _order(21);
+        o.maxPriceMoveBps = 500;
+        o.refCollateralPrice1e18 = 1e18;
+        o.refPrincipalPrice1e18 = 1e18;
+        LibBasketAcceptTerms.CollateralLeg[] memory named = _named();
+        _expectFill(
+            o,
+            named,
+            _signOrder(o, named),
+            _twoLegs(),
+            abi.encodeWithSelector(LibOfferPriceGuard.SignedPriceLimitMalformed.selector, 500, 1e18, 1e18)
+        );
+    }
+
+    /// @notice The order states whether the lent asset is liquid, as any
+    ///         signed offer does; a changed standing opens no loan.
+    function test_lentAssetNoLongerAsSigned_refused() public {
+        LibSignedOffer.SignedOffer memory o = _order(21);
+        LibBasketAcceptTerms.CollateralLeg[] memory named = _named();
+        mockOracleLiquidity(mockERC20, LibVaipakam.LiquidityStatus.Illiquid);
+        _expectFill(
+            o,
+            named,
+            _signOrder(o, named),
+            _twoLegs(),
+            abi.encodeWithSelector(BasketFacet.BasketLendingAssetNotLiquid.selector, mockERC20)
+        );
     }
 }

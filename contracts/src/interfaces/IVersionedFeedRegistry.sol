@@ -38,7 +38,9 @@ interface IVersionedFeedRegistry {
     function rateEntry(address token, address underlying) external view returns (Entry memory);
 
     /// @notice Whether `base` was left with no price entry for any of
-    ///         `quotes` at the end of some epoch after `fromEpoch` (PRC-542).
+    ///         `quotes` at the end of some epoch after `fromEpoch` (PRC-542),
+    ///         and the newest such epoch found. `(true, 0)` names none: too
+    ///         many removals to examine, so the question is unanswered.
     function departedSince(address base, address[] calldata quotes, uint64 fromEpoch)
         external
         view

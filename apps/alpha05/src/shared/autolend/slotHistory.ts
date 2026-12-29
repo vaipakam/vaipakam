@@ -30,6 +30,9 @@ export interface SlotRates {
   periodStart: number;
   periodEnd: number;
   slotMinimumBps: bigint;
+  /** The slot follows a market link, so what it accepts can be above the
+   *  minimum. */
+  slotMinimumLinked: boolean;
   minLoans: number;
   minBorrowers: number;
   comparison: RateComparison;
@@ -45,8 +48,8 @@ export interface SlotHistory {
 /** What the read could say: the history, or that the index has no record of
  *  this slot yet (a 404 naming `slot-not-indexed`, a stated answer rather
  *  than an outage; a 404 naming nothing is an index without the route, and
- *  stays a failure). */
-export type SlotHistoryRead = { kind: 'history'; history: SlotHistory } | { kind: 'not-indexed' };
+ *  stays a failure), or that it keeps none for a basket slot. */
+export type SlotHistoryRead = { kind: 'history'; history: SlotHistory } | { kind: 'not-indexed' } | { kind: 'basket' };
 
 const SHARE_REASONS = new Set(['no-record-at-period-start', 'unreadable-record', 'record-too-long']);
 
@@ -98,6 +101,7 @@ export function parseSlotRates(v: unknown): SlotRates {
     periodStart: int(r.periodStart, 'a period start'),
     periodEnd: int(r.periodEnd, 'a period end'),
     slotMinimumBps: big(r.slotMinimumBps, 'a slot minimum'),
+    slotMinimumLinked: typeof r.slotMinimumLinked === 'boolean' ? r.slotMinimumLinked : bad('did not say whether the minimum follows a market link'),
     minLoans: int(r.minLoans, 'a loan threshold'),
     minBorrowers: int(r.minBorrowers, 'a borrower threshold'),
     comparison,
@@ -123,6 +127,7 @@ export async function readSlotHistory(indexer: IndexerClient, ref: SlotRef): Pro
     body = await indexer.getJson<Record<string, unknown>>(`/loans/slot-history?${q}`);
   } catch (e) {
     if (e instanceof IndexerUnavailable && e.status === 404 && e.code === 'slot-not-indexed') return { kind: 'not-indexed' };
+    if (e instanceof IndexerUnavailable && e.status === 400 && e.code === 'basket-slot-not-covered') return { kind: 'basket' };
     throw e;
   }
   const same = (a: unknown, b: string) => typeof a === 'string' && a.toLowerCase() === b.toLowerCase();

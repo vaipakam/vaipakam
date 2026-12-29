@@ -153,7 +153,7 @@ test('a flagged source is never sent, a barred vault says so and can still disow
     primaryType: 'AdoptionAcknowledgment',
     message: adoptionMessage(me, draft, nonce, deadline),
   });
-  await sc.diamondWrite('lender', 'adoptUntracked', [0, WETH, 0n, SENT, FLAGGED, deadline, signature]);
+  await sc.diamondWrite('lender', 'adoptUntracked', [me, 0, WETH, 0n, SENT, FLAGGED, deadline, signature]);
   expect((await sc.read<Hex>('vaultBannedSource', [me])).toLowerCase()).toBe(FLAGGED);
   expect(await untracked(sc)).toBe(SENT);
 

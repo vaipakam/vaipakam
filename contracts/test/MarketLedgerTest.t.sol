@@ -70,7 +70,7 @@ abstract contract MarketLedgerBase is SetupTest {
         vm.prank(who);
         ERC20(mockERC20).approve(address(diamond), amount);
         vm.prank(who);
-        LibTestOfferPost.addLendingBalance(address(diamond), mockERC20, amount);
+        LibTestOfferPost.addLendingBalanceRenewing(address(diamond), mockERC20, amount);
     }
 
     function _newBorrower(string memory name) internal returns (address b) {
@@ -193,7 +193,7 @@ contract MarketLedgerTest is MarketLedgerBase {
         assertEq(_lenderShare(lender), 2 * PRINCIPAL, "the lender's share is the whole of it");
 
         vm.prank(lender);
-        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, PRINCIPAL);
+        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, PRINCIPAL, lender, PRINCIPAL);
         (setAside, ) = _asset();
         assertEq(setAside, PRINCIPAL, "withdraw lowers set aside");
         assertEq(_available(), PRINCIPAL, "and available");

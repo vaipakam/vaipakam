@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibSwap} from "../src/libraries/LibSwap.sol";
+import {DefaultedFacet} from "../src/facets/DefaultedFacet.sol";
+import {defaultQuote} from "./helpers/ForcedSaleQuote.sol";
+import {LibGraceSchedule} from "../src/libraries/LibGraceSchedule.sol";
+import {IRateReference} from "../src/interfaces/IRateReference.sol";
+import {LibTestFees} from "./helpers/LibTestFees.sol";
 import {LibTestListCase} from "./helpers/LibTestListCase.sol";
 import {SetupTest} from "./SetupTest.t.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
@@ -16,6 +22,7 @@ import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
 import {LenderIntentFacet} from "../src/facets/LenderIntentFacet.sol";
 import {LibProtectedAccount} from "../src/libraries/LibProtectedAccount.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
+import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {RepayFacet} from "../src/facets/RepayFacet.sol";
@@ -32,12 +39,13 @@ import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 /// @title IntegratorShareTest — #3682 / #3719 / #3720
 /// @notice The integrator registry and the integrator's slice of the loan
 ///         opening fee (#4226). On a 10,000 loan for 30 days the fee charged
-///         is 20 (0.2%). The integrator takes its rate of it (the 20% slice
-///         by default, 4). On a direct accept the accepting party made the
-///         fill, so no matcher slice is paid and the treasury leg is 16 when
-///         the slice is paid, 20 when it is not (an unpaid slice stays in the
-///         remainder). A third-party match also pays the matcher 20% (4), so
-///         the leg is 12. The borrower's net principal is 9,980 either way.
+///         is 9.863 (1.20% a year for the days of the loan). The integrator
+///         takes its rate of it (the 20% slice by default, 1.973). On a direct
+///         accept the accepting party made the fill, so no matcher slice is
+///         paid and the treasury leg is 7.890 when the slice is paid, 9.863
+///         when it is not (an unpaid slice stays in the remainder). A
+///         third-party match also pays the matcher 20%, so the leg is 5.918.
+///         The borrower's net principal is 9,990.137 either way.
 contract IntegratorShareTest is SetupTest {
     event IntegratorShareSettled(
         uint256 indexed loanId,
@@ -50,11 +58,12 @@ contract IntegratorShareTest is SetupTest {
     );
 
     uint256 internal constant PRINCIPAL = 10_000 ether;
-    uint256 internal constant FEE = 20 ether;
+    /// @dev 1.20% a year over 30 days, rounded down: 9.863013698630136986.
+    uint256 internal constant FEE = (PRINCIPAL * 120 * 30) / (365 * 10_000);
     /// @dev The matcher's 20% slice of the fee, paid only on a third-party match.
-    uint256 internal constant MATCHER = 4 ether;
+    uint256 internal constant MATCHER = FEE / 5;
     /// @dev The integrator's 20% slice of the fee (the default rate).
-    uint256 internal constant SLICE = 4 ether;
+    uint256 internal constant SLICE = FEE / 5;
 
     address internal treasury;
     address internal integ;
@@ -67,7 +76,18 @@ contract IntegratorShareTest is SetupTest {
         LibTestVaultBeacon.setTreasury(address(diamond), treasury);
         integ = makeAddr("integrator");
         payout = makeAddr("integratorPayout");
+        VaultFactoryFacet(address(diamond)).getOrCreateUserVault(payout); // a registration needs it
         reg = IntegratorFacet(address(diamond));
+    }
+
+    /// VLT-034 — the share is paid inside somebody else's loan, which makes no
+    /// vault, so a registration needs a payout account that has one.
+    function test_vlt034_payoutAccountNeedsAVault() public {
+        address bare = makeAddr("payoutWithoutAVault");
+        vm.expectRevert(abi.encodeWithSelector(IVaipakamErrors.PayeeHasNoVault.selector, bare));
+        _register(integ, bare, 0, "Acme");
+        VaultFactoryFacet(address(diamond)).getOrCreateUserVault(bare);
+        _register(integ, bare, 0, "Acme");
     }
 
     // ── Helpers ──────────────────────────────────────────────────────────
@@ -175,6 +195,58 @@ contract IntegratorShareTest is SetupTest {
         assertEq(reg.getIntegrator(integ).loansBrought, 1);
     }
 
+    /// A loan belongs to the registration it opened under: once that one is
+    /// removed, its bad end is not put on a later registration of the same
+    /// address.
+    function test_badEndOfAnEarlierRegistration_isNotOnTheNewRecord() public {
+        _register(integ, payout, 0, "Acme");
+        uint256 first = _oneDayIlliquidLoan();
+        uint256 second = _oneDayIlliquidLoan();
+        vm.warp(block.timestamp + 1 days + LibGraceSchedule.period(1, 0) + 1);
+        _endBadly(first);
+        assertEq(reg.getIntegrator(integ).loansEarlyDefaulted, 1, "on its own registration it counts");
+
+        reg.removeIntegrator(integ);
+        _register(integ, payout, 0, "Acme");
+        assertEq(reg.getIntegrator(integ).loansEarlyDefaulted, 0, "a new registration starts empty");
+        _endBadly(second);
+        assertEq(reg.getIntegrator(integ).loansEarlyDefaulted, 0, "the earlier registration's loan is not on it");
+    }
+
+    /// @dev A one-day loan against collateral nothing prices, brought by
+    ///      `integ`: its default needs no sale and falls inside the week an
+    ///      early default is counted in.
+    function _oneDayIlliquidLoan() internal returns (uint256) {
+        mockOracleLiquidity(mockERC20, LibVaipakam.LiquidityStatus.Illiquid);
+        mockOracleLiquidity(mockCollateralERC20, LibVaipakam.LiquidityStatus.Illiquid);
+        LibVaipakam.CreateOfferParams memory p = _params(LibVaipakam.OfferType.Lender, address(0));
+        p.durationDays = 1;
+        ERC20Mock(mockERC20).mint(lender, PRINCIPAL);
+        vm.prank(lender);
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
+        LibTestTiming.waitOutTermsAge(address(diamond), offerId);
+        return _acceptVia(offerId, integ);
+    }
+
+    function _endBadly(uint256 loanId) internal {
+        uint256 quote = defaultQuote(address(diamond), loanId);
+        DefaultedFacet(address(diamond)).triggerDefault(loanId, quote, new LibSwap.AdapterCall[](0));
+        assertEq(
+            uint8(LoanFacet(address(diamond)).getLoanDetails(loanId).status),
+            uint8(LibVaipakam.LoanStatus.Defaulted),
+            "defaulted"
+        );
+    }
+
+    /// A loan that opens with no fee still names the integrator that
+    /// brought it.
+    function test_noOpeningFee_keepsTheIntegrator() public {
+        _register(integ, payout, 0, "Acme");
+        LibTestFees.setLoanInitiationFee(address(diamond), 0, 30, 0, 0);
+        _acceptVia(_lenderOffer(), integ);
+        assertEq(reg.getIntegrator(integ).loansBrought, 1);
+    }
+
     // ── Registry ─────────────────────────────────────────────────────────
 
     function test_register_listsTheEntry() public {
@@ -195,6 +267,7 @@ contract IntegratorShareTest is SetupTest {
     function test_names_uniqueRegardlessOfCase() public {
         _register(integ, payout, 0, "Acme Wallet");
         address other = makeAddr("other");
+        VaultFactoryFacet(address(diamond)).getOrCreateUserVault(makeAddr("otherPayout"));
         vm.expectRevert(abi.encodeWithSelector(IntegratorFacet.IntegratorNameTaken.selector, integ));
         _register(other, makeAddr("otherPayout"), 0, "ACME wallet");
     }
@@ -259,6 +332,7 @@ contract IntegratorShareTest is SetupTest {
         assertEq(reg.getIntegrators().length, 0);
         assertEq(reg.integratorOf(payout), address(0), "addresses freed");
         // The name is free again.
+        VaultFactoryFacet(address(diamond)).getOrCreateUserVault(makeAddr("nextPayout"));
         _register(makeAddr("next"), makeAddr("nextPayout"), 0, "acme");
     }
 
@@ -326,8 +400,8 @@ contract IntegratorShareTest is SetupTest {
 
         vm.mockCall(
             address(diamond),
-            abi.encodeWithSelector(RateLinkFacet.loanRateWarnings.selector),
-            abi.encode(uint8(1 << 1))
+            abi.encodeWithSelector(RateLinkFacet.rateWarnings.selector),
+            abi.encode(uint8(1 << 1), IRateReference.Band(true, 1e16, true, true, 0))
         );
         _acceptVia(_lenderOffer(), integ);
         vm.clearMockedCalls();
@@ -464,16 +538,16 @@ contract IntegratorShareTest is SetupTest {
         assertEq(_vaultBal(borrower), PRINCIPAL - FEE);
     }
 
-    /// An entry's own rate below the slice is what it is paid: 10% of 20.
+    /// An entry's own rate below the slice is what it is paid: 10% of the fee.
     function test_entryRateBelowTheSlice_isPaid() public {
         _register(integ, payout, 1000, "Acme");
         uint256 offerId = _lenderOffer();
         uint256 t0 = _treasuryBal();
         vm.expectEmit(true, true, true, true, address(diamond));
-        emit IntegratorShareSettled(_nextLoanId(), integ, mockERC20, offerId, 2 ether, true, LibIntegrator.Refusal.None);
+        emit IntegratorShareSettled(_nextLoanId(), integ, mockERC20, offerId, FEE / 10, true, LibIntegrator.Refusal.None);
         _acceptVia(offerId, integ);
-        assertEq(_vaultBal(payout), 2 ether);
-        assertEq(_treasuryBal() - t0, FEE - 2 ether);
+        assertEq(_vaultBal(payout), FEE / 10);
+        assertEq(_treasuryBal() - t0, FEE - FEE / 10);
     }
 
     /// Lowering the slice below an entry's own rate holds the entry to the
@@ -484,10 +558,10 @@ contract IntegratorShareTest is SetupTest {
         uint256 offerId = _lenderOffer();
         uint256 t0 = _treasuryBal();
         vm.expectEmit(true, true, true, true, address(diamond));
-        emit IntegratorShareSettled(_nextLoanId(), integ, mockERC20, offerId, 2 ether, true, LibIntegrator.Refusal.None);
+        emit IntegratorShareSettled(_nextLoanId(), integ, mockERC20, offerId, FEE / 10, true, LibIntegrator.Refusal.None);
         _acceptVia(offerId, integ);
-        assertEq(_vaultBal(payout), 2 ether);
-        assertEq(_treasuryBal() - t0, FEE - 2 ether);
+        assertEq(_vaultBal(payout), FEE / 10);
+        assertEq(_treasuryBal() - t0, FEE - FEE / 10);
     }
 
     event IntegratorDefaultRateSet(address indexed by, uint256 oldRateBps, uint256 newRateBps);

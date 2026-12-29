@@ -46,17 +46,17 @@ Rules carried over from #2814 unchanged:
 - The reserve sits in the depositor's own vault, recorded in the shared encumbrance total, so the withdrawal guard treats it as not free and no offer, intent or claim can take it. One library writes it.
 - Funding goes through the vault's deposit route, which records the tracked balance and refuses a short arrival. Only the current holder of the borrower position may fund. Funding is refused for a loan that is not Active, for a paused asset, and for a sanctioned wallet.
 - **The reserve follows the depositor, not the loan's borrower token.** If a loan's borrower token moves, that loan no longer counts as in the old holder's borrowing: the old holder keeps their reserve for their other loans or withdraws it, and the new holder funds their own. An instruction runs for a loan only while the holder of its borrower token is the wallet that set the instruction and owns the reserve; otherwise that loan is skipped and the event says why.
-- The depositor may withdraw unused reserve at any time, whatever the loan's state. The withdrawal is an ordinary vault payout under the outflow policy.
+- The depositor may withdraw unused reserve at any time, whatever the loan's state, with one exception: while their account is locked or recovered, a reserve that serves an open loan whose borrower's side they still hold stays in place, and so do the settings that pay from it (VLT-426). The withdrawal is an ordinary vault payout under the outflow policy.
 - Nothing else takes the reserve. Repayment by another route, default and liquidation never touch it. The collateral reserve is **not** collateral: a liquidation cannot seize it, and it counts for nothing in the loan's health factor until an instruction moves it into the lien.
 
 New rules:
 
 - The collateral reserve is offered only for an ERC-20 collateral that is liquid and priced, since instruction 1 has no trigger without a health factor.
-- **Protected accounts.** A deposit from the wallet is new money and is instant. Moving existing protected balance into a reserve waits the account's delay, the same as moving it into the Ready balance (#3344). A withdrawal returns to the protected balance and leaves by the normal delayed payout. A lock or a replacement freezes the reserve and every instruction.
+- **Protected accounts.** A deposit from the wallet is new money and is instant. Moving existing protected balance into a reserve waits the account's delay, the same as moving it into the Ready balance (#3344). A withdrawal returns to the protected balance and leaves by the normal delayed payout. While the account is locked, was replaced or was recovered, the three steps that only apply the reserve to the loan go on: the top-up, the interest payment and the repayment at the due date. The exit, the shared top-up and the automatic extension stop. Under a lock or a recovery no setting may be raised, and while a loan counts in the borrowing none of the three may be lowered or cleared. A recovered account's reserve may be returned to its vault by anyone only once no loan counts in the borrowing.
 
 ## 4. The three instructions
 
-Each instruction is a setting of the borrowing (amended 2026-11-19; per loan as first built), written by the borrowing's owner (or that owner's protected-account manager), and cleared by the same wallet at any time. Setting one is refused where the matching manual action could not run on a loan of the borrowing, with that loan named.
+Each instruction is a setting of the borrowing (amended 2026-11-19; per loan as first built), written by the borrowing's owner (or that owner's protected-account manager), and cleared by the same wallet at any time, except while VLT-426 refuses it. Setting one is refused where the matching manual action could not run on a loan of the borrowing, with that loan named.
 
 **The executors take a borrowing, not a loan** (amended 2026-11-19). With one reserve for several loans, a step that named one loan would let its caller choose which loan is paid when the reserve cannot pay them all. Each executor walks the borrowing's open loans in a fixed order. The interest payment and the repayment at the due date become one payment step with one walk, paid in the order each payment fell due, so a caller cannot choose between them either; top-ups go to the lowest health factor first, ties to the lower loan id. A loan whose step cannot run is skipped with its reason and the walk goes on (`BorrowingDesign.md` section 5).
 
@@ -140,7 +140,7 @@ The swap mode of #1206 (sell part of the pledged collateral to pay down the debt
 4. Repayment: at the configured time, at the due date, inside grace with the late fee; short reserve does nothing; identical outcome to a manual repayment; the one-plan rule against extension and refinance limits.
 5. Position transfer: the old holder's instruction is skipped; the old holder withdraws; the new holder's reserve and setting work.
 6. Skips: each reason in 4.4 emits and changes nothing.
-7. Protected account: delayed funding from protected balance, instant from the wallet, freeze on lock.
+7. Protected account: delayed funding from protected balance, instant from the wallet; under a lock the three reserve steps run, nothing is raised, and the reserve and its steps stay while a loan counts.
 8. Callers: any address may run each executor and none gains from it; a sanctioned depositor cannot fund; payment paths stay open.
 
 ## 9. Alternatives considered

@@ -17,7 +17,7 @@ import type { FillAuthStruct, OfferSetStruct } from '../abi/contractStructs';
 import { parseEventLogs, type Abi, type Log, type PublicClient } from 'viem';
 import { RiskPreviewFacetABI } from '@vaipakam/contracts/abis';
 import type { AtBlock } from '../tx/anchored';
-import type { StoredOffer } from '../offers/acceptTerms';
+import type { SingleOffer } from '../offers/acceptTerms';
 import { OFFER_PREVIEW, previewFrom, withOpeningScreen, type AcceptPreview } from '../offers/reads';
 import { pairFrom, type RiskPair } from '../risk/riskAccess';
 import { SIGNED_OFFER } from './mySignedOrders';
@@ -54,7 +54,7 @@ const ZERO_HASH: Hex = '0x000000000000000000000000000000000000000000000000000000
 /** The offer a fill of `o` would write, in the shape `getOffer` returns:
  *  not yet stored (id 0), the signer as creator, nothing filled, not
  *  accepted, no parallel sale. */
-export function storedOfferFromSigned(o: SignedOrderWire): StoredOffer {
+export function storedOfferFromSigned(o: SignedOrderWire): SingleOffer {
   const amount = BigInt(o.amount);
   const amountMax = BigInt(o.amountMax);
   const collateralAmount = BigInt(o.collateralAmount);
@@ -65,6 +65,7 @@ export function storedOfferFromSigned(o: SignedOrderWire): StoredOffer {
     positionTokenId: 0n,
     offerType: Number(o.offerType),
     assetType: Number(o.assetType),
+    collateralKind: 'single',
     collateralAssetType: Number(o.collateralAssetType),
     lendingAsset: o.lendingAsset as Hex,
     collateralAsset: o.collateralAsset as Hex,
@@ -74,7 +75,7 @@ export function storedOfferFromSigned(o: SignedOrderWire): StoredOffer {
     interestRateBps: BigInt(o.interestRateBps),
     interestRateBpsMax: BigInt(o.interestRateBpsMax),
     collateralAmount,
-    // The same zero-ceiling reading `storedOfferFrom` applies to a stored offer.
+    // The same zero-ceiling reading `singleCollateralFrom` applies to a stored offer.
     collateralAmountMax: collateralAmountMax === 0n ? collateralAmount : collateralAmountMax,
     collateralAmountFilled: 0n,
     durationDays: BigInt(o.durationDays),
@@ -93,6 +94,7 @@ export function storedOfferFromSigned(o: SignedOrderWire): StoredOffer {
     periodicInterestCadence: Number(o.periodicInterestCadence),
     fillMode: Number(o.fillMode),
     lifecycleFlex: Number(o.lifecycleFlex),
+    createdAt: 0n,
     expiresAt: BigInt(o.expiresAt),
     accepted: false,
     creatorFull: o.creatorFull,

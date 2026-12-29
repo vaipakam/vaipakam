@@ -120,8 +120,8 @@ Vaipakam rastrea el **Factor de Salud** de cada préstamo (un único
 número que compara el valor de la garantía con la deuda). Si cae por
 debajo de 1,0, cualquiera — sí, cualquiera, incluido un bot que
 pase por allí — puede llamar a **Liquidar**. El protocolo enruta la
-garantía a través de hasta cuatro agregadores DEX (0x, 1inch,
-Uniswap, Balancer), toma la mejor ejecución, te paga lo que se te
+garantía a través de hasta tres agregadores DEX (0x, 1inch,
+Uniswap), toma la mejor ejecución, te paga lo que se te
 debe, da una pequeña bonificación al liquidador y devuelve cualquier
 sobrante al prestatario.
 

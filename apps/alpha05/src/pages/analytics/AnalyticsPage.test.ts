@@ -38,16 +38,16 @@ function figures(over: Partial<ProtocolFigures> = {}): ProtocolFigures {
     symbol: { ok: true, value: 'USD' },
     stats: {
       ok: true,
-      value: { users: 0n, activeLoans: 0n, activeOffers: 0n, loansOpened: 0n, volumeLent: 0n, interestPaid: 0n, defaultRateBps: 0n, averageRateBps: 0n },
+      value: { users: 0n, activeLoans: 0n, activeOffers: 0n, loansOpened: 0n, volumeLent: 0n, interestPaid: 0n, defaultRateBps: 0n, averageRateBps: 0n, unvalued: 0n },
     },
-    locked: { ok: true, value: { total: 0n, erc20Collateral: 0n, nftCollateralLoans: 0n } },
-    health: { ok: true, value: { utilizationBps: 0n, collateral: 0n, debt: 0n, paused: false } },
+    locked: { ok: true, value: { total: 0n, erc20Collateral: 0n, nftCollateralLoans: 0n, unvalued: 0n } },
+    health: { ok: true, value: { utilizationBps: 0n, collateral: 0n, debt: 0n, paused: false, unvalued: 0n } },
     escape: { ok: true, value: { open: false, opensAt: 0n } },
     offersPosted: { ok: true, value: 0n },
     assets: { ok: true, value: { rows: [], meta: {} } },
     custody: { ok: true, value: { kind: 'external', address: TREASURY } },
-    feeRates: { ok: true, value: { treasuryShareBps: 200n, loanStartFee: { firstPeriodBps: 20n, firstPeriodDays: 30n, yearlyBps: 50n } } },
-    treasury: { ok: true, value: { heldOnOpenLoanAssets: 0n, feesSinceStart: 0n, feesLastDay: 0n, feesLastWeek: 0n } },
+    feeRates: { ok: true, value: { treasuryShareBps: 200n, loanStartFee: { firstPeriodBps: 20n, firstPeriodDays: 30n, yearlyBps: 50n, yearlyLimitBps: 300n } } },
+    treasury: { ok: true, value: { heldOnOpenLoanAssets: 0n, feesSinceStart: 0n, feesLastDay: 0n, feesLastWeek: 0n, unvalued: { held: 0n, sinceStart: 0n, lastDay: 0n, lastWeek: 0n } } },
     convert: { ok: true, value: { targets: [], lastConversionAt: 0n } },
     vpfi: { ok: true, value: { kind: 'none' } },
     ...over,
@@ -100,7 +100,7 @@ describe('AnalyticsView', () => {
   });
 
   it('under a pause, says whether withdrawals have reopened, when they do, or that none is scheduled', () => {
-    const paused = { ok: true as const, value: { utilizationBps: 0n, collateral: 0n, debt: 0n, paused: true } };
+    const paused = { ok: true as const, value: { utilizationBps: 0n, collateral: 0n, debt: 0n, paused: true, unvalued: 0n } };
     const open = html(figures({ health: paused, escape: { ok: true, value: { open: true, opensAt: BigInt(NOW - 10) } } }));
     expect(open).toContain('The protocol is paused on Anvil.');
     expect(open).toContain('Withdrawals of free holdings have reopened under this pause');
@@ -125,7 +125,7 @@ describe('AnalyticsView', () => {
     const f = figures({
       stats: {
         ok: true,
-        value: { users: 3n, activeLoans: 1n, activeOffers: 2n, loansOpened: 4n, volumeLent: 0n, interestPaid: 0n, defaultRateBps: 0n, averageRateBps: 825n },
+        value: { users: 3n, activeLoans: 1n, activeOffers: 2n, loansOpened: 4n, volumeLent: 0n, interestPaid: 0n, defaultRateBps: 0n, averageRateBps: 825n, unvalued: 0n },
       },
       health: { ok: false, reason: 'upstream timeout' },
     });
@@ -134,10 +134,22 @@ describe('AnalyticsView', () => {
     expect(out).toContain('Not read: upstream timeout');
   });
 
-  it('shows no default rate, and says why', () => {
-    const out = html(figures());
-    expect(out).not.toContain('data-testid="analytics-default-rate"');
-    expect(out).toContain('also counts loans settled after an ordinary repayment');
+  it('says “at least” for a total that leaves an amount out, and states no ratio of partial sums', () => {
+    const out = html(
+      figures({
+        locked: { ok: true, value: { total: 3n * E18, erc20Collateral: 2n * E18, nftCollateralLoans: 0n, unvalued: 1n } },
+        health: { ok: true, value: { utilizationBps: 5_000n, collateral: 2n * E18, debt: E18, paused: false, unvalued: 1n } },
+        treasury: {
+          ok: true,
+          value: { heldOnOpenLoanAssets: 0n, feesSinceStart: 7n * E18, feesLastDay: 4n * E18, feesLastWeek: 5n * E18, unvalued: { held: 0n, sinceStart: 1n, lastDay: 0n, lastWeek: 0n } },
+        },
+      }),
+    );
+    expect(out).toContain('At least 3 USD');
+    expect(out).toContain('At least 7 USD');
+    expect(out).not.toContain('At least 4 USD');
+    expect(out).toContain('Not stated: some amounts on open loans cannot be valued now');
+    expect(out).not.toContain('50%');
   });
 
   it('keeps a figure under one cent instead of showing 0.00', () => {
@@ -154,6 +166,7 @@ describe('AnalyticsView', () => {
             interestPaid: 0n,
             defaultRateBps: 0n,
             averageRateBps: 0n,
+            unvalued: 0n,
           },
         },
       }),
@@ -174,6 +187,7 @@ describe('AnalyticsView', () => {
           interestPaid: 0n,
           defaultRateBps: 0n,
           averageRateBps: 500n,
+          unvalued: 0n,
         },
       },
       assets: {

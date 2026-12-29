@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
-import {Ownable, Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step.sol";
+import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
+import {OwnerEpoch} from "./governance/OwnerEpoch.sol";
+import {LibChangeLapse} from "./libraries/LibChangeLapse.sol";
 import {ERC721} from "@openzeppelin/contracts/token/ERC721/ERC721.sol";
 import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
 import {ERC721Enumerable} from "@openzeppelin/contracts/token/ERC721/extensions/ERC721Enumerable.sol";
@@ -38,6 +40,10 @@ interface IPositionHolderVault {
         view
         returns (bool enabled, bool locked, uint32 delay, address owner, bool retired);
     function positionMoveState() external view returns (bool open, uint64 readyAt);
+    function positionLockState()
+        external
+        view
+        returns (address servedDiamond, address createdFor, bool decides, bool held, uint64 lockCount);
 }
 
 /// @notice The vault beacon's own record of the Diamond it serves.
@@ -74,6 +80,24 @@ interface IPositionVaultBeacon {
  *           protection): a locked holder's tokens do not move, they grant no
  *           approval, and approvals they gave before the lock are not honoured.
  *           Locking is immediate; unlocking waits the holder's lock delay.
+ *         - A holder is HELD while its own lock is on, or while its own vault
+ *           says so (the account is locked, or was replaced or recovered:
+ *           the vault answers). A held holder's tokens make no plain move and
+ *           grant no approval, and an approval is dead once a lock of either
+ *           kind was taken after it. The vault is asked at the moment of the
+ *           move; no copy of its lock is kept here. A vault can hold its own
+ *           account's tokens and never free them, and one whose answer cannot
+ *           be read holds them too. Asking never stands in the way of a
+ *           tightening step ({lock}, {cancelUnlock}, a longer delay).
+ *           A waiting unlock or shorter delay may be applied by anyone for
+ *           {LAPSE} after its wait is over, and then counts for nothing: it
+ *           is asked again and waits in full.
+ *           While the holder's own vault decides on this lock (its protected
+ *           mode is on, or it is locked: the vault answers), the unlock is
+ *           asked and applied at that vault, under its delay, its cancels and
+ *           its lock, and only that vault lifts the lock here
+ *           ({unlockByVault}); this contract then takes no unlock and no
+ *           shorter delay from the holder's wallet or from anyone.
  *           The Diamond may lock a holder, raise their delay up to
  *           {MAX_DIAMOND_LOCK_DELAY} and void a pending unlock or delay
  *           lowering (the powers protected mode needs, mirroring the
@@ -96,7 +120,7 @@ interface IPositionVaultBeacon {
  *           vault beacon recorded here once at deploy). The Diamond's word is
  *           never taken for it, so the Diamond still cannot move a token.
  */
-contract PositionNFT is ERC721Enumerable, IERC2981, Ownable2Step {
+contract PositionNFT is ERC721Enumerable, IERC2981, OwnerEpoch {
     using EnumerableSet for EnumerableSet.AddressSet;
 
     // ─── Constants ───────────────────────────────────────────────────────
@@ -105,6 +129,17 @@ contract PositionNFT is ERC721Enumerable, IERC2981, Ownable2Step {
     ///         transfer-check replacement. A constant, so no configuration can
     ///         shorten the window in which holders see a change coming.
     uint256 public constant MIN_COMPONENT_DELAY = 3 days;
+
+    /// @notice How long a waiting unlock or shorter lock delay may still be
+    ///         applied once its wait is over. A constant: a holder chooses
+    ///         their own delay, from nothing to {MAX_LOCK_DELAY}, so the time
+    ///         left to finish does not follow it.
+    uint256 public constant LAPSE = 7 days;
+
+    /// @notice Which rule this contract follows for a holder whose vault holds
+    ///         its tokens: 1, the vault is asked at every plain move, approval
+    ///         and unlock ({holdOf}). Read by the launch check.
+    uint256 public constant ACCOUNT_LOCK_RULE = 1;
 
     /// @notice The longest lock delay any path may set, the holder's own
     ///         included. Bounds every stored waiting time.
@@ -128,16 +163,20 @@ contract PositionNFT is ERC721Enumerable, IERC2981, Ownable2Step {
     /// @dev The two replaceable parts.
     enum Component { Renderer, TransferCheck }
 
-    /// @dev A pending replacement. `executableAt` 0 means none.
+    /// @dev A pending replacement. `executableAt` 0 means none; `epoch` is
+    ///      the {ownerEpoch} it was asked in, and one of an earlier owner is
+    ///      void.
     struct PendingComponent {
         address target;
         uint64 executableAt;
+        uint64 epoch;
     }
 
     /// @dev A holder's lock. `unlockAt` is a pending unlock (0 = none);
     ///      `lowerDelay`/`lowerAt` a pending lowering of `delay` (`lowerAt`
-    ///      0 = none). `epoch` rises on every lock, which retires every
-    ///      approval the holder granted before it.
+    ///      0 = none). `epoch` rises on every lock, also of a holder already
+    ///      locked, which retires every approval the holder granted before it
+    ///      and every request made elsewhere under an earlier lock.
     struct HolderLock {
         bool locked;
         uint64 delay;
@@ -145,6 +184,19 @@ contract PositionNFT is ERC721Enumerable, IERC2981, Ownable2Step {
         uint64 lowerDelay;
         uint64 lowerAt;
         uint64 epoch;
+        /// @dev The lock count ({_lockCountOf}) the waiting unlock, and the
+        ///      waiting lowering, were asked under: a later lock ends each.
+        uint64 unlockCount;
+        uint64 lowerCount;
+    }
+
+    /// @dev What a holder's own vault answers about its position tokens. No
+    ///      vault reads as `known` and nothing else.
+    struct VaultAnswer {
+        bool known;
+        bool decides;
+        bool held;
+        uint64 lockCount;
     }
 
     // ─── Storage ─────────────────────────────────────────────────────────
@@ -169,8 +221,8 @@ contract PositionNFT is ERC721Enumerable, IERC2981, Ownable2Step {
     ///         the later of this and the loan's opening.
     mapping(uint256 => uint64) public heldSince;
     mapping(address => HolderLock) private _locks;
-    /// @dev The approval epoch a per-token approval was granted in.
-    mapping(uint256 => uint64) private _tokenApprovalEpoch;
+    /// @dev The holder's lock count a per-token approval was granted under.
+    mapping(uint256 => uint64) private _tokenApprovalCount;
     /// @dev Every holder with a pending unlock (`unlockAt` != 0). Kept in step
     ///      by {_setUnlockAt}, the one writer of `unlockAt`, so a keeper can
     ///      find every unlock that will mature without replaying events.
@@ -250,6 +302,21 @@ contract PositionNFT is ERC721Enumerable, IERC2981, Ownable2Step {
     error VaultBeaconNotForDiamond(address beacon);
     error HolderRetired(address holder);
     error HolderNotRetired(address holder);
+    /// @notice `holder`'s own vault decides on this lock ({vaultDecides}): its
+    ///         tokens are unlocked only through that vault, and their lock
+    ///         delay is not lowered here.
+    error HolderVaultDecides(address holder);
+    /// @notice `holder`'s own vault holds its tokens: the account is locked,
+    ///         or was replaced or recovered.
+    error HolderHeldByVault(address holder);
+    /// @notice `holder`'s own vault does not answer what it is asked about its
+    ///         position tokens, so they stay.
+    error HolderVaultUnreadable(address holder);
+    /// @notice What was asked could be applied until `lapsedAt` and no longer:
+    ///         ask again.
+    error Lapsed(uint256 lapsedAt);
+    /// @notice `caller` is not the vault the platform created for `holder`.
+    error NotHolderVault(address holder, address caller);
     /// @notice #3246 part 2 — a replaced account's positions move only under
     ///         the replacing wallet's request, matured and not expired, while
     ///         the account is not locked. `readyAt` is the pending request's
@@ -288,14 +355,41 @@ contract PositionNFT is ERC721Enumerable, IERC2981, Ownable2Step {
     }
 
     /// @notice A holder's lock: whether it is on, its delay, a pending unlock
-    ///         time and a pending delay lowering (0 = none pending).
+    ///         time and a pending delay lowering (0 = none pending), and the
+    ///         last moment each may be applied.
     function lockOf(address holder)
         external
         view
-        returns (bool locked, uint256 delay, uint256 unlockAt, uint256 lowerDelay, uint256 lowerAt)
+        returns (
+            bool locked,
+            uint256 delay,
+            uint256 unlockAt,
+            uint256 lowerDelay,
+            uint256 lowerAt,
+            uint256 unlockLapsesAt,
+            uint256 lowerLapsesAt
+        )
     {
         HolderLock storage l = _locks[holder];
-        return (l.locked, l.delay, l.unlockAt, l.lowerDelay, l.lowerAt);
+        (locked, delay) = (l.locked, l.delay);
+        (uint64 u, uint64 w) = _waiting(holder);
+        (unlockAt, unlockLapsesAt) = (u, _lapsesAt(u));
+        if (w != 0) (lowerDelay, lowerAt, lowerLapsesAt) = (l.lowerDelay, w, _lapsesAt(w));
+    }
+
+    /// @dev When `holder`'s waiting unlock and waiting lowering may be applied,
+    ///      each 0 when nothing waits or a lock since has ended it. An
+    ///      unreadable vault is not asked about: what was asked is shown, and
+    ///      applying it refuses.
+    function _waiting(address holder) private view returns (uint64 unlockAt, uint64 lowerAt) {
+        HolderLock storage l = _locks[holder];
+        (unlockAt, lowerAt) = (l.unlockAt, l.lowerAt);
+        if (unlockAt == 0 && lowerAt == 0) return (0, 0);
+        VaultAnswer memory v = _askVault(holder);
+        if (!v.known) return (unlockAt, lowerAt);
+        uint64 count = _lockCountOf(holder, v);
+        if (l.unlockCount != count) unlockAt = 0;
+        if (l.lowerCount != count) lowerAt = 0;
     }
 
     /// @notice #3526 — the vault the Diamond's factory creates (or created)
@@ -315,13 +409,113 @@ contract PositionNFT is ERC721Enumerable, IERC2981, Ownable2Step {
     ///         another account created, or one serving another Diamond, is
     ///         not retired.
     function retiredRecordOf(address holder) public view returns (bool retired, address replacement) {
-        address v = vaultOf(holder);
-        if (v == address(0) || v.code.length == 0) return (false, address(0));
-        IPositionHolderVault vault = IPositionHolderVault(v);
-        if (vault.vaultDiamond() != diamond || vault.vaultCreationOwner() != holder) return (false, address(0));
+        IPositionHolderVault vault = _genuineVault(holder);
+        if (address(vault) == address(0)) return (false, address(0));
         (,,, address owner, bool isRetired) = vault.protectionCore();
         if (!isRetired || owner == address(0) || owner == holder) return (false, address(0));
         return (true, owner);
+    }
+
+    /// @notice Whether `holder`'s own vault decides on this lock, as that
+    ///         vault answers; the cases are the vault's to state. False for a
+    ///         holder with no vault. Reverts for a vault that cannot be read.
+    function vaultDecides(address holder) public view returns (bool) {
+        return _requireAnswer(holder).decides;
+    }
+
+    /// @notice Whether `holder`'s tokens make no plain move now, and why. Never
+    ///         reverts. A holder with no vault, and one whose vault is neither
+    ///         locked, replaced nor recovered, is held by its own lock alone.
+    /// @return held        Any of the three below.
+    /// @return ownLock     The lock the holder, or the Diamond for it, put on
+    ///                     here ({lock}).
+    /// @return vaultHolds  The holder's own vault holds them: the account is
+    ///                     locked, or was replaced or recovered.
+    /// @return vaultUnread The holder has a vault that does not answer.
+    function holdOf(address holder)
+        external
+        view
+        returns (bool held, bool ownLock, bool vaultHolds, bool vaultUnread)
+    {
+        VaultAnswer memory v = _askVault(holder);
+        ownLock = _locks[holder].locked;
+        vaultHolds = v.held;
+        vaultUnread = !v.known;
+        held = ownLock || vaultHolds || vaultUnread;
+    }
+
+    /// @dev THE question to `holder`'s own vault, found by derivation: only the
+    ///      Diamond can create code there, so no code is no vault. An answer
+    ///      counts only if it is whole, well formed and names this contract's
+    ///      Diamond and `holder`; anything else, a revert and too little gas
+    ///      included, leaves `known` false. Never reverts.
+    function _askVault(address holder) private view returns (VaultAnswer memory v) {
+        address vault = vaultOf(holder);
+        if (vault == address(0) || vault.code.length == 0) {
+            v.known = true;
+            return v;
+        }
+        (bool ok, bytes memory ret) = vault.staticcall(abi.encodeCall(IPositionHolderVault.positionLockState, ()));
+        if (!ok || ret.length != 160) return v;
+        uint256[5] memory a = abi.decode(ret, (uint256[5]));
+        if (
+            a[0] != uint256(uint160(diamond)) || a[1] != uint256(uint160(holder)) || a[2] > 1 || a[3] > 1
+                || a[4] > type(uint64).max
+        ) return v;
+        v = VaultAnswer({known: true, decides: a[2] == 1, held: a[3] == 1, lockCount: uint64(a[4])});
+    }
+
+    /// @dev As {_askVault}, refusing where there is no answer.
+    function _requireAnswer(address holder) private view returns (VaultAnswer memory v) {
+        v = _askVault(holder);
+        if (!v.known) revert HolderVaultUnreadable(holder);
+    }
+
+    /// @dev Refuses while `holder` is held, its own lock first.
+    function _requireNotHeld(address holder) private view returns (VaultAnswer memory v) {
+        if (_locks[holder].locked) revert HolderIsLocked(holder);
+        v = _requireAnswer(holder);
+        if (v.held) revert HolderHeldByVault(holder);
+    }
+
+    /// @dev Every lock of `holder`'s tokens so far: its own here and its
+    ///      vault's, together. Both only rise, so what is stamped with the sum
+    ///      ends at the next lock of either kind.
+    function _lockCountOf(address holder, VaultAnswer memory v) private view returns (uint64) {
+        return SafeCast.toUint64(uint256(_locks[holder].epoch) + v.lockCount);
+    }
+
+    /// @dev `holder`'s vault when it exists, serves this contract's Diamond
+    ///      and was created for `holder`; 0 otherwise.
+    function _genuineVault(address holder) private view returns (IPositionHolderVault vault) {
+        address v = vaultOf(holder);
+        if (v == address(0) || v.code.length == 0) return IPositionHolderVault(address(0));
+        vault = IPositionHolderVault(v);
+        if (vault.vaultDiamond() != diamond || vault.vaultCreationOwner() != holder) {
+            return IPositionHolderVault(address(0));
+        }
+    }
+
+    /// @dev The one gate of the wallet's own loosening steps here. Returns the
+    ///      holder's lock count.
+    function _requireVaultSilent(address holder) private view returns (uint64) {
+        VaultAnswer memory v = _requireAnswer(holder);
+        if (v.decides) revert HolderVaultDecides(holder);
+        return _lockCountOf(holder, v);
+    }
+
+    /// @dev The one gate of applying what waited: from `at`, when its wait is
+    ///      over, until {LAPSE} later.
+    function _requireInTime(uint64 at) private view {
+        if (block.timestamp < at) revert TooEarly(at);
+        uint256 lapses = _lapsesAt(at);
+        if (block.timestamp > lapses) revert Lapsed(lapses);
+    }
+
+    /// @dev The last moment something whose wait ends at `at` may be applied;
+    ///      0 for nothing asked.
+    function _lapsesAt(uint64 at) private pure returns (uint256) {
+        return at == 0 ? 0 : uint256(at) + LAPSE;
     }
 
     /// @notice How many holders have an unlock pending.
@@ -330,16 +524,23 @@ contract PositionNFT is ERC721Enumerable, IERC2981, Ownable2Step {
     }
 
     /// @notice Up to `limit` holders with an unlock pending, from position
-    ///         `offset`, with each one's `unlockAt`. Order is not stable
+    ///         `offset`, with each one's `unlockAt` and the last moment it may
+    ///         be applied (a lapsed one stays listed until it is asked again,
+    ///         cancelled or cleared; one a lock of the account ended reads 0). Order is not stable
     ///         across a change to the set; a keeper re-reads from 0 each pass.
     function pendingUnlocks(uint256 offset, uint256 limit)
         external
         view
-        returns (address[] memory holders, uint256[] memory unlockAt)
+        returns (address[] memory holders, uint256[] memory unlockAt, uint256[] memory lapsesAt)
     {
         holders = _page(_pendingUnlocks, offset, limit);
         unlockAt = new uint256[](holders.length);
-        for (uint256 i; i < holders.length; ++i) unlockAt[i] = _locks[holders[i]].unlockAt;
+        lapsesAt = new uint256[](holders.length);
+        for (uint256 i; i < holders.length; ++i) {
+            (uint64 at,) = _waiting(holders[i]);
+            unlockAt[i] = at;
+            lapsesAt[i] = _lapsesAt(at);
+        }
     }
 
     /// @notice How many holders have a lock-delay lowering pending.
@@ -348,23 +549,33 @@ contract PositionNFT is ERC721Enumerable, IERC2981, Ownable2Step {
     }
 
     /// @notice Up to `limit` holders with a lock-delay lowering pending, from
-    ///         position `offset`, with each one's new delay and `lowerAt`.
+    ///         position `offset`, with each one's new delay, `lowerAt` and the last
+    ///         moment it may be applied.
     function pendingDelayChanges(uint256 offset, uint256 limit)
         external
         view
-        returns (address[] memory holders, uint256[] memory lowerDelay, uint256[] memory lowerAt)
+        returns (
+            address[] memory holders,
+            uint256[] memory lowerDelay,
+            uint256[] memory lowerAt,
+            uint256[] memory lapsesAt
+        )
     {
         holders = _page(_pendingDelayChanges, offset, limit);
         lowerDelay = new uint256[](holders.length);
         lowerAt = new uint256[](holders.length);
+        lapsesAt = new uint256[](holders.length);
         for (uint256 i; i < holders.length; ++i) {
-            HolderLock storage l = _locks[holders[i]];
-            lowerDelay[i] = l.lowerDelay;
-            lowerAt[i] = l.lowerAt;
+            (, uint64 at) = _waiting(holders[i]);
+            if (at == 0) continue;
+            lowerDelay[i] = _locks[holders[i]].lowerDelay;
+            lowerAt[i] = at;
+            lapsesAt[i] = _lapsesAt(at);
         }
     }
 
-    /// @notice `holder`'s lock count: it rises on every lock, so a standing
+    /// @notice `holder`'s lock count: it rises on every lock, also of a holder
+    ///         already locked, so a standing
     ///         permission stamped with it ends at the next lock and is not
     ///         revived when the lock lifts (#3790 K2, a lender's sale
     ///         instruction).
@@ -372,14 +583,18 @@ contract PositionNFT is ERC721Enumerable, IERC2981, Ownable2Step {
         return _locks[holder].epoch;
     }
 
-    /// @notice Whether `holder`'s tokens are locked now.
+    /// @notice Whether `holder`'s own lock is on. {holdOf} says whether its
+    ///         tokens may move, for this and for its vault's reasons.
     function isLocked(address holder) public view returns (bool) {
         return _locks[holder].locked;
     }
 
-    /// @notice A pending component replacement (`executableAt` 0 = none).
+    /// @notice A pending component replacement (`executableAt` 0 = none; one
+    ///         an earlier owner asked for is void, and one past its time to
+    ///         apply has lapsed, so either reads as none).
     function pendingComponentOf(Component kind) external view returns (address target, uint256 executableAt) {
         PendingComponent storage p = _pendingComponent[kind];
+        if (!_waits(p.executableAt, p.epoch)) return (address(0), 0);
         return (p.target, p.executableAt);
     }
 
@@ -416,11 +631,17 @@ contract PositionNFT is ERC721Enumerable, IERC2981, Ownable2Step {
 
     // ─── Minting (the Diamond) ───────────────────────────────────────────
 
-    /// @notice Mint a new position's token to `to`. The Diamond only. A
-    ///         contract recipient must accept it (ERC-721 safe mint). A token
+    /// @notice Mint a new position's token to `to`. The Diamond only. A token
     ///         minted to a locked holder is locked from the start.
+    /// @dev    The receiver is not asked and none of its code runs: a mint is
+    ///         one step of opening or moving a position that others take part
+    ///         in, so it depends on no answer of the receiver. A contract that
+    ///         cannot send an ERC-721 keeps the position all the same: what
+    ///         the position is owed goes to its vault and it claims as any
+    ///         holder does. A holder's own transfer may still ask
+    ///         (`safeTransferFrom`).
     function mint(address to, uint256 tokenId) external onlyDiamond {
-        _safeMint(to, tokenId);
+        _mint(to, tokenId);
     }
 
     // ─── Metadata refresh (the Diamond) ──────────────────────────────────
@@ -436,7 +657,8 @@ contract PositionNFT is ERC721Enumerable, IERC2981, Ownable2Step {
 
     // ─── Holder lock ─────────────────────────────────────────────────────
 
-    /// @notice Lock the caller's tokens now. Drops a pending unlock.
+    /// @notice Lock the caller's tokens now. Drops a pending unlock and a
+    ///         pending shorter delay.
     function lock() external {
         _lock(msg.sender);
     }
@@ -445,18 +667,26 @@ contract PositionNFT is ERC721Enumerable, IERC2981, Ownable2Step {
     ///         delay; immediate when the delay is 0. Refused for a holder a
     ///         primary replacement retired (#3526): that wallet has lost every
     ///         right over the account, and its tokens leave only by {recover}.
+    ///         Refused for a holder whose vault decides on this lock, who asks
+    ///         at the vault ({unlockByVault}).
     function requestUnlock() external {
         (bool retired,) = retiredRecordOf(msg.sender);
         if (retired) revert HolderRetired(msg.sender);
+        uint64 count = _requireVaultSilent(msg.sender);
         HolderLock storage l = _locks[msg.sender];
         if (!l.locked) revert HolderNotLocked(msg.sender);
-        if (l.unlockAt != 0) revert UnlockPending(msg.sender);
+        // One that lapsed, or that a lock since has ended, counts for nothing:
+        // this one takes its place.
+        if (l.unlockAt != 0 && l.unlockCount == count && block.timestamp <= _lapsesAt(l.unlockAt)) {
+            revert UnlockPending(msg.sender);
+        }
         if (l.delay == 0) {
             _unlock(msg.sender);
             return;
         }
         uint64 at = _at(l.delay);
         _setUnlockAt(msg.sender, at);
+        l.unlockCount = count;
         emit HolderUnlockRequested(msg.sender, at);
     }
 
@@ -468,17 +698,36 @@ contract PositionNFT is ERC721Enumerable, IERC2981, Ownable2Step {
         emit HolderUnlockCancelled(msg.sender, msg.sender);
     }
 
-    /// @notice Apply `holder`'s requested unlock once its delay has passed. Anyone.
+    /// @notice Apply `holder`'s requested unlock once its delay has passed and
+    ///         for {LAPSE} after. Anyone. Refused for a holder whose vault
+    ///         decides on this lock.
     function executeUnlock(address holder) external {
+        uint64 count = _requireVaultSilent(holder);
         HolderLock storage l = _locks[holder];
-        if (l.unlockAt == 0) revert NoUnlockPending(holder);
-        if (block.timestamp < l.unlockAt) revert TooEarly(l.unlockAt);
+        if (l.unlockAt == 0 || l.unlockCount != count) revert NoUnlockPending(holder);
+        _requireInTime(l.unlockAt);
+        _unlock(holder);
+    }
+
+    /**
+     * @notice Unlock `holder`'s tokens now. Only `holder`'s own vault may call,
+     *         and it does so when its owner applies a position unlock that has
+     *         waited there. Refused for a holder a replacement retired.
+     */
+    function unlockByVault(address holder) external {
+        IPositionHolderVault vault = _genuineVault(holder);
+        if (msg.sender != address(vault)) revert NotHolderVault(holder, msg.sender);
+        (bool retired,) = retiredRecordOf(holder);
+        if (retired) revert HolderRetired(holder);
+        if (!_locks[holder].locked) revert HolderNotLocked(holder);
         _unlock(holder);
     }
 
     /// @notice Set the caller's lock delay. A raise (or an equal value) takes
     ///         effect at once and drops a pending lowering; a lowering waits
-    ///         the current delay and is applied by {executeLockDelay}.
+    ///         the current delay and is applied by {executeLockDelay}. A
+    ///         lowering is refused while the caller's vault decides on this
+    ///         lock.
     function setLockDelay(uint256 delay) external {
         _checkDelay(delay);
         HolderLock storage l = _locks[msg.sender];
@@ -488,17 +737,21 @@ contract PositionNFT is ERC721Enumerable, IERC2981, Ownable2Step {
             if (delay != old) _setDelay(msg.sender, old, delay);
             return;
         }
+        uint64 count = _requireVaultSilent(msg.sender);
         uint64 at = _at(old);
         _setLowering(msg.sender, SafeCast.toUint64(delay), at);
+        l.lowerCount = count;
         emit LockDelayLowerRequested(msg.sender, delay, at);
     }
 
     /// @notice Apply `holder`'s requested lowering once the delay that held it
-    ///         has passed. Anyone.
+    ///         has passed and for {LAPSE} after. Anyone. Refused for a holder
+    ///         whose vault decides on this lock.
     function executeLockDelay(address holder) external {
+        uint64 count = _requireVaultSilent(holder);
         HolderLock storage l = _locks[holder];
-        if (l.lowerAt == 0) revert NoDelayChange(holder);
-        if (block.timestamp < l.lowerAt) revert TooEarly(l.lowerAt);
+        if (l.lowerAt == 0 || l.lowerCount != count) revert NoDelayChange(holder);
+        _requireInTime(l.lowerAt);
         uint256 newDelay = l.lowerDelay;
         _setLowering(holder, 0, 0);
         _setDelay(holder, l.delay, newDelay);
@@ -565,7 +818,8 @@ contract PositionNFT is ERC721Enumerable, IERC2981, Ownable2Step {
 
     // ─── Components (the Timelock) ───────────────────────────────────────
 
-    /// @notice Propose replacing a component. Executable after {MIN_COMPONENT_DELAY}.
+    /// @notice Propose replacing a component. Executable after {MIN_COMPONENT_DELAY}
+    ///         for the time every waiting change has ({LibChangeLapse}).
     ///         A renderer must be a contract; a transfer check may be 0 (none).
     function proposeComponent(Component kind, address target) external onlyOwner {
         if (kind == Component.Renderer && target == address(0)) revert ZeroAddress();
@@ -573,10 +827,12 @@ contract PositionNFT is ERC721Enumerable, IERC2981, Ownable2Step {
         // transfer (check) revert; refuse it at the proposal.
         if (target != address(0) && target.code.length == 0) revert NoCode(target);
         PendingComponent storage p = _pendingComponent[kind];
-        if (p.executableAt != 0) revert ProposalPending(kind);
+        if (_waits(p.executableAt, p.epoch)) revert ProposalPending(kind);
+        if (_counts(p.executableAt, p.epoch)) _closeWait();
         uint64 at = _at(MIN_COMPONENT_DELAY);
         p.target = target;
         p.executableAt = at;
+        p.epoch = _openWait();
         emit ComponentProposed(kind, target, at);
     }
 
@@ -584,8 +840,11 @@ contract PositionNFT is ERC721Enumerable, IERC2981, Ownable2Step {
     function executeComponent(Component kind) external {
         PendingComponent memory p = _pendingComponent[kind];
         if (p.executableAt == 0) revert NoProposal(kind);
+        _requireThisOwner(p.epoch);
         if (block.timestamp < p.executableAt) revert TooEarly(p.executableAt);
+        LibChangeLapse.requireOpen(p.executableAt);
         delete _pendingComponent[kind];
+        _closeWait();
         if (kind == Component.Renderer) {
             emit ComponentSet(kind, renderer, p.target);
             renderer = p.target;
@@ -595,12 +854,14 @@ contract PositionNFT is ERC721Enumerable, IERC2981, Ownable2Step {
         }
     }
 
-    /// @notice Cancel a pending replacement. The Timelock or the guardian.
+    /// @notice Cancel a pending replacement, a lapsed one included. The
+    ///         Timelock or the guardian.
     function cancelComponent(Component kind) external {
         if (msg.sender != owner() && msg.sender != guardian) revert NotOwnerOrGuardian(msg.sender);
         PendingComponent memory p = _pendingComponent[kind];
-        if (p.executableAt == 0) revert NoProposal(kind);
+        if (!_counts(p.executableAt, p.epoch)) revert NoProposal(kind);
         delete _pendingComponent[kind];
+        _closeWait();
         emit ComponentProposalCancelled(kind, p.target, msg.sender);
     }
 
@@ -645,7 +906,7 @@ contract PositionNFT is ERC721Enumerable, IERC2981, Ownable2Step {
         // recovery), so a replacement wallet waits again.
         if (to != address(0)) heldSince[tokenId] = uint64(block.timestamp);
         if (from != address(0)) {
-            if (_locks[from].locked && !_recovering) revert HolderIsLocked(from);
+            if (!_recovering) _requireNotHeld(from);
             unchecked {
                 ++transferCount[tokenId];
             }
@@ -656,14 +917,12 @@ contract PositionNFT is ERC721Enumerable, IERC2981, Ownable2Step {
         }
     }
 
-    /// @dev A per-token approval is refused while the holder is locked and is
-    ///      stamped with the holder's epoch, so a later lock retires it.
+    /// @dev A per-token approval is refused while the holder is held and is
+    ///      stamped with the holder's lock count, so a later lock retires it.
     function _approve(address to, uint256 tokenId, address auth, bool emitEvent) internal override {
         if (to != address(0)) {
             address holder = _requireOwned(tokenId);
-            HolderLock storage l = _locks[holder];
-            if (l.locked) revert HolderIsLocked(holder);
-            _tokenApprovalEpoch[tokenId] = l.epoch;
+            _tokenApprovalCount[tokenId] = _lockCountOf(holder, _requireNotHeld(holder));
         }
         super._approve(to, tokenId, auth, emitEvent);
     }
@@ -676,13 +935,16 @@ contract PositionNFT is ERC721Enumerable, IERC2981, Ownable2Step {
         super._setApprovalForAll(holder, operator, false);
     }
 
-    /// @dev A per-token approval granted before the holder's latest lock, or
-    ///      any approval while the holder is locked, is not honoured.
+    /// @dev A per-token approval granted before a lock of the holder's tokens
+    ///      of either kind, or any approval while the holder is held, is not
+    ///      honoured. A read: it answers "none" rather than revert.
     function _getApproved(uint256 tokenId) internal view override returns (address) {
         address approved = super._getApproved(tokenId);
         if (approved == address(0)) return address(0);
-        HolderLock storage l = _locks[_ownerOf(tokenId)];
-        if (l.locked || _tokenApprovalEpoch[tokenId] != l.epoch) return address(0);
+        address holder = _ownerOf(tokenId);
+        if (_locks[holder].locked) return address(0);
+        VaultAnswer memory v = _askVault(holder);
+        if (!v.known || v.held || _tokenApprovalCount[tokenId] != _lockCountOf(holder, v)) return address(0);
         return approved;
     }
 
@@ -695,12 +957,12 @@ contract PositionNFT is ERC721Enumerable, IERC2981, Ownable2Step {
 
     function _lock(address holder) private {
         HolderLock storage l = _locks[holder];
+        // A lock ends what waits, as the count would.
         _setUnlockAt(holder, 0);
-        if (!l.locked) {
-            l.locked = true;
-            unchecked {
-                ++l.epoch;
-            }
+        _dropLowering(holder, msg.sender);
+        l.locked = true;
+        unchecked {
+            ++l.epoch;
         }
         emit HolderLocked(holder, msg.sender);
     }

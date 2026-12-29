@@ -71,11 +71,6 @@
             "internalType": "uint64"
           },
           {
-            "name": "targetIsLtvCap",
-            "type": "bool",
-            "internalType": "bool"
-          },
-          {
             "name": "toleranceBps",
             "type": "uint16",
             "internalType": "uint16"
@@ -84,6 +79,11 @@
             "name": "notBefore",
             "type": "uint64",
             "internalType": "uint64"
+          },
+          {
+            "name": "onePriceSource",
+            "type": "bool",
+            "internalType": "bool"
           }
         ]
       }

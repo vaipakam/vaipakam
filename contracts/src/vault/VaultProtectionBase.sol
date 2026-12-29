@@ -3,10 +3,16 @@ pragma solidity ^0.8.29;
 
 import {SignatureChecker} from "@openzeppelin/contracts/utils/cryptography/SignatureChecker.sol";
 import {LibVaultProtectionStorage as P} from "./LibVaultProtectionStorage.sol";
+import {LibVaultWaiting as W} from "./LibVaultWaiting.sol";
 import {VaultOutflowTypes} from "./VaultOutflowTypes.sol";
 
 /// @dev The vault entries the protection code reaches through the vault
 ///      itself (a call to `address(this)` while running in the vault).
+/// @notice The platform's pause, as the vault reads it.
+interface IPlatformPause {
+    function paused() external view returns (bool);
+}
+
 interface IProtectedVaultSelf {
     function vaultOwner() external view returns (address);
     function vaultDiamond() external view returns (address);
@@ -53,6 +59,11 @@ abstract contract VaultProtectionBase {
 
     uint32 public constant MIN_DELAY = 2 days;
     uint32 public constant MAX_DELAY = 5 days;
+    /// @notice The withdrawal delay's coded bounds, as
+    ///         `OutflowLimitConfig.MIN_DELAY` and `MAX_DELAY` state them: the
+    ///         wait of an unlock with protection off stays within them.
+    uint32 internal constant MIN_WITHDRAWAL_DELAY = 12 hours;
+    uint32 internal constant MAX_WITHDRAWAL_DELAY = 72 hours;
     uint256 public constant MAX_SIGNERS = 5;
     uint256 public constant MIN_RECOVERY_SIGNERS = 3;
     uint256 public constant MAX_ALLOWLIST = 5;
@@ -110,9 +121,9 @@ abstract contract VaultProtectionBase {
 
     // Actions inside a purpose.
     uint8 public constant SETTINGS_ENABLE = 1;
-    uint8 public constant SETTINGS_DELAY = 2;
-    uint8 public constant SETTINGS_DISABLE = 3;
-    uint8 public constant SETTINGS_UNLOCK = 4;
+    uint8 public constant SETTINGS_DELAY = P.CHANGE_DELAY;
+    uint8 public constant SETTINGS_DISABLE = P.CHANGE_DISABLE;
+    uint8 public constant SETTINGS_UNLOCK = P.CHANGE_UNLOCK;
     uint8 public constant SIGNER_ADD = 1;
     uint8 public constant SIGNER_ACCEPT = 2;
     uint8 public constant SIGNER_REMOVE = 3;
@@ -120,6 +131,26 @@ abstract contract VaultProtectionBase {
     uint8 public constant REPLACE_PROPOSE = 1;
     uint8 public constant REPLACE_APPROVE = 2;
     uint8 public constant REPLACE_CANCEL = 3;
+    uint8 public constant REPLACE_COMPLETE = 4;
+
+    /// @notice The owner applies a change that has waited (VLT-411). The kinds
+    ///         are the settings actions that wait, and these.
+    uint8 public constant PURPOSE_APPLY = 14;
+    uint8 public constant CHANGE_DESTINATION_ADD = P.CHANGE_DESTINATION_ADD;
+    uint8 public constant CHANGE_SIGNER_ADD = P.CHANGE_SIGNER_ADD;
+    uint8 public constant CHANGE_SIGNER_REMOVE = P.CHANGE_SIGNER_REMOVE;
+    /// @notice The recovery claim switched on, or its wait shortened.
+    uint8 public constant CHANGE_CLAIM = P.CHANGE_CLAIM;
+    /// @notice The account's position tokens unlocked: asked in the
+    ///         {SETTINGS_TYPEHASH} shape on the settings lane.
+    uint8 public constant SETTINGS_POSITION_UNLOCK = P.CHANGE_POSITION_UNLOCK;
+    /// @notice #3350 — the replacement delay: set in the {SETTINGS_TYPEHASH}
+    ///         shape on the settings lane, and its lowering applied.
+    uint8 public constant SETTINGS_REPLACE_DELAY = P.CHANGE_REPLACE_DELAY;
+    /// @dev Names the change by its kind, whom it concerns (0 for a setting)
+    ///      and when it was asked, so a signature never applies a later one.
+    bytes32 public constant APPLY_CHANGE_TYPEHASH =
+        keccak256("ApplyChange(uint8 kind,address who,uint64 askedAt,uint256 nonce,uint64 expiry)");
 
     bytes32 internal constant DOMAIN_TYPEHASH =
         keccak256("EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)");
@@ -165,18 +196,21 @@ abstract contract VaultProtectionBase {
     /// @dev The owner or a signer cancels the pending setting it names.
     bytes32 public constant RECOVERY_CANCEL_TYPEHASH =
         keccak256("RecoveryCancel(address recovery,uint256 nonce,uint64 expiry)");
-    /// @dev The owner clears the recovery address (protected mode off only).
-    bytes32 public constant RECOVERY_CLEAR_TYPEHASH = keccak256("RecoveryClear(uint256 nonce,uint64 expiry)");
-    /// @dev The owner or a signer claws back; `assets` is
-    ///      keccak256(abi.encode(the ClawbackAsset list)).
-    bytes32 public constant CLAWBACK_TYPEHASH = keccak256("Clawback(bytes32 assets,uint256 nonce,uint64 expiry)");
+    /// @dev The owner clears the recovery address it names (protected mode off only).
+    bytes32 public constant RECOVERY_CLEAR_TYPEHASH =
+        keccak256("RecoveryClear(address recovery,uint256 nonce,uint64 expiry)");
+    /// @dev The owner or a signer claws back to the recovery address it names;
+    ///      `assets` is keccak256(abi.encode(the ClawbackAsset list)).
+    bytes32 public constant CLAWBACK_TYPEHASH =
+        keccak256("Clawback(address recovery,bytes32 assets,uint256 nonce,uint64 expiry)");
     /// @notice #3246 part 2 — the replacing wallet asks to move the replaced
     ///         account's position tokens to itself (`to`, the owner record).
     bytes32 public constant POSITION_MOVE_TYPEHASH =
         keccak256("PositionMove(address to,uint256 nonce,uint64 expiry)");
-    /// @notice The owner or a signer cancels the pending move maturing `at`.
+    /// @notice The owner or a signer cancels the waiting move asked at
+    ///         `askedAt`.
     bytes32 public constant POSITION_MOVE_CANCEL_TYPEHASH =
-        keccak256("PositionMoveCancel(uint64 at,uint256 nonce,uint64 expiry)");
+        keccak256("PositionMoveCancel(uint64 askedAt,uint256 nonce,uint64 expiry)");
 
 
     /// @notice How a key authorizes one write: `sig` empty means a direct call
@@ -194,7 +228,9 @@ abstract contract VaultProtectionBase {
     // #3719 — every event names the ACCOUNT (the vault's creation owner, the
     // account's stable identity across a primary replacement) as its first,
     // indexed field, so an alert service can filter one account's events
-    // without first mapping vault addresses to accounts.
+    // without first mapping vault addresses to accounts. A `...Cancelled`
+    // event whose `by` is 0 names a change that lapsed, recorded when the
+    // delay next changed.
 
     event ProtectionEnabled(address indexed account, uint32 delay, address by);
     event ProtectionSettingRequested(address indexed account, uint8 indexed action, uint256 value, uint64 at, address by);
@@ -213,6 +249,15 @@ abstract contract VaultProtectionBase {
     event SignerChangeCancelled(address indexed account, address indexed signer, address by);
     event SignerRemoved(address indexed account, address indexed signer);
     event VaultLocked(address indexed account, address indexed by);
+    /// @notice A lock landed and the platform's side of it did not: the vault
+    ///         is locked, and the queued payouts and waiting changes the
+    ///         platform holds are cancelled once anyone calls the Diamond's
+    ///         `applyProtection`, at the latest by the unlock (VLT-184).
+    /// @param  account   The account whose vault is locked.
+    /// @param  lockCount The lock's number.
+    /// @param  reason    The first four bytes of the platform's answer (zero
+    ///                   when it gave none).
+    event LockPlatformSideWaiting(address indexed account, uint64 lockCount, bytes4 reason);
     event ReplacementProposed(address indexed account, address indexed nominee, address indexed by, uint32 round);
     event ReplacementApproved(address indexed account, address indexed nominee, address indexed signer, uint256 approvals, uint256 threshold);
     event ReplacementScheduled(address indexed account, address indexed nominee, uint64 readyAt);
@@ -246,28 +291,29 @@ abstract contract VaultProtectionBase {
     /// @notice The owner or a signer cancelled the pending position move.
     event PositionMoveCancelled(address indexed account, uint64 readyAt, address by);
     /// @notice A lock, a further replacement or a clawback dropped the pending
-    ///         position move.
+    ///         position move, or it lapsed.
     event PositionMoveDropped(address indexed account, uint64 readyAt);
 
     /// @notice #3756 — the owner asked to switch the recovery claim on, or to
-    ///         shorten its wait; it comes into force at `at` unless it is
-    ///         cancelled or dropped first.
+    ///         shorten its wait; the owner may apply it from `at` for one
+    ///         delay more, unless it is cancelled or ended first.
     event RecoveryClaimSettingRequested(address indexed account, uint32 wait, uint64 at, address by);
     /// @notice The recovery-claim setting in the record changed: a switch-off
-    ///         or a lengthening (at once), a pending change written once in
-    ///         force, or protected mode switched off (off).
+    ///         or a lengthening (at once), a change that waited and the owner
+    ///         applied, or protected mode switched off (off).
     event RecoveryClaimSettingChanged(address indexed account, bool allowed, uint32 wait);
     /// @notice The owner or a signer cancelled the pending claim setting.
     event RecoveryClaimSettingCancelled(address indexed account, uint64 at, address by);
     /// @notice #3350 — the replacement delay in the record changed (0 =
-    ///         unset): a raise at once, or a lowering written once matured.
+    ///         unset): a raise at once, or a lowering the owner applied.
     event ReplacementDelaySet(address indexed account, uint32 previous, uint32 delay);
     /// @notice #3350 — the owner asked to lower the replacement delay to
-    ///         `delay` (0 = unset), in force from `at`.
+    ///         `delay` (0 = unset); it may be applied from `at`.
     event ReplacementDelayRequested(address indexed account, uint32 delay, uint64 at);
     /// @notice #3350 — the owner withdrew a pending lowering (a raise, or
-    ///         the value in force). One a lock, a replacement, a switch-off or
-    ///         a clawback ends dies with the epoch, as every pending change.
+    ///         the value in force), or it lapsed. One a lock, a replacement, a
+    ///         switch-off or a clawback ends dies with the epoch, as every
+    ///         pending change.
     event ReplacementDelayLoweringDropped(address indexed account, uint32 delay);
     /// @notice The recovery address asked for the account. The claim may run
     ///         from `runnableAt` until `lapsesAt`; neither date ever moves.
@@ -315,9 +361,11 @@ abstract contract VaultProtectionBase {
     error SignatureExpired(uint64 expiry);
     error BadDestination(address destination);
     error TooMany();
-    error NotRequested();
     error NotReady(uint64 readyAt);
-    error Expired(uint64 expiredAt);
+    /// @notice The platform is paused, or its answer cannot be read: a step
+    ///         that loosens the account's protection, and the recovery
+    ///         address asking for the account, wait for the pause to end.
+    error LooseningPaused();
     error BadNominee(address nominee);
     /// @dev Codex #3489 r4 — a replacement may not name the account's own
     ///      wallet: neither its creation owner (which would undo the
@@ -342,6 +390,9 @@ abstract contract VaultProtectionBase {
     ///         is. `waitingInForceAt` is when the one that waits comes into
     ///         force, or 0 when none waits.
     error NoRecoveryInForce(uint64 waitingInForceAt);
+    /// @notice The caller agreed to the recovery address `named`; the one that
+    ///         applies now is `applies`.
+    error RecoveryAddressDiffers(address named, address applies);
     /// @notice The address may not be the recovery address (3.1).
     error BadRecovery(address recovery);
     /// @notice The recovery address can be cleared only while protected mode
@@ -391,14 +442,29 @@ abstract contract VaultProtectionBase {
     ///      (`LibProtectedAccount.ChangeNotRequested()`): nothing to apply.
     bytes4 internal constant CHANGE_NOT_REQUESTED = bytes4(keccak256("ChangeNotRequested()"));
 
+    /// @dev The most gas a lock gives the platform's side. It covers the most
+    ///      one account can have waiting there (sixteen queued payouts over as
+    ///      many assets, sixteen waiting gathers, sixteen borrowings with both
+    ///      an exit change and a renewal change waiting): 2.99 million gas,
+    ///      measured with every record read cold, and a quarter on top. A lock
+    ///      spends only what the platform's side uses.
+    uint256 internal constant LOCK_APPLY_GAS = 4_000_000;
+
+    /// @dev Kept back beside that budget: the call's own cost, and the end of
+    ///      the lock when the platform burns the whole of it.
+    uint256 private constant LOCK_APPLY_RESERVE_GAS = 30_000;
+
     /// @dev Apply this vault's posture on the platform side, through the
     ///      Diamond's permissionless `applyProtection` (the queued payouts
     ///      cancelled, the platform-held pending changes voided, the position
     ///      NFTs held), in the same transaction as the vault's own change. It
-    ///      is STRICT (owner security review of #3489): a lock, an unlock, a
+    ///      is STRICT (owner security review of #3489): an unlock, a
     ///      switch-off and a replacement each change the posture the platform
     ///      applies, so any refusal reverts the vault's change with it (the
-    ///      Diamond's reentrancy guard included); an out-of-gas failure, which
+    ///      Diamond's reentrancy guard included). Only a lock never waits for
+    ///      the platform ({_applyPlatformOrWait}), and it may do so because
+    ///      the unlock stays strict: what the platform still holds from before
+    ///      the lock is cancelled before the vault opens. An out-of-gas failure, which
     ///      carries no data, reverts as {PlatformApplyOutOfGas} so a gas
     ///      estimate funds the application. The one tolerated answer is
     ///      "nothing to apply" (the platform already matches the vault, as for
@@ -414,6 +480,40 @@ abstract contract VaultProtectionBase {
                 revert(add(reason, 0x20), mload(reason))
             }
         }
+    }
+
+    /// @dev The same application for a LOCK, which the platform can never
+    ///      refuse (VLT-184): its answer decides only whether the platform's
+    ///      side landed with the lock or waits. The call gets at most
+    ///      {LOCK_APPLY_GAS}, so a platform that burns what it is given cannot
+    ///      stop a lock. A failure counts as the platform's own only when the
+    ///      call was given all of that; with less, the sender's gas may be the
+    ///      cause and the lock is refused ({PlatformApplyOutOfGas}). So the
+    ///      sender's gas never decides that the platform's side waits, and a
+    ///      lock whose platform side lands needs no more gas than it uses. At
+    ///      most four bytes of the answer are read, so a long one costs the
+    ///      lock nothing.
+    /// @param  account   The account, for the report.
+    /// @param  lockCount The lock's number, for the report.
+    function _applyPlatformOrWait(address account, uint64 lockCount) internal {
+        IProtectedVaultSelf self = IProtectedVaultSelf(address(this));
+        address diamond = self.vaultDiamond();
+        bytes memory data = abi.encodeCall(IProtectionApply.applyProtection, (self.vaultCreationOwner()));
+        uint256 budget = LOCK_APPLY_GAS;
+        bool wholeBudget = gasleft() >= (budget * 64) / 63 + LOCK_APPLY_RESERVE_GAS;
+        bool ok;
+        bytes4 reason;
+        uint256 size;
+        assembly ("memory-safe") {
+            mstore(0, 0)
+            ok := call(budget, diamond, 0, add(data, 0x20), mload(data), 0, 4)
+            size := returndatasize()
+            reason := mload(0)
+        }
+        // "Nothing to apply": the platform already matches the vault.
+        if (ok || (size == 4 && reason == CHANGE_NOT_REQUESTED)) return;
+        if (!wholeBudget) revert PlatformApplyOutOfGas();
+        emit LockPlatformSideWaiting(account, lockCount, reason);
     }
 
     // ─── #3246 part 2 internals ──────────────────────────────────────────
@@ -439,12 +539,12 @@ abstract contract VaultProtectionBase {
     function _checkRecoveryIdentity(P.Layout storage l, address a) internal view {
         if (
             a == address(0) || a == address(this) || a == IProtectedVaultSelf(address(this)).vaultDiamond()
-                || _isAccountWallet(a) || a == l.recovery || a == l.nominee
+                || _isAccountWallet(a) || a == l.recovery || (a == l.nominee && P.proposalOpen(l))
         ) revert BadRecovery(a);
         P.Signer storage sg = l.signer[a];
-        if (sg.active || (sg.addAt != 0 && sg.epoch == l.epoch)) revert BadRecovery(a);
+        if (sg.active || P.alive(l, sg.addition)) revert BadRecovery(a);
         P.Entry storage e = l.allow[a];
-        if (e.active || (e.readyAt != 0 && e.epoch == l.epoch)) revert BadRecovery(a);
+        if (e.active || P.alive(l, e.addition)) revert BadRecovery(a);
     }
 
     /// @dev Write a pending address whose wait has passed into the record (it
@@ -484,41 +584,6 @@ abstract contract VaultProtectionBase {
 
     // ─── #3756 internals — the recovery claim ───────────────────────────
 
-    /// @dev Write a pending claim setting that has come into force into the
-    ///      record; clear one from an earlier epoch (dropped).
-    function _settleClaimSetting(P.Layout storage l) internal {
-        uint32 w = l.pendingClaimWait;
-        if (w == 0) return;
-        if (l.pendingClaimEpoch != l.epoch) {
-            _clearPendingClaimSetting(l);
-            return;
-        }
-        if (block.timestamp < l.pendingClaimAt) return;
-        l.claimAllowed = true;
-        l.claimWait = w;
-        _clearPendingClaimSetting(l);
-        emit RecoveryClaimSettingChanged(_account(), true, w);
-    }
-
-    /// @dev #3350 — write a matured lowering of the replacement delay, as
-    ///      {_settleClaimSetting} does: one still waiting is left as it is and
-    ///      dies with the epoch the caller is about to advance (the advance's
-    ///      own event names that change), so it costs no write here.
-    function _settleReplaceDelay(P.Layout storage l) internal {
-        uint64 at = l.pendingReplaceDelayAt;
-        if (at == 0 || l.pendingReplaceDelayEpoch != l.epoch || block.timestamp < at) return;
-        uint32 d = l.pendingReplaceDelay;
-        emit ReplacementDelaySet(_account(), l.replaceDelay, d);
-        l.replaceDelay = d;
-        l.pendingReplaceDelayAt = 0;
-    }
-
-    function _clearPendingClaimSetting(P.Layout storage l) internal {
-        l.pendingClaimWait = 0;
-        l.pendingClaimAt = 0;
-        l.pendingClaimEpoch = 0;
-    }
-
     function _clearClaim(P.Layout storage l) internal {
         l.claimBy = address(0);
         l.claimRequestedAt = 0;
@@ -549,11 +614,8 @@ abstract contract VaultProtectionBase {
     ///      is written first; only a still-waiting one dies with the epoch.
     function _advanceEpoch(P.Layout storage l, address by, uint8 reason) internal {
         _settleRecovery(l);
-        // #3756 — a matured claim setting is written first, like the recovery
-        // address; a still-waiting one dies with the epoch. An open claim ends
-        // through the one helper, so the pause starts and the event names it.
-        _settleClaimSetting(l);
-        _settleReplaceDelay(l);
+        // An open claim ends through the one helper, so the pause starts and
+        // the event names it.
         _endClaim(l, by, reason);
         address p = l.pendingRecovery;
         if (p != address(0)) {
@@ -563,10 +625,12 @@ abstract contract VaultProtectionBase {
         }
         uint64 move = P.positionMovePending(l);
         if (move != 0) {
-            l.positionMoveAt = 0;
+            delete l.positionMove;
             emit PositionMoveDropped(_account(), move);
         }
+        l.epochEndedAt[l.epoch] = uint64(block.timestamp);
         l.epoch += 1;
+        if (reason == CLAIM_END_REPLACEMENT || reason == CLAIM_END_CLAWBACK) l.looseReset = l.epoch;
     }
 
     /// @dev The ONE rule for "the account's own wallets" (Codex #3489 r7):
@@ -610,18 +674,25 @@ abstract contract VaultProtectionBase {
     function _authorize(Auth calldata auth, uint8 purpose, bytes32 structHash) internal {
         if (auth.sig.length == 0) {
             if (msg.sender != auth.key) revert BadSignature(auth.key);
-            // #3756 4.4 — a write the owner's key sends itself shows the key is
-            // held now, which an open claim asserts is no longer true: it ends
-            // the claim. A signature someone else submits never does (it shows
-            // only that the key was held when it was signed).
-            P.Layout storage l = P.layout();
-            if (l.claimRequestedAt != 0 && auth.key == _owner()) _endClaim(l, auth.key, CLAIM_END_OWNER_CALL);
+            _ownerWrote();
             return;
         }
         if (block.timestamp > auth.expiry) revert SignatureExpired(auth.expiry);
         bytes32 digest = keccak256(abi.encodePacked("\x19\x01", domainSeparator(), structHash));
         if (!SignatureChecker.isValidSignatureNow(auth.key, digest, auth.sig)) revert BadSignature(auth.key);
         P.layout().nonces[auth.key][purpose]++;
+        _ownerWrote();
+    }
+
+    /// @dev #3756 4.4 (VLT-642) — a write the owner's wallet sends itself,
+    ///      with a signature attached or without one, shows the key is held
+    ///      now, which an open claim asserts is no longer true: it ends the
+    ///      claim. One that anyone else submits never does (a signature shows
+    ///      only that the key was held when it was signed). So the sender is
+    ///      asked, not the form of the proof.
+    function _ownerWrote() internal {
+        P.Layout storage l = P.layout();
+        if (l.claimRequestedAt != 0 && msg.sender == _owner()) _endClaim(l, msg.sender, CLAIM_END_OWNER_CALL);
     }
 
     /// @notice The EIP-712 domain of the vault this code runs in.
@@ -638,61 +709,43 @@ abstract contract VaultProtectionBase {
         if (delay < MIN_DELAY || delay > MAX_DELAY) revert BadDelay(delay);
     }
 
-    /// @dev A loosening change is refused while locked or in a cool-down.
+    /// @dev Asking for a loosening change is refused while locked, in a
+    ///      cool-down and while the platform is paused (VLT-410, VLT-413).
     function _loosenable(P.Layout storage l) internal view {
         if (l.locked) revert Locked();
         _noCooldown(l);
+        _notPaused();
     }
 
     function _noCooldown(P.Layout storage l) internal view {
         if (block.timestamp < l.cooldownUntil) revert InCooldown(l.cooldownUntil);
     }
 
-    function _later(P.Layout storage l) internal view returns (uint64) {
-        return uint64(block.timestamp) + l.delay;
+    /// @dev An answer that cannot be read counts as paused: this guards only
+    ///      steps that loosen and the recovery address asking for the
+    ///      account, never a lock, a cancel or an unlock.
+    function _notPaused() internal view {
+        try IPlatformPause(IProtectedVaultSelf(address(this)).vaultDiamond()).paused() returns (bool p) {
+            if (!p) return;
+        } catch {}
+        revert LooseningPaused();
     }
 
-    /// @dev Matured, and not past one further delay (then it expired).
-    function _inWindow(P.Layout storage l, uint64 readyAt) internal view {
-        if (block.timestamp < readyAt) revert NotReady(readyAt);
-        uint64 expiresAt = readyAt + l.delay;
-        if (block.timestamp > expiresAt) revert Expired(expiresAt);
+    /// @dev Start the wait of the change `w`, by the account's delay.
+    /// @return readyAt When it may be applied, by the delay now in force.
+    function _ask(P.Layout storage l, W.Waiting storage w) internal returns (uint64 readyAt) {
+        return W.ask(w, l.delay, l.epoch, l.delay);
     }
 
-    /// @dev Every pending change dies: a new epoch, and the setting requests
-    ///      that loosen (a pending lowering, a switch-off) are cleared.
+    /// @dev Every change that waits ends: a new epoch.
     function _dropPending(P.Layout storage l, address by, uint8 reason) internal {
         _advanceEpoch(l, by, reason);
-        l.pendingDelayAt = 0;
-        l.pendingDisableAt = 0;
-    }
-
-    function _approve(P.Layout storage l, address signerKey) internal {
-        if (l.approved[l.round][signerKey]) revert AlreadyApproved();
-        l.approved[l.round][signerKey] = true;
-        (uint256 approvals, uint256 threshold) = _tally(l);
-        emit ReplacementApproved(_account(), l.nominee, signerKey, approvals, threshold);
-        if (l.readyAt == 0 && approvals >= threshold) {
-            // #3350 — a signer-majority replacement waits the replacement
-            // delay (the payout delay when unset).
-            l.readyAt = uint64(block.timestamp) + P.replacementWait(l);
-            emit ReplacementScheduled(_account(), l.nominee, l.readyAt);
-        }
-    }
-
-    /// @dev Approvals of the current round by ACTIVE signers, and the majority.
-    function _tally(P.Layout storage l) internal view returns (uint256 approvals, uint256 threshold) {
-        uint256 n = l.signers.length;
-        for (uint256 i; i < n; ++i) {
-            if (l.approved[l.round][l.signers[i]]) ++approvals;
-        }
-        threshold = n / 2 + 1;
     }
 
     function _clearProposal(P.Layout storage l) internal {
         l.nominee = address(0);
         l.proposedBy = address(0);
-        l.readyAt = 0;
+        delete l.replacing;
     }
 
     function _dropAllow(P.Layout storage l, address destination) internal {
@@ -726,46 +779,9 @@ abstract contract VaultProtectionBase {
                 l.signers[i] = l.signers[n - 1];
                 l.signers.pop();
                 if (n == 1) ++l.signersEmptied;
+                ++l.loosened; // VLT-752: fewer signers are asked for
                 return;
             }
-        }
-    }
-
-    /// @dev Switch-off: the record returns to empty; nonces are kept, so no
-    ///      signature given before can be replayed after a re-enable.
-    function _clear(P.Layout storage l) internal {
-        while (l.allowlist.length != 0) _dropAllow(l, l.allowlist[l.allowlist.length - 1]);
-        if (l.signers.length != 0) ++l.signersEmptied;
-        while (l.signers.length != 0) {
-            address s = l.signers[l.signers.length - 1];
-            delete l.signer[s];
-            l.signers.pop();
-        }
-        _clearProposal(l);
-        l.enabled = false;
-        l.locked = false;
-        l.lockedBy = address(0);
-        l.lockedAt = 0;
-        l.delay = 0;
-        l.pendingDelayAt = 0;
-        l.pendingUnlockAt = 0;
-        l.pendingDisableAt = 0;
-        // #3756 4.1 — switching protected mode off switches the claim off and
-        // ends an open one; switching it on again leaves it off.
-        _endClaim(l, address(0), CLAIM_END_PROTECTION_OFF);
-        bool claimWasOn = l.claimAllowed || l.pendingClaimWait != 0;
-        l.claimAllowed = false;
-        l.claimWait = 0;
-        _clearPendingClaimSetting(l);
-        if (claimWasOn) emit RecoveryClaimSettingChanged(_account(), false, 0);
-        // #3246 part 2 — the recovery address in force is kept (ruling 7,
-        // 2026-11-18); a pending one is dropped with every other change.
-        _advanceEpoch(l, address(0), CLAIM_END_PROTECTION_OFF);
-        // #3350 — the replacement delay returns to unset (the epoch advance
-        // above already settled or dropped a pending lowering).
-        if (l.replaceDelay != 0) {
-            emit ReplacementDelaySet(_account(), l.replaceDelay, 0);
-            l.replaceDelay = 0;
         }
     }
 }

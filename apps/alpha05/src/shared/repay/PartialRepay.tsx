@@ -1,3 +1,4 @@
+import { type FlowScope, flowKey, useFlowScope } from '../tx/flowKey';
 import type { PaySource } from '@vaipakam/lib/vaultPay';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { formatUnits, type Abi, type Log } from 'viem';
@@ -17,7 +18,7 @@ import type { AnchoredReader } from '../tx/anchored';
 import { allowanceSteps } from '../tx/approval';
 import { allowanceMoved, approvalFlow } from '../tx/approvalFlow';
 import { cleanUpLeg } from '../tx/cleanUp';
-import type { LegOutcome } from '../tx/outcome';
+import { missing, type LegOutcome } from '../tx/outcome';
 import { askAfter, askThrough } from '../tx/simulate';
 import { holdsFlow, useStoredValue, useTxEntry, useTxNote } from '../tx/txStore';
 import { useMounted, useReviewRefresh } from '../tx/useReviewRefresh';
@@ -45,8 +46,8 @@ const LOAN_ABI = LoanFacetABI as Abi;
 
 /** The store key a loan's partial repayment keeps its state under: one per
  *  loan, apart from the full repayment's. */
-export function partialKey(loanId: bigint): string {
-  return `position.partial.${loanId.toString()}`;
+export function partialKey(scope: FlowScope, loanId: bigint): string {
+  return flowKey('position.partial', scope, loanId);
 }
 
 interface PartialRepayProps {
@@ -79,7 +80,8 @@ interface PartialRepayProps {
  * by the outflow policy's guard, read again right before the prompt.
  */
 export function PartialRepay(props: PartialRepayProps) {
-  const key = partialKey(props.loanId);
+  const flowScope = useFlowScope();
+  const key = partialKey(flowScope, props.loanId);
   const entry = useTxEntry(key);
   const [amount, setAmount] = useStoredValue<bigint>(`${key}:amount`);
   if (amount === null && !holdsFlow(entry.phase)) return <PartialForm {...props} onChosen={setAmount} />;
@@ -90,7 +92,8 @@ export function PartialRepay(props: PartialRepayProps) {
  *  protocol's own bounds. */
 function PartialForm({ loanId, chain, own, meta, asset, principal, onClose, onChosen }: PartialRepayProps & { onChosen: (v: bigint) => void }) {
   const { text, format } = useCopy();
-  const key = partialKey(loanId);
+  const flowScope = useFlowScope();
+  const key = partialKey(flowScope, loanId);
   const [input, setInput] = useStoredValue<string>(`${key}:input`);
   const [asked, setAsked] = useState(false);
   const [floor, setFloor] = useState<bigint | null | undefined>(undefined);
@@ -208,7 +211,8 @@ function PartialFlow({ loanId, chain, own, meta, amount, onChangeAmount, onClose
   const diamond = chain.diamondAddress;
   const account = own.account;
   const identity = reviewIdentity(own);
-  const flowKey = partialKey(loanId);
+  const flowScope = useFlowScope();
+  const flowKey = partialKey(flowScope, loanId);
   const [review, setReview] = useStoredValue<PartialReview>(`${flowKey}:review`);
   const [, setInput] = useStoredValue<string>(`${flowKey}:input`);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -351,20 +355,20 @@ function PartialFlow({ loanId, chain, own, meta, amount, onChangeAmount, onClose
     // The part payment's own log, not the principal at the block: another
     // transaction later in that block (a liquidation) can move it on.
     const principal = partialPrincipalAfter(logs, diamond, loanId);
-    if (principal === null) legs.push({ status: 'not-done', label: format('partial.legPrincipal', { amount: exact(asset, expected) }), reason: text('partial.notPaid') });
+    if (principal === null) legs.push(missing(format('partial.legPrincipal', { amount: exact(asset, expected) }), text('partial.notPaid')));
     else {
       const label = format('partial.legPrincipal', { amount: tokenAmount(principal, asset, meta, format) });
       legs.push(
         principal === expected
           ? { status: 'done', label }
-          : { status: 'not-done', label, reason: format('partial.principalOther', { amount: exact(asset, principal), expected: exact(asset, expected) }) },
+          : { status: 'done', label, note: format('partial.principalOther', { amount: exact(asset, principal), expected: exact(asset, expected) }) },
       );
     }
     const low = r.amount + (r.interestExact ? r.interestNow : 0n);
     if (r.source === 'vault') {
       legs.push(
         await repaidFromVaultLeg(
-          { logs, diamond, loanId, payer: account, repaid: principal !== null, low, high: r.totalBy, by: r.payoff.by },
+          { logs, diamond, loanId, payer: account, low, high: r.totalBy, by: r.payoff.by },
           at,
           { amount: (v) => tokenAmount(v, asset, meta, format), exact: (v) => exact(asset, v) },
           copy,
@@ -382,7 +386,7 @@ function PartialFlow({ loanId, chain, own, meta, amount, onChangeAmount, onClose
     if (paid >= low && paid <= r.totalBy) legs.push({ status: 'done', label: paidLabel });
     else
       legs.push({
-        status: paid === 0n ? 'not-done' : 'unknown',
+        status: 'unknown',
         label: paidLabel,
         reason: format('partial.paidOther', { amount: exact(asset, paid), part: exact(asset, r.amount), interest: exact(asset, r.interestBy) }),
       });
@@ -494,7 +498,7 @@ function PartialFlow({ loanId, chain, own, meta, amount, onChangeAmount, onClose
                 {b}
               </Notice>
             ))}
-            <GraceClock dates={{ maturity: review.maturity, graceEnd: review.graceEnd, chainNow: review.payoff.chainNow, chainReadAt: review.payoff.chainReadAt }} />
+            <GraceClock inFull={false} dates={{ maturity: review.maturity, graceEnd: review.graceEnd, chainNow: review.payoff.chainNow, chainReadAt: review.payoff.chainReadAt }} />
             <WhyLink summaryKey="partial.whySummary" detailKey="partial.why" />
             <button type="button" className="btn btn-link" onClick={changeAmount} data-testid="partial-change">
               {text('partial.changeAmount')}

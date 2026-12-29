@@ -21,8 +21,12 @@ import {
   Bell,
   CircleDot,
   CalendarClock,
+  CalendarPlus,
   CheckCircle2,
   Coins,
+  FileCheck,
+  Gavel,
+  FilePen,
   FileText,
   Gift,
   Handshake,
@@ -36,6 +40,7 @@ import {
   Siren,
   TrendingDown,
   type LucideIcon,
+  Undo2,
 } from 'lucide-react';
 import { useActiveChain } from '../chain/useActiveChain';
 import { useNotifications } from '../data/notifications';
@@ -51,6 +56,8 @@ import { copy } from '../content/copy';
 import { isReconciledNotification } from '@vaipakam/lib/notificationProvenance';
 import { NotificationTermsDetail } from './NotificationTermsDetail';
 import { NotificationGatherDetail } from './NotificationGatherDetail';
+import { NotificationRefillDetail, REFILL_ROW_KINDS } from './NotificationRefillDetail';
+import { NotificationLoanChangeDetail } from './NotificationLoanChangeDetail';
 import { LinkChannelPrompt } from './LinkChannelPrompt';
 import { TERMS_ROW_KINDS, recordPartyOf } from '../lib/termsNotification';
 
@@ -62,6 +69,8 @@ const KIND_ICON: Record<string, LucideIcon> = {
   partial_repay: Coins,
   loan_repaid: CheckCircle2,
   loan_defaulted: AlertTriangle,
+  last_sale_started: Gavel,
+  nft_sale_started: Gavel,
   internal_matched: Repeat,
   // #2101 — an ending a correction found, with the cause unestablished.
   // Deliberately NOT the repaid tick or the default warning: both would
@@ -88,6 +97,16 @@ const KIND_ICON: Record<string, LucideIcon> = {
   protection_step: ShieldAlert,
   // #3808 — a loan queued to join a borrowing on a protected account.
   borrowing_gather: Layers,
+  // #4534 — the refill of a borrowing's collateral reserve.
+  refill_rule_set: FileText,
+  reserve_refilled: Coins,
+  refill_skipped: AlertTriangle,
+  refill_rule_ended: AlertTriangle,
+  // #4192 — an open loan's terms, and one side's step on them.
+  loan_extended: CalendarPlus,
+  loan_terms_agreed: FileCheck,
+  loan_change_proposed: FilePen,
+  loan_change_withdrawn: Undo2,
 };
 
 /** RL-3 — a reward-entry row names no loan; it opens the Claim Center, where
@@ -347,6 +366,8 @@ function NotificationRow({
           <span className="notif-row-sub">{sub}</span>
         ) : null}
         {isGather ? <NotificationGatherDetail row={row} /> : null}
+        {REFILL_ROW_KINDS.has(row.kind) ? <NotificationRefillDetail row={row} onNavigate={onNavigate} /> : null}
+        <NotificationLoanChangeDetail row={row} />
         {hasTerms ? <NotificationTermsDetail row={row} /> : null}
         {correction ? (
           <span className="notif-row-sub">{copy.notifications.correctionNote}</span>

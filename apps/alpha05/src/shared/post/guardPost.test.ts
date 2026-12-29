@@ -87,7 +87,7 @@ describe('receipt and outcome', () => {
   it('reads the guard the post recorded for the offer it made', () => {
     expect(guardPostLeg({ guardBps: null }, [], DIAMOND, 7n, copy)).toEqual([]);
     expect(guardPostLeg({ guardBps: 500 }, [log(7n, 500)], DIAMOND, 7n, copy)[0]).toMatchObject({ status: 'done' });
-    expect(guardPostLeg({ guardBps: 500 }, [log(7n, 400)], DIAMOND, 7n, copy)[0]).toMatchObject({ status: 'not-done', reason: 'priceGuard.legMissing' });
-    expect(guardPostLeg({ guardBps: 500 }, [log(7n, 500)], DIAMOND, null, copy)[0]).toMatchObject({ status: 'not-done' });
+    expect(guardPostLeg({ guardBps: 500 }, [log(7n, 400)], DIAMOND, 7n, copy)[0]).toMatchObject({ status: 'unknown', reason: 'priceGuard.legMissing' });
+    expect(guardPostLeg({ guardBps: 500 }, [log(7n, 500)], DIAMOND, null, copy)[0]).toMatchObject({ status: 'unknown' });
   });
 });

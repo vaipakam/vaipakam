@@ -106,6 +106,11 @@ library LibPausable {
         // started, stamped by {pause}. The escape rule reads this, so a change
         // made during a pause can neither open nor close that pause's escape.
         uint32 escapeGraceAtPause;
+        // #4230 — how many manual pauses have begun. A repeat {pause} during
+        // one is not another pause and does not move it, unlike
+        // `pauseTransitions`; two pauses never share a number, although two may
+        // open the escape at the same second.
+        uint64 manualPauses;
     }
 
     /// @dev #2744 — the default gap between the end of one auto-pause window
@@ -301,7 +306,10 @@ library LibPausable {
         // #3173 — a manual pause keeps the escape period in force when it
         // starts. A repeat `pause` during the same manual pause keeps both its
         // interval (above) and its period, so it cannot re-time the escape.
-        if (!ps.paused) ps.escapeGraceAtPause = SafeCast.toUint32(_escapeGrace(ps));
+        if (!ps.paused) {
+            ps.escapeGraceAtPause = SafeCast.toUint32(_escapeGrace(ps));
+            ++ps.manualPauses;
+        }
         ps.paused = true;
         ps.lastPauseBoundaryAt = SafeCast.toUint64(block.timestamp);
         ++ps.pauseTransitions;
@@ -606,7 +614,7 @@ library LibPausable {
     ///         unpaused time at each interval's start rises with the log, so
     ///         the last interval that starts before `active` is reached is the
     ///         one whose whole length the answer carries. A pause still in
-    ///         force counts as ending now, the same horizon the loan clock's
+    ///         force, timed or not, counts as ending now, the same horizon the loan clock's
     ///         pause credit uses ({LibLoanClock.pauseCredit}).
     function timeAtActiveSeconds(uint256 active) internal view returns (uint256) {
         uint256 lo;
@@ -620,7 +628,8 @@ library LibPausable {
         }
         if (lo == 0) return active;
         PauseInterval memory iv = pauseIntervalAt(lo - 1);
-        uint256 end = iv.end == OPEN_END ? block.timestamp : uint256(iv.end);
+        // An open pause, or a timed one whose planned end is still ahead, ends now.
+        uint256 end = uint256(iv.end) < block.timestamp ? uint256(iv.end) : block.timestamp;
         if (end < iv.start) end = iv.start;
         return active + uint256(iv.pausedBefore) + (end - uint256(iv.start));
     }
@@ -660,6 +669,25 @@ library LibPausable {
         (bool found, PauseInterval memory tail) = _unlogged(ps);
         if (found) return tail.start;
         return ps.pauseIntervals[ps.pauseIntervals.length - 1].start;
+    }
+
+    /// @notice When the last pause ended: an unpause, or an auto-pause window
+    ///         that ran out by itself. Zero while a pause is running and when
+    ///         the protocol was never paused.
+    /// @dev    Read from the interval log, because {lastPauseBoundaryAt} is
+    ///         the START of a window that ran out: nothing restamps it then.
+    function lastPauseEndedAt() internal view returns (uint64) {
+        PausableStorage storage ps = _storage();
+        uint256 n = ps.pauseIntervals.length;
+        if (n == 0) return 0;
+        uint64 end = ps.pauseIntervals[n - 1].end;
+        return end > block.timestamp ? 0 : end;
+    }
+
+    /// @notice How many manual pauses have begun: the number of the one in
+    ///         force, while one is.
+    function manualPauses() internal view returns (uint64) {
+        return _storage().manualPauses;
     }
 
     /// @dev Block-timestamp at which the pause STATE last changed (pause /

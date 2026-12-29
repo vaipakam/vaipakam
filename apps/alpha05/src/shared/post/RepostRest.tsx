@@ -1,6 +1,6 @@
 import { useNavigate } from 'react-router-dom';
 import { useCopy } from '../copy/useCopy';
-import type { StoredOffer } from '../offers/acceptTerms';
+import type { SingleOffer } from '../offers/acceptTerms';
 import { tokenAmount, type TokenMetaMap } from '../reads/tokens';
 import { useStoredValue } from '../tx/txStore';
 import { formatUtc } from '../ui/format';
@@ -20,7 +20,7 @@ type Hex = `0x${string}`;
  * terms) and opens it; the new term and expiry are worked out at review from
  * the chain's clock, and nothing is posted without that review.
  */
-export function RepostRest({ offer, viewer, chainId, meta }: { offer: StoredOffer; viewer: Hex; chainId: number; meta: TokenMetaMap | null }) {
+export function RepostRest({ offer, viewer, chainId, meta }: { offer: SingleOffer; viewer: Hex; chainId: number; meta: TokenMetaMap | null }) {
   const { text, format } = useCopy();
   const navigate = useNavigate();
   const now = useNow();

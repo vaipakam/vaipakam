@@ -3,12 +3,17 @@
 pragma solidity ^0.8.29;
 
 import {LibTestListCase} from "./helpers/LibTestListCase.sol";
+import {LibTestProtection} from "./helpers/LibTestProtection.sol";
+import {LibProtectedAccount} from "../src/libraries/LibProtectedAccount.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
 import {LibTestVaultBeacon} from "./helpers/LibTestVaultBeacon.sol";
 
 import {SetupTest} from "./SetupTest.t.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
+import {LibGraceSchedule} from "../src/libraries/LibGraceSchedule.sol";
 import {NFTPrepayListingFacet} from "../src/facets/NFTPrepayListingFacet.sol";
+import {GraceNftSaleFacet} from "../src/facets/GraceNftSaleFacet.sol";
+import {LibNftSale} from "../src/libraries/LibNftSale.sol";
 import {NFTPrepayAutoListFacet} from "../src/facets/NFTPrepayAutoListFacet.sol";
 import {PrepayListingFacet} from "../src/facets/PrepayListingFacet.sol";
 import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
@@ -37,15 +42,15 @@ import {LibTestListingExecutor} from "./helpers/LibTestListingExecutor.sol";
  *         for `NFTPrepayAutoListFacet.autoListAtFloorOnGrace` + the
  *         opt-out lifecycle on `NFTPrepayListingFacet`.
  *
+ *         Since the falling price (#3334) the step starts the loan's sale
+ *         once and then keeps its order on the price. The purchase itself is
+ *         in {GraceNftSaleTest}.
+ *
  *         Test buckets:
  *           1. Precondition revert paths (grace window, status,
  *              caller-eligibility, config gates).
- *           2. Case A (fresh post) — happy path: records the order
- *              at the buffered live floor (`pctx.lenderLeg` +
- *              `pctx.treasuryLeg`).
- *           3. Case B (rotation) — strict-shortfall B-cond-2 fires
- *              when the order's proceeds leg (#2876: the ask net of
- *              its fee legs) is below the live floor.
+ *           2. The sale's own order: the falling price, part by part.
+ *           3. Beside a listing already there: what gives way and when.
  *           4. Opt-out lifecycle:
  *              - `cancelPrepayListing` during grace SETS the flag.
  *              - `cancelPrepayListing` OUTSIDE grace does NOT set it.
@@ -116,6 +121,7 @@ contract NFTPrepayAutoListFacetTest is SetupTest {
             .setPrepayListingAutoListConduitKey(conduitKey);
         ConfigFacet(address(diamond))
             .setPrepayListingDutchGraceMarginSec(3600); // 1 hour
+        GraceNftSaleFacet(address(diamond)).setNftSaleEnabled(true);
         vm.stopPrank();
     }
 
@@ -153,7 +159,7 @@ contract NFTPrepayAutoListFacetTest is SetupTest {
     function _warpIntoGrace() internal {
         LibVaipakam.Loan memory loan = _baseLoan();
         uint256 loanEnd = uint256(loan.startTime) + (uint256(loan.durationDays) * 1 days);
-        uint256 grace = LibVaipakam.gracePeriod(loan.durationDays);
+        uint256 grace = LibGraceSchedule.period(loan.durationDays, 0);
         vm.warp(loanEnd + grace / 2);
     }
 
@@ -168,7 +174,7 @@ contract NFTPrepayAutoListFacetTest is SetupTest {
         vm.prank(keeperCaller);
         vm.expectRevert(
             abi.encodeWithSelector(
-                NFTPrepayAutoListFacet.GraceNotStarted.selector,
+                LibNftSale.GraceNotStarted.selector,
                 LOAN_ID,
                 block.timestamp,
                 loanEnd
@@ -181,14 +187,14 @@ contract NFTPrepayAutoListFacetTest is SetupTest {
         _scaffoldActiveLoan();
         LibVaipakam.Loan memory loan = _baseLoan();
         uint256 loanEnd = uint256(loan.startTime) + (uint256(loan.durationDays) * 1 days);
-        uint256 grace = LibVaipakam.gracePeriod(loan.durationDays);
+        uint256 grace = LibGraceSchedule.period(loan.durationDays, 0);
         uint256 gracePeriodEnd = loanEnd + grace;
         vm.warp(gracePeriodEnd);
 
         vm.prank(keeperCaller);
         vm.expectRevert(
             abi.encodeWithSelector(
-                NFTPrepayAutoListFacet.GraceExpired.selector,
+                LibNftSale.GraceExpired.selector,
                 LOAN_ID,
                 gracePeriodEnd,
                 gracePeriodEnd
@@ -208,217 +214,294 @@ contract NFTPrepayAutoListFacetTest is SetupTest {
         LibTestPriceGuard.setAddress(address(diamond), PriceGuardState.Kind.SequencerFeed, address(feed));
 
         vm.prank(keeperCaller);
-        vm.expectRevert(NFTPrepayAutoListFacet.SequencerUnhealthy.selector);
+        vm.expectRevert(LibNftSale.SequencerUnhealthy.selector);
         NFTPrepayAutoListFacet(address(diamond)).autoListAtFloorOnGrace(LOAN_ID);
 
         // Back up: still refused for the hour of recovery, then it posts.
-        feed.setStatus(0, block.timestamp);
-        vm.warp(block.timestamp + 30 minutes);
+        feed.setStatus(0, vm.getBlockTimestamp());
+        skip(30 minutes);
         vm.prank(keeperCaller);
-        vm.expectRevert(NFTPrepayAutoListFacet.SequencerUnhealthy.selector);
+        vm.expectRevert(LibNftSale.SequencerUnhealthy.selector);
         NFTPrepayAutoListFacet(address(diamond)).autoListAtFloorOnGrace(LOAN_ID);
 
-        vm.warp(block.timestamp + 30 minutes);
+        skip(30 minutes);
         vm.prank(keeperCaller);
         NFTPrepayAutoListFacet(address(diamond)).autoListAtFloorOnGrace(LOAN_ID);
-        assertEq(mockExecutor.recordedCallAt(0).mode, PREPAY_MODE_FIXED_PRICE, "posts once the window ends");
+        assertEq(mockExecutor.recordedCallAt(0).mode, PREPAY_MODE_DUTCH, "posts once the window ends");
     }
 
-    function test_autoList_revertsForCurrentPositionHolder() public {
+    /// @dev Anyone may start the sale, the borrower position's holder included.
+    function test_autoList_theHolderMayStartItToo() public {
         _scaffoldActiveLoan();
         _warpIntoGrace();
-
-        // The caller IS the borrower-position holder → not eligible
-        // (§18.7: borrower has their own `postPrepayListing` entry).
         vm.prank(borrowerHolder);
-        vm.expectRevert(
-            abi.encodeWithSelector(
-                NFTPrepayAutoListFacet.NotEligibleAutoLister.selector,
-                borrowerHolder
-            )
-        );
+        NFTPrepayAutoListFacet(address(diamond)).autoListAtFloorOnGrace(LOAN_ID);
+        assertTrue(_sale().ownOrder, "the sale runs on its own order");
+    }
+
+    function test_autoList_revertsWhileTheSwitchIsOff() public {
+        _scaffoldActiveLoan();
+        _warpIntoGrace();
+        vm.prank(owner);
+        GraceNftSaleFacet(address(diamond)).setNftSaleEnabled(false);
+        vm.prank(keeperCaller);
+        vm.expectRevert(LibNftSale.NftSaleOff.selector);
         NFTPrepayAutoListFacet(address(diamond)).autoListAtFloorOnGrace(LOAN_ID);
     }
 
     function test_autoList_revertsWhenBorrowerOptedOut() public {
         _scaffoldActiveLoan();
         _warpIntoGrace();
-
-        // Force the opt-out flag set without exercising the
-        // cancelPrepayListing flow (which would also clear the
-        // orderHash; here we want to test the gate in isolation).
-        TestMutatorFacet(address(diamond))
-            .setPrepayListingAutoListOptedOut(LOAN_ID, true);
-
+        TestMutatorFacet(address(diamond)).setPrepayListingAutoListOptedOut(LOAN_ID, true);
         vm.prank(keeperCaller);
-        vm.expectRevert(
-            abi.encodeWithSelector(
-                NFTPrepayAutoListFacet.AutoListBorrowerOptedOut.selector,
-                LOAN_ID
-            )
-        );
+        vm.expectRevert(abi.encodeWithSelector(LibNftSale.AutoListBorrowerOptedOut.selector, LOAN_ID));
         NFTPrepayAutoListFacet(address(diamond)).autoListAtFloorOnGrace(LOAN_ID);
     }
 
-    function test_autoList_revertsWhenAutoListConduitNotConfigured() public {
+    /// @notice What the marketplace needs is not what the sale needs: with no
+    ///         conduit the sale starts, says why it has no order, and the
+    ///         order follows once the conduit is there.
+    function test_autoList_noConduit_theSaleStartsWithoutAnOrder() public {
         _scaffoldActiveLoan();
         _warpIntoGrace();
-
-        // Clear the conduit key so Case A blocks at the config gate.
         vm.prank(owner);
         ConfigFacet(address(diamond)).setPrepayListingAutoListConduitKey(bytes32(0));
+
+        vm.expectEmit(true, true, true, true, address(diamond));
+        emit NFTPrepayAutoListFacet.NftSaleOrderNotPosted(
+            LOAN_ID, NFTPrepayAutoListFacet.AutoListConduitNotConfigured.selector
+        );
+        _list();
+        GraceNftSaleFacet.NftSaleView memory v = _sale();
+        assertTrue(v.started, "the sale runs");
+        assertEq(v.orderHash, bytes32(0), "with no order");
+        assertEq(v.refusal.length, 0, "and the NFT can be bought");
 
         vm.prank(keeperCaller);
         vm.expectRevert(NFTPrepayAutoListFacet.AutoListConduitNotConfigured.selector);
         NFTPrepayAutoListFacet(address(diamond)).autoListAtFloorOnGrace(LOAN_ID);
+
+        vm.prank(owner);
+        ConfigFacet(address(diamond)).setPrepayListingAutoListConduitKey(conduitKey);
+        _list();
+        assertTrue(_sale().ownOrder, "the order follows");
+        assertEq(_sale().startedAt, v.startedAt, "the sale did not start again");
     }
 
-    // ─── 2. Case A (fresh post) happy path ──────────────────────────────
-
-    function test_autoList_caseA_postsAtFloorWhenNoListingExists() public {
+    /// @dev The part posting the order is the Diamond's own step.
+    function test_postNftSaleOrder_onlyTheDiamond() public {
         _scaffoldActiveLoan();
         _warpIntoGrace();
-
         vm.prank(keeperCaller);
-        NFTPrepayAutoListFacet(address(diamond)).autoListAtFloorOnGrace(LOAN_ID);
-
-        // The mock recorded the post at the buffered live floor.
-        MockListingExecutorRecorder.RecordedCall memory rc =
-            mockExecutor.recordedCallAt(0);
-        IVaipakamPrepayContext.PrepayContext memory pctx =
-            IVaipakamPrepayContext(address(diamond))
-                .getPrepayContext(LOAN_ID, block.timestamp);
-
-        assertEq(rc.mode, PREPAY_MODE_FIXED_PRICE, "Case A posts fixed-price");
-        assertEq(rc.endAskPrice, rc.askPrice, "endAskPrice == askPrice");
-        assertEq(rc.auctionEndTime, 0, "auctionEndTime sentinel 0");
-        assertEq(rc.feeLegs.length, 0, "auto-list posts protocol-only");
-        // pctx.lenderLeg = principal + accrued interest (> 0 in grace).
-        assertGt(pctx.lenderLeg, 0, "live lender leg");
-        // Floor = (lender + treasury) * (10_000 + buffer) / 10_000; with
-        // no fee legs the order's proceeds leg is the whole ask (#2876).
-        uint256 expectedFloor =
-            ((pctx.lenderLeg + pctx.treasuryLeg)
-                * (10_000 + TEST_BUFFER_BPS)) / 10_000;
-        assertEq(rc.askPrice, expectedFloor, "askPrice == floor(lender+treasury, buffer)");
-        // Diamond bookkeeping updated.
-        assertEq(
-            NFTPrepayListingFacet(address(diamond)).getPrepayListingOrderHash(LOAN_ID),
-            rc.orderHash,
-            "diamond pinned the new orderHash"
-        );
+        vm.expectRevert(NFTPrepayAutoListFacet.OnlyDiamondInternal.selector);
+        NFTPrepayAutoListFacet(address(diamond)).postNftSaleOrder(LOAN_ID, keeperCaller);
     }
 
-    /// #656c — Case-A fresh post against a TRANSFERRED borrower position.
-    /// The loan is still anchored to the original opener (`borrowerHolder`,
-    /// whose vault holds the collateral per `setUp`), but the borrower-
-    /// position NFT now lives with a different `transferee`. The auto-list
-    /// creation path must consolidate the borrower side to the current
-    /// holder BEFORE it caches the vault, so the fresh listing binds the
-    /// transferee's vault — not the departed opener's — and the position is
-    /// not left locked out of consolidation under the new listing hash.
-    function test_autoList_caseA_transferredPosition_consolidatesToHolder() public {
-        // Anchor the loan to the original opener (`borrowerHolder`, whose
-        // vault already holds the collateral per `setUp`), but mint the
-        // borrower-position NFT to a DIFFERENT current holder — i.e. the
-        // position was transferred on the secondary market and `loan.borrower`
-        // still points at the opener (the #656c pre-consolidation divergence).
-        address transferee = makeAddr("transfereeHolder");
-        address transfereeVault =
-            VaultFactoryFacet(address(diamond)).getOrCreateUserVault(transferee);
+    // ─── 2. The sale's own order ────────────────────────────────────────
 
-        LibVaipakam.Loan memory loan = _baseLoan(); // loan.borrower == borrowerHolder
-        TestMutatorFacet(address(diamond)).setLoan(LOAN_ID, loan);
-        TestMutatorFacet(address(diamond)).mintNFTRaw(transferee, BORROWER_TOKEN_ID);
-        TestMutatorFacet(address(diamond)).mintNFTRaw(makeAddr("loanLender"), LENDER_TOKEN_ID);
-
-        _warpIntoGrace();
-
-        // Keeper (not the holder) triggers the auto-list.
-        vm.prank(keeperCaller);
-        NFTPrepayAutoListFacet(address(diamond)).autoListAtFloorOnGrace(LOAN_ID);
-
-        // The #656c hook fired before the vault was cached: the borrower side
-        // re-anchored to the current holder, the collateral physically moved
-        // into the holder's vault, and a listing was pinned (bound to that
-        // holder's vault, since the order's offerer is resolved from
-        // `userVaipakamVaults[loan.borrower]` after the re-anchor).
-        assertEq(
-            LoanFacet(address(diamond)).getLoanDetails(LOAN_ID).borrower,
-            transferee,
-            "borrower side re-anchored to the current holder"
-        );
-        assertEq(
-            collateralNFT.ownerOf(COLLATERAL_TOKEN_ID),
-            transfereeVault,
-            "collateral moved into the current holder's vault"
-        );
-        assertTrue(
-            NFTPrepayListingFacet(address(diamond)).getPrepayListingOrderHash(LOAN_ID)
-                != bytes32(0),
-            "listing created against the holder's vault"
-        );
-    }
-
-    // ─── 3. Case B (rotation) — B-cond-2 strict shortfall fires ─────────
-
-    function test_autoList_caseB_rotatesOnProceedsShort() public {
+    function test_autoList_postsAFallingOrderAtTheSalesPrice() public {
         _scaffoldActiveLoan();
         _warpIntoGrace();
+        _list();
 
-        // Stage an existing listing with the mock + pin its diamond
-        // bookkeeping so the auto-list reads it as Case B.
-        bytes32 staleOrderHash = keccak256("stale-fixed-price-listing");
-        TestMutatorFacet(address(diamond))
-            .setPrepayListingOrderHash(LOAN_ID, staleOrderHash);
-        TestMutatorFacet(address(diamond))
-            .setPrepayListingExecutor(LOAN_ID, address(mockExecutor));
+        MockListingExecutorRecorder.RecordedCall memory rc = mockExecutor.recordedCallAt(0);
+        GraceNftSaleFacet.NftSaleView memory v = _sale();
+        assertEq(rc.mode, PREPAY_MODE_DUTCH, "it falls");
+        assertEq(rc.askPrice, v.price, "from the sale's price now");
+        assertGt(v.price, 100 ether * 1024, "far above the debt");
+        assertLt(rc.endAskPrice, rc.askPrice, "to a lower one");
+        assertGt(rc.endAskPrice, v.endPrice, "still above the end price at the end of the part");
+        assertEq(rc.auctionEndTime, block.timestamp + v.pieceEndsAt, "until the part ends");
+        assertEq(rc.feeLegs.length, 0, "with no fee of anyone's");
+        assertEq(v.orderHash, rc.orderHash, "pinned as the loan's listing");
+        assertTrue(v.ownOrder);
 
-        // Stage the executor's per-order state directly. A 1-ether ask
-        // with no fee legs pays 1 ether of proceeds, far below the live
-        // floor (100-ether principal) → B-cond-2 fires.
-        mockExecutor.setOrderContext(
-            staleOrderHash,
-            PREPAY_MODE_FIXED_PRICE,
-            1 ether,           // askPrice (arbitrary above zero)
-            1 ether,           // endAskPrice
-            uint64(block.timestamp - 1 days), // startTime
-            0                  // auctionEndTime sentinel
-        );
-
-        // Lock the NFT manually since the stale listing pre-locked it.
-        // (Auto-list rotation expects the lock to already be in place
-        // from the original post.)
-        // NOTE: TestMutatorFacet may not expose the lock setter, so
-        // we tolerate the auto-list path's unwire call assuming the
-        // lock state. If unwire's vault revoke reverts, the test
-        // helper would need an additional mutator. The happy-path
-        // assertion here is that the facet at least DECIDES to
-        // rotate (B-cond-2 gate fires) rather than reverting
-        // AlreadyAtOrBelowFloor.
-
+        // Nothing to do while the order is on its part of the fall.
         vm.prank(keeperCaller);
-        try NFTPrepayAutoListFacet(address(diamond)).autoListAtFloorOnGrace(LOAN_ID) {
-            // Rotation succeeded — pin the new orderHash differs
-            // from the stale one.
-            bytes32 newHash =
-                NFTPrepayListingFacet(address(diamond)).getPrepayListingOrderHash(LOAN_ID);
-            assertTrue(newHash != bytes32(0), "rotation pinned a new hash");
-            assertTrue(newHash != staleOrderHash, "rotation replaced the stale hash");
-        } catch (bytes memory revertData) {
-            // Acceptable failure: vault unwire fails because the lock
-            // wasn't actually established. The REAL pin here is that
-            // it did NOT revert AutoListAlreadyAtOrBelowFloor — that
-            // would mean B-cond-2 didn't fire when it should have.
-            bytes4 selector;
-            assembly {
-                selector := mload(add(revertData, 32))
-            }
-            assertTrue(
-                selector != NFTPrepayAutoListFacet.AutoListAlreadyAtOrBelowFloor.selector,
-                "B-cond-2 must fire on a proceeds shortfall"
-            );
-        }
+        vm.expectRevert(abi.encodeWithSelector(NFTPrepayAutoListFacet.NftSaleOrderCurrent.selector, LOAN_ID));
+        NFTPrepayAutoListFacet(address(diamond)).autoListAtFloorOnGrace(LOAN_ID);
+
+        // The part over, the next one follows, from where the price is.
+        vm.warp(rc.auctionEndTime);
+        _list();
+        rc = mockExecutor.recordedCallAt(1);
+        assertEq(rc.askPrice, _sale().price, "the next part starts at the price");
+        assertEq(mockExecutor.clearCallCount(), 1, "the ended order was cleared");
+    }
+
+    /// @notice An account whose owner wallet was replaced: its own older
+    ///         listing never fills. The grace-period sale, a forced close that
+    ///         anyone starts, takes the listing's place and goes on, as the
+    ///         ERC-20 sale's does.
+    function test_replacedAccount_itsListingNeverFills_andTheSaleGoesOn() public {
+        _scaffoldActiveLoan();
+        _warpIntoGrace();
+        // Below what is owed, so the sale's order replaces it at once.
+        _ownListing(PREPAY_MODE_FIXED_PRICE, 1 ether, 1 ether, block.timestamp, 0, new FeeLeg[](0));
+        // The grant covers only what the vault holds pledged for the loan.
+        TestMutatorFacet(address(diamond)).setLoanCollateralLienRaw(
+            LOAN_ID, borrowerHolder, address(collateralNFT), COLLATERAL_TOKEN_ID, 1, LibVaipakam.AssetType.ERC721
+        );
+        LibTestProtection.mockReplaced(address(diamond), borrowerHolder, makeAddr("newController"));
+        vm.expectRevert(abi.encodeWithSelector(LibProtectedAccount.PositionNftsLocked.selector, borrowerHolder));
+        vm.prank(address(mockExecutor));
+        PrepayListingFacet(address(diamond)).executorOpenListingGrant(LOAN_ID, 0, conduit);
+
+        _list();
+        assertTrue(_sale().ownOrder, "the sale runs on its own order");
+        vm.prank(address(mockExecutor));
+        PrepayListingFacet(address(diamond)).executorOpenListingGrant(LOAN_ID, 0, conduit);
+    }
+
+    /// @dev A listing of the borrower's own, as its post left it.
+    function _ownListing(uint8 mode, uint256 ask, uint256 endAsk, uint256 from, uint256 until, FeeLeg[] memory legs)
+        internal
+        returns (bytes32 h)
+    {
+        h = keccak256("the borrower's own listing");
+        TestMutatorFacet(address(diamond)).lockNFTRaw(
+            BORROWER_TOKEN_ID, LibPositionNFT.RouteReason.PrepayCollateralListing
+        );
+        mockExecutor.recordOrder(h, LOAN_ID, conduit, conduitKey, 1, from, ask, endAsk, until, mode, legs);
+        TestMutatorFacet(address(diamond)).setPrepayListingOrderHash(LOAN_ID, h);
+        TestMutatorFacet(address(diamond)).setPrepayListingExecutor(LOAN_ID, address(mockExecutor));
+    }
+
+    /// @notice A cheaper listing stays for as long as the sale asks more, and
+    ///         gives way when the price reaches it.
+    function test_autoList_theBorrowersListingStaysUntilThePriceReachesIt() public {
+        _scaffoldActiveLoan();
+        _warpIntoGrace();
+        uint256 ask = 1_000 ether;
+        bytes32 own = _ownListing(PREPAY_MODE_FIXED_PRICE, ask, ask, block.timestamp, 0, new FeeLeg[](0));
+
+        vm.expectEmit(true, true, true, true, address(diamond));
+        emit NFTPrepayAutoListFacet.NftSaleOrderNotPosted(
+            LOAN_ID, NFTPrepayAutoListFacet.NftSaleOrderCurrent.selector
+        );
+        _list();
+        assertEq(_sale().orderHash, own, "the borrower's listing stands");
+        assertFalse(_sale().ownOrder);
+        assertGt(_sale().price, ask);
+
+        while (_sale().price > ask) skip(10 minutes);
+        _list();
+        assertTrue(_sale().ownOrder, "the price reached it");
+        assertEq(mockExecutor.lastClearedOrderHash(), own, "and it gave way");
+    }
+
+    /// @dev A listing that no longer covers what is owed can't sell, so it
+    ///      never holds the sale's order back.
+    function test_autoList_replacesAListingBelowWhatIsOwed() public {
+        _scaffoldActiveLoan();
+        _warpIntoGrace();
+        _ownListing(PREPAY_MODE_FIXED_PRICE, 1 ether, 1 ether, block.timestamp, 0, new FeeLeg[](0));
+        _list();
+        assertTrue(_sale().ownOrder);
+    }
+
+    function test_autoList_replacesAnExpiredFallingListing() public {
+        _scaffoldActiveLoan();
+        _warpIntoGrace();
+        _ownListing(
+            PREPAY_MODE_DUTCH, 900 ether, 800 ether, block.timestamp - 2 days, block.timestamp - 1 hours, new FeeLeg[](0)
+        );
+        _list();
+        assertTrue(_sale().ownOrder);
+    }
+
+    /// @notice The fees a listing names (its collection's) follow it onto the
+    ///         sale's order, in the same share of the price.
+    function test_autoList_keepsTheFeesInTheirShare() public {
+        _scaffoldActiveLoan();
+        _warpIntoGrace();
+        // 5 of 100 on top of what the loan gets, on a listing above the price.
+        FeeLeg[] memory legs = new FeeLeg[](1);
+        legs[0] = FeeLeg({recipient: makeAddr("creator"), startAmount: 50_000 ether, endAmount: 50_000 ether});
+        _ownListing(PREPAY_MODE_FIXED_PRICE, 1_050_000 ether, 1_050_000 ether, block.timestamp, 0, legs);
+        _list();
+        MockListingExecutorRecorder.RecordedCall memory rc = mockExecutor.recordedCallAt(1);
+        uint256 price = _sale().price;
+        assertEq(rc.feeLegs.length, 1);
+        assertEq(rc.feeLegs[0].recipient, makeAddr("creator"));
+        assertApproxEqAbs(rc.feeLegs[0].startAmount, price / 20, 1);
+        assertEq(rc.askPrice, price + rc.feeLegs[0].startAmount, "the loan still gets the whole price");
+        assertGt(rc.feeLegs[0].startAmount, rc.feeLegs[0].endAmount, "the fee falls with it");
+    }
+
+    /// @notice #3205 (#3318 Codex r3 P1): a listing whose borrower position
+    ///         moved since it was posted belongs to the former holder, so it is
+    ///         cancelled whole and none of its fees is kept.
+    function test_autoList_movedPosition_cancelsFormerHoldersListing_keepsNoTerms() public {
+        _scaffoldActiveLoan();
+        FeeLeg[] memory legs = new FeeLeg[](1);
+        legs[0] = FeeLeg({recipient: borrowerHolder, startAmount: 5 ether, endAmount: 5 ether});
+        bytes32 old = _ownListing(PREPAY_MODE_FIXED_PRICE, 1_000 ether, 1_000 ether, block.timestamp, 0, legs);
+        address transferee = makeAddr("newBorrowerHolder");
+        VaultFactoryFacet(address(diamond)).getOrCreateUserVault(transferee);
+        LibTestPositionNFT.move(address(diamond), BORROWER_TOKEN_ID, transferee);
+        _warpIntoGrace();
+
+        vm.expectEmit(true, true, true, true, address(diamond));
+        emit NFTPrepayAutoListFacet.PrepayListingCanceled(LOAN_ID, keeperCaller, old, 4);
+        _list();
+        assertEq(mockExecutor.clearCallCount(), 1, "the former listing was cleared");
+        assertEq(mockExecutor.lastClearedOrderHash(), old);
+        assertTrue(_sale().ownOrder, "the sale's order replaced it");
+        assertEq(mockExecutor.recordedCallAt(1).feeLegs.length, 0, "no fee of the former holder survives");
+        assertEq(LoanFacet(address(diamond)).getLoanDetails(LOAN_ID).borrower, transferee);
+    }
+
+    /// @dev A listing on an executor the platform has moved off is replaced
+    ///      by an order on the current one.
+    function test_autoList_replacesAListingOnAnOlderExecutor() public {
+        _scaffoldActiveLoan();
+        _warpIntoGrace();
+        _ownListing(PREPAY_MODE_FIXED_PRICE, 1_000 ether, 1_000 ether, block.timestamp, 0, new FeeLeg[](0));
+        MockListingExecutorRecorder fresh = new MockListingExecutorRecorder();
+        fresh.setSeaport(address(mockSeaport));
+        fresh.setApprovedConduit(conduit, true);
+        LibTestListingExecutor.bindTo(address(fresh), address(diamond));
+        vm.prank(owner);
+        PrepayListingFacet(address(diamond)).setCollateralListingExecutor(address(fresh));
+        LibTestVaultBeacon.sync(address(diamond));
+        LibTestVaultBeacon.setConduit(address(diamond), conduit, conduitKey);
+        _list();
+        assertEq(mockExecutor.clearCallCount(), 1, "cleared on the old one");
+        assertEq(fresh.recordCallCount(), 1, "posted on the new one");
+        assertTrue(_sale().ownOrder);
+    }
+
+    /// @notice Opting out ends the sale's own order and stops the sale; back
+    ///         in, the price is where it would have been.
+    function test_optOut_duringTheSale_andBack() public {
+        _scaffoldActiveLoan();
+        _warpIntoGrace();
+        _list();
+        GraceNftSaleFacet.NftSaleView memory before = _sale();
+        vm.prank(borrowerHolder);
+        NFTPrepayListingFacet(address(diamond)).optOutOfAutoList(LOAN_ID);
+        assertEq(_sale().orderHash, bytes32(0), "its order is gone");
+        assertEq(
+            _sale().refusal, abi.encodeWithSelector(LibNftSale.AutoListBorrowerOptedOut.selector, LOAN_ID), "stopped"
+        );
+        skip(3 hours);
+        vm.prank(borrowerHolder);
+        NFTPrepayListingFacet(address(diamond)).clearAutoListOptOut(LOAN_ID);
+        _list();
+        assertEq(_sale().startedAt, before.startedAt, "the same sale");
+        assertEq(_sale().ran, 3 hours, "at the price for this second");
+    }
+
+    // ─── Helpers of the sale ────────────────────────────────────────────
+
+    function _list() internal {
+        vm.prank(keeperCaller);
+        NFTPrepayAutoListFacet(address(diamond)).autoListAtFloorOnGrace(LOAN_ID);
+    }
+
+    function _sale() internal view returns (GraceNftSaleFacet.NftSaleView memory) {
+        return GraceNftSaleFacet(address(diamond)).nftSale(LOAN_ID);
     }
 
     // ─── 4. Opt-out lifecycle ───────────────────────────────────────────
@@ -537,280 +620,6 @@ contract NFTPrepayAutoListFacetTest is SetupTest {
         assertFalse(ready, "no key, not ready");
     }
 
-    // ─── 5. §18.5 B-cond completeness ───────────────────────────────────
-
-    // (round-3.13's `test_autoList_dutchDoesNotRotateWhenAtFloorAtStart`
-    //  no-op test has been DROPPED in round-3.5 against Codex round-5
-    //  P2 line 263 — the strict-`>` design correction was reverted to
-    //  `>=` after the full-term-loan + 24h-pro-rata-tick adversarial
-    //  refutation. At equality the listing now SHOULD rotate, not
-    //  no-op. See `test_autoList_dutchRotatesAtEqualityWithStartAskPrice`
-    //  below for the new positive assertion.)
-
-    /// @notice §18.12 — B-cond-1 fee-aware fixed-price ratchet. An
-    ///         existing fixed-price listing whose recorded `askPrice`
-    ///         is strictly above the live `askAtFloor + sum(feeStart)`
-    ///         must rotate down. With empty fee legs the threshold
-    ///         collapses to `existingAsk > askAtFloor`.
-    ///
-    ///         Round-3.4 against Codex round-3.2 P2 line 529 — replaces
-    ///         the round-3.4 try/catch escape hatch with explicit
-    ///         end-to-end rotation assertion. Pre-establishes the
-    ///         borrower-NFT lock via `TestMutatorFacet.lockNFTRaw` so
-    ///         the rotation's unwire path doesn't revert at the
-    ///         lock-state check, and the rotation completes cleanly
-    ///         all the way through recordOrder + wire.
-    function test_autoList_caseB_rotatesHighFixedPriceAsk() public {
-        _scaffoldActiveLoan();
-        _warpIntoGrace();
-
-        // Pre-establish the borrower-NFT lock the existing listing
-        // would have taken at post-time (round-3.4 P2 line 529 fix).
-        TestMutatorFacet(address(diamond)).lockNFTRaw(
-            BORROWER_TOKEN_ID,
-            LibPositionNFT.RouteReason.PrepayCollateralListing
-        );
-
-        // Compute the live floor to size the stale ask above it.
-        IVaipakamPrepayContext.PrepayContext memory pctx =
-            IVaipakamPrepayContext(address(diamond))
-                .getPrepayContext(LOAN_ID, block.timestamp);
-        uint256 askAtFloor =
-            ((pctx.lenderLeg + pctx.treasuryLeg) * (10_000 + TEST_BUFFER_BPS)) / 10_000;
-        // Aspirational existing ask: 50% above the live floor.
-        uint256 staleAsk = (askAtFloor * 3) / 2;
-
-        // Seed the mock with a realistic recordOrder for the stale
-        // hash so the conduit/conduitKey + askPrice + fee legs are
-        // ALL coherent at the auto-list path's read sites
-        // (`orderContextConduit` + `orderContextRead` + `orderFeeLegs`).
-        // Cheaper than 3 separate setters and
-        // mirrors the realistic state the borrower-post path would
-        // produce.
-        FeeLeg[] memory emptyFeeLegs = new FeeLeg[](0);
-        bytes32 staleOrderHash = keccak256("aspirational-fixed-price");
-        mockExecutor.recordOrder(
-            staleOrderHash,
-            LOAN_ID,
-            conduit,
-            conduitKey,
-            /* salt */ 1,
-            uint64(block.timestamp - 1 days),
-            staleAsk,                        // existingAsk > askAtFloor ⇒ B-cond-1 fires
-            staleAsk,                        // fixed-price: end == start
-            0,                               // auctionEndTime sentinel
-            PREPAY_MODE_FIXED_PRICE,
-            emptyFeeLegs
-        );
-        TestMutatorFacet(address(diamond))
-            .setPrepayListingOrderHash(LOAN_ID, staleOrderHash);
-        TestMutatorFacet(address(diamond))
-            .setPrepayListingExecutor(LOAN_ID, address(mockExecutor));
-
-        vm.prank(keeperCaller);
-        NFTPrepayAutoListFacet(address(diamond)).autoListAtFloorOnGrace(LOAN_ID);
-
-        // Explicit end-to-end rotation assertions: new hash pinned,
-        // stale hash replaced, executor recorded the rotation as a
-        // fresh `recordOrder` call with the new askAtFloor amount.
-        bytes32 newHash =
-            NFTPrepayListingFacet(address(diamond)).getPrepayListingOrderHash(LOAN_ID);
-        assertTrue(newHash != bytes32(0), "rotation pinned a fresh hash");
-        assertTrue(newHash != staleOrderHash, "rotation replaced the stale hash");
-
-        // The rotation's recordOrder call lands as the latest entry
-        // in the mock's history. Its mode must be fixed-price and the
-        // askPrice must collapse to the live askAtFloor (no fee-leg
-        // preservation in the empty-fee test).
-        MockListingExecutorRecorder.RecordedCall memory rc =
-            mockExecutor.recordedCallAt(mockExecutor.recordCallCount() - 1);
-        assertEq(rc.mode, PREPAY_MODE_FIXED_PRICE, "rotation re-posts as fixed-price");
-        assertEq(rc.askPrice, askAtFloor, "rotated askPrice == live askAtFloor");
-        assertEq(rc.endAskPrice, askAtFloor, "endAskPrice == askPrice on fixed-price rotation");
-    }
-
-    /// @notice #3205 (#3318 Codex r3 P1) — a listing whose borrower position
-    ///         MOVED since it was posted belongs to the former holder. The
-    ///         permissionless auto-list must never revive it with that
-    ///         holder's fee legs: it cancels the old listing whole
-    ///         (`PrepayListingCanceled`, reason PositionMoved) and posts a
-    ///         fresh protocol-only floor listing for the CURRENT holder.
-    function test_autoList_movedPosition_cancelsFormerHoldersListing_keepsNoTerms() public {
-        _scaffoldActiveLoan();
-        TestMutatorFacet(address(diamond)).lockNFTRaw(
-            BORROWER_TOKEN_ID, LibPositionNFT.RouteReason.PrepayCollateralListing
-        );
-        // The former holder's listing: an aspirational ask carrying a fee
-        // leg paid to the former holder themself.
-        FeeLeg[] memory legs = new FeeLeg[](1);
-        legs[0] = FeeLeg({recipient: borrowerHolder, startAmount: 5 ether, endAmount: 5 ether});
-        bytes32 staleOrderHash = keccak256("former-holder-listing");
-        mockExecutor.recordOrder(
-            staleOrderHash, LOAN_ID, conduit, conduitKey, 1,
-            uint64(block.timestamp), 1_000 ether, 1_000 ether, 0, PREPAY_MODE_FIXED_PRICE, legs
-        );
-        TestMutatorFacet(address(diamond)).setPrepayListingOrderHash(LOAN_ID, staleOrderHash);
-        TestMutatorFacet(address(diamond)).setPrepayListingExecutor(LOAN_ID, address(mockExecutor));
-
-        // The position is sold on; then the loan enters grace.
-        address transferee = makeAddr("newBorrowerHolder");
-        VaultFactoryFacet(address(diamond)).getOrCreateUserVault(transferee);
-        LibTestPositionNFT.move(address(diamond), BORROWER_TOKEN_ID, transferee);
-        _warpIntoGrace();
-        uint256 clearsBefore = mockExecutor.clearCallCount();
-
-        vm.expectEmit(true, true, true, true, address(diamond));
-        emit NFTPrepayAutoListFacet.PrepayListingCanceled(LOAN_ID, keeperCaller, staleOrderHash, 4);
-        vm.prank(keeperCaller);
-        NFTPrepayAutoListFacet(address(diamond)).autoListAtFloorOnGrace(LOAN_ID);
-
-        assertEq(mockExecutor.clearCallCount(), clearsBefore + 1, "the former listing was cleared");
-        assertEq(mockExecutor.lastClearedOrderHash(), staleOrderHash, "the right listing was cleared");
-        bytes32 newHash = NFTPrepayListingFacet(address(diamond)).getPrepayListingOrderHash(LOAN_ID);
-        assertTrue(newHash != bytes32(0) && newHash != staleOrderHash, "a fresh listing replaced it");
-        MockListingExecutorRecorder.RecordedCall memory rc =
-            mockExecutor.recordedCallAt(mockExecutor.recordCallCount() - 1);
-        assertEq(rc.orderHash, newHash, "the fresh listing is the one recorded");
-        assertEq(rc.feeLegs.length, 0, "no fee leg of the former holder survives");
-        assertEq(
-            LoanFacet(address(diamond)).getLoanDetails(LOAN_ID).borrower,
-            transferee,
-            "the fresh listing is the current holder's (Case A consolidation)"
-        );
-    }
-
-    /// @notice §18.12 — B-cond-5 expired Dutch listing. A Dutch order
-    ///         whose `auctionEndTime` has passed during the grace
-    ///         window must rotate to a fresh fixed-price-at-floor
-    ///         listing. Seaport rejects fills past endTime, so the
-    ///         expired order is dead-on-chain even though it still
-    ///         occupies the `s.prepayListingOrderHash[loanId]` slot.
-    ///
-    ///         Round-3.5 against Codex round-5 P2 line 599 — same
-    ///         pre-lock + seeded-via-recordOrder pattern as the B-cond-1
-    ///         test; no try/catch escape hatch. Asserts end-to-end
-    ///         rotation completion with explicit recordedCall checks.
-    function test_autoList_caseB_rotatesExpiredDutchListing() public {
-        _scaffoldActiveLoan();
-        _warpIntoGrace();
-
-        // Pre-establish the borrower-NFT lock the original Dutch post
-        // would have taken (round-3.5 P2 line 599 fix).
-        TestMutatorFacet(address(diamond)).lockNFTRaw(
-            BORROWER_TOKEN_ID,
-            LibPositionNFT.RouteReason.PrepayCollateralListing
-        );
-
-        IVaipakamPrepayContext.PrepayContext memory pctx =
-            IVaipakamPrepayContext(address(diamond))
-                .getPrepayContext(LOAN_ID, block.timestamp);
-        uint256 askAtFloor =
-            ((pctx.lenderLeg + pctx.treasuryLeg) * (10_000 + TEST_BUFFER_BPS)) / 10_000;
-
-        // Seed the mock with a realistic recordOrder call for the
-        // expired Dutch listing. `auctionEndTime` in the past
-        // relative to current block ⇒ B-cond-5
-        // (`block.timestamp >= auctionEndTime`) fires.
-        FeeLeg[] memory emptyFeeLegs = new FeeLeg[](0);
-        bytes32 expiredDutchHash = keccak256("expired-dutch");
-        mockExecutor.recordOrder(
-            expiredDutchHash,
-            LOAN_ID,
-            conduit,
-            conduitKey,
-            /* salt */ 1,
-            uint64(block.timestamp - 2 days),
-            pctx.lenderLeg * 2,              // startAskPrice (arbitrary above floor)
-            pctx.lenderLeg,                  // endAskPrice (below start, well-defined decay)
-            uint64(block.timestamp - 1 hours), // auctionEndTime EXPIRED ⇒ B-cond-5 fires
-            PREPAY_MODE_DUTCH,
-            emptyFeeLegs
-        );
-        TestMutatorFacet(address(diamond))
-            .setPrepayListingOrderHash(LOAN_ID, expiredDutchHash);
-        TestMutatorFacet(address(diamond))
-            .setPrepayListingExecutor(LOAN_ID, address(mockExecutor));
-
-        vm.prank(keeperCaller);
-        NFTPrepayAutoListFacet(address(diamond)).autoListAtFloorOnGrace(LOAN_ID);
-
-        // Explicit end-to-end rotation assertions.
-        bytes32 newHash =
-            NFTPrepayListingFacet(address(diamond)).getPrepayListingOrderHash(LOAN_ID);
-        assertTrue(newHash != bytes32(0), "rotation pinned a fresh hash");
-        assertTrue(newHash != expiredDutchHash, "rotation replaced the expired Dutch hash");
-
-        // The rotation re-posts as fixed-price at the live floor.
-        MockListingExecutorRecorder.RecordedCall memory rc =
-            mockExecutor.recordedCallAt(mockExecutor.recordCallCount() - 1);
-        assertEq(rc.mode, PREPAY_MODE_FIXED_PRICE, "B-cond-5 rotation re-posts as fixed-price");
-        assertEq(rc.askPrice, askAtFloor, "rotated askPrice == live askAtFloor");
-        assertEq(rc.endAskPrice, askAtFloor, "endAskPrice == askPrice on fixed-price re-post");
-    }
-
-    /// @notice §18.12 round-3.5 against Codex round-5 P2 line 263 —
-    ///         REPLACES the round-3.13 no-op test. With the reverted
-    ///         `>=` semantics, an at-equality Dutch listing
-    ///         (`askAtFee == startAskPrice`) now SHOULD rotate to a
-    ///         fresh fixed-price-at-floor. The full-term-loan +
-    ///         pro-rata-24h-tick adversarial path means equality is
-    ///         a structurally degenerate shape that the eager
-    ///         rotation closes.
-    function test_autoList_dutchRotatesAtEqualityWithStartAskPrice() public {
-        _scaffoldActiveLoan();
-        _warpIntoGrace();
-
-        TestMutatorFacet(address(diamond)).lockNFTRaw(
-            BORROWER_TOKEN_ID,
-            LibPositionNFT.RouteReason.PrepayCollateralListing
-        );
-
-        IVaipakamPrepayContext.PrepayContext memory pctx =
-            IVaipakamPrepayContext(address(diamond))
-                .getPrepayContext(LOAN_ID, block.timestamp);
-        uint256 askAtFloor =
-            ((pctx.lenderLeg + pctx.treasuryLeg) * (10_000 + TEST_BUFFER_BPS)) / 10_000;
-
-        LibVaipakam.Loan memory loanMem = _baseLoan();
-        uint256 loanEnd =
-            uint256(loanMem.startTime) + (uint256(loanMem.durationDays) * 1 days);
-        uint256 gracePeriodEnd = loanEnd + LibVaipakam.gracePeriod(loanMem.durationDays);
-
-        FeeLeg[] memory emptyFeeLegs = new FeeLeg[](0);
-        bytes32 dutchOrderHash = keccak256("dutch-at-floor-start-equality");
-        mockExecutor.recordOrder(
-            dutchOrderHash,
-            LOAN_ID,
-            conduit,
-            conduitKey,
-            /* salt */ 1,
-            uint64(block.timestamp - 1),
-            askAtFloor,                      // startAskPrice == askAtFee (equality case)
-            askAtFloor / 2,                  // endAskPrice well below floor
-            uint64(gracePeriodEnd),          // auctionEndTime ≈ grace end (B-cond-5 quiet)
-            PREPAY_MODE_DUTCH,
-            emptyFeeLegs
-        );
-        TestMutatorFacet(address(diamond))
-            .setPrepayListingOrderHash(LOAN_ID, dutchOrderHash);
-        TestMutatorFacet(address(diamond))
-            .setPrepayListingExecutor(LOAN_ID, address(mockExecutor));
-
-        // Round-3.5 `>=` semantics: B-cond-3b's underflow-guard branch
-        // fires at equality and rotation completes.
-        vm.prank(keeperCaller);
-        NFTPrepayAutoListFacet(address(diamond)).autoListAtFloorOnGrace(LOAN_ID);
-
-        bytes32 newHash =
-            NFTPrepayListingFacet(address(diamond)).getPrepayListingOrderHash(LOAN_ID);
-        assertTrue(newHash != bytes32(0), "equality rotation pinned a fresh hash");
-        assertTrue(newHash != dutchOrderHash, "equality rotation replaced the at-floor Dutch");
-        MockListingExecutorRecorder.RecordedCall memory rc =
-            mockExecutor.recordedCallAt(mockExecutor.recordCallCount() - 1);
-        assertEq(rc.mode, PREPAY_MODE_FIXED_PRICE, "equality rotation re-posts as fixed-price");
-        assertEq(rc.askPrice, askAtFloor, "rotated askPrice == live askAtFloor");
-    }
-
     // ─── 6. Sanctions Tier-1 ────────────────────────────────────────────
 
     /// @notice §18.10 — caller-sanctioned must revert before any
@@ -839,79 +648,17 @@ contract NFTPrepayAutoListFacetTest is SetupTest {
         NFTPrepayAutoListFacet(address(diamond)).autoListAtFloorOnGrace(LOAN_ID);
     }
 
-    /// @notice §18.10 — borrower-sanctioned (current-holder leg of
-    ///         Tier-1). Mirror of `test_autoList_revertsCallerSanctioned`
-    ///         that pins the SURPLUS-RECIPIENT gate: the current
-    ///         borrower-position-NFT holder is the live surplus
-    ///         recipient at fill time, so the auto-list path must
-    ///         refuse to post for them when sanctioned even if the
-    ///         caller is clean. Reverts `BorrowerSanctioned(loanId,
-    ///         currentHolder)`.
-    function test_autoList_revertsBorrowerSanctioned() public {
+    /// @notice A listed borrower side does not stop a sale anyone may start:
+    ///         the lender is still to be paid. Its own rest waits at the claim.
+    function test_autoList_aListedBorrowerSideDoesNotStopIt() public {
         _scaffoldActiveLoan();
         _warpIntoGrace();
-
         address sanctions = address(new MockSanctionsList());
         vm.prank(owner);
         ProfileFacet(address(diamond)).setSanctionsOracle(sanctions);
-        // Caller is clean; current holder (borrowerHolder) is flagged.
         MockSanctionsList(sanctions).setFlagged(borrowerHolder, true);
-
-        vm.prank(keeperCaller);
-        vm.expectRevert(
-            abi.encodeWithSelector(
-                NFTPrepayAutoListFacet.BorrowerSanctioned.selector,
-                LOAN_ID,
-                borrowerHolder
-            )
-        );
-        NFTPrepayAutoListFacet(address(diamond)).autoListAtFloorOnGrace(LOAN_ID);
-    }
-
-    /// @notice §18.5 — pinned-executor migration staleness. If
-    ///         governance has rotated `s.collateralListingExecutor`
-    ///         since the old listing was posted, the auto-list path
-    ///         MUST revert `AutoListExecutorMigrationStale` rather
-    ///         than silently calling `clearOrder` on a stale
-    ///         executor. The operator surfaces the migration gap
-    ///         instead of skipping live listings.
-    function test_autoList_revertsExecutorMigrationStale() public {
-        _scaffoldActiveLoan();
-        _warpIntoGrace();
-
-        // The listing's own route, as its post opened it (#3205: a listing
-        // with no route of its own reads as a former holder's and is torn
-        // down before the executor check).
-        TestMutatorFacet(address(diamond)).lockNFTRaw(
-            BORROWER_TOKEN_ID, LibPositionNFT.RouteReason.PrepayCollateralListing
-        );
-        // Pin the OLD executor on the loan slot, then rotate the
-        // global singleton to a fresh address.
-        bytes32 staleOrderHash = keccak256("listing-on-stale-executor");
-        TestMutatorFacet(address(diamond))
-            .setPrepayListingOrderHash(LOAN_ID, staleOrderHash);
-        TestMutatorFacet(address(diamond))
-            .setPrepayListingExecutor(LOAN_ID, address(mockExecutor));
-
-        // Rotate the singleton — fresh deployment of a second mock.
-        MockListingExecutorRecorder newExecutor = new MockListingExecutorRecorder();
-        newExecutor.setSeaport(address(mockSeaport));
-        newExecutor.setApprovedConduit(conduit, true);
-        LibTestListingExecutor.bindTo(address(newExecutor), address(diamond));
-        vm.prank(owner);
-        PrepayListingFacet(address(diamond))
-            .setCollateralListingExecutor(address(newExecutor));
-
-        vm.prank(keeperCaller);
-        vm.expectRevert(
-            abi.encodeWithSelector(
-                NFTPrepayAutoListFacet.AutoListExecutorMigrationStale.selector,
-                LOAN_ID,
-                address(mockExecutor),
-                address(newExecutor)
-            )
-        );
-        NFTPrepayAutoListFacet(address(diamond)).autoListAtFloorOnGrace(LOAN_ID);
+        _list();
+        assertTrue(_sale().ownOrder);
     }
 
     // ─── A confirmed flag is remembered ───────────────────────────────────

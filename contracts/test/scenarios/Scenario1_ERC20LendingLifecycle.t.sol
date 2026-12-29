@@ -3,11 +3,13 @@
 pragma solidity ^0.8.29;
 
 import {LibTestCollateralCut} from "../helpers/LibTestCollateralCut.sol";
+import {LibTestLiquidationFormCut} from "../helpers/LibTestLiquidationFormCut.sol";
 import {LibTestTermsCut} from "../helpers/LibTestTermsCut.sol";
 import {LibTestAcceptTermsCut} from "../helpers/LibTestAcceptTermsCut.sol";
 import {LibTestLoanOpenRecordCut} from "../helpers/LibTestLoanOpenRecordCut.sol"; // #3851
 import {LibTestCadenceAdmissionCut} from "../helpers/LibTestCadenceAdmissionCut.sol"; // #4475
 import {LibTestRateLinkCut} from "../helpers/LibTestRateLinkCut.sol";
+import {ConsolidationFacet} from "../../src/facets/ConsolidationFacet.sol";
 import {LibTestClaimViewCut} from "../helpers/LibTestClaimViewCut.sol";
 import {LibTestProtectedCut} from "../helpers/LibTestProtectedCut.sol";
 import {LibTestPositionNFT} from "../helpers/LibTestPositionNFT.sol";
@@ -22,6 +24,7 @@ import {FeeEntitlementFacet} from "../../src/facets/FeeEntitlementFacet.sol";
 import {OfferAcceptFeeFacet} from "../../src/facets/OfferAcceptFeeFacet.sol";
 import {OfferCancelFacet} from "../../src/facets/OfferCancelFacet.sol";
 import {LibVaipakam} from "../../src/libraries/LibVaipakam.sol";
+import {LibGraceSchedule} from "../../src/libraries/LibGraceSchedule.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {OracleFacet} from "../../src/facets/OracleFacet.sol";
 import {VaipakamNFTFacet} from "../../src/facets/VaipakamNFTFacet.sol";
@@ -106,6 +109,11 @@ contract Scenario1_ERC20LendingLifecycle is Test {
 
     function mockLiquidity(address asset, LibVaipakam.LiquidityStatus status) internal {
         vm.mockCall(address(diamond), abi.encodeWithSelector(OracleFacet.checkLiquidity.selector, asset), abi.encode(status));
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.liquidityAnswer.selector, asset),
+            abi.encode(status, address(0))
+        );
     }
 
     function mockPrice(address asset, uint256 price, uint8 dec) internal {
@@ -148,7 +156,7 @@ contract Scenario1_ERC20LendingLifecycle is Test {
         helperTest        = new HelperTest();
 
         // Cut all facets into diamond
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](28);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](29);
         cuts[0]  = IDiamondCut.FacetCut({facetAddress: address(offerCreateFacet),         action: IDiamondCut.FacetCutAction.Add, functionSelectors: helperTest.getOfferCreateFacetSelectors()});
         cuts[15] = IDiamondCut.FacetCut({
             facetAddress: address(offerAcceptFacet),
@@ -272,7 +280,15 @@ contract Scenario1_ERC20LendingLifecycle is Test {
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getVpfiDiscountAccumulatorFacetSelectors()
         });
+        // A default asks ConsolidationFacet which side can move to its holder,
+        // through a self-call, so this Diamond routes it.
+        cuts[28] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(ConsolidationFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getConsolidationFacetSelectors()
+        });
         cuts = LibTestCollateralCut.withCollateralHosts(cuts); // #3685
+        cuts = LibTestLiquidationFormCut.withLiquidationForm(cuts);
         cuts = LibTestCadenceAdmissionCut.withCadenceHost(cuts); // #4475
         cuts = LibTestLoanOpenRecordCut.withLoanOpenRecordHost(LibTestAcceptTermsCut.withAcceptTermsHost(
             LibTestRateLinkCut.withRateLinkHost(LibTestTermsCut.withTermsHost(cuts))
@@ -313,9 +329,9 @@ contract Scenario1_ERC20LendingLifecycle is Test {
 
         // Risk params for WETH collateral
         vm.prank(owner);
-        RiskFacet(address(diamond)).updateRiskParams(mockWeth, 8000, 300);
+        RiskFacet(address(diamond)).updateRiskParams(mockWeth, 8000);
         vm.prank(owner);
-        RiskFacet(address(diamond)).updateRiskParams(mockUsdc, 8000, 300);
+        RiskFacet(address(diamond)).updateRiskParams(mockUsdc, 8000);
 
         // Mock oracle: both assets liquid, $1 price
         mockLiquidity(mockUsdc, LibVaipakam.LiquidityStatus.Liquid);
@@ -500,7 +516,7 @@ contract Scenario1_ERC20LendingLifecycle is Test {
 
         // Step 3: Warp past maturity + grace period (30 days + 3 days grace for 30-day loan + 1)
         uint256 endTime = block.timestamp + 30 days;
-        uint256 grace = LibVaipakam.gracePeriod(30);
+        uint256 grace = LibGraceSchedule.period(30, 0);
         vm.warp(endTime + grace + 1);
 
         // Verify loan is defaultable

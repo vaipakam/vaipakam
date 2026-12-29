@@ -4,7 +4,13 @@
  */
 
 import { encodeFunctionData, type Abi, type Address, type Hex } from 'viem';
-import { VaultProtectionABI, VaultRecoveryABI, VaipakamVaultImplementationABI } from '@vaipakam/contracts/abis';
+import {
+  VaultOwnLimitsABI,
+  VaultProtectionABI,
+  VaultProtectionReadsABI,
+  VaultRecoveryABI,
+  VaultReplacementABI,
+} from '@vaipakam/contracts/abis';
 
 // ─── #3379 Stage B2 — protected mode lives in the account's vault ──────────
 //
@@ -23,6 +29,7 @@ const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000' as Address;
 // without reaching the ABI barrel's attribute-less JSON imports.
 export {
   directAuth,
+  VAULT_CHANGE,
   VAULT_SETTING,
   VAULT_SIGNER,
   VAULT_REPLACE,
@@ -30,20 +37,66 @@ export {
   type VaultProtectionAuth,
 } from './vaultProtectionAuth';
 
-/** The `data` argument of the vault's `protect(bytes)`: the ABI-encoded call
- *  to one `VaultProtection` function. */
-export function protectionCall(functionName: string, args: readonly unknown[] = []): Hex {
-  return encodeFunctionData({ abi: VaultProtectionABI as Abi, functionName, args } as never);
+/**
+ * Every step the vault's one entry, `protect(bytes)`, carries, whichever of
+ * the vault's own contracts holds it: protection, the owner's limits and
+ * payout addresses, the replacement, the recovery address. The entry finds
+ * the holder by the step's selector, so a caller needs the step's name only.
+ */
+export const VAULT_PROTECT_STEPS_ABI: Abi = [
+  VaultProtectionABI as Abi,
+  VaultOwnLimitsABI as Abi,
+  VaultReplacementABI as Abi,
+  VaultRecoveryABI as Abi,
+].flatMap((abi) => abi.filter((i) => i.type === 'function' && i.stateMutability === 'nonpayable'));
+
+/** The entries of `kind` those contracts declare, each once. */
+function declared(kind: 'error' | 'event'): Abi {
+  const seen = new Map<string, Abi[number]>();
+  for (const abi of [VaultProtectionABI as Abi, VaultOwnLimitsABI as Abi, VaultReplacementABI as Abi, VaultRecoveryABI as Abi]) {
+    for (const i of abi) {
+      if (i.type !== kind || !('inputs' in i)) continue;
+      seen.set(`${i.name}(${i.inputs.map((x) => x.type).join()})`, i);
+    }
+  }
+  return [...seen.values()];
 }
 
-/** The `data` argument of the vault's `protect(bytes)` for one recovery-address
- *  call (#3246 part 2): `VaultProtection` delegatecalls `VaultRecovery` for
- *  these selectors, so they are encoded from that contract's ABI. */
+/** Every error those contracts raise, for the ABI a `protect(bytes)` write is
+ *  sent with, so that a refusal is named. */
+export const VAULT_PROTECT_ERRORS_ABI: Abi = declared('error');
+
+/** Every event an account's vault emits for a step it was asked, applied or
+ *  ended: the one list its readers decode with. */
+export const VAULT_PROTECT_EVENTS_ABI: Abi = declared('event');
+
+/** The `data` argument of the vault's `protect(bytes)`: the ABI-encoded call
+ *  to one step. */
+export function protectionCall(functionName: string, args: readonly unknown[] = []): Hex {
+  return encodeFunctionData({ abi: VAULT_PROTECT_STEPS_ABI, functionName, args } as never);
+}
+
+/** {@link protectionCall} for the steps of the recovery address and of the
+ *  claim it may make. */
 export function recoveryCall(
-  functionName: 'requestRecoveryAddress' | 'cancelRecoveryAddress' | 'clearRecoveryAddress' | 'settleRecoveryAddress',
+  functionName:
+    | 'requestRecoveryAddress'
+    | 'cancelRecoveryAddress'
+    | 'clearRecoveryAddress'
+    | 'settleRecoveryAddress'
+    | 'cancelRecoveryClaimSetting',
   args: readonly unknown[] = [],
 ): Hex {
-  return encodeFunctionData({ abi: VaultRecoveryABI as Abi, functionName, args } as never);
+  return protectionCall(functionName, args);
+}
+
+/** The `data` argument of the vault's `protect(bytes)` for one replacement
+ *  call: `VaultProtection` hands these selectors to `VaultReplacement`, so
+ *  they are encoded from that contract's ABI. `requestPositionUnlock` asks to
+ *  unlock the account's position tokens; applying it is `applyChange` with
+ *  `VAULT_CHANGE.positionUnlock`. */
+export function replacementCall(functionName: 'completeReplacement' | 'requestPositionUnlock', args: readonly unknown[]): Hex {
+  return encodeFunctionData({ abi: VaultReplacementABI as Abi, functionName, args } as never);
 }
 
 /** `vault.protectionRecovery()`, positional as viem decodes it: the address
@@ -69,13 +122,20 @@ export type VaultProtectionState = readonly [
 ];
 
 /**
- * The vault's protected-mode views the readers need beyond `protectionState`
- * (#3379 B2): the pending setting times and the lock time, and the
- * replacement's tally — taken from the exported vault ABI.
+ * The vault's protected-mode reads (#3379 B2): what waits and until when, the
+ * signers and payout addresses one by one, and the replacement. They are asked
+ * at the vault's own address, like its other views.
  */
-export const VAULT_PROTECTION_VIEWS_ABI = (VaipakamVaultImplementationABI as Abi).filter(
-  (item) => item.type === 'function' && (item.name === 'protectionPending' || item.name === 'replacementTally'),
+export const VAULT_PROTECTION_VIEWS_ABI: Abi = (VaultProtectionReadsABI as Abi).filter((i) => i.type === 'function');
+
+/** The replacement contract's own reads, asked at the vault like the others. */
+export const VAULT_REPLACEMENT_READS_ABI: Abi = (VaultReplacementABI as Abi).filter(
+  (i) => i.type === 'function' && i.stateMutability === 'view',
 );
+
+/** `vault.changeDates(kind, who)`, positional: from when a waiting change may
+ *  be applied, and the last moment it may be. 0 and 0 when none waits. */
+export type VaultChangeDates = readonly [readyAt: bigint, lapsesAt: bigint];
 
 /** `vault.protectionPending()`, positional (0 = none). */
 export type VaultProtectionPending = readonly [
@@ -117,7 +177,7 @@ export interface ProtectedAccountRecordFromVault {
  *
  * `state` and `owner` are null when the account has no vault (protected mode
  * then reads as off). `retired` is the vault's owner record having moved to
- * another wallet (a finalized replacement); `controller` is that wallet.
+ * another wallet (a completed replacement); `controller` is that wallet.
  *
  * The pending setting changes (a lowered delay, a switch-off, an unlock)
  * and the lock time come from `pending` (`vault.protectionPending()`; 0 =

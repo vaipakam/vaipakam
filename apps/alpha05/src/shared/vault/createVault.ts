@@ -18,7 +18,7 @@ import type { Refusal } from '../eligibility/types';
 import type { Receipt, ReceiptRow, ReceiptText } from '../receipt/types';
 import { callerBar, frozenState, readSanctionsPosture, type FrozenState } from '../sanctions/posture';
 import { askThrough } from '../tx/simulate';
-import type { LegOutcome } from '../tx/outcome';
+import { missing, type LegOutcome } from '../tx/outcome';
 import { shortAddress } from '../ui/format';
 
 type Hex = `0x${string}`;
@@ -113,6 +113,6 @@ export function createdVault(logs: readonly Log[], diamond: Hex, account: Hex): 
  *  the page's next read shows it). */
 export function measureCreateVault(logs: readonly Log[], diamond: Hex, account: Hex, copy: Copy): LegOutcome[] {
   const vault = createdVault(logs, diamond, account);
-  if (vault === null) return [{ status: 'not-done', label: copy.text('vault.createTitle'), reason: copy.text('vault.notCreated') }];
+  if (vault === null) return [missing(copy.text('vault.createTitle'), copy.text('vault.notCreated'))];
   return [{ status: 'done', label: copy.format('vault.legCreated', { vault: shortAddress(vault) }) }];
 }

@@ -36,8 +36,9 @@ library LibCarried {
 
     /// @notice What the accept's initiation-fee charge settled, handed to the
     ///         loan's creation in the same call (#3851: an argument, never
-    ///         stored). Zero when no fee was charged (a rental, a sale vehicle,
-    ///         a zero fee).
+    ///         stored). Zero for a rental and a sale vehicle. When the fee is
+    ///         zero, only the integrator is set: no settlement event named a
+    ///         loan.
     /// @dev    Built only by `OfferAcceptFeeFacet.chargeBorrowerLifAndDeliver`
     ///         and carried to loan creation in the fill's `chargeLoanId` and
     ///         `integrator`.
@@ -107,6 +108,11 @@ library LibCarried {
         /// its own bound. Zero (no discount accepted) unless an accept set it.
         uint16 boundMinLiquidationLtvBps;
         uint16 boundMaxLiqDiscountBps;
+        /// What the lender side of a match agreed to for each asset, liquid
+        /// or not, from its own offer value; loan creation compares both
+        /// sides ({LibOpeningAssets}). Not read on a direct accept.
+        LibVaipakam.LiquidityStatus lenderLendingLiquidity;
+        LibVaipakam.LiquidityStatus lenderCollateralLiquidity;
     }
 
     /// @notice The figures the origination rate reads

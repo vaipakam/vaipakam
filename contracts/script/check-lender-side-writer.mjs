@@ -28,6 +28,12 @@
  * is not storage and is not counted. Inline assembly is outside what the AST
  * shows; none touches either store in src/ today.
  *
+ * The reservation beside each store has the same one writer: a call to
+ * `LibEncumbrance`'s setters for it ({RESERVATION_SETTERS}) is refused outside
+ * LibLenderSide, except at the sites in {RESERVATION_CALLERS}, each with its
+ * reason. So a store and what keeps it from being spent cannot be changed
+ * apart.
+ *
  * It reads the compiler's AST from the artifacts the measured-delivery guard
  * builds (`out-measured-delivery/`), like the loan-terms writer check.
  *
@@ -52,6 +58,61 @@ const STORAGE = /^struct LibVaipakam\.Storage storage\b/;
  * library is the one writer (settled with the design, 2026-11-19).
  */
 export const ALLOWED = [];
+
+/** The setters of the two stores' reservations, on LibEncumbrance. */
+export const RESERVATION_SETTERS = new Set([
+  'encumberActiveHeld',
+  'releaseActiveHeld',
+  'releaseActiveHeldPart',
+  'capActiveHeld',
+  'migrateActiveHeld',
+  'setLenderProceeds',
+  'releaseLenderProceeds',
+]);
+
+/** Who else may call one, and why. `LibEncumbrance` itself is their home. */
+export const RESERVATION_CALLERS = [
+  {
+    site: 'src/libraries/LibConsolidation.sol',
+    setter: 'capActiveHeld',
+    reason: 'the held money follows the position to its holder: the reservation is cut to what arrived, beside capHeld',
+  },
+  {
+    site: 'src/facets/SellerClaimFacet.sol',
+    setter: 'releaseActiveHeldPart',
+    reason: "an earlier seller's part leaves the held store, beside subHeld",
+  },
+];
+
+/**
+ * Every call to a reservation setter in src/ outside LibLenderSide and
+ * LibEncumbrance that {RESERVATION_CALLERS} does not list, and every listed
+ * one that is gone. Pure over the ASTs.
+ */
+export function reservationProblems(units, callers = RESERVATION_CALLERS) {
+  const problems = [];
+  const seen = new Set();
+  for (const unit of units) {
+    const path = unit.absolutePath;
+    if (typeof path !== 'string' || !path.startsWith('src/')) continue;
+    if (path === HOME || path === 'src/libraries/LibEncumbrance.sol') continue;
+    walk(unit, (node, ancestors) => {
+      if (node.nodeType !== 'MemberAccess' || !RESERVATION_SETTERS.has(node.memberName)) return;
+      if (node.expression?.nodeType !== 'Identifier' || node.expression.name !== 'LibEncumbrance') return;
+      const listed = callers.find((c) => c.site === path && c.setter === node.memberName);
+      if (listed) seen.add(listed);
+      else {
+        problems.push(
+          `${path}:${enclosingName(ancestors)}: calls LibEncumbrance.${node.memberName} — the reservation of a lender-side store changes only inside LibLenderSide (addHeld / moveHeldAtSale / takeHeld / setFinal / markFinalClaimed)`,
+        );
+      }
+    });
+  }
+  for (const c of callers) {
+    if (!seen.has(c)) problems.push(`${c.site}: listed for LibEncumbrance.${c.setter}, but does not call it any more — remove the entry`);
+  }
+  return problems;
+}
 
 const typeOf = (n) => n?.typeDescriptions?.typeString ?? '';
 
@@ -191,12 +252,12 @@ export function main(argv = process.argv.slice(2)) {
       }
     },
   });
-  const problems = verdict(sites);
+  const problems = [...verdict(sites), ...reservationProblems(units)];
   if (problems.length) {
     for (const p of problems) console.error(`  ✗ ${p}`);
     return 1;
   }
-  console.log(`  ✓ heldForLender and lenderClaims are written only through LibLenderSide (${sites.size} listed sites)`);
+  console.log(`  ✓ heldForLender and lenderClaims are written only through LibLenderSide (${sites.size} listed sites), and their reservations (${RESERVATION_CALLERS.length} listed callers)`);
   return 0;
 }
 

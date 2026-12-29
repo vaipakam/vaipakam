@@ -81,6 +81,11 @@
             "name": "refusal",
             "type": "bytes",
             "internalType": "bytes"
+          },
+          {
+            "name": "onePriceSource",
+            "type": "bool",
+            "internalType": "bool"
           }
         ]
       }
@@ -246,6 +251,11 @@
             "name": "refusal",
             "type": "bytes",
             "internalType": "bytes"
+          },
+          {
+            "name": "onePriceSource",
+            "type": "bool",
+            "internalType": "bool"
           }
         ]
       }

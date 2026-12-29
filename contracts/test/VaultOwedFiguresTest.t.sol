@@ -12,6 +12,7 @@ import {PrecloseFacet} from "../src/facets/PrecloseFacet.sol";
 import {ReadyBalanceFacet} from "../src/facets/ReadyBalanceFacet.sol";
 import {RiskFacet} from "../src/facets/RiskFacet.sol";
 import {RepayFacet} from "../src/facets/RepayFacet.sol";
+import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {RepayPeriodicFacet} from "../src/facets/RepayPeriodicFacet.sol";
 import {VaultDepositoryFacet} from "../src/facets/VaultDepositoryFacet.sol";
 import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
@@ -62,7 +63,7 @@ contract VaultOwedFiguresTest is InstantMarketBase {
         vm.startPrank(who);
         vm.expectRevert(abi.encodeWithSelector(LibProtectedAccount.AmountExceedsFree.selector, amount, 0));
         VaultDepositoryFacet(address(diamond)).withdrawFromVault(
-            who, uint8(LibVaipakam.AssetType.ERC20), asset, 0, amount, who
+            who, uint8(LibVaipakam.AssetType.ERC20), asset, 0, amount, who, amount
         );
         ERC20(asset).approve(address(diamond), 0);
         vm.stopPrank();
@@ -198,6 +199,23 @@ contract VaultOwedFiguresTest is InstantMarketBase {
         assertEq(_free(borrower, mockERC20), 0);
     }
 
+    /// @dev A day's rent is served in full from a listed renter's vault: the
+    ///      treasury's share is delivered with the lender side's.
+    function test_dailyRentFromAListedRenterIsDelivered() public {
+        LibVaipakam.Loan memory l = _open(true);
+        uint256 pool = l.prepayAmount + l.bufferAmount;
+        MockSanctionsList m = new MockSanctionsList();
+        ProfileFacet(address(diamond)).setSanctionsOracle(address(m));
+        m.setFlagged(borrower, true);
+        vm.warp(vm.getBlockTimestamp() + 1 days + 1);
+        RepayPeriodicFacet(address(diamond)).autoDeductDaily(l.id);
+        assertEq(_rent(l.id), pool - 10 ether, "one day's rent");
+        (uint256 parked,) = TreasuryParkFacet(address(diamond)).getParkedTreasury(borrower, mockERC20);
+        assertEq(parked, 0, "nothing set aside for the treasury");
+        vm.expectRevert(abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, borrower));
+        VaultFactoryFacet(address(diamond)).getOrCreateUserVault(borrower);
+    }
+
     function test_defaultTakesTheRentFromTheReservation() public {
         LibVaipakam.Loan memory l = _open(true);
         vm.warp(vm.getBlockTimestamp() + 60 days);
@@ -274,7 +292,13 @@ contract VaultOwedFiguresTest is InstantMarketBase {
 
         LibVaipakam.Loan memory now_ = _loan(l.id);
         assertEq(now_.borrower, taker);
-        assertGt(_own(holder, mockERC20) - before, 0, "the leaving side's leftover, to its holder");
+        // Rent due: the 2 days used, and the 3 of the 10 paid days the new
+        // renter's 5-day term does not cover. The rest and the buffer return.
+        assertEq(
+            _own(holder, mockERC20) - before,
+            l.prepayAmount + l.bufferAmount - (2 + 3) * l.principal,
+            "the leaving side's exact leftover, to its holder"
+        );
         assertEq(_free(borrower, mockERC20), 0, "nothing left with the first renter");
         assertEq(_rent(l.id), now_.prepayAmount + now_.bufferAmount, "the new renter's prepayment");
         _assertNothingToSpend(taker, mockERC20, 1 ether);
@@ -316,7 +340,7 @@ contract VaultOwedFiguresTest is InstantMarketBase {
         uint256 out = _own(taker, mockCollateralERC20);
         vm.prank(taker);
         VaultDepositoryFacet(address(diamond)).withdrawFromVault(
-            taker, uint8(LibVaipakam.AssetType.ERC20), mockCollateralERC20, 0, out, taker
+            taker, uint8(LibVaipakam.AssetType.ERC20), mockCollateralERC20, 0, out, taker, out
         );
     }
 

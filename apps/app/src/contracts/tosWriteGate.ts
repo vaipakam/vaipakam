@@ -25,7 +25,9 @@
  * without this list, reaching the page hands them everything else on it.
  */
 import { decodeFunctionData, toFunctionSelector, type AbiFunction } from 'viem';
-import { DIAMOND_ABI_VIEM, VaultProtectionABI, VaultRecoveryABI } from '@vaipakam/contracts/abis';
+import { VAULT_REFILL_ABI } from '@vaipakam/lib/reserveRefillView';
+import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
+import { VAULT_PROTECT_STEPS_ABI } from '@vaipakam/lib/protectedAccountView';
 
 /**
  * Writes that must work whatever the Terms say.
@@ -89,6 +91,9 @@ export const EXIT_WRITES: ReadonlySet<string> = new Set([
   // #4537 C4 — a basket lender slice a token refused at the lender's claim:
   // the same settled collateral, collected later.
   'claimBasketSlices',
+  // A payment a token refused, moved from its payer's vault to the lender
+  // side it was made to: settled money, and anyone may send it.
+  'releaseParkedHeldLeg',
   // A past seller's interest claim (#1209): the interest they earned on a
   // position they sold, paid into their vault and withdrawn from there.
   'claimAsSeller',
@@ -124,6 +129,21 @@ export const EXIT_WRITES: ReadonlySet<string> = new Set([
   // held holder must be able to take the order down to repay. Posting an
   // order, and the opt-out switches, stay gated.
   'cancelGraceSale',
+  // #4534 — turning a borrowing's shared top-up off (and dropping a waiting
+  // change) withdraws a standing permission to move the holder's collateral
+  // between their own loans. Refusing it would keep that permission running
+  // against a user who declined new Terms. Turning it on, or changing it,
+  // stays gated.
+  'clearSharedTopUp',
+  // #4192 — taking back one side's agreement to new terms for a loan. While it
+  // stands, the other side can complete the change without asking again, so
+  // refusing it would keep a consent running that the user no longer gives.
+  // Agreeing to new terms, and completing a change, stay gated.
+  'withdrawLoanChange',
+  // #3640 — starts the sale of a defaulted loan's collateral where no price is
+  // left to close it out at. It moves nothing and is the lender's one way
+  // forward; buying at the sale is not listed, since it traps nobody.
+  'startLastSale',
   // Topping up collateral is defensive, not new business. Refusing it
   // while a position drifts toward liquidation would use a paperwork
   // rule to cost somebody their collateral — the sharpest version of
@@ -202,10 +222,20 @@ export const EXIT_WRITES: ReadonlySet<string> = new Set([
   // when the VaultProtection call inside it is itself an exit (see
   // `PROTECT_EXITS`), the way `multicall` is read: the inner call decides.
   'protect',
+  // #4534 — ending the reserve's refill rule, on the owner's own vault through
+  // its one ledger entry, `ledger(bytes)`. It withdraws a standing permission
+  // over the owner's free balance, like `clearSharedTopUp`. The inner call
+  // decides (see `isLedgerExit`): nothing else that entry carries is an exit
+  // this app knows. Signing a rule (`setRefillRule`) stays gated.
+  'ledger',
   // Creating (or returning) the wallet's own vault, which protection now
   // needs before it can be switched on there: the retired
   // `enableProtectedMode` did the same inside its own call. It opens nothing.
   'getOrCreateUserVault',
+  // The owner's own send of an NFT from its wallet to its own vault, which is
+  // how an NFT is added (`nftSend.ts`, the one place that sends it): the
+  // deposit's rule (#4242). Listing the NFT afterwards is `createOffer`.
+  'safeTransferFrom',
   // The platform side of a posture the vault already holds (a lock, a
   // switch-on, a replacement). It only tightens, so it is an exit like the
   // lock it completes.
@@ -226,32 +256,38 @@ export const EXIT_WRITES: ReadonlySet<string> = new Set([
   'setLockDelay',
 ]);
 
-/** The vault calls `protect(bytes)` carries: protection and recovery. */
-const PROTECT_ABI = [
-  ...(VaultProtectionABI as readonly unknown[]),
-  ...(VaultRecoveryABI as readonly unknown[]),
-] as AbiFunction[];
-
 /**
  * Whether `data`, the argument of a vault's `protect(bytes)`, is an exit.
  *
  * #4242 — every call `protect(bytes)` carries is an account safety setting
- * (VaultProtection: lock, unlock, signers, payout addresses, the delay,
- * replacement, switching protection on or off; VaultRecovery: the recovery
- * address, a recovery claim, moving positions to the recovery account), and
+ * (lock, unlock, signers, payout addresses, the delay, replacement, the
+ * account's own limits and trusted addresses, switching protection on or off,
+ * the recovery address, a recovery claim, moving positions to the recovery
+ * account, and applying a change that has waited), and
  * PLT-071 never asks the Terms for one, in either direction. Until #4242 only
  * the protective direction passed (#3379 B2); the design ruling on #4242
  * reads "safety settings" as all of them. A payload that does not decode
- * against those two interfaces is still refused: it is not a safety setting
+ * against those steps is still refused: it is not a safety setting
  * this app knows.
  */
 function isProtectExit(data: unknown): boolean {
   if (typeof data !== 'string' || data.length < 10) return false;
   try {
-    decodeFunctionData({ abi: PROTECT_ABI, data: data as `0x${string}` });
+    decodeFunctionData({ abi: VAULT_PROTECT_STEPS_ABI, data: data as `0x${string}` });
     return true;
   } catch {
     // Undecodable is not harmless — refuse it.
+    return false;
+  }
+}
+
+/** Whether `data`, the argument of a vault's `ledger(bytes)`, ends a refill
+ *  rule: the one exit that entry carries. Anything else is refused. */
+function isLedgerExit(data: unknown): boolean {
+  if (typeof data !== 'string') return false;
+  try {
+    return decodeFunctionData({ abi: VAULT_REFILL_ABI, data: data as `0x${string}` }).functionName === 'endRefillRule';
+  } catch {
     return false;
   }
 }
@@ -339,6 +375,7 @@ export function isExitWrite(functionName: string, args: readonly unknown[]): boo
   }
 
   if (functionName === 'protect') return isProtectExit(args[0]);
+  if (functionName === 'ledger') return isLedgerExit(args[0]);
   if (functionName !== 'multicall') return true;
 
   const calls = args[0];

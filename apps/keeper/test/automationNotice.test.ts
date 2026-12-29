@@ -11,7 +11,6 @@ import {
   MAX_NOTICES_PER_RUN,
   extendReason,
   noticeStage,
-  refusalName,
   repayReason,
   repaymentStepsOpenAt,
   stepsDue,
@@ -20,6 +19,7 @@ import {
   type DueNoticeStore,
   type DueWindow,
 } from '../src/automationNotice';
+import { refusalName } from '../src/refusalBytes';
 import type { DeliveryOutcome } from '../src/alertDelivery';
 import type { UserThresholds } from '../src/db';
 

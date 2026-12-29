@@ -59,7 +59,7 @@ contract SequencerUptimeCheckTest is SetupTest {
 
     // ─── Down path ────────────────────────────────────────────────────────
 
-    function testSequencerDownBlocksPriceAndCollapsesLiquidity() public {
+    function testSequencerDownBlocksPriceAndLiquidity() public {
         LibTestPriceGuard.setAddress(address(diamond), PriceGuardState.Kind.SequencerFeed, address(seqFeed));
         seqFeed.setStatus(1, block.timestamp); // DOWN
 
@@ -70,16 +70,15 @@ contract SequencerUptimeCheckTest is SetupTest {
         vm.expectRevert(OracleFacet.SequencerDown.selector);
         OracleFacet(address(diamond)).getAssetPrice(mockERC20);
 
-        // checkLiquidity fail-closes to Illiquid (non-reverting path)
-        assertEq(
-            uint256(OracleFacet(address(diamond)).checkLiquidity(mockERC20)),
-            uint256(LibVaipakam.LiquidityStatus.Illiquid)
-        );
+        // checkLiquidity gives no answer: it refuses as the price does.
+        vm.expectRevert(OracleFacet.SequencerDown.selector);
+        OracleFacet(address(diamond)).checkLiquidity(mockERC20);
+        _assertUnknownNow();
     }
 
     // ─── Just recovered: inside grace window ──────────────────────────────
 
-    function testSequencerGracePeriodBlocksPriceAndCollapsesLiquidity() public {
+    function testSequencerGracePeriodBlocksPriceAndLiquidity() public {
         LibTestPriceGuard.setAddress(address(diamond), PriceGuardState.Kind.SequencerFeed, address(seqFeed));
         // Flip DOWN then back UP at `now - 30min` — inside the 1h window.
         seqFeed.setStatus(1, block.timestamp - 2 hours);
@@ -93,10 +92,9 @@ contract SequencerUptimeCheckTest is SetupTest {
         vm.expectRevert(OracleFacet.SequencerGracePeriod.selector);
         OracleFacet(address(diamond)).getAssetPrice(mockERC20);
 
-        assertEq(
-            uint256(OracleFacet(address(diamond)).checkLiquidity(mockERC20)),
-            uint256(LibVaipakam.LiquidityStatus.Illiquid)
-        );
+        vm.expectRevert(OracleFacet.SequencerGracePeriod.selector);
+        OracleFacet(address(diamond)).checkLiquidity(mockERC20);
+        _assertUnknownNow();
     }
 
     // ─── Grace boundary: exactly SEQUENCER_GRACE_PERIOD seconds since UP ─
@@ -131,5 +129,14 @@ contract SequencerUptimeCheckTest is SetupTest {
         LibTestPriceGuard.setAddress(address(diamond), PriceGuardState.Kind.SequencerFeed, address(0));
         assertEq(guard.sequencerFeed(), address(0));
         assertTrue(OracleFacet(address(diamond)).sequencerHealthy());
+    }
+
+    /// @dev The read that must not stop says Illiquid and names the asset it
+    ///      could not answer for.
+    function _assertUnknownNow() private view {
+        (LibVaipakam.LiquidityStatus status, address distrusted) =
+            OracleFacet(address(diamond)).liquidityAnswer(mockERC20);
+        assertEq(uint256(status), uint256(LibVaipakam.LiquidityStatus.Illiquid));
+        assertEq(distrusted, mockERC20, "named as not known now");
     }
 }

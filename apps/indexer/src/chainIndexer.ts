@@ -57,6 +57,8 @@ import {
   type ReconcileOptions,
   type ReconcileReport,
 } from './loanReconcile';
+import { type GraceBucket } from '@vaipakam/lib/loanClock';
+import { graceBucketsToJson } from '@vaipakam/lib/loanClockSnapshot';
 import { ORPHAN_MOVE_COST, orphanMoveAffords, withdrawOrphanLoan } from './loanOrphans';
 // #762/#766 — the terminal end-of-block states an `InternalMatchExecuted`
 // block-pinned read can land on. ONE definition, shared with the repair pass;
@@ -106,6 +108,7 @@ import {
 import { DIAMOND_METRICS_ABI } from './diamondAbi';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
 import { recordTermsLogs } from './termsStanding';
+import { recordAssetPauseLogs } from './assetPauses';
 import {
   DIAMOND_OFFER_DETAILS_ABI,
   DIAMOND_LOAN_DETAILS_ABI,
@@ -1359,6 +1362,14 @@ async function resolveCurrentHolders(
   return { lender, borrower };
 }
 
+/** The number of the grace schedule a loan recorded when it opened
+ *  (`Loan.graceSchedule`), or null when the source does not carry one: a
+ *  schedule nobody read is unknown, never number 0. */
+function graceScheduleOf(d: object): number | null {
+  const n = (d as { graceSchedule?: number | bigint }).graceSchedule;
+  return n === undefined ? null : Number(n);
+}
+
 /**
  * The mutable columns a `getLoanDetails` post-image can correct, as
  * `column = ?` fragments plus their values.
@@ -1370,7 +1381,7 @@ async function resolveCurrentHolders(
  * extended a field at a time: the amounts, then the position-token ids
  * after a missed `LoanObligationTransferred` left `claimables` serving a
  * burned one, then the rate / start / duration after a missed
- * `LoanExtended` left the route serving an old maturity (#2190 r6
+ * `LoanTermsChanged` left the route serving an old maturity (#2190 r6
  * `4008216425`). A column added HERE now reaches both.
  *
  * `init_*` is deliberately absent: those are the executed terms at
@@ -1406,6 +1417,8 @@ function mutableLoanColumnsFromDetail(detail: Record<string, unknown>): LoanMuta
     ['periodic_interest_cadence', Number(d.periodicInterestCadence ?? 0)],
     ['last_period_settled_at', Number(d.lastPeriodicInterestSettledAt ?? 0n)],
   ];
+  const graceSchedule = graceScheduleOf(d);
+  if (graceSchedule !== null) pairs.push(['grace_schedule', graceSchedule]);
   return {
     assignments: pairs.map(([c]) => `${c} = ?`),
     values: pairs.map(([, v]) => v),
@@ -3139,6 +3152,9 @@ async function runChainPass(
     // comings-into-force and each wallet's acceptances. Its own two tables
     // only; the book's marks are folded from them at read time.
     await recordTermsLogs(env.DB, chainId, logs, blockTimestamps);
+    // #3978 — the per-asset pause record: each pause, attached notice and
+    // lift with its ground and notice hash. Its own table only.
+    await recordAssetPauseLogs(env.DB, chainId, logs, blockTimestamps);
     // #3744 — offer amounts kept for an offer token's holder, their
     // collections, and the holder as the token moves. Its own table only.
     await recordOfferRefundHolds(env.DB, chainId, logs, blockTimestamps);
@@ -3484,12 +3500,10 @@ async function runChainPass(
   // RPC read-diet PR B — keep the display config snapshot current
   // (event-triggered + slow backstop; fail-open INSIDE, so a refresh
   // hiccup can never fail a scan whose cursor already advanced).
-  // Runs BEFORE the calendar sweep (Codex #1298 r2): the sweep derives
-  // grace windows from the snapshot's `grace_buckets_json`, so a scan
-  // that carries `GraceBucketsUpdated` (or the first near-head scan
-  // after a catch-up stale-mark) must land the refreshed schedule
-  // first, or one tick of non-retractable grace reminders would use
-  // the obsolete buckets.
+  // Runs BEFORE the calendar sweep (Codex #1298 r2): the sweep dates
+  // every loan on the snapshot's pause log, so a scan that carries a pause
+  // event must land the refreshed log first, or one tick of
+  // non-retractable reminders would use the obsolete one.
   await maybeRefreshProtocolConfig({
     env,
     chainId,
@@ -3817,6 +3831,7 @@ export async function processOfferLogs(
     lenderRemainingPostMatch: bigint;
   }[] = [];
   const closed: { offerId: bigint; reason: number; at: number; pos: RowPosition }[] = [];
+  const closedInPause: { offerId: bigint; endsAt: number; pos: RowPosition }[] = [];
   // #193 / Codex round-1 P1 — OfferModified and OfferMatched MUST be
   // applied in chain log order (not bucketed by type) because
   // `OfferMatched`'s UPDATE reads `amount_max` from the row at apply
@@ -3957,6 +3972,12 @@ export async function processOfferLogs(
         offerId: a.offerId as bigint,
         reason: Number(a.reason),
         at: chainTimeOf(blockTimestamps, log.blockNumber),
+        pos: eventPosition(log),
+      });
+    } else if (log.eventName === 'OfferClosedInPause') {
+      closedInPause.push({
+        offerId: a.offerId as bigint,
+        endsAt: Number(a.endsAt as bigint),
         pos: eventPosition(log),
       });
     } else if (log.eventName === 'OfferModified') {
@@ -4435,6 +4456,20 @@ export async function processOfferLogs(
   //                      amount_max if they want the distinction)
   //   2 = Cancelled    → status 'cancelled' (also handled by the
   //                      OfferCanceled UPDATE above; idempotent)
+  // An offer its holder marked closed while the platform was paused: nobody
+  // can fill it any more, because its end time has passed. What it holds stays
+  // where it is until it is cancelled, so the row stays active with the new
+  // end time and leaves with its cancel, like any other expired offer.
+  for (const cp of closedInPause) {
+    const r = await env.DB.prepare(
+      `UPDATE offers SET expires_at = ?, updated_at = ?, ${LAST_EVENT_SET}
+       WHERE chain_id = ? AND offer_id = ? AND status = 'active'`,
+    )
+      .bind(cp.endsAt, now, ...lastEventBinds(cp.pos), chainId, Number(cp.offerId))
+      .run();
+    if ((r.meta?.changes ?? 0) > 0) statusUpdates++;
+  }
+
   for (const cl of closed) {
     let status: string;
     if (cl.reason === 0 || cl.reason === 1) {
@@ -4526,15 +4561,10 @@ export async function markBorrowerFillsUnread(
  * Reconcile the off-chain `signed_offers` book (migration 0033, populated by
  * `POST /signed-offers`) against the on-chain lifecycle events:
  *
- *   - `SignedOfferFilled` (SignedOfferFacet) — the DIRECT accept path.
- *     Full-consume by contract construction: `acceptSignedOffer` /
- *     `acceptSignedOfferWithPermit` set the `signedOfferFilled` ledger to
- *     the offer's CEILING before materializing (SignedOfferFacet.sol:94/130
- *     — "v0.5 is DIRECT counterparty accept = full consume (AON
- *     semantics)"), so there is NO partial fill on this path — vault-backed
- *     or wallet-backed alike. The row flips to 'filled' with
- *     `filled_amount = ceiling` (amount_max, or amount when amount_max
- *     is '0' — mirroring `_ceiling`).
+ *   - `SignedOfferFilled` (SignedOfferFacet): the DIRECT accept path. One
+ *     accept ends the order, also where it asked for more than the loan it
+ *     opened, so the row flips to 'filled' and `filled_amount` is the
+ *     principal the event states, never the order's own ceiling.
  *
  *   - `SignedOfferMatched` (SignedOfferMatchFacet, v0.6 keeper-matcher) — the
  *     PARTIAL-fill path. Each event carries this slice's `fillAmount`, and
@@ -4550,13 +4580,9 @@ export async function markBorrowerFillsUnread(
  *     on-chain, so they always arrive here at the ceiling).
  *
  *   - `SignedOfferCancelled` — signer cancelled on-chain. Status →
- *     'cancelled'. `filled_amount` is deliberately KEPT at the actual
- *     cumulative (the chain ledger poisons itself to the ceiling as the
- *     unfillable marker, but mirroring that would conflate "cancelled with
- *     2 of 10 filled" with "fully filled" in the book's history). The same
- *     poisoning makes an end-of-block ledger read untrustworthy for a match
- *     that shares a block with a later cancel — see the same-block note
- *     inside the handler.
+ *     'cancelled'. `filled_amount` stays at what was lent under the order:
+ *     the contracts mark an ended order on its own and leave the fill
+ *     record at that figure too.
  *
  *   - `SignedOfferNonceBurned` — batch invalidation: EVERY still-active row
  *     for (signer, nonce) on this chain flips to 'nonce_burned' at once.
@@ -4604,42 +4630,6 @@ export async function processSignedOfferLogs(
   const relevant = logs.filter((l) => SIGNED_OFFER_EVENTS.has(l.eventName));
   if (relevant.length === 0) return 0;
 
-  // Same-block cancel poisoning (Codex #1145 r2) — `cancelSignedOffer` sets
-  // the on-chain `signedOfferFilled` ledger to the CEILING as its unfillable
-  // marker (SignedOfferFacet.sol:158). For a block holding a partial
-  // `SignedOfferMatched` followed by `SignedOfferCancelled` for the same
-  // order, the block-pinned ledger read in the Matched handler sees the
-  // END-of-block (poisoned) value: trusting it would flip the row 'filled',
-  // and the later cancel UPDATE (guarded on status='active' — terminal
-  // stickiness is meant to apply across scan batches, not within one order's
-  // in-block event sequence) would no-op, corrupting the intended
-  // cancelled-with-partial-fill terminal state. Collect the (orderHash,
-  // block) pairs that carry a cancel up front; for those the Matched handler
-  // reconstructs the TRUE pre-cancel cumulative instead: the ledger at
-  // blockNumber-1 (the pre-block base — a cancel BEFORE a match in the same
-  // block is impossible on-chain, the match would revert
-  // `SignedOfferConsumed`, so every same-block cancel sits after every
-  // same-block match) plus event-local accumulation of the block's
-  // `fillAmount`s in log order. Both inputs are block-pinned / carried by
-  // the event, so a partial-failure re-scan recomputes identical values —
-  // the #760 idempotency property is preserved. `SignedOfferNonceBurned`
-  // never touches the per-order ledger (it flips the nonce bitmap only), so
-  // it needs no poisoning treatment: a match that legitimately reaches the
-  // ceiling before a same-block nonce burn IS consumed, and 'filled' is the
-  // correct terminal.
-  const cancelPoisonedBlocks = new Set<string>();
-  for (const l of relevant) {
-    if (l.eventName === 'SignedOfferCancelled') {
-      cancelPoisonedBlocks.add(
-        `${(l.args.orderHash as string).toLowerCase()}|${l.blockNumber}`,
-      );
-    }
-  }
-  // Running per-(orderHash, block) cumulative for the poisoned path: seeded
-  // with the blockNumber-1 ledger base on first use, then advanced by each
-  // match's event-local fillAmount in log order.
-  const poisonedBlockCumulative = new Map<string, bigint>();
-
   const now = Math.floor(Date.now() / 1000);
   let updates = 0;
 
@@ -4653,11 +4643,11 @@ export async function processSignedOfferLogs(
       const r = await env.DB.prepare(
         `UPDATE signed_offers
          SET status = 'filled',
-             filled_amount = CASE WHEN amount_max = '0' THEN amount ELSE amount_max END,
+             filled_amount = ?,
              ended_at = ?, updated_at = ?, ${LAST_EVENT_SET}
          WHERE chain_id = ? AND order_hash = ? AND status = 'active'`,
       )
-        .bind(blockAt, now, ...lastEventBinds(eventPosition(log)), chainId, orderHash)
+        .bind((a.amount as bigint).toString(), blockAt, now, ...lastEventBinds(eventPosition(log)), chainId, orderHash)
         .run();
       if ((r.meta?.changes ?? 0) > 0) {
         updates++;
@@ -4690,42 +4680,17 @@ export async function processSignedOfferLogs(
       // failure propagates → the scan aborts → the cursor doesn't advance →
       // this event is re-processed next tick.
       let absFilled: bigint;
-      // #3921 B2 — where the figure came from. A read at the event's block
-      // returns its end, so the row names that read; the poisoned path
-      // rebuilds the cumulative as it stood right after THIS event (the
-      // ledger before the block plus this block's fills so far), so it names
-      // the event.
-      let filledAt: RowPosition;
+      // #3921 B2 — a read at the event's block returns its end, so the row
+      // names that read, not the event.
+      const filledAt: RowPosition = readPosition(log.blockNumber);
       try {
-        const poisonKey = `${orderHash}|${log.blockNumber}`;
-        if (cancelPoisonedBlocks.has(poisonKey)) {
-          // A later SignedOfferCancelled in this SAME block poisoned the
-          // end-of-block ledger to the ceiling — reconstruct the true
-          // pre-cancel cumulative instead (rationale in the header note
-          // above): pre-block ledger base + this block's fillAmounts so far.
-          let base = poisonedBlockCumulative.get(poisonKey);
-          if (base === undefined) {
-            base = (await client.readContract({
-              address: diamond,
-              abi: DIAMOND_SIGNED_OFFER_ABI,
-              functionName: 'signedOfferFilledAmount',
-              args: [orderHash],
-              blockNumber: log.blockNumber - 1n,
-            })) as bigint;
-          }
-          absFilled = base + (a.fillAmount as bigint);
-          poisonedBlockCumulative.set(poisonKey, absFilled);
-          filledAt = eventPosition(log);
-        } else {
-          absFilled = (await client.readContract({
-            address: diamond,
-            abi: DIAMOND_SIGNED_OFFER_ABI,
-            functionName: 'signedOfferFilledAmount',
-            args: [orderHash],
-            blockNumber: log.blockNumber,
-          })) as bigint;
-          filledAt = readPosition(log.blockNumber);
-        }
+        absFilled = (await client.readContract({
+          address: diamond,
+          abi: DIAMOND_SIGNED_OFFER_ABI,
+          functionName: 'signedOfferFilledAmount',
+          args: [orderHash],
+          blockNumber: log.blockNumber,
+        })) as bigint;
       } catch (err) {
         // eslint-disable-next-line no-console
         console.error(
@@ -6558,8 +6523,9 @@ export async function processLoanLogs(
              init_principal, init_rate_bps, init_duration_days,
              start_block, start_at, updated_at, init_principal_unbacked, init_terms_unbacked,
              init_lender, init_borrower,
-             last_event_block, last_event_tx_index, last_event_log_index)
-           VALUES (?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?, ?)`,
+             last_event_block, last_event_tx_index, last_event_log_index,
+             grace_schedule)
+           VALUES (?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?, ?, ?)`,
         )
           .bind(
             chainId,
@@ -6594,7 +6560,7 @@ export async function processLoanLogs(
             // same values as the mutable columns AT INSERT TIME. The
             // candle endpoint reads these; no mutation handler (PartialRepaid /
             // SwapToRepayPartialExecuted / InternalMatchExecuted /
-            // LoanExtended) may ever touch them — a fill's executed terms
+            // LoanTermsChanged) may ever touch them — a fill's executed terms
             // are history, not state.
             principal,
             Number(det.interestRateBps ?? 0n),
@@ -6607,6 +6573,8 @@ export async function processLoanLogs(
             lender,
             borrower,
             ...lastEventBinds(eventPosition(log)),
+            // The schedule every date of this loan is looked up in, for its life.
+            graceScheduleOf(det),
           );
         // #1130 — seed participation from the current-owner projection at
         // init (lenderOwner/borrowerOwner already resolve a pre-accept
@@ -6701,8 +6669,9 @@ export async function processLoanLogs(
              init_principal, init_rate_bps, init_duration_days,
              start_block, start_at, updated_at, init_principal_unbacked,
              init_lender, init_borrower,
-             last_event_block, last_event_tx_index, last_event_log_index)
-           VALUES (?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?)`,
+             last_event_block, last_event_tx_index, last_event_log_index,
+             grace_schedule)
+           VALUES (?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)`,
         )
           .bind(
             chainId,
@@ -6753,6 +6722,7 @@ export async function processLoanLogs(
             // block cannot be named, so the row's provenance is unknown until
             // an event or a pinned read next writes it.
             ...lastEventBinds(UNKNOWN_POSITION),
+            graceScheduleOf(loanDetail),
           );
         // #1130 — participation seed via the offer-projection resolution
         // above, written with the row by the pass that writes it, for the
@@ -6993,11 +6963,15 @@ export async function processLoanLogs(
         )
         .run();
     } else if (log.eventName === 'GraceSaleOrderEnded') {
-      // #3334 — the order was taken down without a fill: by the holder
-      // (reason 0), or by a repayment or a cure (reason 1). The loan does not
-      // change here; a repayment that closes it has its own event.
-      const reason = Number(a.reason) === 0 ? 'holder_cancelled' : 'paid_or_cured';
-      await _endGraceSaleOrder(env, chainId, a.orderHash as string, reason, a.by as string, log, blockTimestamps);
+      // #3334 — the order was taken down without a fill: by the holder, or
+      // by another step on the loan that it gave way to. The row names which.
+      // The loan does not change here; the step has its own event.
+      await _endGraceSaleOrder(env, chainId, a.orderHash as string, graceSaleEndReason(Number(a.reason)), a.by as string, log, blockTimestamps);
+    } else if (log.eventName === 'SwapToRepayIntentEndedByStep') {
+      // A standing swap-to-repay order gave way to another step on the loan.
+      // Only the order ends; the step states what it did in its own event,
+      // so any collateral listing of the loan is left to that event.
+      await _deleteSwapToRepayIntent(env, chainId, Number(a.loanId as bigint));
     } else if (log.eventName === 'LoanPreclosedDirect') {
       // Preclose Option 1 — borrower closes early. Transition Active→Repaid.
       const r = await flipLoanStatus(env, chainId, a, log, 'repaid');
@@ -7032,17 +7006,30 @@ export async function processLoanLogs(
       );
       if (r) statusUpdates++;
       await _clearClosedLoanSideTables(env, chainId, oldLoanId);
-    } else if (log.eventName === 'LoanExtended') {
-      // T-092 Phase 3 (#503) — `extendLoanInPlace` mutates
-      // `loan.startTime`, `interestRateBps`, and `durationDays` in
-      // place. No NFT or status change. The event carries the
-      // post-state values for all three so we can update the row
-      // without a follow-up `getLoanDetails` read.
+    } else if (log.eventName === 'GraceScheduleSet') {
+      // A numbered grace schedule. Number 0 is the one built into the
+      // contracts and is announced when it is put back in force; the code
+      // knows it, so it is not stored. No other number is ever set twice.
+      const number = Number(a.number as bigint | number);
+      if (number !== 0) {
+        await env.DB.prepare(
+          `INSERT INTO grace_schedules (chain_id, number, rows_json) VALUES (?, ?, ?)
+           ON CONFLICT (chain_id, number) DO UPDATE SET rows_json = excluded.rows_json`,
+        )
+          .bind(chainId, number, graceBucketsToJson(a.rows as readonly GraceBucket[]))
+          .run();
+      }
+    } else if (log.eventName === 'LoanTermsChanged') {
+      // #4192 — an open loan has new terms: an extension within both sides'
+      // limits, or a change both sides agreed. Rate, start and days change
+      // in place; no NFT or status change. The event carries the post-state
+      // values for all three so we can update the row without a follow-up
+      // `getLoanDetails` read.
       // NEVER touch init_rate_bps / init_duration_days here — the
       // executed fill's terms are immutable history the candle
       // endpoint reads (Codex #1139 round-5 P2; migration 0032 §2).
       const loanId = Number(a.loanId as bigint);
-      const extended = await env.DB.prepare(
+      const changed = await env.DB.prepare(
         `UPDATE loans
             SET interest_rate_bps = ?,
                 start_time = ?,
@@ -7063,13 +7050,13 @@ export async function processLoanLogs(
         .run();
       // RPC read-diet PR 0 — data-only mutation must still broadcast
       // `loan.updated` (no status transition counts it otherwise).
-      if ((extended.meta?.changes ?? 0) > 0) entitlementUpdates++;
+      if ((changed.meta?.changes ?? 0) > 0) entitlementUpdates++;
       // Codex round-3 P2 — the contract calls
-      // `LibPrepayCleanup.clearActiveListing` on extension, but that
+      // `LibPrepayCleanup.clearActiveListing` before new terms, but that
       // helper does NOT emit `PrepayListingCanceled`, so this branch
       // is the only place the projection learns the listing is dead.
       // Without this, `/loans/:id/prepayListing` would keep serving
-      // a stale listing row after the extend.
+      // a stale listing row after the change.
       await _deletePrepayListing(env, chainId, loanId);
     } else if (log.eventName === 'PartialRepaid') {
       // Partial repayment — loan stays Active, but `principal` shrinks.
@@ -7230,14 +7217,40 @@ export async function processLoanLogs(
         .run();
       // RPC read-diet PR 0 — collateral grew without a status flip.
       if ((collateralAdded.meta?.changes ?? 0) > 0) entitlementUpdates++;
-    } else if (log.eventName === 'BasketLegTopUpRun') {
+    } else if (log.eventName === 'SharedTopUpMoved') {
+      // #4534 — the owner's shared top-up moved spare collateral from one of
+      // their loans to another in the same borrowing. Both loans stay
+      // Active; each one's collateral is the figure the event states after
+      // the move (never derived here from the amount).
+      const at = Math.floor(Date.now() / 1000);
+      const moveBinds = lastEventBinds(eventPosition(log));
+      const legs: Array<[bigint, bigint]> = [
+        [a.fromLoanId as bigint, a.fromCollateralAfter as bigint],
+        [a.toLoanId as bigint, a.toCollateralAfter as bigint],
+      ];
+      for (const [legLoanId, collateralAfter] of legs) {
+        const moved = await env.DB.prepare(
+          `UPDATE loans SET collateral_amount = ?, updated_at = ?, ${LAST_EVENT_SET}
+           WHERE chain_id = ? AND loan_id = ?`,
+        )
+          .bind(String(collateralAfter), at, ...moveBinds, chainId, Number(legLoanId))
+          .run();
+        if ((moved.meta?.changes ?? 0) > 0) entitlementUpdates++;
+      }
+    } else if (
+      log.eventName === 'BasketLegTopUpRun' ||
+      log.eventName === 'BasketCollateralAdded' ||
+      log.eventName === 'BasketCollateralWithdrawn'
+    ) {
       // #4537 A4 — the standing top-up on a basket loan moved collateral
       // from the borrowing's collateral reserve into one leg, in the same
-      // vault. A basket loan's single-collateral columns stay empty, and its
+      // vault; or the holder added to a leg, or released part of one into
+      // their vault. A basket loan's single-collateral columns stay empty, and its
       // legs are read from the chain by the legs lane (collateralLegs.ts),
       // which reads a loan again once its last event passes its last read.
-      // So the only write is the last event: the lane then reads the raised
-      // leg at a settled block. The amounts are the event's own and stay in
+      // So the only write is the last event: the lane then reads the changed
+      // leg at a settled block, and until it has the routes serve the legs as
+      // not read rather than an old figure. The amounts are the event's own and stay in
       // the activity ledger; nothing here guesses a leg figure.
       const legTouched = await env.DB.prepare(
         `UPDATE loans SET updated_at = ?, ${LAST_EVENT_SET}
@@ -7593,7 +7606,7 @@ export async function processLoanLogs(
       await _clearClosedLoanSideTables(env, chainId, Number(a.loanId as bigint));
     } else if (log.eventName === 'BasketLiquidated' || log.eventName === 'BasketDefaulted') {
       // #4537 part E — a basket loan closed by the basket liquidation entry
-      // (either form, `escalated` included) or by the basket default after
+      // (either form) or by the basket default after
       // grace. Both terminalize Active → Defaulted through
       // `EncumbranceMutateFacet.terminalize` and emit only their own event
       // (no LoanDefaulted, no HFLiquidationTriggered), so without this branch
@@ -7605,6 +7618,31 @@ export async function processLoanLogs(
       const r = await flipLoanStatus(env, chainId, a, log, 'defaulted');
       if (r) statusUpdates++;
       await _clearClosedLoanSideTables(env, chainId, Number(a.loanId as bigint));
+    } else if (log.eventName === 'LastSaleBought') {
+      // #3640 — a buyer took the whole collateral in the loan's last sale. It
+      // closes the loan Active → Defaulted like every other forced sale and
+      // emits only its own event (no LoanDefaulted, no HFLiquidationTriggered).
+      // Its figures are its own arguments, recorded by the activity ledger;
+      // the borrower's part waits for the borrower's claim. `flipLoanStatus`
+      // is guarded on `status = 'active'`, so a re-scan is a no-op.
+      const r = await flipLoanStatus(env, chainId, a, log, 'defaulted');
+      if (r) statusUpdates++;
+      await _clearClosedLoanSideTables(env, chainId, Number(a.loanId as bigint));
+    } else if (log.eventName === 'LastSaleStarted') {
+      // #3640 — the last sale opened: the loan stays Active and nothing moved,
+      // but `startLastSale` ends a live collateral listing through
+      // `LibPrepayCleanup.clearActiveListing`, which emits no event of its
+      // own, so the listing's row goes here. The sale's price moves with time:
+      // it is read from the chain (`lastSale`), never kept as a row.
+      const loanId = Number(a.loanId as bigint);
+      await touchLoanLastEvent(env, chainId, loanId, log);
+      await _deletePrepayListing(env, chainId, loanId);
+      entitlementUpdates++;
+    } else if (log.eventName === 'LastResortInKind') {
+      // #3640 — nobody bought: the default of the same transaction hands the
+      // whole collateral to the lender's side, and its own LoanDefaulted
+      // closes the loan. Nothing to flip here.
+      await touchLoanLastEvent(env, chainId, Number(a.loanId as bigint), log);
     } else if (log.eventName === 'BasketLegMoved') {
       // #4537 part B — one leg of a basket loan's collateral moved between
       // vaults, measured (`asked`, `arrived`). Reason 15 (consolidation): the
@@ -8304,7 +8342,16 @@ export async function processLoanLogs(
       // is still running must survive this.
       const loanId = Number(a.loanId as bigint);
       await _deletePrepayListing(env, chainId, loanId);
-    } else if (log.eventName === 'PrepayCollateralSaleSettled') {
+    } else if (log.eventName === 'NftSaleStarted') {
+      // #3334 — the sale of an overdue loan's NFT collateral began: the loan
+      // stays Active and nothing moved. Its price moves with time, so it is
+      // read from the chain (`nftSale`), never kept as a row; a marketplace
+      // order made with it carries its own listing event.
+      await touchLoanLastEvent(env, chainId, Number(a.loanId as bigint), log);
+    } else if (log.eventName === 'PrepayCollateralSaleSettled' || log.eventName === 'NftSaleBought') {
+      // #3334 — an NFT bought at the Diamond runs the same settlement as a
+      // filled listing (`PrepayListingFacet._settleSale`, Active → Repaid) and
+      // emits only `NftSaleBought` for the close.
       // Successful collateral-sale fill. Since #2876 the sale closes the
       // loan as a REPAYMENT funded by the proceeds (Active → Repaid in
       // `PrepayListingFacet._settleSale`): the lender's due waits in the
@@ -8914,9 +8961,8 @@ async function _resolveGraceEnd(
   /** #763 — pin the read to the triggering event's block so a
    *  partial-failure re-scan (or a cron catch-up that runs an old block range
    *  after later blocks were seen) reads the grace boundary as it stood AT
-   *  that event, not a post-`scanTo` `latest` that a later partial repay,
-   *  governance `setGraceBuckets` or pause could have moved. Omit
-   *  (undefined) to read `latest` — viem treats an absent `blockNumber` as
+   *  that event, not a post-`scanTo` `latest` that a later partial repay
+   *  or a pause could have moved. Omit (undefined) to read `latest` — viem treats an absent `blockNumber` as
    *  the latest head. */
   blockNumber?: bigint,
 ): Promise<{ graceEnd: number; at: RowPosition }> {
@@ -9060,6 +9106,36 @@ async function _deletePrepayListing(
 ///      Extracted from the three intent handlers that each carried this
 ///      DELETE inline, so the close-out helper below can reuse it rather
 ///      than growing a fourth copy.
+/**
+ * How a grace-period sale order ended without a fill, in the order of the
+ * contracts' `LibLiveOrder.OrderEnd`: the holder's own cancel, or the step on
+ * the loan it gave way to. A test compares this list with that enum.
+ */
+export const GRACE_SALE_END_REASONS = [
+  'holder_cancelled',
+  'repaid_in_full',
+  'repaid_in_part',
+  'interest_paid',
+  'collateral_added',
+  'extended',
+  'refinanced',
+  'sold_and_repaid',
+  'sold_and_reduced',
+  'repaid_from_collateral',
+  'collateral_withdrawn',
+  'collateral_swapped',
+  'terms_changed',
+  'closed_early',
+  'offset_used',
+  'handed_over',
+] as const;
+
+/** The stored word for an order's end. A step this build does not know is
+ *  stored as `ended_by_step`: the order is over either way. */
+export function graceSaleEndReason(reason: number): string {
+  return GRACE_SALE_END_REASONS[reason] ?? 'ended_by_step';
+}
+
 /// @dev #3334 — the end of a grace-period sale order, named by the event
 ///      that ended it. Keyed by ORDER HASH, never by loan: an intent event
 ///      for a swap-to-repay commit carries a hash no grace row has, so it
@@ -9127,7 +9203,7 @@ async function _deleteSwapToRepayIntent(
 ///      it with no change on that side.
 ///
 ///      The distinction it encodes is real and not cosmetic —
-///      `LoanExtended` and `PrepayListingCanceled` end a LISTING without
+///      `LoanTermsChanged` and `PrepayListingCanceled` end a LISTING without
 ///      closing the loan, so they keep calling `_deletePrepayListing`
 ///      alone and must not acquire the intent delete.
 ///

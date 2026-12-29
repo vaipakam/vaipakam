@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {Test} from "forge-std/Test.sol";
 import {ClaimFacet} from "../src/facets/ClaimFacet.sol";
 import {SetupTest} from "./SetupTest.t.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
@@ -623,7 +624,7 @@ contract GlobalPauseLoanClockTest is SetupTest {
         // reported paid when the holder claims it.
         vm.prank(lender);
         ClaimFacet(address(diamond)).claimHeldForLender(loanId);
-        (uint256 earned,, uint64 touchedAt,) = SellerClaimFacet(address(diamond)).getInterestLedger(loanId);
+        (uint256 earned,, uint64 touchedAt,,,) = SellerClaimFacet(address(diamond)).getInterestLedger(loanId);
         assertEq(touchedAt, block.timestamp, "the payout checkpointed the ledger");
         uint256 accruedSinceStart =
             (PRINCIPAL * 1200 * (block.timestamp - start)) / (365 days * 10_000);
@@ -726,5 +727,35 @@ contract GlobalPauseLoanClockTest is SetupTest {
         vm.expectRevert();
         admin.pause();
         assertEq(AccessControlFacet(address(diamond)).hasRole(LibAccessControl.PAUSER_ROLE, stranger), false);
+    }
+}
+
+/// @dev The pause log on its own, with the clock's inverse exposed.
+contract PauseClockHarness {
+    function autoPause(uint256 duration) external {
+        LibPausable.autoPause(duration, "test");
+    }
+
+    function timeAtActiveSeconds(uint256 active) external view returns (uint256) {
+        return LibPausable.timeAtActiveSeconds(active);
+    }
+}
+
+contract PauseClockInverseTest is Test {
+    /// @dev A timed pause counts as ending now until its planned end, like
+    ///      an open one: a time that falls inside it is never placed at a
+    ///      planned end that an unpause may still bring forward.
+    function test_timeAtActiveSeconds_timedPauseCountsOnlyWhatHasPassed() public {
+        PauseClockHarness h = new PauseClockHarness();
+        uint256 t0 = 1_000_000;
+        vm.warp(t0);
+        h.autoPause(1 hours);
+        vm.warp(t0 + 10 minutes);
+        assertEq(h.timeAtActiveSeconds(t0 + 5), t0 + 10 minutes + 5, "ten minutes paused so far");
+        vm.warp(t0 + 1 hours);
+        assertEq(h.timeAtActiveSeconds(t0 + 5), t0 + 1 hours + 5);
+        vm.warp(t0 + 3 days);
+        assertEq(h.timeAtActiveSeconds(t0 + 5), t0 + 1 hours + 5, "ended: its real length");
+        assertEq(h.timeAtActiveSeconds(t0 - 5), t0 - 5, "before the pause");
     }
 }

@@ -17,6 +17,7 @@ import {RepayFacet} from "../src/facets/RepayFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
 import {MetricsFacet} from "../src/facets/MetricsFacet.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
+import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibFillLock} from "../src/libraries/LibFillLock.sol";
 import {LibSwap} from "../src/libraries/LibSwap.sol";
@@ -35,6 +36,7 @@ import {LibLopDomain} from "../src/libraries/LibLopDomain.sol";
 import {VaipakamVaultImplementation} from "../src/VaipakamVaultImplementation.sol";
 import {liquidationQuote} from "./helpers/ForcedSaleQuote.sol";
 import {LibTestVaultBeacon} from "./helpers/LibTestVaultBeacon.sol";
+import {LibTestProtection} from "./helpers/LibTestProtection.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
 import {LibProtectedAccount} from "../src/libraries/LibProtectedAccount.sol";
 
@@ -1087,12 +1089,20 @@ contract SwapToRepayIntentFillTest is CustodyInvariantBase {
     /// @dev    Kills: the pre-hook's Held check dropped (the lot would leave a locked holder's vault at
     ///         the order's price).
     function test_I20_aHeldHolder_stopsFills() public {
+        _I20_aHeldHolder_stopsFills(false);
+    }
+
+    /// @dev The same with the vault locked and the platform side not applied.
+    function test_I20_aHeldHolder_stopsFills_vaultLocked() public {
+        _I20_aHeldHolder_stopsFills(true);
+    }
+
+    function _I20_aHeldHolder_stopsFills(bool vaultLock) internal {
         uint256 loanId = _commitWeth();
         SwapToRepayIntentFacet.FusionOrderRead memory r = _read(loanId);
         address borrower = LoanFacet(address(diamond)).getLoanDetails(loanId).borrower;
         uint256 lienBefore = _lien(loanId);
-        vm.prank(borrower);
-        LibTestPositionNFT.core(address(diamond)).lock();
+        LibTestProtection.hold(address(diamond), borrower, vaultLock);
 
         _fund(r.takerAmount);
         vm.prank(taker);
@@ -1104,15 +1114,116 @@ contract SwapToRepayIntentFillTest is CustodyInvariantBase {
 
     /// @notice I21 (#3887). A Held holder cannot commit a new order either.
     function test_I21_aHeldHolder_cannotCommit() public {
+        _I21_aHeldHolder_cannotCommit(false);
+    }
+
+    /// @dev The same with the vault locked and the platform side not applied.
+    function test_I21_aHeldHolder_cannotCommit_vaultLocked() public {
+        _I21_aHeldHolder_cannotCommit(true);
+    }
+
+    function _I21_aHeldHolder_cannotCommit(bool vaultLock) internal {
         uint256 loanId = _openWeth(++_seed);
         address borrower = LoanFacet(address(diamond)).getLoanDetails(loanId).borrower;
-        vm.prank(borrower);
-        LibTestPositionNFT.core(address(diamond)).lock();
+        LibTestProtection.hold(address(diamond), borrower, vaultLock);
         vm.expectRevert(abi.encodeWithSelector(LibProtectedAccount.PositionNftsLocked.selector, borrower));
         this.commitOnExternal(loanId);
     }
 
-    /// @dev External wrapper so `expectRevert` meets the commit itself, not the preview read before it.
+    /// @notice An order the replaced wallet placed never fills, with no lock
+    ///         on the account, and its new wallet can place none: an order is
+    ///         finished by somebody else, so it is refused when it is placed.
+    /// @custom:spec VLT-455 extra
+    function test_replacedAccount_oldOrderNeverFills_noNewOrder() public {
+        uint256 loanId = _commitWeth();
+        SwapToRepayIntentFacet.FusionOrderRead memory r = _read(loanId);
+        address borrower = LoanFacet(address(diamond)).getLoanDetails(loanId).borrower;
+        address manager = makeAddr("newController");
+        uint256 other = _openWeth(++_seed);
+        address second = LoanFacet(address(diamond)).getLoanDetails(other).borrower;
+        (, uint256 minTaker) = SwapToRepayIntentFacet(address(diamond)).previewSwapToRepayIntentLot(other);
+        SwapToRepayIntentFacet.FusionOrderParams memory params = _params(other, minTaker * 2);
+        LibTestProtection.mockReplaced(address(diamond), borrower, manager);
+        LibTestProtection.mockReplaced(address(diamond), second, manager);
+
+        _fund(r.takerAmount);
+        vm.prank(taker);
+        vm.expectRevert(abi.encodeWithSelector(LibProtectedAccount.PositionNftsLocked.selector, borrower));
+        lopFill.fillContractOrderParsed(_order(r), "", r.makerAmount, taker, r.extension, "");
+        assertEq(uint8(_status(loanId)), uint8(LibVaipakam.LoanStatus.Active), "the loan stays open");
+
+        vm.prank(manager);
+        vm.expectRevert(abi.encodeWithSelector(LibProtectedAccount.PositionNftsLocked.selector, second));
+        SwapToRepayIntentFacet(address(diamond)).commitSwapToRepayIntent(other, params);
+    }
+
+    /// @notice An order may be posted only while its fill could take the lot:
+    ///         while the borrower side is newly held the commit and its preview
+    ///         refuse with the time it opens, the holder can still repay by
+    ///         hand, and from that time both go ahead.
+    function test_commit_waitsWhileNewlyHeld() public {
+        uint256 loanId = _openWeth(++_seed);
+        (uint256 lot, uint256 minTaker) =
+            SwapToRepayIntentFacet(address(diamond)).previewSwapToRepayIntentLot(loanId);
+        assertGt(lot, 0, "fixture-live: open before the position moved");
+        address holder = _moveBorrowerSide(loanId);
+        uint256 opensAt = vm.getBlockTimestamp() + 1 days;
+        bytes memory waits = abi.encodeWithSelector(IVaipakamErrors.BorrowerSideNewlyHeld.selector, loanId, opensAt);
+
+        vm.expectRevert(waits);
+        SwapToRepayIntentFacet(address(diamond)).previewSwapToRepayIntentLot(loanId);
+        SwapToRepayIntentFacet.FusionOrderParams memory params = _params(loanId, minTaker * 2);
+        vm.prank(holder);
+        vm.expectRevert(waits);
+        SwapToRepayIntentFacet(address(diamond)).commitSwapToRepayIntent(loanId, params);
+        vm.expectRevert(abi.encodeWithSelector(SwapToRepayIntentFacet.IntentNoCommit.selector, loanId));
+        SwapToRepayIntentFacet(address(diamond)).getIntentCommit(loanId);
+
+        vm.warp(opensAt);
+        _commitAs(loanId, holder);
+        assertGt(_read(loanId).makerAmount, 0, "posted once the side is open");
+    }
+
+    /// @notice The same while the newly held loan is repaid by hand: no order
+    ///         stands in the way.
+    function test_repayByHand_whileNewlyHeld() public {
+        uint256 loanId = _openWeth(++_seed);
+        address holder = _moveBorrowerSide(loanId);
+        ERC20Mock(usdc).mint(holder, 10_000e18);
+        vm.prank(holder);
+        IERC20(usdc).approve(address(diamond), type(uint256).max);
+        vm.prank(holder);
+        RepayFacet(address(diamond)).repayLoan(loanId);
+        assertEq(uint8(_status(loanId)), uint8(LibVaipakam.LoanStatus.Repaid), "repaid by hand");
+    }
+
+    /// @notice A locked holder's commit is refused at the commit itself, with
+    ///         terms read before the lock.
+    function test_commit_refusedWhileLocked_termsReadBefore() public {
+        uint256 loanId = _openWeth(++_seed);
+        address borrower = LoanFacet(address(diamond)).getLoanDetails(loanId).borrower;
+        (, uint256 minTaker) = SwapToRepayIntentFacet(address(diamond)).previewSwapToRepayIntentLot(loanId);
+        SwapToRepayIntentFacet.FusionOrderParams memory params = _params(loanId, minTaker * 2);
+        LibTestProtection.hold(address(diamond), borrower, true);
+        bytes memory locked = abi.encodeWithSelector(LibProtectedAccount.PositionNftsLocked.selector, borrower);
+        vm.expectRevert(locked);
+        SwapToRepayIntentFacet(address(diamond)).previewSwapToRepayIntentLot(loanId);
+        vm.prank(borrower);
+        vm.expectRevert(locked);
+        SwapToRepayIntentFacet(address(diamond)).commitSwapToRepayIntent(loanId, params);
+    }
+
+    /// @dev The borrower side passes to a new wallet that has its own vault.
+    function _moveBorrowerSide(uint256 loanId) internal returns (address holder) {
+        holder = makeAddr("newBorrowerSide");
+        vm.prank(holder);
+        VaultFactoryFacet(address(diamond)).getOrCreateUserVault(holder);
+        LibTestPositionNFT.move(
+            address(diamond), LoanFacet(address(diamond)).getLoanDetails(loanId).borrowerTokenId, holder
+        );
+    }
+
+    /// @dev External wrapper so `expectRevert` meets the commit or its preview.
     function commitOnExternal(uint256 loanId) external {
         _commitOn(loanId);
     }
@@ -1299,21 +1410,34 @@ contract SwapToRepayIntentFillTest is CustodyInvariantBase {
     /// @dev Commits `loanId` as its borrower would, with this suite's own nonce range (the
     ///      handler's starts at 1), and returns the Diamond's read-back of the order.
     function _commitOn(uint256 loanId) internal returns (SwapToRepayIntentFacet.FusionOrderRead memory) {
+        return _commitAs(loanId, LoanFacet(address(diamond)).getLoanDetails(loanId).borrower);
+    }
+
+    /// @dev {_commitOn} by `who`.
+    function _commitAs(uint256 loanId, address who) internal returns (SwapToRepayIntentFacet.FusionOrderRead memory) {
         SwapToRepayIntentFacet f = SwapToRepayIntentFacet(address(diamond));
         (, uint256 minTaker) = f.previewSwapToRepayIntentLot(loanId);
-        bytes memory extension = f.canonicalExtension();
-        uint64 deadline = uint64(block.timestamp + AUCTION_SECONDS);
+        SwapToRepayIntentFacet.FusionOrderParams memory params = _params(loanId, minTaker + minTaker / 10 + 1);
+        vm.prank(who);
+        f.commitSwapToRepayIntent(loanId, params);
+        return _read(loanId);
+    }
+
+    /// @dev An order's fields for `loanId`, asking `takerAmount`.
+    function _params(uint256 loanId, uint256 takerAmount)
+        internal
+        returns (SwapToRepayIntentFacet.FusionOrderParams memory)
+    {
+        bytes memory extension = SwapToRepayIntentFacet(address(diamond)).canonicalExtension();
+        uint64 deadline = uint64(vm.getBlockTimestamp() + AUCTION_SECONDS);
         uint256 nonce = _nextNonce++;
-        SwapToRepayIntentFacet.FusionOrderParams memory params = SwapToRepayIntentFacet.FusionOrderParams({
-            takerAmount: minTaker + minTaker / 10 + 1,
+        return SwapToRepayIntentFacet.FusionOrderParams({
+            takerAmount: takerAmount,
             deadline: deadline,
             salt: (uint256(keccak256(abi.encode(loanId, nonce))) << 160) | uint256(uint160(uint256(keccak256(extension)))),
             makerTraits: TRAIT_FLAGS | (uint256(deadline) << 80) | (nonce << NONCE_SHIFT),
             extension: extension
         });
-        vm.prank(LoanFacet(address(diamond)).getLoanDetails(loanId).borrower);
-        f.commitSwapToRepayIntent(loanId, params);
-        return _read(loanId);
     }
 
     /// @dev A second Active forward loan with its borrower funded to repay it.

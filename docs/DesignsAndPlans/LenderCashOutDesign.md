@@ -56,6 +56,7 @@ One entry, **`sellNow`**, does for a seller what the instant borrow does for a b
 
 - **Inputs:** the position's token, the part of it to sell (all, or an amount of outstanding principal once #3674 exists), a list of sources chosen off chain, best first, the least the seller will receive in all, the most held balance that may go with the position, and a deadline. These are the reviewed figures every sale is already bound to.
 - **Sources:** an Auto-lend slot that takes over at face value, an Auto-lend slot that buys at a price, and a standing buy offer. The backstop is a source only where its own rules already let it buy.
+- **A standing buyer's last day.** Each of these sources takes a loan only when the end of its grace period is no later than that of the longest loan the source's own terms would open now (`InstantMarketDesign.md` section 7). `cashOptions` and the two slot previews state the loan's due date and the last day of its grace period.
 - **Each fill runs through the one sale host**, with that route's existing checks, price rule and seller-claim rule. Nothing about any route changes. A source that refuses is skipped and reported with its reason.
 - **The call reverts only when the total received would be below the seller's stated least.** At most 8 fills.
 - **Before the part sale is built** a position is sold whole: the sources are tried in order until one takes all of it.
@@ -93,7 +94,7 @@ An advance is refused, by name, unless all of these hold:
 - the loan is active, not past due and not in a fallback; both its assets are ERC-20 and top tier (the instant market's test); its interest is owed by time;
 - the loan passes, at that moment, the health test a new loan must pass;
 - its lender side is whole (not divided under #3674) and the caller holds its token;
-- nothing is held unclaimed for the position, the token is outside its transfer wait, and no other route is open on it;
+- nothing is held unclaimed for the position and no payment to it still waits in a payer's vault (`HeldLenderLegsParked`), the token is outside its transfer wait, and no other route is open on it;
 - no seller claim of an earlier sale is open on the loan. Such a claim is paid ahead of everything, from principal too at the loan's end, so it would sit in front of the advance without being counted in its limit. The holder waits until it is paid;
 - renewal and extension are off for the loan, so its due date is firm;
 - the loan's due date and grace period end inside the slot's lend-until time;
@@ -163,7 +164,7 @@ An advance is outside the shortfall reserve, earns no usage reward on either sid
 
 ## 7. What cannot be gamed, and what is stated
 
-- **Emptying the position before borrowing:** nothing may be held unclaimed, and the token must be outside its transfer wait.
+- **Emptying the position before borrowing:** nothing may be held unclaimed or still wait in a payer's vault, and the token must be outside its transfer wait.
 - **Borrowing against a weak loan:** the health test of a new loan, top-tier assets only, and an advance that principal alone covers.
 - **Lending to yourself through two wallets and borrowing against it:** it draws on the advance lender less than the collateral that stands behind the loan, at a worse ratio than borrowing directly, and pays every fee. No reward is earned on an advance.
 - **Moving the due date after the advance:** renewal and extension stay off. A renewal with another lender (`InstantMarketDesign.md` 6.1, #3763) is not a renewal by this lender: it pays the lender side in full through the order of 6.4, as a repayment does, so the advance is repaid before the loan continues with anyone.

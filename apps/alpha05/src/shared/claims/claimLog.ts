@@ -8,14 +8,15 @@
  * in the same block can move the loan on.
  */
 import { erc721Abi, parseAbi, parseEventLogs, type Abi, type Log } from 'viem';
-import { BasketInKindFacetABI, ClaimFacetABI, RiskMatchLiquidationFacetABI } from '@vaipakam/contracts/abis';
-import { ASSET_ERC721, type ClaimSide } from './loanClaim';
+import { BasketInKindFacetABI, ClaimFacetABI, ClaimPartsFacetABI, RiskMatchLiquidationFacetABI } from '@vaipakam/contracts/abis';
+import { ASSET_ERC721, partKind, type ClaimSide, type LaneKind } from './loanClaim';
 
 type Hex = `0x${string}`;
 
 const CLAIM = ClaimFacetABI as Abi;
 const MATCH = RiskMatchLiquidationFacetABI as Abi;
 const IN_KIND = BasketInKindFacetABI as Abi;
+const PARTS = ClaimPartsFacetABI as Abi;
 const ERC1155_TRANSFER = parseAbi(['event TransferSingle(address indexed operator, address indexed from, address indexed to, uint256 id, uint256 value)']);
 
 type Args = Record<string, bigint | number | string | boolean | undefined>;
@@ -33,18 +34,37 @@ export interface ClaimRecord {
   bothClaimed: boolean;
 }
 
-/** The side's claim record in this transaction, or null when it made none. */
+/** The side's claim record in this transaction, or null when it made none.
+ *  It states what this claim paid, never that the side is finished: a
+ *  payout whose token refuses stays recorded with the position token live, and
+ *  a later claim records again (#4537). Whether the side is finished is read
+ *  from the chain (`sideOpen`). */
 export function claimRecorded(logs: readonly Log[], diamond: Hex, loanId: bigint, side: ClaimSide): ClaimRecord | null {
   const hit = claimEvents(logs, diamond, loanId, side === 'lender' ? 'LenderFundsClaimed' : 'BorrowerFundsClaimed').at(-1);
   if (!hit || hit.amount === undefined) return null;
   return { asset: String(hit.asset) as Hex, amount: BigInt(hit.amount as bigint), bothClaimed: hit.newBothClaimed === true };
 }
 
-/** The held surplus this transaction paid, or null when it paid none. */
-export function surplusPaid(logs: readonly Log[], diamond: Hex, loanId: bigint): { asset: Hex; amount: bigint } | null {
-  const hit = claimEvents(logs, diamond, loanId, 'BorrowerSurplusClaimed').at(-1);
-  if (!hit || hit.amount === undefined) return null;
-  return { asset: String(hit.asset) as Hex, amount: BigInt(hit.amount as bigint) };
+/** A payout this transaction left recorded because its token refused the
+ *  move (`ClaimPartKept`). */
+export interface KeptPart {
+  kind: LaneKind;
+  asset: Hex;
+  amount: bigint;
+}
+
+export function partsKept(logs: readonly Log[], diamond: Hex, loanId: bigint, side: ClaimSide): KeptPart[] {
+  return claimEvents(logs, diamond, loanId, 'ClaimPartKept', PARTS).flatMap((a) => {
+    const kind = partKind(Number(a.part));
+    if (kind === null || a.lenderSide !== (side === 'lender') || a.amount === undefined) return [];
+    return [{ kind, asset: String(a.asset) as Hex, amount: BigInt(a.amount as bigint) }];
+  });
+}
+
+/** Whether this transaction paid lending asset held for the borrower side,
+ *  from either vault it can wait in. */
+export function surplusPaid(logs: readonly Log[], diamond: Hex, loanId: bigint): boolean {
+  return claimEvents(logs, diamond, loanId, 'BorrowerSurplusClaimed').length > 0 || claimEvents(logs, diamond, loanId, 'BorrowerShareReleased', PARTS).length > 0;
 }
 
 /** One leg's amount a basket close-out event names: `amount` is what the

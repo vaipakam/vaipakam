@@ -143,5 +143,9 @@
   "0170_indexer_replay_state.sql",
   "0171_offer_refund_hold_offer_index.sql",
   "0172_vault_arrivals.sql",
-  "0173_vault_event_gap.sql"
+  "0173_vault_event_gap.sql",
+  "0176_delete_pre_w10_signed_offers.sql",
+  "0177_grace_schedules.sql",
+  "0178_keeper_step_interval.sql",
+  "0179_asset_pause_events.sql"
 ]

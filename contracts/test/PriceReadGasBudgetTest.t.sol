@@ -5,7 +5,7 @@ import {SetupTest} from "./SetupTest.t.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibPriceGuard} from "../src/libraries/LibPriceGuard.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
-import {SaleFloorFacet} from "../src/facets/SaleFloorFacet.sol";
+import {PriceRecordFacet} from "../src/facets/PriceRecordFacet.sol";
 import {OracleFacet} from "../src/facets/OracleFacet.sol";
 import {LoanClockFacet} from "../src/facets/LoanClockFacet.sol";
 import {IPriceGuard} from "../src/interfaces/IPriceGuard.sol";
@@ -57,7 +57,7 @@ contract PriceReadGasBudgetTest is SetupTest {
 
     function _checkpoint(uint256 gasLimit) internal returns (bool ok, bytes memory ret) {
         (ok, ret) = address(diamond).call{gas: gasLimit}(
-            abi.encodeCall(SaleFloorFacet.checkpointHourlyPrices, (_assets()))
+            abi.encodeCall(PriceRecordFacet.checkpointHourlyPrices, (_assets()))
         );
     }
 
@@ -67,7 +67,7 @@ contract PriceReadGasBudgetTest is SetupTest {
     }
 
     function _checkpointOf(address asset) internal view returns (uint256) {
-        return SaleFloorFacet(address(diamond)).getHourlyPriceCheckpoint(asset, block.timestamp / 1 hours);
+        return PriceRecordFacet(address(diamond)).getHourlyPriceCheckpoint(asset, block.timestamp / 1 hours);
     }
 
     // ─── The checkpoint writer (the issue's case) ───────────────────────
@@ -230,7 +230,9 @@ contract PriceReadGasBudgetTest is SetupTest {
         bool seen;
         for (uint256 i; i < logs.length; ++i) {
             if (logs[i].topics[0] != AddCollateralFacet.CollateralAdded.selector) continue;
-            (,, uint256 newHf, uint256 newLtv) = abi.decode(logs[i].data, (uint256, uint256, uint256, uint256));
+            (,, uint256 newHf, uint256 newLtv, bool figuresRead) =
+                abi.decode(logs[i].data, (uint256, uint256, uint256, uint256, bool));
+            assertTrue(figuresRead, "stated as read");
             assertGt(newHf, 0, "health factor read");
             assertGt(newLtv, 0, "LTV read");
             seen = true;

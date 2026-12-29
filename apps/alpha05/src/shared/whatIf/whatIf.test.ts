@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fallToLiquidation, liquidationRatio, PRICE_FALL_BPS, ratioAfterFall, whatIfLines, type WhatIfInput } from './whatIf';
+import { fallToLiquidation, PRICE_FALL_BPS, ratioAfterFall, whatIfLines, type WhatIfInput } from './whatIf';
 
 const copy = {
   text: (k: string) => k,
@@ -28,10 +28,6 @@ describe('price math', () => {
     expect(fallToLiquidation(6000n, 8000n)).toBe(2500n);
     expect(fallToLiquidation(8000n, 8000n)).toBe(0n);
     expect(fallToLiquidation(5000n, 0n)).toBe(0n);
-  });
-  it('gives an untiered collateral tier 1’s ratio, as the loan snapshot does', () => {
-    const tiers = [8000n, 8500n, 9000n] as const;
-    expect([0, 1, 2, 3].map((t) => liquidationRatio(t, tiers))).toEqual([8000n, 8000n, 8500n, 9000n]);
   });
 });
 

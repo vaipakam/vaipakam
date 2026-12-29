@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { decodeFunctionData } from 'viem';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
-import { chunkForMulticall, encodeBestEffort, MAX_MULTICALL_CALLS } from './multicall';
+import { chunkForMulticall, encodeBestEffort, MAX_MULTICALL_CALLS, STEPS_PER_BATCH } from './multicall';
 
 describe('encodeBestEffort', () => {
   it('encodes each call with allowFailure set', () => {
@@ -23,10 +23,11 @@ describe('encodeBestEffort', () => {
 });
 
 describe('chunkForMulticall', () => {
-  it('splits at the facet cap and keeps order', () => {
-    const items = Array.from({ length: MAX_MULTICALL_CALLS * 2 + 1 }, (_, i) => i);
+  it('leaves room for the settings version and keeps order', () => {
+    const items = Array.from({ length: STEPS_PER_BATCH * 2 + 1 }, (_, i) => i);
     const chunks = chunkForMulticall(items);
-    expect(chunks.map((c) => c.length)).toEqual([MAX_MULTICALL_CALLS, MAX_MULTICALL_CALLS, 1]);
+    expect(chunks.map((c) => c.length)).toEqual([STEPS_PER_BATCH, STEPS_PER_BATCH, 1]);
+    expect(STEPS_PER_BATCH + 1).toBe(MAX_MULTICALL_CALLS);
     expect(chunks.flat()).toEqual(items);
   });
 

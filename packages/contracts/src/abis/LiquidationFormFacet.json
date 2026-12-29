@@ -1,0 +1,166 @@
+[
+  {
+    "type": "function",
+    "name": "bookPartSale",
+    "inputs": [
+      {
+        "name": "p",
+        "type": "tuple",
+        "internalType": "struct LiquidationFormFacet.PartSale",
+        "components": [
+          {
+            "name": "loanId",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "slice",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "need",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "proceeds",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "rewardBps",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "keeper",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "sold",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "pledged",
+            "type": "uint256",
+            "internalType": "uint256"
+          }
+        ]
+      }
+    ],
+    "outputs": [
+      {
+        "name": "o",
+        "type": "tuple",
+        "internalType": "struct LiquidationFormFacet.PartSaleOutcome",
+        "components": [
+          {
+            "name": "principalRepaid",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "interestPaid",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "lateFee",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "lenderPaid",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "treasuryCut",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "handlingFee",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "treasuryReceived",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "keeperBonus",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "healthAfter",
+            "type": "uint256",
+            "internalType": "uint256"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "liquidationForm",
+    "inputs": [
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "v",
+        "type": "tuple",
+        "internalType": "struct ILiquidationForm.Verdict",
+        "components": [
+          {
+            "name": "form",
+            "type": "uint8",
+            "internalType": "enum ILiquidationForm.Form"
+          },
+          {
+            "name": "why",
+            "type": "uint8",
+            "internalType": "enum ILiquidationForm.Why"
+          },
+          {
+            "name": "healthFactor",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "closingLine",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "target",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "debt",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "slice",
+            "type": "uint256",
+            "internalType": "uint256"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  }
+]

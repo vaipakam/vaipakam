@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { decodeFunctionData, encodeAbiParameters, encodeEventTopics, encodeFunctionData, type Log } from 'viem';
-import { FILL_AON, type StoredOffer } from '../offers/acceptTerms';
+import { FILL_AON, type SingleOffer } from '../offers/acceptTerms';
 import { balanceKey, type IntentSummary } from '../offers/intents';
 import { allowanceKey, candidateSlots } from '../tx/allowanceOverride';
 import {
@@ -57,13 +57,14 @@ const intent = (p: Partial<IntentSummary> = {}): IntentSummary => ({
   ...p,
 });
 
-const offer = (p: Partial<StoredOffer> = {}): StoredOffer =>
+const offer = (p: Partial<SingleOffer> = {}): SingleOffer =>
   ({
     id: 7n,
     creator: L1,
     offerType: 0,
     assetType: 0,
     lendingAsset: USDC,
+    collateralKind: 'single',
     collateralAsset: WETH,
     amount: 300n,
     amountMax: 0n,
@@ -77,7 +78,7 @@ const offer = (p: Partial<StoredOffer> = {}): StoredOffer =>
     periodicInterestCadence: 0,
     lifecycleFlex: 0,
     ...p,
-  }) as StoredOffer;
+  }) as SingleOffer;
 
 const WANT = { termDays: 30, allowsPartialRepay: true };
 

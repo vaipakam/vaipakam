@@ -289,6 +289,8 @@ contract RewardTerminalCloseReanchorTest is SetupTest {
         _assertIds(live, _one(all[2]), "scans positions 1..2: one live");
         (live, ) = lens.getUserLiveRewardEntryIdsPage(p, 5, 10);
         assertEq(live.length, 0, "past the end: empty");
+        (live, ) = lens.getUserLiveRewardEntryIdsPage(p, 1, type(uint256).max);
+        assertEq(live.length, 2, "the largest limit reads the rest");
     }
 
     // ─── Codex #2489 r17 ROOT: settled entries are RETIRED from the index ───

@@ -48,7 +48,8 @@ contract RateLinkFacet {
     ///         maximum interest rate, or a kind is not a link kind.
     error RateLinkInvalid(uint8 kind, int256 marginBps);
     /// @notice A link on an offer kind that does not take one in this build
-    ///         (an NFT rental, a loan-sale offer, a refinance request).
+    ///         (an NFT rental, a loan-sale offer, a refinance request, or a
+    ///         request to take over a loan's debt).
     error RateLinkNotOffered();
     /// @notice A maker's rate limit is linked to the rate reference and the
     ///         link cannot be used now (1 reference unavailable for the
@@ -100,24 +101,27 @@ contract RateLinkFacet {
     ///         the loan opens at, the midpoint of that overlap. `refusal` is 0,
     ///         a link refusal (1 reference unavailable, 2 reference unusual)
     ///         or 3 when the ranges do not overlap; `fromLink` is true when a
-    ///         link set (or met) a bound the overlap used.
+    ///         link set (or met) an end of that overlap: a link that a typed
+    ///         bound of the other side is stricter than set nothing.
     function matchRate(PairRates calldata p) external view returns (uint256 rateBps, uint8 refusal, bool fromLink) {
         uint256 lo = p.lenderFloor;
         uint256 hi = p.borrowerMax;
         uint256 bound;
+        bool loFromLink;
         if (p.lenderKind != 0) {
             (bound, refusal) = rateLinkBound(p.asset, p.termDays, p.lenderKind, p.lenderMargin, true);
             if (refusal != 0) return (0, refusal, false);
-            if (bound >= lo) (lo, fromLink) = (bound, true);
+            if (bound >= lo) (lo, loFromLink) = (bound, true);
         }
         if (p.borrowerKind != 0) {
             (bound, refusal) = rateLinkBound(p.asset, p.termDays, p.borrowerKind, p.borrowerMargin, false);
             if (refusal != 0) return (0, refusal, false);
             if (bound <= hi) (hi, fromLink) = (bound, true);
         }
-        if (p.borrowerFloor > lo) lo = p.borrowerFloor;
-        if (p.lenderMax < hi) hi = p.lenderMax;
+        if (p.borrowerFloor > lo) (lo, loFromLink) = (p.borrowerFloor, false);
+        if (p.lenderMax < hi) (hi, fromLink) = (p.lenderMax, false);
         if (lo > hi) return (0, NO_OVERLAP, false);
+        fromLink = fromLink || loFromLink;
         rateBps = (lo + hi) / 2;
     }
 
@@ -290,8 +294,12 @@ contract RateLinkFacet {
         (bool checked, uint256 rateBps) = offerCheckedRate(offerId);
         if (linkWritten && (o.linkKind != 0 || o.linkMarginBps != 0)) {
             // A link belongs on an ERC-20 lending offer only: never a rental,
-            // a lender-sale offer or a refinance request.
-            if (!checked || o.refinanceTargetLoanId != 0) revert RateLinkNotOffered();
+            // a lender-sale offer, a refinance request or a request to take
+            // over a loan's debt (the handover books the request's typed rate).
+            if (
+                !checked || o.refinanceTargetLoanId != 0
+                    || LibVaipakam.storageSlot().takeoverOfferLoan[offerId] != 0
+            ) revert RateLinkNotOffered();
             requireLinkAdmissible(o.lendingAsset, o.linkKind, o.linkMarginBps);
         }
         if (!checked) return 0;
@@ -349,7 +357,11 @@ contract RateLinkFacet {
             if (refusal == NO_OVERLAP) revert RateRangeEmpty(lo, hi);
             if (refusal != 0) revert RateLinkUnavailable(refusal);
             rateBps = t.isLender ? lo : hi;
-            fromLink = true;
+            // From the link only when the linked rate is the one that binds: a
+            // stricter typed floor or ceiling is the maker's own figure.
+            (uint256 linked,) =
+                rateLinkBound(t.lendingAsset, t.durationDays, t.linkKind, t.linkMarginBps, t.isLender);
+            fromLink = linked == rateBps;
             if (s.acceptAckActive) {
                 uint256 limit = s.acceptAckRateLimitBps;
                 if (t.isLender ? rateBps > limit : rateBps < limit) revert RateBeyondAcceptorLimit(rateBps, limit);
@@ -366,11 +378,10 @@ contract RateLinkFacet {
     ///         rate is far above the term average for its term, bit 2 far
     ///         below. Bit 0 (collateral concentration, #3685) is not set
     ///         here. A rental, or a loan with no reference or term average,
-    ///         carries none.
+    ///         carries none. As recorded at the opening; {rateWarnings}
+    ///         answers for a rate now.
     function loanRateWarnings(uint256 loanId) external view returns (uint8 warnings) {
-        LibVaipakam.Loan storage l = LibVaipakam.storageSlot().loans[loanId];
-        if (l.assetType != LibVaipakam.AssetType.ERC20) return 0;
-        (warnings,) = rateWarnings(l.principalAsset, l.durationDays, l.interestRateBps);
+        return LibVaipakam.storageSlot().loanOpeningRateWarnings[loanId];
     }
 
     /// @notice Refuse a link that may not be written: a kind that is not a

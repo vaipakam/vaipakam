@@ -36,8 +36,11 @@ contract MockSeaport is ISeaportOrderHash {
         conduitController = _conduitController;
     }
 
+    /// @dev Not zero, so a caller that leaves it out of a digest is seen.
+    bytes32 public constant DOMAIN_SEPARATOR = keccak256("MockSeaport domain");
+
     function information() external view override returns (string memory, bytes32, address) {
-        return ("1.6", bytes32(0), conduitController);
+        return ("1.6", DOMAIN_SEPARATOR, conduitController);
     }
 
     function getOrderHash(OrderComponents calldata order)

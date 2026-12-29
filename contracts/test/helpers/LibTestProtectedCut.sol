@@ -17,7 +17,7 @@ import {ArtifactDeploy} from "../../script/lib/ArtifactDeploy.sol";
  */
 library LibTestProtectedCut {
     function selectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](15);
+        s = new bytes4[](17);
         s[0] = ProtectedAccountFacet.applyProtection.selector;
         s[1] = ProtectedAccountFacet.cancelSettingChange.selector;
         s[2] = ProtectedAccountFacet.finalizeSettingChanges.selector;
@@ -34,6 +34,8 @@ library LibTestProtectedCut {
         s[13] = ProtectedAccountFacet.positionExitOf.selector;
         // #3790 K2 / #3900 — the lock generation a standing setting is stamped with.
         s[14] = ProtectedAccountFacet.lockGenerationOf.selector;
+        s[15] = ProtectedAccountFacet.raiseHoldOf.selector;
+        s[16] = ProtectedAccountFacet.positionLockRule.selector;
     }
 
     /// @dev The facet's Add cut, deployed from its artifact.

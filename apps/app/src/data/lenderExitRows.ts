@@ -271,8 +271,6 @@ function refusalText(
               'no-unverified': o.sellNowAlreadyListedCancelUnverified,
               unread: o.sellNowAlreadyListedUnread,
             }[input.saleCancel];
-      case 'OffsetActiveOnLoan':
-        return o.listUnavailableOffsetPending;
       case 'SaleLoanPastMaturity':
         return copy.lenderExit.pastDue;
       case 'SaleListingWindowInvalid':
@@ -295,7 +293,6 @@ function refusalText(
       case 'SalePositionBelowSolvencyFloor':
       case 'SaleLtvAboveAdmissionCap':
       case 'SaleInheritsWeakerRiskTerms':
-      case 'SaleInheritsWorseFeeTerms':
         return f.admissionBlocked;
       default:
         return f.unrecognised(r.error ?? f.unnamedError);

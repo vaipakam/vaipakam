@@ -108,7 +108,7 @@ describe('FinishCard', () => {
 describe('FinishCard verdict sentence', () => {
   it('says "did not land" only of legs whose failure was read', () => {
     const done = { status: 'done', label: 'A' } as const;
-    const failed = { status: 'not-done', label: 'B', reason: 'reverted' } as const;
+    const failed = { status: 'not-done', label: 'B', reason: 'reverted', proof: 'reverted' } as const;
     const unread = { status: 'unknown', label: 'C', reason: 'not read back' } as const;
     expect(verdictCopyKey(summarize([done, failed], 1))).toBe('finish.partialFailed');
     expect(verdictCopyKey(summarize([done, unread], 1))).toBe('finish.partialUnknown');
@@ -116,6 +116,9 @@ describe('FinishCard verdict sentence', () => {
     expect(verdictCopyKey(summarize([done], 1))).toBe('finish.done');
     expect(verdictCopyKey(summarize([failed, unread], 1))).toBe('finish.unknown');
     expect(verdictCopyKey(summarize([failed], 1))).toBe('finish.notDone');
+    // Only a transaction that failed leaves the chain unchanged.
+    expect(verdictCopyKey(summarize([{ ...failed, proof: 'stated' }], 1))).toBe('finish.notDonePart');
+    expect(verdictCopyKey(summarize([failed, { ...failed, proof: 'read-back' }], 1))).toBe('finish.notDoneLeft');
   });
 });
 

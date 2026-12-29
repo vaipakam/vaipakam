@@ -1,5 +1,10 @@
 # VPFI lender yield-fee discount — peg decoupling (E-1)
 
+> **Superseded (2026-12-26).** The way that paid the lender's discount in VPFI
+> was removed. A lender's discount is always a lower fee in the lending asset, so
+> no VPFI price is set and no VPFI moves. What follows is kept as the record of
+> the earlier decision.
+
 **Status:** design for a **decision + small contract change**. Card: #1203.
 Umbrella: #1221. Related: #884 (peg-unset posture), #694 (legal frame),
 [`UserValueEnhancementOpportunities.md`](UserValueEnhancementOpportunities.md) §3.1.

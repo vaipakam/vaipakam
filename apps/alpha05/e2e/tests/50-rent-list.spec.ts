@@ -4,14 +4,15 @@
  * before any wallet step; with a token it holds, the review states that the
  * NFT moves into the owner's own vault, the daily fee, term and rent rule,
  * what a renter pays up front with the buffer this listing fixes now, what
- * the owner receives and what a default does. The listing is approved for
- * that one token and posted, and the outcome is measured: the listing
+ * the owner receives and what a default does. The owner sends
+ * the token to its own vault, approves nothing, and posts, and the outcome is measured: the listing
  * recorded and the NFT in the owner's vault. The chain agrees, and the
  * listing's own page reads it as an NFT for rent. Runs on the desktop and
  * the phone project; the chain is reverted after each test.
  */
 import { formatEther, parseAbi, parseEther, type Hex } from 'viem';
 import type { Page } from '@playwright/test';
+import { vaultOf } from '@vaipakam/anvil-harness/offerPost';
 import { scenario } from '../lib/chain';
 import { accountFor } from '../lib/wallets';
 import { connectWallet, expect, test } from '../lib/wallet';
@@ -35,6 +36,7 @@ test('an owner lists an NFT for rent: a token not held is refused in the review,
   const pay = mocks.liquidToken!;
   const owner = accountFor('lender').address;
 
+  await vaultOf(sc, 'lender');
   const { page, flags } = await launchWallet('lender', { preAuthorized: false });
   await page.goto('/rent');
   await expect(page.getByRole('heading', { level: 1, name: 'Rent an NFT' })).toBeVisible();
@@ -80,7 +82,7 @@ test('an owner lists an NFT for rent: a token not held is refused in the review,
   const rent = parseEther('2') * 5n;
   const buffer = (rent * bufferBps) / 10_000n;
   const fmt = (v: bigint) => formatEther(v).replace(/\.0$/, '');
-  await expect(receipt).toContainText('Moved from your wallet into your own vault');
+  await expect(receipt).toContainText('You send it to your vault yourself. Nothing is approved.');
   await expect(receipt).toContainText(`NFT #${tokenId} of vRENT`);
   await expect(receipt).toContainText('5 days of use once a renter starts it');
   await expect(receipt).toContainText('Pro-rata: the renter pays for the days used');
@@ -90,7 +92,7 @@ test('an owner lists an NFT for rent: a token not held is refused in the review,
   await expect(receipt).toContainText('the buffer goes to the protocol');
   await expect(receipt).toContainText('None: a rental has no collateral and no health factor');
   await expect(receipt).toContainText('You cannot withdraw it until the listing or the rental ends');
-  await expect(receipt).toContainText('Wallet prompts: 3.');
+  await expect(receipt).toContainText('Wallet prompts: 2.');
   await fitsWidth(page);
 
   await flow.getByTestId('rent-list-consent').check();
@@ -99,8 +101,8 @@ test('an owner lists an NFT for rent: a token not held is refused in the review,
   const finish = flow.locator('[data-phase="measured"]');
   await expect(finish).toHaveAttribute('data-verdict', 'done', { timeout: 90_000 });
   await expect(finish).toContainText(/Listing #\d+ posted/);
-  await expect(finish).toContainText(`NFT #${tokenId} of vRENT moved into your own vault`);
-  // The one-token approval and the listing.
+  await expect(finish).toContainText(`NFT #${tokenId} of vRENT set aside in your own vault`);
+  // The send and the listing.
   expect(flags.sentTransactions).toBe(sent + 2);
   await fitsWidth(page);
 

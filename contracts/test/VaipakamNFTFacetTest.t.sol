@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibTestDataUri} from "./helpers/LibTestDataUri.sol";
 import {LibPositionNFT} from "../src/libraries/LibPositionNFT.sol";
 import {PositionNFT} from "../src/PositionNFT.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
@@ -17,6 +18,7 @@ import {IERC721Metadata} from "@openzeppelin/contracts/token/ERC721/extensions/I
 import {DiamondCutFacet} from "../src/facets/DiamondCutFacet.sol";
 import {AccessControlFacet} from "../src/facets/AccessControlFacet.sol";
 import {MetricsFacet} from "../src/facets/MetricsFacet.sol";
+import {PositionWorthFacet} from "../src/facets/PositionWorthFacet.sol";
 import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 import {MockSanctionsList} from "./mocks/MockSanctionsList.sol";
 import {HelperTest} from "./HelperTest.sol";
@@ -53,14 +55,14 @@ contract VaipakamNFTFacetTest is Test {
         diamond = new VaipakamDiamond(owner, address(cutFacet));
         nftFacet = VaipakamNFTFacet(ArtifactDeploy.deploy(type(VaipakamNFTFacet).name));
         accessControlFacet = AccessControlFacet(ArtifactDeploy.deploy(type(AccessControlFacet).name));
-        // tokenURI cross-facet-calls MetricsFacet.getNFTPositionSummary
+        // tokenURI cross-facet-calls PositionWorthFacet.getNFTPositionSummary
         // for the live position read (Range Orders Phase 1 follow-up).
-        // Cut MetricsFacet so tokenURI tests can resolve that selector.
+        // Cut its host below so tokenURI tests can resolve that selector.
         metricsFacet = MetricsFacet(ArtifactDeploy.deploy(type(MetricsFacet).name));
         profileFacet = ProfileFacet(ArtifactDeploy.deploy(type(ProfileFacet).name));
         helperTest = new HelperTest();
 
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](6);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](7);
         cuts[0] = IDiamondCut.FacetCut({
             facetAddress: address(nftFacet),
             action: IDiamondCut.FacetCutAction.Add,
@@ -95,6 +97,11 @@ contract VaipakamNFTFacetTest is Test {
             facetAddress: ArtifactDeploy.deploy(type(VPFIDiscountAccumulatorFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getVpfiDiscountAccumulatorFacetSelectors()
+        });
+        cuts[6] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(PositionWorthFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getPositionWorthFacetSelectors()
         });
         IDiamondCut(address(diamond)).diamondCut(cuts, address(0), "");
         AccessControlFacet(address(diamond)).initializeAccessControl();
@@ -204,8 +211,8 @@ contract VaipakamNFTFacetTest is Test {
         vm.prank(address(diamond));
         VaipakamNFTFacet(address(diamond)).retirePosition(TOKEN_ID_1);
 
-        MetricsFacet.NFTPositionSummary memory s =
-            MetricsFacet(address(diamond)).getNFTPositionSummary(TOKEN_ID_1);
+        PositionWorthFacet.NFTPositionSummary memory s =
+            PositionWorthFacet(address(diamond)).getNFTPositionSummary(TOKEN_ID_1);
         assertEq(uint256(s.nftStatus), uint256(LibVaipakam.LoanPositionStatus.LoanClosed), "a receipt reads closed");
         string memory uri = VaipakamNFTMetadataFacet(address(diamond)).tokenURI(TOKEN_ID_1);
         assertGt(bytes(uri).length, 0);
@@ -224,6 +231,21 @@ contract VaipakamNFTFacetTest is Test {
         vm.expectRevert(abi.encodeWithSelector(LibPositionNFT.ERC721NonexistentToken.selector, 999));
         VaipakamNFTFacet(address(diamond)).retirePosition(999);
         assertFalse(VaipakamNFTFacet(address(diamond)).isPositionRetired(999));
+    }
+
+    /// A retired token's position is closed; token 0 and a token never minted
+    /// are no token at all.
+    function testHolderReadNamesAClosedPosition() public {
+        HolderReadHarness h = new HolderReadHarness();
+        address core = makeAddr("core");
+        vm.mockCall(core, abi.encodeWithSignature("holderOf(uint256)"), abi.encode(address(0)));
+        h.set(core, 1);
+        vm.expectRevert(abi.encodeWithSelector(LibPositionNFT.PositionClosed.selector, 1));
+        h.ownerOf(1);
+        vm.expectRevert(abi.encodeWithSelector(LibPositionNFT.ERC721NonexistentToken.selector, 2));
+        h.ownerOf(2);
+        vm.expectRevert(abi.encodeWithSelector(LibPositionNFT.ERC721NonexistentToken.selector, 0));
+        h.ownerOf(0);
     }
 
     // ─── tokenURI ─────────────────────────────────────────────────────────────
@@ -538,40 +560,6 @@ contract VaipakamNFTFacetTest is Test {
         );
     }
 
-    /// @dev Decode a `data:application/json;base64,` URI to its JSON text.
-    function _decodeDataUri(string memory uri) internal pure returns (string memory) {
-        bytes memory prefix = bytes("data:application/json;base64,");
-        bytes memory u = bytes(uri);
-        bytes memory body = new bytes(u.length - prefix.length);
-        for (uint256 i = 0; i < body.length; ++i) body[i] = u[i + prefix.length];
-        return string(_base64Decode(body));
-    }
-
-    function _b64Value(bytes1 c) private pure returns (uint8) {
-        if (c >= "A" && c <= "Z") return uint8(c) - 65;
-        if (c >= "a" && c <= "z") return uint8(c) - 71;
-        if (c >= "0" && c <= "9") return uint8(c) + 4;
-        if (c == "+") return 62;
-        if (c == "/") return 63;
-        revert("bad base64");
-    }
-
-    function _base64Decode(bytes memory data) private pure returns (bytes memory out) {
-        uint256 pad = 0;
-        if (data.length > 0 && data[data.length - 1] == "=") pad++;
-        if (data.length > 1 && data[data.length - 2] == "=") pad++;
-        out = new bytes((data.length / 4) * 3 - pad);
-        uint256 o = 0;
-        for (uint256 i = 0; i < data.length; i += 4) {
-            uint256 n = (uint256(_b64Value(data[i])) << 18) | (uint256(_b64Value(data[i + 1])) << 12)
-                | (data[i + 2] == "=" ? 0 : uint256(_b64Value(data[i + 2])) << 6)
-                | (data[i + 3] == "=" ? 0 : uint256(_b64Value(data[i + 3])));
-            if (o < out.length) out[o++] = bytes1(uint8(n >> 16));
-            if (o < out.length) out[o++] = bytes1(uint8(n >> 8));
-            if (o < out.length) out[o++] = bytes1(uint8(n));
-        }
-    }
-
     function _endsWith(string memory s, string memory suffix) private pure returns (bool) {
         bytes memory a = bytes(s);
         bytes memory b = bytes(suffix);
@@ -600,7 +588,7 @@ contract VaipakamNFTFacetTest is Test {
     ///      the metadata parses as JSON, and no `external_url` is emitted.
     function test_tokenURI_namesGenuineContract_baseUnset() public {
         _mintViaProxy(user, TOKEN_ID_1, true, LibVaipakam.LoanPositionStatus.LoanInitiated);
-        string memory json = _decodeDataUri(VaipakamNFTMetadataFacet(address(diamond)).tokenURI(TOKEN_ID_1));
+        string memory json = LibTestDataUri.decode(VaipakamNFTMetadataFacet(address(diamond)).tokenURI(TOKEN_ID_1));
         string memory description = vm.parseJsonString(json, ".description");
         assertTrue(_endsWith(description, string.concat(". ", _expectedSentence())), "sentence at the end");
         assertFalse(_contains(description, vm.toString(address(diamond))), "never the Diamond's address");
@@ -613,7 +601,7 @@ contract VaipakamNFTFacetTest is Test {
         string memory base = "https://app.vaipakam.com";
         VaipakamNFTMetadataFacet(address(diamond)).setExternalUrlBase(base);
         _mintViaProxy(user, TOKEN_ID_1, false, LibVaipakam.LoanPositionStatus.LoanInitiated);
-        string memory json = _decodeDataUri(VaipakamNFTMetadataFacet(address(diamond)).tokenURI(TOKEN_ID_1));
+        string memory json = LibTestDataUri.decode(VaipakamNFTMetadataFacet(address(diamond)).tokenURI(TOKEN_ID_1));
         string memory description = vm.parseJsonString(json, ".description");
         assertTrue(_endsWith(description, string.concat(". ", _expectedSentence())), "sentence at the end");
         assertFalse(_contains(description, vm.toString(address(diamond))), "never the Diamond's address");
@@ -648,7 +636,7 @@ contract VaipakamNFTFacetTest is Test {
         VaipakamNFTMetadataFacet(address(diamond)).setExternalUrlBase("https://app.vaipakam.com");
         VaipakamNFTMetadataFacet(address(diamond)).setExternalUrlBase("");
         _mintViaProxy(user, TOKEN_ID_1, true, LibVaipakam.LoanPositionStatus.LoanInitiated);
-        string memory json = _decodeDataUri(VaipakamNFTMetadataFacet(address(diamond)).tokenURI(TOKEN_ID_1));
+        string memory json = LibTestDataUri.decode(VaipakamNFTMetadataFacet(address(diamond)).tokenURI(TOKEN_ID_1));
         assertFalse(vm.keyExistsJson(json, ".external_url"), "cleared");
     }
 
@@ -661,7 +649,7 @@ contract VaipakamNFTFacetTest is Test {
 
     /// @dev #4306: the collection description carries no "P2P".
     function test_contractURI_noP2P() public view {
-        string memory json = _decodeDataUri(VaipakamNFTMetadataFacet(address(diamond)).contractURI());
+        string memory json = LibTestDataUri.decode(VaipakamNFTMetadataFacet(address(diamond)).contractURI());
         string memory description = vm.parseJsonString(json, ".description");
         assertFalse(_contains(description, "P2P"), "no P2P");
         assertTrue(_contains(description, "Vaipakam lending and rental position NFTs"), "description kept");
@@ -679,5 +667,17 @@ import {VPFIDiscountAccumulatorFacet} from "../src/facets/VPFIDiscountAccumulato
 contract ERC721Receiver is IERC721Receiver {
     function onERC721Received(address, address, uint256, bytes calldata) external pure override returns (bytes4) {
         return IERC721Receiver.onERC721Received.selector;
+    }
+}
+
+/// @dev The library's holder read over its own storage.
+contract HolderReadHarness {
+    function set(address core, uint256 retired) external {
+        LibPositionNFT.setCore(core);
+        LibPositionNFT._storage().retired[retired] = true;
+    }
+
+    function ownerOf(uint256 tokenId) external view returns (address) {
+        return LibPositionNFT.ownerOf(tokenId);
     }
 }
