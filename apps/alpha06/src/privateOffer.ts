@@ -167,12 +167,16 @@ export async function state(o: Invite, account: Address, p: EIP1193Provider) {
     read<boolean>('isSignedOfferNonceUsed', o.maker, BigInt(o.nonce)),
   ])
   if (digest !== hashTypedData(data)) throw Error('This deployment uses a different offer format.')
-  const consumed = await read<bigint>('signedOfferFilledAmount', key)
+  // Cancellation ends the hash without replacing a partial fill with its ceiling.
+  const [consumed, ended] = await Promise.all([
+    read<bigint>('signedOfferFilledAmount', key),
+    read<boolean>('isSignedOfferEnded', key),
+  ])
   const total = BigInt(o.amount)
   const status =
     used || floor > BigInt(o.nonce)
       ? 'Cancelled'
-      : consumed === total
+      : ended || consumed >= total
         ? 'Filled or cancelled'
         : block.timestamp >= BigInt(o.expiry)
           ? 'Expired'

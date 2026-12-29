@@ -525,6 +525,14 @@ export async function exerciseLifecycle(borrower:Session,seller:Session,buyer:Se
       if(kind==='finish')await move(state.finish![2]+1n)
       const free=async()=>(await balances(seller.account,seller.provider)).tokens.find(t=>t.coin===pair.pledge)!.free
       const initial=await free()
+      if (kind === 'retry') {
+        // A refused sale no longer converts silently to a claim in kind.
+        await assert.rejects(reviewManagement(fallback, {kind}), /FallbackSaleNotFilled|0xd990a993/)
+        assert.equal(await free(), initial)
+        assert.deepEqual((await manage(fallback)).split, state.split)
+        console.log('Verified failed sale retry preserves the split')
+        return
+      }
       const review=await reviewManagement(kind==='finish'?cure:fallback,{kind})
       await submitManagement(review,()=>{})
       const current=(await inventory(user,provider)).loans.find(l=>l.id===id)

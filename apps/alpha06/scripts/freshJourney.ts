@@ -308,9 +308,13 @@ export async function run(url: string, deployed: Address, refresh: () => Promise
     privateLoan.decode(await privateLoan.signPrivate(await privateLoan.draft(t, lender, borrower, lp, 1)), bp)
   const first = await invite()
   await privateLoan.cancel(first.offer, lender, lp, console.log)
+  const cancelled = await privateLoan.state(first.offer, lender, lp)
+  assert.equal(cancelled.consumed, 0n)
+  assert.equal(cancelled.status, 'Filled or cancelled')
   await assert.rejects(privateLoan.check(first.offer, borrower, bp, first.signature), /Filled or cancelled/)
   const second = await invite()
   const privateHash = await privateLoan.fill(await privateLoan.check(second.offer, borrower, bp, second.signature), console.log)
+  assert.equal((await privateLoan.state(second.offer, borrower, bp)).status, 'Filled or cancelled')
   assert.equal((await inventory(borrower, bp)).loans.length, 2)
   // Signed fills currently accept a stored offer and report its ID.
   assert.ok(BigInt(opening(0,privateHash).sourceRef!) > 0n)

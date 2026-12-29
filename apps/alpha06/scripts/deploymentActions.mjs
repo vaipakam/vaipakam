@@ -11,7 +11,7 @@ export const actions = [
   'createOffer', 'acceptOffer', 'acceptSignedOffer', 'cancelSignedOffer',
   'borrowInstant', 'addLendingBalance', 'fundBorrowingReserve',
   'settingsVersion', 'nameSettingsVersion', 'withdrawFromVault', 'withdrawLendingBalance',
-  'newLoanFigures', 'getOpeningStamp', 'previewPartialRepay',
+  'newLoanFigures', 'getOpeningStamp', 'previewPartialRepay', 'isSignedOfferEnded',
 ]
 
 export async function registeredActions(client, address, blockNumber, abi = diamondAbi) {

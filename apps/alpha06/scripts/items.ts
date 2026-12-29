@@ -96,7 +96,7 @@ export async function items(a: Actor, b: Actor, visit: Visit, rentalsOnly = fals
         cashMaker ? b : a,
         { id: Number(token), other: a.account },
       )
-    if (multi) await assert.rejects(checkItem({ ...order, quantity: 5n }, a.account, a.provider), /Not enough units/)
+    if (multi) await assert.rejects(checkItem({ ...order, quantity: 5n }, a.account, a.provider), /Wallet units required · 5 · Available in vault · 0/)
     else if (!cashMaker) await assert.rejects(checkItem(order, b.account, b.provider), /does not own/)
     // Reproduce external ERC-721 encodings without adding a way to post them in Alpha06.
     const raw = collateralOnly && !multi ? (cashMaker ? 0n : 2n) : undefined
