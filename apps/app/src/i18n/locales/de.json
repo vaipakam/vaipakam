@@ -1158,7 +1158,6 @@
         "closeEarlyCostFullTerm": "Kostet die Zinsen der gesamten vereinbarten Laufzeit, auch wenn Sie vorzeitig schließen — so ist der Zinsmodus dieses Kredits.",
         "closeEarlyCostProRata": "Die Zinsen dieses Kredits wachsen Tag für Tag, daher zahlen Sie beim Schließen jetzt nur die bis jetzt angefallenen Zinsen.",
         "transfer": "Den Kredit an einen anderen Kreditnehmer übergeben",
-        "transferDesc": "Wählen Sie eine offene Kreditanfrage, die zu den Werten dieses Kredits passt. Dieser Kreditnehmer übernimmt die Schuld mit eigener Sicherheit; Ihre Sicherheit wird freigegeben.",
         "transferCost": "Kostet die bisher aufgelaufenen Zinsen plus einen Aufschlag, falls der Zinssatz des neuen Kreditnehmers Ihrem Kreditgeber weniger einbringt als zugesagt.",
         "offset": "Aussteigen, indem Sie selbst Kreditgeber werden",
         "offsetDesc": "Finanzieren Sie ein neues Kreditangebot auf dieselben Werte. Sobald jemand es annimmt, wird Ihr alter Kredit automatisch abgelöst und Sie werden Kreditgeber des neuen Kredits.",
@@ -1173,7 +1172,6 @@
     },
     "transferOb": {
       "title": "Diesen Kredit an einen anderen Kreditnehmer übergeben",
-      "blurb": "Ein anderer Kreditnehmer kann diese Schuld übernehmen, indem er eine Kreditanfrage für genau diesen Kredit stellt. Er hinterlegt eigene Sicherheit (mindestens so viel wie Ihre), Ihre Sicherheit wird freigegeben, und der Kreditgeber behält denselben Schutz. Sie zahlen die bisher aufgelaufenen Zinsen, plus einen Ausgleich, falls sein Zinssatz Ihrem Kreditgeber weniger einbringen würde als zugesagt.",
       "pickLabel": "Kreditanfragen für diesen Kredit",
       "candidateLine": "Anfrage #{{offerId}} — {{rate}} jährlich für {{duration}}, hinterlegt {{collateral}}",
       "yourCostLine": "Ihre Kosten heute: etwa {{cost}}",
@@ -1182,7 +1180,6 @@
       "select": "Auswählen",
       "selected": "Übergabe an Anfrage #{{offerId}}.",
       "changePick": "Andere Anfrage wählen",
-      "noneFound": "Derzeit passt keine für diesen Kredit gestellte Kreditanfrage (gleiche Werte, ausreichende Sicherheit und eine Laufzeit, die vor Ihrem Fälligkeitsdatum endet). Nur eine für diesen Kredit gestellte Anfrage kann ihn übernehmen. Schauen Sie später wieder vorbei oder nutzen Sie einen anderen Weg oben.",
       "checking": "Es wird nach Kreditanfragen für diesen Kredit gesucht…",
       "bookUnavailable": "Das Anfragebuch konnte gerade nicht geladen werden — wird erneut versucht. Die anderen Wege oben bleiben verfügbar.",
       "action": "Übergabe prüfen",

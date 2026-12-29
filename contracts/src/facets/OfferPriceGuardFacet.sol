@@ -350,7 +350,7 @@ contract OfferPriceGuardFacet is DiamondPausable, IVaipakamErrors {
         if (ex != OriginationRefusal.None) return ex;
         ex = _exposureRefusal(offerId, LibLoanCollateral.assetType(o), o.lendingAsset, LibLoanCollateral.asset(o), collateralAmount);
         if (ex != OriginationRefusal.None) return ex;
-        ex = _lendingRefusal(offerId, LibLoanCollateral.assetType(o), o.lendingAsset, LibLoanCollateral.asset(o), principal);
+        ex = _lendingRefusal(offerId, _cadenceTerms(o, principal));
         if (ex != OriginationRefusal.None) return ex;
         try CadenceAdmissionFacet(address(this)).requireOriginationCadenceAdmitted(_cadenceTerms(o, principal)) {} catch {
             return OriginationRefusal.CadenceNotAdmitted;
@@ -422,7 +422,7 @@ contract OfferPriceGuardFacet is DiamondPausable, IVaipakamErrors {
         if (r != OriginationRefusal.None) return r;
         r = _exposureRefusal(q.offerId, q.cadence.collateralAssetType, q.cadence.lendingAsset, q.cadence.collateralAsset, q.collateralAmount);
         if (r != OriginationRefusal.None) return r;
-        r = _lendingRefusal(q.offerId, q.cadence.collateralAssetType, q.cadence.lendingAsset, q.cadence.collateralAsset, q.cadence.principal);
+        r = _lendingRefusal(q.offerId, q.cadence);
         if (r != OriginationRefusal.None) return r;
         if (q.saleLoanId == 0) {
             try CadenceAdmissionFacet(address(this)).requireOriginationCadenceAdmitted(q.cadence) {} catch {
@@ -543,22 +543,24 @@ contract OfferPriceGuardFacet is DiamondPausable, IVaipakamErrors {
     }
 
     /// @dev PRC-663 — what the lending limit would refuse of a loan opened
-    ///      from `offerId` with `principal` of `lendingAsset`. Asked for a
-    ///      priced pair only, as loan opening asks it.
-    function _lendingRefusal(
-        uint256 offerId,
-        LibVaipakam.AssetType assetType,
-        address lendingAsset,
-        address asset,
-        uint256 principal
-    ) private view returns (OriginationRefusal) {
-        if (assetType != LibVaipakam.AssetType.ERC20 || principal == 0) return OriginationRefusal.None;
+    ///      from `offerId` on the terms `t`. Asked for a priced pair only, as
+    ///      loan opening asks it: both legs ERC-20 and both liquid. A rental
+    ///      lends no ERC-20 and names no collateral, so it asks nothing.
+    function _lendingRefusal(uint256 offerId, LibCarried.CadenceTerms memory t)
+        private
+        view
+        returns (OriginationRefusal)
+    {
+        if (
+            t.assetType != LibVaipakam.AssetType.ERC20 || t.collateralAssetType != LibVaipakam.AssetType.ERC20
+                || t.principal == 0
+        ) return OriginationRefusal.None;
         OracleFacet oracle = OracleFacet(address(this));
-        if (!LibInitRiskGate.applies(oracle.checkLiquidity(lendingAsset), oracle.checkLiquidity(asset))) {
+        if (!LibInitRiskGate.applies(oracle.checkLiquidity(t.lendingAsset), oracle.checkLiquidity(t.collateralAsset))) {
             return OriginationRefusal.None;
         }
         (bool admitted,) =
-            CollateralConcentrationFacet(address(this)).previewLendingRoom(offerId, lendingAsset, principal);
+            CollateralConcentrationFacet(address(this)).previewLendingRoom(offerId, t.lendingAsset, t.principal);
         return admitted ? OriginationRefusal.None : OriginationRefusal.LendingLimitReached;
     }
 

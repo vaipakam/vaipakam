@@ -1540,6 +1540,11 @@ contract MeshThreeChainE2ETest is Test {
         vm.mockCall(
             arbD, abi.encodeWithSignature("vaultCreditFromDiamondERC20(address,address,uint256)"), ""
         );
+        // The claim first makes the claimant's vault when there is none; stood in
+        // for as well, for the same reason.
+        vm.mockCall(
+            arbD, abi.encodeWithSignature("getOrCreateUserVault(address)", alice), abi.encode(makeAddr("aliceVault"))
+        );
         vm.prank(alice);
         (uint256 paid,,) = RewardClaimFacet(arbD).claimInteractionRewards();
         vm.clearMockedCalls();

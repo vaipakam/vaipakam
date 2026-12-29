@@ -51,6 +51,7 @@ export function EarlyRepayOptionsCard({
   refinancePending,
   refinanceCheck = 'settled',
   refinanceEligible,
+  handoverPossible,
   saleCompletionPending,
   saleHoldChecking,
 }: {
@@ -80,6 +81,9 @@ export function EarlyRepayOptionsCard({
    *  the refinance card, so the chooser must say why instead of
    *  offering a jump to nothing (Codex #1500 r1). */
   refinanceEligible: boolean;
+  /** False for a loan against a single NFT: a new borrower would have to
+   *  pledge that same token, so the page shows no handover card. */
+  handoverPossible: boolean;
 }) {
   const o = copy.earlyRepay.options;
   // Tri-state on purpose (Codex #1500 r2): the mode is read live in
@@ -150,9 +154,10 @@ export function EarlyRepayOptionsCard({
       cost: o.transferCost,
       // The handover rewrites the loan under a funded acceptance —
       // paused during the completion window (Codex #1511 r5 P1).
-      unavailable:
-        completionPause ??
-        (pastDueHint ? copy.offset.onlyBeforeDue : refinanceHold),
+      unavailable: !handoverPossible
+        ? o.transferSingleNftUnavailable
+        : (completionPause ??
+          (pastDueHint ? copy.offset.onlyBeforeDue : refinanceHold)),
       target: 'transfer-card',
     },
     {

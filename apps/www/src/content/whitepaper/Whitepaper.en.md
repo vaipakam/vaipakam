@@ -918,9 +918,10 @@ liquidated, sold, transferred, or settled cannot be preclosed. Three paths exist
   any unused prepayment (§10.3), revoking the borrower's `user` right while the NFT stays vaulted.
 - **Obligation transfer (`transferObligationViaOffer`).** The original borrower exits by handing the debt to a new
   borrower, implemented as the original borrower accepting an already-existing compatible borrower offer. The incoming
-  borrower's position must preserve exactly the same principal, payment, and collateral asset types; the incoming
-  collateral amount must be greater than or equal to the required collateral at transfer time; and the new end date
-  must be on or before the original maturity. Under those conditions no fresh LTV / Health Factor gate is required
+  borrower's position must preserve exactly the same principal and payment assets and pledge the same collateral
+  asset: for an ERC-20 at least the loan's collateral amount at transfer time, for an ERC-1155 the same token id and
+  at least as many units. A loan secured by an ERC-721 cannot be handed over, since its token is already pledged to
+  it. The new end date must be on or before the original maturity. Under those conditions no fresh LTV / Health Factor gate is required
   solely for the borrower handoff — the lender remains on the asset-risk profile established at initiation. The
   exiting borrower pays all interest accrued to the transfer time plus any lender-protection shortfall, `max(0,
   original remaining interest − new remaining interest)`; those amounts are held for the lender and preserved into

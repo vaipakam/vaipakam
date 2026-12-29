@@ -3,6 +3,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibTiming} from "../libraries/LibTiming.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
 import {LibOfferCreate} from "../libraries/LibOfferCreate.sol";
@@ -416,9 +417,12 @@ contract OfferCreateFacet is
      *         ({IVaipakamErrors.TakeoverOfferNotFillable}). #3379 B3 part 2c:
      *         the creator's vault checks the creator's `TakeoverPost`
      *         commitment, which names the loan, exactly as {createOffer}
-     *         checks an `OfferPost` (a Permit2 proof moves the stake). The loan's own terms (assets, term,
-     *         collateral floor, principal range) are checked when the handover
-     *         consumes the offer, against the loan as it stands then.
+     *         checks an `OfferPost` (a Permit2 proof moves the stake). The
+     *         offer's collateral must cover the loan's pledge
+     *         ({LibLoanCollateral.requireTakeoverCovers}). That and the loan's
+     *         other terms (lending asset, term, principal range) are checked
+     *         when the handover consumes the offer, against the loan as it
+     *         stands then.
      * @param loanId     The Active loan whose obligation the creator offers to
      *                   take over.
      * @param params     A Borrower offer; not refinance-tagged and not a
@@ -450,6 +454,7 @@ contract OfferCreateFacet is
         ) revert InvalidTakeoverOffer(loanId);
         if (proof.proof == LibVaultCommitmentTypes.PROOF_PERMIT) _requireErc20Stake(params);
         (offerId, ) = LibOfferCreate.setup(msg.sender, params);
+        LibLoanCollateral.requireTakeoverCovers(loan, s.offers[offerId]);
         s.takeoverOfferLoan[offerId] = loanId;
         if (_diamondTakesStake(proof.proof)) _pullCreatorAssetsClassic(offerId, msg.sender, params);
         LibOfferCommitment.open(msg.sender, offerId, loanId, params, proof);

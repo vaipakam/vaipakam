@@ -1158,7 +1158,6 @@
         "closeEarlyCostFullTerm": "Coûte les intérêts de toute la durée convenue même si vous clôturez par anticipation — c'est le mode d'intérêt de ce prêt.",
         "closeEarlyCostProRata": "Les intérêts de ce prêt augmentent jour après jour : clôturer maintenant ne paie donc que les intérêts accumulés jusqu’ici.",
         "transfer": "Transmettre le prêt à un autre emprunteur",
-        "transferDesc": "Choisissez une demande d'emprunt en cours qui correspond aux actifs de ce prêt. Cet emprunteur reprend la dette avec sa propre garantie ; la vôtre est libérée.",
         "transferCost": "Coûte les intérêts accumulés jusqu'ici, plus un complément si le taux du nouvel emprunteur rapporte à votre prêteur moins que promis.",
         "offset": "Sortir en devenant prêteur",
         "offsetDesc": "Financez une nouvelle offre de prêt sur les mêmes actifs. Dès que quelqu'un l'accepte, votre ancien prêt est soldé automatiquement et vous devenez le prêteur du nouveau prêt.",
@@ -1173,7 +1172,6 @@
     },
     "transferOb": {
       "title": "Transmettre ce prêt à un autre emprunteur",
-      "blurb": "Un autre emprunteur peut reprendre cette dette en publiant une demande d'emprunt pour ce prêt. Il engage sa propre garantie (au moins autant que la vôtre), votre garantie est libérée et le prêteur conserve la même protection. Vous payez les intérêts accumulés jusqu'ici, plus un complément si son taux rapportait à votre prêteur moins que prévu.",
       "pickLabel": "Demandes publiées pour ce prêt",
       "candidateLine": "Demande n° {{offerId}} — {{rate}} par an pendant {{duration}}, avec {{collateral}} en garantie",
       "yourCostLine": "Votre coût aujourd'hui : environ {{cost}}",
@@ -1182,7 +1180,6 @@
       "select": "Choisir",
       "selected": "Transmission à la demande n° {{offerId}}.",
       "changePick": "Choisir une autre demande",
-      "noneFound": "Aucune demande publiée pour ce prêt ne lui correspond pour l'instant (mêmes actifs, garantie suffisante, et une durée qui se termine avant votre échéance). Seule une demande publiée pour ce prêt peut le reprendre. Revenez plus tard, ou utilisez une autre option ci-dessus.",
       "checking": "Recherche des demandes publiées pour ce prêt…",
       "bookUnavailable": "Le carnet de demandes n'a pas pu être chargé pour l'instant — nouvelle tentative en cours. Les autres voies ci-dessus restent disponibles.",
       "action": "Examiner la transmission",

@@ -1158,7 +1158,6 @@
         "closeEarlyCostFullTerm": "जल्दी बंद करने पर भी पूरे तय term का interest लगेगा — इस loan का interest mode यही है।",
         "closeEarlyCostProRata": "इस लोन पर ब्याज दिन-ब-दिन जुड़ता है, इसलिए अभी बंद करने पर सिर्फ़ अब तक जुड़ा ब्याज चुकाना होता है।",
         "transfer": "Loan किसी दूसरे Borrower को सौंपें",
-        "transferDesc": "इस loan के assets से मेल खाती कोई खुली borrow request चुनें। वह Borrower अपने Collateral के साथ यह क़र्ज़ ले लेगा; आपका Collateral release हो जाएगा।",
         "transferCost": "अब तक जमा हुआ interest लगेगा, और अगर नए Borrower की दर से आपके Lender को वादे से कम मिलता है तो उसकी भरपाई भी।",
         "offset": "Lender बनकर बाहर निकलें",
         "offsetDesc": "उन्हीं assets पर एक नया lending offer fund करें। जैसे ही कोई उसे स्वीकार करता है, आपका पुराना loan अपने आप चुक जाता है और आप नए loan के Lender बन जाते हैं।",
@@ -1173,7 +1172,6 @@
     },
     "transferOb": {
       "title": "यह loan किसी दूसरे Borrower को सौंपें",
-      "blurb": "कोई दूसरा Borrower इस loan के लिए borrow request पोस्ट करके यह क़र्ज़ ले सकता है। वह अपना Collateral देता है (कम से कम आपके जितना), आपका Collateral छूट जाता है, और Lender की सुरक्षा वही रहती है। आप अब तक बना ब्याज चुकाते हैं, साथ ही एक top-up अगर उसकी दर से आपके Lender को वादे से कम मिलता।",
       "pickLabel": "इस loan के लिए पोस्ट की गई borrow requests",
       "candidateLine": "Request #{{offerId}} — {{duration}} के लिए सालाना {{rate}}, {{collateral}} गिरवी",
       "yourCostLine": "आज आपकी लागत: लगभग {{cost}}",
@@ -1182,7 +1180,6 @@
       "select": "चुनें",
       "selected": "Request #{{offerId}} को सौंपा जा रहा है।",
       "changePick": "दूसरी request चुनें",
-      "noneFound": "अभी इस loan के लिए पोस्ट की गई कोई borrow request इसमें फ़िट नहीं होती (वही assets, पर्याप्त Collateral, और ऐसी अवधि जो आपकी due date से पहले ख़त्म हो)। सिर्फ़ इस loan के लिए पोस्ट की गई request ही इसे ले सकती है। बाद में देखें — या ऊपर कोई दूसरा रास्ता अपनाएँ।",
       "checking": "इस loan के लिए पोस्ट की गई borrow requests खोजी जा रही हैं…",
       "bookUnavailable": "request book अभी load नहीं हो सकी — दोबारा कोशिश जारी है। ऊपर के दूसरे रास्ते उपलब्ध रहते हैं।",
       "action": "सौंपने की समीक्षा करें",

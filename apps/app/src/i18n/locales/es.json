@@ -1158,7 +1158,6 @@
         "closeEarlyCostFullTerm": "Cuesta los intereses de todo el plazo acordado aunque cierres antes: así es el modo de interés de este préstamo.",
         "closeEarlyCostProRata": "Los intereses de este préstamo se van sumando día a día, así que al cerrarlo ahora pagas solo los intereses sumados hasta ahora.",
         "transfer": "Traspasar el préstamo a otro prestatario",
-        "transferDesc": "Elige una solicitud de préstamo vigente que coincida con los activos de este préstamo. Ese prestatario asume la deuda con su propia garantía; la tuya queda liberada.",
         "transferCost": "Cuesta los intereses acumulados hasta ahora, más un complemento si el tipo del nuevo prestatario le da a tu prestamista menos de lo prometido.",
         "offset": "Salir convirtiéndote en prestamista",
         "offsetDesc": "Financia una nueva oferta de préstamo sobre los mismos activos. Cuando alguien la acepte, tu préstamo antiguo se cancela automáticamente y pasas a ser el prestamista del nuevo.",
@@ -1173,7 +1172,6 @@
     },
     "transferOb": {
       "title": "Traspasar este préstamo a otro prestatario",
-      "blurb": "Otro prestatario puede asumir esta deuda publicando una solicitud de préstamo para este préstamo. Aporta su propia garantía (al menos tanta como la tuya), la tuya queda liberada y el prestamista conserva la misma protección. Pagas los intereses acumulados hasta ahora, más un complemento si su tasa le diera a tu prestamista menos de lo prometido.",
       "pickLabel": "Solicitudes publicadas para este préstamo",
       "candidateLine": "Solicitud n.º {{offerId}} — {{rate}} anual durante {{duration}}, aportando {{collateral}}",
       "yourCostLine": "Tu coste hoy: unos {{cost}}",
@@ -1182,7 +1180,6 @@
       "select": "Elegir",
       "selected": "Traspasando a la solicitud n.º {{offerId}}.",
       "changePick": "Elegir otra solicitud",
-      "noneFound": "Ahora mismo ninguna solicitud publicada para este préstamo encaja (mismos activos, garantía suficiente y un plazo que termine antes de tu vencimiento). Solo una solicitud publicada para este préstamo puede asumirlo. Vuelve más tarde o usa otra opción de arriba.",
       "checking": "Buscando solicitudes publicadas para este préstamo…",
       "bookUnavailable": "No hemos podido cargar el libro de solicitudes ahora mismo: reintentando. Las demás vías de arriba siguen disponibles.",
       "action": "Revisar traspaso",

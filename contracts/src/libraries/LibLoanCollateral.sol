@@ -61,6 +61,11 @@ library LibLoanCollateral {
     /// @notice #4537 — the leg index is past the basket's last leg.
     error BasketLegOutOfRange(uint256 index);
 
+    /// @notice Offer `offerId`'s collateral does not cover the pledge that
+    ///         secures loan `loanId`, so it cannot take that loan over
+    ///         ({requireTakeoverCovers}).
+    error TakeoverPledgeNotCovered(uint256 loanId, uint256 offerId);
+
     /// @notice #4537 — the one collateral of a single loan or offer.
     struct Single {
         address asset;
@@ -68,6 +73,33 @@ library LibLoanCollateral {
         LibVaipakam.AssetType assetType;
         uint256 tokenId;
         uint256 quantity;
+    }
+
+    // ─── One pledge against another ──────────────────────────────────────
+
+    /// @notice A handover keeps the loan's pledge: refuses an `offer` whose
+    ///         collateral does not cover what secures `loan`. The one rule,
+    ///         asked when a takeover offer is posted and again when the
+    ///         handover consumes it, against both as they stand then.
+    /// @dev    Each kind is measured by its own figure. ERC-20: the same
+    ///         asset, and an amount not lower. ERC-1155: the same token id, and
+    ///         units not fewer. ERC-721: the same token, which nobody else can
+    ///         bring, so a loan secured by one can't be handed over. The amount
+    ///         is never read for an NFT, which it does not measure. A rental's
+    ///         two sides hold no collateral, so they compare as an amount of
+    ///         nothing and pass. Refuses a basket on either side.
+    function requireTakeoverCovers(LibVaipakam.Loan storage loan, LibVaipakam.Offer storage offer) internal view {
+        _requireSingleLoan(loan.id);
+        _requireSingleOffer(offer.id);
+        LibVaipakam.AssetType kind = loan.collateralAssetType;
+        bool covered = offer.collateralAsset == loan.collateralAsset && offer.collateralAssetType == kind;
+        if (kind == LibVaipakam.AssetType.ERC20) {
+            covered = covered && offer.collateralAmount >= loan.collateralAmount;
+        } else {
+            covered = covered && offer.collateralTokenId == loan.collateralTokenId
+                && offer.collateralQuantity >= loan.collateralQuantity;
+        }
+        if (!covered) revert TakeoverPledgeNotCovered(loan.id, offer.id);
     }
 
     // ─── Reads: a loan ───────────────────────────────────────────────────

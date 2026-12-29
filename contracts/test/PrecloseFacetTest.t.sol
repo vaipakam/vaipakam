@@ -29,6 +29,7 @@ import {ClaimViewFacet} from "../src/facets/ClaimViewFacet.sol";
 import {PrecloseFacet} from "../src/facets/PrecloseFacet.sol";
 import {LibCollateralStamp} from "../src/libraries/LibCollateralStamp.sol";
 import {PrecloseOffsetFacet} from "../src/facets/PrecloseOffsetFacet.sol";
+import {LibLoanCollateral} from "../src/libraries/LibLoanCollateral.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibGraceSchedule} from "../src/libraries/LibGraceSchedule.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
@@ -764,7 +765,7 @@ contract PrecloseFacetTest is Test {
                 lendingAsset: otherToken,
                 amount: PRINCIPAL,
                 interestRateBps: 500,
-                collateralAsset: mockERC20,
+                collateralAsset: mockCollateralERC20,
                 collateralAmount: COLLATERAL,
                 durationDays: 30,
                 assetType: LibVaipakam.AssetType.ERC20,
@@ -857,7 +858,8 @@ contract PrecloseFacetTest is Test {
 
     function testTransferObligationRevertsInsufficientCollateral() public {
         vm.prank(newBorrower);
-        uint256 lowCollOffer = LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
+        vm.expectPartialRevert(LibLoanCollateral.TakeoverPledgeNotCovered.selector);
+        LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
             activeLoanId,
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
@@ -897,12 +899,6 @@ contract PrecloseFacetTest is Test {
             }),
             type(uint64).max
         );
-        LibTestTiming.backdateTerms(address(diamond), lowCollOffer); // #3443
-        LibTestTiming.backdateTerms(address(diamond), lowCollOffer); // #3443
-
-        vm.prank(borrower);
-        vm.expectRevert(PrecloseFacet.InsufficientCollateral.selector);
-        PrecloseFacet(address(diamond)).transferObligationViaOffer(activeLoanId, lowCollOffer, type(uint64).max);
     }
 
     function testTransferObligationRevertsWrongPrincipalAmount() public {
@@ -2806,7 +2802,8 @@ contract PrecloseFacetTest is Test {
         vm.prank(owner); RiskFacet(address(diamond)).updateRiskParams(otherToken, 8000);
 
         vm.prank(newBorrower);
-        uint256 badCollOffer = LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
+        vm.expectPartialRevert(LibLoanCollateral.TakeoverPledgeNotCovered.selector);
+        LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
             activeLoanId,
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
@@ -2846,12 +2843,6 @@ contract PrecloseFacetTest is Test {
             }),
             type(uint64).max
         );
-        LibTestTiming.backdateTerms(address(diamond), badCollOffer); // #3443
-        LibTestTiming.backdateTerms(address(diamond), badCollOffer); // #3443
-
-        vm.prank(borrower);
-        vm.expectRevert(PrecloseFacet.InvalidOfferTerms.selector);
-        PrecloseFacet(address(diamond)).transferObligationViaOffer(activeLoanId, badCollOffer, type(uint64).max);
     }
 
     // ─── transferObligationViaOffer burn/mint NFT failures ─────────────────
@@ -3199,14 +3190,6 @@ contract PrecloseFacetTest is Test {
     function testTransferObligationNFTRentalWithNoCollateral() public {
         uint256 fullRental = PRINCIPAL * 30;
         _setLoanAsNftRental(activeLoanId, fullRental, (fullRental * 500) / 10000);
-        LibVaipakam.Loan memory ld = LoanFacet(address(diamond)).getLoanDetails(activeLoanId);
-        ld.collateralAsset = address(0);
-        ld.collateralAssetType = LibVaipakam.AssetType.ERC20;
-        ld.collateralAmount = 0;
-        ld.collateralTokenId = 0;
-        ld.collateralQuantity = 0;
-        TestMutatorFacet(address(diamond)).setLoan(activeLoanId, ld);
-
         vm.prank(newBorrower);
         uint256 validOffer = LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
             activeLoanId,
@@ -3249,7 +3232,15 @@ contract PrecloseFacetTest is Test {
             type(uint64).max
         );
         LibTestTiming.backdateTerms(address(diamond), validOffer); // #3443
-        // The incoming offer names no collateral either, as a rental's does.
+        // Neither the loan nor the incoming offer names collateral, as a
+        // rental's two sides do.
+        LibVaipakam.Loan memory ld = LoanFacet(address(diamond)).getLoanDetails(activeLoanId);
+        ld.collateralAsset = address(0);
+        ld.collateralAssetType = LibVaipakam.AssetType.ERC20;
+        ld.collateralAmount = 0;
+        ld.collateralTokenId = 0;
+        ld.collateralQuantity = 0;
+        TestMutatorFacet(address(diamond)).setLoan(activeLoanId, ld);
         LibVaipakam.Offer memory o = OfferCancelFacet(address(diamond)).getOffer(validOffer);
         o.collateralAsset = address(0);
         o.collateralAmount = 0;

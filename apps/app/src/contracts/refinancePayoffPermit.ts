@@ -20,7 +20,11 @@
  * an app-side mirror of the interest and late-fee rules: the permit's
  * maximum is what the contract says the wallet's share can reach by the
  * permit's deadline, so a rounding difference can never leave a permit a
- * wei short of what the refinance pulls.
+ * wei short of what the refinance pulls. One part is the app's: before a
+ * request is posted the contract doesn't know its term, so the share shown
+ * at the review takes the new loan's initiation fee from the fee rule read
+ * live. Once posted, the contract's figure is read again before the
+ * signature (`readPostedShare`).
  *
  * What the wallet still needs is the one-time ERC-20 approval of Permit2
  * itself (Uniswap's permit contract), as every Permit2 payment does. That
@@ -38,6 +42,7 @@
  * every chain runs the fresh deploy (#3074).
  */
 import { toFunctionSelector, zeroAddress, type PublicClient, type WalletClient } from 'viem';
+import { copy } from '../content/copy';
 import type { LifTerms } from '../lib/initiationFee';
 import { DIAMOND_ABI_VIEM } from './diamond';
 import { ensureAllowance } from './erc20';
@@ -48,8 +53,10 @@ import {
   refinanceApprovalOf,
   refinancePayoffOf,
   refinanceWalletPullOf,
+  refinanceWalletShareOf,
   type LoanLive,
 } from './loanLive';
+import { readNotBefore } from './readNotBefore';
 import { PERMIT2_ADDRESS, randomNonce } from './usePermit2Signing';
 import type { DiamondWriteResult } from './diamond';
 import { assertFiguresReadThroughWallet, type ReadGeneration } from '../chainOnly/walletReads';
@@ -121,12 +128,14 @@ export async function readRefinancePayoff(
   loanId: bigint,
   offerId: bigint,
   by: bigint,
+  blockNumber?: bigint,
 ): Promise<RefinancePayoff> {
   const r = (await publicClient.readContract({
     address: diamond,
     abi: DIAMOND_ABI_VIEM,
     functionName: 'getRefinancePayoff',
     args: [loanId, offerId, by],
+    ...(blockNumber === undefined ? {} : { blockNumber }),
   })) as readonly [
     `0x${string}`,
     bigint,
@@ -152,6 +161,39 @@ export async function readRefinancePayoff(
     deadline: r[8],
     nonceSpent: r[10] ? r[9] : null,
   };
+}
+
+/** What the wallet signs for once its request is posted. `sign`: the
+ *  contract's own figure for the posted request, never above the reviewed
+ *  one. `raised`: it is above it, so nothing is signed until the borrower
+ *  has seen the new figure (the request's card states it and asks). */
+export type PostedShare = { kind: 'sign' | 'raised'; maxAmount: bigint };
+
+/** The ONE read before a posted request's permit is signed, used by the
+ *  loan page's form and the "Refinance all" batch. `deadline` is the
+ *  permit's; `postedIn` the block the request was posted in, so a node that
+ *  has not reached it is never asked (it would size a request it does not
+ *  know by the old loan's term). A failed read throws: nothing is signed. */
+export async function readPostedShare(a: {
+  publicClient: PublicClient;
+  diamond: `0x${string}`;
+  loanId: bigint;
+  offerId: bigint;
+  deadline: bigint;
+  postedIn: bigint;
+  reviewed: bigint;
+}): Promise<PostedShare> {
+  const p = await readNotBefore(a.publicClient, a.postedIn, (blockNumber) =>
+    readRefinancePayoff(a.publicClient, a.diamond, a.loanId, a.offerId, a.deadline, blockNumber),
+  );
+  if (p === null) throw new Error(copy.refinance.permit.quoteUnread);
+  return postedShare(p.value.walletShareBy, a.reviewed);
+}
+
+/** A signature is asked only for a figure the borrower has seen: at most
+ *  the one shown. */
+export function postedShare(live: bigint, shown: bigint): PostedShare {
+  return { kind: live > shown ? 'raised' : 'sign', maxAmount: live };
 }
 
 /**
@@ -199,20 +241,18 @@ export async function readPayoffQuote(a: {
   /** The route, when the caller has already read it. */
   route?: PayoffRoute;
   /** The request's amount, the live initiation-fee term rule and the
-   *  request's term (#3649). Required on the approval route, where they
-   *  size the wallet's spare balance; the permit route reads the
-   *  contract's own figure. */
-  requestAmount?: bigint;
-  lifTerms?: LifTerms;
-  termDays?: number;
+   *  request's term (#3649). They size the wallet's share wherever the
+   *  contract can't: on the approval route, and for a request not posted
+   *  yet, whose term the contract does not know (it assumes the old
+   *  loan's). A posted request's share is the contract's own figure. */
+  requestAmount: bigint;
+  lifTerms: LifTerms;
+  termDays: number;
 }): Promise<PayoffQuote> {
   const route = a.route ?? (await readPayoffRoute(a.publicClient, a.diamond));
   const graceEnd = graceEndOf(a.live, a.graceSeconds, a.chainNow);
   const lastFillable = lastFillableMoment(a.expiresAt, graceEnd);
   if (route === 'approval') {
-    if (a.requestAmount === undefined || a.lifTerms === undefined || a.termDays === undefined) {
-      throw new Error('readPayoffQuote: the approval route needs the request amount, fee rule and term');
-    }
     const payoff = refinancePayoffOf(a.live, a.chainNow);
     const bound = refinanceApprovalOf(a.live, {
       expiresAt: a.expiresAt,
@@ -233,12 +273,14 @@ export async function readPayoffQuote(a: {
     };
   }
   const p = await readRefinancePayoff(a.publicClient, a.diamond, a.loanId, a.offerId, lastFillable);
+  const share = (payoff: bigint, posted: bigint) =>
+    a.offerId > 0n ? posted : refinanceWalletShareOf(payoff, a);
   return {
     route,
     payoff: p.payoffNow,
-    topUp: p.walletShareNow,
+    topUp: share(p.payoffNow, p.walletShareNow),
     growth: p.payoffBy > p.payoffNow ? p.payoffBy - p.payoffNow : 0n,
-    bound: p.walletShareBy,
+    bound: share(p.payoffBy, p.walletShareBy),
     lastFillable,
     permit: a.offerId > 0n ? p : null,
   };

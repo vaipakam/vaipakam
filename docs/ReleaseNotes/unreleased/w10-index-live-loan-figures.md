@@ -7,6 +7,7 @@ collateral that moves between vaults. After each of them it reads the loan's
 own record at that block and stores the principal, the collateral, the start
 and the term from there. No step works its figures out from an event, so
 a rental keeps its daily rent when some of its days are paid.
+Where the node keeps no state for that block, the loan's newest record is taken.
 
 Rows stored before this are read again once. That starts an hour after the
 new version first runs, takes a few loans at a time, and then never runs again.

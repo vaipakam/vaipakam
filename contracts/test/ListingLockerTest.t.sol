@@ -584,7 +584,7 @@ contract ListingLockerTest is RealListingBase {
         (uint256 loanId, address locker) = _listedLoan(onTheOffer);
         multi.mint(borrower, NFT_A, 5);
         uint256 other = _open(address(multi));
-        uint256 takeover = _takeover(loanId, address(multi));
+        uint256 takeover = _takeover(loanId, 5);
 
         sticky.setMode(locker, mode);
         vm.expectRevert(_kept(mode, onTheOffer, loanId, locker));
@@ -606,7 +606,7 @@ contract ListingLockerTest is RealListingBase {
         _default(loanId);
         vm.prank(lender);
         ClaimFacet(address(diamond)).claimAsLender(loanId);
-        assertEq(multi.balanceOf(_vault(lender), NFT_B), 5, "the lender has the incoming lot");
+        assertEq(multi.balanceOf(_vault(lender), NFT_A), 5, "the lender has the incoming lot");
         assertEq(multi.balanceOf(_vault(borrower), NFT_A), 10, "and nothing of the leaving borrower's");
     }
 
@@ -615,7 +615,7 @@ contract ListingLockerTest is RealListingBase {
     ///         them alone.
     function test_keptLot_afterAHandover_isNotedForTheNewBorrowerAlone() public {
         (uint256 loanId,) = _listedLoan(false);
-        uint256 takeover = _takeover(loanId, address(multi));
+        uint256 takeover = _takeover(loanId, 5);
         vm.prank(borrower);
         PrecloseFacet(address(diamond)).transferObligationViaOffer(loanId, takeover, type(uint64).max);
         skip(1 days);
@@ -642,7 +642,7 @@ contract ListingLockerTest is RealListingBase {
         assertEq(_free(), 5, "whose own lot is free");
         sticky.setMode(locker, StickyERC1155Mock.Mode.Normal);
         assertEq(d.bringBackListedLot(incoming, false, loanId), 5);
-        assertEq(d.withdrawableNow(incoming, K1155, address(multi), NFT_B), 5);
+        assertEq(d.withdrawableNow(incoming, K1155, address(multi), NFT_A), 5);
         assertEq(_free(), 5);
     }
 

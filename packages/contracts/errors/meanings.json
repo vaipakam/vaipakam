@@ -1720,6 +1720,10 @@
       "actor": "user",
       "message": "The handover named a request that was not posted to take over this loan. The new borrower agrees to a handover only by posting a request that names the loan. Nothing was sent."
     },
+    "TakeoverPledgeNotCovered": {
+      "actor": "user",
+      "message": "A handover keeps the loan's collateral: the new borrower must bring the same asset, no less of it than the loan holds, and for an NFT the same token. A loan against a one-of-a-kind NFT can't be handed over. Nothing was sent."
+    },
     "PausedUntilEscape": {
       "actor": "user",
       "message": "The platform is paused, so nothing can leave a vault right now. Once an escape route opens under this pause, you can withdraw your own free balance, to your recovery address if one is in force. Nothing was sent."

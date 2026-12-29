@@ -572,6 +572,8 @@ The unit half, `src/data/rewardExpiry.test.ts`, pins soonest non-zero selection 
 
 **Live-only reason.** Live review DONE (read half, 2026-08-03) via `live/live-position-observe.mjs` — WATCH-ONLY, no wallet file needed: three REAL active loans on the live Base Sepolia Diamond (ids 7/10/11, borrower `0xC86B…039D`) load their position pages with the chooser rendering and both new paths named (`handover=true offset=true`), and ZERO uncaught errors — in particular no hooks-order crash, which is the check that matters here because that defect is invisible to typecheck, the production build and a preview deploy alike. STILL OWED (write half, needs `TESTNET_WALLETS_FILE`): driving an offset post + cancel and a handover through the wallet-confirm path against the live Diamond — the read drive cannot sign, by construction.
 
+Handover collateral rule: `src/lib/handoverOffer.test.ts` covers which requests fit a loan (ERC-20 amount, ERC-1155 id and units, no request for an ERC-721); the picker, the check right before sending, the hidden card and the chooser's reason all read that one rule.
+
 <a id="cov-offset-offer-acceptance-review-2523-taking-a"></a>
 
 ## Offset offer acceptance review (#2523) — taking a borrower's preclose Option-3 offset offer from the offer link: OfferFlow and the terms signer tell an offset link from a sale link by the offer's side of the book (src/contracts/linkedOfferKind.ts, one rule for both), reads readOffsetReviewLive (src/data/offsetAcceptReview.ts: the offer's …

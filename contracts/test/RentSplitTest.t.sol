@@ -9,6 +9,9 @@ import {ClaimFacet} from "../src/facets/ClaimFacet.sol";
 import {ClaimViewFacet} from "../src/facets/ClaimViewFacet.sol";
 import {DefaultedFacet} from "../src/facets/DefaultedFacet.sol";
 import {LoanClockFacet} from "../src/facets/LoanClockFacet.sol";
+import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
+import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
+import {OfferPriceGuardFacet} from "../src/facets/OfferPriceGuardFacet.sol";
 import {PrecloseFacet} from "../src/facets/PrecloseFacet.sol";
 import {RepayFacet} from "../src/facets/RepayFacet.sol";
 import {RepayPeriodicFacet} from "../src/facets/RepayPeriodicFacet.sol";
@@ -119,6 +122,8 @@ contract RentSplitTest is InstantMarketBase {
         uint256 offerId = LibTestOfferPost.poster().createOffer(
             address(diamond), _params(LibVaipakam.OfferType.Lender, DAYS), type(uint64).max
         );
+        LibTestTiming.backdateTerms(address(diamond), offerId);
+        _previewsAnswer(offerId);
         l = _loan(LibAcceptTestSigner.signAndAccept(address(diamond), borrower, borrowerPk, offerId));
         if (!l.allowsPartialRepay) {
             l.allowsPartialRepay = true;
@@ -128,6 +133,26 @@ contract RentSplitTest is InstantMarketBase {
         vm.prank(lender);
         LibTestPositionNFT.core(address(diamond)).transferFrom(lender, holder, l.lenderTokenId);
         assertEq(_loan(l.id).lender, lender, "a rental keeps its stored lender");
+    }
+
+    /// @dev A rental names no collateral and lends no ERC-20, so the previews
+    ///      ask the lending limit nothing and answer that it can be accepted,
+    ///      as the accept that follows does.
+    function _previewsAnswer(uint256 offerId) internal view {
+        assertEq(
+            uint8(OfferPreviewFacet(address(diamond)).previewAccept(offerId, borrower).errorCode),
+            uint8(OfferAcceptFacet.AcceptError.None),
+            "the accept preview answers for a rental"
+        );
+        assertEq(
+            uint8(
+                OfferPriceGuardFacet(address(diamond)).previewOriginationRefusal(
+                    offerId, DAY_RENT, 0, lender, borrower, 0
+                )
+            ),
+            uint8(OfferPriceGuardFacet.OriginationRefusal.None),
+            "and so does the shared origination preview"
+        );
     }
 
     /// @dev Takes `step` on the rental and returns what each side got.

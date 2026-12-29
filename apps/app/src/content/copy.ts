@@ -2618,9 +2618,11 @@ const copySource = {
         'Interest on this loan builds up day by day, so closing now pays only the interest built up so far.',
       transfer: 'Hand the loan to another borrower',
       transferDesc:
-        'Pick a standing borrow request that matches this loan’s assets. That borrower takes over the debt with their own collateral; your collateral is released.',
+        'Pick a borrow request posted for this loan. That borrower takes over the debt with their own collateral; your collateral is released.',
       transferCost:
         'Costs the interest built up so far, plus a top-up if the new borrower’s rate earns your lender less than they were promised.',
+      transferSingleNftUnavailable:
+        'Not available for this loan. A new borrower must pledge the same collateral, and this loan’s collateral is a single NFT that is already pledged to it.',
       offset: 'Exit by becoming a lender',
       offsetDesc:
         'Fund a new lending offer on the same assets. When someone accepts it, your old loan is paid off automatically and you become the lender of the new loan.',
@@ -2646,7 +2648,7 @@ const copySource = {
   transferOb: {
     title: 'Hand this loan to another borrower',
     blurb:
-      'Another borrower can take over this debt by posting a borrow request for this loan. They pledge their own collateral (at least as much as yours), your collateral is released, and the lender keeps the same protection. You pay the interest built up so far, plus a top-up if their rate would earn your lender less than promised.',
+      'Another borrower can take over this debt by posting a borrow request for this loan. They pledge their own collateral (the same asset, at least as much as yours), your collateral is released, and the lender keeps the same protection. You pay the interest built up so far, plus a top-up if their rate would earn your lender less than promised.',
     pickLabel: 'Borrow requests posted for this loan',
     candidateLine: tmpl(
       'Request #{{offerId}} — {{rate}} yearly for {{duration}}, pledging {{collateral}}',
@@ -2663,7 +2665,7 @@ const copySource = {
     selected: tmpl('Handing over to request #{{offerId}}.', ['offerId']),
     changePick: 'Pick a different request',
     noneFound:
-      'No borrow request posted for this loan fits it right now (same assets, enough collateral, and a term that ends before your due date). Only a request posted for this loan can take it over. Check back later — or use another path above.',
+      'No borrow request posted for this loan fits it right now (same assets, at least your collateral, and a term that ends before your due date). Only a request posted for this loan can take it over. Check back later — or use another path above.',
     checking: 'Looking for borrow requests posted for this loan…',
     bookUnavailable:
       'We couldn’t load the request book right now — retrying. The other paths above stay available.',
@@ -3454,6 +3456,10 @@ const copySource = {
         'The payoff permit wasn’t attached, so no lender can complete this request on it yet ({{reason}}). Sign it again below or cancel the request.',
         ['reason'],
       ),
+      quoteUnread: 'the figure to sign for could not be read',
+      // The figure is above the one last shown: nothing was signed.
+      shareRaised:
+        'Nothing was signed: the most your wallet can owe for this request is now higher than the figure you were shown. The new figure is below. Sign the permit for it if you agree, or cancel the request. Until a permit is attached, no lender can complete the request.',
       signed: 'Payoff permit attached — the request can complete.',
       // #3042 — the wallet's share of the payoff is zero (nothing to pay
       // beyond what the new loan's money covers), so no permit is asked for.

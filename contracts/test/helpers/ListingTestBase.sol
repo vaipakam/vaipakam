@@ -61,9 +61,8 @@ abstract contract ListingTestBase is SetupTest {
         nft = MockRentableNFT721(ArtifactDeploy.deploy(type(MockRentableNFT721).name));
         multi = ERC1155Mock(ArtifactDeploy.deploy(type(ERC1155Mock).name));
         nft.mint(borrower, NFT_A);
-        nft.mint(incoming, NFT_B);
         multi.mint(borrower, NFT_A, 5);
-        multi.mint(incoming, NFT_B, 5);
+        multi.mint(incoming, NFT_A, 5);
         mockOracleLiquidity(mockERC20, LibVaipakam.LiquidityStatus.Liquid);
         mockOraclePrice(mockERC20, 1e8, 8);
         mockOracleLiquidity(address(nft), LibVaipakam.LiquidityStatus.Illiquid);
@@ -122,10 +121,22 @@ abstract contract ListingTestBase is SetupTest {
         LibTestTiming.waitOutTermsAge(address(diamond), id);
     }
 
-    function _takeover(uint256 loanId, address coll) internal returns (uint256 id) {
-        LibVaipakam.CreateOfferParams memory p = _params(LibVaipakam.OfferType.Borrower, coll, NFT_B);
+    /// @dev The incoming borrower's offer to take `loanId` over, against
+    ///      `units` of token `tokenId` of `coll`.
+    function _takeoverParams(address coll, uint256 tokenId, uint256 units)
+        internal
+        view
+        returns (LibVaipakam.CreateOfferParams memory p)
+    {
+        p = _params(LibVaipakam.OfferType.Borrower, coll, tokenId);
+        p.collateralQuantity = units;
         p.allowsParallelSale = false; // a takeover offer carries no listing of its own
         p.durationDays = 27; // inside what is left of the loan's term, some days after it opened
+    }
+
+    /// @dev The same ERC-1155 token the loan is secured by, `units` of it.
+    function _takeover(uint256 loanId, uint256 units) internal returns (uint256 id) {
+        LibVaipakam.CreateOfferParams memory p = _takeoverParams(address(multi), NFT_A, units);
         vm.prank(incoming);
         id = LibTestOfferPost.poster().createTakeoverOffer(address(diamond), loanId, p, type(uint64).max);
         LibTestTiming.waitOutTermsAge(address(diamond), id);

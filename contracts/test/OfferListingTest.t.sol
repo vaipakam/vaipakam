@@ -18,6 +18,7 @@ import {LibReentrancyGuard} from "../src/libraries/LibReentrancyGuard.sol";
 import {LibTestGuard} from "./helpers/LibTestGuard.sol";
 import {LibOfferListing} from "../src/libraries/LibOfferListing.sol";
 import {LibPositionNFT} from "../src/libraries/LibPositionNFT.sol";
+import {LibLoanCollateral} from "../src/libraries/LibLoanCollateral.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {BidderOrder, FeeLeg} from "../src/seaport/PrepayTypes.sol";
 import {ERC1155Mock} from "./mocks/ERC1155Mock.sol";
@@ -358,25 +359,18 @@ contract OfferListingTest is ListingTestBase {
 
     // ─── An obligation handover, an NFT as collateral ────────────────────
 
-    function test_handover_nftCollateral_endsTheListing() public {
+    /// Nobody else can bring the ERC-721 that secures a loan, so an offer to
+    /// take such a loan over is refused by name, and the listing stands.
+    function test_handover_erc721Collateral_isRefused() public {
         uint256 offerId = _offer(address(nft));
         _post(borrower, offerId);
         uint256 loanId = _accept(offerId);
-        uint256 takeover = _takeover(loanId, address(nft));
-
-        vm.prank(borrower);
-        PrecloseFacet(address(diamond)).transferObligationViaOffer(loanId, takeover, type(uint64).max);
-
-        LibVaipakam.Loan memory l = _loan(loanId);
-        assertEq(l.borrower, incoming, "the incoming borrower owes the loan");
-        assertEq(l.collateralTokenId, NFT_B, "against their NFT");
-        assertEq(nft.ownerOf(NFT_B), _vault(incoming));
-        _assertEnded(offerId);
-        vm.prank(address(executor));
-        vm.expectRevert();
-        PrepayListingFacet(address(diamond)).recordOfferSaleProceeds(uint96(offerId), mockERC20, ASK);
-        assertEq(nft.ownerOf(NFT_A), _vault(borrower), "the exiting borrower's NFT is theirs");
-        assertEq(uint8(_loan(loanId).status), uint8(LibVaipakam.LoanStatus.Active), "the loan goes on");
+        nft.mint(incoming, NFT_B);
+        LibVaipakam.CreateOfferParams memory p = _takeoverParams(address(nft), NFT_B, 1);
+        vm.expectPartialRevert(LibLoanCollateral.TakeoverPledgeNotCovered.selector);
+        vm.prank(incoming);
+        LibTestOfferPost.poster().createTakeoverOffer(address(diamond), loanId, p, type(uint64).max);
+        assertEq(_loan(loanId).borrower, borrower, "the loan did not move");
     }
 
     /// An ERC-1155 lot is locked for its listing; the handover brings it back
@@ -386,7 +380,7 @@ contract OfferListingTest is ListingTestBase {
         _post(borrower, offerId);
         assertEq(multi.balanceOf(_vault(borrower), NFT_A), 0, "locked for the listing");
         uint256 loanId = _accept(offerId);
-        uint256 takeover = _takeover(loanId, address(multi));
+        uint256 takeover = _takeover(loanId, 5);
 
         vm.prank(borrower);
         PrecloseFacet(address(diamond)).transferObligationViaOffer(loanId, takeover, type(uint64).max);
@@ -394,7 +388,7 @@ contract OfferListingTest is ListingTestBase {
         _assertEnded(offerId);
         assertEq(_loan(loanId).borrower, incoming);
         assertEq(multi.balanceOf(_vault(borrower), NFT_A), 5, "the listed lot is back in the vault");
-        assertEq(multi.balanceOf(_vault(incoming), NFT_B), 5, "the incoming lot secures the loan");
+        assertEq(multi.balanceOf(_vault(incoming), NFT_A), 5, "the incoming lot secures the loan");
     }
 
     // ─── One route at a time ─────────────────────────────────────────────

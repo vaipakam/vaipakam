@@ -76,7 +76,7 @@ describe('a loan row names its last event (#3921 B2)', () => {
     const h = createSqliteD1(ALL_MIGRATIONS);
     seedLoan(h, 7);
     expect(lastEvent(h, 'loans', 'loan_id', 7)).toEqual([null, null, null]); // written before: unknown
-    await run(h, [log('PartialRepaid', { loanId: 7n, newPrincipal: 60n }, 100n, 7, 3)]);
+    await run(h, [log('CollateralAdded', { loanId: 7n, newCollateralAmount: 240n }, 100n, 7, 3)]);
     expect(lastEvent(h, 'loans', 'loan_id', 7)).toEqual([100, 3, 7]);
     await run(h, [log('CollateralAdded', { loanId: 7n, newCollateralAmount: 250n }, 101n, 2, 1)]);
     expect(lastEvent(h, 'loans', 'loan_id', 7)).toEqual([101, 1, 2]);
@@ -100,19 +100,19 @@ describe('a loan row names its last event (#3921 B2)', () => {
   it('says so when the transaction position was not in hand', async () => {
     const h = createSqliteD1(ALL_MIGRATIONS);
     seedLoan(h, 9);
-    await run(h, [log('PartialRepaid', { loanId: 9n, newPrincipal: 10n }, 300n, 5)]);
+    await run(h, [log('CollateralAdded', { loanId: 9n, newCollateralAmount: 210n }, 300n, 5)]);
     expect(lastEvent(h, 'loans', 'loan_id', 9)).toEqual([300, null, 5]);
   });
 
   it('a row set from a read names the block read at, with no event position', async () => {
     const h = createSqliteD1(ALL_MIGRATIONS);
     seedLoan(h, 10, 'repaid');
-    await run(h, [log('PartialRepaid', { loanId: 10n, newPrincipal: 0n }, 400n, 1, 0)]);
+    await run(h, [log('CollateralAdded', { loanId: 10n, newCollateralAmount: 0n }, 400n, 1, 0)]);
     // The settlement heal reads the status at the settled block.
     expect(await settleLoanRow({ DB: h.d1 } as unknown as Env, CHAIN, 10, null, null, readPosition(450n))).toBe(true);
     expect(lastEvent(h, 'loans', 'loan_id', 10)).toEqual([450, null, null]);
     // A replayed older event does not move it back.
-    await run(h, [log('PartialRepaid', { loanId: 10n, newPrincipal: 0n }, 400n, 1, 0)]);
+    await run(h, [log('CollateralAdded', { loanId: 10n, newCollateralAmount: 0n }, 400n, 1, 0)]);
     expect(lastEvent(h, 'loans', 'loan_id', 10)).toEqual([450, null, null]);
   });
 });
@@ -217,8 +217,10 @@ describe('the loan side tables name their last event (#3921 B2)', () => {
     const h = createSqliteD1(ALL_MIGRATIONS);
     seedLoan(h, 21);
     seedListing(h, 21);
-    await partialRepay(h, 21, { readContract: async () => ({ graceEnd: 123n }) });
+    // One answer for both reads: the loan's own record and its grace end.
+    await partialRepay(h, 21, { readContract: async () => ({ principal: 50n, collateralAmount: 200n, startTime: 0n, durationDays: 30n, status: 0, graceEnd: 123n }) });
     expect(row(h, 'prepay_listings', 21)).toEqual([800, null, null]);
+    expect(row(h, 'loans', 21)).toEqual([800, null, null]);
   });
 
   it('a grace end the pinned read could not give is from an unnamed block, so the row says unknown', async () => {
@@ -230,7 +232,7 @@ describe('the loan side tables name their last event (#3921 B2)', () => {
     const client = {
       readContract: async (q: { blockNumber?: bigint }) => {
         if (q.blockNumber !== undefined) throw new Error('no history');
-        return { graceEnd: 456n };
+        return { principal: 50n, collateralAmount: 200n, startTime: 0n, durationDays: 30n, status: 0, graceEnd: 456n };
       },
     };
     await partialRepay(h, 22, client);
@@ -239,6 +241,7 @@ describe('the loan side tables name their last event (#3921 B2)', () => {
     };
     expect(g.grace_period_end).toBe(456);
     expect(row(h, 'prepay_listings', 22)).toEqual([null, null, null]);
+    expect(row(h, 'loans', 22)).toEqual([null, null, null]);
   });
 });
 

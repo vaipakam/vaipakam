@@ -8,7 +8,8 @@
  * its principal. So the row never takes a figure from these events: each event
  * of {@link LIVE_LOAN_FIGURE_EVENTS} is answered by the loan's own record, read
  * at the END of the event's block, and all four figures are written as they
- * stand there. A re-scan of the block reads and writes the same.
+ * stand there. A re-scan of the block reads and writes the same. Where the node
+ * can't answer for that block, the loan's newest record is taken instead.
  *
  * Not here, because their own handlers write the figures: the steps whose event
  * states the new total in the row's own terms (an addition of collateral, a
@@ -21,7 +22,7 @@ import { redactedError } from '@vaipakam/lib/errorDescription';
 import type { Address, PublicClient } from 'viem';
 import { DIAMOND_LOAN_DETAILS_ABI } from './diamondAbi';
 import type { Env } from './env';
-import { LAST_EVENT_SET, lastEventBinds, readPosition } from './lastEvent';
+import { LAST_EVENT_SET, UNKNOWN_POSITION, lastEventBinds, readPosition } from './lastEvent';
 import { LOAN_STATUS } from './loanLifecycleGuard';
 import { affords, type Cost, type TickBudget } from './subrequestBudget';
 import { MAX_FAILED_ROWS } from './workRotation';
@@ -55,7 +56,7 @@ interface LoanFigures {
 
 type Reader = Pick<PublicClient, 'readContract'>;
 
-async function readFigures(client: Reader, diamond: Address, loanId: number, block: bigint): Promise<LoanFigures> {
+async function readFigures(client: Reader, diamond: Address, loanId: number, block?: bigint): Promise<LoanFigures> {
   return (await client.readContract({
     address: diamond,
     abi: DIAMOND_LOAN_DETAILS_ABI,
@@ -68,11 +69,20 @@ async function readFigures(client: Reader, diamond: Address, loanId: number, blo
 const figureBinds = (f: LoanFigures) =>
   [f.principal.toString(), f.collateralAmount.toString(), Number(f.startTime), Number(f.durationDays)] as const;
 
+const isOpen = (f: LoanFigures) =>
+  Number(f.status) === LOAN_STATUS.Active || Number(f.status) === LOAN_STATUS.FallbackPending;
+
 /**
  * Write the loan's figures as they stand at the end of `block`. Returns
- * whether a row was written. A read that fails THROWS, so the scan stops
- * before its cursor moves and reads the block again: nothing else would ever
- * come back to an ordinary open row.
+ * whether a row was written.
+ *
+ * A node that keeps no state for an older block must not hold the whole
+ * network's index, so a failed read is asked again without a block. That
+ * record is as new or newer, which is what the row is to say; its block can't
+ * be named, so the row says unknown. When the loan has closed since, the
+ * newest record states no open loan's figures: the row stays, and the closing
+ * event writes its status. Only when neither read answers does this THROW, so
+ * the scan stops before its cursor moves and reads the block again.
  */
 export async function writeLiveLoanFigures(
   client: Reader,
@@ -83,14 +93,26 @@ export async function writeLiveLoanFigures(
   block: bigint,
   now: number,
 ): Promise<boolean> {
-  const figures = await readFigures(client, diamond, loanId, block);
+  let figures: LoanFigures;
+  let at = readPosition(block);
+  try {
+    figures = await readFigures(client, diamond, loanId, block);
+  } catch (err) {
+    console.warn(
+      `[liveLoanFigures] loan ${loanId} on chain ${chainId} could not be read at block ${block}; reading its newest record`,
+      redactedError(err),
+    );
+    figures = await readFigures(client, diamond, loanId);
+    if (!isOpen(figures)) return false;
+    at = UNKNOWN_POSITION;
+  }
   const written = await env.DB.prepare(
     `UPDATE loans
        SET principal = ?, collateral_amount = ?, start_time = ?, duration_days = ?,
            updated_at = ?, ${LAST_EVENT_SET}
      WHERE chain_id = ? AND loan_id = ?`,
   )
-    .bind(...figureBinds(figures), now, ...lastEventBinds(readPosition(block)), chainId, loanId)
+    .bind(...figureBinds(figures), now, ...lastEventBinds(at), chainId, loanId)
     .run();
   return (written.meta?.changes ?? 0) > 0;
 }
@@ -217,8 +239,7 @@ async function rereadOne(
   const figures = await readFigures(client, diamond, row.loan_id, open ? atBlock : BigInt(row.terminal_block!) - 1n);
   // Only what the chain shows of the loan while it was open: a closed row whose
   // recorded closing block is late (a repaired one) is not given closed figures.
-  const status = Number(figures.status);
-  if (status !== LOAN_STATUS.Active && status !== LOAN_STATUS.FallbackPending) return false;
+  if (!isOpen(figures)) return false;
   const written = await env.DB.prepare(
     `UPDATE loans /* last-event: unchanged — the loan's own record read again, no event changed it here */
        SET principal = ?, collateral_amount = ?, start_time = ?, duration_days = ?, updated_at = ?

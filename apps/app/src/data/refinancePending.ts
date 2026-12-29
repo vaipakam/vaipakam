@@ -176,6 +176,9 @@ export type PermitAttachProgress =
   | { offerId: string; phase: 'unknown' }
   // #3042 — the wallet's share is zero, so no permit was needed or asked for.
   | { offerId: string; phase: 'notNeeded' }
+  // The most the wallet can owe is above the figure last shown, so nothing
+  // was signed: the card states the new figure and asks again.
+  | { offerId: string; phase: 'raised' }
   | { offerId: string; phase: 'failed'; reason: string };
 
 export function useRefinancePending(

@@ -234,9 +234,17 @@ export function refinanceWalletPullOf(
   opts: { requestAmount: bigint; lifTerms: LifTerms; termDays: number },
   asOf: bigint,
 ): bigint {
+  return refinanceWalletShareOf(refinancePayoffOf(live, asOf), opts);
+}
+
+/** The wallet's share of a payoff: the payoff less the new loan's net
+ *  principal, whose initiation fee is sized at the REQUEST's own term. */
+export function refinanceWalletShareOf(
+  payoff: bigint,
+  opts: { requestAmount: bigint; lifTerms: LifTerms; termDays: number },
+): bigint {
   const fee = lifFeeOf(opts.requestAmount, opts.lifTerms, opts.termDays);
   const netPrincipal = opts.requestAmount - fee;
-  const payoff = refinancePayoffOf(live, asOf);
   // The contract refuses a net principal above the old lender's due, and
   // the request amount never exceeds the old principal, so this cannot go
   // negative; clamp anyway rather than approve a negative figure.

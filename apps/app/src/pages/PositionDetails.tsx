@@ -105,6 +105,7 @@ import {
   withdrawAmountProblem,
 } from '../data/partialWithdraw';
 import { ObligationTransferFlow } from '../components/ObligationTransferFlow';
+import { handoverPossible } from '../lib/handoverOffer';
 import { OffsetFlow } from '../components/OffsetFlow';
 import { OffsetPendingCard } from '../components/OffsetPendingCard';
 import { SaleListingHoldCard } from '../components/SaleListingHoldCard';
@@ -3695,6 +3696,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
                   )
                 : false
           }
+          handoverPossible={handoverPossible(row.collateralAssetType)}
           refinancePending={refinanceBlocking}
           refinanceCheck={refiCheck}
           refinanceEligible={Boolean(

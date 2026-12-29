@@ -71,6 +71,7 @@ import type { PermitAttachProgress } from '../data/refinancePending';
 import {
   attachRefinancePayoffPermit,
   ensurePermit2Approval,
+  readPostedShare,
   permitNeeded,
   readPayoffQuote,
 } from '../contracts/refinancePayoffPermit';
@@ -573,8 +574,9 @@ export function RefinanceFlow({
       void queryClient.invalidateQueries({ queryKey: ['myOffers'] });
       if (plan.route === 'permit') {
         // #1558 — the payoff permit names the request, so it is signed
-        // once the request exists: exactly the reviewed bound, expiring
-        // at the request's last fillable moment. The request is already
+        // once the request exists: the contract's figure for it, expiring
+        // at the request's last fillable moment. A figure above the
+        // reviewed one is not signed here: the card shows it first. The request is already
         // posted, so a failure here is reported as that, never as a
         // failed post. Posting unmounted this form, so every outcome goes
         // to the page-owned pending card (#1558 review), which also offers
@@ -588,6 +590,20 @@ export function RefinanceFlow({
         const id = offerId.toString();
         onPermitAttach({ offerId: id, phase: 'signing' });
         try {
+          const share = await readPostedShare({
+            publicClient,
+            diamond: walletChain.diamondAddress,
+            loanId: BigInt(row.loanId),
+            offerId,
+            deadline: plan.permitDeadline,
+            postedIn: receipt.blockNumber,
+            reviewed: plan.bound,
+          });
+          if (share.kind === 'raised') {
+            onPermitAttach({ offerId: id, phase: 'raised' });
+            void queryClient.invalidateQueries({ queryKey: ['refinancePending'] });
+            return;
+          }
           const attached = await attachRefinancePayoffPermit({ flow,
             publicClient,
             walletClient,
@@ -596,7 +612,7 @@ export function RefinanceFlow({
             diamond: walletChain.diamondAddress,
             owner: address,
             token: liveLoan.principalAsset,
-            maxAmount: plan.bound,
+            maxAmount: share.maxAmount,
             deadline: plan.permitDeadline,
             loanId: BigInt(row.loanId),
             offerId,

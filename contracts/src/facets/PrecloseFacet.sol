@@ -553,7 +553,8 @@ contract PrecloseFacet is
      * @notice Transfers loan obligation by accepting an existing Borrower Offer (Option 2).
      * @dev Per README Section 8, Option 2:
      *      alice accepts ben's existing Borrower Offer. The offer must use the same
-     *      lending/collateral asset types and favor liam (collateral >= original,
+     *      lending/collateral asset types and favor liam (collateral that covers the
+     *      loan's pledge, {LibLoanCollateral.requireTakeoverCovers},
      *      duration <= remaining, amount >= principal). ben's collateral is already
      *      locked in his vault from offer creation. alice pays accrued interest +
      *      shortfall. The live loan is updated to reflect ben as borrower.
@@ -699,8 +700,7 @@ contract PrecloseFacet is
             block.timestamp + offer.durationDays * LibVaipakam.ONE_DAY
                 > LibLoanClock.maturity(loan)
         ) revert InvalidOfferTerms();
-        if (LibLoanCollateral.amount(offer) < LibLoanCollateral.amount(loan))
-            revert InsufficientCollateral();
+        LibLoanCollateral.requireTakeoverCovers(loan, offer);
         // Range-aware amount check: legacy single-value offers satisfy
         // `amount == amountMax`; range offers satisfy `amount <=
         // loan.principal <= amountMax`. The borrower's range must
@@ -1034,15 +1034,9 @@ contract PrecloseFacet is
         uint256 offerColl = LibLoanCollateral.amount(offer);
         loan.borrower = newBorrower;
         LibLoanCollateral.set(loan, offerColl);
-        // #569 Codex #572 P1 #2 (2026-06-13) — copy the incoming offer's
-        // collateral IDENTITY too, not just the amount. `assertAssetContinuity`
-        // pins only `collateralAsset` + `collateralAssetType`, so an
-        // ERC721/1155 offer from the same collection may carry a DIFFERENT
-        // `collateralTokenId` / `collateralQuantity` than the old loan.
-        // Without this the lien recreate below would lock the OLD tokenId
-        // under the new borrower while their actually-deposited NFT stays
-        // unencumbered. ERC-20 collateral leaves these at 0 (harmless).
-        loan.collateralTokenId = LibLoanCollateral.tokenId(offer);
+        // The token id is the loan's own: `requireTakeoverCovers` admitted only
+        // the same one. The units may be more than the loan held, and all of
+        // them secure it now. Zero for ERC-20 collateral.
         loan.collateralQuantity = LibLoanCollateral.quantity(offer);
         loan.durationDays = offer.durationDays;
         // #1808 — the new rate goes through the ledger's single writer, which

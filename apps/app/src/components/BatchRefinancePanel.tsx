@@ -43,7 +43,9 @@ import {
   ensurePermit2Approval,
   permitNeeded,
   setPayoffPermitCall,
+  readPostedShare,
   signRefinancePayoffPermit,
+  type PostedShare,
   type SignedPayoffPermit,
 } from '../contracts/refinancePayoffPermit';
 import { checkOpeningStep } from '../contracts/openingChecks';
@@ -303,19 +305,16 @@ export function BatchRefinancePanel({
     async function attachPermits(
       all: RefinanceBatchOutcome[],
       plansById: Map<number, ReadyPlan>,
+      postedIn: bigint,
     ): Promise<void> {
       if (!ctx || !walletClient || !walletChain || !address) return;
       // The requests are posted; their payoff permits complete them.
       endStepCheck(flow);
       // #3042 — a request whose wallet share is zero needs no permit (and
       // the contract refuses one for zero): it stays plainly `posted`.
-      const needsPermit = (o: RefinanceBatchOutcome): boolean => {
-        const p = plansById.get(o.loanId);
-        return p === undefined || permitNeeded(p.bound);
-      };
+      const notNeeded = new Set<string>();
       const posted = all.filter(
-        (o): o is Extract<RefinanceBatchOutcome, { kind: 'posted' }> =>
-          o.kind === 'posted' && needsPermit(o),
+        (o): o is Extract<RefinanceBatchOutcome, { kind: 'posted' }> => o.kind === 'posted',
       );
       if (posted.length === 0) return;
       setStage({ kind: 'sending', step: 'signing' });
@@ -323,6 +322,28 @@ export function BatchRefinancePanel({
       for (const o of posted) {
         const p = plansById.get(o.loanId);
         if (!p) continue;
+        // The contract's figure for the posted request. One that can't be
+        // read, or is above the reviewed one, is not signed here: the
+        // loan's page states the figure and asks for the signature.
+        let share: PostedShare;
+        try {
+          share = await readPostedShare({
+            publicClient: ctx.publicClient,
+            diamond: walletChain.diamondAddress,
+            loanId: BigInt(p.loanId),
+            offerId: BigInt(o.offerId),
+            deadline: p.permitDeadline,
+            postedIn,
+            reviewed: p.bound,
+          });
+        } catch {
+          continue;
+        }
+        if (share.kind === 'raised') continue;
+        if (!permitNeeded(share.maxAmount)) {
+          notNeeded.add(o.offerId);
+          continue;
+        }
         try {
           signed.push({
             offerId: BigInt(o.offerId),
@@ -332,7 +353,7 @@ export function BatchRefinancePanel({
               diamond: walletChain.diamondAddress,
               owner: address,
               token: p.liveLoan.principalAsset,
-              maxAmount: p.bound,
+              maxAmount: share.maxAmount,
               deadline: p.permitDeadline,
               loanId: BigInt(p.loanId),
               offerId: BigInt(o.offerId),
@@ -369,7 +390,7 @@ export function BatchRefinancePanel({
         }
       }
       for (const [i, o] of all.entries()) {
-        if (o.kind !== 'posted' || !needsPermit(o) || attached.has(o.offerId)) continue;
+        if (o.kind !== 'posted' || notNeeded.has(o.offerId) || attached.has(o.offerId)) continue;
         all[i] = unsure.has(o.offerId)
           ? { loanId: o.loanId, kind: 'postedPermitPending', offerId: o.offerId }
           : { loanId: o.loanId, kind: 'postedNoPermit', offerId: o.offerId };
@@ -502,7 +523,7 @@ export function BatchRefinancePanel({
         outcomes.push(...read);
       }
       if (permitRoute) {
-        await attachPermits(outcomes, sentPlans);
+        await attachPermits(outcomes, sentPlans, lastBatchBlock);
       }
       // Set the approval back only when it is ESTABLISHED that no request
       // was posted: a request a lender may accept needs it. The figure

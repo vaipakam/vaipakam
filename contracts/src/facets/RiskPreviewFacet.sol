@@ -203,14 +203,11 @@ contract RiskPreviewFacet {
     ///         in that facet. The gated party is the offer's creator (the new
     ///         borrower the transfer installs). The pair is the POST-TRANSFER
     ///         loan: the lend leg stays the loan's principal, but the collateral
-    ///         leg is taken from the BORROWER OFFER — `transferObligationViaOffer`
-    ///         reassigns `loan.collateralTokenId = offer.collateralTokenId`, and
-    ///         `assertAssetContinuity` pins the collateral asset/type/prepay but
-    ///         NOT the token id, so an NFT-collateral transfer can install a
-    ///         DIFFERENT token id than the loan currently holds. Classifying off
-    ///         the offer's collateral id keeps the illiquid-pair consent key bound
-    ///         to the collateral the new borrower actually backs. Reads-only +
-    ///         reverts; safe to call via the diamond fallback from the
+    ///         leg is taken from the BORROWER OFFER, the collateral the new
+    ///         borrower brings (`LibLoanCollateral.requireTakeoverCovers` holds
+    ///         it to the loan's own asset, kind and token id), which keeps the
+    ///         illiquid-pair consent key bound to the collateral the new
+    ///         borrower actually backs. Reads-only + reverts; safe to call via the diamond fallback from the
     ///         (non-reentrant) transfer flow.
     /// @param loanId The loan whose obligation is being transferred.
     /// @param borrowerOfferId The borrower offer being consumed; its creator is

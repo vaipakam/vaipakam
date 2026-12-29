@@ -326,6 +326,7 @@ contract DueByRequestTest is SetupTest {
         uint64 dueBy = uint64(t0 + 10 days + 12 hours);
         LibVaipakam.CreateOfferParams memory p =
             _request(0, dueBy, uint64(t0 + 9 days), LibVaipakam.OfferType.Borrower);
+        p.collateralAmount = 15_000; // covers the loan's pledge
         vm.prank(incoming);
         vm.expectRevert(abi.encodeWithSelector(LibDueBy.DueByOnHandover.selector, loanId));
         LibTestOfferPost.poster().createTakeoverOffer(address(diamond), loanId, p, type(uint64).max);

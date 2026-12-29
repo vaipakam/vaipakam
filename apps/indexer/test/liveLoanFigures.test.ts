@@ -56,12 +56,12 @@ const detail = (over: Record<string, unknown> = {}) => ({
 });
 
 /** A client answering getLoanDetails from `answer`, keeping what it was asked. */
-const chain = (answer: (loanId: number, block: bigint) => unknown) => {
+const chain = (answer: (loanId: number, block: bigint | undefined) => unknown) => {
   const reads: string[] = [];
   return {
     reads,
     client: {
-      readContract: async (q: { functionName: string; args: [bigint]; blockNumber: bigint }) => {
+      readContract: async (q: { functionName: string; args: [bigint]; blockNumber?: bigint }) => {
         reads.push(`${q.functionName}(${q.args[0]})@${q.blockNumber}`);
         return answer(Number(q.args[0]), q.blockNumber);
       },
@@ -111,7 +111,30 @@ describe('the row of an open loan whose size changed', () => {
     expect(figures(h, 7)).toMatchObject({ principal: '1000', collateral_amount: '2000' });
   });
 
-  it('stops the scan when the loan can’t be read, with the row as it was', async () => {
+  it('takes the newest record where the node keeps no state for the block, and names no block for it', async () => {
+    const h = fresh();
+    seed(h, 7, { last_event_block: 5 });
+    const { client, reads } = chain((_id, block) => {
+      if (block !== undefined) throw new Error('no history');
+      return detail({ principal: 550n });
+    });
+    await scan(h, client, 'PartialRepaid', {});
+    expect(reads).toEqual(['getLoanDetails(7)@150', 'getLoanDetails(7)@undefined']);
+    expect(figures(h, 7)).toEqual({ principal: '550', collateral_amount: '1500', start_time: 77, duration_days: 20, last_event_block: null });
+  });
+
+  it('leaves the row to the closing event where the newest record is of a closed loan', async () => {
+    const h = fresh();
+    seed(h, 7);
+    const { client } = chain((_id, block) => {
+      if (block !== undefined) throw new Error('no history');
+      return detail({ principal: 0n, collateralAmount: 0n, status: 1 });
+    });
+    await scan(h, client, 'PartialRepaid', {});
+    expect(figures(h, 7)).toMatchObject({ principal: '1000', collateral_amount: '2000' });
+  });
+
+  it('stops the scan when the loan can’t be read at all, with the row as it was', async () => {
     const h = fresh();
     seed(h, 7);
     const { client } = chain(() => { throw new Error('rpc down'); });
