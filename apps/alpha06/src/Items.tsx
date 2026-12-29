@@ -166,7 +166,9 @@ function Editor({
     } catch (e) {
       const error = e instanceof Error ? e.message : ''
       const reason = refusals.find((key) => nftLoanCopy[key].en === error)
-      say(error.startsWith('Token check') ? notice(error, false) : l(reason ?? 'incomplete'))
+      if (error === 'Protected NFT in vault') say(txText('Protected NFTs must come from your wallet with the order. Withdraw the NFT first and wait for release.'))
+      else if (/^Wallet units required · [0-9]+ · Available in vault · [0-9]+$/.test(error)) say(error)
+      else say(error.startsWith('Token check') ? notice(error, false) : l(reason ?? 'incomplete'))
       show(undefined)
       agree(false)
     } finally {
@@ -354,6 +356,9 @@ function Editor({
             <p>{a('fees')}</p>
           )}
           <p>{a('share', { rate: pct(Number(review.share)) })}</p>
+          {!review.paysCash && review.vault && !review.approved && (
+            <p>{txText('Send NFT to your vault')} · <bdi>{String(review.transfer)}</bdi> → <bdi>{review.vault}</bdi></p>
+          )}
           <p>
             {review.approved
               ? offer

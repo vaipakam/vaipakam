@@ -254,6 +254,7 @@ export function Transfer({ funds, close, preview }: { funds: Funds; close: () =>
             <br />
             {account}
           </p>
+          {!release && expected === 0n && <p className="destination">{txText('Release requires the full amount to arrive. A token that deducts a transfer fee can block release.')}</p>}
           {expected !== undefined && (
             <>
               <FundFlow amount={exact(amount)+' '+coin} from={release?'Queued payout':'Your vault'} to="Requested wallet"

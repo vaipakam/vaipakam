@@ -49,3 +49,82 @@ for (const c of vectors.calls) {
   assert.equal(hashTypedData(typed), x.digest, c.name)
   console.log('Confirmed shared builder', c.name)
 }
+
+import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis'
+import errorRaisers from '@vaipakam/contracts/error-raisers.json' with { type: 'json' }
+import { toFunctionSelector, zeroAddress, zeroHash } from 'viem'
+import { predictVaultAddress } from '@vaipakam/lib/offerPostCommitment'
+import { versionedSteps, serviceSteps } from '../src/vaultVersion.ts'
+import { verifyVault, walletUnits } from '../src/vaultDestination.ts'
+
+const owner = '0x1111111111111111111111111111111111111111'
+const target = predictVaultAddress(zeroAddress, owner, zeroHash)
+const record = { diamond: zeroAddress, vaultProxyInitCodeHash: zeroHash }
+verifyVault(84532, zeroAddress, owner, target, record)
+assert.throws(() => verifyVault(84532, zeroAddress, owner, owner, record))
+assert.throws(() => verifyVault(1, zeroAddress, owner, owner, { diamond: zeroAddress }))
+assert.equal(walletUnits(5n, 2n, false), 3n)
+assert.equal(walletUnits(5n, 2n, true), 5n)
+assert.equal(walletUnits(1n, 1n, false), 0n)
+assert.equal(walletUnits(1n, 1n, true), 1n)
+
+const writes = new Map(DIAMOND_ABI_VIEM
+  .filter(f => f.type === 'function' && !['view','pure'].includes(f.stateMutability))
+  .map(f => [toFunctionSelector(f), f.name]))
+const selectors = errorRaisers.raisers[toFunctionSelector('function SettingsChanged(address,uint256,uint256)')]
+const checked = new Set(selectors.map(s => writes.get(s.slice(-11, -1)))
+  .filter(n => n && n !== 'nameSettingsVersion' && !n.startsWith('onERC')))
+for (const name of serviceSteps) assert.ok(versionedSteps.has(name))
+// Signed, internal, or not exposed in Alpha06. Classify every new settings-sensitive entry.
+const other = [
+  'acceptBasketOffer',
+  'acceptOffer',
+  'acceptOfferInternal',
+  'acceptOfferWithPermit',
+  'acceptSignedBasketOffer',
+  'acceptSignedOffer',
+  'acceptSignedOfferWithPermit',
+  'acceptStoredInternal',
+  'addBasketCollateral',
+  'addBasketCollateralFromVault',
+  'addCollateralFromVaultFor',
+  'addRateAuctionCollateral',
+  'adoptUntracked',
+  'agreeLoanChange',
+  'bidRateAuction',
+  'createBasketOffer',
+  'createCollectionOffer',
+  'createCollectionParent',
+  'createCollectionSlice',
+  'createOfferInternal',
+  'createSignedBasketOfferVault',
+  'createSignedCollectionSlice',
+  'createSignedOfferVault',
+  'createSignedOfferWallet',
+  'createTakeoverOffer',
+  'creditNftArrival',
+  'depositVPFIToVault',
+  'depositVPFIToVaultWithPermit',
+  'fillBasketSlot',
+  'fillCollectionOffer',
+  'fillInstant',
+  'fillSignedCollectionOffer',
+  'improveRateAuctionBid',
+  'matchBasketOffers',
+  'matchBasketSlot',
+  'matchCollectionOffer',
+  'matchCoreInternal',
+  'matchCoreValues',
+  'matchSignedOffer',
+  'openRateAuction',
+  'recordVaultDepositERC20',
+  'runSafetyAddCollateral',
+  'settleAuctionBid',
+  'settleRateAuction',
+  'takeBasketCollateralIn',
+  'takeSignedMatchSlice',
+  'vaultDepositERC20',
+  'verifyAndBindAccept',
+  'verifyAndBindBasketAccept',
+]
+assert.deepEqual(checked, new Set([...versionedSteps, ...other]))

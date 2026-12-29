@@ -70,3 +70,16 @@ test('simulated outcomes retain the recipient and recovery conditions', () => {
   assert.throws(() => payoutReview(1, ''))
   assert.throws(() => payoutReview(3, conditions))
 })
+
+import { readFileSync } from 'node:fs'
+import { termsTooFresh } from '../src/routing.ts'
+test('acceptance codes match the protocol enum', () => {
+  const source = readFileSync(new URL('../../../contracts/src/facets/OfferAcceptFacet.sol', import.meta.url), 'utf8')
+  const values = source.split('enum AcceptError {')[1].split('}')[0]
+    .replace(/\/\/[^\n]*/g, '').split(',').map(s => s.trim())
+  assert.equal(values[termsTooFresh], 'TermsTooFresh')
+  assert.deepEqual(values.slice(53, 59), [
+    'SignedOfferSettingsChanged', 'SignedOfferPriceLimitMalformed', 'LendingLimitReached',
+    'AssetsNotAsAgreed', 'SaleCannotComplete', 'PayeeHasNoVault',
+  ])
+})

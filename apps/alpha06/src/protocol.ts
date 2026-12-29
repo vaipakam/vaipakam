@@ -3,7 +3,7 @@ import { cancelWait } from './positionFeedback.ts'
 import type { NftHolding } from './nftUnits.ts'
 import {checkWindow, maxOfferDurationDays} from './datedOrder.ts'
 import { submitted } from './receiptRecovery.ts'
-import { nameVersion, reviewedVersion, versionAbi, versionedSteps } from './vaultVersion.ts'
+import { nameVersion, reviewedVersion, serviceSteps, versionAbi, versionedSteps } from './vaultVersion.ts'
 import { networkId as submissionNetwork } from './chains.ts'
 import {openingHealth} from "./ltv.ts"
 import { expiredTerm } from './accountFilters.ts'
@@ -566,6 +566,8 @@ export async function postOffer(
   stake: Parameters<typeof offerStake>[1],
   recheck: () => Promise<unknown>,
 ) {
+  const { client } = clients(provider, account)
+  const version = await vaultVersion(client, account)
   const reserved = offerStake(params, stake)
   const proof = await signCommitment(
     clients(provider, account),
@@ -575,6 +577,7 @@ export async function postOffer(
     () => progress('Sign the order terms in your wallet'),
   )
   await recheck()
+  if (await vaultVersion(client, account) !== version) throw Error('Vault settings changed.')
   return sender(account, provider, progress)('createOffer', [params, deadline, proof])
 }
 export async function execute(
@@ -625,8 +628,9 @@ export async function execute(
   return sender(account,provider,progress,false,onOpening)('acceptOffer', args)
 }
 
-export async function vaultVersion(client: ReturnType<typeof clients>['client'], account: Address, blockNumber?: bigint) {
+export async function vaultVersion(client: ReturnType<typeof clients>['client'], account: Address, blockNumber?: bigint, step?: string) {
   const version = await client.readContract({ address:diamond, abi:versionAbi, functionName:'settingsVersion', args:[account], blockNumber })
+  if (step && serviceSteps.has(step)) return version
   return reviewedVersion(networkId, diamond, account, version)
 }
 export async function acceptanceTerms(r: Pick<Review,'account'|'provider'|'trade'|'stamp'> & {band:{outside:boolean}}, offer: Offer, deadline: bigint, signedKey?: Hex) {
@@ -703,7 +707,7 @@ export function sender(
     await guard()
     const target = targetAbi ?? ((address === diamond ? contractAbi : erc20Abi) as Abi)
     const step = address === diamond && versionedSteps.has(functionName)
-      ? nameVersion(target, functionName, args, account, await vaultVersion(client, account))
+      ? nameVersion(target, functionName, args, account, await vaultVersion(client, account, undefined, functionName))
       : { abi:target, functionName, args }
     const { request } = await client.simulateContract({ address, ...step, account })
     await guard()
@@ -898,7 +902,7 @@ export async function inspect(
       available = await ownFunds(client, account, token, block.number)
       if (available < due) throw Error('Spendable vault balance is too low. Try the wallet or a smaller amount.')
       const step = adding
-        ? nameVersion(abi, call.functionName, call.args, account, await vaultVersion(client, account, block.number))
+        ? nameVersion(abi, call.functionName, call.args, account, await vaultVersion(client, account, block.number, call.functionName))
         : { abi, ...call }
       await client
         .simulateContract({ address: diamond, account, ...step, blockNumber: block.number })

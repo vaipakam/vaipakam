@@ -130,3 +130,11 @@ test('market access distinguishes a missing connection, a pending read and a ref
     }
   }
 })
+
+test('missing dates disable only the affected application', () => {
+  const s = snapshot()
+  s.now = 104n
+  s.pending = [172800, 101n, 0n, 102n, 0n]
+  s.dates.delete(2)
+  assert.deepEqual(protectionView(s).changes.map(c => [c.id, c.due]), [[2, false], [3, true]])
+})

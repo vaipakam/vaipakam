@@ -16,6 +16,10 @@ export function reviewedVersion(chain: number, diamond: Address, account: Addres
   return version
 }
 
+export const serviceSteps = new Set([
+  'addCollateral', 'addCollateralFromVault', 'createLoanSaleOffer', 'matchOffers', 'offsetWithNewOffer',
+])
+
 export const versionedSteps = new Set([
   'createOffer','modifyOffer','setOfferAmount','setOfferCollateral','depositToVault',
   'fundBorrowingReserve','setRefillRule','addCollateral','addCollateralFromVault',

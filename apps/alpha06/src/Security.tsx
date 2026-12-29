@@ -14,7 +14,7 @@ import { Workflow } from './Advanced.tsx'
 import type { Task } from './replaceLoan.ts'
 import { names, exact } from './model.ts'
 import { stamp } from './rules.ts'
-import { security, setting, signProof, createVault, register, recoverTask, type Security } from './protection.ts'
+import { lockTarget, emergencyLock, security, setting, signProof, createVault, register, recoverTask, type Security } from './protection.ts'
 const lockEffect =
   'Locking stops withdrawals immediately. Platform processing cancels queued payouts, scheduled payments and pending changes, and resets the Ready balance. Unlocking takes a separate request and wait. Debts still accrue.'
 const switchOffEffect =
@@ -134,10 +134,19 @@ function Center({ account, review }: { account: Address; review: Review }) {
 function RecordView({ account, owner, review }: { account: Address; owner: Address; review: Review }) {
   const text = useVaultText()
   const selectedProvider = useWalletProvider()
+  const [target, setTarget] = useState<Address>()
   const [s, set] = useState<Security | null>(),
     [error, fail] = useState(false)
   useEffect(() => {
     let live = true
+    setTarget(undefined)
+    fail(false)
+    set(undefined)
+    if (owner === account && selectedProvider) {
+      lockTarget(account, selectedProvider).then(vault => {
+        if (live) setTarget(vault)
+      }).catch(() => {})
+    }
     security(owner, account, selectedProvider!)
       .then((x) => {
         if (live) set(x)
@@ -149,13 +158,22 @@ function RecordView({ account, owner, review }: { account: Address; owner: Addre
       live = false
     }
   }, [owner, account, selectedProvider])
+  const lock = target && selectedProvider && owner === account && (
+    <section className="vaultCard">
+      <h3>{text('Emergency lock')}</h3>
+      <p>{text(lockEffect)}</p>
+      <button onClick={() => review(emergencyLock(account, selectedProvider, target, text(lockEffect)))}>
+        {text('Review emergency lock')}
+      </button>
+    </section>
+  )
   if (error)
     return (
-      <p role="alert">
+      <>{lock}<p role="alert">
         {text('Cannot verify this account. Check {network} and the original wallet. Replaced accounts require separate management.')}
-      </p>
+      </p></>
     )
-  if (s === undefined) return <p>{text('Checking vault…')}</p>
+  if (s === undefined) return <>{lock}<p>{text('Checking vault…')}</p></>
   if (!s)
     return owner === account ? (
       <section className="vaultCard">
@@ -251,7 +269,7 @@ export function Settings({ s, review }: { s: Security; review: Review }) {
           )}
         </section>
       )}
-      {manage && enabled && (
+      {manage && (
         <section className="vaultCard">
           <h3>
             <LockKeyhole size={18} />
@@ -263,7 +281,7 @@ export function Settings({ s, review }: { s: Security; review: Review }) {
             <p>{fact(lockEffect)}</p>
           )}
           {!locked ? (
-            <button onClick={() => edit(lockEffect, 'lock')}>{fact('Review emergency lock')}</button>
+            <button onClick={() => review(emergencyLock(s.account, s.provider, s.vault, fact(lockEffect)))}>{fact('Review emergency lock')}</button>
           ) : (
             !s.pending[2] && (
               <button
@@ -310,7 +328,7 @@ export function Settings({ s, review }: { s: Security; review: Review }) {
             return <div key={id} className="vaultRow">
               <strong>{summary}</strong>
               <span>{fact('Earliest application')} · <bdi>{stamp(at)}</bdi></span>
-              <span>{fact('Apply by')} · <bdi>{stamp(until)}</bdi></span>
+              <span>{fact('Apply by')} · <bdi>{until ? stamp(until) : fact('Unknown')}</bdi></span>
               {effect && <p>{effect}</p>}
               {manage && due && <button className="primary" onClick={() => edit(
                 summary + ' · ' + stamp(at) + ' → ' + stamp(until) + ' ' + effect, 'applyChange', [id,zeroAddress],

@@ -243,7 +243,7 @@ export async function reviewManagement(p: Holding, intent: Intent, until?: bigin
   const { client, guard } = clients(provider, account)
   const simulate = async (functionName: string, args: unknown[]) => {
     const step = versionedSteps.has(functionName)
-      ? nameVersion(abi, functionName, args, account, await vaultVersion(client, account, block))
+      ? nameVersion(abi, functionName, args, account, await vaultVersion(client, account, block, functionName))
       : { abi, functionName, args }
     return (await client.simulateContract({ account, address: diamond, ...step, blockNumber: block })).result
   }

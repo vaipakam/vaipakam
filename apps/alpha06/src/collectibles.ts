@@ -1,4 +1,5 @@
 import { ACCEPT_COMMITMENT_TYPES, acceptCommitmentMessage } from '@vaipakam/lib/acceptCommitment'
+import { verifyVault, walletUnits } from './vaultDestination.ts'
 import { nftSendData, offerPostCommitment, offerStake, PROOF_SEND, randomCommitmentNonce, vaultProof, type VaultCommitment } from '@vaipakam/lib/offerPostCommitment'
 import factory from '@vaipakam/contracts/abis/VaultFactoryFacet.json'
 import vaultAbi from '@vaipakam/contracts/abis/VaipakamVaultImplementation.json'
@@ -115,6 +116,8 @@ export async function checkItem(order: Listing, account: Address, provider: EIP1
   const total = nft.rent ? (order.amount * BigInt(order.days) * (10000n + buffer)) / 10000n : order.amount
   let approved = false
   let boundSend = false
+  let available = 0n
+  let transfer = order.quantity
   let vault: Address | undefined
   let version: bigint | undefined
   let offer: Offer | undefined
@@ -173,6 +176,7 @@ export async function checkItem(order: Listing, account: Address, provider: EIP1
       address:diamond, abi:factory as Abi, functionName:'getUserVaultAddress', args:[account], blockNumber,
     }) as Address
     if (recorded !== zeroAddress) {
+      verifyVault(networkId, diamond, account, recorded, deployments[networkId])
       const code = await client.getCode({address:recorded,blockNumber})
       if (!code || code === '0x') throw Error('The vault has no code. Do not send the NFT.')
       const core = await client.readContract({address:recorded,abi:vaultAbi as Abi, functionName:'protectionCore', blockNumber}) as [boolean,boolean,number,Address,boolean]
@@ -180,15 +184,22 @@ export async function checkItem(order: Listing, account: Address, provider: EIP1
       boundSend = core[0]
       vault = recorded
       version = await vaultVersion(client,account,blockNumber)
-      approved = !boundSend && await read<bigint>('withdrawableNow',account,nft.standard,nft.contract,nft.token) >= order.quantity
+      available = await read<bigint>('withdrawableNow',account,nft.standard,nft.contract,nft.token)
+      transfer = walletUnits(order.quantity, available, boundSend)
+      approved = transfer === 0n
     }
     if (!approved) {
       const args = {address:nft.contract, blockNumber}
       if (nft.standard === 1) {
         const owner = await client.readContract({...args,abi:erc721Abi,functionName:'ownerOf',args:[nft.token]})
-        if (owner.toLowerCase() !== account.toLowerCase()) throw Error('This wallet does not own the NFT.')
-      } else if (await client.readContract({...args,abi:erc1155Abi,functionName:'balanceOf',args:[account,nft.token]}) < order.quantity)
-        throw Error('Not enough units in this wallet.')
+        if (owner.toLowerCase() !== account.toLowerCase()) {
+          if (boundSend && owner.toLowerCase() === vault?.toLowerCase()) throw Error('Protected NFT in vault')
+          throw Error('This wallet does not own the NFT.')
+        }
+      } else if (await client.readContract({...args,abi:erc1155Abi,functionName:'balanceOf',args:[account,nft.token]}) < transfer) {
+        if (boundSend && available) throw Error('Protected NFT in vault')
+        throw Error('Wallet units required · ' + transfer + ' · Available in vault · ' + available)
+      }
     }
   }
   await guard()
@@ -204,7 +215,7 @@ export async function checkItem(order: Listing, account: Address, provider: EIP1
     share,
     buffer,
     total,
-    approved, vault, version, boundSend,
+    approved, vault, version, boundSend, transfer, available,
     paysCash,
     tokenWarning,
     block: block.number,
@@ -224,6 +235,7 @@ export async function submitItem(review: ItemReview, progress: Progress, acknowl
       fresh.band?.termAverage1e18 !== review.band?.termAverage1e18 ||
       fresh.time > time + 300n ||
       fresh.time < time ||
+      fresh.transfer !== review.transfer || fresh.available !== review.available ||
       fresh.boundSend !== review.boundSend || fresh.vault !== review.vault || fresh.version !== review.version ||
       fresh.approved !== approved ||
       fresh.total !== review.total ||
@@ -266,7 +278,7 @@ export async function submitItem(review: ItemReview, progress: Progress, acknowl
     const data = nftSendData(commitment,review.version)
     const args = [account,review.vault,nft.token]
     const receipt = nft.standard === 2
-      ? await send('safeTransferFrom',[...args,order.quantity,data],nft.contract,erc1155Abi)
+      ? await send('safeTransferFrom',[...args,review.transfer,data],nft.contract,erc1155Abi)
       : await send('safeTransferFrom',[...args,data],nft.contract,erc721Abi)
     if (!commitment) return receipt
     const {client,guard,latest} = clients(provider,account)

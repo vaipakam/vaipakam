@@ -592,6 +592,7 @@ function Confirm({ data, action, close }: { data: Data; action: Action; close: (
             <input type="checkbox" checked={acceptShort} disabled={busy} onChange={e=>confirmShort(e.target.checked)}/>
             {txText('This token deducts a transfer fee. I accept this minimum')} · {exact(preview.minimum)} {data.coin}
           </label>}
+          {preview?.queued && <p className="destination">{txText('Release requires the full amount to arrive. A token that deducts a transfer fee can block release.')}</p>}
           {preview?.route && <p className="destination">{l('Expected route')} · {preview.route}</p>}
           {action.kind === 'Add funds' && <p>{l('Adding funds requires a vault signature. Token approval alone does not add funds.')} {l('Each rule’s Reinvest setting controls whether returned funds can be lent again. Adding funds does not change that setting.')}</p>}
           {preview && action.kind === 'Add funds' && (

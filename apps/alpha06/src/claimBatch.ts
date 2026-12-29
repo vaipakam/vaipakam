@@ -61,7 +61,7 @@ export async function previewClaims(rows: Holding[], to: Destination) {
       }
     }),
   )
-  const version = typeof to === 'object' ? await vaultVersion(client, account, blockNumber) : 0n
+  const version = typeof to === 'object' ? await vaultVersion(client, account, blockNumber, 'addCollateralFromVault') : 0n
   calls.unshift(...versionPrefix(account, version).map(callData => ({ callData, allowFailure: false })))
   const simulate = (items: typeof calls) =>
     client.simulateContract({

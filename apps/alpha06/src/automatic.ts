@@ -388,7 +388,7 @@ async function check(data: Data, action: Action) {
       args = token ? [diamond, debit] : []
     }
   }
-  const review = { gate, warning, tokenWarning, extra, debit, token, fee, route, vault,
+  const review = { queued: false, gate, warning, tokenWarning, extra, debit, token, fee, route, vault,
     version: functionName === 'addLendingBalance' ? await vaultVersion(client, account, blockNumber) : 0n,
     minimum: undefined as bigint|undefined, payable: undefined as bigint|undefined }
   if (action.kind === 'Take back') {
@@ -400,6 +400,7 @@ async function check(data: Data, action: Action) {
     const [outcome,payoutId] = simulation.result as [number,bigint]
     if (![0,1,2].includes(outcome) || (outcome===1) !== (payoutId>0n) || (outcome!==0 && least!==action.amount))
       throw Error('Check the payout route again.')
+    review.queued = outcome === 1
     review.route = payoutReview(outcome, route ?? '')
     if (least<action.amount) review.minimum = least
     await guard()

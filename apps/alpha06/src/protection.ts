@@ -85,8 +85,8 @@ export async function security(owner: Address, account: Address, provider: EIP11
   const dates = new Map<number, [bigint,bigint]>()
   for (const [kind, at] of [[2,pending[1]], [3,pending[3]], [4,pending[2]], [9,claim[3]]] as const) {
     if (!at) continue
-    const window = await read<[bigint,bigint]>('changeDates', [kind,zeroAddress], vault)
-    if (window[0] !== at || window[1] < at) throw Error('Vault change dates unavailable.')
+    const window = await read<[bigint,bigint]>('changeDates', [kind,zeroAddress], vault).catch(() => undefined)
+    if (!window || window[0] !== at || window[1] < at) continue
     dates.set(kind, window)
   }
   const key = JSON.stringify([vault, core, pending, backup, claim, epoch, bounds, [...dates]], (_, v) =>
@@ -115,6 +115,36 @@ export async function security(owner: Address, account: Address, provider: EIP11
   }
 }
 export type Security = NonNullable<Awaited<ReturnType<typeof security>>>
+// A missing change window, balance, or notification service must not block a lock.
+export async function lockTarget(account: Address, provider: EIP1193Provider) {
+  const { client, guard, latest } = clients(provider, account)
+  await guard()
+  const { number: blockNumber } = await latest()
+  const vault = await client.readContract({
+    address: diamond, abi: factory as Abi, functionName: 'getUserVaultAddress', args: [account], blockNumber,
+  }) as Address
+  if (vault === zeroAddress) return
+  const [, locked, , owner, retired] = await client.readContract({
+    address: vault, abi: vaultAbi as Abi, functionName: 'protectionCore', blockNumber,
+  }) as [boolean, boolean, number, Address, boolean]
+  await guard()
+  if (!locked && !retired && isAddressEqual(owner, account)) return vault
+}
+
+export function emergencyLock(account: Address, provider: EIP1193Provider, vault: Address, label: string): Task {
+  return {
+    label: label + ' · ' + isolate(account) + ' · ' + isolate(vault),
+    run: async report => {
+      const next = await lockTarget(account, provider)
+      if (!next || !isAddressEqual(next, vault)) throw Error('Check the vault and lock status again.')
+      const data = encodeFunctionData({
+        abi: protect as Abi, functionName: 'lock', args: [{ key: account, expiry: 0n, sig: '0x' }],
+      })
+      return sender(account, provider, report, false, undefined, abi)('protect', [data], vault, vaultAbi as Abi)
+    },
+  }
+}
+
 export function createVault(account: Address, provider: EIP1193Provider): Task {
   return {
     label: 'Create your protocol vault. This pays network gas only.',
