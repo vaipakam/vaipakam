@@ -225,7 +225,8 @@ export async function readSettingsVersion(
 // ─── What this browser last told the user ─────────────────────────────────
 
 const STORE_PREFIX = 'vaipakam.settingsShown.v1';
-/** For a browser that refuses storage: lasts as long as the page. */
+/** What the browser's storage refused to keep: lasts as long as the page, and
+ *  answers before storage, which then still holds an older version. */
 const remembered = new Map<string, bigint>();
 
 const storeKey = (chainId: number, account: string) =>
@@ -233,22 +234,24 @@ const storeKey = (chainId: number, account: string) =>
 
 function lastShown(chainId: number, account: string): bigint {
   const key = storeKey(chainId, account);
+  const onPage = remembered.get(key);
+  if (onPage !== undefined) return onPage;
   try {
     const raw = window.localStorage.getItem(key);
     return raw !== null && /^\d{1,20}$/.test(raw) ? BigInt(raw) : 0n;
   } catch {
-    // Storage is off: the page's own memory answers.
+    return 0n;
   }
-  return remembered.get(key) ?? 0n;
 }
 
 function rememberShown(chainId: number, account: string, version: bigint): void {
   const key = storeKey(chainId, account);
-  remembered.set(key, version);
   try {
     window.localStorage.setItem(key, version.toString());
+    // Storage has it, and another tab may move it on from here.
+    remembered.delete(key);
   } catch {
-    // As above.
+    remembered.set(key, version);
   }
 }
 

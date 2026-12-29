@@ -189,7 +189,8 @@ DEX (0x، 1inch، Uniswap)، يأخذ أفضل تنفيذ، يدفع لك ما
   حوالي 0.132 USDC هي رسوم الفائدة بالسعر الافتراضي.
 - **رسوم بدء القرض** — حصة من المبلغ المُقرَض تُحتسب عن كل يوم من مدة القرض،
   يدفعها المقترض عند البدء: `{liveValue:loanInitiationFeeBps}`% على أول `{liveValue:lifFirstPeriodDays}`
-  يومًا، باليوم، ثم `{liveValue:lifYearlyBps}`% سنويًا، باليوم، عن كل يوم بعد ذلك.
+  يومًا، باليوم، ثم `{liveValue:lifYearlyBps}`% سنويًا، باليوم، عن كل يوم بعد ذلك،
+  ولا تتجاوز أبدًا `{liveValue:lifYearlyLimitBps}`% عن كل سنة من المدة، باليوم.
   على قرض 1,000 USDC لمدة 30 يومًا أعلاه، تساوي `{liveValue:exampleInitiationFee}` USDC.
 
 يمكن **خصم كلا الرسمين بنسبة تصل إلى `{liveValue:tier4DiscountBps}`%**

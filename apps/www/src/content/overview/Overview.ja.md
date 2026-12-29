@@ -205,7 +205,8 @@ Feesは2つだけで、どちらも小さいものです。
 - **Loan Initiation Fee** — loanの期間の1日ごとに数えるlending amountの割合で、
   origination時にborrowerが支払います。最初の `{liveValue:lifFirstPeriodDays}` 日は
   `{liveValue:loanInitiationFeeBps}`% を日割りで、その後は1日ごとに年 `{liveValue:lifYearlyBps}`% を日割りで
-  かかります。上の30日・1,000 USDC loanなら `{liveValue:exampleInitiationFee}` USDCです。
+  かかります。ただし、期間1年あたり `{liveValue:lifYearlyLimitBps}`%（日割り）を超えることはありません。
+  上の30日・1,000 USDC loanなら `{liveValue:exampleInitiationFee}` USDCです。
 
 どちらのfeeも、vaultにVPFIをholdすることで**最大
 `{liveValue:tier4DiscountBps}`% discount**を受けられます（下記参照）。

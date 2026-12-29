@@ -87,7 +87,15 @@ export const NOT_WATCHED_KEYS: ReadonlySet<string> = new Set([
   // it: on a testnet the overlay, watched under its own key; elsewhere it
   // may be an outside oracle.
   'sanctions.oracle',
-  // The Base Diamond, named on a mirror chain: an address on another chain.
+  // An address on another chain, see OTHER_NETWORK_KEYS.
+  'baseRewardDeployment',
+]);
+
+/** Keys that hold an address on ANOTHER chain. Two chains may give different
+ *  contracts, or the same contract, one address, so such a key never names an
+ *  address that a key of the chain's own already names. */
+export const OTHER_NETWORK_KEYS: ReadonlySet<string> = new Set([
+  // The Base Diamond, named on a mirror chain.
   'baseRewardDeployment',
 ]);
 
@@ -106,6 +114,24 @@ export function addressKeys(record: Record<string, unknown>): Map<string, string
   };
   walk(record, '');
   return out;
+}
+
+/** Lower-cased address → the key that names it on this chain, from the
+ *  record's top-level fields. The chain's own keys come before
+ *  {@link OTHER_NETWORK_KEYS}; among equals the first key wins, so a repeated
+ *  address keeps one stable name. */
+export function addressLabels(record: Record<string, unknown>): Map<string, string> {
+  const labels = new Map<string, string>();
+  const entries = Object.entries(record);
+  for (const other of [false, true]) {
+    for (const [key, value] of entries) {
+      if (OTHER_NETWORK_KEYS.has(key) !== other) continue;
+      if (typeof value !== 'string' || !ADDRESS.test(value)) continue;
+      const addr = value.toLowerCase();
+      if (!labels.has(addr)) labels.set(addr, key);
+    }
+  }
+  return labels;
 }
 
 export function watchedAddresses(record: Record<string, unknown>, opts: { includeTestnetMocks?: boolean } = {}): string[] {

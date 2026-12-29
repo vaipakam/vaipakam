@@ -40,6 +40,7 @@ import {
   type Hex,
 } from 'viem';
 import { errorBySelector, type ErrorActor } from '@vaipakam/contracts/error-catalogue';
+import { addressLabels } from './watchedContracts.js';
 
 // ─── Inputs ──────────────────────────────────────────────────────────────
 
@@ -766,9 +767,8 @@ export function codeNamesFromDeployment(dep: {
 }): (address: string) => CodeName | undefined {
   const byAddress = new Map<string, CodeName>();
   const pascal = (k: string) => SPECIAL_NAMES[k] ?? k.charAt(0).toUpperCase() + k.slice(1);
-  for (const [k, v] of Object.entries(dep)) {
-    if (typeof v !== 'string' || !/^0x[0-9a-fA-F]{40}$/.test(v)) continue;
-    byAddress.set(v.toLowerCase(), { name: pascal(k), kind: k === 'diamond' ? 'proxy' : 'code' });
+  for (const [address, k] of addressLabels(dep)) {
+    byAddress.set(address, { name: pascal(k), kind: k === 'diamond' ? 'proxy' : 'code' });
   }
   for (const [k, v] of Object.entries(dep.facets ?? {})) {
     if (typeof v === 'string' && /^0x[0-9a-fA-F]{40}$/.test(v)) byAddress.set(v.toLowerCase(), { name: pascal(k), kind: 'code' });

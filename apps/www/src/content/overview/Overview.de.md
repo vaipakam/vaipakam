@@ -230,7 +230,8 @@ Zwei Gebühren, beide klein:
   pro Tag der Laufzeit des Kredits berechnet wird, vom Kreditnehmer bei der
   Erstellung gezahlt: `{liveValue:loanInitiationFeeBps}` % über die ersten
   `{liveValue:lifFirstPeriodDays}` Tage, tageweise, danach `{liveValue:lifYearlyBps}` % pro Jahr,
-  tageweise, für jeden weiteren Tag. Beim 30-Tage-Kredit über
+  tageweise, für jeden weiteren Tag, und nie mehr als
+  `{liveValue:lifYearlyLimitBps}` % für jedes Jahr der Laufzeit, tageweise. Beim 30-Tage-Kredit über
   1.000 USDC oben sind das `{liveValue:exampleInitiationFee}` USDC.
 
 Beide Gebühren können um **bis zu `{liveValue:tier4DiscountBps}` %

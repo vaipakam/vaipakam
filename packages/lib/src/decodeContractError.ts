@@ -67,7 +67,7 @@ const INTERNAL_FAULT_MESSAGE =
 export const WALLET_REPAY_OPEN_KEY = '_walletRepayOpen';
 const WALLET_REPAY_OPEN_MESSAGE =
   "If you owe a payment, you can usually still repay from your wallet, in the loan's own asset, before its deadline. " +
-  'If your own sale or swap order on the loan is open, cancel it first. ' +
+  'If your own sale or swap order on the loan is open, cancel it first, except while the platform is paused: repaying in full then takes it down by itself. ' +
   'A swap order can be cancelled once its end time has passed, or at once if the borrower position changed hands after it was placed.';
 
 /**

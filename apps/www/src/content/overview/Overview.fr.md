@@ -228,7 +228,8 @@ Deux frais, tous les deux modestes :
 - **Frais d'Initiation du Prêt** — une part du montant prêté qui
   se compte par jour de durée du prêt, payée par l'emprunteur à l'origination :
   `{liveValue:loanInitiationFeeBps}` % sur les `{liveValue:lifFirstPeriodDays}` premiers jours, au jour,
-  puis `{liveValue:lifYearlyBps}` % par an, au jour, pour chaque jour suivant. Sur le prêt de 1 000 USDC à 30 jours ci-dessus, c'est
+  puis `{liveValue:lifYearlyBps}` % par an, au jour, pour chaque jour suivant,
+  et jamais plus de `{liveValue:lifYearlyLimitBps}` % pour chaque année de la durée, au jour. Sur le prêt de 1 000 USDC à 30 jours ci-dessus, c'est
   `{liveValue:exampleInitiationFee}` USDC.
 
 Les deux frais peuvent bénéficier d'une **remise allant jusqu'à
