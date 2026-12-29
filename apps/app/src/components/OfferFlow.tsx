@@ -2203,6 +2203,12 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
         durationDays: saleReviewed
           ? BigInt(saleReviewed.durationDays)
           : BigInt(reviewTerm.termDays),
+        // On a listed position, the loan's due date as the receipt showed it:
+        // the signer compares it with the date the loan has now.
+        dueBy:
+          saleReviewed && saleData?.kind === 'sale'
+            ? BigInt(saleData.dueAtSec)
+            : BigInt(selected.dueBy ?? 0),
         tokenId: BigInt(selected.tokenId),
         collateralTokenId: BigInt(selected.collateralTokenId),
         quantity: BigInt(selected.quantity),

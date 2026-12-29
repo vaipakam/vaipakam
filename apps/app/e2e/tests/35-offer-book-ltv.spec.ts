@@ -20,7 +20,11 @@ import { DIAMOND, DIAMOND_ABI_VIEM, ERC20_MIN_ABI, WETH, pub } from '../lib/chai
 import { BUCKET_PREFERENCE, TLIQ, getOffer, seedDeskOffer } from '../lib/desk';
 import { chooseMenuValue, gotoOfferBookNewest } from '../lib/flows';
 
-async function legValue(asset: `0x${string}`, amount: bigint): Promise<bigint> {
+/** The platform's rounding: a debt's value and the ratio go up, a
+ *  collateral's value goes down. */
+const div = (a: bigint, b: bigint, up: boolean) => (up ? (a + b - 1n) / b : a / b);
+
+async function legValue(asset: `0x${string}`, amount: bigint, debt: boolean): Promise<bigint> {
   const [[price, feedDecimals], tokenDecimals] = await Promise.all([
     pub.readContract({
       address: DIAMOND,
@@ -30,7 +34,7 @@ async function legValue(asset: `0x${string}`, amount: bigint): Promise<bigint> {
     }) as Promise<readonly [bigint, number]>,
     pub.readContract({ address: asset, abi: ERC20_MIN_ABI, functionName: 'decimals' }) as Promise<number>,
   ]);
-  return (amount * price * 10n ** 18n) / 10n ** BigInt(feedDecimals) / 10n ** BigInt(tokenDecimals);
+  return div(amount * price * 10n ** 18n, 10n ** BigInt(Number(feedDecimals) + Number(tokenDecimals)), debt);
 }
 
 test('an offer card states its loan-to-value from live prices', async ({ launchWallet }) => {
@@ -53,9 +57,9 @@ test('an offer card states its loan-to-value from live prices', async ({ launchW
   // Amounts as the chain recorded them — a lend offer's card uses its full
   // amount (amountMax) against the collateral that full amount requires.
   const rec = await getOffer(offerId);
-  const borrowed = await legValue(WETH, rec.amountMax as bigint);
-  const collateral = await legValue(TLIQ, rec.collateralAmount as bigint);
-  const bps = (borrowed * 10_000n) / collateral;
+  const borrowed = await legValue(WETH, rec.amountMax as bigint, true);
+  const collateral = await legValue(TLIQ, rec.collateralAmount as bigint, false);
+  const bps = div(borrowed * 10_000n, collateral, true);
   // The app's formatBpsAsPercent: bps / 100, at most two decimals.
   const pct = `${Number((Number(bps) / 100).toFixed(2))}%`;
 
