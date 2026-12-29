@@ -235,3 +235,14 @@ test('all alert editor labels and receipt fragments have a translation in each s
     assert.equal(new Set([On[key],Off[key],Default[key]]).size, 3)
   }
 })
+
+import { ltvChoices } from '../src/ltv.ts'
+test('lender choices stay under the opening cap and cover rounding at tiny caps', () => {
+  for (const cap of [0, 1, -2, 1.1, NaN, 10001]) assert.deepEqual(ltvChoices(cap), [])
+  assert.deepEqual(ltvChoices(2), [1])
+  assert.deepEqual(ltvChoices(7000), [3500, 5250, 6300])
+  for (let cap = 2; cap <= 10000; cap++) {
+    const choices = ltvChoices(cap)
+    assert.ok(choices.every((x, i) => x > (choices[i-1] ?? 0) && x < cap && Number.isInteger(x)))
+  }
+})

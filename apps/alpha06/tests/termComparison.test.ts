@@ -203,3 +203,19 @@ test('the ticket and book share registered amounts, without guessing a missing s
   assert.equal(view.stamp, '2026-12-23 00:00:00 UTC')
   assert.equal(termSnapshot([], base.pair, now, undefined, false, 7, draft, 0).stamp, undefined)
 })
+
+test('explain one mismatch per order and keep incomplete orders separate', () => {
+  const row = { ...base, minimumFill: 3n }
+  for (const lender of [true, false]) {
+    const rows = [
+      row, { ...row, days: lender ? 6 : 8, rate: 0 }, { ...row, pro: false },
+      { ...row, open: 3n }, { ...row, open: 21n, minimumFill: 20n },
+      { ...row, rate: lender ? 511 : 509 }, base,
+    ].map(o => ({ ...o, lender }))
+    const stats = timeBased(rows, 7, { amount: 10n, minimum: 4n, rate: 510 })
+    assert.deepEqual(stats.excluded, { termMismatch: 2, sizeMismatch: 2, rateMismatch: 1 })
+    assert.equal(stats.unchecked, 1)
+    assert.equal(stats.fits, 1)
+    assert.equal(stats.whole, 1)
+  }
+})

@@ -1,5 +1,7 @@
 import { DisplayLanguage, useDisplayText } from './displayContext.ts'
-import { useState, useEffect, useContext } from 'react'
+import { LtvChoices } from './LtvChoices.tsx'
+import { marketText } from './help/marketText.ts'
+import { useLayoutEffect, useState, useEffect, useContext } from 'react'
 import type { Address } from 'viem'
 import { exact, pct, type Pair } from './model.ts'
 import { usePairRisk } from './usePairRisk.ts'
@@ -15,6 +17,7 @@ export function DraftRisk({
   find,
   setLoan,
   setPledge,
+  security,
 }: {
   account?: Address
   pair: Pair
@@ -23,12 +26,40 @@ export function DraftRisk({
   c: bigint
   find: boolean
   setLoan: (s: string) => void
+  security: string
   setPledge: (s: string) => void
 }) {
   const t = useDisplayText()
   const language = useContext(DisplayLanguage)
   const { result: r, refresh } = usePairRisk(pair, account)
   const [fixedLoan, fix] = useState(lend)
+  const m = marketText(language)
+  const [choice, select] = useState<{ source: typeof r; bps: number; applied: string }>()
+  // Recalculate only for edits to the loan under the same quote. A manual
+  // collateral edit or a new price must never be overwritten by a prior choice.
+  const target = choice && choice.source === r && security === choice.applied && fixedLoan ? choice.bps : undefined
+  const eligible = lend && !find && fixedLoan && r?.prices && r.minimum !== undefined && a > 0n && a >= r.minimum
+  const calculated = eligible && target && r?.prices && targetAmount(r.prices, true, a, BigInt(target), r)
+  useLayoutEffect(() => {
+    if (!choice) return
+    if (!target) {
+      select(undefined)
+      return
+    }
+    // Preserve the choice while replacing the principal, never the old pledge.
+    if (!calculated) {
+      if (choice.applied) {
+        select({ ...choice, applied: '' })
+        setPledge('')
+      }
+      return
+    }
+    const applied = exact(calculated)
+    if (applied !== choice.applied) {
+      select({ ...choice, applied })
+      setPledge(applied)
+    }
+  }, [choice, calculated, target, setPledge])
   const [check, set] = useState<{ source: typeof r; a: bigint; c: bigint; text: string }>()
   useEffect(() => {
     if (!r || !a || !c) return
@@ -86,6 +117,23 @@ export function DraftRisk({
         <dd><bdi dir="ltr">{pct(line)}</bdi></dd>
       </dl>
       {!a && c > 0n && <small>{t('Health requires a loan amount.')}</small>}
+      {eligible && p && upper > 1n && (
+        <>
+          <LtvChoices upper={Number(upper)} value={target}
+            available={bps => !!targetAmount(p, true, a, BigInt(bps), r)} change={bps => {
+            const n = targetAmount(p, true, a, BigInt(bps), r)
+            if (!n) return
+            const applied = exact(n)
+            select({ source: r, bps, applied })
+            setPledge(applied)
+          }} />
+          {target && <div className="ltvResult">
+            <small role="status">{m('required')} · <bdi dir="ltr">{security} {pair.pledge}</bdi></small>
+            <small>{m('autoPledge')}</small>
+            <button type="button" onClick={() => select(undefined)}>{m('manualPledge')}</button>
+          </div>}
+        </>
+      )}
       {metrics && (
         <>
           <dl className="draftMetrics">
@@ -133,6 +181,7 @@ export function DraftRisk({
                 value={metrics && Number(metrics.target)}
                 change={(v) => {
                   const n = targetAmount(p, fixedLoan, fixed, BigInt(v), r)
+                  select(undefined)
                   if (n) (fixedLoan ? setPledge : setLoan)(exact(n))
                 }}
               />

@@ -117,3 +117,9 @@ export function riskBand(value: number | undefined, upper: number) {
   if (value > upper) return 'over'
   return value >= upper - 1000 ? 'near' : 'below'
 }
+
+// Space quick choices below the current ceiling. Never select one on the user's behalf.
+export function ltvChoices(upper: number) {
+  if (!Number.isSafeInteger(upper) || upper < 2 || upper > 10000) return []
+  return [...new Set([50, 75, 90].map(part => Math.floor(upper * part / 100)))].filter(x => x > 0)
+}

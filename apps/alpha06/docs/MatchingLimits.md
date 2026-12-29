@@ -41,3 +41,19 @@ changes to limits explicit. Never raise exposure in response to a failed match.
 - contracts/src/facets/RateLinkFacet.sol, matchRate
 - contracts/src/libraries/LibOfferMatch.sol, _previewMatchCore, _durationsAgree, _lifecycleTermsAgree and _buildIntentSlice
 - apps/alpha06/src/orderBook.ts, Trade.tsx, DraftRisk.tsx and Auto.tsx
+
+## Selecting a lender limit
+
+Use three shortcuts at 50%, 75% and 90% of the quoted opening cap, rounded down
+to a basis point. Display the actual LTV for each shortcut. Collapse duplicates
+and omit zero. These are evenly presented editing choices with no default
+selection for one-time offers. Keep the loan fixed. Convert its quoted debt
+value up, apply both the chosen ratio and opening health floor, then round
+collateral up to token units. The quote is local to this form. Manual edits and
+price refreshes end recalculation. No subsequent fill retargets the signed
+collateral amount. Auto-lend stores a maximum LTV per loan instead.
+
+Use the same indexed, time-based comparison as funding by term. Count the
+first incompatible condition only. An overlap can still fail on collateral,
+prices, lifecycle terms or eligibility. Never infer the borrower's entire
+collateral budget from the indexed minimum pledge.

@@ -3,6 +3,7 @@ import {useContext} from 'react'
 import {ruleText} from './ruleCopy.ts'
 import {DisplayLanguage} from './displayContext.ts'
 import { Notice } from './Notice.tsx'
+import { LtvChoices } from './LtvChoices.tsx'
 import {RiskRange} from "./RiskRange.tsx"
 import { refusal } from './waveRefusal.ts'
 import { indexed } from './indexAgreement.ts'
@@ -431,6 +432,7 @@ function NewRule({ data, choose, market }: { market?: MarketChoice; data: Data; 
                 </span>
               </label>
               {i === 3 && line && limit ? (<>
+                <LtvChoices upper={limit} value={Number(parse(ltv, 2))} change={v => update([cap, min, rate, (v / 100).toFixed(2)])} />
                 <RiskRange line={line} upper={limit} value={Number(parse(ltv,2)) || undefined} change={v=>update([cap,min,rate,(v/100).toFixed(2)])} />
                 <small>{l('Changes only the maximum LTV. Health uses the current liquidation threshold. Each fill can differ.')}</small>
               </>) : (i >= 2 || data.minimum !== undefined) && (
