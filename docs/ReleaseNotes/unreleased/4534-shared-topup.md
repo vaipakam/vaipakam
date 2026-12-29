@@ -1,4 +1,4 @@
-## Auto-lend — the shared top-up between a borrower's own loans (PR #<n>)
+## Auto-lend — the shared top-up between a borrower's own loans (PR #5309)
 
 A borrower who has gathered several loans into one borrowing can now turn on a shared top-up. When a loan in that borrowing falls below its top-up trigger and the borrowing's collateral reserve cannot bring it back to target, collateral moves from the borrower's healthiest loans in the same borrowing to the weakest ones. The move happens inside the existing permissionless top-up run, straight after the reserve has been used, so the order is always reserve first, then the shared draw.
 

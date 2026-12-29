@@ -1,4 +1,4 @@
-## A new vault's first choices apply at once, and a step that adds money names the settings (PR pending)
+## A new vault's first choices apply at once, and a step that adds money names the settings (PR #5309)
 
 The owner of a new vault can make three choices once each, and each applies at once: raise the withdrawal threshold up to a fixed ceiling, name one trusted address, and choose a risk level. A vault is new until the first time money or an NFT is recorded in it, or its owner first holds a position or an offer, posts an offer, or sets Auto-lend. It is never new again, and a recovered or adopted account is not new.
 

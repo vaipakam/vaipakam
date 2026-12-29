@@ -1,4 +1,4 @@
-## Thread — The last sale and signed steps in the indexer and the app (PR #TBD)
+## Thread — The last sale and signed steps in the indexer and the app (PR #5309)
 
 A loan that was priced when it opened can end in a last sale of its collateral once a price source is gone for good. The indexer and the main app now follow that sale from its start to its end.
 

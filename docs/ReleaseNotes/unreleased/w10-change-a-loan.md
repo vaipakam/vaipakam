@@ -1,4 +1,4 @@
-## Thread — Change an open loan by agreement (PR #<n>)
+## Thread — Change an open loan by agreement (PR #5309)
 
 The borrower and the lender of an open loan can now agree on another interest rate, a later due date, or both, without closing the loan. The loan keeps its number, its start, its principal, its collateral and both position tokens. This advances issue #4192.
 

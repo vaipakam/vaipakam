@@ -1,4 +1,4 @@
-## Each vault checks the withdrawal limit itself (PR pending)
+## Each vault checks the withdrawal limit itself (PR #5309)
 
 A withdrawal to a wallet is measured against the withdrawal limit twice: by the platform, and by the owner's vault on its own records. The vault keeps its own 24-hour total, its own room for each asset and its own list of waiting withdrawals. It reads the price and the limit's settings itself, and decides at the moment it pays.
 

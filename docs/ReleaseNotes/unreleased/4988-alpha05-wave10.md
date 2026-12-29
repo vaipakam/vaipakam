@@ -1,4 +1,4 @@
-## Thread — alpha05 follows the new contracts: NFTs are sent, settings are named, repayments wait (PR #TBD)
+## Thread — alpha05 follows the new contracts: NFTs are sent, settings are named, repayments wait (PR #5309)
 
 An NFT is no longer approved for the protocol to pull. Wherever a flow sets an NFT aside (as collateral, for rent, or simply added to the vault), the wallet sends it to the owner's own vault, and that one send names exactly what it is for. An NFT that already rests free in the vault is set aside by a signature instead; a protected account always sends. If something stops the flow after the NFT has arrived, the page says so: it rests in the vault, set aside for nothing, and can be withdrawn.
 

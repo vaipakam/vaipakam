@@ -1,4 +1,4 @@
-## An NFT enters a vault by its owner's own send (PR pending)
+## An NFT enters a vault by its owner's own send (PR #5309)
 
 The owner sends an NFT from its wallet to its vault with an ordinary NFT transfer. The vault measures what arrived, the platform asks every check a deposit asks, and the NFT is booked as the owner's to withdraw, all in the same transaction. When any check refuses, the transfer is undone and the NFT stays in the wallet. A send by anyone else is refused.
 

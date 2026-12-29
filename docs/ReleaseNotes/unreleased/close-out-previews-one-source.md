@@ -1,4 +1,4 @@
-## Thread — Previews that answer as a close-out would (PR #TBD)
+## Thread — Previews that answer as a close-out would (PR #5309)
 
 Some assets are priced by one main source and confirmed by a second. When the second source goes silent, anyone may announce it, and after a full wait a liquidation or a default may go ahead on the main source alone for a limited time. New borrowing and withdrawals may not.
 

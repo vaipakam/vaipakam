@@ -1,4 +1,4 @@
-## Thread — Confidence readings: whole answers, exact sizes, one lapse time (PR #<n>)
+## Thread — Confidence readings: whole answers, exact sizes, one lapse time (PR #5309)
 
 Four changes to how the platform reads a token's liquidity on chain and to
 what it states about a confidence step.

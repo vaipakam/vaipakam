@@ -1,4 +1,4 @@
-## Thread — alpha05 reads what a close-out would do (PR #TBD)
+## Thread — alpha05 reads what a close-out would do (PR #5309)
 
 A loan's page, the loan lists and the steps a party may run themselves now take their figures from the platform's one close-out read. The health factor and loan-to-value a borrower sees are the ones a liquidation or a default would use at that moment. If an asset rests on one price source because the second one is silent, the page says so and until when.
 

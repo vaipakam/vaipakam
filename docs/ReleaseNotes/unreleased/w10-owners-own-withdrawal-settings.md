@@ -1,4 +1,4 @@
-## Owners can set their own withdrawal limits (PR pending)
+## Owners can set their own withdrawal limits (PR #5309)
 
 An owner can now choose their own withdrawal settings: from which value a withdrawal waits, how long it waits, and how much may leave for each asset. They can also name a few trusted addresses.
 

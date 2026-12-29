@@ -1,4 +1,4 @@
-## Borrowing — fund a collateral reserve from your own vault (PR #<n>)
+## Borrowing — fund a collateral reserve from your own vault (PR #5309)
 
 A borrowing's collateral reserve could be funded only from the owner's wallet. It can now also
 be funded from the owner's own free vault balance. Nothing moves: the amount stops being the

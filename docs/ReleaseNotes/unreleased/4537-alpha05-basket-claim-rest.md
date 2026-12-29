@@ -1,4 +1,4 @@
-## Thread — A borrower's basket claim says what is still held (PR #<n>)
+## Thread — A borrower's basket claim says what is still held (PR #5309)
 
 A claim on a basket loan moves each collateral asset on its own. If one
 asset's token refuses the move, that share stays held for the borrower and the

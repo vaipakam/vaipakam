@@ -1,4 +1,4 @@
-## Borrowing — a vault-funded reserve stays in the vault that holds the collateral (PR #<n>)
+## Borrowing — a vault-funded reserve stays in the vault that holds the collateral (PR #5309)
 
 Funding a borrowing's collateral reserve from the owner's vault is now refused while any loan
 the borrowing counts keeps its collateral in another vault. That happens when the borrower side

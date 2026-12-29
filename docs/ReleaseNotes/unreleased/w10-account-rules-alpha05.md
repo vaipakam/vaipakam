@@ -1,4 +1,4 @@
-## alpha05 — reserves, top-ups and stray assets follow the account's own state (PR #TBD)
+## alpha05 — reserves, top-ups and stray assets follow the account's own state (PR #5309)
 
 A reserve set aside for a loan stays with that loan while its owner's account or position tokens are locked. Claims now says so before the wallet opens, and the reserve can be taken back once the lock is lifted.
 

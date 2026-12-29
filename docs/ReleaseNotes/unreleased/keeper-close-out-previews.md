@@ -1,4 +1,4 @@
-## Thread — The keeper reads a close-out's figures as the close-out would (PR #TBD)
+## Thread — The keeper reads a close-out's figures as the close-out would (PR #5309)
 
 Every keeper pass that decides a liquidation, a default, an exit instruction or a collateral top-up now reads its figures through the platform's one read that answers as that step would. The keeper asks it always. In ordinary times each answer is the ordinary one. While an asset is priced by its main source alone, the keeper sees the figure the step itself would use, so it acts when the step can go ahead.
 

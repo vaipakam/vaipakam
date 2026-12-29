@@ -1,4 +1,4 @@
-## Thread — Change a loan's terms from its page in the main app (PR #<n>)
+## Thread — Change a loan's terms from its page in the main app (PR #5309)
 
 The page of an open loan now has a card for changing its terms with the other side. It shows what each side has agreed to, from when that agreement counts and when it ends. Either side can name a new interest rate, a later due date or both, or agree to what the other side named.
 

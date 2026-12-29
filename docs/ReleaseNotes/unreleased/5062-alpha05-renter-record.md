@@ -1,4 +1,4 @@
-## alpha05 — rental reviews say whether other apps can see the renter (PR #TBD)
+## alpha05 — rental reviews say whether other apps can see the renter (PR #5309)
 
 When an NFT is rented, the owner's vault records who may use it. Some collections
 keep their own record of a user, and the vault then writes the renter there too.

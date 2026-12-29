@@ -1,4 +1,4 @@
-## Thread — A lender's interest-fee discount is always a lower fee (PR #<n>)
+## Thread — A lender's interest-fee discount is always a lower fee (PR #5309)
 
 A lender who has earned a discount on the platform's fee on interest now always receives it the same way: the fee taken in the lending asset is lower, and the difference stays with the lender. The second way, in which part of the fee was paid in VPFI from the lender's vault once an operator had set a VPFI price, is removed.
 

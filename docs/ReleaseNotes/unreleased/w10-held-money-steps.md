@@ -1,4 +1,4 @@
-## Thread — Money held for a lender moves and is paid in one step (PR #<n>)
+## Thread — Money held for a lender moves and is paid in one step (PR #5309)
 
 While a loan is open, money can wait for its lender: a part repayment, a top-up at an early close, a matched liquidation. It sits in the lender's vault under a reservation until the holder of the position takes it.
 

@@ -1,4 +1,4 @@
-## alpha05 — switch "lend again what comes back" on a running Auto-lend (PR #TBD)
+## alpha05 — switch "lend again what comes back" on a running Auto-lend (PR #5309)
 
 Each Auto-lend has a setting for what happens when one of its loans is
 repaid: the money can be lent again inside the same limits, or it can wait

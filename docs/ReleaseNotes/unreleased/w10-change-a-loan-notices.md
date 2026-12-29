@@ -1,4 +1,4 @@
-## Thread — Notices and records when an open loan's terms change (PR #<n>)
+## Thread — Notices and records when an open loan's terms change (PR #5309)
 
 When an open loan gets new terms, both sides now find a notice in their inbox. It says whether both sides agreed to the change or the loan was extended within the limits they had set, and names the old and the new rate and the days added to the due date.
 

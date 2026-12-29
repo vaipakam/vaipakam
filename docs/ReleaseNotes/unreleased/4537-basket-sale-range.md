@@ -1,4 +1,4 @@
-## How much of each asset a basket sale may sell (PR #<n>)
+## How much of each asset a basket sale may sell (PR #5309)
 
 When a loan backed by several assets has to sell collateral, each asset is
 sold only for what is still needed. Whoever runs the sale builds a swap quote

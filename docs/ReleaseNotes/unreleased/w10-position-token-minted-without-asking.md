@@ -1,4 +1,4 @@
-## Thread — A position token is minted without asking the receiver (PR pending)
+## Thread — A position token is minted without asking the receiver (PR #5309)
 
 A position token goes to its holder in the same step that opens or moves the
 position: posting an offer, accepting one, a match, a sale, a takeover, a

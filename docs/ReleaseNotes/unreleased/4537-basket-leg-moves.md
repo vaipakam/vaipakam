@@ -1,4 +1,4 @@
-## Thread — Adding to and withdrawing from a named asset of a basket (PR #<n>)
+## Thread — Adding to and withdrawing from a named asset of a basket (PR #5309)
 
 A borrower with a basket loan can now add more of any asset already in the
 basket, from the wallet or from the vault, and withdraw some of one asset

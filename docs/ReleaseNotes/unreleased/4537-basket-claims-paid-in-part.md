@@ -1,4 +1,4 @@
-## Thread — A basket claim that pays in part stays open in the app and the indexer (PR #<n>)
+## Thread — A basket claim that pays in part stays open in the app and the indexer (PR #5309)
 
 A claim on a basket loan moves each collateral asset on its own. When one
 asset's token refuses the move, that share stays held for its side, the

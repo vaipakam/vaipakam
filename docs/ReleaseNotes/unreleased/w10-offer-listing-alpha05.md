@@ -1,4 +1,4 @@
-## Thread — alpha05: whether a listed collateral can still be sold (PR #<n>)
+## Thread — alpha05: whether a listed collateral can still be sold (PR #5309)
 
 A loan request against an NFT may carry a sale listing of that NFT. alpha05 now asks the protocol whether that listing can still sell, in every review that states it: taking an offer, buying a loan and filling a request from an Auto-lend setting.
 

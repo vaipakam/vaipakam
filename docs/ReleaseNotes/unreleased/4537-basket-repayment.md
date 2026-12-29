@@ -1,4 +1,4 @@
-## Thread — Basket loans can be repaid, and the reads answer for them (PR #<n>)
+## Thread — Basket loans can be repaid, and the reads answer for them (PR #5309)
 
 A loan with a basket of collateral can now be repaid in every way a loan with
 one collateral can: in full from the wallet, from the payer's own vault or

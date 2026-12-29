@@ -1,4 +1,4 @@
-## One withdrawal path for the lending balance (PR pending)
+## One withdrawal path for the lending balance (PR #5309)
 
 Taking money out of the lending balance now goes through the same Withdraw as every other asset in a vault. The amount leaves the lending balance and is then paid to the owner's wallet at once, or waits as a queued payout with its own number, by the rules the vault's other withdrawals follow. A locked or recovered account's amount stays in its own vault as free balance.
 

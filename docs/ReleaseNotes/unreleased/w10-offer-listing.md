@@ -1,4 +1,4 @@
-## Thread — A collateral listing posted on an offer belongs to one position (PR #<n>)
+## Thread — A collateral listing posted on an offer belongs to one position (PR #5309)
 
 A borrower who posts a loan request against an NFT may also list that NFT for sale, so the request ends in a loan or a sale, whichever comes first, and a sale after the loan opened repays the loan. That listing now belongs to one position token at one point in its transfer history: the request's own token at first, and the loan's borrower token once a loan opens from it.
 

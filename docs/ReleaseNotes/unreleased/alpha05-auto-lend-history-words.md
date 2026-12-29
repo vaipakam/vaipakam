@@ -1,4 +1,4 @@
-## alpha05 — what an Auto-lend's lent share means (PR #TBD)
+## alpha05 — what an Auto-lend's lent share means (PR #5309)
 
 An Auto-lend's history states how much of the money behind it was out on loan, on
 average, over the period the index covers. The card now says that this money is

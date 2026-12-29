@@ -1,4 +1,4 @@
-## Thread — The app shows a loan's figures as a close-out would read them (PR #TBD)
+## Thread — The app shows a loan's figures as a close-out would read them (PR #5309)
 
 The loan page, the positions list and the overdue-loan card now read a loan's health factor, its loan-to-value and the size of a default's sale through the platform's one close-out read. They therefore show the figure the liquidation or the default itself would use at that moment. Most of the time this is exactly the figure shown before.
 

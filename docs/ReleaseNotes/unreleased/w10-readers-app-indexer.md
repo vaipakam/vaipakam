@@ -1,4 +1,4 @@
-## Thread — The indexer, the main app and the website read this release's contracts (PR #<n>)
+## Thread — The indexer, the main app and the website read this release's contracts (PR #5309)
 
 Signed offers carry the maker's limit on price moves, the version of the maker's vault settings, and whether each asset was easily sold when the maker agreed. The shared library, the indexer and the app sign, store and check all of them. Signed offers stored in the earlier form are removed from the book, because the contracts no longer accept them; their makers can post them again.
 

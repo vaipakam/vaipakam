@@ -1,4 +1,4 @@
-## alpha05 — You apply each waiting safety change yourself, by a stated last date (PR #TBD)
+## alpha05 — You apply each waiting safety change yourself, by a stated last date (PR #5309)
 
 A change that loosens a protected account waits the account's delay first. When the wait is over, the account's owner now puts the change in force, and has one more delay to do it. A change not applied by then lapses: nothing changes, and the owner can ask again.
 

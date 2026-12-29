@@ -1,4 +1,4 @@
-## alpha05 — set up lending for several collaterals at once (PR #TBD)
+## alpha05 — set up lending for several collaterals at once (PR #5309)
 
 A lender can now set up lending in one go: one lending token, one balance, and
 separate limits for each collateral they accept. Lend links to a short guided form.

@@ -1,4 +1,4 @@
-## Thread — alpha05: change a loan's terms together (PR #TBD)
+## Thread — alpha05: change a loan's terms together (PR #5309)
 
 The page of a running loan has a new card, "Change the terms". It shows what each side has agreed to and whether that agreement counts now, and lets the holder of either side name a new rate, a later due date, or both.
 

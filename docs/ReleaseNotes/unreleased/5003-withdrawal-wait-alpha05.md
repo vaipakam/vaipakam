@@ -1,4 +1,4 @@
-## alpha05 — a withdrawal says when it waits (PR #TBD)
+## alpha05 — a withdrawal says when it waits (PR #5309)
 
 Money an Auto-lend owner takes back now leaves through the same withdrawal as anything else in the vault. alpha05 follows: the Vault page's Withdraw, an Auto-lend take-back and the withdrawals inside Claim everything all read one rule for where the money goes.
 

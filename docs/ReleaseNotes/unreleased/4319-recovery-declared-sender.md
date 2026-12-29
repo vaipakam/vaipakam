@@ -1,4 +1,4 @@
-## Thread — The recovery page checks the declared sender before you sign (PR #<n>)
+## Thread — The recovery page checks the declared sender before you sign (PR #5309)
 
 Recovering tokens that landed in a vault asks the user to declare who sent
 them. The network's own sanctions list and a second screen, where one is set,

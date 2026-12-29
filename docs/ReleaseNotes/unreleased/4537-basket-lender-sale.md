@@ -1,4 +1,4 @@
-## Thread — A lender can sell its side of a basket loan (PR #<n>)
+## Thread — A lender can sell its side of a basket loan (PR #5309)
 
 A lender can now leave an open basket loan early, in the two ways a lender
 leaves any loan. It can sell at once to a lender's standing basket offer, or

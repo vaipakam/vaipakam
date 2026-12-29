@@ -1,4 +1,4 @@
-## Thread — One recorded rate for a loan that ends in collateral, and a stated split for a partial liquidation (PR #<n>)
+## Thread — One recorded rate for a loan that ends in collateral, and a stated split for a partial liquidation (PR #5309)
 
 When a loan ends by handing collateral to the lender's side, more than one
 party can be owed a part of it: the lender who holds the position, past

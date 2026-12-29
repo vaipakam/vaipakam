@@ -1,4 +1,4 @@
-## alpha05 — What holds your position tokens, and how to unlock them (PR #TBD)
+## alpha05 — What holds your position tokens, and how to unlock them (PR #5309)
 
 A wallet's position tokens can be held in two ways: by the lock set on the tokens themselves, and by the wallet's own vault while its account is locked, replaced or recovered. alpha05 now reads both from the token contract and says which one applies.
 

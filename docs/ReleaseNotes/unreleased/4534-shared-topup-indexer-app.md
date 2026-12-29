@@ -1,4 +1,4 @@
-## Indexer and app — the shared top-up between a borrower's own loans (PR #<n>)
+## Indexer and app — the shared top-up between a borrower's own loans (PR #5309)
 
 The indexer now records each shared top-up move. When spare collateral moves from one of a borrower's loans to another in the same borrowing, both loans' recorded collateral is set to the figure the move's event states for each, so the loan pages and lists show where the collateral backs now. The move gets no inbox row of its own yet; the reason is written down beside the other top-up events, which get theirs together.
 
