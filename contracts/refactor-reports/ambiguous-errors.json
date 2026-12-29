@@ -1,12 +1,12 @@
 {
   "report": "ambiguous-errors",
   "counts": {
-    "entries": 16378,
+    "entries": 16377,
     "counts": {
-      "ambiguous": 16362,
+      "ambiguous": 16361,
       "text": 16,
       "reasonless": 0,
-      "errors": 2069,
+      "errors": 2070,
       "uncatalogued": 0
     }
   },
@@ -11157,7 +11157,6 @@
     "ambiguous PrecloseFacet.transferObligationViaOffer(uint256,uint256,uint64) :: EnforcedPause() x2",
     "ambiguous PrecloseFacet.transferObligationViaOffer(uint256,uint256,uint64) :: HealthFactorNotLow() x4",
     "ambiguous PrecloseFacet.transferObligationViaOffer(uint256,uint256,uint64) :: IlliquidLoanNoRiskMath() x2",
-    "ambiguous PrecloseFacet.transferObligationViaOffer(uint256,uint256,uint64) :: InsufficientCollateral() x2",
     "ambiguous PrecloseFacet.transferObligationViaOffer(uint256,uint256,uint64) :: InsufficientProceeds() x2",
     "ambiguous PrecloseFacet.transferObligationViaOffer(uint256,uint256,uint64) :: InvalidAmount() x2",
     "ambiguous PrecloseFacet.transferObligationViaOffer(uint256,uint256,uint64) :: InvalidLoan() x6",

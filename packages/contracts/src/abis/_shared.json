@@ -440,7 +440,6 @@
 {"type":"error","name":"SupplementalReservationNotAcked","inputs":[{"name":"remitId","type":"uint256","internalType":"uint256"},{"name":"status","type":"uint8","internalType":"uint8"}]},
 {"type":"error","name":"TakeoverOfferNotFillable","inputs":[{"name":"offerId","type":"uint256","internalType":"uint256"}]},
 {"type":"error","name":"TakeoverOfferNotForLoan","inputs":[{"name":"loanId","type":"uint256","internalType":"uint256"},{"name":"offerId","type":"uint256","internalType":"uint256"}]},
-{"type":"error","name":"TakeoverPledgeNotCovered","inputs":[{"name":"loanId","type":"uint256","internalType":"uint256"},{"name":"offerId","type":"uint256","internalType":"uint256"}]},
 {"type":"error","name":"TokenDeliveryShort","inputs":[{"name":"token","type":"address","internalType":"address"},{"name":"requested","type":"uint256","internalType":"uint256"},{"name":"received","type":"uint256","internalType":"uint256"}]},
 {"type":"error","name":"TokenOverDebit","inputs":[{"name":"token","type":"address","internalType":"address"},{"name":"sent","type":"uint256","internalType":"uint256"},{"name":"debited","type":"uint256","internalType":"uint256"}]},
 {"type":"error","name":"TransportBatchNotReleased","inputs":[{"name":"packetHash","type":"bytes32","internalType":"bytes32"},{"name":"batchId","type":"bytes32","internalType":"bytes32"}]},

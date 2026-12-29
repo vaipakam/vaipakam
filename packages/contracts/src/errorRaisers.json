@@ -26,6 +26,7 @@
     "0xb8fbddc8": {"signature":"UnknownPrepayMode(uint8)","inputs":[{"name":"mode","type":"uint8"}]},
     "0xba6fe723": {"signature":"AdapterDataRequired()","inputs":[]},
     "0xca4bc49c": {"signature":"NotTheUnderlying(address,address,address)","inputs":[{"name":"token","type":"address"},{"name":"underlying","type":"address"},{"name":"asset","type":"address"}]},
+    "0xd3c22c0a": {"signature":"TakeoverPledgeNotCovered(uint256,uint256)","inputs":[{"name":"loanId","type":"uint256"},{"name":"offerId","type":"uint256"}]},
     "0xe03b5f65": {"signature":"UnknownRemitWireShape(uint256)","inputs":[{"name":"head","type":"uint256"}]},
     "0xed9fa93f": {"signature":"FeeLegsTooMany(uint256,uint256)","inputs":[{"name":"supplied","type":"uint256"},{"name":"max","type":"uint256"}]},
     "0xf8d2906c": {"signature":"NotMinter()","inputs":[]},
