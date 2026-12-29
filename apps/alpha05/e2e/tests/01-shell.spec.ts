@@ -159,18 +159,22 @@ test('on a phone the header is one row and a bottom bar carries the first destin
   await expect(nav).toBeHidden();
   const more = bar.getByRole('button', { name: 'More' });
   await expect(more).toHaveAttribute('aria-expanded', 'false');
-  // Put an info button where the sheet will open, just above the bar.
-  const why = page.locator('main .why-link').first();
-  await why.evaluate((b) => window.scrollBy(0, b.getBoundingClientRect().top - (window.innerHeight - 56 - 120)));
   await more.click();
   await expect(more).toHaveAttribute('aria-expanded', 'true');
-  // The open sheet covers the page: the info button behind it does not paint over it.
-  const behind = await why.evaluate((b) => {
-    const r = b.getBoundingClientRect();
+  // The open sheet covers the page: an info button behind it does not paint
+  // over it. Placed and measured in one step, because the page may still be
+  // filling in, and on whichever button the page can scroll under the sheet.
+  await expect(page.locator('main .why-link').first()).toBeAttached();
+  const behind = await page.evaluate(() => {
     const sheet = document.querySelector('.site-menu[data-open="true"]')!;
     const s = sheet.getBoundingClientRect();
-    const [x, y] = [r.left + r.width / 2, r.top + r.height / 2];
-    return { under: y > s.top && y < s.bottom, onTop: sheet.contains(document.elementFromPoint(x, y)) };
+    for (const b of document.querySelectorAll('main .why-link')) {
+      window.scrollBy({ top: b.getBoundingClientRect().top - (s.top + s.height / 2), behavior: 'instant' });
+      const r = b.getBoundingClientRect();
+      const [x, y] = [r.left + r.width / 2, r.top + r.height / 2];
+      if (y > s.top && y < s.bottom) return { under: true, onTop: sheet.contains(document.elementFromPoint(x, y)) };
+    }
+    return { under: false, onTop: false };
   });
   expect(behind).toEqual({ under: true, onTop: true });
   for (const name of BASIC_NAV) await expect(nav.getByRole('link', { name, exact: true })).toBeVisible();
