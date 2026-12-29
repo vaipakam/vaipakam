@@ -43,43 +43,78 @@ describe('statementTables', () => {
     }
   });
 
-  it('takes a blank that SQLite does not know for part of a name, as SQLite does', () => {
-    // SQLite reads `y\u00a0WHERE` as one alias, so the comma names a table.
-    for (const blank of ['\u00a0', '\u2028', '\ufeff', '\u3000']) {
-      expect(tables(`SELECT * FROM x y${blank}WHERE, a`), JSON.stringify(blank)).toEqual({ reads: ['a', 'x'], writes: [] });
+  it('refuses a character it does not know, wherever SQLite would place it', () => {
+    for (const sql of [
+      // A blank to SQLite at the start of a word.
+      'DELETE \ufeffFROM loans', 'INSERT \ufeffINTO loans (id) VALUES (1)',
+      // Letters whose capitals are plain ones.
+      'SELECT * FROM loans \u017fET, offers', 'SELECT * FROM loans L\u0131MIT, offers',
+      // Blanks that are part of a name to SQLite, and control characters.
+      'SELECT * FROM x y\u00a0WHERE, a', 'SELECT * FROM x y\u2028WHERE, a', 'SELECT * FROM x\u000b', 'SELECT * FROM x\u007f', 'SELECT * FROM "x\ufeff"', 'SELECT * FROM "\u212aeeper"',
+      // A zero character ends the statement for SQLite, also in a string or a comment.
+      "SELECT '\0' FROM a", 'SELECT 1 /* \0 */ FROM a',
+    ]) {
+      expect(tables(sql), JSON.stringify(sql)).toHaveProperty('refused');
     }
+    expect(tables("SELECT '\ufeff\u017f' FROM a -- \u00e9")).toEqual({ reads: ['a'], writes: [] });
   });
 
-  it('misses no table SQLite itself would open', () => {
-    // Statements built from pieces, run against a database that holds only
-    // the tables this check found. If SQLite needs another one, it says so.
-    const words = ['a', 'b', 'c', 'SELECT', '*', 'FROM', ',', 'JOIN', 'ON', '(', ')', 'WHERE', 'AS', 'UNION', 'IN', 'WITH', 'DO', 'UPDATE', 'SET', 'DELETE', 'INTO', 'INSERT', 'VALUES', 'LIMIT', 'ORDER BY', '1', '?1', "''", '"b"', '"where"', '.', '=', '\u00a0', 'RETURNING', 'REPLACE', 'LEFT', 'EXISTS', 'NOT', 'CASE', 'WHEN', 'THEN', 'END'];
-    const starts = ['SELECT * FROM a', 'SELECT 1 FROM a JOIN b ON', 'DELETE FROM a WHERE', 'UPDATE a SET i = (', 'INSERT INTO a SELECT', 'WITH a AS (SELECT * FROM b) SELECT * FROM', 'SELECT * FROM a x', 'SELECT * FROM (a'];
+  it('refuses a word that starts straight after a number or a parameter', () => {
+    for (const sql of ['SELECT ?1FROM offers', 'SELECT ?FROM offers', 'SELECT 1FROM offers', 'SELECT 1.FROM offers', 'SELECT .5FROM offers', 'SELECT 0x1 FROM offers', 'SELECT ?1$a FROM offers']) {
+      expect(tables(sql), sql).toHaveProperty('refused');
+    }
+    expect(tables('SELECT ?1,1.5,? FROM offers')).toEqual({ reads: ['offers'], writes: [] });
+  });
+
+  it('misses no table SQLite itself opens, and calls no write a read', () => {
+    // Statements built from pieces, joined with and without a blank. SQLite's
+    // own program for each says which tables it opens, and which to write.
+    const words = ['a', 'b', 'c', 'i', 'SELECT', '*', 'FROM', ',', 'JOIN', 'ON', '(', ')', 'WHERE', 'AS', 'UNION', 'IN', 'WITH', 'DO', 'UPDATE', 'SET', 'DELETE', 'INTO', 'INSERT', 'VALUES', 'LIMIT', 'ORDER BY', '1', '1.', '.5', '?1', '?', "''", '"b"', '"where"', '.', '=', 'RETURNING', 'REPLACE', 'LEFT', 'EXISTS', 'NOT', 'CASE', 'WHEN', 'THEN', 'END', 'CONFLICT', 'NOTHING', 'EXCEPT', 'RECURSIVE', 'MATERIALIZED', 'json_each(1)', '\ufeff', '\u00a0', '\u017f', '\u0131', '\u017fET', 'L\u0131MIT', '\u000b', '\f', '\n', '--x\n', '/**/', '-', '/', '->>', "x'00'", '0x1', '1e1'];
+    // Whole statements to disturb: a run of random words alone is hardly ever valid.
+    const whole = [
+      'SELECT ?1 FROM a', 'SELECT 1 FROM a x , b', 'SELECT i FROM a JOIN b ON 1 WHERE 1', 'SELECT * FROM ( a , b ) LIMIT 1', 'SELECT i FROM a WHERE i IN ( SELECT i FROM b ) ORDER BY i',
+      'DELETE FROM a WHERE i = ?1', 'INSERT INTO a ( i ) SELECT i FROM b', 'INSERT INTO a VALUES ( 1 ) ON CONFLICT DO UPDATE SET i = 1', 'REPLACE INTO a VALUES ( ?1 )',
+      'UPDATE a SET i = 1 FROM b , c WHERE 1', 'WITH x AS ( SELECT * FROM b ) SELECT * FROM x , a', 'WITH a AS ( SELECT 1 AS i ) DELETE FROM b WHERE i IN ( SELECT i FROM a )',
+    ].map((sql) => sql.split(' '));
+    const joints = [' ', ' ', ' ', ' ', ' ', '', ' \ufeff', '\u00a0', '\f', '\n', '/**/', '--x\n'];
     let seed = 7;
     const next = (n: number) => {
-      seed = (seed * 1103515245 + 12345) % 2147483648;
-      return Math.floor((seed / 2147483648) * n);
+      // mulberry32: whole 32-bit steps, so the run never falls into a short circle.
+      seed = (seed + 0x6d2b79f5) | 0;
+      let x = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x;
+      return ((x ^ (x >>> 14)) >>> 0) % n;
     };
-    const all = new DatabaseSync(':memory:');
-    for (const t of ['a', 'b', 'c']) all.exec(`CREATE TABLE ${t} (i INTEGER PRIMARY KEY)`);
+    const db = new DatabaseSync(':memory:');
+    for (const t of ['a', 'b', 'c']) db.exec(`CREATE TABLE ${t} (i INTEGER PRIMARY KEY)`);
+    const rootOf = new Map((db.prepare('SELECT name, rootpage FROM sqlite_master').all() as { name: string; rootpage: number }[]).map((r) => [r.rootpage, r.name]));
+    const opened = (sql: string) => {
+      const steps = db.prepare(`EXPLAIN ${sql}`).all() as { opcode: string; p1: number; p2: number }[];
+      const pages = (op: string, at: 'p1' | 'p2') => steps.filter((s) => s.opcode === op).flatMap((s) => rootOf.get(s[at]) ?? []);
+      return { reads: pages('OpenRead', 'p2'), writes: [...pages('OpenWrite', 'p2'), ...pages('Clear', 'p1')] };
+    };
+    // The check itself sees what the reader once missed.
+    expect(opened('DELETE \ufeffFROM a').writes).toEqual(['a']);
+    expect(opened('SELECT ?1FROM a').reads).toEqual(['a']);
     let ran = 0;
-    for (let n = 0; n < 60_000; n += 1) {
-      const sql = [starts[next(starts.length)], ...Array.from({ length: 1 + next(7) }, () => words[next(words.length)])].join(' ');
+    for (let n = 0; n < 100_000; n += 1) {
+      const parts = [...whole[next(whole.length)]!];
+      for (let k = next(4); k > 0; k -= 1) parts.splice(next(parts.length + 1), next(2), words[next(words.length)]!);
+      const sql = parts.reduce((all, part) => all + joints[next(joints.length)] + part);
+      let real: ReturnType<typeof opened>;
       try {
-        all.prepare(sql);
+        real = opened(sql);
       } catch {
         continue;
       }
       const found = statementTables(sql);
       if ('refused' in found) continue;
       ran += 1;
-      const some = new DatabaseSync(':memory:');
-      for (const t of new Set([...found.reads, ...found.writes])) some.exec(`CREATE TABLE ${t} (i INTEGER PRIMARY KEY)`);
-      expect(() => some.prepare(sql), sql).not.toThrow();
-      some.close();
+      for (const t of real.writes) expect(found.writes, JSON.stringify(sql)).toContain(t);
+      for (const t of real.reads) expect([...found.reads, ...found.writes], JSON.stringify(sql)).toContain(t);
     }
-    expect(ran).toBeGreaterThan(300);
-  });
+    expect(ran).toBeGreaterThan(3000);
+  }, 60_000);
 });
 
 describe('refusalFor', () => {

@@ -108,7 +108,17 @@ export async function handleRequest(req: Request, env: Env): Promise<Response> {
   if (req.method !== 'POST') return answer(405, { error: 'method not allowed' });
   const caller = await callerOf(req, env);
   if (caller === null) return answer(401, { error: 'unauthorized' });
+  try {
+    return await runFor(caller, name, req, env);
+  } catch (err) {
+    // Whatever is not foreseen is a refusal, never a 5xx: see the file header.
+    console.warn(`[keeper-db] ${caller} on ${name}: ${err instanceof Error ? err.message : String(err)}`);
+    return answer(400, { error: 'the request could not be handled' });
+  }
+}
 
+/** Steps 3 to 5, for a program already known. */
+async function runFor(caller: KeeperDbCaller, name: KeeperDbName, req: Request, env: Env): Promise<Response> {
   const read = await readJsonBody(req, KEEPER_DB_MAX_BODY_BYTES);
   if (!read.ok) return answer(read.status, { error: read.error });
   const body = statementsOf(read.value);

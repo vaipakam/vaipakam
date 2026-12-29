@@ -8,8 +8,11 @@
  * program and per database. A statement is read by {@link statementTables},
  * which finds the tables it names by their PLACE in the statement and refuses
  * every form it cannot place, so a form nobody thought of is refused and never
- * let through. It is not an SQL parser: it accepts the plain forms the keeper
- * writes and no others.
+ * let through. The same holds one level down, for its characters: outside a
+ * string or a comment it knows the printable ASCII ones and four blanks, and
+ * refuses every other instead of guessing whether SQLite takes it for a blank
+ * or for part of a name. It is not an SQL parser: it accepts the plain forms
+ * the keeper writes and no others.
  */
 
 /** The programs that hold a token of their own. */
@@ -118,13 +121,19 @@ export interface StatementTables {
 
 type Token = { kind: 'word' | 'quoted' | 'other'; text: string; depth: number };
 
-/** What SQLite itself skips. Any other blank is part of a name to it. */
+/** What SQLite itself skips between words, all of which the keeper may write. */
 const SPACE = /[ \t\n\f\r]/;
-const WORD_START = /[A-Za-z_\u0080-\uffff]/;
-const WORD = /[A-Za-z0-9_$\u0080-\uffff]/;
+/** Every other character that may stand outside a string or a comment, and
+ *  inside a quoted name. */
+const PRINTABLE = /^[ -~]*$/;
+const DIGIT = /[0-9]/;
+const WORD_START = /[A-Za-z_]/;
+const WORD = /[A-Za-z0-9_]/;
 
 /** The statement's tokens, or null when it cannot be read. */
 function tokens(sql: string): Token[] | null {
+  // SQLite ends a statement at a zero character, wherever it stands.
+  if (sql.includes('\0')) return null;
   const out: Token[] = [];
   let depth = 0;
   let i = 0;
@@ -157,19 +166,24 @@ function tokens(sql: string): Token[] | null {
     } else if (c === '"') {
       const end = sql.indexOf('"', i + 1);
       if (end === -1 || sql[end + 1] === '"') return null;
-      out.push({ kind: 'quoted', text: sql.slice(i + 1, end), depth });
+      const text = sql.slice(i + 1, end);
+      if (!PRINTABLE.test(text)) return null;
+      out.push({ kind: 'quoted', text, depth });
       i = end + 1;
-    } else if (NOT_READ.has(c)) {
+    } else if (!PRINTABLE.test(c) || NOT_READ.has(c)) {
       return null;
     } else if (WORD_START.test(c)) {
       let j = i + 1;
       while (j < sql.length && WORD.test(sql[j])) j += 1;
       out.push({ kind: 'word', text: sql.slice(i, j), depth });
       i = j;
-    } else if (/[0-9]/.test(c)) {
+    } else if (DIGIT.test(c) || c === '?') {
+      // A number, or a parameter with its number. A letter straight after
+      // either is refused: SQLite may start the next word there.
       let j = i + 1;
-      while (j < sql.length && /[0-9A-Za-z_.]/.test(sql[j])) j += 1;
-      out.push({ kind: 'other', text: '0', depth });
+      while (j < sql.length && (DIGIT.test(sql[j]) || (c !== '?' && sql[j] === '.'))) j += 1;
+      if (j < sql.length && WORD_START.test(sql[j])) return null;
+      out.push({ kind: 'other', text: c === '?' ? '?' : '0', depth });
       i = j;
     } else {
       if (c === ')') depth -= 1;

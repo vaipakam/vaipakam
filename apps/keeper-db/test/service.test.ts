@@ -116,6 +116,8 @@ describe("the keeper's database service", () => {
     for (const body of ['no json', '[]', 'null', {}, { sql: 1 }, { sql: 'SELECT 1', params: {} }, { sql: 'SELECT ?1', params: [{}] }, { sql: 'SELECT ?1', params: [true] }, { batch: [] }, { batch: {} }, { batch: ['SELECT 1'] }, { sql: 'SELECT 1', batch: [{ sql: 'SELECT 1' }] }]) {
       expect((await call('/shared/query', body)).status, JSON.stringify(body)).toBe(400);
     }
+    // Too deep to read: refused like any other body, never a fault of ours.
+    expect((await call('/shared/query', { sql: `SELECT * FROM ${'('.repeat(200_000)}loans${')'.repeat(200_000)}` })).status).toBe(400);
     expect((await call('/shared/query', { sql: 'SELECT ?1', params: ['x'.repeat(KEEPER_DB_MAX_BODY_BYTES)] })).status).toBe(413);
   });
 

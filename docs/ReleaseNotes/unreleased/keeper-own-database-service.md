@@ -6,7 +6,7 @@ Each program has its own token for the service, and the service holds it to a wr
 
 The programs use the service once its address and token are set, and the earlier way until then. If only one of the two settings is present, no database is opened, so a mistyped setting never brings the account token back into use.
 
-The keeper's emergency mode, which keeps liquidations and other closing steps going while a database is away, now also starts when the shared database answers that it cannot take more work. The keeper's own database is treated as before: while it refuses, the keeper sends nothing.
+The keeper's emergency mode, which keeps liquidations and other closing steps going while a database is away, now also starts when the shared database answers that it cannot take more work.
 
 Each program can count its database requests, and the keeper can tell the operators when there are more than they set. Both are off until switched on. An operator publishes the service and sets the tokens; the steps are in `apps/keeper-db/README.md`.
 
