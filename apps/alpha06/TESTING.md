@@ -818,3 +818,11 @@ smallest sufficient pledge near the opening health cap in npm test.
 Run scripts/dateSources.mjs after building for keyboard, touch, RTL, enlarged
 text and both themes. Check both wallet roles in the local Anvil posting
 journeys. No live indexing, keeper execution or language sign-off is implied.
+
+### Direct combinations on a crowded book
+
+Run tests/routing.test.ts. With 600 offers of 1 followed by 11 and 18,
+check the exact 30 route. Refuse it under a tighter aggregate collateral
+budget or lower APR cap. Three identical amounts can still come from three
+distinct orders. Keep the existing complete single and pair searches.
+Run test:match-screens for both themes and screen sizes.

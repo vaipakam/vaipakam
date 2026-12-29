@@ -92,14 +92,17 @@ export function allocate(rows: Quote[], query: Parameters<typeof matches>[1], no
   // A route has at most three legs. For identical amount and collateral
   // a fourth offer cannot improve the price over the first three.
   const copies = new Map<string, number>()
-  const triples = new Set(
-    priced.slice(0, tripleLimit).filter(({ o }) => {
-      const key = o.direct + '-' + o.collateral
-      const count = copies.get(key) ?? 0
-      copies.set(key, count + 1)
-      return count < 3
-    }),
-  )
+  // Apply the bound after dropping redundant copies so that a crowded
+  // price level cannot consume the shortlist with discarded entries.
+  const triples = new Set<Leg>()
+  for (const leg of priced) {
+    const key = leg.o.direct + '-' + leg.o.collateral
+    const count = copies.get(key) ?? 0
+    if (count >= 3) continue
+    copies.set(key, count + 1)
+    triples.add(leg)
+    if (triples.size === tripleLimit) break
+  }
   const pool = [...priced].sort((a, b) => Number(a.o.collateral - b.o.collateral) || compare(a, b))
   const tail = pool.filter((l) => triples.has(l))
   let pos = 0
