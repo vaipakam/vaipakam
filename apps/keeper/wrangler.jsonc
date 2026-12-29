@@ -419,6 +419,9 @@
   //     is still owed, when the protocol broadcast budget can pay it. The
   //     lane's CCIP fee comes from that budget; the keeper attaches no value
   //     and receives none. Ships unset.
+  //   - POSITION_UNLOCK_ENABLED — 'true' adds the #5066 position lock step to
+  //     the protocol upkeep pass: it applies a position-token unlock or a
+  //     shorter waiting time its holder asked for, once the wait is over.
   //   - TIER_EXCLUSION_REFRESH_ENABLED — 'true' adds the #3097 tier-exclusion
   //     refresh to the armed upkeep pass: refreshTierExclusion for the loans
   //     whose VPFI fee-tier exclusion a simulation shows would change.
