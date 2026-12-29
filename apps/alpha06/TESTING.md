@@ -804,3 +804,5 @@ Use the independent protocol fixture from vaipakam-messages at bb24840aa26ed416f
 Cancel a never-filled private offer. The amount consumed must remain zero while the ended order is unavailable for filling. A failed fallback retry must leave the split and the balance unchanged. Exercise NFT wallet sends in place of blanket NFT approvals in each browser direction.
 
 On the follow-up branch for #5324, compare every acceptance code against the contract enum. Check the temporary terms delay at 20, the six specific refusals at 50–55 and the unknown code at 56. Release only with matching deployments.
+
+Rental review checks previewAccept for the exact taker on listings and requests. Test daily price, refusal and unavailable responses. Repeat before submitting and after any protected transfer. Rehearse both directions on local Anvil including ERC-1155 units.

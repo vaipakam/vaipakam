@@ -166,7 +166,8 @@ function Editor({
     } catch (e) {
       const error = e instanceof Error ? e.message : ''
       const reason = refusals.find((key) => nftLoanCopy[key].en === error)
-      if (error === 'Protected NFT in vault') say(txText('Protected NFTs must come from your wallet with the order. Withdraw the NFT first and wait for release.'))
+      if (error === 'Rental unavailable.') say(r('previewFailed'))
+      else if (error === 'Protected NFT in vault') say(txText('Protected NFTs must come from your wallet with the order. Withdraw the NFT first and wait for release.'))
       else if (/^Wallet units required · [0-9]+ · Available in vault · [0-9]+$/.test(error)) say(error)
       else say(error.startsWith('Token check') ? notice(error, false) : l(reason ?? 'incomplete'))
       show(undefined)
