@@ -138,9 +138,9 @@ function Editor({
         )
         show(undefined)
         agree(false)
-        finish(review.approved)
+        finish(review.approved || review.boundSend)
         refresh()
-        say(!review.approved && !review.paysCash ? txText('Review the next step') : l(review.approved ? 'posted' : 'permitted'))
+        say(review.boundSend ? l('posted') : !review.approved && !review.paysCash ? txText('Review the next step') : l(review.approved ? 'posted' : 'permitted'))
       } else {
         const rate = rent ? 0 : loanDraft(amount, days, apr)?.rate
         if (rate === undefined || !/^\d{1,3}$/.test(days) || !validNumber(units))
@@ -336,7 +336,7 @@ function Editor({
                     : 'Pledged collateral'
             }
             effect={
-              !review.paysCash ? (review.approved ? 'Sign to use the NFT in your vault.' : 'Only this NFT moves. Review the order separately.') : review.approved
+              review.boundSend ? 'The transfer authorizes this order. Confirm the order separately. If it fails, the NFT stays in your vault.' : !review.paysCash ? (review.approved ? 'Sign to use the NFT in your vault.' : 'Only this NFT moves. Review the order separately.') : review.approved
                 ? 'The transaction uses an existing permission. A separate vault signature authorizes these terms.'
                 : 'Approval grants permission. Completing the order requires a separate confirmation.'
             }
@@ -367,7 +367,7 @@ function Editor({
                 : a('postReserve', {
                     amount: review.paysCash ? exact(review.total) + ' mUSDC' : txText('Selected NFT'),
                   })
-              : review.paysCash
+              : review.boundSend ? txText('Send NFT and authorize this order') : review.paysCash
                 ? a('cashApprove', { amount: exact(review.total) + ' mUSDC' })
                 : txText(review.vault ? 'Send NFT to your vault' : 'Create your vault')}
           </p>
@@ -402,7 +402,7 @@ function Editor({
           {!review
             ? t('Review terms')
             : !review.approved
-              ? review.paysCash ? a('permission') : txText(review.vault ? 'Send NFT to your vault' : 'Create your vault')
+              ? review.boundSend ? txText('Send NFT and authorize this order') : review.paysCash ? a('permission') : txText(review.vault ? 'Send NFT to your vault' : 'Create your vault')
               : offer
                 ? cash
                   ? rent

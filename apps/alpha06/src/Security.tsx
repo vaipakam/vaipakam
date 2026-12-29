@@ -630,7 +630,7 @@ function ClaimForm({ s, review }: FormProps) {
         {protectionView(s).canEnableClaims ? (
           <>
             <p>
-              {text('Permission starts after the current withdrawal delay. The claim wait starts separately when the backup requests recovery.')}
+              {text('Apply permission after the withdrawal delay. The claim wait starts when the recovery address requests recovery.')}
             </p>
             <label className="input">
               {text('Wait in days')}
@@ -645,7 +645,7 @@ function ClaimForm({ s, review }: FormProps) {
                     s,
                     'Allow the recovery address to permanently lock this account and move available assets after a ' +
                       wait +
-                      ' day claim wait. Permission starts after the withdrawal delay.',
+                      ' day claim wait. Apply permission after the withdrawal delay.',
                     'setRecoveryClaim',
                     [true, seconds],
                   ),

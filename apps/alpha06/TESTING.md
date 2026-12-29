@@ -786,3 +786,5 @@ Target the Wave 10 integration branch until the protocol team clears the new dep
 | Check reserve and settlement | Ask the close-out preview at the review block and keep refused plans unavailable | Never describe a failed swap retry as an automatic in-kind claim |
 
 Run `npm test`, `npm run test:wave9` (the existing CI entry point now consumes the Wave 10 fixtures), `npm run test:protection`, and `npm run build`. Use the local source harness for `test:fresh`, `test:rentals` and `test:collateral` with disposable wallets. Verify the release fork separately after deployment clearance.
+
+For a vault with a nonzero settings version, check one instant fill, a grouped route and a lender advance. A version change stops the review. The refreshed batch names the owner once before any fill and checks every fill result. For a protected withdrawal verify the simulated destination, delay, co-signature and recovery address before sending. For a protected NFT verify the transfer binds the exact order and quantity. Reject the second transaction and check that the NFT remains in the vault.

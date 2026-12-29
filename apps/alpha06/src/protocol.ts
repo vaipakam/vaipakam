@@ -629,9 +629,9 @@ export async function vaultVersion(client: ReturnType<typeof clients>['client'],
   const version = await client.readContract({ address:diamond, abi:versionAbi, functionName:'settingsVersion', args:[account], blockNumber })
   return reviewedVersion(networkId, diamond, account, version)
 }
-export async function signAcceptance(r: Pick<Review,'account'|'provider'|'trade'|'stamp'> & {band:{outside:boolean}}, offer: Offer, deadline: bigint, progress: Progress, signedKey?: Hex) {
+export async function acceptanceTerms(r: Pick<Review,'account'|'provider'|'trade'|'stamp'> & {band:{outside:boolean}}, offer: Offer, deadline: bigint, signedKey?: Hex) {
   const { account, provider, trade } = r
-  const { client, wallet, guard } = clients(provider, account)
+  const { client, guard } = clients(provider, account)
   const acknowledge = r.band.outside
   if (offer.dueBy) {
     const take=trade.take
@@ -664,11 +664,18 @@ export async function signAcceptance(r: Pick<Review,'account'|'provider'|'trade'
     rateFarFromAverageAcknowledged: acknowledge,
     ...signedBound(trade, r.stamp),
   }
+  const message = Object.fromEntries(termsType.map(({ name }) => [name, values[name]]))
+  if (termsType.some(({ name }) => message[name] === undefined)) throw Error('Loan terms version unavailable.')
+  await guard()
+  return message as unknown as AcceptTermsLike
+}
+export async function signAcceptance(r: Pick<Review,'account'|'provider'|'trade'|'stamp'> & {band:{outside:boolean}}, offer: Offer, deadline: bigint, progress: Progress, signedKey?: Hex) {
+  const {account,provider}=r
+  const {client,wallet,guard}=clients(provider,account)
+  const message=await acceptanceTerms(r,offer,deadline,signedKey)
   const vault = await vaultAddress(client, diamond, account)
   await guard()
   progress('Sign the exact loan terms in your wallet')
-  const message = Object.fromEntries(termsType.map(({ name }) => [name, values[name]]))
-  if (termsType.some(({ name }) => message[name] === undefined)) throw Error('Loan terms version unavailable.')
   // Signed for the acceptor's own vault. The call still carries every term.
   const signature = await wallet.signTypedData(
     acceptTypedData(message as unknown as AcceptTermsLike, chain.id, vault) as unknown as Parameters<

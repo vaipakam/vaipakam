@@ -20,14 +20,20 @@ export const versionedSteps = new Set([
   'createOffer','modifyOffer','setOfferAmount','setOfferCollateral','depositToVault',
   'fundBorrowingReserve','setRefillRule','addCollateral','addCollateralFromVault',
   'createLoanSaleOffer','matchOffers','offsetWithNewOffer','addLendingBalance','borrowInstant',
-  'matchOffersAsShown','matchIntent','depositToReady','fundCollateralReserveFromVault',
+  'takeAdvance','matchOffersAsShown','matchIntent','depositToReady','fundCollateralReserveFromVault',
 ])
+export function versionPrefix(account: Address, version: bigint) {
+  return version
+    ? [encodeFunctionData({ abi: versionAbi, functionName: 'nameSettingsVersion', args: [account, version] })]
+    : []
+}
+
 export function nameVersion(abi:Abi, functionName:string, args:readonly unknown[], account:Address, version:bigint) {
   if (!version) return {abi,functionName,args}
   const item = (abi: Abi, functionName: string, args: readonly unknown[]) =>
     ({callData:encodeFunctionData({abi,functionName,args}),allowFailure:false})
   return { abi:versionAbi as Abi, functionName:'multicall', args:[[
-    item(versionAbi,'nameSettingsVersion',[account, version]),
+    ...versionPrefix(account, version).map(callData => ({ callData, allowFailure: false })),
     item(abi,functionName,args),
   ]] }
 }

@@ -3,7 +3,8 @@ import test from 'node:test'
 import { decodeFunctionData, encodeErrorResult, parseAbi, zeroAddress } from 'viem'
 import { delivery } from '../src/delivery.ts'
 import { fees } from '../src/model.ts'
-import { nameVersion, reviewedVersion, versionAbi } from '../src/vaultVersion.ts'
+import { payoutReview } from "../src/planning.ts"
+import { versionedSteps, versionPrefix, nameVersion, reviewedVersion, versionAbi } from '../src/vaultVersion.ts'
 import { readStamp } from '../src/openingStamp.ts'
 import { acceptanceReason } from '../src/routing.ts'
 
@@ -48,4 +49,24 @@ test('opening stamp includes both assets and the annual ceiling caps both period
 test('six new preview refusals are distinct and unknown values stay unknown',()=>{
   assert.equal(new Set([53,54,55,56,57,58].map(acceptanceReason)).size,6)
   assert.equal(acceptanceReason(59),undefined)
+})
+
+test('advances and instant routes name the owner once before any fill', () => {
+  for (const step of ['takeAdvance', 'borrowInstant', 'createLoanSaleOffer'])
+    assert.ok(versionedSteps.has(step))
+  assert.deepEqual(versionPrefix(user, 0n), [])
+  const prefix = versionPrefix(user, 3n)
+  assert.equal(prefix.length, 1)
+  const call = decodeFunctionData({ abi: versionAbi, data: prefix[0] })
+  assert.equal(call.functionName, 'nameSettingsVersion')
+  assert.deepEqual(call.args, [user, 3n])
+})
+
+test('simulated outcomes retain the recipient and recovery conditions', () => {
+  const conditions = 'Recipient ' + user + ' · Minimum delay 600 seconds · Co-signature required · ' + vault
+  for (const code of [0, 1, 2]) assert.ok(payoutReview(code, conditions).endsWith(conditions))
+  assert.match(payoutReview(1, conditions), /^Queued payout/)
+  assert.match(payoutReview(2, conditions), /^Held in your vault/)
+  assert.throws(() => payoutReview(1, ''))
+  assert.throws(() => payoutReview(3, conditions))
 })

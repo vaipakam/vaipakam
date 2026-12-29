@@ -559,6 +559,7 @@ function Renewal({ s, review }: Props) {
         <p>
           {tr('Usable for this renewal')} · {exact(funding[1])} {s.pair.coin}. {tr('Also available from free vault balance, up to')}{' '}
           {exact(funding[2])} {s.pair.coin}.{' '}
+          {bc.enabled && lc.enabled && <>{tr('Maximum charge if renewed now')} · {exact(funding[5])} {s.pair.coin}.{' '}</>}
           {bc.enabled &&
             lc.enabled &&
             !!funding[4] &&

@@ -6,7 +6,7 @@ import { requireTokens } from './tokenChecks.ts'
 import { confirmed } from './confirmations.ts'
 import { parseAbi, isAddressEqual } from 'viem'
 import { takeOutcome } from './receipt.ts'
-import { ownerRoute } from './planning.ts'
+import { payoutReview } from './planning.ts'
 import priceGuard from '@vaipakam/contracts/abis/OfferPriceGuardFacet.json'
 import oracle from '@vaipakam/contracts/abis/OracleFacet.json'
 import exposure from '@vaipakam/contracts/abis/CollateralConcentrationFacet.json'
@@ -333,9 +333,8 @@ async function check(data: Data, action: Action) {
     const amount = action.amount
     if (amount <= 0n) throw Error('Enter an amount.')
     if (action.kind === 'Take back') {
-      const [[proxy, cosign], ids, paused] = await Promise.all([
+      const [[proxy, cosign], paused] = await Promise.all([
         read<[Address, boolean, bigint]>('getProtection', account),
-        read<bigint[]>('getPendingPayoutIds', account),
         read<boolean>('paused'),
       ])
       if (paused)
@@ -349,21 +348,12 @@ async function check(data: Data, action: Action) {
       ])
       if (!isAddressEqual(account, owner) || retired || recovery[3])
         throw Error('Replaced or recovered accounts require the recovery flow.')
-      const path = ownerRoute(enabled, locked, ids.length)
-      extra = json([proxy, cosign, enabled, locked, delay, owner, recovery, path])
-      route =
-        path === 'wallet'
-          ? 'Protection off · Immediate wallet transfer to ' + owner
-          : path === 'queue'
-            ? 'Protected payout to ' +
-              owner +
-              ' · Minimum delay ' +
-              delay +
-              ' seconds' +
-              (cosign ? ' · Co-signature required' : '')
-            : 'Protected account · Funds stay in vault ' +
-              proxy +
-              (locked ? ' while locked.' : ' because the queue is full.')
+      extra = json([proxy, cosign, enabled, locked, delay, owner, recovery])
+      route = 'Recipient · ' + owner
+      if (enabled) {
+        route += ' · Minimum delay ' + delay + ' seconds' + (cosign ? ' · Co-signature required' : '')
+        if (locked) route += ' · Locked vault ' + proxy
+      }
       if (recovery[0] !== zeroAddress) route += ' · Emergency recovery destination ' + recovery[0]
       functionName = 'withdrawLendingBalance'
       args = [account, asset, amount, account, amount]
@@ -399,6 +389,7 @@ async function check(data: Data, action: Action) {
     }
   }
   const review = { gate, warning, tokenWarning, extra, debit, token, fee, route, vault,
+    version: functionName === 'addLendingBalance' ? await vaultVersion(client, account, blockNumber) : 0n,
     minimum: undefined as bigint|undefined, payable: undefined as bigint|undefined }
   if (action.kind === 'Take back') {
     review.payable = await read<bigint>('lendingBalancePayableNow',account,asset)
@@ -409,8 +400,7 @@ async function check(data: Data, action: Action) {
     const [outcome,payoutId] = simulation.result as [number,bigint]
     if (![0,1,2].includes(outcome) || (outcome===1) !== (payoutId>0n) || (outcome!==0 && least!==action.amount))
       throw Error('Check the payout route again.')
-    review.route = outcome===1 ? 'Queued payout · Check the receipt for the release time.'
-      : outcome===2 ? 'Held in your vault. No wallet payment yet.' : 'Wallet transfer · '+account
+    review.route = payoutReview(outcome, route ?? '')
     if (least<action.amount) review.minimum = least
     await guard()
     return {wallet,client,guard,request:simulation.request,review}
@@ -450,7 +440,7 @@ export async function sendAuto(
       window => lendingBalanceCommitment(add,window),()=>progress('Sign the addition to your lending balance'))
     const live = await check(d,a)
     if (live.request || json(live.review) !== json(expected)) throw Error('The preview changed. Review again.')
-    const step = nameVersion(abi,'addLendingBalance',[...lendingBalanceArgs(add),proof],d.account,await vaultVersion(client,d.account))
+    const step = nameVersion(abi,'addLendingBalance',[...lendingBalanceArgs(add),proof],d.account,live.review.version)
     request = (await client.simulateContract({account:d.account,address:diamond,...step})).request
   }
   await guard()

@@ -73,6 +73,16 @@ export const outstanding = (status: number) => status === 0 || status === 4
 export function upcoming({ due, checkpoint }: { due?: bigint; checkpoint?: bigint }) {
   return checkpoint && (!due || checkpoint < due) ? checkpoint : (due ?? 0n)
 }
+export function payoutReview(outcome: number, conditions: string) {
+  const result = [
+    'Wallet transfer',
+    'Queued payout · Check the receipt for the release time.',
+    'Held in your vault. No wallet payment yet.',
+  ][outcome]
+  if (!result || !conditions) throw Error('Check the payout route again.')
+  return result + ' · ' + conditions
+}
+
 export function ownerRoute(protectedMode: boolean, locked: boolean, rows: number) {
   if (!protectedMode) return 'wallet'
   return locked || rows >= 16 ? 'vault' : 'queue'
