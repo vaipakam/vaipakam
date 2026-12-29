@@ -20,7 +20,7 @@
  * The figures a loan OPENED with (`init_*`) are never touched by any of this.
  */
 import { redactedError } from '@vaipakam/lib/errorDescription';
-import type { Address, PublicClient } from 'viem';
+import { zeroAddress, type Address, type PublicClient } from 'viem';
 import { DIAMOND_LOAN_DETAILS_ABI } from './diamondAbi';
 import type { Env } from './env';
 import { LAST_EVENT_SET, lastEventBinds, readPosition } from './lastEvent';
@@ -48,7 +48,7 @@ export function changesLiveLoanFigures(eventName: string, args: Record<string, u
   return NAMES.has(eventName) && !(eventName === 'CollateralConsolidated' && args.isLenderSide === true);
 }
 
-type LoanRead = LoanFigures & { status: number };
+type LoanRead = LoanFigures & { status: number; lender: Address };
 
 type Reader = Pick<PublicClient, 'readContract'>;
 
@@ -62,8 +62,11 @@ async function readFigures(client: Reader, diamond: Address, loanId: number, blo
   })) as unknown as LoanRead;
 }
 
+/** Open as the chain shows it at the block read. Before a loan exists the
+ *  record is empty, and its status reads as Active: no lender, no loan. */
 const isOpen = (f: LoanRead) =>
-  Number(f.status) === LOAN_STATUS.Active || Number(f.status) === LOAN_STATUS.FallbackPending;
+  f.lender !== zeroAddress &&
+  (Number(f.status) === LOAN_STATUS.Active || Number(f.status) === LOAN_STATUS.FallbackPending);
 
 /**
  * Write the loan's figures as they stand at the end of `block`. Returns

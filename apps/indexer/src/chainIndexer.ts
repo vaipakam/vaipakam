@@ -3135,6 +3135,7 @@ async function runChainPass(
       blockTimestamps,
       client,
       diamond,
+      head,
     );
     const loan = await processLoanLogs(
       logs,
@@ -3796,6 +3797,8 @@ export async function processOfferLogs(
   blockTimestamps: ReadonlyMap<bigint, number>,
   client: PublicClient,
   diamond: Address,
+  /** The settled block this pass works to: where a new offer is read. */
+  settled: bigint,
 ): Promise<{ newOffers: number; statusUpdates: number }> {
   // Bucket by event name — all the OfferCreated rows first (so the
   // row exists before any later status flip in the same scan window),
@@ -4018,21 +4021,20 @@ export async function processOfferLogs(
     // on the next cron tick. No event is dropped on the floor.
     let detail: Record<string, unknown> | null = null;
     try {
-      // #763 — read at `latest`, NOT pinned to the OfferCreated block. Pinning
-      // was reconsidered: (a) the row is already deterministic without it — the
-      // `INSERT OR IGNORE` below no-ops a pure re-scan, and a delayed first
-      // processing of a since-modified offer is corrected by the subsequent
-      // `OfferModified` (event-payload post-image) / `OfferMatched` (#760
-      // block-pinned) replay in the same batch; (b) pinning would add an
-      // archive-node dependency this fail-soft read can't satisfy on a catch-up;
-      // and (c) a block-END read of an offer created AND cancelled in the same
-      // block reads the post-`delete` ZERO struct anyway. So we keep `latest`
-      // and guard the zero struct directly (below).
+      // #763 — read at the pass's SETTLED block, not at the OfferCreated block
+      // and not at the newest one. (a) A since-modified offer is corrected by
+      // the later `OfferModified` (event-payload post-image) / `OfferMatched`
+      // replay, and the `INSERT OR IGNORE` below no-ops a re-scan; (b) the
+      // event's own block would need a node that keeps old state on a catch-up,
+      // and there an offer created AND cancelled in one block reads as the
+      // post-`delete` ZERO struct anyway (guarded below); (c) the newest block
+      // can still be replaced, and then no event comes to correct the row.
       detail = (await client.readContract({
         address: diamond,
         abi: DIAMOND_OFFER_DETAILS_ABI,
         functionName: 'getOfferDetails',
         args: [o.offerId],
+        blockNumber: settled,
       })) as Record<string, unknown>;
       // A `getOfferDetails` for an already-DELETED offer (created then cancelled
       // — `OfferCancelFacet` emits `OfferCanceledDetails` BEFORE
@@ -4147,10 +4149,9 @@ export async function processOfferLogs(
           Number(od.interestRateBps),
           Number(od.interestRateBpsMax ?? 0n),
           od.collateralAmount.toString(),
-          // #2382 r6 — NOT from this read. It is taken at `latest` on purpose
-          // (#763: no archive dependency on a fail-soft read), so a range it
-          // returned could reflect a later, unscanned — and reorgable — amend
-          // or match. The row is inserted marked `collateral_range_stale` and
+          // #2382 r6 — NOT from this read, which is of a later block than
+          // the event: a range it returned could reflect a later, unscanned
+          // amend or match. The row is inserted marked `collateral_range_stale` and
           // the heal lane reads the range at the pass's settled block.
           null,
           null,
@@ -4182,18 +4183,18 @@ export async function processOfferLogs(
           refinanceTargetFromDetail(od.refinanceTargetLoanId),
           dueByFromDetail(od.dueBy),
           minTermFromDetail(od.periodicInterestCadence),
-          // #4147 — from the companion event, not the unpinned read; null when
+          // #4147 — from the companion event, not the later read; null when
           // the batch did not carry it (read as "at least", never as fixed).
           createdLink.get(o.offerId) ?? null,
           Number(o.blockNumber),
           o.logIndex,
           now,
           now,
-          // #3921 B2 — NOT the OfferCreated position: the figures above come
-          // from the unpinned read (#763), which may already reflect a later
-          // amend, match or acceptance, and its block cannot be named. So the
-          // row's provenance is unknown until an event or a pinned read next
-          // writes it (the range heal re-reads every such row at the settled
+          // #3921 B2 — NOT the OfferCreated position: the figures above are
+          // of the settled block (#763), which may already reflect a later
+          // amend, match or acceptance, and the range is not read yet. So the
+          // row's provenance is unknown until an event or the range heal next
+          // writes it (the heal re-reads every such row at the settled
           // block, because it is inserted `collateral_range_stale`).
           ...lastEventBinds(UNKNOWN_POSITION),
         )

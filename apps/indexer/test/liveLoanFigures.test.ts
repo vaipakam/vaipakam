@@ -15,6 +15,7 @@ import {
   LIVE_LOAN_FIGURE_EVENTS,
   rereadLoanFigures,
 } from '../src/liveLoanFigures';
+import { zeroAddress } from 'viem';
 import { LOAN_FIGURE_COLUMNS } from '../src/loanFigures';
 import { handleLoansStats, handleLoansTimeseries } from '../src/loanRoutes';
 import { createBudget } from '../src/subrequestBudget';
@@ -53,7 +54,7 @@ const figures = (h: SqliteD1, loanId: number) =>
     .get(loanId);
 
 const detail = (over: Record<string, unknown> = {}) => ({
-  principal: 600n, collateralAsset: '0xCOLL', collateralTokenId: 0n, collateralAmount: 1500n,
+  lender: '0xLEND', principal: 600n, collateralAsset: '0xCOLL', collateralTokenId: 0n, collateralAmount: 1500n,
   interestRateBps: 500n, startTime: 77n, durationDays: 20n, status: 0, ...over,
 });
 
@@ -311,6 +312,19 @@ describe('the one re-read of rows written before', () => {
     expect([1, 2, 3].map((id) => figuresBlock(h, id))).toEqual([900, 950, 900]);
     expect(figures(h, 2)).toMatchObject({ principal: '300' });
     expect(figures(h, 3)).toMatchObject({ principal: '600', last_event_block: null });
+  });
+
+  it('leaves a loan opened and closed in one block as it stands: the block before has no such loan', async () => {
+    const h = fresh();
+    seed(h, 1, { status: 'repaid', terminal_block: 400 });
+    event(h, 1);
+    const { client, reads } = chain(() => detail({
+      lender: zeroAddress, collateralAsset: zeroAddress, principal: 0n, collateralAmount: 0n, interestRateBps: 0n, startTime: 0n, durationDays: 0n,
+    }));
+    await pass(h, client, T);
+    await pass(h, client, LATER);
+    expect(reads).toEqual(['getLoanDetails(1)@399']);
+    expect(figures(h, 1)).toMatchObject({ principal: '1000', collateral_amount: '2000' });
   });
 
   it('tries a loan it can’t read again for a day, then leaves it and goes on', async () => {

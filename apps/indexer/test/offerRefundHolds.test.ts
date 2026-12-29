@@ -164,7 +164,7 @@ describe('offer amounts kept for the token holder', () => {
         }, 10, 1),
         ev('OfferCanceled', { offerId, creator: HOLDER, by: BUYER }, 11, 0),
       ].filter((l) => described || l.eventName !== 'OfferCreatedDetails');
-      await processOfferLogs(logs as never, h.env, CHAIN, new Map([[10n, 1_010], [11n, 1_011]]), gone, DIAMOND);
+      await processOfferLogs(logs as never, h.env, CHAIN, new Map([[10n, 1_010], [11n, 1_011]]), gone, DIAMOND, 1_000n);
     };
     const kinds = async () => (await kept(h, HOLDER)).kept.map((k) => [k.tokenId, k.assetKind]);
     await index(5n, true);
