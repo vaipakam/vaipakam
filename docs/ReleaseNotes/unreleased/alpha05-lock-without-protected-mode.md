@@ -1,4 +1,4 @@
-## alpha05 — a lock on every account, and reviews that ask again (PR #TBD)
+## alpha05 — a lock on every account, and reviews that ask again (PR #5309)
 
 Any account with a vault can be locked, with or without protected mode. The Account safety card now offers the lock and its unlock to both, says when an account without protected mode is locked, and states how long the unlock waits. Payouts and NFT withdrawals say they are held while the account is locked.
 

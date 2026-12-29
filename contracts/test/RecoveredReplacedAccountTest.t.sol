@@ -534,7 +534,8 @@ contract RecoveredReplacedAccountTest is SetupTest {
     /// @dev A replaced account that was recovered: no step on its position is
     ///      open to its new wallet, neither a sale of collateral to repay nor
     ///      a release in part.
-    /// @custom:spec VLT-422, VLT-455 extra
+    /// @custom:spec VLT-422 extra
+    /// @custom:spec VLT-455 extra
     function test_aReplacedAndRecoveredAccount_opensNoHolderStep() public {
         uint256 loanId = _openLoan();
         _protect(borrower);

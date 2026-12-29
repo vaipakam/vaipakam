@@ -515,7 +515,7 @@ contract SequencerOutageLoanClockTest is SetupTest {
 
     /// @dev A caller can't turn a low gas limit into a missing outage: the
     ///      fee is priced right or the call reverts by name.
-    /// @custom:spec PLT-090 abuse
+    /// @custom:spec PLT-090 functional
     function test_lateFee_lowGasNeverDropsTheOutage() public {
         uint256 loanId = _openLoan();
         _wireFeed();
@@ -536,7 +536,7 @@ contract SequencerOutageLoanClockTest is SetupTest {
     }
 
     /// @dev Random pauses and outages against a plain count, hour by hour.
-    /// @custom:spec PLT-090 fuzz
+    /// @custom:spec PLT-090 unit
     function testFuzz_lateFeeStart_matchesAPlainCount(uint256 seed) public {
         uint256 loanId = _openLoan();
         _wireFeed();

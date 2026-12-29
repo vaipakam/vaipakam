@@ -244,7 +244,7 @@ contract SettingsOpeningRuleTest is InstantMarketBase {
         }
     }
 
-    /// @custom:spec PLT-070 functional settings-ask-the-terms
+    /// @custom:spec PLT-070 extra
     function test_termsNotAccepted_settingsOnRefused_offOpen() public {
         _world();
         LegalFacet(address(diamond)).announceTos(1, keccak256("Vaipakam ToS v1"), uint64(vm.getBlockTimestamp()));

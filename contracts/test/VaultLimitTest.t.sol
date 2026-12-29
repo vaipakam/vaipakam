@@ -380,7 +380,7 @@ contract VaultLimitTest is OutflowLimitBase {
 
     /// New vault code counts by the record the present code counts by, so the
     /// dates of a withdrawal that waits keep their meaning.
-    /// @custom:spec VLT-704 unit
+    /// @custom:spec VLT-704 extra
     function testNewCodeKeepsThePauseRecord() public {
         VaultBeacon beacon = VaultBeacon(VaultFactoryFacet(address(diamond)).getVaultBeacon());
         address kept = _pauses();
@@ -399,7 +399,7 @@ contract VaultLimitTest is OutflowLimitBase {
 
     /// A record that shows less than it did when the withdrawal was asked adds
     /// nothing, and the withdrawal is still paid on its last date.
-    /// @custom:spec VLT-704 functional
+    // VLT-704
     function testARecordThatShowsLessHoldsNoWithdrawal() public {
         vm.mockCall(_pauses(), abi.encodeCall(IPauseRecord.pausedTotal, ()), abi.encode(uint256(30 days)));
         uint256 id = _withdraw(user, token, 5_000 ether);

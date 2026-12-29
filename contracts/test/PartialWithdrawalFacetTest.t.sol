@@ -456,7 +456,8 @@ contract PartialWithdrawalFacetTest is Test {
     /// @dev An account whose owner wallet was replaced: refused while it is
     ///      locked, and once it is unlocked the new wallet takes spare
     ///      collateral back into the account's own vault.
-    /// @custom:spec VLT-422, VLT-455 extra
+    /// @custom:spec VLT-422 extra
+    /// @custom:spec VLT-455 extra
     function testPartialWithdraw_replacedAccount_newWalletOnceUnlocked() public {
         _cutDepository();
         _cutPayoutGate();

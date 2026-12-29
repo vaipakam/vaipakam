@@ -808,6 +808,9 @@ jobs:
           printf '%s\n' "$list"
           echo "globs=$(printf '%s\n' "$list" | jq -Rnc '[inputs]')" >> "$GITHUB_OUTPUT"
 
+      - name: More memory for the build
+        uses: ./.github/actions/more-memory
+
       # predeploy-check.sh step 1, exactly: see its comment for `--skip test`.
       - name: Build
         run: forge build --skip test
