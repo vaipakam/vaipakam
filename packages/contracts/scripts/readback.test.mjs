@@ -154,9 +154,9 @@ test('words strips cast annotations, brackets and commas', () => {
   assert.deepEqual(words('100 [1e2]\n(0xAb, 2)'), ['100', '0xab', '2']);
 });
 
-test('grantableRoles reads the ten roles from LibAccessControl', () => {
+test('grantableRoles reads the nine roles from LibAccessControl', () => {
   const r = grantableRoles();
-  assert.equal(r.length, 10);
+  assert.equal(r.length, 9);
   assert.equal(r[0], 'DEFAULT_ADMIN_ROLE');
   assert.ok(r.includes('KEEPER_ROLE'));
 });

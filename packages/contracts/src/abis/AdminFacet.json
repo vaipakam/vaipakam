@@ -411,19 +411,6 @@
   },
   {
     "type": "function",
-    "name": "isKYCEnforcementEnabled",
-    "inputs": [],
-    "outputs": [
-      {
-        "name": "enforced",
-        "type": "bool",
-        "internalType": "bool"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
     "name": "isKeeperStopped",
     "inputs": [
       {
@@ -724,19 +711,6 @@
         "name": "newSeconds",
         "type": "uint32",
         "internalType": "uint32"
-      }
-    ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
-    "name": "setKYCEnforcement",
-    "inputs": [
-      {
-        "name": "enforced",
-        "type": "bool",
-        "internalType": "bool"
       }
     ],
     "outputs": [],

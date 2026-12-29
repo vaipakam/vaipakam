@@ -61,11 +61,6 @@ import {LibTestOfferPost} from "../helpers/TestOfferPoster.sol";
  *         (README.md / TokenomicsTechSpec.md
  *         / docs/WebsiteReadme.md) identified as PARTIAL or MISSING:
  *
- *           (A) Country-pair ALLOW path — the existing suite tests sanctions
- *               blocking, but no explicit test asserts that an allow-listed
- *               country pair actually drives a full create/accept/repay
- *               lifecycle end-to-end. README §16.
- *
  *           (B) Loan initiation fee (0.1%) — unit tests confirm initiation
  *               doesn't revert; no test asserts the EXACT principal-asset
  *               deduction and the treasury credit. TokenomicsTechSpec §6b,
@@ -141,10 +136,6 @@ contract PositiveFlowsGapFillers is Test {
         _onboardActor(lender);
         _onboardActor(borrower);
     }
-
-    // ─────────────────────────────────────────────────────────────────────
-    // (A) Country-pair ALLOW path — explicit positive test
-    // ─────────────────────────────────────────────────────────────────────
 
     // ─────────────────────────────────────────────────────────────────────
     // (B) Loan initiation fee — exact deduction from principal

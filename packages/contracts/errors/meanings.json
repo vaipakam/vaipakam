@@ -407,10 +407,6 @@
       "message": "The marketplace listing record refused an order the platform built itself (its order was already recorded, or its record was missing). The listing step checks this before it reaches the record, so this is a fault in the platform, not something the caller did. Please report it with the transaction.",
       "internal": true
     },
-    "AlreadyRegistered()": {
-      "actor": "user",
-      "message": "Country already registered — cannot change after initial set."
-    },
     "AlreadyRegistered(address)": {
       "actor": "operator",
       "message": "This vault code is already registered as a version with the vault beacon, so registering it again changes nothing. Nothing was done."

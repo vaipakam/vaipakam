@@ -527,11 +527,6 @@
         "name": "incoming",
         "type": "address",
         "internalType": "address"
-      },
-      {
-        "name": "borrowerNow",
-        "type": "address",
-        "internalType": "address"
       }
     ],
     "outputs": [],
