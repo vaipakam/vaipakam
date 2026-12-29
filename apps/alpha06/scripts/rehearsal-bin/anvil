@@ -1,7 +1,11 @@
 #!/bin/sh
-# Only on the PATH of the two Alpha06 rehearsal commands. The shared harness
+# Only on the PATH of the Alpha06 rehearsal and preview commands. The shared harness
 # owns startup, readiness and shutdown. Each node gets a separate state cache.
 set -eu
 export PATH="${ALPHA06_ORIGINAL_PATH:?}"
 state=$(mktemp -d "${ALPHA06_ANVIL_RUN:?}/node.XXXXXXXX")
+if [ "${ALPHA06_PREVIEW_LOCAL:-}" = 1 ]; then
+  cd "$state"
+  exec env -i PATH="$PATH" HOME="$HOME" anvil --cache-path "$state" --no-cors "$@"
+fi
 exec anvil --cache-path "$state" "$@"

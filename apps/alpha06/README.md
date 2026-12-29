@@ -94,3 +94,33 @@ The market shows separate evidence for ERC-20 identity, transfer and resale rest
 - The same-origin GET /api/token-check?network=84532 endpoint uses fixed deployment addresses for the requested test network. It queries a token-risk feed and a market directory separately and caches browsing results for up to five minutes. Reviews and signing checks bypass the cache and skip listing lookups. No wallet address, order or user-entered token is forwarded. Reports may be missing on testnets. Match listings only by chain and exact contract.
 - Impersonation, blocked selling and incompatible fees can block new exposure. Owner balance controls, minting, upgradeability and pause controls are examples of warnings. Missing data stays unknown. Existing configured test tokens may proceed with incomplete external reports. An observed refusal survives incomplete refreshes in the current document. Review the screening policy, provider terms, rate limits and coverage before enabling any production assets.
 - This does not assess NFT authenticity or detect all price manipulation. Independently check liquidation depth and collateral value. Claims, withdrawals, repayments, cancellations and disabling automation do not depend on these services.
+
+## Preview a populated market on your computer
+
+Use Linux, macOS or VS Code in WSL with Node 24, the repository pnpm version and Foundry
+1.10.1 (both forge and anvil). In a trusted checkout, run from the repository root.
+
+```sh
+git submodule update --init --recursive
+pnpm install --frozen-lockfile
+cd apps/alpha06
+pnpm preview:anvil
+```
+
+Leave ports 8545 and 4317 free. The command starts and owns both processes. It refuses
+an existing node. The first build can take several minutes and Forge may need to download
+Solidity 0.8.29. Wait for the verification message, then open http://127.0.0.1:4317/.
+Choose mUSDC / mWETH, open Orders for 15 lending offers and 15 borrowing requests, or
+follow Auto-lend rules for 10 rules funded by five lenders sharing 2,500 mock mUSDC in total.
+Connect wallet uses a disposable account with both assets. The app asks before signing.
+
+The fixture runs at http://127.0.0.1:8545, starts on 31337 and uses 84532 locally to
+exercise the Base Sepolia configuration. Keep the RPC private. Never forward either
+port, import Anvil keys into a real wallet or change your Base Sepolia RPC. Use the
+preview tab alone for local transactions. The small local feed covers the seeded
+pair and lending balances. It does not simulate a hosted indexer, keeper or history.
+Time advances during setup. The preview uses the local chain clock.
+
+Ctrl+C stops both services and discards the session. After editing or pulling updates
+run `pnpm preview:anvil` again for a fresh market. The regular `pnpm dev` continues
+to use public testnets. No kit, wallet extension or public RPC credentials are required.
