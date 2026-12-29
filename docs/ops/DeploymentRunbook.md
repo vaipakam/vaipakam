@@ -1169,8 +1169,11 @@ The deploy follows the list in three places:
   spacing later gives it its first figure, and it can open once it has one
   and the reference's delay has passed. On a testnet
   `ConfigureRateReference.s.sol` proposes in its first run and opens in a
-  second one, at least 15 minutes later. An approved change that nobody
-  applies within 14 days of its delay lapses and is proposed again.
+  second one, at least 15 minutes later. The deploy plan
+  (`deploy-plan.mjs`) holds that second run after the launches, with its wait,
+  and reads every series back; only a deploy without the plan runs it by hand.
+  An approved change that nobody applies within 14 days of its delay lapses
+  and is proposed again.
   - Before naming a source, check that its reader fits the market: the index
     it reads is the one that market's borrowers owe by, it only grows, and
     the market's second figure confirms it (a proposal is refused with

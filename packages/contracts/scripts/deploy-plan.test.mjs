@@ -10,6 +10,8 @@ import {
   CARRIED,
   CHAINS,
   CONTRACTS_DIR,
+  RATE_SERIES_ASSETS,
+  RATE_SERIES_WAIT_SEC,
   buildPlan, notRepeatable,
   derivedLanes,
   derivedRewardSources,
@@ -240,6 +242,33 @@ test('the canonical chain closes, finalizes and broadcasts the day before the ar
   assert.ok([close, fin, bc].every((i) => lines[i].startsWith('cmd base-sepolia ')));
   // The grace wait can cross midnight: the day comes from the armed day, never the current day.
   assert.ok([close, fin, bc].every((i) => lines[i].includes("'getGovernorCommitState()") && !lines[i].includes('getInteractionCurrentDay')));
+});
+
+test('the proposed rate reference series are opened on every test network, after the wait they need, and read back', () => {
+  const lines = plan().split('\n');
+  const runs = lines.map((l, i) => [l, i]).filter(([l]) => l.includes('ConfigureRateReference'));
+  assert.deepEqual(runs.map(([l]) => l.split(' ')[1]), ['base-sepolia', 'arb-sepolia', 'bnb-testnet']);
+  const wait = lines.indexOf(`clock +${RATE_SERIES_WAIT_SEC}`);
+  assert.ok(lines.indexOf('step bnb-testnet launch') < wait && wait < runs[0][1] && runs[2][1] < lines.indexOf('step base-sepolia verify'));
+  for (const [, i] of runs) for (const k of RATE_SERIES_ASSETS) assert.ok(lines[i + 1].includes(`.testnetMocks.${k} `), k);
+  const main = { ...real(), network: 'mainnet' };
+  assert.doesNotMatch(plan(main), /ConfigureRateReference/);
+
+  // The two constants are the script's own.
+  const src = readFileSync(join(CONTRACTS_DIR, 'script/ConfigureRateReference.s.sol'), 'utf8');
+  assert.deepEqual([...src.matchAll(/AssetPlan\(\{label: "\w+", key: "(\w+)"/g)].map((m) => m[1]), RATE_SERIES_ASSETS);
+  const spacing = Number(src.match(/MIN_SPACING = (\d+) minutes/)[1]) * 60;
+  assert.ok(RATE_SERIES_WAIT_SEC > spacing);
+
+  // The read-back passes only when every asset has an open series: a zero, and an answer nobody gave, both stop it.
+  const readBack = lines[runs[0][1] + 1].replace(/^cmd \S+ -- /, '');
+  const dir = mkdtempSync(join(tmpdir(), 'plan-rate-'));
+  mkdirSync(join(dir, 'base-sepolia'));
+  writeFileSync(join(dir, 'base-sepolia/addresses.json'), JSON.stringify({ diamond: '0xd', rateReference: '0xq', testnetMocks: { liquidToken2: '0x1', mWeth: '0x2', liquidToken: '0x3' } }));
+  const answer = (third) => spawnSync('bash', ['-c', `cast() { case "$*" in *0x3*) ${third} ;; *) echo 1 ;; esac; }; ${readBack}`], { env: { PATH: process.env.PATH, VAIPAKAM_REHEARSAL_ROOT: dir, RPC: 'x' } }).status;
+  assert.equal(answer('echo 2'), 0);
+  assert.notEqual(answer('echo 0'), 0);
+  assert.notEqual(answer('return 1'), 0);
 });
 
 test('the sanctions clearance is rewired attestor first, after every chain is configured', () => {
