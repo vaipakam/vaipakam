@@ -55,11 +55,11 @@ export function article(id: Topic, language: Language) {
     case 'markets/order-term': return local(t('loanTerm'), t('exactFilter'), t('direct')+' '+t('by'))
     case 'markets/ltv': return local(translate(language, 'Loan to value'),
       translate(language, 'LTV compares the loan value with the collateral value at the quoted block. Prices can change before funding.'),
-      language === 'en' ? topics[id][2] : [
+      (language === 'en' ? topics[id][2] : [
         translate(language, 'One amount stays fixed while LTV or health adjusts the other. The marker shows the opening cap. Amber is the last 10 percentage points through the cap. Red means above it.'),
         translate(language, 'Colors only show distance from the cap. At 0% there is no loan. Rounding or the minimum order can raise the first step. Matches may differ from search limits. Auto-lend has its own LTV limit. Health on an active loan includes outstanding debt.'),
-      ].join(' '))
-    case 'markets/terms': return local(t('fills'), t('splitBrief'), t('splitDetail'))
+      ].join(' ')) + '\n' + t('tradeoff') + ' ' + t('autoPledge'))
+    case 'markets/terms': return local(t('fills'), t('splitBrief'), t('splitDetail') + '\n' + t('firstReason') + ' ' + t('limits'))
     case 'markets/search-term': return local(t('search'), t('filter'), t('filterDetail'))
     case 'lending/loan-term': return local(t('loan'), t('demand'), t('onceWindow')+' '+t('direct'))
     case 'lending/auto-lend': {

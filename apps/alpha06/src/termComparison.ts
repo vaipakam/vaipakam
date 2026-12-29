@@ -57,22 +57,33 @@ export function timeBased(rows: Quote[], days: number, draft?: TermDraft) {
     fits = 0,
     whole = 0,
     unchecked = 0
+  const excluded = { termMismatch: 0, sizeMismatch: 0, rateMismatch: 0 }
   for (const o of rows) {
-    if (days < 1 || !o.pro || (o.lender ? o.days < days : o.days > days)) continue
+    if (days < 1 || !o.pro || (o.lender ? o.days < days : o.days > days)) {
+      excluded.termMismatch++
+      continue
+    }
     if (o.days === days) exact += o.open
     else flexible += o.open
-    if (!draft || o.open < draft.minimum) continue
+    if (!draft) continue
+    if (o.open < draft.minimum) {
+      excluded.sizeMismatch++
+      continue
+    }
     if (!Number.isSafeInteger(o.rate) || o.rate < 0 || o.rate > 10000 || !o.minimumFill) {
       unchecked++
       continue
     }
-    if (o.minimumFill > draft.amount) continue
+    if (o.minimumFill > draft.amount) {
+      excluded.sizeMismatch++
+      continue
+    }
     if (o.lender ? o.rate <= draft.rate : o.rate >= draft.rate) {
       fits++
       if (o.open >= draft.amount) whole++
-    }
+    } else excluded.rateMismatch++
   }
-  return { exact, flexible, total: exact + flexible, fits, whole, unchecked }
+  return { exact, flexible, total: exact + flexible, fits, whole, unchecked, excluded }
 }
 
 // Chronological examples only. Keep the selection and the nearest posted

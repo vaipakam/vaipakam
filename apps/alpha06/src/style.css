@@ -3372,3 +3372,19 @@ html[dir="rtl"] .flowArrow {
   margin: 1px 0 0;
   accent-color: var(--green);
 }
+
+.ltvChoices { display:grid; gap:.5rem; min-width:0; margin-block:.4rem; overflow-wrap:anywhere }
+.ltvChoices > div { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,4.6rem),1fr)); gap:.35rem }
+.ltvChoices > div > button { min-width:0; padding:.35rem; font-size:.84rem; min-height:44px; font-variant-numeric:tabular-nums }
+.ltvChoices button[aria-pressed=true] { border-color:currentColor; color:var(--green); background:var(--input) }
+.ticket .matchBreakdown { padding:.8rem; border:1px solid var(--line); border-radius:12px; background:var(--input); overflow-wrap:anywhere }
+.matchBreakdown summary { cursor:pointer; line-height:1.5; font-weight:600 }
+.matchBreakdown dl { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:.5rem; margin:.6rem 0 }
+.matchBreakdown dd { margin:0; font-variant-numeric:tabular-nums }
+.ltvResult { display:grid; gap:.55rem; padding:.7rem; background:var(--input); border-radius:.65rem }
+.ltvResult [role=status] { color:var(--green); font-weight:600 }
+.ltvResult button { min-height:44px }
+.matchBreakdown summary { padding-block:.4rem }
+.matchBreakdown summary { border-radius:.35rem }
+.matchBreakdown dd { font-weight:600 }
+.matchBreakdown dl > :last-child { color:var(--green) }

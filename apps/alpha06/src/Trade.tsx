@@ -391,7 +391,7 @@ export function Ticket({initialPost, compareTerm, snapshot,
               />
             )}
             {lend && !find && !pair.collectible && <small>{m('lenderRisk')}</small>}
-            {!pair.collectible && <DraftRisk key={[account,pair.id,lend,find].join(":")} account={account} pair={pair} lend={lend} a={a} c={c} find={find} setLoan={amount} setPledge={lock}/>}
+            {!pair.collectible && <DraftRisk security={security} key={[account,pair.id,lend,find].join(":")} account={account} pair={pair} lend={lend} a={a} c={c} find={find} setLoan={amount} setPledge={lock}/>}
             <div className="rateLimit">
               <label htmlFor={aprId}>{lend ? m('minRate') : txText('Maximum APR')}</label><Help topic="markets/interest" />
               <span className="input">
@@ -556,12 +556,20 @@ export function Ticket({initialPost, compareTerm, snapshot,
                       )}
                     </>
                   )}
-                  {partial && validMinimum && valid && a >= floor && r > 0 && d > 0 && snapshot.stamp && (
-                    <small className="fillOverlap">
-                      {m('fit')} · {m('wholeSize')} {snapshot.whole} · {m('smaller')} {snapshot.fits}.
-                      {snapshot.unchecked > 0 && ' '+m('unchecked')+' · '+snapshot.unchecked}
-                      {' '}{m('limits')}
-                    </small>
+                  {validMinimum && valid && a > 0n && a >= floor && r > 0 && d > 0 && (
+                    !snapshot.stamp ? <small>{msg('missing')}</small> :
+                    <details className="matchBreakdown">
+                      <summary>{m('fit')} · <bdi dir="ltr">{snapshot.offers.length ? snapshot.fits + ' / ' + snapshot.offers.length : '0'}</bdi></summary>
+                      <small>{m('firstReason')}</small>
+                      <dl>
+                        {(['termMismatch', 'sizeMismatch', 'rateMismatch'] as const).map(key => (
+                          <div key={key} style={{display:'contents'}}><dt>{m(key)}</dt><dd>{snapshot.excluded[key]}</dd></div>
+                        ))}
+                        <dt>{m('unchecked')}</dt><dd>{snapshot.unchecked}</dd>
+                        <dt>{m('wholeSize')}</dt><dd>{snapshot.whole}</dd>
+                      </dl>
+                      <small>{m('limits')} <bdi dir="ltr">{snapshot.stamp}</bdi></small>
+                    </details>
                   )}
                   {!split && (
                     <small>

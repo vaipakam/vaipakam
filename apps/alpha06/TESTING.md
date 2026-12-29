@@ -761,3 +761,13 @@ midpoint rounding and verify that the lender keeps control of collateral.
 
 When scrolling to the APR on either posted order, keep the order book visible
 beside it on desktop. At mobile widths it must remain in normal document flow.
+
+### Lender LTV preferences and order comparisons
+
+Use both posted sides on the pinned fork. At 390 and 1366 pixels in both themes
+check keyboard selection, amount changes, switching back to a fixed pledge and
+manual override. A price refresh ends the selection. Never reuse a selection in a
+new market or in Auto-lend. Check that a rule choice edits only its ceiling.
+Exercise missing prices and the minimum amount in the controlled browser suite.
+The indexed comparison counts posted counterparties once by term/model, size
+and APR. Missing limits stay unchecked. These counts cannot confirm execution.
