@@ -120,8 +120,7 @@ function main(): void {
     return;
   }
   log(`[keeper-host] build: ${keeperBuild()}`);
-  const { env, missingD1, refusedD1 } = buildHostEnv(process.env);
-  if (refusedD1 !== null) log(`[keeper-host] ${refusedD1}; every tick will decline`);
+  const { env, databaseProblem, databaseRoute } = buildHostEnv(process.env);
   // #2633 — the discount path's arming, stated once from the parser the
   // passes use, so it is readable without waiting for a loan to reach it.
   log(`[keeper-host] discount path: ${discountPathPosture(env.DISCOUNT_PATH_CHAIN_IDS)}`);
@@ -131,15 +130,17 @@ function main(): void {
   log(`[keeper-host] market-data sources: ${describePostures(sourcePostures(process.env as MarketDataSettings))}`);
   if (process.argv.includes('--check')) {
     log(
-      `[keeper-host] check: build loads; database ${missingD1.length > 0 ? `not configured (${missingD1.join(', ')} unset)` : 'configured'}`,
+      `[keeper-host] check: build loads; database ${databaseProblem === null ? 'configured' : `not configured (${databaseProblem})`}`,
     );
     return;
   }
-  if (missingD1.length > 0) {
+  if (databaseProblem !== null) {
     // Not fatal, and the tick says so too: with no database every tick
     // declines as a maintenance build. Said here once, at start-up, naming
     // the settings, so the cause is not left to be inferred from the tick.
-    log(`[keeper-host] no D1 database: ${missingD1.join(', ')} unset; every tick will decline`);
+    log(`[keeper-host] no D1 database: ${databaseProblem}; every tick will decline`);
+  } else {
+    log(`[keeper-host] databases: ${databaseRoute}`);
   }
 
   const runner = createTickRunner({

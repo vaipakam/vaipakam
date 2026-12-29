@@ -1625,6 +1625,13 @@ keeper out. The keeper runs only on the
 always-on machine (`docs/ops/KeeperMachine.md`); the Worker's `scheduled`
 handler declines every invocation.
 
+**The machine's programs reach both databases through `apps/keeper-db`** once
+its address and their own tokens are set, and through Cloudflare's D1 HTTP API
+until then. What each program may read and write is one list,
+`packages/lib/src/keeperDbPolicy.ts`: a pass that uses a new table adds it there
+in the same change, or the service refuses its statement. The keeper's test
+databases run every statement through that list.
+
 **Rule**: a table any other Worker, the app or the nightly backup reads
 stays in the SHARED database, and every schema change to it — even for a
 table only `keeper` or `agent` writes — lands as a new file under

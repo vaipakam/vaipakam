@@ -56,6 +56,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   PRIVATE_DATABASES,
+  privateDatabaseOf,
   SHARED_CONSUMERS,
   WRITERS,
   assertClassified,
@@ -82,8 +83,8 @@ const REPO = join(__dirname, '..', '..', '..');
  * a Worker declares a D1 binding and is classified in neither role, so
  * the list cannot silently fall behind the repository.
  *
- * WRITERS are the three the barrier has to stop, and the three a merge
- * redeploys automatically (#2237). The backup Worker is deployed BY HAND,
+ * WRITERS are those the barrier has to stop, and a merge redeploys them
+ * automatically (#2237). The backup Worker is deployed BY HAND,
  * so a merge does not move it and the barrier does not stop it — which
  * changes what each check below may assume about it, not how much it
  * matters.
@@ -104,10 +105,6 @@ const CONFIGS = [...WRITER_FILES, ...MANUAL];
 function requiredBindings(cfg) {
   return (cfg.d1_databases ?? []).map((e) => e.binding).filter(Boolean);
 }
-
-/** The registered private database a Worker's binding names, if it is one. */
-const privateBinding = (file, name) =>
-  PRIVATE_DATABASES.find((p) => p.file === file && p.binding === name);
 
 function fail(msg) {
   console.error(`\n[check-live-d1-bindings] ${msg}\n`);
@@ -224,7 +221,7 @@ async function d1Of(script, versionId) {
  */
 async function assertWritersHeld() {
   console.log(
-    `expecting every serving version of the three writers to carry NO D1 ` +
+    `expecting every serving version of every writer to carry NO D1 ` +
       `binding — a private one (${PRIVATE_DATABASES.map((p) => p.binding).join(', ') || 'none'}) ` +
       `included.\nThe hand-deployed backup Worker is NOT checked here: the ` +
       `barrier does not\nstop it, and it stays on the database being left ` +
@@ -450,7 +447,7 @@ async function main() {
         }
         // A private binding is held to ITS pinned id, whichever direction
         // the shared database is being checked in (see the header).
-        const priv = privateBinding(file, name);
+        const priv = privateDatabaseOf(file, name);
         const want = priv ? priv.id : EXPECT;
         const ok = id === want;
         console.log(

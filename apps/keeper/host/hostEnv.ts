@@ -18,20 +18,8 @@
  *     defaults to `host:<host name>` when the env file leaves it unset, so a
  *     machine set up before the setting existed still claims the lease
  *     instead of declining every tick;
- *   - `DB` is the D1 HTTP adapter, pointed at the same database the Worker
- *     binds (`D1_DATABASE_ID`), with the account id and an API token.
- *
- *   - `KEEPER_DB` is a second adapter, pointed at the keeper's PRIVATE
- *     database (#2450) with the same account and token — the Worker binds
- *     both, so the machine supplies both. Its id is the PINNED one from the
- *     D1 registry (`PRIVATE_DB_ID`), never host config (#2497 r4): a wrong
- *     id could point the keeper at an empty or unrelated ledger that
- *     passes the schema check and holds none of its state.
- *
- * A private id equal to the shared one is refused: that would be a second
- * handle onto the shared data under the private name, which the registry
- * (`PRIVATE_DATABASES`) forbids. `KEEPER_DB` is then left absent, and the tick
- * declines naming it.
+ *   - `DB` and `KEEPER_DB` are the two databases the Worker binds, reached
+ *     the way the settings choose (`databases.ts`).
  *
  * A database whose settings are missing is left absent, which the tick
  * already treats as a maintenance build: it declines the whole tick, naming
@@ -40,25 +28,17 @@
 
 import { hostname as osHostname } from 'node:os';
 import { SECRET_BINDING_KEYS, type WorkerEnv } from '../src/env';
-import { PRIVATE_DB_ID } from '../scripts/lib/keeper-databases.mjs';
-import { createD1HttpDatabase } from './d1Http';
-
-/** The settings the machine host reads that a Worker never sees. */
-export const HOST_SETTINGS = {
-  accountId: 'CLOUDFLARE_ACCOUNT_ID',
-  databaseId: 'D1_DATABASE_ID',
-  apiToken: 'CLOUDFLARE_D1_API_TOKEN',
-} as const;
+import { HOST_SETTINGS, openDatabases } from './databases';
 
 /** Names of the host-only settings, so they are not copied into the env. */
 const HOST_ONLY = new Set<string>(Object.values(HOST_SETTINGS));
 
 export interface HostEnvResult {
   env: WorkerEnv;
-  /** The D1 settings that are missing; empty when the database is wired. */
-  missingD1: string[];
-  /** Why a set D1 setting was refused, or null. */
-  refusedD1: string | null;
+  /** Why not both databases are bound, or null when they are (`databases.ts`). */
+  databaseProblem: string | null;
+  /** The way they are reached, or null when not both are bound. */
+  databaseRoute: string | null;
 }
 
 export function buildHostEnv(
@@ -83,21 +63,8 @@ export function buildHostEnv(
 
   if (out.KEEPER_RUNNER_ID === undefined) out.KEEPER_RUNNER_ID = `host:${hostname()}`;
 
-  const accountId = vars[HOST_SETTINGS.accountId];
-  const databaseId = vars[HOST_SETTINGS.databaseId];
-  const apiToken = vars[HOST_SETTINGS.apiToken];
-  const missingD1 = Object.values(HOST_SETTINGS).filter((k) => !vars[k]);
-  if (accountId && databaseId && apiToken) {
-    out.DB = createD1HttpDatabase({ accountId, databaseId, apiToken, fetchFn });
-  }
-  let refusedD1: string | null = null;
-  if (databaseId && databaseId.toLowerCase() === PRIVATE_DB_ID.toLowerCase()) {
-    // The shared setting names the keeper's private database: both handles
-    // would be one database, the barrier gone. Neither is bound.
-    refusedD1 = `${HOST_SETTINGS.databaseId} names the keeper's private database; no database is bound`;
-    delete out.DB;
-  } else if (accountId && apiToken) {
-    out.KEEPER_DB = createD1HttpDatabase({ accountId, databaseId: PRIVATE_DB_ID, apiToken, fetchFn });
-  }
-  return { env: out as WorkerEnv, missingD1, refusedD1 };
+  const { db, keeperDb, problem, route } = openDatabases(vars, fetchFn);
+  if (db) out.DB = db;
+  if (keeperDb) out.KEEPER_DB = keeperDb;
+  return { env: out as WorkerEnv, databaseProblem: problem, databaseRoute: route };
 }

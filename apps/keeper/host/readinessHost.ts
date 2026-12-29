@@ -338,9 +338,9 @@ export async function runReadiness(deps: ReadinessDeps): Promise<number> {
     deps.log(`[readiness] ${READINESS_FLAG} is not on; nothing checked`);
     return 0;
   }
-  const { env, missingD1, refusedD1 } = buildHostEnv(vars, deps.fetchFn);
-  if (refusedD1 !== null || env.DB === undefined || env.KEEPER_DB === undefined) {
-    deps.log(`[readiness] cannot run: ${refusedD1 ?? `database not configured (${missingD1.join(', ')} unset)`}`);
+  const { env, databaseProblem } = buildHostEnv(vars, deps.fetchFn);
+  if (env.DB === undefined || env.KEEPER_DB === undefined) {
+    deps.log(`[readiness] cannot run: database not configured (${databaseProblem})`);
     return 1;
   }
   const selfId = env.KEEPER_RUNNER_ID as string;
@@ -375,9 +375,9 @@ export async function runReadiness(deps: ReadinessDeps): Promise<number> {
 
 /** `--status`: print the private operator status. 0 on a read, 1 otherwise. */
 export async function runStatus(deps: Pick<ReadinessDeps, 'vars' | 'log' | 'fetchFn' | 'now'>): Promise<number> {
-  const { env, missingD1 } = buildHostEnv(deps.vars(), deps.fetchFn);
+  const { env, databaseProblem } = buildHostEnv(deps.vars(), deps.fetchFn);
   if (env.KEEPER_DB === undefined) {
-    deps.log(`[status] keeper database not configured (${missingD1.join(', ')} unset)`);
+    deps.log(`[status] keeper database not configured (${databaseProblem})`);
     return 1;
   }
   const resolved = await resolveEnv(env);
