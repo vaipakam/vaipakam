@@ -103,4 +103,29 @@ contract ConfigureRateReferenceTest is Test, ConfigureRateReference {
         _run(s);
         assertTrue(rr.newestSeries(assets[0]) != 0, "opened by the run after it");
     }
+
+    /// The update's gas limit is set by the script, because an estimate built
+    /// on the gas used is refused: the reference won't start a source read it
+    /// can't give its full budget. The limit holds when every source burns all
+    /// it is given.
+    function test_theUpdateGasCoversEverySourcesFullRead() public {
+        address[SOURCE_COUNT] memory none;
+        address[SOURCE_COUNT] memory s = _run(none);
+        skip(MIN_SPACING);
+        uint256 snap = vm.snapshotState();
+        uint256 before = gasleft();
+        rr.update(assets[0]);
+        uint256 estimate = (before - gasleft()) * 13 / 10;
+        vm.revertToState(snap);
+
+        vm.expectRevert(RateReference.UpdateOutOfGas.selector);
+        rr.update{gas: estimate}(assets[0]);
+
+        // JUMPDEST PUSH1 0 JUMP: runs until its gas is gone.
+        for (uint256 i; i < SOURCE_COUNT; ++i) {
+            vm.etch(s[i], hex"5b600056");
+        }
+        rr.update{gas: UPDATE_GAS}(assets[0]);
+        assertTrue(rr.seriesOf(rr.pendingSeries(assets[0])).holding, "updated, and holding without readings");
+    }
 }
