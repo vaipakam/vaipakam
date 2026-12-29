@@ -97,7 +97,7 @@ try {
   const book = await data.readBook()
   assert.deepEqual(book.stats, { lending: 15, borrowing: 15, rules: 10, funded: '2500' })
   assert.equal(book.capacity(7).lenders, 5)
-  assert.equal(book.capacity(7).total, 2500n * 10n ** 18n)
+  assert.equal(book.capacity(7).total, String(2500n * 10n ** 18n))
   const site = join(dir, 'site')
   const { preview } = await import('./build.mjs')
   await preview(config, site)
