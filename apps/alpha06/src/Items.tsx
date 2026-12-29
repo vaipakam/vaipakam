@@ -138,9 +138,9 @@ function Editor({
         )
         show(undefined)
         agree(false)
-        finish(review.approved)
+        finish(review.approved || review.boundSend)
         refresh()
-        say(l(review.approved ? 'posted' : 'permitted'))
+        say(review.boundSend ? l('posted') : !review.approved && !review.paysCash ? txText('Review the next step') : l(review.approved ? 'posted' : 'permitted'))
       } else {
         const rate = rent ? 0 : loanDraft(amount, days, apr)?.rate
         if (rate === undefined || !/^\d{1,3}$/.test(days) || !validNumber(units))
@@ -166,7 +166,9 @@ function Editor({
     } catch (e) {
       const error = e instanceof Error ? e.message : ''
       const reason = refusals.find((key) => nftLoanCopy[key].en === error)
-      say(error.startsWith('Token check') ? notice(error, false) : l(reason ?? 'incomplete'))
+      if (error === 'Protected NFT in vault') say(txText('Protected NFTs must come from your wallet with the order. Withdraw the NFT first and wait for release.'))
+      else if (/^Wallet units required · [0-9]+ · Available in vault · [0-9]+$/.test(error)) say(error)
+      else say(error.startsWith('Token check') ? notice(error, false) : l(reason ?? 'incomplete'))
       show(undefined)
       agree(false)
     } finally {
@@ -313,7 +315,7 @@ function Editor({
             </p>
           )}
           {review.tokenWarning && <p role="alert">{notice(review.tokenWarning)}</p>}
-          <FundFlow
+          {!review.paysCash && !review.approved && !review.vault ? <p>{txText('Create your vault')}</p> : <FundFlow
             amount={
               review.paysCash
                 ? exact(review.total) + ' mUSDC'
@@ -323,9 +325,9 @@ function Editor({
                   ' × ' +
                   review.order.quantity
             }
-            from="Your wallet"
+            from={!review.paysCash && review.approved ? 'Your vault' : 'Your wallet'}
             to={
-              !offer
+              !review.paysCash && !review.approved ? 'Your vault' : !offer
                 ? 'Reserved in your vault'
                 : rent
                   ? review.paysCash
@@ -336,11 +338,12 @@ function Editor({
                     : 'Pledged collateral'
             }
             effect={
-              review.approved
+              review.boundSend ? 'The transfer authorizes this order. Confirm the order separately. If it fails, the NFT stays in your vault.' : !review.paysCash ? (review.approved ? 'Sign to use the NFT in your vault.' : 'Only this NFT moves. Review the order separately.') : review.approved
                 ? 'The transaction uses an existing permission. A separate vault signature authorizes these terms.'
                 : 'Approval grants permission. Completing the order requires a separate confirmation.'
             }
-          />
+          />}
+          {review.vault && <p>{txText('Your vault')} · <bdi>{review.vault}</bdi></p>}
           <p>
             {a('block')} {String(review.block)} ·{' '}
             {offer
@@ -353,6 +356,9 @@ function Editor({
             <p>{a('fees')}</p>
           )}
           <p>{a('share', { rate: pct(Number(review.share)) })}</p>
+          {!review.paysCash && review.vault && !review.approved && (
+            <p>{txText('Send NFT to your vault')} · <bdi>{String(review.transfer)}</bdi> → <bdi>{review.vault}</bdi></p>
+          )}
           <p>
             {review.approved
               ? offer
@@ -366,11 +372,9 @@ function Editor({
                 : a('postReserve', {
                     amount: review.paysCash ? exact(review.total) + ' mUSDC' : txText('Selected NFT'),
                   })
-              : review.paysCash
+              : review.boundSend ? txText('Send NFT and authorize this order') : review.paysCash
                 ? a('cashApprove', { amount: exact(review.total) + ' mUSDC' })
-                : contract === collections[2]
-                  ? a('allNFT')
-                  : a('oneNFT')}
+                : txText(review.vault ? 'Send NFT to your vault' : 'Create your vault')}
           </p>
           {review.band?.outside && (
             <label className="check risk">
@@ -403,7 +407,7 @@ function Editor({
           {!review
             ? t('Review terms')
             : !review.approved
-              ? a('permission')
+              ? review.boundSend ? txText('Send NFT and authorize this order') : review.paysCash ? a('permission') : txText(review.vault ? 'Send NFT to your vault' : 'Create your vault')
               : offer
                 ? cash
                   ? rent

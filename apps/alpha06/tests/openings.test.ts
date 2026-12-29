@@ -28,7 +28,7 @@ test('an opening receipt with the loan source fields keeps its coin, days and ra
   const details = {
     ...Object.fromEntries(fields.map((f) => [f.name, blank(f.type)])),
     principalAsset: assets.mUSDC, dueTimestamp: 3000000n, interestRateBps: 525n, durationDays: 30n, sourceKind: 2, sourceRef,
-    treasuryFeeBpsAtInit: 1000, loanInitiationFeeBpsAtInit: 20,
+    treasuryFeeBps: 1000, loanInitiationFeeBpsAtInit: 20,
   }
   const shared = { loanId: 7n, lender, borrower }
   const logs = [
@@ -50,5 +50,5 @@ test('an opening receipt with the loan source fields keeps its coin, days and ra
   assert.equal(datedOpening(receipt,contract,borrower,3n,3001000n,30n),undefined)
   const read = decodeEventLog({ abi: openingEvents, eventName: 'LoanInitiatedDetails', topics: logs[1].topics, data: logs[1].data }).args.details
   // The fields after the source pair prove that nothing shifted.
-  assert.deepEqual([read.sourceKind, read.sourceRef, read.treasuryFeeBpsAtInit, read.loanInitiationFeeBpsAtInit], [2, sourceRef, 1000, 20])
+  assert.deepEqual([read.sourceKind, read.sourceRef, read.treasuryFeeBps, read.loanInitiationFeeBpsAtInit], [2, sourceRef, 1000, 20])
 })

@@ -1,3 +1,4 @@
+import { askAsCloseOut } from '@vaipakam/lib/closeOutPreview'
 import { reserveArgs, reserveCommitment } from '@vaipakam/lib/vaultFundingCommitment'
 import { signCommitment } from './vaultCommitment.ts'
 import {networkId} from './chains.ts'
@@ -40,9 +41,9 @@ type Reserve = {
   collateralReserve: bigint
   accountSkipNow: number
   paymentsNow: unknown[]
-  topUpsNow: unknown[]
+  topUpsNow?: unknown[]
   paymentSkipsNow: unknown[]
-  topUpSkipsNow: unknown[]
+  topUpSkipsNow?: unknown[]
 }
 export type Source = { account: Address; provider: EIP1193Provider; groupId: bigint } | Position
 export async function snapshot(source: Source) {
@@ -65,6 +66,13 @@ export async function snapshot(source: Source) {
     read<Bounds>('getStandingInstructionConfig'),
     b ? read<[number, boolean]>('getTermAfterContinuing', b) : ([30, true] as const),
   ])
+  if (reserve && group?.instructions.topUpTriggerHf) {
+    const [plan] = await askAsCloseOut({client, diamond, blockNumber}, [{id:b, kind:'TopUpPlan'}]).catch(() => [])
+    if (plan?.ok && plan.view === 'previewCollateralTopUp' && Array.isArray(plan.value) &&
+        plan.value.length === 2 && plan.value.every(Array.isArray)) {
+      ;[reserve.topUpsNow,reserve.topUpSkipsNow] = plan.value
+    }
+  }
   const pair = reserve
     ? pairs.find(
         (x) =>
@@ -120,7 +128,7 @@ export async function snapshot(source: Source) {
       read<bigint[]>('getLoanDeadlines', id),
       read<[bigint, bigint, Address]>('getAutoExtendWindow', id).catch(() => undefined),
       read<bigint>('getAutoExtendLendUntil', id),
-      borrower ? read<[Address, bigint, bigint, bigint, bigint]>('getExtendFunding', id, account) : undefined,
+      borrower ? read<[Address, bigint, bigint, bigint, bigint, bigint]>('getExtendFunding', id, account) : undefined,
       read<[number, bigint, string]>('previewExtension', id, account).catch(() => undefined),
     ])
     if (!isAddressEqual(owner, account)) throw Error()

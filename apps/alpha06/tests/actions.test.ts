@@ -106,6 +106,7 @@ test('a terminal default heads the transaction even when another log appears fir
 test('renewal and recovery take precedence over secondary events in either order', () => {
   for (const [kind, title] of [
     ['LoanExtended', 'Loan renewed'],
+    ['LoanTermsChanged', 'Loan terms changed'],
     ['LoanCuredFromFallback', 'Loan restored from fallback'],
   ]) {
     const events = ['CollateralAdded', kind].map((kind, logIndex) => ({

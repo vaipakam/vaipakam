@@ -17,7 +17,8 @@ test('sale buffer rounds up and never exceeds pledged collateral', () => {
   assert.equal(saleLimit(101n, 102n), 102n)
 })
 test('payoff requires a current signature for the correct owner with enough capacity', () => {
-  const p: Payoff = [assets.mUSDC, 10n, 0n, 2n, 3n, assets.tLIQ, 2n, 1n, 20n, false]
+  const p: Payoff = [assets.mUSDC, 10n, 0n, 2n, 3n, assets.tLIQ, 2n, 1n, 20n, false, true]
+  assert.ok(!readyPermit(Object.assign([...p] as Payoff, { 10: false }), assets.tLIQ, 19n))
   assert.ok(readyPermit(p, assets.tLIQ, 19n))
   assert.ok(!readyPermit(p, assets.tLIQ, 20n))
   assert.ok(!readyPermit(p, assets.mUSDC, 19n))

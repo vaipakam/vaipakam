@@ -6,9 +6,11 @@ import { healthTextAtOpen, openingHealth } from './ltv.ts'
 import { localTime } from './waitTime.ts'
 import views from '@vaipakam/contracts/abis/LenderIntentViewFacet.json'
 import { requireTokens, legs } from './tokenChecks.ts'
-import { BaseError, ContractFunctionRevertedError, type Abi, type Address, parseAbi } from 'viem'
+import { nameVersion, versionedSteps } from './vaultVersion.ts'
+import { decodeErrorResult, BaseError, ContractFunctionRevertedError, type Abi, type Address, parseAbi } from 'viem'
 import deployments from '@vaipakam/contracts/deployments.json'
 import cash from '@vaipakam/contracts/abis/LenderCashOutFacet.json'
+import advanceRule from '@vaipakam/contracts/abis/LenderAdvanceRuleFacet.json'
 import advance from '@vaipakam/contracts/abis/LenderAdvanceFacet.json'
 import side from '@vaipakam/contracts/abis/LenderSideFacet.json'
 import sale from '@vaipakam/contracts/abis/EarlyWithdrawalFacet.json'
@@ -17,10 +19,12 @@ import exit from '@vaipakam/contracts/abis/SaleExitVerdictFacet.json'
 import settings from '@vaipakam/contracts/abis/AutoLifecycleSettingsFacet.json'
 import renew from '@vaipakam/contracts/abis/AutoLifecycleFacet.json'
 import admin from '@vaipakam/contracts/abis/AdminFacet.json'
+import { askAsCloseOut } from '@vaipakam/lib/closeOutPreview'
 import forced from '@vaipakam/contracts/abis/ForcedSalePreviewFacet.json'
 import defaults from '@vaipakam/contracts/abis/DefaultedFacet.json'
 import {
   clients,
+  vaultVersion,
   diamond,
   portfolioAbi,
   positionCredits,
@@ -30,6 +34,17 @@ import {
   type Progress,
 } from './protocol.ts'
 import { networkId } from './chains.ts'
+
+function decodePriceWait(data: `0x${string}`) {
+  try {
+    return decodeErrorResult({
+      abi: parseAbi(['error CloseOutPriceMissing(address asset)', 'error TokenDecimalsUnreadable(address token)']),
+      data,
+    }).args[0]
+  } catch {
+    return undefined
+  }
+}
 import { assets, exact, parse, pct } from './model.ts'
 import { orderedSources, buyerLabel, buyer, phase, settlementAmount, listingWindow } from './positionRules.ts'
 const abi = [
@@ -40,6 +55,7 @@ const abi = [
   ...parseAbi(['error CancelCooldownActive()']),
   ...cash,
   ...advance,
+  ...advanceRule,
   ...side,
   ...sale,
   ...admission,
@@ -74,7 +90,7 @@ type Worth = {
   claimKnown: boolean
   claimableNow: { asset: Address; amount: bigint }
 }
-type Split = [bigint, bigint, bigint, bigint, bigint, boolean, boolean]
+type Split = [bigint, bigint, bigint, bigint, bigint, boolean]
 type Debt = [{ open: boolean; principalOwed: bigint; rateBps: number; slotOwner: Address }, bigint]
 export type Source = { kind: number; ref: string; slot: string }
 export type Intent =
@@ -225,8 +241,12 @@ export async function reviewManagement(p: Holding, intent: Intent, until?: bigin
     details: string[],
     title: string
   const { client, guard } = clients(provider, account)
-  const simulate = async (functionName: string, args: unknown[]) =>
-    (await client.simulateContract({ account, address: diamond, abi, functionName, args, blockNumber: block })).result
+  const simulate = async (functionName: string, args: unknown[]) => {
+    const step = versionedSteps.has(functionName)
+      ? nameVersion(abi, functionName, args, account, await vaultVersion(client, account, block, functionName))
+      : { abi, functionName, args }
+    return (await client.simulateContract({ account, address: diamond, ...step, blockNumber: block })).result
+  }
   async function route() {
     const adapter = deployments[networkId].testnetMocks.mockSwapAdapter
     const adapters = await read<Address[]>('getSwapAdapters')
@@ -255,11 +275,14 @@ export async function reviewManagement(p: Holding, intent: Intent, until?: bigin
     }
     case 'default': {
       requireState(s.defaultable)
-      const plan = await read<{ sell: bigint; maxSell: bigint; debt: bigint; floor: bigint }>(
-        'previewForcedSale',
-        id,
-        3,
-      )
+      const [answer] = await askAsCloseOut({client,diamond,blockNumber:block}, [{id,kind:'DefaultSale'}])
+      if (answer && !answer.ok) {
+        const refusal = decodePriceWait(answer.reason)
+        if (refusal) throw Error('Waiting for a price · ' + refusal)
+      }
+      if (!answer?.ok || answer.view !== 'previewForcedSale')
+        throw Error('Settlement quote unavailable. Check prices and try again.')
+      const plan = answer.value as { sell: bigint; maxSell: bigint; debt: bigint; floor: bigint }
       method = 'triggerDefault'
       title = 'Start default settlement'
       const amount = settlementAmount(plan.sell, plan.maxSell, reviewed?.[1] as bigint | undefined)
@@ -282,14 +305,18 @@ export async function reviewManagement(p: Holding, intent: Intent, until?: bigin
       break
     }
     case 'retry': {
-      requireState(!borrower && loan.status === 4 && s.split?.[5] && !s.split[6])
+      requireState(!borrower && loan.status === 4 && s.split?.[5])
       title = 'Claim with swap retry'
       method = 'claimAsLenderWithRetry'
-      args = [id, await route()]
+      const plan = await read<{sell:bigint; maxSell:bigint}>('previewForcedSale', id, 4)
+      requireState(plan.sell > 0n)
+      const amount = settlementAmount(plan.sell, plan.maxSell, reviewed?.[1] as bigint | undefined)
+      args = [id, amount, await route()]
       details = [
         'This ends the borrower’s cure opportunity. The test adapter can exchange fallback collateral for ' +
           pair.coin +
-          '. Matching may run first. A failed retry can settle in kind.',
+          '. Matching may run first. If no route fills, the retry reverts. Claim without a swap to receive the recorded split.',
+        'Collateral quoted · ' + pledge(amount),
         'Recorded collateral · lender ' +
           pledge(s.split[0]) +
           ' · borrower ' +

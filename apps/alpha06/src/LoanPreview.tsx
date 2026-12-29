@@ -40,7 +40,7 @@ export function PartialCost({ s, n }: { s: State; n: bigint }) {
     const row = installment(
       principal,
       n,
-      await s.read<Parameters<typeof installment>[2]>('previewPartialRepay', s.id, n),
+      await s.read<Parameters<typeof installment>[2]>('previewPartialRepay', s.id, n, s.p.account),
     )
     if (!row) return null
     const hf = await openingHealth(s.read, principalAsset, row.remainingAfter, collateralAsset, collateralAmount, line)

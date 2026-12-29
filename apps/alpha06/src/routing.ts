@@ -151,6 +151,8 @@ export type Acceptance = {
 // A fresh preview must still succeed before any approval or signature.
 export const termsTooFresh = 23
 export function routeBlocker(remaining: Quote[], previews: Acceptance[], limits?: { balance: bigint; room: bigint }) {
+  const reason = previews.map(x=>acceptanceReason(x?.errorCode)).find(Boolean)
+  if (reason) return reason
   const waiting = remaining.find((_, i) => previews[i]?.errorCode === termsTooFresh)
   if (waiting) return 'Order #' + waiting.id + ' is in the waiting period for new or changed terms. Recheck after the wait.'
   if (
@@ -203,4 +205,16 @@ export function projectedCap(current: bigint, c: Concentration, value: bigint) {
   )
     return c.loweredCapBps
   return current
+}
+
+// Appended values of OfferAcceptFacet.AcceptError on Wave 10.
+export function acceptanceReason(code:number) {
+  return new Map<number,string>([
+    [53,'The maker changed vault settings. Request a new offer.'],
+    [54,'The signed price limit is invalid. Request a new offer.'],
+    [55,'The lending limit for this asset has been reached.'],
+    [56,'Asset liquidity or price no longer matches the agreed terms.'],
+    [57,'The position sale cannot complete. Refresh the listing.'],
+    [58,'The recipient needs a vault before this payment.'],
+  ]).get(code)
 }

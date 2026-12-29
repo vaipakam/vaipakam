@@ -332,7 +332,9 @@ export async function visit(
       await page.getByLabel(rent?/Daily rent/:/Loan amount/).fill(rent?'2':'100')
       await click('Review terms')
       await page.getByText(/Verified at block/).waitFor()
-      assert.ok(await btn('Confirm approval').isDisabled())
+      const initial = reverse ? btn('Confirm approval') : btn('Send NFT to your vault').or(btn('Create your vault'))
+      assert.ok(await initial.isDisabled())
+      if (!reverse) assert.equal(await btn('Confirm approval').count(), 0)
       await width()
       if(viewport && !rent) {
         await page.locator('.rentFigures').getByText('100.041095890410958904 mUSDC',{exact:true}).waitFor({timeout:8000})
@@ -351,13 +353,17 @@ export async function visit(
       await page.locator('.assetForm').waitFor({timeout:10000})
       await click('Review terms')
       await page.getByText(/Verified at block/).waitFor({timeout:12000})
-      const approve=btn('Confirm approval')
-      if(await approve.count()){
-        if(rent) await page.getByText('Vault and collection at opening',{exact:true}).waitFor({timeout:8000})
+      for (let step = 0; step < 2; step++) {
+        const prepare = owner ? btn('Send NFT to your vault').or(btn('Create your vault')) : btn('Confirm approval')
+        if (!await prepare.count()) break
+        if (owner) assert.equal(await btn('Confirm approval').count(), 0)
+        if (rent) await page.getByText('Vault and collection at opening', {exact:true}).waitFor({timeout:8000})
+        if (process.env.ALPHA06_CAPTURE_DIR) await captureFresh('-prepare-' + step)
         await page.getByLabel('I accept the terms and risks of this step.').check()
-        await approve.click()
-        await page.getByText(/Approval confirmed/).waitFor({timeout:15000})
+        await prepare.click()
+        await page.getByText(owner ? 'Review the next step' : /Approval confirmed/).waitFor({timeout:15000})
         await click('Review terms')
+        await page.getByText(/Verified at block/).waitFor({timeout:12000})
       }
       if(!rent) {
         const field = page.getByText('collateralQuantity = '+(owner ? '0' : '2'), {exact:true})
@@ -543,7 +549,7 @@ export async function visit(
       const held=await edited.inputValue()
       await slider.press('Home')
       assert.equal(await edited.inputValue(),held)
-      await boxes.nth(0).fill('100')
+      await boxes.nth(0).fill('80') // 33.33% LTV stays below the Wave 10 fixture’s 40% warning threshold.
       await boxes.nth(1).fill('0.08')
       await risk.locator('summary').click()
       await risk.getByText(/−30%/).waitFor()

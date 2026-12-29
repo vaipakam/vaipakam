@@ -3,6 +3,7 @@ import { cancelWait } from './positionFeedback.ts'
 import type { NftHolding } from './nftUnits.ts'
 import {checkWindow, maxOfferDurationDays} from './datedOrder.ts'
 import { submitted } from './receiptRecovery.ts'
+import { nameVersion, reviewedVersion, serviceSteps, versionAbi, versionedSteps } from './vaultVersion.ts'
 import { networkId as submissionNetwork } from './chains.ts'
 import {openingHealth} from "./ltv.ts"
 import { expiredTerm } from './accountFilters.ts'
@@ -283,8 +284,8 @@ export async function prepare(trade: Trade, account: Address, provider: EIP1193P
     read<boolean>('isTermsCurrent', account),
     read<boolean>('getRiskAccessGateEnabled'),
     read<{ short: boolean; roomAmount: bigint; priced: boolean }>('getExposure', assets[pair.pledge]),
-    read<number>('checkLiquidityOnActiveNetwork', assets[pair.coin]),
-    read<number>('checkLiquidityOnActiveNetwork', assets[pair.pledge]),
+    read<number>('checkLiquidity', assets[pair.coin]),
+    read<number>('checkLiquidity', assets[pair.pledge]),
     take ? read<Offer>('getOfferDetails', BigInt(take.id)) : undefined,
   ])
   if (offer && take) {
@@ -394,17 +395,18 @@ export async function prepare(trade: Trade, account: Address, provider: EIP1193P
     )
   let concentrationAtOpen: Concentration | undefined
   if (!review.stop) {
-    const [[floor, , amountCap], ltv, [cap], concentration, stamp] = await Promise.all([
+    const [[floor, , amountCap], ltv, figures, concentration, stamp] = await Promise.all([
       read<[bigint, boolean, bigint]>('initRiskBounds', assets[pair.coin], assets[pair.pledge], amount, collateral),
       read<bigint>('calculateLTV', assets[pair.coin], amount, assets[pair.pledge], collateral),
-      read<[bigint, number, number, boolean]>('newLoanInitLtvCapBps', assets[pair.pledge]),
+      read<{capBps:number}>('newLoanFigures', assets[pair.pledge], assets[pair.coin]),
       read<Concentration>('getConcentration', assets[pair.pledge]),
-      bindsStamp(trade) ? readStamp(read, assets[pair.pledge]) : undefined,
+      bindsStamp(trade) ? readStamp(read, assets[pair.pledge], assets[pair.coin]) : undefined,
     ])
     concentrationAtOpen = concentration
     // Every later check compares the digest, so a changed limit needs a new review.
     review.stamp = stamp
-    const previewStamp = stamp ?? await readStamp(read, assets[pair.pledge]).catch(() => undefined)
+    const cap = BigInt(figures.capBps)
+    const previewStamp = stamp ?? await readStamp(read, assets[pair.pledge], assets[pair.coin]).catch(() => undefined)
     review.health = await openingHealth(read, assets[pair.coin], amount, assets[pair.pledge], collateral, previewStamp?.line)
     review.digest = json([digest, stamp])
     review.ltv = ltv
@@ -564,6 +566,8 @@ export async function postOffer(
   stake: Parameters<typeof offerStake>[1],
   recheck: () => Promise<unknown>,
 ) {
+  const { client } = clients(provider, account)
+  const version = await vaultVersion(client, account)
   const reserved = offerStake(params, stake)
   const proof = await signCommitment(
     clients(provider, account),
@@ -573,6 +577,7 @@ export async function postOffer(
     () => progress('Sign the order terms in your wallet'),
   )
   await recheck()
+  if (await vaultVersion(client, account) !== version) throw Error('Vault settings changed.')
   return sender(account, provider, progress)('createOffer', [params, deadline, proof])
 }
 export async function execute(
@@ -623,9 +628,14 @@ export async function execute(
   return sender(account,provider,progress,false,onOpening)('acceptOffer', args)
 }
 
-export async function signAcceptance(r: Pick<Review,'account'|'provider'|'trade'|'stamp'> & {band:{outside:boolean}}, offer: Offer, deadline: bigint, progress: Progress, signedKey?: Hex) {
+export async function vaultVersion(client: ReturnType<typeof clients>['client'], account: Address, blockNumber?: bigint, step?: string) {
+  const version = await client.readContract({ address:diamond, abi:versionAbi, functionName:'settingsVersion', args:[account], blockNumber })
+  if (step && serviceSteps.has(step)) return version
+  return reviewedVersion(networkId, diamond, account, version)
+}
+export async function acceptanceTerms(r: Pick<Review,'account'|'provider'|'trade'|'stamp'> & {band:{outside:boolean}}, offer: Offer, deadline: bigint, signedKey?: Hex) {
   const { account, provider, trade } = r
-  const { client, wallet, guard } = clients(provider, account)
+  const { client, guard } = clients(provider, account)
   const acknowledge = r.band.outside
   if (offer.dueBy) {
     const take=trade.take
@@ -638,6 +648,7 @@ export async function signAcceptance(r: Pick<Review,'account'|'provider'|'trade'
     ...offer,
     durationDays: offer.dueBy ? BigInt(trade.days) : offer.durationDays,
     acceptor: account,
+    settingsVersion: await vaultVersion(client, account),
     offerCreator: offer.creator,
     offerKey: signedKey ?? keccak256(toHex(offer.id, { size: 32 })),
     amount: trade.amount,
@@ -657,11 +668,18 @@ export async function signAcceptance(r: Pick<Review,'account'|'provider'|'trade'
     rateFarFromAverageAcknowledged: acknowledge,
     ...signedBound(trade, r.stamp),
   }
+  const message = Object.fromEntries(termsType.map(({ name }) => [name, values[name]]))
+  if (termsType.some(({ name }) => message[name] === undefined)) throw Error('Loan terms version unavailable.')
+  await guard()
+  return message as unknown as AcceptTermsLike
+}
+export async function signAcceptance(r: Pick<Review,'account'|'provider'|'trade'|'stamp'> & {band:{outside:boolean}}, offer: Offer, deadline: bigint, progress: Progress, signedKey?: Hex) {
+  const {account,provider}=r
+  const {client,wallet,guard}=clients(provider,account)
+  const message=await acceptanceTerms(r,offer,deadline,signedKey)
   const vault = await vaultAddress(client, diamond, account)
   await guard()
   progress('Sign the exact loan terms in your wallet')
-  const message = Object.fromEntries(termsType.map(({ name }) => [name, values[name]]))
-  if (termsType.some(({ name }) => message[name] === undefined)) throw Error('Loan terms version unavailable.')
   // Signed for the acceptor's own vault. The call still carries every term.
   const signature = await wallet.signTypedData(
     acceptTypedData(message as unknown as AcceptTermsLike, chain.id, vault) as unknown as Parameters<
@@ -687,13 +705,11 @@ export function sender(
   const { client, wallet, guard } = clients(provider, account)
   async function send(functionName: string, args: unknown[], address: Address = diamond, targetAbi?: Abi) {
     await guard()
-    const { request } = await client.simulateContract({
-      address,
-      abi: targetAbi ?? ((address === diamond ? contractAbi : erc20Abi) as Abi),
-      functionName,
-      args,
-      account,
-    })
+    const target = targetAbi ?? ((address === diamond ? contractAbi : erc20Abi) as Abi)
+    const step = address === diamond && versionedSteps.has(functionName)
+      ? nameVersion(target, functionName, args, account, await vaultVersion(client, account, undefined, functionName))
+      : { abi:target, functionName, args }
+    const { request } = await client.simulateContract({ address, ...step, account })
     await guard()
     // Bind the setup request to a nonce before submission. The wallet may
     // replace it before the first transaction lookup can see the original.
@@ -775,7 +791,7 @@ export function sender(
 }
 
 export type LiveLoan = {
-  treasuryFeeBpsAtInit?: number
+  treasuryFeeBps?: number
   offerId: bigint
   liquidationLtvBpsAtInit: number
   id: bigint
@@ -863,7 +879,7 @@ export async function inspect(
     if(p.borrower && block.timestamp>graceEnd && !adding) throw Error('The ordinary repayment period has ended. Refresh the position.')
     if (adding || interest) due = part
     else if (part > 0n) {
-      const preview = await read<{ refusal: Hex; payerTotal: bigint }>('previewPartialRepay', id, part)
+      const preview = await read<{ refusal: Hex; payerTotal: bigint }>('previewPartialRepay', id, part, account)
       if (!l.allowsPartialRepay || preview.refusal !== '0x' || part >= l.principal)
         throw Error('This partial amount is not permitted. Check the remaining balance or use full repayment.')
       due = preview.payerTotal
@@ -885,8 +901,11 @@ export async function inspect(
       }
       available = await ownFunds(client, account, token, block.number)
       if (available < due) throw Error('Spendable vault balance is too low. Try the wallet or a smaller amount.')
+      const step = adding
+        ? nameVersion(abi, call.functionName, call.args, account, await vaultVersion(client, account, block.number, call.functionName))
+        : { abi, ...call }
       await client
-        .simulateContract({ address: diamond, abi, account, ...call, blockNumber: block.number })
+        .simulateContract({ address: diamond, account, ...step, blockNumber: block.number })
         .catch(() => {
           throw Error(
             'Vault payment unavailable. Check the holder delay, protection settings and loan limits, or try the wallet.',

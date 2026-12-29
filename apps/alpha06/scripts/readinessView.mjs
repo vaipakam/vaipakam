@@ -29,7 +29,7 @@ dd { margin:0; text-align:end; font-variant-numeric:tabular-nums }
 .routes dd { max-width:8em }
 .routes dd.ok { color:var(--ink); background:var(--shade); border-radius:6px; padding-inline:8px; justify-self:end }
 </style>
-<h1>Alpha06 · Wave 9 deployment checks</h1><p>Read-only snapshot · ${time(new Date().toISOString())}<br> A selector shows a registered route. It cannot verify the implementation version. Price counts show nonzero records for the previous two completed UTC hours. Verify price validity, alert receipt and real execution separately.</p>
+<h1>Alpha06 · Wave 10 deployment checks</h1><p>Read-only snapshot · ${time(new Date().toISOString())}<br> A selector shows a registered route. It cannot verify the implementation version. Price counts show nonzero records for the previous two completed UTC hours. Verify price validity, alert receipt and real execution separately.</p>
 <main>${reports.map(r=>`<article><h2>${escape(r.name)} · ${escape(r.id)}</h2><p>${escape(r.address)}</p><dl>
 ${row('Block',r.block)}${row('Block time',time(r.time))}${row('Indexer agrees',yes(r.index))}
 ${row('Paused',yes(r.paused))}${row('Auto-lend',yes(r.isLenderIntentEnabled))}${row('Partial fills',yes(r.getPartialFillEnabled))}${row('Instant market',yes(r.getInstantMarketConfig))}

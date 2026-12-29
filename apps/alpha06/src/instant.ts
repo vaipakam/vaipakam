@@ -25,6 +25,7 @@ import { submission } from './instantPending.ts'
 import { batchAbi } from './claimPlan.ts'
 import {
   clients,
+  vaultVersion,
   type Offer,
   prepare,
   acceptanceData,
@@ -37,6 +38,7 @@ import {
   type Progress,
 } from './protocol.ts'
 import { confirmed } from './confirmations.ts'
+import { versionPrefix } from './vaultVersion.ts'
 import { strictCalls, routeGas, executionFee } from './atomicPlan.ts'
 import {
   instantPlan,
@@ -433,7 +435,7 @@ export async function quoteInstant(
   if (s.stop) throw Error(s.stop)
   if (terms.pair.id !== k.pair.id) throw Error('Market changed.')
   // Every request below carries the liquidation limits this quote shows.
-  const stamp = await readStamp(s.read, s.pledge)
+  const stamp = await readStamp(s.read, s.pledge, s.loan)
   const t = { ...terms, stamp }
   const access = await checkAccess(k)
   const until = prior?.until ?? s.block.timestamp + 300n
@@ -507,7 +509,9 @@ export async function quoteInstant(
   })
   const { sources, limited, q, warnings, direct } = checked
   const health = await Promise.all(q.fills.map(f => openingHealth(s.read, s.loan, f.amount, s.pledge, f.collateral, stamp.line)))
+  const version = await vaultVersion(s.client, k.account, s.block.number)
   const digest = json([
+    version,
     tokenWarning,
     stamp,
     q,
@@ -533,6 +537,7 @@ export async function quoteInstant(
     allowance,
     ltv,
     digest,
+    version,
     gasLimit,
     tokenWarning,
     unusual: warnings.some(([mask]) => !!mask),
@@ -605,7 +610,8 @@ export async function executeInstant(q: InstantQuote, ack: boolean, progress: Pr
       ack,
     ),
   )
-  const multi = calls.length > 1
+  const prefix = versionPrefix(account, q.version)
+  const multi = calls.length > 1 || prefix.length > 0
   const signed = q.direct && acceptanceData(await signAcceptance(q.direct.review, q.direct.offer, until, progress))
   if (signed) await check(q.wallet)
   const tx = multi
@@ -615,13 +621,14 @@ export async function executeInstant(q: InstantQuote, ack: boolean, progress: Pr
         abi: batchAbi as Abi,
         functionName: 'multicall',
         args: [
-          strictCalls(
-            calls.map((args, i) =>
+          strictCalls([
+            ...prefix,
+            ...calls.map((args, i) =>
               signed && i === q.direct?.index
                 ? signed
                 : encodeFunctionData({ abi: instant as Abi, functionName: 'borrowInstant', args }),
             ),
-          ),
+          ]),
         ],
       }
     : { account, address: diamond, abi: instant as Abi, functionName: 'borrowInstant', args: calls[0] }
@@ -634,8 +641,10 @@ export async function executeInstant(q: InstantQuote, ack: boolean, progress: Pr
   const gas = routeGas(estimate, block.gasLimit)
   if (gas > q.gasLimit) throw Error('The route exceeds the instant gas limit.')
   const { request, result } = await client.simulateContract({ ...tx, gas })
+  if (prefix.length && !(result as { success: boolean }[])[0]?.success)
+    throw Error('Vault settings changed.')
   const simulated = multi
-    ? (result as { success: boolean; returnData: Hex }[]).map((r, i) => {
+    ? (result as { success: boolean; returnData: Hex }[]).slice(prefix.length).map((r, i) => {
         if (!r.success) throw Error('Could not verify the entire route.')
         if (i === q.direct?.index) return undefined
         return decodeFunctionResult({ abi: instant as Abi, functionName: 'borrowInstant', data: r.returnData })
