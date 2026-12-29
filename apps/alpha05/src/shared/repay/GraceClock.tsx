@@ -18,7 +18,7 @@ const TEXT = {
  */
 export function GraceClock({ dates, inFull }: { dates: GraceDates; inFull: boolean }) {
   const { format } = useCopy();
-  const clock = graceClock(dates, useNow(5_000));
+  const clock = graceClock(dates, useNow(5_000), inFull);
   if (clock.kind === 'none') return null;
   const time = formatUtc(clock.endsAt);
   return (

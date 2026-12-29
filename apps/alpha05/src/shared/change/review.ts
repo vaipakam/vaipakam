@@ -239,6 +239,9 @@ export function changeStops(r: ChangeReview, account: Hex, farConfirmed: boolean
       const max = ceilingOf(r);
       if (max !== null && max < p.total) return stop('ceiling', text(s.side === 'borrower' ? 'changeTerms.refCeilingYou' : 'changeTerms.refCeilingOther'));
       const pays = payableNow(p, r.now);
+      if (pays < p.total && p.freeOpens.kind === 'at' && p.reserve + p.free >= p.total) {
+        return stop('fundsLater', format(s.side === 'borrower' ? 'changeTerms.stopFundsLaterYou' : 'changeTerms.stopFundsLaterOther', { total: amount(p.total), time: formatUtc(p.freeOpens.time) }));
+      }
       if (pays < p.total) return stop('funds', format(s.side === 'borrower' ? 'changeTerms.stopFundsYou' : 'changeTerms.stopFundsOther', { total: amount(p.total), pays: amount(pays) }));
     }
   }

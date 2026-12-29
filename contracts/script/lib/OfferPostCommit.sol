@@ -191,12 +191,28 @@ library OfferPostCommit {
         internal
         returns (T.VaultProof memory)
     {
+        return lendingBalanceProof(key, diamond, asset, amount, 0, false, 0);
+    }
+
+    /// @notice As above, with the renewal terms the owner signs: how high the
+    ///         balance and what its loans owe may be renewed, whether interest
+    ///         counts too, and until when.
+    function lendingBalanceProof(
+        uint256 key,
+        address diamond,
+        address asset,
+        uint256 amount,
+        uint256 renewCeiling,
+        bool renewInterest,
+        uint64 renewUntil
+    ) internal returns (T.VaultProof memory) {
         address owner = vm.addr(key);
         address vault = VaultFactoryFacet(diamond).getOrCreateUserVault(owner);
         uint256 nonce = uint256(keccak256(abi.encode(owner, vm.getNonce(owner), asset, amount)));
         uint256 deadline = block.timestamp + 1 days;
         bytes32 h = T.structHash(
-            T.KIND_LENDING_BALANCE, abi.encode(nonce, deadline, asset, uint256(0), amount, uint256(0), false, uint64(0))
+            T.KIND_LENDING_BALANCE,
+            abi.encode(nonce, deadline, asset, uint256(0), amount, renewCeiling, renewInterest, renewUntil)
         );
         (uint8 v, bytes32 r, bytes32 s) = vm.sign(key, digest(vault, h));
         return T.VaultProof({proof: T.PROOF_SIG, nonce: nonce, deadline: deadline, sig: abi.encodePacked(r, s, v)});

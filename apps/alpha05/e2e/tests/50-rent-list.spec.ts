@@ -71,7 +71,7 @@ test('an owner lists an NFT for rent: a token not held is refused in the review,
 
   // A token this wallet does not hold yet: said in the review, no wallet step.
   const flow = page.getByTestId('rent-list-flow');
-  await expect(flow).toContainText(`No NFT #${tokenId} exists in this collection`, { timeout: 60_000 });
+  await expect(flow).toContainText(`No NFT with id ${tokenId} exists in this collection`, { timeout: 60_000 });
   await expect(flow.getByTestId('rent-list-consent')).toHaveCount(0);
 
   // Once the wallet holds it, the review re-reads by itself.

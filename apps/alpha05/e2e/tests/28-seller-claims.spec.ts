@@ -30,7 +30,7 @@ async function fitsWidth(page: Page): Promise<void> {
  *  the position into a matching buy offer from another wallet. Returns the
  *  loan and what the seller is owed, gross and net of the loan's fee. */
 async function soldLoan(sc: ReturnType<typeof scenario>): Promise<{ loanId: bigint; gross: bigint; net: bigint }> {
-  const terms = { principalWeth: '1', collateralTliq: '30000', rateBps: 1000, days: 30 };
+  const terms = { principalWeth: '1', collateralTliq: '5000', rateBps: 1000, days: 30 };
   const { loanId } = await openLoan(sc, { lender: 'lender', borrower: 'borrower', ...terms });
   await anvilRpc('evm_increaseTime', [10 * 86_400]);
   await anvilRpc('evm_mine');
@@ -87,7 +87,7 @@ test('a sold position lists its interest from the index, offers nothing while th
   await expect(receipt).toContainText('From the ended loan’s recovery');
   await expect(receipt).not.toContainText('Stays unpaid when your claim closes');
   await expect(receipt).toContainText('Your vault, as your own funds, free to withdraw');
-  await expect(receipt).toContainText('Every open seller claim on the loan closes');
+  await expect(receipt).toContainText('Your claim closes once it is paid, or once nothing more can arrive on this loan.');
   await expect(receipt).toContainText('Wallet prompts: 1');
   await fitsWidth(page);
 

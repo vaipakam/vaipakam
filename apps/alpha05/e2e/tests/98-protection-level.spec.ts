@@ -51,7 +51,7 @@ test('the level reads off, then Basic once protected mode is on, and lists the s
   await expect.poll(kinds).toEqual(['recovery', 'inviteSigner', 'readyIdle']);
   await expect(level.getByTestId('preset-steps')).toContainText('Your recovery address applies from');
   // The waiting list names it too, and every source of a waiting change was read.
-  await expect(level.getByTestId('preset-waiting')).toContainText('A new recovery address: applies from', { timeout: 60_000 });
+  await expect(level.getByTestId('preset-waiting')).toContainText('A new recovery address: ready from', { timeout: 60_000 });
   await expect(level.getByTestId('preset-waiting-unread')).toHaveCount(0);
 
   // Maximum: two signers and co-sign; no Ready balance is held, so no Ready step.

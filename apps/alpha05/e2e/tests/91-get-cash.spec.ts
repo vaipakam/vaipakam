@@ -21,7 +21,7 @@ async function fitsWidth(page: Page): Promise<void> {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 }
 
-const terms = { principalWeth: '0.5', collateralTliq: '15000', rateBps: 800, days: 30 };
+const terms = { principalWeth: '0.5', collateralTliq: '5000', rateBps: 800, days: 30 };
 
 async function openDoor(page: Page, loanId: bigint): Promise<void> {
   await page.goto(`/positions/${loanId}`);

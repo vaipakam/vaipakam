@@ -80,8 +80,8 @@ export interface RateCandleBucket {
   unrecordedPrincipalFills: number;
 }
 
-/** The initiated principal, or null when it is not backed or not a number. */
-function recordedPrincipal(row: CandleFillRow): bigint | null {
+/** The principal a loan opened with, or null when it is not backed or not a number. */
+export function recordedPrincipal(row: { init_principal: string | null; init_principal_unbacked: number | null }): bigint | null {
   // An empty string is no figure at all, even under a backed flag.
   if (row.init_principal_unbacked !== 0 || !row.init_principal) return null;
   try {

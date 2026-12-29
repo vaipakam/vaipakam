@@ -336,9 +336,17 @@
       "types": "./src/protectedAccountView.ts",
       "default": "./src/protectedAccountView.ts"
     },
+    "./protectedAccountRecord": {
+      "types": "./src/protectedAccountRecord.ts",
+      "default": "./src/protectedAccountRecord.ts"
+    },
     "./vaultProtectionAuth": {
       "types": "./src/vaultProtectionAuth.ts",
       "default": "./src/vaultProtectionAuth.ts"
+    },
+    "./errorCatalogueBundle": {
+      "types": "./src/errorCatalogueBundle.ts",
+      "default": "./src/errorCatalogueBundle.ts"
     },
     "./protocolKnobs": {
       "types": "./src/protocolKnobs.ts",

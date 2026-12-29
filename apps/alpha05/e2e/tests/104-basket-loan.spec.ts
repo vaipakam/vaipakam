@@ -3,8 +3,9 @@
  * lender's ways out, against a loan opened through the protocol's public
  * entry points on the fixture chain. The borrower position's holder adds a
  * named asset from the wallet and from the vault and takes some back, one
- * decision per screen; the lender sees that neither sale is open, and why. Every outcome is also read back from the chain. Runs on the
- * desktop and the phone project; the chain is reverted after each test.
+ * decision per screen; the lender sells now to a standing basket offer or
+ * lists the loan, and a buyer takes the listing. Every outcome is also read
+ * back from the chain. Runs on the desktop and the phone project; the chain is reverted after each test.
  *
  * Basket loans are switched off on every network; `openBasketLoan` turns
  * them on for this local chain only.
@@ -12,7 +13,8 @@
 import type { Locator, Page } from '@playwright/test';
 import { erc20Abi, maxUint256, parseEther, type Address } from 'viem';
 import { TOKEN_ABI, type ScenarioChain } from '@vaipakam/anvil-harness';
-import { openBasketLoan, type BasketLoan } from '@vaipakam/anvil-harness/basket';
+import { ageOffer, WETH } from '@vaipakam/anvil-harness/lending';
+import { openBasketLoan, postBasketOffer, type BasketLoan } from '@vaipakam/anvil-harness/basket';
 import { scenario, txDeadline } from '../lib/chain';
 import { connectWallet, expect, test } from '../lib/wallet';
 
@@ -34,6 +36,14 @@ async function openCard(page: Page, loan: BasketLoan): Promise<Locator> {
   const card = page.getByTestId('position-basket-legs');
   await expect(card.getByTestId('basket-leg')).toHaveCount(2, { timeout: 90_000 });
   return card;
+}
+
+/** The lender's page of the loan, with "Get cash from this loan" open. */
+async function openDoor(page: Page, loan: BasketLoan): Promise<void> {
+  await page.goto(`/positions/${loan.loanId}`);
+  await connectWallet(page);
+  await expect(page.getByTestId('position-statement-lender')).toContainText('use Get cash from this loan', { timeout: 90_000 });
+  await page.getByTestId('get-cash-open').click();
 }
 
 /** Chooses the step, the asset and the amount, and returns the review. */
@@ -137,24 +147,79 @@ test('take back: the most is stated and enforced, and what is taken goes to the 
   expect(await held(sc, loan.loanId, loan.musdc)).toBe(parseEther('3000'));
 });
 
-test('the lender side of a basket loan is not sold: the page states the refusal for both ways and offers neither', async ({ launchWallet }) => {
+test('the lender of a basket loan sells now to a standing basket offer', async ({ launchWallet }) => {
+  test.setTimeout(300_000);
+  const sc = scenario();
+  const loan = await openBasketLoan(sc, { lender: 'lender', borrower: 'borrower', ...terms });
+  const buyOfferId = await postBasketOffer(sc, { lender: 'other', principalWeth: terms.principalWeth, capBps: terms.capBps, rateBps: terms.rateBps, days: 45 });
+
+  const { page } = await launchWallet('lender');
+  await openDoor(page, loan);
+  const option = page.getByTestId('get-cash-option');
+  await expect(option).toHaveCount(1, { timeout: 90_000 });
+  await expect(option).toHaveAttribute('data-offer', buyOfferId.toString());
+  await fitsWidth(page);
+  await page.getByTestId('get-cash-now-go').click();
+  const flow = page.getByTestId('get-cash-now-panel');
+  await expect(flow).toContainText(`Standing offer #${buyOfferId}`, { timeout: 60_000 });
+  await flow.getByRole('button', { name: 'Confirm in wallet' }).click();
+  await expect(flow.locator('[data-phase="measured"]')).toHaveAttribute('data-verdict', 'done', { timeout: 120_000 });
+  await expect(flow).toContainText('Sold: 0.5 WETH paid to your vault');
+  // The basket stays where it is: only the lender position moved.
+  expect(await held(sc, loan.loanId, loan.tliq)).toBe(parseEther(terms.tliq));
+  expect(await held(sc, loan.loanId, loan.musdc)).toBe(parseEther(terms.musdc));
+});
+
+test('the lender of a basket loan lists it at a rate of their own', async ({ launchWallet }) => {
   test.setTimeout(240_000);
   const sc = scenario();
   const loan = await openBasketLoan(sc, { lender: 'lender', borrower: 'borrower', ...terms });
-  // The protocol refuses a listing by name.
-  await expect(sc.diamondWrite('lender', 'createLoanSaleOffer', [loan.loanId, BigInt(terms.rateBps), true, 3600n, 0n, maxUint256, await txDeadline(sc)])).rejects.toThrow(/BasketNotSupported/);
 
   const { page } = await launchWallet('lender');
-  await page.goto(`/positions/${loan.loanId}`);
-  await connectWallet(page);
-  await expect(page.getByTestId('position-statement-lender')).toContainText('this position cannot be sold in the app', { timeout: 90_000 });
-  await page.getByTestId('get-cash-open').click();
-  for (const route of ['get-cash-now-closed', 'get-cash-list-closed']) {
-    const closed = page.getByTestId(route);
-    await expect(closed.locator('[data-code="BasketNotSupported"]')).toContainText('basket of collateral assets', { timeout: 60_000 });
-    await expect(closed).toContainText('No time is set when this lifts.');
-  }
-  await expect(page.getByTestId('get-cash-now-go')).toHaveCount(0);
-  await expect(page.getByTestId('get-cash-list-go')).toHaveCount(0);
+  await openDoor(page, loan);
+  await expect(page.getByTestId('get-cash-now-none')).toHaveAttribute('data-searched', 'all', { timeout: 90_000 });
+  await page.getByTestId('get-cash-list-go').click();
+  const form = page.getByTestId('get-cash-list-form');
+  await form.getByTestId('get-cash-rate').fill('8');
+  await form.getByTestId('get-cash-days').fill('7');
+  await expect(form.getByTestId('get-cash-quote')).toContainText('If it fills, you receive at least', { timeout: 60_000 });
   await fitsWidth(page);
+  await form.getByTestId('get-cash-list-review').click();
+  const flow = page.getByTestId('get-cash-list-panel');
+  await expect(flow).toContainText('List this loan for sale', { timeout: 60_000 });
+  await flow.getByRole('button', { name: 'Confirm in wallet' }).click();
+  await expect(flow.locator('[data-phase="measured"]')).toHaveAttribute('data-verdict', 'done', { timeout: 120_000 });
+  await expect(flow).toContainText('Listed for sale');
+  await flow.getByRole('button', { name: 'Close' }).first().click();
+  await expect(page.getByTestId('get-cash-list-closed').locator('li').first()).toHaveAttribute('data-code', 'SaleOfferAlreadyExists', { timeout: 90_000 });
+});
+
+test('a buyer reads every asset of a listed basket loan, signs them and becomes its lender', async ({ launchWallet }) => {
+  test.setTimeout(300_000);
+  // The seller is the fresh lender wallet, so the suite's lender can buy.
+  const sc = scenario({ lender: 'freshLender' });
+  const loan = await openBasketLoan(sc, { lender: 'lender', borrower: 'borrower', ...terms });
+  await scenario().write('lender', WETH, TOKEN_ABI, 'deposit', [], parseEther('1'));
+  const listed = await sc.diamondWrite('lender', 'createLoanSaleOffer', [loan.loanId, BigInt(terms.rateBps), true, 3600n, 0n, maxUint256, await txDeadline(sc)]);
+  const offerId = BigInt(sc.decodeDiamondLogs(listed.logs).find((e) => e.eventName === 'OfferCreated')!.args.offerId as bigint);
+  await ageOffer(sc, offerId);
+
+  const { page } = await launchWallet('lender');
+  await page.goto(`/offers/${offerId}`);
+  await connectWallet(page);
+  const facts = page.getByTestId('offer-sale-facts');
+  await expect(facts).toContainText('The loan for sale', { timeout: 90_000 });
+  await expect(facts).toContainText('2 tLIQ');
+  await expect(facts).toContainText('3,000 mUSDC');
+  await fitsWidth(page);
+  await page.getByTestId('offer-page-take').click();
+  const review = page.locator(`.accept-offer[data-offer-id="${offerId}"]`);
+  await expect(review.locator('.receipt')).toContainText(`Buy the lender position of loan #${loan.loanId}`, { timeout: 60_000 });
+  await fitsWidth(page);
+  await review.getByTestId('accept-consent').check();
+  await review.getByRole('button', { name: 'Confirm in wallet' }).click();
+  const finish = review.locator('[data-phase="measured"]');
+  await expect(finish).toHaveAttribute('data-verdict', 'done', { timeout: 120_000 });
+  await expect(finish).toContainText(`Bought: you are the lender of loan #${loan.loanId}`);
+  expect(await held(sc, loan.loanId, loan.tliq)).toBe(parseEther(terms.tliq));
 });

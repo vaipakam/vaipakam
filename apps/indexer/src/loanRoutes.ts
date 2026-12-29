@@ -56,6 +56,7 @@ import {
   CANDLE_RANGES,
   foldRateCandles,
   type CandleFillRow,
+  recordedPrincipal,
 } from './rateCandles';
 import {
   PLACED_IN_TENOR_SQL,
@@ -1336,7 +1337,8 @@ export async function handleClaimCandidates(
  *     chainId,
  *     active, repaid, defaulted, liquidated, settled, total,  // counts
  *     erc20ActiveLoans, nftRentalsActive,
- *     volumeByAsset: { [lowercaseAddr]: principalSumDecimal },
+ *     volumeByAsset: { [lowercaseAddr]: sumOfOpeningPrincipals },
+ *     unrecordedPrincipalLoansByAsset: { [lowercaseAddr]: count },  // in no volume
  *     counting: CountingStatement,  // #3879, see figureRules.ts
  *     liquidators: LiquidatorStats,  // #3366, see liquidatorStats.ts
  *     indexer: { lastBlock, updatedAt } | null,
@@ -1452,7 +1454,9 @@ export async function handleLoansStats(req: Request, env: Env): Promise<Response
         // #3879: each row says whether it had one address on both sides
         // when it opened (figureRules.ts), so the response can count those
         // loans on their own line.
-        `SELECT l.lending_asset, l.principal,
+        // What was LENT, so the principal each loan opened with, not what is
+        // still owed on it.
+        `SELECT l.lending_asset, l.init_principal, l.init_principal_unbacked,
                 CASE WHEN ${oneAddressLoanSql('l')} THEN 1 ELSE 0 END AS one_address,
                 CASE WHEN ${partiesUnknownLoanSql('l')} THEN 1 ELSE 0 END AS parties_unknown
          FROM loans l WHERE l.chain_id = ? AND l.is_sale_vehicle = 0`,
@@ -1506,11 +1510,15 @@ export async function handleLoansStats(req: Request, env: Env): Promise<Response
     // `volume_by_asset` materialised view.
     const volumeByAsset: Record<string, bigint> = {};
     const loansByAsset: Record<string, number> = {};
+    // Loans whose opening principal the ledger has not confirmed: counted
+    // here and in `loansByAsset`, never added to the volume as a guess.
+    const unrecordedPrincipalLoansByAsset: Record<string, number> = {};
     let oneAddress = 0;
     let partiesUnknown = 0;
     for (const row of (volumeRows.results ?? []) as {
       lending_asset: string;
-      principal: string;
+      init_principal: string | null;
+      init_principal_unbacked: number;
       one_address: number;
       parties_unknown: number;
     }[]) {
@@ -1525,14 +1533,10 @@ export async function handleLoansStats(req: Request, env: Env): Promise<Response
         continue;
       }
       const key = row.lending_asset.toLowerCase();
-      try {
-        const p = BigInt(row.principal || '0');
-        volumeByAsset[key] = (volumeByAsset[key] ?? 0n) + p;
-        loansByAsset[key] = (loansByAsset[key] ?? 0) + 1;
-      } catch {
-        // Malformed principal (shouldn't happen with the indexer's
-        // BigInt-safe writer, but guard anyway). Skip the row.
-      }
+      loansByAsset[key] = (loansByAsset[key] ?? 0) + 1;
+      const p = recordedPrincipal(row);
+      if (p === null) unrecordedPrincipalLoansByAsset[key] = (unrecordedPrincipalLoansByAsset[key] ?? 0) + 1;
+      else volumeByAsset[key] = (volumeByAsset[key] ?? 0n) + p;
     }
     const volumeByAssetSerialized: Record<string, string> = {};
     for (const [k, v] of Object.entries(volumeByAsset)) {
@@ -1577,6 +1581,7 @@ export async function handleLoansStats(req: Request, env: Env): Promise<Response
       nftRentalsActive,
       volumeByAsset: volumeByAssetSerialized,
       loansByAsset,
+      unrecordedPrincipalLoansByAsset,
       // #3879: no value total and no rate here. The former
       // `averageInterestRateBps` was one mean over every loan, mixing
       // lending assets and terms, and counted one-address loans; nothing
@@ -1755,13 +1760,17 @@ export async function handleLoansRecent(req: Request, env: Env): Promise<Respons
  *       {
  *         t: <unix-seconds at bucket start>,
  *         principalByAsset: { [lowercaseAddr]: decimal-string },
- *         interestByAsset:  { [lowercaseAddr]: decimal-string }
+ *         interestByAsset:  { [lowercaseAddr]: decimal-string },
+ *         unrecordedTermsLoans: <loans of the bucket whose opening terms
+ *                                are not confirmed, in neither sum>
  *       },
  *       …
  *     ]
  *   }
  *
- * Interest is `principal × interest_rate_bps / 10_000` summed at the
+ * Both sums are of what each loan OPENED with: what is still owed on it, and
+ * a rate agreed later, belong to no bucket of openings.
+ * Interest is `principal × rate / 10_000` summed at the
  * bucket level — matches the lifetime-interest approximation the
  * frontend's chart used pre-refactor.
  */
@@ -1794,17 +1803,21 @@ export async function handleLoansTimeseries(
     // (`asset_type = 0`) matches the frontend's exclusion of NFT
     // rentals from USD time-series — those have no oracle price.
     const rows = await env.DB.prepare(
-      `SELECT start_at, lending_asset, principal, interest_rate_bps
+      // A sale's bookkeeping row is no opening (see /loans/stats).
+      `SELECT start_at, lending_asset, init_principal, init_principal_unbacked,
+              init_rate_bps, init_terms_unbacked
        FROM loans
-       WHERE chain_id = ? AND asset_type = 0 AND start_at >= ?
+       WHERE chain_id = ? AND asset_type = 0 AND is_sale_vehicle = 0 AND start_at >= ?
        ORDER BY start_at ASC`,
     )
       .bind(chainId, fromSec)
       .all<{
         start_at: number;
         lending_asset: string;
-        principal: string;
-        interest_rate_bps: number;
+        init_principal: string | null;
+        init_principal_unbacked: number;
+        init_rate_bps: number | null;
+        init_terms_unbacked: number;
       }>();
 
     // Bucket by day (or hour for 24h). Per-asset BigInt
@@ -1812,6 +1825,7 @@ export async function handleLoansTimeseries(
     // otherwise eat the low-end digits of 18-decimal token sums.
     const principalByBucket = new Map<number, Map<string, bigint>>();
     const interestByBucket = new Map<number, Map<string, bigint>>();
+    const unrecordedByBucket = new Map<number, number>();
     for (const row of rows.results ?? []) {
       if (
         !row.lending_asset ||
@@ -1822,18 +1836,14 @@ export async function handleLoansTimeseries(
       }
       const t = Math.floor(row.start_at / bucketSec) * bucketSec;
       const asset = row.lending_asset.toLowerCase();
-      let principal: bigint;
-      try {
-        principal = BigInt(row.principal || '0');
-      } catch {
+      const principal = recordedPrincipal(row);
+      if (principal === null || row.init_terms_unbacked !== 0 || row.init_rate_bps === null) {
+        unrecordedByBucket.set(t, (unrecordedByBucket.get(t) ?? 0) + 1);
         continue;
       }
-      // Lifetime interest approximation matches the pre-refactor
-      // frontend behaviour: principal × rate-bps / 10_000. Real-time
-      // accrual / partial-repay refinements live further down the
-      // chart pipeline; the bucket sum is a "potential interest at
-      // origination" lens, deliberately simple.
-      const interest = (principal * BigInt(row.interest_rate_bps || 0)) / 10_000n;
+      // Deliberately simple: the interest the opening terms could earn, not
+      // an accrual.
+      const interest = (principal * BigInt(row.init_rate_bps)) / 10_000n;
 
       let pBucket = principalByBucket.get(t);
       if (!pBucket) {
@@ -1850,7 +1860,7 @@ export async function handleLoansTimeseries(
       iBucket.set(asset, (iBucket.get(asset) ?? 0n) + interest);
     }
 
-    const buckets = Array.from(principalByBucket.keys())
+    const buckets = Array.from(new Set([...principalByBucket.keys(), ...unrecordedByBucket.keys()]))
       .sort((a, b) => a - b)
       .map((t) => {
         const principalByAsset: Record<string, string> = {};
@@ -1861,7 +1871,7 @@ export async function handleLoansTimeseries(
         for (const [k, v] of interestByBucket.get(t) ?? new Map()) {
           interestByAsset[k] = v.toString();
         }
-        return { t, principalByAsset, interestByAsset };
+        return { t, principalByAsset, interestByAsset, unrecordedTermsLoans: unrecordedByBucket.get(t) ?? 0 };
       });
 
     return jsonResponse({ chainId, range: rangeRaw, buckets });

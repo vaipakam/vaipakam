@@ -537,17 +537,17 @@ describe('statement rows: review round 1 (#4106)', () => {
   it('states an internal match per loan, from the one event, for every party', () => {
     const rows = (w: string, events = match()) =>
       buildStatement(input(w, events, twoLoans())).rows.map((r) => [r.loanId, r.kind, r.direction, r.asset, r.amount]);
-    // Loan 1's lender is paid its leg less the matcher's incentive; its borrower's debt is cleared by the leg
+    // Loan 1's lender is paid its leg less the matcher's incentive; its borrower's debt is cleared by that much
     // and its collateral pays loan 2's leg.
     expect(rows(LENDER)).toEqual([[1, 'Internal match proceeds received', 'in', USDC, '990']]);
     expect(rows(BORROWER)).toEqual([
-      [1, 'Debt settled by internal match', 'out', USDC, '1000'],
+      [1, 'Debt settled by internal match', 'out', USDC, '990'],
       [1, 'Collateral handed over (match)', 'out', WETH, '40'],
     ]);
     // Loan 2, filed under loan 1, is stated for its own holders.
     expect(rows(OTHER_L)).toEqual([[2, 'Internal match proceeds received', 'in', WETH, '39']]);
     expect(rows(OTHER_B)).toEqual([
-      [2, 'Debt settled by internal match', 'out', WETH, '40'],
+      [2, 'Debt settled by internal match', 'out', WETH, '39'],
       [2, 'Collateral handed over (match)', 'out', USDC, '1000'],
     ]);
     expect(rows(MATCHER)).toEqual([
@@ -590,10 +590,11 @@ describe('statement rows: review round 1 (#4106)', () => {
     ]);
     const lenderIn = buildStatement(input(LENDER, events, twoLoans())).rows.reduce((t, r) => t + BigInt(r.amount!) - BigInt(r.fee ?? '0'), 0n);
     expect(lenderIn).toBe(990n);
-    // The borrower's debt row is the leg less the interest, which its own row states: 1,010 in all.
+    // The borrower's debt row is the leg less the interest, which its own row states: 1,000 in all.
+    // The matcher's 10 clears no debt.
     expect(rows(BORROWER)).toEqual([
       [1, 'Interest paid', 'out', '100', null],
-      [1, 'Debt settled by internal match', 'out', '910', null],
+      [1, 'Debt settled by internal match', 'out', '900', null],
       [1, 'Collateral handed over (match)', 'out', '40', null],
     ]);
     // The other loan's leg booked no interest, so its rows are the event's figures.
@@ -1601,24 +1602,41 @@ describe('statement rows: review round 20 (#4106)', () => {
 
 });
 
+describe('statement rows: a part repayment is its payer’s', () => {
+  const tx = '0x' + '7f'.repeat(32);
+  const OTHER = '0x' + 'a7'.repeat(20);
+  const paidBy = (payer: string) => [
+    ev('LoanInterestPaid', { asset: USDC, gross: '5' }, { tx }),
+    ev('PartialRepaid', { payer, amountRepaid: '100', newPrincipal: '850', accruedInterest: '0' }, { tx }),
+  ];
+  const out = (w: string, payer: string) =>
+    buildStatement(input(w, paidBy(payer))).rows.filter((r) => r.direction === 'out').map((r) => [r.kind, r.amount]);
+  const both = [['Interest paid', '5'], ['Principal repaid', '100']];
+
+  it('is in the statement of the wallet that paid it, never in the borrower’s when somebody else paid', () => {
+    expect(out(OTHER, OTHER)).toEqual(both);
+    expect(out(BORROWER, OTHER)).toEqual([]);
+    expect(out(BORROWER, BORROWER)).toEqual(both);
+    // The lender's side receives it either way.
+    expect(buildStatement(input(LENDER, paidBy(OTHER))).rows.map((r) => [r.direction, r.amount])).toEqual([['in', '5'], ['in', '100']]);
+  });
+});
+
 describe('statement rows: review round 22 (#4106)', () => {
   it('says a row placed by holding alone may be a replaced account’s replacement wallet’s', () => {
     const tx = '0x' + '7c'.repeat(32);
     const retire = ev('ProtectionApplied', { account: BORROWER, enabled: true, locked: false, retired: true, delaySeconds: 0 }, { block: 90, loanId: null });
+    // Interest no event of its transaction names a payer for.
     const before = [
       ev('LoanInterestPaid', { asset: USDC, gross: '3' }, { tx: '0x' + '7d'.repeat(32), block: 80 }),
-      ev('PartialRepaid', { amountRepaid: '50', newPrincipal: '950', accruedInterest: '3' }, { tx: '0x' + '7d'.repeat(32), block: 80 }),
     ];
     const after = [
       ev('LoanInterestPaid', { asset: USDC, gross: '5' }, { tx, block: 100 }),
-      ev('PartialRepaid', { amountRepaid: '100', newPrincipal: '850', accruedInterest: '5' }, { tx, block: 100 }),
     ];
     const rows = buildStatement(input(BORROWER, [...before, retire, ...after])).rows.filter((r) => r.direction === 'out');
     expect(rows.map((r) => [r.amount, r.markCodes.includes('account-replaced')])).toEqual([
       ['3', false],
-      ['50', false],
       ['5', true],
-      ['100', true],
     ]);
     // A payer the chain names is never so marked.
     const named = [

@@ -8,7 +8,7 @@
  * inventing one from a price it does not have.
  */
 import { ADMIN, DIAMOND, ERC20, MOCKS, OWNER, POSTURE, VENUE_ROUTE, borrower, f18, lender, outsider, parseUnits, pub, rpc, tx } from '../lib/chain.mjs';
-import { ABIS, FORCED_SALE_KIND, approveDiamond, txValidUntil, createOfferArgs, acceptOffer, createOffer, forcedSaleQuote, mint, offerParams, read } from '../lib/flow.mjs';
+import { ABIS, FORCED_SALE_KIND, approveDiamond, txValidUntil, simulateCreateOffer, acceptOffer, createOffer, forcedSaleQuote, mint, offerParams, read, loanGraceSeconds } from '../lib/flow.mjs';
 import { sendAs, warpDays } from '../lib/impersonate.mjs';
 import { simulate } from '../lib/errors.mjs';
 import { check, observe, expectRefusal, requireEnvelope } from '../lib/report.mjs';
@@ -64,7 +64,7 @@ async function runGates() {
   check('A5.2', 'the admin can arm the sanctions oracle', armed.toLowerCase() === ALWAYS_SANCTIONED.toLowerCase(), `oracle=${armed}`);
 
   const params = await offerParams({ amount: parseUnits('10', 18), collateralAmount: parseUnits('0.02', 18) });
-  const tier1Create = await simulate(DIAMOND, ABIS.offerCreate, 'createOffer', await createOfferArgs(lender, params), lender.address);
+  const tier1Create = await simulateCreateOffer(lender, params);
   expectRefusal('A5.3', 'Tier-1 createOffer refuses a flagged wallet', tier1Create, 'SanctionedAddress');
 
   const tier1Vault = await simulate(DIAMOND, ABIS.vaultFactory, 'getOrCreateUserVault', [outsider.address], outsider.address);
@@ -80,7 +80,7 @@ async function runGates() {
   // once the sender reads clean (A5.5c), so the refusal is the flag's alone.
   await tx(outsider, { address: MOCKS.liquidToken2, abi: ERC20, functionName: 'mint', args: [MOCKS.mockSwapAdapter, parseUnits('1000000', 18)] }, 'fund venue');
   const loan = await read(ABIS.loan, 'getLoanDetails', [loanId]);
-  const graceSeconds = Number(await read(ABIS.config, 'getEffectiveGraceSeconds', [loanId]));
+  const graceSeconds = await loanGraceSeconds(loanId);
   await warpDays(Number(loan.durationDays) + graceSeconds / 86_400 + 1);
   // Quoted from the published plan (#2796): a sale quoted outside its range is
   // refused before the sanctions posture is even reached.
@@ -94,7 +94,7 @@ async function runGates() {
     cleanDefault.ok, cleanDefault.ok ? 'simulates clean, past term + grace' : cleanDefault.name);
   // Fresh params: A5.5b warped the chain past the first set's expiry.
   const freshParams = await offerParams({ amount: parseUnits('10', 18), collateralAmount: parseUnits('0.02', 18) });
-  const restored = await simulate(DIAMOND, ABIS.offerCreate, 'createOffer', await createOfferArgs(lender, freshParams), lender.address);
+  const restored = await simulateCreateOffer(lender, freshParams);
   check('A5.6', 'disarming the oracle restores permissionless access', restored.ok,
     restored.ok ? 'createOffer clean again' : restored.name);
 
@@ -125,7 +125,7 @@ async function runGates() {
   const [tier0, tier1] = await read(ABIS.profile, 'getKYCThresholds');
   requireEnvelope('KYC thresholds', bigNeedsKyc,
     `the probe's ${f18(bigValue)} numeraire value needs no KYC for an unverified wallet (tier0=${f18(tier0)}, tier1=${f18(tier1)})`);
-  const bigCreate = await simulate(DIAMOND, ABIS.offerCreate, 'createOffer', await createOfferArgs(lender, await offerParams(bigParams)), lender.address);
+  const bigCreate = await simulateCreateOffer(lender, await offerParams(bigParams));
   await mint(lender, MOCKS.liquidToken2, '100000');
   await approveDiamond(lender, MOCKS.liquidToken2);
   await mint(borrower, MOCKS.liquidToken, '1000');

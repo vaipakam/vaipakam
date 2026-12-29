@@ -325,7 +325,7 @@ const CLOSE_PAYER: PartyRef = {
  * Who paid the interest a LoanInterestPaid states: the caller its own
  * payment's closing event names (an ERC-20 obligation handover is paid by its
  * caller, a keeper possibly, and LoanObligationTransferred names it; so are a
- * repayment and a direct preclose). The borrower holder for a payment whose
+ * repayment, whole or in part, and a direct preclose). The borrower holder for a payment whose
  * event names no payer (it is drawn from the borrower's vault).
  */
 const INTEREST_PAYER: PartyRef = {
@@ -333,6 +333,7 @@ const INTEREST_PAYER: PartyRef = {
     { event: 'LoanObligationTransferred', arg: 'originalBorrower' },
     { event: 'LoanRepaid', arg: 'repayer' },
     { event: 'LoanPreclosedDirect', arg: 'borrower' },
+    { event: 'PartialRepaid', arg: 'payer' },
   ],
   holder: 'borrower',
   ownPayment: true,
@@ -848,18 +849,8 @@ function internalMatchRules(): RowRule[] {
             lessSellers: true,
             note: PROCEEDS_NOTE,
           },
-        ],
-      },
-      {
-        id: `InternalMatchExecuted.debt${x}`,
-        event: 'InternalMatchExecuted',
-        loanArg,
-        amount: { arg: `notional${x}` },
-        lessMatchInterest: true,
-        asset: { loan: 'principal' },
-        erc20Only: true,
-        when,
-        legs: [
+          // The debt the leg cleared is what reached the lender's side: the
+          // matcher's incentive is paid from the leg and clears no debt.
           {
             party: { holder: 'borrower' },
             direction: 'out',
@@ -1019,7 +1010,9 @@ export const ROW_RULES: readonly RowRule[] = [
     asset: { loan: 'principal' },
     erc20Only: true,
     legs: [
-      { party: { holder: 'borrower' }, direction: 'out', kind: 'Principal repaid', side: 'borrower' },
+      // Anyone not on the lender's side may pay a loan down; the event names
+      // the wallet that did.
+      { party: { arg: 'payer' }, direction: 'out', kind: 'Principal repaid', side: 'borrower' },
       { party: { holder: 'lender' }, direction: 'in', kind: 'Principal returned', side: 'lender' },
     ],
   },

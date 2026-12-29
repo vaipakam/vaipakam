@@ -172,7 +172,7 @@ export async function run() {
           // The vehicle's terms read back from the chain, the live fee stamps,
           // and the risk stamps the original loan carries on the same
           // collateral under the same configuration.
-          ...termsFromOffer(vehicle), ...(await liveStamps(vehicle.durationDays, vehicle.collateralAsset)),
+          ...termsFromOffer(vehicle), ...(await liveStamps(vehicle)),
           ...(await creationFields(accepted.receipt, offsetOfferId, vehicle.durationDays, outsider.address)),
           liquidationLtvBpsAtInit: origLoan.liquidationLtvBpsAtInit, initLtvCapBpsAtInit: origLoan.initLtvCapBpsAtInit,
           principalLiquidity: 0, collateralLiquidity: 0, prepayAmount: 0n, bufferAmount: 0n,

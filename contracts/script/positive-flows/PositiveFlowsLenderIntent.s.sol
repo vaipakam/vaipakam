@@ -4,7 +4,7 @@ pragma solidity ^0.8.29;
 import {NamedSettings} from "../lib/NamedSettings.sol";
 import {console} from "forge-std/console.sol";
 import {LenderIntentViewFacet} from "../../src/facets/LenderIntentViewFacet.sol";
-import {PositiveFlowsStaged} from "./PositiveFlowsStaged.sol";
+import {PositiveFlowsWithdrawal} from "./PositiveFlowsWithdrawal.sol";
 import {Signers} from "../lib/Signers.sol";
 import {LibVaipakam} from "../../src/libraries/LibVaipakam.sol";
 import {LibMetricsTypes} from "../../src/libraries/LibMetricsTypes.sol";
@@ -50,7 +50,7 @@ import {OfferPostCommit} from "../lib/OfferPostCommit.sol";
  *         `stage()` the broadcastable run ({PositiveFlowsStaged},
  *         `script/positive-flows/run-staged.sh`).
  */
-contract PositiveFlowsLenderIntent is PositiveFlowsStaged {
+contract PositiveFlowsLenderIntent is PositiveFlowsWithdrawal {
     /// @dev What a scenario's first step leaves for its second.
     string private constant REQUEST = "request";
     string private constant SWITCH_WAS_ON = "intentSwitchWasOn";
@@ -81,13 +81,14 @@ contract PositiveFlowsLenderIntent is PositiveFlowsStaged {
     ///      fill and carry on. A slot fill is refused unless the pair is calm
     ///      against the last two HOURLY checkpoints (LibPairCalm, on by
     ///      default for every slot), so the first two steps each write the
-    ///      hour's checkpoint and the next step waits for the next hour.
+    ///      hour's checkpoint and the next step waits for the next hour. The last
+    ///      step releases the withdrawal, when a limit queued it.
     function _stepCount(uint256) internal pure override returns (uint256) {
-        return 3;
+        return 4;
     }
 
     /// @dev The first step turns the intent switch on for the scenario when
-    ///      it is off, and the last puts it back: the scenario's whole run,
+    ///      it is off, and the third puts it back: every fill the scenario makes,
     ///      across stages, is under it, and no other scenario runs in between
     ///      ({PositiveFlowsStaged}).
     function _runStep(uint256 index, uint256 step) internal override {
@@ -106,6 +107,7 @@ contract PositiveFlowsLenderIntent is PositiveFlowsStaged {
             return;
         }
         if (step == 1) return _checkpointThisHour();
+        if (step == 3) return _releaseIfQueued(lenderKey, lender, usdc, index == 0 ? "PF-072" : "PF-074");
         _checkpointThisHour();
         if (index == 0) _intentLifecycle();
         else _intentRoll();
@@ -164,14 +166,7 @@ contract PositiveFlowsLenderIntent is PositiveFlowsStaged {
 
         // PF-072: withdrawing the balance returns it to the wallet while the
         // slot's one loan runs on.
-        uint256 walletBefore = usdc.balanceOf(lender);
-        vm.startBroadcast(lenderKey);
-        LendingBalanceFacet(diamond).withdrawLendingBalance(lender, address(usdc), MAX_EXPOSURE - LOAN_AMOUNT, lender, MAX_EXPOSURE - LOAN_AMOUNT);
-        vm.stopBroadcast();
-        require(
-            usdc.balanceOf(lender) - walletBefore == MAX_EXPOSURE - LOAN_AMOUNT,
-            "PF-072: the withdrawn balance should reach the lender's wallet"
-        );
+        _withdrawBalance(MAX_EXPOSURE - LOAN_AMOUNT, "PF-072");
         require(_intentCapital() == 0, "PF-072: no balance should remain set aside");
         require(
             _livePrincipal() == LOAN_AMOUNT,
@@ -193,7 +188,9 @@ contract PositiveFlowsLenderIntent is PositiveFlowsStaged {
     ///      consumed. The owner then winds the intent down.
     function _openRoll() internal {
         _setIntent();
-        _fundIntent(LOAN_AMOUNT);
+        // What a loan returns goes back into the balance only under the
+        // renewal terms its owner signed with it, the interest included.
+        _fundIntent(LOAN_AMOUNT, 2 * LOAN_AMOUNT, true, uint64(block.timestamp + 30 days));
         _keep(REQUEST, _postIntentRequest());
     }
 
@@ -221,15 +218,30 @@ contract PositiveFlowsLenderIntent is PositiveFlowsStaged {
         // Wind down: pause, withdraw everything, and the borrower claims.
         vm.startBroadcast(lenderKey);
         LenderIntentFacet(diamond).cancelLenderIntent(address(usdc), address(weth), 0);
-        LendingBalanceFacet(diamond).withdrawLendingBalance(lender, address(usdc), proceeds, lender, proceeds);
         vm.stopBroadcast();
-        require(usdc.balanceOf(lender) - walletBefore == proceeds, "PF-074: the rolled balance should be withdrawable");
+        _withdrawBalance(proceeds, "PF-074");
+        require(_intentCapital() == 0, "PF-074: no balance should remain set aside");
         vm.startBroadcast(borrowerKey);
         ClaimFacet(diamond).claimAsBorrower(loanId);
         vm.stopBroadcast();
     }
 
     // ─── Helpers ──────────────────────────────────────────────────────────
+
+    /// @dev The lender takes `amount` of its lending balance out to its own
+    ///      wallet: paid now, or queued whole and released by the last step.
+    function _withdrawBalance(uint256 amount, string memory id) internal {
+        _withdrawOrQueue(
+            lenderKey,
+            lender,
+            usdc,
+            amount,
+            abi.encodeCall(
+                LendingBalanceFacet.withdrawLendingBalance, (lender, address(usdc), amount, lender, amount)
+            ),
+            id
+        );
+    }
 
     function _setIntentSwitch(bool enabled) internal {
         Signers.start(adminSigner);
@@ -263,6 +275,11 @@ contract PositiveFlowsLenderIntent is PositiveFlowsStaged {
     ///      So the wallet pays at most `amount`, what it pays lands in the
     ///      vault, and the lending balance rises by exactly `amount`.
     function _fundIntent(uint256 amount) internal {
+        _fundIntent(amount, 0, false, 0);
+    }
+
+    /// @dev As above, with the renewal terms the owner signs.
+    function _fundIntent(uint256 amount, uint256 renewCeiling, bool renewInterest, uint64 renewUntil) internal {
         uint256 walletBefore = usdc.balanceOf(lender);
         uint256 vaultBefore = _vaultBalance(usdc, lender);
         uint256 capitalBefore = _intentCapital();
@@ -276,10 +293,12 @@ contract PositiveFlowsLenderIntent is PositiveFlowsStaged {
                 (
                     address(usdc),
                     amount,
-                    0,
-                    false,
-                    0,
-                    OfferPostCommit.lendingBalanceProof(lenderKey, diamond, address(usdc), amount)
+                    renewCeiling,
+                    renewInterest,
+                    renewUntil,
+                    OfferPostCommit.lendingBalanceProof(
+                        lenderKey, diamond, address(usdc), amount, renewCeiling, renewInterest, renewUntil
+                    )
                 )
             )
         );

@@ -65,7 +65,7 @@ test('each side collects its payout of a repaid loan: the lender from the loan p
     await expect(receipt).toContainText(/0\.05\d* WETH/);
     await expect(receipt).toContainText('Your vault, as your own funds, free to withdraw');
     await expect(receipt).toContainText('You can withdraw them from Vault.');
-    await expect(receipt).toContainText('Claiming closes your side. Your position token stays in your wallet as a receipt.');
+    await expect(receipt).toContainText('Your side closes once every payout has reached your vault. Your position token stays in your wallet as a receipt.');
     await expect(receipt).toContainText('If the protocol pauses before this confirms, it is refused and nothing moves.');
     await expect(receipt).toContainText('Wallet prompts: 1');
     // "Claim and withdraw": the review states the two steps.

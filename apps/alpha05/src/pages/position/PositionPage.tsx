@@ -398,7 +398,7 @@ function LoanBody({ loanId, view: v, own, chain, meta }: { loanId: bigint; view:
       )}
 
       {live && erc20 && role !== null && (role.lender || role.borrower) && (
-        <LoanStatement role={role} durationDays={l.durationDays} fullTermInterest={l.useFullTermInterest} chain={chain} loan={cashLoanOf(loanId, v)} basket={isBasketLoan(l)} />
+        <LoanStatement role={role} durationDays={l.durationDays} fullTermInterest={l.useFullTermInterest} chain={chain} loan={cashLoanOf(loanId, v)} />
       )}
       {/* Only while the protocol takes a full repayment; an answer not read hides nothing. */}
       {erc20 && role?.borrower === true && repayOpen({ status: l.status, repayWindow: v.repayWindow, graceEnd: v.deadlines?.graceEnd ?? null, chainNow: v.chainNow }) !== false && (

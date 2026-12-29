@@ -57,7 +57,7 @@ test('Telegram is linked with a code, proven by a test alert, and unlinked, each
   const me = account.address;
   await openChannels(page);
   const card = page.getByTestId('alert-telegram');
-  await expect(card.getByTestId('alert-telegram-state')).toContainText('This browser has not linked Telegram for this wallet on Base Sepolia.');
+  await expect(card.getByTestId('alert-telegram-state')).toContainText('This browser has no record of linking Telegram for this wallet on Base Sepolia.');
   await expect(page.getByTestId('alert-channels')).toContainText('The alert service stores this wallet, this network, your alert settings');
 
   await card.getByTestId('alert-telegram-link').click();

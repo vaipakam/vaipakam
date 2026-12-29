@@ -315,7 +315,11 @@ contract MeshThreeChainE2ETest is Test {
         IDiamondCut(d).diamondCut(cuts, address(0), "");
 
         AccessControlFacet(d).initializeAccessControl();
+        // Opened as a test network opens, without the launch gate, which these
+        // hand-built Diamonds don't have and this suite is not about.
+        vm.chainId(84_532);
         AdminFacet(d).unpause();
+        vm.chainId(chainId);
 
         VPFIToken impl = new VPFIToken();
         VPFIToken token = VPFIToken(

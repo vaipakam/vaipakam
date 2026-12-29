@@ -235,7 +235,7 @@ contract PositiveFlowsBasicLifecycle is PositiveFlowsStaged {
             p.collateralAssetType = LibVaipakam.AssetType.ERC721;
             p.collateralTokenId = 110; // the borrower's
             vm.startBroadcast(borrowerKey);
-            nft721.approve(diamond, 110);
+            _sendNftToVault(borrower, LibVaipakam.AssetType.ERC721, address(nft721), 110, 1);
             uint256 posted = OfferPostCommit.post(borrowerKey, diamond, p, type(uint64).max);
             vm.stopBroadcast();
             console.log("Borrower offer with ERC-721 collateral:", posted);
@@ -260,7 +260,7 @@ contract PositiveFlowsBasicLifecycle is PositiveFlowsStaged {
             p.collateralTokenId = 1;
             p.collateralQuantity = 10;
             vm.startBroadcast(borrowerKey);
-            nft1155.setApprovalForAll(diamond, true);
+            _sendNftToVault(borrower, LibVaipakam.AssetType.ERC1155, address(nft1155), 1, 10);
             uint256 posted = OfferPostCommit.post(borrowerKey, diamond, p, type(uint64).max);
             vm.stopBroadcast();
             console.log("Borrower offer with ERC-1155 collateral:", posted);
@@ -306,8 +306,7 @@ contract PositiveFlowsBasicLifecycle is PositiveFlowsStaged {
         p.quantity = quantity;
 
         vm.startBroadcast(newLenderKey);
-        if (assetType == LibVaipakam.AssetType.ERC721) nft721.approve(diamond, tokenId);
-        else nft1155.setApprovalForAll(diamond, true);
+        _sendNftToVault(newLender, assetType, nft, tokenId, quantity);
         uint256 offerId = OfferPostCommit.post(newLenderKey, diamond, p, type(uint64).max);
         vm.stopBroadcast();
         console.log("Lender rental offer:", offerId);

@@ -12,7 +12,6 @@
 import { erc20Abi, parseEther } from 'viem';
 import { openLoan, WETH } from '@vaipakam/anvil-harness/lending';
 import { TOKEN_ABI } from '@vaipakam/anvil-harness/scenarioChain';
-import { fundBorrowingReserveSigned } from '@vaipakam/anvil-harness/vaultFunding';
 import type { Page } from '@playwright/test';
 import { scenario } from '../lib/chain';
 import { connectWallet, expect, test } from '../lib/wallet';
@@ -23,15 +22,18 @@ async function fitsWidth(page: Page): Promise<void> {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 }
 
-/** A 6% loan for 30 days whose borrower has set enough aside to pay the
- *  interest and the opening fee of a change. */
-async function openWithReserve() {
+/** A 6% loan for 30 days whose borrower keeps enough free in their vault to
+ *  pay the interest and the opening fee of a change. */
+async function openWithFunds() {
   const sc = scenario();
   const { loanId } = await openLoan(sc, { lender: 'lender', borrower: 'borrower', principalWeth: '0.3', collateralTliq: '1500', rateBps: 600, days: 30 });
-  const reserve = parseEther('0.05');
+  const funds = parseEther('0.05');
   await sc.write('borrower', WETH, TOKEN_ABI, 'deposit', [], parseEther('0.1'));
-  await sc.write('borrower', WETH, erc20Abi, 'approve', [sc.diamond, reserve]);
-  await fundBorrowingReserveSigned(sc, 'borrower', { asset: WETH, amount: reserve, borrowingId: 0n, loanId, kind: 0 });
+  await sc.write('borrower', WETH, erc20Abi, 'approve', [sc.diamond, funds]);
+  await sc.diamondWrite('borrower', 'depositToVault', [0, WETH, 0n, funds]);
+  // Free balance pays for a change only once the borrower side has been held
+  // for the withdrawal delay (a day).
+  await sc.warp(25 * 3_600);
   return { sc, loanId };
 }
 
@@ -60,7 +62,7 @@ async function borrowerAgrees(page: Page): Promise<void> {
 
 test('both sides agree to the same terms, and the second agreement changes the loan', async ({ launchWallet }) => {
   test.setTimeout(300_000);
-  const { sc, loanId } = await openWithReserve();
+  const { sc, loanId } = await openWithFunds();
   const before = await sc.read<LoanRead>('getLoanDetails', [loanId]);
 
   const b = await launchWallet('borrower');
@@ -112,7 +114,7 @@ test('both sides agree to the same terms, and the second agreement changes the l
 
 test('an agreement can be taken back, and a payment on the loan ends one', async ({ launchWallet }) => {
   test.setTimeout(300_000);
-  const { sc, loanId } = await openWithReserve();
+  const { sc, loanId } = await openWithFunds();
   const { page } = await launchWallet('borrower');
   await openPosition(page, loanId);
   await borrowerAgrees(page);

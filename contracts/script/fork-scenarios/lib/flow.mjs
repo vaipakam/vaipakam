@@ -15,7 +15,7 @@
  *    default path, after which a wall-clock expiry is already in the past and
  *    every later offer dies on `OfferExpiryInPast`.
  */
-import { keccak256, encodeAbiParameters, getContractAddress, maxUint256, pad, toFunctionSelector } from 'viem';
+import { decodeFunctionResult, encodeFunctionData, keccak256, encodeAbiParameters, getContractAddress, maxUint256, pad, toFunctionSelector } from 'viem';
 import {
   DIAMOND,
   ERC20,
@@ -34,7 +34,10 @@ import {
 import { simulate } from './errors.mjs';
 import { nameRevert } from './selectors.mjs';
 import { check, expectLedger, requireEnvelope } from './report.mjs';
-import { acceptFields, acceptValues, offerFields, offerValues, requireEveryField } from './terms.mjs';
+import {
+  CHAIN_ASSIGNED_AT_CREATION, acceptFields, acceptValues, creationClock, loanFields, namedStep, offerFields, offerValues, openingStamps,
+  requireEveryField, stakeOf, termsFromOffer,
+} from './terms.mjs';
 // #2796 — the one quoting rule (the middle of the plan's accepted range), the
 // same plain-Node copy the app's live drives use; its own test pins it to
 // `forcedSaleQuoteAmount` in `@vaipakam/lib/routeBuilder`.
@@ -47,11 +50,14 @@ export const ABIS = {
   offerCreate: abi('OfferCreateFacet'),
   offerAccept: abi('OfferAcceptFacet'),
   loan: abi('LoanFacet'),
+  loanClock: abi('LoanClockFacet'),
   metrics: abi('MetricsFacet'),
   positionWorth: abi('PositionWorthFacet'),
   risk: abi('RiskFacet'),
   repay: abi('RepayFacet'),
   vaultFactory: abi('VaultFactoryFacet'),
+  multicall: abi('MulticallFacet'),
+  concentration: abi('CollateralConcentrationFacet'),
   claim: abi('ClaimFacet'),
   defaulted: abi('DefaultedFacet'),
   preclose: abi('PrecloseFacet'),
@@ -303,30 +309,16 @@ async function isCarryOver(creator, p) {
   return lien.user !== ZERO && !lien.released;
 }
 
-/** What posting `p` sets aside: the header's asset, token id and amount. */
+/** What posting `p` sets aside, with the two facts that need the chain read here. */
 async function offerStake(creator, p) {
-  const big = (v) => BigInt(v ?? 0);
-  const erc20Loan = Number(p.assetType) === ERC20_ASSET;
-  if (Number(p.offerType) === LENDER) {
-    if (erc20Loan) return [p.lendingAsset, 0n, big(p.amountMax) === 0n ? big(p.amount) : big(p.amountMax)];
-    return [p.lendingAsset, big(p.tokenId), Number(p.assetType) === ERC721_ASSET ? 1n : big(p.quantity)];
-  }
-  if (!erc20Loan) {
-    const prepay = big(p.amount) * big(p.durationDays);
-    return [p.prepayAsset, 0n, prepay + (prepay * (await rentalBufferBps())) / 10_000n];
-  }
-  if (Number(p.collateralAssetType) !== ERC20_ASSET) {
-    return [p.collateralAsset, big(p.collateralTokenId),
-      Number(p.collateralAssetType) === ERC721_ASSET ? 1n : big(p.collateralQuantity)];
-  }
-  if (await isCarryOver(creator, p)) return [p.collateralAsset, 0n, 0n];
-  return [p.collateralAsset, 0n, big(p.collateralAmountMax) === 0n ? big(p.collateralAmount) : big(p.collateralAmountMax)];
+  return stakeOf(p, { carryOver: await isCarryOver(creator, p), rentalBufferBps: await rentalBufferBps() });
 }
 
 /**
  * The full `createOffer` argument list for `creator` posting `p`: the offer,
  * its `validUntil`, and the creator's signed `OfferPost` commitment in its
- * vault's EIP-712 domain. Use for every write and dry run of `createOffer`.
+ * vault's EIP-712 domain. Send or simulate it through `sendOwnStep` /
+ * `simulateOwnStep`, which name the creator's settings.
  *
  * `takeoverLoanId` names the loan a takeover offer agrees to take over
  * (`createTakeoverOffer`): the commitment is then a `TakeoverPost`, which
@@ -350,14 +342,45 @@ export async function createOfferArgs(creator, p, takeoverLoanId) {
   return takeover ? [takeoverLoanId, ...args] : args;
 }
 
+/**
+ * VLT-752: a step that puts more of `owner`'s money to work names the present
+ * version of the owner's vault settings in the same transaction, once there is
+ * one (`script/lib/NamedSettings.sol` states the same rule). Below version 1
+ * the step goes direct; after that it is the second call of a `multicall`
+ * whose first is `nameSettingsVersion`. A refusal comes back as the step's
+ * own: the multicall re-raises it unchanged.
+ */
+async function ownStep(owner, facetAbi, functionName, args) {
+  const version = await read(ABIS.vaultFactory, 'settingsVersion', [owner.address]);
+  return namedStep({ codec: { decodeFunctionResult, encodeFunctionData }, version, owner: owner.address, vaultFactoryAbi: ABIS.vaultFactory, multicallAbi: ABIS.multicall, facetAbi, functionName, args });
+}
+
+/** Dry-run such a step as `owner` sends it; `result` is the step's own return data. */
+export async function simulateOwnStep(owner, facetAbi, functionName, args) {
+  const step = await ownStep(owner, facetAbi, functionName, args);
+  const sim = await simulate(DIAMOND, step.abi, step.functionName, step.args, owner.address);
+  return sim.ok ? { ...sim, result: step.result(sim.result) } : sim;
+}
+
+/** Send such a step from `owner`. */
+export async function sendOwnStep(owner, facetAbi, functionName, args) {
+  const { abi: stepAbi, functionName: entry, args: stepArgs } = await ownStep(owner, facetAbi, functionName, args);
+  return tx(owner, { address: DIAMOND, abi: stepAbi, functionName: entry, args: stepArgs }, functionName);
+}
+
+/** Dry-run `creator` posting `p`, exactly as `createOffer` would send it. */
+export async function simulateCreateOffer(creator, p) {
+  return simulateOwnStep(creator, ABIS.offerCreate, 'createOffer', await createOfferArgs(creator, p));
+}
+
 /** Post an offer; with `takeoverLoanId`, a borrower's offer to take over that loan. */
 export async function createOffer(creator, overrides = {}, takeoverLoanId) {
   const functionName = takeoverLoanId === undefined ? 'createOffer' : 'createTakeoverOffer';
   const offer = await offerParams(overrides);
   const args = await createOfferArgs(creator, offer, takeoverLoanId);
-  const sim = await simulate(DIAMOND, ABIS.offerCreate, functionName, args, creator.address);
+  const sim = await simulateOwnStep(creator, ABIS.offerCreate, functionName, args);
   if (!sim.ok) { requireAdmissible('offer', sim.name); throw new Error(`${functionName} would revert: ${sim.name}`); }
-  const receipt = await tx(creator, { address: DIAMOND, abi: ABIS.offerCreate, functionName, args }, functionName);
+  const receipt = await sendOwnStep(creator, ABIS.offerCreate, functionName, args);
   return { offerId: BigInt(sim.result), offer, gas: receipt.gasUsed };
 }
 
@@ -444,7 +467,12 @@ export async function acceptStoredOffer(offerId, acceptor, overrides = {}) {
   // the signed terms must carry that link — otherwise the accept refuses
   // `OfferTermsMismatch(24)` against a value the chain already knows.
   const linkedLoanId = await read(ABIS.offerCancel, 'getOfferLinkedLoanId', [offerId]).catch(() => 0n);
-  return acceptOffer(offerId, stored, acceptor, { address: stored.creator }, { linkedLoanId, ...overrides });
+  // The buyer of a listed loan signs the loan's own due date. A sale vehicle
+  // is a borrower offer; the other linked vehicle, an offset, is a lender's.
+  const dueBy = linkedLoanId !== 0n && Number(stored.offerType) !== LENDER
+    ? (await read(ABIS.loanClock, 'getLoanDeadlines', [linkedLoanId]))[2]
+    : stored.dueBy;
+  return acceptOffer(offerId, stored, acceptor, { address: stored.creator }, { linkedLoanId, dueBy, ...overrides });
 }
 
 /**
@@ -545,6 +573,21 @@ export async function openLoan({ lender, borrower, borrowerCanRepayFromWallet = 
  * later against a party that was never being watched. This helper is the one
  * place that shape is handled: ensure, re-read, and refuse a zero.
  */
+const NFT_SEND = [{ type: 'function', name: 'safeTransferFrom', inputs: [{ type: 'address' }, { type: 'address' }, { type: 'uint256' }, { type: 'bytes' }], outputs: [], stateMutability: 'nonpayable' }];
+
+/**
+ * `owner` sends ERC-721 `tokenId` to its own vault, which is the only way an
+ * NFT gets there (VLT-081): no step of the platform takes one from a wallet.
+ * The send states the version of the owner's vault settings (VLT-752) and
+ * names no commitment.
+ */
+export async function sendNftToVault(owner, nft, tokenId) {
+  const vault = await vaultAddressFor(owner);
+  const version = await read(ABIS.vaultFactory, 'settingsVersion', [owner.address]);
+  const shown = encodeAbiParameters([{ type: 'bytes32' }, { type: 'uint256' }], [pad('0x'), version]);
+  return tx(owner, { address: nft, abi: NFT_SEND, functionName: 'safeTransferFrom', args: [owner.address, vault, tokenId, shown] }, 'send nft to vault');
+}
+
 export async function vaultAddressFor(account) {
   let address = await read(ABIS.vaultFactory, 'getUserVaultAddress', [account.address]);
   if (address === ZERO) {
@@ -733,12 +776,7 @@ export function forcedCloseWaterfall({ proceeds, incentiveBps, handlingBps, trea
  * without an edit here and none is hand-picked out — plus each position NFT's
  * holder and every field of the collateral lien.
  */
-const LOAN_FIELDS = (() => {
-  const fn = ABIS.loan.find((e) => e.type === 'function' && e.name === 'getLoanDetails');
-  const comps = fn?.outputs?.[0]?.components;
-  if (!comps?.length) throw new Error('fork-scenarios: could not read getLoanDetails\'s Loan tuple from LoanFacet.json');
-  return comps.map((c) => c.name);
-})();
+const LOAN_FIELDS = loanFields(ABIS.loan);
 const LIEN_FIELDS = ['lienUser', 'lienAsset', 'lienTokenId', 'lienAmount', 'lienAssetType', 'lienReleased'];
 
 /**
@@ -792,38 +830,16 @@ export const bothNfts = (status) => ({ lenderNftStatus: status, borrowerNftStatu
 export const NFT_LOCK = { None: 0, PrecloseOffset: 1, EarlyWithdrawalSale: 2, PrepayCollateralListing: 3, SwapToRepayIntent: 4 };
 
 /**
- * The only fields a created position may leave unstated: the identifiers the
- * chain mints (the loan id and the two token ids), which nothing fixes in
- * advance. Every other field — terms, parties, NFTs, lien, fee stamps, and the
- * creation clock and counters (`creationFields`) — must be stated.
- */
-export const CHAIN_ASSIGNED_AT_CREATION = ['id', 'lenderTokenId', 'borrowerTokenId'];
-
-/**
  * The creation-time fields of a loan opened by accepting `offerId` in the
  * transaction `receipt`, called by `acceptor`: the clock starts at the fill
- * block, the retired remaining-day slot (#3169) is never written and reads
- * zero for the life of the loan, every running counter is zero (a rental's
- * deduction clock too, on an ERC-20 loan), the accept's
- * caller is the matcher, and both parties' consent is recorded.
+ * block (`creationClock`), the accept's caller is the matcher, and both
+ * position NFTs read "Loan Initiated", unlocked, each naming this loan and its
+ * own side.
  */
 export async function creationFields(receipt, offerId, durationDays, acceptor, { rental = false } = {}) {
   const at = BigInt((await pub.getBlock({ blockNumber: receipt.blockNumber })).timestamp);
   return {
-    offerId, startTime: at, interestAccrualStart: at, retiredInterestRemainingDays: 0n,
-    // `lastDeductTime` is an NFT rental's daily-deduction clock; an ERC-20
-    // loan has no daily deduction, so it stays unset.
-    lastPeriodicInterestSettledAt: at, lastDeductTime: rental ? at : 0n,
-    interestSettled: 0n,
-    // #3649 — the term the opening fee paid for, counted from the start. An
-    // NFT rental pays no opening fee, so it records none.
-    lifTermOrigin: rental ? 0n : at, lifPaidDays: rental ? 0 : Number(durationDays),
-    // No scenario links an offer's rate to a reference.
-    rateFromLink: false,
-    lenderDiscountAccAtInit: 0n, borrowerDiscountAccAtInit: 0n,
-    matcher: acceptor, lenderNotifBilled: false, borrowerNotifBilled: false, riskAndTermsConsentFromBoth: true,
-    // Both position NFTs: "Loan Initiated" from the fill, unlocked, and each
-    // naming this loan and its own side.
+    ...creationClock({ at, offerId, durationDays, acceptor, rental }),
     lenderNftStatus: NFT_STATUS.LoanInitiated, borrowerNftStatus: NFT_STATUS.LoanInitiated,
     lenderNftLock: NFT_LOCK.None, borrowerNftLock: NFT_LOCK.None,
     lenderNftRetired: false, borrowerNftRetired: false,
@@ -913,44 +929,41 @@ export async function positionOf(loanId) {
   return out;
 }
 
-/**
- * The terms a position created from `offer` must carry, read off the stored
- * offer — so a created position is compared against what was actually
- * offered, not against a transcription of it.
- */
-export function termsFromOffer(offer) {
-  return {
-    principal: offer.amount, principalAsset: offer.lendingAsset, interestRateBps: offer.interestRateBps,
-    durationDays: offer.durationDays, collateralAsset: offer.collateralAsset, collateralAmount: offer.collateralAmount,
-    assetType: offer.assetType, collateralAssetType: offer.collateralAssetType, tokenId: offer.tokenId,
-    quantity: offer.quantity, collateralTokenId: offer.collateralTokenId, collateralQuantity: offer.collateralQuantity,
-    prepayAsset: offer.prepayAsset, useFullTermInterest: offer.useFullTermInterest,
-    allowsPartialRepay: offer.allowsPartialRepay, allowsPrepayListing: offer.allowsPrepayListing,
-    periodicInterestCadence: offer.periodicInterestCadence,
-  };
+export { termsFromOffer };
+
+/** Open loan `loanId`'s own grace in seconds, from its recorded dates: the
+ *  schedule of today answers for loans opened now, not for this one. */
+export async function loanGraceSeconds(loanId) {
+  const [, , maturity, graceEnd] = await read(ABIS.loanClock, 'getLoanDeadlines', [loanId]);
+  return Number(graceEnd - maturity);
 }
 
+/** `LibFeeLevels.Fee` members, as `getFeeLevels` orders them. */
+const FEE = { CallerReward: 3, MatchFee: 5 };
+
 /**
- * The per-loan stamps a position created NOW must carry: the live governance
- * configuration, read from its getters, plus the asset-derived risk stamps as
- * the chain reports them for the collateral.
+ * The per-loan stamps a loan opened NOW from `offer` must carry: the live
+ * governance configuration and the pair's tier figures, each read from its own
+ * getter (`openingStamps` states what a loan records of them).
  */
-export async function liveStamps(termDays, collateralAsset) {
+export async function liveStamps(offer) {
+  const { durationDays, collateralAsset, lendingAsset } = offer;
   const fees = await liveFees();
-  const [lenderBonusBps, treasuryBps] = await read(ABIS.config, 'getFallbackSplit');
-  const [handlingBps, , maxIncentiveBps] = await read(ABIS.config, 'getLiquidationConfig');
-  // The discounted liquidation's tier: none for an asset with no liquidity
-  // tier at opening, else its close-out tier, with that tier's discount.
-  const openingTier = Number(await read(ABIS.oracle, 'getEffectiveLiquidityTier', [collateralAsset]));
-  const discountTier = openingTier === 0 ? 0 : Number(await read(ABIS.oracle, 'getEffectiveCloseOutLiquidityTier', [collateralAsset]));
-  const discounts = await read(ABIS.config, 'getTierLiqDiscountBps');
-  return {
-    treasuryFeeBps: fees.treasuryFeeBps, loanInitiationFeeBpsAtInit: lifStampBps(termDays, fees),
-    minHealthFactorAtInit: await read(ABIS.risk, 'getMinHealthFactor'),
-    fallbackLenderBonusBpsAtInit: lenderBonusBps, fallbackTreasuryBpsAtInit: treasuryBps,
-    liquidationHandlingFeeBpsAtInit: handlingBps, maxLiquidatorIncentiveBpsAtInit: maxIncentiveBps,
-    liqDiscountTierAtInit: discountTier, liqDiscountBpsAtInit: discountTier === 0 ? 0 : discounts[discountTier - 1],
-  };
+  const levels = await read(ABIS.feeLevels, 'getFeeLevels');
+  const [fallbackLenderBonusBps, fallbackTreasuryBps] = await read(ABIS.config, 'getFallbackSplit');
+  const [handlingFeeBps] = await read(ABIS.config, 'getLiquidationConfig');
+  const [graceSchedule] = await read(ABIS.config, 'getOpeningGrace', [durationDays]);
+  const figures = await read(ABIS.concentration, 'newLoanFigures', [collateralAsset, lendingAsset]);
+  const [rewardBaseBps, rewardMostBps] = levels[FEE.CallerReward].inForce;
+  return openingStamps({
+    treasuryFeeBps: fees.treasuryFeeBps, openingFeeBps: lifStampBps(durationDays, fees),
+    fallbackLenderBonusBps, fallbackTreasuryBps, handlingFeeBps, rewardBaseBps, rewardMostBps,
+    rewardAssetCapBps: (await read(ABIS.feeLevels, 'getAssetRewardCap', [collateralAsset])).inForce[0],
+    matchFeeBps: levels[FEE.MatchFee].inForce[0], graceSchedule,
+    healthFloor: figures.healthFloor, tier: figures.tier, lendingTier: figures.lendingTier,
+    collateralCloseOutTier: Number(await read(ABIS.oracle, 'getEffectiveCloseOutLiquidityTier', [collateralAsset])),
+    tierDiscountsBps: await read(ABIS.config, 'getTierLiqDiscountBps'),
+  });
 }
 
 /**

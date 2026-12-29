@@ -27,6 +27,11 @@ contract CodeSetMissingLedger {
     }
 }
 
+/// @dev A loan-lien code of another revision.
+contract OtherLoanLiensRevision {
+    uint8 public constant LOAN_LIENS_RULE = 2;
+}
+
 /// @title  VaultCodeSetTest
 /// @notice #3379 B3 part 2c-2 — the vault code takes its two large code
 ///         contracts from one code set, refuses a set missing either, and
@@ -57,14 +62,18 @@ contract VaultCodeSetTest is Test {
     }
 
     /// @notice The ledger code runs only a loan-lien code that states the rule
-    ///         it was written for: an address with no code, or with other
-    ///         code, is refused at deployment.
+    ///         it was written for: an address with no code, with another
+    ///         revision, or with code that states no rule at all is refused at
+    ///         deployment.
     function test_unknownLoanLiensCode_refused() public {
-        address[2] memory wrong = [makeAddr("noCode"), address(this)];
+        address[2] memory wrong = [makeAddr("noCode"), address(new OtherLoanLiensRevision())];
         for (uint256 i; i < 2; ++i) {
             vm.expectRevert(abi.encodeWithSelector(VaultLedger.LoanLiensUnknown.selector, wrong[i]));
             new VaultCodeSet(wrong[i]);
         }
+        // Code without the question refuses it itself, so there is no name.
+        vm.expectRevert();
+        new VaultCodeSet(address(this));
         VaultLedger ledger = VaultLedger(VaultCodeSet(LibTestVaultEndpoints.codeSet()).LEDGER());
         assertGt(ledger.LOAN_LIENS().code.length, 0);
     }

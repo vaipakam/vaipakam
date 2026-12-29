@@ -442,6 +442,23 @@ abstract contract PositiveFlowsBase is Script {
         });
     }
 
+    /// @dev An NFT enters a vault only by its owner's own send (VLT-081): the
+    ///      platform never takes one from a wallet, so an offer that gives an
+    ///      NFT is posted after this. The send states the version of the
+    ///      owner's vault settings (VLT-752) and names no commitment. Run
+    ///      inside `owner`'s broadcast.
+    function _sendNftToVault(address owner, LibVaipakam.AssetType kind, address nft, uint256 tokenId, uint256 units)
+        internal
+    {
+        address vault = VaultFactoryFacet(diamond).getOrCreateUserVault(owner);
+        bytes memory shown = abi.encode(bytes32(0), VaultFactoryFacet(diamond).settingsVersion(owner));
+        if (kind == LibVaipakam.AssetType.ERC721) {
+            ERC4907Mock(nft).safeTransferFrom(owner, vault, tokenId, shown);
+        } else {
+            ERC1155RentableMock(nft).safeTransferFrom(owner, vault, tokenId, units, shown);
+        }
+    }
+
     /// @dev On a Diamond whose risk access gate is on (#671; testnets switch
     ///      it on), every actor starts at the first level, so a scenario
     ///      that opens an illiquid pair is refused (`RiskTierTooLow`). Each

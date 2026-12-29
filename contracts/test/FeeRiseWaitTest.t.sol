@@ -360,7 +360,11 @@ contract FeeRiseWaitTest is Test {
             if (_get(fee).isSet) continue;
             _do(_row(fee).mid);
         }
+        // Opened as a test network opens, without the launch gate.
+        uint256 chain = vm.getChainId();
+        vm.chainId(TESTNET);
         AdminFacet(address(diamond)).unpause();
+        vm.chainId(chain);
     }
 
     function _do(bytes memory call) internal {

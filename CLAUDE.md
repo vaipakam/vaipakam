@@ -2626,7 +2626,7 @@ feature growth (#591) re-crossed the ceiling for even that, so the script now
 splits the run so each `forge test` invocation stays under it:
 
 - **Top-level suites** — `find test -maxdepth 1` enumerates them, and they run
-  `CHUNK_SIZE` at a time (default 25) as brace globs of exact stems
+  `CHUNK_SIZE` at a time (default 13) as brace globs of exact stems
   (`test/{A,B,…}.t.sol`). Brace globs of stems, not a `test/*.t.sol` glob:
   globset's `*` crosses `/`, so that pattern would recurse into the subdirs
   and defeat the split.

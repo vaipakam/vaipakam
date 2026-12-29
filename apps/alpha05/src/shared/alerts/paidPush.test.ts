@@ -42,7 +42,7 @@ describe('billing and routing', () => {
 describe('a cap', () => {
   it('is a plain VPFI decimal', () => {
     expect(parseCap(' 2.5 ')).toBe(25n * 10n ** 17n);
-    expect(parseCap('50')).toBe(CONSENT_CEILING);
+    expect(parseCap('5')).toBe(CONSENT_CEILING);
     expect(parseCap('1e1')).toBeNull();
     expect(parseCap('-1')).toBeNull();
     expect(parseCap('')).toBeNull();

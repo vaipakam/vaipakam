@@ -79,6 +79,8 @@ describe('what keeps a row from the review', () => {
     expect(problem(row(A), ready({ standard: 'erc721' }))).toBe('not-token');
     expect(problem(row(A), ready({ slot: { kind: 'several', count: 2 } }))).toBe('several');
     expect(problem(row(A), ready({ token: token({ assetPaused: val(true) }) }))).toBe('asset-paused');
+    expect(problem(row(A), ready({ token: token({ price: val('none') }) }))).toBe('no-price');
+    expect(problem(row(A), ready({ token: token({ price: lost }) }))).toBeNull();
     expect(problem(row(A), ready())).toBeNull();
   });
   it('refuses the second of two equal collaterals, not the first', () => {

@@ -37,7 +37,10 @@ export interface BasketLoan extends OpenedLoan {
   musdc: Address;
 }
 
-export async function openBasketLoan(sc: ScenarioChain, t: BasketTerms): Promise<BasketLoan> {
+/** A lender's standing basket offer: `principalWeth` against the fixture's two
+ *  collateral assets, at most `capBps` lent on each. Returns its id once its
+ *  terms have stood long enough to be filled. */
+export async function postBasketOffer(sc: ScenarioChain, t: Omit<BasketTerms, 'borrower' | 'tliq' | 'musdc'>): Promise<bigint> {
   const mocks = sc.fixture.artifact.testnetMocks as Record<string, Address>;
   const tliq = mocks.liquidToken!;
   const musdc = mocks.liquidToken2!;
@@ -91,6 +94,14 @@ export async function openBasketLoan(sc: ScenarioChain, t: BasketTerms): Promise
   ]);
   const offerId = BigInt(sc.decodeDiamondLogs(posted.logs).find((e) => e.eventName === 'OfferCreated')!.args.offerId as bigint);
   await ageOffer(sc, offerId);
+  return offerId;
+}
+
+export async function openBasketLoan(sc: ScenarioChain, t: BasketTerms): Promise<BasketLoan> {
+  const mocks = sc.fixture.artifact.testnetMocks as Record<string, Address>;
+  const tliq = mocks.liquidToken!;
+  const musdc = mocks.liquidToken2!;
+  const offerId = await postBasketOffer(sc, t);
 
   // The borrower's side: the amount of each asset, signed to its own vault.
   const legs = [

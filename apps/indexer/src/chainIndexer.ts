@@ -227,6 +227,7 @@ import {
   saveRotation,
   withRotationSave,
 } from './workRotation';
+import { changesLiveLoanFigures, rereadLoanFigures, writeLiveLoanFigures } from './liveLoanFigures';
 import { recordBasketLegStamps, recordLegRead, refreshCollateralLegs, type CollateralLeg } from './collateralLegs';
 import { LAST_EVENT_SET, UNKNOWN_POSITION, eventPosition, lastEventBinds, readPosition, type PositionedLog, type RowPosition } from './lastEvent';
 
@@ -4918,6 +4919,10 @@ export async function runHealLanes(
       const legReads = await refreshCollateralLegs(client, diamond, chainId, env, budget, atBlock);
       detailRefreshes += legReads.offers;
       loanDetailRefreshes += legReads.loans;
+      // The one-time re-read of loans whose size changed before the row took
+      // its figures from the loan's own record: last, a few a pass, and only
+      // an hour after its first mark. The client whose cost is a bound.
+      loanDetailRefreshes += await rereadLoanFigures(settleClient, diamond, chainId, env, budget, atBlock);
     } else {
       console.warn(`[chainIndexer] stub heals NOT RUNNING on chain ${chainId}: the head is a guess, not a settled block`);
     }
@@ -6456,6 +6461,16 @@ export async function processLoanLogs(
 
   for (const log of logs) {
     const a = log.args;
+    // A step that changes an open loan's size: the row takes the loan's own
+    // figures at this block, whatever the event states (liveLoanFigures.ts).
+    // The branches below add only what else the event means.
+    if (
+      changesLiveLoanFigures(log.eventName, a) &&
+      (await writeLiveLoanFigures(client, diamond, env, chainId, Number(a.loanId as bigint), log.blockNumber, now))
+    ) {
+      // No status flip, so it must broadcast `loan.updated` itself.
+      entitlementUpdates++;
+    }
     if (log.eventName === 'LoanInitiated') {
       const loanId = Number(a.loanId as bigint);
       const offerId = Number(a.offerId as bigint);
@@ -7058,136 +7073,23 @@ export async function processLoanLogs(
       // Without this, `/loans/:id/prepayListing` would keep serving
       // a stale listing row after the change.
       await _deletePrepayListing(env, chainId, loanId);
-    } else if (log.eventName === 'PartialRepaid') {
-      // Partial repayment — loan stays Active, but `principal` shrinks.
-      // The event carries the post-state `newPrincipal`, so mirror it.
-      // NEVER touch init_principal here — the executed fill's principal
-      // is immutable history the candle endpoint reads (0032 §2).
+    } else if (log.eventName === 'PartialRepaid' || log.eventName === 'SwapToRepayPartialExecuted') {
+      // The loan's own figures are written above. T-086 step 12 — either
+      // repayment can restart an ERC-20 loan's term or shorten a rental's
+      // days, both of which move the grace boundary, so a live listing's
+      // `grace_period_end` is read again. Skip the RPC read when there is no
+      // live listing (most loans aren't listed; Codex P2 round-3, PR #304).
       const loanId = Number(a.loanId as bigint);
-      const partialRepaid = await env.DB.prepare(
-        `UPDATE loans SET principal = ?, updated_at = ?, ${LAST_EVENT_SET}
-         WHERE chain_id = ? AND loan_id = ?`,
-      )
-        .bind(
-          String(a.newPrincipal as bigint),
-          Math.floor(Date.now() / 1000),
-          ...lastEventBinds(eventPosition(log)),
-          chainId,
-          loanId,
-        )
-        .run();
-      // RPC read-diet PR 0 — principal shrank without a status flip.
-      if ((partialRepaid.meta?.changes ?? 0) > 0) entitlementUpdates++;
-      // T-086 step 12 — refresh `prepay_listings.grace_period_end`
-      // if the loan has a live listing. Partial repayment can
-      // reset `startTime` (ERC20 loans) or reduce `durationDays`
-      // (NFT rentals), both of which move the grace boundary.
-      // Skip the RPC read when there's no live listing to refresh
-      // (most loans aren't listed). Codex P2 round-3 on PR #304.
       const hasListing = await env.DB.prepare(
         `SELECT 1 FROM prepay_listings WHERE chain_id = ? AND loan_id = ?`,
       )
         .bind(chainId, loanId)
         .first<{ '1': number } | null>();
       if (hasListing) {
-        const refreshed = await _resolveGraceEnd(
-          client,
-          diamond,
-          loanId,
-          log.blockNumber, // #763 — pin to this event's block
-        );
-        await env.DB.prepare(
-          `UPDATE prepay_listings
-             SET grace_period_end = ?, updated_at = ?, ${LAST_EVENT_SET}
-           WHERE chain_id = ? AND loan_id = ?`,
-        )
-          // #3921 B2 — the grace end is read at the event's block (its end),
-          // so the row names that read, not the event (or nothing, when the
-          // pinned read fell back to the head).
-          .bind(refreshed.graceEnd, now, ...lastEventBinds(refreshed.at), chainId, loanId)
-          .run();
-      }
-    } else if (log.eventName === 'SwapToRepayPartialExecuted') {
-      // T-090 Sub 2 — borrower swap-to-repay partial. The contract path
-      // reduces `loan.principal` (by `partialPrincipal`), reduces
-      // `loan.collateralAmount` (by `collateralIn` =
-      // `actualCollateralConsumed`; partial-fill leftover refunded to
-      // borrower vault), and resets `loan.startTime = block.timestamp`
-      // (RepayFacet.repayPartial:663 pattern). The loan stays Active.
-      //
-      // Idempotency via canonical chain read (Codex round-2 P1 on
-      // PR #391): a delta-based UPDATE (`principal -= partialPrincipal`)
-      // would double-subtract if the cron pass retries this block range
-      // after the UPDATE landed but before `indexer_cursor` advances
-      // (recordActivityEvents / refreshStubLoans / cursor-write failure
-      // cases). Instead read the canonical post-state via
-      // `getLoanDetails(loanId)` and write absolute values — the same
-      // RPC quota the existing stub-loan refresh path spends, and
-      // identical reruns produce identical writes.
-      const loanId = Number(a.loanId as bigint);
-      // Codex round-3 P2 #1 — pin the read to the event's block so a
-      // later partial swap past `scanTo` can't bleed through and write
-      // unfinalized state for the older safe log we're handling now.
-      // Pass through any RPC error so the cron pass aborts and retries
-      // (Codex round-3 P1) — `refreshStubLoans` only heals `is_stub =
-      // 1` rows, so swallowing here would leave principal /
-      // collateral_amount / start_time stale on this normal Active row
-      // until some unrelated terminal event touches the loan.
-      const detail = (await client.readContract({
-        address: diamond,
-        abi: DIAMOND_LOAN_DETAILS_ABI,
-        functionName: 'getLoanDetails',
-        args: [BigInt(loanId)],
-        blockNumber: log.blockNumber,
-      })) as {
-        principal: bigint;
-        collateralAmount: bigint;
-        durationDays: bigint;
-        startTime: bigint;
-      };
-      const swapPartial = await env.DB.prepare(
-        `UPDATE loans
-           SET principal = ?,
-               collateral_amount = ?,
-               start_time = ?,
-               updated_at = ?,
-               ${LAST_EVENT_SET}
-         WHERE chain_id = ? AND loan_id = ?`,
-      )
-        .bind(
-          detail.principal.toString(),
-          detail.collateralAmount.toString(),
-          Number(detail.startTime),
-          now,
-          ...lastEventBinds(readPosition(log.blockNumber)),
-          chainId,
-          loanId,
-        )
-        .run();
-      // RPC read-diet PR 0 — same data-only entitlement class as
-      // PartialRepaid: principal/collateral/startTime moved with no
-      // status flip, so it must still broadcast `loan.updated`.
-      if ((swapPartial.meta?.changes ?? 0) > 0) entitlementUpdates++;
-      // Mirror PartialRepaid's grace-end refresh — the contract resets
-      // `loan.startTime` on partial swap-to-repay too (RepayFacet:663
-      // pattern), which moves the grace boundary for any live listing.
-      const hasListing2 = await env.DB.prepare(
-        `SELECT 1 FROM prepay_listings WHERE chain_id = ? AND loan_id = ?`,
-      )
-        .bind(chainId, loanId)
-        .first<{ '1': number } | null>();
-      if (hasListing2) {
-        // Codex round-4 P2 — anchor the grace refresh to the SAME event
-        // block as the loan read above, so it never contradicts the
-        // principal / collateral_amount just written at log.blockNumber.
-        // #2808 — read from the contract's own listing context rather than
-        // recomputed from the loan fields: the D2 loan clock moves it.
-        const refreshed = await _resolveGraceEnd(
-          client,
-          diamond,
-          loanId,
-          log.blockNumber,
-        );
+        // Pinned to the SAME block as the loan's figures, so the two never
+        // contradict each other. #2808 — read from the contract's own listing
+        // context rather than recomputed: the loan clock moves it.
+        const refreshed = await _resolveGraceEnd(client, diamond, loanId, log.blockNumber);
         await env.DB.prepare(
           `UPDATE prepay_listings
              SET grace_period_end = ?, updated_at = ?, ${LAST_EVENT_SET}
@@ -8055,9 +7957,8 @@ export async function processLoanLogs(
       // `getLoanDetails(loanId)`. The on-chain start_time +
       // durationDays are mutated by RepayFacet.repayPartial
       // (ERC20 rate-reset) and the auto-deduct path; the
-      // indexer's `loans` row currently only mirrors `principal`
-      // on PartialRepaid so a SQL read could surface stale
-      // boundaries. The RPC read is fine on this rare hot-path
+      // indexer's `loans` row does not follow the auto-deduct,
+      // so a SQL read could surface stale boundaries. The RPC read is fine on this rare hot-path
       // event. Codex P2 round-2 on PR #304.
       const grace = await _resolveGraceEnd(
         client,

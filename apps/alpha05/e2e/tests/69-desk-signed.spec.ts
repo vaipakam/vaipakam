@@ -154,7 +154,7 @@ test('your signed orders are listed with the chain’s standing, and each is can
   await expect(finishOne).toHaveAttribute('data-verdict', 'done', { timeout: 90_000 });
   await expect(finishOne).toContainText('Signed order cancelled on the chain');
   expect(flags.sentTransactions).toBe(sent + 1);
-  expect(await sc.read<bigint>('signedOfferFilledAmount', [hashes[0]])).toBeGreaterThan(0n);
+  expect(await sc.read<boolean>('isSignedOfferEnded', [hashes[0]])).toBe(true);
   await finishOne.getByRole('button', { name: 'Close' }).click();
   // The book still lists it; the chain says it is done, and no cancel is offered.
   await expect(first).toHaveAttribute('data-standing', 'used', { timeout: 60_000 });

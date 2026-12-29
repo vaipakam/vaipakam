@@ -28,7 +28,11 @@ describe('the grace clock on a repayment', () => {
     expect(graceClock(at(END), READ_AT)).toEqual({ kind: 'urgent', endsAt: END, leftSeconds: 0 });
   });
 
-  it('leaves a read already past grace to the review’s own refusal', () => {
+  it('tells a full repayment that a read past grace found the end behind it', () => {
+    expect(graceClock(at(END + 1n), READ_AT, true)).toEqual({ kind: 'ended', endsAt: END });
+  });
+
+  it('leaves a part payment read already past grace to the review’s own refusal', () => {
     expect(graceClock(at(END + 1n), READ_AT)).toEqual({ kind: 'none' });
     expect(graceClock(at(END + 1n), READ_AT + 3_600_000)).toEqual({ kind: 'none' });
   });

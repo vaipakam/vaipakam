@@ -187,7 +187,10 @@ contract MeshLedgerInvariant is Test {
         IDiamondCut(address(diamond)).diamondCut(cuts, address(0), "");
 
         AccessControlFacet(address(diamond)).initializeAccessControl();
+        // Opened as a test network opens, without the launch gate.
+        vm.chainId(84_532);
         AdminFacet(address(diamond)).unpause();
+        vm.chainId(CHAIN_BASE);
 
         VPFIToken impl = new VPFIToken();
         ERC1967Proxy proxy = ERC1967Proxy(payable(ArtifactDeploy.deploy(type(ERC1967Proxy).name, abi.encode(address(impl), abi.encodeCall(

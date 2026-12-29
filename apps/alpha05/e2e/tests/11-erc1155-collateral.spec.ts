@@ -77,7 +77,7 @@ test('a borrower locks 3 of one multi-token: the quantity sent by its owner, not
   await tokenId.fill((id + 1000n).toString());
   await expect(standing).toContainText(`Neither your wallet nor your vault has any of token #${id + 1000n} free`, { timeout: 30_000 });
   await tokenId.fill(id.toString());
-  await expect(standing).toContainText('Your wallet holds 5 of this token');
+  await expect(standing).toContainText('Your wallet holds 5, your vault 0 free.');
   await expect(standing).toHaveAttribute('data-tone', 'ok');
 
   const quantity = await formField(page, 'request-quantity');
@@ -141,7 +141,7 @@ test('too few held is blocked before any prompt, and the quantity lowered to wha
   const { page, flags } = await launchWallet('borrower');
   await openForm(page, multi);
   await (await formField(page, 'request-token-id')).fill(id.toString());
-  await expect(await formField(page, 'request-token-standing')).toContainText('Your wallet holds 2 of this token', { timeout: 30_000 });
+  await expect(await formField(page, 'request-token-standing')).toContainText('Your wallet holds 2, your vault 0 free.', { timeout: 30_000 });
   await (await formField(page, 'request-quantity')).fill('4');
   await (await formField(page, 'request-amount')).fill('0.05');
   await (await formField(page, 'request-rate')).fill('4');

@@ -2343,13 +2343,15 @@ ionice -c 2 -n 0 forge script script/PositiveFlows.s.sol \
 # steps the clock for those too: PositiveFlowsTimed's (the five-minute cancel
 # cooldown, a periodic checkpoint a month after its loan opens) and
 # PositiveFlowsVaultAndVpfi's PF-250 (the minimum VPFI staking period plus a
-# day, read from the Diamond).
+# day, read from the Diamond). A withdrawal the vault queues (PF-045, PF-046, PF-072, PF-074,
+# PF-250, PF-280) is released in the scenario's next step, after its wait.
 # Some scenarios change a setting and hold it across a wait:
 # PositiveFlowsTimed's PF-116 (the periodic-interest switch, a swap adapter,
 # the finer-cadence threshold), PositiveFlowsSwapToRepay (a swap adapter per
 # scenario), PositiveFlowsKeeperAutomation (a keeper approval),
 # PositiveFlowsOperatorAdmin (a sanctions flag, the pauses, the initiation
-# fee) and PositiveFlowsVaultAndVpfi (the VPFI discount config and the
+# fee's four settings; a fee changed by somebody else meanwhile is left alone
+# and named) and PositiveFlowsVaultAndVpfi (the VPFI discount config and the
 # borrower's consent; it never replaces a registered VPFI token, because that
 # cannot be undone). The record lists every such setting under
 # `restore_`: if a run is abandoned, put back whatever the chain still shows

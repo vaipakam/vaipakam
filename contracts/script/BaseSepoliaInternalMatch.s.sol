@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {NamedSettings} from "./lib/NamedSettings.sol";
+import {Vm} from "forge-std/Vm.sol";
 import {console} from "forge-std/console.sol";
 import {ERC20Mock} from "../test/mocks/ERC20Mock.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
@@ -336,16 +337,17 @@ contract BaseSepoliaInternalMatch is RepriceTestnetMock {
         );
         _requireMatchingOff(t.diamond);
         _reportExposure(t, loanA, loanB);
-        // What each lender gives the matcher, from the live config and the
-        // live principals - the deduction the claim card should reflect.
-        (, uint256 incentiveBps,) = ConfigFacet(t.diamond).getInternalMatchConfigBundle();
-        console.log("matcher incentive from lender A (tLIQ wei, at most):", (la.principal * incentiveBps) / 10_000);
-        console.log("matcher incentive from lender B (mUSDC raw, at most):", (lb.principal * incentiveBps) / 10_000);
+        // Each leg is paid out of the OTHER loan's collateral, and so is the
+        // matcher's fee on it: no lender gives it.
+        _logLegRate("A, paid from loan B's collateral", lb);
+        _logLegRate("B, paid from loan A's collateral", la);
         // On right before the trigger, off right after it - two windows, see the header.
         _setMatching(t.diamond, a.adminKey, true);
+        vm.recordLogs();
         vm.startBroadcast(a.deployerKey);
         RiskMatchLiquidationFacet(t.diamond).triggerInternalMatchLiquidation(loanA, loanB, 0);
         vm.stopBroadcast();
+        _logLegsSettled(t.diamond, vm.getRecordedLogs());
         // Matching goes OFF at once; the price does NOT go back here. This
         // whole stage is simulated before anything is sent, so it cannot see
         // what the trigger actually closed (a partial repay landing first
@@ -523,11 +525,52 @@ contract BaseSepoliaInternalMatch is RepriceTestnetMock {
         return vm.envOr("IM_RATE_BPS", uint256(1_000)); // 10% APR
     }
 
-    /// @dev The deployment's own internal-match settings, before anything is
-    ///      enabled: the incentive each lender gives the matcher.
+    /// @dev The deployment's own internal-match setting, before anything is
+    ///      enabled: the matcher's rate a loan opened now would record. An
+    ///      open loan keeps the rate it recorded ({_logLegRate}).
     function _logMatchConfig(address diamond) internal view {
-        (, uint256 incentiveBps,) = ConfigFacet(diamond).getInternalMatchConfigBundle();
-        console.log("internal-match incentive per leg (bps of each lender's principal):", incentiveBps);
+        (, uint256 feeBps,) = ConfigFacet(diamond).getInternalMatchConfigBundle();
+        console.log("matcher's fee a loan opened now would record (bps of the debt cleared on a leg):", feeBps);
+    }
+
+    /// @dev The matcher's fee rate on one leg: the rate the loan whose
+    ///      collateral pays it recorded when it opened, on top of the debt the
+    ///      leg clears and only out of what that collateral has left after it
+    ///      (`LibLoanFees.matchFeeBps`). The amount depends on the debt at the
+    ///      trigger's own block, so only the rate is stated here;
+    ///      {_logLegsSettled} reports the amounts.
+    function _logLegRate(string memory leg, LibVaipakam.Loan memory payer) internal pure {
+        if (payer.matchFeeBpsPlusOne == 0) {
+            console.log(string.concat("matcher's fee on leg ", leg, ": rate UNKNOWN (the paying loan recorded none)"));
+            return;
+        }
+        console.log(
+            string.concat("matcher's fee on leg ", leg, " (at most, bps of the debt cleared):"),
+            uint256(payer.matchFeeBpsPlusOne) - 1
+        );
+    }
+
+    /// @dev Each leg as the trigger's own event states it. This is the
+    ///      stage's simulation; the broadcast's receipts carry what happened.
+    function _logLegsSettled(address diamond, Vm.Log[] memory logs) internal pure {
+        uint256 legs;
+        for (uint256 i; i < logs.length; ++i) {
+            if (
+                logs[i].emitter != diamond
+                    || logs[i].topics[0] != RiskMatchLiquidationFacet.InternalMatchLegSettled.selector
+            ) continue;
+            (uint256 debtCleared, uint256 feePaid, RiskMatchLiquidationFacet.MatchFeeReason reason) =
+                abi.decode(logs[i].data, (uint256, uint256, RiskMatchLiquidationFacet.MatchFeeReason));
+            console.log("simulated leg: loan / paid from the collateral of loan:", uint256(logs[i].topics[1]), uint256(logs[i].topics[2]));
+            console.log("  debt cleared / matcher's fee (the leg's lending asset, raw):", debtCleared, feePaid);
+            if (reason == RiskMatchLiquidationFacet.MatchFeeReason.ReducedForLender) {
+                console.log("  fee below the rate: the collateral could not cover the debt and the whole fee");
+            } else if (reason == RiskMatchLiquidationFacet.MatchFeeReason.PartyToLoan) {
+                console.log("  no fee: the matcher is a party to a loan in the match");
+            }
+            ++legs;
+        }
+        require(legs != 0, "BaseSepoliaInternalMatch: the trigger settled no leg");
     }
 
     /// @dev The internal-match kill-switch, from the admin.

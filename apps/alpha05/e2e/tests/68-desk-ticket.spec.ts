@@ -111,7 +111,7 @@ test('a lender posts from the order ticket: first blocker, fill to balance, stat
   await expect(blocker).toHaveCount(0);
   await expect(ticket.getByTestId('desk-ticket-min-fill')).toHaveCount(0);
   await expect(ticket.getByTestId('desk-ticket-fixed')).toContainText('no collateral range, no fee tariff and no price guard');
-  await expect(ticket.getByTestId('desk-ticket-fees')).toContainText('Fees at today’s list rates: the borrower pays 0.2% of the amount');
+  await expect(ticket.getByTestId('desk-ticket-fees')).toContainText('Fees at today’s list rates: the borrower pays 0.099% of the amount');
   await expect(ticket.getByTestId('desk-ticket-fees')).toContainText('you get back');
   await fitsWidth(page);
 

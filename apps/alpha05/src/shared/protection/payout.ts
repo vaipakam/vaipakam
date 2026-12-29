@@ -19,7 +19,7 @@ import {
   type ProtectedAccountRecordFromVault,
   type VaultProtectionPending,
   type VaultProtectionState,
-} from '@vaipakam/lib/protectedAccountView';
+} from '@vaipakam/lib/protectedAccountRecord';
 import { answerOrNull } from '../reads/answer';
 
 type Hex = `0x${string}`;

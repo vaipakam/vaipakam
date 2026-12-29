@@ -12,6 +12,7 @@
  */
 import { erc20Abi, parseEther, type Hex } from 'viem';
 import { WETH } from '@vaipakam/anvil-harness/lending';
+import { vaultOf } from '@vaipakam/anvil-harness/offerPost';
 import { kitLink } from '@vaipakam/lend-kit';
 import type { Page } from '@playwright/test';
 import { scenario } from '../lib/chain';
@@ -60,7 +61,9 @@ test('a lend link names a registered integrator, the offer carries it, and remov
   test.setTimeout(240_000);
   const sc = scenario();
   const tliq = (sc.fixture.artifact.testnetMocks as Record<string, Hex>).liquidToken;
-  await sc.diamondWrite('admin', 'setIntegrator', [INTEGRATOR, INTEGRATOR, 0, 'Kit Test Wallet', []]);
+  // An integrator is paid into a vault, so its payout account has one.
+  await vaultOf(sc, 'other');
+  await sc.diamondWrite('admin', 'setIntegrator', [INTEGRATOR, sc.address('other'), 0, 'Kit Test Wallet', []]);
   await sc.write('lender', WETH, WETH_ABI, 'deposit', [], parseEther('0.1'));
   await sc.write('lender', WETH, erc20Abi, 'approve', [sc.diamond, 0n]);
 

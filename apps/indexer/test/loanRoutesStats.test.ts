@@ -45,6 +45,8 @@ CREATE TABLE loans (
   is_sale_vehicle   INTEGER NOT NULL DEFAULT 0,
   lender            TEXT,
   borrower          TEXT,
+  init_principal    TEXT,
+  init_principal_unbacked INTEGER NOT NULL DEFAULT 0,
   init_lender       TEXT,
   init_borrower     TEXT,
   PRIMARY KEY (chain_id, loan_id)
@@ -94,7 +96,7 @@ function insert(
     .prepare(
       `INSERT INTO loans
          (chain_id, loan_id, status, lending_asset, asset_type,
-          principal, interest_rate_bps, is_stub, is_sale_vehicle)
+          init_principal, interest_rate_bps, is_stub, is_sale_vehicle)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(

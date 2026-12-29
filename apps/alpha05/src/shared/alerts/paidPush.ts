@@ -40,9 +40,9 @@ const CONFIG = ConfigFacetABI as Abi;
 export const VPFI_DECIMALS = 18;
 
 /** The protocol's ceiling on a consent cap (`MAX_NOTIFICATION_FEE_CEIL`,
- *  50 VPFI): a cap above it is refused, and a cap AT it accepts any fee
+ *  5 VPFI): a cap above it is refused, and a cap AT it accepts any fee
  *  governance can set. A constant in the protocol, so a constant here. */
-export const CONSENT_CEILING = 50n * 10n ** 18n;
+export const CONSENT_CEILING = 5n * 10n ** 18n;
 
 /** The consent setter's and the bill's signatures, for the deployment's
  *  routing check: an older deployment without the setter has no consent

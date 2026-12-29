@@ -910,6 +910,18 @@ contract PriceGuardConfigTest is Test {
         uint64 delay_,
         PriceGuardState.Change[] memory c
     ) internal returns (PriceGuard) {
+        return this.buildGuard(owner_, guardian_, id, delay_, c);
+    }
+
+    /// @dev One call around the whole build: it creates several contracts, and
+    ///      an expected refusal is about the guard, the last of them.
+    function buildGuard(
+        address owner_,
+        address guardian_,
+        PriceGuardState.Identity memory id,
+        uint64 delay_,
+        PriceGuardState.Change[] memory c
+    ) external returns (PriceGuard) {
         return PriceGuard(PriceGuardDeployment.build(owner_, guardian_, id, delay_, c));
     }
 

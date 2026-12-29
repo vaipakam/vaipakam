@@ -110,8 +110,6 @@ const DELIBERATELY_NOT_HANDLED = {
     '#4192 — one side took its agreement back; no loans-row field changes, and the notice to the other side is notifications.ts\'s',
   ExtensionFeeCharged:
     '#3649 — the added initiation fee an extension charges; the term and rate the loans row tracks change through LoanTermsChanged in the same transaction, which the indexer already handles. The fee and the term paid for are not loans-row fields today',
-  PartialCollateralWithdrawn:
-    'TEMPORARY — the handler needs the `newCollateralAmount` field added to the event in commit bd0e4aa, which is not yet on-chain. When the next contracts redeploy lands (+ ABI re-export + indexer redeploy), add a `log.eventName === "PartialCollateralWithdrawn"` branch (UPDATE loans SET collateral_amount = newCollateralAmount) and REMOVE this entry — the deadAllowlist check will flag it if you forget the removal',
   LoanFallbackPending:
     'transient status — the indexer keeps loans.status=active through the fallback episode; the eventual terminal event still applies',
   LoanCuredFromFallback:
@@ -149,8 +147,6 @@ const DELIBERATELY_NOT_HANDLED = {
   // LoanDefaulted companion, so the earlier "arrives via LoanDefaulted"
   // reason was factually wrong and the loan was stranded active. Removed
   // from this allowlist.
-  LoanPartiallyLiquidated:
-    'partial-liquidation companion event — the loans row KEEPS its Active status with reduced principal/collateral (read via live RPC getLoanDetails), unlike the terminal HFLiquidationTriggered which IS handled (#1293). Schema-side size indexing is a follow-up.',
   AutoListOptOutCleared:
     'T-086 Round-7 (#355) — borrower-side opt-out clear is a UI-facing action signal, not a loans/offers row mutation. The opt-out flag is exposed as a live read via the production getter `NFTPrepayListingFacet.getPrepayListingAutoListOptedOut(uint256)` (Codex round-13 P2 #3 follow-up — added so the indexer / UI can render the live state without optimistic-retry against the auto-list reverts). Round-12 follow-up dropped the AutoListPosted / AutoListRotated events in favor of re-emitting the existing PrepayListingPosted / PrepayListingUpdated (those ARE handled), so this is the only auto-list signal that does not fold into an existing handler.',
   AutoListOptedOut:
@@ -213,6 +209,16 @@ const handled = new Set();
 for (const m of indexerSrc.matchAll(/log\.eventName === '([A-Za-z0-9_]+)'/g)) {
   handled.add(m[1]);
 }
+// The steps that change an open loan's size share one handler, which takes them
+// from one list (`liveLoanFigures.ts`): its names are handled too, while the
+// loan pass still asks it.
+const figureSrc = readFileSync(join(REPO_ROOT, 'apps', 'indexer', 'src', 'liveLoanFigures.ts'), 'utf8');
+const figureList = figureSrc.match(/export const LIVE_LOAN_FIGURE_EVENTS = \[([\s\S]*?)\] as const;/);
+if (!figureList || !/changesLiveLoanFigures\(log\.eventName, a\)/.test(indexerSrc)) {
+  console.error('✗ the list of events that change an open loan\'s size, or the loan pass that asks it, was not found');
+  process.exit(1);
+}
+for (const m of figureList[1].matchAll(/'([A-Za-z0-9_]+)'/g)) handled.add(m[1]);
 
 // ── 3. Diff ────────────────────────────────────────────────────────────
 const missing = [];

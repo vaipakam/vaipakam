@@ -13,7 +13,7 @@ import { pairRoute, rowBase, type RowRead, type RowStart } from './rowStart';
 import type { SetupDraft } from './setupReview';
 
 /** Why a row cannot be set up, whatever figures are typed on it. */
-export type RowProblem = 'none' | 'same-as-lending' | 'twice' | 'reading' | 'failed' | 'not-token' | 'several' | 'asset-paused' | 'no-new-loans';
+export type RowProblem = 'none' | 'same-as-lending' | 'twice' | 'reading' | 'failed' | 'not-token' | 'several' | 'asset-paused' | 'no-price' | 'no-new-loans';
 
 export interface RowState {
   row: SetupRow;
@@ -38,6 +38,9 @@ function problemOf(input: SetupInput, row: SetupRow, read: RowRead, lending: Tok
   const { start } = read;
   if (start.standard !== 'erc20') return 'not-token';
   if (start.slot.kind === 'several') return 'several';
+  // The protocol sets an Auto-lend only where the collateral is priced now
+  // (`LenderIntentViewFacet.requireSlotAdmitted`).
+  if (start.token.price.read && start.token.price.value !== 'priced') return 'no-price';
   if (lending === null) return 'reading';
   const route = pairRoute(lending, start.token);
   return route === 'open' || route === 'unknown' ? null : route;

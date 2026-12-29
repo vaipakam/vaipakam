@@ -444,9 +444,6 @@ export const copy = {
     statementLenderHandover: A(
       'This is a fixed-rate loan to one borrower for {{days}} days. It does not renew. Funds in a loan cannot be withdrawn. To get them back sooner, use Get cash from this loan, which hands the loan to another lender or sells it when one is available. Repayment can be late, or short if the borrower defaults.',
     ),
-    statementLenderBasket: A(
-      'This is a fixed-rate loan to one borrower for {{days}} days. It does not renew. Funds in a loan cannot be withdrawn. Its collateral is a basket of assets, so this position cannot be sold in the app. Repayment can be late, or short if the borrower defaults.',
-    ),
     statementBorrower: A(
       'This is a fixed-rate loan from one lender for {{days}} days. It does not renew. You can repay on any day and pay interest only up to the moment you repay.',
     ),
@@ -963,6 +960,8 @@ export const copy = {
     stopCeiling: A('The change would take {{total}} now, more than your limit of {{max}}. Go back and raise the limit.'),
     stopFundsYou: A('The change would take {{total}} now, and your vault can pay {{pays}}. Add more to your vault first.'),
     stopFundsOther: A('The change would take {{total}} from the borrower’s vault now, and it can pay {{pays}}. It cannot be made until the borrower adds more.'),
+    stopFundsLaterYou: A('The change would take {{total}} now. Your vault holds enough, but its free balance can pay only from {{time}}.'),
+    stopFundsLaterOther: A('The change would take {{total}} from the borrower’s vault now. The vault holds enough, but its free balance can pay only from {{time}}.'),
     stopRateFar: A('Confirm the rate above first.'),
     refAccount: A('This loan takes no new terms now, because one side’s account cannot open new terms.'),
     refRateFar: A('The new rate is now far from the average, and not both sides confirmed that. Both have to agree again and confirm it.'),
@@ -9154,8 +9153,8 @@ export const copy = {
     minFillHint: B('Leave empty for the smallest the platform allows.'),
     ltvHint: B('The platform opens no loan above {{cap}}% for this collateral now.'),
     priceUnread: B('Its price could not be read just now.'),
-    priceNone: A('It has no price on the platform now. Auto-lend makes loans only where both tokens have one.'),
-    priceDisputed: A('Its price sources disagree now, so loans against it may not open.'),
+    priceNone: A('It has no price on the platform now, so it cannot be set here. Auto-lend makes loans only where both tokens have one.'),
+    priceDisputed: A('Its price sources disagree now, so it cannot be set here until they agree.'),
     tier: B('Liquidity tier now: {{tier}}.'),
     tierUnread: B('Its liquidity tier could not be read just now.'),
     limit: B('Highest loan-to-value for new loans now: {{cap}}%.'),

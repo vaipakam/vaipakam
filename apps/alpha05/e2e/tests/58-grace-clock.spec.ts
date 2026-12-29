@@ -50,7 +50,7 @@ test('no clock before the due date; in grace it counts down to the end and says 
   const clock = panel.getByTestId('grace-clock');
   await expect(clock).toHaveAttribute('data-kind', 'running', { timeout: 60_000 });
   await expect(clock).toContainText(/This loan is in its grace period, which ends at .* UTC, .+ from now\./);
-  await expect(clock).toContainText('anyone can file a default; whichever transaction is mined first wins, so send the repayment well before then.');
+  await expect(clock).toContainText('After that anyone can file a default. A full repayment is still taken until one lands, but whichever transaction is mined first wins, so send it well before then.');
   expect(graceEnd).toBeGreaterThan(maturity);
   await fitsWidth(page);
 });
@@ -65,7 +65,7 @@ test('with an hour or less of grace left, the clock says to send now', async ({ 
   const clock = (await openRepay(page, loanId)).getByTestId('grace-clock');
   await expect(clock).toHaveAttribute('data-kind', 'urgent', { timeout: 60_000 });
   await expect(clock).toContainText(/Less than an hour of the grace period is left: it ends at .* UTC, \d+ min from now\./);
-  await expect(clock).toContainText('A repayment still waiting to be mined then is refused with nothing moved, and the loan can be defaulted, so send it now.');
+  await expect(clock).toContainText('After that a default can land first and end this repayment’s chance, so send it now.');
   await fitsWidth(page);
 });
 

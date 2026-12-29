@@ -166,6 +166,13 @@ describe('#4192: what stops a step', () => {
     expect(run('borrower').reason).toContain('your vault');
     expect(run('lender').reason).toContain('borrower has to agree again');
   });
+  it('says when a full enough vault can pay, in place of asking for more', () => {
+    const met = { borrower: null, lender: agreement(), loanMark: MARK };
+    const at = (free: bigint) => changeStops(review({ agreements: met, preview: preview({ free, freeOpens: { kind: 'at', time: NOW + DAY } }) }), KEY.address, false, amount, copy)[0]!;
+    expect(at(70n).code).toBe('ChangeTerms:fundsLater');
+    expect(at(70n).reason).toContain('can pay only from');
+    expect(at(10n).code).toBe('ChangeTerms:funds');
+  });
   it('does not name an account’s standing to the other side', () => {
     const r = review({ dryRun: { kind: 'refused', refusal: { code: 'SanctionedAddress', reason: 'secret', reopensAt: null, remedy: null } } });
     expect(changeStops(r, KEY.address, false, amount, copy)[0]!.reason).toBe('This loan takes no new terms now, because one side’s account cannot open new terms.');

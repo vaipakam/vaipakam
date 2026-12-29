@@ -67,14 +67,12 @@ test('a live loan states its status, the reader’s role, its dates, terms, heal
     await expect(fact(terms, 'Term')).toHaveText('30 days');
     await expect(fact(terms, 'Interest')).toHaveText(/^(Full term|Pro rata)/);
     await expect(fact(terms, 'Interest schedule')).toHaveText('All at repayment');
-    await expect(fact(terms, "Protocol's share of interest")).toHaveText(/%, fixed when the loan opened$/);
+    await expect(fact(terms, "Protocol's share of interest")).toHaveText(/^\d+(\.\d+)?%\. It can’t rise on this loan; a sale of the loan can lower it$/);
     await expect(fact(terms, 'Collateral')).toHaveText('3,000 tLIQ');
 
     const health = page.getByRole('region', { name: 'Health' });
     await expect(fact(health, 'Health factor')).toHaveText(/^\d/);
     await expect(fact(health, 'Liquidation threshold')).toHaveText(/% loan-to-value, fixed when the loan opened$/);
-    // The internal-match band is stated from the protocol: a band, or that matching is off or holds none.
-    await expect(fact(health, 'Held for an internal match')).toHaveText(/^(From \d.*% loan-to-value; an outside sale opens at .*%|No: .*)$/);
 
     const held = page.getByRole('region', { name: 'Collateral held' });
     await expect(fact(held, 'Amount')).toHaveText('3,000 tLIQ');

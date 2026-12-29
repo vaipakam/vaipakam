@@ -14,6 +14,7 @@
  */
 import { keccak256, toHex } from 'viem';
 import type { Page } from '@playwright/test';
+import { increaseTime, mine } from '../lib/anvil';
 import { scenario } from '../lib/chain';
 import { controlAgent } from '../lib/stub';
 import { closeOutOnly, connectWallet, expect, test } from '../lib/wallet';
@@ -95,7 +96,7 @@ test('where the service charges, agreeing records a cap on chain and withdrawing
   await expect(card.getByTestId('paid-push-withdraw')).toHaveCount(0);
 });
 
-test('where the service does not charge nothing is offered; a fee raised after the review stops the wallet', async ({ launchWallet }) => {
+test('where the service does not charge nothing is offered; a fee rise announced after the review, and the rise itself, are each said before the wallet opens', async ({ launchWallet }) => {
   test.setTimeout(240_000);
   const sc = scenario({ borrower: 'freshBorrower' });
   const { page, flags } = await launchWallet('freshBorrower');
@@ -110,11 +111,16 @@ test('where the service does not charge nothing is offered; a fee raised after t
   await card.getByTestId('paid-push-agree').click();
   const flow = page.getByTestId('paid-push-panel');
   await expect(flow.locator('.receipt')).toContainText('0.5 VPFI per loan side', { timeout: 60_000 });
-  // Governance raises the fee while the review is open. Either the open
-  // review re-reads it on its own and blocks the button, or the re-read
-  // before the wallet opens catches it; either way it is said and nothing is
-  // sent.
+  // Governance announces a higher fee while the review is open: the fee stays
+  // until its date, and the review says both.
   await sc.diamondWrite('admin', 'setNotificationFee', [VPFI]);
+  await expect(flow).toContainText('An announced fee rise changed since this review was read', { timeout: 60_000 });
+  await expect(flow.locator('.receipt')).toContainText(/From .* UTC the fee is 1 VPFI per loan side\./);
+  // Then the rise applies. Either the open review re-reads it on its own and
+  // blocks the button, or the re-read before the wallet opens catches it;
+  // either way it is said and nothing is sent.
+  await increaseTime(3601);
+  await mine();
   const sent = flags.sentTransactions;
   await flow
     .getByRole('button', { name: 'Confirm in wallet' })
@@ -134,7 +140,7 @@ test('in Advanced a cap is typed: below the fee or above the ceiling is refused,
   await openPaidPush(page);
   const card = page.getByTestId('paid-push');
   const form = card.getByTestId('paid-push-cap-form');
-  await expect(form).toContainText('From the fee now (0.5) up to the ceiling (50).');
+  await expect(form).toContainText('From the fee now (0.5) up to the ceiling (5).');
   await form.getByTestId('paid-push-cap').fill('two');
   await form.getByTestId('paid-push-cap-agree').click();
   await expect(form).toContainText('Type a VPFI amount, like 2 or 2.5.');
@@ -149,23 +155,23 @@ test('in Advanced a cap is typed: below the fee or above the ceiling is refused,
     .first()
     .click();
 
-  await form.getByTestId('paid-push-cap').fill('51');
+  await form.getByTestId('paid-push-cap').fill('6');
   await form.getByTestId('paid-push-cap-agree').click();
-  await expect(flow).toContainText('The cap can be at most the protocol’s ceiling, 50 VPFI.', { timeout: 60_000 });
+  await expect(flow).toContainText('The cap can be at most the protocol’s ceiling, 5 VPFI.', { timeout: 60_000 });
   await flow
     .getByRole('button', { name: /^(Close|Cancel)$/ })
     .first()
     .click();
 
-  await form.getByTestId('paid-push-cap').fill('50');
+  await form.getByTestId('paid-push-cap').fill('5');
   await form.getByTestId('paid-push-cap-agree').click();
-  await expect(flow.locator('.receipt')).toContainText('50 VPFI is the ceiling: agreeing to it accepts any fee governance can set.', { timeout: 60_000 });
+  await expect(flow.locator('.receipt')).toContainText('5 VPFI is the ceiling: agreeing to it accepts any fee governance can set.', { timeout: 60_000 });
   await flow.getByRole('button', { name: 'Confirm in wallet' }).click();
   const finish = flow.locator('[data-phase="measured"]');
-  await expect(finish).toContainText('Agreement recorded: up to 50 VPFI per loan side.', { timeout: 90_000 });
-  expect(await sc.read<readonly [bigint, boolean]>('getNotificationFeeConsent', [me])).toEqual([50n * VPFI, true]);
+  await expect(finish).toContainText('Agreement recorded: up to 5 VPFI per loan side.', { timeout: 90_000 });
+  expect(await sc.read<readonly [bigint, boolean]>('getNotificationFeeConsent', [me])).toEqual([5n * VPFI, true]);
   await finish.getByRole('button', { name: 'Close' }).click();
-  await expect(card).toContainText('50 VPFI is the protocol’s ceiling, so this agreement accepts any fee governance can set.', { timeout: 60_000 });
+  await expect(card).toContainText('5 VPFI is the protocol’s ceiling, so this agreement accepts any fee governance can set.', { timeout: 60_000 });
   await fitsWidth(page);
 });
 

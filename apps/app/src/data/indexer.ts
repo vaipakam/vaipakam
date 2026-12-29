@@ -1266,6 +1266,8 @@ export interface LoanStats {
    *  exists to report honestly. */
   volumeByAsset?: Record<string, string>;
   loansByAsset?: Record<string, number>;
+  /** Loans in `loansByAsset` whose opening principal is not confirmed: not in the volume. */
+  unrecordedPrincipalLoansByAsset?: Record<string, number>;
   /** Ingest cursor, mirroring `/offers/stats`. `/loans/stats` has
    *  always returned this and the type simply omitted it — which
    *  mattered once the transparency page began requiring a cursor

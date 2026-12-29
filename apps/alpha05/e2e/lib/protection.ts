@@ -23,6 +23,8 @@ type Hex = `0x${string}`;
 const readAbi = (name: string): Abi =>
   JSON.parse(fs.readFileSync(new URL(`../../../../packages/contracts/src/abis/${name}.json`, import.meta.url), 'utf8')) as Abi;
 const VAULT = readAbi('VaipakamVaultImplementation');
+/** The vault's own protection reads, answered at the vault's address. */
+const VAULT_READS = readAbi('VaultProtectionReads');
 const VAULT_PROTECTION = readAbi('VaultProtection');
 /** The recovery address and clawback, which `protect(bytes)` runs from
  *  `VaultRecovery` (#3246 part 2). */
@@ -142,6 +144,6 @@ export async function signersOf(sc: ScenarioChain, account: Hex): Promise<readon
 export async function pendingSignersOf(sc: ScenarioChain, account: Hex): Promise<readonly Hex[]> {
   const vault = await vaultOf(sc, account);
   if (ZERO.test(vault)) return [];
-  const [, signers] = (await sc.pub.readContract({ address: vault, abi: VAULT, functionName: 'pendingAdditions' })) as readonly [readonly Hex[], readonly Hex[]];
+  const [, signers] = (await sc.pub.readContract({ address: vault, abi: VAULT_READS, functionName: 'pendingAdditions' })) as readonly [readonly Hex[], readonly Hex[]];
   return signers;
 }

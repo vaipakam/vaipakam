@@ -175,7 +175,6 @@ export function SetupForm({ flowKey, own, chain, meta, disabled, onReview }: Set
     if (!t) return null;
     const lines: string[] = [];
     if (!t.price.read) lines.push(text('setupLend.priceUnread'));
-    else if (t.price.value !== 'priced') lines.push(text(t.price.value === 'none' ? 'setupLend.priceNone' : 'setupLend.priceDisputed'));
     lines.push(t.tiers.read ? format('setupLend.tier', { tier: String(t.tiers.value.used) }) : text('setupLend.tierUnread'));
     if (!t.limit.read) lines.push(text('setupLend.limitUnread'));
     else if (t.limit.value.capBps > 0) lines.push(format('setupLend.limit', { cap: formatBps(BigInt(t.limit.value.capBps)) }));
@@ -203,6 +202,10 @@ export function SetupForm({ flowKey, own, chain, meta, disabled, onReview }: Set
       }
       case 'asset-paused':
         return text('setupLend.assetPaused');
+      case 'no-price': {
+        const price = r.start!.token.price;
+        return text(price.read && price.value === 'none' ? 'setupLend.priceNone' : 'setupLend.priceDisputed');
+      }
       case 'no-new-loans':
         return format('setupLend.noNewLoans', { coll });
     }

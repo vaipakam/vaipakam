@@ -32,7 +32,7 @@ interface StoredIntent {
 
 test('a lender sets limits for two collaterals over one balance in one transaction, then changes one', async ({ launchWallet }) => {
   const sc = scenario();
-  const { liquidToken, illiquidToken } = sc.fixture.artifact.testnetMocks as Record<string, Hex>;
+  const { liquidToken, liquidToken2, illiquidToken } = sc.fixture.artifact.testnetMocks as Record<string, Hex>;
   const lender = accountFor('lender').address;
   await sc.diamondWrite('admin', 'setPartialFillEnabled', [true]);
   await sc.diamondWrite('admin', 'setLenderIntentEnabled', [true]);
@@ -67,9 +67,12 @@ test('a lender sets limits for two collaterals over one balance in one transacti
   await form.getByTestId('setup-add-row').click();
   await form.getByTestId('setup-collateral-2').locator('select').selectOption(liquidToken!);
   await expect(form.getByTestId('setup-row-2')).toContainText('already chosen above');
+  // A token without a price is refused where it is chosen.
   await form.getByTestId('setup-collateral-2').locator('select').selectOption(illiquidToken!);
+  await expect(form.getByTestId('setup-row-2')).toContainText('It has no price on the platform now, so it cannot be set here.', { timeout: 60_000 });
+  await expect(form.getByTestId('setup-2-exposure')).toHaveCount(0);
+  await form.getByTestId('setup-collateral-2').locator('select').selectOption(liquidToken2!);
   await expect(form.getByTestId('setup-2-exposure')).toHaveValue('', { timeout: 60_000 });
-  await expect(form.getByTestId('setup-row-2')).toContainText('It has no price on the platform');
   await form.getByTestId('setup-2-exposure').fill('0.3');
   await form.getByTestId('setup-2-rate').fill('9');
   await form.getByTestId('setup-2-days').fill('14');
@@ -103,7 +106,7 @@ test('a lender sets limits for two collaterals over one balance in one transacti
 
   const intent = (coll: Hex) => sc.read<StoredIntent>('getLenderIntent', [lender, WETH, coll, 0]);
   expect(await intent(liquidToken!)).toMatchObject({ active: true, maxExposure: parseEther('0.4'), minRateBps: 500n, maxInitLtvBps: 5000, maxDurationDays: 30 });
-  expect(await intent(illiquidToken!)).toMatchObject({ active: true, maxExposure: parseEther('0.3'), minRateBps: 900n, maxInitLtvBps: 4000, maxDurationDays: 14 });
+  expect(await intent(liquidToken2!)).toMatchObject({ active: true, maxExposure: parseEther('0.3'), minRateBps: 900n, maxInitLtvBps: 4000, maxDurationDays: 14 });
   expect(await sc.read<bigint>('getLendingBalance', [lender, WETH])).toBe(parseEther('0.5'));
   expect(await sc.pub.readContract({ address: WETH, abi: erc20Abi, functionName: 'allowance', args: [lender, sc.diamond] })).toBe(0n);
 
@@ -129,7 +132,7 @@ test('a lender sets limits for two collaterals over one balance in one transacti
   expect(await sc.read<bigint>('getLendingBalance', [lender, WETH])).toBe(parseEther('0.5'));
 
   // Positions: one card for the token, a line per collateral. The terms just
-  // changed are waiting, and the token without a price is named.
+  // changed are waiting.
   await page.goto('/positions');
   await connectWallet(page);
   const card = page.getByTestId('lend-card');
@@ -138,7 +141,8 @@ test('a lender sets limits for two collaterals over one balance in one transacti
   const pair = (coll: Hex) => card.locator(`[data-testid="lend-pair"][data-collateral="${coll.toLowerCase()}"]`);
   await expect(pair(liquidToken!)).toHaveAttribute('data-why', 'waiting');
   await expect(pair(liquidToken!).getByTestId('lend-pair-now')).toContainText('up to 0 WETH');
-  await expect(pair(illiquidToken!)).toHaveAttribute('data-why', /^(waiting|noPrice)$/);
+  // No hourly price was recorded for the second collateral, and its line says so.
+  await expect(pair(liquidToken2!)).toHaveAttribute('data-why', 'calmNoCheckpoint');
   await fitsWidth(page);
 
   // Stopping one collateral leaves the other, and the balance, as they are.
@@ -149,7 +153,7 @@ test('a lender sets limits for two collaterals over one balance in one transacti
   await stop.getByRole('button', { name: 'Confirm in wallet' }).click();
   await expect(stop.locator('[data-phase="measured"]')).toHaveAttribute('data-verdict', 'done', { timeout: 90_000 });
   expect(await intent(liquidToken!)).toMatchObject({ active: false });
-  expect(await intent(illiquidToken!)).toMatchObject({ active: true });
+  expect(await intent(liquidToken2!)).toMatchObject({ active: true });
   expect(await sc.read<bigint>('getLendingBalance', [lender, WETH])).toBe(parseEther('0.5'));
   await expect(pair(liquidToken!)).toHaveCount(0, { timeout: 60_000 });
 });

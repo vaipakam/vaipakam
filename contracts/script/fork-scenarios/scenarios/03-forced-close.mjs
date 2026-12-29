@@ -13,7 +13,7 @@
  * claim.
  */
 import { DIAMOND, MOCKS, TREASURY, VENUE_ROUTE, WETH, borrower, lender, outsider, parseUnits, pub, tx } from '../lib/chain.mjs';
-import { ABIS, FORCED_SALE_KIND, STATUS, claimAndExpect, forcedSaleQuote, delta, dynamicIncentiveBps, expectPosition, forcedCloseWaterfall, lateFee, mint, openLoan, perSecondInterest, positionOf, read, snapshot, vaultAddressFor, bothNfts, NFT_STATUS } from '../lib/flow.mjs';
+import { ABIS, FORCED_SALE_KIND, STATUS, claimAndExpect, forcedSaleQuote, delta, dynamicIncentiveBps, expectPosition, forcedCloseWaterfall, lateFee, mint, openLoan, perSecondInterest, positionOf, read, snapshot, vaultAddressFor, bothNfts, NFT_STATUS, loanGraceSeconds } from '../lib/flow.mjs';
 import { f18 } from '../lib/chain.mjs';
 import { MOCK_ADAPTER_ABI, repriceFaucetAsset, sendAsOwner, setFeedUsd, warpDays } from '../lib/impersonate.mjs';
 import { simulate } from '../lib/errors.mjs';
@@ -84,7 +84,7 @@ export async function run() {
   // is placed RELATIVE to the window the chain reports for this loan —
   // halfway into it — rather than at a fixed offset that a different, valid
   // setting would put on or past the boundary.
-  const graceSeconds = Number(await read(ABIS.config, 'getEffectiveGraceSeconds', [loanId]));
+  const graceSeconds = await loanGraceSeconds(loanId);
   const termDays = Number((await read(ABIS.loan, 'getLoanDetails', [loanId])).durationDays);
   await warpDays(termDays + graceSeconds / 2 / 86_400);
   const dayPast = await read(ABIS.defaulted, 'isLoanDefaultable', [loanId]);
@@ -334,7 +334,9 @@ async function claimAndExpectClose(id, loanId, { lenderCredit, borrowerCredit, u
   const pos = await claimAndExpect({
     id: `${id}.lender`, who: 'lender', account: lender, fn: 'claimAsLender', loanId, tokens, holders, before: await positionOf(loanId),
     owed: { lending: lenderCredit },
-    changes: borrowerClaims ? {} : { status: STATUS.Settled },
+    // A side with nothing left to claim is finished with the loan: its token
+    // retires and the empty lien closes with the other side's claim.
+    changes: borrowerClaims ? {} : { status: STATUS.Settled, borrowerNftRetired: true, lienReleased: true },
   });
   if (borrowerClaims) {
     await claimAndExpect({

@@ -198,7 +198,7 @@ test('another wallet may repay but is told it gains no right to the collateral; 
   await l.ctx.close();
 });
 
-test('past the grace period the protocol no longer accepts a repayment, and the page says so', async ({ launchWallet }) => {
+test('past the grace period a full repayment is still offered until a default lands, and the page says so', async ({ launchWallet }) => {
   const sc = scenario();
   const { loanId } = await openLoan(sc, { lender: 'lender', borrower: 'borrower', principalWeth: '0.05', collateralTliq: '250', rateBps: 500, days: 30 });
   // Thirty days and a grace period that is at most thirty more.
@@ -207,8 +207,9 @@ test('past the grace period the protocol no longer accepts a repayment, and the 
   const { page } = await launchWallet('borrower');
   await page.goto(`/positions/${loanId}`);
   await connectWallet(page);
-  const refusal = page.getByTestId('repay-refusal');
-  await expect(refusal).toHaveAttribute('data-code', 'RepaymentPastGracePeriod', { timeout: 60_000 });
-  await expect(refusal).toContainText(/The grace period ended at .* UTC, so the protocol no longer accepts a repayment; the loan goes to default\./);
-  await expect(page.getByTestId('repay-open')).toHaveCount(0);
+  await expect(page.getByTestId('repay-refusal')).toHaveCount(0);
+  await page.getByTestId('repay-open').click({ timeout: 60_000 });
+  const panel = page.getByTestId('repay-panel');
+  await expect(panel.locator('.receipt')).toContainText(`Repay loan #${loanId} in full`, { timeout: 60_000 });
+  await expect(panel.getByTestId('grace-clock')).toContainText('This repayment goes through only if it is mined before a default');
 });

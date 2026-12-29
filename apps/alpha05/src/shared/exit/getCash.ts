@@ -22,6 +22,7 @@
  * reviewed figure as its least, so it fills only at that figure or better.
  * Nothing here re-derives a rule the contracts hold.
  */
+import { isBasketCollateral } from '../eligibility/singleCollateral';
 import { isSingle } from '../offers/offerCollateral';
 import type { LegOutcome } from '../tx/outcome';
 import { parseEventLogs, type Abi, type Log, type PublicClient } from 'viem';
@@ -194,11 +195,13 @@ export function handoverCandidates(intents: readonly IntentSummary[], loan: Cash
 
 /** The standing buy offers a direct sale could fill: a single-valued
  *  lender offer for exactly the principal, on the loan's pair, by someone
- *  else. The sale itself judges the rest. */
+ *  else. A basket loan is bought by a basket offer on its lending asset
+ *  only. The sale itself judges the rest, the basket's assets included. */
 export function buyOfferCandidate(o: StoredOffer, loan: CashLoan, me: Hex): boolean {
   const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
   if (o.accepted || o.offerType !== 0 || o.assetType !== 0) return false;
-  if (!isSingle(o) || !same(o.lendingAsset, loan.lending) || !same(o.collateralAsset, loan.collateral)) return false;
+  if (!same(o.lendingAsset, loan.lending)) return false;
+  if (isBasketCollateral(loan.collateral) ? o.collateralKind !== 'basket' : !isSingle(o) || !same(o.collateralAsset, loan.collateral)) return false;
   if (same(o.creator, me)) return false;
   if (o.amountMax !== 0n && o.amountMax !== o.amount) return false;
   return o.amount === loan.principal && o.amountFilled === 0n;
@@ -270,8 +273,10 @@ async function readSellNow(own: OwnStateClient, diamond: Hex, loan: CashLoan, to
   const note = (e: unknown) => {
     unread = e instanceof Error ? e.message : String(e);
   };
+  // A slot is priced on one pair, so the protocol sells a basket loan to an
+  // offer only (`cashOptions.sourceKinds`): no slot is looked at for one.
   const [intents, offerPage] = await Promise.all([
-    own.read((c) => readLenderIntents(c, diamond, { includeEmpty: true })).then((x) => x.value),
+    isBasketCollateral(loan.collateral) ? { intents: [], scanned: 0, total: 0n } : own.read((c) => readLenderIntents(c, diamond, { includeEmpty: true })).then((x) => x.value),
     own.read((c) => readPairOfferIds(c, diamond, loan.lending, loan.collateral, OFFER_PAGE)).then((x) => x.value),
   ]);
   let complete = BigInt(intents.scanned) >= intents.total && BigInt(offerPage.ids.length) >= offerPage.total;

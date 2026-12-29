@@ -106,6 +106,13 @@ describe('buyOfferCandidate', () => {
     ])
       expect(buyOfferCandidate(o, loan, ME)).toBe(false);
   });
+  it('a basket loan is bought by a basket offer only, and a basket offer buys no other loan', () => {
+    const basketLoan: CashLoan = { ...loan, collateral: '0x0000000000000000000000000000000000000000' };
+    const basket = { ...offer(), collateralKind: 'basket' } as unknown as Parameters<typeof buyOfferCandidate>[0];
+    expect(buyOfferCandidate(basket, basketLoan, ME)).toBe(true);
+    expect(buyOfferCandidate(basket, loan, ME)).toBe(false);
+    expect(buyOfferCandidate(offer(), basketLoan, ME)).toBe(false);
+  });
 });
 
 describe('cashLogs', () => {

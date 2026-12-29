@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useConfig } from 'wagmi';
 import type { SupportedChain } from '../../chain/chains';
 import type { OwnStateClient } from '../../chain/ownRail';
@@ -65,9 +65,14 @@ export function StopPairFlow({ pair, chain, own, meta, onClose }: StopPairFlowPr
   });
 
   const { lending, collateral } = pair;
+  // Opened once: the effect can run again before the phase it set is seen.
+  const opened = useRef(false);
   useEffect(() => {
     if (tx.phase.kind !== 'idle' && tx.phase.kind !== 'review') return;
-    if (tx.phase.kind === 'idle') tx.review();
+    if (tx.phase.kind === 'idle' && !opened.current) {
+      opened.current = true;
+      tx.review();
+    }
     let live = true;
     readStopPair(own, diamond, { lending, collateral }, identity).then(
       (next) => {

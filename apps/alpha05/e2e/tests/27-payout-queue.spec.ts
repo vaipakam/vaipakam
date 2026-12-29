@@ -135,7 +135,7 @@ test('a secondary signer looks the account up, approves a payout that needs appr
   await page.goto('/claims');
   await connectWallet(page);
   const section = page.getByRole('region', { name: 'Payouts waiting in your queue' });
-  await expect(section.getByTestId('queue-off-own')).toContainText('Protected mode is off for your account', { timeout: 60_000 });
+  await expect(section.getByTestId('queue-off-own')).toContainText('With protected mode off, only a withdrawal over the platform’s limit waits here.', { timeout: 60_000 });
   await section.getByTestId('queue-lookup').fill(owner);
   const account = section.locator(`[data-queue-account="${owner.toLowerCase()}"]`);
   const row = account.locator(`[data-queue-row="${id}"]`);

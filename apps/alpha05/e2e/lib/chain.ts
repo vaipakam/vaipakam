@@ -58,20 +58,20 @@ export async function installPlatformToken(sc: ScenarioChain, token?: Hex): Prom
 }
 
 /**
- * #4083 — hold `token` one confidence step below the top, for a spec about
- * the risk access level a pair needs. Global setup proves the fixture's tokens
- * at the top tier, under which tLIQ's deep pools read as blue-chip
- * (`LibRiskAccess._isBlueChip`: effective tier 3) and every vault's level
- * covers WETH/tLIQ. Held and proven at tier 2, tLIQ is a liquid asset that is
- * not blue-chip, so the pair needs the broad-liquid level. Returns the
- * effective tier read back (1 or 2). The chain is reverted after each test,
+ * #4083 — hold `token` below the tiers the first risk level admits, for a
+ * spec about the risk access level a pair needs. Global setup proves the
+ * fixture's tokens at the top tier, and the first level admits an asset at
+ * either of the top two (`RiskAccessFacet.assetRiskLevel`, PRC-661), so every
+ * vault's level covers WETH/tLIQ. Held and proven at tier 1, tLIQ is a liquid
+ * asset the first level leaves out, so the pair needs the second. Returns the
+ * effective tier read back (1). The chain is reverted after each test,
  * so no other spec sees it; a clock move in the same test stamps the top
  * tier again (`lib/anvil.ts`), so call it after any.
  */
 export async function holdBelowBlueChip(sc: ScenarioChain, token: Hex): Promise<number> {
-  await stampFixtureConfidence(sc.node.url, sc.diamond, [token], 2);
+  await stampFixtureConfidence(sc.node.url, sc.diamond, [token], 1);
   const tier = Number(await sc.read('getEffectiveLiquidityTier', [token]));
-  if (tier < 1 || tier > 2) throw new Error(`[e2e] ${token} reads effective tier ${tier}, not a liquid asset below blue-chip`);
+  if (tier !== 1) throw new Error(`[e2e] ${token} reads effective tier ${tier}, not a liquid asset the first risk level leaves out`);
   return tier;
 }
 

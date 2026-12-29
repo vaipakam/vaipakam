@@ -20,9 +20,9 @@ export type GraceClock =
   /** Not in grace: not yet due, in fallback, or the dates are unread. */
   | { kind: 'none' }
   | { kind: 'running' | 'urgent'; endsAt: bigint; leftSeconds: number }
-  /** Grace has ended by the estimated chain clock since the last read. A
-   *  read already past grace shows nothing here: the review's verdict
-   *  refuses it in its own words. */
+  /** Grace has ended by the estimated chain clock. A part payment read
+   *  already past grace shows nothing here: the review's verdict refuses it
+   *  in its own words. A full repayment is still taken, so it is told. */
   | { kind: 'ended'; endsAt: bigint };
 
 export interface GraceDates {
@@ -44,11 +44,11 @@ export function estimatedChainNow(d: Pick<GraceDates, 'chainNow' | 'chainReadAt'
   return d.chainNow + BigInt(Math.max(0, Math.floor((nowMs - d.chainReadAt) / 1000)));
 }
 
-export function graceClock(d: GraceDates, nowMs: number): GraceClock {
+export function graceClock(d: GraceDates, nowMs: number, inFull = false): GraceClock {
   if (d.graceEnd === null || d.maturity === null) return { kind: 'none' };
   // The protocol accepts a part payment up to and including the last second
   // of grace, and refuses it after (the same rule the verdict applies).
-  if (d.chainNow > d.graceEnd) return { kind: 'none' };
+  if (d.chainNow > d.graceEnd) return inFull ? { kind: 'ended', endsAt: d.graceEnd } : { kind: 'none' };
   const now = estimatedChainNow(d, nowMs);
   if (now < d.maturity) return { kind: 'none' };
   if (now > d.graceEnd) return { kind: 'ended', endsAt: d.graceEnd };
