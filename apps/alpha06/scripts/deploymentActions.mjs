@@ -10,6 +10,8 @@ export const diamondAbi = JSON.parse(readFileSync(new URL('./diamondAbi.json', p
 export const actions = [
   'createOffer', 'acceptOffer', 'acceptSignedOffer', 'cancelSignedOffer',
   'borrowInstant', 'addLendingBalance', 'fundBorrowingReserve',
+  'settingsVersion', 'nameSettingsVersion', 'withdrawFromVault', 'withdrawLendingBalance',
+  'newLoanFigures', 'getOpeningStamp', 'previewPartialRepay',
 ]
 
 export async function registeredActions(client, address, blockNumber, abi = diamondAbi) {
@@ -35,7 +37,7 @@ export function registrationReport(selectors) {
   return {
     complete: registered === actions.length,
     summary: [
-      'Wave 9 selectors registered ' + registered + '/' + actions.length,
+      'Wave 10 selectors registered ' + registered + '/' + actions.length,
       missing.length && 'Missing — ' + missing.join(', '),
       unknown.length && 'Unknown — ' + unknown.join(', '),
     ].filter(Boolean).join(' · '),

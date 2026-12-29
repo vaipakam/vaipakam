@@ -792,3 +792,11 @@ For a vault with a nonzero settings version, check one instant fill, a grouped r
 In a claim batch that adds collateral, bind the same settings version to the batch and stop before sending if it changes. Claims to the vault alone remain available.
 
 With unrelated protection reads refused, verify that an unlocked owner can still review and send the emergency lock. Refuse a changed vault or owner. A missing change window shows Unknown and disables application for that change alone. Check partial ERC-1155 wallet funding with and without protection. Reject any address that differs from the locally predicted vault. For queued transfers, check the full-arrival warning before confirming and require actual receipt evidence after release.
+
+Use the independent protocol fixture from vaipakam-messages at bb24840aa26ed416f418765ce4be858d681be64e. Compare the selectors and exact NFT transfer bytes at settings versions zero and seven. Deployment readiness requires all fourteen Wave 10 selectors at the same block.
+
+### Follow-ups before mainnet
+
+- Verify the deployment record supplies a vault proxy init-code hash for each enabled network. Confirm a missing hash blocks mainnet sends.
+- Allow enough time for a protected NFT transfer and the subsequent order. Test a longer shared deadline and refuse to start the transfer when too little time remains. Current limit is five minutes from review.
+- Keep an unfinished bound order in memory while the page remains open. Retry only the order with identical terms, nonce and proof after confirming the transfer and checking for a pending or completed order. Invalidate on account, network, deployment, settings or expiry changes. Never resubmit the NFT transfer.

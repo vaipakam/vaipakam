@@ -18,16 +18,16 @@ const address = '0x1111111111111111111111111111111111111111'
 const facet = '0x2222222222222222222222222222222222222222'
 const signature = (name: string) => toFunctionSelector(diamondAbi.find((item: any) => item.type === 'function' && item.name === name))
 
-test('all seven selectors are read from the same deployment and block', async () => {
+test('all fourteen selectors are read from the same deployment and block', async () => {
   const calls: any[] = []
   const selectors = await registeredActions({
     readContract(call: any) { calls.push(call); return facet },
   }, address, 55n)
-  assert.equal(calls.length, 7)
-  assert.equal(new Set(calls.map(call => call.args[0])).size, 7)
+  assert.equal(calls.length, 14)
+  assert.equal(new Set(calls.map(call => call.args[0])).size, 14)
   assert.deepEqual(new Set(calls.map(call => call.args[0])), new Set(actions.map(signature)))
   assert.ok(calls.every(call => call.address === address && call.blockNumber === 55n && call.functionName === 'facetAddress'))
-  assert.deepEqual(registrationReport(selectors), { complete: true, summary: 'Wave 9 selectors registered 7/7' })
+  assert.deepEqual(registrationReport(selectors), { complete: true, summary: 'Wave 10 selectors registered 14/14' })
   await assert.rejects(registeredActions({}, address, undefined), /pinned block/)
 })
 
@@ -46,7 +46,7 @@ test('a missing selector differs from a failed read, an invalid response or an i
   assert.equal(selectors.fundBorrowingReserve, true)
   const report = registrationReport(selectors)
   assert.equal(report.complete, false)
-  assert.match(report.summary, /2\/7 · Missing — createOffer · Unknown — acceptSignedOffer, cancelSignedOffer, borrowInstant, addLendingBalance/)
+  assert.match(report.summary, /9\/14 · Missing — createOffer · Unknown — acceptSignedOffer, cancelSignedOffer, borrowInstant, addLendingBalance/)
   assert.equal(registrationReport({}).complete, false)
   const html = dashboard([{selectors, hours:{}, scans:{}}])
   assert.match(html, /createOffer<\/dt><dd>No/)

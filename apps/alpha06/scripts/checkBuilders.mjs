@@ -128,3 +128,13 @@ const other = [
   'verifyAndBindBasketAccept',
 ]
 assert.deepEqual(checked, new Set([...versionedSteps, ...other]))
+
+import { nftSendData } from '@vaipakam/lib/offerPostCommitment'
+const send = vectors.calls.find(c => c.name === 'NFT post by a send: 2 the post')
+const prepared = JSON.parse(JSON.stringify(send.args), (_, v) =>
+  typeof v === 'string' && /^\d+$/.test(v) ? BigInt(v) : v)
+const post = offerPostCommitment(prepared.params, offerStake(prepared.params), prepared.proof)
+assert.equal(nftSendData(post, 0n), vectors.nftSend.dataVersion0)
+assert.equal(nftSendData(post, 7n), vectors.nftSend.dataVersion7)
+assert.equal(nftSendData(null, 0n), vectors.nftSend.plainAddVersion0)
+assert.equal(nftSendData(null, 7n), vectors.nftSend.plainAddVersion7)

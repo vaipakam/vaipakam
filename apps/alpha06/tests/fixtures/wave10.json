@@ -1,14 +1,18 @@
 {
  "schema": 1,
- "format": "alpha06-wave10-fixtures",
- "status": "Local ABI regression examples, not deployment data",
- "sourceCommit": "efeda7f0912486eb9cb42d3c6f893c19f043c898",
+ "format": "vaipakam-wave10-fixtures",
+ "status": "final for the wave 10 branch at sourceCommit",
+ "sourceCommit": "62a183cf3ad2dc09627281c15805bfd2a3bc775c",
  "notes": [
   "Test values only. The signer is the public development key in apps/alpha06/tests/fixtures/sharedList.v1.json; never use it on a live network.",
-  "Every integer in messages, args and decoded values is a decimal string. Addresses are examples, not deployed contracts.",
-  "Adapted from Wave 9. Acceptance and signed offers regenerated with viem and the public test signer. Events encoded with the exported Wave 10 ABI.",
+  "Every integer in messages, args and decoded values is a decimal string (chainId is a JSON number). Addresses are examples, not deployed contracts.",
+  "Type strings were read from the contract source. Struct hashes, digests, calldata, events and errors were computed twice by separate code (a small Python program of its own, and viem) and are equal. Nothing here was run against a deployed contract.",
+  "The two publication types are read by the indexer only and are not in the contract source.",
+  "indexerOrderJson is the signed offer as the indexer takes it: the fields in struct order, every address in lower case. The same order with mixed-case addresses has the same hash, but the indexer refuses that text.",
   "These show encoding. They are not offers that a network would accept.",
-  "One-time help for wave 9: regenerated once from the merged commit, not maintained for later releases. The contract source and exported ABIs are what to follow."
+  "Changed since wave 9: Accept ends with settingsVersion; SignedOffer ends with maxPriceMoveBps, refCollateralPrice1e18, refPrincipalPrice1e18, settingsVersion, lendingAssetIlliquid, collateralAssetIlliquid; LoanInitiatedDetails has treasuryFeeBps and ends with graceSchedule; SignedOfferFilled ends with amount.",
+  "New cases: a signed offer with the new fields filled in, applyChange, clawback (the recovery address is its first argument), and an offer posted with an NFT sent to the vault first (section nftSend). applyChange and clawback are sent as the data of protect(bytes) on the vault.",
+  "One-time help for wave 10, not maintained for later releases. The contract source and exported ABIs are what to follow."
  ],
  "signing": [
   {
@@ -1353,6 +1357,7 @@
      "dueBy": "0"
     }
    },
+   "structHash": "0xacbdb1dad9a9f2848a7b63a36b61c38cde5f010fd1a7c9d495472dbff0ec3534",
    "digest": "0xce8df16afcd293afacaeb4324a10d211ae05ecf0d8937ff7a98cdaf050821acc",
    "signature": "0x8499993164358735151776d83a559349f1af950e452026b38330779de6cfd28d03f7197d3f1081bc2f66969fa77bc673389cde01fb4c0c8cb8a33d5d664d72e11b"
   },
@@ -2149,7 +2154,7 @@
    "structHash": "0x9fda4498e871f8b7fa9b695e82ed4e57251fc54576f360316e83c7a89ee4eb72",
    "digest": "0x8282d27422ea63bb51b75fe271937cdd47f77a1a6f2784910c5049293b9750cc",
    "signature": "0x05bfd5b67b97dc8f10113a1f8e5f6c3fc4432de9cd136e6d75072b7e5e5850d030f186c6fd8519092bc830fdda050210e4defbdaaff2fe70bcad7659957d88971b",
-   "indexerOrderJson": "{\"offerType\":\"0\",\"lendingAsset\":\"0x2222222222222222222222222222222222222222\",\"amount\":\"1000000000000000000000\",\"amountMax\":\"1000000000000000000000\",\"interestRateBps\":\"500\",\"interestRateBpsMax\":\"500\",\"collateralAsset\":\"0x3333333333333333333333333333333333333333\",\"collateralAmount\":\"1000000000000000000\",\"collateralAmountMax\":\"1000000000000000000\",\"durationDays\":\"30\",\"assetType\":\"0\",\"collateralAssetType\":\"0\",\"tokenId\":\"0\",\"quantity\":\"0\",\"collateralTokenId\":\"0\",\"collateralQuantity\":\"0\",\"prepayAsset\":\"0x0000000000000000000000000000000000000000\",\"allowsPartialRepay\":false,\"allowsPrepayListing\":false,\"allowsParallelSale\":false,\"expiresAt\":\"1900000000\",\"fillMode\":\"0\",\"periodicInterestCadence\":\"0\",\"refinanceTargetLoanId\":\"0\",\"useFullTermInterest\":false,\"lifecycleFlex\":\"0\",\"integrator\":\"0x0000000000000000000000000000000000000000\",\"creatorFull\":false,\"creatorMaxCStar\":\"0\",\"creatorAllowFullDowngrade\":false,\"maxTreasuryFeeBps\":\"1000\",\"maxLoanInitiationFeeBps\":\"100\",\"allowedTaker\":\"0x0000000000000000000000000000000000000000\",\"coSigner\":\"0x0000000000000000000000000000000000000000\",\"signer\":\"0x70997970C51812dc3A010C7d01b50e0d17dc79C8\",\"nonce\":\"21\",\"deadline\":\"1900000000\",\"setKind\":\"0\",\"setLow\":\"0\",\"setHigh\":\"0\",\"setRoot\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"setListCount\":\"0\",\"setListHash\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"exclusionsHash\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"loans\":\"0\",\"startTime\":\"0\",\"linkKind\":\"0\",\"linkMarginBps\":\"0\",\"rateFarFromAverageAcknowledged\":false,\"minLiquidationLtvBps\":\"0\",\"maxLiqDiscountBps\":\"10000\",\"dueBy\":\"0\",\"takerRoot\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"listOpenAt\":\"0\",\"openToAllAt\":\"0\",\"maxPriceMoveBps\":\"0\",\"refCollateralPrice1e18\":\"0\",\"refPrincipalPrice1e18\":\"0\",\"settingsVersion\":\"7\",\"lendingAssetIlliquid\":false,\"collateralAssetIlliquid\":false}"
+   "indexerOrderJson": "{\"offerType\":\"0\",\"lendingAsset\":\"0x2222222222222222222222222222222222222222\",\"amount\":\"1000000000000000000000\",\"amountMax\":\"1000000000000000000000\",\"interestRateBps\":\"500\",\"interestRateBpsMax\":\"500\",\"collateralAsset\":\"0x3333333333333333333333333333333333333333\",\"collateralAmount\":\"1000000000000000000\",\"collateralAmountMax\":\"1000000000000000000\",\"durationDays\":\"30\",\"assetType\":\"0\",\"collateralAssetType\":\"0\",\"tokenId\":\"0\",\"quantity\":\"0\",\"collateralTokenId\":\"0\",\"collateralQuantity\":\"0\",\"prepayAsset\":\"0x0000000000000000000000000000000000000000\",\"allowsPartialRepay\":false,\"allowsPrepayListing\":false,\"allowsParallelSale\":false,\"expiresAt\":\"1900000000\",\"fillMode\":\"0\",\"periodicInterestCadence\":\"0\",\"refinanceTargetLoanId\":\"0\",\"useFullTermInterest\":false,\"lifecycleFlex\":\"0\",\"integrator\":\"0x0000000000000000000000000000000000000000\",\"creatorFull\":false,\"creatorMaxCStar\":\"0\",\"creatorAllowFullDowngrade\":false,\"maxTreasuryFeeBps\":\"1000\",\"maxLoanInitiationFeeBps\":\"100\",\"allowedTaker\":\"0x0000000000000000000000000000000000000000\",\"coSigner\":\"0x0000000000000000000000000000000000000000\",\"signer\":\"0x70997970c51812dc3a010c7d01b50e0d17dc79c8\",\"nonce\":\"21\",\"deadline\":\"1900000000\",\"setKind\":\"0\",\"setLow\":\"0\",\"setHigh\":\"0\",\"setRoot\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"setListCount\":\"0\",\"setListHash\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"exclusionsHash\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"loans\":\"0\",\"startTime\":\"0\",\"linkKind\":\"0\",\"linkMarginBps\":\"0\",\"rateFarFromAverageAcknowledged\":false,\"minLiquidationLtvBps\":\"0\",\"maxLiqDiscountBps\":\"10000\",\"dueBy\":\"0\",\"takerRoot\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"listOpenAt\":\"0\",\"openToAllAt\":\"0\",\"maxPriceMoveBps\":\"0\",\"refCollateralPrice1e18\":\"0\",\"refPrincipalPrice1e18\":\"0\",\"settingsVersion\":\"7\",\"lendingAssetIlliquid\":false,\"collateralAssetIlliquid\":false}"
   },
   {
    "name": "acceptSignedOffer: for a list of wallets, maker",
@@ -2478,10 +2483,11 @@
    "structHash": "0x56d6c08a8fb3b331b9cd1e96d439ee2086ca4a2be3dff5cede28c94c795126f6",
    "digest": "0x870aa69eb58cd8ee8a9cd325f45a289de585ea3a903cb12569b9603e6578170f",
    "signature": "0x3cce82a6f675911cf7dc9b649e6596d3c890b94f9d07477665f11c37b04a3ee84a932a0f4b05b091795bc90d083b1f1b7bc7caa3f660db39e5ab2340fe5ba55c1b",
-   "indexerOrderJson": "{\"offerType\":\"0\",\"lendingAsset\":\"0x2222222222222222222222222222222222222222\",\"amount\":\"1000000000000000000000\",\"amountMax\":\"1000000000000000000000\",\"interestRateBps\":\"500\",\"interestRateBpsMax\":\"500\",\"collateralAsset\":\"0x3333333333333333333333333333333333333333\",\"collateralAmount\":\"1000000000000000000\",\"collateralAmountMax\":\"1000000000000000000\",\"durationDays\":\"30\",\"assetType\":\"0\",\"collateralAssetType\":\"0\",\"tokenId\":\"0\",\"quantity\":\"0\",\"collateralTokenId\":\"0\",\"collateralQuantity\":\"0\",\"prepayAsset\":\"0x0000000000000000000000000000000000000000\",\"allowsPartialRepay\":false,\"allowsPrepayListing\":false,\"allowsParallelSale\":false,\"expiresAt\":\"1900000000\",\"fillMode\":\"0\",\"periodicInterestCadence\":\"0\",\"refinanceTargetLoanId\":\"0\",\"useFullTermInterest\":false,\"lifecycleFlex\":\"0\",\"integrator\":\"0x0000000000000000000000000000000000000000\",\"creatorFull\":false,\"creatorMaxCStar\":\"0\",\"creatorAllowFullDowngrade\":false,\"maxTreasuryFeeBps\":\"1000\",\"maxLoanInitiationFeeBps\":\"100\",\"allowedTaker\":\"0x0000000000000000000000000000000000000000\",\"coSigner\":\"0x0000000000000000000000000000000000000000\",\"signer\":\"0x70997970C51812dc3A010C7d01b50e0d17dc79C8\",\"nonce\":\"22\",\"deadline\":\"1900000000\",\"setKind\":\"0\",\"setLow\":\"0\",\"setHigh\":\"0\",\"setRoot\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"setListCount\":\"0\",\"setListHash\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"exclusionsHash\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"loans\":\"0\",\"startTime\":\"0\",\"linkKind\":\"0\",\"linkMarginBps\":\"0\",\"rateFarFromAverageAcknowledged\":false,\"minLiquidationLtvBps\":\"0\",\"maxLiqDiscountBps\":\"10000\",\"dueBy\":\"0\",\"takerRoot\":\"0x380071b47e50e3d88cbf69deb8538df90513360640d140a87fe6e1ec0c66fc83\",\"listOpenAt\":\"0\",\"openToAllAt\":\"0\",\"maxPriceMoveBps\":\"0\",\"refCollateralPrice1e18\":\"0\",\"refPrincipalPrice1e18\":\"0\",\"settingsVersion\":\"7\",\"lendingAssetIlliquid\":false,\"collateralAssetIlliquid\":false}"
+   "indexerOrderJson": "{\"offerType\":\"0\",\"lendingAsset\":\"0x2222222222222222222222222222222222222222\",\"amount\":\"1000000000000000000000\",\"amountMax\":\"1000000000000000000000\",\"interestRateBps\":\"500\",\"interestRateBpsMax\":\"500\",\"collateralAsset\":\"0x3333333333333333333333333333333333333333\",\"collateralAmount\":\"1000000000000000000\",\"collateralAmountMax\":\"1000000000000000000\",\"durationDays\":\"30\",\"assetType\":\"0\",\"collateralAssetType\":\"0\",\"tokenId\":\"0\",\"quantity\":\"0\",\"collateralTokenId\":\"0\",\"collateralQuantity\":\"0\",\"prepayAsset\":\"0x0000000000000000000000000000000000000000\",\"allowsPartialRepay\":false,\"allowsPrepayListing\":false,\"allowsParallelSale\":false,\"expiresAt\":\"1900000000\",\"fillMode\":\"0\",\"periodicInterestCadence\":\"0\",\"refinanceTargetLoanId\":\"0\",\"useFullTermInterest\":false,\"lifecycleFlex\":\"0\",\"integrator\":\"0x0000000000000000000000000000000000000000\",\"creatorFull\":false,\"creatorMaxCStar\":\"0\",\"creatorAllowFullDowngrade\":false,\"maxTreasuryFeeBps\":\"1000\",\"maxLoanInitiationFeeBps\":\"100\",\"allowedTaker\":\"0x0000000000000000000000000000000000000000\",\"coSigner\":\"0x0000000000000000000000000000000000000000\",\"signer\":\"0x70997970c51812dc3a010c7d01b50e0d17dc79c8\",\"nonce\":\"22\",\"deadline\":\"1900000000\",\"setKind\":\"0\",\"setLow\":\"0\",\"setHigh\":\"0\",\"setRoot\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"setListCount\":\"0\",\"setListHash\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"exclusionsHash\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"loans\":\"0\",\"startTime\":\"0\",\"linkKind\":\"0\",\"linkMarginBps\":\"0\",\"rateFarFromAverageAcknowledged\":false,\"minLiquidationLtvBps\":\"0\",\"maxLiqDiscountBps\":\"10000\",\"dueBy\":\"0\",\"takerRoot\":\"0x380071b47e50e3d88cbf69deb8538df90513360640d140a87fe6e1ec0c66fc83\",\"listOpenAt\":\"0\",\"openToAllAt\":\"0\",\"maxPriceMoveBps\":\"0\",\"refCollateralPrice1e18\":\"0\",\"refPrincipalPrice1e18\":\"0\",\"settingsVersion\":\"7\",\"lendingAssetIlliquid\":false,\"collateralAssetIlliquid\":false}"
   },
   {
    "name": "indexer: PublishSignedOffer",
+   "note": "Read by the indexer only; no contract knows this type.",
    "signer": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
    "domain": {
     "name": "Vaipakam SignedOffer",
@@ -2499,17 +2505,18 @@
     ]
    },
    "message": {
-    "orderHash": "0x5cc445a2efcac1111823dc7e4057c86b1c8ad29a28038fb27087604e74f1b7cd"
+    "orderHash": "0x9fda4498e871f8b7fa9b695e82ed4e57251fc54576f360316e83c7a89ee4eb72"
    },
    "typeString": "PublishSignedOffer(bytes32 orderHash)",
    "typeHash": "0xff25f134524302ed5eed0603984c29c6be89c3024bdacd6ed8fa0e8def38f65b",
    "domainSeparator": "0x93589cab03d929f4a22614bc712798d1ab6af7bf1142af75cc7f2f4956b7dd61",
-   "structHash": "0x3fb2607959bd302f7073a732fdc973475d0eac0a3da26a9535f7203ff1f37a48",
-   "digest": "0xf42c19b60d4615ae8cb065b572172b87d90bb58f3abeecf2f4b5ef0dbdae9726",
-   "signature": "0xb6b700691b4d2049388afc9b7c238fbf3e01ed78f2f0bb91296e0d841aba19b85199b46e0b5e6453eeba106f3b2543e0d5f566ddea05ad387da98967d505dba81b"
+   "structHash": "0x9c74142382aa2e67e9e2fceaf5cd487cffa4be12ac5d932aa70e53ee456cee46",
+   "digest": "0xe9aa904b5cec9042738a628acde620bf4f9a46aedaddeb8889da983ad15b2c52",
+   "signature": "0x71fd317155d67d44f51c132eaf70bc6831a8fcec13d77bdab0614c4cd94053ae47525c6707d2eddd7814d778bc1ad59d22c73c2c517c4c1a448bbb54dec27a951b"
   },
   {
    "name": "indexer: WithdrawSignedOfferPublication",
+   "note": "Read by the indexer only; no contract knows this type.",
    "signer": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
    "domain": {
     "name": "Vaipakam SignedOffer",
@@ -2527,14 +2534,14 @@
     ]
    },
    "message": {
-    "orderHash": "0x5cc445a2efcac1111823dc7e4057c86b1c8ad29a28038fb27087604e74f1b7cd"
+    "orderHash": "0x9fda4498e871f8b7fa9b695e82ed4e57251fc54576f360316e83c7a89ee4eb72"
    },
    "typeString": "WithdrawSignedOfferPublication(bytes32 orderHash)",
    "typeHash": "0x26133555e58ae6f9ad5258919ec42c73e0c5e0e793ff2da0a0b7b1f817a22c8e",
    "domainSeparator": "0x93589cab03d929f4a22614bc712798d1ab6af7bf1142af75cc7f2f4956b7dd61",
-   "structHash": "0x7936e9f06d71a76f8133c3cbf1449e0d1cef0283d0490913dd6ea15766e80c44",
-   "digest": "0x8b54659e8f3a99cf64e0bf72649ec85e6daef7627042de9d34ef9006e2b676be",
-   "signature": "0x7e1612839f939eb0b56aa8c32de6d77281fe7fb454a3d49b60e3195713899a8e4c16c765fb0db6bdd59fe7a439ceed20911e49b2c70450b4da316fd67385fdbc1c"
+   "structHash": "0x2cf0596109624cd372111e886f4fcc81ad625f97893418dbb71d91c942e1b76e",
+   "digest": "0xfde1414d6993b24f78abc7314b6276c1be7dbef6775119fc7fdd22fe0a2ae74a",
+   "signature": "0x9ed7228bf0c9074820014de36ddf0c3bf201e115747f7843a5413e2177f7660a2509fa0ccb1a2f76f473221da7ed1af30e7625972340b6d8841f1dc317935fa01b"
   },
   {
    "name": "addLendingBalance: no renewal",
@@ -2724,8 +2731,482 @@
    "structHash": "0x19c18a7bfb7fcfe153e51a07f52e757b16517c164cd0fb30d42d7052102260d7",
    "digest": "0xae93e3954893ec706acbca3f3b2a0f0188741c0d744deb48b2ea0fad553f6c26",
    "signature": "0x4b1b73ba5c9dc6ba2e8c574f7e302bf54f4d3c173f90c8104bfb157f3b65328a60a3ac48064626e140ae4574965b302b8c1462c5ea20ca301d8f7638dc2558ff1c"
+  },
+  {
+   "name": "signed offer: price limit, settings version, collateral that is not liquid, maker",
+   "signer": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+   "domain": {
+    "name": "Vaipakam SignedOffer",
+    "version": "1",
+    "chainId": 84532,
+    "verifyingContract": "0x00000000000000000000000000000000000d1a00"
+   },
+   "primaryType": "SignedOffer",
+   "types": {
+    "SignedOffer": [
+     {
+      "name": "offerType",
+      "type": "uint8"
+     },
+     {
+      "name": "lendingAsset",
+      "type": "address"
+     },
+     {
+      "name": "amount",
+      "type": "uint256"
+     },
+     {
+      "name": "amountMax",
+      "type": "uint256"
+     },
+     {
+      "name": "interestRateBps",
+      "type": "uint256"
+     },
+     {
+      "name": "interestRateBpsMax",
+      "type": "uint256"
+     },
+     {
+      "name": "collateralAsset",
+      "type": "address"
+     },
+     {
+      "name": "collateralAmount",
+      "type": "uint256"
+     },
+     {
+      "name": "collateralAmountMax",
+      "type": "uint256"
+     },
+     {
+      "name": "durationDays",
+      "type": "uint256"
+     },
+     {
+      "name": "assetType",
+      "type": "uint8"
+     },
+     {
+      "name": "collateralAssetType",
+      "type": "uint8"
+     },
+     {
+      "name": "tokenId",
+      "type": "uint256"
+     },
+     {
+      "name": "quantity",
+      "type": "uint256"
+     },
+     {
+      "name": "collateralTokenId",
+      "type": "uint256"
+     },
+     {
+      "name": "collateralQuantity",
+      "type": "uint256"
+     },
+     {
+      "name": "prepayAsset",
+      "type": "address"
+     },
+     {
+      "name": "allowsPartialRepay",
+      "type": "bool"
+     },
+     {
+      "name": "allowsPrepayListing",
+      "type": "bool"
+     },
+     {
+      "name": "allowsParallelSale",
+      "type": "bool"
+     },
+     {
+      "name": "expiresAt",
+      "type": "uint64"
+     },
+     {
+      "name": "fillMode",
+      "type": "uint8"
+     },
+     {
+      "name": "periodicInterestCadence",
+      "type": "uint8"
+     },
+     {
+      "name": "refinanceTargetLoanId",
+      "type": "uint256"
+     },
+     {
+      "name": "useFullTermInterest",
+      "type": "bool"
+     },
+     {
+      "name": "lifecycleFlex",
+      "type": "uint8"
+     },
+     {
+      "name": "integrator",
+      "type": "address"
+     },
+     {
+      "name": "creatorFull",
+      "type": "bool"
+     },
+     {
+      "name": "creatorMaxCStar",
+      "type": "uint256"
+     },
+     {
+      "name": "creatorAllowFullDowngrade",
+      "type": "bool"
+     },
+     {
+      "name": "maxTreasuryFeeBps",
+      "type": "uint16"
+     },
+     {
+      "name": "maxLoanInitiationFeeBps",
+      "type": "uint16"
+     },
+     {
+      "name": "allowedTaker",
+      "type": "address"
+     },
+     {
+      "name": "coSigner",
+      "type": "address"
+     },
+     {
+      "name": "signer",
+      "type": "address"
+     },
+     {
+      "name": "nonce",
+      "type": "uint256"
+     },
+     {
+      "name": "deadline",
+      "type": "uint256"
+     },
+     {
+      "name": "setKind",
+      "type": "uint8"
+     },
+     {
+      "name": "setLow",
+      "type": "uint256"
+     },
+     {
+      "name": "setHigh",
+      "type": "uint256"
+     },
+     {
+      "name": "setRoot",
+      "type": "bytes32"
+     },
+     {
+      "name": "setListCount",
+      "type": "uint32"
+     },
+     {
+      "name": "setListHash",
+      "type": "bytes32"
+     },
+     {
+      "name": "exclusionsHash",
+      "type": "bytes32"
+     },
+     {
+      "name": "loans",
+      "type": "uint16"
+     },
+     {
+      "name": "startTime",
+      "type": "uint64"
+     },
+     {
+      "name": "linkKind",
+      "type": "uint8"
+     },
+     {
+      "name": "linkMarginBps",
+      "type": "int16"
+     },
+     {
+      "name": "rateFarFromAverageAcknowledged",
+      "type": "bool"
+     },
+     {
+      "name": "minLiquidationLtvBps",
+      "type": "uint16"
+     },
+     {
+      "name": "maxLiqDiscountBps",
+      "type": "uint16"
+     },
+     {
+      "name": "dueBy",
+      "type": "uint64"
+     },
+     {
+      "name": "takerRoot",
+      "type": "bytes32"
+     },
+     {
+      "name": "listOpenAt",
+      "type": "uint64"
+     },
+     {
+      "name": "openToAllAt",
+      "type": "uint64"
+     },
+     {
+      "name": "maxPriceMoveBps",
+      "type": "uint16"
+     },
+     {
+      "name": "refCollateralPrice1e18",
+      "type": "uint256"
+     },
+     {
+      "name": "refPrincipalPrice1e18",
+      "type": "uint256"
+     },
+     {
+      "name": "settingsVersion",
+      "type": "uint64"
+     },
+     {
+      "name": "lendingAssetIlliquid",
+      "type": "bool"
+     },
+     {
+      "name": "collateralAssetIlliquid",
+      "type": "bool"
+     }
+    ]
+   },
+   "message": {
+    "offerType": "0",
+    "lendingAsset": "0x2222222222222222222222222222222222222222",
+    "amount": "1000000000000000000000",
+    "amountMax": "1000000000000000000000",
+    "interestRateBps": "500",
+    "interestRateBpsMax": "500",
+    "collateralAsset": "0x3333333333333333333333333333333333333333",
+    "collateralAmount": "1000000000000000000",
+    "collateralAmountMax": "1000000000000000000",
+    "durationDays": "30",
+    "assetType": "0",
+    "collateralAssetType": "0",
+    "tokenId": "0",
+    "quantity": "0",
+    "collateralTokenId": "0",
+    "collateralQuantity": "0",
+    "prepayAsset": "0x0000000000000000000000000000000000000000",
+    "allowsPartialRepay": false,
+    "allowsPrepayListing": false,
+    "allowsParallelSale": false,
+    "expiresAt": "1900000000",
+    "fillMode": "0",
+    "periodicInterestCadence": "0",
+    "refinanceTargetLoanId": "0",
+    "useFullTermInterest": false,
+    "lifecycleFlex": "0",
+    "integrator": "0x0000000000000000000000000000000000000000",
+    "creatorFull": false,
+    "creatorMaxCStar": "0",
+    "creatorAllowFullDowngrade": false,
+    "maxTreasuryFeeBps": "1000",
+    "maxLoanInitiationFeeBps": "100",
+    "allowedTaker": "0x0000000000000000000000000000000000000000",
+    "coSigner": "0x0000000000000000000000000000000000000000",
+    "signer": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+    "nonce": "24",
+    "deadline": "1900000000",
+    "setKind": "0",
+    "setLow": "0",
+    "setHigh": "0",
+    "setRoot": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "setListCount": "0",
+    "setListHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "exclusionsHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "loans": "0",
+    "startTime": "0",
+    "linkKind": "0",
+    "linkMarginBps": "0",
+    "rateFarFromAverageAcknowledged": false,
+    "minLiquidationLtvBps": "0",
+    "maxLiqDiscountBps": "10000",
+    "dueBy": "0",
+    "takerRoot": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "listOpenAt": "0",
+    "openToAllAt": "0",
+    "maxPriceMoveBps": "300",
+    "refCollateralPrice1e18": "2500000000000000000000",
+    "refPrincipalPrice1e18": "1000000000000000000",
+    "settingsVersion": "9",
+    "lendingAssetIlliquid": false,
+    "collateralAssetIlliquid": true
+   },
+   "typeString": "SignedOffer(uint8 offerType,address lendingAsset,uint256 amount,uint256 amountMax,uint256 interestRateBps,uint256 interestRateBpsMax,address collateralAsset,uint256 collateralAmount,uint256 collateralAmountMax,uint256 durationDays,uint8 assetType,uint8 collateralAssetType,uint256 tokenId,uint256 quantity,uint256 collateralTokenId,uint256 collateralQuantity,address prepayAsset,bool allowsPartialRepay,bool allowsPrepayListing,bool allowsParallelSale,uint64 expiresAt,uint8 fillMode,uint8 periodicInterestCadence,uint256 refinanceTargetLoanId,bool useFullTermInterest,uint8 lifecycleFlex,address integrator,bool creatorFull,uint256 creatorMaxCStar,bool creatorAllowFullDowngrade,uint16 maxTreasuryFeeBps,uint16 maxLoanInitiationFeeBps,address allowedTaker,address coSigner,address signer,uint256 nonce,uint256 deadline,uint8 setKind,uint256 setLow,uint256 setHigh,bytes32 setRoot,uint32 setListCount,bytes32 setListHash,bytes32 exclusionsHash,uint16 loans,uint64 startTime,uint8 linkKind,int16 linkMarginBps,bool rateFarFromAverageAcknowledged,uint16 minLiquidationLtvBps,uint16 maxLiqDiscountBps,uint64 dueBy,bytes32 takerRoot,uint64 listOpenAt,uint64 openToAllAt,uint16 maxPriceMoveBps,uint256 refCollateralPrice1e18,uint256 refPrincipalPrice1e18,uint64 settingsVersion,bool lendingAssetIlliquid,bool collateralAssetIlliquid)",
+   "typeHash": "0xdf1a99a497353fd0153f09bf0ffff4f8b473b44d8aff18a52260411f5b3125fa",
+   "domainSeparator": "0x93589cab03d929f4a22614bc712798d1ab6af7bf1142af75cc7f2f4956b7dd61",
+   "structHash": "0x348c10bf1380cecb2a6910e8708c74db0f97f3cfde401bc07ba2c1512acf2148",
+   "digest": "0x6e37ba342397c52cec5b0008bd77e333932064e89b4dac791104e366bc2d3e9a",
+   "signature": "0xf55cdcb7e82f158f64c82f334f7c7f8230fb4b3538c447d17923c02b9006d88648106257d930a8a69f98c38129b45e69a1352ac81f93273075d2695704aed6421b",
+   "indexerOrderJson": "{\"offerType\":\"0\",\"lendingAsset\":\"0x2222222222222222222222222222222222222222\",\"amount\":\"1000000000000000000000\",\"amountMax\":\"1000000000000000000000\",\"interestRateBps\":\"500\",\"interestRateBpsMax\":\"500\",\"collateralAsset\":\"0x3333333333333333333333333333333333333333\",\"collateralAmount\":\"1000000000000000000\",\"collateralAmountMax\":\"1000000000000000000\",\"durationDays\":\"30\",\"assetType\":\"0\",\"collateralAssetType\":\"0\",\"tokenId\":\"0\",\"quantity\":\"0\",\"collateralTokenId\":\"0\",\"collateralQuantity\":\"0\",\"prepayAsset\":\"0x0000000000000000000000000000000000000000\",\"allowsPartialRepay\":false,\"allowsPrepayListing\":false,\"allowsParallelSale\":false,\"expiresAt\":\"1900000000\",\"fillMode\":\"0\",\"periodicInterestCadence\":\"0\",\"refinanceTargetLoanId\":\"0\",\"useFullTermInterest\":false,\"lifecycleFlex\":\"0\",\"integrator\":\"0x0000000000000000000000000000000000000000\",\"creatorFull\":false,\"creatorMaxCStar\":\"0\",\"creatorAllowFullDowngrade\":false,\"maxTreasuryFeeBps\":\"1000\",\"maxLoanInitiationFeeBps\":\"100\",\"allowedTaker\":\"0x0000000000000000000000000000000000000000\",\"coSigner\":\"0x0000000000000000000000000000000000000000\",\"signer\":\"0x70997970c51812dc3a010c7d01b50e0d17dc79c8\",\"nonce\":\"24\",\"deadline\":\"1900000000\",\"setKind\":\"0\",\"setLow\":\"0\",\"setHigh\":\"0\",\"setRoot\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"setListCount\":\"0\",\"setListHash\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"exclusionsHash\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"loans\":\"0\",\"startTime\":\"0\",\"linkKind\":\"0\",\"linkMarginBps\":\"0\",\"rateFarFromAverageAcknowledged\":false,\"minLiquidationLtvBps\":\"0\",\"maxLiqDiscountBps\":\"10000\",\"dueBy\":\"0\",\"takerRoot\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"listOpenAt\":\"0\",\"openToAllAt\":\"0\",\"maxPriceMoveBps\":\"300\",\"refCollateralPrice1e18\":\"2500000000000000000000\",\"refPrincipalPrice1e18\":\"1000000000000000000\",\"settingsVersion\":\"9\",\"lendingAssetIlliquid\":false,\"collateralAssetIlliquid\":true}"
+  },
+  {
+   "name": "applyChange: a destination that has waited",
+   "note": "kind 6 is CHANGE_DESTINATION_ADD. askedAt is when the change was asked for, read from the vault; it is signed but not an argument.",
+   "signer": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+   "domain": {
+    "name": "Vaipakam Vault",
+    "version": "1",
+    "chainId": 84532,
+    "verifyingContract": "0x1111111111111111111111111111111111111111"
+   },
+   "primaryType": "ApplyChange",
+   "types": {
+    "ApplyChange": [
+     {
+      "name": "kind",
+      "type": "uint8"
+     },
+     {
+      "name": "who",
+      "type": "address"
+     },
+     {
+      "name": "askedAt",
+      "type": "uint64"
+     },
+     {
+      "name": "nonce",
+      "type": "uint256"
+     },
+     {
+      "name": "expiry",
+      "type": "uint64"
+     }
+    ]
+   },
+   "message": {
+    "kind": "6",
+    "who": "0x9999999999999999999999999999999999999999",
+    "askedAt": "1899740800",
+    "nonce": "0",
+    "expiry": "1900000000"
+   },
+   "typeString": "ApplyChange(uint8 kind,address who,uint64 askedAt,uint256 nonce,uint64 expiry)",
+   "typeHash": "0x7777eab455992f4089347d5007d44e96ca23ed4c124c9be224fd81db8f2f6855",
+   "domainSeparator": "0x3933316f4d115ea0c5685d1ff553312914dc3556e57cc68568369b7547de61b3",
+   "structHash": "0x70d2a6c49eb1abc3aaa87373c24ffe638d19dc6ed2f676ab06e301372cb1e12b",
+   "digest": "0x8e619770a23886c1d6d3eb8123dcaa626c04ab9755a479ba77ad9ceafda9d650",
+   "signature": "0x1bb606699c8cfd28111fbbb406a2159b6faeb59f8bb87291b41590e22d51954349d317ea4e81f55f72eb169a8fbed9f608f1005d1a8aa5b57abc2bdb5d0d342c1b"
+  },
+  {
+   "name": "clawback: the recovery address first",
+   "note": "assets is keccak256(abi.encode(the list)); the list is in the call of the same name.",
+   "signer": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+   "domain": {
+    "name": "Vaipakam Vault",
+    "version": "1",
+    "chainId": 84532,
+    "verifyingContract": "0x1111111111111111111111111111111111111111"
+   },
+   "primaryType": "Clawback",
+   "types": {
+    "Clawback": [
+     {
+      "name": "recovery",
+      "type": "address"
+     },
+     {
+      "name": "assets",
+      "type": "bytes32"
+     },
+     {
+      "name": "nonce",
+      "type": "uint256"
+     },
+     {
+      "name": "expiry",
+      "type": "uint64"
+     }
+    ]
+   },
+   "message": {
+    "recovery": "0x8888888888888888888888888888888888888888",
+    "assets": "0x5c70551792d15e7472f1170f15e5c5ed67619746ca0c99877ef5a56cf0cc6bb5",
+    "nonce": "0",
+    "expiry": "1900000000"
+   },
+   "typeString": "Clawback(address recovery,bytes32 assets,uint256 nonce,uint64 expiry)",
+   "typeHash": "0xf6bc370ec0214c8e73d6e3f6454f20d4a933a4af40a7a21edc6fa84504775057",
+   "domainSeparator": "0x3933316f4d115ea0c5685d1ff553312914dc3556e57cc68568369b7547de61b3",
+   "structHash": "0xfb423331e25ddabe1eb5a0fcf090601b6a6d45957a0fb54a749b69f5700e82b3",
+   "digest": "0xb05cd00c3bfd6da718948d2a4271b2ee3920fa6c3e53f87f870b2d4c6b6bc522",
+   "signature": "0x914e7cd30ee9075475ebbe16cc42a73abaca01f83512cf9103656f1aa513c2c6107044fa7614e334507af51baf0709761789e88d6ab38f350531025bed1850411c"
   }
  ],
+ "nftSend": {
+  "commitment": {
+   "typeString": "OfferPost(uint256 nonce,uint256 deadline,address setAsideAsset,uint256 setAsideTokenId,uint256 setAsideAmount,uint8 offerType,address lendingAsset,uint256 amount,uint256 interestRateBps,address collateralAsset,uint256 collateralAmount,uint256 durationDays,uint8 assetType,uint256 tokenId,uint256 quantity,bool creatorRiskAndTermsConsent,address prepayAsset,uint8 collateralAssetType,uint256 collateralTokenId,uint256 collateralQuantity,bool allowsPartialRepay,uint256 amountMax,uint256 interestRateBpsMax,uint256 collateralAmountMax,uint8 periodicInterestCadence,uint64 expiresAt,uint8 fillMode,bool allowsPrepayListing,bool allowsParallelSale,uint256 refinanceTargetLoanId,bool useFullTermInterest,uint8 lifecycleFlex,address integrator,uint8 linkKind,int16 linkMarginBps,bool rateFarFromAverageAcknowledged,uint16 minLiquidationLtvBps,uint16 maxLiqDiscountBps,uint64 dueBy)",
+   "message": {
+    "nonce": "6",
+    "deadline": "1900000000",
+    "setAsideAsset": "0x4444444444444444444444444444444444444444",
+    "setAsideTokenId": "42",
+    "setAsideAmount": "1",
+    "offerType": "1",
+    "lendingAsset": "0x2222222222222222222222222222222222222222",
+    "amount": "1000000000000000000000",
+    "interestRateBps": "500",
+    "collateralAsset": "0x4444444444444444444444444444444444444444",
+    "collateralAmount": "0",
+    "durationDays": "30",
+    "assetType": "0",
+    "tokenId": "0",
+    "quantity": "0",
+    "creatorRiskAndTermsConsent": true,
+    "prepayAsset": "0x0000000000000000000000000000000000000000",
+    "collateralAssetType": "1",
+    "collateralTokenId": "42",
+    "collateralQuantity": "0",
+    "allowsPartialRepay": false,
+    "amountMax": "0",
+    "interestRateBpsMax": "0",
+    "collateralAmountMax": "0",
+    "periodicInterestCadence": "0",
+    "expiresAt": "1900000000",
+    "fillMode": "0",
+    "allowsPrepayListing": false,
+    "allowsParallelSale": false,
+    "refinanceTargetLoanId": "0",
+    "useFullTermInterest": false,
+    "lifecycleFlex": "0",
+    "integrator": "0x0000000000000000000000000000000000000000",
+    "linkKind": "0",
+    "linkMarginBps": "0",
+    "rateFarFromAverageAcknowledged": false,
+    "minLiquidationLtvBps": "0",
+    "maxLiqDiscountBps": "10000",
+    "dueBy": "0"
+   },
+   "structHash": "0x8606bea2d2cd56ab0b1c1a4841d6fa0b6d835846f34f1075688159596f15b4ca"
+  },
+  "dataVersion0": "0x8606bea2d2cd56ab0b1c1a4841d6fa0b6d835846f34f1075688159596f15b4ca",
+  "dataVersion7": "0x8606bea2d2cd56ab0b1c1a4841d6fa0b6d835846f34f1075688159596f15b4ca0000000000000000000000000000000000000000000000000000000000000007",
+  "plainAddVersion0": "0x",
+  "plainAddVersion7": "0x00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000007",
+  "note": "The data of the owner's safeTransferFrom to the vault (what nftSendData returns): the commitment's struct hash (32 zero bytes for a plain addition), then the settings version as a second word when it is above 0."
+ },
  "calls": [
   {
    "name": "createOffer: lender, ERC-20",
@@ -3036,7 +3517,7 @@
   {
    "name": "acceptOffer: borrower accepts a lender offer",
    "function": "acceptOffer",
-   "selector": "0x07e5cda9",
+   "selector": "0xcecec28c",
    "args": {
     "offerId": "7",
     "terms": {
@@ -3088,7 +3569,7 @@
   {
    "name": "acceptOffer: lender accepts a dated request",
    "function": "acceptOffer",
-   "selector": "0x07e5cda9",
+   "selector": "0xcecec28c",
    "args": {
     "offerId": "7",
     "terms": {
@@ -3139,8 +3620,9 @@
   },
   {
    "name": "acceptSignedOffer: open to everyone",
+   "note": "acceptSig is left empty here: a real fill carries the taker's own Accept signature over these terms (see the acceptOffer cases), in the taker's vault domain. offerKey is the signed offer's struct hash.",
    "function": "acceptSignedOffer",
-   "selector": "0xdd7afc50",
+   "selector": "0x2c44cc66",
    "args": {
     "o": {
      "offerType": "0",
@@ -3259,13 +3741,13 @@
      "takerProof": []
     }
    },
-   "calldata": "0x2c44cc660000000000000000000000000000000000000000000000000000000000000000000000000000000000000000222222222222222222222222222222222222222200000000000000000000000000000000000000000000003635c9adc5dea0000000000000000000000000000000000000000000000000003635c9adc5dea0000000000000000000000000000000000000000000000000000000000000000001f400000000000000000000000000000000000000000000000000000000000001f400000000000000000000000033333333333333333333333333333333333333330000000000000000000000000000000000000000000000000de0b6b3a76400000000000000000000000000000000000000000000000000000de0b6b3a7640000000000000000000000000000000000000000000000000000000000000000001e000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000713fb30000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000003e800000000000000000000000000000000000000000000000000000000000000640000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c8000000000000000000000000000000000000000000000000000000000000001500000000000000000000000000000000000000000000000000000000713fb3000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000271000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000007000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000d200000000000000000000000000000000000000000000000000000000000000da0000000000000000000000000777777777777777777777777777777777777777700000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c89fda4498e871f8b7fa9b695e82ed4e57251fc54576f360316e83c7a89ee4eb7200000000000000000000000000000000000000000000000000000000000000000000000000000000000000002222222222222222222222222222222222222222000000000000000000000000333333333333333333333333333333333333333300000000000000000000000000000000000000000000003635c9adc5dea000000000000000000000000000000000000000000000000000000de0b6b3a764000000000000000000000000000000000000000000000000000000000000000001f4000000000000000000000000000000000000000000000000000000000000001e000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001700000000000000000000000000000000000000000000000000000000713fb30000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000021340000000000000000000000000000000000000000000000000000000000000258000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000e000000000000000000000000000000000000000000000000000000000000000e20000000000000000000000000000000000000000000000000000000000000004105bfd5b67b97dc8f10113a1f8e5f6c3fc4432de9cd136e6d75072b7e5e5850d030f186c6fd8519092bc830fdda050210e4defbdaaff2fe70bcad7659957d88971b00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000004000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000713fb3000000000000000000000000000000000000000000000000000000000000000060000000000000000000000000000000000000000000000000000000000000008000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
-   "note": "acceptSig is left empty here: a real fill carries the taker's own Accept signature over these terms (see the acceptOffer cases), in the taker's vault domain. offerKey is the signed offer's struct hash."
+   "calldata": "0x2c44cc660000000000000000000000000000000000000000000000000000000000000000000000000000000000000000222222222222222222222222222222222222222200000000000000000000000000000000000000000000003635c9adc5dea0000000000000000000000000000000000000000000000000003635c9adc5dea0000000000000000000000000000000000000000000000000000000000000000001f400000000000000000000000000000000000000000000000000000000000001f400000000000000000000000033333333333333333333333333333333333333330000000000000000000000000000000000000000000000000de0b6b3a76400000000000000000000000000000000000000000000000000000de0b6b3a7640000000000000000000000000000000000000000000000000000000000000000001e000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000713fb30000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000003e800000000000000000000000000000000000000000000000000000000000000640000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c8000000000000000000000000000000000000000000000000000000000000001500000000000000000000000000000000000000000000000000000000713fb3000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000271000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000007000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000d200000000000000000000000000000000000000000000000000000000000000da0000000000000000000000000777777777777777777777777777777777777777700000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c89fda4498e871f8b7fa9b695e82ed4e57251fc54576f360316e83c7a89ee4eb7200000000000000000000000000000000000000000000000000000000000000000000000000000000000000002222222222222222222222222222222222222222000000000000000000000000333333333333333333333333333333333333333300000000000000000000000000000000000000000000003635c9adc5dea000000000000000000000000000000000000000000000000000000de0b6b3a764000000000000000000000000000000000000000000000000000000000000000001f4000000000000000000000000000000000000000000000000000000000000001e000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001700000000000000000000000000000000000000000000000000000000713fb30000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000021340000000000000000000000000000000000000000000000000000000000000258000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000e000000000000000000000000000000000000000000000000000000000000000e20000000000000000000000000000000000000000000000000000000000000004105bfd5b67b97dc8f10113a1f8e5f6c3fc4432de9cd136e6d75072b7e5e5850d030f186c6fd8519092bc830fdda050210e4defbdaaff2fe70bcad7659957d88971b00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000004000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000713fb3000000000000000000000000000000000000000000000000000000000000000060000000000000000000000000000000000000000000000000000000000000008000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
   },
   {
    "name": "acceptSignedOffer: for a list of wallets",
+   "note": "acceptSig is left empty here: a real fill carries the taker's own Accept signature over these terms (see the acceptOffer cases), in the taker's vault domain. offerKey is the signed offer's struct hash.",
    "function": "acceptSignedOffer",
-   "selector": "0xdd7afc50",
+   "selector": "0x2c44cc66",
    "args": {
     "o": {
      "offerType": "0",
@@ -3386,13 +3868,12 @@
      ]
     }
    },
-   "calldata": "0x2c44cc660000000000000000000000000000000000000000000000000000000000000000000000000000000000000000222222222222222222222222222222222222222200000000000000000000000000000000000000000000003635c9adc5dea0000000000000000000000000000000000000000000000000003635c9adc5dea0000000000000000000000000000000000000000000000000000000000000000001f400000000000000000000000000000000000000000000000000000000000001f400000000000000000000000033333333333333333333333333333333333333330000000000000000000000000000000000000000000000000de0b6b3a76400000000000000000000000000000000000000000000000000000de0b6b3a7640000000000000000000000000000000000000000000000000000000000000000001e000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000713fb30000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000003e800000000000000000000000000000000000000000000000000000000000000640000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c8000000000000000000000000000000000000000000000000000000000000001600000000000000000000000000000000000000000000000000000000713fb300000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000027100000000000000000000000000000000000000000000000000000000000000000380071b47e50e3d88cbf69deb8538df90513360640d140a87fe6e1ec0c66fc83000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000007000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000d200000000000000000000000000000000000000000000000000000000000000da0000000000000000000000000000000000000000000000000000000000000100000000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c856d6c08a8fb3b331b9cd1e96d439ee2086ca4a2be3dff5cede28c94c795126f600000000000000000000000000000000000000000000000000000000000000000000000000000000000000002222222222222222222222222222222222222222000000000000000000000000333333333333333333333333333333333333333300000000000000000000000000000000000000000000003635c9adc5dea000000000000000000000000000000000000000000000000000000de0b6b3a764000000000000000000000000000000000000000000000000000000000000000001f4000000000000000000000000000000000000000000000000000000000000001e000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001700000000000000000000000000000000000000000000000000000000713fb30000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000021340000000000000000000000000000000000000000000000000000000000000258000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000e000000000000000000000000000000000000000000000000000000000000000e2000000000000000000000000000000000000000000000000000000000000000413cce82a6f675911cf7dc9b649e6596d3c890b94f9d07477665f11c37b04a3ee84a932a0f4b05b091795bc90d083b1f1b7bc7caa3f660db39e5ab2340fe5ba55c1b00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000004000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000713fb3000000000000000000000000000000000000000000000000000000000000000060000000000000000000000000000000000000000000000000000000000000008000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001977d0dc52bb075214f0529475b354e64bb848f777575dfa1f8d774e547c8fbb9",
-   "note": "acceptSig is left empty here: a real fill carries the taker's own Accept signature over these terms (see the acceptOffer cases), in the taker's vault domain. offerKey is the signed offer's struct hash."
+   "calldata": "0x2c44cc660000000000000000000000000000000000000000000000000000000000000000000000000000000000000000222222222222222222222222222222222222222200000000000000000000000000000000000000000000003635c9adc5dea0000000000000000000000000000000000000000000000000003635c9adc5dea0000000000000000000000000000000000000000000000000000000000000000001f400000000000000000000000000000000000000000000000000000000000001f400000000000000000000000033333333333333333333333333333333333333330000000000000000000000000000000000000000000000000de0b6b3a76400000000000000000000000000000000000000000000000000000de0b6b3a7640000000000000000000000000000000000000000000000000000000000000000001e000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000713fb30000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000003e800000000000000000000000000000000000000000000000000000000000000640000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c8000000000000000000000000000000000000000000000000000000000000001600000000000000000000000000000000000000000000000000000000713fb300000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000027100000000000000000000000000000000000000000000000000000000000000000380071b47e50e3d88cbf69deb8538df90513360640d140a87fe6e1ec0c66fc83000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000007000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000d200000000000000000000000000000000000000000000000000000000000000da0000000000000000000000000000000000000000000000000000000000000100000000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c856d6c08a8fb3b331b9cd1e96d439ee2086ca4a2be3dff5cede28c94c795126f600000000000000000000000000000000000000000000000000000000000000000000000000000000000000002222222222222222222222222222222222222222000000000000000000000000333333333333333333333333333333333333333300000000000000000000000000000000000000000000003635c9adc5dea000000000000000000000000000000000000000000000000000000de0b6b3a764000000000000000000000000000000000000000000000000000000000000000001f4000000000000000000000000000000000000000000000000000000000000001e000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001700000000000000000000000000000000000000000000000000000000713fb30000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000021340000000000000000000000000000000000000000000000000000000000000258000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000e000000000000000000000000000000000000000000000000000000000000000e2000000000000000000000000000000000000000000000000000000000000000413cce82a6f675911cf7dc9b649e6596d3c890b94f9d07477665f11c37b04a3ee84a932a0f4b05b091795bc90d083b1f1b7bc7caa3f660db39e5ab2340fe5ba55c1b00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000004000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000713fb3000000000000000000000000000000000000000000000000000000000000000060000000000000000000000000000000000000000000000000000000000000008000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001977d0dc52bb075214f0529475b354e64bb848f777575dfa1f8d774e547c8fbb9"
   },
   {
    "name": "cancelSignedOffer",
    "function": "cancelSignedOffer",
-   "selector": "0xe7305ecc",
+   "selector": "0x2b45474d",
    "args": {
     "o": {
      "offerType": "0",
@@ -3553,6 +4034,210 @@
     ]
    },
    "calldata": "0xcf2c23cb0000000000000000000000002222222222222222222222222222222222222222000000000000000000000000333333333333333333333333333333333333333300000000000000000000000000000000000000000000003635c9adc5dea000000000000000000000000000000000000000000000000000000de0b6b3a76400000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001e00000000000000000000000000000000000000000000000000000000000002bc000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001b1ae4d6e2ef50000000000000000000000000000000000000000000000000000000000000713fb300000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002134000000000000000000000000000000000000000000000000000000000000025800000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000000000000000000000000000006666666666666666666666666666666666666666000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000007"
+  },
+  {
+   "name": "applyChange: a destination that has waited",
+   "note": "This is the inner call: it is sent as the data of protect(bytes) on the vault, in the next entry.",
+   "function": "applyChange",
+   "selector": "0x82ab7f98",
+   "args": {
+    "kind": "6",
+    "who": "0x9999999999999999999999999999999999999999",
+    "auth": {
+     "key": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+     "expiry": "1900000000",
+     "sig": "0x1bb606699c8cfd28111fbbb406a2159b6faeb59f8bb87291b41590e22d51954349d317ea4e81f55f72eb169a8fbed9f608f1005d1a8aa5b57abc2bdb5d0d342c1b"
+    }
+   },
+   "calldata": "0x82ab7f9800000000000000000000000000000000000000000000000000000000000000060000000000000000000000009999999999999999999999999999999999999999000000000000000000000000000000000000000000000000000000000000006000000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c800000000000000000000000000000000000000000000000000000000713fb300000000000000000000000000000000000000000000000000000000000000006000000000000000000000000000000000000000000000000000000000000000411bb606699c8cfd28111fbbb406a2159b6faeb59f8bb87291b41590e22d51954349d317ea4e81f55f72eb169a8fbed9f608f1005d1a8aa5b57abc2bdb5d0d342c1b00000000000000000000000000000000000000000000000000000000000000"
+  },
+  {
+   "name": "applyChange: a destination that has waited, as sent to the vault",
+   "note": "to = the vault.",
+   "function": "protect",
+   "selector": "0xf7862878",
+   "args": {
+    "data": "0x82ab7f9800000000000000000000000000000000000000000000000000000000000000060000000000000000000000009999999999999999999999999999999999999999000000000000000000000000000000000000000000000000000000000000006000000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c800000000000000000000000000000000000000000000000000000000713fb300000000000000000000000000000000000000000000000000000000000000006000000000000000000000000000000000000000000000000000000000000000411bb606699c8cfd28111fbbb406a2159b6faeb59f8bb87291b41590e22d51954349d317ea4e81f55f72eb169a8fbed9f608f1005d1a8aa5b57abc2bdb5d0d342c1b00000000000000000000000000000000000000000000000000000000000000"
+   },
+   "calldata": "0xf78628780000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000000000000014482ab7f9800000000000000000000000000000000000000000000000000000000000000060000000000000000000000009999999999999999999999999999999999999999000000000000000000000000000000000000000000000000000000000000006000000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c800000000000000000000000000000000000000000000000000000000713fb300000000000000000000000000000000000000000000000000000000000000006000000000000000000000000000000000000000000000000000000000000000411bb606699c8cfd28111fbbb406a2159b6faeb59f8bb87291b41590e22d51954349d317ea4e81f55f72eb169a8fbed9f608f1005d1a8aa5b57abc2bdb5d0d342c1b0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+  },
+  {
+   "name": "applyChange: a destination that has waited, sent by the owner",
+   "note": "This is the inner call: it is sent as the data of protect(bytes) on the vault, in the next entry. An empty sig is the key's own transaction, so nothing is signed as typed data.",
+   "function": "applyChange",
+   "selector": "0x82ab7f98",
+   "args": {
+    "kind": "6",
+    "who": "0x9999999999999999999999999999999999999999",
+    "auth": {
+     "key": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+     "expiry": "0",
+     "sig": "0x"
+    }
+   },
+   "calldata": "0x82ab7f9800000000000000000000000000000000000000000000000000000000000000060000000000000000000000009999999999999999999999999999999999999999000000000000000000000000000000000000000000000000000000000000006000000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c8000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000600000000000000000000000000000000000000000000000000000000000000000"
+  },
+  {
+   "name": "applyChange: a destination that has waited, sent by the owner, as sent to the vault",
+   "note": "to = the vault.",
+   "function": "protect",
+   "selector": "0xf7862878",
+   "args": {
+    "data": "0x82ab7f9800000000000000000000000000000000000000000000000000000000000000060000000000000000000000009999999999999999999999999999999999999999000000000000000000000000000000000000000000000000000000000000006000000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c8000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000600000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "calldata": "0xf7862878000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000000e482ab7f9800000000000000000000000000000000000000000000000000000000000000060000000000000000000000009999999999999999999999999999999999999999000000000000000000000000000000000000000000000000000000000000006000000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c800000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000060000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+  },
+  {
+   "name": "clawback: the recovery address first",
+   "note": "This is the inner call: it is sent as the data of protect(bytes) on the vault, in the next entry.",
+   "function": "clawback",
+   "selector": "0xd9bdd687",
+   "args": {
+    "recovery": "0x8888888888888888888888888888888888888888",
+    "assets": [
+     {
+      "kind": "0",
+      "asset": "0x3333333333333333333333333333333333333333",
+      "tokenId": "0"
+     },
+     {
+      "kind": "1",
+      "asset": "0x4444444444444444444444444444444444444444",
+      "tokenId": "42"
+     }
+    ],
+    "auth": {
+     "key": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+     "expiry": "1900000000",
+     "sig": "0x914e7cd30ee9075475ebbe16cc42a73abaca01f83512cf9103656f1aa513c2c6107044fa7614e334507af51baf0709761789e88d6ab38f350531025bed1850411c"
+    }
+   },
+   "calldata": "0xd9bdd687000000000000000000000000888888888888888888888888888888888888888800000000000000000000000000000000000000000000000000000000000000600000000000000000000000000000000000000000000000000000000000000140000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000000000000000000000000000003333333333333333333333333333333333333333000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000004444444444444444444444444444444444444444000000000000000000000000000000000000000000000000000000000000002a00000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c800000000000000000000000000000000000000000000000000000000713fb30000000000000000000000000000000000000000000000000000000000000000600000000000000000000000000000000000000000000000000000000000000041914e7cd30ee9075475ebbe16cc42a73abaca01f83512cf9103656f1aa513c2c6107044fa7614e334507af51baf0709761789e88d6ab38f350531025bed1850411c00000000000000000000000000000000000000000000000000000000000000"
+  },
+  {
+   "name": "clawback: the recovery address first, as sent to the vault",
+   "note": "to = the vault.",
+   "function": "protect",
+   "selector": "0xf7862878",
+   "args": {
+    "data": "0xd9bdd687000000000000000000000000888888888888888888888888888888888888888800000000000000000000000000000000000000000000000000000000000000600000000000000000000000000000000000000000000000000000000000000140000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000000000000000000000000000003333333333333333333333333333333333333333000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000004444444444444444444444444444444444444444000000000000000000000000000000000000000000000000000000000000002a00000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c800000000000000000000000000000000000000000000000000000000713fb30000000000000000000000000000000000000000000000000000000000000000600000000000000000000000000000000000000000000000000000000000000041914e7cd30ee9075475ebbe16cc42a73abaca01f83512cf9103656f1aa513c2c6107044fa7614e334507af51baf0709761789e88d6ab38f350531025bed1850411c00000000000000000000000000000000000000000000000000000000000000"
+   },
+   "calldata": "0xf786287800000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000224d9bdd687000000000000000000000000888888888888888888888888888888888888888800000000000000000000000000000000000000000000000000000000000000600000000000000000000000000000000000000000000000000000000000000140000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000000000000000000000000000003333333333333333333333333333333333333333000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000004444444444444444444444444444444444444444000000000000000000000000000000000000000000000000000000000000002a00000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c800000000000000000000000000000000000000000000000000000000713fb30000000000000000000000000000000000000000000000000000000000000000600000000000000000000000000000000000000000000000000000000000000041914e7cd30ee9075475ebbe16cc42a73abaca01f83512cf9103656f1aa513c2c6107044fa7614e334507af51baf0709761789e88d6ab38f350531025bed1850411c0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+  },
+  {
+   "name": "clawback: the recovery address first, sent by the owner",
+   "note": "This is the inner call: it is sent as the data of protect(bytes) on the vault, in the next entry. An empty sig is the key's own transaction.",
+   "function": "clawback",
+   "selector": "0xd9bdd687",
+   "args": {
+    "recovery": "0x8888888888888888888888888888888888888888",
+    "assets": [
+     {
+      "kind": "0",
+      "asset": "0x3333333333333333333333333333333333333333",
+      "tokenId": "0"
+     },
+     {
+      "kind": "1",
+      "asset": "0x4444444444444444444444444444444444444444",
+      "tokenId": "42"
+     }
+    ],
+    "auth": {
+     "key": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+     "expiry": "0",
+     "sig": "0x"
+    }
+   },
+   "calldata": "0xd9bdd687000000000000000000000000888888888888888888888888888888888888888800000000000000000000000000000000000000000000000000000000000000600000000000000000000000000000000000000000000000000000000000000140000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000000000000000000000000000003333333333333333333333333333333333333333000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000004444444444444444444444444444444444444444000000000000000000000000000000000000000000000000000000000000002a00000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c8000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000600000000000000000000000000000000000000000000000000000000000000000"
+  },
+  {
+   "name": "clawback: the recovery address first, sent by the owner, as sent to the vault",
+   "note": "to = the vault.",
+   "function": "protect",
+   "selector": "0xf7862878",
+   "args": {
+    "data": "0xd9bdd687000000000000000000000000888888888888888888888888888888888888888800000000000000000000000000000000000000000000000000000000000000600000000000000000000000000000000000000000000000000000000000000140000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000000000000000000000000000003333333333333333333333333333333333333333000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000004444444444444444444444444444444444444444000000000000000000000000000000000000000000000000000000000000002a00000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c8000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000600000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "calldata": "0xf7862878000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000001c4d9bdd687000000000000000000000000888888888888888888888888888888888888888800000000000000000000000000000000000000000000000000000000000000600000000000000000000000000000000000000000000000000000000000000140000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000000000000000000000000000003333333333333333333333333333333333333333000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000004444444444444444444444444444444444444444000000000000000000000000000000000000000000000000000000000000002a00000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c800000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000060000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+  },
+  {
+   "name": "NFT post by a send, settings version 0: 1 the send",
+   "note": "to = the NFT contract.",
+   "function": "safeTransferFrom",
+   "selector": "0xb88d4fde",
+   "args": {
+    "from": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+    "to": "0x1111111111111111111111111111111111111111",
+    "tokenId": "42",
+    "data": "0x8606bea2d2cd56ab0b1c1a4841d6fa0b6d835846f34f1075688159596f15b4ca"
+   },
+   "calldata": "0xb88d4fde00000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c80000000000000000000000001111111111111111111111111111111111111111000000000000000000000000000000000000000000000000000000000000002a000000000000000000000000000000000000000000000000000000000000008000000000000000000000000000000000000000000000000000000000000000208606bea2d2cd56ab0b1c1a4841d6fa0b6d835846f34f1075688159596f15b4ca"
+  },
+  {
+   "name": "NFT post by a send, settings version 7: 1 the send",
+   "note": "to = the NFT contract.",
+   "function": "safeTransferFrom",
+   "selector": "0xb88d4fde",
+   "args": {
+    "from": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+    "to": "0x1111111111111111111111111111111111111111",
+    "tokenId": "42",
+    "data": "0x8606bea2d2cd56ab0b1c1a4841d6fa0b6d835846f34f1075688159596f15b4ca0000000000000000000000000000000000000000000000000000000000000007"
+   },
+   "calldata": "0xb88d4fde00000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c80000000000000000000000001111111111111111111111111111111111111111000000000000000000000000000000000000000000000000000000000000002a000000000000000000000000000000000000000000000000000000000000008000000000000000000000000000000000000000000000000000000000000000408606bea2d2cd56ab0b1c1a4841d6fa0b6d835846f34f1075688159596f15b4ca0000000000000000000000000000000000000000000000000000000000000007"
+  },
+  {
+   "name": "NFT post by a send: 2 the post",
+   "note": "proof 2 = the send above; no signature.",
+   "function": "createOffer",
+   "selector": "0x3d25b8f9",
+   "args": {
+    "params": {
+     "offerType": "1",
+     "lendingAsset": "0x2222222222222222222222222222222222222222",
+     "amount": "1000000000000000000000",
+     "interestRateBps": "500",
+     "collateralAsset": "0x4444444444444444444444444444444444444444",
+     "collateralAmount": "0",
+     "durationDays": "30",
+     "assetType": "0",
+     "tokenId": "0",
+     "quantity": "0",
+     "creatorRiskAndTermsConsent": true,
+     "prepayAsset": "0x0000000000000000000000000000000000000000",
+     "collateralAssetType": "1",
+     "collateralTokenId": "42",
+     "collateralQuantity": "0",
+     "allowsPartialRepay": false,
+     "amountMax": "0",
+     "interestRateBpsMax": "0",
+     "collateralAmountMax": "0",
+     "periodicInterestCadence": "0",
+     "expiresAt": "1900000000",
+     "fillMode": "0",
+     "allowsPrepayListing": false,
+     "allowsParallelSale": false,
+     "refinanceTargetLoanId": "0",
+     "useFullTermInterest": false,
+     "lifecycleFlex": "0",
+     "integrator": "0x0000000000000000000000000000000000000000",
+     "linkKind": "0",
+     "linkMarginBps": "0",
+     "rateFarFromAverageAcknowledged": false,
+     "minLiquidationLtvBps": "0",
+     "maxLiqDiscountBps": "10000",
+     "dueBy": "0"
+    },
+    "validUntil": "1900000000",
+    "proof": {
+     "proof": "2",
+     "nonce": "6",
+     "deadline": "1900000000",
+     "sig": "0x"
+    }
+   },
+   "calldata": "0x3d25b8f90000000000000000000000000000000000000000000000000000000000000001000000000000000000000000222222222222222222222222222222222222222200000000000000000000000000000000000000000000003635c9adc5dea0000000000000000000000000000000000000000000000000000000000000000001f400000000000000000000000044444444444444444444444444444444444444440000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001e000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000002a00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000713fb300000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002710000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000713fb30000000000000000000000000000000000000000000000000000000000000004800000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000000600000000000000000000000000000000000000000000000000000000713fb30000000000000000000000000000000000000000000000000000000000000000800000000000000000000000000000000000000000000000000000000000000000"
   }
  ],
  "events": [
@@ -3598,11 +4283,11 @@
      "borrowerTokenId": "202",
      "sourceKind": "0",
      "sourceRef": "0x0000000000000000000000000000000000000000000000000000000000000007",
+     "treasuryFeeBps": "1000",
      "loanInitiationFeeBpsAtInit": "20",
      "integrator": "0x0000000000000000000000000000000000000000",
      "warnings": "0",
      "rateFromLink": false,
-     "treasuryFeeBps": "1000",
      "graceSchedule": "3"
     }
    }
@@ -3649,11 +4334,11 @@
      "borrowerTokenId": "202",
      "sourceKind": "1",
      "sourceRef": "0x0000000000000000000000000000000000000000000000000000000000000007",
+     "treasuryFeeBps": "1000",
      "loanInitiationFeeBpsAtInit": "20",
      "integrator": "0x0000000000000000000000000000000000000000",
      "warnings": "0",
      "rateFromLink": false,
-     "treasuryFeeBps": "1000",
      "graceSchedule": "3"
     }
    }
@@ -3700,18 +4385,18 @@
      "borrowerTokenId": "202",
      "sourceKind": "2",
      "sourceRef": "0x0000000000000000000000000000000000000000000000000000000000000002",
+     "treasuryFeeBps": "1000",
      "loanInitiationFeeBpsAtInit": "20",
      "integrator": "0x0000000000000000000000000000000000000000",
      "warnings": "0",
      "rateFromLink": false,
-     "treasuryFeeBps": "1000",
      "graceSchedule": "3"
     }
    }
   },
   {
    "name": "LoanInitiatedDetails: SignedOffer, reserved",
-   "note": "Nothing emits this value in this commit.",
+   "note": "Nothing emits this source kind in this commit.",
    "emitter": "Diamond",
    "event": "LoanInitiatedDetails",
    "signature": "LoanInitiatedDetails(uint256,address,address,(address,uint256,uint256,uint64,uint8,uint8,uint256,uint256,address,uint256,uint256,uint256,address,uint256,uint256,bool,bool,bool,uint8,address,uint256,uint256,uint256,uint8,bytes32,uint16,uint16,address,uint8,bool,uint32))",
@@ -3752,18 +4437,18 @@
      "borrowerTokenId": "202",
      "sourceKind": "3",
      "sourceRef": "0xda25c42e211bc215a80b4fc50f9a0d005d77bf5c2f0d1d6ce4ddf8cfa9249b47",
+     "treasuryFeeBps": "1000",
      "loanInitiationFeeBpsAtInit": "20",
      "integrator": "0x0000000000000000000000000000000000000000",
      "warnings": "0",
      "rateFromLink": false,
-     "treasuryFeeBps": "1000",
      "graceSchedule": "3"
     }
    }
   },
   {
    "name": "LoanInitiatedDetails: CollectionParent, reserved",
-   "note": "Nothing emits this value in this commit.",
+   "note": "Nothing emits this source kind in this commit.",
    "emitter": "Diamond",
    "event": "LoanInitiatedDetails",
    "signature": "LoanInitiatedDetails(uint256,address,address,(address,uint256,uint256,uint64,uint8,uint8,uint256,uint256,address,uint256,uint256,uint256,address,uint256,uint256,bool,bool,bool,uint8,address,uint256,uint256,uint256,uint8,bytes32,uint16,uint16,address,uint8,bool,uint32))",
@@ -3804,11 +4489,11 @@
      "borrowerTokenId": "202",
      "sourceKind": "4",
      "sourceRef": "0x0000000000000000000000000000000000000000000000000000000000000008",
+     "treasuryFeeBps": "1000",
      "loanInitiationFeeBpsAtInit": "20",
      "integrator": "0x0000000000000000000000000000000000000000",
      "warnings": "0",
      "rateFromLink": false,
-     "treasuryFeeBps": "1000",
      "graceSchedule": "3"
     }
    }
@@ -3855,11 +4540,11 @@
      "borrowerTokenId": "202",
      "sourceKind": "5",
      "sourceRef": "0x000000000000000000000000000000000000000000000000000000000000000f",
+     "treasuryFeeBps": "1000",
      "loanInitiationFeeBpsAtInit": "20",
      "integrator": "0x0000000000000000000000000000000000000000",
      "warnings": "0",
      "rateFromLink": false,
-     "treasuryFeeBps": "1000",
      "graceSchedule": "3"
     }
    }
@@ -3969,14 +4654,14 @@
     "0x0000000000000000000000006666666666666666666666666666666666666666",
     "0x0000000000000000000000007777777777777777777777777777777777777777"
    ],
-   "data": "0x000000000000000000000000000000000000000000000000000000000000000700000000000000000000000000000000000000000000000000000000000000650000000000000000000000000000000000000000000000000de0b6b3a7640000",
+   "data": "0x0000000000000000000000000000000000000000000000000000000000000007000000000000000000000000000000000000000000000000000000000000006500000000000000000000000000000000000000000000003635c9adc5dea00000",
    "decoded": {
     "orderHash": "0xda25c42e211bc215a80b4fc50f9a0d005d77bf5c2f0d1d6ce4ddf8cfa9249b47",
     "signer": "0x6666666666666666666666666666666666666666",
     "acceptor": "0x7777777777777777777777777777777777777777",
     "offerId": "7",
     "loanId": "101",
-    "amount": "1000000000000000000"
+    "amount": "1000000000000000000000"
    }
   },
   {
