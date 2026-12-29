@@ -1,6 +1,6 @@
 /**
- * The protocol's numeraire: the unit every value comparison is made in (a
- * KYC threshold, the periodic-interest threshold, a position's value). Its
+ * The protocol's numeraire: the unit every value comparison is made in (the
+ * periodic-interest threshold, a position's value, an offer's floor). Its
  * display symbol is the protocol's own setting, read live, never assumed.
  */
 import { hexToString, type Abi, type PublicClient } from 'viem';

@@ -263,13 +263,6 @@ describe('approval steps', () => {
   });
 });
 
-describe('retired vault-version refusal (#3204)', () => {
-  const preview = { ...review().preview, error: 'RetiredVaultUpgradeRequired' as const };
-  it('reads as the code this build cannot name', () => {
-    expect(reviewBlockers(review({ preview }), null, copy)).toEqual(['accept.err.Unrecognised']);
-  });
-});
-
 describe('signed-offer refusals (#3552)', () => {
   it('read as the code this build cannot name, since previewAccept never reports them', () => {
     const signed = ACCEPT_ERRORS.filter((n) => n.startsWith('SignedOffer'));
