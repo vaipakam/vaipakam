@@ -10,7 +10,7 @@
  * Runs on the desktop and the phone project.
  */
 import { erc20Abi, parseEther, type Hex } from 'viem';
-import { WETH } from '@vaipakam/anvil-harness/lending';
+import { waitOutTermsAge, WETH } from '@vaipakam/anvil-harness/lending';
 import type { Page } from '@playwright/test';
 import { scenario } from '../lib/chain';
 import { accountFor } from '../lib/wallets';
@@ -109,6 +109,10 @@ test('a lender sets limits for two collaterals over one balance in one transacti
   expect(await intent(liquidToken2!)).toMatchObject({ active: true, maxExposure: parseEther('0.3'), minRateBps: 900n, maxInitLtvBps: 4000, maxDurationDays: 14 });
   expect(await sc.read<bigint>('getLendingBalance', [lender, WETH])).toBe(parseEther('0.5'));
   expect(await sc.pub.readContract({ address: WETH, abi: erc20Abi, functionName: 'allowance', args: [lender, sc.diamond] })).toBe(0n);
+
+  // New terms wait before they lend. Pass both waits on the chain's own
+  // clock, so that later only the terms changed next are waiting.
+  await waitOutTermsAge(sc, BigInt(await sc.now()));
 
   // Again: the recorded limits are shown, and only what is typed changes.
   await page.goto('/lend/setup');

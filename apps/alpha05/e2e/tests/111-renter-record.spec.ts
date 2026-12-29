@@ -71,8 +71,13 @@ test('a renter reads that other apps will not see them, and rents all the same',
 
   const { page } = await launchWallet('borrower');
   await page.goto(`/offers/${offerId}`);
-  await page.getByTestId('offer-page-take').click();
   const flow = page.getByTestId('rent-accept');
+  // The page is still laying itself out right after it opens, so a press can
+  // land beside the button; press again until the review opens.
+  await expect(async () => {
+    if (!(await flow.isVisible())) await page.getByTestId('offer-page-take').click({ timeout: 5_000 });
+    await expect(flow).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 60_000 });
   await expect(flow.locator('.receipt')).toContainText(NOT_SEEN, { timeout: 60_000 });
   await flow.getByTestId('rent-consent').check();
   await flow.getByRole('button', { name: 'Confirm in wallet' }).click();
