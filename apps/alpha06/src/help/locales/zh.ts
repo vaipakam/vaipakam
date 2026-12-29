@@ -24,7 +24,7 @@ export default {
     "borrowing/repayment": ["还款", "偿付未清贷款。"],
     "portfolio/claims": ["领取", "将应得资金转入持有人金库。"],
     "automation/reserves": ["储备", "为一次借款预留的资金。"],
-    "private/lists": ["钱包列表", "用于选择收件人的签名地址和建议昵称。"],
+    "按请求编号检查。须为同一贷款和相同抵押品，ERC-1155 编号相同且数量不少于原数量。仅供查询。 private/lists": ["钱包列表", "用于选择收件人的签名地址和建议昵称。"],
     "settings/channels": ["通知", "支持事件的可选提醒。"],
   },
   articles: {

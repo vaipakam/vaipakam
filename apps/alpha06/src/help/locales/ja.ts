@@ -24,7 +24,7 @@ export default {
     "borrowing/repayment": ["返済", "未払いの融資への支払い。"],
     "portfolio/claims": ["受取", "保有者の保管庫に割当額を移す手続き。"],
     "automation/reserves": ["準備金", "借入に取り分けた資金。"],
-    "private/lists": ["ウォレットリスト", "宛先を選ぶための署名済みアドレスと名前候補。"],
+    "申請番号で確認します。同じローンと担保が必要で、ERC-1155は同一IDで数量が元以上に限ります。確認のみです。 private/lists": ["ウォレットリスト", "宛先を選ぶための署名済みアドレスと名前候補。"],
     "settings/channels": ["通知", "対象イベントの任意のお知らせ。"],
   },
   articles: {

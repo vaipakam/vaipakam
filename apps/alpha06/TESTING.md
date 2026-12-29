@@ -804,3 +804,5 @@ Use the independent protocol fixture from vaipakam-messages at bb24840aa26ed416f
 Cancel a never-filled private offer. The amount consumed must remain zero while the ended order is unavailable for filling. A failed fallback retry must leave the split and the balance unchanged. Exercise NFT wallet sends in place of blanket NFT approvals in each browser direction.
 
 On the follow-up branch for #5324, compare every acceptance code against the contract enum. Check the temporary terms delay at 20, the six specific refusals at 50–55 and the unknown code at 56. Release only with matching deployments.
+
+Handover • In the fresh two-holder loan, a third disposable account posts a named request. Check that a normal offer fails, a missing allowance is distinguished, and an eligible request passes a read-only simulation with an isolated test allowance. Verify no wallet writes and no lender control. Roll back before repayment. Test changes in amount, collection, ID, quantity, unsupported collateral and ERC-721 separately.

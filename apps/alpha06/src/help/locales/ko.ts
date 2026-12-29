@@ -24,7 +24,7 @@ export default {
     "borrowing/repayment": ["상환", "미결제 대출에 대한 지급입니다."],
     "portfolio/claims": ["수령", "보유자 금고로 배정액을 받습니다."],
     "automation/reserves": ["준비금", "차입에 따로 둔 자금입니다."],
-    "private/lists": ["지갑 목록", "수신자를 고르기 위한 서명된 주소와 별명입니다."],
+    "요청 번호로 확인하세요. 같은 대출과 담보가 필요하며 ERC-1155는 ID가 같고 수량이 적지 않아야 합니다. 조회 전용입니다. private/lists": ["지갑 목록", "수신자를 고르기 위한 서명된 주소와 별명입니다."],
     "settings/channels": ["알림", "지원 이벤트의 선택적 안내입니다."],
   },
   articles: {

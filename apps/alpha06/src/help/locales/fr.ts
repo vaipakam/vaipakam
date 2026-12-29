@@ -24,7 +24,7 @@ export default {
     "borrowing/repayment": ["Remboursement", "Paiement sur un prêt en cours."],
     "portfolio/claims": ["Droit à percevoir", "Somme libérable dans le coffre du titulaire."],
     "automation/reserves": ["Réserve", "Fonds affectés à un emprunt."],
-    "private/lists": ["Liste de portefeuilles", "Adresses signées et noms suggérés pour choisir le destinataire."],
+    "Vérifiez le numéro de demande. Le transfert exige ce prêt et la même garantie, avec le même identifiant et autant d’unités ERC-1155 au minimum. Lecture seule. private/lists": ["Liste de portefeuilles", "Adresses signées et noms suggérés pour choisir le destinataire."],
     "settings/channels": ["Alertes", "Avis facultatifs sur les événements pris en charge."],
   },
   articles: {

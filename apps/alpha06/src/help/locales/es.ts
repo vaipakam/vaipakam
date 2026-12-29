@@ -24,7 +24,7 @@ export default {
     "borrowing/repayment": ["Pago", "Abono a una deuda pendiente."],
     "portfolio/claims": ["Cobro", "Liberación de fondos a la bóveda del titular."],
     "automation/reserves": ["Reserva", "Fondos apartados para una financiación."],
-    "private/lists": ["Lista de billeteras", "Direcciones firmadas y alias sugeridos para elegir destinatario."],
+    "Comprueba el número de solicitud. El traspaso exige el mismo préstamo y garantía suficiente, con el mismo ID y al menos las mismas unidades ERC-1155. Solo lectura. private/lists": ["Lista de billeteras", "Direcciones firmadas y alias sugeridos para elegir destinatario."],
     "settings/channels": ["Avisos", "Alertas opcionales de eventos admitidos."],
   },
   articles: {

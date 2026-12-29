@@ -3388,3 +3388,16 @@ html[dir="rtl"] .flowArrow {
 .matchBreakdown summary { border-radius:.35rem }
 .matchBreakdown dd { font-weight:600 }
 .matchBreakdown dl > :last-child { color:var(--green) }
+
+.handover { max-inline-size: 28rem; margin-block-start: .6rem; font-size: .875rem; }
+.handover summary { cursor: pointer; font-weight: 600; }
+.handover p { white-space: normal; overflow-wrap: anywhere; margin-block: .65rem; }
+.handover label { display:grid; gap:.35rem; }
+.handover input { width:100%; min-width:0; }
+.handover button { margin-block-start:.5rem; }
+.handoverHint,.handoverCheck {display:flex; align-items:center; gap:.65rem;}
+.handoverCheck {flex-wrap:wrap;align-items:end;}
+.handoverCheck label {flex:1 1 9rem;min-width:0;}
+.handoverCheck input {background:var(--input); padding:.6rem .85rem; border:1px solid var(--line); border-radius:.75rem; min-height:44px}
+.handoverCheck button { min-height:44px; }
+.handover[open] { border-block-start:1px solid var(--line); padding-block-start:.8rem; }

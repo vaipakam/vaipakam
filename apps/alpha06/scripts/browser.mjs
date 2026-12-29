@@ -11,7 +11,7 @@ export async function visit(
   bundle,
   stage,
   { account, provider, pair },
-  { orders = [], id, other, ruleSlot, proof, onPosted, width: viewport, theme, captureRole, fixtureTokens, fixtureDiamond=deployments[84532].diamond } = {},
+  { orders = [], id, handover, other, ruleSlot, proof, onPosted, width: viewport, theme, captureRole, fixtureTokens, fixtureDiamond=deployments[84532].diamond } = {},
 ) {
   const request = (method, params = []) => provider.request({ method, params })
   const block = await request('eth_getBlockByNumber', ['latest', false])
@@ -678,6 +678,13 @@ export async function visit(
         assert.equal(tx.length,1)
         await onPosted()
       },
+      async freshHandoverLender(){
+        await btn('Manage lending',loanRow()).waitFor()
+        assert.equal(await loanRow().locator('.handover').count(),0)
+        await loanRow().evaluate(el=>el.scrollIntoView({block:'center'}))
+        await captureFresh('-no-handover')
+        assert.equal(walletWrites,0)
+      },
       async freshLenderManage(){
         await click('Manage lending',loanRow())
         await dialog.getByText('Principal outstanding').waitFor()
@@ -782,6 +789,20 @@ export async function visit(
         await width()
         await captureFresh((other?'-lender':'-borrower')+(closed?'-after':'-grace'))
         assert.equal(tx.length,0)
+      },
+      async freshHandover(){
+        if (handover) {
+          const box = loanRow().locator('.handover')
+          await box.locator('summary').click()
+          await box.getByLabel('Request number').fill(String(handover))
+          await click('Check request',box)
+          await box.getByText(/Simulation passed at block/).waitFor()
+          await box.evaluate(el=>el.scrollIntoView({block:'center'}))
+          await width()
+          await captureFresh('-handover')
+          await box.locator('summary').click()
+        }
+        assert.equal(walletWrites,0)
       },
       async freshPosition(){
         await click('Manage borrowing',loanRow())

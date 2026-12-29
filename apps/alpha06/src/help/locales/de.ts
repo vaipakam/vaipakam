@@ -24,7 +24,7 @@ export default {
     "borrowing/repayment": ["Tilgung", "Zahlung auf eine offene Schuld."],
     "portfolio/claims": ["Abruf", "Freigabe der Mittel im Tresor des Inhabers."],
     "automation/reserves": ["Reserve", "Für eine Finanzierung gebundene Mittel."],
-    "private/lists": ["Wallet-Liste", "Signierte Adressen und Namensvorschläge zur Empfängerauswahl."],
+    "Übernahme per Anfragenummer prüfen. Kredit und Sicherheit müssen übereinstimmen, bei ERC-1155 auch die ID und mindestens die Stückzahl. Nur Lesezugriff. private/lists": ["Wallet-Liste", "Signierte Adressen und Namensvorschläge zur Empfängerauswahl."],
     "settings/channels": ["Hinweise", "Optionale Meldungen zu unterstützten Ereignissen."],
   },
   articles: {
