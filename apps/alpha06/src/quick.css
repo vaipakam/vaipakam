@@ -41,7 +41,7 @@
   display: block;
 }
 .quick b {
-  color: var(--accent);
+  color: var(--green);
 }
 .quickResults,
 .quickResults details[open] {
@@ -50,7 +50,7 @@
 }
 .quickResults summary {
   cursor: pointer;
-  color: var(--accent);
+  color: var(--green);
   padding-block: 0.75rem;
 }
 .quick select,
@@ -70,7 +70,7 @@
   .quickRow button {
     width: 100%;
   }
-  .quickHead:first-child {
+  &PLACEHOLDER {
     flex-direction: column-reverse;
     align-items: stretch;
   }
