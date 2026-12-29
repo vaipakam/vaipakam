@@ -722,6 +722,15 @@ handover). Order matters: §5.1–§5.4 before launch; §5.5 governs launch timi
   clearance is wired on every chain. Leave that list out to keep the recorded
   timelocks.
 
+- A new admin wallet takes over the two carried contracts it has to own, the
+  sanctions list and the oracle stand-in: before the tag, the admin before it
+  takes its own roles off the list and sends `transferOwnership(<new admin>)`
+  on each. The plan accepts both (`AcceptSanctionsHandover.s.sol`) after the
+  preflights and before the first contract is deployed, and reads back that
+  the admin owns them with nothing pending. With an unchanged admin that step
+  sends nothing. The delisting delay contracts are not handed over: the plan
+  makes new ones.
+
 ### 5.2 Keeper and bot roles (no handover path)
 
 - Grant `KEEPER_ROLE` to the keeper EOA on every chain (precedent: "The keeper

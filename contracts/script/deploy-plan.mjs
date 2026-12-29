@@ -601,6 +601,9 @@ export const RATE_SERIES_ASSETS = ['liquidToken2', 'mWeth', 'liquidToken'];
 /** Its `MIN_SPACING` and a minute more: a proposed series' first figure needs that much time. */
 export const RATE_SERIES_WAIT_SEC = 16 * 60;
 
+/** The records of the sanctions contracts a fresh deploy carries on, which the admin has to own alone (AcceptSanctionsHandover's two; a test pins them). */
+export const CARRIED_SANCTIONS = ['sanctionsList', 'sanctionsOracleStandIn'];
+
 /** `rewards.poolFundedFrom` when the pool's amount is newly minted to the admin. */
 export const MINTED = 'MINT';
 
@@ -695,6 +698,16 @@ export function buildPlan(d, { anchor, terms, desiredDigest, desiredPath }) {
   L.push(`chains ${ordered.join(' ')}`);
   say('Deploy-script phases (docs/ops/TestnetFreshDeployGuide.md section 3).');
   for (const s of ordered) step(s, 'preflight');
+  if (d.network === 'testnet') {
+    say('Accept the carried sanctions contracts where a transfer to the admin waits; nothing is sent where the admin owns them already. Then read each one back.');
+    for (const s of ordered) {
+      cmd(s, `${on(s)} forge script script/AcceptSanctionsHandover.s.sol --rpc-url "$R" --broadcast --slow`);
+      // Each comparison decides, and an unreadable answer or record matches nothing.
+      const lower = `tr 'A-F' 'a-f'`;
+      const read = (what) => `$(cast call "$C" '${what}()(address)' --rpc-url "$R" | ${lower})`;
+      cmd(s, `set -eo pipefail; ${on(s)} F="\${VAIPAKAM_REHEARSAL_ROOT:-deployments}/${s}/addresses.json"; A=$(vk_role_address ADMIN | ${lower}); K=$(jq -er '[.${CARRIED_SANCTIONS.join(', .')}] | map(select(. != null)) | join(" ")' "$F"); for C in $K; do test "${read('owner')}" = "$A"; test "${read('pendingOwner')}" = 0x0000000000000000000000000000000000000000; done`);
+    }
+  }
   const orphan = d.priorDiamonds?.openState === 'orphan' ? ['--confirm-orphans-prior-onchain-state'] : [];
   for (const s of ordered) step(s, 'contracts', '--confirm-i-have-multisig-ready', '--fresh', ...orphan);
   for (const s of ordered) step(s, 'ccip-wire');
