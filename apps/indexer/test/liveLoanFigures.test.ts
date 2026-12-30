@@ -52,7 +52,7 @@ const figures = (h: SqliteD1, loanId: number) =>
     .get(loanId);
 
 const detail = (over: Record<string, unknown> = {}) => ({
-  principal: 600n, collateralAmount: 1500n, startTime: 77n, durationDays: 20n, status: 0, ...over,
+  principal: 600n, collateralAmount: 1500n, startTime: 77n, durationDays: 20n, status: 0, lastPeriodicInterestSettledAt: 88n, ...over,
 });
 
 /** A client answering getLoanDetails from `answer`, keeping what it was asked. */
@@ -121,6 +121,23 @@ describe('the row of an open loan whose size changed', () => {
     await scan(h, client, 'PartialRepaid', {});
     expect(reads).toEqual(['getLoanDetails(7)@150', 'getLoanDetails(7)@undefined']);
     expect(figures(h, 7)).toEqual({ principal: '550', collateral_amount: '1500', start_time: 77, duration_days: 20, last_event_block: null });
+  });
+
+  it('takes the end of the closed interest periods with the same read', async () => {
+    const h = fresh();
+    seed(h, 7);
+    const settled = () => (h.db.prepare('SELECT last_period_settled_at AS v FROM loans WHERE loan_id = 7').get() as { v: number }).v;
+    const { client, reads } = chain((_, block) => {
+      if (block !== undefined) throw new Error('missing trie node');
+      return detail({ lastPeriodicInterestSettledAt: 500n });
+    });
+    await scan(h, client, 'PeriodicInterestAutoLiquidated', { periodEndAt: 900n });
+    expect(reads).toEqual(['getLoanDetails(7)@150', 'getLoanDetails(7)@undefined']);
+    expect(settled()).toBe(500);
+    // An older step read again does not take it back behind a newer row.
+    h.db.prepare('UPDATE loans SET last_event_block = 200 WHERE loan_id = 7').run();
+    await scan(h, chain(() => detail({ lastPeriodicInterestSettledAt: 400n })).client, 'PeriodicInterestAutoLiquidated', { periodEndAt: 900n });
+    expect(settled()).toBe(500);
   });
 
   it('leaves the row to the closing event where the newest record is of a closed loan', async () => {

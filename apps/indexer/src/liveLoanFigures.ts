@@ -1,13 +1,14 @@
 /**
  * What an open loan's row says it is worth now: its principal, its collateral,
- * when its term began and how long it runs.
+ * when its term began, how long it runs and up to when its interest periods are
+ * closed.
  *
  * ONE LIST, ONE READ. Several steps change the size of a loan and leave it
  * open. Some of their events state a figure after the step, some only what
  * moved, and one states the days a rental has left where another loan states
  * its principal. So the row never takes a figure from these events: each event
  * of {@link LIVE_LOAN_FIGURE_EVENTS} is answered by the loan's own record, read
- * at the END of the event's block, and all four figures are written as they
+ * at the END of the event's block, and all five figures are written as they
  * stand there. A re-scan of the block reads and writes the same. Where the node
  * can't answer for that block, the loan's newest record is taken instead.
  *
@@ -51,6 +52,9 @@ interface LoanFigures {
   collateralAmount: bigint;
   startTime: bigint;
   durationDays: bigint;
+  /** The contract's own stored figure. Events announce the period's end with
+   *  paused time counted in, which every reader of the column adds itself. */
+  lastPeriodicInterestSettledAt: bigint;
   status: number;
 }
 
@@ -81,7 +85,8 @@ const isOpen = (f: LoanFigures) =>
  * record is as new or newer, which is what the row is to say; its block can't
  * be named, so the row says unknown. When the loan has closed since, the
  * newest record states no open loan's figures: the row stays, and the closing
- * event writes its status. Only when neither read answers does this THROW, so
+ * event writes its status. The closed periods only move forward: a step read
+ * again never takes them back behind a newer row. Only when neither read answers does this THROW, so
  * the scan stops before its cursor moves and reads the block again.
  */
 export async function writeLiveLoanFigures(
@@ -95,6 +100,7 @@ export async function writeLiveLoanFigures(
 ): Promise<boolean> {
   let figures: LoanFigures;
   let at = readPosition(block);
+  let newest = false;
   try {
     figures = await readFigures(client, diamond, loanId, block);
   } catch (err) {
@@ -105,14 +111,18 @@ export async function writeLiveLoanFigures(
     figures = await readFigures(client, diamond, loanId);
     if (!isOpen(figures)) return false;
     at = UNKNOWN_POSITION;
+    newest = true;
   }
   const written = await env.DB.prepare(
     `UPDATE loans
        SET principal = ?, collateral_amount = ?, start_time = ?, duration_days = ?,
+           last_period_settled_at = CASE
+             WHEN last_event_block IS NULL OR last_event_block <= COALESCE(?, last_event_block) THEN ?
+             ELSE last_period_settled_at END,
            updated_at = ?, ${LAST_EVENT_SET}
      WHERE chain_id = ? AND loan_id = ?`,
   )
-    .bind(...figureBinds(figures), now, ...lastEventBinds(at), chainId, loanId)
+    .bind(...figureBinds(figures), newest ? null : Number(block), Number(figures.lastPeriodicInterestSettledAt), now, ...lastEventBinds(at), chainId, loanId)
     .run();
   return (written.meta?.changes ?? 0) > 0;
 }

@@ -35,7 +35,8 @@
  * reads it and tries again. Those rows are written once and never edited, so
  * the same set is the same content.
  *
- * DEDUPE STATE GOES TOO, unkept. `notify_state` and `pre_grace_notify_state`
+ * DEDUPE STATE GOES TOO, unkept. `notify_state`, `pre_grace_notify_state` and
+ * `period_reminder_sent`
  * remember which alert a wallet last got for a position. A reorganised-away
  * loan's id can be issued again to a real loan, which would otherwise inherit
  * the phantom's alert history and miss its first warning (#2636 r3).
@@ -98,6 +99,7 @@ export const LOAN_TABLES = {
   loan_lifecycle_state: { verdict: 'cleared', why: 'the status the lifecycle check last saw' },
   notify_state: { verdict: 'cleared', why: 'which alert a wallet last got for it' },
   pre_grace_notify_state: { verdict: 'cleared', why: 'which reminder a wallet last got for it' },
+  period_reminder_sent: { verdict: 'cleared', why: 'which interest period a reminder was last sent for' },
   loan_reconcile_quarantine: { verdict: 'cleared', why: 'its reconciliation marker, released after the move lands' },
   loan_orphans: { verdict: 'kept', why: 'the operator’s record of the move' },
   pending_activity_events: { verdict: 'kept', why: 'rewritten whole from the unsettled blocks on every pass' },
@@ -180,7 +182,8 @@ export async function withdrawOrphanLoan(
            EXISTS (SELECT 1 FROM loan_principal_at_match t WHERE t.chain_id = l.chain_id AND t.loan_id = l.loan_id) AS holds_loan_principal_at_match,
            EXISTS (SELECT 1 FROM loan_lifecycle_state t WHERE t.chain_id = l.chain_id AND t.loan_id = l.loan_id) AS holds_loan_lifecycle_state,
            EXISTS (SELECT 1 FROM notify_state t WHERE t.chain_id = l.chain_id AND t.loan_id = l.loan_id) AS holds_notify_state,
-           EXISTS (SELECT 1 FROM pre_grace_notify_state t WHERE t.chain_id = l.chain_id AND t.loan_id = l.loan_id) AS holds_pre_grace_notify_state
+           EXISTS (SELECT 1 FROM pre_grace_notify_state t WHERE t.chain_id = l.chain_id AND t.loan_id = l.loan_id) AS holds_pre_grace_notify_state,
+           EXISTS (SELECT 1 FROM period_reminder_sent t WHERE t.chain_id = l.chain_id AND t.loan_id = l.loan_id) AS holds_period_reminder_sent
            FROM loans l WHERE l.chain_id = ? AND l.loan_id = ? AND l.status = ?`,
       )
       .bind(chainId, loanId, from),
@@ -280,6 +283,11 @@ export async function withdrawOrphanLoan(
     pre_grace_notify_state: db
       .prepare(
         `DELETE FROM pre_grace_notify_state WHERE chain_id = ? AND loan_id = ?
+            AND EXISTS (SELECT 1 FROM loan_orphans WHERE move_id = ?)`,
+      ),
+    period_reminder_sent: db
+      .prepare(
+        `DELETE FROM period_reminder_sent WHERE chain_id = ? AND loan_id = ?
             AND EXISTS (SELECT 1 FROM loan_orphans WHERE move_id = ?)`,
       ),
   } satisfies Record<ClearedInMove, D1PreparedStatement>;

@@ -7722,7 +7722,6 @@ export async function processLoanLogs(
       if (settled) statusUpdates++;
     } else if (
       log.eventName === 'PeriodicInterestSettled' ||
-      log.eventName === 'PeriodicInterestAutoLiquidated' ||
       log.eventName === 'RepayPartialPeriodAdvanced' ||
       // #4537 C3a — a basket loan's periodic-interest sale closes one period
       // the same way (the loan stays open); its sale figures are stated by
@@ -7736,7 +7735,9 @@ export async function processLoanLogs(
       // at the event's block (its end, so several periods closed in one block
       // land on the last one), and a failed read stops the scan before the
       // cursor moves. The block guard is the one of the branch above: a replay
-      // never writes an older read over a newer row.
+      // never writes an older read over a newer row. A period closed by a sale
+      // of collateral (`PeriodicInterestAutoLiquidated`) also changes the
+      // loan's size, so its one read above writes this column too.
       const loanId = Number(a.loanId as bigint);
       const detail = (await client.readContract({
         address: diamond,
@@ -7759,7 +7760,7 @@ export async function processLoanLogs(
           Number(log.blockNumber),
         )
         .run();
-      // PeriodicInterestSettled / AutoLiquidated do NOT flip terminal
+      // These events do NOT flip terminal
       // status — the loan stays active across periodic checkpoints.
       // No statusUpdates increment. RPC read-diet PR 0: the checkpoint
       // still moved interest (lender vault balance + loan row data), so
