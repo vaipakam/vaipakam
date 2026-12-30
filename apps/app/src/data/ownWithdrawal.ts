@@ -10,7 +10,9 @@
  *   and the wait of the withdrawal limit;
  * - without protection it is paid at once, unless the limit makes it wait: then
  *   the WHOLE amount waits in the same queue and none of it is paid first;
- * - a pause refuses every withdrawal until it ends or its emergency exit opens;
+ * - a pause refuses every withdrawal that would pay now, until it ends or its
+ *   emergency exit opens; a protected account may still ask, since asking only
+ *   queues, and the release waits for the pause or the exit;
  * - a full queue refuses whatever would have to queue;
  * - while a long pause's emergency exit is open the limit makes nothing wait
  *   and a recovery address in force is paid at once in place of the wallet; a
@@ -69,6 +71,8 @@ export type OwnWithdrawalPlan =
       /** For a protected account: what the limit adds to its own delay. */
       limit: 'none' | 'longer';
       cosign: boolean;
+      /** Asked in a pause: nothing is released until it ends or the exit opens. */
+      paused: boolean;
     };
 
 type PlanSnapshot = Pick<
@@ -87,6 +91,16 @@ export const withdrawalSendable = (
 export function withdrawalPayee(p: OwnWithdrawalPlan, wallet: Address | null | undefined): Address | null {
   if (!withdrawalSendable(p)) return null;
   return p.kind === 'recovery' ? p.to : (wallet ?? null);
+}
+
+/** Whether protection queues this account's every withdrawal. */
+const isProtected = (snap: PlanSnapshot): boolean => snap.supported && snap.record?.enabled === true;
+
+/** Whether the limit has a say: it holds back what is paid or queued, so not
+ *  where a pause refuses, nor in the emergency exit, which never waits for it. */
+export function limitApplies(snap: PlanSnapshot): boolean {
+  const gate = pauseGate(snap);
+  return gate === 'live' || (gate === 'paused' && isProtected(snap));
 }
 
 /** What the pause lets out of a vault, as the contract's one gate reads it
@@ -118,11 +132,11 @@ export function ownWithdrawalPlan(
   if (snap.supported && (snap.recordFailed || r === null)) return { kind: 'unread', what: 'protection' };
   if (r?.retired && !asController) return { kind: 'retired', controller: r.controller };
   if (r?.locked) return { kind: 'locked' };
-  const protectedMode = snap.supported && r?.enabled === true;
+  const protectedMode = isProtected(snap);
 
   const gate = pauseGate(snap);
   if (gate === null) return { kind: 'unread', what: 'escape' };
-  if (gate === 'paused') return { kind: 'paused', exitOpensAt: snap.escapeOpensAt ? Number(snap.escapeOpensAt) : null };
+  if (gate === 'paused' && !protectedMode) return { kind: 'paused', exitOpensAt: snap.escapeOpensAt ? Number(snap.escapeOpensAt) : null };
   const exit = gate === 'escape';
   if (exit) {
     if (snap.recovery === null && snap.vault !== null) return { kind: 'unread', what: 'recovery' };
@@ -148,6 +162,7 @@ export function ownWithdrawalPlan(
     by: protectedMode ? 'protection' : 'limit',
     limit: protectedMode && wait > own ? 'longer' : 'none',
     cosign: protectedMode && r!.requireCosign,
+    paused: gate === 'paused',
   };
 }
 
@@ -217,9 +232,7 @@ export function useOwnWithdrawal(ask: WithdrawAsk | null, account?: Address) {
   const protection = useProtectedAccount(account);
   const owner = account ?? address;
   const asController = account !== undefined;
-  // The limit is asked only while the protocol is live: a pause refuses
-  // whatever the limit says, and the emergency exit never waits for it.
-  const asks = ask !== null && protection.data !== undefined && pauseGate(protection.data) === 'live';
+  const asks = ask !== null && protection.data !== undefined && limitApplies(protection.data);
   const options = {
     queryKey: ['withdrawLimit', walletChain?.chainId, owner?.toLowerCase(), ask?.kind, ask?.asset.toLowerCase(), ask?.amount.toString(), address?.toLowerCase()],
     queryFn: () => readWithdrawLimit(client!, walletChain!.diamondAddress as Address, owner as Address, ask!, address as Address),

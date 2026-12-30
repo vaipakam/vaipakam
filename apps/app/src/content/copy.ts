@@ -4190,6 +4190,7 @@ const copySource = {
       ['address'],
     ),
     queued: tmpl('Protection is on, so a withdrawal waits {{delay}} before it is paid to your wallet. You or your recovery signers can cancel it meanwhile.', ['delay']),
+    queuedPaused: 'The platform is paused. You can ask for this withdrawal now, but nothing leaves your vault until the pause ends or the emergency exit opens, even if the wait is over before then.',
     limitLonger: 'The platform’s withdrawal limit applies too. Its wait is longer than your own delay, so that is how long this waits.',
     cosign: 'This account also needs a recovery signer to co-sign each payout: after the delay, it is paid only once a signer has co-signed it.',
     limited: tmpl(

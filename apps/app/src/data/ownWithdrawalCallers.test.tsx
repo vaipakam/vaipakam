@@ -195,12 +195,20 @@ describe.each(callers)('$name’s withdrawal', ({ open, send }) => {
     expect(host.textContent).toContain(w.limited(formatExactSpan(86_400)));
     expect(send().disabled).toBe(false);
   });
-  it.each([false, true])('is off in a pause whose emergency exit is not open, and says so (protection on: %s)', async (enabled) => {
-    state.snap = account(enabled, { paused: true });
+  it('is off in a pause whose emergency exit is not open, and says so', async () => {
+    state.snap = account(false, { paused: true });
     await open();
     expect(host.textContent).toContain(w.paused);
     expect(host.textContent).not.toContain('to your wallet');
     expect(send().disabled).toBe(true);
+  });
+  it('can still be queued in that pause with protection on, and says that nothing leaves the vault yet', async () => {
+    state.snap = account(true, { paused: true });
+    await open();
+    expect(host.textContent).toContain(w.queuedPaused);
+    expect(host.textContent).not.toContain(w.paused);
+    await press(send());
+    expect(withdrawalsSent()).toEqual([[FIVE, OWNER, FIVE]]);
   });
   it.each([false, true])('is off, and says why, while the limit can’t be read (protection on: %s)', async (enabled) => {
     state.snap = account(enabled);

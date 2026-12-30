@@ -41,6 +41,7 @@ export function withdrawalNotes(plan: OwnWithdrawalPlan): string[] {
         w.queued(formatExactSpan(plan.delaySeconds)),
         ...(plan.limit === 'longer' ? [w.limitLonger] : []),
         ...(plan.cosign ? [w.cosign] : []),
+        ...(plan.paused ? [w.queuedPaused] : []),
       ];
     default:
       return [];
