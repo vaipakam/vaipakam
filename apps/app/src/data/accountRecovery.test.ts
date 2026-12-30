@@ -24,6 +24,7 @@ import {
   signersCanMove,
   type RecoverableAsset,
   type RecoveryGates,
+  offersHoldingBacking,
 } from './accountRecovery';
 
 const a = (n: number) => `0x${n.toString(16).padStart(2, '0').repeat(20)}` as `0x${string}`;
@@ -284,6 +285,19 @@ function sentLog(eventName: 'AccountClawedBack' | 'RecoveredBalanceSwept', args:
     data: encodeAbiParameters(data, data.map((i) => args[i.name!]) as never),
   } as unknown as Log;
 }
+
+describe('the offers that still hold their backing', () => {
+  // Open, Accepted, Cancelled, ConsumedBySale, Expired, as the contracts number them.
+  const states = [0, 1, 2, 3, 4];
+  it('are the open and the expired ones', async () => {
+    const read = async (fn: string, args: readonly unknown[]) =>
+      fn === 'getOfferState' ? states[Number(args[0]) - 1] : [states.map((_, i) => BigInt(i + 1)), [], 5n];
+    expect(await offersHoldingBacking(read as never, '0x00000000000000000000000000000000000000a1')).toEqual([
+      { id: 1n, expired: false },
+      { id: 5n, expired: true },
+    ]);
+  });
+});
 
 describe('what the receipt says moved', () => {
   const assets = [

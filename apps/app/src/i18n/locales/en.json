@@ -2612,7 +2612,7 @@
       "laterBody": "What the account receives from now on, such as a repayment collected into its vault, can be sent to the recovery address at any time.",
       "laterButton": "Send it to the recovery address",
       "asideTitle": "Bring back what was set aside",
-      "asideBody": "Money set aside for lending or for a loan, and what backs open offers, is not part of the free balance. Bring it back into the vault first, then send it on above.",
+      "asideBody": "Money set aside for lending or for a loan, and what backs an offer until it is cancelled, is not part of the free balance. Bring it back into the vault first, then send it on above.",
       "asidePaused": "Vaipakam is paused, so some of these steps have to wait until the pause ends.",
       "asideNone": "Nothing is set aside.",
       "asideUnread": "We couldn’t read what is set aside just now. Try again in a moment.",
@@ -2625,8 +2625,10 @@
       "asideReservesPart": "Some loan reserves couldn’t be read just now, so they are missing here.",
       "asideOffer": "Open offer {{id}}",
       "asideOfferNote": "Cancelling returns what backs it.",
+      "asideOfferExpired": "Expired offer {{id}}",
+      "asideOfferExpiredNote": "It can’t be taken any more. Cancelling returns what backs it.",
       "asideCancelOffer": "Cancel the offer",
-      "asideOffersUnread": "We couldn’t read the account’s open offers just now, so some may be missing here."
+      "asideOffersUnread": "We couldn’t read the account’s offers just now, so some may be missing here."
     },
     "riskAccess": {
       "title": "Risk access",

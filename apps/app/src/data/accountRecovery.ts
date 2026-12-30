@@ -358,7 +358,7 @@ export async function readRecoverableAssets(
   extra: readonly ClawbackAsset[],
 ): Promise<RecoverableAssets> {
   const blockNumber = await client.getBlockNumber();
-  const read = <T,>(functionName: string, args: readonly unknown[]) =>
+  const read: Read = <T,>(functionName: string, args: readonly unknown[]) =>
     client.readContract({
       address: diamond,
       abi: DIAMOND_ABI_VIEM,
@@ -460,12 +460,42 @@ export interface SetAside {
   lending: { asset: Address; amount: bigint }[];
   /** Loan reserves; null when they could not be listed. */
   reserves: { rows: ReserveRow[]; incomplete: boolean } | null;
-  /** The account's open offers; null when they could not be read. */
-  offers: bigint[] | null;
+  /** The account's offers that still hold their backing; null when they could not be read. */
+  offers: AsideOffer[] | null;
 }
 
-/** `LibMetricsTypes.OfferState.Open`. */
+export interface AsideOffer {
+  id: bigint;
+  /** Its time has passed: it can't be taken, and its backing waits for the cancel. */
+  expired: boolean;
+}
+
+/** `LibMetricsTypes.OfferState`: the two states in which an offer still holds its backing. */
 const OFFER_OPEN = 0;
+const OFFER_EXPIRED = 4;
+
+type Read = <T>(functionName: string, args: readonly unknown[]) => Promise<T>;
+
+/**
+ * The account's offers whose backing only a cancel returns: the open ones and
+ * the expired ones, since the passing of its time releases nothing. They are
+ * found by the offer's token, whose holder is who the backing returns to.
+ */
+export async function offersHoldingBacking(read: Read, account: Address): Promise<AsideOffer[]> {
+  const ids: bigint[] = [];
+  for (let at = 0n; ; at += PAGE) {
+    const [page, , tokens] = await read<readonly [readonly bigint[], readonly bigint[], bigint]>(
+      'getUserPositionOffersPaginated',
+      [account, at, PAGE],
+    );
+    ids.push(...page);
+    if (at + PAGE >= tokens) break;
+  }
+  const states = (await Promise.all(ids.map((id) => read<number>('getOfferState', [id])))).map(Number);
+  return ids.flatMap((id, i) =>
+    states[i] === OFFER_OPEN || states[i] === OFFER_EXPIRED ? [{ id, expired: states[i] === OFFER_EXPIRED }] : [],
+  );
+}
 
 export function useSetAside(account: Address) {
   const { walletChain } = useActiveChain();
@@ -477,7 +507,7 @@ export function useSetAside(account: Address) {
     refetchInterval: signalAware(REFRESH_MS),
     queryFn: async (): Promise<SetAside> => {
       const diamond = walletChain!.diamondAddress;
-      const read = <T,>(functionName: string, args: readonly unknown[]) =>
+      const read: Read = <T,>(functionName: string, args: readonly unknown[]) =>
         client!.readContract({ address: diamond, abi: DIAMOND_ABI_VIEM, functionName, args: args as unknown[] }) as Promise<T>;
 
       const lending: SetAside['lending'] = [];
@@ -507,22 +537,7 @@ export function useSetAside(account: Address) {
         return { rows: parts.flat(), incomplete };
       };
 
-      // The holder of an offer's token is who its backing returns to.
-      const offers = async (): Promise<bigint[]> => {
-        const ids: bigint[] = [];
-        for (let at = 0n; ; at += PAGE) {
-          const [page, , tokens] = await read<readonly [readonly bigint[], readonly bigint[], bigint]>(
-            'getUserPositionOffersPaginated',
-            [account, at, PAGE],
-          );
-          ids.push(...page);
-          if (at + PAGE >= tokens) break;
-        }
-        const states = await Promise.all(ids.map((id) => read<number>('getOfferState', [id])));
-        return ids.filter((_, i) => Number(states[i]) === OFFER_OPEN);
-      };
-
-      const [r, o] = await Promise.all([reserves().catch(() => null), offers().catch(() => null)]);
+      const [r, o] = await Promise.all([reserves().catch(() => null), offersHoldingBacking(read, account).catch(() => null)]);
       return { lending, reserves: r, offers: o };
     },
   });

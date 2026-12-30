@@ -6050,7 +6050,6 @@
       "laterBody": "Ce que le compte reçoit désormais, par exemple un remboursement encaissé dans son coffre, peut être envoyé à l’adresse de récupération à tout moment.",
       "laterButton": "L’envoyer à l’adresse de récupération",
       "asideTitle": "Ramener ce qui a été mis de côté",
-      "asideBody": "L’argent mis de côté pour prêter ou pour un prêt, et ce qui garantit les offres ouvertes, ne fait pas partie du solde libre. Ramenez-le d’abord dans le coffre, puis envoyez-le ci-dessus.",
       "asidePaused": "Vaipakam est en pause ; certaines de ces étapes doivent attendre la fin de la pause.",
       "asideNone": "Rien n’est mis de côté.",
       "asideUnread": "Nous n’avons pas pu lire ce qui est mis de côté pour le moment. Réessayez dans un instant.",
@@ -6063,8 +6062,7 @@
       "asideReservesPart": "Certaines réserves de prêt n’ont pas pu être lues pour le moment ; elles manquent donc ici.",
       "asideOffer": "Offre ouverte {{id}}",
       "asideOfferNote": "L’annuler rend ce qui la garantit.",
-      "asideCancelOffer": "Annuler l’offre",
-      "asideOffersUnread": "Nous n’avons pas pu lire les offres ouvertes du compte pour le moment ; il peut en manquer ici."
+      "asideCancelOffer": "Annuler l’offre"
     }
   },
   "contractError": {

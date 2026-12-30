@@ -8,7 +8,7 @@ If the signers can move the account to a new wallet, that choice comes before th
 
 The final step sends what is free in the vault to the recovery address in force, and to no other address. Before it, the page lists what will be sent, what stays and why, and asks the user to confirm that the recovery wallet's key is still in the right hands. The send carries the address the user confirmed, and the vault refuses it if another one is in force by then. It can't be undone: the account stays locked, and anything it receives later can go only to that address. If the step isn't possible now, the page says why.
 
-Money the account had set aside, for lending, for a loan or behind an open offer, can be brought back into the account's own vault and then sent on. Any wallet can take these steps; it pays only the network fee.
+Money the account had set aside, for lending, for a loan or behind an offer that is open or expired, can be brought back into the account's own vault and then sent on. Any wallet can take these steps; it pays only the network fee.
 
 After each transaction the page names each token and amount from the transaction's own record. If it can't read that record, it says so.
 

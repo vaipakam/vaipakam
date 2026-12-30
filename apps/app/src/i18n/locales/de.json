@@ -6050,7 +6050,6 @@
       "laterBody": "Was das Konto ab jetzt erhält, etwa eine in seinen Vault eingezogene Rückzahlung, kann jederzeit an die Wiederherstellungsadresse gesendet werden.",
       "laterButton": "An die Wiederherstellungsadresse senden",
       "asideTitle": "Zurückgelegtes zurückholen",
-      "asideBody": "Geld, das zum Verleihen oder für einen Kredit zurückgelegt ist, und was offene Angebote deckt, gehört nicht zum freien Guthaben. Hole es zuerst in den Vault zurück und sende es dann oben weiter.",
       "asidePaused": "Vaipakam ist pausiert; einige dieser Schritte müssen bis zum Ende der Pause warten.",
       "asideNone": "Es ist nichts zurückgelegt.",
       "asideUnread": "Wir konnten gerade nicht lesen, was zurückgelegt ist. Versuche es gleich noch einmal.",
@@ -6063,8 +6062,7 @@
       "asideReservesPart": "Einige Kreditreserven konnten gerade nicht gelesen werden; sie fehlen also hier.",
       "asideOffer": "Offenes Angebot {{id}}",
       "asideOfferNote": "Beim Abbrechen kommt zurück, was es deckt.",
-      "asideCancelOffer": "Angebot abbrechen",
-      "asideOffersUnread": "Wir konnten die offenen Angebote des Kontos gerade nicht lesen; hier können also einige fehlen."
+      "asideCancelOffer": "Angebot abbrechen"
     }
   },
   "contractError": {

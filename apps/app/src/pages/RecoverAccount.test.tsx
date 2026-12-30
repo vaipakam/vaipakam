@@ -350,7 +350,7 @@ describe('after the account was recovered', () => {
   });
 
   it('cancels an open offer, but not while the platform is paused', async () => {
-    const setAside = { offers: [12n], lending: [{ asset: TOKEN, amount: 1_000_000n }] };
+    const setAside = { offers: [{ id: 12n, expired: false }], lending: [{ asset: TOKEN, amount: 1_000_000n }] };
     const { click } = await page({ ...recovered, setAside });
     await click(c.asideCancelOffer);
     expect(s.writes[0]).toMatchObject({ fn: 'cancelOffer', args: [12n] });
@@ -359,6 +359,14 @@ describe('after the account was recovered', () => {
     expect(paused.button(c.asideCancelOffer)!.disabled).toBe(true);
     await paused.click(c.asideReturn);
     expect(s.writes[0].fn).toBe('withdrawLendingBalance');
+  });
+
+  it('cancels an expired offer too, and says that it expired', async () => {
+    const { host, click } = await page({ ...recovered, me: OTHER, setAside: { offers: [{ id: 13n, expired: true }] } });
+    expect(host.textContent).toContain(c.asideOfferExpired('13'));
+    expect(host.textContent).not.toContain(c.asideNone);
+    await click(c.asideCancelOffer);
+    expect(s.writes[0]).toMatchObject({ fn: 'cancelOffer', args: [13n] });
   });
 });
 

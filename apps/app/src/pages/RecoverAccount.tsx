@@ -676,12 +676,12 @@ function SetAsideCard({ account, recovery, paused }: { account: Address; recover
             {data.offers === null ? (
               <p className="banner banner-warn">{c.asideOffersUnread}</p>
             ) : (
-              data.offers.map((id) => (
+              data.offers.map(({ id, expired }) => (
                 <div key={id.toString()} className="item-row">
                   <span className="row-main">
-                    <span className="row-title">{c.asideOffer(id.toString())}</span>
+                    <span className="row-title">{(expired ? c.asideOfferExpired : c.asideOffer)(id.toString())}</span>
                     <br />
-                    <span className="row-sub">{c.asideOfferNote}</span>
+                    <span className="row-sub">{expired ? c.asideOfferExpiredNote : c.asideOfferNote}</span>
                   </span>
                   <button
                     type="button"

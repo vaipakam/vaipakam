@@ -6050,7 +6050,6 @@
       "laterBody": "Lo que la cuenta reciba desde ahora, como un reembolso cobrado en su bóveda, se puede enviar a la dirección de recuperación en cualquier momento.",
       "laterButton": "Enviarlo a la dirección de recuperación",
       "asideTitle": "Traer de vuelta lo que se apartó",
-      "asideBody": "El dinero apartado para prestar o para un préstamo, y lo que respalda ofertas abiertas, no forma parte del saldo libre. Tráelo primero de vuelta a la bóveda y luego envíalo arriba.",
       "asidePaused": "Vaipakam está en pausa, así que algunos de estos pasos tienen que esperar a que termine.",
       "asideNone": "No hay nada apartado.",
       "asideUnread": "No pudimos leer lo que está apartado en este momento. Inténtalo de nuevo en un momento.",
@@ -6063,8 +6062,7 @@
       "asideReservesPart": "Algunas reservas de préstamos no se pudieron leer en este momento, así que faltan aquí.",
       "asideOffer": "Oferta abierta {{id}}",
       "asideOfferNote": "Al cancelarla vuelve lo que la respalda.",
-      "asideCancelOffer": "Cancelar la oferta",
-      "asideOffersUnread": "No pudimos leer las ofertas abiertas de la cuenta en este momento, así que pueden faltar algunas aquí."
+      "asideCancelOffer": "Cancelar la oferta"
     }
   },
   "contractError": {

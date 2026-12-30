@@ -6050,7 +6050,6 @@
       "laterBody": "账户今后收到的资产，例如收入其金库的还款，可以随时发送到恢复地址。",
       "laterButton": "发送到恢复地址",
       "asideTitle": "取回已预留的资产",
-      "asideBody": "为出借或贷款预留的资金，以及支持未结报价的资产，不属于可用余额。请先将其取回金库，再在上方发送。",
       "asidePaused": "Vaipakam 已暂停，因此部分步骤需要等到暂停结束。",
       "asideNone": "没有预留的资产。",
       "asideUnread": "暂时无法读取预留的资产。请稍后再试。",
@@ -6063,8 +6062,7 @@
       "asideReservesPart": "部分贷款储备暂时无法读取，因此未在此显示。",
       "asideOffer": "未结报价 {{id}}",
       "asideOfferNote": "取消后会退回支持它的资产。",
-      "asideCancelOffer": "取消报价",
-      "asideOffersUnread": "暂时无法读取该账户的未结报价，因此这里可能有遗漏。"
+      "asideCancelOffer": "取消报价"
     }
   },
   "contractError": {
