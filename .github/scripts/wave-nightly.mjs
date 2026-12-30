@@ -6,11 +6,13 @@
  *   node .github/scripts/wave-nightly.mjs --judge     # say how the last night went
  *   node .github/scripts/wave-nightly.mjs --selftest
  *
- * --start: the first wave branch (wave 11 before wave 12) whose tip has no
- * full regression yet gets one, with the normal checks and the browser and
- * keeper scenarios. One regression at a time: it takes 16 machines, so
- * nothing starts while another runs, on any branch. A branch that did not
- * move since its last night starts nothing.
+ * --start: the first wave branch (wave 11 before wave 12) whose tip lacks a
+ * part gets the parts it lacks: the full regression, the normal checks and
+ * the browser and keeper scenarios. GitHub starts a workflow on a branch, not
+ * on a commit, so a merge between two starts splits a night over two commits;
+ * the next start then adds what the newer one lacks. One regression at a
+ * time: it takes 16 machines, so nothing starts while another runs, on any
+ * branch. A branch that did not move since its last night starts nothing.
  *
  * --judge: for each wave branch, the newest commit whose regression ended.
  * It fails, and names each red part, when one is red. `judged` says whether
@@ -40,14 +42,18 @@ export function order(branches) {
     .sort((a, b) => a.wave - b.wave || a.name.localeCompare(b.name));
 }
 
-/** The branch to start now, or null with the reason. `gates`: every regression run, newest first. */
-export function next(branches, gates) {
-  if (gates.some((r) => r.status !== 'completed')) return { branch: null, why: 'a full regression is still running' };
+/**
+ * The branch to start now and the parts its tip lacks, or null with the
+ * reason. `gates`: every regression run on any branch; `runs`: per branch
+ * name, { workflow: [run] }.
+ */
+export function next(branches, gates, runs) {
+  if (gates.some((r) => r.status !== 'completed')) return { branch: null, parts: [], why: 'a full regression is still running' };
   for (const b of order(branches)) {
-    const tested = gates.some((r) => r.head_branch === b.name && r.head_sha === b.sha && r.conclusion !== 'cancelled');
-    if (!tested) return { branch: b, why: `${b.name} moved to ${b.sha.slice(0, 10)}` };
+    const parts = WORKFLOWS.filter((w) => !(runs[b.name]?.[w] ?? []).some((r) => r.head_sha === b.sha && r.conclusion !== 'cancelled'));
+    if (parts.length) return { branch: b, parts, why: `${b.name} @ ${b.sha.slice(0, 10)} lacks ${parts.length} of ${WORKFLOWS.length} parts` };
   }
-  return { branch: null, why: 'no wave branch moved since its last full regression' };
+  return { branch: null, parts: [], why: 'every wave branch has had its whole night' };
 }
 
 /** What is red in a regression run, from its jobs. The release-only check does not count. */
@@ -112,11 +118,18 @@ async function waveBranches() {
 
 const runsOf = async (workflow, query = '') => (await gh(`actions/workflows/${workflow}/runs?per_page=50${query}`)).workflow_runs;
 
+/** The nightly runs of one branch: { workflow: [run] }, newest first. */
+async function branchRuns(name) {
+  const q = `&event=workflow_dispatch&branch=${encodeURIComponent(name)}`;
+  return Object.fromEntries(await Promise.all(WORKFLOWS.map(async (w) => [w, await runsOf(w, q)])));
+}
+
 async function start() {
-  const { branch, why } = next(await waveBranches(), await runsOf(GATE));
+  const branches = await waveBranches();
+  const runs = Object.fromEntries(await Promise.all(branches.map(async (b) => [b.name, await branchRuns(b.name)])));
+  const { branch, parts, why } = next(branches, await runsOf(GATE), runs);
   console.log(branch ? `Starting: ${why}` : `Nothing to start: ${why}`);
-  if (!branch) return;
-  for (const w of WORKFLOWS) {
+  for (const w of parts) {
     await gh(`actions/workflows/${w}/dispatches`, { method: 'POST', body: JSON.stringify({ ref: branch.name }) });
     console.log(`  ${w}`);
   }
@@ -126,9 +139,7 @@ async function report() {
   const problems = [];
   let judged = 'all';
   for (const b of await waveBranches()) {
-    const q = `&event=workflow_dispatch&branch=${encodeURIComponent(b.name)}`;
-    const runs = Object.fromEntries(await Promise.all(WORKFLOWS.map(async (w) => [w, await runsOf(w, q)])));
-    const night = await judge(b, runs, async (id) => (await gh(`actions/runs/${id}/jobs?per_page=100`)).jobs);
+    const night = await judge(b, await branchRuns(b.name), async (id) => (await gh(`actions/runs/${id}/jobs?per_page=100`)).jobs);
     console.log(`${b.name}: ${night.sha ? `${night.sha.slice(0, 10)}, ${night.problems.length} red${night.whole ? '' : ', not all ended'}` : 'no night yet'}`);
     if (!night.whole) judged = 'some';
     problems.push(...night.problems);
@@ -153,17 +164,24 @@ async function selftest() {
   const b11 = { name: 'claude/batch-wave11-1', sha: 'a'.repeat(40) };
   const b12 = { name: 'claude/batch-wave12-1', sha: 'b'.repeat(40) };
   const run = (b, o = {}) => ({ id: 1, head_branch: b.name, head_sha: b.sha, status: 'completed', conclusion: 'success', html_url: 'u', ...o });
-  const pick = (branches, gates) => next(branches, gates).branch?.name ?? null;
+  const all = (o = {}, b = b11) => Object.fromEntries(WORKFLOWS.map((w) => [w, [run(b, o[w])]]));
+  const every = (o) => Object.fromEntries(WORKFLOWS.map((w) => [w, o]));
+  const ask = (branches, runs = {}, gates = Object.values(runs).flatMap((r) => r[GATE] ?? [])) => next(branches, gates, runs);
+  const pick = (...a) => ask(...a).branch?.name ?? null;
+  const night11 = { [b11.name]: all() };
+  const night12 = { [b12.name]: all({}, b12) };
 
-  is('wave 11 goes first', pick([b12, b11], []), b11.name);
-  is('wave 12 follows once wave 11 is tested', pick([b12, b11], [run(b11)]), b12.name);
-  is('a red night is tested too', pick([b11], [run(b11, { conclusion: 'failure' })]), null);
-  is('a branch that did not move starts nothing', pick([b11, b12], [run(b11), run(b12)]), null);
-  is('a branch that moved starts', pick([b11], [run(b11, { head_sha: 'c'.repeat(40) })]), b11.name);
-  is('a cancelled run does not count', pick([b11], [run(b11, { conclusion: 'cancelled' })]), b11.name);
-  is('nothing starts beside a running one, on any branch', pick([b11], [{ ...run(b12), status: 'queued', head_branch: 'release/x' }]), null);
-  is('no wave branch, nothing to do', pick([], []), null);
-  is('another branch is not a wave', pick([{ name: 'claude/batch-wave9-1', sha: 'd' }], []), null);
+  is('wave 11 goes first', pick([b12, b11]), b11.name);
+  is('a new tip gets every part', ask([b11]).parts, WORKFLOWS);
+  is('wave 12 follows once wave 11 is tested', pick([b12, b11], night11), b12.name);
+  is('a red night is tested too', pick([b11], { [b11.name]: all(every({ conclusion: 'failure' })) }), null);
+  is('a branch that did not move starts nothing', pick([b11, b12], { ...night11, ...night12 }), null);
+  is('a branch that moved starts', pick([b11], { [b11.name]: all(every({ head_sha: 'c'.repeat(40) })) }), b11.name);
+  is('a cancelled run does not count', ask([b11], { [b11.name]: all({ [GATE]: { conclusion: 'cancelled' } }) }).parts, [GATE]);
+  is('a merge between two starts: the newer commit gets what it lacks', ask([b11], { [b11.name]: all({ 'ci.yml': { head_sha: 'c'.repeat(40) } }) }).parts, ['ci.yml']);
+  is('nothing starts beside a running one, on any branch', pick([b11], {}, [{ ...run(b12), status: 'queued', head_branch: 'release/x' }]), null);
+  is('no wave branch, nothing to do', pick([]), null);
+  is('another branch is not a wave', pick([{ name: 'claude/batch-wave9-1', sha: 'd' }]), null);
 
   const jobs = (over = {}) => [
     { name: 'mainnet-gate shard 1/2', conclusion: 'success' },
@@ -181,7 +199,6 @@ async function selftest() {
   is('no jobs at all is', gateProblems([]).length, 2);
   is('a closing job stopped without a red step is', gateProblems([...jobs().slice(0, 2), { name: 'mainnet-gate-full', conclusion: 'cancelled', steps: [] }]), ['the closing job: cancelled']);
 
-  const all = (o = {}) => Object.fromEntries(WORKFLOWS.map((w) => [w, [run(b11, o[w])]]));
   const night = async (runs, js = jobs()) => {
     const n = await judge(b11, runs, async () => js);
     return [n.whole, n.problems.length];
