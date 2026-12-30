@@ -170,6 +170,8 @@ import {
   usableLiveData,
 } from '../lib/types';
 import { tipAware } from '../chain/railHealth';
+import { FailedSaleBanner } from '../components/FailedSaleBanner';
+import { readFailedSaleNotice } from '../data/failedSale';
 import { PositionApprovalNotice } from '../components/PositionApprovalNotice';
 import { beginFlow } from '../chainOnly/walletReads';
 
@@ -3300,6 +3302,16 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
         <div className="banner banner-danger" role="alert">
           <span className="banner-body">{copy.positions.fallbackCureBorrower}</span>
         </div>
+      ) : null}
+
+      {/* #3538 — any viewer: a failed sale changes nothing on the loan, so
+          nothing else on the page shows it. A rental has no such sale. */}
+      {effectivelyActive && !loanIsRental && readClient && loan.data ? (
+        <FailedSaleBanner
+          queryKey={['failedSaleNotice', readChain.chainId, loan.data.loanId]}
+          read={() => readFailedSaleNotice(readClient, readChain.diamondAddress, BigInt(loan.data!.loanId))}
+          refetchInterval={tipAware('failedSaleNotice', 60_000, Boolean(readChain.wsUrl))}
+        />
       ) : null}
 
       <section className="card">

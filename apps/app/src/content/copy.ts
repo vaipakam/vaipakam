@@ -6194,6 +6194,17 @@ const copySource = {
     // what can be claimed and when.
     graceOverLender:
       'The grace period has ended — this loan can now be closed out as a default. Automatic close-out may be switched off on this deployment, and the app can’t tell whether it is, so don’t wait for it. The overdue-loan card on this page, when it appears, says whether you can close the loan out yourself right now, and what stands in the way if not. Anyone may close it out first. After a close-out runs, this page shows what you can claim and when.',
+    // #3538 — a forced sale whose routes all failed is undone and recorded;
+    // settlement in kind opens only once an earlier failure is old enough.
+    // The time is the chain's own (`getFallbackGate`).
+    failedSaleOpensAt: tmpl(
+      'A sale of this loan’s collateral did not complete, and nothing moved. If a sale still fails at or after {{time}}, the loan can move to settlement in kind, where collateral is handed over instead of sold.',
+      ['time'],
+    ),
+    failedSaleOpenNow:
+      'A sale of this loan’s collateral did not complete, and nothing moved. If the next sale also fails, the loan can move to settlement in kind, where collateral is handed over instead of sold.',
+    failedSaleUnread:
+      'This page couldn’t check whether a sale of this loan’s collateral has failed recently.',
     // Codex #1166 r2 — fallback_pending is the post-grace failed-
     // default state: the cure (full repayment) is still accepted, but
     // only until the lender finalizes the default.
