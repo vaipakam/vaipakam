@@ -15,7 +15,7 @@ import { Slider } from './Slider.tsx'
 import { useEffect, useState } from 'react'
 import { Repeat2 } from 'lucide-react'
 import type { Address, Hex } from 'viem'
-import { autoConfirmed, displayedRules, previewAuto, sendAuto, type Data, type Action, type Rule } from './automatic.ts'
+import { approved, resetConfirmed, autoConfirmed, displayedRules, previewAuto, sendAuto, type Data, type Action, type Rule } from './automatic.ts'
 import { exact, names, pairs, parse, pct, symbol, type SymbolName } from './model.ts'
 import { GateNotice, Dialog, Token } from './ui.tsx'
 import { marketText } from './help/marketText.ts'
@@ -503,6 +503,8 @@ export function Confirm({ data, action, close, homeMinimum }: { homeMinimum?: bi
     [agree, accept] = useState(false),
     [ack, check] = useState(false),
     [recycle, consent] = useState(false)
+  const [receipts, record] = useState<{hash: Hex; reset: boolean}[]>([])
+  const reset = preview?.approval === 0n
   const p = 'plan' in action ? action.plan : undefined
   async function run() {
     if (busy || hash) return
@@ -514,16 +516,31 @@ export function Confirm({ data, action, close, homeMinimum }: { homeMinimum?: bi
         confirmShort(false)
         set(await previewAuto(data, action))
         status('')
-      } else
-        status(
-          await sendAuto(data, action, preview, (s, h) => {
-            status(s)
-            if (h) {
-              sent = true
-              track(h)
-            }
-          }),
-        )
+      } else {
+        let submitted: Hex | undefined
+        const outcome = await sendAuto(data, action, preview, (s, h) => {
+          status(s)
+          if (h) {
+            submitted = h
+            sent = true
+            track(h)
+          }
+        })
+        status(outcome)
+        if (submitted && action.kind === 'Add funds' && (outcome === resetConfirmed || outcome === approved)) {
+          const receipt = { hash: submitted, reset }
+          record(list => [...list, receipt])
+          set(undefined)
+          accept(false)
+          check(false)
+          confirmShort(false)
+          const next = await previewAuto(data, action)
+          if (next.existing !== preview.approval) throw Error('Approval changed. Review again.')
+          set(next)
+          track(undefined)
+          status('')
+        }
+      }
     } catch (e) {
       const reason = refusal(e)
       set(undefined)
@@ -599,7 +616,14 @@ export function Confirm({ data, action, close, homeMinimum }: { homeMinimum?: bi
           {preview?.queued && <p className="destination">{txText('Release requires the full amount to arrive. A token that deducts a transfer fee can block release.')}</p>}
           {preview?.route && <p className="destination">{l('Expected route')} · {preview.route}</p>}
           {action.kind === 'Add funds' && <p>{l('Adding funds requires a vault signature. Token approval alone does not add funds.')} {l('Each rule’s Reinvest setting controls whether returned funds can be lent again. Adding funds does not change that setting.')}</p>}
-          {preview && action.kind === 'Add funds' && (
+          {reset && preview ? (
+            <section className="approvalReset">
+              <strong>Vaipakam · {network.name}</strong>
+              <bdi>{diamond}</bdi>
+              <div>{a('resetAmount', {amount: exact(preview.existing) + ' ' + data.coin})}</div>
+              <div>{a('walletCap')} · <bdi>{exact(preview.debit)} {data.coin}</bdi></div>
+            </section>
+          ) : preview && action.kind === 'Add funds' && (
             <p>
               {a('walletCap')} · {exact(preview.debit)} {data.coin}.{' '}
               {preview.token
@@ -632,12 +656,20 @@ export function Confirm({ data, action, close, homeMinimum }: { homeMinimum?: bi
           >
             {!preview
               ? a('check')
-              : preview.token
+              : reset
+                ? txText('Reset token allowance to zero')
+                : preview.token
                 ? a('approveAmount')
                 : txText('Confirm') + ' ' + (actionName === action.kind ? actionName.toLowerCase() : actionName)}
           </button>
         </>
       )}
+      {receipts.map(r => r.hash !== hash && (
+        <p key={r.hash} className="approvalReceipt">
+          {r.reset ? l('Approval reset confirmed.') : l('Wallet approval confirmed.')}{' '}
+          <a href={explorer + '/tx/' + r.hash} target="_blank" rel="noreferrer">{txText('View receipt')}</a>
+        </p>
+      ))}
       <p className="destination" role="status">
         <Notice text={txText(message)}/>
       </p>

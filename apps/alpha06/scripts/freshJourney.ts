@@ -94,6 +94,25 @@ export async function run(url: string, deployed: Address, refresh: () => Promise
       i === 1 ? assets.mWETH : assets.mUSDC,
       parseAbi(['function mint(address,uint256)']),
     )
+    if (i < 2) {
+      // Separate fork snapshot so neither participant carries approvals into later journeys.
+      const point = await call('evm_snapshot')
+      try {
+        const seed = async (fn: 'mint'|'approve', who: Address, amount: string) => {
+          const data = encodeFunctionData({
+            abi: parseAbi(['function approve(address,uint256)', 'function mint(address,uint256)']),
+            functionName: fn, args: [who,parseEther(amount)],
+          })
+          const hash = await call('eth_sendTransaction',[{from:account,to:assets.mUSDC,data,gas:'0x7a120'}])
+          assert.equal((await c.waitForTransactionReceipt({hash:hash as `0x${string}`})).status,'success')
+        }
+        if (i === 1) await seed('mint',account,'500')
+        await seed('approve',diamond,i === 0 ? '250' : '750')
+        await visit('freshApproval',{account,provider,pair})
+      } finally {
+        assert.ok(await call('evm_revert',[point]))
+      }
+    }
     if (i === 0) await visit('freshLend', { account, provider, pair })
   }
   const [lender, borrower] = accounts

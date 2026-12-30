@@ -6,7 +6,7 @@ import { requireTokens } from './tokenChecks.ts'
 import { confirmed } from './confirmations.ts'
 import { parseAbi, isAddressEqual } from 'viem'
 import { takeOutcome } from './receipt.ts'
-import { payoutReview } from './planning.ts'
+import { fundingApproval, payoutReview } from './planning.ts'
 import priceGuard from '@vaipakam/contracts/abis/OfferPriceGuardFacet.json'
 import oracle from '@vaipakam/contracts/abis/OracleFacet.json'
 import exposure from '@vaipakam/contracts/abis/CollateralConcentrationFacet.json'
@@ -240,6 +240,8 @@ async function check(data: Data, action: Action) {
   let functionName: string,
     args: unknown[],
     token = false,
+    existing = 0n,
+    approval: bigint | undefined,
     warning = '',
     extra = '',
     debit = 0n,
@@ -377,7 +379,8 @@ async function check(data: Data, action: Action) {
         args: [account, diamond],
       })
       debit = amount > usable ? amount - usable : 0n
-      if (allowance && allowance !== debit) throw Error('Reset the existing token approval in Portfolio first.')
+      existing = allowance
+      approval = fundingApproval(allowance, debit)
       if (
         debit > 0n &&
         (await client.readContract({
@@ -391,12 +394,12 @@ async function check(data: Data, action: Action) {
         throw Error('Insufficient wallet balance to add these funds.')
       // Wave 9 records the renewal tuple but only the rule controls reinvestment.
       extra = json([asset, amount, NO_RENEWAL, usable, allowance])
-      token = !!debit && !allowance
+      token = approval !== undefined
       functionName = token ? 'approve' : 'addLendingBalance'
-      args = token ? [diamond, debit] : []
+      args = token ? [diamond, approval] : []
     }
   }
-  const review = { queued: false, gate, warning, tokenWarning, extra, debit, token, fee, route, vault,
+  const review = { existing, approval, queued: false, gate, warning, tokenWarning, extra, debit, token, fee, route, vault,
     version: functionName === 'addLendingBalance' ? await vaultVersion(client, account, blockNumber) : 0n,
     minimum: undefined as bigint|undefined, payable: undefined as bigint|undefined }
   if (action.kind === 'Take back') {
@@ -418,7 +421,7 @@ async function check(data: Data, action: Action) {
     await guard()
     return { wallet, client, guard, request: undefined, review }
   }
-  const { request } = await client.simulateContract({
+  const { request, result } = await client.simulateContract({
     account,
     blockNumber,
     address: token ? asset : diamond,
@@ -426,12 +429,15 @@ async function check(data: Data, action: Action) {
     functionName,
     args,
   })
+  if (token && result !== true) throw Error('Token approval simulation failed.')
   await guard()
   return { wallet, client, guard, request, review }
 }
 export async function previewAuto(d: Data, a: Action) {
   return (await check(d, a)).review
 }
+export const resetConfirmed = 'Approval reset confirmed.'
+export const approved = 'Approval confirmed. Review Add funds to move funds. Unused approval remains until spent or reset.'
 export const autoConfirmed = 'Confirmed. Close to refresh balances and rules.'
 export async function sendAuto(
   d: Data,
@@ -464,9 +470,16 @@ export async function sendAuto(
   if (receipt.status !== 'success') return 'Transaction reverted. Check the receipt.'
   if (a.kind === 'Take back' && review.vault)
     return takeOutcome(receipt.logs, diamond, d.account, review.vault, assets[d.coin], a.amount)
-  return review.token
-    ? 'Approval confirmed. Review Add funds to move funds. Unused approval remains until spent or reset.'
-    : autoConfirmed
+  if (review.token) {
+    await guard()
+    const remaining = await client.readContract({
+      address: assets[d.coin], abi: erc20Abi, functionName: 'allowance',
+      args: [d.account, diamond], blockNumber: receipt.blockNumber,
+    })
+    if (remaining !== review.approval) throw Error('Approval changed. Review again.')
+    return remaining === 0n ? resetConfirmed : approved
+  }
+  return autoConfirmed
 }
 
 // The index records lending capacity independently of the network switches.

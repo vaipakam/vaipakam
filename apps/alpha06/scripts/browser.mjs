@@ -1,7 +1,7 @@
 import deployments from '@vaipakam/contracts/deployments.json' with {type:'json'}
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
-import { toFunctionSelector } from 'viem'
+import { encodeFunctionData, erc20Abi, parseEther, parseAbi, toFunctionSelector } from 'viem'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { listFileText, listLink, sharedListTypedData, newListId } from '@vaipakam/wallet-lists'
 import { chromium } from 'playwright'
@@ -903,6 +903,59 @@ export async function visit(
         await see(/Loan #\d+ opened at/)
         assert.equal(tx.length,2)
         await width()
+      },
+      async freshApproval() {
+        await page.evaluate(()=>location.hash='/home')
+        const quick = page.locator('.quick')
+        await click('Lend',quick)
+        await quick.locator('select').selectOption('mUSDC-mWETH')
+        const amount = quick.getByPlaceholder('0.00').first()
+        await amount.fill('500')
+        await quick.getByPlaceholder('0.00').nth(1).fill('3')
+        await quick.locator('.dateTrigger').click()
+        const date = new Date(now+3*86400000).toISOString().slice(0,10)
+        if (!await btn(date,dialog).count()) await click('Next month',dialog)
+        await click(date,dialog)
+        await quick.locator('.homeRule .ltvChoices button').first().click()
+        await quick.locator('.homeRule button.primary').click()
+        await click('Check availability',dialog)
+        const token = fixtureTokens.liquidToken2
+        const allowance = async () => BigInt(await request('eth_call',[{
+          to:token,data:encodeFunctionData({abi:erc20Abi,functionName:'allowance',args:[account,fixtureDiamond]}),
+        },'latest']))
+        const previous = captureRole === 'lender' ? '250' : '750'
+        await dialog.locator('.approvalReset').waitFor({timeout:20000})
+        assert.ok((await dialog.innerText()).includes(previous+' mUSDC'))
+        assert.equal(await allowance(),parseEther(previous))
+        for(const [i,label] of ['Reset token allowance to zero','Approve wallet amount','Confirm add funds'].entries()){
+          const submit = btn(label,dialog)
+          await submit.waitFor({timeout:30000})
+          assert.equal(tx.length,i)
+          assert.ok(await submit.isDisabled())
+          assert.equal(await dialog.locator('input:checked').count(),0)
+          await width()
+          assert.ok(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+          await captureFresh(['-reset','-approve','-fund'][i])
+          for(const box of await dialog.getByRole('checkbox').all())await box.check()
+          await submit.click()
+          await page.waitForFunction(n=>document.querySelectorAll('dialog[open] a[href*="/tx/"]').length>=n,i+1,{timeout:30000})
+          if(i<2){
+            const sent = await request('eth_getTransactionByHash',[tx[i]])
+            assert.equal(sent.to.toLowerCase(),token.toLowerCase())
+            assert.equal(sent.input,encodeFunctionData({abi:erc20Abi,functionName:'approve',args:[fixtureDiamond,i===0?0n:parseEther('500')]}))
+          }
+        }
+        await dialog.getByText(/Confirmed. Close to refresh/).waitFor({timeout:30000})
+        assert.equal(tx.length,3)
+        assert.equal(await allowance(),0n)
+        assert.equal(BigInt(await request('eth_call',[{to:fixtureDiamond,data:encodeFunctionData({
+          abi:parseAbi(['function getLendingBalance(address,address) view returns(uint256)']),
+          functionName:'getLendingBalance',args:[account,token],
+        })},'latest'])),parseEther('500'))
+        await captureFresh('-confirmed')
+        await page.keyboard.press('Escape')
+        await btn('Review rule',quick).waitFor({timeout:20000})
+        assert.equal(await amount.inputValue(),'500')
       },
       freshHomeLend:()=>quickReview(true),
       freshHomeBorrow:()=>quickReview(false),
