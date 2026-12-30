@@ -250,3 +250,13 @@ test('Home keeps smaller loans eligible and refuses a cap below the market floor
   assert.equal(plan(250n)?.min, 100n)
   assert.equal(plan(501n)?.min, 126n)
 })
+
+import { fundingApproval } from '../src/planning.ts'
+test('Add funds clears only mismatched nonzero approvals before requesting the exact shortfall', () => {
+  assert.equal(fundingApproval(250n,500n), 0n)
+  assert.equal(fundingApproval(750n,500n), 0n)
+  assert.equal(fundingApproval(500n,0n), 0n)
+  assert.equal(fundingApproval(0n,0n), undefined)
+  assert.equal(fundingApproval(0n,125n), 125n)
+  assert.equal(fundingApproval(125n,125n), undefined)
+})

@@ -3389,3 +3389,16 @@ html[dir="rtl"] .flowArrow {
 .matchBreakdown summary { border-radius:.35rem }
 .matchBreakdown dd { font-weight:600 }
 .matchBreakdown dl > :last-child { color:var(--green) }
+.approvalReset {
+  display: grid;
+  gap: .6rem;
+  margin-block: 1rem;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: .9rem;
+  background: var(--input);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.approvalReset > bdi, .approvalReceipt { font-size: .9rem; color: var(--muted); }
+.approvalReceipt a { display: inline-block; padding-block: .4rem; }

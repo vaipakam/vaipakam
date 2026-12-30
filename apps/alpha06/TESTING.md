@@ -843,3 +843,13 @@ a four-day rule and takes a three-day loan after separate instant permission.
 Verify both themes at mobile and desktop widths. A local match does not verify keeper uptime.
 
 Check that Orders fields and Clear filters have equal heights. After successful Home rule creation, follow the receipt link to Portfolio. Pending, replaced and reverted transactions must not show this success shortcut.
+
+### Inline Auto-lend approval reset
+
+Run the fresh Anvil journey for both wallets at both widths and in both themes. Start with a
+250 or 750 mUSDC Vaipakam approval and a 500 mUSDC wallet contribution. Check that the reset
+shows the token, network, spender and amounts. Verify separate consent at every step, exact
+approve calldata for zero then 500, final allowance zero and lending balance 500. Check that
+the Home draft remains ready for rule review. The routing tests exercise zero and exact
+allowances, including a fully vault-funded addition. A refusal or changed allowance must
+never advance funding. Local tests cannot establish external matching service availability.
