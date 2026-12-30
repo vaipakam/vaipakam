@@ -806,3 +806,5 @@ Run the local collateral journey with protection enabled. Reject the order after
 Cancel a never-filled private offer. The amount consumed must remain zero while the ended order is unavailable for filling. A failed fallback retry must leave the split and the balance unchanged. Exercise NFT wallet sends in place of blanket NFT approvals in each browser direction.
 
 On the follow-up branch for #5324, compare every acceptance code against the contract enum. Check the temporary terms delay at 20, the six specific refusals at 50–55 and the unknown code at 56. Release only with matching deployments.
+
+Protected NFT retry • Set browser time 30 minutes ahead of Anvil. Decline the second prompt. Verify the vault reservation, network fees and movement help remain visible. Opening help sends nothing. Renew consent and confirm only the original order. Reject expired orders using the chain timestamp.
