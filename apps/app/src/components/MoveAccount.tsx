@@ -16,7 +16,7 @@ import {
   useMoveState,
   type MovablePosition,
 } from '../data/accountMove';
-import { isManager, isSignerOf, type ProtectedAccountSnapshot } from '../data/protectedAccount';
+import { isManager, isSignerOf, replacementStage, type ProtectedAccountSnapshot } from '../data/protectedAccount';
 import { useProtectionWrites, useRunner } from '../data/protectionWrites';
 import { formatDateTime, formatExactSpan, shortAddress } from '../lib/format';
 import { Feedback, ReplacementCard } from './AccountSteps';
@@ -42,7 +42,12 @@ export function MoveAccountCard({
   const move = useMoveState(snap.vault);
   const record = snap.record!;
   const waits = move.isError ? undefined : move.data;
-  const plan = waits ? movePlan(now, waits.signersWait, record.delaySeconds) : null;
+  // A proposal that could not be read may have dates of its own.
+  const repl = snap.replacement;
+  const plan =
+    waits && repl
+      ? movePlan(now, waits.signersWait, record.delaySeconds, { repl, stage: replacementStage(repl, record, account, snap.signers, now) })
+      : null;
   return (
     <ReplacementCard
       account={account}
@@ -73,7 +78,7 @@ export function MoveAccountCard({
           </ul>
           <p className="muted">{c.planLapse}</p>
         </div>
-      ) : move.isError ? (
+      ) : move.isError || repl === null ? (
         <p className="muted">{c.planUnread}</p>
       ) : null}
       <p>{c.moveLoansDue}</p>

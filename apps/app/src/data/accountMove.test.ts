@@ -28,8 +28,26 @@ beforeEach(() => {
 
 describe('the dates before anybody signs', () => {
   it('counts the signers’ wait once and the account’s delay after it', () => {
-    const p = movePlan(NOW, 3n * BigInt(DAY), DAY);
+    const p = movePlan(NOW, 3n * BigInt(DAY), DAY, null);
     expect([p.complete, p.settled, p.positions, p.positionsAfterUnlock].map((t) => Number(t - NOW) / DAY)).toEqual([3, 4, 5, 6]);
+  });
+
+  it('starts from the move already asked for, while that one stands', () => {
+    type Proposal = NonNullable<Parameters<typeof movePlan>[3]>;
+    const day = BigInt(DAY);
+    const from = (readyAt: bigint, stage: Proposal['stage'], repl: object = {}) =>
+      Number(movePlan(NOW, 3n * day, DAY, { repl: { nominee: a(2), readyAt, lapsesAt: readyAt + day, delaySeconds: DAY, ...repl } as unknown as Proposal['repl'], stage }).complete - NOW) / DAY;
+    expect(from(NOW + day, 'scheduled')).toBe(1);
+    expect(from(NOW - 10n, 'due')).toBe(0);
+    // An approval lost does not start its wait again.
+    expect(from(NOW + day, 'quorumLost')).toBe(1);
+    // With the signers unread its date is still known.
+    expect(from(NOW + day, null)).toBe(1);
+    // None yet, still collecting, over, or to be named again: in full from now.
+    expect(from(NOW + day, null, { nominee: a(0) })).toBe(3);
+    expect(from(0n, 'collecting')).toBe(3);
+    expect(from(NOW - 2n * day, 'lapsed')).toBe(3);
+    expect(from(NOW + day, 'nomineeIsSigner')).toBe(3);
   });
 });
 

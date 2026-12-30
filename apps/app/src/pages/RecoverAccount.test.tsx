@@ -65,7 +65,7 @@ vi.mock('../data/accountMove', async (real) => ({
 }));
 
 import { copy } from '../content/copy';
-import { shortAddress } from '../lib/format';
+import { formatDateTime, shortAddress } from '../lib/format';
 import { RecoverAccount } from './RecoverAccount';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -366,16 +366,25 @@ describe('moving the account to a new wallet', () => {
   const three = [SIGNER, OTHER, TOKEN];
   const proposal = { nominee: OTHER, proposedBy: SIGNER, readyAt: 1_799_999_000n, lapsesAt: 1_800_500_000n, delaySeconds: 86_400, round: 1, approvals: 2, threshold: 2 };
 
+  const none = { ...proposal, nominee: `0x${'0'.repeat(40)}`, readyAt: 0n, lapsesAt: 0n, approvals: 0 };
+
   it('shows the dates before anybody signs, beside the lock, and says when the lock is not needed', async () => {
-    const { host, card, button } = await page({ signers: three });
+    const { host, card, button } = await page({ signers: three, replacement: none });
     expect(button(p.lockNow)).toBeDefined();
     expect(host.textContent).toContain(c.lockOnlyIfShared);
     expect(card('move-plan')!.querySelectorAll('li')).toHaveLength(3);
-    const locked = await page({ signers: three, record: { locked: true } });
+    const locked = await page({ signers: three, replacement: none, record: { locked: true } });
     expect(locked.card('move-plan')!.querySelectorAll('li')).toHaveLength(4);
-    const unread = await page({ signers: three, move: null });
+    const unread = await page({ signers: three, replacement: none, move: null });
     expect(unread.card('move-plan')).toBeNull();
     expect(unread.host.textContent).toContain(c.planUnread);
+    // A move already due counts from now, not from its wait again.
+    const due = await page({ signers: [SIGNER, RECOVERY, TOKEN], replacement: proposal });
+    expect(due.card('move-plan')!.querySelector('li')!.textContent).toBe(c.planComplete(formatDateTime(1_800_000_000)));
+    // One that could not be read may have dates of its own.
+    const hidden = await page({ signers: three, replacement: null });
+    expect(hidden.card('move-plan')).toBeNull();
+    expect(hidden.host.textContent).toContain(c.planUnread);
   });
 
   it('shows a move already asked for whatever the signers can do now, before a lock too', async () => {

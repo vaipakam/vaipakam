@@ -24,7 +24,14 @@ import { signalAware } from '../chain/railHealth';
 import { readAggregate, type AggregateRead } from '../contracts/aggregate';
 import { POSITION_NFT_ABI, type PositionNftSurface } from '../contracts/positionNft';
 import { submitErrorText } from '../lib/errors';
-import { changeStatus, type ProtectedAccountRecord, type ProtectedAccountSnapshot } from './protectedAccount';
+import {
+  changeStatus,
+  hasReplacement,
+  type ProtectedAccountRecord,
+  type ProtectedAccountSnapshot,
+  type ReplacementStage,
+  type ReplacementState,
+} from './protectedAccount';
 import { checkWalletOnNetwork, type WalletPosition } from './walletPositions';
 
 type Address = `0x${string}`;
@@ -84,10 +91,26 @@ export interface MovePlan {
   positionsAfterUnlock: bigint;
 }
 
-/** The earliest dates, if every step is taken on its first possible day. */
-export function movePlan(now: bigint, signersWait: bigint, delaySeconds: number): MovePlan {
+/** The first moment the new wallet can complete the move. A proposal whose
+ *  wait has begun keeps its own date, also while signers have to approve it
+ *  again; without one, or when it has lapsed or its nominee has become a
+ *  signer, the move has to be asked for and waits in full from now. */
+function firstCompletion(now: bigint, signersWait: bigint, repl: ReplacementState | null, stage: ReplacementStage | null): bigint {
+  const stands = repl !== null && hasReplacement(repl) && repl.readyAt > 0n && stage !== 'nomineeIsSigner' && changeStatus(repl, now) !== 'lapsed';
+  if (!stands) return now + signersWait;
+  return repl.readyAt > now ? repl.readyAt : now;
+}
+
+/** The earliest dates, if every step is taken on its first possible day.
+ *  `proposal` is the move already asked for, if any, and where it stands. */
+export function movePlan(
+  now: bigint,
+  signersWait: bigint,
+  delaySeconds: number,
+  proposal: { repl: ReplacementState; stage: ReplacementStage | null } | null,
+): MovePlan {
   const delay = BigInt(delaySeconds);
-  const complete = now + signersWait;
+  const complete = firstCompletion(now, signersWait, proposal?.repl ?? null, proposal?.stage ?? null);
   const settled = complete + delay;
   return { complete, settled, positions: settled + delay, positionsAfterUnlock: settled + 2n * delay };
 }
