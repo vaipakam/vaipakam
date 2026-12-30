@@ -795,9 +795,13 @@ jobs:
       #       started anyway.
       #   v4 (this): structured concat so the restore-key is a literal
       #       prefix of the primary key.
+      #
+      # The listing holds commit ids and paths only. `git submodule status`
+      # adds a name such as (v1.9.4) that depends on how much history the
+      # checkout fetched, so a job with `fetch-depth: 0` got another key.
       - name: Snapshot submodule SHAs (for content-based cache key)
         working-directory: contracts
-        run: git submodule status --recursive > .submodule-state
+        run: git submodule foreach --quiet --recursive 'echo "$sha1 $displaypath"' > .submodule-state
 
       - name: Cache forge artifacts
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -855,7 +859,7 @@ jobs:
 
       - name: Snapshot submodule SHAs (for content-based cache key)
         working-directory: contracts
-        run: git submodule status --recursive > .submodule-state
+        run: git submodule foreach --quiet --recursive 'echo "$sha1 $displaypath"' > .submodule-state
 
       - name: Restore the build contracts-build saved
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -1003,7 +1007,7 @@ jobs:
 
       - name: Snapshot submodule SHAs (for content-based cache key)
         working-directory: contracts
-        run: git submodule status --recursive > .submodule-state
+        run: git submodule foreach --quiet --recursive 'echo "$sha1 $displaypath"' > .submodule-state
 
       - name: Restore the build contracts-build saved
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -1056,7 +1060,7 @@ jobs:
 
       - name: Snapshot submodule SHAs (for content-based cache key)
         working-directory: contracts
-        run: git submodule status --recursive > .submodule-state
+        run: git submodule foreach --quiet --recursive 'echo "$sha1 $displaypath"' > .submodule-state
 
       - name: Restore the build contracts-build saved
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -1066,14 +1070,14 @@ jobs:
             contracts/cache
           key: forge-${{ runner.os }}-${{ hashFiles('.github/actions/setup-foundry/action.yml', 'contracts/foundry.toml', 'contracts/remappings.txt', 'contracts/.submodule-state') }}-${{ hashFiles('contracts/src/**/*.sol', 'contracts/script/**/*.sol', 'contracts/test/**/*.sol') }}
 
+      - name: More memory for the build
+        uses: ./.github/actions/more-memory
+
       - name: Build
         run: forge build --skip test
 
       - name: Sizes and routing
         run: forge test --match-path "test/deploy/{FacetSizeLimitTest,SelectorCoverageTest}.t.sol" -vv
-
-      - name: More memory for the build
-        uses: ./.github/actions/more-memory
 
       - name: The suites the change can reach
         env:
@@ -1179,7 +1183,7 @@ jobs:
           python-version: '3.10'
 
       - name: Snapshot submodule SHAs (for content-based cache key)
-        run: git submodule status --recursive > .submodule-state
+        run: git submodule foreach --quiet --recursive 'echo "$sha1 $displaypath"' > .submodule-state
 
       # Same cache key shape as contracts-fast — post-#1493 the shared
       # cache's sole downstream consumer IN THIS WORKFLOW
