@@ -210,6 +210,14 @@ describe.each(callers)('$name’s withdrawal', ({ open, send }) => {
     await press(send());
     expect(withdrawalsSent()).toEqual([[FIVE, OWNER, FIVE]]);
   });
+  it('is confirmed in that pause under the limit it was shown with', async () => {
+    state.snap = account(true, { paused: true });
+    state.waits = [2, 0n, 259_200n];
+    await open();
+    await press(send());
+    expect(host.textContent).not.toContain(w.changed);
+    expect(withdrawalsSent()).toEqual([[FIVE, OWNER, FIVE]]);
+  });
   it.each([false, true])('is off, and says why, while the limit can’t be read (protection on: %s)', async (enabled) => {
     state.snap = account(enabled);
     state.waits = new Error('timeout');

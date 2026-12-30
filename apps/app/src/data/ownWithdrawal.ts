@@ -232,7 +232,9 @@ export function useOwnWithdrawal(ask: WithdrawAsk | null, account?: Address) {
   const protection = useProtectedAccount(account);
   const owner = account ?? address;
   const asController = account !== undefined;
-  const asks = ask !== null && protection.data !== undefined && limitApplies(protection.data);
+  // One question for what is on screen and for what is confirmed.
+  const asksLimit = (snap: PlanSnapshot | undefined): boolean => ask !== null && snap !== undefined && limitApplies(snap);
+  const asks = asksLimit(protection.data);
   const options = {
     queryKey: ['withdrawLimit', walletChain?.chainId, owner?.toLowerCase(), ask?.kind, ask?.asset.toLowerCase(), ask?.amount.toString(), address?.toLowerCase()],
     queryFn: () => readWithdrawLimit(client!, walletChain!.diamondAddress as Address, owner as Address, ask!, address as Address),
@@ -254,7 +256,7 @@ export function useOwnWithdrawal(ask: WithdrawAsk | null, account?: Address) {
   async function confirm(): Promise<OwnWithdrawalPlan> {
     const fresh = await protection.refetch();
     let again: LimitRead = { kind: 'notAsked' };
-    if (ask !== null && fresh.data !== undefined && pauseGate(fresh.data) === 'live') {
+    if (asksLimit(fresh.data)) {
       again = await queryClient.fetchQuery({ ...options, staleTime: 0 }).catch((): LimitRead => ({ kind: 'failed' }));
     }
     const now = ownWithdrawalPlan(fresh.data, fresh.isError, again, asController);
