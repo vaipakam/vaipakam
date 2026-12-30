@@ -1,6 +1,6 @@
-import { useContext, useState, useEffect, useRef } from 'react'
+import { lazy, Suspense, useContext, useState, useEffect, useRef } from 'react'
 import { DisplayLanguage, useDisplayText } from './displayContext.ts'
-import { useTransactionText } from './transactionContext.ts'
+import { useTransactionText, useAdvancedText } from './transactionContext.ts'
 import { matchText } from './matchText.ts'
 import { marketText } from './help/marketText.ts'
 import { Help } from './help/Guide.tsx'
@@ -8,9 +8,7 @@ import { Token } from './ui.tsx'
 import { parse, exact, pct, type Pair } from './model.ts'
 import { currentOrders, dueWindow, utcStamp } from './datedOrder.ts'
 import { termDays } from './planning.ts'
-import { schedule, usable } from './calendar.ts'
 import { EndDate } from './EndDate.tsx'
-import { LtvChoices } from './LtvChoices.tsx'
 import { RiskRange } from './RiskRange.tsx'
 import { usePairRisk } from './usePairRisk.ts'
 import { draftMetrics, targetAmount } from './ltv.ts'
@@ -22,6 +20,7 @@ import { SlidersHorizontal } from 'lucide-react'
 import { limitText } from './limitText.ts'
 import type { Props } from './QuickStart.tsx'
 
+const HomeAuto = lazy(() => import('./HomeAuto.tsx'))
 export default function SimpleOrder({
   pair,
   lend,
@@ -35,6 +34,7 @@ export default function SimpleOrder({
 }: Props & { pair: Pair; lend: boolean; time: number }) {
   const lang = useContext(DisplayLanguage)
   const w = quickWords[lang]
+  const advancedText = useAdvancedText()
   const t = useDisplayText(),
     tx = useTransactionText(),
     m = marketText(lang)
@@ -91,7 +91,6 @@ export default function SimpleOrder({
     time / 1000,
   )
   const deadline = lend ? undefined : dueWindow(date)
-  const offer = lend ? schedule(date, days) : undefined
   const floor = access.data?.minimum
   const minimum = allow && access.data?.split && floor !== undefined ? suggestedFill(a, floor) : a
   const posting =
@@ -103,9 +102,8 @@ export default function SimpleOrder({
     metrics.hf >= r.required &&
     floor !== undefined &&
     a >= floor &&
-    (lend
-      ? !!offer && usable(offer, days, BigInt(Math.floor(time / 1000)), 0n)
-      : !!deadline && deadline.expiry > time / 1000)
+    !!deadline &&
+    deadline.expiry > time / 1000
   return (
     <div className="quickLayout">
       <div className="quickForm">
@@ -139,7 +137,37 @@ export default function SimpleOrder({
             </span>
           </label>
         </div>
-        <EndDate compact date={date} setDate={setDate} label={w[lend ? 4 : 5]} topic="borrowing/timing" showHelp />
+        <EndDate
+          compact
+          date={date}
+          setDate={setDate}
+          label={w[lend ? 4 : 5]}
+          topic={lend ? 'lending/auto-lend' : 'borrowing/timing'}
+          showHelp
+        />
+        {lend && (
+          <section className="homeRule">
+            <h3>
+              Auto-lend <Help topic="lending/auto-lend" />
+            </h3>
+            <small>{m('ruleWindow')}</small>
+            <small>
+              {advancedText('noReinvest')} <Help topic="lending/reinvestment" />
+            </small>
+            {ready &&
+              (!account ? (
+                <button className="primary" onClick={connect}>
+                  {t('Connect wallet')}
+                </button>
+              ) : !access.ready ? (
+                <PairAccess state={access} account={account} connect={connect} />
+              ) : (
+                <Suspense fallback={<small>{t('Loading…')}</small>}>
+                  <HomeAuto key={account} pair={pair} account={account} time={time} date={date} cap={a} rate={rate} />
+                </Suspense>
+              ))}
+          </section>
+        )}
         {!lend && (
           <label>
             {tx('Collateral to lock')}
@@ -211,6 +239,7 @@ export default function SimpleOrder({
             t('Waiting for market data')
           )}
         </small>
+        {lend && <small>{w[10]}</small>}
         {!ready && <p>{lend ? m('toLend') + ' · ' + m('minRate') + ' · ' + w[4] : w[12]}</p>}
         {ready && !!feed && !list.length && <p>{w[8]}</p>}
         {list.map((o) => (
@@ -237,23 +266,10 @@ export default function SimpleOrder({
             </button>
           </div>
         ))}
-        {ready && (
+        {!lend && ready && (
           <details>
             <summary>{w[9]}</summary>
-            <p>{w[lend ? 10 : 11]}</p>
-            {lend &&
-              (r?.prices ? (
-                <LtvChoices upper={Number(r.upper)} value={target} change={setTarget} />
-              ) : (
-                <button onClick={refresh}>
-                  {t('Prices unavailable')} · {t('Refresh')}
-                </button>
-              ))}
-            {lend && (
-              <p>
-                {m('required')} · {c ? exact(c) : '—'} {pair.pledge}
-              </p>
-            )}
+            <p>{w[11]}</p>
             {account && !access.ready && <PairAccess state={access} account={account} connect={connect} />}
             {access.data?.split && (
               <label className="check">
@@ -261,9 +277,9 @@ export default function SimpleOrder({
                 {m('allowPart')} · {tx('Minimum per fill')} {exact(minimum)} {pair.coin}
               </label>
             )}
-            {(deadline || offer) && (
+            {deadline && (
               <small>
-                {tx('Funding closes')} · {utcStamp(deadline?.expiry ?? Number(offer!.cutoff))}
+                {tx('Funding closes')} · {utcStamp(deadline.expiry)}
               </small>
             )}
             {account && !posting && <small>{w[12]}</small>}
@@ -282,7 +298,6 @@ export default function SimpleOrder({
                     rate,
                     limit: true,
                     deadline,
-                    schedule: offer,
                     minimum: minimum < a ? minimum : undefined,
                   })
               }}

@@ -486,7 +486,7 @@ function NewRule({ data, choose, market }: { market?: MarketChoice; data: Data; 
     </details>
   )
 }
-function Confirm({ data, action, close }: { data: Data; action: Action; close: () => void }) {
+export function Confirm({ data, action, close }: { data: Data; action: Action; close: () => void }) {
   const locale=useContext(DisplayLanguage)
   const l=ruleText(locale)
   const a = useAdvancedText()
