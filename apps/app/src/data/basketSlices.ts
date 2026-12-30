@@ -110,6 +110,9 @@ export interface HandedSlice {
   asset: `0x${string}`;
   amount: bigint;
   arrived: bigint;
+  /** The position holder whose vault it reached: the wallet that sent the
+   *  claim, or the account it manages. */
+  to: `0x${string}`;
 }
 
 export interface SliceOutcome {
@@ -154,6 +157,7 @@ export function sliceOutcome(
         asset: ev.args.asset as `0x${string}`,
         amount: ev.args.amount as bigint,
         arrived: ev.args.arrived as bigint,
+        to: ev.args.to as `0x${string}`,
       });
     } else if (ev.eventName === 'BasketSliceKept') {
       kept.push({ asset: ev.args.asset as `0x${string}`, amount: ev.args.amount as bigint });

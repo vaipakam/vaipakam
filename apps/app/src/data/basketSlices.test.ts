@@ -158,7 +158,7 @@ describe('sliceOutcome', () => {
     const got = sliceOutcome(logs, DIAMOND, 7n);
     const lower = <T extends { asset: string }>(xs: T[]) => xs.map((x) => ({ ...x, asset: x.asset.toLowerCase() }));
     expect({ handedOver: lower(got.handedOver), kept: lower(got.kept) }).toEqual({
-      handedOver: [{ asset: WETH, amount: 10n, arrived: 9n }],
+      handedOver: [{ asset: WETH, amount: 10n, arrived: 9n, to: expect.stringMatching(new RegExp(VAULT, 'i')) }],
       kept: [leg(WBTC, 3n)],
     });
   });

@@ -3690,6 +3690,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
           !claimed.borrower &&
           borrowerClaimableStatus(row.status)
         }
+        actingFor={borrowerRight === 'managed' ? (freshOwners?.borrowerOwner ?? null) : null}
       />
 
       {/* #4537 C4 (Codex #4824 r5) — basket collateral still recorded for
@@ -3700,6 +3701,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
       <BasketSlicesCard
         loanId={loanId}
         enabled={(isLenderHolder || lenderRight === 'managed') && row.status !== 'active'}
+        actingFor={lenderRight === 'managed' ? (freshOwners?.lenderOwner ?? null) : null}
         done={slicesDone}
         onCollected={(outcome) => {
           setSlicesDone((d) => addSliceOutcome(d, outcome));

@@ -4,7 +4,7 @@ When an account is moved to a new wallet, its loans stay in the account, and so 
 
 The bell in the main app now reads both: the notices of the connected wallet, and those of every account it manages. A managed account's notice names the account, and a tap opens the loan, where the manager can repay or collect. The app asks the chain which accounts a wallet manages, so the list is right as soon as an account is moved, and it includes the account's earlier notices.
 
-If the app can't read which accounts a wallet manages, or one account's notices, the bell says that some may be missing. It marks nothing as read until it has read them all.
+If the app can’t read which accounts a wallet manages, or one account’s notices, the bell says that some may be missing. What was read is kept for each account on its own, so an account’s earlier notices are new until the manager has opened them, and notices that could not be shown are never counted as read.
 
 A notice about an account's reward has no link, because the claims page it would open lists the connected wallet's own rewards.
 

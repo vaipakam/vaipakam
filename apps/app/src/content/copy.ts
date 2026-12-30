@@ -5750,8 +5750,9 @@ const copySource = {
   basketRest: {
     title: 'Basket collateral held for the borrower’s side',
     body: 'This loan was closed out with its basket collateral split in kind. The amounts below are held for the borrower’s side. Your borrower claim on this page releases them into your vault as free balance. A share whose token refuses the move stays held, and the same claim can be run again for it.',
+    bodyAccount: tmpl('This loan was closed out with its basket collateral split in kind. The amounts below are held for the borrower’s side. The borrower claim on this page releases them into the vault of account {{account}} as free balance. A share whose token refuses the move stays held, and the same claim can be run again for it.', ['account']),
     keptAtClaim: 'Your claim ran, but some basket collateral stays held because its token refused the move. Your borrower position is kept, and you can claim again later for the rest.',
-    unreadAfterClaim: 'Your claim ran. Whether any basket collateral is still held for you could not be read just now; it is read again shortly.',
+    unreadAfterClaim: 'Your claim ran. Whether any basket collateral is still held for the borrower’s side could not be read just now; it is read again shortly.',
     unconfirmed: 'The held basket collateral could not be read just now. Nothing was sent; it is read again shortly.',
   },
 
@@ -5785,7 +5786,7 @@ const copySource = {
 
   // Said after a claim whose receipt names a part a token refused.
   claimParts: {
-    keptAtClaim: 'Your claim ran, but a token refused part of it. That part stays recorded for you and your position is kept: claim again later for the rest.',
+    keptAtClaim: 'Your claim ran, but a token refused part of it. That part stays recorded for this position, which is kept: claim again later for the rest.',
   },
 
   basketSlices: {
@@ -5795,7 +5796,7 @@ const copySource = {
     claimUnread: 'The shares below are recorded for the lender’s side. Whether your lender claim has already run could not be read just now, so no separate step is offered; it is read again shortly.',
     claimOutcomeTitle: 'Basket collateral from your claim',
     arrivedShort: tmpl(
-        '{{arrived}} of {{recorded}} {{symbol}} arrived. The token kept back {{short}} {{symbol}} on the move, and that part is no longer recorded for you.',
+        '{{arrived}} of {{recorded}} {{symbol}} arrived. The token kept back {{short}} {{symbol}} on the move, and that part is no longer recorded for the lender’s side.',
         ['arrived', 'recorded', 'symbol', 'short'],
       ),
     unconfirmed: 'Whether any basket collateral is still recorded for the lender’s side could not be read just now. Nothing was sent; it is read again shortly.',
@@ -5803,11 +5804,13 @@ const copySource = {
     action: 'Try again to collect',
     confirmAction: 'Confirm — collect basket collateral',
     handedOverIntro: 'Moved into your vault, as measured on arrival:',
-    keptIntro: 'Refused by its token, and still recorded for you:',
+    handedOverIntroAccount: tmpl('Moved into the vault of account {{account}}, as measured on arrival:', ['account']),
+    keptIntro: 'Refused by its token, and still recorded for the lender’s side:',
     allCollected: 'Every share this transaction tried has moved. None of them is still recorded for the lender’s side.',
-    keptAtClaim: 'Some basket collateral could not be moved because its token refused it. It stays recorded for you; collect it from the card on this page.',
+    keptAtClaim: 'Some basket collateral could not be moved because its token refused it. It stays recorded for the lender’s side; collect it from the card on this page.',
     receipt: {
       youReceive: 'Each share whose token now accepts the move, into your vault as free balance, as measured on arrival. A share still refused stays recorded for a later try.',
+      accountReceives: tmpl('Each share whose token now accepts the move, into the vault of account {{account}} as free balance, as measured on arrival. A share still refused stays recorded for a later try.', ['account']),
       youLock: 'Nothing.',
       youMayOwe: 'Only network gas for this one transaction.',
       youCanLose: 'If a token charges for the move, less than the recorded share arrives, and the missing part is not recorded for a later try. If every share is still refused, the transaction is refused and nothing moves.',

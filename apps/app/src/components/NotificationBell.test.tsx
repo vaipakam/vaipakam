@@ -6,7 +6,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { copy } from '../content/copy';
 import { shortAddress } from '../lib/format';
-import { loadLastSeen } from '../lib/notifSeen';
+import { loadLastSeen, storeLastSeen } from '../lib/notifSeen';
 
 const ME = '0x00000000000000000000000000000000000000b2';
 const ACCOUNT = '0x00000000000000000000000000000000000000A1';
@@ -56,7 +56,8 @@ describe('NotificationBell', () => {
     expect(el.querySelectorAll('a[href="/positions/7"]')).toHaveLength(2);
     expect(get('notif-managed-unread')).toBeNull();
     expect(prompted).not.toContain(3);
-    expect(loadLastSeen(1, ME)).toEqual({ block: 12, logIndex: 0, id: 3 });
+    expect(loadLastSeen(1, ME)).toEqual({ block: 10, logIndex: 0, id: 2 });
+    expect(loadLastSeen(1, ME, ACCOUNT)).toEqual({ block: 12, logIndex: 0, id: 3 });
   });
 
   it('states an account’s reward without a link to this wallet’s own claims', () => {
@@ -67,7 +68,29 @@ describe('NotificationBell', () => {
     expect(el.querySelector('a[href="/claims"]')).toBeNull();
   });
 
-  it('says rows may be missing, never "nothing yet", and marks nothing read', () => {
+  it('counts an account’s rows as new until its own inbox was opened, however far the wallet’s was read', () => {
+    storeLastSeen(1, ME, { block: 99, logIndex: 0, id: 99 });
+    data = { incomplete: false, notifications: [row({ id: 5, blockNumber: 50 }), row({ id: 3, blockNumber: 12, account: ACCOUNT })] };
+    open();
+    expect(el.querySelectorAll('.notif-row-dot')).toHaveLength(1);
+    expect(get('notif-badge')).toBeNull();
+    act(() => root.unmount());
+    open();
+    expect(el.querySelectorAll('.notif-row-dot')).toHaveLength(0);
+  });
+
+  it('keeps an account’s read rows read when they load after the panel opened', () => {
+    storeLastSeen(1, ME, { block: 12, logIndex: 0, id: 3 }, ACCOUNT);
+    data = undefined;
+    open();
+    data = { incomplete: false, notifications: [row({ id: 3, blockNumber: 12, account: ACCOUNT })] };
+    act(() => root.render(<MemoryRouter><NotificationBell /></MemoryRouter>));
+    if (!el.querySelector('.notif-panel')) act(() => get('notif-bell')!.click());
+    expect(el.querySelectorAll('[data-testid="notif-row"]')).toHaveLength(1);
+    expect(el.querySelectorAll('.notif-row-dot')).toHaveLength(0);
+  });
+
+  it('says rows may be missing, never "nothing yet", and marks read only the inboxes shown', () => {
     data = { incomplete: true, notifications: [] };
     open();
     expect(el.textContent).toContain(n.managedUnread);
@@ -75,7 +98,7 @@ describe('NotificationBell', () => {
     act(() => root.unmount());
     data = { incomplete: true, notifications: [row({})] };
     open();
-    expect(loadLastSeen(1, ME)).toBeNull();
-    expect(get('notif-badge')).not.toBeNull();
+    expect(loadLastSeen(1, ME)).toEqual({ block: 10, logIndex: 0, id: 1 });
+    expect(loadLastSeen(1, ME, ACCOUNT)).toBeNull();
   });
 });

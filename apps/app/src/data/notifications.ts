@@ -7,8 +7,8 @@
  *   - `data === {...}`     → real result (empty list means truly empty)
  *
  * Read/unread is CLIENT-side — this hook only fetches the feed; the
- * unread count is derived in the component from the wallet-scoped
- * last-seen cursor (`lib/notifSeen`). The chain stays authoritative:
+ * unread count is derived in the component from the wallet's
+ * last-seen cursor in each inbox (`lib/notifSeen`). The chain stays authoritative:
  * rows deep-link to Loan Details, which re-verify on chain.
  */
 import { useQuery } from '@tanstack/react-query';
@@ -39,8 +39,9 @@ export interface NotificationsResult {
    *  first by chain order. */
   notifications: BellRow[];
   /** Some managed account's rows are not here: which accounts the wallet
-   *  manages, or one account's inbox, could not be read. Nothing may be marked read then: the read cursor would pass over
-   *  rows the user never saw. */
+   *  manages, or one account's inbox, could not be read. Each inbox
+   *  has its own read cursor, so marking the shown ones read passes over none
+   *  of these. */
   incomplete: boolean;
 }
 

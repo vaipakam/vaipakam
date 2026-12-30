@@ -2046,8 +2046,7 @@
       "title": "Garantie panier retenue pour le côté emprunteur",
       "body": "Ce prêt a été clôturé en partageant sa garantie de panier en nature. Les montants ci-dessous sont conservés pour le côté emprunteur. Votre réclamation d’emprunteur sur cette page les libère dans votre Vault comme solde libre. Une part dont le token refuse le transfert reste retenue, et la même réclamation peut être relancée pour elle.",
       "unconfirmed": "La garantie panier retenue n’a pas pu être lue pour le moment. Rien n’a été envoyé ; elle est relue sous peu.",
-      "keptAtClaim": "Votre réclamation a été exécutée, mais une partie de la garantie de panier reste retenue car son token a refusé le transfert. Votre position d’emprunteur est conservée et vous pourrez réclamer le reste plus tard.",
-      "unreadAfterClaim": "Votre réclamation a été exécutée. Impossible de lire pour le moment s’il reste une garantie de panier retenue pour vous ; elle est relue sous peu."
+      "keptAtClaim": "Votre réclamation a été exécutée, mais une partie de la garantie de panier reste retenue car son token a refusé le transfert. Votre position d’emprunteur est conservée et vous pourrez réclamer le reste plus tard."
     },
     "basketSlices": {
       "title": "Garantie de panier encore à récupérer",
@@ -2057,9 +2056,7 @@
       "action": "Réessayer la récupération",
       "confirmAction": "Confirmer — récupérer la garantie de panier",
       "handedOverIntro": "Déplacé dans votre Vault, tel que mesuré à l’arrivée :",
-      "keptIntro": "Refusée par son token, et toujours enregistrée pour vous :",
       "allCollected": "Chaque part tentée par cette transaction a été déplacée. Aucune n’est encore enregistrée pour le côté prêteur.",
-      "keptAtClaim": "Une partie de la garantie de panier n’a pas pu être déplacée car son token l’a refusée. Elle reste enregistrée pour vous ; récupérez-la depuis la carte de cette page.",
       "receipt": {
         "youReceive": "Chaque part dont le token accepte maintenant le mouvement, dans votre Vault en solde libre, mesurée à l’arrivée. Une part encore refusée reste enregistrée pour un essai ultérieur.",
         "youLock": "Rien.",
@@ -2070,8 +2067,7 @@
       },
       "beforeClaim": "À la clôture de ce prêt, les parts ci-dessous de sa garantie de panier ont été enregistrées pour le côté prêteur. Votre réclamation de prêteur sur cette page les récupère avec tout ce qu’elle verse ; aucune étape séparée n’est nécessaire.",
       "claimUnread": "Les parts ci-dessous sont enregistrées pour le côté prêteur. Nous n’avons pas pu lire si votre réclamation de prêteur a déjà eu lieu ; aucune étape séparée n’est donc proposée. La lecture reprend sous peu.",
-      "claimOutcomeTitle": "Garantie de panier issue de votre réclamation",
-      "arrivedShort": "{{arrived}} sur {{recorded}} {{symbol}} sont arrivés. Le token a retenu {{short}} {{symbol}} lors du mouvement, et cette partie n’est plus enregistrée pour vous."
+      "claimOutcomeTitle": "Garantie de panier issue de votre réclamation"
     },
     "loanSale": {
       "receiptYouMayOwe": "Rien depuis votre portefeuille. Quand un acheteur accepte, le règlement est déduit de son paiement avant que le reste ne vous parvienne : l’écart de taux pour la durée restante, lorsque votre taux dépasse celui du prêt. Actuellement, ce serait ~{{amount}} {{sym}}.",

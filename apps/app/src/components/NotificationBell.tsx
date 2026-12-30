@@ -7,9 +7,10 @@
  * deep-links to the position, which re-verifies the exact state on chain
  * (the indexer feed is a convenience hint, never the source of truth).
  *
- * Read/unread is CLIENT-side (`lib/notifSeen`): a per-wallet last-seen
- * cursor keyed on the feed's chain-order `(block, logIndex)`. Opening the
- * panel marks everything currently loaded as read (advances the cursor);
+ * Read/unread is CLIENT-side (`lib/notifSeen`): one last-seen cursor per
+ * inbox (the wallet's own, and each managed account's), keyed on the feed's
+ * chain-order `(block, logIndex)`. Opening the panel marks everything
+ * currently loaded as read (advances those inboxes' cursors);
  * a session snapshot keeps the "new" dots visible until the panel closes.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -132,22 +133,28 @@ function newestCursorOf(rows: IndexedNotification[]): SeenCursor | null {
   return null;
 }
 
+/** The last-seen cursor of each inbox, by `inboxOf`. */
+type SeenByInbox = Record<string, SeenCursor | null>;
+const OWN_INBOX = '';
+/** Whose inbox a row came from: the managed account, or the wallet itself. */
+const inboxOf = (row: BellRow) => row.account?.toLowerCase() ?? OWN_INBOX;
+
 export function NotificationBell() {
   const { readChain, address } = useActiveChain();
   const { data } = useNotifications();
   const [open, setOpen] = useState(false);
 
-  // A session snapshot of the cursor as it was when the panel opened, so
+  // A session snapshot of the cursors as they were when the panel opened, so
   // the "new" dots stay visible after opening advances the real cursor.
-  const seenAtOpen = useRef<SeenCursor | null>(null);
+  const seenAtOpen = useRef<SeenByInbox>({});
 
-  // The persisted last-seen cursor, re-derived whenever the wallet/chain
+  // The persisted last-seen cursors, re-derived whenever the wallet/chain
   // identity changes (a switch must not leak another wallet's read-state).
   // The switch also CLOSES the panel and drops the open-time snapshot
   // (Codex #1295 r2): otherwise the mark-read effect below would treat the
   // new wallet's feed as an already-open panel and clear its badge without
   // the user ever opening that inbox.
-  const [lastSeen, setLastSeen] = useState<SeenCursor | null>(null);
+  const [lastSeen, setLastSeen] = useState<SeenByInbox>({});
   // Pulls read-state IN from localStorage on an identity change — the
   // subscribe half of the rule's own remit, not derived render output.
   // A `key` on the parent would express the reset but would also unmount
@@ -161,9 +168,8 @@ export function NotificationBell() {
   const eraseEpoch = useEraseEpoch();
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setLastSeen(address ? loadLastSeen(readChain.chainId, address) : null);
     setOpen(false);
-    seenAtOpen.current = null;
+    seenAtOpen.current = {};
   }, [readChain.chainId, address, eraseEpoch]);
 
   // The `?? []` fallback is what makes this need a memo (#1520): react-query
@@ -171,24 +177,45 @@ export function NotificationBell() {
   // render would change identity anyway, recomputing `unreadCount` and
   // rebuilding `markAllRead` on every pass.
   const rows = useMemo(() => data?.notifications ?? [], [data?.notifications]);
+  /** The inboxes the loaded rows came from, as one stable key. */
+  const inboxes = useMemo(() => [...new Set([OWN_INBOX, ...rows.map(inboxOf)])].join(), [rows]);
+  // An inbox joins when its first rows load, which can be after the panel
+  // opened: its cursor then enters the open-time snapshot too, before the
+  // mark-read effect below moves it on.
+  useEffect(() => {
+    const seen: SeenByInbox = {};
+    if (address) {
+      for (const inbox of inboxes.split(',')) {
+        seen[inbox] = loadLastSeen(readChain.chainId, address, inbox === OWN_INBOX ? null : inbox);
+      }
+    }
+    seenAtOpen.current = { ...seen, ...seenAtOpen.current };
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setLastSeen(seen);
+  }, [readChain.chainId, address, eraseEpoch, inboxes]);
   // The ask to link a channel is about the wallet's own steps.
   const ownRows = useMemo(() => rows.filter((r) => r.account === null), [rows]);
 
-  // Unread = rows strictly newer than the persisted cursor.
+  // Unread = rows strictly newer than their own inbox's cursor.
   const unreadCount = useMemo(
-    () => rows.filter((r) => isUnread(r, lastSeen)).length,
+    () => rows.filter((r) => isUnread(r, lastSeen[inboxOf(r)] ?? null)).length,
     [rows, lastSeen],
   );
 
   const markAllRead = useCallback(() => {
-    if (!address || data?.incomplete) return;
-    const newest = newestCursorOf(rows);
-    if (!newest) return;
-    storeLastSeen(readChain.chainId, address, newest);
-    // Only advance (never a needless re-render / regression) — same
-    // guard the store applies.
-    setLastSeen((prev) => (prev && !isNewer(newest, prev) ? prev : newest));
-  }, [address, readChain.chainId, rows, data?.incomplete]);
+    if (!address) return;
+    for (const inbox of inboxes.split(',')) {
+      const newest = newestCursorOf(rows.filter((r) => inboxOf(r) === inbox));
+      if (!newest) continue;
+      storeLastSeen(readChain.chainId, address, newest, inbox === OWN_INBOX ? null : inbox);
+      // Only advance (never a needless re-render / regression) — same
+      // guard the store applies.
+      setLastSeen((prev) => {
+        const at = prev[inbox];
+        return at && !isNewer(newest, at) ? prev : { ...prev, [inbox]: newest };
+      });
+    }
+  }, [address, readChain.chainId, rows, inboxes]);
 
   // Opening the panel: snapshot the pre-open cursor (for the "new" dots).
   // Marking read is handled by the effect below — NOT here — so a panel
@@ -297,7 +324,7 @@ export function NotificationBell() {
                   <NotificationRow
                     key={row.id}
                     row={row}
-                    unread={isUnread(row, seenAtOpen.current)}
+                    unread={isUnread(row, seenAtOpen.current[inboxOf(row)] ?? null)}
                     onNavigate={() => setOpen(false)}
                   />
                 ))

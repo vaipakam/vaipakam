@@ -2046,8 +2046,7 @@
       "title": "Garantía de cesta retenida para el lado prestatario",
       "body": "Este préstamo se cerró dividiendo su garantía de cesta en especie. Los importes de abajo se retienen para el lado prestatario. Tu reclamo como prestatario en esta página los libera en tu Vault como saldo libre. Una parte cuyo token rechaza el movimiento sigue retenida, y puedes volver a hacer el mismo reclamo por ella.",
       "unconfirmed": "No se pudo leer ahora la garantía de cesta retenida. No se envió nada; se vuelve a leer en breve.",
-      "keptAtClaim": "Tu reclamo se ejecutó, pero parte de la garantía de cesta sigue retenida porque su token rechazó el movimiento. Tu posición de prestatario se conserva y puedes reclamar el resto más adelante.",
-      "unreadAfterClaim": "Tu reclamo se ejecutó. No se pudo leer ahora si queda garantía de cesta retenida para ti; se vuelve a leer en breve."
+      "keptAtClaim": "Tu reclamo se ejecutó, pero parte de la garantía de cesta sigue retenida porque su token rechazó el movimiento. Tu posición de prestatario se conserva y puedes reclamar el resto más adelante."
     },
     "basketSlices": {
       "title": "Garantía de cesta aún por cobrar",
@@ -2057,9 +2056,7 @@
       "action": "Volver a intentar el cobro",
       "confirmAction": "Confirmar — cobrar la garantía de cesta",
       "handedOverIntro": "Movido a tu Vault, según lo medido al llegar:",
-      "keptIntro": "Rechazada por su token y todavía registrada para ti:",
       "allCollected": "Todas las partes que intentó esta transacción se movieron. Ninguna sigue registrada para el lado del prestamista.",
-      "keptAtClaim": "Parte de la garantía de cesta no se pudo mover porque su token la rechazó. Sigue registrada para ti; cóbrala desde la tarjeta de esta página.",
       "receipt": {
         "youReceive": "Cada parte cuyo token ahora acepta el movimiento, en tu Vault como saldo libre, medida al llegar. Una parte todavía rechazada queda registrada para un intento posterior.",
         "youLock": "Nada.",
@@ -2070,8 +2067,7 @@
       },
       "beforeClaim": "Cuando se cerró este préstamo, las siguientes partes de su garantía de cesta quedaron registradas para el lado del prestamista. Tu reclamo de prestamista en esta página las cobra junto con todo lo demás que paga, así que no hace falta un paso aparte.",
       "claimUnread": "Las partes siguientes están registradas para el lado del prestamista. No se pudo leer ahora si tu reclamo de prestamista ya se ejecutó, así que no se ofrece un paso aparte; se leerá de nuevo en breve.",
-      "claimOutcomeTitle": "Garantía en cesta de tu reclamo",
-      "arrivedShort": "Llegaron {{arrived}} de {{recorded}} {{symbol}}. El token retuvo {{short}} {{symbol}} en el movimiento, y esa parte ya no está registrada para ti."
+      "claimOutcomeTitle": "Garantía en cesta de tu reclamo"
     },
     "loanSale": {
       "receiptYouMayOwe": "Nada de tu billetera. Cuando un comprador acepta, la liquidación se descuenta de su pago antes de que el resto te llegue: la diferencia de tasa por el plazo restante, cuando tu tasa supera la propia del préstamo. Ahora mismo serían ~{{amount}} {{sym}}.",
