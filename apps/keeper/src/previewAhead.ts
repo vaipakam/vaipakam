@@ -18,12 +18,16 @@
  *   2. A pair taken earlier than the walk needed it was chosen under earlier
  *      rules, so {@link PreviewAhead.take} asks `live` again before handing it out.
  *   3. A pair the batch did not answer (the whole request refused, or that one
- *      call out of gas) is `undefined`, never a refusal: the caller reads it
- *      alone, so batching cannot hide a pair.
+ *      call out of gas) is never a refusal: it is read again when its turn
+ *      comes, and alone if it is still not answered, so batching cannot hide a
+ *      pair.
+ *
+ * How many previews a node answers in one request differs from node to node
+ * and with the pairs, so the size is learned: a request that left some
+ * unanswered makes the next ones of this walk as small as what it answered.
  */
 
-/** Previews per request. A preview that clears reads prices and costs far more
- *  than one refused early, and a node bounds the gas of one call. */
+/** The most previews in a request. */
 export const PREVIEWS_PER_REQUEST = 25;
 
 /** The longest a preview read ahead may wait for its turn. */
@@ -32,7 +36,7 @@ export const PREVIEW_MAX_AGE_MS = 10_000;
 export class PreviewAhead<T, R> {
   /** Items taken from the source ahead of the walk, in the walk's order. */
   private readonly ahead: T[] = [];
-  private readonly answers = new Map<T, R | undefined>();
+  private readonly answers = new Map<T, R>();
   private readAt = 0;
 
   constructor(
@@ -41,7 +45,7 @@ export class PreviewAhead<T, R> {
     /** One request for `items`; `undefined` where it gave no answer. Absent:
      *  nothing is read ahead. */
     private readonly readMany?: (items: readonly T[]) => Promise<readonly (R | undefined)[]>,
-    private readonly perRequest: number = PREVIEWS_PER_REQUEST,
+    private perRequest: number = PREVIEWS_PER_REQUEST,
     private readonly now: () => number = Date.now,
   ) {}
 
@@ -71,7 +75,13 @@ export class PreviewAhead<T, R> {
       if (items.length === 1) return undefined;
       this.readAt = this.now();
       const read = await this.readMany(items);
-      items.forEach((it, i) => this.answers.set(it, read[i]));
+      let answered = 0;
+      items.forEach((it, i) => {
+        if (read[i] === undefined) return;
+        this.answers.set(it, read[i]);
+        answered += 1;
+      });
+      if (answered < items.length) this.perRequest = Math.max(1, answered || Math.floor(items.length / 2));
     }
     const answer = this.answers.get(item);
     this.answers.delete(item);

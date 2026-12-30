@@ -92,7 +92,10 @@ import { knownUnsent, SendBudget } from './sendBudget';
 import { MATCH_ERR_NETWORK_CLOSING, isEntryGateRefusal } from './matchCodes';
 import { refusalName } from './refusalBytes';
 import { MATCH_ERR_TERMS_NOT_ACCEPTED, TermsNotCurrent, termsSideOf, type TermsSide } from './termsRefusal';
-import { DUE_BY_MIN_TERM_DAYS, termWindow } from './dueBy';
+import { fillTerms, neverMatches, termsFit } from './pairRule';
+import { checkPairRule, pairRuleTrusted } from './pairRuleCheck';
+import { intentRefusalKeepMs, KEEP_OTHER_MS, matchRefusalKeepMs, refusalsOf, refusedSend, type NetworkMemory } from './pairMemory';
+import { readOfferBook } from './offerBook';
 import { summarizeFailure, redactedError } from '@vaipakam/lib/errorDescription';
 import { revertErrorName } from '@vaipakam/lib/contractRevert';
 import { reportScan } from './stepStatus';
@@ -144,6 +147,7 @@ export const PREVIEW_INTENT_ABI: Abi = (DIAMOND_ABI_VIEM as Abi).filter((x) => x
 // #4734 — `previewMatch` moved off OfferMatchFacet (to MatchPreviewFacet), so
 // it is taken from the combined Diamond ABI for the same reason.
 export const PREVIEW_MATCH_ABI: Abi = (DIAMOND_ABI_VIEM as Abi).filter((x) => x.type === 'function' && x.name === 'previewMatch');
+const SANCTIONS_ABI: Abi = (DIAMOND_ABI_VIEM as Abi).filter((x) => x.type === 'function' && x.name === 'openingSanctionsStatus');
 const MATCHER_ABI: Abi = [
   ...(MetricsFacetABI as Abi),
   ...(OfferCreateFacetABI as Abi),
@@ -159,12 +163,8 @@ const MATCHER_ABI: Abi = [
   ...(LenderIntentViewFacetABI as Abi), // the intent feeds + priority snapshot
 ];
 
-/** Pagination size for `getActiveOffersPaginated`. */
-const SCAN_PAGE = 200n;
-
-/** Chunk size for the `getOffer` hydration fan-out — keeps the
- *  concurrent `eth_call` count off a single RPC endpoint bounded. */
-const HYDRATE_CHUNK = 40;
+/** Owners per `getOwnerAssetSlots` request. */
+const SLOTS_CHUNK = 40;
 
 /** Per-tick cap on `previewMatch` calls (one `eth_call` each). */
 export const MAX_PREVIEW_CALLS_PER_TICK = 2000;
@@ -201,6 +201,8 @@ const MATCH_ERR_CAPACITY_EXHAUSTED = 18;
  *  a preview as the offer's entry. */
 export const MATCH_ERR_TERMS_TOO_FRESH = 25;
 export { MATCH_ERR_TERMS_NOT_ACCEPTED };
+export { LIFECYCLE_FLEX_SHORTER_TERM, fillTerms, termsFit } from './pairRule';
+export { liftOffer, listActiveOffers } from './offerBook';
 
 /** `LibVaipakam.OfferType`. */
 const OFFER_TYPE_LENDER = 0;
@@ -253,12 +255,21 @@ export interface OfferLite {
    *  (`LibVaipakam.LIFECYCLE_FLEX_*`). Read only on a lender's offer
    *  ({@link termsFit}); 0 on an offer read from a Diamond that predates it. */
   lifecycleFlex: number;
+  // Read only by the pair rule (`pairRule.ts`), which refuses nothing on a
+  // field an older Diamond does not return.
+  interestRateBps?: bigint; // the offer's lowest rate
+  periodicInterestCadence?: number;
+  allowsPrepayListing?: boolean;
+  refinanceTargetLoanId?: bigint;
+  collateralAmount?: bigint;
+  collateralAmountMax?: bigint;
+  collateralAmountFilled?: bigint;
+  collateralTokenId?: bigint;
+  collateralQuantity?: bigint;
+  /** Which reading of the offer this is (`offerBook.ts`): a new number each
+   *  time the offer changed. Absent on an offer read on its own. */
+  rev?: number;
 }
-
-/** #4733 — `LibVaipakam.LIFECYCLE_FLEX_SHORTER_TERM`: a full-term-interest
- *  lender offer takes a full-term borrower offer of the same or a shorter
- *  term. */
-export const LIFECYCLE_FLEX_SHORTER_TERM = 4;
 
 /** #4475 — what a loan on one collateral would stamp at opening now
  *  (`getOpeningStamp`), and whether the collateral is liquid: collateral
@@ -603,76 +614,6 @@ function bucketKey(o: OfferLite): string {
 }
 
 /**
- * The match core's term rule (`LibOfferMatch._durationsAgree`, #3615,
- * #4733), checked before a preview is spent on a pair: equal terms always
- * fit. A borrower term below the lender's fits when both offers use the same
- * interest mode and either that mode is pro-rata, or it is full-term and the
- * lender offer is marked "this term or shorter" ({@link
- * LIFECYCLE_FLEX_SHORTER_TERM}); the loan runs the borrower's term. The
- * preview stays the authority; this only keeps pairs it would refuse from
- * using the budget.
- */
-export function termsFit(lender: OfferLite, borrower: OfferLite): boolean {
-  const l = fillTerms(lender);
-  const b = fillTerms(borrower);
-  if (l === null || b === null) return false;
-  // Some term each side could take is equal (a fixed-term offer's window is
-  // its one term).
-  if (l.lo <= b.hi && b.lo <= l.hi) return true;
-  // Otherwise only a borrower term below the lender's can fit, with the same
-  // interest mode on both sides: pro-rata, or full-term with the lender's
-  // "this term or shorter" mark (#4733).
-  if (!(b.lo < l.hi)) return false;
-  if (lender.useFullTermInterest !== borrower.useFullTermInterest) return false;
-  return !lender.useFullTermInterest || (lender.lifecycleFlex & LIFECYCLE_FLEX_SHORTER_TERM) !== 0;
-}
-
-/** #4734 — the terms a fill of `o` could take, as an inclusive window with its
- *  low end raised to the shortest term a fill may take; null when no fill can
- *  be taken (a due-by request with less than one whole day left,
- *  `DueByTooClose`). An offer read without a window, or with no due-by date,
- *  has its own term at both ends. Pure. */
-export function fillTerms(o: Pick<OfferLite, 'durationDays' | 'termWindow'>): { lo: bigint; hi: bigint } | null {
-  const w = o.termWindow ?? { lo: o.durationDays, hi: o.durationDays };
-  if (o.termWindow === undefined) return w;
-  if (w.hi < DUE_BY_MIN_TERM_DAYS) return null;
-  return { lo: w.lo < DUE_BY_MIN_TERM_DAYS ? DUE_BY_MIN_TERM_DAYS : w.lo, hi: w.hi };
-}
-
-export function liftOffer(raw: Record<string, unknown>, nowSec: bigint = BigInt(Math.floor(Date.now() / 1000))): OfferLite {
-  const durationDays = BigInt(raw['durationDays'] as bigint | number);
-  // An offer read from a Diamond that predates #4734 carries no due-by date.
-  const dueBy = BigInt((raw['dueBy'] as bigint | number | undefined) ?? 0);
-  return {
-    ...(dueBy === 0n ? {} : { dueBy, termWindow: termWindow({ durationDays, dueBy }, nowSec) }),
-    id: BigInt(raw['id'] as bigint | number),
-    creator: raw['creator'] as Address,
-    offerType: Number(raw['offerType']),
-    accepted: Boolean(raw['accepted']),
-    assetType: Number(raw['assetType']),
-    collateralAssetType: Number(raw['collateralAssetType']),
-    lendingAsset: raw['lendingAsset'] as Address,
-    collateralAsset: raw['collateralAsset'] as Address,
-    durationDays,
-    amount: BigInt(raw['amount'] as bigint | number),
-    amountMax: BigInt(raw['amountMax'] as bigint | number),
-    expiresAt: BigInt((raw['expiresAt'] as bigint | number | undefined) ?? 0),
-    amountFilled: BigInt(raw['amountFilled'] as bigint | number),
-    interestRateBpsMax: BigInt(raw['interestRateBpsMax'] as bigint | number),
-    fillMode: Number(raw['fillMode']),
-    useFullTermInterest: Boolean(raw['useFullTermInterest']),
-    allowsPartialRepay: Boolean(raw['allowsPartialRepay']),
-    createdAt: BigInt((raw['createdAt'] as bigint | number | undefined) ?? 0),
-    termsSetAt: BigInt((raw['termsSetAt'] as bigint | number | undefined) ?? 0),
-    // An offer read from a Diamond that predates #4475 carries no bound:
-    // read it as none, so nothing is skipped on its account.
-    minLiquidationLtvBps: Number((raw['minLiquidationLtvBps'] as number | undefined) ?? 0),
-    maxLiqDiscountBps: Number((raw['maxLiqDiscountBps'] as number | undefined) ?? 10_000),
-    lifecycleFlex: Number((raw['lifecycleFlex'] as number | undefined) ?? 0),
-  };
-}
-
-/**
  * #4475 — true when a loan opened from borrower offer `o` now would take a
  * stamp outside the borrower's bound, so any match or fill of it would revert
  * `OpeningStampBelowBound`. The keeper drops such an offer before paying for a
@@ -737,106 +678,6 @@ export async function readOpeningStamps(
     const [line, discount] = stamp.result as readonly [number, number];
     out.set(asset, { liquid: Number(liq.result) === LIQUIDITY_LIQUID, line: Number(line), discount: Number(discount) });
   });
-  return out;
-}
-
-/** The active offers, walked from an offer that moves each run, each page
- *  hydrated before the next is listed, and stopped before the next page once
- *  `stop()` holds (#2572 r8/r9, `runWindow.ts` rules 2 and 3). A slow book
- *  still yields hydrated offers to match, and later runs reach the rest.
- *  Listing every id before hydrating any left a run the cutoff stopped during
- *  listing with ids and nothing to match. `listed` counts the ids read, so a
- *  caller can tell an empty book from offers that all hydrated as taken. */
-export async function listActiveOffers(
-  ctx: KeeperContext,
-  run: number,
-  stop: () => boolean,
-): Promise<{ offers: OfferLite[]; listed: number }> {
-  let total: bigint;
-  try {
-    total = (await ctx.client.readContract({
-      address: ctx.diamond,
-      abi: MATCHER_ABI,
-      functionName: 'getActiveOffersCount',
-    })) as bigint;
-  } catch (err) {
-    console.error(
-      `[matcher] chain=${ctx.chainId} getActiveOffersCount failed: ${summarizeFailure(err, 200)}`,
-    );
-    return { offers: [], listed: 0 };
-  }
-  if (total === 0n) return { offers: [], listed: 0 };
-
-  const offers: OfferLite[] = [];
-  let listed = 0;
-  // An offer id is listed once per run (#2760). The active set is read page by
-  // page while it can change underneath (a removal moves another id into the
-  // freed slot), so a later page can repeat an id an earlier one returned.
-  // Dropping repeats here is what lets the match pass visit each lender ×
-  // borrower pair at most once without keeping a set of the pairs it tried.
-  const seen = new Set<bigint>();
-  for (const { cursor: offset, limit } of pagedWalk(total, SCAN_PAGE, run)) {
-    if (stop()) break;
-    let page: readonly bigint[];
-    try {
-      // eslint-disable-next-line no-await-in-loop
-      page = (await ctx.client.readContract({
-        address: ctx.diamond,
-        abi: MATCHER_ABI,
-        functionName: 'getActiveOffersPaginated',
-        args: [offset, limit],
-      })) as readonly bigint[];
-    } catch (err) {
-      console.error(
-        `[matcher] chain=${ctx.chainId} getActiveOffersPaginated offset=${Number(offset)} failed: ${summarizeFailure(err, 200)}`,
-      );
-      break;
-    }
-    listed += page.length;
-    const fresh = page.filter((id) => !seen.has(id));
-    for (const id of fresh) seen.add(id);
-    // The page is hydrated whole even if the cutoff passes meanwhile: it is a
-    // bounded read, and stopping inside it would leave ids with nothing to
-    // match, which is the stall this order exists to prevent.
-    // eslint-disable-next-line no-await-in-loop
-    offers.push(...(await hydrateOffers(ctx, fresh)));
-  }
-  return { offers, listed };
-}
-
-async function hydrateOffers(
-  ctx: KeeperContext,
-  ids: readonly bigint[],
-): Promise<OfferLite[]> {
-  // BATCHED (#1896). This was one `getOffer` per offer id — `Promise.all`
-  // made them concurrent but each is still its own SUBREQUEST, and the ceiling
-  // is 50 per invocation. The matcher was the largest remaining consumer in the
-  // #1945 pass table after the watcher was batched in #1987; hydration is the
-  // bulk of it. One `aggregate3` per chunk instead of one call per offer.
-  //
-  // Per-offer failure isolation is preserved by `allowFailure: true`: a
-  // cancelled-mid-tick offer comes back as a `failure` entry and is skipped,
-  // exactly as the per-id catch did.
-  const out: OfferLite[] = [];
-  for (let i = 0; i < ids.length; i += HYDRATE_CHUNK) {
-    const chunk = ids.slice(i, i + HYDRATE_CHUNK);
-    // eslint-disable-next-line no-await-in-loop
-    const results = await batchedRead(
-      ctx.client,
-      chunk.map((id) => ({
-        address: ctx.diamond,
-        abi: MATCHER_ABI,
-        functionName: 'getOffer' as const,
-        args: [id] as const,
-      })),
-      `matcher chain=${ctx.chainId} getOffer ${i}/${ids.length}`,
-    );
-    for (const r of results) {
-      if (r.status !== 'success') continue;
-      const o = liftOffer(r.result as Record<string, unknown>);
-      if (o && !o.accepted) out.push(o);
-    }
-  }
   return out;
 }
 
@@ -1117,7 +958,21 @@ async function beforeDeadline<T>(p: Promise<T>, deadlineMs: number, fallback: T)
   }
 }
 
-async function submitMatch(
+/** `LibVaipakam.SanctionsRead.Flagged`. */
+const SANCTIONS_FLAGGED = 1;
+
+/** Whether the Diamond itself says `who` may open no position. */
+async function isFlagged(ctx: KeeperContext, who: Address): Promise<boolean> {
+  const status = await ctx.client.readContract({
+    address: ctx.diamond,
+    abi: SANCTIONS_ABI,
+    functionName: 'openingSanctionsStatus',
+    args: [who],
+  });
+  return Number(status) === SANCTIONS_FLAGGED;
+}
+
+export async function submitMatch(
   ctx: KeeperContext,
   lenderId: bigint,
   borrowerId: bigint,
@@ -1146,6 +1001,7 @@ async function submitMatch(
         );
         killSwitchLogged.set(ctx.chainId, true);
       }
+      return knownUnsent(err) ? 'unsent' : 'uncertain';
     } else {
       reportSendError(
         `[matcher] chain=${ctx.chainId} matchOffers lender=${Number(lenderId)} borrower=${Number(borrowerId)}`,
@@ -1154,6 +1010,8 @@ async function submitMatch(
         console.log,
       );
     }
+    const refused = await refusedSend(err, (who) => isFlagged(ctx, who));
+    if (refused !== undefined) return refused;
     return knownUnsent(err) ? 'unsent' : 'uncertain';
   }
 
@@ -1257,7 +1115,7 @@ export async function listActiveIntents(
       const slots = await settledChunkedRead(
         ctx.client,
         page,
-        HYDRATE_CHUNK,
+        SLOTS_CHUNK,
         (b) => ({
           address: ctx.diamond,
           abi: MATCHER_ABI,
@@ -1409,7 +1267,7 @@ async function submitIntentFill(
   borrowerId: bigint,
   fillAmount: bigint,
   preview: IntentPreview,
-): Promise<{ creditSpent: boolean } | null> {
+): Promise<{ creditSpent: boolean } | { refused: Address | null } | null> {
   const account = ctx.wallet.account;
   if (!account) return null;
   let hash: Hex;
@@ -1444,6 +1302,8 @@ async function submitIntentFill(
         `broadcast failed: ${summarizeFailure(err)}`,
         console.log,
       );
+      const refused = await refusedSend(err, (who) => isFlagged(ctx, who));
+      if (refused !== undefined) return refused;
     }
     return null;
   }
@@ -1665,6 +1525,8 @@ export async function runIntentFillPass(
   // after the pair walk and under the same limits. Absent or unarmed, basket
   // slots are listed and passed over, as before.
   basketSlots?: BasketSlotStepInput,
+  // The refusals still kept (`pairMemory.ts`); absent, none are.
+  memory?: Pick<NetworkMemory, 'slots' | 'wallets'>,
 ): Promise<void> {
   // Codex #748 r1/r2 — don't even PAGE the intent registry unless there is
   // budget left to act on it: the wall-time budget, AND the inherited shared
@@ -1736,6 +1598,24 @@ export async function runIntentFillPass(
   const balanceLeft = new Map<string, bigint>();
   const sizeFor = (i: LenderIntentSummary, o: OfferLite) =>
     sizeIntentFill(i, o, balanceLeft.get(ownerBalanceKey(i)));
+  // A refusal is kept for the slot's figures, the request's reading and the
+  // size it was asked for: any of them moving asks again.
+  const slotPrint = new Map<LenderIntentSummary, string>();
+  const refusalKey = (i: LenderIntentSummary, o: OfferLite) =>
+    `${i.owner}|${i.lendingAsset}|${i.collateralAsset}|${i.slot}|${o.id}`;
+  const refusalStamp = (i: LenderIntentSummary, o: OfferLite, fill: bigint) => {
+    let print = slotPrint.get(i);
+    if (print === undefined) {
+      print = Object.values(i).join('|');
+      slotPrint.set(i, print);
+    }
+    return `${print}|${o.rev}|${fill}`;
+  };
+  /** No fill the slot can size, or one it refused a moment ago. */
+  const leftOut = (i: LenderIntentSummary, o: OfferLite) => {
+    const fill = sizeFor(i, o);
+    return fill === null || (memory?.slots.holds(refusalKey(i, o), refusalStamp(i, o, fill), Date.now()) ?? false);
+  };
   const passOver = (i: LenderIntentSummary, o: OfferLite) =>
     // Cheap client-side pre-filters (they cut previewIntent eth_calls): the
     // borrowers left in flight this run, a borrower the intent cannot serve,
@@ -1744,8 +1624,10 @@ export async function runIntentFillPass(
     uncertainBorrowers.has(o.id.toString()) ||
     notCurrent.has(i.owner) ||
     notCurrent.has(o.creator) ||
+    (memory?.wallets.has(i.owner, Date.now()) ?? false) ||
+    (memory?.wallets.has(o.creator, Date.now()) ?? false) ||
     !borrowerFitsIntent(i, o) ||
-    sizeFor(i, o) === null;
+    leftOut(i, o);
   // The pairs' previews, several to a request, each with the fill it was asked
   // for: a pair whose size has moved since is read again.
   const walk = new PreviewAhead<readonly [LenderIntentSummary, OfferLite], { fill: bigint; preview: IntentPreview }>(
@@ -1797,6 +1679,7 @@ export async function runIntentFillPass(
     // doesn't oversize into a `previewIntent` rejection (Codex #748 r1).
     let fillAmount = sizeFor(intent, b);
     if (fillAmount === null) continue;
+    const asked = fillAmount;
 
     // While the capacity is spent the walk goes on for single intents only.
     const read = capacitySpent ? undefined : await walk.preview(pair, MAX_PREVIEW_CALLS_PER_TICK - previews);
@@ -1893,7 +1776,11 @@ export async function runIntentFillPass(
         deadIntents.add(intent);
         continue;
       }
-      // Borrower-specific — try the next borrower.
+      // Borrower-specific — try the next borrower, and do not ask about this
+      // one again for a while.
+      if (b.rev !== undefined) {
+        memory?.slots.note(refusalKey(intent, b), refusalStamp(intent, b, asked), intentRefusalKeepMs(preview), Date.now());
+      }
       continue;
     }
 
@@ -1921,7 +1808,20 @@ export async function runIntentFillPass(
     budget.charge();
     const outcome = await submitIntentFill(ctx, intent, b.id, fillAmount, preview);
     walk.forget();
-    if (outcome !== null) {
+    if (outcome !== null && 'refused' in outcome) {
+      // The contract refused it before anything was sent: the balance is as it
+      // was, and neither this pair nor a wallet the refusal names is asked
+      // about again for a while. A refusal over the borrower's wallet leaves
+      // the intent free for the next borrower.
+      budget.release();
+      if (held === undefined) balanceLeft.delete(key);
+      else balanceLeft.set(key, held);
+      if (outcome.refused !== null) memory?.wallets.note(outcome.refused, Date.now());
+      if (b.rev !== undefined) {
+        memory?.slots.note(refusalKey(intent, b), refusalStamp(intent, b, asked), KEEP_OTHER_MS, Date.now());
+      }
+      if (outcome.refused?.toLowerCase() === b.creator.toLowerCase() && memory !== undefined) continue;
+    } else if (outcome !== null) {
       intentFills += 1;
       // Counted from the MINED record (#2564 r1): `IntentPriorityFill` is
       // what says a credit was spent, never the capacity state seen before.
@@ -2509,7 +2409,10 @@ export type MatchSendOutcome =
   /** Sent, or possibly sent, without a landed match to show for it. */
   | 'uncertain'
   /** Known not to have reached the network. */
-  | 'unsent';
+  | 'unsent'
+  /** The contract refused it before anything was sent, naming this wallet, or
+   *  none ({@link refusedSend}). */
+  | { readonly refused: Address | null };
 
 /** The two chain calls the match walks make, passed in so the walks can be
  *  tested without a chain. */
@@ -2556,6 +2459,44 @@ export interface MatchBundleWalkIO {
   send(pairs: readonly MatchPair[], deadlineMs: number): Promise<BundleItemOutcome[]>;
 }
 
+/** What the walks know of a pair before asking the chain about it. */
+export interface PairJudge {
+  /** The pair is left out this run: it can never match as it stands, or the
+   *  chain refused it a moment ago. */
+  leaveOut(L: OfferLite, B: OfferLite): boolean;
+  /** The chain refused the pair, read as the offers stand. */
+  refused(L: OfferLite, B: OfferLite, code: number): void;
+  /** The contract refused the pair's send, over this wallet when it named one. */
+  sendRefused(L: OfferLite, B: OfferLite, wallet: Address | null): void;
+}
+
+/** The judge of an ordinary run: the pair rule (or, where the chain has
+ *  contradicted it, the term rule alone), then the refusals still kept. */
+export function pairJudge(memory: Pick<NetworkMemory, 'pairs' | 'wallets'>, trusted: boolean, now: () => number = Date.now): PairJudge {
+  const key = (L: OfferLite, B: OfferLite) => `${L.id}:${B.id}`;
+  const stamp = (L: OfferLite, B: OfferLite) => `${L.rev}:${B.rev}`;
+  const keep = (L: OfferLite, B: OfferLite, ms: number) => {
+    // An offer read on its own has no reading number to hold a refusal to.
+    if (L.rev === undefined || B.rev === undefined) return;
+    memory.pairs.note(key(L, B), stamp(L, B), ms, now());
+  };
+  return {
+    leaveOut: (L, B) =>
+      (trusted ? neverMatches(L, B, Math.floor(now() / 1000)) !== null : !termsFit(L, B)) ||
+      memory.pairs.holds(key(L, B), stamp(L, B), now()) ||
+      memory.wallets.has(L.creator, now()) ||
+      memory.wallets.has(B.creator, now()),
+    refused: (L, B, code) => keep(L, B, matchRefusalKeepMs(code)),
+    sendRefused: (L, B, wallet) => {
+      if (wallet !== null) memory.wallets.note(wallet, now());
+      keep(L, B, KEEP_OTHER_MS);
+    },
+  };
+}
+
+/** A run with nothing kept: the term rule, and every refusal forgotten. */
+const TERMS_ONLY: PairJudge = { leaveOut: (L, B) => !termsFit(L, B), refused: () => undefined, sendRefused: () => undefined };
+
 export interface MatchWalkArgs {
   lenders: ReadonlyMap<string, readonly OfferLite[]>;
   borrowers: ReadonlyMap<string, readonly OfferLite[]>;
@@ -2583,6 +2524,8 @@ export interface MatchWalkArgs {
   /** The chain run's sends, shared with every later stage. A fresh one when
    *  absent. */
   budget?: SendBudget;
+  /** Which pairs are left out before a preview; the term rule when absent. */
+  judge?: PairJudge;
 }
 
 export interface MatchWalkResult {
@@ -2622,6 +2565,7 @@ export async function runMatchWalks(args: MatchWalkArgs): Promise<MatchWalkResul
   const { lenders, borrowers, run, fresh, lane, io, log } = args;
   const now = args.now ?? Date.now;
   const bundle = io.bundle;
+  const judge = args.judge ?? TERMS_ONLY;
   // #4540 — with a bundle, no pair is queued (and no pair previewed) once
   // less than the reserve is left: the last bundle still needs its send and
   // its receipt wait before the pass ends.
@@ -2769,6 +2713,8 @@ export async function runMatchWalks(args: MatchWalkArgs): Promise<MatchWalkResul
       if (p && p.errorCode === MATCH_ERR_SELF_TRADE) {
         log(`self-trade pair slipped pre-filter — L=${L.id} B=${B.id} creator=${L.creator}`);
       }
+      // A preview behind queued pairs answers for a book that is not there yet.
+      if (p && queue.length === 0) judge.refused(L, B, p.errorCode);
       return { code: p ? p.errorCode : null, stop: false };
     }
 
@@ -2824,7 +2770,14 @@ export async function runMatchWalks(args: MatchWalkArgs): Promise<MatchWalkResul
       if (p.lenderRemainingPostMatch === 0n) doneLenders.add(L);
       return { code: p.errorCode, stop: false };
     }
-    if (sent === 'unsent') budget.release();
+    if (sent === 'unsent' || typeof sent === 'object') budget.release();
+    if (typeof sent === 'object') {
+      judge.sendRefused(L, B, sent.refused);
+      // One wallet is the reason, and its pairs are now left out: the other
+      // side is free for the rest of the run, since nothing was sent.
+      const who = sent.refused?.toLowerCase();
+      if (who === L.creator.toLowerCase() || who === B.creator.toLowerCase()) return { code: p.errorCode, stop: false };
+    }
     // Codex #176 round-2 P1 — the match did not land. The three causes
     // (broadcast failure, on-chain revert, receipt timeout) all leave L's state
     // uncertain: the tx may still be in flight, or another keeper / a borrower
@@ -2844,7 +2797,7 @@ export async function runMatchWalks(args: MatchWalkArgs): Promise<MatchWalkResul
     const isFresh = (o: OfferLite) => fresh.has(o.id.toString());
     const fb = freshBuckets(lenders, borrowers, fresh);
     const skip = (l: OfferLite, b: OfferLite) =>
-      (!isFresh(l) && !isFresh(b)) || passedOver(l, b) || !termsFit(l, b) || refusedOnTerms(l, b);
+      (!isFresh(l) && !isFresh(b)) || passedOver(l, b) || judge.leaveOut(l, b) || refusedOnTerms(l, b);
     const walk = readAhead(
       fairPairs(offerMatchUnits(fb.lenders, fb.borrowers, run), {
         deadA: (l) => doneLenders.has(l),
@@ -2877,7 +2830,7 @@ export async function runMatchWalks(args: MatchWalkArgs): Promise<MatchWalkResul
   // at. A borrower left in flight is passed over by every lender.
   if (!capacitySpent && !gateRefused) {
     const skip = (l: OfferLite, b: OfferLite) =>
-      passedOver(l, b) || !termsFit(l, b) || tried.has(pairKey(l, b)) || refusedOnTerms(l, b);
+      passedOver(l, b) || tried.has(pairKey(l, b)) || judge.leaveOut(l, b) || refusedOnTerms(l, b);
     const walk = readAhead(
       fairPairs(offerMatchUnits(lenders, borrowers, run), {
         deadA: (l) => doneLenders.has(l),
@@ -2948,8 +2901,14 @@ function matchWalkChainIO(ctx: KeeperContext, bundleCfg: MatchBundleConfig | nul
   };
 }
 
+/** Every pair of the units, one after another. */
+function* pairsOf(units: Iterable<FairUnit<OfferLite, OfferLite>>): Generator<readonly [OfferLite, OfferLite]> {
+  for (const { as, bs } of units) for (const a of as) for (const b of bs) yield [a, b];
+}
+
 /** One pass over a chain's order book. */
 async function runOfferMatcherTickForChain(
+  env: Env,
   ctx: KeeperContext,
   gasReady: Promise<GasPricingRefusal | null>,
   run: number,
@@ -2985,7 +2944,7 @@ async function runOfferMatcherTickForChain(
   // Listing feeds two later reads (the opening stamps and which offers are
   // baskets), so it leaves them their time (`priorStageCutoffMs`).
   const listingCutoff = priorStageCutoffMs(bookReadCutoff);
-  const { offers, listed } = await listActiveOffers(ctx, run, () => Date.now() >= listingCutoff);
+  const { offers, listed } = await readOfferBook(ctx, run, () => Date.now() >= listingCutoff);
   if (listed === 0) {
     // No open offers to match/fill, but there may still be fully-repaid intent
     // loans to AUTO-ROLL (independent of the offer book) — #625 WI-2c part 2b.
@@ -3042,6 +3001,18 @@ async function runOfferMatcherTickForChain(
     submits: MAX_SUBMITS_PER_TICK,
   });
 
+  const refusals = refusalsOf(ctx.chainId, ctx.diamond, Date.now());
+  await checkPairRule(
+    env,
+    ctx,
+    pairsOf(offerMatchUnits(lenders, borrowers, run)),
+    {
+      offer: (id) => ({ address: ctx.diamond, abi: MATCHER_ABI, functionName: 'getOffer', args: [id] }),
+      preview: (l, b) => previewMatchRequest(ctx, l, b),
+    },
+    bookReadCutoff,
+  );
+
   // The lane's wall time is its share of what is LEFT of this pass, not of
   // the whole budget: listing and hydration have already spent part of it,
   // and the run's own deadline (#2572) can be shorter than the chain budget.
@@ -3063,6 +3034,7 @@ async function runOfferMatcherTickForChain(
     io: walkIO,
     log: (line) => console.log(`[matcher] chain=${ctx.chainId} ${line}`),
     budget,
+    judge: pairJudge(refusals, pairRuleTrusted(ctx.chainId, ctx.diamond)),
   });
   let previewCalls = walk.previews;
   const { uncertainBorrowers, notCurrent } = walk;
@@ -3166,6 +3138,7 @@ async function runOfferMatcherTickForChain(
       notCurrent,
       chainEnd,
       { armed: basketSlotArmed, borrowers: basketBorrowers, legs: basketLegs },
+      refusals,
     );
   }
   const termsLine = notCurrent.summary();
@@ -3229,7 +3202,7 @@ export async function runMatcher(env: Env, tick: PassTick): Promise<void> {
         // roll runs only when it passes, and its row says why when it does not.
         const gasReady = gasPricingReadiness(publicClient, ctx.diamond as Address, ctx.chainId);
         let observedAt = 0;
-        await runOfferMatcherTickForChain(ctx, gasReady, run, share, recommitArmed, basketArmed, basketSlotArmed, bundleCfg, () => {
+        await runOfferMatcherTickForChain(env, ctx, gasReady, run, share, recommitArmed, basketArmed, basketSlotArmed, bundleCfg, () => {
           observedAt = Math.floor(Date.now() / 1000);
         });
         if (observedAt) {

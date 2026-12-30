@@ -87,6 +87,7 @@ const F = {
   bundle: fn(ConfigFacetABI, 'getDepthTierConfigBundle'),
   paa: fn(ConfigFacetABI, 'getPaaAssets'),
   confidence: fn(ConfidenceTierFacetABI, 'getConfidenceTier'),
+  counts: fn(MetricsFacetABI, 'getGlobalCounts'),
   loanCount: fn(MetricsFacetABI, 'getActiveLoansCount'),
   loanPage: fn(MetricsFacetABI, 'getActiveLoansPaginated'),
   details: fn(LoanFacetABI, 'getLoanDetails'),
@@ -192,7 +193,8 @@ type Tally = {
  */
 function install(
   failDecimalsFor?: string,
-  roster: string[] = [VENUE],
+  /** Or one list per read of it, by the read's number (from 1). */
+  roster: string[] | ((read: number) => string[]) = [VENUE],
 ): { tally: Tally; restore: () => void } {
   const tally: Tally = { price: [], decimals: [], adapters: 0, serialDetails: 0, batches: [] };
   const real = globalThis.fetch;
@@ -221,7 +223,7 @@ function install(
       // which is fine — the reads under test happen before the quotes.
       case SEL.adapters:
         tally.adapters += 1;
-        return enc(F.adapters, roster);
+        return enc(F.adapters, typeof roster === 'function' ? roster(tally.adapters) : roster);
       case SEL.adapterDisabled:
         return enc(F.adapterDisabled, false);
       case SEL.adapterName:
@@ -244,6 +246,8 @@ function install(
           lowered: false, loweredTo: 0, holdInForce: false, holdTier: 0, holdReason: 0, holdUntil: 0,
           lastReadingAt: BigInt(Math.floor(Date.now() / 1000)), counted: 0, needed: 24, heldLapseAt: 0n, leadPool: '0x0000000000000000000000000000000000000000', purchaseLeadPool: '0x0000000000000000000000000000000000000000',
         });
+      case SEL.counts:
+        return enc(F.counts, [BigInt(ASSETS.length), 0n]);
       case SEL.loanCount:
         return enc(F.loanCount, BigInt(ASSETS.length));
       case SEL.loanPage:
@@ -342,9 +346,13 @@ async function run(
   scheduledTimeMs?: number,
   keepDecimals = false,
 ): Promise<void> {
-  const { runLiquidityConfidence, resetKeptDecimals } = await import('../src/liquidityConfidence');
+  const { runLiquidityConfidence, resetKeptDecimals, resetKeptStandings } = await import('../src/liquidityConfidence');
   // Decimals outlive a run; each test starts without them.
-  if (!keepDecimals) resetKeptDecimals();
+  if (!keepDecimals) {
+    resetKeptDecimals();
+    resetKeptStandings();
+    (await import('../src/loanAssetList')).resetLoanAssetLists();
+  }
   // The fence holds for the chain the pass resolves (#2569 r5).
   armHeldFence([{ id: 84532, diamond: getDeployment(84532)!.diamond }]);
   await runLiquidityConfidence({
@@ -384,18 +392,12 @@ describe('liquidityConfidence read budget (#1896)', () => {
       expect(count(tally.decimals, t), `decimals re-read for ${t}`).toBeLessThanOrEqual(1);
     }
 
-    // 3. `getAssetPrice` is deliberately NOT memoised, and this asserts the
-    //    absence rather than leaving it to a comment (Codex #1993 r1). It reads
-    //    Chainlink `latestRoundData()` live, and a tick spans dozens of
-    //    sequential aggregator round-trips, so reusing an early asset's
-    //    quote-token price against a later asset's live quote would compute
-    //    slippage across two market instants — and a hold is sent at once, so
-    //    one stale price can hold an asset's tier down. Each of the 2
-    //    assets re-reads every quote token's price.
-    for (const q of QUOTES) {
-      expect(count(tally.price, q), `price should NOT be cached for ${q}`).toBe(
-        ASSETS.length,
-      );
+    // 3. One request prices every token for the run; nothing is judged on a
+    //    price from an earlier run. (What a pool quote brings is judged on
+    //    prices read in the same request as the quote, and a hold is judged
+    //    on everything read anew: the test of a hold that is sent.)
+    for (const t of [...ASSETS, ...QUOTES]) {
+      expect(count(tally.price, t), `price of ${t}`).toBe(1);
     }
 
     // 4. The adapter roster is read ONCE for the chain's tick, not once per
@@ -435,7 +437,7 @@ describe('liquidityConfidence read budget (#1896)', () => {
 
   it('does NOT cache a failed decimals read — it retries', async () => {
     // The deliberate half of the design. `tokenDecimals` falls back to 18 on
-    // failure; caching that would pin a wrong decimals for the rest of the tick
+    // failure; caching that would pin a wrong decimals for the rest of the hour
     // and silently skew every slippage figure computed from it. So a failure
     // must stay uncached, and this is what stops the "simplification".
     const { tally, restore } = install(QUOTES[0]);
@@ -443,14 +445,15 @@ describe('liquidityConfidence read budget (#1896)', () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     try {
       await run();
+      await run(undefined, undefined, {}, undefined, true);
     } finally {
       restore();
       spy.mockRestore();
       log.mockRestore();
     }
 
-    // Attempted once per asset rather than once per tick: 2 assets, so >= 2.
-    expect(count(tally.decimals, QUOTES[0])).toBeGreaterThan(1);
+    // Asked again on the next run, where one that answered is not.
+    expect(count(tally.decimals, QUOTES[0])).toBe(2);
     // And the tokens that DID answer are still cached.
     expect(count(tally.decimals, QUOTES[1])).toBeLessThanOrEqual(1);
   });
@@ -519,6 +522,30 @@ describe('liquidityConfidence read budget (#1896)', () => {
     for (const l of tierLines) expect(l).toMatch(/routes=0.*would hold at 0/);
   });
 
+  it('sends a hold only on what is read again for it, the list of sale contracts included', async () => {
+    const armed = { KEEPER_ENABLED: 'true', KEEPER_PRIVATE_KEY: `0x${'11'.repeat(32)}`, LIQUIDITY_TIER_ENABLED: 'true' };
+    for (const { roster, said, tried } of [
+      // No sale contract on either look: held at 0 (the fake node takes no send).
+      { roster: () => [] as string[], said: /routes=0; hold at 0/, tried: true },
+      // One was listed since the first look: nothing is known, nothing sent.
+      { roster: (read: number) => (read === 1 ? [] : [VENUE]), said: /routes=unanswered \(hold unchanged\)/, tried: false },
+    ]) {
+      const { tally, restore } = install(undefined, roster);
+      const said_: string[] = [];
+      const spies = (['log', 'error', 'warn'] as const).map((k) => vi.spyOn(console, k).mockImplementation((...a) => void said_.push(a.map(String).join(' '))));
+      try {
+        // eslint-disable-next-line no-await-in-loop
+        await run(undefined, undefined, armed);
+      } finally {
+        restore();
+        spies.forEach((x) => x.mockRestore());
+      }
+      expect(said_.some((l) => said.test(l)), said_.join('\n')).toBe(true);
+      expect(said_.some((l) => l.includes('holdTier'))).toBe(tried);
+      expect(tally.adapters).toBeGreaterThan(1);
+    }
+  });
+
   it('starts no chain once the run deadline has passed (#2572 r4)', async () => {
     const { tally, restore } = install();
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
@@ -536,72 +563,9 @@ describe('liquidityConfidence read budget (#1896)', () => {
   });
 });
 
-describe('liquidity-tier asset discovery under the read cutoff (#2572 r8)', () => {
-  it('reads no page once the cutoff has passed, and says it was cut short', async () => {
-    const { activeLoanAssets } = await import('../src/liquidityConfidence');
-    const calls: string[] = [];
-    const client = {
-      readContract: async (req: { functionName: string }) => {
-        calls.push(req.functionName);
-        if (req.functionName === 'getActiveLoansCount') return 500n;
-        throw new Error(`unexpected read ${req.functionName}`);
-      },
-    };
-    const out = await activeLoanAssets(client as never, '0x0000000000000000000000000000000000000001', 3, Date.now() - 1);
-    expect(out).toEqual({ assets: [], cutShort: true, unread: 0 });
-    expect(calls).toEqual(['getActiveLoansCount']);
-  });
-
-  it("takes a basket loan's assets from its legs, among ordinary loans (#4537)", async () => {
-    const { activeLoanAssets } = await import('../src/liquidityConfidence');
-    const a = (n: number) => `0x${n.toString(16).padStart(40, '0')}`;
-    const collateral: Record<string, string> = { 1: a(0xa), 2: a(0), 3: a(0xb) };
-    const client = {
-      readContract: async (req: { functionName: string }) => (req.functionName === 'getActiveLoansCount' ? 3n : [1n, 2n, 3n]),
-      multicall: async ({ contracts }: { contracts: { functionName: string; args: [bigint] }[] }) =>
-        contracts.map(({ functionName, args: [id] }) => ({
-          status: 'success',
-          result:
-            functionName === 'getLoanCollateral'
-              ? [1, [{ asset: a(0xb) }, { asset: a(0xc) }]]
-              : { principalAsset: a(0xd), assetType: 0, collateralAsset: collateral[String(id)], collateralAssetType: 0, status: 0 },
-        })),
-    };
-    const out = await activeLoanAssets(client as never, a(1) as never, 0, Date.now() + 60_000);
-    expect([...out.assets].sort()).toEqual([a(0xa), a(0xb), a(0xc), a(0xd)]);
-  });
-});
-
 describe('which assets the confidence pass covers', () => {
   const asset = (n: number): string => `0x${n.toString(16).padStart(40, '0')}`;
   const CHAIN = 84532;
-
-  it('takes both ERC-20 sides of an active loan once each, and counts a loan that does not answer', async () => {
-    const { activeLoanAssets } = await import('../src/liquidityConfidence');
-    const loan = (lent: string, lentType: number, pledged: string, pledgedType: number, status = 0) =>
-      ({ principalAsset: lent, assetType: lentType, collateralAsset: pledged, collateralAssetType: pledgedType, status });
-    const book = [
-      loan(asset(1), 0, asset(2), 0),
-      loan(asset(1), 0, asset(3), 1), // NFT collateral: only the lent side
-      loan(asset(4), 1, asset(5), 0), // NFT rental: only the ERC-20 side
-      loan(asset(6), 0, asset(0), 0), // no single collateral asset: a basket's are its legs
-      loan(asset(7), 0, asset(8), 0, 1), // closed since the page was read
-      null, // did not answer
-    ];
-    const client = {
-      readContract: async (req: { functionName: string }) =>
-        req.functionName === 'getActiveLoansCount' ? BigInt(book.length) : book.map((_, i) => BigInt(i)),
-      multicall: async (req: { contracts: { functionName: string; args: readonly [bigint] }[] }) =>
-        req.contracts.map((c) => {
-          if (c.functionName === 'getLoanCollateral') return { status: 'success', result: [1, [{ asset: asset(9) }]] };
-          const r = book[Number(c.args[0])];
-          return r === null ? { status: 'failure', error: new Error('no answer') } : { status: 'success', result: r };
-        }),
-    };
-    const out = await activeLoanAssets(client as never, asset(99) as `0x${string}`);
-    expect([...out.assets].sort()).toEqual([1, 2, 5, 6, 9].map(asset));
-    expect(out.unread).toBe(1);
-  });
 
   it('takes both sides of open offers and funded Auto-lend slots, and what a basket slot accepts', async () => {
     const { bookAssets } = await import('../src/liquidityConfidence');
