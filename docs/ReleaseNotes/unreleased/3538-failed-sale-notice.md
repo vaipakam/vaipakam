@@ -1,4 +1,4 @@
-## Thread — The loan page states a failed collateral sale (PR #TBD)
+## Thread — The loan page states a failed collateral sale (PR #5343)
 
 When a loan is liquidated or defaulted and every exchange route for its collateral fails, the first failure does not move the loan into settlement in kind. The contracts undo the sale, move nothing, and record that it failed. Settlement in kind opens only if a sale fails again once that record is old enough.
 
