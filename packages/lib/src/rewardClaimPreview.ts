@@ -7,7 +7,7 @@
  * entry performs the claim and always reverts, carrying what it would pay in
  * its revert data. Any other revert is the claim's own refusal.
  */
-import { BaseError, ContractFunctionRevertedError, decodeErrorResult, parseAbi, type Abi, type PublicClient } from 'viem';
+import { decodeErrorResult, type Abi, type PublicClient } from 'viem';
 import { InteractionRewardsLensFacetABI, RewardClaimFacetABI } from '@vaipakam/contracts/abis';
 import { extractRevertData, quotedRevertPayloads } from './revertData';
 
@@ -68,8 +68,22 @@ export interface Reverted {
  *  pause, the sanctions screen and an entry the network does not have. */
 const PREVIEW_ERRORS = [
   ...CLAIM,
-  ...parseAbi(['error SanctionedAddress(address who)', 'error EnforcedPause()', 'error FunctionDoesNotExist()']),
+  { type: 'error', name: 'SanctionedAddress', inputs: [{ name: 'who', type: 'address' }] },
+  { type: 'error', name: 'EnforcedPause', inputs: [] },
+  { type: 'error', name: 'FunctionDoesNotExist', inputs: [] },
 ] as Abi;
+
+/** viem's own decoding of a revert, found by the error's name and never by
+ *  its class: the apps and this package can hold two copies of viem, and a
+ *  class of one is not a class of the other (see `contractRevert.ts`). */
+function decodedRevert(e: unknown): { data?: { errorName?: string; args?: readonly unknown[] }; signature?: string } | null {
+  let node: unknown = e;
+  for (let depth = 0; node && typeof node === 'object' && depth < 6; depth++) {
+    if ((node as { name?: unknown }).name === 'ContractFunctionRevertedError') return node;
+    node = (node as { cause?: unknown }).cause;
+  }
+  return null;
+}
 
 /**
  * The decoded revert, when `e` is a contract revert whose reason this source
@@ -94,8 +108,7 @@ export function revertOf(e: unknown): Reverted | null {
     }
     return { errorName: data.slice(0, 10), args: [] };
   }
-  if (!(e instanceof BaseError)) return null;
-  const r = e.walk((x) => x instanceof ContractFunctionRevertedError) as ContractFunctionRevertedError | null;
+  const r = decodedRevert(e);
   if (!r) return null;
   // A revert this source reported without its reason (some wallets drop the
   // revert bytes) is not an answer: null, so the read moves to the next

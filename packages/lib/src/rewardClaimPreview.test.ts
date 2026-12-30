@@ -39,6 +39,11 @@ describe('revertOf', () => {
     const data = encodeErrorResult({ abi: ERRORS, errorName: 'InteractionRewardsSimulation', args: [5n, 1n, 30n] });
     expect(revertOf({ data })).toEqual({ errorName: 'InteractionRewardsSimulation', args: [5n, 1n, 30n] });
   });
+  it("reads viem's own decoding from another copy of viem, whose classes are not this package's", () => {
+    const inner = Object.assign(new Error('reverted'), { name: 'ContractFunctionRevertedError', data: { errorName: 'InteractionDayGlobalNotFinalized', args: [12n] } });
+    const err = Object.assign(new Error('call failed'), { name: 'ContractFunctionExecutionError', cause: inner });
+    expect(revertOf(err)).toEqual({ errorName: 'InteractionDayGlobalNotFinalized', args: [12n] });
+  });
   it('is null for a failure that never reached the contract', () => {
     expect(revertOf(new Error('fetch failed'))).toBeNull();
   });
