@@ -153,7 +153,7 @@ export default function HomeAuto({ account, pair, date, time, cap, rate }: Draft
       )}
       {gap > 0n && (
         <small>
-          {a('addRule')} <Help topic="lending/auto-lend" />
+          <span>{a('addRule')}</span> <Help topic="lending/auto-lend" />
         </small>
       )}
       {duplicate ? (
