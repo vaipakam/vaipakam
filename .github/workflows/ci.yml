@@ -801,7 +801,7 @@ jobs:
       # checkout fetched, so a job with `fetch-depth: 0` got another key.
       - name: Snapshot submodule SHAs (for content-based cache key)
         working-directory: contracts
-        run: git submodule foreach --quiet --recursive 'echo "$sha1 $displaypath"' > .submodule-state
+        run: git submodule status --recursive | sed 's/ ([^()]*)$//' > .submodule-state
 
       - name: Cache forge artifacts
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -859,7 +859,7 @@ jobs:
 
       - name: Snapshot submodule SHAs (for content-based cache key)
         working-directory: contracts
-        run: git submodule foreach --quiet --recursive 'echo "$sha1 $displaypath"' > .submodule-state
+        run: git submodule status --recursive | sed 's/ ([^()]*)$//' > .submodule-state
 
       - name: Restore the build contracts-build saved
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -1007,7 +1007,7 @@ jobs:
 
       - name: Snapshot submodule SHAs (for content-based cache key)
         working-directory: contracts
-        run: git submodule foreach --quiet --recursive 'echo "$sha1 $displaypath"' > .submodule-state
+        run: git submodule status --recursive | sed 's/ ([^()]*)$//' > .submodule-state
 
       - name: Restore the build contracts-build saved
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -1060,7 +1060,7 @@ jobs:
 
       - name: Snapshot submodule SHAs (for content-based cache key)
         working-directory: contracts
-        run: git submodule foreach --quiet --recursive 'echo "$sha1 $displaypath"' > .submodule-state
+        run: git submodule status --recursive | sed 's/ ([^()]*)$//' > .submodule-state
 
       - name: Restore the build contracts-build saved
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -1183,7 +1183,7 @@ jobs:
           python-version: '3.10'
 
       - name: Snapshot submodule SHAs (for content-based cache key)
-        run: git submodule foreach --quiet --recursive 'echo "$sha1 $displaypath"' > .submodule-state
+        run: git submodule status --recursive | sed 's/ ([^()]*)$//' > .submodule-state
 
       # Same cache key shape as contracts-fast — post-#1493 the shared
       # cache's sole downstream consumer IN THIS WORKFLOW
