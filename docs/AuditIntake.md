@@ -71,7 +71,7 @@ technical specification.
 
 | Holder | Address | Powers |
 |------|---------|--------|
-| Timelock (`VaipakamTimelock`, ≥48h on mainnet) | Contract | ERC-173 Diamond owner (facet cuts, owner-gated setters) and the role root `DEFAULT_ADMIN_ROLE` (grant / revoke every role, `transferAdmin`), plus `ADMIN_ROLE`, `UNPAUSER_ROLE`, oracle / risk / vault / KYC admin roles. Every action waits out the delay in public |
+| Timelock (`VaipakamTimelock`, ≥48h on mainnet) | Contract | ERC-173 Diamond owner (facet cuts, owner-gated setters) and the role root `DEFAULT_ADMIN_ROLE` (grant / revoke every role, `transferAdmin`), plus `ADMIN_ROLE`, `UNPAUSER_ROLE`, oracle / risk / vault admin roles. Every action waits out the delay in public |
 | Governance Safe | Multisig | Proposes Timelock operations. On the Diamond it holds only `EMERGENCY_REVOKER_ROLE`: remove a role from a hot key immediately — never the role root, never anything the Timelock holds |
 | Pauser / Guardian Safe | Multisig | `PAUSER_ROLE` (immediate pause, no unpause) and the Timelock's independent canceller |
 | Treasury | Multisig | Receives fee skim (`Yield Fee` on interest, 2% liquidation fallback) |

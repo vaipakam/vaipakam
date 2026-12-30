@@ -39,10 +39,7 @@ import {
 } from '../../contracts/useAcceptTerms';
 import { ensureAllowance, useTokenMeta } from '../../contracts/erc20';
 import { type ApprovalFlow, withApprovals } from '../../contracts/approvalFlow';
-import {
-  assertSignedFillKycEligibleLive,
-  assertSignedFillRiskAccessLive,
-} from '../../contracts/preflights';
+import { assertSignedFillRiskAccessLive } from '../../contracts/preflights';
 import { checkOpeningStep } from '../../contracts/openingChecks';
 import { ConsentLabel } from '../ConsentLabel';
 import { useReviewConsent } from '../../hooks/useReviewConsent';
@@ -248,25 +245,6 @@ export function SignedFillConfirm({
         others: [{ signer: signed.signer as `0x${string}` }],
         assets: [o.lendingAsset as `0x${string}`, o.collateralAsset as `0x${string}`],
         pulls: [{ token: payToken, amount: payAmount, symbol: payMeta.data?.symbol }],
-      });
-      // KYC gate (Codex #1145 round-3 P2): the materialized fill runs
-      // `_acceptOffer`'s `meetsKYCRequirement` for BOTH parties at the
-      // deal's numeraire value and reverts `KYCRequired` — preview it
-      // here, like the direct-accept signer previews its gates, so an
-      // ineligible party costs the taker no signature or approval. A
-      // no-op passthrough on the retail deploy (enforcement off); real
-      // on the KYC-enabled industrial forks. The lending amount is the
-      // role-aware effective principal `_acceptOffer` gates on (lender
-      // order ⇒ amountMax, borrower order ⇒ amount = headlineAmount).
-      await assertSignedFillKycEligibleLive({
-        publicClient,
-        diamondAddress: walletChain.diamondAddress,
-        maker: signed.signer as `0x${string}`,
-        taker: address,
-        lendingAsset: o.lendingAsset as `0x${string}`,
-        lendingAmount: headlineAmount,
-        collateralAsset: o.collateralAsset as `0x${string}`,
-        collateralAmount: BigInt(o.collateralAmount),
       });
       // Risk-access gate (Codex #1145 round-6 P2): the fill runs the
       // normal accept-time risk gates — the materialization gates the

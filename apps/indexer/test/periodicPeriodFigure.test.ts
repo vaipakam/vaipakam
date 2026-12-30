@@ -61,6 +61,7 @@ function scan(h: SqliteD1, logs: unknown[], figure: (block: bigint) => number) {
       if (req.functionName !== 'getLoanDetails') throw new Error(`unexpected ${req.functionName}`);
       return {
         status: 0, principal: 100n, collateralAmount: 200n, startTime: 1_000n, durationDays: 120n,
+        collateralAsset: '0xb', collateralTokenId: 0n, interestRateBps: 5n,
         lastPeriodicInterestSettledAt: BigInt(figure(req.blockNumber)),
       };
     },

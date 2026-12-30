@@ -32,13 +32,12 @@ import {LibTestCalmPair} from "../helpers/LibTestCalmPair.sol";
  *         are NOT mocked, Codex #2582 r1), as does the deployed `previewIntent`
  *         the keeper decides by. Admin writes are made as the account that holds
  *         each ROLE they require (resolved and verified, never assumed to be the
- *         ERC-173 owner), and the deployment's KYC posture is honoured: when
- *         enforcement is on, the throwaway actors are given the tier it requires.
+ *         ERC-173 owner).
  *
  *         Self-gates on `FORK_URL_BASE_SEPOLIA` like the other fork suites, and
  *         reads the Diamond from `FORK_DIAMOND` (defaulting to Base Sepolia's
  *         committed deployment artifact), the block from `FORK_BLOCK` (0 = latest) and
- *         the role holders from `FORK_ADMIN` / `FORK_RISK_ADMIN` / `FORK_KYC_ADMIN`
+ *         the role holders from `FORK_ADMIN` / `FORK_RISK_ADMIN`
  *         (each defaulting to the owner). The Solver curve is the chain's own,
  *         which must already be lit (precondition 2).
  */
@@ -66,8 +65,6 @@ interface IDiamondForProof {
     function owner() external view returns (address);
     function setPartialFillEnabled(bool) external;
     function hasRole(bytes32, address) external view returns (bool);
-    function isKYCEnforcementEnabled() external view returns (bool);
-    function updateKYCTier(address, uint8) external;
     function getPerkConfig(uint256) external view returns (uint256, uint32, uint256);
     function getUserVaultAddress(address) external view returns (address);
     function getRecycleBucket() external view returns (uint256);
@@ -137,13 +134,11 @@ contract PriorityRoutingLiveFork is Test {
     bytes32 internal constant T_PERK_PURCHASED = keccak256("PerkPurchased(address,uint256,uint256,uint256,uint64,uint256)");
 
     uint8 internal constant CAPACITY_EXHAUSTED = 22; // LibOfferMatch.IntentError.CapacityExhausted
-    uint8 internal constant KYC_TIER2 = 2; // LibVaipakam.KYCTier.Tier2
 
     IDiamondForProof internal d;
     uint256 internal price; // the price the credits are bought at
     address internal admin;
     address internal riskAdmin;
-    address internal kycAdmin;
     address internal solver;
     address internal flagged; // the intent owner who buys a credit and opts in
     address internal plain; // an intent owner who does not
@@ -171,7 +166,6 @@ contract PriorityRoutingLiveFork is Test {
         address own = d.owner();
         admin = vm.envOr("FORK_ADMIN", own);
         riskAdmin = vm.envOr("FORK_RISK_ADMIN", own);
-        kycAdmin = vm.envOr("FORK_KYC_ADMIN", own);
         require(d.hasRole(keccak256("ADMIN_ROLE"), admin), "FORK_ADMIN does not hold ADMIN_ROLE");
         require(d.hasRole(keccak256("RISK_ADMIN_ROLE"), riskAdmin), "FORK_RISK_ADMIN does not hold RISK_ADMIN_ROLE");
         // PRECONDITION, stated rather than normalised (Codex #2582 r5): the proof
@@ -208,14 +202,6 @@ contract PriorityRoutingLiveFork is Test {
 
         _openIntent(flagged);
         _openIntent(plain);
-    }
-
-    /// @dev The deployment's KYC posture is honoured, never switched off.
-    function _kyc(address who) internal {
-        if (!d.isKYCEnforcementEnabled()) return;
-        require(d.hasRole(keccak256("KYC_ADMIN_ROLE"), kycAdmin), "FORK_KYC_ADMIN does not hold KYC_ADMIN_ROLE");
-        vm.prank(kycAdmin);
-        d.updateKYCTier(who, KYC_TIER2);
     }
 
     /// @dev Buy `units` credits for `who` with exactly `units * price` VPFI from
@@ -275,7 +261,6 @@ contract PriorityRoutingLiveFork is Test {
     }
 
     function _openIntent(address who) internal {
-        _kyc(who);
         LibTestTerms.accept(address(d), who);
         ERC20Mock(lendAsset).mint(who, 10 * PRINCIPAL);
         vm.startPrank(who);
@@ -288,7 +273,6 @@ contract PriorityRoutingLiveFork is Test {
 
     function _postBorrower(string memory name) internal returns (uint256 offerId) {
         address b = makeAddr(name);
-        _kyc(b);
         LibTestTerms.accept(address(d), b);
         ERC20Mock(collAsset).mint(b, 1_000_000 ether);
         vm.prank(b);

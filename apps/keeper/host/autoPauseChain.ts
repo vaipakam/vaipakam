@@ -61,7 +61,6 @@ export const DIAMOND_ROLES: readonly { name: string; id: Hex }[] = [
     'ADMIN_ROLE',
     'PAUSER_ROLE',
     'UNPAUSER_ROLE',
-    'KYC_ADMIN_ROLE',
     'RISK_ADMIN_ROLE',
     'VAULT_ADMIN_ROLE',
     'WATCHER_ROLE',

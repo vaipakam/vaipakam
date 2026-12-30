@@ -18,7 +18,6 @@ import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {LibSaleSolvency} from "../libraries/LibSaleSolvency.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {LibOfferMatchExecute} from "../libraries/LibOfferMatchExecute.sol";
-import {LibTransactionValue} from "../libraries/LibTransactionValue.sol";
 
 /**
  * @title OfferAcceptTermsFacet
@@ -513,25 +512,5 @@ contract OfferAcceptTermsFacet is IVaipakamErrors {
     function requireStoredMatchable(uint256 lenderOfferId, uint256 borrowerOfferId) external view {
         if (msg.sender != address(this)) revert UnauthorizedCrossFacetCall();
         LibOfferMatchExecute.requireStoredMatchable(LibVaipakam.storageSlot(), lenderOfferId, borrowerOfferId);
-    }
-
-    /// @notice #627 — the KYC transaction value the accept applies to a loan
-    ///         opening from stored offer `offerId` at `lendingAmount`
-    ///         ({LibTransactionValue.ofOffer}), so an off-loan caller applies the
-    ///         SAME numeraire valuation the accept path uses.
-    /// @dev    Lets the ERC-4626 aggregator adapter screen its real
-    ///         principal's KYC at the exact value the Diamond would otherwise
-    ///         apply to the adapter, and the accept and intent previews ask
-    ///         it. Moved off `OfferAcceptFacet` (#4734, EIP-170 room),
-    ///         selector unchanged. Pure read; no state change.
-    /// @param  offerId       The counterparty (borrower) offer being filled.
-    /// @param  lendingAmount The loan principal for this fill.
-    /// @return valueNumeraire The transaction value, scaled to 1e18.
-    function calculateTransactionValueNumeraire(uint256 offerId, uint256 lendingAmount)
-        external
-        view
-        returns (uint256 valueNumeraire)
-    {
-        return LibTransactionValue.ofOffer(LibVaipakam.storageSlot().offers[offerId], lendingAmount);
     }
 }

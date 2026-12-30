@@ -62,13 +62,11 @@ Amounts and economic terms may vary only where the specific flow permits them. A
 - NFTs are treated as illiquid for collateral valuation and LTV purposes.
 - Users must explicitly consent when interacting with illiquid assets.
 
-### KYC And Sanctions
+### Sanctions And Opening Checks
 
 Normal loan initiation checks apply whenever a new counterparty enters a position. This includes:
 
-- jurisdiction compatibility
 - sanctions restrictions
-- KYC threshold checks
 - asset eligibility
 - illiquid-asset consent checks
 

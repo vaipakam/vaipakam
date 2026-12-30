@@ -9,7 +9,6 @@ import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
 import {RepayFacet} from "../src/facets/RepayFacet.sol";
 import {ClaimFacet} from "../src/facets/ClaimFacet.sol";
-import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 import {VaipakamNFTFacet} from "../src/facets/VaipakamNFTFacet.sol";
 import {PositionWorthFacet} from "../src/facets/PositionWorthFacet.sol";
 import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
@@ -47,10 +46,6 @@ contract PositionTokenPerSliceTest is SetupTest {
         ERC20Mock(mockERC20).mint(lender2, 100_000 ether);
         vm.prank(lender2);
         ERC20(mockERC20).approve(address(diamond), type(uint256).max);
-        vm.prank(lender2);
-        ProfileFacet(address(diamond)).setUserCountry("US");
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(lender2, LibVaipakam.KYCTier.Tier2);
 
         // Interest headroom for the two repayments.
         ERC20Mock(mockERC20).mint(borrower, 100_000 ether);

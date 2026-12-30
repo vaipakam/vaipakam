@@ -351,17 +351,7 @@ contract Scenario2b_ERC1155RentalLending is Test {
             abi.encode(uint8(18))
         );
 
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).setTradeAllowance("US", "US", true);
-        vm.prank(lender);
-        ProfileFacet(address(diamond)).setUserCountry("US");
-        vm.prank(borrower);
-        ProfileFacet(address(diamond)).setUserCountry("US");
 
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(lender, LibVaipakam.KYCTier.Tier2);
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(borrower, LibVaipakam.KYCTier.Tier2);
 
         vm.mockCall(
             address(diamond),

@@ -1503,11 +1503,6 @@
   },
   {
     "type": "error",
-    "name": "PrincipalNotKYCd",
-    "inputs": []
-  },
-  {
-    "type": "error",
     "name": "PrincipalSanctioned",
     "inputs": []
   },

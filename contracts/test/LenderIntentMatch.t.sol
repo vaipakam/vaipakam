@@ -145,7 +145,7 @@ contract LenderIntentMatchTest is SetupTest {
         LibTestTiming.waitOutIntentAge(address(diamond), lender, mockERC20, mockCollateralERC20); // #3443
     }
 
-    /// @dev Provision a borrower actor (KYC + country + approvals + balances).
+    /// @dev Provision a borrower actor (approvals + balances).
     function _newBorrower(string memory name) internal returns (address b) {
         b = makeAddr(name);
         ERC20Mock(mockERC20).mint(b, 1_000_000 ether);
@@ -154,10 +154,6 @@ contract LenderIntentMatchTest is SetupTest {
         ERC20(mockERC20).approve(address(diamond), type(uint256).max);
         vm.prank(b);
         ERC20(mockCollateralERC20).approve(address(diamond), type(uint256).max);
-        vm.prank(b);
-        ProfileFacet(address(diamond)).setUserCountry("US");
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(b, LibVaipakam.KYCTier.Tier2);
     }
 
     /// @dev Post an on-chain BORROWER offer: `principal` size, `coll` collateral
@@ -901,32 +897,6 @@ contract LenderIntentMatchTest is SetupTest {
             lender, mockERC20, mockCollateralERC20, 0, cp, PRINCIPAL
         );
         assertGt(loanId, 0, "fill succeeds - agrees with preview Ok");
-    }
-
-    /// #3744 — the holder of the borrower offer's token owns the borrower
-    /// side, so with KYC enforcement on the preview refuses a holder below
-    /// the tier, as the fill does, and clears once the holder's tier does.
-    function test_previewIntent_holderBelowKycTier_agreesWithTheFill() public {
-        _setIntent(MAX_EXPOSURE);
-        _fundIntent(PRINCIPAL);
-        address b = _newBorrower("bKycHolder");
-        uint256 cp = _postBorrower(b, PRINCIPAL, 2 * PRINCIPAL);
-        address h = makeAddr("kycHolder");
-        VaultFactoryFacet(address(diamond)).getOrCreateUserVault(h); // a payment never makes it
-        LibTestPositionNFT.move(address(diamond), OfferCancelFacet(address(diamond)).getOffer(cp).positionTokenId, h);
-        AdminFacet(address(diamond)).setKYCEnforcement(true);
-
-        LibOfferMatch.IntentPreviewResult memory r = _preview(solver, PRINCIPAL, cp);
-        assertFalse(r.ok, "preview refuses the holder's tier");
-        assertEq(uint8(r.intentError), uint8(LibOfferMatch.IntentError.AcceptGateBlocked), "accept gate");
-        vm.prank(solver);
-        vm.expectRevert();
-        OfferMatchIntentFacet(address(diamond)).matchIntent(lender, mockERC20, mockCollateralERC20, 0, cp, PRINCIPAL);
-
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(h, LibVaipakam.KYCTier.Tier2);
-        r = _preview(solver, PRINCIPAL, cp);
-        assertTrue(r.ok, "preview clears with the holder's tier");
     }
 
     // ── sale-vehicle counterparty (#951 v2, D3) — non-matchable via intent too ──

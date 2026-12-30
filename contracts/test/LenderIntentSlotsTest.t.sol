@@ -13,7 +13,6 @@ import {LendingBalanceFacet} from "../src/facets/LendingBalanceFacet.sol";
 import {LenderIntentViewFacet} from "../src/facets/LenderIntentViewFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
 import {RepayFacet} from "../src/facets/RepayFacet.sol";
-import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibOfferMatch} from "../src/libraries/LibOfferMatch.sol";
 import {LibMetricsTypes} from "../src/libraries/LibMetricsTypes.sol";
@@ -121,10 +120,6 @@ contract LenderIntentSlotsTest is SetupTest {
         ERC20(mockERC20).approve(address(diamond), type(uint256).max);
         vm.prank(b);
         ERC20(mockCollateralERC20).approve(address(diamond), type(uint256).max);
-        vm.prank(b);
-        ProfileFacet(address(diamond)).setUserCountry("US");
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(b, LibVaipakam.KYCTier.Tier2);
     }
 
     /// @dev A full-term borrower request asking `rateMin … rateMax`.

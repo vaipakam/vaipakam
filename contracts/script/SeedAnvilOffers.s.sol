@@ -6,7 +6,6 @@ import {console} from "forge-std/console.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
-import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 import {Deployments} from "./lib/Deployments.sol";
 import {OfferPostCommit} from "./lib/OfferPostCommit.sol";
 
@@ -31,7 +30,6 @@ import {OfferPostCommit} from "./lib/OfferPostCommit.sol";
  *
  *      Required env vars:
  *        - DEPLOYER_PRIVATE_KEY        : anvil account #0 (deployer; holds mocks supply)
- *        - ADMIN_PRIVATE_KEY  : anvil account #1 (admin; grants KYC tiers)
  *
  *      Hardcoded (Foundry's standard test keys):
  *        - LENDER_ANVIL_KEY    = anvil account #3
@@ -83,7 +81,6 @@ contract SeedAnvilOffers is Script {
         );
 
         uint256 deployerKey = vm.envUint("DEPLOYER_PRIVATE_KEY");
-        uint256 adminKey = vm.envUint("ADMIN_PRIVATE_KEY");
         address diamond = Deployments.readDiamond();
         address mUsdc = Deployments.readMockERC20A();
         address mWbtc = Deployments.readMockERC20B();
@@ -112,21 +109,6 @@ contract SeedAnvilOffers is Script {
         IERC20(mWbtc).transfer(borrower, BORROWER_COLLAT);
         vm.stopBroadcast();
 
-        // ── Step 2: Admin tags both sides Tier2 KYC ────────────────────
-        // KYC enforcement is OFF on retail deploys (per CLAUDE.md), so
-        // these calls are no-ops at the gate level. Setting the tier
-        // anyway keeps the user dashboard's "your KYC tier" view
-        // populated, as the positive-flow fixture
-        // (`positive-flows/PositiveFlowsBase.sol`) does.
-        vm.startBroadcast(adminKey);
-        ProfileFacet(diamond).updateKYCTier(lender, LibVaipakam.KYCTier.Tier2);
-        ProfileFacet(diamond).updateKYCTier(borrower, LibVaipakam.KYCTier.Tier2);
-        ProfileFacet(diamond).setTradeAllowance("US", "US", true);
-        vm.stopBroadcast();
-
-        _setCountryIfUnset(LENDER_ANVIL_KEY, lender, "US");
-        _setCountryIfUnset(BORROWER_ANVIL_KEY, borrower, "US");
-
         // ── Step 3: Lender creates the range offer ──────────────────────
         vm.startBroadcast(LENDER_ANVIL_KEY);
         IERC20(mUsdc).approve(diamond, LENDER_AMOUNT_MAX);
@@ -151,15 +133,6 @@ contract SeedAnvilOffers is Script {
         console.log("");
         console.log("Run the bot - it should fire matchOffers within one tick:");
         console.log("  cd ../vaipakam-keeper-bot && npm start");
-    }
-
-    function _setCountryIfUnset(uint256 key, address acct, string memory code) internal {
-        address diamond = Deployments.readDiamond();
-        bytes32 existing = keccak256(bytes(ProfileFacet(diamond).getUserCountry(acct)));
-        if (existing != keccak256("")) return;
-        vm.startBroadcast(key);
-        ProfileFacet(diamond).setUserCountry(code);
-        vm.stopBroadcast();
     }
 
     function _lenderOfferParams(address mUsdc, address mWbtc)

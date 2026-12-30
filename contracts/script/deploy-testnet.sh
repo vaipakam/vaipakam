@@ -327,8 +327,9 @@ Phases (mirror mainnet phase-for-phase except pause-rehearsal):
                      Then ConfigureSanctionsOracle, and
                      ConfigureRateReference (mock rate sources and a
                      series per liquid mock asset, #3337). It proposes the
-                     series; run it once more by hand, 15 minutes later or
-                     after the reference's delay, to open them.
+                     series; a second run, at least 15 minutes later, opens
+                     them. The deploy plan holds that run and its read-back;
+                     a deploy without the plan runs it by hand.
   handover         — Rotate roles + ownership to governance topology.
                      Requires --confirm-i-have-multisig-ready
   handover-gate    — Read-only live exit gate (HandoverGate.s.sol): the
@@ -1769,7 +1770,7 @@ EOF
     forge script script/ConfigureRateReference.s.sol \
       --rpc-url "$RPC" --broadcast --slow
     require_broadcast_ok ConfigureRateReference.s.sol
-    echo "  · Rate reference series are PROPOSED, not open. In 15 minutes (or after the reference's delay) run:"
+    echo "  · Rate reference series are PROPOSED, not open. The deploy plan opens them in a later step; without the plan, run in 15 minutes:"
     echo "      forge script script/ConfigureRateReference.s.sol --rpc-url \$RPC --broadcast --slow"
   else
     echo "  · ConfigureRateReference skipped: no testnet mock rig on $CHAIN_SLUG (run --phase testnet-mocks first, then re-run it by hand)"

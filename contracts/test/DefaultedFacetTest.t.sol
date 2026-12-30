@@ -83,7 +83,6 @@ import {SwapAttemptFacet} from "../src/facets/SwapAttemptFacet.sol";
 import {LibFallback} from "../src/libraries/LibFallback.sol";
 import {LibNumeraireValue} from "../src/libraries/LibNumeraireValue.sol";
 import {ForcedSalePreviewFacet} from "../src/facets/ForcedSalePreviewFacet.sol";
-import {InteractionRewardsFacet} from "../src/facets/InteractionRewardsFacet.sol";
 import {ForcedSaleFacet} from "../src/facets/ForcedSaleFacet.sol";
 import {SaleFloorFacet} from "../src/facets/SaleFloorFacet.sol";
 import {TreasuryFeeFacet} from "../src/facets/TreasuryFeeFacet.sol";
@@ -147,7 +146,6 @@ contract DefaultedFacetTest is Test {
     address mockIlliquidERC20; // Illiquid asset
     address mockNft721; // Rentable NFT
     address mockZeroExProxy;
-    uint256 constant KYC_THRESHOLD_USD = 2000 * 1e18;
     uint256 constant BASIS_POINTS = 10000;
     uint256 constant RENTAL_BUFFER_BPS = 500;
     uint256 constant MIN_HEALTH_FACTOR = 150 * 1e16; // 1.5 scaled
@@ -544,29 +542,6 @@ contract DefaultedFacetTest is Test {
         mockOraclePrice(mockERC20, 1e8, 8); // $1 price, 8 decimals
         mockOraclePrice(mockCollateralERC20, 1e8, 8); // $1 price, 8 decimals
 
-        // Set trade allowance (assume allowed)
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).setTradeAllowance("US", "FR", true);
-
-        // Set user countries (for sanctions)
-        vm.prank(lender);
-        ProfileFacet(address(diamond)).setUserCountry("US");
-        vm.prank(borrower);
-        ProfileFacet(address(diamond)).setUserCountry("US");
-
-        // Set KYC (Tier2 = full KYC; also sets legacy kycVerified = true)
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(lender, LibVaipakam.KYCTier.Tier2);
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(borrower, LibVaipakam.KYCTier.Tier2);
-        // Give the diamond itself and the test contract Tier2 KYC.
-        // Needed because internal cross-facet liquidation calls set msg.sender = diamond,
-        // and the test contract (address(this)) acts as liquidator in direct calls.
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(address(diamond), LibVaipakam.KYCTier.Tier2);
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(address(this), LibVaipakam.KYCTier.Tier2);
-
         // Mock RiskFacet for HF and LTV
         // For successful: HF 2e18 (2.0), LTV 6666 (66.66% for 1000/1500)
         vm.mockCall(
@@ -699,7 +674,7 @@ contract DefaultedFacetTest is Test {
             ),
             abi.encode(1e8, 8) // Even if illiquid, for calc
         );
-        // Mock price for NFT principal asset (needed for KYC USD check in triggerDefault)
+        // Mock price for NFT principal asset
         vm.mockCall(
             LibTestPriceGuard.guardOf(address(diamond)),
             abi.encodeWithSelector(
@@ -826,6 +801,7 @@ contract DefaultedFacetTest is Test {
             type(uint64).max
         );
 
+        if (_losePriceBeforeAccept) _noValue(lendingAsset);
         LibAcceptTestSigner.signAndAccept(address(diamond), borrower, borrowerPk, offerId);
 
         // Assume loanId = 1 (first loan)
@@ -1593,169 +1569,6 @@ contract DefaultedFacetTest is Test {
         DefaultedFacet(address(diamond)).triggerDefault(loanId, sellQuote, defaultAdapterCalls());
     }
 
-    function testTriggerDefaultRequiresKYCForHighValue() public {
-        // README §16 Phase 1 default is pass-through; flip enforcement on
-        // so the tiered-KYC revert path is exercised.
-        AdminFacet(address(diamond)).setKYCEnforcement(true);
-        // Create high-value loan (>2k USD, assume $1 price -> 3000 ether > 2k)
-        uint256 loanId = createAndAcceptOffer(
-            mockERC20,
-            mockCollateralERC20,
-            LibVaipakam.AssetType.ERC20,
-            3000 ether,
-            6000 ether, // #998 S15: was 4500 (below ~5294 floor for 3000 lending)
-            30,
-            0,
-            0
-        );
-
-        // Warp past grace
-        vm.warp(block.timestamp + 31 days + 1);
-        // Downgrade lender KYC to Tier0 (no KYC) — loan principal > $1k triggers KYC check
-        ProfileFacet(address(diamond)).updateKYCTier(lender, LibVaipakam.KYCTier.Tier0);
-
-        uint256 sellQuote = defaultQuote(address(diamond), loanId);
-        vm.prank(lender);
-        vm.expectRevert(IVaipakamErrors.KYCRequired.selector);
-        DefaultedFacet(address(diamond)).triggerDefault(loanId, sellQuote, defaultAdapterCalls());
-    }
-
-    /// @dev #2083 — the view reports the same verdict the default applies:
-    ///      admitted while enforcement is off, refused with `KYCRequired()`'s
-    ///      exact revert data once it is on and the lender falls short of the
-    ///      tier, and admitted again when the lender's tier covers the value.
-    /// @dev #2083 — the default values the loan by the KYC thresholds' own
-    ///      rule, principal PLUS collateral: a principal under the tier-0 line
-    ///      whose collateral takes the total over it is refused for a tier-0
-    ///      lender, as the accept that opened it would have been.
-    function testDefaultKycAdmissionCountsCollateral() public {
-        uint256 loanId = createAndAcceptOffer(
-            mockERC20,
-            mockCollateralERC20,
-            LibVaipakam.AssetType.ERC20,
-            600 ether,
-            1200 ether,
-            30,
-            0,
-            0
-        );
-        ProfileFacet(address(diamond)).updateKYCTier(lender, LibVaipakam.KYCTier.Tier0);
-        AdminFacet(address(diamond)).setKYCEnforcement(true);
-
-        (bool admitted, bytes memory refusal) =
-            DefaultedFacet(address(diamond)).defaultKycAdmission(loanId);
-        assertFalse(admitted, "principal + collateral over tier 0: refused");
-        assertEq(refusal, abi.encodeWithSelector(IVaipakamErrors.KYCRequired.selector));
-
-        ProfileFacet(address(diamond)).updateKYCTier(lender, LibVaipakam.KYCTier.Tier1);
-        (admitted,) = DefaultedFacet(address(diamond)).defaultKycAdmission(loanId);
-        assertTrue(admitted, "tier 1 covers the total: admitted");
-    }
-
-    function testDefaultKycAdmissionMatchesTriggerDefault() public {
-        uint256 loanId = createAndAcceptOffer(
-            mockERC20,
-            mockCollateralERC20,
-            LibVaipakam.AssetType.ERC20,
-            3000 ether,
-            6000 ether,
-            30,
-            0,
-            0
-        );
-        ProfileFacet(address(diamond)).updateKYCTier(lender, LibVaipakam.KYCTier.Tier0);
-
-        (bool admitted, bytes memory refusal) =
-            DefaultedFacet(address(diamond)).defaultKycAdmission(loanId);
-        assertTrue(admitted, "enforcement off: admitted");
-        assertEq(refusal.length, 0);
-
-        AdminFacet(address(diamond)).setKYCEnforcement(true);
-        (admitted, refusal) = DefaultedFacet(address(diamond)).defaultKycAdmission(loanId);
-        assertFalse(admitted, "lender below tier: refused");
-        assertEq(refusal, abi.encodeWithSelector(IVaipakamErrors.KYCRequired.selector));
-
-        vm.warp(block.timestamp + 31 days + 1);
-        uint256 sellQuote = defaultQuote(address(diamond), loanId);
-        vm.expectRevert(refusal);
-        DefaultedFacet(address(diamond)).triggerDefault(loanId, sellQuote, defaultAdapterCalls());
-
-        ProfileFacet(address(diamond)).updateKYCTier(lender, LibVaipakam.KYCTier.Tier2);
-        (admitted, refusal) = DefaultedFacet(address(diamond)).defaultKycAdmission(loanId);
-        assertTrue(admitted, "lender tier covers the value: admitted");
-        assertEq(refusal.length, 0);
-    }
-
-    /// @dev The lender position moves to a new holder; that holder's tier
-    ///      decides both the read and the default, and the tier of the wallet
-    ///      that opened the loan and of the sender decide neither.
-    function _kycFollowsTheHolder(uint256 loanId, uint256 daysPast) internal {
-        address holder = makeAddr("lenderPositionHolder");
-        LibTestPositionNFT.move(
-            address(diamond), LoanFacet(address(diamond)).getLoanDetails(loanId).lenderTokenId, holder
-        );
-        // This suite's Diamond has no reward facet, and the default moves the
-        // reward entry with the lender position.
-        vm.mockCall(
-            address(diamond),
-            abi.encodeWithSelector(InteractionRewardsFacet.repointRewardEntryInternal.selector),
-            ""
-        );
-        AdminFacet(address(diamond)).setKYCEnforcement(true);
-        vm.warp(block.timestamp + daysPast * 1 days);
-        uint256 sellQuote = defaultQuote(address(diamond), loanId);
-
-        // The holder below the tier: refused, with the opener cleared.
-        (bool admitted, bytes memory refusal) = DefaultedFacet(address(diamond)).defaultKycAdmission(loanId);
-        assertFalse(admitted, "read: the holder's tier decides");
-        vm.expectRevert(refusal);
-        DefaultedFacet(address(diamond)).triggerDefault(loanId, sellQuote, defaultAdapterCalls());
-
-        // The holder cleared: admitted, with the opener and the sender not.
-        ProfileFacet(address(diamond)).updateKYCTier(holder, LibVaipakam.KYCTier.Tier2);
-        ProfileFacet(address(diamond)).updateKYCTier(lender, LibVaipakam.KYCTier.Tier0);
-        (admitted,) = DefaultedFacet(address(diamond)).defaultKycAdmission(loanId);
-        assertTrue(admitted, "read: the cleared holder is admitted");
-        vm.prank(makeAddr("unverifiedSender"));
-        DefaultedFacet(address(diamond)).triggerDefault(loanId, sellQuote, defaultAdapterCalls());
-        assertEq(
-            uint8(LoanFacet(address(diamond)).getLoanDetails(loanId).status),
-            uint8(LibVaipakam.LoanStatus.Defaulted),
-            "the default agrees with the read"
-        );
-    }
-
-    function testDefaultKyc_followsTheLenderPositionsHolder() public {
-        uint256 loanId = createAndAcceptOffer(
-            mockERC20, mockCollateralERC20, LibVaipakam.AssetType.ERC20, 3000 ether, 6000 ether, 30, 0, 0
-        );
-        _kycFollowsTheHolder(loanId, 34);
-    }
-
-    function testDefaultKyc_rentalFollowsTheLenderPositionsHolder() public {
-        uint256 loanId = createAndAcceptOffer(
-            mockNft721, mockERC20, LibVaipakam.AssetType.ERC721, 100 ether, 1500 ether, 30, 1, 1
-        );
-        _kycFollowsTheHolder(loanId, 34);
-    }
-
-    /// @dev #2083 — an illiquid principal is worth 0, which the gate always
-    ///      admits, so the view admits a lender below every tier.
-    function testDefaultKycAdmissionIlliquidPrincipalAdmitted() public {
-        mockOracleLiquidity(mockERC20, LibVaipakam.LiquidityStatus.Illiquid);
-        uint256 loanId = createAndAcceptOffer(
-            mockERC20, mockIlliquidERC20, LibVaipakam.AssetType.ERC20,
-            5000 ether, 7500 ether, 30, 0, 0
-        );
-        AdminFacet(address(diamond)).setKYCEnforcement(true);
-        ProfileFacet(address(diamond)).updateKYCTier(lender, LibVaipakam.KYCTier.Tier0);
-        (bool admitted, bytes memory refusal) =
-            DefaultedFacet(address(diamond)).defaultKycAdmission(loanId);
-        assertTrue(admitted);
-        assertEq(refusal.length, 0);
-        mockOracleLiquidity(mockERC20, LibVaipakam.LiquidityStatus.Liquid);
-    }
-
     function testIsLoanDefaultable() public {
         uint256 loanId = createAndAcceptOffer(
             mockERC20,
@@ -2370,6 +2183,65 @@ contract DefaultedFacetTest is Test {
         );
     }
 
+    /// @dev #3979 — a default that sells nothing reads no value of the loan:
+    ///      a rental ends although its prepay asset can't be valued.
+    function testTriggerDefault_rentalNeedsNoValue() public {
+        uint256 loanId = createAndAcceptOffer(
+            mockNft721, mockERC20, LibVaipakam.AssetType.ERC721, 10 ether, 0, 30, 1, 1
+        );
+        vm.warp(block.timestamp + 33 days + 3);
+        _noValue(mockERC20);
+        DefaultedFacet(address(diamond)).triggerDefault(loanId, 0, defaultAdapterCalls());
+        assertEq(IERC4907(mockNft721).userOf(1), address(0), "renter cleared");
+        assertEq(
+            uint8(LoanFacet(address(diamond)).getLoanDetails(loanId).status), uint8(LibVaipakam.LoanStatus.Defaulted)
+        );
+    }
+
+    /// @dev #3979 — the same for a loan that opened illiquid and pays in kind.
+    function testTriggerDefault_inKindNeedsNoValue() public {
+        mockOracleLiquidity(mockERC20, LibVaipakam.LiquidityStatus.Illiquid);
+        uint256 loanId = createAndAcceptOffer(
+            mockERC20, mockIlliquidERC20, LibVaipakam.AssetType.ERC20, 1000 ether, 1500 ether, 30, 0, 0
+        );
+        mockOracleLiquidity(mockERC20, LibVaipakam.LiquidityStatus.Liquid);
+        vm.warp(block.timestamp + 33 days + 3);
+        _noValue(mockERC20);
+        DefaultedFacet(address(diamond)).triggerDefault(loanId, 0, defaultAdapterCalls());
+        (address claimAsset, uint256 claimAmount, ) =
+            ClaimViewFacet(address(diamond)).getClaimableAmount(loanId, true);
+        assertEq(claimAsset, mockIlliquidERC20);
+        assertEq(claimAmount, 1500 ether, "the lender takes the collateral");
+    }
+
+    /// @dev #3979 — opening is different: a loan on two liquid assets is not
+    ///      opened while one of them can't be valued.
+    function testOpening_refusedWhileTheLendingAssetHasNoValue() public {
+        uint256 before = vm.snapshotState();
+        this.openPriced(false);
+        vm.revertToState(before);
+        vm.expectRevert(bytes("no price"));
+        this.openPriced(true);
+    }
+
+    function openPriced(bool priceLost) external {
+        _losePriceBeforeAccept = priceLost;
+        createAndAcceptOffer(
+            mockERC20, mockCollateralERC20, LibVaipakam.AssetType.ERC20, 1000 ether, 2000 ether, 30, 0, 0
+        );
+    }
+
+    /// @dev Set by {openPriced}: the lending asset loses its price between the
+    ///      posting and the accept.
+    bool private _losePriceBeforeAccept;
+
+    /// @dev `asset` still answers Liquid, but its price read refuses.
+    function _noValue(address asset) internal {
+        vm.mockCallRevert(
+            address(diamond), abi.encodeWithSelector(OracleFacet.getAssetPrice.selector, asset), bytes("no price")
+        );
+    }
+
     /// @dev An ERC-20 loan priced at opening, past its grace period.
     function _pastGraceLoan() internal returns (uint256 loanId) {
         loanId = createAndAcceptOffer(
@@ -2715,8 +2587,8 @@ contract DefaultedFacetTest is Test {
     ///      same dynamic liquidator incentive (6% − slippage, capped 3%) the HF
     ///      liquidation paths pay, so permissionless default-triggering stays
     ///      economically motivated. Previously the time-default swap paid the
-    ///      caller nothing. As a Tier-2 close-out the bonus is NOT sanctions/
-    ///      KYC-gated on the caller (see the facet note), so an arbitrary keeper
+    ///      caller nothing. As a Tier-2 close-out the bonus is NOT gated
+    ///      on the caller (see the facet note), so an arbitrary keeper
     ///      earns it.
     function test_TriggerDefault_LiquidSwapPaysCallerIncentive() public {
         uint256 loanId = createAndAcceptOffer(
@@ -3023,104 +2895,6 @@ contract DefaultedFacetTest is Test {
         assertGt(claimAmount, 0, "Lender should have prepay claim");
         assertFalse(claimed);
         vm.clearMockedCalls();
-    }
-
-    /// @dev Tests triggerDefault ERC20 path when principal liquidity is Illiquid (skips KYC check).
-    ///      The KYC check in the ERC20 branch should be skipped for illiquid principal assets.
-    ///      We need to keep the principalAsset oracle returning Illiquid during triggerDefault too.
-    function testTriggerDefaultERC20IlliquidPrincipalSkipsKYC() public {
-        // Create loan with both assets illiquid
-        mockOracleLiquidity(mockERC20, LibVaipakam.LiquidityStatus.Illiquid);
-        uint256 loanId = createAndAcceptOffer(
-            mockERC20, mockIlliquidERC20, LibVaipakam.AssetType.ERC20,
-            5000 ether, 7500 ether, 30, 0, 0
-        );
-        // Keep mockERC20 (principalAsset) as Illiquid during triggerDefault so KYC is skipped.
-        // Only restore the checkLiquidityOnActiveNetwork mock for collateral check.
-        // Actually collateral is mockIlliquidERC20 which is already Illiquid.
-
-        // Downgrade lender KYC to Tier0 — shouldn't matter since principal is illiquid
-        ProfileFacet(address(diamond)).updateKYCTier(lender, LibVaipakam.KYCTier.Tier0);
-
-        vm.warp(block.timestamp + 33 days + 3);
-
-        // Should NOT revert with KYCRequired because illiquid principal is valued at $0
-        uint256 sellQuote = defaultQuote(address(diamond), loanId);
-        DefaultedFacet(address(diamond)).triggerDefault(loanId, sellQuote, defaultAdapterCalls());
-
-        LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(loanId);
-        assertEq(uint8(loan.status), uint8(LibVaipakam.LoanStatus.Defaulted));
-
-        // Restore KYC and mocks
-        ProfileFacet(address(diamond)).updateKYCTier(lender, LibVaipakam.KYCTier.Tier2);
-        mockOracleLiquidity(mockERC20, LibVaipakam.LiquidityStatus.Liquid);
-    }
-
-    /// @dev Tests triggerDefault NFT rental path where prepayAsset is illiquid (skips KYC check).
-    function testTriggerDefaultNFTRentalIlliquidPrepaySkipsKYC() public {
-        // Create NFT rental with mockERC20 as prepay asset but mock it illiquid for KYC check
-        uint256 loanId = createAndAcceptOffer(
-            mockNft721, mockERC20, LibVaipakam.AssetType.ERC721,
-            100 ether, 1500 ether, 30, 1, 1
-        );
-
-        // After loan creation, set prepay liquidity to Illiquid for KYC bypass
-        vm.mockCall(
-            address(diamond),
-            abi.encodeWithSelector(OracleFacet.checkLiquidity.selector, mockERC20),
-            abi.encode(LibVaipakam.LiquidityStatus.Illiquid)
-        );
-        vm.mockCall(
-            address(diamond),
-            abi.encodeWithSelector(OracleFacet.liquidityAnswer.selector, mockERC20),
-            abi.encode(LibVaipakam.LiquidityStatus.Illiquid, address(0))
-        );
-
-        // Downgrade lender KYC
-        ProfileFacet(address(diamond)).updateKYCTier(lender, LibVaipakam.KYCTier.Tier0);
-
-        vm.warp(block.timestamp + 33 days + 3);
-
-        // Should NOT revert with KYCRequired because illiquid prepay asset is valued at $0
-        deal(mockERC20, address(diamond), 5000 ether);
-        deal(mockCollateralERC20, address(diamond), 5000 ether);
-        MockVaultWithdraw.deliversAll(address(diamond));
-        vm.mockCall(address(diamond), abi.encodeWithSelector(VaultFactoryFacet.vaultSetRentalUser.selector), abi.encode(true));
-        vm.mockCall(address(diamond), abi.encodeWithSelector(VaipakamNFTFacet.updateNFTStatus.selector), "");
-
-        uint256 sellQuote = defaultQuote(address(diamond), loanId);
-        DefaultedFacet(address(diamond)).triggerDefault(loanId, sellQuote, defaultAdapterCalls());
-
-        LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(loanId);
-        assertEq(uint8(loan.status), uint8(LibVaipakam.LoanStatus.Defaulted));
-
-        // Restore
-        ProfileFacet(address(diamond)).updateKYCTier(lender, LibVaipakam.KYCTier.Tier2);
-        vm.clearMockedCalls();
-    }
-
-    /// @dev Tests triggerDefault NFT rental KYC required when prepay is liquid and high value.
-    function testTriggerDefaultNFTRentalKYCRequiredForLiquidPrepay() public {
-        // Phase 1 pass-through default — enable enforcement for this path.
-        AdminFacet(address(diamond)).setKYCEnforcement(true);
-        uint256 loanId = createAndAcceptOffer(
-            mockNft721, mockERC20, LibVaipakam.AssetType.ERC721,
-            100 ether, 1500 ether, 30, 1, 1
-        );
-
-        // Downgrade lender KYC
-        ProfileFacet(address(diamond)).updateKYCTier(lender, LibVaipakam.KYCTier.Tier0);
-
-        vm.warp(block.timestamp + 33 days + 3);
-
-        // prepayAmount = 100*30 = 3000 ether, price $1 → $3000 > KYC threshold $2000
-        // With Tier0 KYC, should revert
-        uint256 sellQuote = defaultQuote(address(diamond), loanId);
-        vm.expectRevert(IVaipakamErrors.KYCRequired.selector);
-        DefaultedFacet(address(diamond)).triggerDefault(loanId, sellQuote, defaultAdapterCalls());
-
-        // Restore
-        ProfileFacet(address(diamond)).updateKYCTier(lender, LibVaipakam.KYCTier.Tier2);
     }
 
     /// @dev Tests triggerDefault liquid path where interestRecovered > interestPortion (capping).

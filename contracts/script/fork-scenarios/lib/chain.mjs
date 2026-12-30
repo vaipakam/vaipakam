@@ -138,7 +138,6 @@ export async function resolveLive() {
   VENUE_UNAVAILABLE = idx < 0 ? 'is not in the Diamond\'s live adapter list' : disabled ? 'is registered but DISABLED (isSwapAdapterDisabled = true)' : null;
   VENUE_ROUTE = VENUE_UNAVAILABLE ? null : [{ adapterIdx: BigInt(idx), data: '0x' }];
   POSTURE = {
-    kycEnforced: await readD(view('isKYCEnforcementEnabled', [], 'bool')),
     sanctionsOracle: await readD(view('getSanctionsOracle', [], 'address')),
   };
 }

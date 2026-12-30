@@ -2291,7 +2291,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
       // blocker `_acceptOffer` reverts on, in the accept's own order,
       // so the reason it names is the one the transaction would hit
       // first. Placed here rather than after the signature for the
-      // reason the KYC preflight gives: re-reading is free, a wasted
+      // reason the signed-fill preflights give: re-reading is free, a wasted
       // signature and approval is not.
       //
       // It is deliberately the LAST gate before signing. The checks

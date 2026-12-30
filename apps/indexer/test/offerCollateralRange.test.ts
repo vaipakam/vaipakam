@@ -302,7 +302,7 @@ describe('the heal lanes run LAST in the pass (#2382 r2/r6)', () => {
     expect(p).toMatch(/\?, 0, 1, \?, \?, \?, \?, \?, \?, \?, \?, \?, \?, \?, \?, \?, \?\)`/);
   });
 
-  it('records each offer’s market link from its events, never from the unpinned read (#4147)', () => {
+  it('records each offer’s market link from its events, never from the later read (#4147)', () => {
     const p = fn('async function processOfferLogs(');
     // Creation: the companion event's link goes into both inserts (detail and stub).
     expect(p).toContain("if (log.eventName === 'OfferCreatedDetails') {");

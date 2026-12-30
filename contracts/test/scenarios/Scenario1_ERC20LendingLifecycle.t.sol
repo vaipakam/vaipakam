@@ -317,16 +317,6 @@ contract Scenario1_ERC20LendingLifecycle is Test {
         vm.prank(borrower); ERC20(mockUsdc).approve(address(diamond), type(uint256).max);
         vm.prank(borrower); ERC20(mockWeth).approve(address(diamond), type(uint256).max);
 
-        // Country and KYC setup
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).setTradeAllowance("US", "US", true);
-        vm.prank(lender);  ProfileFacet(address(diamond)).setUserCountry("US");
-        vm.prank(borrower); ProfileFacet(address(diamond)).setUserCountry("US");
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(lender, LibVaipakam.KYCTier.Tier2);
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(borrower, LibVaipakam.KYCTier.Tier2);
-
         // Risk params for WETH collateral
         vm.prank(owner);
         RiskFacet(address(diamond)).updateRiskParams(mockWeth, 8000);

@@ -323,17 +323,6 @@ contract Scenario8_BorrowerPreclose is Test {
         vm.prank(borrower);    ERC20(mockCollateralERC20).approve(address(diamond), type(uint256).max);
         vm.prank(newBorrower); ERC20(mockCollateralERC20).approve(address(diamond), type(uint256).max);
 
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).setTradeAllowance("US", "US", true);
-        vm.prank(lender);      ProfileFacet(address(diamond)).setUserCountry("US");
-        vm.prank(borrower);    ProfileFacet(address(diamond)).setUserCountry("US");
-        vm.prank(newBorrower); ProfileFacet(address(diamond)).setUserCountry("US");
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(lender, LibVaipakam.KYCTier.Tier2);
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(borrower, LibVaipakam.KYCTier.Tier2);
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(newBorrower, LibVaipakam.KYCTier.Tier2);
 
         vm.prank(owner);
         RiskFacet(address(diamond)).updateRiskParams(mockERC20, 8000);
@@ -356,12 +345,6 @@ contract Scenario8_BorrowerPreclose is Test {
         vm.prank(lender);      ERC20(mockCollateralERC20).approve(lenderVault, type(uint256).max);
         vm.prank(borrower);    ERC20(mockCollateralERC20).approve(borrowerVault, type(uint256).max);
         vm.prank(newBorrower); ERC20(mockCollateralERC20).approve(newBorrowerVault, type(uint256).max);
-
-        // Set diamond's country and KYC (needed for cross-facet offer creation in Option 3)
-        vm.prank(address(diamond));
-        ProfileFacet(address(diamond)).setUserCountry("US");
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(address(diamond), LibVaipakam.KYCTier.Tier2);
 
         // Create active loan: lender creates Lender offer, borrower accepts
         vm.prank(lender);

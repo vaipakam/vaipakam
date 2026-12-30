@@ -360,7 +360,7 @@ contract Scenario2_NFTRentalLending is Test {
         mockOracleLiquidity(mockUsdc, LibVaipakam.LiquidityStatus.Liquid);
         mockOracleLiquidity(mockNft721, LibVaipakam.LiquidityStatus.Illiquid);
         mockOraclePrice(mockUsdc, 1e8, 8); // $1 with 8 decimals
-        // Mock NFT price for DefaultedFacet KYC check (principalAsset = NFT)
+        // Mock NFT price (principalAsset = NFT)
         mockOraclePrice(mockNft721, 1e8, 8);
         // Mock decimals() on the NFT contract (DefaultedFacet calls IERC20Metadata.decimals on principalAsset)
         vm.mockCall(
@@ -368,20 +368,6 @@ contract Scenario2_NFTRentalLending is Test {
             abi.encodeWithSelector(IERC20Metadata.decimals.selector),
             abi.encode(uint8(18))
         );
-
-        // Country setup and trade allowance
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).setTradeAllowance("US", "US", true);
-        vm.prank(lender);
-        ProfileFacet(address(diamond)).setUserCountry("US");
-        vm.prank(borrower);
-        ProfileFacet(address(diamond)).setUserCountry("US");
-
-        // KYC Tier2 for both
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(lender, LibVaipakam.KYCTier.Tier2);
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(borrower, LibVaipakam.KYCTier.Tier2);
 
         // Mock RiskFacet: HF 2e18, LTV 5000
         vm.mockCall(

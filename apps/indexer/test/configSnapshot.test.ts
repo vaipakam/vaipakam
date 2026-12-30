@@ -171,9 +171,7 @@ describe('configSnapshot', () => {
       'NFTStatusUpdated',
       'PrepayListingUpdated',
       // Per-user admin events — they never change the served bundle.
-      'KYCTierUpdated',
       'KeeperAccessUpdated',
-      'TradeAllowanceSet',
     ]) {
       expect(isConfigEventName(name), name).toBe(false);
     }

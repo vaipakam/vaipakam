@@ -83,7 +83,7 @@ describe('intentProbeVerdict', () => {
     for (const refusal of ['AssetPaused', null]) {
       expect(intentProbeVerdict({ ok: false, intentError: 34, matchError: 0, refusal })).toBe('tooBig');
     }
-    // Collateral, the risk gate, the accept gate (KYC tier), capacity: too big.
+    // Collateral, the risk gate, capacity: too big.
     expect(intentProbeVerdict({ ok: false, intentError: 0, matchError: 6, refusal: '' })).toBe('tooBig');
     expect(intentProbeVerdict({ ok: false, intentError: 0, matchError: 9, refusal: '' })).toBe('tooBig');
     expect(intentProbeVerdict({ ok: false, intentError: 20, matchError: 0, refusal: '' })).toBe('tooBig');
@@ -151,7 +151,7 @@ describe('searchIntentFill', () => {
   });
 
   it('an upper-bound refusal past the collateral gate moves the search down (Codex #2807 r1)', async () => {
-    // Collateral covers fills up to 700, the accept gate's KYC tier only up to
+    // Collateral covers fills up to 700, the risk gate only up to
     // 200: the largest viable fill is 200, not lo.
     const sent: bigint[] = [];
     const r = await searchIntentFill(

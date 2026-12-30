@@ -17,8 +17,6 @@ import {VaultFactoryFacet} from "./VaultFactoryFacet.sol";
 import {LibReadyBalance} from "../libraries/LibReadyBalance.sol";
 import {LibOfferAdmission} from "../libraries/LibOfferAdmission.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
-import {LibCompliance} from "../libraries/LibCompliance.sol";
-import {LibTransactionValue} from "../libraries/LibTransactionValue.sol";
 import {LibOfferRefund} from "../libraries/LibOfferRefund.sol";
 import {LegalFacet} from "./LegalFacet.sol";
 import {NumeraireValueFacet} from "./NumeraireValueFacet.sol";
@@ -28,7 +26,6 @@ import {OfferPriceGuardFacet} from "./OfferPriceGuardFacet.sol";
 import {CadenceAdmissionFacet} from "./CadenceAdmissionFacet.sol";
 import {CollateralConcentrationFacet} from "./CollateralConcentrationFacet.sol";
 import {OracleFacet} from "./OracleFacet.sol";
-import {ProfileFacet} from "./ProfileFacet.sol";
 import {ReferralFacet} from "./ReferralFacet.sol";
 import {SaleAdmissionFacet} from "./SaleAdmissionFacet.sol";
 
@@ -47,8 +44,7 @@ import {SaleAdmissionFacet} from "./SaleAdmissionFacet.sol";
  *      `AcceptError` enum stay defined on `OfferAcceptFacet` (their ABI home is
  *      unchanged, so consumers keep referencing `OfferAcceptFacet.AcceptPreview`
  *      / `.AcceptError`); this facet returns and populates those qualified
- *      types. The KYC numeraire value is the accept's own rule,
- *      {LibTransactionValue.ofOffer}, on the same offer value (#4734).
+ *      types.
  */
 contract OfferPreviewFacet {
     /// @notice The offer does not exist (zero creator).
@@ -60,8 +56,7 @@ contract OfferPreviewFacet {
      *         precondition order so the frontend can explain (and pre-empt) a
      *         revert, and carries the projected principal / rate / collateral /
      *         residual-refund / LIF estimate for quoting.
-     * @dev Moved verbatim from `OfferAcceptFacet.previewAccept` (#980); the only
-     *      change is the KYC value read (now the public cross-facet view). The
+     * @dev Moved verbatim from `OfferAcceptFacet.previewAccept` (#980). The
      *      risk-access gate is still surfaced separately via
      *      `RiskPreviewFacet.previewOfferAcceptBlock`, which the frontend consults
      *      alongside this preview.
@@ -297,7 +292,7 @@ contract OfferPreviewFacet {
             preview.errorCode = OfferAcceptFacet.AcceptError.OfferPartiallyFilled;
             return preview;
         }
-        // #195 — GTT lazy-expiry, before sanctions / pause / KYC.
+        // #195 — GTT lazy-expiry, before sanctions / pause.
         if (LibVaipakam.offerExpiryPassed(offer.expiresAt)) {
             preview.errorCode = OfferAcceptFacet.AcceptError.OfferExpired;
             return preview;
@@ -309,7 +304,7 @@ contract OfferPreviewFacet {
         }
         // #1503 PR-A (Codex #1505 r2 + r3 ordering) — mirror `_acceptOffer`'s
         // live-maturity gate for a sale vehicle at ITS position: immediately
-        // after the expiry gate, BEFORE sanctions / pause / consent / KYC.
+        // after the expiry gate, BEFORE sanctions / pause / consent.
         // First-failure parity is the point of this chain — a legacy GTC
         // vehicle past maturity that also trips a later check must preview
         // the classifier the transaction will actually revert with.
@@ -350,47 +345,12 @@ contract OfferPreviewFacet {
             preview.errorCode = OfferAcceptFacet.AcceptError.AssetPaused;
             return preview;
         }
-        // Country-pair check — only fires when countries differ AND the
-        // pair is not allowed. On retail (`canTradeBetween` pure-true),
-        // this branch is unreachable; left in for the industrial fork.
-        {
-            string memory _creatorCountry = ProfileFacet(address(this))
-                .getUserCountry(offer.creator);
-            string memory _acceptorCountry = ProfileFacet(address(this))
-                .getUserCountry(acceptor);
-            if (
-                keccak256(abi.encodePacked(_creatorCountry))
-                    != keccak256(abi.encodePacked(_acceptorCountry))
-                    && !LibVaipakam.canTradeBetween(
-                        _creatorCountry,
-                        _acceptorCountry
-                    )
-            ) {
-                preview.errorCode =
-                    OfferAcceptFacet.AcceptError.CountriesNotCompatible;
-                return preview;
-            }
-        }
         // Defensive creator-consent check — mirrors `_acceptOffer`.
         if (!offer.creatorRiskAndTermsConsent) {
             preview.errorCode =
                 OfferAcceptFacet.AcceptError.RiskAndTermsConsentRequired;
             return preview;
         }
-        // KYC threshold — both sides must clear the tier gate at the projected
-        // transaction value.
-        {
-            // #4734 — the accept's own rule on the same offer value, stored
-            // or not ({LibTransactionValue.ofOffer}).
-            uint256 _valueNumeraire = LibTransactionValue.ofOffer(offer, preview.effectivePrincipal);
-            // #3744 — the accept's own rule: creator, the offer token's
-            // holder and the acceptor.
-            if (!LibCompliance.offerPartiesMeetKYC(offer.creator, offerHolder, acceptor, _valueNumeraire)) {
-                preview.errorCode = OfferAcceptFacet.AcceptError.KYCRequired;
-                return preview;
-            }
-        }
-
         // #1835 (Codex #1891 F25) — the GENERIC self-trade refusal, which this
         // surface was missing entirely. `_acceptOffer` resolves roles and
         // reverts `SelfTradeForbidden` when `lender == borrower` (`:1111`);
@@ -405,8 +365,8 @@ contract OfferPreviewFacet {
         // the advice was unactionable in the same way every other misordering on
         // this PR was.
         //
-        // Positioned exactly where the accept raises it: after KYC, before the
-        // vault floor and the stale comparison.
+        // Positioned exactly where the accept raises it: before the stale
+        // comparison.
         // #3744 — the accept also refuses the holder of the offer's token
         // taking its own offer, so the preview does too.
         if (acceptor == offer.creator || acceptor == _holderOf(offer)) {
@@ -429,8 +389,8 @@ contract OfferPreviewFacet {
         //
         // ORDERED LAST AMONG THE REFUSALS NOTHING CAN CURE, mirroring
         // `_acceptOffer`. Every classifier above — expiry, the sale branch's
-        // status / maturity / solvency, sanctions, asset-pause, country,
-        // risk-consent, KYC — is both more structural AND actionable, where
+        // status / maturity / solvency, sanctions, asset-pause,
+        // risk-consent — is both more structural AND actionable, where
         // this one is not: it tells the seller to relist, and
         // `_boundListingExpiry`, `createLoanSaleOffer` and `OfferCreateFacet`
         // each REFUSE that relist in the states they describe, so the advice

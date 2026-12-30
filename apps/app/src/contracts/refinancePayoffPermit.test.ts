@@ -15,6 +15,7 @@ import {
   hashTypedData,
   keccak256,
   toBytes,
+  zeroAddress,
   type Hex,
 } from 'viem';
 // The Permit2 approval step is the ERC-20 module's; the attach test drives
@@ -32,6 +33,7 @@ vi.mock('./loanLive', async (orig) => ({
   graceEndOf: (_live: unknown, grace: bigint) => 10_000n + grace,
 }));
 
+import { copy } from '../content/copy';
 import {
   attachRefinancePayoffPermit,
   ensurePermit2Approval,
@@ -138,12 +140,23 @@ describe('lastFillableMoment', () => {
   });
 });
 
+/** The posted request 42 of loan 7, as `getOfferDetails` gives it. */
+const POSTED = {
+  creator: HOLDER,
+  refinanceTargetLoanId: 7n,
+  amount: 1_000n,
+  expiresAt: 5_000n,
+  durationDays: 365n,
+};
+
 describe('readPayoffQuote — permit route (#1558, #3042)', () => {
   const VIEW = [TOKEN, 1_000n, 1_100n, 30n, 130n, HOLDER, 130n, 1n, 2_000n, false, true] as const;
   const quote = (offerId: bigint, extra: Record<string, unknown> = {}) => {
-    const readContract = vi.fn(async (_r: { args: readonly unknown[] }) => VIEW);
+    const readContract = vi.fn(async (r: { functionName: string; args: readonly unknown[]; blockNumber?: bigint }) =>
+      r.functionName === 'getOfferDetails' ? POSTED : VIEW,
+    );
     const q = readPayoffQuote({
-      publicClient: { readContract } as never,
+      publicClient: { readContract, getBlockNumber: async () => 90n } as never,
       diamond: DIAMOND,
       live: {} as never,
       loanId: 7n,
@@ -173,7 +186,10 @@ describe('readPayoffQuote — permit route (#1558, #3042)', () => {
       growth: 100n,
       lastFillable: 4_999n,
     });
-    expect(readContract.mock.calls[0][0].args).toEqual([7n, 42n, 4_999n]);
+    expect(readContract.mock.calls.map(([c]) => [c.functionName, c.args, c.blockNumber])).toEqual([
+      ['getOfferDetails', [42n], 90n],
+      ['getRefinancePayoff', [7n, 42n, 4_999n], 90n],
+    ]);
   });
 
   it('before posting, sizes the share with the fee at the REQUEST’s term', async () => {
@@ -209,9 +225,11 @@ describe('readPayoffQuote — permit route (#1558, #3042)', () => {
 
 describe('readPostedShare: a permit is signed only for a figure the borrower has seen', () => {
   const read = (walletShareBy: bigint, reviewed: bigint, head = 90n) => {
-    const readContract = vi.fn(async (_r: Record<string, unknown>) => [
-      TOKEN, 1_000n, 1_100n, 30n, walletShareBy, HOLDER, 0n, 0n, 0n, false, true,
-    ]);
+    const readContract = vi.fn(async (r: Record<string, unknown>) =>
+      r.functionName === 'getOfferDetails'
+        ? POSTED
+        : [TOKEN, 1_000n, 1_100n, 30n, walletShareBy, HOLDER, 0n, 0n, 0n, false, true],
+    );
     const r = readPostedShare({
       publicClient: { readContract, getBlockNumber: async () => head } as never,
       diamond: DIAMOND,
@@ -227,7 +245,7 @@ describe('readPostedShare: a permit is signed only for a figure the borrower has
   it('signs the figure of the posted request, also when it is lower', async () => {
     const { r, readContract } = read(130n, 130n);
     await expect(r).resolves.toEqual({ kind: 'sign', maxAmount: 130n });
-    expect(readContract.mock.calls[0][0]).toMatchObject({ args: [7n, 42n, 4_999n], blockNumber: 90n });
+    expect(readContract.mock.calls[1][0]).toMatchObject({ args: [7n, 42n, 4_999n], blockNumber: 90n });
     await expect(read(120n, 130n).r).resolves.toEqual({ kind: 'sign', maxAmount: 120n });
   });
 
@@ -239,6 +257,55 @@ describe('readPostedShare: a permit is signed only for a figure the borrower has
     const { r, readContract } = read(130n, 130n, 89n);
     await expect(r).rejects.toThrow();
     expect(readContract).not.toHaveBeenCalled();
+  });
+});
+
+describe('a posted request’s figures come from a block that has the request', () => {
+  // A provider of several nodes: each answers its own head. The request was
+  // posted in block 90; of a request it doesn't know the contract answers with
+  // the old loan's own term, a smaller figure (60).
+  const provider = (heads: bigint[], request: (block: bigint) => unknown = () => POSTED) => {
+    let i = 0;
+    const next = () => heads[Math.min(i++, heads.length - 1)];
+    return {
+      getBlockNumber: async () => next(),
+      readContract: async (r: { functionName: string; blockNumber?: bigint }) => {
+        const block = r.blockNumber ?? 80n;
+        if (r.functionName === 'getOfferDetails') {
+          return block >= 90n ? request(block) : { ...POSTED, creator: zeroAddress, refinanceTargetLoanId: 0n };
+        }
+        const share = block >= 90n ? 130n : 60n;
+        return [TOKEN, 1_000n, 1_100n, 30n, share, HOLDER, share, 1n, 4_999n, false, true];
+      },
+    } as never;
+  };
+  const quote = (publicClient: never) =>
+    readPayoffQuote({
+      publicClient, diamond: DIAMOND, live: {} as never, loanId: 7n, offerId: 42n, chainNow: 1_000n,
+      expiresAt: 5_000n, graceSeconds: 3_000n, route: 'permit', requestAmount: 1_000n, termDays: 365,
+      lifTerms: { firstPeriodBps: 20, firstPeriodDays: 30, yearlyBps: 10_000, yearlyLimitBps: 10_000 },
+    });
+
+  it('for the pending card and its “sign again”, asks on past a node that is behind', async () => {
+    await expect(quote(provider([80n, 91n]))).resolves.toMatchObject({ bound: 130n });
+  });
+
+  it('gives no figure when no node has the request', async () => {
+    await expect(quote(provider([80n]))).rejects.toThrow(copy.refinance.permit.quoteUnread);
+  });
+
+  it('gives no figure for a request that is another loan’s, or has other terms than those shown', async () => {
+    await expect(quote(provider([91n], () => ({ ...POSTED, refinanceTargetLoanId: 8n })))).rejects.toThrow();
+    for (const other of [{ amount: 900n }, { expiresAt: 5_001n }, { durationDays: 30n }]) {
+      await expect(quote(provider([91n], () => ({ ...POSTED, ...other })))).rejects.toThrow();
+    }
+  }, 20_000);
+
+  it('for the form and the batch, holds to the same rule from the posting on', async () => {
+    const share = (publicClient: never) =>
+      readPostedShare({ publicClient, diamond: DIAMOND, loanId: 7n, offerId: 42n, deadline: 4_999n, postedIn: 90n, reviewed: 130n });
+    await expect(share(provider([80n, 90n]))).resolves.toEqual({ kind: 'sign', maxAmount: 130n });
+    await expect(share(provider([91n], () => ({ ...POSTED, creator: zeroAddress })))).rejects.toThrow();
   });
 });
 

@@ -8,9 +8,10 @@
  * moved, and one states the days a rental has left where another loan states
  * its principal. So the row never takes a figure from these events: each event
  * of {@link LIVE_LOAN_FIGURE_EVENTS} is answered by the loan's own record, read
- * at the END of the event's block, and all five figures are written as they
- * stand there. A re-scan of the block reads and writes the same. Where the node
- * can't answer for that block, the loan's newest record is taken instead.
+ * at the END of the event's block, and every figure is written as they
+ * stand there, by the one rule for figures (`loanFigures.ts`). A re-scan of the
+ * block reads and writes the same. Where the node can't answer for that block,
+ * the loan is read at the pass's settled block instead.
  *
  * Not here, because their own handlers write the figures: the steps whose event
  * states the new total in the row's own terms (an addition of collateral, a
@@ -20,10 +21,11 @@
  * The figures a loan OPENED with (`init_*`) are never touched by any of this.
  */
 import { redactedError } from '@vaipakam/lib/errorDescription';
-import type { Address, PublicClient } from 'viem';
+import { zeroAddress, type Address, type PublicClient } from 'viem';
 import { DIAMOND_LOAN_DETAILS_ABI } from './diamondAbi';
 import type { Env } from './env';
-import { LAST_EVENT_SET, UNKNOWN_POSITION, lastEventBinds, readPosition } from './lastEvent';
+import { LAST_EVENT_SET, lastEventBinds, readPosition } from './lastEvent';
+import { FIGURES_BLOCK_SET, FIGURES_NOT_LATER, loanFigureBinds, loanFigureValues, loanFiguresSet, type LoanFigures } from './loanFigures';
 import { LOAN_STATUS } from './loanLifecycleGuard';
 import { affords, type Cost, type TickBudget } from './subrequestBudget';
 import { MAX_FAILED_ROWS } from './workRotation';
@@ -47,47 +49,39 @@ export function changesLiveLoanFigures(eventName: string, args: Record<string, u
   return NAMES.has(eventName) && !(eventName === 'CollateralConsolidated' && args.isLenderSide === true);
 }
 
-interface LoanFigures {
-  principal: bigint;
-  collateralAmount: bigint;
-  startTime: bigint;
-  durationDays: bigint;
-  /** The contract's own stored figure. Events announce the period's end with
-   *  paused time counted in, which every reader of the column adds itself. */
-  lastPeriodicInterestSettledAt: bigint;
-  status: number;
-}
+type LoanRead = LoanFigures & { status: number; lender: Address };
 
 type Reader = Pick<PublicClient, 'readContract'>;
 
-async function readFigures(client: Reader, diamond: Address, loanId: number, block?: bigint): Promise<LoanFigures> {
+async function readFigures(client: Reader, diamond: Address, loanId: number, block: bigint): Promise<LoanRead> {
   return (await client.readContract({
     address: diamond,
     abi: DIAMOND_LOAN_DETAILS_ABI,
     functionName: 'getLoanDetails',
     args: [BigInt(loanId)],
     blockNumber: block,
-  })) as unknown as LoanFigures;
+  })) as unknown as LoanRead;
 }
 
-const figureBinds = (f: LoanFigures) =>
-  [f.principal.toString(), f.collateralAmount.toString(), Number(f.startTime), Number(f.durationDays)] as const;
-
-const isOpen = (f: LoanFigures) =>
-  Number(f.status) === LOAN_STATUS.Active || Number(f.status) === LOAN_STATUS.FallbackPending;
+/** Open as the chain shows it at the block read. Before a loan exists the
+ *  record is empty, and its status reads as Active: no lender, no loan. */
+const isOpen = (f: LoanRead) =>
+  f.lender !== zeroAddress &&
+  (Number(f.status) === LOAN_STATUS.Active || Number(f.status) === LOAN_STATUS.FallbackPending);
 
 /**
  * Write the loan's figures as they stand at the end of `block`. Returns
  * whether a row was written.
  *
  * A node that keeps no state for an older block must not hold the whole
- * network's index, so a failed read is asked again without a block. That
- * record is as new or newer, which is what the row is to say; its block can't
- * be named, so the row says unknown. When the loan has closed since, the
- * newest record states no open loan's figures: the row stays, and the closing
- * event writes its status. The closed periods only move forward: a step read
- * again never takes them back behind a newer row. Only when neither read answers does this THROW, so
- * the scan stops before its cursor moves and reads the block again.
+ * network's index, so a failed read is asked again at `settled`, the settled
+ * block this pass works to: as late or later, named, and one the network won't
+ * replace. Its figures are recorded as of that block, and the events between
+ * are applied without them. When the loan has closed by then, that record
+ * states no open loan's figures: the row stays, and the closing event writes
+ * its status. When that read fails too this THROWS, so the scan stops before
+ * its cursor moves and reads the block again. The network's newest block is
+ * never asked: what it says can still be replaced, with no event to correct it.
  */
 export async function writeLiveLoanFigures(
   client: Reader,
@@ -96,33 +90,31 @@ export async function writeLiveLoanFigures(
   chainId: number,
   loanId: number,
   block: bigint,
+  settled: bigint,
   now: number,
 ): Promise<boolean> {
-  let figures: LoanFigures;
-  let at = readPosition(block);
-  let newest = false;
+  let figures: LoanRead;
+  let of = block;
   try {
     figures = await readFigures(client, diamond, loanId, block);
   } catch (err) {
+    if (!(settled > block)) throw err;
     console.warn(
-      `[liveLoanFigures] loan ${loanId} on chain ${chainId} could not be read at block ${block}; reading its newest record`,
+      `[liveLoanFigures] loan ${loanId} on chain ${chainId} could not be read at block ${block}; reading it at the settled block ${settled}`,
       redactedError(err),
     );
-    figures = await readFigures(client, diamond, loanId);
+    figures = await readFigures(client, diamond, loanId, settled);
     if (!isOpen(figures)) return false;
-    at = UNKNOWN_POSITION;
-    newest = true;
+    of = settled;
   }
   const written = await env.DB.prepare(
     `UPDATE loans
-       SET principal = ?, collateral_amount = ?, start_time = ?, duration_days = ?,
-           last_period_settled_at = CASE
-             WHEN last_event_block IS NULL OR last_event_block <= COALESCE(?, last_event_block) THEN ?
-             ELSE last_period_settled_at END,
+       SET ${loanFiguresSet('principal', 'collateral_asset', 'collateral_token_id', 'collateral_amount', 'interest_rate_bps', 'start_time', 'duration_days', 'last_period_settled_at')},
            updated_at = ?, ${LAST_EVENT_SET}
      WHERE chain_id = ? AND loan_id = ?`,
   )
-    .bind(...figureBinds(figures), newest ? null : Number(block), Number(figures.lastPeriodicInterestSettledAt), now, ...lastEventBinds(at), chainId, loanId)
+    // The row's last event is this block's, wherever its figures were read.
+    .bind(...loanFigureBinds(of, ...loanFigureValues(figures)), now, ...lastEventBinds(readPosition(block)), chainId, loanId)
     .run();
   return (written.meta?.changes ?? 0) > 0;
 }
@@ -146,7 +138,7 @@ export const FIGURE_REREAD_GIVE_UP_SEC = 86_400;
 
 const MARK_COST: Cost = { external: 0, d1Queries: 2 };
 const SELECT_COST: Cost = { external: 0, d1Queries: 2 };
-const ROW_COST: Cost = { external: 1, d1Queries: 2 };
+const ROW_COST: Cost = { external: 1, d1Queries: 3 };
 
 async function saveMark(db: Env['DB'], chainId: number, kind: string, value: number, now: number): Promise<void> {
   await db
@@ -166,8 +158,9 @@ async function saveMark(db: Env['DB'], chainId: number, kind: string, value: num
  * block before it closed, which is what its row last said of it while open. A
  * closed loan the chain no longer shows open there is left as it is.
  *
- * It writes only what differs, and does not move the row's last event: no event
- * changed the loan here. Returns how many rows changed.
+ * It does not move the row's last event: no event changed the loan here. The
+ * block it read is recorded with the figures, whether or not they differed.
+ * Returns how many rows changed.
  */
 export async function rereadLoanFigures(
   client: Reader,
@@ -246,17 +239,28 @@ async function rereadOne(
 ): Promise<boolean> {
   const open = row.status === 'active';
   if (!open && !row.terminal_block) return false;
-  const figures = await readFigures(client, diamond, row.loan_id, open ? atBlock : BigInt(row.terminal_block!) - 1n);
+  const at = open ? atBlock : BigInt(row.terminal_block!) - 1n;
+  const figures = await readFigures(client, diamond, row.loan_id, at);
   // Only what the chain shows of the loan while it was open: a closed row whose
   // recorded closing block is late (a repaired one) is not given closed figures.
   if (!isOpen(figures)) return false;
+  const values = loanFigureValues(figures);
   const written = await env.DB.prepare(
     `UPDATE loans /* last-event: unchanged — the loan's own record read again, no event changed it here */
-       SET principal = ?, collateral_amount = ?, start_time = ?, duration_days = ?, updated_at = ?
-     WHERE chain_id = ? AND loan_id = ? AND status = ?
-       AND (principal <> ? OR collateral_amount <> ? OR start_time IS NOT ? OR duration_days IS NOT ?)`,
+       SET ${loanFiguresSet('principal', 'collateral_asset', 'collateral_token_id', 'collateral_amount', 'interest_rate_bps', 'start_time', 'duration_days', 'last_period_settled_at')}, updated_at = ?
+     WHERE chain_id = ? AND loan_id = ? AND status = ? AND ${FIGURES_NOT_LATER}
+       AND (principal IS NOT ? OR collateral_asset IS NOT ? OR collateral_token_id IS NOT ? OR collateral_amount IS NOT ?
+            OR interest_rate_bps IS NOT ? OR start_time IS NOT ? OR duration_days IS NOT ? OR last_period_settled_at IS NOT ?)`,
   )
-    .bind(...figureBinds(figures), now, chainId, row.loan_id, row.status, ...figureBinds(figures))
+    .bind(...loanFigureBinds(at, ...values), now, chainId, row.loan_id, row.status, Number(at), ...values)
     .run();
-  return (written.meta?.changes ?? 0) > 0;
+  if ((written.meta?.changes ?? 0) > 0) return true;
+  await env.DB.prepare(
+    `UPDATE loans /* last-event: unchanged — the figures already stood as read, only the block they are of is recorded */
+       SET ${FIGURES_BLOCK_SET}
+     WHERE chain_id = ? AND loan_id = ? AND status = ?`,
+  )
+    .bind(Number(at), chainId, row.loan_id, row.status)
+    .run();
+  return false;
 }

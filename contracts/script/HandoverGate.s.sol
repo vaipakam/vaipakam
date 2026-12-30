@@ -1129,7 +1129,6 @@ contract HandoverGate is Script {
         if (role == LibAccessControl.ADMIN_ROLE) return "ADMIN_ROLE";
         if (role == LibAccessControl.PAUSER_ROLE) return "PAUSER_ROLE";
         if (role == LibAccessControl.UNPAUSER_ROLE) return "UNPAUSER_ROLE";
-        if (role == LibAccessControl.KYC_ADMIN_ROLE) return "KYC_ADMIN_ROLE";
         if (role == LibAccessControl.RISK_ADMIN_ROLE) return "RISK_ADMIN_ROLE";
         if (role == LibAccessControl.VAULT_ADMIN_ROLE) return "VAULT_ADMIN_ROLE";
         if (role == LibAccessControl.WATCHER_ROLE) return "WATCHER_ROLE";

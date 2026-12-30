@@ -264,26 +264,6 @@ contract PauseGatingTest is SetupTest {
 
     // ── ProfileFacet ────────────────────────────────────────────────────────
 
-    function test_pause_setUserCountry() public {
-        vm.expectRevert(LibPausable.EnforcedPause.selector);
-        ProfileFacet(address(diamond)).setUserCountry("US");
-    }
-
-    function test_pause_setTradeAllowance() public {
-        vm.expectRevert(LibPausable.EnforcedPause.selector);
-        ProfileFacet(address(diamond)).setTradeAllowance("US", "FR", true);
-    }
-
-    function test_pause_updateKYCTier() public {
-        vm.expectRevert(LibPausable.EnforcedPause.selector);
-        ProfileFacet(address(diamond)).updateKYCTier(address(0), LibVaipakam.KYCTier.Tier0);
-    }
-
-    function test_pause_updateKYCThresholds() public {
-        vm.expectRevert(LibPausable.EnforcedPause.selector);
-        ProfileFacet(address(diamond)).updateKYCThresholds(0, 0);
-    }
-
     function test_pause_setKeeperAccess() public {
         vm.expectRevert(LibPausable.EnforcedPause.selector);
         ProfileFacet(address(diamond)).setKeeperAccess(true);
