@@ -432,6 +432,7 @@ async function check(data: Data, action: Action) {
 export async function previewAuto(d: Data, a: Action) {
   return (await check(d, a)).review
 }
+export const autoConfirmed = 'Confirmed. Close to refresh balances and rules.'
 export async function sendAuto(
   d: Data,
   a: Action,
@@ -465,7 +466,7 @@ export async function sendAuto(
     return takeOutcome(receipt.logs, diamond, d.account, review.vault, assets[d.coin], a.amount)
   return review.token
     ? 'Approval confirmed. Review Add funds to move funds. Unused approval remains until spent or reset.'
-    : 'Confirmed. Close to refresh balances and rules.'
+    : autoConfirmed
 }
 
 // The index records lending capacity independently of the network switches.

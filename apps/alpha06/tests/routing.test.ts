@@ -240,3 +240,13 @@ test('Home Auto-lend keeps the UTC deadline across funding days and requires a c
  for(const ltv of [0,6001,NaN])assert.equal(plan('2027-01-02T09:00:00',ltv),undefined)
  for(const min of [0n,9n,101n])assert.equal(plan('2027-01-02T09:00:00',4500,min),undefined)
 })
+
+import { suggestedFill } from '../src/orderBook.ts'
+test('Home keeps smaller loans eligible and refuses a cap below the market floor', () => {
+  const plan = (cap: bigint) => homeRule(pairs[0], '2027-01-10', Date.parse('2027-01-01T00:00Z'),
+    cap, suggestedFill(cap, 100n), 300, 4500, 6000, 100n, 60n)
+  assert.equal(plan(95n), undefined)
+  assert.equal(plan(100n)?.min, 100n)
+  assert.equal(plan(250n)?.min, 100n)
+  assert.equal(plan(501n)?.min, 126n)
+})
