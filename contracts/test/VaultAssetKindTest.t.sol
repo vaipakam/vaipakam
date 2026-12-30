@@ -119,8 +119,6 @@ contract VaultAssetKindTest is SetupTest {
         setupHelper();
         (acct, acctPk) = makeAddrAndKey("kindOwner");
         vault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(acct);
-        vm.prank(acct);
-        ProfileFacet(address(diamond)).setUserCountry("US");
         nft = new KindNft721();
         multi = new KindNft1155();
         mockOracleLiquidity(address(nft), LibVaipakam.LiquidityStatus.Illiquid);

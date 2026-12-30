@@ -45,7 +45,7 @@ After a normal deploy, the deployer EOA holds:
 
 - `DEFAULT_ADMIN_ROLE` + 9 sub-roles (`ADMIN_ROLE`,
   `RISK_ADMIN_ROLE`, `VAULT_ADMIN_ROLE`, `PAUSER_ROLE`,
-  `KYC_ADMIN_ROLE`, etc.) — see [AccessControlFacet.sol](../../contracts/src/facets/AccessControlFacet.sol)
+  etc.) — see [AccessControlFacet.sol](../../contracts/src/facets/AccessControlFacet.sol)
 - ERC-173 ownership (LibDiamond owner) — controls `diamondCut` (facet
   swaps) and the implementation slot for the per-user vault proxies
 
@@ -111,9 +111,6 @@ can), so a compromised
 Pauser Safe cannot block its own removal. It cannot unpause (that is
 `UNPAUSER_ROLE`, on the Timelock), so a compromised Pauser Safe cannot
 re-enable a contract the incident team froze.
-
-`KYC_ADMIN_ROLE` is no longer an ops-Safe role: `Handover.s.sol` gives it
-to the Timelock, and KYC enforcement is off on the retail deploy anyway.
 
 | Threshold | Signers |
 |---|---|
@@ -355,7 +352,7 @@ PAUSER_SAFE=$PAUSER_ADDRESS
 ADMIN=$ADMIN_ADDRESS
 ROOT=0x0000000000000000000000000000000000000000000000000000000000000000
 
-for role in DEFAULT_ADMIN_ROLE ADMIN_ROLE UNPAUSER_ROLE KYC_ADMIN_ROLE \
+for role in DEFAULT_ADMIN_ROLE ADMIN_ROLE UNPAUSER_ROLE \
             RISK_ADMIN_ROLE VAULT_ADMIN_ROLE \
             PAUSER_ROLE EMERGENCY_REVOKER_ROLE; do
   HASH=$([ "$role" = DEFAULT_ADMIN_ROLE ] && echo $ROOT || cast keccak "$role")
@@ -376,7 +373,6 @@ Expected end-state:
 | DEFAULT_ADMIN_ROLE | ✓ | — | — | — |
 | ADMIN_ROLE | ✓ | — | — | — |
 | UNPAUSER_ROLE | ✓ | — | — | — |
-| KYC_ADMIN_ROLE | ✓ | — | — | — |
 | RISK_ADMIN_ROLE | ✓ | — | — | — |
 | VAULT_ADMIN_ROLE | ✓ | — | — | — |
 | PAUSER_ROLE | — | — | ✓ | — |

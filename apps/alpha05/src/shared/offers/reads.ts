@@ -58,36 +58,10 @@ export type OfferState = (typeof OFFER_STATES)[number];
 export { ACCEPT_ERRORS, acceptErrorName, type AcceptErrorName };
 
 /** The signed-order codes (#3552): reported only by
- *  `previewSignedOfferAccept`, the preview of a signed order's fill. */
+ *  `previewSignedOfferAccept`, the preview of a signed order's fill. Should
+ *  one arrive from `previewAccept`, which never reports them, it reads as a
+ *  refusal this build cannot name. */
 const SIGNED_ONLY: ReadonlySet<AcceptErrorName> = new Set<AcceptErrorName>([
-  'SignedOfferMalformed',
-  'SignedOfferDeadlinePassed',
-  'SignedOfferNonceUsed',
-  'SignedOfferConsumed',
-  'SignedOfferBadSignature',
-  'SignedOfferUnsupportedShape',
-  'SignedOfferMakerShort',
-  'SignedOfferBelowMinimumValue',
-  'SignedOfferBelowCancelFloor',
-  'SignedOfferFeeAboveCap',
-  'SignedOfferTakerNotAllowed',
-  'SignedOfferCoSignatureInvalid',
-  'SignedOfferTakerNotListed',
-  'SignedOfferTakerListAndTaker',
-  'SignedOfferOpenTimeWithoutTaker',
-  'SignedOfferListTimeWithoutBoth',
-  'SignedOfferOpenTimeNotAfterListTime',
-  'SignedOfferListNotYetOpen',
-  'SignedOfferSettingsChanged',
-  'SignedOfferPriceLimitMalformed',
-]);
-
-/** Codes this build reads with `previewAccept` and that call never reports:
- *  the retired vault-version code (#3204) and the signed-offer codes (#3552).
- *  Should one arrive from that call it reads as a refusal this build cannot
- *  name; the signed codes are stated only for a signed order's preview. */
-const NOT_FROM_PREVIEW_ACCEPT: ReadonlySet<AcceptErrorName> = new Set<AcceptErrorName>([
-  'RetiredVaultUpgradeRequired',
   'SignedOfferMalformed',
   'SignedOfferDeadlinePassed',
   'SignedOfferNonceUsed',
@@ -114,8 +88,7 @@ const NOT_FROM_PREVIEW_ACCEPT: ReadonlySet<AcceptErrorName> = new Set<AcceptErro
  *  never reports reads as `Unrecognised`, every other code as itself.
  *  `signed` is true when the code came from a signed order's preview. */
 export function statedAcceptError(code: AcceptErrorName, signed = false): AcceptErrorName {
-  if (signed && SIGNED_ONLY.has(code)) return code;
-  return NOT_FROM_PREVIEW_ACCEPT.has(code) ? 'Unrecognised' : code;
+  return !signed && SIGNED_ONLY.has(code) ? 'Unrecognised' : code;
 }
 
 export interface AcceptPreview {

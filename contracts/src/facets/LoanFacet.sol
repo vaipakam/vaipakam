@@ -28,7 +28,6 @@ import {LibTierRecord} from "../libraries/LibTierRecord.sol";
 import {LibAccessControl, DiamondAccessControl} from "../libraries/LibAccessControl.sol";
 import {DiamondPausable} from "../libraries/LibPausable.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
-import {LibCompliance} from "../libraries/LibCompliance.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {VaipakamNFTFacet} from "./VaipakamNFTFacet.sol";
 import {ProfileFacet} from "./ProfileFacet.sol";
@@ -363,8 +362,8 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
             //
             // Resolve the loan's CURRENT borrower once (the position NFT may have
             // changed hands since origination; the stored `linked.borrower` is
-            // stale — Codex #959 round-8 P1). Both the self-buy guard and the
-            // compliance recheck key on this live holder.
+            // stale — Codex #959 round-8 P1). The self-buy guard keys on this live
+            // holder.
             address currentBorrower = LibPositionNFT.ownerOf(linked.borrowerTokenId);
             // Reject the linked loan's OWN current borrower buying the lender
             // position of their own debt: that would migrate the lender onto the
@@ -374,14 +373,6 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
             if (acceptor == currentBorrower) {
                 revert BorrowerCannotBuyOwnLoan(linkedLoanId);
             }
-            // Recheck the BUYER against the loan's continuing counterparty (the
-            // current borrower), mirroring the Option-1 `sellLoanViaBuyOffer`
-            // compliance gate. The generic offer KYC/country checks validate only
-            // the exiting lender (`offer.creator`) vs the buyer, not the borrower
-            // whose live loan the buyer is stepping into. No-op on the retail
-            // deploy (KYC/country off); load-bearing on the industrial fork where
-            // a borrower's tier/country may have degraded since origination.
-            LibCompliance.enforceCountryAndKyc(address(this), acceptor, currentBorrower, linked);
         }
 
         // The one rule for the assets of a new loan ({LibOpeningAssets}):

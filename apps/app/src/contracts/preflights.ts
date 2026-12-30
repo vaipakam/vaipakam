@@ -234,94 +234,6 @@ export async function isAssetIlliquidLive(opts: {
   return liquid === false;
 }
 
-/**
- * #1145 (Codex round-3 P2) — fail a SIGNED-OFFER fill BEFORE the
- * AcceptTerms signature and allowance approval when tiered KYC
- * enforcement would reject it on-chain. The materialized fill runs
- * `_acceptOffer`'s check — `ProfileFacet.meetsKYCRequirement` for BOTH
- * parties at the transaction's numeraire value — and reverts
- * `KYCRequired`; the direct-accept signer previews its gates before any
- * signature, so the signed path must too. A signed order has no offer
- * id until it materializes, so the offer-keyed previews
- * (`OfferPreviewFacet.previewAccept`, the #627
- * `calculateTransactionValueNumeraire` view) can't be reused — the
- * value is recomputed here mirroring
- * `OfferAcceptFacet._liquidNumeraireValue` exactly: each LIQUID leg
- * contributes `amount × price × 1e18 / 10^feedDecimals /
- * 10^tokenDecimals` (OracleFacet.getAssetPrice); an illiquid/unpriced
- * leg contributes 0. A just-materialized offer can carry no sale link,
- * so the sale-vehicle collateral substitution never applies.
- *
- * Gated on `AdminFacet.isKYCEnforcementEnabled` FIRST, so the retail
- * deploy (enforcement OFF — `meetsKYCRequirement` short-circuits true)
- * pays one cheap read and zero oracle round-trips — the same
- * flag-gating `IntentPreviewFacet.previewIntent` applies for the same
- * reason. This makes the preflight a no-op passthrough on retail while
- * staying real on the KYC-enabled industrial forks.
- *
- * Fail postures: a missing selector (older deploy without the getter)
- * PASSES — the contract still enforces; any transport failure fails
- * CLOSED (retrying is free, a wasted signature + approval is not — the
- * same posture as the direct signer's risk-gate preview).
- */
-export async function assertSignedFillKycEligibleLive(opts: {
-  publicClient: PublicClient;
-  diamondAddress: `0x${string}`;
-  /** The order's maker (`order.signer`). */
-  maker: `0x${string}`;
-  /** The prospective taker (the connected wallet). */
-  taker: `0x${string}`;
-  lendingAsset: `0x${string}`;
-  /** Role-aware effective principal — what `_acceptOffer` gates KYC
-   *  on: a LENDER order's headline max (`amountMax`), a BORROWER
-   *  order's headline floor (`amount`). */
-  lendingAmount: bigint;
-  collateralAsset: `0x${string}`;
-  collateralAmount: bigint;
-}): Promise<void> {
-  let enforced: boolean;
-  try {
-    enforced = (await opts.publicClient.readContract({
-      address: opts.diamondAddress,
-      abi: DIAMOND_ABI_VIEM,
-      functionName: 'isKYCEnforcementEnabled',
-    })) as boolean;
-  } catch (err) {
-    if (isMissingSelectorError(err)) return; // pre-getter deploy — the contract still enforces
-    throw new Error(copy.errors.checkRetry);
-  }
-  if (!enforced) return; // retail default — the on-chain check short-circuits true
-
-  let makerOk: boolean;
-  let takerOk: boolean;
-  try {
-    const [lendValue, collValue] = await Promise.all([
-      liquidNumeraireValueLive(opts, opts.lendingAsset, opts.lendingAmount),
-      liquidNumeraireValueLive(opts, opts.collateralAsset, opts.collateralAmount),
-    ]);
-    const valueNumeraire = lendValue + collValue;
-    [makerOk, takerOk] = (await Promise.all([
-      opts.publicClient.readContract({
-        address: opts.diamondAddress,
-        abi: DIAMOND_ABI_VIEM,
-        functionName: 'meetsKYCRequirement',
-        args: [opts.maker, valueNumeraire],
-      }),
-      opts.publicClient.readContract({
-        address: opts.diamondAddress,
-        abi: DIAMOND_ABI_VIEM,
-        functionName: 'meetsKYCRequirement',
-        args: [opts.taker, valueNumeraire],
-      }),
-    ])) as [boolean, boolean];
-  } catch {
-    throw new Error(copy.errors.checkRetry);
-  }
-  if (!makerOk || !takerOk) {
-    throw new Error(copy.desk.signed.kycBlocked);
-  }
-}
-
 /** `LibVaipakam.RiskAccessLevel` ordinals (BlueChipOnly = 0,
  *  BroadLiquid = 1, IlliquidCustom = 2). */
 const RISK_LEVEL_BROAD_LIQUID = 1;
@@ -382,10 +294,9 @@ const RISK_LEVEL_ILLIQUID_CUSTOM = 2;
  *
  * Gated on `ConfigFacet.getRiskAccessGateEnabled` FIRST
  * (ConfigFacet.sol:1865) — the retail deploy (gate OFF, the deploy
- * default) pays one cheap read and passes through, the same
- * flag-gating posture as the KYC preflight above.
+ * default) pays one cheap read and passes through.
  *
- * Fail postures (matching the KYC preflight): a missing selector
+ * Fail postures: a missing selector
  * PASSES — an older deploy without the gate machinery (or its views)
  * still enforces on-chain; any transport failure fails CLOSED
  * (retrying is free, a wasted signature + approval is not).
@@ -502,54 +413,13 @@ export async function assertSignedFillRiskAccessLive(opts: {
     }
   } catch (err) {
     // The gate flag read TRUE but a view is missing: a partial /
-    // pre-#728 deploy — the contract still enforces; pass, like the
-    // KYC preflight's missing-getter branch.
+    // pre-#728 deploy — the contract still enforces; pass.
     if (isMissingSelectorError(err)) return;
     throw new Error(copy.errors.checkRetry);
   }
   if (blocked) {
     throw new Error(copy.desk.signed.riskBlocked);
   }
-}
-
-/** One leg of `_liquidNumeraireValue`, read live. Throws the raw
- *  transport error on an unreadable leg (the caller maps it to
- *  `checkRetry`) — an unknown price must not silently value a leg at 0
- *  and wave through a taker the contract would reject. */
-async function liquidNumeraireValueLive(
-  opts: { publicClient: PublicClient; diamondAddress: `0x${string}` },
-  asset: `0x${string}`,
-  amount: bigint,
-): Promise<bigint> {
-  if (amount === 0n) return 0n;
-  const liquid = liquidNow(
-    await opts.publicClient.readContract({
-      address: opts.diamondAddress,
-      abi: DIAMOND_ABI_VIEM,
-      functionName: LIQUIDITY_ANSWER,
-      args: [asset],
-    }),
-  );
-  if (liquid === null) throw new Error(copy.errors.checkRetry); // a price that cannot be used now
-  if (!liquid) return 0n; // illiquid leg ≡ 0, per the contract
-  const [[price, feedDecimals], tokenDecimals] = await Promise.all([
-    opts.publicClient.readContract({
-      address: opts.diamondAddress,
-      abi: DIAMOND_ABI_VIEM,
-      functionName: 'getAssetPrice',
-      args: [asset],
-    }) as Promise<[bigint, number]>,
-    opts.publicClient.readContract({
-      address: asset,
-      abi: erc20Abi,
-      functionName: 'decimals',
-    }),
-  ]);
-  return (
-    (amount * price * 10n ** 18n) /
-    10n ** BigInt(feedDecimals) /
-    10n ** BigInt(tokenDecimals)
-  );
 }
 
 /**
@@ -609,8 +479,8 @@ export async function assertRowActionStillValid(opts: {
  * here — a surface that shows a different blocker than the one the
  * chain would raise is the divergence this exists to remove.
  *
- * Fail postures, matching the KYC preflight above rather than the
- * pause one, because this runs before a SIGNATURE:
+ * Fail postures, matching the signed-fill risk-access preflight above
+ * rather than the pause one, because this runs before a SIGNATURE:
  *   - a clear code (`None`): pass.
  *   - any other known code: BLOCK, with that code's words.
  *   - an out-of-range code: BLOCK generically. The app can be older
@@ -656,7 +526,7 @@ export async function assertAcceptPreviewClearLive(opts: {
     }
     // That selector alone does NOT prove the deploy lacks this view.
     // `previewAccept` reaches other facets through the Diamond, so an
-    // unrouted DEPENDENCY (country, KYC-threshold, numeraire) raises the
+    // unrouted DEPENDENCY (numeraire, cadence, price guard) raises the
     // very same error from a nested call and would otherwise read as
     // "old deploy, carry on" — waving through a preview that is broken
     // rather than absent, on exactly the deployment where the accept

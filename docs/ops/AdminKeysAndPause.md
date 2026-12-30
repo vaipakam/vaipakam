@@ -17,9 +17,8 @@ Roles defined in `LibAccessControl.sol`:
 | Role | Constant | Grants on init | Guards (selected) |
 |---|---|---|---|
 | `DEFAULT_ADMIN_ROLE` | `0x00` | Deployer on init, then rotated to the admin timelock (D1, #934) | Can grant/revoke every other role, `transferAdmin` |
-| `ADMIN_ROLE` | `keccak256("ADMIN_ROLE")` | Deployer on init | `AdminFacet.setZeroExProxy/setallowanceTarget/setKYCEnforcement/addSwapAdapter/removeSwapAdapter/reorderSwapAdapters/setPancakeswapV3Factory/setSushiswapV3Factory`, `RewardReporterFacet.set*`, `RewardAggregatorFacet.setExpectedSourceEids`. (No treasury setter since #3569: the treasury is fixed in the vault code and moves only through the `VaultBeacon`, whose owner is the Timelock.) |
+| `ADMIN_ROLE` | `keccak256("ADMIN_ROLE")` | Deployer on init | `AdminFacet.setZeroExProxy/setallowanceTarget/addSwapAdapter/removeSwapAdapter/reorderSwapAdapters/setPancakeswapV3Factory/setSushiswapV3Factory`, `RewardReporterFacet.set*`, `RewardAggregatorFacet.setExpectedSourceEids`. (No treasury setter since #3569: the treasury is fixed in the vault code and moves only through the `VaultBeacon`, whose owner is the Timelock.) |
 | `PAUSER_ROLE` | `keccak256("PAUSER_ROLE")` | Deployer on init | `AdminFacet.pause / unpause`, `AdminFacet.pauseAsset / unpauseAsset` (the per-asset pause, bound by the rule in [IncidentRunbook §3.8](IncidentRunbook.md) — either `ADMIN_ROLE` or `PAUSER_ROLE` accepted to pause) |
-| `KYC_ADMIN_ROLE` | `keccak256("KYC_ADMIN_ROLE")` | Deployer on init | `ProfileFacet.updateKYCStatus/updateKYCTier/updateKYCThresholds/setKeeperAccess/setLoanKeeperAccess` |
 | `RISK_ADMIN_ROLE` | `keccak256("RISK_ADMIN_ROLE")` | Deployer on init | `RiskFacet.updateRiskParams` |
 | `VAULT_ADMIN_ROLE` | `keccak256("VAULT_ADMIN_ROLE")` | Deployer on init | `VaultFactoryFacet.initializeVaultBeacon` (one-shot, at deploy), the aggregator-adapter admin. Vault code itself is no longer a role power: it changes only at the Timelock-owned `VaultBeacon` (#3204) |
 | `EMERGENCY_REVOKER_ROLE` | `keccak256("EMERGENCY_REVOKER_ROLE")` | Never granted at init; `Handover.s.sol` grants it to the governance multisig | `AccessControlFacet.emergencyRevokeRole` only — removes a role immediately; never `DEFAULT_ADMIN_ROLE`, never from the Diamond owner |
@@ -46,7 +45,7 @@ gives up the root.
 | Entity | Purpose | Signer threshold |
 |---|---|---|
 | **Governance multisig** | The timelock's proposer. On the Diamond it holds **only** `EMERGENCY_REVOKER_ROLE` (D1, #934) — it cannot grant a role, move ownership or upgrade anything directly; every such action is a timelock operation. | 2-of-3 at launch. The launch signers are related to each other, so an outside signer will be added; see [Launch signers](#launch-signers-and-the-urgent-route) |
-| **Admin timelock** (`VaipakamTimelock`) | ERC-173 Diamond owner and `DEFAULT_ADMIN_ROLE`, plus `ADMIN_ROLE`, `UNPAUSER_ROLE`, `KYC_ADMIN_ROLE`, `RISK_ADMIN_ROLE`, `VAULT_ADMIN_ROLE`. Queues every admin-impacting change with a delay. Self-administered (no external admin). | Proposer: governance multisig. Executor: open (after delay). Independent canceller: the pauser multisig. |
+| **Admin timelock** (`VaipakamTimelock`) | ERC-173 Diamond owner and `DEFAULT_ADMIN_ROLE`, plus `ADMIN_ROLE`, `UNPAUSER_ROLE`, `RISK_ADMIN_ROLE`, `VAULT_ADMIN_ROLE`. Queues every admin-impacting change with a delay. Self-administered (no external admin). | Proposer: governance multisig. Executor: open (after delay). Independent canceller: the pauser multisig. |
 | **Pauser multisig** | Holds `PAUSER_ROLE` (pause, per-asset pause, and the stop of one of the six features, a sale venue included; it can start or lift none of them), and is the timelock's independent canceller. At launch it holds nothing else: it can pause, stop and cancel, and nothing more. Once the two Safes' signers are independent, the timelock may grant it `URGENT_APPROVER_ROLE` (approves one named urgent fix so it may run at the restart wait; it can never propose). | Fast-response on-call signers ([MainnetMultisigSetup A.2](MainnetMultisigSetup.md)) |
 | **Deployer hot key** | Used for initial deploy + role transfer. **Revoked** within 24h. | 1 EOA, rotated per deploy |
 
@@ -162,7 +161,7 @@ grantRole(DEFAULT_ADMIN_ROLE, TIMELOCK)
 # 2. The governance multisig's only Diamond role
 grantRole(EMERGENCY_REVOKER_ROLE, GOV_MULTISIG)
 # 3. Delayed roles to the timelock
-grantRole(ADMIN_ROLE | UNPAUSER_ROLE | KYC_ADMIN_ROLE | RISK_ADMIN_ROLE |
+grantRole(ADMIN_ROLE | UNPAUSER_ROLE | RISK_ADMIN_ROLE |
           VAULT_ADMIN_ROLE, TIMELOCK)
 # 4. Fast pause lever, direct
 grantRole(PAUSER_ROLE, PAUSER_MULTISIG)
@@ -201,7 +200,6 @@ hasRole(<any role>, DEPLOYER) == false and hasRole(<any role but the bot roles>,
 | `EMERGENCY_REVOKER_ROLE` holder | Governance multisig | Governance multisig on that chain (separate safes per chain) |
 | `ADMIN_ROLE` holder | Admin timelock | Admin timelock |
 | `PAUSER_ROLE` holder | Pauser multisig | Pauser multisig |
-| `KYC_ADMIN_ROLE` holder | Admin timelock (dormant on retail) | Admin timelock (dormant on retail) |
 | `rewardMessenger` | Base reward messenger | Local reward messenger |
 | `isCanonicalRewardChain` | **true** | false |
 | `baseChainId` | Base chain id (`8453` mainnet / `84532` testnet) | Base chain id |

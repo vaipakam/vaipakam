@@ -223,7 +223,6 @@ Cross-reference each against the matrix rows above. Anything missing gets added 
 |---|---|---|
 | NEG-S1 | Sanctions Tier-1 deny: sanctioned address calls `createOffer` → reverts `SanctionedAddress` | retail policy doc + every Tier-1 entry |
 | NEG-S2 | Sanctions Tier-2 close-out: sanctioned address can still call `repayLoan` / `claimAsBorrower` | retail policy doc |
-| NEG-K1 | KYC threshold: transaction value > `KYC_THRESHOLD_USD = 2000e18` and user has `KYCTier.Tier0` → reverts `KYCRequired` (when `kycEnforcementEnabled = true` — currently OFF on retail) | KYC tier ladder |
 | NEG-CC1 | Cancel cooldown: cancel an unfilled offer when `partialFillEnabled=true` and `block.timestamp < createdAt + 5 min` → reverts `CancelCooldownActive` | cancel offer |
 | NEG-CC2 | Cancel cooldown bypass: cancel a partial-filled offer (`amountFilled > 0`) immediately after the partial fill — should succeed | range orders design |
 | NEG-PB1 | Asset paused: `pauseAsset(USDC)` → `createOffer(usdc-as-principal)` reverts `AssetPaused` | per-asset pause |

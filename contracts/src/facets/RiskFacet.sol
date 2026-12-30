@@ -23,8 +23,6 @@ import {VaipakamNFTFacet} from "./VaipakamNFTFacet.sol";
  // For NFT updates/burns
 import {EncumbranceMutateFacet} from "./EncumbranceMutateFacet.sol";
  // For transfers
-import {ProfileFacet} from "./ProfileFacet.sol";
- // For KYC if high-value
  // For swap calldata encoding
 import {LibSwap} from "../libraries/LibSwap.sol";
 // Issue #66 — the internal-match liquidation cluster was extracted into
@@ -420,7 +418,6 @@ contract RiskFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCont
      *      literally does not execute in the fallback case because the DEX call
      *      reverts before any collateral leaves the diamond.
      *      Deducts the caller's reward to the liquidator, remainder to lender on success.
-     *      Requires KYC for liquidator if bonusNumeraire > threshold.
      *      Updates loan to Defaulted, marks NFTs Claimable.
      *      Emits HFLiquidationTriggered on success, LiquidationFallback on fallback.
      * @param loanId The loan ID to liquidate.
@@ -573,9 +570,6 @@ contract RiskFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCont
             return;
         }
 
-        // Tiered KYC check for liquidator based on bonus value (README §16).
-        _assertLiquidatorKyc(loan.principalAsset, out.keeperBonus);
-
         // Brought back: the sale host booked the part sale and stated it.
         if (out.loanOpen) return;
 
@@ -619,20 +613,6 @@ contract RiskFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCont
         );
 
         emit HFLiquidationTriggered(loanId, msg.sender, out.proceeds);
-    }
-
-    /// @dev Tiered-KYC gate on the liquidator bonus (README §16), shared by the
-    ///      part sale and the close so the numeraire math + threshold check
-    ///      live in one place. Prices `bonus` in the principal
-    ///      asset to a 1e18 USD numeraire and reverts `KYCRequired` if the
-    ///      caller isn't cleared for that value tier. No-op when KYC enforcement
-    ///      is off (retail default — `meetsKYCRequirement` short-circuits true).
-    function _assertLiquidatorKyc(address principalAsset, uint256 bonus) private view {
-        // Rounded down, as every threshold comparison is (#2419).
-        uint256 bonusNumeraire = NumeraireValueFacet(address(this))
-            .getNumeraireValue(principalAsset, bonus, false);
-        if (!ProfileFacet(address(this)).meetsKYCRequirement(msg.sender, bonusNumeraire))
-            revert KYCRequired();
     }
 
     /// @dev #1566 S2a: the swap failed, so enter FallbackPending through the

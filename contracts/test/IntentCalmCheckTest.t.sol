@@ -74,10 +74,6 @@ contract IntentCalmCheckTest is SetupTest {
         vm.prank(b);
         ERC20(mockCollateralERC20).approve(address(diamond), type(uint256).max);
         vm.prank(b);
-        ProfileFacet(address(diamond)).setUserCountry("US");
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(b, LibVaipakam.KYCTier.Tier2);
-        vm.prank(b);
         offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),

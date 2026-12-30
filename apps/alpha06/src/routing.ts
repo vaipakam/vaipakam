@@ -149,7 +149,66 @@ export type Acceptance = {
 }
 // OfferAcceptFacet.AcceptError.TermsTooFresh. This only explains a refusal.
 // A fresh preview must still succeed before any approval or signature.
-export const termsTooFresh = 23
+// Solidity encodes AcceptError by position. wave10.test checks the entire order.
+export const acceptanceCodes = [
+  'None',
+  'OfferAlreadyAccepted',
+  'SanctionedAcceptor',
+  'SanctionedCreator',
+  'AssetPaused',
+  'RiskAndTermsConsentRequired',
+  'OfferExpired',
+  'OfferPartiallyFilled',
+  'SaleLoanNotActive',
+  'SaleSelfBuy',
+  'OfferIsCancelled',
+  'SaleLoanPastMaturity',
+  'SalePositionBelowSolvencyFloor',
+  'SaleAdmissionBlocked',
+  'SaleListingTermsStale',
+  'ProtocolPaused',
+  'SelfTrade',
+  'RefinanceRequestUntakeable',
+  'CadenceNotAdmitted',
+  'PriceGuardRefused',
+  'TermsTooFresh',
+  'SignedOfferMalformed',
+  'SignedOfferDeadlinePassed',
+  'SignedOfferNonceUsed',
+  'SignedOfferConsumed',
+  'SignedOfferBadSignature',
+  'SignedOfferUnsupportedShape',
+  'SignedOfferMakerShort',
+  'SignedOfferBelowMinimumValue',
+  'SignedOfferBelowCancelFloor',
+  'SignedOfferFeeAboveCap',
+  'SignedOfferTakerNotAllowed',
+  'SignedOfferCoSignatureInvalid',
+  'CollectionParent',
+  'TermsNotAccepted',
+  'RateReferenceUnavailable',
+  'RateReferenceUnusual',
+  'RateRangeEmpty',
+  'NetworkClosing',
+  'SanctionedOfferHolder',
+  'TakeoverOffer',
+  'ExposureLimitReached',
+  'PledgeRecordShort',
+  'OpeningStampOutsideBound',
+  'SignedOfferTakerNotListed',
+  'SignedOfferTakerListAndTaker',
+  'SignedOfferOpenTimeWithoutTaker',
+  'SignedOfferListTimeWithoutBoth',
+  'SignedOfferOpenTimeNotAfterListTime',
+  'SignedOfferListNotYetOpen',
+  'SignedOfferSettingsChanged',
+  'SignedOfferPriceLimitMalformed',
+  'LendingLimitReached',
+  'AssetsNotAsAgreed',
+  'SaleCannotComplete',
+  'PayeeHasNoVault',
+] as const
+export const termsTooFresh = acceptanceCodes.indexOf('TermsTooFresh')
 export function routeBlocker(remaining: Quote[], previews: Acceptance[], limits?: { balance: bigint; room: bigint }) {
   const reason = previews.map(x=>acceptanceReason(x?.errorCode)).find(Boolean)
   if (reason) return reason
@@ -210,11 +269,11 @@ export function projectedCap(current: bigint, c: Concentration, value: bigint) {
 // Appended values of OfferAcceptFacet.AcceptError on Wave 10.
 export function acceptanceReason(code:number) {
   return new Map<number,string>([
-    [53,'The maker changed vault settings. Request a new offer.'],
-    [54,'The signed price limit is invalid. Request a new offer.'],
-    [55,'The lending limit for this asset has been reached.'],
-    [56,'Asset liquidity or price no longer matches the agreed terms.'],
-    [57,'The position sale cannot complete. Refresh the listing.'],
-    [58,'The recipient needs a vault before this payment.'],
+    [acceptanceCodes.indexOf('SignedOfferSettingsChanged'),'The maker changed vault settings. Request a new offer.'],
+    [acceptanceCodes.indexOf('SignedOfferPriceLimitMalformed'),'The signed price limit is invalid. Request a new offer.'],
+    [acceptanceCodes.indexOf('LendingLimitReached'),'The lending limit for this asset has been reached.'],
+    [acceptanceCodes.indexOf('AssetsNotAsAgreed'),'Asset liquidity or price no longer matches the agreed terms.'],
+    [acceptanceCodes.indexOf('SaleCannotComplete'),'The position sale cannot complete. Refresh the listing.'],
+    [acceptanceCodes.indexOf('PayeeHasNoVault'),'The recipient needs a vault before this payment.'],
   ]).get(code)
 }

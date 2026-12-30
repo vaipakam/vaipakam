@@ -475,7 +475,7 @@ describe('lender wait against the migrated schema', () => {
         log('OfferClosed', { offerId: 13n, reason: 2 }, 1),
         log('OfferConsumedBySale', { offerId: 14n, executor: addr(1) }, 2),
       ],
-      env(h), BASE, new Map([[900n, 1_234]]), {} as never, '0x0000000000000000000000000000000000000001',
+      env(h), BASE, new Map([[900n, 1_234]]), {} as never, '0x0000000000000000000000000000000000000001', 1_000n,
     );
     const rows = h.db.prepare('SELECT status, cancelled_at FROM offers WHERE offer_id IN (12, 13, 14) ORDER BY offer_id').all();
     expect(rows).toEqual([

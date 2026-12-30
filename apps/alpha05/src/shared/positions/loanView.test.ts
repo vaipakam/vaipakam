@@ -53,7 +53,7 @@ describe('initFeeKey', () => {
 });
 
 describe('defaultVerdict', () => {
-  const open = { timing: true, paused: false, sequencerHealthy: true, admitted: true, price: null };
+  const open = { timing: true, paused: false, sequencerHealthy: true, price: null };
   it('allows a default only when every readable gate passes', () => {
     expect(defaultVerdict(open)).toEqual({ defaultable: true, refusal: null });
     expect(defaultVerdict({ ...open, timing: false })).toEqual({ defaultable: false, refusal: null });
@@ -61,7 +61,6 @@ describe('defaultVerdict', () => {
   it('names the gate that refuses a default the timing allows', () => {
     expect(defaultVerdict({ ...open, paused: true })).toEqual({ defaultable: false, refusal: 'paused' });
     expect(defaultVerdict({ ...open, sequencerHealthy: false })).toEqual({ defaultable: false, refusal: 'sequencer' });
-    expect(defaultVerdict({ ...open, admitted: false })).toEqual({ defaultable: false, refusal: 'admission' });
     expect(defaultVerdict({ ...open, price: 'price' })).toEqual({ defaultable: false, refusal: 'price' });
     expect(defaultVerdict({ ...open, price: 'lastSale' })).toEqual({ defaultable: false, refusal: 'lastSale' });
   });
@@ -69,7 +68,6 @@ describe('defaultVerdict', () => {
     expect(defaultVerdict({ ...open, timing: null }).defaultable).toBeNull();
     expect(defaultVerdict({ ...open, paused: null }).defaultable).toBeNull();
     expect(defaultVerdict({ ...open, sequencerHealthy: null }).defaultable).toBeNull();
-    expect(defaultVerdict({ ...open, admitted: null }).defaultable).toBeNull();
     expect(defaultVerdict({ ...open, price: 'unread' }).defaultable).toBeNull();
   });
 });

@@ -29,7 +29,6 @@ import {LenderAdvanceFacet} from "../src/facets/LenderAdvanceFacet.sol";
 import {LenderAdvanceRuleFacet} from "../src/facets/LenderAdvanceRuleFacet.sol";
 import {LenderCashOutFacet} from "../src/facets/LenderCashOutFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
-import {NumeraireValueFacet} from "../src/facets/NumeraireValueFacet.sol";
 import {OfferCancelFacet} from "../src/facets/OfferCancelFacet.sol";
 import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
 import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
@@ -501,12 +500,6 @@ contract BasketLenderSaleTest is BasketLiveLoanBase {
         mockOracleLiquidity(tokB, LibVaipakam.LiquidityStatus.Illiquid);
         (code,,) = SaleAdmissionFacet(address(diamond)).saleAdmission(LOAN);
         assertEq(code, 6);
-    }
-
-    /// @notice The value a sale's checks read counts every leg.
-    function test_loanValueCountsEveryLeg() public view {
-        // 1,000 lent at 1,000; 5,000 of A at 400 and 5,000 of B at 100.
-        assertEq(NumeraireValueFacet(address(diamond)).getLiquidLoanValue(LOAN), 3_500_000e18);
     }
 
     // ─── The former lender's part of an in-kind end ──────────────────────

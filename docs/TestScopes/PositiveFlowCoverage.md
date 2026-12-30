@@ -128,12 +128,12 @@ walked the same flow as PF-230 and is not carried twice.
 | ID | Audience | Positive flow | Expected end state | Current coverage | Script need |
 | --- | --- | --- | --- | --- | --- |
 | PF-001 | Basic | Connect wallet, create/get user vault on first needed action. | One per-user vault exists for the wallet on the active chain. | unit/integration | Add to bootstrap smoke if absent. |
-| PF-002 | Basic | User sets country and passes allowed country-pair policy. | Country stored; normal create/accept paths proceed. | scripted via setup + gap fillers | Keep in setup assertions. |
+| PF-002 | Basic | Retired with #3979: the build has no country or identity checks. | Nothing to run. | — | Id kept so older references resolve. |
 | PF-003 | Basic | Clean user accepts current Terms before a gated action. | Terms acceptance recorded; gated action proceeds. | unit/integration | Add one scripted happy path before first create/accept. |
 | PF-004 | Basic | Clean, unsanctioned wallet performs Tier-1 actions. | Offer/create/accept/deposit/claim proceed. | scripted setup + unit/integration | Keep as precondition assertions. |
 | PF-005 | Basic | Sanctions fail-open behavior when oracle is unavailable for ordinary retail actions. | Ordinary action uses documented fail-open posture. | unit/integration | not scriptable unless harness toggles oracle. |
-| PF-006 | Basic | KYC enforcement disabled on retail deploy; normal users can create, accept, repay, preclose, refinance, and claim. | No retail KYC blocker appears when enforcement is off. | unit/integration | Add one smoke script assertion. |
-| PF-007 | Advanced | KYC enforcement enabled in test harness; Tier 0/1/2 allowed bands pass. | Values inside each tier’s limit proceed. | unit/integration | not ordinary deploy script. |
+| PF-006 | Basic | Retired with #3979: the build has no country or identity checks. | Nothing to run. | — | Id kept so older references resolve. |
+| PF-007 | Basic | Retired with #3979: the build has no country or identity checks. | Nothing to run. | — | Id kept so older references resolve. |
 | PF-008 | Basic | A wallet the sanctions oracle flags is refused new Tier-1 positions while its Tier-2 close-out stays open, so the unflagged counterparty can be made whole. | The Diamond reads the flag; the flagged borrower's repay settles the loan; clearing the flag reads clear. | scripted | The script asserts the flag, a simulation-only probe that `createOffer` is refused with `SanctionedAddress`, and the open close-out. The other Tier-1 entry points are covered by the sanctions unit tests (`SanctionsGateGuardrailTest` and the facet suites). |
 
 ### Public, Dashboard, And Read-Only Product Surfaces

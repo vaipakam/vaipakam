@@ -61,11 +61,6 @@ import {LibTestOfferPost} from "../helpers/TestOfferPoster.sol";
  *         (README.md / TokenomicsTechSpec.md
  *         / docs/WebsiteReadme.md) identified as PARTIAL or MISSING:
  *
- *           (A) Country-pair ALLOW path — the existing suite tests sanctions
- *               blocking, but no explicit test asserts that an allow-listed
- *               country pair actually drives a full create/accept/repay
- *               lifecycle end-to-end. README §16.
- *
  *           (B) Loan initiation fee (0.1%) — unit tests confirm initiation
  *               doesn't revert; no test asserts the EXACT principal-asset
  *               deduction and the treasury credit. TokenomicsTechSpec §6b,
@@ -134,51 +129,12 @@ contract PositiveFlowsGapFillers is Test {
         AdminFacet(address(diamond)).setZeroExProxy(makeAddr("zeroEx"));
         AdminFacet(address(diamond)).setallowanceTarget(makeAddr("zeroExAllowance"));
 
-        ProfileFacet(address(diamond)).setTradeAllowance("US", "US", true);
         RiskFacet(address(diamond)).updateRiskParams(mockUsdc, 8000);
         RiskFacet(address(diamond)).updateRiskParams(mockWeth, 8000);
 
         _mockOracle();
         _onboardActor(lender);
         _onboardActor(borrower);
-    }
-
-    // ─────────────────────────────────────────────────────────────────────
-    // (A) Country-pair ALLOW path — explicit positive test
-    // ─────────────────────────────────────────────────────────────────────
-
-    /// @notice README §16 allows a country-pair (e.g. US↔US) to transact.
-    ///         Confirms the allow list actually drives a full lifecycle, ///         not just that a rejected pair reverts.
-    function test_Positive_CountryPairAllow_FullLifecycle() public {
-        // Both actors on the allow-listed "US" pair — setUp pinned this.
-        // (No public read-back for allowances exists; positive execution
-        //  below is the end-to-end proof of the allow-list taking effect.)
-        assertEq(ProfileFacet(address(diamond)).getUserCountry(lender), "US");
-        assertEq(ProfileFacet(address(diamond)).getUserCountry(borrower), "US");
-
-        uint256 offerId = _createLenderOffer();
-        uint256 loanId = LibAcceptTestSigner.signAndAccept(address(diamond), borrower, borrowerPk, offerId);
-
-        LibVaipakam.Loan memory L =
-            LoanFacet(address(diamond)).getLoanDetails(loanId);
-        assertEq(
-            uint8(L.status),
-            uint8(LibVaipakam.LoanStatus.Active),
-            "loan must be active on allowed country pair"
-        );
-        assertEq(L.principal, PRINCIPAL, "principal recorded");
-
-        // Finish the lifecycle to prove the allow path is fully wired.
-        vm.warp(block.timestamp + 10 days);
-        vm.prank(borrower);
-        RepayFacet(address(diamond)).repayLoan(loanId);
-
-        L = LoanFacet(address(diamond)).getLoanDetails(loanId);
-        assertEq(
-            uint8(L.status),
-            uint8(LibVaipakam.LoanStatus.Repaid),
-            "repay must complete on allowed country pair"
-        );
     }
 
     // ─────────────────────────────────────────────────────────────────────
@@ -636,9 +592,6 @@ contract PositiveFlowsGapFillers is Test {
     }
 
     function _onboardActor(address user) internal {
-        vm.prank(user);
-        ProfileFacet(address(diamond)).setUserCountry("US");
-        ProfileFacet(address(diamond)).updateKYCTier(user, LibVaipakam.KYCTier.Tier2);
 
         address vault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(user);
         vm.startPrank(user);

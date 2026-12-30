@@ -353,8 +353,7 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
     // wallet or a user's vault into the treasury, self-called by the
     // fee-charging facets.
     // 96 -> 97: NumeraireValueFacet (#2419) - the one 1e18 valuation rule,
-    // self-called by RiskFacet, every facet that inlines LibRiskMath and
-    // every KYC comparison.
+    // self-called by RiskFacet and every facet that inlines LibRiskMath.
     // 97 -> 98: NotificationFeeFacet (#2769) - the paid-notification charge and
     // the wallet's consent to it, moved off LoanFacet and ProfileFacet. Both
     // already-routed moves are cut as Replaces pointing here.

@@ -16,7 +16,6 @@ import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {VaultDepositoryFacet} from "../src/facets/VaultDepositoryFacet.sol";
-import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {ServiceCapacityFacet} from "../src/facets/ServiceCapacityFacet.sol";
 import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
@@ -73,7 +72,7 @@ contract BorrowerPartialFillTest is SetupTest {
     // ── Test users — one borrower posting the range, three lenders so
     //    multi-fill scenarios drain a single borrower offer across
     //    independent matches. The base `lender` / `borrower` from
-    //    SetupTest carries pre-existing oracle / KYC / funding wired up
+    //    SetupTest carries pre-existing oracle / funding wired up
     //    in `setupHelper()`; we reuse it as the canonical borrower so
     //    we don't re-do that setup here.
     address lender2;
@@ -116,17 +115,6 @@ contract BorrowerPartialFillTest is SetupTest {
         ERC20(mockERC20).approve(address(diamond), type(uint256).max);
         vm.prank(lender3);
         ERC20(mockERC20).approve(address(diamond), type(uint256).max);
-
-        // ── Country / KYC for the new lenders so the sanctions +
-        //    trade-allowance gates pass during `acceptOffer`.
-        vm.prank(lender2);
-        ProfileFacet(address(diamond)).setUserCountry("US");
-        vm.prank(lender3);
-        ProfileFacet(address(diamond)).setUserCountry("US");
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(lender2, LibVaipakam.KYCTier.Tier2);
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(lender3, LibVaipakam.KYCTier.Tier2);
     }
 
     // ─────────────────────────────────────────────────────────────────

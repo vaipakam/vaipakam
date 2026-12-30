@@ -132,7 +132,6 @@ export function forcedCloseReadPlan(input) {
     { key: 'defaultable', contract: { ...d, functionName: 'isLoanDefaultable', args: [input.loanId] } },
     { key: 'sequencer', contract: { ...d, functionName: 'sequencerHealthy' } },
     { key: 'paused', contract: { ...d, functionName: 'paused' } },
-    { key: 'kyc', contract: { ...d, functionName: 'defaultKycAdmission', args: [input.loanId] } },
   ];
   if (input.collateralAsset !== undefined && input.principalAsset !== undefined) {
     plan.push(
@@ -173,7 +172,6 @@ export const FORCED_CLOSE_FACTS = Object.freeze([
   'defaultable',
   'sequencerHealthy',
   'paused',
-  'lenderKycAdmitted',
   'liquidAtOpening',
   'collateralLeft',
   'pairPrice',
@@ -206,7 +204,6 @@ export function forcedCloseFacts(plan, slots) {
   }
   const bool = (key) => (ok.has(key) ? Boolean(ok.get(key)) : undefined);
   const loanRaw = ok.get('loan');
-  const kycRaw = ok.get('kyc');
   const ltvRaw = closeOutLtv(ok.get('ltv'));
   const riskRaw = ok.get('risk');
   const loan = loanRaw !== null && typeof loanRaw === 'object' ? loanRaw : undefined;
@@ -238,7 +235,6 @@ export function forcedCloseFacts(plan, slots) {
     defaultable: bool('defaultable'),
     sequencerHealthy: bool('sequencer'),
     paused: bool('paused'),
-    lenderKycAdmitted: Array.isArray(kycRaw) && typeof kycRaw[0] === 'boolean' ? kycRaw[0] : undefined,
     liquidAtOpening:
       collateralLiquidity === undefined || principalLiquidity === undefined
         ? undefined
@@ -315,13 +311,9 @@ export function decideForcedClose(input) {
   if (!input.active) return 'not-applicable';
   if (input.paused === true) return 'blocked-paused';
   if (input.paused === undefined) return 'unknown';
-  if (input.collateralIsBasket === undefined) return 'unknown';
-  if (!input.collateralIsBasket) {
-    if (input.lenderKycAdmitted === false) return 'blocked-kyc';
-    if (input.lenderKycAdmitted === undefined) return 'unknown';
-  }
   if (input.defaultable === undefined) return 'unknown';
   if (!input.defaultable) return 'not-yet';
+  if (input.collateralIsBasket === undefined) return 'unknown';
   if (input.collateralIsBasket) return 'basket-elsewhere';
   if (input.sequencerHealthy === false) return 'blocked-sequencer';
   if (input.sequencerHealthy === undefined) return 'unknown';
@@ -392,7 +384,6 @@ const VIEW_OF = Object.freeze({
   defaultable: 'isLoanDefaultable',
   sequencerHealthy: 'sequencerHealthy',
   paused: 'paused',
-  lenderKycAdmitted: 'defaultKycAdmission',
   liquidAtOpening: 'getLoanDetails',
   collateralLeft: 'getLoanDetails',
   pairPrice: 'getAssetPriceStatus / decimals / getAssetPriceCloseOut',

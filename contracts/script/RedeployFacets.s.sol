@@ -397,10 +397,8 @@ contract RedeployFacets is Script {
         // pre-#2440 Diamond its two selectors are unrouted and partition to an
         // Add below.
         TreasuryFeeFacet treasuryFeeFacet = TreasuryFeeFacet(ArtifactDeploy.deploy(type(TreasuryFeeFacet).name));
-        // #2419 - the valuation host. RiskFacet (every LTV / HF read),
-        // RiskPreviewFacet (LibRiskMath) and every KYC comparison (Defaulted,
-        // RiskSplitLiquidation, and Loan, Preclose and EarlyWithdrawalDirect
-        // through LibCompliance) value through it by self-call, so it rides
+        // #2419 - the valuation host. RiskFacet (every LTV / HF read)
+        // and RiskPreviewFacet (LibRiskMath) value through it by self-call, so it rides
         // the same cut. The target already routes it
         // ({_requireNumeraireValueRule}); a selector added to the host later
         // partitions to an Add below.
@@ -472,10 +470,8 @@ contract RedeployFacets is Script {
         // new (Add); on a pre-#594 diamond all five would be new (Add).
         (bytes4[] memory consToAdd, bytes4[] memory consToReplace) =
             _partitionByRouting(diamond, _consolidationSelectors());
-        // #2083 — DefaultedFacet gained the `defaultKycAdmission` view, new on
-        // a pre-#2083 diamond (Add) and routed after (Replace). The routed
-        // subset is never empty (`isLoanDefaultable` is routed on every
-        // existing diamond), so the fixed Replace slot below stays valid.
+        // The routed subset is never empty (`isLoanDefaultable` is routed on
+        // every existing diamond), so the fixed Replace slot below stays valid.
         (bytes4[] memory dfToAdd, bytes4[] memory dfToReplace) =
             _partitionByRouting(diamond, _defaultedSelectors());
         // #1810 — partitioned like the others. Since #3412 this script refuses
@@ -726,8 +722,8 @@ contract RedeployFacets is Script {
         if (consToAdd.length > 0) {
             cuts[idx++] = _add(address(consolidationFacet), consToAdd);
         }
-        // #2083 — the default-KYC verdict view is an Add on a pre-#2083
-        // diamond; on a current one the subset is empty and no Add is cut.
+        // `endFailedSaleRecord` is an Add on a diamond that does not route it;
+        // on a current one the subset is empty and no Add is cut.
         if (dfToAdd.length > 0) {
             cuts[idx++] = _add(address(defaultedFacet), dfToAdd);
         }
@@ -1113,8 +1109,7 @@ contract RedeployFacets is Script {
     /// @dev #2419 - refuse a Diamond from before the 1e18 numeraire value
     ///      rule. The rule is one behaviour spread over facets this curated
     ///      set does not carry: OracleFacet (the liquidity probe that
-    ///      classifies a token with unreadable decimals Illiquid, which the
-    ///      strict KYC valuation relies on, and the pair loan-to-value
+    ///      classifies a token with unreadable decimals Illiquid, and the pair loan-to-value
     ///      preview), AdminFacet (the dust-floor setter and getter, now on the
     ///      1e18 scale) and the offer facets (the create-time bounds). Run
     ///      across the boundary it would leave the new valuation beside an old
@@ -1123,7 +1118,7 @@ contract RedeployFacets is Script {
     ///      the old probe still calls liquid. Crossing the boundary is a fresh
     ///      deploy or `RefreshAllFacetsInPlace`, which carries every facet,
     ///      never this refresh. The marker is the routing of
-    ///      `getLiquidNumeraireValue`, which #2419 introduced. Called before
+    ///      `getNumeraireValue`, which #2419 introduced. Called before
     ///      the broadcast starts, so a refused run sends nothing.
     /// @dev #1209 / #1808 - refuse a Diamond from before the interest ledger.
     ///      The ledger is one behaviour across every facet that changes a
@@ -1143,7 +1138,7 @@ contract RedeployFacets is Script {
 
     function _requireNumeraireValueRule(address diamond) internal view {
         if (
-            IDiamondLoupe(diamond).facetAddress(NumeraireValueFacet.getLiquidNumeraireValue.selector)
+            IDiamondLoupe(diamond).facetAddress(NumeraireValueFacet.getNumeraireValue.selector)
                 == address(0)
         ) revert PredatesNumeraireValueRule(diamond);
     }
@@ -1505,15 +1500,12 @@ contract RedeployFacets is Script {
 
     /// @dev The DefaultedFacet selectors this script cuts through its routing
     ///      partition: `isLoanDefaultable`, routed on every Diamond it accepts,
-    ///      and `defaultKycAdmission` and `endFailedSaleRecord`, which may be
-    ///      new. #2796's
-    ///      sell-amount `triggerDefault` is cut by {_forcedSaleEntryCuts}
+    ///      and `endFailedSaleRecord`, which may be new. #2796's sell-amount `triggerDefault` is cut by {_forcedSaleEntryCuts}
     ///      instead.
     function _defaultedSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](3);
+        s = new bytes4[](2);
         s[0] = DefaultedFacet.isLoanDefaultable.selector;
-        s[1] = DefaultedFacet.defaultKycAdmission.selector;
-        s[2] = DefaultedFacet.endFailedSaleRecord.selector;
+        s[1] = DefaultedFacet.endFailedSaleRecord.selector;
     }
 
     /// @dev #2796 - the cuts the sell-amount entry points need beyond the

@@ -68,7 +68,7 @@ contract OfferMatchIntentFacet is DiamondReentrancyGuard, DiamondPausable {
     ///         `maxInitLtvBps` requires — with `creator = lender`, then routes it
     ///         through the same match core as `matchOffers`. The
     ///         lender stays lender-of-record (`loan.lender == lender`), so every
-    ///         downstream claim/VPFI/KYC/sanctions site is unchanged.
+    ///         downstream claim/VPFI/sanctions site is unchanged.
     /// @param lender              The standing-intent owner (= loan lender).
     /// @param lendingAsset        ERC-20 the lender supplies (intent key).
     /// @param collateralAsset     ERC-20 collateral the lender accepts (intent key).

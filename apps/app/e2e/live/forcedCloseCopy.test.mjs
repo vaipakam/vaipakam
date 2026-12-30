@@ -76,7 +76,6 @@ const FACTS = {
   defaultable: true,
   sequencerHealthy: true,
   paused: false,
-  lenderKycAdmitted: true,
   collateralLeft: true,
   liquidAtOpening: true,
   pairPrice: 'priced',

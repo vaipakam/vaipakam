@@ -251,9 +251,9 @@ export interface ChainLoanRead {
  *  `ChainLoanRead.mutable`. Built by `mutableLoanColumnsFromDetail` in the
  *  scan module, which `refreshStubLoans` uses too. */
 export interface LoanMutableColumns {
-  /** `column = ?` fragments, in bind order. */
+  /** SET fragments, in bind order. */
   assignments: readonly string[];
-  /** The values, matching `assignments`. */
+  /** The binds, matching `assignments`. */
   values: readonly (string | number)[];
 }
 
@@ -621,7 +621,7 @@ export interface ScanReconcileContext {
   loanAbi: unknown;
   /** The scan's `mutableLoanColumnsFromDetail`, handed in so the repair and
    *  the stub heal correct the SAME set of columns. */
-  mutableColumns(detail: Record<string, unknown>): LoanMutableColumns;
+  mutableColumns(detail: Record<string, unknown>, at: bigint): LoanMutableColumns;
   /** The scan's own `_closedLoanSideTableStatements`, bound to this chain.
    *  STATEMENTS rather than an executed cleanup, so the repair can put them
    *  in the same transaction as its compare-and-set; handed in rather than
@@ -761,7 +761,7 @@ export async function reconcileAfterScan(
         borrowerTokenId: String(d.borrowerTokenId),
         // The WHOLE mutable projection, built by the scan's own shared
         // builder — see `ChainLoanRead.mutable`.
-        mutable: ctx.mutableColumns(d),
+        mutable: ctx.mutableColumns(d, ctx.head),
       };
     },
     async writeRepair(chainId, loanId, repair) {

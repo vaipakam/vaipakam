@@ -310,16 +310,6 @@ contract Scenario4_IlliquidCollateral is Test {
         vm.prank(borrower); ERC20(mockUsdc).approve(address(diamond), type(uint256).max);
         vm.prank(borrower); ERC20(mockIlliquid).approve(address(diamond), type(uint256).max);
 
-        // Country and KYC setup
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).setTradeAllowance("US", "US", true);
-        vm.prank(lender);   ProfileFacet(address(diamond)).setUserCountry("US");
-        vm.prank(borrower); ProfileFacet(address(diamond)).setUserCountry("US");
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(lender, LibVaipakam.KYCTier.Tier2);
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(borrower, LibVaipakam.KYCTier.Tier2);
-
         // Risk params
         vm.prank(owner);
         RiskFacet(address(diamond)).updateRiskParams(mockUsdc, 8000);
