@@ -395,11 +395,17 @@ describe('moving the account to a new wallet', () => {
     expect(vaultCall(VaultReplacementABI).functionName).toBe('completeReplacement');
     // With the signers unread its stage is unknown, but it is not hidden.
     const unread = await page({ me: OTHER, signers: null, replacement: byOwner });
-    expect(unread.host.textContent).toContain(shortAddress(OTHER));
+    expect(unread.host.textContent).toContain(OTHER);
     expect(unread.host.textContent).not.toContain(c.moveUnread);
     // Without one, a list that could not be read is said; a short one is not.
     expect((await page({ signers: null })).host.textContent).toContain(c.moveUnread);
     expect((await page()).host.textContent).not.toContain(c.moveTooFew);
+  });
+
+  it('writes the named wallet out in full where a signer approves the move', async () => {
+    const { button, host } = await page({ me: SIGNER, signers: [SIGNER, RECOVERY, TOKEN], replacement: proposal });
+    expect(button(copy.protection.approveReplacement)).toBeTruthy();
+    expect(host.textContent).toContain(copy.protection.replacementLine(OTHER, proposal.approvals, proposal.threshold));
   });
 
   it('lets only the named wallet complete it, and not while Vaipakam is paused', async () => {

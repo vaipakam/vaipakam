@@ -7,7 +7,7 @@ import { isAddress } from 'viem';
 import { replacementArgs } from '@vaipakam/lib/protectedAccountView';
 import { copy } from '../content/copy';
 import { useActiveChain } from '../chain/useActiveChain';
-import { formatDateTime, formatExactSpan, shortAddress } from '../lib/format';
+import { formatDateTime, formatExactSpan } from '../lib/format';
 import {
   hasReplacement,
   isManager,
@@ -155,7 +155,8 @@ export function ReplacementCard({
         <p className="muted">{p.replacementNone}</p>
       ) : (
         <>
-          <p>{p.replacementLine(shortAddress(repl.nominee), repl.approvals, repl.threshold)}</p>
+          {/* In full: a signer approves this very wallet. */}
+          <p style={{ overflowWrap: 'anywhere' }}>{p.replacementLine(repl.nominee, repl.approvals, repl.threshold)}</p>
           {stage === 'scheduled' || stage === 'due' ? <p>{p.replacementReady(at(repl.readyAt), at(repl.lapsesAt))}</p> : null}
           {stage === 'lapsed' ? <p className="banner banner-warn">{p.replacementLapsed}</p> : null}
           {stage === 'quorumLost' ? <p className="banner banner-warn">{p.replacementQuorumLost}</p> : null}
