@@ -16,6 +16,7 @@ const at = (n: number) => `0x${n.toString(16).padStart(2, '0').repeat(20)}` as `
 const [ACCOUNT, SIGNER, RECOVERY, OTHER, TOKEN, VAULT] = [1, 2, 3, 4, 5, 6].map(at);
 const s = vi.hoisted(() => ({
   me: '' as string,
+  chainId: 84532,
   snap: {} as Record<string, unknown>,
   gates: {} as Record<string, unknown>,
   rows: [] as unknown[],
@@ -38,9 +39,12 @@ vi.mock('../contracts/diamond', async (real) => ({
 }));
 vi.mock('../contracts/erc20', () => ({ useTokenMeta: () => ({ data: { symbol: 'USDC', decimals: 6 } }) }));
 vi.mock('../chain/useActiveChain', () => {
-  const chain = { chainId: 84532, diamondAddress: `0x${'09'.repeat(20)}`, positionNft: { nft: `0x${'08'.repeat(20)}` } };
+  const chainOf = (chainId: number) => ({ chainId, diamondAddress: `0x${'09'.repeat(20)}`, positionNft: { nft: `0x${'08'.repeat(20)}` } });
   return {
-    useActiveChain: () => ({ isConnected: true, onSupportedChain: true, address: s.me, walletChain: chain, readChain: chain }),
+    useActiveChain: () => {
+      const chain = chainOf(s.chainId);
+      return { isConnected: true, onSupportedChain: true, address: s.me, walletChain: chain, readChain: chain };
+    },
   };
 });
 vi.mock('../data/protectedAccount', async (real) => ({
@@ -94,6 +98,7 @@ interface Setup {
 async function page(o: Setup = {}) {
   s.writes = [];
   s.me = o.me ?? ACCOUNT;
+  s.chainId = 84532;
   s.rows = o.rows ?? [usdc];
   s.gates = { ...OPEN_GATES, ...o.gates };
   s.claimOpen = o.claimOpen ?? false;
@@ -133,6 +138,11 @@ async function page(o: Setup = {}) {
     s.snap = { ...snap, recovery: { ...snap.recovery, ...recovery } };
     return show();
   };
+  /** The wallet moves to another network, or another wallet connects. */
+  const connect = (to: { me?: string; chainId?: number }) => {
+    Object.assign(s, to);
+    return show();
+  };
   const button = (label: string) => [...host.querySelectorAll('button')].find((b) => b.textContent === label);
   const tick = async (label: string) => {
     const box = [...host.querySelectorAll('label')].find((l) => l.textContent!.includes(label))!.querySelector('input')!;
@@ -140,7 +150,7 @@ async function page(o: Setup = {}) {
   };
   const click = (label: string) => act(async () => button(label)!.click());
   const card = (id: string) => host.querySelector(`[data-testid="${id}"]`);
-  return { host, button, tick, click, card, refresh };
+  return { host, button, tick, click, card, refresh, connect };
 }
 
 /** The vault call a `protect(bytes)` write carries. */
@@ -242,6 +252,26 @@ describe('the final send', () => {
     expect(button(toOther)!.disabled).toBe(true);
     await tickAll(OTHER);
     expect(button(toOther)!.disabled).toBe(false);
+  });
+
+  it('starts again when the network or the connected wallet changes', async () => {
+    const { host, button, tick, click, connect } = await page({ record: locked });
+    const agree = async () => {
+      await tick(c.tickHolds(RECOVERY));
+      await tick(c.tickFinal);
+    };
+    for (const to of [{ chainId: 11155111 }, { me: SIGNER }]) {
+      await agree();
+      expect(button(sendLabel)!.disabled).toBe(false);
+      await connect(to);
+      expect(button(sendLabel)!.disabled).toBe(true);
+    }
+    // Nor does a receipt stand beside another network's balances.
+    await agree();
+    await click(sendLabel);
+    expect(host.textContent).toContain(c.movedUnknown);
+    await connect({ chainId: 84532 });
+    expect(host.textContent).not.toContain(c.movedUnknown);
   });
 
   it('stays off, with the reason, while it would be refused or a read is missing', async () => {
@@ -346,6 +376,21 @@ describe('moving the account to a new wallet', () => {
     const unread = await page({ signers: three, move: null });
     expect(unread.card('move-plan')).toBeNull();
     expect(unread.host.textContent).toContain(c.planUnread);
+  });
+
+  it('shows a move already asked for whatever the signers can do now, before a lock too', async () => {
+    // Asked for by the owner: it needs no signer's approval.
+    const byOwner = { ...proposal, proposedBy: ACCOUNT, approvals: 0, threshold: 0 };
+    const few = await page({ me: OTHER, signers: [SIGNER], replacement: byOwner });
+    await few.click(p.finalizeReplacement);
+    expect(vaultCall(VaultReplacementABI).functionName).toBe('completeReplacement');
+    // With the signers unread its stage is unknown, but it is not hidden.
+    const unread = await page({ me: OTHER, signers: null, replacement: byOwner });
+    expect(unread.host.textContent).toContain(shortAddress(OTHER));
+    expect(unread.host.textContent).not.toContain(c.moveUnread);
+    // Without one, a list that could not be read is said; a short one is not.
+    expect((await page({ signers: null })).host.textContent).toContain(c.moveUnread);
+    expect((await page()).host.textContent).not.toContain(c.moveTooFew);
   });
 
   it('lets only the named wallet complete it, and not while Vaipakam is paused', async () => {

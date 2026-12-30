@@ -337,8 +337,10 @@ function AccountRecovery({ account, snap }: { account: Address; snap: ProtectedA
       {assetsSection(true)}
     </SendAllCard>
   );
-  // A proposal already made is shown whatever the signers can do now.
+  // A proposal already made is shown whatever the signers can do now, and so is
+  // a signer list that could not be read.
   const canMove = signersCanMove(snap);
+  const moveShown = !record.retired && (canMove !== false || hasReplacement(snap.replacement));
   const moveCard =
     canMove || hasReplacement(snap.replacement) ? (
       <MoveAccountCard account={account} snap={snap} now={now} />
@@ -400,7 +402,7 @@ function AccountRecovery({ account, snap }: { account: Address; snap: ProtectedA
           {record.retired ? null : <p>{c.lockFirst}</p>}
           {canMove && !record.retired ? <p>{c.lockOnlyIfShared}</p> : null}
           {lockCard}
-          {canMove && !record.retired ? moveCard : null}
+          {moveShown ? moveCard : null}
           {!atOnce && guard ? (
             <p>
               <button type="button" className="btn btn-ghost" onClick={() => setAtOnce(true)}>
@@ -705,7 +707,7 @@ function AccountLoader({ account }: { account: Address }) {
 
 export function RecoverAccount() {
   const c = copy.recoverAccount;
-  const { isConnected, address } = useActiveChain();
+  const { isConnected, address, walletChain } = useActiveChain();
   const [params, setParams] = useSearchParams();
   const asked = params.get(ACCOUNT_PARAM);
   const account = asked && isAddress(asked, { strict: false }) ? (asked as Address) : null;
@@ -739,7 +741,12 @@ export function RecoverAccount() {
             {asked && !account ? <p className="banner banner-warn">{copy.protection.invalidAddress}</p> : null}
             <p className="muted">{c.lostKey}</p>
           </section>
-          {account ? <AccountLoader key={account.toLowerCase()} account={account} /> : null}
+          {/* Every tick, receipt and running step belongs to one account, read on
+              one network and signed for by one wallet. A change of any of the
+              three starts again with none of them. */}
+          {account ? (
+            <AccountLoader key={`${walletChain?.chainId ?? 0}:${address.toLowerCase()}:${account.toLowerCase()}`} account={account} />
+          ) : null}
         </div>
       )}
     </div>
