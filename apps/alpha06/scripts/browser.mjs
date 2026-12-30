@@ -249,7 +249,7 @@ export async function visit(
         refusedReads++
         throw Error('Test funding window read unavailable')
       }
-      if (stage==='rentalRequest' && method==='eth_call' && params[0].data?.startsWith('0x01ffc9a7acf6e2fb')) {
+      if (stage==='rentalRequest' && method==='eth_call' && params[0].data?.startsWith('0x01ffc9a7ad092b5c')) {
         throw Error('Collection support unavailable for this review')
       }
       if (stage === 'freshTerms' && method === 'eth_sendTransaction') {

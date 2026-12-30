@@ -78,7 +78,6 @@ export type ForcedCloseReadKey =
   | 'defaultable'
   | 'sequencer'
   | 'paused'
-  | 'kyc'
   | 'priceCollateral'
   | 'pricePrincipal'
   | 'decimalsCollateral'
@@ -141,12 +140,6 @@ export interface ForcedCloseFacts {
   defaultable: boolean | undefined;
   sequencerHealthy: boolean | undefined;
   paused: boolean | undefined;
-  /** `DefaultedFacet.defaultKycAdmission(loanId).admitted` — whether the
-   *  loan's lender passes the KYC gate `triggerDefault` applies (#2083).
-   *  The contract's own rule, asked rather than restated: it values the
-   *  loan the way the gate does and admits everyone while the deployment
-   *  leaves KYC enforcement off. `undefined` = unread. */
-  lenderKycAdmitted: boolean | undefined;
   /** `loan.collateralAmount > 0`, from the struct; see
    *  `ForcedCloseInput.collateralLeft`. */
   collateralLeft: boolean | undefined;
@@ -233,7 +226,6 @@ export function forcedCloseReadPlan(input: {
     { key: 'defaultable', contract: { ...d, functionName: 'isLoanDefaultable', args: [input.loanId] } },
     { key: 'sequencer', contract: { ...d, functionName: 'sequencerHealthy' } },
     { key: 'paused', contract: { ...d, functionName: 'paused' } },
-    { key: 'kyc', contract: { ...d, functionName: 'defaultKycAdmission', args: [input.loanId] } },
   ];
   if (input.collateralAsset !== undefined && input.principalAsset !== undefined) {
     plan.push(
@@ -369,7 +361,6 @@ export function forcedCloseFacts(
       defaultable: undefined,
       sequencerHealthy: undefined,
       paused: undefined,
-      lenderKycAdmitted: undefined,
       collateralLeft: undefined,
       liquidAtOpening: undefined,
       pairPrice: undefined,
@@ -381,7 +372,6 @@ export function forcedCloseFacts(
     ok.has(key) ? Boolean(ok.get(key)) : undefined;
 
   const loanRaw = ok.get('loan');
-  const kycRaw = ok.get('kyc');
   const ltvRaw = closeOutLtv(ok.get('ltv'));
   const riskRaw = ok.get('risk');
 
@@ -459,10 +449,6 @@ export function forcedCloseFacts(
     defaultable: bool('defaultable'),
     sequencerHealthy: bool('sequencer'),
     paused: bool('paused'),
-    // `defaultKycAdmission` returns `[admitted, refusal]`. Anything but a
-    // boolean first field is unread, never "admitted".
-    lenderKycAdmitted:
-      Array.isArray(kycRaw) && typeof kycRaw[0] === 'boolean' ? kycRaw[0] : undefined,
     collateralLeft:
       typeof loan?.collateralAmount === 'bigint' ? loan.collateralAmount > 0n : undefined,
     liquidAtOpening:

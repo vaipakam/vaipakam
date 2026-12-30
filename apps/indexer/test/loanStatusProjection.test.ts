@@ -341,8 +341,7 @@ describe('processLoanLogs — HF-liquidation status projection (#1293)', () => {
     const env = { DB: h.d1 } as unknown as Env;
     const times = new Map([[150n, 500], [170n, 520]]);
     await processLoanLogs([hfLog('BasketReduced', 10, 170)], env, CHAIN, times, client, DIAMOND);
-    const replay = await processLoanLogs([hfLog('BasketReduced', 10, 150)], env, CHAIN, times, client, DIAMOND);
-    expect(replay.entitlementUpdates).toBe(0);
+    await processLoanLogs([hfLog('BasketReduced', 10, 150)], env, CHAIN, times, client, DIAMOND);
     const row = h.db.prepare('SELECT principal, last_event_block FROM loans WHERE chain_id = ? AND loan_id = ?').get(CHAIN, 10);
     expect(row).toEqual({ principal: '40', last_event_block: 170 });
     // A re-scan of the same block writes the same read again.

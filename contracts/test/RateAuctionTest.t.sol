@@ -113,8 +113,6 @@ contract RateAuctionTest is SetupTest {
         ERC20(mockERC20).approve(address(diamond), type(uint256).max);
         vm.prank(a);
         ERC20(mockCollateralERC20).approve(address(diamond), type(uint256).max);
-        vm.prank(a);
-        ProfileFacet(address(diamond)).setUserCountry("US");
     }
 
     function _req() internal view returns (RateAuctionFacet.OpenRequest memory r) {

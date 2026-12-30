@@ -42,7 +42,7 @@ import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
  *         bounds via `OfferMatchIntentFacet.matchIntent` (v1-b), consuming the
  *         lender's EXISTING per-user vault balance. The lender-of-record stays
  *         the depositing user (`loan.lender` = the intent owner), so the vault
- *         is never the on-chain lender and every downstream claim / VPFI / KYC /
+ *         is never the on-chain lender and every downstream claim / VPFI /
  *         sanctions path is the existing, audited one — unchanged. See
  *         docs/DesignsAndPlans/LenderIntentVaultV1Design.md §1 + §3.1.
  *

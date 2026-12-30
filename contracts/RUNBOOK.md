@@ -307,7 +307,6 @@ Per chain, via timelock-originated txs:
   changes.
 - `OracleFacet.set*PriceFeed(...)` — Chainlink feed addresses per
   `AssetRegistry`.
-- `ProfileFacet.setKYCThresholds(...)` — USD-denominated tier cutoffs.
 <!-- #687-A: four steps stood here — `AdminFacet.setBridgedBuyReceiver`,
      `VPFIDiscountFacet.setVPFIBuyRate` / `setVPFIBuyCaps` /
      `setVPFIBuyEnabled` — configuring the fixed-rate VPFI sale. None of
@@ -421,7 +420,7 @@ Tick every box before opening the frontend to public traffic.
      the CCIP_GUARDIAN box above. Neither contract exists, so neither
      box could ever be ticked. The surviving cross-chain value-flow
      throttle is the TokenPool per-lane limit directly above. -->
-[ ] Initial protocol config (grace period, HF, oracles, KYC, VPFI
+[ ] Initial protocol config (grace period, HF, oracles, VPFI
     fee-discount price anchor) set.
 [ ] Monitoring live; test alerts received end-to-end.
 [ ] Incident runbook drilled (pause + unpause on a test OApp).

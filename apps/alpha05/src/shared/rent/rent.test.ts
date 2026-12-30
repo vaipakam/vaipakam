@@ -108,7 +108,7 @@ describe('rentBlockers', () => {
   });
   it('words a refusal for a renter, and an ended listing by how it ended', () => {
     expect(rentBlockers(review({ preview: { ...review().preview, error: 'OfferIsCancelled' } }), null, copy)).toEqual(['rent.err.OfferIsCancelled']);
-    expect(rentBlockers(review({ preview: { ...review().preview, error: 'KYCRequired' } }), null, copy)).toEqual(['accept.err.KYCRequired']);
+    expect(rentBlockers(review({ preview: { ...review().preview, error: 'CadenceNotAdmitted' } }), null, copy)).toEqual(['accept.err.CadenceNotAdmitted']);
     expect(rentBlockers(review({ state: 'accepted' }), null, copy)).toEqual(['rent.blockState']);
   });
   it('refuses a distrusted payment token and a listing that claims a linked loan', () => {

@@ -37,7 +37,6 @@ export const CLOSE_OUT_BODIES = [
   { key: 'unknown', state: 'unknown', offers: NO_CONTROL },
   { key: 'notYet', state: 'not-yet', offers: NO_CONTROL, refusal: true },
   { key: 'blockedPaused', state: 'blocked-paused', offers: NO_CONTROL, refusal: true },
-  { key: 'blockedKyc', state: 'blocked-kyc', offers: NO_CONTROL, refusal: true },
   { key: 'blockedSequencer', state: 'blocked-sequencer', offers: NO_CONTROL, refusal: true },
   { key: 'blockedNoConsent', state: 'blocked-no-consent', offers: NO_CONTROL, refusal: true },
   { key: 'blockedPriceDistrusted', state: 'blocked-price-distrusted', offers: NO_CONTROL },

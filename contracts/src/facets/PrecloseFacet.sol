@@ -22,7 +22,6 @@ import {LibEntitlement} from "../libraries/LibEntitlement.sol";
 import {LibInterestLedger} from "../libraries/LibInterestLedger.sol";
 import {LibSettlement} from "../libraries/LibSettlement.sol";
 import {LibPrepayCleanup} from "../libraries/LibPrepayCleanup.sol";
-import {LibCompliance} from "../libraries/LibCompliance.sol";
 import {LibLoan} from "../libraries/LibLoan.sol";
 import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
 import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
@@ -69,7 +68,7 @@ import {RiskPreviewFacet} from "./RiskPreviewFacet.sol";
  *      (full-term interest, `TREASURY_FEE_BPS` split); NFT path uses
  *      `principal × durationDays` as full rental and
  *      {LibEntitlement.splitTreasury} for the fee split.
- *      Options 2 and 3 enforce sanctions/KYC via {LibCompliance} and
+ *      Options 2 and 3 enforce the sanctions screen and
  *      lender-favorability constraints (collateral ≥ original,
  *      duration ≤ remaining, principal = original).
  */
@@ -725,13 +724,6 @@ contract PrecloseFacet is
         // PLT-065 — the incoming borrower takes on the obligation: the strict
         // opening screen (refused while the screen is set and unreadable).
         LibVaipakam.assertMayOpenScreen(newBorrower);
-
-        // ── Sanctions & KYC: new borrower must pass normal initiation checks ─
-        // Against the lender position's current holder, who the incoming
-        // borrower will owe.
-        LibCompliance.enforceCountryAndKyc(
-            address(this), newBorrower, LibPositionNFT.ownerOf(loan.lenderTokenId), loan
-        );
 
         // #671 phase 2 (#728 PR-2c) — progressive-risk gate on the INCOMING
         // borrower. This path makes `newBorrower` (ben) the borrower of an

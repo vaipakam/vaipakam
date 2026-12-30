@@ -339,7 +339,7 @@ if (enabledAdapters.size === 0) await blocked('the Diamond lists no enabled swap
 // The chain's own answer to an empty-list close-out, at startup (#2505 r35):
 // every later re-read compares with it. A loan whose collateral must be SOLD
 // passes every gate and then reverts `NoEnabledSwapRoute`; any other answer
-// (a pause, the lender's KYC tier, an internal match, an in-kind branch) is
+// (a pause, an internal match, an in-kind branch) is
 // not the routed sale this drive judges, so it is BLOCKED here, named.
 {
   let answer;
@@ -431,7 +431,7 @@ async function eligibleAt(blockNumber) {
     // The chain's own answer to the call the card makes before it signs
     // (#2505 r34): `triggerDefault` with an empty try-list, which for a loan
     // whose collateral must be SOLD gets through every gate the contract
-    // applies (the pause, the status, the lender's KYC tier, the grace
+    // applies (the pause, the status, the grace
     // period, the sequencer, an internal match) and then reverts
     // `NoEnabledSwapRoute`. That revert is the expected answer. Any other
     // revert is a gate that now refuses the close-out, and a success is a
@@ -855,7 +855,7 @@ async function judgeOutcome(hash) {
   // did with it (a revert, an internal match, an in-kind branch) came from
   // state that moved between the preview and inclusion — a race — and is
   // UNDETERMINED. Earlier rounds tried to explain each such case by naming
-  // the precondition that moved (pause, sequencer, KYC, ordering inside the
+  // the precondition that moved (pause, sequencer, ordering inside the
   // block, the statuses a loan reaches later in its block); every round found
   // another, because the list has no end. The rule replaces the list.
   //

@@ -16,7 +16,7 @@ import {HandoverPlan} from "./lib/HandoverPlan.sol";
  * @dev Context. After `DeployDiamond.s.sol` completes, the ADMIN
  *      EOA (per .env's `ADMIN_ADDRESS`) holds:
  *        - DEFAULT_ADMIN_ROLE (root admin gating every other role)
- *        - ADMIN_ROLE / PAUSER_ROLE / KYC_ADMIN_ROLE /
+ *        - ADMIN_ROLE / PAUSER_ROLE /
  *          RISK_ADMIN_ROLE / VAULT_ADMIN_ROLE
  *        - WATCHER_ROLE + NOTIF_BILLER_ROLE + KEEPER_ROLE (the
  *          off-chain bot roles)
@@ -50,7 +50,7 @@ import {HandoverPlan} from "./lib/HandoverPlan.sol";
  *           keeps: `emergencyRevokeRole`, which can only strip a role
  *           from a hot key — never DEFAULT_ADMIN_ROLE, never anything the
  *           Diamond owner (the Timelock) holds.
- *        2. ADMIN_ROLE / KYC / ORACLE / RISK / VAULT → Timelock
+ *        2. ADMIN_ROLE / ORACLE / RISK / VAULT → Timelock
  *           (delayed-action surface; routine config edits time-locked)
  *        3. PAUSER_ROLE → PAUSER_ADDRESS  (Pauser Safe, direct —
  *           pause is a fast incident lever, Timelock delay is
@@ -513,7 +513,7 @@ contract Handover is Script {
         for (uint256 i; i < tlRoles.length; ++i) {
             ac.grantRole(tlRoles[i], c.timelock);
         }
-        console.log("Granted ADMIN/UNPAUSER/KYC/ORACLE/RISK/VAULT to Timelock");
+        console.log("Granted ADMIN/UNPAUSER/ORACLE/RISK/VAULT to Timelock");
 
         // d. PAUSER_ROLE to the Pauser Safe (direct, NO Timelock).
         ac.grantRole(LibAccessControl.PAUSER_ROLE, c.pauserSafe);

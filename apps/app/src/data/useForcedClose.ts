@@ -70,8 +70,6 @@ export interface ForcedCloseReads {
   defaultable: boolean | undefined;
   sequencerHealthy: boolean | undefined;
   paused: boolean | undefined;
-  /** The lender passes `triggerDefault`'s KYC gate (#2083). */
-  lenderKycAdmitted: boolean | undefined;
   consentFromBoth: boolean | undefined;
   /** Some collateral is still there, from the loan struct. */
   collateralLeft: boolean | undefined;
@@ -191,7 +189,6 @@ export function useForcedCloseReads(opts: {
     defaultable: facts?.defaultable,
     sequencerHealthy: facts?.sequencerHealthy,
     paused: facts?.paused,
-    lenderKycAdmitted: facts?.lenderKycAdmitted,
     consentFromBoth: facts?.consentFromBoth,
     collateralLeft: facts?.collateralLeft,
     liquidAtOpening: facts?.liquidAtOpening,

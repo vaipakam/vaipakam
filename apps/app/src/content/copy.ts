@@ -4848,12 +4848,6 @@ const copySource = {
       'The grace period has passed, so you can end this rental now. Your NFT stays where it is and the renter’s access is removed. What becomes claimable is the rent that was paid up front, less fees — you claim it from the Claims page.',
     blockedPaused:
       'The protocol is paused right now, so nothing can be closed out until governance lifts it. Your position and the collateral behind it are unaffected by the pause.',
-    // #2083 — reachable only on a deployment that switched KYC enforcement
-    // on. Names that configuration as the reason, per the standing rule
-    // that a deployment's own config is disclosed where it changes what a
-    // user may do.
-    blockedKyc:
-      "This deployment has identity verification switched on, and the holder of this loan’s lender position does not meet the verification tier required for a loan of this value. Until they do, the close-out is refused for everyone, not just for you. The tier is judged against the loan's value as it stands, so this can change if that value moves.",
     // #4537 — a basket's default is its own contract entry.
     basketElsewhere:
       'This loan is past its grace period and is secured by a basket of assets. Closing out a basket loan is its own step on the contracts, with a sale plan for each asset, and this app does not send it yet. This does not mean the protocol refuses it.',
@@ -7451,11 +7445,6 @@ const copySource = {
         'The maker’s vault doesn’t currently cover this order, so the fill would fail on the blockchain. Nothing was sent — the maker must top up their vault first.',
       illiquid:
         'One of this order’s assets isn’t priced by the protocol right now, and this compact confirm can’t walk you through the in-kind default terms that implies. Nothing was sent.',
-      // Shown only on deploys with tiered identity verification
-      // enforced (never on this retail deploy, where enforcement is
-      // off and the preflight passes through).
-      kycBlocked:
-        'This deployment’s identity-verification rules don’t cover one side of this order at this value, so the fill would fail on the blockchain. Nothing was sent or approved.',
       // Shown only on deploys with the progressive risk-access gate
       // enabled (never on this retail deploy, where the gate is off
       // and the preflight passes through after one read).
@@ -8104,10 +8093,6 @@ const copySource = {
         'The wallet that holds this offer’s position token is compliance-flagged, so it can’t be taken. Nothing was sent.',
       assetPaused:
         'One of this offer’s assets is paused by the protocol right now, so the transaction would be rejected. Nothing was sent.',
-      // Shown only on deploys with country-pair trading rules enabled
-      // (never on this retail deploy, where the check is unconditional).
-      countryBlocked:
-        'This deployment’s trading rules don’t allow these two wallets to trade with each other. Nothing was sent.',
       // The CREATOR's consent, not the reader's. `previewAccept` checks
       // only `offer.creatorRiskAndTermsConsent` — the acceptor's own
       // consent travels inside the accept call, so the preview cannot
@@ -8116,10 +8101,6 @@ const copySource = {
       // and is already given.
       consentRequired:
         'The wallet that created this offer hasn’t recorded the risk-and-terms agreement the protocol requires, so it can’t be taken. Nothing was sent.',
-      // Shown only on deploys with tiered identity verification enforced
-      // (never on this retail deploy, where enforcement is off).
-      kycBlocked:
-        'This deployment’s identity-verification rules don’t cover one side of this offer at this value. Nothing was sent.',
       expired:
         'This offer has expired and can’t be revived. The creator would need to post a new one.',
       partiallyFilled:

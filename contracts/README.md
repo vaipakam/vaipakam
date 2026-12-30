@@ -74,7 +74,7 @@ contracts/
       OwnershipFacet.sol             # EIP-173 owner
       AccessControlFacet.sol         # Role-based access
       AdminFacet.sol                 # Treasury + 0x proxy config
-      ProfileFacet.sol               # Country/KYC state
+      ProfileFacet.sol               # Sanctions oracle, keeper access
       OracleFacet.sol                # Chainlink + v3-style concentrated-liquidity AMM liquidity
       VaipakamNFTFacet.sol           # Position NFTs (ERC721)
       VaultFactoryFacet.sol         # Per-user vault proxy factory
@@ -512,8 +512,6 @@ All in `LibVaipakam.sol` — treat as audit-reviewed constants, not knobs.
 | `LEGACY_TREASURY_FEE_BPS`        | `100`       | Frozen 1% fallback for pre-#957 loans carrying no `treasuryFeeBpsAtInit` stamp — grandfathers them at the rate they opened under |
 | `LOAN_INITIATION_FEE_BPS`        | `20`        | 0.2% of ERC-20 principal, charged once at accept in the **lending asset** (rev-8 freeze, #1352; was `10`) |
 | `MAX_FEE_DISCOUNT_BPS`           | `5000`      | Uniform 50% clamp on any party's effective fee discount — binds below the 90% per-tier setter cap |
-| `KYC_TIER0_THRESHOLD_USD`        | `1000e18`   | Tier-0 cap (unverified wallets). Loans ≥ this need Tier-1 |
-| `KYC_TIER1_THRESHOLD_USD`        | `10000e18`  | Tier-1 cap (email / light KYC). Loans ≥ this need Tier-2  |
 | `RENTAL_BUFFER_BPS`              | `500`       | 5% prepay buffer on NFT rentals                         |
 | `VOLATILITY_LTV_THRESHOLD_BPS`   | `11000`     | 110% LTV collapse trigger                               |
 | `BASIS_POINTS`                   | `10000`     | BPS denominator                                         |

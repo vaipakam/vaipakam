@@ -10,7 +10,6 @@ import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {EarlyWithdrawalFacet} from "../src/facets/EarlyWithdrawalFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
-import {NumeraireValueFacet} from "../src/facets/NumeraireValueFacet.sol";
 import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
 import {OfferBookFacet} from "../src/facets/OfferBookFacet.sol";
 import {OracleFacet} from "../src/facets/OracleFacet.sol";
@@ -175,10 +174,4 @@ contract DistrustedPriceOpeningTest is PlainOfferFixture {
         }
     }
 
-    /// @notice An identity limit's value counts a distrusted asset as nothing
-    ///         and never refuses: a close-out asks it too.
-    function test_liquidValue_distrusted_isZeroNotARefusal() public {
-        _distrust(odd);
-        assertEq(NumeraireValueFacet(address(diamond)).getLiquidNumeraireValue(odd, 1 ether), 0);
-    }
 }

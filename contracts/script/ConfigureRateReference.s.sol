@@ -60,6 +60,16 @@ contract ConfigureRateReference is Script {
     ///         whenever one read fails, so four or five is the sound number.
     uint256 internal constant SOURCE_COUNT = 4;
 
+    /// @notice The gas limit of one `update`, set here instead of estimated.
+    ///         The reference refuses to start a source read it can't give its
+    ///         full `SOURCE_READ_GAS` (`UpdateOutOfGas`), while a mock source
+    ///         uses only a little of it. So an estimate built on the gas used
+    ///         leaves too little for the last read and the transaction is
+    ///         refused. This covers two full reads of each of the
+    ///         {SOURCE_COUNT} sources plus the update's own writes; what is
+    ///         not used isn't charged.
+    uint256 internal constant UPDATE_GAS = 2_000_000;
+
     // Series settings: the design's defaults (`RateReferenceDesign.md`,
     // settings table).
     uint32 internal constant INTERVAL = 1 hours;
@@ -197,7 +207,7 @@ contract ConfigureRateReference is Script {
         }
 
         uint32 pending = rr.pendingSeries(asset);
-        if (block.timestamp >= rr.seriesOf(pending).lastUpdate + MIN_SPACING) rr.update(asset);
+        if (block.timestamp >= rr.seriesOf(pending).lastUpdate + MIN_SPACING) rr.update{gas: UPDATE_GAS}(asset);
         IRateReference.Series memory state = rr.seriesOf(pending);
         if (state.holding) {
             console.log(string.concat(label, ": no agreed figure yet; run this script again, in seconds:"), MIN_SPACING);

@@ -402,9 +402,9 @@ export function ObligationTransferFlow({
         2,
       );
       // Gate preflight BEFORE any approval (Codex #1500 r3): on a
-      // deployment with progressive-risk or KYC/country gates armed,
-      // the replacement borrower's tier, per-pair consent, or
-      // jurisdiction can have gone invalid while their request stayed
+      // deployment with the progressive-risk gate armed,
+      // the replacement borrower's tier or per-pair consent can have
+      // gone invalid while their request stayed
       // indexed — the write re-checks all of it, so without this the
       // approval mines and the handover then reverts, leaving a
       // pointless allowance behind. The view REVERTS on ineligibility;

@@ -211,6 +211,7 @@ describe('the loan side tables name their last event (#3921 B2)', () => {
       new Map([[800n, 1_700_000_000]]),
       client as never,
       DIAMOND,
+      900n,
     );
 
   it('a listing\'s grace end read at the event\'s block names that block', async () => {
@@ -218,21 +219,21 @@ describe('the loan side tables name their last event (#3921 B2)', () => {
     seedLoan(h, 21);
     seedListing(h, 21);
     // One answer for both reads: the loan's own record and its grace end.
-    await partialRepay(h, 21, { readContract: async () => ({ principal: 50n, collateralAmount: 200n, startTime: 0n, durationDays: 30n, status: 0, graceEnd: 123n }) });
+    await partialRepay(h, 21, { readContract: async () => ({ principal: 50n, collateralAmount: 200n, startTime: 0n, durationDays: 30n, collateralAsset: '0xb', collateralTokenId: 0n, interestRateBps: 5n, status: 0, graceEnd: 123n }) });
     expect(row(h, 'prepay_listings', 21)).toEqual([800, null, null]);
     expect(row(h, 'loans', 21)).toEqual([800, null, null]);
   });
 
-  it('a grace end the pinned read could not give is from an unnamed block, so the row says unknown', async () => {
+  it('a grace end the block of the event could not give is read at the settled block, and the row names that one', async () => {
     const h = createSqliteD1(ALL_MIGRATIONS);
     seedLoan(h, 22);
     seedListing(h, 22);
     h.db.prepare('UPDATE prepay_listings SET last_event_block = 5 WHERE loan_id = 22').run();
-    // The pinned read fails, the head read answers: its block is not named.
+    // The event's block can't be read, the settled one (900) can.
     const client = {
       readContract: async (q: { blockNumber?: bigint }) => {
-        if (q.blockNumber !== undefined) throw new Error('no history');
-        return { principal: 50n, collateralAmount: 200n, startTime: 0n, durationDays: 30n, status: 0, graceEnd: 456n };
+        if (q.blockNumber !== 900n) throw new Error('no history');
+        return { principal: 50n, collateralAmount: 200n, startTime: 0n, durationDays: 30n, collateralAsset: '0xb', collateralTokenId: 0n, interestRateBps: 5n, status: 0, graceEnd: 456n };
       },
     };
     await partialRepay(h, 22, client);
@@ -240,8 +241,8 @@ describe('the loan side tables name their last event (#3921 B2)', () => {
       grace_period_end: number;
     };
     expect(g.grace_period_end).toBe(456);
-    expect(row(h, 'prepay_listings', 22)).toEqual([null, null, null]);
-    expect(row(h, 'loans', 22)).toEqual([null, null, null]);
+    expect(row(h, 'prepay_listings', 22)).toEqual([900, null, null]);
+    expect(row(h, 'loans', 22)).toEqual([800, null, null]);
   });
 });
 

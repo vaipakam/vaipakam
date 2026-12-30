@@ -217,7 +217,7 @@ library LibOfferMatch {
         RetiredSlicePausedAsset,
         RetiredSliceCollateralFloor,
         RetiredSliceMultiYear,
-        AcceptGateBlocked,       // the request can no longer be accepted (`refusal` carries the error), or a screen or KYC refuses its owner
+        AcceptGateBlocked,       // the request can no longer be accepted (`refusal` carries the error), or a screen refuses its owner
         // Retired: a lender-sale vehicle is refused by the fill's own check of
         // the stored request, reported as `RequestNotMatchable`. Kept so later
         // members keep their numbers.

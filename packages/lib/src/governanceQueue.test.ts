@@ -406,7 +406,8 @@ describe('describeGovernanceCall', () => {
       if (!f.endsWith('.sol')) continue;
       for (const m of readFileSync(new URL(f, src), 'utf8').matchAll(/keccak256\("([A-Z_]+_ROLE)"\)/g)) declared.add(m[1]!);
     }
-    expect(declared.size).toBeGreaterThan(10);
+    // The scan found the contracts' roles at all.
+    expect(declared.has('PAUSER_ROLE')).toBe(true);
     expect([...declared].filter((name) => roleName(keccak256(toHex(name))) !== name)).toEqual([]);
   });
 

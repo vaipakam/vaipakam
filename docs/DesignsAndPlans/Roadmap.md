@@ -73,7 +73,10 @@ and stay off (see `CLAUDE.md` "Retail-deploy policy"). The
 re-uses the same contracts with these gates flipped on for compliance-
 driven customers (institutions, fintech B2B integrations).
 
-The industrial fork's scope (in addition to retail features):
+The industrial fork's scope (in addition to retail features). Since #3979
+the retail build carries none of the KYC or country-pair surface, so the
+fork adds the setters, the role and the checks back in its own code; the
+names below are those of the build before #3979:
 
 - `AdminFacet.setKYCEnforcement(true)` flipped on at deploy time. Per-
   user KYC tier provisioning via `ProfileFacet.updateKYCTier`. Tiered

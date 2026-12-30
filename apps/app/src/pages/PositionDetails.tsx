@@ -1850,7 +1850,6 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
     defaultable: forcedCloseReads.defaultable,
     sequencerHealthy: forcedCloseReads.sequencerHealthy,
     paused: forcedCloseReads.paused,
-    lenderKycAdmitted: forcedCloseReads.lenderKycAdmitted,
     consentFromBoth: forcedCloseReads.consentFromBoth,
     assetType: forcedCloseReads.assetType,
     // The PRINCIPAL leg above and the COLLATERAL leg here are separate

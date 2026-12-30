@@ -118,11 +118,11 @@ Upgrade review checklist:
 ## Library inventory
 
 - **`LibVaipakam.sol`** — Main protocol storage: offers, loans, vaults, risk
-  params, KYC, country whitelists, treasury. Accessed by every non-trivial
+  params, treasury. Accessed by every non-trivial
   facet.
 - **`LibERC721.sol`** — Position-NFT storage: owners, balances, approvals,
   statuses, image URIs, royalties. Backs `VaipakamNFTFacet`.
-- **`LibAccessControl.sol`** — Role-based access (admin, pauser, KYC admin,
+- **`LibAccessControl.sol`** — Role-based access (admin, pauser,
   risk admin, vault admin). Backs `AccessControlFacet` and the
   `onlyRole` modifier on every admin function.
 - **`LibReentrancyGuard.sol`** — Cross-facet reentrancy guard. The
@@ -132,7 +132,7 @@ Upgrade review checklist:
 - **`LibPausable.sol`** — Global circuit breaker. The `DiamondPausable`
   modifiers gate every user-facing mutation facet.
 - **`LibLoan.sol`**, **`LibFacet.sol`**, **`LibFallback.sol`**,
-  **`LibCompliance.sol`**, **`LibRevert.sol`** — stateless helper libraries
+  **`LibRevert.sol`** — stateless helper libraries
   (no storage slots of their own; they read/write `LibVaipakam` state).
 
 Only the five libraries in the slot table above declare their own namespaced

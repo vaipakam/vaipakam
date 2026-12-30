@@ -5,7 +5,7 @@
  * schema.
  */
 import { readFileSync, readdirSync } from 'node:fs';
-import type { Address, PublicClient } from 'viem';
+import { zeroAddress, type Address, type PublicClient } from 'viem';
 import { describe, expect, it } from 'vitest';
 import type { Env } from '../src/env';
 import { processOfferLogs } from '../src/chainIndexer';
@@ -34,12 +34,33 @@ describe('OfferClosedInPause', () => {
     seed(8, 'accepted');
     const row = (id: number) => h.db.prepare('SELECT status, expires_at FROM offers WHERE offer_id = ?').get(id);
     const at = new Map([[50n, 5_000], [60n, 6_000]]);
-    const run = (l: ReturnType<typeof log>) => processOfferLogs([l], env, CHAIN, at, client, '0xd1' as Address);
+    const run = (l: ReturnType<typeof log>) => processOfferLogs([l], env, CHAIN, at, client, '0xd1' as Address, 1_000n);
     await run(log('OfferClosedInPause', { offerId: 7n, holder: '0xmaker', by: '0xmaker', endsAt: 5_000n }, 50n));
     await run(log('OfferClosedInPause', { offerId: 8n, holder: '0xmaker', by: '0xmaker', endsAt: 5_000n }, 50n));
     expect(row(7)).toEqual({ status: 'active', expires_at: 5_000 });
     expect(row(8)).toEqual({ status: 'accepted', expires_at: 0 });
     await run(log('OfferCanceled', { offerId: 7n, creator: '0xmaker' }, 60n));
     expect(row(7)).toEqual({ status: 'cancelled', expires_at: 5_000 });
+  });
+});
+
+describe('OfferCreated', () => {
+  it('opens the row with the offer as it stands at the settled block', async () => {
+    const h = createSqliteD1(ALL);
+    const A = (n: number) => `0x${n.toString(16).padStart(40, '0')}`;
+    const offer = (amount: bigint) => ({
+      creator: A(1), offerType: 0, principalLiquidity: 0, collateralLiquidity: 0, accepted: false, assetType: 0,
+      collateralAssetType: 0, useFullTermInterest: false, creatorRiskAndTermsConsent: false, allowsPartialRepay: false,
+      lendingAsset: A(2), amount, interestRateBps: 500n, collateralAsset: A(3), collateralAmount: 9n, durationDays: 30n,
+      tokenId: 0n, positionTokenId: 4n, quantity: 0n, collateralTokenId: 0n, collateralQuantity: 0n, prepayAsset: zeroAddress,
+    });
+    // The newest block (no number) shows an edit the network may still replace.
+    const read = { readContract: async (q: { blockNumber?: bigint }) => offer(q.blockNumber === 180n ? 700n : 1n) } as unknown as PublicClient;
+    await processOfferLogs(
+      [log('OfferCreated', { offerId: 7n, creator: A(1), offerType: 0 }, 150n)],
+      { DB: h.d1 } as unknown as Env, CHAIN, new Map([[150n, 5_000]]), read, '0xd1' as Address, 180n,
+    );
+    expect(h.db.prepare('SELECT amount, is_stub, last_event_block FROM offers WHERE offer_id = 7').get())
+      .toEqual({ amount: '700', is_stub: 0, last_event_block: null });
   });
 });
