@@ -468,17 +468,6 @@ contract PrecloseFacetTest is Test {
         vm.prank(newBorrower);
         ERC20(mockCollateralERC20).approve(address(diamond), type(uint256).max);
 
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).setTradeAllowance("US", "US", true);
-        vm.prank(lender);   ProfileFacet(address(diamond)).setUserCountry("US");
-        vm.prank(borrower); ProfileFacet(address(diamond)).setUserCountry("US");
-        vm.prank(newBorrower); ProfileFacet(address(diamond)).setUserCountry("US");
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(lender, LibVaipakam.KYCTier.Tier2);
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(borrower, LibVaipakam.KYCTier.Tier2);
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(newBorrower, LibVaipakam.KYCTier.Tier2);
 
         vm.prank(owner);
         RiskFacet(address(diamond)).updateRiskParams(mockERC20, 8000);
@@ -4274,106 +4263,6 @@ contract PrecloseFacetTest is Test {
         LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(activeLoanId);
         assertEq(uint8(loan.status), uint8(LibVaipakam.LoanStatus.Repaid));
         vm.clearMockedCalls();
-    }
-
-    /// @dev Covers _enforceCountryAndKYC KYC failure for existing party (line 775).
-    ///      Sets KYC tier to Tier0 for lender so meetsKYCRequirement fails for high-value loan.
-    function testTransferObligationRevertsKYCRequiredForExistingParty() public {
-        // README §16 Phase 1 default is KYC pass-through; flip enforcement on
-        // for this test to exercise the retained tiered-KYC revert path.
-        vm.prank(owner);
-        AdminFacet(address(diamond)).setKYCEnforcement(true);
-        // Reset lender KYC to Tier0 (no KYC)
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(lender, LibVaipakam.KYCTier.Tier0);
-
-        // Create a valid borrower offer from newBorrower
-        vm.prank(newBorrower);
-        uint256 validOffer = LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
-            activeLoanId,
-            LibVaipakam.CreateOfferParams({
-                integrator: address(0),
-                lifecycleFlex: 0,
-                offerType: LibVaipakam.OfferType.Borrower,
-                lendingAsset: mockERC20,
-                amount: PRINCIPAL,
-                interestRateBps: 500,
-                collateralAsset: mockCollateralERC20,
-                collateralAmount: COLLATERAL,
-                durationDays: 30,
-                assetType: LibVaipakam.AssetType.ERC20,
-                tokenId: 0,
-                quantity: 0,
-                creatorRiskAndTermsConsent: true,
-                prepayAsset: mockERC20,
-                collateralAssetType: LibVaipakam.AssetType.ERC20,
-                collateralTokenId: 0,
-                collateralQuantity: 0,
-                allowsPartialRepay: false,
-                allowsPrepayListing: false,
-                allowsParallelSale: false,
-                amountMax: PRINCIPAL,
-                interestRateBpsMax: 500,
-                collateralAmountMax: COLLATERAL,
-                periodicInterestCadence: LibVaipakam.PeriodicInterestCadence.None,
-                expiresAt: 0,
-                fillMode: LibVaipakam.FillMode.Partial,
-                refinanceTargetLoanId: 0,
-                useFullTermInterest: false,
-                linkKind: 0,
-                linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false,
-                minLiquidationLtvBps: 0,
-                maxLiqDiscountBps: 10_000,
-                dueBy: 0
-            }),
-            type(uint64).max
-        );
-        LibTestTiming.backdateTerms(address(diamond), validOffer); // #3443
-        LibTestTiming.backdateTerms(address(diamond), validOffer); // #3443
-
-        vm.prank(borrower);
-        vm.expectRevert(IVaipakamErrors.KYCRequired.selector);
-        PrecloseFacet(address(diamond)).transferObligationViaOffer(activeLoanId, validOffer, type(uint64).max);
-
-        // Restore KYC
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(lender, LibVaipakam.KYCTier.Tier2);
-    }
-
-    /// @dev A handover checks the incoming borrower against the lender
-    ///      position's current holder, who it will owe: the holder's tier
-    ///      decides, whatever the tier of the wallet that opened the loan.
-    function testTransferObligation_kycReadsTheLenderPositionsHolder() public {
-        uint256 offerId = _createNewBorrowerOffer(0);
-        LibTestTiming.backdateTerms(address(diamond), offerId); // #3443
-        address holder = makeAddr("lenderPositionHolder");
-        LibTestPositionNFT.move(
-            address(diamond), LoanFacet(address(diamond)).getLoanDetails(activeLoanId).lenderTokenId, holder
-        );
-        // The move waited out the token's transfer cooldown, so the offer's term
-        // is shortened to still end inside the loan's.
-        LibVaipakam.Offer memory o = OfferCancelFacet(address(diamond)).getOffer(offerId);
-        o.durationDays = 20;
-        TestMutatorFacet(address(diamond)).setOffer(offerId, o);
-        vm.prank(holder);
-        ProfileFacet(address(diamond)).setUserCountry("US");
-        vm.prank(owner);
-        AdminFacet(address(diamond)).setKYCEnforcement(true);
-
-        vm.prank(borrower);
-        vm.expectRevert(IVaipakamErrors.KYCRequired.selector);
-        PrecloseFacet(address(diamond)).transferObligationViaOffer(activeLoanId, offerId, type(uint64).max);
-
-        vm.startPrank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(holder, LibVaipakam.KYCTier.Tier2);
-        ProfileFacet(address(diamond)).updateKYCTier(lender, LibVaipakam.KYCTier.Tier0);
-        vm.stopPrank();
-        vm.prank(borrower);
-        PrecloseFacet(address(diamond)).transferObligationViaOffer(activeLoanId, offerId, type(uint64).max);
-        assertEq(
-            LoanFacet(address(diamond)).getLoanDetails(activeLoanId).borrower, newBorrower, "handed over"
-        );
     }
 
     /// @dev Covers _getOrCreateVault failure (line 709) via transferObligationViaOffer

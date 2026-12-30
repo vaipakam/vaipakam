@@ -23,7 +23,6 @@ import {LibAdvance} from "../libraries/LibAdvance.sol";
 import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 import {LibIntentFill} from "../libraries/LibIntentFill.sol";
 import {LibSaleInstruction} from "../libraries/LibSaleInstruction.sol";
-import {LibCompliance} from "../libraries/LibCompliance.sol";
 import {LibRiskAccess} from "../libraries/LibRiskAccess.sol";
 
 /**
@@ -679,13 +678,12 @@ contract LenderCashOutFacet is DiamondReentrancyGuard, DiamondPausable {
      *         buying slot, as a standing participant: sanctions, the
      *         position-move screen (its read-only half: the takeover's own
      *         call to the gate refuses exactly these and may also clear a
-     *         stale registry entry), country and KYC against the borrower,
-     *         and risk access for the pair. Reverts with the first refusal.
+     *         stale registry entry) and risk access for the pair. Reverts with the first refusal.
      * @dev    The body of `InstantTakeoverFacet`'s admission step, moved here
      *         unchanged for EIP-170 room; the takeover, its sale and both
      *         previews reach it through the admission rule. Read-only.
      */
-    function screenTakeoverIncoming(uint256 loanId, address holder, address incoming, address borrowerNow)
+    function screenTakeoverIncoming(uint256 loanId, address holder, address incoming)
         external
         view
     {
@@ -694,7 +692,6 @@ contract LenderCashOutFacet is DiamondReentrancyGuard, DiamondPausable {
         LibVaipakam.assertMayOpenScreen(incoming);
         if (LibVaipakam.positionMovePartyBlocked(holder)) revert LibVaipakam.SanctionedAddress(holder);
         if (LibVaipakam.positionMovePartyBlocked(incoming)) revert LibVaipakam.SanctionedAddress(incoming);
-        LibCompliance.enforceCountryAndKyc(address(this), incoming, borrowerNow, loan);
         if (LibVaipakam.cfgRiskAccessGateEnabled()) {
             LibRiskAccess.assertActorMayTransact(
                 s,

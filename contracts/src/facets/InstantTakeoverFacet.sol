@@ -223,7 +223,7 @@ contract InstantTakeoverFacet is DiamondReentrancyGuard, DiamondPausable {
         returns (uint256 price)
     {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        (, , , price) = _requireAdmissible(s, s.loans[loanId], loanId, caller, incoming, slot, true);
+        (, , price) = _requireAdmissible(s, s.loans[loanId], loanId, caller, incoming, slot, true);
     }
 
     /**
@@ -285,7 +285,7 @@ contract InstantTakeoverFacet is DiamondReentrancyGuard, DiamondPausable {
     {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Loan storage loan = s.loans[loanId];
-        (address holder, , bool byInstruction, uint256 price) =
+        (address holder, bool byInstruction, uint256 price) =
             _requireAdmissible(s, loan, loanId, caller, incoming, slot, buy);
         // At face value the holder receives the whole principal, and under
         // the holder's instruction exactly its price, measured on arrival,
@@ -346,7 +346,7 @@ contract InstantTakeoverFacet is DiamondReentrancyGuard, DiamondPausable {
         returns (uint256 principal)
     {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        (, , , principal) = _requireAdmissible(s, s.loans[loanId], loanId, caller, incoming, slot, false);
+        (, , principal) = _requireAdmissible(s, s.loans[loanId], loanId, caller, incoming, slot, false);
     }
 
     /// @dev The one admission rule for a takeover sent by `caller`: the
@@ -364,7 +364,7 @@ contract InstantTakeoverFacet is DiamondReentrancyGuard, DiamondPausable {
         address incoming,
         uint8 slot,
         bool buy
-    ) private view returns (address holder, address borrowerNow, bool byInstruction, uint256 price) {
+    ) private view returns (address holder, bool byInstruction, uint256 price) {
         {
             bytes memory refusal = _positionRefusal(loanId, buy);
             if (refusal.length != 0) {
@@ -388,8 +388,7 @@ contract InstantTakeoverFacet is DiamondReentrancyGuard, DiamondPausable {
             byInstruction = true;
         }
         SaleExitVerdictFacet(address(this)).requireSaleExitOpen(loanId, holder, SaleExitVerdictFacet.SaleRoute.Direct);
-        borrowerNow = LibPositionNFT.ownerOf(loan.borrowerTokenId);
-        if (incoming == holder || incoming == borrowerNow) revert InstantTakeoverSameParty(incoming);
+        if (incoming == holder || incoming == LibPositionNFT.ownerOf(loan.borrowerTokenId)) revert InstantTakeoverSameParty(incoming);
         // An aggregator adapter holds only the positions its own slot opens
         // (the position move refuses it too); named here so the preview says so.
         if (s.isAggregatorAdapter[incoming]) revert IVaipakamErrors.PositionToAggregatorAdapter(incoming);
@@ -401,7 +400,7 @@ contract InstantTakeoverFacet is DiamondReentrancyGuard, DiamondPausable {
         }
         // The incoming lender's screens, hosted on LenderCashOutFacet for
         // EIP-170 room; a refusal bubbles unchanged.
-        LenderCashOutFacet(address(this)).screenTakeoverIncoming(loanId, holder, incoming, borrowerNow);
+        LenderCashOutFacet(address(this)).screenTakeoverIncoming(loanId, holder, incoming);
     }
 
     /// @dev The incoming slot admits the loan as if it were opened now, and

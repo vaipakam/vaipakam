@@ -32,7 +32,7 @@ import {AdminFacet} from "../src/facets/AdminFacet.sol";
  *         review than one bundling 270 LOC of scenario coverage.
  *
  *         Inherits from `SetupTest` so the diamond comes pre-wired
- *         with the full facet set + per-tier liquidation pins + KYC
+ *         with the full facet set + per-tier liquidation pins
  *         + sanctions defaults from `setupHelper()`.
  */
 contract MatchOffersScaffoldTest is SetupTest {

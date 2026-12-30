@@ -83,10 +83,9 @@ contract GovernanceRootTimelockTest is Test {
     function _handover() internal {
         ac.grantRole(LibAccessControl.DEFAULT_ADMIN_ROLE, address(timelock));
         ac.grantRole(LibAccessControl.EMERGENCY_REVOKER_ROLE, governanceSafe);
-        bytes32[5] memory tlRoles = [
+        bytes32[4] memory tlRoles = [
             LibAccessControl.ADMIN_ROLE,
             LibAccessControl.UNPAUSER_ROLE,
-            LibAccessControl.KYC_ADMIN_ROLE,
             LibAccessControl.RISK_ADMIN_ROLE,
             LibAccessControl.VAULT_ADMIN_ROLE
         ];

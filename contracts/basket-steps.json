@@ -137,9 +137,6 @@
   "BasketLiquidationFacet.triggerBasketLiquidation": {
    "class": "basket"
   },
-  "BasketLoanFacet.basketTransactionValue": {
-   "class": "internal"
-  },
   "BasketLoanFacet.openBasketCollateral": {
    "class": "internal"
   },
@@ -369,10 +366,6 @@
   },
   "ConsolidationFacet.pullForSaleOrRefused": {
    "class": "internal"
-  },
-  "DefaultedFacet.defaultKycAdmission": {
-   "class": "refused",
-   "why": "the basket has its own entries, triggerBasketLiquidation and triggerBasketDefault"
   },
   "DefaultedFacet.endFailedSaleRecord": {
    "class": "internal"
@@ -910,10 +903,6 @@
    "class": "carried",
    "why": "reaches the refusal only through shared settlement code (not traced one by one)"
   },
-  "NumeraireValueFacet.getLiquidLoanValue": {
-   "class": "carried",
-   "test": "BasketLenderSaleTest.t.sol::test_loanValueCountsEveryLeg"
-  },
   "OfferAcceptFacet.acceptOffer": {
    "class": "refused",
    "why": "the basket has its own opening entries and previews"
@@ -933,10 +922,6 @@
   },
   "OfferAcceptFeeFacet.deliverMatcherSlice": {
    "class": "internal"
-  },
-  "OfferAcceptTermsFacet.calculateTransactionValueNumeraire": {
-   "class": "refused",
-   "why": "the basket has its own opening entries and previews"
   },
   "OfferAcceptTermsFacet.requireOfferAcceptable": {
    "class": "internal"

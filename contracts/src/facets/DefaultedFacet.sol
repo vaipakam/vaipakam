@@ -25,7 +25,6 @@ import {RiskFacet} from "./RiskFacet.sol";
 import {FallbackCustodyFacet} from "./FallbackCustodyFacet.sol";
 import {SettlementLegFacet} from "./SettlementLegFacet.sol";
 import {ForcedSaleFacet} from "./ForcedSaleFacet.sol";
-import {LibCompliance} from "../libraries/LibCompliance.sol";
 import {LibSwap} from "../libraries/LibSwap.sol";
 import {LibPrepayCleanup} from "../libraries/LibPrepayCleanup.sol";
 import {LibFallbackGate} from "../libraries/LibFallbackGate.sol";
@@ -233,10 +232,6 @@ contract DefaultedFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamErr
         s; // suppress unused-storage warning; the library reads it.
         LibPrepayCleanup.clearActiveListing(loan, loanId);
 
-        // Tiered KYC check on the lender position's holder, by the one rule
-        // {defaultKycAdmission} also reports (#2083).
-        if (!LibCompliance.mayDefault(loan)) revert KYCRequired();
-
         if (!LibLoanClock.pastGrace(loan)) revert NotDefaultedYet();
 
         // l2 circuit breaker: block the default trigger entirely while the
@@ -257,10 +252,7 @@ contract DefaultedFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamErr
         // to the current holders. Tier-2 (skip-not-block; a sanctioned holder
         // can't block the close-out). Placed here — after the prepay-listing
         // teardown (so the borrower side isn't `_isExcludedLive`-skipped; Codex
-        // #659 r2) and AFTER the lender-KYC gate above (Codex #659 r3: an
-        // un-KYC'd transferee must NOT brick a permissionless default — the KYC
-        // gate evaluates the original `loan.lender`, and receipt is gated later
-        // at claim), but BEFORE every settlement
+        // #659 r2) but BEFORE every settlement
         // branch below, which all pay/return to the consolidated anchors.
         // A side whose token refuses the move stays where it is.
         LibFacet.crossFacetCall(
@@ -314,9 +306,7 @@ contract DefaultedFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamErr
                 // the collateral the sale did not take.
                 //
                 // Sanctions posture: a caller on the list was refused at the
-                // top (PLT-066); a flagged PARTY never blocks the default. The
-                // bonus is intentionally NOT KYC-gated: KYC is off on retail
-                // and a close-out must not add that revert.
+                // top (PLT-066); a flagged PARTY never blocks the default.
                 //
                 // #1005 (S9) — an empty or all-disabled try-list reverts
                 // `NoEnabledSwapRoute` inside the host, so a permissionless
@@ -545,25 +535,6 @@ contract DefaultedFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamErr
         return LibLoanClock.pastGrace(loan);
     }
 
-    /**
-     * @notice #2083 — whether {triggerDefault}'s lender-KYC gate admits this
-     *         loan now, by the same rule the default applies.
-     * @dev Reports this one gate only: a loan this admits may still be
-     *      refused by the others (status, grace, pause, sequencer). The gate
-     *      can refuse only where KYC enforcement is switched on; on a
-     *      deployment that leaves it off it always admits.
-     * @param loanId The loan ID.
-     * @return admitted True when the gate passes.
-     * @return refusal Empty when admitted; otherwise the exact revert data
-     *         {triggerDefault} raises (`KYCRequired()`).
-     */
-    function defaultKycAdmission(
-        uint256 loanId
-    ) external view returns (bool admitted, bytes memory refusal) {
-        admitted = LibCompliance.mayDefault(LibVaipakam.storageSlot().loans[loanId]);
-        if (!admitted) refusal = abi.encodeWithSelector(KYCRequired.selector);
-    }
-
     /// @notice Ends `loanId`'s record of failed sales when the loan is well
     ///         again: its health factor reads 1 or more and it is not past its
     ///         grace period. Does nothing otherwise, also when its price
@@ -651,7 +622,7 @@ contract DefaultedFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamErr
     ///      scope. The inline call form (`LibEncumbrance.releaseCollateralLien(loanId)`
     ///      directly inside `triggerDefault`) tripped viaIR's
     ///      "Variable size 1 too deep" — `triggerDefault` already sits
-    ///      near solc's stack ceiling (KYC value block + adapterCalls
+    ///      near solc's stack ceiling (adapterCalls
     ///      calldata + swap math locals). Wrapping the release in a
     ///      private function gives it a fresh stack frame that
     ///      doesn't compete with the caller's locals.

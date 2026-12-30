@@ -34,6 +34,8 @@ import {ILaunchGate} from "../../src/interfaces/ILaunchGate.sol";
 import {IDiamondCut} from "@diamond-3/interfaces/IDiamondCut.sol";
 import {LibVaipakam} from "../../src/libraries/LibVaipakam.sol";
 import {LibLaunchReadiness} from "../../src/governance/LibLaunchReadiness.sol";
+import {LibRetiredSelectors} from "../../src/libraries/LibRetiredSelectors.sol";
+import {Strings} from "@openzeppelin/contracts/utils/Strings.sol";
 import {VaipakamTimelock} from "../../src/governance/VaipakamTimelock.sol";
 import {VaipakamFeedRegistry} from "../../src/oracle/VaipakamFeedRegistry.sol";
 import {ProtocolRegistry} from "../../src/governance/ProtocolRegistry.sol";
@@ -2070,6 +2072,41 @@ contract LaunchTest is Test {
         assertEq(c[12].detail, "getRiskAccessUnlockCooldown() is 172800 seconds");
     }
 
+    /// @dev #3979 — a Diamond that routes any selector of the identity or
+    ///      country-pair surface is not met, and the detail names it.
+    function test_IdentitySurface_RoutedSelectorIsNotMet() public {
+        _configure();
+        LibLaunchReadiness.Check[] memory c = _gate().checks(diamond, _d(address(0)));
+        assertEq(c[21].label, "no identity or country-pair surface routed");
+        assertTrue(c[21].checkable && c[21].met, "the build routes none of them");
+
+        bytes4[] memory surface = LibRetiredSelectors.identitySurface();
+        address host = address(new LaunchExtraFacet());
+        for (uint256 i; i < surface.length; ++i) {
+            for (uint256 j; j < i; ++j) assertTrue(surface[i] != surface[j], "listed once");
+            uint256 snap = vm.snapshotState();
+            IDiamondCut.FacetCut[] memory cut = new IDiamondCut.FacetCut[](1);
+            bytes4[] memory sel = new bytes4[](1);
+            sel[0] = surface[i];
+            cut[0] = IDiamondCut.FacetCut(host, IDiamondCut.FacetCutAction.Add, sel);
+            vm.prank(admin);
+            IDiamondCut(diamond).diamondCut(cut, address(0), "");
+
+            c = _gate().checks(diamond, _d(address(0)));
+            assertTrue(c[21].checkable);
+            assertFalse(c[21].met);
+            assertEq(
+                c[21].detail,
+                string.concat(
+                    "selector ",
+                    Strings.toHexString(uint256(uint32(surface[i])), 4),
+                    " is routed: an identity or country-pair entry this build does not carry"
+                )
+            );
+            vm.revertToState(snap);
+        }
+    }
+
     /// @dev #3266 — the setter allows a mainnet wait down to one hour, but a
     ///      launch refuses anything under 48 hours, and names the figure.
     function test_RiskAccessWait_UnderTheLaunchFloorIsNotMet() public {
@@ -3085,7 +3122,7 @@ contract LaunchTest is Test {
     function test_RewardCustody_DoesNotApplyWithoutAReward() public {
         _configure();
         LibLaunchReadiness.Check[] memory c = _gate().checks(diamond, _d(address(0)));
-        assertEq(c.length, 21);
+        assertEq(c.length, 22);
         assertEq(c[13].label, "reward custody is active");
         assertTrue(c[13].checkable && c[13].met);
         assertEq(c[13].detail, "does not apply: the reward role is Unconfigured, which keeps no reward custody");
@@ -3161,7 +3198,7 @@ contract LaunchTest is Test {
     function test_UrgentRoute_MetBeforeHandover() public {
         _configure();
         LibLaunchReadiness.Check[] memory c = _gate().checks(diamond, _d(address(0)));
-        assertEq(c.length, 21);
+        assertEq(c.length, 22);
         assertEq(c[14].label, "the Timelock's urgent route is off");
         assertTrue(c[14].checkable && c[14].met);
         assertEq(c[14].detail, "owner has no code: no urgent route");

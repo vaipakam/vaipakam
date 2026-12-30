@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 import {LibAccessControl} from "../libraries/LibAccessControl.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibPoolRange} from "../libraries/LibPoolRange.sol";
+import {LibRetiredSelectors} from "../libraries/LibRetiredSelectors.sol";
 import {LibLaunchCrossChainReadiness} from "./LibLaunchCrossChainReadiness.sol";
 import {IOnChainVenue} from "../interfaces/IOnChainVenue.sol";
 import {TestnetChains} from "../compliance/TestnetChains.sol";
@@ -34,6 +35,7 @@ interface ILaunchReadableDiamond {
     function isFeeRiseWaiting() external view returns (bool);
     function getFusionLimitOrderProtocol() external view returns (address);
     function getCollateralListingExecutor() external view returns (address);
+    function facetAddress(bytes4 selector) external view returns (address);
     function hasRole(bytes32 role, address account) external view returns (bool);
     function owner() external view returns (address);
     function roleEpoch() external view returns (uint64);
@@ -371,7 +373,7 @@ library LibLaunchReadiness {
         view
         returns (Check[] memory checks)
     {
-        checks = new Check[](21);
+        checks = new Check[](22);
         checks[0] = _treasury(diamond);
         checks[1] = _sanctions(diamond);
         checks[2] = price[0];
@@ -393,6 +395,7 @@ library LibLaunchReadiness {
         checks[18] = _noFeeRiseWaiting(diamond);
         checks[19] = price[5];
         checks[20] = price[6];
+        checks[21] = _noIdentitySurface(diamond);
     }
 
     /// @notice Whether every check was answered and met.
@@ -962,6 +965,34 @@ library LibLaunchReadiness {
         return role == 0
             ? "Canonical"
             : role == 1 ? "Mirror" : role == 2 ? "Unconfigured" : role == 3 ? "Detached" : "unknown";
+    }
+
+    /// @dev The build carries no identity tiers and no country-pair rule. A
+    ///      Diamond that routes any selector of that surface was built from
+    ///      another tree and is refused. Read through the loupe, one selector
+    ///      at a time; the detail names the first one found.
+    function _noIdentitySurface(address diamond) private view returns (Check memory c) {
+        c.label = "no identity or country-pair surface routed";
+        bytes4[] memory retired = LibRetiredSelectors.identitySurface();
+        for (uint256 i; i < retired.length; ++i) {
+            try ILaunchReadableDiamond(diamond).facetAddress(retired[i]) returns (address host) {
+                if (host != address(0)) {
+                    c.checkable = true;
+                    c.detail = string.concat(
+                        "selector ",
+                        Strings.toHexString(uint256(uint32(retired[i])), 4),
+                        " is routed: an identity or country-pair entry this build does not carry"
+                    );
+                    return c;
+                }
+            } catch {
+                c.detail = "facetAddress(bytes4) unreadable";
+                return c;
+            }
+        }
+        c.checkable = true;
+        c.met = true;
+        c.detail = "none of the identity or country-pair selectors is routed";
     }
 
     /// @dev Until a sanctions oracle is set, every wallet reads as not

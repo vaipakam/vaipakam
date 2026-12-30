@@ -128,50 +128,40 @@ library FacetSelectors {
         s[22] = VaultFactoryFacet.firstChoicesTaken.selector;
     }
 
-    /// @notice Full external selector surface of {ProfileFacet} (34).
+    /// @notice Full external selector surface of {ProfileFacet} (25).
     function profile() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](35);
-        s[0] = ProfileFacet.updateKYCStatus.selector;
-        s[1] = ProfileFacet.getUserCountry.selector;
-        s[2] = ProfileFacet.isKYCVerified.selector;
-        s[3] = ProfileFacet.setTradeAllowance.selector;
-        s[4] = ProfileFacet.setUserCountry.selector;
-        s[5] = ProfileFacet.updateKYCTier.selector;
-        s[6] = ProfileFacet.getKYCTier.selector;
-        s[7] = ProfileFacet.meetsKYCRequirement.selector;
-        s[8] = ProfileFacet.updateKYCThresholds.selector;
-        s[9] = ProfileFacet.getKYCThresholds.selector;
-        s[10] = ProfileFacet.setKeeperAccess.selector;
-        s[11] = ProfileFacet.getKeeperAccess.selector;
-        s[12] = ProfileFacet.approveKeeper.selector;
-        s[13] = ProfileFacet.revokeKeeper.selector;
-        s[14] = ProfileFacet.isApprovedKeeper.selector;
-        s[15] = ProfileFacet.getApprovedKeepers.selector;
-        s[16] = ProfileFacet.setLoanKeeperEnabled.selector;
-        s[17] = ProfileFacet.setOfferKeeperEnabled.selector;
-        s[18] = ProfileFacet.setSanctionsOracle.selector;
-        s[19] = ProfileFacet.getSanctionsOracle.selector;
-        s[20] = ProfileFacet.isSanctionedAddress.selector;
-        s[21] = ProfileFacet.setKeeperActions.selector;
-        s[22] = ProfileFacet.getKeeperActions.selector;
-        s[23] = ProfileFacet.isLoanKeeperEnabled.selector;
-        s[24] = ProfileFacet.isOfferKeeperEnabled.selector;
+        s = new bytes4[](25);
+        s[0] = ProfileFacet.setKeeperAccess.selector;
+        s[1] = ProfileFacet.getKeeperAccess.selector;
+        s[2] = ProfileFacet.approveKeeper.selector;
+        s[3] = ProfileFacet.revokeKeeper.selector;
+        s[4] = ProfileFacet.isApprovedKeeper.selector;
+        s[5] = ProfileFacet.getApprovedKeepers.selector;
+        s[6] = ProfileFacet.setLoanKeeperEnabled.selector;
+        s[7] = ProfileFacet.setOfferKeeperEnabled.selector;
+        s[8] = ProfileFacet.setSanctionsOracle.selector;
+        s[9] = ProfileFacet.getSanctionsOracle.selector;
+        s[10] = ProfileFacet.isSanctionedAddress.selector;
+        s[11] = ProfileFacet.setKeeperActions.selector;
+        s[12] = ProfileFacet.getKeeperActions.selector;
+        s[13] = ProfileFacet.isLoanKeeperEnabled.selector;
+        s[14] = ProfileFacet.isOfferKeeperEnabled.selector;
         // #1123 — confirmed-flagged registry sync + read + self-only movement-gate host.
-        s[25] = ProfileFacet.refreshSanctionsFlag.selector;
-        s[26] = ProfileFacet.isSanctionsConfirmedFlagged.selector;
-        s[27] = ProfileFacet.enforcePositionMoveNotSanctioned.selector;
-        s[28] = ProfileFacet.enforcePositionSaleMove.selector;
+        s[15] = ProfileFacet.refreshSanctionsFlag.selector;
+        s[16] = ProfileFacet.isSanctionsConfirmedFlagged.selector;
+        s[17] = ProfileFacet.enforcePositionMoveNotSanctioned.selector;
+        s[18] = ProfileFacet.enforcePositionSaleMove.selector;
         // #1144 — registry-aware prepay-sale fill bar (read by CollateralListingExecutor).
-        s[29] = ProfileFacet.isRecipientBarred.selector;
+        s[19] = ProfileFacet.isRecipientBarred.selector;
         // #1347 — per-offer creator Full VPFI tariff opt-in.
-        s[30] = ProfileFacet.setOfferCreatorFullTariff.selector;
+        s[20] = ProfileFacet.setOfferCreatorFullTariff.selector;
         // #2984 — the three-way sanctions read (the keeper's sale-sync screen).
-        s[31] = ProfileFacet.sanctionsStatus.selector;
+        s[21] = ProfileFacet.sanctionsStatus.selector;
         // #3974 — the strict opening screen's marker.
-        s[32] = ProfileFacet.sanctionsOpeningScreenStrict.selector;
-        s[33] = ProfileFacet.latchOfferKeepersToLoan.selector;
+        s[22] = ProfileFacet.sanctionsOpeningScreenStrict.selector;
+        s[23] = ProfileFacet.latchOfferKeepersToLoan.selector;
         // The opening steps' own read: the whole screen (PLT-067).
-        s[34] = ProfileFacet.openingSanctionsStatus.selector;
+        s[24] = ProfileFacet.openingSanctionsStatus.selector;
     }
 
     /// @notice Full external selector surface of {VaipakamNFTFacet} (26) — mirrors
@@ -681,14 +671,11 @@ library FacetSelectors {
         s[2] = RefinancePayoffFacet.getRefinancePayoff.selector;
     }
 
-    /// @notice Full external selector surface of {NumeraireValueFacet} (4).
+    /// @notice Full external selector surface of {NumeraireValueFacet} (2).
     ///
     /// @dev    #2419. The one 1e18 valuation rule. `RiskFacet` (every LTV,
-    ///         HF and partial-liquidation read), the facets that reach
-    ///         `LibRiskMath`, and every KYC comparison (`Defaulted`,
-    ///         `OfferAccept`, `RiskSplitLiquidation`, and `Loan`, `Preclose`
-    ///         and `EarlyWithdrawalDirect` through `LibCompliance`) value
-    ///         through these selectors by self-call —
+    ///         HF and partial-liquidation read) and the facets that reach
+    ///         `LibRiskMath` value through these selectors by self-call —
     ///         among the facets the curated scripts refresh, `RiskFacet` and
     ///         `RiskPreviewFacet` in `RedeployFacets`, `OfferCreateFacet` and
     ///         `RiskPreviewFacet` in `ReplaceStaleFacets`. A curated refresh
@@ -701,11 +688,10 @@ library FacetSelectors {
     ///         (`getNumeraireValueFacetSelectors`) return it, and
     ///         `RedeploySelectorParityTest` pins it to the compiled ABI.
     function numeraireValue() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](4);
+        s = new bytes4[](2);
         s[0] = NumeraireValueFacet.getNumeraireValue.selector;
         s[1] = NumeraireValueFacet.getAmountForNumeraireValue.selector;
-        s[2] = NumeraireValueFacet.getLiquidNumeraireValue.selector;
-        s[3] = NumeraireValueFacet.getLiquidLoanValue.selector; // #4537
+
     }
 
     /// @notice Full external selector surface of {ForcedSaleFacet} (2).

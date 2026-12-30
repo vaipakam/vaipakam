@@ -8,7 +8,6 @@ import {LibVaultCommitmentTypes} from "../src/vault/LibVaultCommitmentTypes.sol"
 import {OfferPostCommit} from "../script/lib/OfferPostCommit.sol";
 import {LibTestCollateralCut} from "./helpers/LibTestCollateralCut.sol";
 import {LibTestTermsCut} from "./helpers/LibTestTermsCut.sol";
-import {OfferAcceptTermsFacet} from "../src/facets/OfferAcceptTermsFacet.sol";
 import {LibTestAcceptTermsCut} from "./helpers/LibTestAcceptTermsCut.sol";
 import {LibTestLoanClockCut} from "./helpers/LibTestLoanClockCut.sol";
 import {LibTestLoanOpenRecordCut} from "./helpers/LibTestLoanOpenRecordCut.sol"; // #3851
@@ -110,7 +109,6 @@ contract OfferFacetTest is Test {
     address mockCollateralERC20; // Distinct liquid collateral asset (post SelfCollateralizedOffer invariant)
     address mockNft721; // Rentable NFT
     address mockNft1155; // Semi-fungible
-    uint256 constant KYC_THRESHOLD_USD = 2000 * 1e18;
     uint256 constant BASIS_POINTS = 10000;
     uint256 constant RENTAL_BUFFER_BPS = 500;
 
@@ -342,16 +340,6 @@ contract OfferFacetTest is Test {
         vm.prank(user1);
         MockRentableNFT721(mockNft721).approve(address(diamond), 1);
 
-        // Set countries and KYC
-        vm.prank(user1);
-        ProfileFacet(address(diamond)).setUserCountry("US");
-        vm.prank(user2);
-        ProfileFacet(address(diamond)).setUserCountry("FR");
-
-        // Set trade allowance (assume allowed)
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).setTradeAllowance("US", "FR", true);
-
         // Mock Oracle: Liquid for ERC20, Illiquid for NFT
         mockOracleLiquidity(mockERC20, LibVaipakam.LiquidityStatus.Liquid);
         mockOracleLiquidity(mockCollateralERC20, LibVaipakam.LiquidityStatus.Liquid);
@@ -408,8 +396,8 @@ contract OfferFacetTest is Test {
         returns (bytes4[] memory selectors)
     {
         // OfferFacet split into OfferCreateFacet / OfferAcceptFacet
-        // (Issue #67); cancelOffer + getCompatibleOffers + getOffer are
-        // on OfferCancelFacet, cut into the test diamond separately.
+        // (Issue #67); cancelOffer + getOffer are on
+        // OfferCancelFacet, cut into the test diamond separately.
         selectors = new bytes4[](1);
         selectors[0] = OfferCreateFacet.createOffer.selector;
         return selectors;
@@ -428,8 +416,6 @@ contract OfferFacetTest is Test {
         // `hashAcceptTerms` view was removed for EIP-170 headroom (#730), and the
         // direct-path offerKey is likewise client-side.
         selectors[0] = OfferAcceptFacet.acceptOffer.selector;
-        // #3044 — the KYC value view, read by the rental value test, is on
-        // OfferAcceptTermsFacet since #4734 (cut by `withAcceptTermsHost`).
         return selectors;
     }
 
@@ -455,17 +441,9 @@ contract OfferFacetTest is Test {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](9);
-        selectors[0] = ProfileFacet.updateKYCStatus.selector;
-        selectors[1] = ProfileFacet.getUserCountry.selector;
-        selectors[2] = ProfileFacet.isKYCVerified.selector;
-        selectors[3] = ProfileFacet.setTradeAllowance.selector;
-        selectors[4] = ProfileFacet.setUserCountry.selector;
-        selectors[5] = ProfileFacet.updateKYCTier.selector;
-        selectors[6] = ProfileFacet.getKYCTier.selector;
-        selectors[7] = ProfileFacet.meetsKYCRequirement.selector;
+        selectors = new bytes4[](1);
         // #4325 — LoanFacet self-calls the keeper latch on every loan it opens.
-        selectors[8] = ProfileFacet.latchOfferKeepersToLoan.selector;
+        selectors[0] = ProfileFacet.latchOfferKeepersToLoan.selector;
         return selectors;
     }
 
@@ -819,149 +797,6 @@ contract OfferFacetTest is Test {
         );
     }
 
-    function testAcceptOfferRequiresKYCOverThreshold() public {
-        // Mock high value: $3 price * 1000e18 tokens = $3000e18 USD > KYC_TIER0_THRESHOLD ($1000e18)
-        mockOraclePrice(mockERC20, 3e8, 8);
-        // #998 S15 (#900): the create-time collateral floor now fires for
-        // liquid-both-legs ERC-20 offers, and this test's 1500 collateral is
-        // below the floor for a $3000 principal. This test is about KYC (the
-        // accept reverts at the KYC gate, before loan-init), not collateral
-        // admission — scope the collateral leg illiquid so the floor is skipped.
-        mockOracleLiquidity(mockCollateralERC20, LibVaipakam.LiquidityStatus.Illiquid);
-        deal(mockERC20, user1, 10000 ether);
-        deal(mockERC20, user2, 10000 ether);
-
-        // README §16 Phase 1 launch defaults to KYC pass-through. This test
-        // asserts the retained tiered framework, so flip enforcement on for
-        // its scope. OfferFacetTest builds a minimal diamond without
-        // AdminFacet, so route through TestMutatorFacet instead.
-        TestMutatorFacet(address(diamond)).setKYCEnforcementFlag(true);
-
-        vm.prank(user1);
-        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
-            LibVaipakam.CreateOfferParams({
-                integrator: address(0),
-                lifecycleFlex: 0,
-                offerType: LibVaipakam.OfferType.Lender,
-                lendingAsset: mockERC20,
-                amount: 1000 ether,
-                interestRateBps: 500,
-                collateralAsset: mockCollateralERC20,
-                collateralAmount: 1500 ether,
-                durationDays: 30,
-                assetType: LibVaipakam.AssetType.ERC20,
-                tokenId: 0,
-                quantity: 0,
-                creatorRiskAndTermsConsent: true,
-                prepayAsset: mockERC20,
-                collateralAssetType: LibVaipakam.AssetType.ERC20,
-                collateralTokenId: 0,
-                collateralQuantity: 0,
-                allowsPartialRepay: false,
-                allowsPrepayListing: false,
-                allowsParallelSale: false,
-                amountMax: 1000 ether,
-                interestRateBpsMax: 500,
-                collateralAmountMax: 1500 ether,
-                periodicInterestCadence: LibVaipakam.PeriodicInterestCadence.None,
-                expiresAt: 0,
-                fillMode: LibVaipakam.FillMode.Partial,
-                refinanceTargetLoanId: 0,
-                useFullTermInterest: false,
-                linkKind: 0,
-                linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false,
-                minLiquidationLtvBps: 0,
-                maxLiqDiscountBps: 10_000,
-                dueBy: 0
-            }),
-            type(uint64).max
-        );
-
-        // No KYC (Tier0 by default) → revert because $3000 > Tier0 threshold ($1000)
-        LibAcceptTerms.AcceptTerms memory _t = LibAcceptTestSigner.buildTerms(address(diamond), user2, offerId, true, 0);
-        bytes memory _sig = LibAcceptTestSigner.sign(address(diamond), _t, user2Pk);
-        vm.expectRevert(IVaipakamErrors.KYCRequired.selector);
-        vm.prank(user2);
-        OfferAcceptFacet(address(diamond)).acceptOffer(offerId, _t, _sig);
-
-        // Grant Tier1 KYC (sufficient for $1k–$10k range)
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(user1, LibVaipakam.KYCTier.Tier1);
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(user2, LibVaipakam.KYCTier.Tier1);
-
-        // Now accepts
-        vm.mockCall(
-            address(diamond),
-            abi.encodeWithSelector(LoanFacet.initiateLoan.selector),
-            abi.encode(1) // Mock loanId
-        );
-        uint256 loanId = LibAcceptTestSigner.signAndAccept(address(diamond), user2, user2Pk, offerId);
-        assertGt(loanId, 0);
-    }
-
-    function testAcceptOfferBlocksSanctionedCountries() public {
-        // PHASE 1: country-pair sanctions are disabled at the protocol level —
-        // LibVaipakam.canTradeBetween returns true unconditionally. This
-        // negative-revert test will fail until a Phase-2 upgrade re-activates
-        // pairwise sanctions; the setTradeAllowance storage is already in
-        // place so the test body below can be un-skipped without changes.
-        vm.skip(true);
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).setTradeAllowance("US", "IR", false);
-
-        vm.prank(user3);
-        ProfileFacet(address(diamond)).setUserCountry("IR");
-
-        vm.prank(user1);
-        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
-            LibVaipakam.CreateOfferParams({
-                integrator: address(0),
-                lifecycleFlex: 0,
-                offerType: LibVaipakam.OfferType.Lender,
-                lendingAsset: mockERC20,
-                amount: 1000,
-                interestRateBps: 500,
-                collateralAsset: mockCollateralERC20,
-                collateralAmount: 1500,
-                durationDays: 30,
-                assetType: LibVaipakam.AssetType.ERC20,
-                tokenId: 0,
-                quantity: 0,
-                creatorRiskAndTermsConsent: true,
-                prepayAsset: mockERC20,
-                collateralAssetType: LibVaipakam.AssetType.ERC20,
-                collateralTokenId: 0,
-                collateralQuantity: 0,
-                allowsPartialRepay: false,
-                allowsPrepayListing: false,
-                allowsParallelSale: false,
-                amountMax: 1000,
-                interestRateBpsMax: 500,
-                collateralAmountMax: 1500,
-                periodicInterestCadence: LibVaipakam.PeriodicInterestCadence.None,
-                expiresAt: 0,
-                fillMode: LibVaipakam.FillMode.Partial,
-                refinanceTargetLoanId: 0,
-                useFullTermInterest: false,
-                linkKind: 0,
-                linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false,
-                minLiquidationLtvBps: 0,
-                maxLiqDiscountBps: 10_000,
-                dueBy: 0
-            }),
-            type(uint64).max
-        );
-
-        LibAcceptTerms.AcceptTerms memory _t = LibAcceptTestSigner.buildTerms(address(diamond), user3, offerId, true, 0);
-        bytes memory _sig = LibAcceptTestSigner.sign(address(diamond), _t, user3Pk);
-        vm.expectRevert(IVaipakamErrors.CountriesNotCompatible.selector);
-        vm.prank(user3);
-        OfferAcceptFacet(address(diamond)).acceptOffer(offerId, _t, _sig);
-    }
-
     function testAcceptNFTRentalLocksPrepayAndSetsUser() public {
         vm.prank(user1);
         uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
@@ -1008,12 +843,7 @@ contract OfferFacetTest is Test {
             VaultFactoryFacet(address(diamond)).getOrCreateUserVault(user1)
         );
 
-        // Set KYC tier for users; use low price so valueNumeraire stays < $1k (Tier0 sufficient)
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(user1, LibVaipakam.KYCTier.Tier2);
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(user2, LibVaipakam.KYCTier.Tier2);
-        mockOraclePrice(mockERC20, 1e6, 6); // Low price to keep valueNumeraire < $1k
+        mockOraclePrice(mockERC20, 1e6, 6);
 
         uint256 expectedPrepay = 10 * 30;
         uint256 buffer = (expectedPrepay * 500) / 10000; // 5%
@@ -1161,20 +991,6 @@ contract OfferFacetTest is Test {
         OfferCancelFacet(address(diamond)).cancelOffer(offerId);
     }
 
-    function testGetCompatibleOffersFiltersCountries() public {
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).setTradeAllowance("US", "FR", true);
-        ProfileFacet(address(diamond)).setTradeAllowance("US", "IR", false);
-
-        // Create offers from different countries
-        // ... (setup multiple offers with countries)
-
-        (uint256[] memory offers, ) = OfferCancelFacet(address(diamond))
-            .getCompatibleOffers(user1, 0, 100); // US user
-        // Assert only FR-compatible shown
-        offers; // silence unused
-    }
-
     // Fuzz tests
     function testFuzzCreateOfferInvalidAmount(uint256 amount) public {
         amount = 0;
@@ -1220,91 +1036,6 @@ contract OfferFacetTest is Test {
             }),
             type(uint64).max
         );
-    }
-
-    function testFuzzAcceptOfferValueUSD(uint256 price) public {
-        vm.assume(price > 0);
-        // mockOraclePrice(mockERC20, price, 8);
-        mockOracleLiquidity(mockERC20, LibVaipakam.LiquidityStatus.Liquid);
-        mockOraclePrice(mockERC20, 1 * (10 ** 8), 8);
-        // #998 S15 (#900): the create-time collateral floor now fires for
-        // liquid-both-legs ERC-20 offers, and this test's 1500 collateral is
-        // below the floor for the 2010 principal. This test is about the KYC
-        // value threshold (accept reverts at the KYC gate, before loan-init),
-        // not collateral admission — scope the collateral leg illiquid so the
-        // floor is skipped.
-        mockOracleLiquidity(mockCollateralERC20, LibVaipakam.LiquidityStatus.Illiquid);
-
-        deal(mockERC20, user1, 10000 ether);
-        deal(mockERC20, user2, 10000 ether);
-
-        // Phase 1 pass-through default — activate enforcement for the
-        // tiered-threshold assertion below. Minimal diamond here does not
-        // include AdminFacet, so flip the flag via TestMutatorFacet.
-        TestMutatorFacet(address(diamond)).setKYCEnforcementFlag(true);
-        // Test threshold logic for KYC: $1 price * 2010e18 tokens = $2010e18 > Tier0 threshold
-        vm.prank(user1);
-        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
-            LibVaipakam.CreateOfferParams({
-                integrator: address(0),
-                lifecycleFlex: 0,
-                offerType: LibVaipakam.OfferType.Lender,
-                lendingAsset: mockERC20,
-                amount: 2010 ether,
-                interestRateBps: 500,
-                collateralAsset: mockCollateralERC20,
-                collateralAmount: 1500 ether,
-                durationDays: 30,
-                assetType: LibVaipakam.AssetType.ERC20,
-                tokenId: 0,
-                quantity: 0,
-                creatorRiskAndTermsConsent: true,
-                prepayAsset: mockERC20,
-                collateralAssetType: LibVaipakam.AssetType.ERC20,
-                collateralTokenId: 0,
-                collateralQuantity: 0,
-                allowsPartialRepay: false,
-                allowsPrepayListing: false,
-                allowsParallelSale: false,
-                amountMax: 2010 ether,
-                interestRateBpsMax: 500,
-                collateralAmountMax: 1500 ether,
-                periodicInterestCadence: LibVaipakam.PeriodicInterestCadence.None,
-                expiresAt: 0,
-                fillMode: LibVaipakam.FillMode.Partial,
-                refinanceTargetLoanId: 0,
-                useFullTermInterest: false,
-                linkKind: 0,
-                linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false,
-                minLiquidationLtvBps: 0,
-                maxLiqDiscountBps: 10_000,
-                dueBy: 0
-            }),
-            type(uint64).max
-        );
-
-        // No KYC (Tier0) → revert because $2010 > Tier0 threshold ($1000)
-        LibAcceptTerms.AcceptTerms memory _t = LibAcceptTestSigner.buildTerms(address(diamond), user2, offerId, true, 0);
-        bytes memory _sig = LibAcceptTestSigner.sign(address(diamond), _t, user2Pk);
-        vm.expectRevert(IVaipakamErrors.KYCRequired.selector);
-        vm.prank(user2);
-        OfferAcceptFacet(address(diamond)).acceptOffer(offerId, _t, _sig);
-
-        // Grant Tier1 KYC (amount=2010e18 * $1 = $2,010e18 needs Tier1)
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(user1, LibVaipakam.KYCTier.Tier1);
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(user2, LibVaipakam.KYCTier.Tier1);
-
-        // Now accepts
-        vm.mockCall(
-            address(diamond),
-            abi.encodeWithSelector(LoanFacet.initiateLoan.selector),
-            abi.encode(1) // Mock loanId
-        );
-        uint256 loanId = LibAcceptTestSigner.signAndAccept(address(diamond), user2, user2Pk, offerId);
-        assertGt(loanId, 0);
     }
 
     // ─── Additional branch coverage tests ────────────────────────────────────
@@ -1568,12 +1299,6 @@ contract OfferFacetTest is Test {
 
     /// @dev Covers cancelOffer → OfferAlreadyAccepted revert
     function testCancelOfferRevertsAlreadyAccepted() public {
-        // Grant KYC so acceptOffer doesn't revert on KYC check
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(user1, LibVaipakam.KYCTier.Tier2);
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(user2, LibVaipakam.KYCTier.Tier2);
-
         vm.prank(user1);
         uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
@@ -1646,17 +1371,6 @@ contract OfferFacetTest is Test {
 
     /// @dev Covers acceptOffer → OfferAlreadyAccepted revert (double accept)
     function testAcceptOfferRevertsAlreadyAccepted() public {
-        // Grant KYC tier to all users so KYC check passes
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(user1, LibVaipakam.KYCTier.Tier2);
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(user2, LibVaipakam.KYCTier.Tier2);
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(user3, LibVaipakam.KYCTier.Tier2);
-        // Set user3 to FR (compatible with US)
-        vm.prank(user3);
-        ProfileFacet(address(diamond)).setUserCountry("FR");
-
         vm.prank(user1);
         uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
@@ -2015,11 +1729,6 @@ contract OfferFacetTest is Test {
 
     /// @dev Covers Borrower offer acceptOffer path (lender = msg.sender, borrower = creator)
     function testAcceptBorrowerOffer() public {
-        // Grant KYC so KYC check passes
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(user1, LibVaipakam.KYCTier.Tier2);
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(user2, LibVaipakam.KYCTier.Tier2);
         // user2 creates a Borrower offer (they want to borrow)
         vm.prank(user2);
         uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
@@ -2073,56 +1782,6 @@ contract OfferFacetTest is Test {
         uint256 loanId = LibAcceptTestSigner.signAndAccept(address(diamond), user1, user1Pk, offerId);
         assertEq(loanId, 2);
         vm.clearMockedCalls();
-    }
-
-    /// @dev Covers getCompatibleOffers — returns only offers from compatible countries
-    function testGetCompatibleOffersReturnsList() public {
-        // user1 (US) creates offer
-        vm.prank(user1);
-        LibTestOfferPost.poster().createOffer(address(diamond), 
-            LibVaipakam.CreateOfferParams({
-                integrator: address(0),
-                lifecycleFlex: 0,
-                offerType: LibVaipakam.OfferType.Lender,
-                lendingAsset: mockERC20,
-                amount: 1000,
-                interestRateBps: 500,
-                collateralAsset: mockCollateralERC20,
-                collateralAmount: 1500,
-                durationDays: 30,
-                assetType: LibVaipakam.AssetType.ERC20,
-                tokenId: 0,
-                quantity: 0,
-                creatorRiskAndTermsConsent: true,
-                prepayAsset: mockERC20,
-                collateralAssetType: LibVaipakam.AssetType.ERC20,
-                collateralTokenId: 0,
-                collateralQuantity: 0,
-                allowsPartialRepay: false,
-                allowsPrepayListing: false,
-                allowsParallelSale: false,
-                amountMax: 1000,
-                interestRateBpsMax: 500,
-                collateralAmountMax: 1500,
-                periodicInterestCadence: LibVaipakam.PeriodicInterestCadence.None,
-                expiresAt: 0,
-                fillMode: LibVaipakam.FillMode.Partial,
-                refinanceTargetLoanId: 0,
-                useFullTermInterest: false,
-                linkKind: 0,
-                linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false,
-                minLiquidationLtvBps: 0,
-                maxLiqDiscountBps: 10_000,
-                dueBy: 0
-            }),
-            type(uint64).max
-        );
-
-        // user2 (FR) queries; US<->FR is allowed, so should see the offer
-        (uint256[] memory offers, ) = OfferCancelFacet(address(diamond))
-            .getCompatibleOffers(user2, 0, 100);
-        assertGt(offers.length, 0);
     }
 
     /// @dev Covers createOffer with Borrower ERC721 collateral (NFT prepay path)
@@ -2698,8 +2357,7 @@ contract OfferFacetTest is Test {
         vm.clearMockedCalls();
     }
 
-    /// @dev Covers _calculateTransactionValueNumeraire with illiquid NFT lending asset (else branch)
-    ///      and liquid collateral. valueNumeraire = 0 (NFT) + collateral value (liquid).
+    /// @dev Accepting an illiquid NFT lending asset against liquid collateral.
     function testAcceptOfferNFTLendingAssetIlliquidCalculatesValueFromCollateral() public {
         // user1 created NFT offer (illiquid lending asset, liquid collateral)
         // already done in setUp. Create a new one for clarity.
@@ -2759,59 +2417,6 @@ contract OfferFacetTest is Test {
 
         LibAcceptTestSigner.signAndAccept(address(diamond), user2, user2Pk, offerId);
         vm.clearMockedCalls();
-    }
-
-    /// @dev #3044 — an NFT rental's KYC value is the whole term's rent (the
-    ///      daily rate times the duration, in the prepay asset), not the
-    ///      rented NFT (worth 0) plus a collateral a rental no longer carries.
-    ///      100 a day for 30 days at $1 = $3,000.
-    function testRentalKycValueIsTheWholeTermsRent() public {
-        vm.prank(user1);
-        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
-            LibVaipakam.CreateOfferParams({
-                integrator: address(0),
-                lifecycleFlex: 0,
-                offerType: LibVaipakam.OfferType.Lender,
-                lendingAsset: mockNft721,
-                amount: 100 ether,
-                interestRateBps: 0,
-                collateralAsset: address(0),
-                collateralAmount: 0,
-                durationDays: 30,
-                assetType: LibVaipakam.AssetType.ERC721,
-                tokenId: 1,
-                quantity: 0,
-                creatorRiskAndTermsConsent: true,
-                prepayAsset: mockERC20,
-                collateralAssetType: LibVaipakam.AssetType.ERC20,
-                collateralTokenId: 0,
-                collateralQuantity: 0,
-                allowsPartialRepay: false,
-                allowsPrepayListing: false,
-                allowsParallelSale: false,
-                amountMax: 100 ether,
-                interestRateBpsMax: 0,
-                collateralAmountMax: 0,
-                periodicInterestCadence: LibVaipakam.PeriodicInterestCadence.None,
-                expiresAt: 0,
-                fillMode: LibVaipakam.FillMode.Partial,
-                refinanceTargetLoanId: 0,
-                useFullTermInterest: false,
-                linkKind: 0,
-                linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false,
-                minLiquidationLtvBps: 0,
-                maxLiqDiscountBps: 10_000,
-                dueBy: 0
-            }),
-            type(uint64).max
-        );
-
-        assertEq(
-            OfferAcceptTermsFacet(address(diamond)).calculateTransactionValueNumeraire(offerId, 100 ether),
-            3_000e18,
-            "a rental is valued at its whole term's rent"
-        );
     }
 
     /// @dev Covers cancelOffer Lender ERC721 withdraw fails.
@@ -3067,12 +2672,8 @@ contract OfferFacetTest is Test {
     }
 
     /// @dev Covers acceptOffer ERC20 principal transfer fails (CrossFacetCallFailed("Principal transfer failed")).
-    ///      Sets up KYC Tier2 for both users to pass KYC check, then mocks principal transfer to fail.
+    ///      Mocks the principal transfer to fail.
     function testAcceptOfferPrincipalTransferFails() public {
-        // Set KYC Tier2 for user1 and user2
-        ProfileFacet(address(diamond)).updateKYCTier(user1, LibVaipakam.KYCTier.Tier2);
-        ProfileFacet(address(diamond)).updateKYCTier(user2, LibVaipakam.KYCTier.Tier2);
-
         vm.prank(user1);
         uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
@@ -3334,70 +2935,6 @@ contract OfferFacetTest is Test {
         vm.clearMockedCalls();
     }
 
-    /// @dev Covers acceptOffer with same-country users (outer if-else false branch).
-    ///      Both user1 and user3 are set to "US" — same country skips canTradeBetween check.
-    function testAcceptOfferSameCountry() public {
-        // Set user3 to "US" same as user1
-        vm.prank(user3);
-        ProfileFacet(address(diamond)).setUserCountry("US");
-        // Set KYC for both
-        ProfileFacet(address(diamond)).updateKYCTier(user1, LibVaipakam.KYCTier.Tier2);
-        ProfileFacet(address(diamond)).updateKYCTier(user3, LibVaipakam.KYCTier.Tier2);
-
-        vm.prank(user1);
-        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
-            LibVaipakam.CreateOfferParams({
-                integrator: address(0),
-                lifecycleFlex: 0,
-                offerType: LibVaipakam.OfferType.Lender,
-                lendingAsset: mockERC20,
-                amount: 1000,
-                interestRateBps: 500,
-                collateralAsset: mockCollateralERC20,
-                collateralAmount: 1500,
-                durationDays: 30,
-                assetType: LibVaipakam.AssetType.ERC20,
-                tokenId: 0,
-                quantity: 0,
-                creatorRiskAndTermsConsent: true,
-                prepayAsset: mockERC20,
-                collateralAssetType: LibVaipakam.AssetType.ERC20,
-                collateralTokenId: 0,
-                collateralQuantity: 0,
-                allowsPartialRepay: false,
-                allowsPrepayListing: false,
-                allowsParallelSale: false,
-                amountMax: 1000,
-                interestRateBpsMax: 500,
-                collateralAmountMax: 1500,
-                periodicInterestCadence: LibVaipakam.PeriodicInterestCadence.None,
-                expiresAt: 0,
-                fillMode: LibVaipakam.FillMode.Partial,
-                refinanceTargetLoanId: 0,
-                useFullTermInterest: false,
-                linkKind: 0,
-                linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false,
-                minLiquidationLtvBps: 0,
-                maxLiqDiscountBps: 10_000,
-                dueBy: 0
-            }),
-            type(uint64).max
-        );
-
-        deal(mockERC20, user3, 2000);
-        vm.prank(user3);
-        ERC20(mockERC20).approve(address(diamond), type(uint256).max);
-        vm.prank(user3);
-        ERC20(mockERC20).approve(VaultFactoryFacet(address(diamond)).getOrCreateUserVault(user3), type(uint256).max);
-
-        // Mock LoanFacet.initiateLoan to return a loanId
-        vm.mockCall(address(diamond), abi.encodeWithSelector(LoanFacet.initiateLoan.selector), abi.encode(uint256(1)));
-
-        LibAcceptTestSigner.signAndAccept(address(diamond), user3, user3Pk, offerId);
-        vm.clearMockedCalls();
-    }
-
     /// @dev Covers acceptOffer Borrower NFT offer (Lender accepts Borrower ERC721 offer).
     ///      This covers the `if (offer.offerType == Borrower)` path in acceptOffer NFT section.
     ///      In Borrower offer NFT type, the prepay is already deposited in createOffer, so no
@@ -3456,9 +2993,7 @@ contract OfferFacetTest is Test {
         vm.clearMockedCalls();
     }
 
-    /// @dev Covers _calculateTransactionValueNumeraire `else if (assetType != ERC20)` FALSE branch:
-    ///      lendingAsset is illiquid ERC20 (so lentLiquidity=Illiquid, assetType=ERC20).
-    ///      The `else if` condition is false → valueNumeraire stays 0 from lend side.
+    /// @dev Accepting an offer whose lending asset is an illiquid ERC-20.
     function testAcceptOfferIlliquidERC20LendingAssetCoversBranch() public {
         // Deploy a second ERC20 and mock it as illiquid
         ERC20Mock illiquidERC20 = new ERC20Mock("Illiquid", "ILQ", 18);
@@ -3524,10 +3059,6 @@ contract OfferFacetTest is Test {
             type(uint64).max
         );
 
-        // Set KYC tier2 for both
-        ProfileFacet(address(diamond)).updateKYCTier(user1, LibVaipakam.KYCTier.Tier2);
-        ProfileFacet(address(diamond)).updateKYCTier(user2, LibVaipakam.KYCTier.Tier2);
-
         // Mock the downstream calls so acceptOffer completes
         MockVaultWithdraw.deliversAll(address(diamond));
         vm.mockCall(address(diamond), abi.encodeWithSelector(LoanFacet.initiateLoan.selector), abi.encode(uint256(10)));
@@ -3543,8 +3074,7 @@ contract OfferFacetTest is Test {
         vm.clearMockedCalls();
     }
 
-    /// @dev Covers _calculateTransactionValueNumeraire `if (collLiquidity == Liquid)` FALSE branch:
-    ///      collateralAsset is illiquid, so collateral value is skipped.
+    /// @dev Accepting an offer whose collateral is illiquid.
     function testAcceptOfferIlliquidCollateralCoversBranch() public {
         ERC20Mock illiquidCollateral = new ERC20Mock("IlliqColl", "ICL", 18);
         vm.mockCall(
@@ -3606,8 +3136,6 @@ contract OfferFacetTest is Test {
             type(uint64).max
         );
 
-        ProfileFacet(address(diamond)).updateKYCTier(user1, LibVaipakam.KYCTier.Tier2);
-        ProfileFacet(address(diamond)).updateKYCTier(user2, LibVaipakam.KYCTier.Tier2);
 
         MockVaultWithdraw.deliversAll(address(diamond));
         vm.mockCall(address(diamond), abi.encodeWithSelector(LoanFacet.initiateLoan.selector), abi.encode(uint256(11)));
@@ -3617,73 +3145,6 @@ contract OfferFacetTest is Test {
 
         LibAcceptTestSigner.signAndAccept(address(diamond), user2, user2Pk, offerId);
         vm.clearMockedCalls();
-    }
-
-    /// @dev Covers getCompatibleOffers `if (!offer.accepted)` FALSE branch (skips accepted offers).
-    ///      Creates an offer, accepts it, then calls getCompatibleOffers — loops skip it.
-    function testGetCompatibleOffersSkipsAcceptedOffers() public {
-        // Grant KYC so we can accept
-        ProfileFacet(address(diamond)).updateKYCTier(user1, LibVaipakam.KYCTier.Tier2);
-        ProfileFacet(address(diamond)).updateKYCTier(user2, LibVaipakam.KYCTier.Tier2);
-
-        vm.prank(user1);
-        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
-            LibVaipakam.CreateOfferParams({
-                integrator: address(0),
-                lifecycleFlex: 0,
-                offerType: LibVaipakam.OfferType.Lender,
-                lendingAsset: mockERC20,
-                amount: 500,
-                interestRateBps: 500,
-                collateralAsset: mockCollateralERC20,
-                collateralAmount: 200,
-                durationDays: 30,
-                assetType: LibVaipakam.AssetType.ERC20,
-                tokenId: 0,
-                quantity: 0,
-                creatorRiskAndTermsConsent: true,
-                prepayAsset: mockERC20,
-                collateralAssetType: LibVaipakam.AssetType.ERC20,
-                collateralTokenId: 0,
-                collateralQuantity: 0,
-                allowsPartialRepay: false,
-                allowsPrepayListing: false,
-                allowsParallelSale: false,
-                amountMax: 500,
-                interestRateBpsMax: 500,
-                collateralAmountMax: 200,
-                periodicInterestCadence: LibVaipakam.PeriodicInterestCadence.None,
-                expiresAt: 0,
-                fillMode: LibVaipakam.FillMode.Partial,
-                refinanceTargetLoanId: 0,
-                useFullTermInterest: false,
-                linkKind: 0,
-                linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false,
-                minLiquidationLtvBps: 0,
-                maxLiqDiscountBps: 10_000,
-                dueBy: 0
-            }),
-            type(uint64).max
-        );
-
-        // Accept the offer so it's marked accepted
-        vm.mockCall(address(diamond), abi.encodeWithSelector(LoanFacet.initiateLoan.selector), abi.encode(uint256(20)));
-        deal(mockERC20, user2, 300);
-        vm.prank(user2);
-        ERC20(mockERC20).approve(address(diamond), type(uint256).max);
-        vm.prank(user2);
-        ERC20(mockERC20).approve(VaultFactoryFacet(address(diamond)).getOrCreateUserVault(user2), type(uint256).max);
-        LibAcceptTestSigner.signAndAccept(address(diamond), user2, user2Pk, offerId);
-        vm.clearMockedCalls();
-
-        // getCompatibleOffers iterates over the active-offer list; the accepted one is absent.
-        (uint256[] memory compatibleOffers, ) = OfferCancelFacet(address(diamond))
-            .getCompatibleOffers(user1, 0, 100);
-        // The accepted offer should not be in the result
-        for (uint256 i = 0; i < compatibleOffers.length; i++) {
-            assertTrue(compatibleOffers[i] != offerId);
-        }
     }
 
     // ─── Additional branch coverage: Lender ERC1155 createOffer ─────────────
@@ -3833,8 +3294,6 @@ contract OfferFacetTest is Test {
 
     /// @dev Covers acceptOffer Lender ERC20 offer with ERC721 collateral (borrower deposits NFT collateral).
     function testAcceptOfferERC20WithERC721Collateral() public {
-        ProfileFacet(address(diamond)).updateKYCTier(user1, LibVaipakam.KYCTier.Tier2);
-        ProfileFacet(address(diamond)).updateKYCTier(user2, LibVaipakam.KYCTier.Tier2);
 
         MockRentableNFT721 collateralNft = new MockRentableNFT721();
         collateralNft.mint(user2, 42);
@@ -3902,8 +3361,6 @@ contract OfferFacetTest is Test {
 
     /// @dev Covers acceptOffer Lender ERC20 offer with ERC1155 collateral (borrower deposits ERC1155 collateral).
     function testAcceptOfferERC20WithERC1155Collateral() public {
-        ProfileFacet(address(diamond)).updateKYCTier(user1, LibVaipakam.KYCTier.Tier2);
-        ProfileFacet(address(diamond)).updateKYCTier(user2, LibVaipakam.KYCTier.Tier2);
 
         ERC1155Mock collateral1155 = new ERC1155Mock();
         collateral1155.mint(user2, 7, 10);
@@ -4115,8 +3572,6 @@ contract OfferFacetTest is Test {
     /// @dev Covers the saleOfferToLoanId auto-complete path (lines 424-433 in acceptOffer).
     ///      Sets saleOfferToLoanId[offerId] = saleLoanId via vm.store, mocks completeLoanSale.
     function testAcceptOfferAutoCompleteSalePath() public {
-        ProfileFacet(address(diamond)).updateKYCTier(user1, LibVaipakam.KYCTier.Tier2);
-        ProfileFacet(address(diamond)).updateKYCTier(user2, LibVaipakam.KYCTier.Tier2);
 
         vm.prank(user1);
         uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
@@ -4206,8 +3661,6 @@ contract OfferFacetTest is Test {
 
     /// @dev Covers the saleOfferToLoanId auto-complete failure path.
     function testAcceptOfferAutoCompleteSalePathFails() public {
-        ProfileFacet(address(diamond)).updateKYCTier(user1, LibVaipakam.KYCTier.Tier2);
-        ProfileFacet(address(diamond)).updateKYCTier(user2, LibVaipakam.KYCTier.Tier2);
 
         vm.prank(user1);
         uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
@@ -4293,8 +3746,6 @@ contract OfferFacetTest is Test {
 
     /// @dev Covers the offsetOfferToLoanId auto-complete path (lines 435-444 in acceptOffer).
     function testAcceptOfferAutoCompleteOffsetPath() public {
-        ProfileFacet(address(diamond)).updateKYCTier(user1, LibVaipakam.KYCTier.Tier2);
-        ProfileFacet(address(diamond)).updateKYCTier(user2, LibVaipakam.KYCTier.Tier2);
 
         vm.prank(user1);
         uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
@@ -4365,8 +3816,6 @@ contract OfferFacetTest is Test {
 
     /// @dev Covers the offsetOfferToLoanId auto-complete failure path.
     function testAcceptOfferAutoCompleteOffsetPathFails() public {
-        ProfileFacet(address(diamond)).updateKYCTier(user1, LibVaipakam.KYCTier.Tier2);
-        ProfileFacet(address(diamond)).updateKYCTier(user2, LibVaipakam.KYCTier.Tier2);
 
         vm.prank(user1);
         uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
@@ -4438,112 +3887,8 @@ contract OfferFacetTest is Test {
         vm.clearMockedCalls();
     }
 
-    /// @dev Covers _calculateTransactionValueNumeraire with linkedLoanId != 0 (sale-offer KYC path).
-    ///      When saleOfferToLoanId[offerId] != 0 and collateralAmount == 0,
-    ///      the function uses the linked loan's collateral amount for KYC value calculation.
-    function testAcceptOfferSaleOfferKYCUsesLinkedLoanCollateral() public {
-        ProfileFacet(address(diamond)).updateKYCTier(user1, LibVaipakam.KYCTier.Tier2);
-        ProfileFacet(address(diamond)).updateKYCTier(user2, LibVaipakam.KYCTier.Tier2);
-
-        vm.prank(user1);
-        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
-            LibVaipakam.CreateOfferParams({
-                integrator: address(0),
-                lifecycleFlex: 0,
-                offerType: LibVaipakam.OfferType.Lender,
-                lendingAsset: mockERC20,
-                amount: 1000,
-                interestRateBps: 500,
-                collateralAsset: mockCollateralERC20,
-                collateralAmount: 2000, // zeroed below (sale vehicle pattern)
-                durationDays: 30,
-                assetType: LibVaipakam.AssetType.ERC20,
-                tokenId: 0,
-                quantity: 0,
-                creatorRiskAndTermsConsent: true,
-                prepayAsset: mockERC20,
-                collateralAssetType: LibVaipakam.AssetType.ERC20,
-                collateralTokenId: 0,
-                collateralQuantity: 0,
-                allowsPartialRepay: false,
-                allowsPrepayListing: false,
-                allowsParallelSale: false,
-                amountMax: 1000,
-                interestRateBpsMax: 500,
-                collateralAmountMax: 2000,
-                periodicInterestCadence: LibVaipakam.PeriodicInterestCadence.None,
-                expiresAt: 0,
-                fillMode: LibVaipakam.FillMode.Partial,
-                refinanceTargetLoanId: 0,
-                useFullTermInterest: false,
-                linkKind: 0,
-                linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false,
-                minLiquidationLtvBps: 0,
-                maxLiqDiscountBps: 10_000,
-                dueBy: 0
-            }),
-            type(uint64).max
-        );
-
-        // The sale-vehicle shape carries no collateral of its own, which no
-        // createOffer accepts (the lender-side HF floor), so it is written
-        // after create.
-        {
-            LibVaipakam.Offer memory o = OfferCancelFacet(address(diamond)).getOffer(offerId);
-            o.collateralAmount = 0;
-            o.collateralAmountMax = 0;
-            TestMutatorFacet(address(diamond)).setOffer(offerId, o);
-        }
-
-        // Set saleOfferToLoanId[offerId] = 77 and create a loan with collateral at that ID
-        TestMutatorFacet(address(diamond)).setSaleOfferToLoanIdRaw(offerId, 77);
-
-        // Set loan 77's collateralAmount to 5000 via TestMutatorFacet. #951 v2
-        // (bind-to-live) — also give it the principal + original duration the
-        // accept now binds against (the offer carries zero collateral, so the
-        // `>=` collateral floor is trivially met by the linked loan's 5000).
-        LibVaipakam.Loan memory spoofed;
-        spoofed.principal = 1000;
-        spoofed.collateralAmount = 5000;
-        spoofed.startTime = uint64(vm.getBlockTimestamp());
-        spoofed.durationDays = 30;
-        TestMutatorFacet(address(diamond)).setLoan(77, spoofed);
-
-        // Mock the auto-complete hop to succeed (since saleOfferToLoanId != 0).
-        // #951 (Codex #959) — routes through `completeLoanSaleInternal` now.
-        vm.mockCall(
-            address(diamond),
-            abi.encodeWithSelector(EarlyWithdrawalSettleFacet.completeLoanSaleInternal.selector, uint256(77)),
-            ""
-        );
-        vm.mockCall(
-            address(diamond),
-            abi.encodeWithSelector(LoanFacet.initiateLoan.selector),
-            abi.encode(uint256(1))
-        );
-
-        deal(mockERC20, user2, 2000);
-        vm.prank(user2);
-        ERC20(mockERC20).approve(address(diamond), type(uint256).max);
-        vm.prank(user2);
-        ERC20(mockERC20).approve(VaultFactoryFacet(address(diamond)).getOrCreateUserVault(user2), type(uint256).max);
-
-        // #662 — the offer's saleOfferToLoanId was spoofed to 77, so the bound
-        // AcceptTerms.linkedLoanId must equal 77 (the auto-linked sale target).
-        LibAcceptTerms.AcceptTerms memory _t =
-            LibAcceptTestSigner.buildSaleTerms(address(diamond), user2, offerId, true, 77);
-        bytes memory _sig = LibAcceptTestSigner.sign(address(diamond), _t, user2Pk);
-        vm.prank(user2);
-        uint256 loanId = OfferAcceptFacet(address(diamond)).acceptOffer(offerId, _t, _sig);
-        assertGt(loanId, 0);
-        vm.clearMockedCalls();
-    }
-
     /// @dev Covers acceptOffer Lender initiateLoan failure (CrossFacetCallFailed("Loan initiation failed")).
     function testAcceptOfferLoanInitiationFails() public {
-        ProfileFacet(address(diamond)).updateKYCTier(user1, LibVaipakam.KYCTier.Tier2);
-        ProfileFacet(address(diamond)).updateKYCTier(user2, LibVaipakam.KYCTier.Tier2);
 
         vm.prank(user1);
         uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
@@ -4778,8 +4123,6 @@ contract OfferFacetTest is Test {
 
     /// @dev Covers acceptOffer Lender ERC20 offer with ERC721 collateral lock from borrower.
     function testAcceptLenderOfferERC721Collateral() public {
-        ProfileFacet(address(diamond)).updateKYCTier(user1, LibVaipakam.KYCTier.Tier2);
-        ProfileFacet(address(diamond)).updateKYCTier(user2, LibVaipakam.KYCTier.Tier2);
 
         MockRentableNFT721 collateralNft = new MockRentableNFT721();
         collateralNft.mint(user2, 99);
@@ -4845,8 +4188,6 @@ contract OfferFacetTest is Test {
 
     /// @dev Covers acceptOffer Lender ERC20 offer with ERC1155 collateral lock from borrower.
     function testAcceptLenderOfferERC1155Collateral() public {
-        ProfileFacet(address(diamond)).updateKYCTier(user1, LibVaipakam.KYCTier.Tier2);
-        ProfileFacet(address(diamond)).updateKYCTier(user2, LibVaipakam.KYCTier.Tier2);
 
         ERC1155Mock collateral1155 = new ERC1155Mock();
         collateral1155.mint(user2, 3, 15);
@@ -4906,8 +4247,6 @@ contract OfferFacetTest is Test {
 
     /// @dev Covers acceptOffer Borrower NFT ERC721 offer accepted by lender (lender custodies NFT).
     function testAcceptBorrowerNFTERC721Offer() public {
-        ProfileFacet(address(diamond)).updateKYCTier(user1, LibVaipakam.KYCTier.Tier2);
-        ProfileFacet(address(diamond)).updateKYCTier(user2, LibVaipakam.KYCTier.Tier2);
 
         // User2 creates Borrower NFT offer; user1 (lender) accepts by providing NFT
         // First mint a new NFT for user1 (the lender/acceptor)
@@ -5158,8 +4497,6 @@ contract OfferFacetTest is Test {
 
     /// @dev Covers acceptOffer Lender ERC1155 NFT rental — borrower pays prepay, lender sets renter.
     function testAcceptLenderERC1155NFTRentalOffer() public {
-        ProfileFacet(address(diamond)).updateKYCTier(user1, LibVaipakam.KYCTier.Tier2);
-        ProfileFacet(address(diamond)).updateKYCTier(user2, LibVaipakam.KYCTier.Tier2);
 
         ERC1155Mock nft1155 = new ERC1155Mock();
         nft1155.mint(user1, 5, 3);

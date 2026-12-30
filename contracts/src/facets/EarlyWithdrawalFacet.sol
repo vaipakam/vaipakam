@@ -8,7 +8,6 @@ import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {LibConsolidation} from "../libraries/LibConsolidation.sol";
 import {ConsolidationFacet} from "./ConsolidationFacet.sol";
-import {LibCompliance} from "../libraries/LibCompliance.sol";
 import {LibRiskAccess} from "../libraries/LibRiskAccess.sol";
 import {LibSaleListing} from "../libraries/LibSaleListing.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
@@ -53,8 +52,7 @@ import {SaleExitVerdictFacet} from "./SaleExitVerdictFacet.sol";
  *           old NFTs burned. The seller's earned-unpaid interest stays a
  *           seller claim on the loan (#1209, {LibInterestLedger}).
  *
- *      Sanctions/KYC enforced via {LibCompliance}. The borrower and loan
- *      terms are unchanged — only the lender relationship transfers.
+ *      The borrower and loan terms are unchanged — only the lender relationship transfers.
  */
 contract EarlyWithdrawalFacet is
     DiamondReentrancyGuard,

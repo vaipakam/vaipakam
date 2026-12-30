@@ -1097,7 +1097,6 @@ const KNOWN_STATES = new Set([
   'value-unread',
   'blocked-last-sale',
   'blocked-paused',
-  'blocked-kyc',
   'unknown',
   'not-applicable',
 ]);

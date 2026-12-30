@@ -1,7 +1,16 @@
 # ADR-0002: Retail-deploy gating policy — sanctions ON; KYC and country-pair OFF
 
-**Status:** Accepted
+**Status:** Accepted, with its mechanism superseded by #3979 (see the note below)
 **Date:** 2026 (ratified per `CLAUDE.md` § "Retail-deploy policy"; ADR backfilled 2026-05-20)
+
+> **#3979 (2026-12-02).** The retail build no longer contains the KYC and
+> country-pair surface at all: the setters, the identity admin role and the
+> checks are removed, and the launch check refuses a Diamond that still
+> routes any of them. The policy below (sanctions on, KYC and country-pair
+> off) is unchanged; only its mechanism moved from "present but off" to
+> "absent". An industrial build adds the surface back in its own fork. The
+> references below to the switches and the gated helper describe the build
+> before #3979.
 
 ## Context
 

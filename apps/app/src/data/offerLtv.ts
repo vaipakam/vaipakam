@@ -4,8 +4,8 @@
  *
  * Valuation mirrors the protocol's own: each LIQUID leg is
  * `amount × price × 1e18 / 10^feedDecimals / 10^tokenDecimals`
- * (`OracleFacet.getAssetPrice`), the same formula `OfferAcceptFacet`
- * applies and `preflights.liquidNumeraireValueLive` mirrors. It is NOT
+ * (`OracleFacet.getAssetPrice`), the same formula the protocol's numeraire
+ * valuation applies. It is NOT
  * read from `OracleFacet.calculateLTV(pair)`: before #2403 that view
  * dropped the token decimals and was wrong for mixed-decimal pairs, and a
  * Diamond not yet refreshed past #2403 still serves the old one — reading

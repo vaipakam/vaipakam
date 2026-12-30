@@ -605,7 +605,7 @@ cast call $BASE_SEPOLIA_DIAMOND_ADDRESS "owner()(address)" \
   --rpc-url $BASE_SEPOLIA_RPC_URL  # → $BASE_SEPOLIA_TIMELOCK_ADDRESS
 ```
 
-`Handover.s.sol` gives `PAUSER_ROLE` straight to the Pauser multi-sig (no timelock, for same-hour response) and `EMERGENCY_REVOKER_ROLE` to the governance multi-sig. `KYC_ADMIN_ROLE` and `UNPAUSER_ROLE` go to the timelock with the other delayed roles. The script grants and renounces every one of these itself; no manual `grantRole` / `renounceRole` is needed before or after it. Read the timelock address back from `deployments/base-sepolia/addresses.json` (`.timelock`) for the checks above. See `SECURITY.md` and `AdminKeysAndPause.md` for the rationale.
+`Handover.s.sol` gives `PAUSER_ROLE` straight to the Pauser multi-sig (no timelock, for same-hour response) and `EMERGENCY_REVOKER_ROLE` to the governance multi-sig. `UNPAUSER_ROLE` goes to the timelock with the other delayed roles. The script grants and renounces every one of these itself; no manual `grantRole` / `renounceRole` is needed before or after it. Read the timelock address back from `deployments/base-sepolia/addresses.json` (`.timelock`) for the checks above. See `SECURITY.md` and `AdminKeysAndPause.md` for the rationale.
 
 ### Post-handover: scheduling a config change
 

@@ -407,10 +407,6 @@
       "message": "The marketplace listing record refused an order the platform built itself (its order was already recorded, or its record was missing). The listing step checks this before it reaches the record, so this is a fault in the platform, not something the caller did. Please report it with the transaction.",
       "internal": true
     },
-    "AlreadyRegistered()": {
-      "actor": "user",
-      "message": "Country already registered — cannot change after initial set."
-    },
     "AlreadyRegistered(address)": {
       "actor": "operator",
       "message": "This vault code is already registered as a version with the vault beacon, so registering it again changes nothing. Nothing was done."
@@ -543,10 +539,6 @@
     "CollateralNotInCallersVault": {
       "actor": "user",
       "message": "This loan's collateral is held in another vault, so this step can't use yours. You can add collateral from your wallet, but that does not repay the loan."
-    },
-    "CountriesNotCompatible": {
-      "actor": "user",
-      "message": "Counterparty countries are not compatible (sanctions/compliance)."
     },
     "CrossFacetCallFailed": {
       "actor": "nobody",
@@ -754,10 +746,6 @@
       "actor": "user",
       "message": "The collateral range is invalid — the maximum must be at least the minimum."
     },
-    "InvalidCountry": {
-      "actor": "user",
-      "message": "Invalid country code."
-    },
     "InvalidLoan": {
       "actor": "user",
       "message": "Invalid loan — loan not found or not in expected state."
@@ -798,10 +786,6 @@
       "actor": "user",
       "message": "This lender offer cannot buy this loan. The loan must be one that can be sold. The offer must be unused, fixed in size, not set aside for something else, and match the loan's assets and collateral."
     },
-    "InvalidThresholds": {
-      "actor": "operator",
-      "message": "Invalid KYC thresholds (Tier0 must be below Tier1)."
-    },
     "InvalidTosParams": {
       "actor": "operator",
       "message": "The submitted Terms-of-Service version or content hash is invalid (governance-side configuration error)."
@@ -841,10 +825,6 @@
     "KeeperWhitelistFull": {
       "actor": "user",
       "message": "Keeper whitelist is full — remove an existing keeper before adding a new one."
-    },
-    "KYCRequired": {
-      "actor": "user",
-      "message": "An account in this step has not passed the identity check needed for this amount. It may be yours or the other party's. That account must complete the check first."
     },
     "LenderCannotRepayOwnLoan": {
       "actor": "user",
@@ -1211,10 +1191,6 @@
     "PeriodicInterestDisabled": {
       "actor": "user",
       "message": "New interest schedules, and settling the periods of existing ones, are switched off on this network. A borrower can still pay the interest due directly."
-    },
-    "PrincipalNotKYCd": {
-      "actor": "user",
-      "message": "This action requires identity verification (KYC) for this size on this deployment."
     },
     "PrincipalSanctioned": {
       "actor": "user",

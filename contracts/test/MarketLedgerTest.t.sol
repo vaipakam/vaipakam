@@ -12,7 +12,6 @@ import {MarketLedgerFacet} from "../src/facets/MarketLedgerFacet.sol";
 import {RepayFacet} from "../src/facets/RepayFacet.sol";
 import {ClaimFacet} from "../src/facets/ClaimFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
-import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibMarketLedger} from "../src/libraries/LibMarketLedger.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
@@ -81,10 +80,6 @@ abstract contract MarketLedgerBase is SetupTest {
         ERC20(mockERC20).approve(address(diamond), type(uint256).max);
         vm.prank(b);
         ERC20(mockCollateralERC20).approve(address(diamond), type(uint256).max);
-        vm.prank(b);
-        ProfileFacet(address(diamond)).setUserCountry("US");
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(b, LibVaipakam.KYCTier.Tier2);
     }
 
     function _postBorrower(address creator, bool partialRepay) internal returns (uint256 offerId) {

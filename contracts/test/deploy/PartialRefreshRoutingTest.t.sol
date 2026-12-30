@@ -620,7 +620,7 @@ contract PartialRefreshRoutingTest is Test {
     ///      unrouted, as on a Diamond from before the 1e18 value rule.
     function _unrouteNumeraireValueMarker() internal {
         bytes4[] memory sels = new bytes4[](1);
-        sels[0] = NumeraireValueFacet.getLiquidNumeraireValue.selector;
+        sels[0] = NumeraireValueFacet.getNumeraireValue.selector;
         IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](1);
         cuts[0] = IDiamondCut.FacetCut({
             facetAddress: address(0),
@@ -638,8 +638,8 @@ contract PartialRefreshRoutingTest is Test {
 
     /// @notice #2419 - the curated refresh refuses a Diamond from before the
     ///         1e18 numeraire value rule. It carries the valuation host and
-    ///         its risk consumers but not OracleFacet (the liquidity probe
-    ///         the strict KYC valuation relies on) or AdminFacet (the dust
+    ///         its risk consumers but not OracleFacet (the liquidity
+    ///         probe) or AdminFacet (the dust
     ///         floor, now 1e18-scaled), so across the boundary it would leave
     ///         the new valuation beside the old classifier and setter.
     /// @dev    Straddle: the same script against a current Diamond runs to

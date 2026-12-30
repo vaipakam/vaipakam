@@ -341,7 +341,6 @@ contract SetupTest is Test {
     address mockIlliquidERC20; // Illiquid asset
     address mockNft721; // Rentable NFT
     address mockZeroExProxy;
-    uint256 constant KYC_THRESHOLD_USD = 2000 * 1e18;
     uint256 constant BASIS_POINTS = 10000;
     uint256 constant RENTAL_BUFFER_BPS = 500;
     uint256 constant MIN_HEALTH_FACTOR = 150 * 1e16; // 1.5 scaled
@@ -2114,22 +2113,6 @@ contract SetupTest is Test {
         // about the limit sets the proven tier back (ExposureLimitTest).
         LibTestExposure.deepAsset(address(diamond), mockCollateralERC20, 3);
         LibTestExposure.deepAsset(address(diamond), mockERC20, 3);
-
-        // Set trade allowance (assume allowed)
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).setTradeAllowance("US", "FR", true);
-
-        // Set user countries (for sanctions)
-        vm.prank(lender);
-        ProfileFacet(address(diamond)).setUserCountry("US");
-        vm.prank(borrower);
-        ProfileFacet(address(diamond)).setUserCountry("US");
-
-        // Set KYC (Tier2 = full KYC; also sets legacy kycVerified = true)
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(lender, LibVaipakam.KYCTier.Tier2);
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(borrower, LibVaipakam.KYCTier.Tier2);
 
         // Mock RiskFacet for HF and LTV
         // For successful: HF 2e18 (2.0), LTV 6666 (66.66% for 1000/1500)

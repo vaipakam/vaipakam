@@ -612,7 +612,7 @@ abstract contract PositiveFlowsBase is Script {
     }
 
     /// @dev Points the Diamond at the bound mocks: oracle, PAA set, risk
-    ///      parameters, sanctions oracle, KYC tiers and countries, and funds
+    ///      parameters, the sanctions oracle, and funds
     ///      every participant's gas. Every write is idempotent.
     function _pointDiamond() private {
         // ── Role-gated config and gas (admin) ────────────────────────────
@@ -651,22 +651,10 @@ abstract contract PositiveFlowsBase is Script {
         RiskFacet(diamond).updateRiskParams(address(usdc), 8000);
         RiskFacet(diamond).updateRiskParams(address(weth), 8000);
 
-        // KYC enforcement is off on retail; the tiers and the trade pair are
-        // set defensively so the drive also runs on a deploy that has it on.
-        ProfileFacet(diamond).updateKYCTier(lender, LibVaipakam.KYCTier.Tier2);
-        ProfileFacet(diamond).updateKYCTier(borrower, LibVaipakam.KYCTier.Tier2);
-        ProfileFacet(diamond).updateKYCTier(newLender, LibVaipakam.KYCTier.Tier2);
-        ProfileFacet(diamond).updateKYCTier(newBorrower, LibVaipakam.KYCTier.Tier2);
-        ProfileFacet(diamond).setTradeAllowance("US", "US", true);
         ProfileFacet(diamond).setSanctionsOracle(address(sanctions));
         vm.stopBroadcast();
 
-        _setCountryIfUnset(lenderKey, lender, "US");
-        _setCountryIfUnset(borrowerKey, borrower, "US");
-        _setCountryIfUnset(newLenderKey, newLender, "US");
-        _setCountryIfUnset(newBorrowerKey, newBorrower, "US");
-
-        console.log("Fixture ready: mocks, oracle, PAA, risk params, KYC, sanctions oracle, countries.");
+        console.log("Fixture ready: mocks, oracle, PAA, risk params, sanctions oracle.");
     }
 
     /// @dev The mock pool's sqrtPriceX96 for a WETH feed price of `pWethE8`,
@@ -703,15 +691,6 @@ abstract contract PositiveFlowsBase is Script {
         if (acct.balance < amount) {
             payable(acct).transfer(amount);
             console.log("Funded", acct);
-        }
-    }
-
-    function _setCountryIfUnset(uint256 key, address user, string memory country) internal {
-        string memory cur = ProfileFacet(diamond).getUserCountry(user);
-        if (bytes(cur).length == 0) {
-            vm.startBroadcast(key);
-            ProfileFacet(diamond).setUserCountry(country);
-            vm.stopBroadcast();
         }
     }
 

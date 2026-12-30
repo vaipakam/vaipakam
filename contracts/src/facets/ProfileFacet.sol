@@ -8,62 +8,21 @@ import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibAuth} from "../libraries/LibAuth.sol";
 import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 import {DiamondPausable} from "../libraries/LibPausable.sol";
-import {LibAccessControl, DiamondAccessControl} from "../libraries/LibAccessControl.sol";
+import {DiamondAccessControl} from "../libraries/LibAccessControl.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
 
 /**
  * @title ProfileFacet
  * @author Vaipakam Developer Team
- * @notice This facet handles user profile management, including country setting for sanctions compliance and tiered KYC verification in the Vaipakam platform.
- * @dev Part of the Diamond Standard (EIP-2535). Uses shared LibVaipakam storage for userCountry, kycVerified, and kycTier mappings.
- *      Users can set their country (self-reported ISO code). KYC tier is set by Diamond owner (admin/multi-sig) after off-chain verification.
- *      Tiered KYC per README Section 16:
- *        Tier0 — No KYC required (<$1,000 USD)
- *        Tier1 — Limited KYC required ($1,000–$9,999 USD)
- *        Tier2 — Full KYC/AML required ($10,000+ USD)
- *      Required for offer filtering (sanctions) and KYC checks at various transaction thresholds.
- *      Custom errors, events. No reentrancy as no asset transfers. Pausable for emergencies.
- *      View functions for queries. The legacy kycVerified flag is kept in sync with tier for backward compatibility.
- *      Best practices: Nat-spec comments, access control, gas-optimized (minimal storage).
+ * @notice A wallet's own settings and lists: who may act for it (keeper
+ *         access, per wallet, loan and offer), its Full-tariff choice on an
+ *         offer, and the sanctions screen's admin and read entries.
+ * @dev Part of the Diamond Standard (EIP-2535), on the shared
+ *      {LibVaipakam} storage. Moves no assets.
  */
 contract ProfileFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
-    /// @notice Emitted when a user sets their country.
-    /// @param user The user's address.
-    /// @param country The ISO country code set.
-    /// @custom:event-category informational/config
-    event UserCountrySet(address indexed user, string country);
-
-    /// @notice Emitted when a user's KYC status is updated (legacy boolean flag).
-    /// @param user The user's address.
-    /// @param verified The new KYC verification status.
-    /// @custom:event-category informational/config
-    event KYCStatusUpdated(address indexed user, bool verified);
-
-    /// @notice Emitted when a user's KYC tier is updated.
-    /// @param user The user's address.
-    /// @param tier The new KYC tier level.
-    /// @custom:event-category informational/config
-    event KYCTierUpdated(address indexed user, LibVaipakam.KYCTier tier);
-
-    /// @notice Emitted when trade allowance between two countries is updated.
-    /// @param countryA ISO code for country A.
-    /// @param countryB ISO code for country B.
-    /// @param allowed Whether trade is permitted between the two countries.
-    /// @custom:event-category informational/config
-    event TradeAllowanceSet(string countryA, string countryB, bool allowed);
-
-    /// @notice Emitted when KYC thresholds are updated.
-    /// @param tier0ThresholdUsd New Tier0 ceiling (USD, 1e18-scaled).
-    /// @param tier1ThresholdUsd New Tier1 ceiling (USD, 1e18-scaled).
-    /// @custom:event-category informational/config
-    event KYCThresholdsUpdated(uint256 tier0ThresholdUsd, uint256 tier1ThresholdUsd);
-
     // Facet-specific errors (CrossFacetCallFailed inherited from IVaipakamErrors)
-    error InvalidCountry();
-    error NotOwner();
-    error AlreadyRegistered();
-    error InvalidThresholds();
     // Mirrored from OfferFacet for the setOfferKeeperAccess entry point —
     // Solidity scopes errors per-contract, so each facet that needs to
     // revert with these must declare them locally. The 4-byte selectors
@@ -71,235 +30,6 @@ contract ProfileFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors 
     // revert the same way regardless of which facet raised it.
     error InvalidOffer();
     error OfferAlreadyAccepted();
-
-    /**
-     * @notice Sets the user's country for sanctions compliance.
-     * @dev Callable by anyone for their own address. Validates non-empty string (ISO code assumed off-chain).
-     *      Reverts if paused or already set (to prevent changes; adjustable in Phase 2).
-     *      Emits UserCountrySet.
-     * @param country The ISO country code (e.g., "US").
-     */
-    function setUserCountry(string calldata country) external whenNotPaused {
-        if (bytes(country).length == 0) revert InvalidCountry();
-
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        if (bytes(s.userCountry[msg.sender]).length > 0)
-            revert AlreadyRegistered();
-
-        s.userCountry[msg.sender] = country;
-
-        emit UserCountrySet(msg.sender, country);
-    }
-
-    /**
-     * @notice Deprecated. Use updateKYCTier instead, which keeps kycVerified in sync.
-     * @dev Kept for backward compatibility of the selector but reverts unconditionally.
-     */
-    // forge-lint: disable-next-line(mixed-case-function)
-    function updateKYCStatus(address, bool) external pure {
-        revert("Deprecated: use updateKYCTier");
-    }
-
-    // /**
-    //  * @notice Sets a user's country.
-    //  * @dev View function; returns empty string if not set.
-    //  * @param country The user's country.
-    //  */
-    // function setUserCountry(string memory country) external view {
-    //     LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-    //     s.userCountry[msg.sender] = country;
-    // }
-
-    /**
-     * @notice Gets a user's country.
-     * @dev View function; returns empty string if not set.
-     * @param user The user's address.
-     * @return country The ISO country code.
-     */
-    function getUserCountry(
-        address user
-    ) external view returns (string memory country) {
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        return s.userCountry[user];
-    }
-
-    /**
-     * @notice Checks if a user is KYC verified.
-     * @dev View function. Per README §16 Phase 1 pass-through, returns true
-     *      unconditionally while `kycEnforcementEnabled` is false so that
-     *      legacy callers never gate behaviour on KYC. The stored flag is
-     *      still returned once enforcement is re-enabled in a later phase.
-     * @param user The user's address.
-     * @return verified True if KYC verified (or if Phase 1 pass-through is active).
-     */
-    // forge-lint: disable-next-line(mixed-case-function)
-    function isKYCVerified(address user) external view returns (bool verified) {
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        if (!s.kycEnforcementEnabled) return true;
-        return s.kycVerified[user];
-    }
-
-    /**
-     * @notice Sets trade allowance between two countries.
-     * @dev Owner-only (multi-sig). Calls LibVaipakam.setTradeAllowance.
-     *      Callable when not paused.
-     * @param countryA ISO code for country A.
-     * @param countryB ISO code for country B.
-     * @param allowed True to allow, false to block.
-     */
-    function setTradeAllowance(
-        string calldata countryA,
-        string calldata countryB,
-        bool allowed
-    ) external whenNotPaused onlyRole(LibAccessControl.ADMIN_ROLE) {
-        LibVaipakam.setTradeAllowance(countryA, countryB, allowed);
-        emit TradeAllowanceSet(countryA, countryB, allowed);
-    }
-
-    /**
-     * @notice Updates a user's KYC tier (tiered compliance per README Section 16).
-     * @dev Owner-only (admin/multi-sig). Used after off-chain KYC verification.
-     *      Also updates the legacy kycVerified flag: Tier1+ sets it to true, Tier0 sets it to false.
-     *      Emits KYCTierUpdated and KYCStatusUpdated for backward compatibility.
-     * @param user The user's address.
-     * @param tier The new KYC tier (Tier0 = no KYC, Tier1 = limited, Tier2 = full).
-     */
-    // forge-lint: disable-next-line(mixed-case-function)
-    function updateKYCTier(
-        address user,
-        LibVaipakam.KYCTier tier
-    ) external whenNotPaused onlyRole(LibAccessControl.KYC_ADMIN_ROLE) {
-
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        s.kycTier[user] = tier;
-        // Keep legacy flag in sync: any tier above Tier0 counts as "verified"
-        bool verified = (tier >= LibVaipakam.KYCTier.Tier1);
-        s.kycVerified[user] = verified;
-
-        emit KYCTierUpdated(user, tier);
-        emit KYCStatusUpdated(user, verified);
-    }
-
-    /**
-     * @notice Returns a user's KYC tier level.
-     * @param user The user's address.
-     * @return tier The KYC tier (Tier0, Tier1, or Tier2).
-     */
-    // forge-lint: disable-next-line(mixed-case-function)
-    function getKYCTier(
-        address user
-    ) external view returns (LibVaipakam.KYCTier tier) {
-        return LibVaipakam.storageSlot().kycTier[user];
-    }
-
-    /**
-     * @notice Checks whether a user meets the KYC requirement for a given numeraire-quoted transaction value.
-     * @dev Implements the three-tier KYC model (thresholds in the active numeraire,
-     *      scaled to 1e18 — USD by post-deploy default):
-     *        < tier0Threshold  → Tier0 required (always passes)
-     *        tier0–tier1       → Tier1 required
-     *        ≥ tier1Threshold  → Tier2 required
-     *      Values are scaled to 1e18 matching the unit returned by
-     *      `OracleFacet.getAssetPrice` (numeraire-quoted post Numeraire generalization (b1)).
-     *      Used by OfferFacet, DefaultedFacet, and RiskFacet for transaction-level compliance.
-     * @param user The user's address.
-     * @param valueNumeraire The transaction value in the active numeraire scaled to 1e18.
-     * @return meetsRequirement True if the user's KYC tier is sufficient for the given value.
-     */
-    // forge-lint: disable-next-line(mixed-case-function)
-    function meetsKYCRequirement(
-        address user,
-        uint256 valueNumeraire
-    ) external view returns (bool meetsRequirement) {
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        // README §16 Phase 1 pass-through: when enforcement is disabled the
-        // KYC check is a no-op so OfferFacet/LibCompliance/RiskFacet callers
-        // never block. The tier math below remains intact for the moment
-        // governance re-enables enforcement.
-        if (!s.kycEnforcementEnabled) return true;
-
-        LibVaipakam.KYCTier tier = s.kycTier[user];
-        uint256 tier0Threshold = LibVaipakam.getKycTier0Threshold();
-        uint256 tier1Threshold = LibVaipakam.getKycTier1Threshold();
-
-        if (valueNumeraire < tier0Threshold) {
-            // Below Tier0 threshold: no KYC required
-            return true;
-        } else if (valueNumeraire < tier1Threshold) {
-            // Between Tier0 and Tier1 threshold: Tier1 minimum required
-            return tier >= LibVaipakam.KYCTier.Tier1;
-        } else {
-            // Above Tier1 threshold: Tier2 full KYC required
-            return tier >= LibVaipakam.KYCTier.Tier2;
-        }
-    }
-
-    /**
-     * @notice Updates the KYC tier thresholds (numeraire values scaled to 1e18).
-     * @dev Admin-only. Tier0 must be < Tier1. Values of 0 revert to
-     *      compile-time defaults (Tier0 = 1_000 numeraire-units,
-     *      Tier1 = 10_000 numeraire-units; reads as $1k / $10k under
-     *      USD-as-numeraire — the post-deploy default). After
-     *      Generalizing Numeraire (b1) the comparison sites are
-     *      numeraire-vs-numeraire end to end: the getters
-     *      `getKycTier0Threshold` / `getKycTier1Threshold` return raw
-     *      numeraire-units, and `OracleFacet.getAssetPrice` returns
-     *      numeraire-quoted asset prices, so no boundary cast happens
-     *      anywhere along the path.
-     * @param tier0ThresholdNumeraire Max numeraire value for no-KYC tier (default 1_000 * 1e18).
-     * @param tier1ThresholdNumeraire Max numeraire value for limited-KYC tier (default 10_000 * 1e18).
-     */
-    // forge-lint: disable-next-line(mixed-case-function)
-    function updateKYCThresholds(
-        uint256 tier0ThresholdNumeraire,
-        uint256 tier1ThresholdNumeraire
-    ) external whenNotPaused onlyRole(LibAccessControl.ADMIN_ROLE) {
-        if (tier0ThresholdNumeraire >= tier1ThresholdNumeraire) revert InvalidThresholds();
-        // Setter-range audit (2026-05-02): added absolute floor +
-        // ceiling on both tiers. KYC is OFF on the retail deploy
-        // (per CLAUDE.md), so these are belt-and-suspenders there;
-        // on the industrial fork they cap the tunable to a
-        // credible per-tier numeraire window.
-        if (
-            tier0ThresholdNumeraire < LibVaipakam.KYC_THRESHOLD_NUMERAIRE_MIN_FLOOR ||
-            tier0ThresholdNumeraire > LibVaipakam.KYC_THRESHOLD_NUMERAIRE_MAX_CEIL
-        ) {
-            revert IVaipakamErrors.ParameterOutOfRange(
-                "kycTier0ThresholdNumeraire",
-                tier0ThresholdNumeraire,
-                LibVaipakam.KYC_THRESHOLD_NUMERAIRE_MIN_FLOOR,
-                LibVaipakam.KYC_THRESHOLD_NUMERAIRE_MAX_CEIL
-            );
-        }
-        if (
-            tier1ThresholdNumeraire < LibVaipakam.KYC_THRESHOLD_NUMERAIRE_MIN_FLOOR ||
-            tier1ThresholdNumeraire > LibVaipakam.KYC_THRESHOLD_NUMERAIRE_MAX_CEIL
-        ) {
-            revert IVaipakamErrors.ParameterOutOfRange(
-                "kycTier1ThresholdNumeraire",
-                tier1ThresholdNumeraire,
-                LibVaipakam.KYC_THRESHOLD_NUMERAIRE_MIN_FLOOR,
-                LibVaipakam.KYC_THRESHOLD_NUMERAIRE_MAX_CEIL
-            );
-        }
-
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        s.kycTier0ThresholdNumeraire = tier0ThresholdNumeraire;
-        s.kycTier1ThresholdNumeraire = tier1ThresholdNumeraire;
-
-        emit KYCThresholdsUpdated(tier0ThresholdNumeraire, tier1ThresholdNumeraire);
-    }
-
-    /**
-     * @notice Returns the current KYC tier thresholds.
-     * @return tier0 The Tier0 threshold in USD (scaled 1e18).
-     * @return tier1 The Tier1 threshold in USD (scaled 1e18).
-     */
-    // forge-lint: disable-next-line(mixed-case-function)
-    function getKYCThresholds() external view returns (uint256 tier0, uint256 tier1) {
-        tier0 = LibVaipakam.getKycTier0Threshold();
-        tier1 = LibVaipakam.getKycTier1Threshold();
-    }
 
     // ─── Keeper / Third-Party Execution Preference ───────────────────────
 
@@ -712,8 +442,7 @@ contract ProfileFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors 
 
     // ─── Address-level sanctions (Phase 4.3) ──────────────────────────────
     //
-    // Country-level sanctions already live above (setUserCountry +
-    // tradeAllowance). Phase 4.3 layers in address-level screening via a
+    // Address-level screening via an
     // on-chain sanctions oracle (any `ISanctionsList`). The check is a read-through to
     // the configured oracle contract; on chains where no oracle is
     // deployed (some l2 testnets), governance leaves the oracle address

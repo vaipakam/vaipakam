@@ -78,12 +78,11 @@ library HandoverPlan {
     ///      goes to the Timelock (D1): the handover grants it first and the
     ///      admin renounces it last, outside the loops.
     function timelockRoles() internal pure returns (bytes32[] memory r) {
-        r = new bytes32[](5);
+        r = new bytes32[](4);
         r[0] = LibAccessControl.ADMIN_ROLE;
         r[1] = LibAccessControl.UNPAUSER_ROLE;
-        r[2] = LibAccessControl.KYC_ADMIN_ROLE;
-        r[3] = LibAccessControl.RISK_ADMIN_ROLE;
-        r[4] = LibAccessControl.VAULT_ADMIN_ROLE;
+        r[2] = LibAccessControl.RISK_ADMIN_ROLE;
+        r[3] = LibAccessControl.VAULT_ADMIN_ROLE;
     }
 
     /// @notice The off-chain bot roles, in the order `botRoleEnvNames`

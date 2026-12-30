@@ -254,7 +254,6 @@ skip = [
   "test/InternalMatchExecution.t.sol",
   "test/InternalMatchLiquidationGates.t.sol",
   "test/InternalMatchPriorityWindow.t.sol",
-  "test/KYCTierEnforcementIntegration.t.sol",
   "test/LegalFacet.t.sol",
   "test/LibCollateralSettlementTest.t.sol",
   "test/LibERC721LockApprovalTest.t.sol",

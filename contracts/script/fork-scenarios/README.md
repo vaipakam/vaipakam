@@ -2,7 +2,7 @@
 
 This is a no-compiler driver that exercises a **real deployed Diamond** on a
 local fork, as an advanced user would: it opens offers, accepts them, repays,
-preclosesses, defaults, liquidates, and probes the sanctions / KYC / illiquid
+preclosesses, defaults, liquidates, and probes the sanctions / illiquid
 gates — accounting every movement of value to the wei.
 
 It exists alongside, not instead of, the Solidity flow scripts
@@ -130,19 +130,17 @@ It uses the fork node's own cheatcodes — time warp, `setBalance`,
 impersonation, `setCode` — and nothing else. What it does with them, and the
 live values it binds to rather than assuming, are worth naming:
 
-- **Impersonating the Diamond admin**, to arm the sanctions oracle and to
-  flip KYC enforcement. Both are admin-only by design; there is no other way
-  to observe what those gates do when they bite. The admin is whoever holds
+- **Impersonating the Diamond admin**, to arm the sanctions oracle. It is
+  admin-only by design; there is no other way to observe what the gate does
+  when it bites. The admin is whoever holds
   `ADMIN_ROLE` on the live Diamond — the owner, then the artifact's admin,
   are tried in turn — and `FORK_ADMIN=0x…` names one explicitly when neither
   holds it. The sanctions oracle's setter is owner-gated and goes through the
   live owner.
-- **Normalizing the fork to the retail posture.** Before any scenario runs,
-  the runner reads the deployment's own sanctions and KYC posture (A1.2 and
-  A5.1 report those values). If the deployment has KYC enforcement armed,
-  the runner disarms it **on the fork only**, and says so in the run log:
-  freshly generated actors are unverified, so every loan above the threshold
-  would otherwise be refused. A5 still arms KYC itself to test the gate.
+- **Reading the deployment's posture first.** Before any scenario runs, the
+  runner reads the deployment's own sanctions oracle (A1.2 and A5.1 report
+  it). A5.7 checks that the build routes no identity-tier or country-pair
+  selector.
 - **Impersonating the testnet mocks' deployer**, to reprice a faucet feed,
   its mock v3 pool, or the mock swap venue. To rehearse a PRICE MOVE use
   `repriceFaucetAsset`, which moves the feed and the pool's spot together:
@@ -167,7 +165,7 @@ live values it binds to rather than assuming, are worth naming:
   everything; the Diamond itself is never patched.
 
 A scenario that changes global state still puts it back where it can (A3
-restores the seeded prices, A5 disarms the oracle and the KYC knob, A9
+restores the seeded prices, A5 disarms the oracle, A9
 re-sets the periodic-interest switch), but that is now belt-and-braces:
 `run-all.mjs` reverts the fork to its pre-file snapshot after every file, so
 each file starts from the same chain state whether it runs alone, in a

@@ -227,17 +227,6 @@ contract RiskDiscountedLiquidationFacet is
      *           collateral the right tool is the time-based default
      *           path.
      *
-     *         Why no liquidator-side KYC gate (vs the atomic path):
-     *           the discount-path liquidator's payment IS receiving
-     *           collateral, which carries chain-of-custody from the
-     *           borrower — and on the principal-asset side they're
-     *           SPENDING, not receiving. The atomic-path KYC gate
-     *           specifically fires on the dynamic bonus's
-     *           numeraire-value (a payment from the diamond to
-     *           msg.sender); that doesn't exist here. The recipient
-     *           is the liquidator's choice and the protocol's
-     *           responsibility ends at `safeTransfer`.
-     *
      * @param  loanId    The loan to liquidate. Must be `Active` with
      *                   `HF < 1e18`, collateral tier-classified.
      *         The seized collateral lands with `msg.sender`, the liquidator

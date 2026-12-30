@@ -603,7 +603,7 @@ contract OfferParallelSaleFacetTest is SetupTest {
 
         // Post + release — the lock should clear so the mutator path
         // becomes unblocked again (the mutator's other invariants may
-        // still revert, e.g. asset-pause / KYC / amount validators —
+        // still revert, e.g. asset-pause / amount validators —
         // we just want to confirm the parallel-sale gate stops blocking).
         vm.prank(borrowerHolder);
         OfferParallelSaleFacet(address(diamond)).postParallelSaleListing(
