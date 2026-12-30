@@ -7732,39 +7732,17 @@ export async function processLoanLogs(
       // T-034 PR2 — `last_period_settled_at` holds the contract's own stored
       // figure and nothing else. The event's `periodEndAt` is the ANNOUNCED
       // date of the period's end, which counts paused time in; every reader of
-      // this column adds that time itself. So the figure is read from the loan
-      // at the event's block (its end, so several periods closed in one block
-      // land on the last one), and a failed read stops the scan before the
-      // cursor moves. It is one of the loan's figures (`loanFigures.ts`), so a
-      // replay never writes an older read over a later one. A period closed by a sale
-      // of collateral (`PeriodicInterestAutoLiquidated`) also changes the
-      // loan's size, so its one read above writes this column too.
-      const loanId = Number(a.loanId as bigint);
-      const detail = (await client.readContract({
-        address: diamond,
-        abi: DIAMOND_LOAN_DETAILS_ABI,
-        functionName: 'getLoanDetails',
-        args: [BigInt(loanId)],
-        blockNumber: log.blockNumber,
-      })) as { lastPeriodicInterestSettledAt: bigint };
-      const periodAdvanced = await env.DB.prepare(
-        `UPDATE loans SET ${loanFiguresSet('last_period_settled_at')}, updated_at = ?, ${LAST_EVENT_SET}
-         WHERE chain_id = ? AND loan_id = ?`,
-      )
-        .bind(
-          ...loanFigureBinds(log.blockNumber, Number(detail.lastPeriodicInterestSettledAt)),
-          now,
-          ...lastEventBinds(readPosition(log.blockNumber)),
-          chainId,
-          loanId,
-        )
-        .run();
-      // These events do NOT flip terminal
-      // status — the loan stays active across periodic checkpoints.
-      // No statusUpdates increment. RPC read-diet PR 0: the checkpoint
-      // still moved interest (lender vault balance + loan row data), so
-      // it must broadcast `loan.updated`.
-      if ((periodAdvanced.meta?.changes ?? 0) > 0) entitlementUpdates++;
+      // this column adds that time itself. So the row takes the loan's own
+      // figures, by the read every step that changes them takes
+      // (`liveLoanFigures.ts`), whatever the event states. A period closed by a
+      // sale of collateral (`PeriodicInterestAutoLiquidated`) is one of those
+      // steps and is written at the top of this loop.
+      //
+      // No status flip: the loan stays open across its periods, so this must
+      // broadcast `loan.updated` itself.
+      if (await writeLiveLoanFigures(client, diamond, env, chainId, Number(a.loanId as bigint), log.blockNumber, settled, now)) {
+        entitlementUpdates++;
+      }
     } else if (log.eventName === 'InternalMatchExecuted') {
       // PR3-PR5 of internal-match work (B.2). Two or three loans
       // partial-match across each other; each loan's principal is

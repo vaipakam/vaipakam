@@ -55,7 +55,7 @@ const closes = (eventName: string, block: bigint, periodEndAt: number) => ({
 });
 
 /** Scan `logs` with a chain that answers `figure` for the loan's stored one. */
-function scan(h: SqliteD1, logs: unknown[], figure: (block: bigint) => number) {
+function scan(h: SqliteD1, logs: unknown[], figure: (block: bigint) => number, settled?: bigint) {
   const client = {
     readContract: async (req: { functionName: string; blockNumber: bigint }) => {
       if (req.functionName !== 'getLoanDetails') throw new Error(`unexpected ${req.functionName}`);
@@ -67,7 +67,7 @@ function scan(h: SqliteD1, logs: unknown[], figure: (block: bigint) => number) {
     },
   } as never;
   const times = new Map((logs as { blockNumber: bigint }[]).map((l) => [l.blockNumber, 99_999]));
-  return processLoanLogs(logs as never, { DB: h.d1 } as unknown as Env, CHAIN, times, client, DIAMOND);
+  return processLoanLogs(logs as never, { DB: h.d1 } as unknown as Env, CHAIN, times, client, DIAMOND, settled);
 }
 
 const rowOf = (h: SqliteD1) =>
@@ -110,6 +110,22 @@ describe('the end of a closed interest period', () => {
     await scan(h, [log], () => STORED);
     expect(rowOf(h)).toBe(STORED);
   });
+
+  it.each(['PeriodicInterestSettled', 'RepayPartialPeriodAdvanced', 'BasketPeriodicInterestSettled'])(
+    '%s is read at the settled block where the node keeps no state for its own',
+    async (name) => {
+      const h = withLoan(4);
+      const asked: bigint[] = [];
+      await scan(h, [closes(name, 120n, STORED + PAUSED)], (block) => {
+        asked.push(block);
+        if (block === 120n) throw new Error('missing trie node');
+        return STORED;
+      }, 180n);
+      expect(asked).toEqual([120n, 180n]);
+      expect(rowOf(h)).toBe(STORED);
+      expect(h.db.prepare('SELECT figures_block, last_event_block FROM loans WHERE loan_id = 4').get()).toEqual({ figures_block: 180, last_event_block: 120 });
+    },
+  );
 
   it('never goes back when an older event is read again', async () => {
     const h = withLoan(4);
