@@ -36,8 +36,8 @@ export const PREVIEW_MAX_AGE_MS = 10_000;
 export class PreviewAhead<T, R> {
   /** Items taken from the source ahead of the walk, in the walk's order. */
   private readonly ahead: T[] = [];
-  private readonly answers = new Map<T, R>();
-  private readAt = 0;
+  /** Each with the time its own request was made. */
+  private readonly answers = new Map<T, { readonly value: R; readonly readAt: number }>();
 
   constructor(
     private readonly source: Iterator<T>,
@@ -61,8 +61,8 @@ export class PreviewAhead<T, R> {
   /** `item`'s preview, read with those of up to `max - 1` items after it, or
    *  undefined when it must be read alone. */
   async preview(item: T, max: number): Promise<R | undefined> {
-    if (this.now() - this.readAt > PREVIEW_MAX_AGE_MS) this.answers.clear();
-    if (!this.answers.has(item)) {
+    if (!this.isFresh(item)) {
+      this.answers.delete(item);
       if (!this.readMany) return undefined;
       const size = Math.min(this.perRequest, max);
       while (this.ahead.length < size - 1) {
@@ -73,19 +73,26 @@ export class PreviewAhead<T, R> {
       const items = [item, ...this.ahead.slice(0, Math.max(0, size - 1))];
       // One item is read the ordinary way.
       if (items.length === 1) return undefined;
-      this.readAt = this.now();
+      const readAt = this.now();
       const read = await this.readMany(items);
       let answered = 0;
       items.forEach((it, i) => {
         if (read[i] === undefined) return;
-        this.answers.set(it, read[i]);
+        this.answers.set(it, { value: read[i], readAt });
         answered += 1;
       });
       if (answered < items.length) this.perRequest = Math.max(1, answered || Math.floor(items.length / 2));
     }
     const answer = this.answers.get(item);
     this.answers.delete(item);
-    return answer;
+    return answer?.value;
+  }
+
+  /** Whether `item` has an answer young enough to use. A later request for
+   *  other items makes this one no younger. */
+  private isFresh(item: T): boolean {
+    const answer = this.answers.get(item);
+    return answer !== undefined && this.now() - answer.readAt <= PREVIEW_MAX_AGE_MS;
   }
 
   /** The book may have changed: nothing read so far is used. */

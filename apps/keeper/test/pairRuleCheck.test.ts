@@ -4,7 +4,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { OfferLite } from '../src/matcher';
-import { CHECK_EVERY_MS, CHECK_PAIRS, checkPairRule, pairRuleTrusted, refusedSample, resetPairRuleChecks } from '../src/pairRuleCheck';
+import { CHECK_EVERY_MS, CHECK_PAIRS, checkPairRule, drawnPairs, pairRuleTrusted, refusedSample, resetPairRuleChecks } from '../src/pairRuleCheck';
 
 const sendOpsAlert = vi.hoisted(() => vi.fn(async () => 'sent'));
 const clearOpsAlert = vi.hoisted(() => vi.fn(async () => undefined));
@@ -23,7 +23,8 @@ const B = offer({ id: 2n, creator: '0x02', offerType: 1 });
 const chain = { client: {} as never, diamond: '0xdd' as `0x${string}`, chainId: 1 };
 
 type Answer = { offers?: Record<string, OfferLite>; code?: number; time?: number | null; silent?: boolean };
-function run(answer: Answer, pairs = [[dear, B]] as const) {
+const book = { lenders: new Map([['k', [dear]]]), borrowers: new Map([['k', [B]]]) };
+function run(answer: Answer) {
   const asked: number[] = [];
   const client = {
     multicall: async ({ contracts }: { contracts: { functionName: string; args?: bigint[] }[] }) => {
@@ -42,7 +43,7 @@ function run(answer: Answer, pairs = [[dear, B]] as const) {
   return checkPairRule(
     { KEEPER_DB: {} } as never,
     { ...chain, client: client as never },
-    pairs,
+    book,
     { offer: (id) => ({ functionName: 'getOffer', args: [id] }), preview: (l, b) => ({ functionName: 'previewMatch', args: [l, b] }) },
     Date.now() + 10_000,
   ).then(() => asked);
@@ -63,11 +64,40 @@ afterEach(() => {
 describe('refusedSample', () => {
   it('takes the reasons in turn, and only refused pairs', () => {
     const late = offer({ id: 3n, durationDays: 5n });
-    const many = Array.from({ length: 60 }, () => [dear, B] as const);
-    const s = refusedSample([[offer({}), B], ...many, [late, B]], T);
+    const many = Array.from({ length: 60 }, (_, i) => [{ ...dear, id: BigInt(100 + i) }, B] as const);
+    const s = refusedSample([[offer({}), B], ...many, many[0], [late, B]], T);
     expect(s).toHaveLength(CHECK_PAIRS);
     expect(s[1][0]).toBe(late);
-    expect(s.filter(([l]) => l === dear)).toHaveLength(CHECK_PAIRS - 1);
+    expect(new Set(s.map(([l]) => l.id)).size, 'each pair once').toBe(CHECK_PAIRS);
+  });
+});
+
+describe('drawnPairs', () => {
+  const many = (n: number, o: Partial<OfferLite>) => Array.from({ length: n }, (_, i) => offer({ ...o, id: BigInt(i + 1) }));
+  it('reaches the last offers of two wallets with a book too large to look through', () => {
+    // 1,000,000 pairs of one lender wallet and one borrower wallet.
+    const big = {
+      lenders: new Map([['k', many(1000, { interestRateBps: 10n })]]),
+      borrowers: new Map([['k', many(1000, { creator: '0x02', offerType: 1 })]]),
+    };
+    let x = 1;
+    const random = () => (x = (x * 48271) % 2147483647) / 2147483647;
+    const lendersSeen = new Set<bigint>();
+    const borrowersSeen = new Set<bigint>();
+    for (let check = 0; check < 200; check += 1) {
+      for (const [l, b] of refusedSample(drawnPairs(big, random), T)) {
+        lendersSeen.add(l.id);
+        borrowersSeen.add(b.id);
+      }
+    }
+    expect(lendersSeen.size).toBeGreaterThan(950);
+    expect(borrowersSeen.size).toBeGreaterThan(950);
+  });
+  it('never pairs a wallet with itself or across buckets, and ends on any book', () => {
+    const own = offer({ id: 9n, creator: '0x0A', offerType: 1 });
+    const l = offer({ creator: '0x0a' });
+    expect([...drawnPairs({ lenders: new Map([['k', [l]]]), borrowers: new Map([['k', [own]]]) })]).toEqual([]);
+    expect([...drawnPairs({ lenders: new Map([['k', [l]]]), borrowers: new Map([['j', [B]]]) })]).toEqual([]);
   });
 });
 

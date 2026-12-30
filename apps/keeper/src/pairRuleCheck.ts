@@ -3,9 +3,9 @@
  *
  * The rule leaves pairs out without asking the chain, so if the contract ever
  * allowed a pair the rule refuses, nothing in the matching run would show it.
- * So every CHECK_EVERY_MS a few refused pairs are put to the chain anyway, a
- * different part of the book each time and as many of the rule's reasons as
- * the book has.
+ * So every CHECK_EVERY_MS a few refused pairs are put to the chain anyway, drawn
+ * at random from the whole book each time, and as many of the rule's reasons as
+ * the draw has.
  *
  * The two offers, the block's time and the preview are read in ONE request, so
  * the rule is judged on exactly what the chain answered about. If the chain
@@ -28,7 +28,7 @@ import { neverMatches, type NeverReason } from './pairRule';
 export const CHECK_EVERY_MS = 15 * 60_000;
 /** Pairs per check: one request. */
 export const CHECK_PAIRS = 25;
-/** Pairs looked at for the sample, at most. */
+/** Pairs drawn for the sample. */
 const LOOK_AT = 5_000;
 const ALERT_EVERY_SEC = 24 * 3600;
 const MATCH_OK = 0;
@@ -65,16 +65,47 @@ export function pairRuleTrusted(chainId: number, diamond: string): boolean {
   return !stateOf(chainId, diamond).off;
 }
 
-/** Up to CHECK_PAIRS of `pairs` that the rule refuses, taking its reasons in
+/** The book's offers by bucket, as `partitionByBucket` gives them. */
+export interface PairBook {
+  readonly lenders: ReadonlyMap<string, readonly OfferLite[]>;
+  readonly borrowers: ReadonlyMap<string, readonly OfferLite[]>;
+}
+
+/**
+ * LOOK_AT pairs of the book at random, each of two wallets in one bucket. Every
+ * pair can come up at every check, so none stays unchecked because of its place
+ * in a book too large to look through. Buckets are drawn evenly, so a full one
+ * does not push out a small one. A pair may come up twice.
+ */
+export function* drawnPairs(
+  { lenders, borrowers }: PairBook,
+  random: () => number = Math.random,
+): Generator<readonly [OfferLite, OfferLite]> {
+  const buckets = [...lenders].flatMap(([key, ls]) => {
+    const bs = borrowers.get(key) ?? [];
+    return ls.length > 0 && bs.length > 0 ? [[ls, bs] as const] : [];
+  });
+  if (buckets.length === 0) return;
+  const one = <X>(xs: readonly X[]): X => xs[Math.floor(random() * xs.length)];
+  for (let i = 0; i < LOOK_AT; i += 1) {
+    const [ls, bs] = one(buckets);
+    const [L, B] = [one(ls), one(bs)];
+    if (L.creator.toLowerCase() !== B.creator.toLowerCase()) yield [L, B];
+  }
+}
+
+/** Up to CHECK_PAIRS different ones of `pairs` that the rule refuses, taking its reasons in
  *  turn. Pure. */
 export function refusedSample(
   pairs: Iterable<readonly [OfferLite, OfferLite]>,
   nowSec: number,
 ): (readonly [OfferLite, OfferLite])[] {
   const by = new Map<NeverReason, (readonly [OfferLite, OfferLite])[]>();
-  let looked = 0;
+  const seen = new Set<string>();
   for (const pair of pairs) {
-    if ((looked += 1) > LOOK_AT) break;
+    const key = `${pair[0].id}:${pair[1].id}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
     const why = neverMatches(pair[0], pair[1], nowSec);
     if (why === null) continue;
     const list = by.get(why) ?? [];
@@ -91,7 +122,7 @@ export function refusedSample(
 export async function checkPairRule(
   env: Env,
   ctx: Pick<KeeperContext, 'client' | 'diamond' | 'chainId'>,
-  pairs: Iterable<readonly [OfferLite, OfferLite]>,
+  book: PairBook,
   /** The read of offer `id`, and the preview of a pair, as the walks make them. */
   calls: { offer(id: bigint): unknown; preview(lenderId: bigint, borrowerId: bigint): unknown },
   deadlineMs: number,
@@ -99,7 +130,7 @@ export async function checkPairRule(
   const s = stateOf(ctx.chainId, ctx.diamond);
   const now = Date.now();
   if (s.off || now < s.nextAt || now >= deadlineMs) return;
-  const sample = refusedSample(pairs, Math.floor(now / 1000));
+  const sample = refusedSample(drawnPairs(book), Math.floor(now / 1000));
   if (sample.length === 0) return;
   let read: Awaited<ReturnType<typeof settledRead>>;
   try {

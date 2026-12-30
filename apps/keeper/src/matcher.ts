@@ -2901,11 +2901,6 @@ function matchWalkChainIO(ctx: KeeperContext, bundleCfg: MatchBundleConfig | nul
   };
 }
 
-/** Every pair of the units, one after another. */
-function* pairsOf(units: Iterable<FairUnit<OfferLite, OfferLite>>): Generator<readonly [OfferLite, OfferLite]> {
-  for (const { as, bs } of units) for (const a of as) for (const b of bs) yield [a, b];
-}
-
 /** One pass over a chain's order book. */
 async function runOfferMatcherTickForChain(
   env: Env,
@@ -3005,7 +3000,7 @@ async function runOfferMatcherTickForChain(
   await checkPairRule(
     env,
     ctx,
-    pairsOf(offerMatchUnits(lenders, borrowers, run)),
+    { lenders, borrowers },
     {
       offer: (id) => ({ address: ctx.diamond, abi: MATCHER_ABI, functionName: 'getOffer', args: [id] }),
       preview: (l, b) => previewMatchRequest(ctx, l, b),

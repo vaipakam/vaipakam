@@ -118,6 +118,25 @@ describe('PreviewAhead', () => {
     expect(asked[1]).toEqual([2, 3, 4, 5, 6]);
   });
 
+  it('keeps each answer its own age when a smaller request follows', async () => {
+    let now = 0;
+    const asked: number[][] = [];
+    const ahead = new PreviewAhead(source(5), () => true, async (xs: readonly { i: number }[]) => {
+      asked.push(xs.map((x) => x.i));
+      // The first request answers only its first and its last item.
+      return xs.map((x) => (now === 0 && x.i !== 0 && x.i !== 4 ? undefined : `${x.i}@${now}`));
+    }, 5, () => now);
+    const next = () => ahead.preview(ahead.take()!, 100);
+    expect(await next()).toBe('0@0');
+    now = PREVIEW_MAX_AGE_MS - 1000;
+    expect(await next()).toBe(`1@${now}`);
+    expect(asked).toEqual([[0, 1, 2, 3, 4], [1, 2]]);
+    now = PREVIEW_MAX_AGE_MS + 1000;
+    expect(await next(), 'read a moment ago').toBe(`2@${PREVIEW_MAX_AGE_MS - 1000}`);
+    expect(await next()).toBe(`3@${now}`);
+    expect(await next(), 'not the answer of the first request').not.toBe('4@0');
+  });
+
   it('makes its requests as small as what the node answers', async () => {
     const asked: number[][] = [];
     const node = (fits: number, whole: boolean) => async (xs: readonly { i: number }[]) => {
