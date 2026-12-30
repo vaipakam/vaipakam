@@ -1225,7 +1225,7 @@
       "class": "service",
       "service": "sanctions delister (ops/sanctions)",
       "evidence": "packages/contracts/scripts/sanctions-delister.mjs",
-      "why": "drops a proposal whose proposer lost its appointment"
+      "why": "drops a proposal whose proposer lost its appointment, or that lapsed"
     },
     "SanctionsDelistingTimelock.execute(uint256)": {
       "class": "service",
