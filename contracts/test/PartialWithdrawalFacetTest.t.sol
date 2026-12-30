@@ -283,14 +283,6 @@ contract PartialWithdrawalFacetTest is Test {
         vm.prank(lender);   ERC20(mockCollateralERC20).approve(address(diamond), type(uint256).max);
         vm.prank(borrower); ERC20(mockCollateralERC20).approve(address(diamond), type(uint256).max);
 
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).setTradeAllowance("US", "US", true);
-        vm.prank(lender);   ProfileFacet(address(diamond)).setUserCountry("US");
-        vm.prank(borrower); ProfileFacet(address(diamond)).setUserCountry("US");
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(lender, LibVaipakam.KYCTier.Tier2);
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(borrower, LibVaipakam.KYCTier.Tier2);
 
         vm.prank(owner);
         RiskFacet(address(diamond)).updateRiskParams(mockERC20, 8000);

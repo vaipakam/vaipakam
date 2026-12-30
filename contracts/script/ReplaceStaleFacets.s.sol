@@ -262,8 +262,7 @@ contract ReplaceStaleFacets is DeployDiamond {
         // `FunctionDoesNotExist`. Deployed alongside; partitioned below.
         TreasuryFeeFacet treasuryFeeFacet = TreasuryFeeFacet(ArtifactDeploy.deploy(type(TreasuryFeeFacet).name));
         // #2419 — the valuation host. The refreshed offer facets and
-        // RiskPreviewFacet value through it by self-call (LibRiskMath), and
-        // OfferAcceptFacet values its KYC comparison through it. The target
+        // RiskPreviewFacet value through it by self-call (LibRiskMath). The target
         // already routes it ({_requireNumeraireValueRule}); deployed
         // alongside so the host matches the refreshed callers, and
         // partitioned below.
@@ -355,8 +354,7 @@ contract ReplaceStaleFacets is DeployDiamond {
             staging, n, diamond, address(oracleAdminFacet), _getOracleAdminSelectors()
         );
         // #1352 (Codex P2) — this facet's surface mixes long-routed selectors
-        // (`calculateTransactionValueNumeraire` / `verifyAndBindAccept`, live
-        // since #627/#662) with newer ones, which is exactly what the partition
+        // with newer ones, which is exactly what the partition
         // sorts out — no hand-kept "existing vs missing" split needed.
         n = _appendPartitioned(
             staging, n, diamond, address(offerAcceptFacet), _getOfferAcceptSelectors()
@@ -616,14 +614,14 @@ contract ReplaceStaleFacets is DeployDiamond {
 
     /// @dev #2419 - refuse a Diamond from before the 1e18 numeraire value
     ///      rule. This set carries the offer facets (the create-time bounds,
-    ///      now on the 1e18 rule) and OfferAcceptFacet's KYC comparison, but
+    ///      now on the 1e18 rule), but
     ///      not RiskFacet (the binding LTV / health-factor values), the
     ///      default path or AdminFacet (the dust floor, now 1e18-scaled), so
     ///      run across the boundary the offer bounds would be computed on a
     ///      different scale from the gate that enforces them. Crossing the
     ///      boundary is a fresh deploy or `RefreshAllFacetsInPlace`, never
     ///      this refresh. The marker is the routing of
-    ///      `getLiquidNumeraireValue`, which #2419 introduced. Called before
+    ///      `getNumeraireValue`, which #2419 introduced. Called before
     ///      the broadcast starts, so a refused run sends nothing.
     /// @dev #1209 / #1808 - refuse a Diamond from before the interest ledger.
     ///      The ledger is one behaviour across every facet that changes a
@@ -699,7 +697,7 @@ contract ReplaceStaleFacets is DeployDiamond {
 
     function _requireNumeraireValueRule(address diamond) internal view {
         if (
-            IDiamondLoupe(diamond).facetAddress(NumeraireValueFacet.getLiquidNumeraireValue.selector)
+            IDiamondLoupe(diamond).facetAddress(NumeraireValueFacet.getNumeraireValue.selector)
                 == address(0)
         ) revert PredatesNumeraireValueRule(diamond);
     }

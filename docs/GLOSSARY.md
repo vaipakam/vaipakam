@@ -47,10 +47,9 @@ adversarial`) focused on failure modes, abuse cases, replay, race
 conditions, and stuck-state scenarios. Distinct from `normal` (which
 checks correctness + integration). See `AGENTS.md`.
 
-**Allowed-trade gate (industrial fork)** — pair-based trade-allowance
-mapping flipped on by `LibVaipakam._canTradeBetweenStorageGated`.
-**Off** on the retail deploy (the retail `canTradeBetween` pure-trues).
-See `CLAUDE.md` § "Retail-deploy policy".
+**Allowed-trade gate (industrial fork)** — a pair-based trade-allowance
+rule an industrial build adds in its own fork. **Absent** from the retail
+build since #3979. See ADR-0002.
 
 **Anvil rehearsal** — an end-to-end execution of the deploy + config
 scripts against a local `anvil` chain (or, for CCIP, two simulated
@@ -235,9 +234,9 @@ Worker. Liquidator + (planned) matcher. Reads ABIs from
 `@vaipakam/contracts/abis`. Distinct from the public reference bot
 in the sibling `vaipakam-keeper-bot` repo.
 
-**KYC (off on retail)** — `s.kycEnforcementEnabled = false` on the
-retail deploy. The industrial fork can flip it on without a storage
-migration. See `CLAUDE.md` § "Retail-deploy policy" and ADR-0002.
+**KYC (not in retail)** — absent from the retail build since #3979,
+storage fields included. An industrial build
+adds it back in its own fork. See ADR-0002.
 
 ## L
 

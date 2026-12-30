@@ -1,17 +1,15 @@
-/** `OfferAcceptFacet.AcceptError`, by enum position: the protocol's first
- *  refusal of an acceptance, as `previewAccept` reports it. */
 /** The one refusal the taker can clear in the same transaction: making the
  *  other side's vault first. */
 export const PAYEE_NO_VAULT = 'PayeeHasNoVault';
+/** `OfferAcceptFacet.AcceptError`, by enum position: the protocol's first
+ *  refusal of an acceptance, as `previewAccept` reports it. */
 export const ACCEPT_ERRORS = [
   'None',
   'OfferAlreadyAccepted',
   'SanctionedAcceptor',
   'SanctionedCreator',
   'AssetPaused',
-  'CountriesNotCompatible',
   'RiskAndTermsConsentRequired',
-  'KYCRequired',
   'OfferExpired',
   'OfferPartiallyFilled',
   'SaleLoanNotActive',
@@ -22,8 +20,6 @@ export const ACCEPT_ERRORS = [
   'SaleAdmissionBlocked',
   'SaleListingTermsStale',
   'ProtocolPaused',
-  // #3204 — retired with the mandatory vault version; never produced.
-  'RetiredVaultUpgradeRequired',
   'SelfTrade',
   'RefinanceRequestUntakeable',
   'CadenceNotAdmitted',

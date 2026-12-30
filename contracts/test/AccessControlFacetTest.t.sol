@@ -50,7 +50,6 @@ contract AccessControlFacetTest is Test {
         assertTrue(AccessControlFacet(address(diamond)).hasRole(LibAccessControl.DEFAULT_ADMIN_ROLE, owner));
         assertTrue(AccessControlFacet(address(diamond)).hasRole(LibAccessControl.ADMIN_ROLE, owner));
         assertTrue(AccessControlFacet(address(diamond)).hasRole(LibAccessControl.PAUSER_ROLE, owner));
-        assertTrue(AccessControlFacet(address(diamond)).hasRole(LibAccessControl.KYC_ADMIN_ROLE, owner));
         assertTrue(AccessControlFacet(address(diamond)).hasRole(LibAccessControl.RISK_ADMIN_ROLE, owner));
     }
 
@@ -178,7 +177,6 @@ contract AccessControlFacetTest is Test {
         assertEq(AccessControlFacet(address(diamond)).DEFAULT_ADMIN_ROLE(), LibAccessControl.DEFAULT_ADMIN_ROLE);
         assertEq(AccessControlFacet(address(diamond)).ADMIN_ROLE(), LibAccessControl.ADMIN_ROLE);
         assertEq(AccessControlFacet(address(diamond)).PAUSER_ROLE(), LibAccessControl.PAUSER_ROLE);
-        assertEq(AccessControlFacet(address(diamond)).KYC_ADMIN_ROLE(), LibAccessControl.KYC_ADMIN_ROLE);
         assertEq(AccessControlFacet(address(diamond)).RISK_ADMIN_ROLE(), LibAccessControl.RISK_ADMIN_ROLE);
     }
 
@@ -189,11 +187,9 @@ contract AccessControlFacetTest is Test {
     function testGrantMultipleRolesToSameUser() public {
         AccessControlFacet(address(diamond)).grantRole(LibAccessControl.ADMIN_ROLE, user1);
         AccessControlFacet(address(diamond)).grantRole(LibAccessControl.PAUSER_ROLE, user1);
-        AccessControlFacet(address(diamond)).grantRole(LibAccessControl.KYC_ADMIN_ROLE, user1);
 
         assertTrue(AccessControlFacet(address(diamond)).hasRole(LibAccessControl.ADMIN_ROLE, user1));
         assertTrue(AccessControlFacet(address(diamond)).hasRole(LibAccessControl.PAUSER_ROLE, user1));
-        assertTrue(AccessControlFacet(address(diamond)).hasRole(LibAccessControl.KYC_ADMIN_ROLE, user1));
     }
 
     function testRevokeOneRoleKeepsOthers() public {

@@ -156,7 +156,6 @@ contract RiskFacetTest is Test {
     address mockIlliquidERC20; // Illiquid asset
     address mockNft721; // Rentable NFT
     address mockZeroExProxy;
-    uint256 constant KYC_THRESHOLD_USD = 2000 * 1e18;
     uint256 constant BASIS_POINTS = 10000;
     uint256 constant RENTAL_BUFFER_BPS = 500;
     uint256 constant MIN_HEALTH_FACTOR = 150 * 1e16; // 1.5 scaled
@@ -231,7 +230,6 @@ contract RiskFacetTest is Test {
     // address borrower;
     // address mockERC20; // Principal asset
     // address mockCollateral; // Collateral asset (liquid ERC20)
-    // uint256 constant KYC_THRESHOLD_USD = 2000 * 1e18;
     // uint256 constant BASIS_POINTS = 10000;
     // uint256 constant HF_SCALE = 1e18;
 
@@ -643,40 +641,6 @@ contract RiskFacetTest is Test {
         mockOraclePrice(mockERC20, 1e8, 8); // $1 price, 8 decimals
         mockOraclePrice(mockCollateralERC20, 1e8, 8);
 
-        // Set trade allowance (assume allowed)
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).setTradeAllowance("US", "FR", true);
-
-        // Set user countries (for sanctions)
-        vm.prank(lender);
-        ProfileFacet(address(diamond)).setUserCountry("US");
-        vm.prank(borrower);
-        ProfileFacet(address(diamond)).setUserCountry("US");
-
-        // Set KYC (Tier2 = full KYC; also sets legacy kycVerified = true)
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(
-            lender,
-            LibVaipakam.KYCTier.Tier2
-        );
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(
-            borrower,
-            LibVaipakam.KYCTier.Tier2
-        );
-        // Give the test contract and diamond itself Tier2 — needed for liquidation KYC checks
-        // where msg.sender is address(this) (direct call) or address(diamond) (internal call)
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(
-            address(this),
-            LibVaipakam.KYCTier.Tier2
-        );
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(
-            address(diamond),
-            LibVaipakam.KYCTier.Tier2
-        );
-
         // Note: calculateHealthFactor and calculateLTV are NOT globally mocked — real logic runs.
         // createAndAcceptOffer uses 1800 ether collateral → real HF = 1.53 >= MIN_HF(1.5). ✓
         // Real LTV for 1000 principal / 1800 collateral at $1 = 5556 bps (rounded up).
@@ -909,12 +873,6 @@ contract RiskFacetTest is Test {
     //         address(vaultImpl)
     //     );
 
-    //     // Set user countries
-    //     vm.prank(lender);
-    //     ProfileFacet(address(diamond)).setUserCountry("US");
-    //     vm.prank(borrower);
-    //     ProfileFacet(address(diamond)).setUserCountry("US");
-
     //     // Mock oracle: liquid and $1 price for both
     //     vm.mockCall(
     //         address(diamond),
@@ -948,11 +906,6 @@ contract RiskFacetTest is Test {
     //         ),
     //         abi.encode(1e8, 8) // $1, 8 decimals
     //     );
-
-    //     // Set KYC true for all
-    //     ProfileFacet(address(diamond)).updateKYCStatus(lender, true);
-    //     ProfileFacet(address(diamond)).updateKYCStatus(borrower, true);
-    //     ProfileFacet(address(diamond)).updateKYCStatus(address(this), true); // Liquidator in tests
 
     //     // Approvals for vaults
     //     vm.prank(lender);
@@ -2111,53 +2064,6 @@ contract RiskFacetTest is Test {
         assertEq(
             uint8(loan.status),
             uint8(LibVaipakam.LoanStatus.FallbackPending)
-        );
-        vm.clearMockedCalls();
-    }
-
-    /// @dev Tests triggerLiquidation reverts KYCRequired when liquidator doesn't meet KYC for bonus.
-    ///      Uses a liquidator without KYC while bonus USD value exceeds threshold.
-    function testTriggerLiquidationKYCRequired() public {
-        // Phase 1 default is pass-through; enable enforcement for this test.
-        AdminFacet(address(diamond)).setKYCEnforcement(true);
-        uint256 loanId = createAndAcceptOffer();
-
-        address liquidator = makeAddr("liquidator");
-        // Give liquidator Tier0 (no KYC)
-        // liquidator has no KYC set (default Tier0)
-
-        // Mock HF < 1e18
-        vm.mockCall(
-            address(diamond),
-            abi.encodeWithSelector(
-                RiskFacet.calculateHealthFactor.selector,
-                loanId
-            ),
-            abi.encode((HF_SCALE * 9) / 10)
-        );
-
-        // Mock collateral withdrawal to succeed
-        MockVaultWithdraw.deliversAll(address(diamond));
-
-        deal(mockERC20, address(diamond), 1800 ether);
-        deal(mockCollateralERC20, address(diamond), 1800 ether);
-
-        // Since #2796 the bonus is a share of the DEBT, at most 3%: about
-        // 30 lending-asset units on this ~1000 loan, worth $30 at $1 — under
-        // the $1,000 Tier-0 threshold whatever the swap delivers. To force
-        // KYCRequired, price the LENDING asset at $100 instead, so that bonus
-        // is worth about $3,000. The collateral is then worth too little to
-        // cover the debt, so the plan sells all of it; the 11/10 mock rate
-        // still delivers far above the oracle floor (1800 x $0.01).
-        mockOraclePrice(mockERC20, 100e8, 8);
-
-        uint256 sellQuote = liquidationQuote(address(diamond), loanId);
-        vm.prank(liquidator);
-        vm.expectRevert(IVaipakamErrors.KYCRequired.selector);
-        RiskFacet(address(diamond)).triggerLiquidation(
-            loanId,
-            sellQuote,
-            defaultAdapterCalls()
         );
         vm.clearMockedCalls();
     }
@@ -3865,13 +3771,6 @@ contract RiskFacetTest is Test {
 
         // Create a random third-party liquidator (not lender, not borrower)
         address randomLiquidator = makeAddr("randomLiquidator");
-
-        // Give liquidator KYC (needed for liquidation)
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(
-            randomLiquidator,
-            LibVaipakam.KYCTier.Tier2
-        );
 
         // Mock HF < 1e18 so liquidation condition is met
         vm.mockCall(

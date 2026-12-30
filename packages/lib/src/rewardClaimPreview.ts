@@ -153,7 +153,7 @@ export function pendingFromRevert(r: Reverted, atBlock: bigint): PendingRewards 
 /**
  * Run the claim as a preview through `client`. A revert is the answer; a
  * source that could not run the call at all throws, so the own rail moves
- * to its next source and, when none can, the read fails (and the page falls
+ * to its next source and, when none can, the read fails (and the page
  * says it could not be read). `venue` is the delivery the claim will ask for.
  */
 export async function readPendingRewards(

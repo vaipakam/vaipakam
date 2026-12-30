@@ -15,7 +15,7 @@ import {LibPriceRead} from "./LibPriceRead.sol";
  *         and the treasury-conversion threshold read values this way. None
  *         of them may block what it is attached to (a settlement, an offer,
  *         a view) on a missing price, so each one takes `ok = false` and
- *         applies its own documented fallback. A binding risk or KYC check
+ *         applies its own documented fallback. A binding risk check
  *         never reads through here: those revert by name instead
  *         (`NumeraireValueFacet.getNumeraireValue`).
  *

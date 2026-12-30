@@ -2,7 +2,7 @@
   "report": "silent-functions",
   "counts": {
     "entries": 75,
-    "checked": 1306
+    "checked": 1301
   },
   "entries": [
     "AggregatorAdapterFactoryFacet.initializeAdapterImplementation(address)",

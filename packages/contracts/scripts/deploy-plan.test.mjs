@@ -10,6 +10,9 @@ import {
   CARRIED,
   CHAINS,
   CONTRACTS_DIR,
+  CARRIED_SANCTIONS,
+  RATE_SERIES_ASSETS,
+  RATE_SERIES_WAIT_SEC,
   buildPlan, notRepeatable,
   derivedLanes,
   derivedRewardSources,
@@ -160,7 +163,7 @@ test('the plan runs every phase in order, canonical chain first', () => {
 test('leaving the old offers and loans behind is passed on only when the file records it', () => {
   const d = real();
   delete d.priorDiamonds;
-  const steps = plan(d).split('\n').filter((l) => l.includes(' contracts '));
+  const steps = plan(d).split('\n').filter((l) => /^step \S+ contracts /.test(l));
   assert.equal(steps.length, 3);
   assert.ok(steps.every((l) => !l.includes('--confirm-orphans-prior-onchain-state')));
 });
@@ -240,6 +243,70 @@ test('the canonical chain closes, finalizes and broadcasts the day before the ar
   assert.ok([close, fin, bc].every((i) => lines[i].startsWith('cmd base-sepolia ')));
   // The grace wait can cross midnight: the day comes from the armed day, never the current day.
   assert.ok([close, fin, bc].every((i) => lines[i].includes("'getGovernorCommitState()") && !lines[i].includes('getInteractionCurrentDay')));
+});
+
+test('the admin takes over the carried sanctions contracts before the first change to a network, and each is read back', () => {
+  const lines = plan().split('\n');
+  const runs = lines.map((l, i) => [l, i]).filter(([l]) => l.includes('AcceptSanctionsHandover'));
+  assert.deepEqual(runs.map(([l]) => l.split(' ')[1]), ['base-sepolia', 'arb-sepolia', 'bnb-testnet']);
+  const act = lines.findIndex((l) => /^(cmd|step) /.test(l) && !/ preflight$/.test(l));
+  assert.equal(act, runs[0][1]);
+  assert.ok(runs[2][1] < lines.findIndex((l) => l.startsWith('step base-sepolia contracts')));
+  assert.doesNotMatch(plan({ ...real(), network: 'mainnet' }), /AcceptSanctionsHandover/);
+
+  // The two records are the script's own, and both survive a fresh deploy.
+  const src = readFileSync(join(CONTRACTS_DIR, 'script/AcceptSanctionsHandover.s.sol'), 'utf8');
+  const lib = readFileSync(join(CONTRACTS_DIR, 'script/lib/Deployments.sol'), 'utf8');
+  const read = [...src.matchAll(/= Deployments\.(read\w+)\(\)/g)].map((m) => lib.match(new RegExp(`function ${m[1]}\\(\\)[^}]*"\\.(\\w+)"`))[1]);
+  assert.deepEqual(read, CARRIED_SANCTIONS);
+  const kept = readFileSync(join(CONTRACTS_DIR, 'script/deploy-testnet.sh'), 'utf8').match(/^CARRY_FORWARD_KEYS=\((.*)\)$/m)[1].split(' ');
+  for (const k of CARRIED_SANCTIONS) assert.ok(kept.includes(k), k);
+
+  // The read-back passes only when the admin owns every recorded one and nothing is pending.
+  const readBack = lines[runs[0][1] + 1].replace(/^cmd \S+ -- /, '');
+  const dir = mkdtempSync(join(tmpdir(), 'plan-accept-'));
+  mkdirSync(join(dir, 'base-sepolia'));
+  const zero = `0x${'0'.repeat(40)}`;
+  const answer = (records, owner, pending) => {
+    writeFileSync(join(dir, 'base-sepolia/addresses.json'), JSON.stringify({ diamond: '0xd', ...records }));
+    const stub = `vk_role_address() { echo 0xAd; }; cast() { case "$*" in *pendingOwner*) ${pending} ;; *0x2*owner*) ${owner} ;; *) echo 0xaD ;; esac; }; `;
+    return spawnSync('bash', ['-c', stub + readBack], { env: { PATH: process.env.PATH, VAIPAKAM_REHEARSAL_ROOT: dir, RPC: 'x' } }).status;
+  };
+  const both = { sanctionsList: '0x1', sanctionsOracleStandIn: '0x2' };
+  assert.equal(answer(both, 'echo 0xAD', `echo ${zero}`), 0);
+  assert.equal(answer({}, 'return 1', 'return 1'), 0);
+  assert.equal(answer({ sanctionsList: '0x1' }, 'return 1', `echo ${zero}`), 0);
+  assert.notEqual(answer(both, 'echo 0xbe', `echo ${zero}`), 0);
+  assert.notEqual(answer(both, 'return 1', `echo ${zero}`), 0);
+  assert.notEqual(answer(both, 'echo 0xAD', 'echo 0xbe'), 0);
+  assert.notEqual(answer(both, 'echo 0xAD', 'return 1'), 0);
+});
+
+test('the proposed rate reference series are opened on every test network, after the wait they need, and read back', () => {
+  const lines = plan().split('\n');
+  const runs = lines.map((l, i) => [l, i]).filter(([l]) => l.includes('ConfigureRateReference'));
+  assert.deepEqual(runs.map(([l]) => l.split(' ')[1]), ['base-sepolia', 'arb-sepolia', 'bnb-testnet']);
+  const wait = lines.indexOf(`clock +${RATE_SERIES_WAIT_SEC}`);
+  assert.ok(lines.indexOf('step bnb-testnet launch') < wait && wait < runs[0][1] && runs[2][1] < lines.indexOf('step base-sepolia verify'));
+  for (const [, i] of runs) for (const k of RATE_SERIES_ASSETS) assert.ok(lines[i + 1].includes(`.testnetMocks.${k} `), k);
+  const main = { ...real(), network: 'mainnet' };
+  assert.doesNotMatch(plan(main), /ConfigureRateReference/);
+
+  // The two constants are the script's own.
+  const src = readFileSync(join(CONTRACTS_DIR, 'script/ConfigureRateReference.s.sol'), 'utf8');
+  assert.deepEqual([...src.matchAll(/AssetPlan\(\{label: "\w+", key: "(\w+)"/g)].map((m) => m[1]), RATE_SERIES_ASSETS);
+  const spacing = Number(src.match(/MIN_SPACING = (\d+) minutes/)[1]) * 60;
+  assert.ok(RATE_SERIES_WAIT_SEC > spacing);
+
+  // The read-back passes only when every asset has an open series: a zero, and an answer nobody gave, both stop it.
+  const readBack = lines[runs[0][1] + 1].replace(/^cmd \S+ -- /, '');
+  const dir = mkdtempSync(join(tmpdir(), 'plan-rate-'));
+  mkdirSync(join(dir, 'base-sepolia'));
+  writeFileSync(join(dir, 'base-sepolia/addresses.json'), JSON.stringify({ diamond: '0xd', rateReference: '0xq', testnetMocks: { liquidToken2: '0x1', mWeth: '0x2', liquidToken: '0x3' } }));
+  const answer = (third) => spawnSync('bash', ['-c', `cast() { case "$*" in *0x3*) ${third} ;; *) echo 1 ;; esac; }; ${readBack}`], { env: { PATH: process.env.PATH, VAIPAKAM_REHEARSAL_ROOT: dir, RPC: 'x' } }).status;
+  assert.equal(answer('echo 2'), 0);
+  assert.notEqual(answer('echo 0'), 0);
+  assert.notEqual(answer('return 1'), 0);
 });
 
 test('the sanctions clearance is rewired attestor first, after every chain is configured', () => {

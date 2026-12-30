@@ -86,8 +86,6 @@ contract NftSendTest is SetupTest {
         (acct, acctPk) = makeAddrAndKey("nftOwner");
         vault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(acct);
         vc = VaultCommitments(vault);
-        vm.prank(acct);
-        ProfileFacet(address(diamond)).setUserCountry("US");
         nft = new MockRentableNFT721();
         multi = new ERC1155Mock();
         nft.mint(acct, ID);

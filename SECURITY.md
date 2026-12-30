@@ -289,7 +289,7 @@ Each recorded disagreement is counted per chain on the indexer's `GET /health/in
 
 ## Admin surface and timelock
 
-All facet-level admin setters (`OracleAdminFacet.*`, `AdminFacet.*`, `VaultFactoryFacet` upgrade controls, `RiskFacet.updateRiskParams`, role grants) are gated by the ERC-173 owner or by named roles on [`LibAccessControl`](contracts/src/libraries/LibAccessControl.sol). Post-handover the Diamond's ERC-173 ownership, the role root (`DEFAULT_ADMIN_ROLE`) and the slow-admin roles (`ADMIN_ROLE`, `UNPAUSER_ROLE`, `KYC_ADMIN_ROLE`, `RISK_ADMIN_ROLE`, `VAULT_ADMIN_ROLE`) are held by a [`VaipakamTimelock`](contracts/src/governance/VaipakamTimelock.sol) with a **48h minimum delay** that can never be lowered below its deploy-time value, and an independent canceller (the Pauser Safe). Every grant, every rotation of the role root and every upgrade therefore waits out the delay in public (owner decision D1, #934).
+All facet-level admin setters (`OracleAdminFacet.*`, `AdminFacet.*`, `VaultFactoryFacet` upgrade controls, `RiskFacet.updateRiskParams`, role grants) are gated by the ERC-173 owner or by named roles on [`LibAccessControl`](contracts/src/libraries/LibAccessControl.sol). Post-handover the Diamond's ERC-173 ownership, the role root (`DEFAULT_ADMIN_ROLE`) and the slow-admin roles (`ADMIN_ROLE`, `UNPAUSER_ROLE`, `RISK_ADMIN_ROLE`, `VAULT_ADMIN_ROLE`) are held by a [`VaipakamTimelock`](contracts/src/governance/VaipakamTimelock.sol) with a **48h minimum delay** that can never be lowered below its deploy-time value, and an independent canceller (the Pauser Safe). Every grant, every rotation of the role root and every upgrade therefore waits out the delay in public (owner decision D1, #934).
 
 The intentional zero-delay exceptions:
 

@@ -596,6 +596,14 @@ export function envDisagreements(d, env) {
 
 const VPFI_DECIMALS = 18n;
 
+/** The mock assets ConfigureRateReference gives a series, by their testnetMocks name (its `_plans`; a test pins them). */
+export const RATE_SERIES_ASSETS = ['liquidToken2', 'mWeth', 'liquidToken'];
+/** Its `MIN_SPACING` and a minute more: a proposed series' first figure needs that much time. */
+export const RATE_SERIES_WAIT_SEC = 16 * 60;
+
+/** The records of the sanctions contracts a fresh deploy carries on, which the admin has to own alone (AcceptSanctionsHandover's two; a test pins them). */
+export const CARRIED_SANCTIONS = ['sanctionsList', 'sanctionsOracleStandIn'];
+
 /** `rewards.poolFundedFrom` when the pool's amount is newly minted to the admin. */
 export const MINTED = 'MINT';
 
@@ -690,6 +698,16 @@ export function buildPlan(d, { anchor, terms, desiredDigest, desiredPath }) {
   L.push(`chains ${ordered.join(' ')}`);
   say('Deploy-script phases (docs/ops/TestnetFreshDeployGuide.md section 3).');
   for (const s of ordered) step(s, 'preflight');
+  if (d.network === 'testnet') {
+    say('Accept the carried sanctions contracts where a transfer to the admin waits; nothing is sent where the admin owns them already. Then read each one back.');
+    for (const s of ordered) {
+      cmd(s, `${on(s)} forge script script/AcceptSanctionsHandover.s.sol --rpc-url "$R" --broadcast --slow`);
+      // Each comparison decides, and an unreadable answer or record matches nothing.
+      const lower = `tr 'A-F' 'a-f'`;
+      const read = (what) => `$(cast call "$C" '${what}()(address)' --rpc-url "$R" | ${lower})`;
+      cmd(s, `set -eo pipefail; ${on(s)} F="\${VAIPAKAM_REHEARSAL_ROOT:-deployments}/${s}/addresses.json"; A=$(vk_role_address ADMIN | ${lower}); K=$(jq -er '[.${CARRIED_SANCTIONS.join(', .')}] | map(select(. != null)) | join(" ")' "$F"); for C in $K; do test "${read('owner')}" = "$A"; test "${read('pendingOwner')}" = 0x0000000000000000000000000000000000000000; done`);
+    }
+  }
   const orphan = d.priorDiamonds?.openState === 'orphan' ? ['--confirm-orphans-prior-onchain-state'] : [];
   for (const s of ordered) step(s, 'contracts', '--confirm-i-have-multisig-ready', '--fresh', ...orphan);
   for (const s of ordered) step(s, 'ccip-wire');
@@ -827,6 +845,20 @@ export function buildPlan(d, { anchor, terms, desiredDigest, desiredPath }) {
     const [want] = Object.entries(st.refusal.answers).find(([, v]) => v === settingExpect(st)[0]);
     for (const s of ordered.filter((x) => settingChains(st, d).includes(x))) {
       cmd(s, `${on(s)} A=$(cast call "$D" '${st.refusal.call}' ${st.refusal.args.join(' ')} --rpc-url "$R" 2>&1 || true); case "$A" in *${want}*) ;; *) echo "${st.setter} is not ${settingExpect(st)[0]}"; exit 1 ;; esac`);
+    }
+  }
+  if (d.network === 'testnet') {
+    say('Open the rate reference series the configure phase proposed, then read each one back.');
+    // A series opens on an update at least 15 minutes after its proposal. The
+    // waits above are usually longer, but their length is a setting and the
+    // hour of the day, so this one makes it certain.
+    L.push(`clock +${RATE_SERIES_WAIT_SEC}`);
+    for (const s of ordered) {
+      cmd(s, `${on(s)} forge script script/ConfigureRateReference.s.sol --rpc-url "$R" --broadcast --slow`);
+      const file = `F="\${VAIPAKAM_REHEARSAL_ROOT:-deployments}/${s}/addresses.json"; Q=$(jq -er .rateReference "$F");`;
+      // An unreadable answer is no number, so it fails the comparison.
+      const opened = RATE_SERIES_ASSETS.map((k) => `test "$(cast call "$Q" 'newestSeries(address)(uint32)' "$(jq -er .testnetMocks.${k} "$F")" --rpc-url "$R")" -gt 0`);
+      cmd(s, `${on(s)} ${file} ${opened.join(' && ')}`);
     }
   }
   for (const s of ordered) step(s, 'verify');

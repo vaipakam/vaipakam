@@ -11,8 +11,6 @@ import {LibCarried} from "../libraries/LibCarried.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {LibAcceptTerms} from "../libraries/LibAcceptTerms.sol";
 import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
-import {LibCompliance} from "../libraries/LibCompliance.sol";
-import {LibTransactionValue} from "../libraries/LibTransactionValue.sol";
 import {LibOfferRefund} from "../libraries/LibOfferRefund.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibAcceptContext} from "../libraries/LibAcceptContext.sol";
@@ -34,7 +32,6 @@ import {OracleFacet} from "./OracleFacet.sol";
 import {VaultFactoryFacet} from "./VaultFactoryFacet.sol";
 import {EncumbranceMutateFacet} from "./EncumbranceMutateFacet.sol";
 import {LoanFacet} from "./LoanFacet.sol";
-import {ProfileFacet} from "./ProfileFacet.sol";
 import {EarlyWithdrawalSettleFacet} from "./EarlyWithdrawalSettleFacet.sol";
 import {PrecloseOffsetFacet} from "./PrecloseOffsetFacet.sol";
 import {FeeEntitlementFacet} from "./FeeEntitlementFacet.sol";
@@ -60,14 +57,6 @@ import {LibRefinanceNetting} from "../libraries/LibRefinanceNetting.sol";
  *      RepayFacet, buffer is swept at resolution time.
  *
  *      Compliance surface:
- *        - Country-pair check via {LibVaipakam.canTradeBetween} using
- *          ProfileFacet-stored user countries. **Phase 1**: `canTradeBetween`
- *          always returns true — country-pair sanctions are disabled at the
- *          protocol level; the call site is retained for zero-migration
- *          re-activation in Phase 2.
- *        - Tiered KYC (README §16) — transaction value in USD is computed
- *          from the liquid leg(s) and checked against
- *          {ProfileFacet.meetsKYCRequirement} for both counterparties.
  *        - Mandatory mutual consent on every create + accept —
  *          `creatorRiskAndTermsConsent` on the offer and
  *          `acceptorRiskAndTermsConsent` at accept time. The consent covers the
@@ -243,11 +232,8 @@ contract OfferAcceptFacet is
 
     /**
      * @notice Accepts an existing offer and initiates the loan.
-     * @dev Compliance gates (in order): country pair via
-     *      {LibVaipakam.canTradeBetween}; liquidity re-check with mutual
-     *      illiquid consent; tiered KYC via
-     *      {ProfileFacet.meetsKYCRequirement} on the transaction
-     *      numeraire-quoted value.
+     * @dev Gates: the sanctions screen, the per-asset pause and the mutual
+     *      risk-and-terms consent.
      *
      *      Asset flow:
      *        - ERC-20 loan: lender vault → borrower principal transfer;
@@ -262,8 +248,8 @@ contract OfferAcceptFacet is
      *      apply there). Atomically auto-completes any linked
      *      saleOfferToLoanId / offsetOfferToLoanId flow.
      *
-     *      Reverts: InvalidOffer, OfferAlreadyAccepted, CountriesNotCompatible,
-     *      RiskAndTermsConsentRequired, KYCRequired,
+     *      Reverts: InvalidOffer, OfferAlreadyAccepted,
+     *      RiskAndTermsConsentRequired,
      *      VaultWithdrawFailed, NFTRenterUpdateFailed, LoanInitiationFailed,
      *      OfferAcceptFailed. Emits OfferAccepted.
      * @param offerId The offer ID to accept.
@@ -735,7 +721,7 @@ contract OfferAcceptFacet is
         // is the matcher (= bot, third party). The actual COUNTERPARTY
         // to the offer being processed is fill.counterparty (= the
         // borrower-offer's creator when the lender offer is being
-        // processed via matchOffers). Sanctions/country/KYC checks +
+        // processed via matchOffers). Sanctions checks +
         // role resolution must use the real party, not the bot. The
         // matcher (= LIF kickback recipient) is fill.matcher.
         // On the direct acceptOffer path (not a match), both
@@ -815,20 +801,6 @@ contract OfferAcceptFacet is
         // them (BasketFacet.requireBasketLegsAdmitted, #4537).
         if (!LibLoanCollateral.isBasketMem(offer)) LibFacet.requireAssetNotPaused(LibLoanCollateral.assetMem(offer));
 
-        // Check countries compatible
-        string memory creatorCountry = ProfileFacet(address(this))
-            .getUserCountry(offer.creator);
-        string memory acceptorCountry = ProfileFacet(address(this))
-            .getUserCountry(acceptor);
-        if (
-            keccak256(abi.encodePacked(creatorCountry)) !=
-            keccak256(abi.encodePacked(acceptorCountry))
-        ) {
-            if (!LibVaipakam.canTradeBetween(creatorCountry, acceptorCountry)) {
-                revert CountriesNotCompatible();
-            }
-        }
-
         // #1352 — the borrower's HoldOnly LIF discount applies only on a LIQUID
         // lending asset (illiquid loans pay the full LIF, matching the legacy
         // §6b posture; a reward-eligible origination requires a priceable asset
@@ -861,7 +833,7 @@ contract OfferAcceptFacet is
         //      math in `_pullRentalPrepay` (which computes
         //      `amount × durationDays`). The role-aware mapping
         //      applies only to ERC-20 lending offers.
-        // Used by KYC (must gate on real value at risk), the LIF math,
+        // Used by the LIF math,
         // the principal transfer, and the OfferAccepted event payload.
         bool _isErc20 = offer.assetType == LibVaipakam.AssetType.ERC20;
         // #951 v2 (Codex #959) — for a lender-sale vehicle the buyer's bind
@@ -880,18 +852,6 @@ contract OfferAcceptFacet is
                         ? offer.amountMax
                         : offer.amount)
                     : offer.amount));
-
-        // Tiered KYC check based on transaction value (per README Section 16)
-        uint256 valueNumeraire = LibTransactionValue.ofOffer(offer, effectivePrincipal);
-        if (
-            // #3744 — the one origination rule (creator, the offer token's
-            // holder, the acceptor), plus in a match the holder of the lender
-            // offer's token, which owns the acceptor's side.
-            !LibCompliance.offerPartiesMeetKYC(offer.creator, LibOfferRefund.holderOfMemory(offer), acceptor, valueNumeraire) ||
-            !ProfileFacet(address(this)).meetsKYCRequirement(LibOfferRefund.acceptorSideOwner(acceptor, fill.lenderOfferId), valueNumeraire)
-        ) {
-            revert KYCRequired();
-        }
 
         address lenderVault;
         address borrowerVault;
@@ -956,7 +916,7 @@ contract OfferAcceptFacet is
         //
         // ORDERED LAST AMONG EVERY REFUSAL THAT MOVES NO VALUE — after the sale
         // branch's expiry / status / maturity / solvency gates, after sanctions,
-        // asset-pause, country, risk-consent and KYC, and after the self-trade
+        // asset-pause and risk-consent, and after the self-trade
         // check directly above; the next statement begins moving funds.
         //
         // The RULE, which is what to preserve: **staleness is the lowest-priority
@@ -994,8 +954,8 @@ contract OfferAcceptFacet is
         lenderVault = LibFacet.vaultOf(lender);
         borrowerVault = LibFacet.vaultOf(borrower);
 
-        // `effectivePrincipal` was computed earlier (before KYC) so the
-        // value is available for KYC, LIF math, principal transfer, and
+        // `effectivePrincipal` was computed earlier, so the
+        // value is available for the LIF math, principal transfer, and
         // the OfferAccepted event payload below. See #183.
         if (offer.assetType == LibVaipakam.AssetType.ERC20) {
             // Borrower-offer ERC-20 path: lender is the acceptor and has
@@ -1609,19 +1569,14 @@ contract OfferAcceptFacet is
         });
     }
 
-    // #4734 — the KYC transaction value rule is {LibTransactionValue.ofOffer};
-    // its public view `calculateTransactionValueNumeraire` moved to
-    // `OfferAcceptTermsFacet` (selector unchanged) for EIP-170 room.
-
     // ═════════════════════════════════════════════════════════════════
     // previewAccept — direct-accept dry-run for the frontend (#196)
     // ═════════════════════════════════════════════════════════════════
 
     /// @notice Typed revert classifier for `previewAccept`. Mirrors the
     ///         precondition chain in `_acceptOffer` so the frontend can
-    ///         distinguish recoverable failures (KYC tier-up unlocks the
-    ///         offer; pause lift unblocks; counterparty country shift,
-    ///         etc.) from terminal ones (offer already filled, sanctioned
+    ///         distinguish recoverable failures (a pause lift unblocks the
+    ///         offer, etc.) from terminal ones (offer already filled, sanctioned
     ///         counterparty, offer expired).
     /// @dev    `OfferExpired` was reserved as a comment-only slot pre-#195
     ///         and is filled by #195 (GTT support). Append-only ordering —
@@ -1633,9 +1588,7 @@ contract OfferAcceptFacet is
         SanctionedAcceptor,
         SanctionedCreator,
         AssetPaused,
-        CountriesNotCompatible,
         RiskAndTermsConsentRequired,
-        KYCRequired,
         // #195 — `block.timestamp >= offer.expiresAt && offer.expiresAt
         // != 0`. Terminal — the offer cannot be revived. The companion
         // typed revert is `OfferExpired(offerId, expiresAt)` on the
@@ -1730,13 +1683,6 @@ contract OfferAcceptFacet is
         // (relisting is `whenNotPaused` too). APPENDED — prior values stay
         // stable.
         ProtocolPaused,
-        // #1835 (Codex #1891 F20 → F22) once classified a party holding a
-        // vault below the mandatory vault version.
-        //
-        // #3204 — retired with the mandatory vault-version floor (every vault
-        // resolves its code through the VaultBeacon). Never produced; kept so
-        // the later codes keep their values.
-        RetiredVaultUpgradeRequired,
         // #1835 (Codex #1891 F25) — the acceptor IS the offer's creator, so
         // `_acceptOffer` resolves `lender == borrower` and reverts
         // `SelfTradeForbidden`. This surface had NO generic self-trade
@@ -1745,8 +1691,8 @@ contract OfferAcceptFacet is
         // seller previewing their own stale listing was told to relist, when a
         // relisted offer still cannot be self-filled.
         //
-        // Ordered where `_acceptOffer` orders it — after KYC, before the vault
-        // floor and the stale comparison. APPENDED; prior values stay stable.
+        // Ordered where `_acceptOffer` orders it — before the stale
+        // comparison. APPENDED; prior values stay stable.
         SelfTrade,
         // #2407 — a refinance-tagged offer that cannot be taken now: it is not
         // its target loan's recorded refinance request, or an offset is open
@@ -1900,9 +1846,8 @@ contract OfferAcceptFacet is
     /// @notice Projection of the loan that would land if the supplied
     ///         acceptor called `acceptOffer(offerId, true)` right now.
     ///         Happy-path fields are populated for recoverable error
-    ///         cases too (e.g. `errorCode == KYCRequired`) so the
-    ///         frontend can render "tier-up to unlock X principal at
-    ///         Y bps" alongside the error.
+    ///         cases too (e.g. `errorCode == AssetPaused`) so the
+    ///         frontend can show the terms alongside the error.
     ///
     /// @param effectivePrincipal       The role-aware principal the loan
     ///                                  would lock — see `LoanFacet`

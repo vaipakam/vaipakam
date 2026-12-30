@@ -50,7 +50,7 @@ contract TestMutatorFacet {
     ///         the diamond's storage context. Equivalent to what
     ///         `DefaultedFacet.triggerDefault` and
     ///         `RiskFacet.triggerLiquidation*` do as their first
-    ///         step, without the surrounding KYC / oracle / swap
+    ///         step, without the surrounding oracle / swap
     ///         scaffolding.
     function invokePrepayCleanup(uint256 loanId) external {
         LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
@@ -254,15 +254,6 @@ contract TestMutatorFacet {
     /// @notice Bump the `nextOfferId` counter — see {setNextLoanId}.
     function setNextOfferId(uint256 v) external {
         LibVaipakam.storageSlot().nextOfferId = v;
-    }
-
-    /// @notice Test-only: flip the README §16 Phase 1 KYC pass-through flag.
-    ///         Allows tests that exercise the retained tiered-KYC framework
-    ///         to activate enforcement without cutting AdminFacet into their
-    ///         minimal diamond setup.
-    // forge-lint: disable-next-line(mixed-case-function)
-    function setKYCEnforcementFlag(bool enforced) external {
-        LibVaipakam.storageSlot().kycEnforcementEnabled = enforced;
     }
 
     /// @notice Flip `ProtocolConfig.discountPathEnabled` directly for
@@ -889,26 +880,6 @@ contract TestMutatorFacet {
     ///         re-indexed. Safe to drop together with that re-index.
     function setLocalEidForTest(uint32 eid) external {
         LibVaipakam.storageSlot().localEidLegacyDoNotUse = eid;
-    }
-
-    /// @notice Append a {LibVaipakam.RewardEntry} record for `user` and link
-    ///         it to their `userRewardEntryIds` index. Test-only — production
-    ///         path goes through {LibInteractionRewards.registerLoan} from
-    ///         {LoanFacet.initiateLoan}, which is heavy to drive in unit
-    ///         tests focused only on the new view's read path.
-    /// @notice Test-only accessor for the gated, default-DENY country-pair
-    ///         helper {LibVaipakam._canTradeBetweenStorageGated}. The
-    ///         retail Vaipakam deploy never calls the gated branch — its
-    ///         flow goes through the pure-true {LibVaipakam.canTradeBetween}.
-    ///         Exposing the gated helper here lets `CountryPairGatedTest`
-    ///         exercise the whitelist + symmetry + miss-defaults-to-deny
-    ///         contract without cutting in a separate test facet, and
-    ///         without changing any production call site.
-    function canTradeBetweenStorageGated(
-        string memory countryA,
-        string memory countryB
-    ) external view returns (bool) {
-        return LibVaipakam._canTradeBetweenStorageGated(countryA, countryB);
     }
 
     /// @notice EC-003 Phase 1 — overwrite the FallbackSnapshot for `loanId`

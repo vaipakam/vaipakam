@@ -18,7 +18,7 @@ import {LoanFacet} from "../src/facets/LoanFacet.sol";
 ///         `loan.allowsPrepayListing` as its sole consent gate. This
 ///         test scaffolds the storage layer directly (so it doesn't
 ///         depend on the full create-offer flow being wired through
-///         KYC / fallback consent / range bounds) and confirms:
+///         fallback consent / range bounds) and confirms:
 ///
 ///           1. The field exists on both `Offer` and `Loan` structs.
 ///           2. `setOffer` / `setLoan` round-trip the value correctly

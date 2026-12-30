@@ -26,7 +26,7 @@ export function isFunctionDoesNotExistRevert(e: unknown): boolean {
 
 /** True when a contract read failed because the Diamond doesn't cut the
  *  selector — as opposed to a transient RPC/ABI error. Shared by the
- *  accept signers' gate previews and the signed-fill KYC preflight so
+ *  accept signers' gate previews and the signed-fill preflights so
  *  every "older deploy without the view" branch classifies identically.
  *
  *  Structural first (#2399): once the combined ABI declared the proxy's

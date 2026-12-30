@@ -305,7 +305,7 @@ contract AccessControlFacet is DiamondAccessControl {
     }
 
     /// @notice Holds AdminFacet / ProfileFacet admin privileges
-    ///         (treasury, 0x proxy, trade allowances, KYC thresholds).
+    ///         (treasury, 0x proxy).
     /// @return The ADMIN_ROLE identifier.
     // forge-lint: disable-next-line(mixed-case-function)
     function ADMIN_ROLE() external pure returns (bytes32) {
@@ -317,13 +317,6 @@ contract AccessControlFacet is DiamondAccessControl {
     // forge-lint: disable-next-line(mixed-case-function)
     function PAUSER_ROLE() external pure returns (bytes32) {
         return LibAccessControl.PAUSER_ROLE;
-    }
-
-    /// @notice Authorised to set per-user KYC tier via ProfileFacet.
-    /// @return The KYC_ADMIN_ROLE identifier.
-    // forge-lint: disable-next-line(mixed-case-function)
-    function KYC_ADMIN_ROLE() external pure returns (bytes32) {
-        return LibAccessControl.KYC_ADMIN_ROLE;
     }
 
     /// @notice Authorised to update per-asset risk params via RiskFacet.

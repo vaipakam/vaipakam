@@ -496,14 +496,6 @@
       ],
       "reason": "A stop, not a feature: on closes the network to new positions. A fresh network is open."
     },
-    "setKYCEnforcement(bool)": {
-      "kind": "byDesign",
-      "getter": "isKYCEnforcementEnabled()(bool)",
-      "expect": [
-        "false"
-      ],
-      "reason": "Never on for the retail deployment, on any network (CLAUDE.md, retail-deploy policy)."
-    },
     "setIntentSwapToRepayEnabled(bool)": {
       "kind": "byDesign",
       "chains": [

@@ -147,5 +147,6 @@
   "0176_delete_pre_w10_signed_offers.sql",
   "0177_grace_schedules.sql",
   "0178_keeper_step_interval.sql",
-  "0179_asset_pause_events.sql"
+  "0179_asset_pause_events.sql",
+  "0180_loan_figures_block.sql"
 ]

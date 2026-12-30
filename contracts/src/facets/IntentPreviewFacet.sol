@@ -14,7 +14,6 @@ import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 import {LibOfferMatch} from "../libraries/LibOfferMatch.sol";
 import {LibServiceCapacity} from "../libraries/LibServiceCapacity.sol";
 import {LibPriorityRouting} from "../libraries/LibPriorityRouting.sol";
-import {LibCompliance} from "../libraries/LibCompliance.sol";
 import {LibOfferRefund} from "../libraries/LibOfferRefund.sol";
 import {OfferAcceptTermsFacet} from "./OfferAcceptTermsFacet.sol";
 import {OfferPriceGuardFacet} from "./OfferPriceGuardFacet.sol";
@@ -223,9 +222,8 @@ contract IntentPreviewFacet {
     }
 
     /// @dev The accept the fill runs on the stored request with the slot's
-    ///      owner as acceptor: whether the request can still be accepted, the
-    ///      screens on its owner and token holder (#3744), and KYC where
-    ///      enforced. The country rule passes everyone on this deploy.
+    ///      owner as acceptor: whether the request can still be accepted, and
+    ///      the screens on its owner and token holder (#3744).
     function _acceptable(
         LibOfferMatch.IntentPreviewResult memory res,
         LibVaipakam.Storage storage s,
@@ -250,16 +248,7 @@ contract IntentPreviewFacet {
             )
         )) return false;
         address holder = LibOfferRefund.holder(s.offers[q.requestId]);
-        bool blocked = LibVaipakam.openingScreenBlocks(request.creator) || LibVaipakam.openingScreenBlocks(holder);
-        if (!blocked && s.kycEnforcementEnabled) {
-            blocked = !LibCompliance.offerPartiesMeetKYC(
-                request.creator,
-                holder,
-                q.lender,
-                OfferAcceptTermsFacet(address(this)).calculateTransactionValueNumeraire(q.requestId, res.matchAmount)
-            );
-        }
-        if (blocked) {
+        if (LibVaipakam.openingScreenBlocks(request.creator) || LibVaipakam.openingScreenBlocks(holder)) {
             _refused(res, LibOfferMatch.IntentError.AcceptGateBlocked);
             return false;
         }

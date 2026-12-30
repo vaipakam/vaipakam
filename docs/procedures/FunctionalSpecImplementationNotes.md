@@ -118,7 +118,7 @@ VM; older hosting descriptions below are historical.
   - What the declaration does not cover should be **stated where the checking lives** rather than left to be inferred: a deployment that explicitly overrides the declaration on the command line, a configuration that does not exist in the tree at checking time because it is generated — which a command-level check could refuse by declining to trust an unreadable selection, so removing one is a real reduction in coverage and not merely an unchanged limitation — and a configuration checked in under a name that does not follow the deployment tool's own convention. The last two are **reductions** rather than limitations the platform always had — a command-level check covered both, one by declining to trust an unreadable selection and one by following whatever path a command named — and a specification that lists them without saying so understates what an approver is accepting. Recognising the naming case again would mean classifying arbitrary files by their contents, which is the failure mode that produces false reports on correct work, so the convention is stated as a rule for contributors instead.
 - **Static-Analysis Closure:** Static-analysis findings should be triaged to zero open high-risk findings before mainnet readiness. Dismissed findings need written rationale, dependency findings should be filtered when they belong to unmodified audited libraries, and real dead-code findings should be removed instead of suppressed.
 - **Generated Contract Documentation:** Public NatSpec documentation must describe the current Chainlink CCIP cross-chain architecture and avoid stale LayerZero / OApp wording. If generated public docs are known to be materially stale during a migration, the published site should visibly warn readers until the wording is corrected, and that warning should be retired once the docs are current.
-- **Governance-Handover Tests:** Tests should verify that Governance Safe, Timelock, Pauser / Guardian Safe, and any KYC operator role are installed correctly, that `UNPAUSER_ROLE` is Timelock-held, that `PAUSER_ROLE` alone cannot unpause globally or per asset, and that the deployer EOA retains no residual privileged authority after handover. A test of a model Diamond is not evidence about a deployment: the live handover check above is what proves a chain, and its own tests must show it fails on an unnamed holder, an unaccepted transfer, a wrong guardian and a truncated history.
+- **Governance-Handover Tests:** Tests should verify that Governance Safe, Timelock and Pauser / Guardian Safe are installed correctly, that `UNPAUSER_ROLE` is Timelock-held, that `PAUSER_ROLE` alone cannot unpause globally or per asset, and that the deployer EOA retains no residual privileged authority after handover. A test of a model Diamond is not evidence about a deployment: the live handover check above is what proves a chain, and its own tests must show it fails on an unnamed holder, an unaccepted transfer, a wrong guardian and a truncated history.
 - **Testnet E2E Baseline:** After a fresh testnet redeploy, operators should run the full positive-flow E2E suite on the canonical testnet and partial-flow E2Es on mirror testnets. The 2026-05-11 rehearsal baseline used Base Sepolia as canonical and Sepolia as the active mirror after retiring Arb Sepolia from the exported bundle until it is redeployed and re-wired; Base Sepolia completed preflight, fresh contracts, configure, verify, and full flow tests, while Sepolia completed preflight, fresh contracts, configure, and verify. The 2026-05-10 rehearsal baseline covered Base Sepolia, Arb Sepolia, and Sepolia with the phase-based deploy ceremony; Base Sepolia and Sepolia completed handover plus `DeployerZeroRolesTest`, while Arb Sepolia deliberately stopped before handover because Safe bytecode was absent at the configured addresses. Flow sweeps should preserve the same chain-agnostic signature as local Anvil: full PositiveFlows on canonical rehearsal chains and PartialFlows on mirror chains. The older 2026-04-30 baseline covered 15 lifecycle scenarios on Base Sepolia with 204 / 204 successful receipts, and left Sepolia + BNB Testnet in frontend-testable midpoint states.
 
 #### Positive-flow coverage map
@@ -149,20 +149,9 @@ flow list in the Phase-1 gap audit (see CHANGELOG `[Unreleased]`).
 **Gap-filler positive tests** — spec-mandated flows that weren't covered by the scenarios:
 
 - [contracts/test/scenarios/PositiveFlowsGapFillers.t.sol](../../contracts/test/scenarios/PositiveFlowsGapFillers.t.sol)
-  - `test_Positive_CountryPairAllow_FullLifecycle` — explicit allow-path lifecycle (Flow 15).
   - `test_Positive_LoanInitiationFee_ExactDeduction` — asserts exact 0.1% fee to treasury (Flow 29).
   - `test_Positive_PartialRepay_TwoStep_CompletesWithNoDust` — partial-then-full repay with remaining-balance assertion (Flow 9).
   - `test_Positive_KeeperTwoLayerOptIn_StateRecorded` — profile-level + per-loan keeper flag ledger (Flow 25).
-
-**Phase-1 compliance integration** — the load-bearing KYC gate:
-
-- [contracts/test/KYCTierEnforcementIntegration.t.sol](../../contracts/test/KYCTierEnforcementIntegration.t.sol) — full Tier 0 / 1 / 2 matrix across OfferFacet.acceptOffer:
-  - `test_Tier0_AllowedBelowTier0Threshold` (< $1k).
-  - `test_Tier0_BlockedAboveTier0Threshold` (reverts `KYCRequired` above $1k).
-  - `test_Tier1_AllowedInMiddleBand` (between $1k and $10k).
-  - `test_Tier1_BlockedAboveTier1Threshold` (reverts above $10k).
-  - `test_Tier2_AllowedAboveTier1Threshold` (any amount).
-  - `test_EnforcementOff_Tier0AllowedAboveThreshold` — confirms the `AdminFacet.setKYCEnforcement(false)` bypass.
 
 **Per-facet positive tests** — happy-path coverage of individual entrypoints (file per facet):
 
@@ -176,7 +165,7 @@ flow list in the Phase-1 gap audit (see CHANGELOG `[Unreleased]`).
 - [contracts/test/RefinanceFacetTest.t.sol](../../contracts/test/RefinanceFacetTest.t.sol) — refinanceLoan atomic settlement.
 - [contracts/test/EarlyWithdrawalFacetTest.t.sol](../../contracts/test/EarlyWithdrawalFacetTest.t.sol) — sell-loan, buy-offer, wait-to-maturity.
 - [contracts/test/PartialWithdrawalFacetTest.t.sol](../../contracts/test/PartialWithdrawalFacetTest.t.sol) — partial collateral withdrawal when HF allows.
-- [contracts/test/ProfileFacetTest.t.sol](../../contracts/test/ProfileFacetTest.t.sol) — KYC tier updates, keeper opt-in/whitelist, country setting.
+- [contracts/test/ProfileFacetTest.t.sol](../../contracts/test/ProfileFacetTest.t.sol) — keeper opt-in, whitelist and action bitmask.
 - [contracts/test/ConfigFacetTest.t.sol](../../contracts/test/ConfigFacetTest.t.sol) — all runtime-tunable setters + getters.
 - [contracts/test/OracleFacetTest.t.sol](../../contracts/test/OracleFacetTest.t.sol) / [OracleAdminFacetTest.t.sol](../../contracts/test/OracleAdminFacetTest.t.sol) — price reads, sequencer uptime, staleness.
 - [contracts/test/RiskFacetTest.t.sol](../../contracts/test/RiskFacetTest.t.sol) — LTV / HF calculation, liquid HF-based liquidation.
@@ -210,7 +199,7 @@ flow list in the Phase-1 gap audit (see CHANGELOG `[Unreleased]`).
 - [contracts/test/StalenessHybridTest.t.sol](../../contracts/test/StalenessHybridTest.t.sol) — Chainlink hybrid staleness (peg tolerance).
 - [contracts/test/SequencerUptimeCheckTest.t.sol](../../contracts/test/SequencerUptimeCheckTest.t.sol) — L2 sequencer circuit breaker.
 - [contracts/test/EnumerationTest.t.sol](../../contracts/test/EnumerationTest.t.sol) — paginated offer / loan enumeration.
-- [contracts/test/WorkflowComplianceAndRejection.t.sol](../../contracts/test/WorkflowComplianceAndRejection.t.sol) — full-stack sanctions / KYC rejection paths (5 tests `vm.skip`-marked for Phase 1, awaiting Phase-2 re-activation).
+- [contracts/test/WorkflowComplianceAndRejection.t.sol](../../contracts/test/WorkflowComplianceAndRejection.t.sol) — early withdrawal and refinance refusals for NFT rentals, and waiting to maturity.
 - [contracts/test/DeployerZeroRolesTest.t.sol](../../contracts/test/DeployerZeroRolesTest.t.sol) — post-handover role invariant, as a unit model on a throwaway Diamond. It never reads a deployed chain, so it is not evidence about one; the live check is [contracts/script/HandoverGate.s.sol](../../contracts/script/HandoverGate.s.sol) (`--phase handover-gate`), exercised by [contracts/test/deploy/HandoverGateTest.t.sol](../../contracts/test/deploy/HandoverGateTest.t.sol). (A `Create2DeploymentTest` was cited here for months after it left with the CREATE2 reward bootstrap in T-068; there is no deterministic-address deploy to test — see the retired CREATE2 bullets below.)
 
 **Property / invariant suites** — stateful fuzzing, 100 runs × 50k calls each:
