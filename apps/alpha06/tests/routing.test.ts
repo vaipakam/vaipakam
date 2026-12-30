@@ -225,3 +225,18 @@ test('Home opens a lender ceiling or borrower exact range with matching constrai
   assert.equal(lender.low,'')
   assert.ok(amountFilter(lender,'alice',now).accepts({...row,lender:false,direct:parse('99')}))
 })
+
+import {homeRule} from '../src/homeRule.ts'
+test('Home Auto-lend keeps the UTC deadline across funding days and requires a complete day after the wait',()=>{
+ const plan=(now:string,ltv=4500,min=25n)=>homeRule(pairs[0],'2027-01-10',Date.parse(now+'Z'),100n,min,500,ltv,6000,10n,60n)
+ const start=plan('2027-01-01T09:00:00')!
+ assert.equal(start.continuous,false)
+ assert.equal(start.days,9)
+ assert.equal(start.until,BigInt(Date.parse('2027-01-10T23:59:59Z')/1000))
+ assert.equal(plan('2027-01-06T09:00:00')!.days,4)
+ assert.equal(plan('2027-01-06T09:00:00')!.until,start.until)
+ assert.equal(plan('2027-01-09T23:58:59')!.days,1)
+ assert.equal(plan('2027-01-09T23:59:00'),undefined)
+ for(const ltv of [0,6001,NaN])assert.equal(plan('2027-01-02T09:00:00',ltv),undefined)
+ for(const min of [0n,9n,101n])assert.equal(plan('2027-01-02T09:00:00',4500,min),undefined)
+})

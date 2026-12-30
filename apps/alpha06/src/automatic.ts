@@ -163,6 +163,13 @@ async function snapshot(key: Key) {
     asset,
   }
 }
+export async function homeBalance(key: Key) {
+  const { data, read, guard } = await snapshot(key)
+  const wait = await read<bigint>('getMinTermsAgeSec')
+  await guard()
+  return { ...data, wait }
+}
+
 export async function automatic(key: Key) {
   return (await snapshot(key)).data
 }

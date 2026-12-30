@@ -1,3 +1,5 @@
+import {homeRule} from '../src/homeRule.ts'
+import {utcDate} from '../src/planning.ts'
 import { security, setting } from '../src/protection.ts'
 import { protectionView } from '../src/protectionView.ts'
 import { items } from './items.ts'
@@ -336,19 +338,14 @@ export async function run(url: string, deployed: Address, refresh: () => Promise
   const balance = await automatic(key)
   const action = {
     kind: 'Create rule' as const,
-    plan: {
-      pair,
-      continuous: false,
-      cap: amount,
-      min: amount,
-      ltv: 4500,
-      days: 3,
-      rate: 550,
-      until: balance.timestamp + 864000n,
-    },
+    plan: homeRule(pair, utcDate(Number(balance.timestamp)*1000, 4), Number(balance.timestamp)*1000,
+      amount, amount, 550, 4500, balance.limits[assets[pair.pledge].toLowerCase()], balance.minimum, 0n)!,
   }
   await sendAuto(balance, action, await previewAuto(balance, action), console.log)
   const [rule] = (await automatic(key)).rules
+  assert.equal(rule.again, false)
+  assert.equal(rule.maxDurationDays,4)
+  assert.equal(rule.lendUntil,action.plan.until)
   await changePermission(source, await permission(source, rule.slot), console.log)
   await priceHistory()
   await visit('freshInstant', { account: borrower, provider: bp, pair })

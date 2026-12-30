@@ -166,3 +166,14 @@
   gap:.5rem;
 }
 .quickFilterHead .moreOrders { display:inline-flex; gap:.45rem; align-items:center; color:var(--green); font-size:.9rem; padding:.6rem .8rem; white-space:normal }
+.homeRule {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .8rem;
+  border-block-start: 1px solid var(--line);
+  padding-block-start: 1rem;
+  overflow-wrap: anywhere;
+}
+.homeRule h3 { display:flex; align-items:center; gap:.4rem; margin:0; }
+.homeRule small { line-height:1.5; }
+.homeRule .quickHead button { font-size:.88rem; color:var(--green); }
