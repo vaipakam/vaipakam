@@ -203,7 +203,7 @@ describe('an account that is not locked yet', () => {
     const { host, card, button } = await page({ record: { enabled: false, locked: true }, signers: [] });
     expect(host.textContent).toContain(c.offLocked);
     expect(host.textContent).toContain(c.offUnlock);
-    expect(host.textContent).not.toContain(c.offLock);
+    expect(host.textContent).not.toContain(c.offLock); // nothing can be withdrawn now
     expect(button(p.lockNow)).toBeUndefined();
     expect(card('send-everything')).toBeNull();
   });
