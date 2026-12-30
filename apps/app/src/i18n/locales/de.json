@@ -5946,8 +5946,6 @@
       "stateOpen": "Der Schutz ist an. Das Konto ist nicht gesperrt.",
       "stateLocked": "Gesperrt seit {{when}}.",
       "stateRecovered": "Dieses Konto wurde an seine Wiederherstellungsadresse gesendet. Das ist endgültig: Es bleibt für immer gesperrt, und was es noch erhält, kann nur an diese Adresse gehen.",
-      "offTitle": "Dieses Konto kann nicht gesperrt werden",
-      "offBody": "Sperre und Wiederherstellungsadresse wirken nur, solange der Schutz an ist. Ihn jetzt einzuschalten würde nicht rechtzeitig helfen, weil dafür eine Wiederherstellungsadresse nötig ist, die erst nach einer Wartezeit in Kraft tritt. Wenn du den Schlüssel noch hast, zahle das freie Guthaben an eine Wallet aus, deren Schlüssel sonst niemand hat.",
       "offWithdraw": "Zum Auszahlen zu deinem Vault",
       "lockFirst": "Sperre zuerst das Konto. Das braucht eine Unterschrift und bewegt nichts. Die nächsten Schritte erscheinen, sobald es gesperrt ist.",
       "lockEndsClaim": "Die Wiederherstellungsadresse hat dieses Konto angefordert. Eine Sperre beendet diese Anforderung.",

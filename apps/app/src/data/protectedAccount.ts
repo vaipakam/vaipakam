@@ -313,10 +313,11 @@ export function isSignerOf(snap: Pick<ProtectedAccountSnapshot, 'signers'>, who:
 }
 
 /**
- * Whether `who` may lock `account` now, by the vault's rule: its owner or a
- * signer while it is unlocked, and a signer again (`over`) while the lock is
- * the owner's own, since only a signer's lock stops the owner's wallet from
- * cancelling or redirecting a replacement.
+ * Whether `who` may lock `account` now, by the vault's rule, which asks nothing
+ * of protection being on: its owner or a signer while it is unlocked, and a
+ * signer again (`over`) while the lock is the owner's own, since only a
+ * signer's lock stops the owner's wallet from cancelling or redirecting a
+ * replacement.
  */
 export function lockOffer(
   account: string,
@@ -324,7 +325,7 @@ export function lockOffer(
   who: string | undefined,
 ): 'lock' | 'over' | null {
   const record = snap.record;
-  if (!record || !record.enabled) return null;
+  if (!record) return null;
   const signer = isSignerOf(snap, who);
   if (!record.locked) return signer || isManager(account, record, who) ? 'lock' : null;
   return signer && !isSignerOf(snap, record.lockedBy) ? 'over' : null;

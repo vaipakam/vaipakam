@@ -190,9 +190,20 @@ describe('an account that is not locked yet', () => {
     expect(button(c.atOnce)).toBeUndefined();
   });
 
-  it('explains an account without protection and offers no step', async () => {
-    const { host, card, button } = await page({ record: { enabled: false } });
+  it('offers the owner the lock with protection off, and no send', async () => {
+    const { host, card, click } = await page({ record: { enabled: false }, signers: [] });
     expect(host.textContent).toContain(c.offBody);
+    expect(host.textContent).toContain(c.offLock);
+    expect(card('send-everything')).toBeNull();
+    await click(p.lockNow);
+    expect(vaultCall(VaultProtectionABI).functionName).toBe('lock');
+  });
+
+  it('says that an account locked with protection off is locked, and offers no second lock', async () => {
+    const { host, card, button } = await page({ record: { enabled: false, locked: true }, signers: [] });
+    expect(host.textContent).toContain(c.offLocked);
+    expect(host.textContent).toContain(c.offUnlock);
+    expect(host.textContent).not.toContain(c.offLock);
     expect(button(p.lockNow)).toBeUndefined();
     expect(card('send-everything')).toBeNull();
   });

@@ -2,7 +2,7 @@
 
 An owner who has lost their key, or thinks somebody else may have it, can now open "Recover an account" from the vault page or the protection page. A signer can open it for an account they protect. The page says what the connected wallet may do for that account and which steps are open to any wallet.
 
-The lock comes first. It needs one signature, moves nothing and can be undone. The page then says when the account could be unlocked at the earliest, and whether a known signer can cancel an unlock.
+The lock comes first. It needs one signature, moves nothing and can be undone. The page then says when the account could be unlocked at the earliest, and whether a known signer can cancel an unlock. An account without protection has no recovery address to send to, but its owner can lock it here too, and the page says that the owner's own withdrawals then wait for the unlock as well.
 
 If the signers can move the account to a new wallet, that choice comes before the final one, with the earliest date of every step. Only the named wallet completes the move. The account's loans and offers follow in a second part: the new wallet asks for them, waits, and then any wallet can send the step that moves them, only to the new wallet. The page shows one step at a time and names each position that can't move and why. If the key is only lost and nobody else can have it, the page says the lock isn't needed.
 

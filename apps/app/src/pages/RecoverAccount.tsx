@@ -327,6 +327,38 @@ function AccountRecovery({ account, snap }: { account: Address; snap: ProtectedA
       {claimOpen.isError ? <p className="muted">{c.claimUnread}</p> : null}
     </LockCard>
   ) : null;
+  // With protection off there are no signers, and the record states no delay.
+  const signerNote =
+    stage === 'off' ? null : snap.signers && snap.signers.length > 0 ? c.unlockSignerCancels : c.unlockNoSigner;
+  const lockedCard = (
+    <section className="card">
+      <h2 className="card-title">{c.lockedTitle}</h2>
+      {stage === 'off' ? <p>{c.offLocked}</p> : null}
+      {unlock === undefined ? (
+        <p>
+          {p.changesUnknown} {signerNote}
+        </p>
+      ) : unlock ? (
+        <p>
+          {c.unlockAsked(when(unlock.readyAt))} {signerNote}
+        </p>
+      ) : stage === 'off' ? null : (
+        <p>
+          {c.unlockEarliest(when(earliestUnlock(record, unlock, now)))} {signerNote}
+        </p>
+      )}
+      {unlock && guard ? (
+        <button
+          type="button"
+          className="btn btn-secondary"
+          disabled={busy}
+          onClick={() => run((flow) => protect(flow, 'cancelSetting', [VAULT_SETTING.unlock]))}
+        >
+          {c.unlockCancel}
+        </button>
+      ) : null}
+    </section>
+  );
   // The ticks are given for the addresses on the screen: when a refresh brings
   // another one, the card starts again with none given.
   const sendCard = (
@@ -369,7 +401,9 @@ function AccountRecovery({ account, snap }: { account: Address; snap: ProtectedA
           {stage === 'noVault'
             ? c.stateNoVault
             : stage === 'off'
-              ? c.stateOff
+              ? record.locked
+                ? `${c.stateOff} ${c.stateLocked(when(record.lockedAt))}`
+                : c.stateOff
               : stage === 'open'
                 ? c.stateOpen
                 : stage === 'locked'
@@ -390,15 +424,23 @@ function AccountRecovery({ account, snap }: { account: Address; snap: ProtectedA
       {record.retired && stage !== 'noVault' ? <MovedAccountCard account={account} snap={snap} now={now} /> : null}
 
       {stage === 'off' ? (
-        <section className="card">
-          <h2 className="card-title">{c.offTitle}</h2>
-          <p>{c.offBody}</p>
-          {role === 'owner' ? (
-            <p>
-              <Link to="/vault">{c.offWithdraw}</Link>
-            </p>
-          ) : null}
-        </section>
+        <>
+          <section className="card">
+            <h2 className="card-title">{c.offTitle}</h2>
+            <p>{c.offBody}</p>
+            {lock ? <p>{c.offLock}</p> : null}
+            {role === 'owner' ? (
+              <p>
+                {record.locked ? (
+                  <Link to="/vault/protection">{c.offUnlock}</Link>
+                ) : (
+                  <Link to="/vault">{c.offWithdraw}</Link>
+                )}
+              </p>
+            ) : null}
+          </section>
+          {record.locked ? lockedCard : lockCard}
+        </>
       ) : null}
 
       {stage === 'open' ? (
@@ -423,29 +465,7 @@ function AccountRecovery({ account, snap }: { account: Address; snap: ProtectedA
       {stage === 'locked' ? (
         <>
           {/* A moved account's own card says where its unlock stands. */}
-          {record.retired ? null : (
-            <section className="card">
-              <h2 className="card-title">{c.lockedTitle}</h2>
-              <p>
-                {unlock === undefined
-                  ? p.changesUnknown
-                  : unlock
-                    ? c.unlockAsked(when(unlock.readyAt))
-                    : c.unlockEarliest(when(earliestUnlock(record, unlock, now)))}{' '}
-                {snap.signers && snap.signers.length > 0 ? c.unlockSignerCancels : c.unlockNoSigner}
-              </p>
-              {unlock && guard ? (
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  disabled={busy}
-                  onClick={() => run((flow) => protect(flow, 'cancelSetting', [VAULT_SETTING.unlock]))}
-                >
-                  {c.unlockCancel}
-                </button>
-              ) : null}
-            </section>
-          )}
+          {record.retired ? null : lockedCard}
           {lockCard}
           {canMove ? moveCard : sendCard}
           {canMove ? sendCard : moveCard}

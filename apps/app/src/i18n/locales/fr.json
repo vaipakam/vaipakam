@@ -5946,8 +5946,6 @@
       "stateOpen": "La protection est activée. Le compte n’est pas verrouillé.",
       "stateLocked": "Verrouillé depuis le {{when}}.",
       "stateRecovered": "Ce compte a été envoyé à son adresse de récupération. C’est définitif : il reste verrouillé pour toujours, et tout ce qu’il reçoit encore ne peut aller qu’à cette adresse.",
-      "offTitle": "Ce compte ne peut pas être verrouillé",
-      "offBody": "Le verrouillage et l’adresse de récupération ne fonctionnent que lorsque la protection est activée. L’activer maintenant n’aiderait pas à temps, car il faut une adresse de récupération, qui n’entre en vigueur qu’après une attente. Si vous avez encore la clé, retirez ce qui est libre vers un portefeuille dont personne d’autre n’a la clé.",
       "offWithdraw": "Aller à votre coffre pour retirer",
       "lockFirst": "Verrouillez d’abord le compte. Cela demande une signature et ne déplace rien. Les étapes suivantes s’affichent une fois le compte verrouillé.",
       "lockEndsClaim": "L’adresse de récupération a demandé ce compte. Un verrouillage met fin à cette demande.",

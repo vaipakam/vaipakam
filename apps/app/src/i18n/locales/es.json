@@ -5946,8 +5946,6 @@
       "stateOpen": "La protección está activada. La cuenta no está bloqueada.",
       "stateLocked": "Bloqueada desde el {{when}}.",
       "stateRecovered": "Esta cuenta se envió a su dirección de recuperación. Es definitivo: queda bloqueada para siempre, y lo que aún reciba solo puede ir a esa dirección.",
-      "offTitle": "Esta cuenta no se puede bloquear",
-      "offBody": "El bloqueo y la dirección de recuperación solo funcionan con la protección activada. Activarla ahora no ayudaría a tiempo, porque necesita una dirección de recuperación que entra en vigor solo tras una espera. Si todavía tienes la clave, retira lo que esté libre a una billetera cuya clave no tenga nadie más.",
       "offWithdraw": "Ir a tu bóveda para retirar",
       "lockFirst": "Bloquea primero la cuenta. Requiere una firma y no mueve nada. Los pasos siguientes aparecen cuando esté bloqueada.",
       "lockEndsClaim": "La dirección de recuperación ha pedido esta cuenta. Un bloqueo termina esa solicitud.",

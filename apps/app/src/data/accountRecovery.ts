@@ -84,7 +84,7 @@ export const mayGuard = (role: AccountRole): boolean => role === 'owner' || role
 
 // ─── Where the account stands ────────────────────────────────────────────
 
-/** `off`: protection is off, so the vault has no lock and no clawback.
+/** `off`: protection is off, so there is no clawback; the vault may be locked.
  *  `open`: on and unlocked. `locked`. `recovered`: clawed back, for good. */
 export type RecoveryStage = 'noVault' | 'off' | 'open' | 'locked' | 'recovered' | 'unread';
 
