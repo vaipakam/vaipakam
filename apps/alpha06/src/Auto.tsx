@@ -15,7 +15,7 @@ import { Slider } from './Slider.tsx'
 import { useEffect, useState } from 'react'
 import { Repeat2 } from 'lucide-react'
 import type { Address, Hex } from 'viem'
-import { displayedRules, previewAuto, sendAuto, type Data, type Action, type Rule } from './automatic.ts'
+import { autoConfirmed, displayedRules, previewAuto, sendAuto, type Data, type Action, type Rule } from './automatic.ts'
 import { exact, names, pairs, parse, pct, symbol, type SymbolName } from './model.ts'
 import { GateNotice, Dialog, Token } from './ui.tsx'
 import { marketText } from './help/marketText.ts'
@@ -486,7 +486,7 @@ function NewRule({ data, choose, market }: { market?: MarketChoice; data: Data; 
     </details>
   )
 }
-export function Confirm({ data, action, close }: { data: Data; action: Action; close: () => void }) {
+export function Confirm({ data, action, close, homeMinimum }: { homeMinimum?: bigint; data: Data; action: Action; close: () => void }) {
   const locale=useContext(DisplayLanguage)
   const l=ruleText(locale)
   const a = useAdvancedText()
@@ -566,6 +566,9 @@ export function Confirm({ data, action, close }: { data: Data; action: Action; c
               </p>
             </>
           )}
+          {homeMinimum !== undefined && action.kind === 'Add funds' && (
+            <p>{l('Minimum per loan')} · {exact(homeMinimum)} {data.coin}. {marketText(locale)('ruleWindow')}</p>
+          )}
           {p && (
             <>
               <p>
@@ -576,6 +579,7 @@ export function Confirm({ data, action, close }: { data: Data; action: Action; c
                 {p.continuous ? a('noEnd') : a('end')+' '+new Date(Number(p.until) * 1000).toUTCString()}
               </p>
               <p>
+                {homeMinimum !== undefined && marketText(locale)('ruleWindow') + ' '}
                 {a('autoRule')} {a(p.continuous ? 'continuous' : 'noReinvest')}
               </p>
             </>
@@ -637,6 +641,9 @@ export function Confirm({ data, action, close }: { data: Data; action: Action; c
       <p className="destination" role="status">
         <Notice text={txText(message)}/>
       </p>
+      {homeMinimum !== undefined && p && hash && !busy && message === autoConfirmed && (
+        <a href="#/portfolio/auto" onClick={close}>{l('See all shared rules')} →</a>
+      )}
       {hash && (
         <a href={explorer + '/tx/' + hash} target="_blank" rel="noreferrer">
           {txText('View receipt')}

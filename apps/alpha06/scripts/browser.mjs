@@ -496,6 +496,9 @@ export async function visit(
       assert.equal(await high.inputValue(),'100')
       const match = page.locator('.order').filter({hasText:'#'+orders[0].id})
       await match.first().waitFor({timeout:15000})
+      const controls = await limits.locator('.limitInputs :is(input,select,button)').evaluateAll(nodes => nodes.map(el=>el.getBoundingClientRect().height))
+      assert.equal(controls.length,4)
+      assert.ok(Math.max(...controls)-Math.min(...controls)<2)
       await limits.evaluate(el=>el.scrollIntoView({block:'center'}))
       await width()
       await captureFresh('-filters')
@@ -512,6 +515,8 @@ export async function visit(
       if (lend) {
         const rule = quick.locator('.homeRule')
         await rule.getByText(/As of/).waitFor({timeout:15000})
+        assert.equal(await rule.locator('input[inputmode=decimal]').count(),0)
+        assert.ok(await rule.locator('button.primary').isDisabled())
         await rule.locator('.ltvChoices button').first().click()
         await rule.getByRole('button',{name:/Add funds/}).and(rule.locator(':enabled')).waitFor({timeout:15000})
         await rule.evaluate(el=>el.scrollIntoView({block:'center'}))

@@ -1,6 +1,6 @@
 import { lazy, Suspense, useContext, useState, useEffect, useRef } from 'react'
 import { DisplayLanguage, useDisplayText } from './displayContext.ts'
-import { useTransactionText, useAdvancedText } from './transactionContext.ts'
+import { useTransactionText } from './transactionContext.ts'
 import { matchText } from './matchText.ts'
 import { marketText } from './help/marketText.ts'
 import { Help } from './help/Guide.tsx'
@@ -34,7 +34,6 @@ export default function SimpleOrder({
 }: Props & { pair: Pair; lend: boolean; time: number }) {
   const lang = useContext(DisplayLanguage)
   const w = quickWords[lang]
-  const advancedText = useAdvancedText()
   const t = useDisplayText(),
     tx = useTransactionText(),
     m = marketText(lang)
@@ -150,10 +149,6 @@ export default function SimpleOrder({
             <h3>
               Auto-lend <Help topic="lending/auto-lend" />
             </h3>
-            <small>{m('ruleWindow')}</small>
-            <small>
-              <span>{advancedText('noReinvest')}</span> <Help topic="lending/reinvestment" />
-            </small>
             {ready &&
               (!account ? (
                 <button className="primary" onClick={connect}>

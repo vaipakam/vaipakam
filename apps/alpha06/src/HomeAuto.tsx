@@ -3,30 +3,25 @@ import type { Address } from 'viem'
 import { homeBalance, type Action } from './automatic.ts'
 import { Confirm } from './Auto.tsx'
 import { useWalletProvider } from './walletContext.ts'
-import { assets, exact, parse, pct, type Pair } from './model.ts'
+import { assets, exact, type Pair } from './model.ts'
 import { useAdvancedText } from './transactionContext.ts'
 import { ruleText } from './ruleCopy.ts'
 import { DisplayLanguage } from './displayContext.ts'
-import { marketText } from './help/marketText.ts'
-import { Help } from './help/Guide.tsx'
 import { LtvChoices } from './LtvChoices.tsx'
 import { suggestedFill } from './orderBook.ts'
 import { ruleCapacity } from './planning.ts'
 import { homeRule } from './homeRule.ts'
-import { utcStamp } from './datedOrder.ts'
 
 type Draft = { account: Address; pair: Pair; date: string; time: number; cap: bigint; rate: number }
 export default function HomeAuto({ account, pair, date, time, cap, rate }: Draft) {
   const provider = useWalletProvider()
   const locale = useContext(DisplayLanguage)
   const l = ruleText(locale),
-    a = useAdvancedText(),
-    m = marketText(locale)
+    a = useAdvancedText()
   const [data, set] = useState<Awaited<ReturnType<typeof homeBalance>>>(),
     [attempt, retry] = useState(0),
     [failed, fail] = useState(false)
-  const [target, select] = useState<number>(),
-    [minimum, edit] = useState<string>()
+  const [target, select] = useState<number>()
   const [action, choose] = useState<Action>()
   const refresh = () => {
     set(undefined)
@@ -75,8 +70,7 @@ export default function HomeAuto({ account, pair, date, time, cap, rate }: Draft
     )
   const other = assets[pair.pledge].toLowerCase()
   const limit = data.limits[other]
-  const min =
-    minimum !== undefined ? parse(minimum) : data.minimum === undefined ? 0n : suggestedFill(cap, data.minimum)
+  const min = data.minimum === undefined ? 0n : suggestedFill(cap, data.minimum)
   const plan = homeRule(
     pair,
     date,
@@ -117,7 +111,7 @@ export default function HomeAuto({ account, pair, date, time, cap, rate }: Draft
               : room.blocked
                 ? l('End date limit across pairs')
                 : !min || min > cap || min < data.minimum
-                  ? m('invalidMin')
+                  ? l('Current minimum per loan') + ' · ' + exact(data.minimum) + ' ' + coin
                   : target && !plan
                     ? l('Use whole days within the selected window.')
                     : undefined)
@@ -143,35 +137,7 @@ export default function HomeAuto({ account, pair, date, time, cap, rate }: Draft
         </small>
       )}
       {!!limit && <LtvChoices upper={limit} value={target} change={select} />}
-      <label>
-        {l('Minimum per loan')}
-        <span className="input">
-          <input
-            inputMode="decimal"
-            value={minimum ?? (min ? exact(min) : '')}
-            onChange={(e) => edit(e.target.value)}
-          />
-          {coin}
-        </span>
-      </label>
-      <small>
-        {l(
-          'Set a minimum below your cap to allow smaller loans. Borrowers can repay in parts. Interest can cover the full term or only the time borrowed.',
-        )}
-      </small>
       {stop && <p role="alert">{stop}</p>}
-      {plan && (
-        <small>
-          {a('autoLimits', { rate: pct(rate), ltv: pct(plan.ltv), days: plan.days })}
-          <br />
-          {m('lastStart')} · {utcStamp(Number(plan.until) - 86400)}
-        </small>
-      )}
-      {gap > 0n && (
-        <small>
-          <span>{a('addRule')}</span> <Help topic="lending/auto-lend" />
-        </small>
-      )}
       {duplicate ? (
         <a href="#/portfolio/auto">{l('See all shared rules')} →</a>
       ) : (
@@ -190,6 +156,7 @@ export default function HomeAuto({ account, pair, date, time, cap, rate }: Draft
         <Confirm
           data={data}
           action={action}
+          homeMinimum={min}
           close={() => {
             choose(undefined)
             refresh()
