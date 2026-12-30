@@ -38,7 +38,7 @@ import { useActiveChain } from '../chain/useActiveChain';
 import { copy } from '../content/copy';
 import { translateContractError } from '../lib/errors';
 import { formatBpsAsPercent } from '../lib/format';
-import { isAssetIlliquidLive, readGraceSecondsLive } from './preflights';
+import { isAssetIlliquidLive, readOpeningGraceSecondsLive } from './preflights';
 import {
   assertAcceptorCeilingLive,
   assertCreatorFullCanComplete,
@@ -577,7 +577,7 @@ export function useBasketAcceptSigning() {
       // user consented to.
       const [preview, graceSeconds] = await Promise.all([
         readBasketAcceptPreview(publicClient, diamond, input.offerId, address, legs),
-        readGraceSecondsLive({
+        readOpeningGraceSecondsLive({
           publicClient,
           diamondAddress: diamond,
           durationDays: Number(term),

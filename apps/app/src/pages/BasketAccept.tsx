@@ -456,7 +456,7 @@ export function BasketAccept() {
           // and the screen reads everything again.
           consent.clear();
           rateAck.clear();
-          void queryClient.invalidateQueries({ queryKey: ['graceSeconds'] });
+          void queryClient.invalidateQueries({ queryKey: ['openingGrace'] });
           void queryClient.invalidateQueries({ queryKey: ['basketOfferLive'] });
           void queryClient.invalidateQueries({ queryKey: ['basketLegOpeningCap'] });
           void queryClient.invalidateQueries({ queryKey: ['basketAcceptPreview'] });

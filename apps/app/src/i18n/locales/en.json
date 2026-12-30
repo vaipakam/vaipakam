@@ -2636,6 +2636,7 @@
       "readyRental": "The grace period has passed, so you can end this rental now. Your NFT stays where it is and the renter’s access is removed. What becomes claimable is the rent that was paid up front, less fees — you claim it from the Claims page.",
       "blockedPaused": "The protocol is paused right now, so nothing can be closed out until governance lifts it. Your position and the collateral behind it are unaffected by the pause.",
       "blockedKyc": "This deployment has identity verification switched on, and the holder of this loan’s lender position does not meet the verification tier required for a loan of this value. Until they do, the close-out is refused for everyone, not just for you. The tier is judged against the loan's value as it stands, so this can change if that value moves.",
+      "basketElsewhere": "This loan is past its grace period and is secured by a basket of assets. Closing out a basket loan is its own step on the contracts, with a sale plan for each asset, and this app does not send it yet. This does not mean the protocol refuses it.",
       "blockedNoConsent": "This loan is past its grace period, but it was opened without both sides recording the risk-and-terms acknowledgement the protocol requires before it will hand over collateral that has no market price. As things stand the close-out is refused for everyone, not just for you — contact support.",
       "submitted": "Close-out submitted. Give the page a moment to catch up — what actually happened is decided while the transaction runs, and the refreshed position will show whether the loan ended. Anything that became yours appears on the Claims page.",
       "submittedUnaccounted": "Your close-out was sent, but we have not been able to confirm what happened to it. That does not mean it failed — a transaction can sit unconfirmed for a while and still go through, and if it does, this position will update on its own. We are still watching for it, and we keep watching if you leave this page and come back. Until we know, the button stays off, because sending a second close-out while the first may still be live could cost you a fee for nothing. Check this transaction in your wallet — that is where the answer is.",
@@ -2690,8 +2691,7 @@
         "youCanLose": "Nothing. The rental term and the grace period after it have both already passed, so there is no remaining term to give up and no rent still to build up — the whole term was paid for up front. Your NFT never leaves your vault, and there is no shortfall for you to absorb. Until this runs, the renter keeps access they are no longer entitled to.",
         "fees": "The network fee, plus the protocol’s share of the prepaid rent.",
         "whenThisEnds": "The rental ends when this transaction settles. Your NFT does not move, and what was prepaid becomes claimable."
-      },
-      "basketElsewhere": "This loan is past its grace period and is secured by a basket of assets. Closing out a basket loan is its own step on the contracts, with a sale plan for each asset, and this app does not send it yet. This does not mean the protocol refuses it."
+      }
     },
     "lenderExit": {
       "title": "Your options as the lender",
@@ -2986,6 +2986,10 @@
     "basketSlices": {
       "title": "Basket collateral still to collect",
       "body": "Your lender claim on this loan could not move every share of its basket collateral: the token of each share below refused the move. Each share stays recorded for the lender’s side, and your lender position token is kept until it is collected. Try again to move what the tokens now accept.",
+      "beforeClaim": "When this loan was closed out, the shares below of its basket collateral were recorded for the lender’s side. Your lender claim on this page collects them together with everything else it pays, so no separate step is needed.",
+      "claimUnread": "The shares below are recorded for the lender’s side. Whether your lender claim has already run could not be read just now, so no separate step is offered; it is read again shortly.",
+      "claimOutcomeTitle": "Basket collateral from your claim",
+      "arrivedShort": "{{arrived}} of {{recorded}} {{symbol}} arrived. The token kept back {{short}} {{symbol}} on the move, and that part is no longer recorded for you.",
       "unconfirmed": "Whether any basket collateral is still recorded for the lender’s side could not be read just now. Nothing was sent; it is read again shortly.",
       "legsUnread": "Basket collateral is still recorded for the lender’s side, but the amount of each share could not be read just now.",
       "action": "Try again to collect",
@@ -3001,11 +3005,7 @@
         "youCanLose": "If a token charges for the move, less than the recorded share arrives, and the missing part is not recorded for a later try. If every share is still refused, the transaction is refused and nothing moves.",
         "fees": "None.",
         "whenThisEnds": "When the transaction confirms."
-      },
-      "beforeClaim": "When this loan was closed out, the shares below of its basket collateral were recorded for the lender’s side. Your lender claim on this page collects them together with everything else it pays, so no separate step is needed.",
-      "claimUnread": "The shares below are recorded for the lender’s side. Whether your lender claim has already run could not be read just now, so no separate step is offered; it is read again shortly.",
-      "claimOutcomeTitle": "Basket collateral from your claim",
-      "arrivedShort": "{{arrived}} of {{recorded}} {{symbol}} arrived. The token kept back {{short}} {{symbol}} on the move, and that part is no longer recorded for you."
+      }
     },
     "loanSale": {
       "receiptYouMayOwe": "Nothing from your wallet. When a buyer accepts, the settlement is taken out of their payment before the rest reaches you: the rate difference for the remaining term, when your rate is above the loan’s own. Right now that would be ~{{amount}} {{sym}}.",
@@ -3069,6 +3069,8 @@
         "receiveInternalMatchProceeds": "The proceeds internal matching recorded for this loan’s lender.",
         "loanAssetFallback": "the loan asset",
         "recoveredSummary": "What this loan recovered: sale proceeds in {{asset}}, or the {{collateral}} collateral itself, depending on how the default settled.",
+        "basketBackClosed": "What is recorded for this side of the basket collateral.",
+        "basketRecovered": "What this loan recovered: sale proceeds in {{asset}}, or shares of the basket collateral itself, depending on how the default settled.",
         "nftRentedOut": "Your {{nft}} is rented out",
         "nftRentalBetween": "A rental of {{nft}} between two other wallets",
         "loanBetween": "A loan of {{principal}} between two other wallets",
@@ -3090,6 +3092,7 @@
         "titleLoan": "Loan",
         "titleRental": "Rental",
         "noCollateral": "No collateral",
+        "collateralUnread": "This loan’s collateral could not be read just now, so it is not named here.",
         "collateralSettledClosed": "This loan has closed — its collateral is settled through the claims, not locked for the loan.",
         "collateralSettledInternalMatch": "Internal matching paid the borrower’s collateral to the lender of the loan it was matched against. Any surplus goes back to the borrower through their claim.",
         "owedRentalPrepaid": "Nothing to repay — rental fees were prepaid (late fees only if closed past the due date).",
@@ -3237,10 +3240,7 @@
           "approving": "Approving in your wallet…",
           "submitting": "Submitting…",
           "waiting": "Waiting for wallet…"
-        },
-        "basketBackClosed": "What is recorded for this side of the basket collateral.",
-        "basketRecovered": "What this loan recovered: sale proceeds in {{asset}}, or shares of the basket collateral itself, depending on how the default settled.",
-        "collateralUnread": "This loan’s collateral could not be read just now, so it is not named here."
+        }
       },
       "loading": "Loading your positions…",
       "openOffers": "Open offers",
@@ -3572,6 +3572,7 @@
         "notOwner": "This loan’s borrowing belongs to another wallet, so only that wallet can set its top-up.",
         "sharedBorrowing": "This loan shares its borrowing with other loans; a basket top-up needs a borrowing of its own.",
         "reserveHeld": "The reserve asset can be changed only while the reserve is empty. Withdraw it first.",
+        "legPricesUnread": "We couldn’t read whether this basket’s assets are priced, so this is off until we can.",
         "noPricedLeg": "None of this basket’s assets is priced, so none can take a top-up.",
         "noLeg": "Choose the reserve asset first.",
         "legUnpriced": "The reserve asset is not priced, so it cannot take a top-up.",
@@ -3580,9 +3581,9 @@
         "principalPriceUnread": "We couldn’t read whether the borrowed asset is priced, so this is off until we can.",
         "nothingSet": "No top-up is set.",
         "nothingReserved": "Nothing is reserved.",
-        "notBasket": "This loan has one collateral asset; its top-up is set on the reserve card.",
-        "legPricesUnread": "We couldn’t read whether this basket’s assets are priced, so this is off until we can."
+        "notBasket": "This loan has one collateral asset; its top-up is set on the reserve card."
       },
+      "retryRead": "Check again",
       "pickLeg": "Which asset should your reserve hold?",
       "pickLegHint": "Only priced assets of this basket can take a top-up. You can change this later while the reserve is empty.",
       "reviewLeg": "Review choice",
@@ -3633,8 +3634,7 @@
         "youCanLose": "Collateral a top-up moves into the basket is the loan’s collateral from then on. A top-up may not be enough to stop a liquidation if the price falls fast.",
         "fees": "Only the network fee for this transaction.",
         "whenThisEnds": "Until you turn it off, the loan closes, or the borrower position moves to another wallet."
-      },
-      "retryRead": "Check again"
+      }
     },
     "claims": {
       "checking": "Checking for claims…",
@@ -3652,6 +3652,7 @@
         "extraCollateral": "{{amount}} of added collateral",
         "basketRestHeld": "{{amount}} of basket collateral held for you",
         "basketSlice": "{{amount}} of basket collateral",
+        "basketSliceMayArriveShort": "If a basket token charges for the move, less than its recorded share arrives, and the missing part cannot be claimed later.",
         "whyBasketSlicesKept": "Your claim ran, but a token refused part of its basket collateral. It stays recorded for you; collect it from the loan page.",
         "nftBack": "{{nft}} back",
         "whyClaimAgain": "Your claim ran, but a token refused this part of it. It stays recorded for you; claim again to try once more.",
@@ -3713,8 +3714,7 @@
         "whyDefaultLender": "The loan defaulted — collect what the default settlement recovered for you.",
         "whyDefaultBorrower": "This loan defaulted. If the liquidation left a surplus, you can claim it.",
         "whyInternalMatchBorrower": "This loan closed by internal matching — collect any residual left for you.",
-        "whyRepaidBorrower": "You repaid this loan, so your collateral is released.",
-        "basketSliceMayArriveShort": "If a basket token charges for the move, less than its recorded share arrives, and the missing part cannot be claimed later."
+        "whyRepaidBorrower": "You repaid this loan, so your collateral is released."
       },
       "title": "Claims",
       "lede": "Money and assets that are ready for you to collect.",

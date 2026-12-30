@@ -47,7 +47,6 @@ describe('decideForcedClose — a basket loan', () => {
     ...base,
     collateralIsBasket: true,
     lenderKycAdmitted: undefined,
-    internalMatchCandidate: undefined,
     liquidAtOpening: undefined,
     pairPrice: undefined,
     ltvCollapsed: undefined,

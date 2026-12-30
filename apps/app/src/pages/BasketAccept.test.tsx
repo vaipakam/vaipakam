@@ -79,9 +79,10 @@ vi.mock('wagmi', () => {
           return [s.outside ? 1 : 0, { termAverage1e18: s.average * 10n ** 16n, above: s.above }];
         case 'basketLegOpeningCap':
           return [6_000, 1, 8_000];
-        case 'getGraceBuckets':
+        case 'getOpeningGrace':
           if (s.graceFails) throw new Error('unread');
-          return [{ maxDurationDays: 0n, graceSeconds: s.graceDays * 86_400n }];
+          return [0, s.graceDays * 86_400n];
+        case 'settingsVersion':
         case 'getOfferLinkedLoanId':
           return 0n;
         case 'previewBasketAccept':
@@ -173,7 +174,7 @@ vi.mock('../data/networkFeeConfirm', async (real) => ({
 vi.mock('../data/fees', () => {
   const fees = {
     treasuryFeeBps: 1_000,
-    lifTerms: { firstPeriodBps: 20, firstPeriodDays: 30, yearlyBps: 80 },
+    lifTerms: { firstPeriodBps: 20, firstPeriodDays: 30, yearlyBps: 80, yearlyLimitBps: 10_000 },
   };
   return { useProtocolFees: () => ({ ...fees, ready: true }), readLiveProtocolFees: async () => fees };
 });

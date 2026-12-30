@@ -6775,7 +6775,6 @@ const copySource = {
       // close-out recorded, moved to the lender's vault by the same claim.
       basketSlice: tmpl('{{amount}} of basket collateral', ['amount']),
       basketSliceMayArriveShort: 'If a basket token charges for the move, less than its recorded share arrives, and the missing part cannot be claimed later.',
-      basketSlicesUnread: 'basket collateral (the amounts could not be read)',
       // #4537 C4 (Codex #4824 r7) — why a lender whose claim already ran is
       // still listed: a token refused its slice, which stays recorded.
       whyBasketSlicesKept:
