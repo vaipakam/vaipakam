@@ -177,3 +177,16 @@
 .homeRule h3 { display:flex; align-items:center; gap:.4rem; margin:0; }
 .homeRule small { line-height:1.5; }
 .homeRule .quickHead button { font-size:.88rem; color:var(--green); }
+.ruleManagement {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  min-height: 44px;
+  margin-block: .5rem 1rem;
+  padding: .6rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: .75rem;
+  background: var(--input);
+  font-weight: 600;
+}

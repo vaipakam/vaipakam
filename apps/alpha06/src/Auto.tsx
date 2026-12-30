@@ -642,7 +642,7 @@ export function Confirm({ data, action, close, homeMinimum }: { homeMinimum?: bi
         <Notice text={txText(message)}/>
       </p>
       {homeMinimum !== undefined && p && hash && !busy && message === autoConfirmed && (
-        <a href="#/portfolio/auto" onClick={close}>{l('See all shared rules')} →</a>
+        <a className="ruleManagement" href="#/portfolio/auto" onClick={close}>{l('See all shared rules')} →</a>
       )}
       {hash && (
         <a href={explorer + '/tx/' + hash} target="_blank" rel="noreferrer">
