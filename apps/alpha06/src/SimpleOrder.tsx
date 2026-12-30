@@ -152,7 +152,7 @@ export default function SimpleOrder({
             </h3>
             <small>{m('ruleWindow')}</small>
             <small>
-              {advancedText('noReinvest')} <Help topic="lending/reinvestment" />
+              <span>{advancedText('noReinvest')}</span> <Help topic="lending/reinvestment" />
             </small>
             {ready &&
               (!account ? (

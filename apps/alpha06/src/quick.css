@@ -177,3 +177,6 @@
 .homeRule h3 { display:flex; align-items:center; gap:.4rem; margin:0; }
 .homeRule small { line-height:1.5; }
 .homeRule .quickHead button { font-size:.88rem; color:var(--green); }
+.homeRule .input { white-space: nowrap; }
+.homeRule .input input { flex: 1 1 0; min-width: 0; }
+.homeRule > small:has(> span:first-child) { display: flex; align-items: center; gap: .25rem; }
