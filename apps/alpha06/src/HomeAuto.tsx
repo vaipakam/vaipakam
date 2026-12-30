@@ -59,6 +59,20 @@ export default function HomeAuto({ account, pair, date, time, cap, rate }: Draft
     )
   if (!data || data.account !== account || data.provider !== provider || data.coin !== coin)
     return <small role="status">{l('Reading your lending balance…')}</small>
+  const stamp = (
+    <small>
+      {l('As of')} {new Date(Number(data.timestamp) * 1000).toLocaleString(locale)}
+    </small>
+  )
+  // Expire the displayed quote without interrupting an open wallet review.
+  const expired = () => Math.abs(Date.now() - data.observed) >= 120_000
+  if (!action && expired())
+    return (
+      <div className="quickHead" role="status">
+        {stamp}
+        <button onClick={refresh}>{l('Recheck rules')}</button>
+      </div>
+    )
   const other = assets[pair.pledge].toLowerCase()
   const limit = data.limits[other]
   const min =
@@ -115,6 +129,8 @@ export default function HomeAuto({ account, pair, date, time, cap, rate }: Draft
           <b>
             {exact(data.available)} {coin}
           </b>
+          <br />
+          {stamp}
         </span>
         <button disabled={!!action} onClick={refresh}>
           {l('Recheck rules')}
@@ -162,7 +178,10 @@ export default function HomeAuto({ account, pair, date, time, cap, rate }: Draft
         <button
           className="primary"
           disabled={!!stop || !plan || !!action}
-          onClick={() => plan && choose(gap > 0n ? { kind: 'Add funds', amount: gap } : { kind: 'Create rule', plan })}
+          onClick={() => {
+            if (expired()) return refresh()
+            if (plan) choose(gap > 0n ? { kind: 'Add funds', amount: gap } : { kind: 'Create rule', plan })
+          }}
         >
           {gap > 0n ? a('add') + ' · ' + exact(gap) + ' ' + coin : l('Review rule')}
         </button>
