@@ -2595,6 +2595,7 @@
       "assetNothing": "{{amount}}: nothing of it is free to send now",
       "assetUnread": "{{amount}}: we couldn’t read how much of it is free just now, so it is left out of this send",
       "assetQueued": "Includes {{amount}} from payouts that are cancelled.",
+      "assetReady": "Includes {{amount}} from the Ready balance, which ends with the lock.",
       "assetStays": "{{amount}} stays: it backs loans or offers, or is set aside.",
       "assetsMore": "{{n}} more listed assets are not shown here. Name one below to include it.",
       "assetsCollections": "This vault has held NFTs of {{list}}. The chain doesn’t list their numbers, so name each one below to include it.",

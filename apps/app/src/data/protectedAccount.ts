@@ -19,7 +19,8 @@
 import {
   protectedAccountFromVault,
   VAULT_PROTECTION_VIEWS_ABI,
-  VAULT_REPLACEMENT_READS_ABI,
+  REPLACEMENT_DELAY_READ,
+  replacementDelayOf,
   type DiamondProtection,
   type VaultChangeDates,
   type VaultProtectionPending,
@@ -607,12 +608,9 @@ function useProtectedAccountQueryOptions() {
         vault === null
           ? none(null)
           : soft(
-              publicClient!.readContract({
-                address: vault,
-                abi: VAULT_REPLACEMENT_READS_ABI,
-                functionName: 'replacementDelayState',
-                blockNumber: block.number,
-              }) as Promise<readonly [inForce: number, wait: bigint, pending: number, pendingAt: bigint]>,
+              publicClient!
+                .readContract({ address: vault, ...REPLACEMENT_DELAY_READ, blockNumber: block.number })
+                .then(replacementDelayOf),
             ),
         vault === null
           ? none(null)
@@ -730,7 +728,7 @@ function useProtectedAccountQueryOptions() {
                 const change = settingsRaw[i];
                 if (!change) return [];
                 const seconds =
-                  k === 'delay' ? record.pendingDelay : k === 'replaceDelay' ? replaceDelay?.[2] : k === 'claim' ? claim?.[2] : undefined;
+                  k === 'delay' ? record.pendingDelay : k === 'replaceDelay' ? replaceDelay?.pending : k === 'claim' ? claim?.[2] : undefined;
                 return [[k, seconds === undefined ? change : { ...change, seconds: Number(seconds) }] as const];
               }),
             ),

@@ -4578,6 +4578,7 @@ const copySource = {
     assetNothing: tmpl('{{amount}}: nothing of it is free to send now', ['amount']),
     assetUnread: tmpl('{{amount}}: we couldn’t read how much of it is free just now, so it is left out of this send', ['amount']),
     assetQueued: tmpl('Includes {{amount}} from payouts that are cancelled.', ['amount']),
+    assetReady: tmpl('Includes {{amount}} from the Ready balance, which ends with the lock.', ['amount']),
     assetStays: tmpl('{{amount}} stays: it backs loans or offers, or is set aside.', ['amount']),
     assetsMore: tmpl('{{n}} more listed assets are not shown here. Name one below to include it.', ['n']),
     assetsCollections: tmpl('This vault has held NFTs of {{list}}. The chain doesn’t list their numbers, so name each one below to include it.', ['list']),

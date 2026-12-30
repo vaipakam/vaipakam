@@ -18,7 +18,7 @@ import { useQuery } from '@tanstack/react-query';
 import { usePublicClient } from 'wagmi';
 import type { PublicClient } from 'viem';
 import { DIAMOND_ABI_VIEM, VaipakamVaultImplementationABI } from '@vaipakam/contracts/abis';
-import { VAULT_REPLACEMENT_READS_ABI } from '@vaipakam/lib/protectedAccountView';
+import { REPLACEMENT_DELAY_READ, replacementDelayOf } from '@vaipakam/lib/protectedAccountView';
 import { useActiveChain } from '../chain/useActiveChain';
 import { signalAware } from '../chain/railHealth';
 import { readAggregate, type AggregateRead } from '../contracts/aggregate';
@@ -50,15 +50,14 @@ export async function readMoveState(client: PublicClient, diamond: Address, vaul
   const slots = await readAggregate(client, [
     { address: diamond, abi: DIAMOND_ABI_VIEM, functionName: 'paused', args: [] },
     { address: vault, abi: VaipakamVaultImplementationABI, functionName: 'positionMoveState', args: [] },
-    { address: vault, abi: VAULT_REPLACEMENT_READS_ABI, functionName: 'replacementDelayState', args: [] },
+    { address: vault, ...REPLACEMENT_DELAY_READ },
   ] as AggregateRead[]);
   const [paused, move, wait] = slots.map((s) => {
     if (s.status === 'failure') throw new Error('account move state unread');
     return s.result;
   });
   const [open, readyAt] = move as readonly [boolean, bigint];
-  const delays = wait as readonly [number, bigint, number, bigint];
-  return { paused: paused as boolean, open, readyAt: BigInt(readyAt), signersWait: BigInt(delays[1]) };
+  return { paused: paused as boolean, open, readyAt: BigInt(readyAt), signersWait: replacementDelayOf(wait).wait };
 }
 
 export function useMoveState(vault: Address | null) {

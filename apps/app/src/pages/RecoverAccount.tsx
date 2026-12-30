@@ -150,6 +150,12 @@ function AssetList({ rows, cancelsPayouts }: { rows: readonly RecoverableAsset[]
                   <span className="row-sub">{c.assetQueued(amountText(r, r.queued, r))}</span>
                 </>
               ) : null}
+              {cancelsPayouts && r.ready > 0n && r.movable !== null ? (
+                <>
+                  <br />
+                  <span className="row-sub">{c.assetReady(amountText(r, r.ready, r))}</span>
+                </>
+              ) : null}
               {goes > 0n && stays > 0n ? (
                 <>
                   <br />

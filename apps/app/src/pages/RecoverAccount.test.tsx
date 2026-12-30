@@ -75,7 +75,7 @@ const p = copy.protection;
 const OPEN_GATES = {
   paused: false, escapeOpen: false, escapeOpensAt: 0n, screenOff: false, owner: 0, recovery: 0, recoveryBarred: false, caller: 0, callerBarred: false,
 };
-const usdc = { kind: 0, asset: TOKEN, tokenId: 0n, symbol: 'USDC', decimals: 6, movable: 25_000_000n, queued: 5_000_000n, held: 40_000_000n };
+const usdc = { kind: 0, asset: TOKEN, tokenId: 0n, symbol: 'USDC', decimals: 6, movable: 25_000_000n, queued: 5_000_000n, ready: 0n, held: 40_000_000n };
 
 interface Setup {
   me?: string;

@@ -267,6 +267,10 @@ export interface RecoverableAsset extends ClawbackAsset {
   /** What a waiting payout holds of it: the lock cancels the payout, so the
    *  clawback moves this too. */
   queued: bigint;
+  /** What the account keeps ready to use at once. It is no part of `movable`
+   *  while the account is unlocked; the lock ends it, so the clawback that
+   *  locks moves this too. */
+  ready: bigint;
   /** What the vault holds of it for the account in all. */
   held: bigint;
 }
@@ -286,12 +290,17 @@ export const MAX_LISTED_ASSETS = 500;
 
 export const assetKey = (a: ClawbackAsset) => `${a.kind}:${a.asset.toLowerCase()}:${a.tokenId}`;
 
-/** What one send moves of an asset: free now, plus what waiting payouts hold
- *  when the send cancels them (a first clawback), never more than is held.
- *  Nothing of an asset whose amount could not be read. */
-export function sendable(row: Pick<RecoverableAsset, 'movable' | 'queued' | 'held'>, cancelsPayouts: boolean): bigint {
+/** What one send moves of an asset: free now, plus, when the send is the first
+ *  clawback (`cancelsPayouts`), what waiting payouts hold and what was kept
+ *  ready, since the contract cancels the one and ends the other before it
+ *  sizes the send; never more than is held. Nothing of an asset whose amount
+ *  could not be read. */
+export function sendable(
+  row: Pick<RecoverableAsset, 'movable' | 'queued' | 'ready' | 'held'>,
+  cancelsPayouts: boolean,
+): bigint {
   if (row.movable === null) return 0n;
-  const all = row.movable + (cancelsPayouts ? row.queued : 0n);
+  const all = row.movable + (cancelsPayouts ? row.queued + row.ready : 0n);
   return all > row.held && row.held > 0n ? row.held : all;
 }
 
@@ -400,14 +409,27 @@ export async function readRecoverableAssets(
   const rows = await Promise.all(
     assets.map(async (a, i): Promise<RecoverableAsset> => {
       const erc20 = a.kind === ASSET_KIND.ERC20;
-      const [held, symbol, decimals] = await Promise.all([
+      const free = movable[i];
+      const [held, own, symbol, decimals] = await Promise.all([
         read<bigint>('getTrackedHolding', [account, a.asset, a.tokenId]),
+        // All of the account's own free balance, what it keeps ready included.
+        erc20 && free !== null
+          ? read<{ free: bigint }>('getReadyBalance', [account, a.asset]).then((r) => r.free)
+          : Promise.resolve(0n),
         soft(client.readContract({ address: a.asset, abi: erc20Abi, functionName: 'symbol' }) as Promise<string>),
         erc20
           ? soft(client.readContract({ address: a.asset, abi: erc20Abi, functionName: 'decimals' }) as Promise<number>)
           : Promise.resolve(0),
       ]);
-      return { ...a, symbol, decimals, movable: movable[i], queued: queued.get(assetKey(a)) ?? 0n, held };
+      return {
+        ...a,
+        symbol,
+        decimals,
+        movable: free,
+        queued: queued.get(assetKey(a)) ?? 0n,
+        ready: free !== null && own > free ? own - free : 0n,
+        held,
+      };
     }),
   );
   const named = new Set(extra.map(assetKey));

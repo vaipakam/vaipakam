@@ -157,7 +157,7 @@ describe('what refuses a send', () => {
 });
 
 const row = (over: Partial<RecoverableAsset> = {}): RecoverableAsset => ({
-  kind: 0, asset: TOKEN, tokenId: 0n, symbol: 'USDC', decimals: 6, movable: 0n, queued: 0n, held: 0n, ...over,
+  kind: 0, asset: TOKEN, tokenId: 0n, symbol: 'USDC', decimals: 6, movable: 0n, queued: 0n, ready: 0n, held: 0n, ...over,
 });
 
 describe('what one signature moves', () => {
@@ -166,6 +166,11 @@ describe('what one signature moves', () => {
     expect(sendable(r, true)).toBe(15n);
     expect(sendable(r, false)).toBe(10n);
     expect(sendable(row({ movable: 10n, queued: 15n, held: 20n }), true)).toBe(20n);
+    // The lock ends what was kept ready, so the send that locks takes it too,
+    // and an asset that is all kept ready belongs in it.
+    const kept = row({ movable: 0n, ready: 6n, held: 10n });
+    expect([sendable(kept, true), sendable(kept, false)]).toEqual([6n, 0n]);
+    expect(nextBatch([kept], true).batch).toHaveLength(1);
   });
 
   it('takes at most the contract’s number of assets and says how many are left', () => {
@@ -184,7 +189,7 @@ describe('what one signature moves', () => {
 });
 
 /** A chain that lists `listed`, of which `nfts` are ERC-721 collections. */
-function chain(listed: readonly `0x${string}`[], over: { held?: Record<string, bigint>; movable?: bigint; known?: boolean; fails?: string } = {}) {
+function chain(listed: readonly `0x${string}`[], over: { held?: Record<string, bigint>; movable?: bigint; own?: bigint; known?: boolean; fails?: string } = {}) {
   const calls: { functionName: string; args?: readonly unknown[]; blockNumber?: bigint }[] = [];
   const client = {
     getBlockNumber: async () => 77n,
@@ -202,6 +207,8 @@ function chain(listed: readonly `0x${string}`[], over: { held?: Record<string, b
           return [(c.args![1] as unknown[]).map(() => over.movable ?? 4n), RECOVERY, false, (c.args![1] as unknown[]).map(() => over.known ?? true)];
         case 'getTrackedHolding':
           return over.held?.[(c.args![1] as string).toLowerCase()] ?? 9n;
+        case 'getReadyBalance':
+          return { free: over.own ?? over.movable ?? 4n };
         case 'symbol':
           return 'TKN';
         case 'decimals':
@@ -239,6 +246,13 @@ describe('the list of what the account holds', () => {
     await expect(readRecoverableAssets(chain([TOKEN], { fails: 'recoveryMovable' }).client, DIAMOND, ACCOUNT, [], [])).rejects.toThrow();
     const none = await readRecoverableAssets(chain([TOKEN], { held: { [TOKEN]: 0n }, movable: 0n }).client, DIAMOND, ACCOUNT, [], []);
     expect(none.rows).toEqual([]);
+  });
+
+  it('reads what the account keeps ready apart from what is free to send', async () => {
+    const out = await readRecoverableAssets(chain([TOKEN], { movable: 4n, own: 9n }).client, DIAMOND, ACCOUNT, [], []);
+    expect(out.rows[0]).toMatchObject({ movable: 4n, ready: 5n, held: 9n });
+    const all = await readRecoverableAssets(chain([TOKEN], { movable: 0n, own: 9n }).client, DIAMOND, ACCOUNT, [], []);
+    expect(all.rows[0]).toMatchObject({ movable: 0n, ready: 9n });
   });
 
   it('says that an amount is unknown where the platform could not read one asset', async () => {

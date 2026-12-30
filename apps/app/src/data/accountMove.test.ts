@@ -1,7 +1,8 @@
 /** Moving an account to a new wallet: the dates, the step its positions are at
  *  and which of them may move. */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { PublicClient } from 'viem';
+import { encodeFunctionData, encodeFunctionResult, type Abi, type PublicClient } from 'viem';
+import { VaultReplacementABI } from '@vaipakam/contracts/abis';
 
 const h = vi.hoisted(() => ({ slots: [] as unknown[], asked: [] as { functionName: string; args: unknown[] }[][], found: {} as unknown }));
 vi.mock('../contracts/aggregate', async (real) => ({
@@ -67,12 +68,20 @@ describe('the step a moved account’s positions are at', () => {
 });
 
 describe('the reads', () => {
-  const wait = [1, 604_800n, 0, 0n];
+  // As the vault answers `protect(bytes)`: the read's own result, as bytes.
+  const wait = encodeFunctionResult({
+    abi: VaultReplacementABI as Abi,
+    functionName: 'replacementDelayState',
+    result: [1, 604_800n, 0, 0n],
+  } as never);
 
   it('reads the move and the signers’ wait in one call', async () => {
     h.slots = [ok(false), ok([true, 77n]), ok(wait)];
     expect(await readMoveState(client, a(1), a(2))).toEqual({ paused: false, open: true, readyAt: 77n, signersWait: 604_800n });
     expect(h.asked).toHaveLength(1);
+    // The vault has no such read under its own name.
+    const inner = encodeFunctionData({ abi: VaultReplacementABI as Abi, functionName: 'replacementDelayState' });
+    expect(h.asked[0].map((q) => [q.functionName, q.args])[2]).toEqual(['protect', [inner]]);
     h.slots = [ok(false), { status: 'failure', error: '0x' }, ok(wait)];
     await expect(readMoveState(client, a(1), a(2))).rejects.toThrow();
   });
