@@ -35,6 +35,7 @@ import {
 } from './protectedAccount';
 import { readReserveRows, reserveBorrowingIds, type ReserveRow } from './autoExtend';
 import { nftKindOf } from './vault';
+import { readOwnListing } from './recoverySource';
 
 type Address = `0x${string}`;
 
@@ -177,16 +178,6 @@ export function sendBlock(step: 'clawback' | 'sweep', g: RecoveryGates | undefin
 
 const ZERO = '0x0000000000000000000000000000000000000000';
 
-const SANCTIONS_LIST_ABI = [
-  {
-    type: 'function',
-    name: 'isSanctioned',
-    stateMutability: 'view',
-    inputs: [{ name: 'addr', type: 'address' }],
-    outputs: [{ type: 'bool' }],
-  },
-] as const;
-
 /** `owner`: the owner wallet in force (the account's own, or the one it was
  *  moved to). */
 export function useRecoveryGates(owner: Address, recovery: Address | null) {
@@ -218,14 +209,8 @@ export function useRecoveryGates(owner: Address, recovery: Address | null) {
         read<boolean>('isRecipientBarred', [address]),
       ]);
       const screenOff = same(oracle, ZERO);
-      // The owner's own listing, read from the list itself as the contract
-      // reads it: a list that does not answer is "can't be read".
-      const ownerScreen: Screen = screenOff
-        ? 0
-        : await client!
-            .readContract({ address: oracle, abi: SANCTIONS_LIST_ABI, functionName: 'isSanctioned', args: [owner], blockNumber })
-            .then((flagged) => (flagged ? 1 : 0))
-            .catch(() => 2);
+      // Both sends ask the owner's listing on the platform's own list alone.
+      const ownerScreen: Screen = await readOwnListing(client!, oracle, owner, blockNumber);
       const byOwner = same(owner, address);
       return {
         paused,
