@@ -16,7 +16,7 @@ test('all help paths resolve, support search and have contextual entry points', 
     assert.ok(searchTopics(topics[id][0]).includes(id))
     assert.ok(topics[id].every(s=>s.length>0))
   }
-  assert.deepEqual(searchTopics('  ReInvestment NETWORK '),['lending/reinvestment'])
+  assert.deepEqual(searchTopics('  ReInvestment NETWORK '),['lending/auto-lend','lending/reinvestment'])
   assert.deepEqual(searchTopics('zzz-missing-topic'),[])
   for(const [,id] of files.matchAll(/<Help topic="([^"]+)"/g)) assert.ok(Object.hasOwn(topics,id))
 })
