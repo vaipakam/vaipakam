@@ -1,5 +1,6 @@
 // src/libraries/LibSlotSale.sol
 // SPDX-License-Identifier: BUSL-1.1
+// Try-out of the wave checks; never merged into main.
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "./LibVaipakam.sol";
