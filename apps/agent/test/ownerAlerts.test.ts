@@ -45,7 +45,7 @@ const MIGRATIONS = [
   '0145_user_vaults_and_vault_events.sql',
   '0148_owner_outflow_and_delegation_alerts.sql',
   '0170_indexer_replay_state.sql',
-  '0175_replay_times_and_reminder_sent.sql',
+  '0182_replay_times_and_reminder_sent.sql',
 ];
 
 function sqliteD1() {

@@ -11,7 +11,7 @@ function setup() {
   const db = new DatabaseSync(':memory:');
   const all = ['0005_loans_and_activity.sql', '0063_indexer_deployment.sql', '0170_indexer_replay_state.sql'];
   db.exec(readFileSync(new URL('../../indexer/migrations/0004_offer_indexer.sql', import.meta.url), 'utf8'));
-  for (const f of [...all, '0007_periodic_interest.sql', '0175_replay_times_and_reminder_sent.sql']) {
+  for (const f of [...all, '0007_periodic_interest.sql', '0182_replay_times_and_reminder_sent.sql']) {
     db.exec(readFileSync(new URL(`../../indexer/migrations/${f}`, import.meta.url), 'utf8'));
   }
   db.prepare(

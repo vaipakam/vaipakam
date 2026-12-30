@@ -183,7 +183,7 @@ export const WAITING_ALERT_MAX_AGE_SECONDS = 6 * 60 * 60;
 export const REPLAY_WAIT_CARRIES_SECONDS = WAITING_ALERT_MAX_AGE_SECONDS;
 
 /** Since when alerts waited for a network's latest replay, and when it ended (unix seconds, migration
- *  0175). `endedAt` is null while it is under way. */
+ *  0182). `endedAt` is null while it is under way. */
 export interface ReplayTimes {
   waitsSince: number;
   endedAt: number | null;

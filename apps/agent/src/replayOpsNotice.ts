@@ -9,7 +9,7 @@
  * it has run for over an hour, and when it ended.
  *
  * What was already told is kept on the network's deployment record
- * (`replay_notice`, migration 0175), so each is told once per replay. A
+ * (`replay_notice`, migration 0182), so each is told once per replay. A
  * message Telegram did not take is tried again on the next run. The messages
  * go to the operator chat through the operations bot, never the bot users
  * know, and name no user.

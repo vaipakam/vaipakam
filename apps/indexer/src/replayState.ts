@@ -55,7 +55,7 @@ import { REPLAY_CAUGHT_UP_BLOCKS, REPLAY_WAIT_CARRIES_SECONDS, SCAN_CURSOR_KIND 
 import { redactedError } from '@vaipakam/lib/errorDescription';
 
 /**
- * The assignments a claim makes beside `replay_reason` (migration 0175): when
+ * The assignments a claim makes beside `replay_reason` (migration 0182): when
  * the replay began, since when the alerts wait, that it has not ended, and
  * that nobody was told of it. Binds {@link replayBeginsBinds}. A claim that
  * lands while a replay is under way changes none of them: to a reader the two

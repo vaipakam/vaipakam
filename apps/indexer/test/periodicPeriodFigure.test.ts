@@ -59,7 +59,10 @@ function scan(h: SqliteD1, logs: unknown[], figure: (block: bigint) => number) {
   const client = {
     readContract: async (req: { functionName: string; blockNumber: bigint }) => {
       if (req.functionName !== 'getLoanDetails') throw new Error(`unexpected ${req.functionName}`);
-      return { lastPeriodicInterestSettledAt: BigInt(figure(req.blockNumber)) };
+      return {
+        status: 0, principal: 100n, collateralAmount: 200n, startTime: 1_000n, durationDays: 120n,
+        lastPeriodicInterestSettledAt: BigInt(figure(req.blockNumber)),
+      };
     },
   } as never;
   const times = new Map((logs as { blockNumber: bigint }[]).map((l) => [l.blockNumber, 99_999]));
