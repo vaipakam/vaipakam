@@ -114,6 +114,7 @@ import { borrowerClaimableStatus, readRestAfterClaim } from '../data/basketRestH
 import { claimLeftParts } from '../data/claimParts';
 import { WaitingPaymentsCard } from '../components/WaitingPaymentsCard';
 import { BasketSlicesCard } from '../components/BasketSlicesCard';
+import { loanPageKey } from '../lib/loanPageKey';
 import { addSliceOutcome, sliceOutcome, type SlicesDone } from '../data/basketSlices';
 import { collateralLine, loanCollateralShape, singleColumnsEmpty, useBasketLegsText, useChainCollateral } from '../data/loanCollateral';
 import { healthKnownAfterTopUp } from '../data/collateralAdded';
@@ -223,11 +224,15 @@ function RefinanceCheckNotice({
 
 export function PositionDetails() {
   const { loanId: loanIdParam } = useParams();
-  // Remount the page per loan: React Router reuses the same element
-  // when only the :loanId param changes, and this page's latches
-  // (claimed, closedThisSession, doneMessage, typed inputs) describe
-  // ONE loan — leaking them onto the next would hide the repay button
-  // on a different, still-open loan.
+  const { readChain, address } = useActiveChain();
+  // Remount the page per loan, network and wallet (`loanPageKey`): React
+  // Router reuses the same element when only the :loanId param changes, and
+  // nothing remounts it on a network or account change. This page's latches
+  // (claimed, closedThisSession, doneMessage, what a claim moved, typed
+  // inputs) describe ONE wallet's session on ONE loan — leaking them onto the
+  // next would hide the repay button on a different, still-open loan. A
+  // transaction still in flight then reports to the page it left, not to the
+  // new one.
   //
   // #2076 — the retired loan sub-pages land here at a chooser's anchor
   // (`#lender-exit-options`, `#early-repay-options`; refinance lands on
@@ -235,7 +240,7 @@ export function PositionDetails() {
   // mount only after the loan's reads settle, so the browser's own
   // fragment scroll has nothing to find; this waits for the card.
   useScrollToFragment();
-  return <PositionDetailsInner key={loanIdParam ?? 'none'} loanIdParam={loanIdParam} />;
+  return <PositionDetailsInner key={loanPageKey(readChain.chainId, address, loanIdParam)} loanIdParam={loanIdParam} />;
 }
 
 /** #1355 — user-facing word for a stamped `FeeEntitlementMode`. */
@@ -2390,7 +2395,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
         const lenderDone = partKept ? copy.claimParts.keptAtClaim : `${copy.claims.claimed} ${claimPaysText}`;
         // What arrived, what fell short and what stays, per leg; the claim may
         // retire the position token, so the page keeps it for the shares card.
-        if (slices.handedOver.length > 0 || slices.kept.length > 0) setSlicesDone(addSliceOutcome(null, slices));
+        if (slices.handedOver.length > 0 || slices.kept.length > 0) setSlicesDone((d) => addSliceOutcome(d, slices));
         setDoneMessage(
           slices.kept.length > 0 ? `${lenderDone} ${copy.basketSlices.keptAtClaim}` : lenderDone,
         );
