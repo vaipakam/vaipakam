@@ -9,7 +9,7 @@
  */
 import { BaseError, ContractFunctionRevertedError, decodeErrorResult, parseAbi, type Abi, type PublicClient } from 'viem';
 import { InteractionRewardsLensFacetABI, RewardClaimFacetABI } from '@vaipakam/contracts/abis';
-import { extractRevertData } from './revertData';
+import { extractRevertData, quotedRevertPayloads } from './revertData';
 
 type Hex = `0x${string}`;
 export type PreviewClient = Pick<PublicClient, 'getBlockNumber' | 'readContract' | 'simulateContract'>;
@@ -84,7 +84,7 @@ export function revertOf(e: unknown): Reverted | null {
   if (data) {
     // A wallet's text can name the selector before it quotes the whole
     // payload, so every hex run it reported is tried, longest first.
-    for (const candidate of [data, ...quotedHex(e)]) {
+    for (const candidate of [data, ...(quotedRevertPayloads(e) as Hex[])]) {
       try {
         const d = decodeErrorResult({ abi: PREVIEW_ERRORS, data: candidate });
         return { errorName: d.errorName, args: (d.args ?? []) as readonly unknown[] };
@@ -102,22 +102,6 @@ export function revertOf(e: unknown): Reverted | null {
   // source instead of showing an unidentified refusal.
   const name = r.data?.errorName ?? r.signature;
   return name ? { errorName: name, args: (r.data?.args ?? []) as readonly unknown[] } : null;
-}
-
-/** Every ABI-shaped hex run in the error's messages along its causes,
- *  longest first. */
-function quotedHex(e: unknown): Hex[] {
-  const found: Hex[] = [];
-  let node: unknown = e;
-  for (let depth = 0; node && typeof node === 'object' && depth < 6; depth++) {
-    const n = node as { message?: unknown; details?: unknown; cause?: unknown };
-    for (const t of [n.message, n.details]) {
-      if (typeof t !== 'string') continue;
-      for (const m of t.match(/0x[0-9a-fA-F]+/g) ?? []) if (m.length > 10 && (m.length - 10) % 64 === 0) found.push(m as Hex);
-    }
-    node = n.cause;
-  }
-  return [...new Set(found)].sort((a, b) => b.length - a.length);
 }
 
 /** The simulation's answer, from its revert. Pure, so the rule is tested once. */
