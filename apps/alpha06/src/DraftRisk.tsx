@@ -5,7 +5,7 @@ import { useLayoutEffect, useState, useEffect, useContext } from 'react'
 import type { Address } from 'viem'
 import { exact, pct, type Pair } from './model.ts'
 import { usePairRisk } from './usePairRisk.ts'
-import { thresholdPrice, afterFall, draftMetrics, orderLower, targetAmount, healthLabel } from './ltv.ts'
+import { thresholdPrice, afterFall, draftLtvLabel, draftMetrics, orderLower, targetAmount, healthLabel } from './ltv.ts'
 import { RiskRange } from './RiskRange.tsx'
 import { Help } from './help/Guide.tsx'
 export function DraftRisk({
@@ -138,7 +138,7 @@ export function DraftRisk({
         <>
           <dl className="draftMetrics">
             <dt>LTV</dt>
-            <dd><bdi dir="ltr">{metrics.ltv === 0n ? '<0.01%' : pct(Number(metrics.ltv))}</bdi></dd>
+            <dd><bdi dir="ltr">{draftLtvLabel(metrics.target)}</bdi></dd>
             <dt>{t('Est. health')}</dt>
             <dd><bdi dir="ltr">{healthLabel(metrics.hf)}</bdi></dd>
           </dl>
@@ -219,7 +219,7 @@ export function DraftRisk({
                     <th scope="row"><bdi dir="ltr">−{drop}%</bdi></th>
                     {m ? (
                       <>
-                        <td><bdi dir="ltr">{pct(Number(m.ltv))}</bdi></td>
+                        <td><bdi dir="ltr">{draftLtvLabel(m.target)}</bdi></td>
                         <td>
                           <bdi dir="ltr">{healthLabel(m.hf)}</bdi>
                           {m.hf < 10n ** 18n && <small>{t('Below 1')}</small>}

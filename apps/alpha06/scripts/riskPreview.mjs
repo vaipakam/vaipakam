@@ -60,6 +60,16 @@ export async function checkRisk({ page, ticket, coin, now, capture, activate, la
     const range = panel.locator('.riskRange')
     await range.locator('input').waitFor()
     assert.equal(await range.getAttribute('data-band'),'over')
+    // 15 / (2000 × pledge) straddles the 70% cap one base unit apart.
+    for (const [pledge, ratio, band] of [
+      ['0.010714285714285714', '70.01%', 'over'],
+      ['0.010714285714285715', '70.00%', 'near'],
+    ]) {
+      await inputs.nth(1).fill(pledge)
+      assert.equal(await range.getAttribute('data-band'), band)
+      assert.equal(await panel.locator('.draftMetrics dd').first().textContent(), ratio)
+      assert.ok((await range.locator('input').getAttribute('aria-valuetext')).startsWith(ratio))
+    }
     await inputs.nth(1).fill('0.015')
     assert.equal(await range.getAttribute('data-band'),'below')
     await activate(panel.locator('summary'))
@@ -70,7 +80,7 @@ export async function checkRisk({ page, ticket, coin, now, capture, activate, la
     assert.deepEqual(await panel.locator('.draftMetrics dd').allTextContents(), ['50.00%', '1.60'])
     const last = scenarios.getByRole('row').last()
     assert.equal(await last.getByRole('rowheader').textContent(), '−30%')
-    assert.deepEqual(await last.getByRole('cell').allTextContents(), ['71.42%', '1.12'])
+    assert.deepEqual(await last.getByRole('cell').allTextContents(), ['71.43%', '1.12'])
     assert.ok(await scenarios.evaluate(el => el.scrollWidth <= el.clientWidth + 1))
     assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth))
     const ltv = await range.locator('input').getAttribute('aria-label')

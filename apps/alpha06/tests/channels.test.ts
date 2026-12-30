@@ -61,6 +61,7 @@ test('only a valid testnet handshake with a null URL can use the pinned bot fall
 })
 
 import {
+  draftLtvLabel,
   draftMetrics,
   scale,
   orderLower,
@@ -141,7 +142,14 @@ test('the warning band is ten percentage points and over-cap drafts stay visible
   assert.equal(riskBand(11000, 6000), 'over')
   assert.equal(riskBand(100, 500), 'near')
   const m = draftMetrics(feeds, 1200n * scale + 1n, scale, 9000)!
-  assert.equal(m.ltv, 6000n)
+  assert.equal(draftLtvLabel(m.target), '60.01%')
+  for (const delta of [-1n, 0n]) {
+    const edge = draftMetrics(feeds, 1200n * scale + delta, scale, 9000)!
+    assert.equal(draftLtvLabel(edge.target), '60.00%')
+    assert.equal(riskBand(Number(edge.target), 6000), 'near')
+  }
+  assert.equal(draftLtvLabel(draftMetrics(feeds, 1n, scale, 9000)!.target), '0.01%')
+  assert.equal(draftLtvLabel(10000000000000000001n), '100000000000000000.01%')
   assert.equal(riskBand(Number(m.target), 6000), 'over')
 })
 

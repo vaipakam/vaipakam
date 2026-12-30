@@ -1,7 +1,7 @@
 import { useDisplayText } from './displayContext.ts'
 import { useState } from 'react'
 import { pct } from './model.ts'
-import { scale, healthLabel, riskBand } from './ltv.ts'
+import { scale, draftLtvLabel, healthLabel, riskBand } from './ltv.ts'
 
 export function RiskRange({
   lower = 1,
@@ -15,17 +15,15 @@ export function RiskRange({
   upper: number
   line: number
   value?: number
-  metrics?: { ltv: bigint; hf: bigint }
+  metrics?: { target: bigint; hf: bigint }
   change: (bps: number) => void
 }) {
   const t = useDisplayText()
   const [health, switchMode] = useState(false)
   if (lower > upper || lower < 1 || upper > 10000 || line <= 0) return null
   const clip = (n: number) => Math.max(lower, Math.min(upper, n))
-  // The editable step rounds up so a keystroke never gets stuck on token rounding.
-  // Color and copy use the loan itself. Even a fractional excess is above the cap.
-  const displayed = metrics ? Number(metrics.ltv) : value
-  const band = riskBand(value !== undefined && value > upper ? value : displayed, upper)
+  const displayed = metrics ? Number(metrics.target) : value
+  const band = riskBand(displayed, upper)
   const status = t({
     over: 'Above cap',
     near: displayed === upper ? 'At cap' : 'Within 10 points of cap',
@@ -42,8 +40,8 @@ export function RiskRange({
           : displayed
             ? label(displayed)
             : t('Unavailable')
-        : displayed === 0
-          ? '<0.01%'
+        : metrics
+          ? draftLtvLabel(metrics.target)
           : pct(displayed)
   const pos = Math.min(10000, value ?? 0)
   return (
